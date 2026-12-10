@@ -6097,6 +6097,217 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'kuesnacht-goldbach': {
+        'name': 'Küsnacht Goldbach',
+        'origin': (8.576210, 47.326445),
+        'bbox': (47.3228, 8.5710, 47.3300, 8.5814),
+        'extent': (-130, -178, 120, 178),
+        # Cut out the steep hillside residential streets east of the station (Rebhaldensteig, Bühlstrasse, upper
+        # Zürichstrasse, 422-445 m) and Seestrasse down at the lake shore (408.3 m) to the south-west.
+        'extent_cut': [(18, 55, 120, 178), (78, -50, 120, 55), (-130, -178, -42, 30)],
+        # The station on the right-bank Lake Zürich line (S6/S16) north-west of Küsnacht: two side platforms 1 (east /
+        # hillside, way 108005068) and 2 (west / lakeside, way 108005066), ~320 m long, linked by three crossings:
+        # (1) a central pedestrian underpass (way 55489916, tunnel=yes, layer=-1) with stairs up to both platforms
+        # (ways 639307502 and 639307504), a 41 m ramp up to Zürichstrasse and platform 1 (way 108005069) and a 38 m
+        # path down to Kusenstrasse (way 108005067); (2) Goldbacherstrasse passing under the railway bridges at the
+        # north end (ways 15219819 and 108005061) with a 66 m ramp up to platform 1 (way 114223358) and 50 steps plus a
+        # narrow 31 m concrete channel up to platform 2 (ways 639307497 and 639307499); (3) Boglerenstrasse passing
+        # under the railway bridges at the south end (ways 15219826 and 108005062) with ramps up to platform 2 (way
+        # 50656244, 48 m) and platform 1 (way 50656237, 31 m), plus Schiffliweg west ramp up to platform 2 (way
+        # 537507741, 39 m) and east access onto platform 1 (way 1075494362). No bus stop within 450 m; no lift.
+        'uics': ['8503141'],
+        # Level 0 is the surface of platforms 1 and 2 at the middle underpass, 417.5 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 417.3-417.6 m on both platforms
+        # at the middle underpass (tracks 416.7-416.9 m); both platforms climb gently ~2 m northwards from 416.4 m
+        # south to 418.4-418.9 m north (drawn flat at level 0).
+        #   -1  -4.0  the middle pedestrian underpass (413.5 m): OSM counts no steps on its two platform staircases
+        #             (ways 639307502 and 639307504), and neither mouth has any canopy overhead. swisstopo terrain
+        #             reads BOTH open mouths directly in crisp open troughs: east mouth (8.9, 0.9) at 413.7 m (-3.8 m)
+        #             and west mouth (-4.5, -8.6) at 413.4 m (-4.1 m), taking 413.5 m (-4.0 m, matching both to 0.1-0.2 m).
+        #             The open 41.2 m east ramp (way 108005069) descends linearly from Zürichstrasse (417.7 m) to the
+        #             east mouth (413.7 m: 9.7 %). West of the underpass, way 108005067 (37.9 m) descends gently to
+        #             Kusenstrasse (411.9 m = -1.40, 4.0 %).
+        #             At the north end, swisstopo terrain strips the railway bridges and reads Goldbacherstrasse
+        #             directly at 413.0 m west (way 54375372, -1.12) and 413.7 m east (node 6024310803, -0.95). On the
+        #             west side, way 639307497 carries step_count=50 (8.5 m at 17 cm/step) against 5.9 m in terrain
+        #             (413.0 -> 418.9 m, 2.6 m disagreement; terrain taken); the parallel concrete strip way 639307499
+        #             (31.3 m, 0.36 m wide in AV, 18.8 % real) is a bicycle/stroller channel along the steps and is
+        #             dropped so step-free routing does not send wheelchairs up it. At the south end, terrain reads
+        #             Boglerenstrasse directly under the railway bridges at 412.6-412.7 m (-1.20).
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # middle underpass tunnel (way 55489916) at level -1 (413.5 m), stairs up to platforms 1 & 2, east ramp
+            # down from Zürichstrasse/platform 1 (way 108005069, 41.2 m, 9.7 %) and west path down to Kusenstrasse
+            # (way 108005067, 37.9 m down to Kusenstrasse at 412.5 m = level -1.25)
+            ['tags', 'way', 55489916, {'level': '-1'}],
+            ['tags', 'way', 639307502, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 639307504, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 108005069, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 108005067, {'level': '-1.20;-1', 'incline': 'down'}],
+            # north end (Goldbacherstrasse under railway bridge, ways 52880241, 54375592, 8423485 and 54375372 at
+            # 412.7-413.7 m = level -1): east ramp to platform 1 (way 114223358, 66.4 m, 6.0 % drawn / 6.9 % real),
+            # west 50-step stairs (way 639307497, 30.6 m, terrain 413.0 -> 418.9 m = 5.9 m vs 50 steps = 8.5 m);
+            # drop parallel 0.36 m-wide 18.8 % concrete bicycle/stroller channel (way 639307499)
+            ['tags', 'way', 52880241, {'level': '-1'}],
+            ['tags', 'way', 54375592, {'level': '-1'}],
+            ['tags', 'way', 8423485, {'level': '-1'}],
+            ['tags', 'way', 54375372, {'level': '-1'}],
+            ['tags', 'way', 114223358, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 639307497, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 639307499],
+            # south and west streets (Kusenstrasse way 15242513 and Boglerenstrasse under south railway bridge, ways
+            # 217651896 and 1430792758, 411.9-412.7 m = level -1.20): south-west ramp to platform 2 (way 50656244,
+            # 48.2 m, 9.3 % real / 10.0 % drawn), south-east ramp to platform 1 (way 50656237, 31.1 m, 12.5 % real /
+            # 15.4 % drawn), and Schiffliweg west ramp to platform 2 (way 537507741, 38.6 m, 11.9 % real / 12.4 %
+            # drawn)
+            ['tags', 'way', 15242513, {'level': '-1.20'}],
+            ['tags', 'way', 217651896, {'level': '-1.20'}],
+            ['tags', 'way', 1430792758, {'level': '-1.20'}],
+            ['tags', 'way', 50656244, {'level': '-1.20;0', 'incline': 'up'}],
+            ['tags', 'way', 50656237, {'level': '-1.20;0', 'incline': 'up'}],
+            ['tags', 'way', 537507741, {'level': '-1.20;0', 'incline': 'up'}],
+            # Schiffliweg east service stub (way 50655990) made walkable so Schiffliweg east connects to platform 1
+            ['tags', 'way', 50655990, {'highway': 'footway'}],
+            # drop dead-end private walkway stub into Goldbach Center (way 1327215785) and unrelated hillside/lakeside ways
+            ['drop', 1327215785],
+            ['drop', 639307500],
+            ['drop', 55423627],
+            ['drop', 708451389],
+            ['drop', 54375423],
+            ['drop', 39215598],
+            ['drop', 140644517],
+            ['drop', 144489208],
+            ['drop', 39215550],
+            ['drop', 55423374],
+            ['drop', 39215520],
+            ['drop', 1350010626],
+            ['drop', 217651897],
+        ],
+        # swisstopo terrain (as above), relative to 417.5 m: Zürichstrasse (+0.2 to +2.1 m) and Schiffliweg east
+        # (-0.6 to +1.0 m)
+        'spots': [[-15.7, 34.0, 0.2, 'ground'], [24.0, 58.0, 2.1, 'ground'],
+                  [58.7, -62.0, -0.6, 'ground'], [76.5, -54.8, 1.0, 'ground']],
+        'entrances': [
+            ['Zürichstrasse (platform 1)', -15.7, 34.0, 0],
+            ['Kusenstrasse (middle underpass)', -34.1, -31.2, -1.20],
+            ['Goldbacherstrasse (north)', -118.9, 153.2, -1],
+            ['Boglerenstrasse (south)', 100.9, -159.5, -1.20],
+            ['Schiffliweg (east)', 58.7, -62.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'henggart': {
+        'name': 'Henggart',
+        'origin': (8.684650, 47.565360),
+        'bbox': (47.5618, 8.6794, 47.5690, 8.6899),
+        'extent': (-58, -184, 64, 140),
+        # The station on the Winterthur–Schaffhausen line (S12/S33): two side platforms 1 (west, way 116725378) and 2
+        # (east, way 116725377), ~235 m long, with level crossings at both ends (Oberwilerstrasse south, Alte
+        # Andelfingerstrasse north), bus station Henggart, Bahnhof (8573701: island platform way 502363045 with two
+        # bays plus an eastbound/westbound stop on Oberwilerstrasse) south of the south level crossing, and one
+        # symmetric pedestrian underpass at the south end of the platforms with switchback ramps and staircases on both
+        # sides. OSM maps no lift.
+        'uics': ['8506046', '8573701'],
+        # Level 0 is the surface of platforms 1 and 2 at the south underpass, 434.2 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 434.1-434.3 m on both platforms
+        # at the south end (falling ~0.8 m northwards to 433.3-433.7 m at the north end, drawn flat) and 433.7-434.1 m
+        # across Oberwilerstrasse and the bus station.
+        #   -1  -4.6  the underpass (429.6 m): measured independently by OSM's step counts on all six staircases and by
+        #             swisstopo terrain along the open east switchback ramp (and a terrain peek in the west ramp turn):
+        #             - South staircases: two flights with a mid-landing at 431.0 m (-3.23 m = level -0.70): upper 19
+        #               steps (west way 620327155, AV 6.3 m; east way 620327154, AV 6.6 m, where OSM swapped 8 and 19
+        #               with way 639096846) + lower 8 steps (west way 639096848, AV 2.6 m; east way 639096846, AV
+        #               2.7 m, tagged incline=up from the cross-tunnel to the mid-landing) = 27 steps x 0.17 m = 4.59 m
+        #               -> 429.6 m.
+        #             - North staircases and switchback ramps: open east outer ramp (way 639096844, 32.1 m clear of
+        #               canopy way 1497347042) descends linearly in terrain from 434.2 m to 431.3 m at the north turn
+        #               landing (35.8, -75.9) (9.0 %), matching the 17-step north flights on BOTH sides (ways 639096845
+        #               and 639096850: 17 x 0.17 m = 2.89 m -> 431.3 m = level -0.63; west turn terrain peek also reads
+        #               431.4-431.5 m at (14, -86)/(16, -86)). The inner ramp legs (17.9 m east, 17.2 m west) descend
+        #               from 431.3 m (-0.63) to 429.6 m (-1) at 9.5-9.9 %, passing right through an open terrain peek
+        #               of 430.5 m at (36.7, -88.1) (midpoint of the east inner leg).
+        #             - AV Kanton Zürich (Tunnel_Unterfuehrung_Galerie, y = -98.9..-92.2) confirms the cross-tunnel
+        #               joins the bottom nodes 6022536671 and 6022536666 at the foot of the 8-step stairs and inner
+        #               ramps; OSM erroneously anchored way 620327156 4.6 m too far south at the mid-landing nodes
+        #               5860908098 and 5860908096.
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # re-anchor cross-tunnel way 620327156 to the true underpass bottom nodes 6022536671 and 6022536666 at
+            # level -1 (429.6 m), matching AV Tunnel_Unterfuehrung_Galerie and letting both switchback ramps enter the
+            # tunnel step-free
+            ['drop', 620327156],
+            ['way', [6022536671, 6022536666],
+             {'highway': 'footway', 'level': '-1', 'layer': '-1', 'tunnel': 'yes', 'surface': 'concrete', 'lit': 'yes'}],
+            # west south stairs: 19 steps down from level 0 to mid-landing (-0.70, 431.0 m) and 8 steps up from -1 to -0.70
+            ['tags', 'way', 620327155, {'level': '-0.70;0', 'incline': 'down'}],
+            ['tags', 'way', 639096848, {'level': '-1;-0.70', 'incline': 'up'}],
+            # east south stairs: fix OSM's swapped step_count (8 <-> 19) confirmed by AV stair lengths (6.6 m vs 2.7 m)
+            ['tags', 'way', 620327154, {'level': '-0.70;0', 'incline': 'down', 'step_count': '19'}],
+            ['tags', 'way', 639096846, {'level': '-1;-0.70', 'incline': 'up', 'step_count': '8'}],
+            # north 17-step staircases up from mid-landing (-0.63, 431.3 m) to platforms 1 & 2 (0)
+            ['tags', 'way', 639096850, {'level': '-0.63;0', 'incline': 'up'}],
+            ['tags', 'way', 639096845, {'level': '-0.63;0', 'incline': 'up'}],
+            # west switchback ramp: split way 639096847 (remove ground-level stub from 5001676578 into the sunken
+            # turn landing 6022536673, re-linking 5001676578 flat 6.3 m north at level 0 to platform 1 entry
+            # 6022536674); outer ramp 6022536670 -> 6022536673 (31.4 m: 0 to -0.63, 9.2 %); split way 639096849 into
+            # flat turn landing 6022536673 -> 6022536672 (-0.63) and inner ramp 6022536672 -> 6022536671 (17.2 m:
+            # -0.63 to -1, 9.9 %)
+            ['drop', 639096847],
+            ['way', [6022536670, 6022536673],
+             {'highway': 'footway', 'level': '-0.63;0', 'incline': 'down', 'surface': 'asphalt', 'lit': 'yes'}],
+            ['way', [5001676578, 6022536674],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'lit': 'yes'}],
+            ['drop', 639096849],
+            ['way', [6022536673, 6022536672],
+             {'highway': 'footway', 'level': '-0.63', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [6022536672, 6048797796, 6022536671],
+             {'highway': 'footway', 'level': '-1;-0.63', 'incline': 'down', 'surface': 'concrete', 'lit': 'yes'}],
+            # east switchback ramp (way 639096844): split into flat top (6022536662 -> 7125152822, level 0), outer
+            # ramp (7125152822 -> 6022536664, 32.1 m: 0 to -0.63, 9.0 %), flat north turn landing (6022536664 ->
+            # 6022536665, -0.63) and inner ramp (6022536665 -> 6048797798 -> 6022536666, 17.9 m: -0.63 to -1, 9.5 %)
+            ['drop', 639096844],
+            ['way', [6022536662, 7125152822],
+             {'highway': 'footway', 'level': '0', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [7125152822, 6022536664],
+             {'highway': 'footway', 'level': '-0.63;0', 'incline': 'down', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [6022536664, 6022536665],
+             {'highway': 'footway', 'level': '-0.63', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [6022536665, 6048797798, 6022536666],
+             {'highway': 'footway', 'level': '-1;-0.63', 'incline': 'down', 'surface': 'concrete', 'lit': 'yes'}],
+            # connect bus island platform (way 502363045, isolated by access=no bus-only service lanes in OSM) via a
+            # 5.7 m crossing from node 6443218851 to its north tip (12707918667) and the 7.1 m northern leg of
+            # foot=yes bus entry way 502370152 from 6443218851 to Oberwilerstrasse crossing node 1315208607
+            ['way', [12707918667, 6443218851, 1315208607],
+             {'highway': 'footway', 'footway': 'crossing', 'surface': 'asphalt'}],
+            # drop unrelated highway A4 trunk and distant west/east residential stubs
+            ['drop', 297070976],
+            ['drop', 1524233008],
+            ['drop', 13872122],
+            ['drop', 13872129],
+            ['drop', 13872098],
+            ['drop', 40005922],
+            ['drop', 40005839],
+            ['drop', 40005871],
+            ['drop', 47296281],
+        ],
+        'entrances': [
+            ['Bus station (Henggart, Bahnhof)', 24.3, -152.7, 0],
+            ['Oberwilerstrasse (west)', 0.1, -140.6, 0],
+            ['Oberwilerstrasse (east)', 50.7, -132.8, 0],
+            ['Alte Andelfingerstrasse (north)', -26.8, 134.6, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -226,6 +226,8 @@ of `stations3d/index.js`).
 | Rafz (`rafz`) | 8503404 trains, 8573709 buses (Rafz, Bahnhof) | the underpass under track 3 (−1), 3.8 m below island platform 3/4 (424.1 m, flat) where OSM's 20 steps from the station building forecourt (way 916940754, 423.6 m → 420.2 m) and swisstopo terrain along the north ramp's straight leg (422.7 → 420.8 m over 16.2 m = 11.7 %, projecting to 420.5 m at the portal under the bus-station canopy) agree within 0.3 m (taken at 420.3 m), with the north ramp (29 m, 9.7 % real / 13.1 % drawn with the street snapped to level 0) and a covered ramp inside the island (31.4 m, 12.1 %); island platform 3/4, the station building, Bahnhofstrasse and the two north-east-facing bus bays of Rafz, Bahnhof (0; forecourt service roads ways 443909109 and 687379310 made walkable and a 6.9 m crossing added across the bus-lane entry onto the bus walkway); OSM maps no lift: step-free everywhere by the two ramps | December 2026 |
 | Zollikon (`zollikon`) | 8503100 trains, 8576184 buses (Zollikon, Bahnhof) | the south Annastrasse foot underpass (−1), 4.1 m below island platform 2/3 (415.8 m, flat) where swisstopo terrain reads both open mouths (411.9 m east, 411.5 m west), with a 33 m ramp up onto the island (12.4 %), a 52 m ramp up to the station forecourt (6.7 %) and the steep 47 m path down from Bahnhofstrasse south (17.4 %, not step-free); the middle underpass (−0.83, 3.4 m down, 412.4 m), stairs only, measured by all four counted flights (two 20-step flights from the island → 412.4 m; two 16-step flights from the forecourt at 415.2 m → 412.5 m, way 70521999's backwards `incline=up` flipped) and open east stairwell terrain (412.7–412.8 m), all agreeing within 0.3–0.4 m; island platform 2/3 and the three Bahnhofstrasse bus bays (0), the sett-paved station forecourt (ways 946785306, 70659711, 803279758 and 803279759 made walkable at −0.15 = 415.2 m, reached from Bahnhofstrasse by 9, 12 and 30 steps or step-free by the north ramp at 5 %), and Bahnhofstrasse south (+1, +4.1 m, 419.9 m); Bahnsteig's 60 hillside steps and the far-north uncounted underpass left out; OSM maps no lift: step-free everywhere via the north forecourt ramp, Annastrasse underpass and the 33 m island ramp | December 2026 |
 | Hüntwangen-Wil (`huentwangen-wil`) | 8503403 trains, 8576290 buses (Hüntwangen-Wil, Bahnhof, A–C) | the south underpass (−1), 4.2 m below island platform 3/4 (393.8 m at the ramp top) where three independent open swisstopo terrain readings agree within 0.1–0.2 m (flat 389.6 m floor at the open east mouth; open 33.4 m island ramp falling linearly at 9.9 % from 393.8 to 390.9 m at d = 29.2 m and continuing 11.7 m under cover to 389.6 m, 9.3 % overall; open upper half of the 41.8 m west ramp clear of canopy way 548105126 falling at 8.3 % from 393.2 to 391.9 m, projecting to 389.7 m; OSM counts no steps here), with an open 21.3 m east ramp (11.2 %) up to Signalstrasse and the bus station (bays A–C and east Signalstrasse edge, all at 391.8–392.2 m = level −0.43), a 41.8 m west ramp (9.1 %) and 17.7 m west stairs up to Bahnhofstrasse (392.8–393.2 m, snapped to −0.09); island platform 3/4 (0; climbs ~1.5 m northwards, drawn flat); unrelated 80 km/h Eglisauerstrasse underpass north of the station left out; OSM maps no lift: step-free everywhere by the three ramps | December 2026 |
+| Küsnacht Goldbach (`kuesnacht-goldbach`) | 8503141 trains | the middle pedestrian underpass (−1), 4.0 m below side platforms 1 and 2 (417.5 m at the underpass) where swisstopo terrain reads both open mouths directly in open troughs clear of any canopy (413.7 m east, 413.4 m west; OSM counts no steps on its two platform staircases), with an open 41 m east ramp (9.7 %) up to Zürichstrasse and platform 1 and a 38 m west path gently down to Kusenstrasse (411.9–412.5 m = level −1.20); Goldbacherstrasse under the north railway bridges (−1, 412.7–413.7 m in terrain) with a 66 m east ramp up to platform 1 (6.9 % real / 6.0 % drawn) and 50 steps up to platform 2 (way 639307497: 5.9 m in terrain vs 8.5 m at 17 cm/step, 2.6 m disagreement; terrain taken; parallel 0.36 m-wide 18.8 % bicycle/stroller channel way 639307499 dropped); Boglerenstrasse under the south railway bridges (−1.20, 412.6–412.7 m in terrain) with ramps up to platform 2 (48 m, 9.3 % real / 10.0 % drawn) and platform 1 (31 m, 12.5 % real / 15.4 % drawn), plus Schiffliweg west ramp up to platform 2 (39 m, 11.9 % real / 12.4 % drawn) and east access onto platform 1 (service stub way 50655990 made walkable); platforms 1 and 2 (0; climb ~2 m northwards, drawn flat); dead-end walkway into Goldbach Center (way 1327215785) and steep hillside/lakeside streets left out; OSM maps no lift: step-free to both platforms via the ramps | December 2026 |
+| Henggart (`henggart`) | 8506046 trains, 8573701 buses (Henggart, Bahnhof) | the south pedestrian underpass (−1), 4.6 m below side platforms 1 and 2 (434.2 m at the south end) where OSM's step counts on all six flights and swisstopo terrain along the open east switchback ramp agree to 0.1–0.2 m (south flights 19 + 8 = 27 steps = 4.6 m → 429.6 m, fixing OSM's swapped 8/19 step counts on east ways 620327154 and 639096846 confirmed by AV stair lengths 6.6 m vs 2.7 m; north 17-step flights = 2.9 m → mid-landings at 431.3 m = level −0.63, matching open terrain 431.3–431.6 m along the east outer ramp and a 431.4–431.5 m peek in the west turn; east inner ramp passes through a 430.5 m terrain peek halfway down to 429.6 m); cross-tunnel way 620327156 re-anchored 4.6 m north to the true bottom nodes (6022536671 and 6022536666) matching AV `Tunnel_Unterfuehrung_Galerie` so both switchback ramps (west 31 m at 9.2 % + 17 m at 9.9 %; east 32 m at 9.0 % + 18 m at 9.5 %) enter step-free; ground-level west path way 511291719 (434.0 m) detached from the sunken west ramp turn and linked 6.3 m flat to platform 1 entry 6022536674; side platforms 1 and 2 (0; fall ~0.8 m northwards, drawn flat), level crossings at Oberwilerstrasse south and Alte Andelfingerstrasse north, and bus station Henggart, Bahnhof (island platform way 502363045 linked 5.7 m across the `foot=yes` bus-loop entry to Oberwilerstrasse crossing, plus westbound Oberwilerstrasse stop 1 m off the sidewalk); OSM maps no lift: step-free everywhere via the switchback ramps and level crossings | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.
@@ -351,6 +353,26 @@ at street level beside Stationsstrasse (552.4 m) and bus stop `Kempten, Bahnhof`
 with no underpass or footbridge (nothing to cross; only a 3-step kerb stair way 639113537 beside four flat footpaths
 onto the platform).
 
+Also left out (December 2026), their layouts still in use: **Oberrieden Dorf** (1,600 passengers a day, SBB
+Passagierfrequenz 2025) and **Oberrieden** (1,500). At **Oberrieden Dorf**, the main north underpass (ways 111825741
+and 639321810, the primary access between platform 1 / bus station `8590734` and platform 2) has no measured depth:
+OSM counts no steps on any of its five staircases (ways 111825756, 111825764, 207753286, 639321811 and 1292857531),
+its west stairs lie under roof way 841767825 (swissALTI3D reads flat 460.2 m everywhere), its platform 2 stairs lie
+under the Max Vogt station building (way 93950575 / roof way 1292857534), and its east stairs climb indoors through
+way 1292857531 with no open floor-level mouth; moreover, the station is actively under BehiG reconstruction (May
+2026–2029, with a provisional scaffolding ramp on Haldenstrasse, new lift/stair towers and ramps under construction,
+and `fixme=resurvey` on all four south/east stairs and paths). At **Oberrieden**, the sole cross-track underpass (way
+96837180) has no OSM step counts on either platform staircase (ways 639321895 and 639321896), and both staircases plus
+the west spiral ramp (way 96837179) lie completely under platform roofs (ways 119779868 and 119779865; terrain flat
+424.2–424.7 m); its open east cutting (way 687727762, 22.5 m east of platform 2's stairs) reads 421.7 m at portal
+(17.7, 29.7) while still sloping down at 5.7 % — only 2.3 m below the tracks (424.0 m; 2.9 m below the 424.6 m
+platforms) — so the floor must dip deeper inside the covered east tunnel beneath Bahnhofstrasse (AV's 7.3 m platform 2
+stair polygon implies ~4 m depth, ~420.4 m), and guessing 421.7 m vs ~420.4 m would flip the ~28 m west spiral ramp
+between 9 % (step-free) and ~13.7 % (not step-free). **Kollbrunn** (1,700) and **Niederweningen** (1,500) were also
+left out: each is a single side platform at street level directly beside its bus stop (`8573538` and `8572586`) with
+no underpass or footbridge (nothing to cross; Niederweningen's `tunnel=yes` way 893618593 is a flat 9.2 m ground-level
+passage at 444.3–444.4 m through the station building).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -473,6 +495,19 @@ onto the platform).
 - **New underpasses post-dating swissALTI3D read flat ground.** A newly rebuilt underpass installed after the terrain
   flight (Pfungen, 2023–2024 BehiG rebuild) reads as flat pre-rebuild ground across both ramps and mouths; without OSM
   step counts or another measured depth, leave the station out rather than guess.
+- **AV catches mis-anchored cross-tunnels and swapped step counts.** At Henggart, OSM anchored the cross-tunnel (way
+  620327156) 4.6 m south at the mid-landing nodes between the 19-step and 8-step south flights (blocking step-free ramp
+  entry) and swapped `step_count=8` and `19` on east ways 620327154 and 639096846; AV Kanton Zürich's
+  `Tunnel_Unterfuehrung_Galerie` and `wichtige_Treppe` polygons pinpoint the true tunnel bottom and stair lengths.
+- **Narrow concrete runnels alongside steps.** At Küsnacht Goldbach, way 639307499 is a 0.36 m-wide concrete
+  bicycle/stroller channel at 18.8 % real grade alongside 50-step stairs way 639307497; drop it rather than tagging
+  `wheelchair=no`, because `edge()` filters out falsy attribute values and would otherwise keep it step-free.
+- **An open portal far from the tracks still leaves the track crossing unmeasured.** At Oberrieden, terrain reads
+  421.7 m at the open east mouth 22.5 m east of platform 2's stairs — only 2.3 m below the rails while still descending
+  at 5.7 % — so the covered floor depth under the tracks and west spiral ramp remains unmeasured; leave the station out.
+- **Stations mid-rebuild under BehiG.** Where major BehiG construction is actively replacing accesses and provisional
+  ramps are in place while OSM carries `fixme=resurvey` and uncounted covered stairs (Oberrieden Dorf, May 2026–2029),
+  leave the station out until rebuilt and surveyed.
 
 | File | Made by | From |
 | --- | --- | --- |

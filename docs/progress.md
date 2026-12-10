@@ -408,11 +408,35 @@ A working note for picking up again after a limit or a restart. Remove it before
   keyboard (`--fullh`). Chrome unchanged.
 - Split screen (a window 380 px tall): the trip list shows no journey until the sheet is pulled up (the search card
   and the list's own rows fill the room). Left as is: a smaller header there would crowd the menu.
+- Merged batch 13 (`zurich-stations-3d-13`). **Two more canton Zürich stations in 3D**: Küsnacht Goldbach, Henggart; 84 detailed
+  models now (counted from `stations3d/*.solid.js`). Küsnacht Goldbach has no exterior file (no swissBUILDINGS3D
+  structure overlaps its platforms). Four left out: **Kollbrunn** (1,700/day) and **Niederweningen** (1,500/day) are
+  single side platforms at street level beside their bus stops (`8573538` and `8572586`) with no underpass or
+  footbridge (nothing to cross; Niederweningen's `tunnel=yes` way `893618593` is a flat 9.2 m ground-level building
+  passage); **Oberrieden Dorf** (1,600/day) is left out because its main north underpass (ways `111825741` and
+  `639321810`) has zero OSM step counts across all five stairs and lies covered under roof `841767825` and the Max Vogt
+  station building `93950575` with no open floor-level mouth, and the station is mid-rebuild under BehiG (May
+  2026–2029, provisional Haldenstrasse ramp, `fixme=resurvey` on four OSM ways); **Oberrieden** (1,500/day) is left out
+  because its sole cross-track underpass (`way 96837180`) has no OSM step counts on either covered platform staircase
+  (`639321895`/`639321896`) or west spiral ramp (`96837179`), while its open east cutting (`way 687727762`, 22.5 m east
+  of platform 2's stairs) reads 421.7 m while still descending at 5.7 % — only 2.3 m below the rails — leaving the true
+  depth under the tracks unmeasured and flipping the ~28 m west spiral ramp between 9 % and ~13.7 %
+  (`docs/station3d-solid.md`). Worth checking on a phone:
+  - **Küsnacht Goldbach**: north 50-step stairs `way 639307497` (50 steps = 8.5 m at 17 cm/step vs 5.9 m in terrain,
+    2.6 m disagreement; terrain taken), dropped 0.36 m-wide 18.8 % concrete bicycle/stroller channel `way 639307499`,
+    ~2 m northwards platform slope drawn flat (making south-east ramp `way 50656237` 15.4 % drawn vs 12.5 % real),
+    walkable Schiffliweg east service stub `way 50655990`, and step-free routes onto platform 2 via Kusenstrasse and
+    the Schiffliweg/Boglerenstrasse ramps.
+  - **Henggart**: re-anchored cross-tunnel `way 620327156` (shifted 4.6 m north to true bottom nodes `6022536671` and
+    `6022536666` matching AV `Tunnel_Unterfuehrung_Galerie`), fixed OSM swapped `step_count=8`/`19` on east south stairs
+    `ways 620327154` and `639096846`, detached ground-level Alte Andelfingerstrasse path `way 511291719` from the
+    sunken west ramp turn and linked it 6.3 m flat to platform 1 entry `6022536674`, and 5.7 m crossing connecting bus
+    island platform `way 502363045` to Oberwilerstrasse across the `foot=yes` bus-loop entry.
 
 ## Under way
 
-- Batch 13: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
-  tried and left out: Kollbrunn, Küsnacht Goldbach, Oberrieden Dorf, Niederweningen, Henggart, Oberrieden.
+- Batch 14: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
+  tried and left out: Niederglatt ZH, Turbenthal, Otelfingen, Seuzach, Knonau, Kloten Balsberg.
 
 ## Next
 
