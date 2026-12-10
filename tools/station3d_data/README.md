@@ -650,3 +650,12 @@ centres on tracks 5 and 6, 3 clocks and 1 ticket machine, and `platform_edges.ge
 island platform 5/6, relation 9349350: the kerbs lie 0.05 and 0.03 m from it, median, at most 0.2 and 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py niederglatt`: the underground structures, the underpasses and the
 platform and west canopies.
+
+## Otelfingen (`otelfingen/`)
+
+Made by `tools/station3d_sbb_layers.py otelfingen` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres
+on tracks 1 and 2, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platforms 1 and 2, ways 114392893 and 114392894: the kerbs lie 0.09 and 0.07 m from them, median, at most 0.1 and
+0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py otelfingen`: the underground structures, the underpass and the platform
+canopies.

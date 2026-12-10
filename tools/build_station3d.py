@@ -6399,6 +6399,126 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'otelfingen': {
+        'name': 'Otelfingen',
+        'origin': (8.38854, 47.45508),
+        'bbox': (47.4515, 8.3830, 47.4590, 8.3945),
+        'extent': (-125, -62, 128, 78),
+        # The station in the Furttal (S6): two side platforms 1 (north, way 114392893) and 2 (south, way 114392894),
+        # ~220 m long, bus stop Otelfingen, Bahnhof (8576235) directly on the north side of platform 1 under its
+        # canopy, and one pedestrian and cycle underpass (way 91650284, tunnel=yes, layer=-1) linking Bahnhofstrasse
+        # north to Neue Riedstrasse south with stairs and long step-free ramps up to both platforms. OSM maps no lift.
+        'uics': ['8503528', '8576235'],
+        # Level 0 is the surface of side platforms 1 and 2, 427.7 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a flat 427.4-427.8 m along both platforms (tracks
+        # 427.0 m, BehiG P 55) and 427.2-427.4 m along the bus bay and Riedstrasse behind platform 1. Neue Riedstrasse
+        # south of platform 2 sits dead flat at 426.3 m (level -0.33).
+        #   -1  -4.2  the pedestrian and cycle underpass (423.5 m): measured independently by swisstopo terrain at
+        #             both open mouths AND by all three OSM step counts, all agreeing within 0.05-0.21 m:
+        #             - Open north mouth node 6006620640 (38.2, 25.9): 423.5 m (-4.2 m); open south mouth node
+        #               1064853786 (44.0, 10.1): 423.5 m (-4.2 m).
+        #             - Platform 1 stairs (way 637074928, step_count=26): 26 x 0.17 m = 4.42 m vs 4.30 m terrain
+        #               (427.8 -> 423.5 m, 0.12 m diff).
+        #             - Platform 2 stairs (way 91650291, step_count=25): 25 x 0.17 m = 4.25 m vs 4.20 m terrain
+        #               (423.5 -> 427.7 m, 0.05 m diff).
+        #             - North Bahnhofstrasse stairs (way 91650285, step_count=17): 17 x 0.17 m = 2.89 m vs 3.10 m
+        #               terrain (424.0 m = -0.88 at node 1064853800 up to 427.1 m on Bahnhofstrasse, 0.21 m diff).
+        #             - All three open ramps follow terrain linearly: north ramp way 91650295 (46 m at 7.4 %), south
+        #               ramp way 91650290 (16.7 m at 8.4 % to node 1064853763 at 424.9 m = -0.67, then 20.7 m at
+        #               6.8 % to Neue Riedstrasse at 426.3 m = -0.33), and platform 2 ramp way 91650286 (39 m at
+        #               7.8-8.1 % from 424.9 m past the Neue Riedstrasse link at 426.3 m up to platform 2 at 427.7 m).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # underpass tunnel (way 91650284) at level -1 (423.5 m), platform 1 26-step stairs (way 637074928),
+            # platform 2 25-step stairs (way 91650291), and north 17-step stairs from north ramp (-0.88) to
+            # Bahnhofstrasse (0)
+            ['tags', 'way', 91650284, {'level': '-1'}],
+            ['tags', 'way', 637074928, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 91650291, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 91650285, {'level': '-0.88;0', 'incline': 'up'}],
+            # split north ramp (way 91650295): gentle approach from Bahnhofstrasse (1064853768, 426.5 m -> snapped
+            # -0.20) to 5617313052 (426.9 m = -0.19), 39.1 m ramp down to 17-step foot 1064853800 (424.0 m = -0.88,
+            # 7.4 %), 6.9 m ramp to north mouth 6006620640 (423.5 m = -1, 7.2 %), and 1.1 m portal stub to 1064853798
+            ['drop', 91650295],
+            ['way', [1064853768, 5617313052], {'highway': 'footway', 'surface': 'asphalt'}],
+            ['way', [5617313052, 1064853762, 1064853784, 1064853759, 1064853800],
+             {'highway': 'footway', 'level': '-0.88;-0.19', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [1064853800, 6006620640],
+             {'highway': 'footway', 'level': '-1;-0.88', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [6006620640, 1064853798], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            # split south ramp (way 91650290): 1.7 m portal stub at -1, 16.7 m ramp up to P2 ramp junction 1064853763
+            # (424.9 m = -0.67, 8.4 %), and 20.7 m ramp up to Neue Riedstrasse (426.3 m = -0.33, 6.8 %)
+            ['drop', 91650290],
+            ['way', [1064853765, 1064853786], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', [1064853786, 1064853763],
+             {'highway': 'footway', 'level': '-1;-0.67', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [1064853763, 14049724573, 1064853760],
+             {'highway': 'footway', 'level': '-0.67;-0.33', 'incline': 'up', 'surface': 'asphalt'}],
+            # split platform 2 ramp (way 91650286): flat turn at -0.67, 18.0 m ramp to Neue Riedstrasse link
+            # 1064853789 (-0.33, 7.8 %), 17.2 m ramp to platform 2 entry 1064853770 (0, 8.1 %), and flat top along P2
+            ['drop', 91650286],
+            ['way', [1064853763, 11466857071], {'highway': 'footway', 'level': '-0.67', 'surface': 'asphalt'}],
+            ['way', [11466857071, 1064853785, 11466857072, 1064853789],
+             {'highway': 'footway', 'level': '-0.67;-0.33', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [1064853789, 1064853795, 11466857073, 11466857074, 1064853770],
+             {'highway': 'footway', 'level': '-0.33;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [1064853770, 1064853792], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Neue Riedstrasse south of platform 2 sits dead flat at 426.3 m (level -0.33), with 7-step stairs
+            # (way 637074927) and 6-step stairs + 7.6 m footway (ways 1235297236 and 1235297235) up to platform 2 (0)
+            ['tags', 'way', 91650287, {'level': '-0.33'}],
+            ['tags', 'way', 113742986, {'level': '-0.33'}],
+            ['tags', 'way', 91650288, {'level': '-0.33'}],
+            ['tags', 'way', 637074927, {'level': '-0.33;0', 'incline': 'up'}],
+            ['tags', 'way', 1235297236, {'level': '-0.19;0', 'incline': 'down'}],
+            ['tags', 'way', 1235297235, {'level': '-0.33;-0.19', 'incline': 'down'}],
+            # west 4-step access onto platform 1 from parking footway way 1074459931 (427.1 m = -0.14)
+            ['tags', 'way', 1074459931, {'level': '-0.14'}],
+            ['tags', 'way', 637074926, {'level': '-0.14;0', 'incline': 'up'}],
+            # bus loop service roads (ways 91650293 and 113728757) and Riedstrasse behind platform 1 (way 96332856)
+            # made walkable; direct 8.6 m link across the open bus bay from stop_position 1064853771 (-20.4, 9.8)
+            # onto bus_stop node 7074720029 (-17.6, 1.7) on platform 1's north edge under the shared canopy
+            ['tags', 'way', 91650293, {'highway': 'footway'}],
+            ['drop', 113728757],
+            ['node', 'bus_bay', -15.8, 11.8],
+            ['way', [1064853771, 'bus_bay', 1064853793], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            ['way', [1064853793, 1064853780, 1064853768], {'highway': 'footway', 'surface': 'concrete'}],
+            ['way', [1064853771, 7074720029], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['tags', 'way', 96332856, {'highway': 'unclassified', 'level': '0'}],
+            # drop unrelated distant residential paths, agricultural tracks and bridge outside the station
+            ['drop', 26460420],
+            ['drop', 67026992],
+            ['drop', 67027174],
+            ['drop', 91650289],
+            ['drop', 96332855],
+            ['drop', 160644118],
+            ['drop', 160644121],
+            ['drop', 160644123],
+            ['drop', 160644125],
+            ['drop', 468697825],
+            ['drop', 468697827],
+            ['drop', 468697828],
+            ['drop', 468697834],
+            ['drop', 38617541],
+            ['drop', 38617553],
+        ],
+        # swisstopo terrain (as above), relative to 427.7 m: Bahnhofstrasse gently dipping from 427.1 m at the 17-step
+        # top (28.5, 48.3 -> snaps to 0) to 426.5 m at the north ramp top (-11.0, 29.6 -> snaps to -0.20) and 426.9 m
+        # west (-61.2, 7.2 -> snaps to -0.06)
+        'ground': [[28.5, 48.3, 0]],
+        'spots': [[-11.0, 29.6, -1.2, 'ground'], [0.3, 26.8, -1.2, 'ground'], [-61.2, 7.2, -0.8, 'ground']],
+        'entrances': [
+            ['Bus stop (Otelfingen, Bahnhof)', -15.8, 11.8, 0],
+            ['Bahnhofstrasse (north ramp)', -11.0, 29.6, -0.19],
+            ['Neue Riedstrasse (south)', 30.2, -20.6, -0.33],
+            ['Riedstrasse (east)', 101.6, 55.4, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
