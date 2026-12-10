@@ -1836,7 +1836,7 @@ function cameraFailed(err: unknown) {
   if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') setStatus('The camera is busy', `Close other apps that use it, ${again}`);
   else if (name === 'NotFoundError' || name === 'OverconstrainedError') setStatus('No camera found', ar ? 'Tap the screen to try again.' : 'Take a photo with the camera button.');
   else if (name === 'NoApiError' || !window.isSecureContext) setStatus('No camera', 'This browser does not give this page the camera (it needs https).');
-  else setStatus('Camera access is off', `Allow the camera for this site in your browser settings, ${again}`);
+  else setStatus('Camera access is off', (window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.() ? `Allow the camera for this app in Android’s settings, ${again}` : `Allow the camera for this site in your browser settings, ${again}`);
 }
 function watchCamera(mine: number) {
   if (camWatch) clearInterval(camWatch);

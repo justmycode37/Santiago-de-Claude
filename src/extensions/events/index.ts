@@ -327,7 +327,7 @@ export function mountEventPage(ctx: ExtensionContext): void {
       if (request !== eventLocationRequest) return;
       eventJourneyButton.disabled = false;
       eventJourneyStatus.textContent = error.code === 1
-        ? 'Allow location access in your browser, then tap Show journey again.'
+        ? ((window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.() ? 'Allow the app to use your location in Android’s settings, then tap Show journey again.' : 'Allow location access in your browser, then tap Show journey again.')
         : 'Your location could not be found. Tap Show journey to try again.';
     }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
   });

@@ -194,7 +194,7 @@ searchHistoryClear.addEventListener('click', () => {
 });
 
 pricingClearPaused.addEventListener('click', () => {
-  if (!window.confirm('Clear all confirmed trips saved in this browser?')) return;
+  if (!window.confirm('Clear all confirmed trips saved on this device?')) return;
   const cleared = PRICING_HISTORY.clear();
   const status = document.getElementById('fareClearStatus')!;
   status.hidden = false;

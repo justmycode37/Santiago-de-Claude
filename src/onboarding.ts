@@ -704,6 +704,10 @@ function open() {
     // Say on the last page that the location prompt comes next, if it does
     const note = $('#obGeoNote');
     note.hidden = true;
+    // (in the Android app it is Android that asks, for the app)
+    if ((window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.()) {
+      note.textContent = 'Next, Android asks to let the app use your location, to show where you are and start journeys there.';
+    }
     const geo = window.EARLY_GEO;
     if (geo && !geo.started && window.isSecureContext && navigator.geolocation) {
       if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'geolocation' }).then((s) => { note.hidden = s.state !== 'prompt'; }, () => { note.hidden = false; });
