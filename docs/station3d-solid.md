@@ -226,6 +226,37 @@ the stairs at its north end climb 39 and 40 steps (about 6.7 m). swisstopo's ter
 the height of the bridge's south end and its footways. Island 5/6 has no outline in OSM and no SBB kerb line; the
 survey has it (2,741 m², ATLAS's edges 5 and 6 lie 0.7 and 1.5 m from its edge), so it could be added by hand.
 
+Also left out (December 2026), its layout still in use: **Glattbrugg** (7,400 passengers a day, SBB
+Passagierfrequenz 2025). The island platform 2/3 is reached through two underpasses, and OSM counts no steps on any of
+their stairs. Only the south one is measured: swisstopo terrain falls evenly along the open ramp from the west side
+into it, from 431.4 m at its top to 428.2 m where it goes under cover (3.4 m below the platform, 431.6 m). The north
+underpass is covered at both ends, so nothing measures it; a model would have to assume it lies as deep. The nine
+lifts OSM has here belong to a building 130 m north-west (access=customers), not to the station. Step counts on the
+north underpass's stairs would settle it.
+
+Also left out (December 2026), its layout still in use: **Regensdorf-Watt** (7,300 passengers a day, SBB
+Passagierfrequenz 2025). The island platform 3/4 is reached from the underpass at its south-east end only by a path
+drawn 25 m long inside the tunnel (way 354067293: no step count, no incline, no level) up to the platform, about 0.8 m
+above the track bed (441.9 m, swisstopo terrain). How deep the underpass is cannot be told: OSM gives it layer=-2 and
+nothing else, swisstopo's terrain model does not see under the tracks, and what it reads at the open ends disagrees
+by up to 2 m: 435.8-436.7 m where the underpass comes out among the bus bays in the cutting of Ostring (its road tunnel
+under the railway), 437.6 m in the well of the south stairs, while the 10 and 18 steps counted from the landings of the
+two side ramps up to the streets (441.3 m) put those landings at 439.6 and 438.2 m, 8-17 m along the ramps from the
+underpass. Depending on the depth, the path up to the island would be a 16-24 % slope or stairs nobody mapped, so the
+model could not say whether the platform has a step-free way. The west foot and cycle tunnel (way 37567169, layer=-1)
+has stairs up to the island (way 114306808) without a step count either. Step counts on the way from the underpass up
+to the platform, or its level, would settle it.
+
+Also left out (December 2026), its layout still in use: **Küsnacht ZH** (5,800 passengers a day, SBB Passagierfrequenz
+2025). Its island platform 3/4 is reached only through the underpass at its south end (a ramp and stairs down from the
+platform, stairs and a lift at each end, a lift up to the platform), and nothing gives that underpass's depth: OSM
+counts no steps on any of its four stairs, gives no level (the paths are `layer=-1` only), and the underpass is closed,
+so swisstopo's terrain model does not reach its floor. The terrain reads 415.0-415.3 m on the platform and the
+streets beside it; in the open stairwell at the east end it reads at most 412.7 m (2.4 m down), only the upper part of
+the flight. The Oberwachtstrasse road tunnel that passes under the station (portals at 413.3 and 410.2-411.6 m) is a
+separate structure and does not fix it either. A depth from the stairs' lengths in plan (7.8-14.2 m) would be a guess
+of ±1 m, enough to make the ramp from the platform (32.6 m) step-free or not.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -250,6 +281,21 @@ survey has it (2,741 m², ATLAS's edges 5 and 6 lie 0.7 and 1.5 m from its edge)
   needs `highway=footway` in osm_edits (Rüti).
 - **Spirals drawn short.** OSM draws spiral ramps as one turn (Bülach: 13 and 16 m for 4.6 m), so the model takes
   them as too steep; their true length is not mapped, and they stay not step-free.
+- **Ground snaps to whole levels.** Ground within 0.15 of a level is put on it, and between the builder steepens the
+  slope (`snap`): with an underpass 4.6 m down, a street 0.7 m below the platforms is drawn level with them. A level
+  given to an exit or an entrance must be the snapped one, not the terrain's.
+- **Lifts serve whole levels.** A lift node tagged `-0.16;1` is cut to `0;1` in the model's connectors and the route
+  test fails. Where a lift's door is below the platforms (Horgen's footbridge lift, 1.2 m lower), keep the level whole
+  and pin the path at its door with `ground`, so the street slopes away from it.
+- **The open end of an underpass measures it.** Where OSM counts no steps, terrain at an underpass's open mouth or a
+  cutting reads its floor (Oberglatt, Pfäffikon ZH, Dietlikon's north underpass). A closed underpass has no such
+  reading (Küsnacht, Glattbrugg's north underpass): leave the station out.
+- **Step counts that disagree with terrain.** Oberglatt's 33 steps would make its underpass 5.6 m deep where terrain
+  reads 4.4 m at both open ends; Dübendorf's 50 steps against 7.3 m. The measured floor wins, and the comment says so.
+- **Ramps drawn in two parts** (in the open, then under cover) take the whole rise in the covered part unless they
+  are joined into one way or given a level at the joint (Oberglatt, Affoltern am Albis, Bassersdorf).
+- **Platforms drawn as lines** (Pfäffikon ZH) need a path along each, or the builder ties a platform to the nearest
+  path, across the tracks.
 
 | File | Made by | From |
 | --- | --- | --- |

@@ -158,4 +158,6 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 1. Fix what the two reviews find, then a fresh APK.
 2. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
-3. More 3D stations: Horgen, Dübendorf, Meilen, Dietlikon (canton Zürich, next by passengers).
+3. More 3D stations (canton Zürich, next by passengers): Stäfa, Bubikon, Kloten, Richterswil, Männedorf. Horgen,
+   Dübendorf, Meilen, Dietlikon, Oberglatt ZH, Affoltern am Albis, Bassersdorf and Pfäffikon ZH are on branch
+   zurich-stations-3d-5; Glattbrugg, Regensdorf-Watt and Küsnacht ZH are left out (docs/station3d-solid.md).
