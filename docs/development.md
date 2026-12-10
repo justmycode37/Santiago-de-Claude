@@ -152,14 +152,15 @@ The page is made for a phone first (Chrome and the Android WebView, 360–412 px
   has the focus): some six rows above the keyboard rather than three.
 - **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`src/app/sheet.ts`,
   `src/app/place-sheet.ts`).
-- **Held sideways** (at least 700 px wide, under 520 px high: a phone in landscape), the journey sheet stands beside
-  the map under the search card, and its middle detent showed no journey. There, raised (`full`), it takes the whole
-  column from the card's top and the card steps aside (`overSearch()`, `sheetOverSearch()`: `body.sheet-over-search`,
+- **A short screen** (under 520 px high: a phone held sideways, where the journey sheet stands beside the map under
+  the search card; or the app in half of a split screen, where it is below it), the sheet's middle detent showed no
+  journey. There, raised (`full`), it takes the whole column from the card's top and the card steps aside (`overSearch()`, `sheetOverSearch()`: `body.sheet-over-search`,
   and the card's children `inert`, so focus and TalkBack leave it at once); the list of journeys opens raised, also
   back from a journey. The low and middle detents stay below the card. Not under way (the progress pill stays), not
   while you type in the card, and back from under way the sheet comes down to the middle. Planned again in place, it
-  comes down while it plans; a journey closed clears it. Turning the phone places it again. Checked in Chrome at
-  914 × 411, 780 × 320 and 411 × 838.
+  comes down while it plans; a journey closed clears it. Turning the phone places it again. Under 700 px wide (split
+  screen) the sheet is as wide as the window, so the map's buttons (menu, north, locate), which would stand over its
+  header, step aside with the card. Checked in Chrome at 914 × 411, 780 × 320, 411 × 380 and 411 × 838.
 
 ### Screen readers
 

@@ -518,7 +518,7 @@ export function showOptions() {
   sheet.focus = null;
   if (!journey.overview) { journey.overview = true; refreshRouteHighlight(); }
   renderSheet();
-  if (sheetDetent === 'low') setDetent(overSearch() ? 'full' : 'mid', true); // (held sideways the middle shows no journey)
+  if (sheetDetent === 'low') setDetent(overSearch() ? 'full' : 'mid', true); // (on a short screen the middle shows no journey)
   else fitJourney();
 }
 function setJourneyTab(tab: JourneyTab) {

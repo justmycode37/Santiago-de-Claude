@@ -407,8 +407,9 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **Search with the keyboard up (the Android app)**: the keyboard resizes the app's page, so the list's cap of half
   the screen became half of what the keyboard leaves (about 3 rows, empty map below). Now about 6 rows, down to the
   keyboard (`--fullh`). Chrome unchanged.
-- Split screen (a window 380 px tall): the trip list shows no journey until the sheet is pulled up (the search card
-  and the list's own rows fill the room). Left as is: a smaller header there would crowd the menu.
+- Split screen (a window 380 px tall): the trip list showed no journey until the sheet was pulled up (the search card
+  and the list's own rows filled the room). Now the list opens raised over the search card, as held sideways, and the
+  map's buttons step aside with the card: three journeys at 411 × 380.
 - **Where a trip starts without a position**: before the first fix of a visit (the app opened by a shortcut or a
   shared place) it waits for it, 5 s at most ("Finding where you are…"). With location off, the map's centre was the
   app's default view, Bern, so a place shared in Zürich got a trip from Bern; now the sheet asks "Where are you

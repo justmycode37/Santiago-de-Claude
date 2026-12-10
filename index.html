@@ -351,9 +351,14 @@
     .search-wrap > * { pointer-events: auto; }
     body.following .search-wrap { display: none; } /* under way: the progress pill takes its place */
     body.vehicle-following .search-wrap { display: none; } /* following a vehicle: its card takes the place (vehicle-follow.ts) */
-    /* A short screen held sideways: the raised journey sheet takes the card's place in the column (sheet.ts, overSearch) */
+    /* A short screen: the raised journey sheet takes the card's place (sheet.ts, overSearch) */
     body.journey-mode.sheet-over-search .search-wrap { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
     body.journey-mode.sheet-over-search .search-wrap > * { pointer-events: none; }
+    /* (in half of a split screen it is as wide as the screen, with no map beside it: the map's buttons, over its
+       header, step aside too) */
+    @media (max-width: 699px) {
+      body.journey-mode.sheet-over-search :is(.menu, .north-btn, .locate-btn) { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
+    }
 
     .results {
       display: none;
