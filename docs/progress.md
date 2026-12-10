@@ -509,8 +509,11 @@ A working note for picking up again after a limit or a restart. Remove it before
 ## Under way
 
 - Batch 16, on `zurich-stations-3d-16` (from df425d1e, with batch 14): Glattfelden, Winterthur Hegi, Hettlingen,
-  Samstagern, Feldbach, Au ZH (Zürich Seebach, next by passengers, has been in 3D since batch 3). After it by
-  passengers: Sennhof-Kyburg, Wiesendangen, Niederweningen Dorf, Rikon, Dachsen, Burghalden.
+  Samstagern, Feldbach, Au ZH (Zürich Seebach, next by passengers, has been in 3D since batch 3).
+- Batch 17, on `zurich-stations-3d-17` (from 36f4ba57, with batches 14 and 15): Sennhof-Kyburg, Wiesendangen,
+  Niederweningen Dorf, Rikon, Dachsen, Burghalden. Batches made side by side are merged with the helpers in the
+  session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`: the other
+  side's inserted lines), then the counts recomputed from the files.
 - A visual UX audit of the phone flows (Gemini, report only).
 
 ## Next
