@@ -1,7 +1,7 @@
 // ↖ beside a suggestion (src/app/search-fill.ts): what it puts in the search box. Offline; exit code 1 on any failure.
 //
 //   node tools/test_search_fill.mts
-import { fillText } from '../src/app/search-fill.ts';
+import { fillText, placeOf, withPlace } from '../src/app/search-fill.ts';
 
 let passed = 0, failed = 0;
 const check = (got: string, want: string, what: string) => {
@@ -47,6 +47,23 @@ check(fillText('Bern Bahnhof', 'station', 'bern b'), 'Bern Bahnhof ', 'a stop');
 check(fillText('Migros Marktgasse 3', 'shop', 'migros'), 'Migros Marktgasse 3 ', 'a place whose name ends in a number keeps it');
 check(fillText('Tram 9', 'other', 't'), 'Tram 9 ', 'another name with a number');
 check(fillText('', 'address', 'kram'), 'kram', 'no name: the box as it was');
+
+console.log('the town of the address ↖ filled from: its grey line, a postcode and a town');
+check(String(placeOf('address', '8001 Zürich')), '8001 Zürich', 'an address\'s line');
+check(String(placeOf('address', ' 3011  Bern ')), '3011 Bern', 'spaces');
+check(String(placeOf('station', '8001 Zürich')), 'null', 'not an address');
+check(String(placeOf('address', 'Museum · Zürich')), 'null', 'no postcode');
+check(String(placeOf('address', undefined)), 'null', 'no line');
+
+console.log('a house number after the filled street is looked for in that town; anything else as typed');
+check(withPlace('Bahnhofstrasse 10', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrasse 10 8001 Zürich', 'a number');
+check(withPlace('bahnhofstrasse 10a', 'Bahnhofstrasse ', '8001 Zürich'), 'bahnhofstrasse 10a 8001 Zürich', 'a letter, the case as typed');
+check(withPlace('Bahnhofstrasse 10 b', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrasse 10 b 8001 Zürich', 'a letter after a space');
+check(withPlace('Bahnhofstrasse ', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrasse ', 'nothing typed yet');
+check(withPlace('Bahnhofstrasse 10 Bern', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrasse 10 Bern', 'a town of your own');
+check(withPlace('Bahnhofplatz 1', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofplatz 1', 'another street');
+check(withPlace('Bahnhofstrasse10', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrasse10 8001 Zürich', 'the space taken out');
+check(withPlace('Bahnhofstrassen 1', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrassen 1', 'the street typed on');
 
 console.log(failed ? `\n${failed} of ${passed + failed} failed` : `\nAll ${passed} passed`);
 if (failed) process.exit(1);

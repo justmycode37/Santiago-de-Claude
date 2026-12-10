@@ -25,7 +25,7 @@ import { renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
 import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
-import { fillText } from './search-fill.ts';
+import { fillText, placeOf } from './search-fill.ts';
 import { announce } from '../announce.ts';
 import { openBoardById, openNearestBoard } from './platforms.ts';
 
@@ -322,7 +322,10 @@ function fill(input: HTMLInputElement, text: string) {
   input.scrollLeft = input.scrollWidth; // the end of a long name in view, where you type on
   input.dispatchEvent(new Event('input', { bubbles: true })); // searched as if typed (trip-ends.ts)
 }
-export function fillButton(title: string, kind: string): HTMLButtonElement {
+/** The street ↖ last put in a field, and the town of the address it came from (search-fill.ts withPlace(): its
+ *  house number is looked for there). */
+export const filled: { field: TripField | null; street: string; place: string } = { field: null, street: '', place: '' };
+export function fillButton(title: string, kind: string, subtitle?: string): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'row-fill';
@@ -333,6 +336,8 @@ export function fillButton(title: string, kind: string): HTMLButtonElement {
   onTap(b, () => {
     const input = inputs[searchState.field];
     const text = fillText(title, kind, input.value);
+    const place = placeOf(kind, subtitle);
+    Object.assign(filled, place ? { field: searchState.field, street: text, place } : { field: null, street: '', place: '' });
     const word = composed.get(input);
     if (word) refill.set(input, { text, word, until: performance.now() + REFILL_MS });
     else refill.delete(input);
@@ -510,7 +515,7 @@ function draw(emptyText: string) {
     }
     const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
-    if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind)); }
+    if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind, r.subtitle)); }
     if (r.kind === 'station' && r.origin !== 'pin' && !settingRole()) withBoard(li, r);
     onTap(li, () => pick(r));
     list.appendChild(li);

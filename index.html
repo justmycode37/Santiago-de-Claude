@@ -358,6 +358,8 @@
        header, step aside too) */
     @media (max-width: 699px) {
       body.journey-mode.sheet-over-search :is(.menu, .north-btn, .locate-btn) { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
+      /* a place's card raised to the top: its × and handle are where these two stood (they took the taps) */
+      body:has(#placeSheet.open[data-detent="full"]) :is(.north-btn, .locate-btn) { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
     }
 
     .results {
@@ -1448,6 +1450,9 @@
     .pf-cx { flex: none; font-size: 13px; font-weight: 600; color: var(--alert); }
     /* more rows than fit: the list scrolls inside the card, which stays on the screen */
     .pf-list { max-height: min(56vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
+    /* (a phone held sideways: the card's head, three rows and its buttons fit from the start; platforms.ts fits it
+       again once the map has come to rest) */
+    @media (max-height: 480px) { .pf-list { max-height: max(80px, calc(100dvh - 264px)); } }
     .pf-list li.pf-later { padding: 0; }
     .pf-later-btn { flex: 1; min-height: 44px; border: 0; background: none; color: var(--accent-ink, var(--bar-text)); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
     .pf-later-btn:active { opacity: .6; }

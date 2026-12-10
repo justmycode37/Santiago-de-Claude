@@ -26,3 +26,20 @@ export function fillText(title: string, kind: string, typed: string): string {
   }
   return `${name} `;
 }
+
+/** Where an address lies, from its row's grey line ("8001 Zürich": a postcode and a town), for withPlace(); null for
+ *  any other line or kind. */
+export function placeOf(kind: string, subtitle: string | undefined): string | null {
+  const t = (subtitle || '').replace(/\s+/g, ' ').trim();
+  return kind === 'address' && /^\d{4} \S/.test(t) ? t : null;
+}
+
+/** What is searched for `text` after ↖ put `street` in the box from an address in `place`: while only a house number
+ *  follows the street, the number in that town ("Bahnhofstrasse 10" → "Bahnhofstrasse 10 8001 Zürich"; away from
+ *  it, another town's street of that name came first, and a tap saved the wrong Home). Anything else typed, or the
+ *  street changed: the text as it is. */
+export function withPlace(text: string, street: string, place: string): string {
+  const t = text.replace(/\s+/g, ' ').trim(), st = street.replace(/\s+/g, ' ').trim();
+  if (!st || t.length <= st.length || t.slice(0, st.length).toLocaleLowerCase() !== st.toLocaleLowerCase()) return text;
+  return /^ ?\d+ ?[a-z]?$/iu.test(t.slice(st.length)) ? `${t} ${place}` : text;
+}
