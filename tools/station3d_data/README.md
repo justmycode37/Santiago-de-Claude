@@ -221,3 +221,11 @@ Made by `tools/station3d_sbb_layers.py uster` (2026-12-10), as for Zürich HB: 2
 tracks 1-3, 15 clocks and 4 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
 0.07-0.27 m from them, median). `av_objects.geojson` by `tools/station3d_av.py uster`: the underground buildings, the
 underpasses and the platform canopies.
+
+## Dietikon (`dietikon/`)
+
+Made by `tools/station3d_sbb_layers.py dietikon` (2026-12-10), as for Zürich HB: 20 sector signs and 18 sector centres
+on tracks 1 and 3-6 (none on the Aargau Verkehr's 11 and 12), 12 clocks and 6 ticket machines, and
+`platform_edges.geojson` (a check of OSM's outlines: the kerbs lie 0.05-0.24 m from them, median).
+`av_objects.geojson` by `tools/station3d_av.py dietikon`: the underground buildings, the underpasses, the platform
+canopies and their pillars.

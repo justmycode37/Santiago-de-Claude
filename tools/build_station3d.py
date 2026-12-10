@@ -1954,6 +1954,62 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'dietikon': {
+        'name': 'Dietikon',
+        'origin': (8.40499, 47.40578),
+        'bbox': (47.4018, 8.3985, 47.4098, 8.4115),
+        'extent': (-120, -200, 180, 130),
+        # The station of the Limmat valley: platform 1/11 on the west side (with the Aargau Verkehr's platform 12 at its
+        # south end), the island platforms 3/4 and 5/6 (OSM draws them 280-330 m long, north-north-west to south-south-
+        # east), the south underpass with stairs and a lift to every platform, the north underpass with ramps from the
+        # island platforms and from Bahnhofplatz, and the Limmattalbahn's tram stops and the buses round the station
+        # (Dietikon, Bahnhof). Left out: Dietikon Zentrum and the other bus stops of the town centre, stops of their own.
+        'uics': ['8503508', '8587020'],
+        # Level 0 is the surface of the platforms and the streets round the station, about 388.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 387.9-389.0 on the
+        # track bed, Bahnhofplatz and the streets east of the tracks (390.1-390.7 south-west of the station).
+        #   -1  -5.5  the south underpass: 32 and 33 steps on its stairs from every platform and from the street (5.4-
+        #             5.6 m at 17 cm a step)
+        # The north underpass is not as deep, though OSM has it on level -1 too: 26 steps on its stairs from
+        # Zentralstrasse (4.4 m). It goes on level -0.8 (4.4 m down; osm_edits), so its ramps from the island
+        # platforms and Bahnhofplatz (31-35 m in OSM) come out at 13-14 % (at the south underpass's depth, 17-18 %).
+        'levels': {
+            -1: (-5.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the north underpass, its ramps and its stairs 4.4 m down (see the levels)
+            ['tags', 'way', 36738055, {'level': '-0.8'}],
+            ['tags', 'way', 105931857, {'level': '0;-0.8'}],
+            ['tags', 'way', 105932442, {'level': '0;-0.8'}],
+            ['tags', 'way', 105932446, {'level': '0;-0.8'}],
+            ['tags', 'way', 36816303, {'level': '0;-0.8'}],
+            ['tags', 'way', 1531526068, {'level': '0;-0.8'}],
+            # The lifts of the south underpass (highway=elevator nodes on its way, no level in OSM) stand inside the
+            # outlines of platforms 12, 1/11, 3/4 and 5/6, beside the stairs up to each; OSM draws no path from them
+            # onto the platform: a short one each (to the middle of the platform, 2 m)
+            ['tags', 'node', 8778539777, {'level': '-1;0'}],
+            ['tags', 'node', 9724554539, {'level': '-1;0'}],
+            ['tags', 'node', 8778539775, {'level': '-1;0'}],
+            ['tags', 'node', 9724554538, {'level': '-1;0'}],
+            ['way', [8778539777, [24.6, -106.3]], {'highway': 'footway', 'level': '0'}],
+            ['way', [9724554539, [35.7, -98.1]], {'highway': 'footway', 'level': '0'}],
+            ['way', [8778539775, [53.5, -91.2]], {'highway': 'footway', 'level': '0'}],
+            ['way', [9724554538, [68.6, -89.7]], {'highway': 'footway', 'level': '0'}],
+            # the lift at the east end of the south underpass, up to the street beside the stairs there
+            ['tags', 'node', 10833994335, {'level': '-1;0'}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (west side)', -30, 10, 0],
+            ['South underpass, west (Limmattalbahn)', 17, -89, 0],
+            ['South underpass, east', 87, -80, 0],
+            ['Zentralstrasse (north underpass)', 23, 84, 0],
+        ],
+        'area_names': [[50, -94, -1, 'South underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
