@@ -10770,6 +10770,105 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'schaffhausen': {
+        'name': 'Schaffhausen',
+        'origin': (8.63210, 47.69789),
+        'bbox': (47.6930, 8.6250, 47.7030, 8.6400),
+        'extent': (-62, -108, 156, 212),
+        # Cut off Old Town pedestrian lanes (Vorstadt / Karstgässchen, one block east below Bahnhofstrasse at ~400 m)
+        # south-east of the Löwengässchen ramp, leaving Löwengässchen's mouth and all bus bays inside.
+        'extent_cut': [(124, -108, 156, 82)],
+        # Schaffhausen (SBB/DB hub): side platform 1 (way 116945340), island platforms 2/3 (rel 13502721) and 4/5
+        # (rel 13502720), side platform 6 (way 172527012; all BehiG P 55, with short P 30/35 ends), bus station
+        # Schaffhausen, Bahnhof (8503495, bays A-H and R along Bahnhofstrasse; ATLAS lists north/south pairs for
+        # E and H), Schaffhausen, Bahnhof Nord (8588887, Mühlentalstrasse) and Schaffhausen, Spitalstrasse (8510623,
+        # west side), linked by the south underpass (with ramps to 2/3, 4/5, 6 and Bahnhofstrasse, plus the west lift
+        # to Spitalstrasse) and the north underpass (Löwengässchen-Passage, with lifts to platforms 1, 2/3, 4/5 and 6,
+        # open ramps to Löwengässchen/Bahnhofstrasse, Bleicheplatz and Bahnhof Nord, and stairs to every platform).
+        'uics': ['8503424', '8503495', '8588887', '8510623'],
+        # Level 0 is platforms 1-6 (~404.2 m above sea level; swisstopo swissALTI3D, 10.12.2026: 404.0-404.4 m across
+        # all four platforms at both underpasses; Bahnhofstrasse south/mid 403.3-403.6 m, Spitalstrasse 403.6-403.8 m,
+        # Bahnhof Nord 403.2-403.4 m; Bahnhofstrasse north falls toward Durach: 402.9 m at Löwengässchen ramp top,
+        # 401.6-401.7 m at north bays G and E).
+        #   -1  -4.3  South underpass (way 291488926) and Löwengässchen-Passage (way 23792129, ~399.9 m):
+        #             - Open Löwengässchen east mouth reads 400.0 m in swissALTI3D (0.3 % east rise along 99.6 m =
+        #               0.30 m -> 399.7 m under the platforms); open east ramp 235987856 rises linearly 400.1 -> 402.9 m
+        #               over 26.8 m (10.4 %); open Bleicheplatz ramp 810248524 rises linearly at 11.25 % from 401.1 m
+        #               (d=8 m) to 404.7 m (projecting to 400.2 m at foot); open north ramps 755409816 and 291491757
+        #               rise linearly at 11.8-12.1 % (projecting to 400.15-400.39 m at foot).
+        #             - OSM step counts (tagging step:height=0.16 m on nearly all flights; 0.17 m/step makes the
+        #               27-29-step flights 0.27-0.29 m deeper): north underpass plat 1 (27 -> 399.5-399.8 m), 2/3
+        #               (27 -> 399.5-400.6 m), 4/5 (28 -> 399.6-399.9 m), 6 (28 -> 399.5-399.8 m), east exit (20 below
+        #               403.2 m -> 399.8-400.2 m), Diana (18 below 403.0 m -> 399.9-400.1 m), north exit (20 below
+        #               403.1 m -> 399.7-399.9 m), Bleicheplatz (22 below 403.7 m -> 399.5-400.0 m); south underpass
+        #               plat 2/3 (28 -> 399.3-399.6 m), 4/5 (29 -> 399.2-399.5 m), 6 (28 -> 399.3-399.6 m).
+        #             - South underpass east landing (way 377611695): 24 steps below plat 1 (400.0-400.3 m) and 5.4 m
+        #               ramp 1222517724 up from the main tunnel -> level -0.86 (-3.7 m = 400.5 m; 11.1 % on 1222517724,
+        #               13.1 % on 28.2 m Bahnhofstrasse ramp 377604057; OSM's -0.5 would make 1222517724 41 %).
+        #             - Note (>0.5 m): south underpass west branch 379325598 (22.2 m) rises gently westward toward
+        #               Spitalstrasse (west stairs 377610936/937 count 20 steps below 403.7-403.8 m -> 400.3-400.6 m,
+        #               ~0.6-0.7 m higher than under tracks 2-6); kept on level -1 so west lift 3809916599 stays on
+        #               whole levels -1;0. OSM's incline tags on the ramps (7.2 %, 7.6 %, 6.2 %, 6.9 %, 6.1 %) match
+        #               degrees rather than percent (tan 7.2° = 12.6 %, tan 6.2° = 10.9 % vs swissALTI3D 10.4-12.1 %).
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # Clear stray level=1 tags on three Platform 6 perimeter nodes.
+            *[['tags', 'node', nid, {'level': None}] for nid in (3809734485, 3809905208, 11164719331)],
+            # South underpass east landing at -0.86 (-3.7 m = 400.5 m) instead of OSM's -0.5.
+            ['tags', 'way', 1222517724, {'level': '-1;-0.86'}],
+            ['tags', 'way', 377611695, {'level': '-0.86'}],
+            ['tags', 'way', 377604057, {'level': '-0.86;0'}],
+            ['tags', 'way', 172527015, {'level': '-0.86;0'}],
+            # Löwengässchen east ramp 235987856 (26.8 m) rises from 400.1 m (-1) to 402.9 m (-1.3 m = -0.30, 11.2 %
+            # drawn vs 10.4 % real; keeps it step-free under 16 %).
+            ['tags', 'way', 235987856, {'level': '-1;-0.30'}],
+            ['tags', 'way', 377313016, {'level': '-0.30;-0.20', 'incline': 'up'}],
+            ['tags', 'way', 377597105, {'level': '-0.20;0', 'incline': 'down'}],
+            # North underpass open western/northern ramps and Bleicheplatz tunnel lack level tags.
+            ['tags', 'way', 810248517, {'level': '-1'}],
+            ['tags', 'way', 810248524, {'level': '-1;0'}],
+            ['tags', 'way', 755409816, {'level': '-1;0'}],
+            ['tags', 'way', 291491757, {'level': '-1;0'}],
+            # Löwengässchen east of the north underpass lies open at grade with the underpass (399.9-400.1 m).
+            ['tags', 'way', 4753710, {'level': '-1'}],
+            # Platform 6 kerb stair 1204634689 (6 steps × 0.05 m = 0.30 m; terrain 404.3 m at both ends) and adjacent
+            # sidewalk 755409810 / ramp 1204596214 sit on level 0; pin so 6 × 0.17 m does not pull the sidewalk down.
+            ['tags', 'way', 755409810, {'level': '0'}],
+            ['tags', 'way', 1204596214, {'level': '0'}],
+            # Spitalstrasse (way 4586767, secondary) carries no separate east sidewalk way; add the level-0 east
+            # sidewalk past bus stop 8510623 (node 11575220289, -45.4, -16.5) and south stairs junction 3826200563
+            # (-45.8, -4.9) up to west lift approach 3809916597 (-26.9, 24.1) so 8510623 is tied on its stop and
+            # step-free via the west lift.
+            ['way', [11575220289, 3826200563, 3809916597],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Spitalstrasse', 'surface': 'asphalt'}],
+            # Connect Bahnhof Nord south bus platform 686136530 directly to sidewalk 755409815 at both ends.
+            ['way', [13232336962, 6431093556], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [7056246578, 6431093555], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # North bus bay H platform (377597096) lacks local_ref=H in OSM.
+            ['tags', 'way', 377597096, {'local_ref': 'H'}],
+            # Drop off-station south track bridge (1168467611/621, y=-128), bike-parking upper deck stub (1569607305,
+            # level=1) and disconnected far-NE sidewalk (1069997773).
+            *[['drop', w] for w in (1168467611, 1168467621, 1569607305, 1069997773)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (main hall)', 45, 12, 0],
+            ['Bahnhofstrasse (south ramp)', 6, -37, 0],
+            ['Löwengässchen (north underpass)', 111, 70, -1],
+            ['Bleicheplatz (west ramp)', -19, 126, 0],
+            ['Bahnhof Nord (north underpass)', 2, 180, 0],
+            ['Spitalstrasse (west exit)', -40, 27, 0],
+        ],
+        'area_names': [
+            [70, 105, -1, 'Löwengässchen-Passage'],
+            [-15, -5, -1, 'South underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
