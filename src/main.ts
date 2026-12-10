@@ -158,18 +158,20 @@ resume.start();
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
 // (.search-wrap's max-height). Its own cap, half the screen (.results), is half of the window without the keyboard
 // (--fullh): the Android app's view is resized by the keyboard (vh with it), where Chrome only shrinks what is
-// visible, and half of what the keyboard leaves would show some three rows. Taken while no text field has the focus
-// (a split screen or the phone turned resizes the window too), or the width changed (turned while typing).
+// visible, and half of what the keyboard leaves would show some three rows. Kept for each width (the phone turned):
+// taken while no field that types has the focus (a split screen resizes the window too), and while one has, only
+// ever taller (the keyboard put away with Back, the field still focused; a width first seen while typing).
 function keepResultsAboveKeyboard() {
   if (window.visualViewport) {
     const vv = window.visualViewport;
-    let fullH = 0, fullW = 0;
-    const typing = () => { const a = document.activeElement; return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement; };
+    const known = new Map<number, number>(); // the window's height without the keyboard, by its width
+    const TYPES = /^(text|search|email|url|tel|password|number)$/; // (the fields that open the keyboard)
+    const typing = () => { const a = document.activeElement; return a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && TYPES.test(a.type)); };
     const place = () => {
       root.style.setProperty('--vvh', Math.round(vv.height + vv.offsetTop) + 'px');
-      if (fullH && typing() && innerWidth === fullW) return;
-      fullH = innerHeight; fullW = innerWidth;
-      root.style.setProperty('--fullh', fullH + 'px');
+      const w = innerWidth, h = innerHeight;
+      if (!typing() || h > (known.get(w) ?? 0)) known.set(w, h);
+      root.style.setProperty('--fullh', known.get(w) + 'px');
     };
     vv.addEventListener('resize', place);
     vv.addEventListener('scroll', place);

@@ -413,6 +413,7 @@ export function endJourney(keepPlan?: boolean) {
   pinMenu.remove();
   setField('to', '');
   searchState.results = [];
+  searchState.partial = false;
   searchState.last = null;
   updateWhenChip();
   render();

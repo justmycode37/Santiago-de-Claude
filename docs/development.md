@@ -223,9 +223,10 @@ these are their px. Checked on the Android 17 emulator at 130 % and 200 %: the t
 
 Android's "Remove animations" (Accessibility) reaches the WebView as `prefers-reduced-motion: reduce`. MapLibre then
 jumps instead of flying (its own check, for every `easeTo`/`flyTo` not marked `essential`); the page's CSS turns its
-slides into fades or nothing: the menu's buttons fade in at their places, the toast and the journey's pill appear
-where they stay, the sheets and the settings pages do not slide, spinners and skeletons stand still (`index.html`,
-the `prefers-reduced-motion` blocks); the introduction steps by "Next" ([onboarding.md](onboarding.md)) and the 3D
+slides into fades or nothing: the menu's buttons fade in and out at their places, the toast and the journey's pill
+appear where they stay, the journey sheet and the settings pages do not slide, the time sheet, the place sheet and an
+event's page fade in, the event cards on the map fade rather than grow, the ring round your position and the
+skeletons stand still (`index.html`, the `prefers-reduced-motion` blocks); the introduction steps by "Next" ([onboarding.md](onboarding.md)) and the 3D
 view's walk goes step by step ([station3d-solid.md](station3d-solid.md)). Checked in headless Chrome with the
 media feature emulated: opening the menu, planning, a journey, Start and closing start only fades.
 
@@ -360,8 +361,9 @@ empty caches.
 A camera move with `padding` (`easeTo`, `flyTo`, `jumpTo`: the place card, the locate button, a step) leaves that
 padding on the map, and every later move without one is placed within it. `fitBounds` and `cameraForBounds` add their
 own `padding` to it: after a place's card a journey's fit asked for more room than the screen has, and MapLibre left
-the map where it was ("Map cannot fit within canvas", only in the console). Give a fit `fitPadding(want)`
-(`src/app/fit-padding.ts`), the room wanted less the map's own.
+the map where it was ("Map cannot fit within canvas", only in the console). Give a fit `absolutePadding: true`
+(MapLibre 6.19): its `padding` then replaces the map's own, which becomes that padding, so no older padding (a
+place card's, a side panel's from before the phone turned) is left on the map for later moves.
 
 ## Time
 

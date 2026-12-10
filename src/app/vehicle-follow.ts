@@ -15,7 +15,6 @@
 //      only zooms (it follows on at that zoom); a tap on the ride again, or "Stop", stops it. ----
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { fitPadding } from './fit-padding.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown, type LiveVehicle } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
@@ -151,7 +150,7 @@ export function showLine(g: LineGroup<Vehicle>, box: KanteBbox) {
   const pts = g.vehicles.map((v) => apiLL(v.point || v.from));
   if (pts.length) {
     const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-    map.fitBounds(b, { padding: fitPadding(cardPadding()), maxZoom: 15.5, duration: 800 }, OURS);
+    map.fitBounds(b, { padding: cardPadding(), absolutePadding: true, maxZoom: 15.5, duration: 800 }, OURS);
   }
   clearInterval(lineTimer);
   lineTimer = setInterval(() => { if (lineSess && !cur) refreshLine(); }, 3000); // the nearest change as they move
@@ -441,7 +440,7 @@ function showStill(pts: LngLat[]) {
   cam.still = key;
   cam.last = null;
   const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-  map.fitBounds(b, { padding: fitPadding(cardPadding()), maxZoom: 16, duration: 800 }, OURS);
+  map.fitBounds(b, { padding: cardPadding(), absolutePadding: true, maxZoom: 16, duration: 800 }, OURS);
 }
 
 export function start() {

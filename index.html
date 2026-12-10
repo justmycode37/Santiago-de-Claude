@@ -721,15 +721,33 @@
     .clock-chip svg { width: 15px; height: 15px; flex: none; }
     .clock-chip .x { width: 20px; height: 20px; padding: 4px; border-radius: 10px; background: var(--pressed); color: var(--bar-secondary); }
     .menu { transition: top .28s var(--spring), opacity .15s ease; }
-    /* Android's "Remove animations" (prefers-reduced-motion): nothing slides, bounces or turns. The menu's buttons
-       fade in at their places, the toast and the journey's pill appear where they stay, and the menu and the north
-       button move down at once when a journey is followed; fades and colours stay. */
+    /* Android's "Remove animations" (prefers-reduced-motion): nothing slides, bounces, grows or turns. The menu's
+       buttons fade in and out at their places, the menu's icon and the toast fade where they stand, the journey's
+       pill appears where it stays, and the menu and the north button move down at once when a journey is followed;
+       the time sheet, the place sheet and an event's page fade in rather than slide, the event cards on the map fade
+       rather than grow, and the ring round your position stands still. Fades and colours stay. */
     @media (prefers-reduced-motion: reduce) {
       .menu-item, .menu.open .menu-item { transition: opacity .15s ease, background-color .3s ease, color .3s ease; }
+      .menu-item[data-slot="1"] { transform: translateY(54px); }
+      .menu-item[data-slot="2"] { transform: translateY(108px); }
+      .menu-item[data-slot="3"] { transform: translateY(162px); }
+      .menu-item[data-slot="4"] { transform: translateY(216px); }
       .menu-main svg { transition: opacity .15s ease; }
-      .toast { transition: opacity .25s ease; }
+      .menu-main .ic-close, .menu.open .menu-main .ic-dots { transform: none; }
+      .view-pick { transform: none; transition: opacity .15s ease; }
+      .toast { transform: translate(-50%, 0); transition: opacity .25s ease; }
       body.following .j-pill { animation: none; }
       .menu, .north-btn { transition: opacity .15s ease; }
+      /* (html: these come before the rules they change, which are further down) */
+      html .t-sheet { transform: none; opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s, background-color .3s ease; }
+      html .t-sheet.open { opacity: 1; visibility: visible; transition: opacity .15s ease, visibility 0s, background-color .3s ease; }
+      html .kj.psheet { transition: none; }
+      html .kj.psheet.open { animation: rm-fade .2s ease; }
+      html .ev-page { transform: none; opacity: 0; transition: opacity .15s ease, visibility 0s linear .15s, background-color .3s ease; }
+      html .ev-page.open { opacity: 1; transition: opacity .15s ease, visibility 0s, background-color .3s ease; }
+      html .ev-inner { animation-name: rm-fade; }
+      html .pin-ghost svg, html .user-dot::before { animation: none; }
+      @keyframes rm-fade { from { opacity: 0; } }
     }
     .j-time {
       flex: none;

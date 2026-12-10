@@ -242,6 +242,7 @@ async function searchArea() {
     .filter((r) => isPlaceResult(r) && view.contains(r.lngLat));
   if (!found.length) { showToast(`Nothing found for “${text}” in this part of the map.`); return; }
   searchState.results = found;
+  searchState.partial = false; // (asked online: the engine's places among them)
   searchState.last = { field, text };
   if (field === 'from') { drawPlacePins(found, text, field, (r) => choose(r, 'from')); pinsLayer.open(); return; }
   const mod = await loadPlaceSheet();
@@ -446,8 +447,10 @@ function sayCount(emptyText: string) {
     if (input.value.trim() !== text || document.activeElement !== input || !list.classList.contains('open')) return;
     const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length;
     // (the English words, not the row's: the page's translation has put its own there, and they are translated here)
-    // (only our own places: why the stops are missing, after the count)
-    announce(n ? `${n} ${n === 1 ? 'result' : 'results'}${searchState.partial ? `. ${partialNote()}` : ''}` : emptyText);
+    // (only our own places: why the stops are missing, after the count; two sentences, each translated as the
+    // screen has it)
+    const count = `${n} ${n === 1 ? 'result' : 'results'}`;
+    announce(!n ? emptyText : searchState.partial && searchState.results.length ? [`${count}.`, partialNote()] : count);
   }, 900);
 }
 function draw(emptyText: string) {

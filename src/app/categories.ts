@@ -178,6 +178,7 @@ export function enterCategory(c: SearchCategory) {
   clearPlacePins(); // also leaves the category before (exitCategory)
   searchState.category = c;
   searchState.results = [];
+  searchState.partial = false;
   searchState.last = null;
   searchState.reqId++;
   setField('to', c.label);

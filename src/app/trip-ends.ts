@@ -233,7 +233,7 @@ export function start() {
       clears[f].classList.toggle('show', !!input.value);
       clearTimeout(searchState.debounce);
       clearPlacePins();
-      if (text.length < 2) { typeAheadOff(); searchState.reqId++; searchState.results = []; searchState.placeCategory = null; searchState.last = null; render(); return; }
+      if (text.length < 2) { typeAheadOff(); searchState.reqId++; searchState.results = []; searchState.partial = false; searchState.placeCategory = null; searchState.last = null; render(); return; }
       // A text searched a moment ago asks swisstopo and the engine nothing (their answers are kept): a short pause
       // then, which still makes one search of keys typed in quick succession (the places online are asked again).
       searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 60 : 200);
@@ -255,7 +255,11 @@ export function start() {
       // results again · nothing typed: the categories
       if ((p && input.value === p.title) || (f === 'to' && searchState.category && input.value === searchState.category.label)) { input.select(); list.classList.remove('open'); }
       else if (!input.value.trim()) render();
-      else if (searchState.last && searchState.last.field === f && searchState.last.text === input.value.trim()) render();
+      else if (searchState.last && searchState.last.field === f && searchState.last.text === input.value.trim()) {
+        // (a list of our own places alone, from while there was no connection: searched again now there may be one)
+        if (searchState.partial && navigator.onLine !== false) void search(input.value.trim());
+        else render();
+      }
       else list.classList.remove('open');
     });
     input.addEventListener('blur', (e) => {
@@ -268,6 +272,7 @@ export function start() {
     clears[f].addEventListener('click', () => {
       searchState.field = f;
       searchState.results = [];
+      searchState.partial = false;
       searchState.placeCategory = null;
       searchState.last = null;
       searchState.reqId++;

@@ -21,7 +21,6 @@ import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, 
 import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map, openedOnFallback } from './map.ts';
-import { fitPadding } from './fit-padding.ts';
 import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
 import { setPlanOpen, topUiBottom } from './trip-ends.ts';
@@ -633,7 +632,7 @@ export function mapPadding() {
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
   if (!coords.length) return;
   const b = coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-  map.fitBounds(b, { padding: fitPadding(mapPadding()), maxZoom, bearing: 0, pitch: 0, duration: 700 });
+  map.fitBounds(b, { padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0, duration: 700 });
 }
 export function fitJourney() {
   const all: LngLat[] = [];

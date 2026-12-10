@@ -529,6 +529,9 @@ export async function search(text: string) {
       // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
       searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
     }
+    // (our own places found, but neither stops nor addresses: the list says why they are missing; set with the results,
+    // also when the list is not drawn now: they are drawn as they are when the field is focused again)
+    searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
     // a list closed meanwhile (Back, Escape, a tap on the map: the field lost the focus; another app came to the front;
     // the field went back to the place it stands for) is not opened again. The results still update, so Enter and
     // the field focused again have them.
@@ -536,8 +539,6 @@ export async function search(text: string) {
     // (our own places still on their way: not "No results" yet)
     // (offline, an empty answer is no answer: a source may give none rather than fail)
     const answered = !!(swiss || online || kante), offline = navigator.onLine === false && !searchState.results.length;
-    // (our own places found, but neither stops nor addresses: the list says why they are missing)
-    searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
     render(!final || !placesReady ? 'Searching…' : offline ? 'No connection. The search works again once you’re online.' : answered ? 'No results' : 'Search unavailable');
     if (final && (offline || (searchState.partial && navigator.onLine === false))) searchWhenOnline(field, text);
     listFor = { field, text, full: true };
