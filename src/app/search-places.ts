@@ -364,6 +364,11 @@ const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => distM(a, b) < m;
 const FAME_FROM = 50, FAME_HALF = 15;
 const fameKey = (r: SearchResult, prominence: number | undefined) => nearKey(r) * 2 ** (-Math.max(0, (prominence ?? 0) - FAME_FROM) / FAME_HALF);
 
+// A stop, or a place to take or leave a bike or a car (the engine's, our own and Photon's words for them): not the
+// place it is named after ("Kunsthaus", "Landesmuseum")
+const GET_THERE = /\b(bike|bicycle|velo|parking|car park|charging|car sharing|car rental|taxi|fuel|petrol)/;
+const getThere = (r: SearchResult) => r.kind === 'station' || GET_THERE.test(fold(r.category || ''));
+
 // The same thing from two sources: the same name at the same spot, or the same address
 const sameAs = (a: SearchResult, b: SearchResult) => (fold(a.title) === fold(b.title) && nearM(a.lngLat, b.lngLat, 200))
   || (a.kind === 'address' && b.kind === 'address' && nearM(a.lngLat, b.lngLat, 30));
@@ -386,10 +391,10 @@ export function combineResults(text: string, swiss: SearchResult[] | null, onlin
   if (kindAsked) {
     // the places of that kind from all sources, nearest first; then the rest. A place found online (Photon) that
     // the engine has too keeps the engine's row, which has its cuisine, icon and photo.
-    // (the same place, and the same kind of place: a bike rental station named "Landesmuseum" beside the museum is
-    // not the museum, and took its row)
-    const what = (r: SearchResult) => fold((r.category || '').split(',')[0]);
-    const same = (k: SearchResult, r: SearchResult) => sameAs(k, r) && (!what(k) || !what(r) || what(k) === what(r));
+    // (not when one of the two is a way to get somewhere and the other is not: a bike rental station named
+    // "Landesmuseum" beside the museum is not the museum, and took its row. The kinds' words are not compared as
+    // such: the sources word them differently, "Place of worship" and "Church", "Parking" and "Car park")
+    const same = (k: SearchResult, r: SearchResult) => sameAs(k, r) && getThere(k) === getThere(r);
     const kept = rest.filter((r) => !(r.source && kante.some((k) => same(k, r))));
     const fresh = kante.filter((k) => !kept.some((r) => same(k, r)));
     const isPlace = (r: SearchResult) => isPlaceResult(r) && r.distance != null;

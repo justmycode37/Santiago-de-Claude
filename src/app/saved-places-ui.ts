@@ -8,6 +8,7 @@ import { KIND, inputs, isPlaceResult, list } from './search.ts';
 import { loadPlaceSheet, onTap, render } from './search-pins.ts';
 import { blurSearch, choose, closeSearch, setField, startHere } from './trip-ends.ts';
 import { armMapPick } from './pins.ts';
+import { uncoverSearch } from './sheet.ts';
 import { searchState } from './state.ts';
 import { showToast } from '../toast.ts';
 import { PlaceSearch } from '../places.ts';
@@ -362,6 +363,7 @@ export function openShortcut(role: Role) {
   if (e) { startHere(); use(e, 'to'); return; } // (from where you are, not a start picked before)
   setField('to', '');
   startSetting(role, 'to');
+  uncoverSearch();
   inputs.to.focus(); // its focus handler draws the list, which is now the one for setting it
 }
 
@@ -374,6 +376,7 @@ export function start() {
     if (!role) return;
     setField('to', '');
     startSetting(role, 'to');
+    uncoverSearch();
     inputs.to.focus(); // its focus handler draws the list, which is now the one for setting it
   });
   // saved, renamed or removed in another tab: this one follows (its own changes draw what they change themselves)

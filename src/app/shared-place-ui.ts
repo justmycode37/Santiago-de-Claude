@@ -6,6 +6,7 @@ import { showToast } from '../toast.ts';
 import { dropPin } from './pins.ts';
 import { inputs } from './search.ts';
 import { setField } from './trip-ends.ts';
+import { uncoverSearch } from './sheet.ts';
 
 export function openShared(shared: Shared) {
   const place = sharedPlace(shared);
@@ -13,6 +14,7 @@ export function openShared(shared: Shared) {
   if (place.at) { dropPin('to', place.at, place.name); return; }
   const input = inputs.to;
   setField('to', place.q!);
+  uncoverSearch();
   input.focus();
   try { input.setSelectionRange(input.value.length, input.value.length); } catch { /* (a type without a caret) */ }
   input.dispatchEvent(new Event('input', { bubbles: true })); // searched as if typed (trip-ends.ts)

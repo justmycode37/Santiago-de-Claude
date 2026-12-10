@@ -186,6 +186,12 @@ export function sheetOverSearch(on: boolean) {
 // from under the finger), and measures the detents again on its next move (the header or footer may have changed:
 // a live update, a fare).
 let dragging = false, remeasure = false;
+/** Before a search field is focused from code (a shared place, setting Home): the raised sheet, which made the
+ *  search card inert sideways, steps down to its middle, so the field takes the focus. */
+export function uncoverSearch() {
+  if (document.body.classList.contains('sheet-over-search')) placeSheet('mid', true);
+}
+
 export function placeSheet(d: SheetDetent, animate: boolean) {
   if (dragging) { remeasure = true; return; }
   const pos = sheetPositions();

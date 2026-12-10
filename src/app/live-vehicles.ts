@@ -236,7 +236,10 @@ function journeyView(shown: KanteBbox): KanteBbox {
 // where its trip's answer says, which may be elsewhere); a box too large for the engine (zoomed far out, or the
 // vehicle far off): around where it is, else the map's middle (where the camera keeps it)
 function followView(shown: KanteBbox): KanteBbox {
-  const at = (focusSample && focusSample.key === focusKey ? focusSample.ll : null) || focusAt;
+  // (where it was last drawn while that is the last second: a vehicle gone from the answers, once the map moved
+  // away, is looked for where the trip says it is, as vehicle-follow.ts follows it then)
+  const s = vehFocusNow();
+  const at = (s && performance.now() - s.at < 1000 ? s.ll : null) || focusAt;
   const all: KanteBbox = at ? [Math.min(shown[0], at[0]), Math.min(shown[1], at[1]), Math.max(shown[2], at[0]), Math.max(shown[3], at[1])] : shown;
   if (diagKm(all) * 1.35 <= KANTE_LIVE.MAX_BBOX_KM * 0.95) return all;
   const [lon, lat] = at || map.getCenter().toArray();

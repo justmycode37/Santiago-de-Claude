@@ -279,6 +279,12 @@ A working note for picking up again after a limit or a restart. Remove it before
   bakeries listed as before (compared over twelve searches before and after).
 - Merged `zurich-stations-3d-8` (64 models); all five draw in headless Chrome without errors.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0600-88746445.apk` (everything above).
+- Claude's review of the search and the review fixes (one bug, two risks, a nit), all fixed: a church listed twice
+  for "kirche" (the sources word kinds differently; now only a stop or a bike/car place is told apart from the place
+  it is named after); a place the engine's search by kind found online gets its fame too; a followed vehicle gone
+  from the answers is looked for where the trip says it is, not where it was last drawn; sideways, setting Home from
+  Settings or a shared place lowers the raised sheet so the search field takes the focus. Checked in headless
+  Chrome: kirche, church, museum, zoo, parking, bike rental; Set Home sideways and upright.
 
 ## Under way
 
