@@ -1240,6 +1240,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus M (P+R/gare) → platform 5 (MVR)', ['stop', 'bus', 'M'], ['stop', 'train', '5']],
     ['Entrance Place de la Gare (main underpass) → platform 2', ['entrance', /main underpass/], ['stop', 'train', '2']],
   ]],
+  ['schaffhausen', [
+    ['Platform 1 → platform 6', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Bus A (Bahnhof) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus (Bahnhof Nord) → platform 2', ['stop', 'bus', '', /Bahnhof Nord.*west/], ['stop', 'train', '2']],
+    ['Bus (Spitalstrasse) → platform 1', ['stop', 'bus', '', /Spitalstrasse/], ['stop', 'train', '1']],
+    ['Entrance Löwengässchen → platform 5', ['entrance', /Löwengässchen/], ['stop', 'train', '5']],
+  ]],
+  ['brugg', [
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Bus A (Bahnhof/Zentrum) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus B (Bahnhof/Zentrum) → platform 4', ['stop', 'bus', 'B'], ['stop', 'train', '4']],
+    ['Bus I (Bahnhof/Campus) → platform 2', ['stop', 'bus', 'I'], ['stop', 'train', '2']],
+    ['Entrance Neumarkt (escalator) → platform 5', ['entrance', /Neumarkt/], ['stop', 'train', '5']],
+  ]],
+  ['visp', [
+    ['Platform 1 (MGB) → platform 6 (SBB)', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 2 (MGB) → platform 5 (SBB)', ['stop', 'train', '2'], ['stop', 'train', '5']],
+    ['Bus A (Bahnhof Süd) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus O (Bahnhof Süd) → platform 7', ['stop', 'bus', 'O'], ['stop', 'train', '7']],
+    ['Bus (Bahnhof Nord) → platform 3 (MGB)', ['stop', 'bus', '', /Bahnhof Nord.*north-west/], ['stop', 'train', '3']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

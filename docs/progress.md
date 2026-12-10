@@ -881,6 +881,37 @@ A working note for picking up again after a limit or a restart. Remove it before
     mistagged `layer=-1` and plaza `1123077421` sharing the West ramp bottom node, bus islands `B/C` and `E/F` linked
     across 7 m (no OSM footways onto them), omitted OST tower / Hauptpost–Neumarkt mall (`fixme=imprecise`) / Rosenberg
     hillside stairs, and 2 edges left by `station3d_clear.py` beside the Kornhausstrasse U-turn stair well.
+- Merged batch 27 (`zurich-stations-3d-27`). **Three major Swiss stations outside canton Zürich in 3D**: Schaffhausen (`8503424`,
+  27,600/weekday), Brugg AG (`8500309`, 26,400/weekday) and Visp (`8501605`, 26,400/weekday); 135 detailed models now
+  (counted from `stations3d/*.solid.js`). All three have swissBUILDINGS3D exteriors (25.5, 15.4
+  and 2.2 kB; 471 kB added across 100 added detailed models, 1,329 stations in 5.67 MB). Built without AV (SH, AG and VS all publish open AV on `geodienste.ch` and can be layered in a follow-up). None skipped. Worth checking on a phone:
+  - **Schaffhausen**: south underpass west branch (`way 379325598`, 22.2 m) rises gently westward toward Spitalstrasse
+    (20-step west stairs `377610936`/`937` imply 400.3–400.6 m, **0.6–0.7 m higher** than under tracks 2–6; kept on −1
+    so west lift `3809916599` stays on whole levels `−1;0`), south underpass east landing `377611695` placed at −0.86
+    (−3.7 m) instead of OSM's `−0.5` (which made 5.4 m ramp `1222517724` 41 %; now 11.1 %), north Bahnhofstrasse falls
+    **1.3–2.6 m** below platform level toward Durach (Löwengässchen east ramp top at −0.30 = 402.9 m giving 11.2 %
+    drawn vs 10.4 % real; north bus bays `G`/`E` at 401.6–401.7 m drawn on level 0), OSM ramp `incline` tags
+    (6.1–7.6 %) appear to be clinometer degrees tagged as percent (`tan 7.2° = 12.6 %` vs terrain 10.4–12.1 %), south
+    island ramps `207087839` / `172527019` and north ramp `291491757` grade 14.7–15.1 % as traced, added Spitalstrasse
+    east sidewalk linking `8510623` to west lift `3809916599`, ATLAS merges north/south duplicate `E` and `H` bays into
+    one stop each, and 0 edges left by `station3d_clear.py`.
+  - **Brugg AG**: stairs-only south underpass (`348.1 m` = −4.6 m in terrain and 19 steps on `way 317693640`, agreeing
+    to 0.03 m) sits **~0.6 m deeper** than the north underpass (`348.7 m` = −4.0 m from 20 steps on `386161464`; both
+    kept on −1 = −4.1 m so both get derived floor slabs and all 4 lifts stay on `−1;0`), Campus SE ramp (`386161478` +
+    `386161467`) combined along collinear 9.1 + 10.3 m legs = 19.4 m (21.1 %, `wheelchair=false`; avoids 39.6 % cliff
+    on `386161467` alone — check real Campus SE ramp length/grade on site, as wheelchair routes use adjacent Campus
+    lift `386161491` while non-wheelchair `stepFree` still prefers the ramp over the 36 s lift), Platform 1 lift
+    `386161486` linked explicitly onto both Platform 1 and Bus D, added Bahnhof/Zentrum bus island walkway through bays
+    `B`/`C`, subdivided Campus footway `1135378111` opposite bays `I`, `K–O`, and 0 edges left by `station3d_clear.py`.
+  - **Visp**: MGB side platform 1 (`way 281369783`) tags `wheelchair=yes` in OSM but maps **no lift or ramp** (only
+    east stairs `530832333` and west 24-step stairs `530832339`), so Platform 1 is stairs-only in the model (check real
+    step-free access through station building `175565546` on site; platforms 2–7 and all bus bays are step-free via the
+    three 10.2–10.4 % island ramps), east pedestrian underpass (`way 175567001`, street-to-street only) open south mouth
+    dips **~1.3 m** below main underpass (`645.8–645.9 m` vs `647.1 m`; kept on level 0), added south Terbinerstrasse /
+    Brückenweg sidewalk linking Bahnhofplatz to bus bay `O` and east underpass, and 13 short (4–10 m) level-1
+    cross-platform edges left by `station3d_clear.py` on islands 2/3, 4/5 and 6/7 at `x = −31..−14` where
+    `station3d_solid.py`'s full-length ramp well overlaps the 16 m solid platform deck between each island's stair and
+    ramp holes.
 - **Neon review of `261df26a` and `017fcc7a` (all 10 findings fixed) + Android wrapper polish**:
   - **Sheet drag & padding cleanup:** added `cancelSheetDrag()` in `sheet.ts` (called on `endJourney()`, `openSheet()`, and wide-screen resize) plus `pointercancel` cleanup on mouse drags, and reset `place-sheet.ts` `dragging` on `hidePanel()` / `wide()` resize so `body.sheet-high` and `dragging` never get stuck mid-drag. Cleared `jBody.style.paddingBottom` whenever `!sheet.focus` in `renderBody()` and unconditionally in `endJourney()`.
   - **Arabic (RTL) bidi, ladders & search subtitles:** restored `unicode-bidi: plaintext` on flex-item `<span>`s and `<summary>` (`.jhead-times > span`, `.stand-dir > span`, `.ps-open`, `.float-chip.hint > span`, etc.); widened `.tr-rtl .kj .lad-row` / `.lad-jog` to `62px` and kept `6px` right padding on `.lad-row > .tl-time`; exported `fillSubtitle()` (gating `station` on `origin !== 'gazetteer'`) so history/starred station subtitles and `categoryRow` labels translate cleanly while place names stay untranslated.
@@ -991,23 +1022,12 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- All new delegated agents run strictly on Gemini 4 Neon (`antigravity/gemini-4-neon`).
-- Station batches, each on its own branch (Neon): 26 from `9d266f19` (Neuchâtel, Lenzburg, Vevey); 27 from
-  `c1ece24e` (Schaffhausen, Brugg AG, Visp); 28 from `ca57eddf` (Nyon, Bellinzona, Yverdon-les-Bains); 29 from
-  `324d2701` (Brig, Pfäffikon SZ, Ziegelbrücke). With batches 21 and 22 merged, every SBB and SZU station of canton
-  Zürich has a model or a reason it has none.
-- Independent Gemini 4 Neon reviews running for UX Audit 6 (`ca57eddf`) and the Android bridge/wrapper audit fixes
-  (`324d2701` & APK `70489ed`), plus UX Audit 7 (3D viewer, indoor nav, search & place sheet).
-- Batches made side by side are merged with the helpers in the session's scratchpad (`merge_batch.py`: generated
-  indexes, layout packs, exteriors index, AV cantons, and pure-insert builder/route lines), then the counts recomputed
-  from the files.
+- Paused cleanly at 135 detailed 3D station models (1,664 generated layouts, 1,329 station exteriors in 5.67 MB), with PR opened from `t3/zurich-3d` to `main` (unmerged) and matching Drive APK built.
 
 ## Next
 
-1. The busiest stations in Switzerland still without a model (SBB passenger counts, a weekday), after batch 27:
-   Nyon 22,800, Bellinzona 21,900, Yverdon 21,900, Brig 21,400; near Zürich also Pfäffikon SZ 18,400 and Ziegelbrücke
-   12,400. (Zürich Flughafen 55,500 and Schlieren 15,200 wait for data from the site: see their entries above.) The
-   survey layer (`tools/station3d_av.py`) is open for ZH, BE, BS, GE, ZG and AG; elsewhere the models are built without
-   it.
-2. TalkBack on a real phone: the gestures themselves (swiping through the map region, the 3D view's floors, the
-   hold-to-speed-up in the demo), which the accessibility tree cannot show.
+1. The busiest stations in Switzerland still without a model (SBB passenger counts, a weekday):
+   Nyon 22,800, Bellinzona 21,900, Yverdon-les-Bains 21,900, Brig 21,400, Solothurn, Montreux, Morges, Frauenfeld, Wil SG, Spiez, Burgdorf, Interlaken Ost; near Zürich also Pfäffikon SZ 18,400 and Ziegelbrücke 12,400. (Zürich Flughafen 55,500 and Schlieren 15,200 wait for data from the site: see their entries above.)
+2. Open cadastral survey (`geodienste.ch` `av_0`, verified under `opendata.swiss` free terms): 18 cantons (`AG, AI, AR, BE, BL, BS, FR, GE, GL, SH, SO, SZ, TG, TI, UR, VS, ZG, ZH`) are open and answer WFS `ms:SOSF`; `tools/station3d_av.py` currently registers 6 (`ZH, BE, BS, GE, ZG, AG`), so expanding it covers Olten, Aarau, Lugano, Fribourg, Lenzburg, Schaffhausen, Brugg AG, Visp, and future batches.
+3. TalkBack on a real phone: the gestures themselves (swiping through the map region, the 3D view's floors, the hold-to-speed-up in the demo), which the accessibility tree cannot show, plus a native Android widget stop-picker/reconfigure activity.
+4. Remove this working note (`docs/progress.md`) before merging `t3/zurich-3d` into `main`.

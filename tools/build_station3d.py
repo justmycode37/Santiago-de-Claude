@@ -12034,6 +12034,280 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'schaffhausen': {
+        'name': 'Schaffhausen',
+        'origin': (8.63210, 47.69789),
+        'bbox': (47.6930, 8.6250, 47.7030, 8.6400),
+        'extent': (-62, -108, 156, 212),
+        # Cut off Old Town pedestrian lanes (Vorstadt / Karstgässchen, one block east below Bahnhofstrasse at ~400 m)
+        # south-east of the Löwengässchen ramp, leaving Löwengässchen's mouth and all bus bays inside.
+        'extent_cut': [(124, -108, 156, 82)],
+        # Schaffhausen (SBB/DB hub): side platform 1 (way 116945340), island platforms 2/3 (rel 13502721) and 4/5
+        # (rel 13502720), side platform 6 (way 172527012; all BehiG P 55, with short P 30/35 ends), bus station
+        # Schaffhausen, Bahnhof (8503495, bays A-H and R along Bahnhofstrasse; ATLAS lists north/south pairs for
+        # E and H), Schaffhausen, Bahnhof Nord (8588887, Mühlentalstrasse) and Schaffhausen, Spitalstrasse (8510623,
+        # west side), linked by the south underpass (with ramps to 2/3, 4/5, 6 and Bahnhofstrasse, plus the west lift
+        # to Spitalstrasse) and the north underpass (Löwengässchen-Passage, with lifts to platforms 1, 2/3, 4/5 and 6,
+        # open ramps to Löwengässchen/Bahnhofstrasse, Bleicheplatz and Bahnhof Nord, and stairs to every platform).
+        'uics': ['8503424', '8503495', '8588887', '8510623'],
+        # Level 0 is platforms 1-6 (~404.2 m above sea level; swisstopo swissALTI3D, 10.12.2026: 404.0-404.4 m across
+        # all four platforms at both underpasses; Bahnhofstrasse south/mid 403.3-403.6 m, Spitalstrasse 403.6-403.8 m,
+        # Bahnhof Nord 403.2-403.4 m; Bahnhofstrasse north falls toward Durach: 402.9 m at Löwengässchen ramp top,
+        # 401.6-401.7 m at north bays G and E).
+        #   -1  -4.3  South underpass (way 291488926) and Löwengässchen-Passage (way 23792129, ~399.9 m):
+        #             - Open Löwengässchen east mouth reads 400.0 m in swissALTI3D (0.3 % east rise along 99.6 m =
+        #               0.30 m -> 399.7 m under the platforms); open east ramp 235987856 rises linearly 400.1 -> 402.9 m
+        #               over 26.8 m (10.4 %); open Bleicheplatz ramp 810248524 rises linearly at 11.25 % from 401.1 m
+        #               (d=8 m) to 404.7 m (projecting to 400.2 m at foot); open north ramps 755409816 and 291491757
+        #               rise linearly at 11.8-12.1 % (projecting to 400.15-400.39 m at foot).
+        #             - OSM step counts (tagging step:height=0.16 m on nearly all flights; 0.17 m/step makes the
+        #               27-29-step flights 0.27-0.29 m deeper): north underpass plat 1 (27 -> 399.5-399.8 m), 2/3
+        #               (27 -> 399.5-400.6 m), 4/5 (28 -> 399.6-399.9 m), 6 (28 -> 399.5-399.8 m), east exit (20 below
+        #               403.2 m -> 399.8-400.2 m), Diana (18 below 403.0 m -> 399.9-400.1 m), north exit (20 below
+        #               403.1 m -> 399.7-399.9 m), Bleicheplatz (22 below 403.7 m -> 399.5-400.0 m); south underpass
+        #               plat 2/3 (28 -> 399.3-399.6 m), 4/5 (29 -> 399.2-399.5 m), 6 (28 -> 399.3-399.6 m).
+        #             - South underpass east landing (way 377611695): 24 steps below plat 1 (400.0-400.3 m) and 5.4 m
+        #               ramp 1222517724 up from the main tunnel -> level -0.86 (-3.7 m = 400.5 m; 11.1 % on 1222517724,
+        #               13.1 % on 28.2 m Bahnhofstrasse ramp 377604057; OSM's -0.5 would make 1222517724 41 %).
+        #             - Note (>0.5 m): south underpass west branch 379325598 (22.2 m) rises gently westward toward
+        #               Spitalstrasse (west stairs 377610936/937 count 20 steps below 403.7-403.8 m -> 400.3-400.6 m,
+        #               ~0.6-0.7 m higher than under tracks 2-6); kept on level -1 so west lift 3809916599 stays on
+        #               whole levels -1;0. OSM's incline tags on the ramps (7.2 %, 7.6 %, 6.2 %, 6.9 %, 6.1 %) match
+        #               degrees rather than percent (tan 7.2° = 12.6 %, tan 6.2° = 10.9 % vs swissALTI3D 10.4-12.1 %).
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # Clear stray level=1 tags on three Platform 6 perimeter nodes.
+            *[['tags', 'node', nid, {'level': None}] for nid in (3809734485, 3809905208, 11164719331)],
+            # South underpass east landing at -0.86 (-3.7 m = 400.5 m) instead of OSM's -0.5.
+            ['tags', 'way', 1222517724, {'level': '-1;-0.86'}],
+            ['tags', 'way', 377611695, {'level': '-0.86'}],
+            ['tags', 'way', 377604057, {'level': '-0.86;0'}],
+            ['tags', 'way', 172527015, {'level': '-0.86;0'}],
+            # Löwengässchen east ramp 235987856 (26.8 m) rises from 400.1 m (-1) to 402.9 m (-1.3 m = -0.30, 11.2 %
+            # drawn vs 10.4 % real; keeps it step-free under 16 %).
+            ['tags', 'way', 235987856, {'level': '-1;-0.30'}],
+            ['tags', 'way', 377313016, {'level': '-0.30;-0.20', 'incline': 'up'}],
+            ['tags', 'way', 377597105, {'level': '-0.20;0', 'incline': 'down'}],
+            # North underpass open western/northern ramps and Bleicheplatz tunnel lack level tags.
+            ['tags', 'way', 810248517, {'level': '-1'}],
+            ['tags', 'way', 810248524, {'level': '-1;0'}],
+            ['tags', 'way', 755409816, {'level': '-1;0'}],
+            ['tags', 'way', 291491757, {'level': '-1;0'}],
+            # Löwengässchen east of the north underpass lies open at grade with the underpass (399.9-400.1 m).
+            ['tags', 'way', 4753710, {'level': '-1'}],
+            # Platform 6 kerb stair 1204634689 (6 steps × 0.05 m = 0.30 m; terrain 404.3 m at both ends) and adjacent
+            # sidewalk 755409810 / ramp 1204596214 sit on level 0; pin so 6 × 0.17 m does not pull the sidewalk down.
+            ['tags', 'way', 755409810, {'level': '0'}],
+            ['tags', 'way', 1204596214, {'level': '0'}],
+            # Spitalstrasse (way 4586767, secondary) carries no separate east sidewalk way; add the level-0 east
+            # sidewalk past bus stop 8510623 (node 11575220289, -45.4, -16.5) and south stairs junction 3826200563
+            # (-45.8, -4.9) up to west lift approach 3809916597 (-26.9, 24.1) so 8510623 is tied on its stop and
+            # step-free via the west lift.
+            ['way', [11575220289, 3826200563, 3809916597],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Spitalstrasse', 'surface': 'asphalt'}],
+            # Connect Bahnhof Nord south bus platform 686136530 directly to sidewalk 755409815 at both ends.
+            ['way', [13232336962, 6431093556], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [7056246578, 6431093555], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # North bus bay H platform (377597096) lacks local_ref=H in OSM.
+            ['tags', 'way', 377597096, {'local_ref': 'H'}],
+            # Drop off-station south track bridge (1168467611/621, y=-128), bike-parking upper deck stub (1569607305,
+            # level=1) and disconnected far-NE sidewalk (1069997773).
+            *[['drop', w] for w in (1168467611, 1168467621, 1569607305, 1069997773)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (main hall)', 45, 12, 0],
+            ['Bahnhofstrasse (south ramp)', 6, -37, 0],
+            ['Löwengässchen (north underpass)', 111, 70, -1],
+            ['Bleicheplatz (west ramp)', -19, 126, 0],
+            ['Bahnhof Nord (north underpass)', 2, 180, 0],
+            ['Spitalstrasse (west exit)', -40, 27, 0],
+        ],
+        'area_names': [
+            [70, 105, -1, 'Löwengässchen-Passage'],
+            [-15, -5, -1, 'South underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'brugg': {
+        'name': 'Brugg AG',
+        'origin': (8.20962, 47.48141),
+        'bbox': (47.4765, 8.2020, 47.4865, 8.2175),
+        'extent': (-136, -202, 145, 165),
+        # Cut off disconnected streets on the NW hill and SE beyond the Campus bus station, plus the Aarauerstrasse
+        # road-overpass stairs north-east of platform 2/3.
+        'extent_cut': [(-136, 95, 10, 165), (90, 95, 145, 165)],
+        # Brugg AG: side platform 1 (rel 5746324) and island platforms 2/3 (rel 13387616) and 4/5 (rel 5746326; BehiG
+        # P 55, with lower P 25/P 35 ends), bus station Brugg AG, Bahnhof/Zentrum (8572464, bays A-D on Bahnhofplatz)
+        # and Brugg AG, Bahnhof/Campus (8581749, bays I, K, L, M, N, O on the FHNW Windisch side), linked by the north
+        # underpass (four lifts to platforms 1, 2/3, 4/5 and Campus SE, an escalator and curved spiral ramp to
+        # Neumarktplatz, a steep SE ramp beside the Campus lift, and stairs to every platform and Campus bus bay O/I)
+        # and the stairs-only south underpass (way 386165104).
+        'uics': ['8500309', '8572464', '8581749'],
+        # Level 0 is platforms 1-5 (~352.7 m above sea level; swisstopo swissALTI3D, 10.12.2026: 352.6-352.8 m across
+        # all three platforms; Bahnhof/Zentrum bays A-D 352.2-352.5 m, Neumarktplatz 352.2-352.4 m, Campus north exit
+        # 352.0-352.3 m, falling gently south to 351.3-351.7 m along Campus bays I-O and 351.3 m at the south exit).
+        #   -1  -4.1  North underpass (way 386161496) and South underpass (way 386165104, ~348.6 m):
+        #             - North underpass: SE stairs 386161464 count 20 steps (3.40 m) below 352.1 m -> 348.7 m (0.1 m
+        #               above -4.1 m). Open upper half of the NW spiral ramp (way 386161455, 13.0 m) drops linearly in
+        #               swissALTI3D from 352.4 to 351.0 m (10.8 %); with covered lower half 386161497 (14.4 m, total
+        #               27.4 m), -4.1 m gives 13.9 % real / 15.0 % drawn (step-free).
+        #             - South underpass: open SE stair foot reads 348.50 m and tunnel mouth 348.10 m in swissALTI3D,
+        #               agreeing to 0.03 m with OSM's 19 steps on way 317693640 below 351.30 m (348.07 m) — ~0.6 m
+        #               deeper than the north underpass (0.5 m below -4.1 m); kept on level -1 so both underpasses
+        #               receive derived floor slabs and lifts stay on whole levels -1;0. Open SW mid-landing 386165103
+        #               reads 350.80 m (-1.9 m = level -0.46) between SW top (352.4 m) and foot (349.2 m).
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # Drop duplicate overlapping elevator polygons (keep inner holes 386161487 and 386161493, plus 386161486
+            # and Campus lift 386161491) and tag 386161493 and 386161491 level=-1;0.
+            ['drop', 386161485],
+            ['drop', 386161488],
+            ['drop', 386161489],
+            ['tags', 'way', 386161493, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 386161491, {'level': '-1;0'}],
+            # Link Platform 1 lift 386161486 on level 0 both onto Platform 1 (way 29037550, 1.6 m) and onto Bus bay D
+            # (way 1489288468, 1.8 m); without the Platform 1 link the builder tied the lift only to Bus bay D.
+            ['way', [3894908332, 6521535297], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6179218980, 13651012155], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Link Bus bay A (694530452) directly to Platform 1 walkway 347728844 and add the Bahnhof/Zentrum bus
+            # island walkway through Bus bays B (-36.1, 1.1) and C (-27.1, 16.6) to Neumarktplatz (466188862) and Bus A.
+            ['way', [6521527233, 3894908296], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6521527238, 3539849336], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['node', 'bus-b', -35.8, 1.3],
+            ['node', 'bus-c', -27.1, 16.6],
+            ['way', [6521527238, 'bus-b', 'bus-c', 466188862],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'asphalt'}],
+            ['way', ['bus-c', 6521527237], {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'asphalt'}],
+            # Combine NW spiral ramp (open upper half 386161455, 13.0 m, 10.8 % in terrain + covered lower half
+            # 386161497, 14.4 m = 27.4 m) into one continuous level=0;-1 ramp (15.0 % drawn, 13.9 % real).
+            ['tags', 'way', 386161455, {'level': '0;-0.47'}],
+            ['tags', 'way', 386161497, {'level': '-0.47;-1'}],
+            # Split Campus SE tunnel/ramp 386161478 + 386161467 at junction 10925320288 (50.4, 0.1, where south
+            # tunnel 1550084239 joins at level -1): keep the U-turn corridor flat at -1 and combine the collinear
+            # 9.1 m + 10.3 m ramp legs (19.4 m, 21.1 %; not step-free, avoiding the 39.6 % cliff on 386161467 alone;
+            # Campus lift 386161491 stands right beside it for step-free access).
+            ['drop', 386161478],
+            ['drop', 386161467],
+            ['way', [10925320289, 10927386343, 10925320288],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'tunnel': 'yes'}],
+            ['way', [10925320288, 3894908257, 3894908276],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'surface': 'asphalt'}],
+            # Campus south stairs 1550084238 descend from bus bay O/I (level 0) into tunnel 1550084239 (level -1).
+            ['tags', 'way', 1550084238, {'level': '0;-1'}],
+            # Fix south underpass SW mid-landing 386165103 (350.8 m = -0.46) which OSM mistagged level=-1 between two
+            # 0;-1 staircases (386165085 and 386165095).
+            ['tags', 'way', 386165085, {'level': '0;-0.46'}],
+            ['tags', 'way', 386165103, {'level': '-0.46'}],
+            ['tags', 'way', 386165095, {'level': '-0.46;-1'}],
+            # Subdivide Campus bus-station footway 1135378111 (one 100 m segment with no intermediate nodes) opposite
+            # bays L/M, K/N, I and O, and link all six bare bus platform lines onto it in order so inferred-link splits
+            # do not fold the segment into a zig-zag.
+            ['drop', 1135378111],
+            ['node', 'cb-lm', -1.28, -112.43],
+            ['node', 'cb-kn', 11.69, -89.12],
+            ['node', 'cb-i', 23.72, -67.49],
+            ['node', 'cb-o', 33.21, -50.41],
+            ['way', [10000373343, 10000373348, 'cb-lm', 'cb-kn', 'cb-i', 'cb-o', 10000373355, 10000373344],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['cb-lm', 7294239807], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['cb-lm', 7294237871], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['cb-kn', 7294237867], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['cb-kn', 7294237875], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['cb-i', 7294237873], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['cb-o', 7294237868], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Zentrum (north underpass)', -35, 51, 0],
+            ['Neumarkt (escalator)', -27, 72, 0],
+            ['Campus / Windisch (north underpass)', 52, 18, 0],
+            ['Campus / Bahnhofstrasse (south underpass)', -15, -137, 0],
+            ['Bahnhofstrasse West (south underpass)', -122, -94, 0],
+        ],
+        'area_names': [
+            [18, 22, -1, 'North underpass'],
+            [-68, -112, -1, 'South underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'visp': {
+        'name': 'Visp',
+        'origin': (7.88199, 46.29401),
+        'bbox': (46.2895, 7.8745, 46.2985, 7.8900),
+        'extent': (-200, -68, 248, 122),
+        # Cut off unrelated NE residential/service streets (Tolleraweg) beyond the east underpass.
+        'extent_cut': [(115, 62, 248, 122)],
+        # Visp (SBB + MGB Matterhorn Gotthard Bahn hub): elevated MGB platforms 1 (way 281369783) and 2/3 (rel
+        # 7634648, BehiG P 42) and SBB platforms 4/5 (rel 7634647) and 6/7 (rel 7634646, BehiG P 55) on level 1 above
+        # the street-level main underpass (way 36917527, with 44-45 m ramps and 27-step staircases up to islands 2/3,
+        # 4/5 and 6/7, plus stairs 530832333 up to platform 1), the east pedestrian underpass (way 175567001), bus
+        # station Visp, Bahnhof Süd (8571075, bays A-N, O and Q) and Visp, Bahnhof Nord (8581852). OSM maps no lift
+        # or ramp onto MGB side platform 1 (even though way 281369783 tags wheelchair=yes), so platform 1 is
+        # stairs-only in the model while platforms 2-7 and all bus bays are step-free via the three island ramps.
+        'uics': ['8501605', '8571075', '8581852'],
+        # Level 0 is street level, the main underpass and the bus stations (~647.1 m above sea level; swisstopo
+        # swissALTI3D, 10.12.2026: 647.1 m at main underpass south mouth, 646.8 m at north mouth and Bahnhof Nord,
+        # 647.3 m on Bahnhofplatz, 647.4-647.6 m across bus bays A-N and Q, 646.8 m at bus bay O; east underpass
+        # south mouth dips 1.3 m lower to 645.8-645.9 m). Level 1 is the elevated MGB and SBB platforms (+4.6 m,
+        # ~651.7 m ASL: 651.6-651.7 m on MGB platforms 1 and 2/3, 651.4-651.9 m on SBB platforms 4/5 and 6/7, dipping
+        # gently to 650.9 m at their far east ends).
+        #   0  0.0   street level, main & east underpasses, Bahnhof Süd and Bahnhof Nord (~647.1 m)
+        #   1  +4.6  elevated MGB (1-3) and SBB (4-7) platforms (~651.7 m): all three island staircases (ways
+        #            530832317, 530832320 and 530832325) count 27 steps (4.59 m at 17 cm/step), agreeing to 0.01 m
+        #            with terrain (651.7 - 647.1 = 4.60 m). The three island ramps (44.4-45.2 m) climb at 10.2-10.4 %.
+        #            Platform 1 west stairs 530832339 count 24 steps (4.08 m) from the 647.4 m bus forecourt up to
+        #            651.6 m (4.20 m terrain: 0.12 m agreement).
+        'levels': {
+            0: (0.0, 'Street level'),
+            1: (4.6, 'Platforms'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # Platform 1 access: upper walkway 530832329 from stairs 530832333 onto Platform 1 sits on level 1, and
+            # west stairs 530832339 (24 steps from bus bays F/G) climb 0->1.
+            ['tags', 'way', 530832329, {'level': '1'}],
+            ['tags', 'way', 530832339, {'level': '0;1'}],
+            # East pedestrian underpass 175567001 carries layer=-1 without level=0; pin at level 0.
+            ['tags', 'way', 175567001, {'level': '0'}],
+            # Add the missing level-0 south sidewalk along Brückenweg / Terbinerstrasse linking Bahnhofplatz
+            # (429340416), Balfrinstrasse (1861402436), east underpass south approach (2461954754) and bus bay O
+            # (86.9, -38.7) so south-side walks do not detour through both underpasses.
+            ['node', 'terb-sw', 48.0, -45.5],
+            ['node', 'terb-se', 63.0, -45.5],
+            ['node', 'bus-o', 86.9, -39.5],
+            ['way', [429340416, 1861402436, 'terb-sw', 'terb-se', 2461954754, 'bus-o', 429340210],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Terbinerstrasse', 'surface': 'asphalt'}],
+            # Keep station-building toilets (8946214567, tagged level=-1 relative to level-1 platforms) and
+            # Bahnhofplatz ticket machines (9826364130/131, untagged) on street level 0.
+            ['tags', 'node', 8946214567, {'level': '0'}],
+            ['tags', 'node', 9826364130, {'level': '0'}],
+            ['tags', 'node', 9826364131, {'level': '0'}],
+            # Drop short unmeasured kerb/basement stair stub 1346958011 outside the station building.
+            ['drop', 1346958011],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main underpass south)', -28, -34, 0],
+            ['Bahnhof Süd (bus station)', -82, -42, 0],
+            ['Bahnhof Nord (main underpass north)', -28, 60, 0],
+            ['Bahnhof Nord (Kleegärten)', -5, 102, 0],
+            ['East underpass (south)', 61, -23, 0],
+        ],
+        'area_names': [
+            [-28, 10, 0, 'Main underpass'],
+            [59, 5, 0, 'East underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
