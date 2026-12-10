@@ -1777,7 +1777,8 @@
     .set-page::-webkit-scrollbar { display: none; }
     .set-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
     .set-inner { max-width: 600px; margin: 0 auto; }
-    .set-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; margin-bottom: 8px; }
+    /* stays at the top while the page scrolls, so its × is always in reach */
+    .set-top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; margin: 0 -16px 8px; padding: 0 16px; background: var(--sp-bg); box-shadow: 0 -10px 0 var(--sp-bg); }
     .set-top h1 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: .01em; }
     .set-close {
       position: relative;
@@ -1954,7 +1955,9 @@
     /* Where add-ons put their parts of the Settings page (src/extensions/slots.ts 'settings.parts'): not a box of its own */
     html.dev-mode .rider-only, html:not(.dev-mode) [data-dev-only] { display: none !important; }
     .addon-prefs:not(:has(.set-row:not([hidden]), [data-ext-slot] > *, .set-reset:not([hidden]), [role="status"]:not([hidden]), .set-nav:not([hidden]))) { display: none; }
-    .set-choice { flex-wrap: wrap; }
+    /* the label keeps its words on as few lines as it can, the list shrinks (an ellipsis on a long choice) */
+    .set-choice .set-text { flex: 0 1 auto; }
+    .set-choice select { flex: 0 1 auto; min-width: 0; margin-left: auto; text-overflow: ellipsis; }
     .set-choice select, .set-pick { max-width: 100%; padding: 6px; color: var(--bar-text); background: var(--sp-fill); border: 0; border-radius: 6px; font: inherit; }
     .set-pick { flex: none; max-width: 55%; }
     /* big text (src/inline/text-zoom.ts): the choice on a line of its own, whole ("Like your de…" at 200 %) */
@@ -2268,6 +2271,7 @@
       <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">
         <label class="set-row set-choice">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 19.5h5v-4.5h4.5v-4.5h4.5V6h3" /></svg></span>
           <span class="set-text"><b>Stairs and access</b></span>
           <select id="accessChoice">
             <option value="any">No preference</option>
@@ -2279,6 +2283,7 @@
           </select>
         </label>
         <label class="set-row set-choice">
+          <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 19.5l6.5-11 4 6.5 2.5-3.5 6 8z" /></svg></span>
           <span class="set-text"><b>Hills</b></span>
           <select id="hillChoice">
             <option value="balanced">Balanced</option>
