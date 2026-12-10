@@ -376,7 +376,7 @@ async function openStopBoard(id: string, near: string[]) {
  *  journey's sheet comes with it, which the modules that use the boards do not need.) */
 function followFromBoard(d: BoardDeparture) {
   platformPopup.remove();
-  void import('./vehicle-follow.ts').then((m) => m.followDeparture(d)).catch((e: unknown) => console.warn(e));
+  void load(import.meta.url, () => import('./vehicle-follow.ts')).then((m) => m.followDeparture(d)).catch((e: unknown) => console.warn(e));
 }
 /** What runs from a stop, for the stops to switch to. */
 const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
