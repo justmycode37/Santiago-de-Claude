@@ -402,3 +402,10 @@ Made by `tools/station3d_sbb_layers.py naenikon` (2026-12-10), as for Zürich HB
 on tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform lines, ways
 51733545 and 97202797: the kerbs lie 0.25 m from them, median, at most 2.5 m). `av_objects.geojson` by
 `tools/station3d_av.py naenikon`: the underground buildings, the underpass and the platform canopies.
+
+## Rümlang (`ruemlang/`)
+
+Made by `tools/station3d_sbb_layers.py ruemlang` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector centres on
+tracks 3 and 4, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 9341106: the kerbs lie 0.06-0.15 m from it, median, at most 0.5 m). `av_objects.geojson` by
+`tools/station3d_av.py ruemlang`: the underground buildings, the underpass and the platform canopies.

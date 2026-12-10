@@ -3818,6 +3818,60 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'ruemlang': {
+        'name': 'Rümlang',
+        'origin': (8.53354, 47.45373),
+        'bbox': (47.4505, 8.5288, 47.4569, 8.5383),
+        'extent': (-125, -145, 120, 140),
+        # the housing south-west of the station building and the business park east of the tracks: not part of the
+        # station
+        'extent_cut': [(40, -20, 120, 140), (-125, -145, -30, -55)],
+        # The station on the line from Zürich Oerlikon to Niederglatt: the island platform 3/4 (relation 9341106, about
+        # 330 m long, north-west to south-east, roofed in its middle), the station building and the bus stop (Rümlang,
+        # Bahnhof) west of the tracks, and the underpass in the middle of the island: stairs and a ramp up to the island
+        # through two wells in it, stairs up into the station building, a ramp up to the bus stop, and east of the
+        # tracks out at grade to Klotenerstrasse. OSM maps no lift.
+        'uics': ['8503311', '8573241'],
+        # Level 0 is the surface of the island, about 430.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 429.3-430.0 along it and 429.4-430.5 round the station
+        # building and the bus stop. The ground east of the tracks lies lower (426.6-427.7).
+        #   -1  -3.8  the underpass. OSM counts no steps here and tags levels only on the stairs into the station
+        #             building (level=-1;0); terrain reads the floor where the underpass comes out east of the tracks:
+        #             426.2 m at its mouth, rising to 427.6-427.7 at Klotenerstrasse 15 m on. Its ramp up to the bus stop
+        #             is covered for its first 9 m and open after: 427.4 m there, 428.5 at its top.
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass (ways 10656496 and 754014032, tunnel=yes, layer=-1, no level) and the path out east to
+            # Klotenerstrasse (way 1163798924, drawn from there, 427.7 m)
+            ['tags', 'way', 10656496, {'level': '-1'}],
+            ['tags', 'way', 754014032, {'level': '-1'}],
+            ['tags', 'way', 1163798924, {'level': '-1;-0.61', 'incline': 'down'}],
+            # the stairs and the ramp up to the island through its wells (ways 117361350 and 639097885, 41 m: 9 %)
+            ['tags', 'way', 117361350, {'level': '-1;0'}],
+            ['tags', 'way', 639097885, {'level': '-1;0', 'incline': 'up'}],
+            # the ramp up to the bus stop (way 362356271, covered, then way 1281372472 in the open: 427.2 m where it
+            # comes out, 428.5 at its top), the stairs from its top up to the bus stop (way 757540370, layer=-1) and the
+            # path from its top to the station building's forecourt (way 753893438, 429.8 m)
+            ['tags', 'way', 362356271, {'level': '-1;-0.74'}],
+            ['tags', 'way', 1281372472, {'level': '-0.74;-0.39'}],
+            ['tags', 'way', 757540370, {'level': '-0.39;0'}],
+            ['tags', 'way', 753893438, {'level': '-0.39;0', 'incline': 'up'}],
+            # Bahnhofplatz in front of the station building (way 47844338, highway=service): the square people cross
+            # between the building, the bus stop and the path to the ramp; walked
+            ['tags', 'way', 47844338, {'highway': 'footway'}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz', -43.5, -8.0, 0],
+            ['Bus stop (Bahnhof)', -60, 22, 0],
+            ['Klotenerstrasse (underpass)', 28.1, -0.3, -0.61],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
