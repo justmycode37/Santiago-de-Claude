@@ -104,6 +104,20 @@ fn per_core() -> Arc<tokio::sync::Semaphore> {
     Arc::new(tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(4, |n| n.get())))
 }
 
+/// The plans, walks and reaches computed at once: one per core, or `KANTE_PLAN_SLOTS`. Each plan holds the cache pages
+/// it reads, so under a small memory limit fewer at once keep the engine from being killed (FOOTPRINT.md: 8 plans at
+/// once need about 1.5 GB; under 1 GB, 2 slots).
+fn plan_slots() -> Arc<tokio::sync::Semaphore> {
+    match std::env::var("KANTE_PLAN_SLOTS").ok().map(|v| (v.trim().parse::<usize>(), v)) {
+        Some((Ok(n), _)) if n > 0 => Arc::new(tokio::sync::Semaphore::new(n)),
+        Some((_, v)) => {
+            eprintln!("KANTE_PLAN_SLOTS={v:?} is not a number above 0; one per core");
+            per_core()
+        }
+        None => per_core(),
+    }
+}
+
 pub struct Endpoint {
     pub place: model::Place,
     pub pos: LatLon,
@@ -613,7 +627,7 @@ impl App {
             shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
             due_slots: per_core(),
-            plan_slots: per_core(),
+            plan_slots: plan_slots(),
             streams: Default::default(),
             profiles: Default::default(),
             occupancy: Default::default(),
@@ -651,7 +665,7 @@ impl App {
             shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
             due_slots: per_core(),
-            plan_slots: per_core(),
+            plan_slots: plan_slots(),
             streams: Default::default(),
             profiles: Default::default(),
             occupancy: Default::default(),

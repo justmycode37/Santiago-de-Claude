@@ -33,7 +33,7 @@ Main at 4499da87 against this branch, same data, same machine (Linux).
 | Private memory, idle (75 s after the last request) | 4,616 MB | 513 MB | 11 % |
 | Pages of the caches mapped and resident, after the request set | 8 MB | 2,077 MB | (the system can drop them) |
 | All resident memory, idle | 4,624 MB | 2,590 MB | 56 % |
-| Smallest memory limit it runs under (systemd `MemoryMax`, no swap) | over 3 GB (killed at start at 3 GB) | 1 GB (slower: below) | |
+| Smallest memory limit it runs under (systemd `MemoryMax`, no swap) | over 3 GB (killed at start at 3 GB) | 1 GB one request at a time, 1.5 GB eight at once; 1 GB eight at once with `KANTE_PLAN_SLOTS=2` (below) | |
 | Start (to listening / to warmed up) | 6.8 s / 10.6 s | 2.7 s / 7.9 s | |
 | Build: heap peak (doors step) | 5.3 GB | 4.2 GB | |
 | `data/built` | 2.41 GB | 2.82 GB | 117 % |
@@ -124,15 +124,24 @@ before the GetMeta change):
 | Search | 0.5 / 1.8 | 0.3 / 1.0 | 0.6 / 4.3 | 0.5 / 4.2 | 0.7 / 6.1 | 0.5 / 4.7 |
 | Memory the service used | 7.0 GB | 3.1 GB | 2.1 GB | 1.6 GB | 1.3 GB | 1.0 GB |
 
-Main is killed at start under 3 GB. (The same engine differs by a few ms from run to run: main warm took 35.0 ms in the table above.) This branch answers everything down to 1 GB (no process killed), at the price
-of reading the pages of the caches it needs from disk again and again; at full speed under this load it holds about
-3 GB (0.8 GB private at most, 2.1 GB of cache pages), against main's 7 GB.
+Main is killed at start under 3 GB. (The same engine differs by a few ms from run to run: main warm took 35.0 ms in the table above.) This branch answers everything down to 1 GB (no process killed) when the
+requests come one at a time, at the price of reading the pages of the caches it needs from disk again and again; at
+full speed under this load it holds about 3 GB (0.8 GB private at most, 2.1 GB of cache pages), against main's 7 GB.
+
+**Many requests at once need more.** Each plan computed holds the cache pages it reads, and the server computes one
+plan per core at once. The request set's Plan and PlanWalk requests asked 8 at once (`same.py --threads 8`, 16 cores):
+under `MemoryMax=1000M` the engine was killed (out of memory) a few seconds in; under 1.5 GB it answered both passes
+with no differences. `KANTE_PLAN_SLOTS` sets how many plans, walks and reaches are computed at once (default: one per
+core; the others wait their turn): with `KANTE_PLAN_SLOTS=2` under `MemoryMax=1000M`, the same 8 at once were all
+answered (696 requests, no errors; Plan median 220 ms, 95th percentile 548 ms, as they queue). So: 1 GB for one
+request at a time, or with `KANTE_PLAN_SLOTS=2`; about 1.5 GB for 8 at once on every core.
 
 ## Against the 10 % target
 
 - Memory at rest: 11 % of main's (private, idle); 12 % started.
 - Memory under load: 17 % private; about 40 % counting the cache pages a fast engine keeps resident (3 GB of 7 GB in
-  the service's own count). Still fast down to about 1.5–2 GB; 1 GB works at three times the plan time.
+  the service's own count). Still fast down to about 1.5–2 GB; 1 GB works at three times the plan time for one request at a time, and
+  for many at once only with `KANTE_PLAN_SLOTS=2` (8 at once on every core need about 1.5 GB).
 - Disk: a third (about 5.5 GB of 16.6 GB, not counting the build's `target/`), and 2.8 GB more while a release is
   built. The raw inputs (1.4 GB), the terrain heights (0.4 GB) and one set of caches (2.8 GB) are the floor without
   giving up building on the host, reading the caches in place, or going back to the release before.
