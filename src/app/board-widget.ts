@@ -62,6 +62,10 @@ export function widgetButton(uic: string, st: { name: string; mode: string }): H
   return btn;
 }
 
+/** The app icon's "Departures" (a long press on it, the Android app's shortcuts.xml): the board of the stop nearest
+ *  to you, as the search's Departures chip opens it. */
+export const nearbyBoards = (hash: string) => hash === '#go=departures';
+
 /** The stop a tap on the widget opens: its UIC number, or null. */
 export function boardOf(hash: string): string | null {
   const m = /^#go=board&id=(\d{7})$/.exec(hash);

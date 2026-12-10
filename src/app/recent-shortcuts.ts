@@ -1,4 +1,4 @@
-// ---- The Android app's icon, long pressed: beside Home and Work (the app's res/xml/shortcuts.xml), the last places
+// ---- The Android app's icon, long pressed: beside Home, Work and Departures (the app's res/xml/shortcuts.xml), the last places
 //      or trips you went to (src/recent-shortcuts.ts). Each opens the address '#go=recent&id=…', which plans that
 //      trip again from where you are, as the Home shortcut does (main.ts reads it; search-history-ui.ts
 //      openRecent()). Given to the app (its AppBridge plugin) as the app starts, a moment after the history, your

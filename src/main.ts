@@ -47,7 +47,7 @@ import * as savedPlaces from './app/saved-places-ui.ts';
 import * as sharedPlaceUi from './app/shared-place-ui.ts';
 import * as recentShortcuts from './app/recent-shortcuts.ts';
 import { recentOf } from './recent-shortcuts.ts';
-import { boardOf } from './app/board-widget.ts';
+import { boardOf, nearbyBoards } from './app/board-widget.ts';
 import { openRecent } from './app/search-history-ui.ts';
 import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyCopy from './app/journey-copy.ts';
@@ -132,15 +132,21 @@ LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
   const recentId = role ? null : recentOf(url.hash); // (a recent place or trip on the Android app's icon)
   const boardId = role || recentId ? null : boardOf(url.hash); // (the Android app's departures widget)
-  const shared = role || recentId || boardId ? null : sharedIn(url.hash, url.search);
+  const nearby = !role && !recentId && !boardId && nearbyBoards(url.hash); // (the app icon's Departures)
+  const shared = role || recentId || boardId || nearby ? null : sharedIn(url.hash, url.search);
   const search = withoutShare(url.search);
   if (search !== url.search) history.replaceState(history.state, '', url.pathname + search + url.hash);
-  if ((role || recentId || boardId || shared) && Date.now() - shortcutAt > 1500) {
+  if ((role || recentId || boardId || nearby || shared) && Date.now() - shortcutAt > 1500) {
     shortcutAt = Date.now();
     void mapView.firstView.then(() => {
       if (role) savedPlaces.openShortcut(role);
       else if (recentId) { if (!openRecent(recentId)) showToast('That trip is no longer in your search history.'); }
       else if (boardId) void platforms.openBoardById(boardId).then((ok) => { if (!ok) showToast('That stop is not on the map.'); });
+      // (where you are first, a few seconds at most; without it, the map's centre: where you were last)
+      else if (nearby) void location.whenLocated(5000).then(() => {
+        const at = location.userLngLat || (map.getCenter().toArray() as [number, number]);
+        return platforms.openNearestBoard(at).then((ok) => { if (!ok) showToast(location.userLngLat ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.'); });
+      });
       else sharedPlaceUi.openShared(shared!);
     });
   }
