@@ -642,3 +642,10 @@ ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side 
 116725377: the kerbs lie 0.93 and 0.69 m from them, median, at most 1.2 and 0.9 m).
 `av_objects.geojson` by `tools/station3d_av.py henggart`: the underground structures, the underpass and the platform and
 bus-station canopies.
+
+## Steinmaur (`steinmaur/`)
+
+Made by `tools/station3d_sbb_layers.py steinmaur` (2026-12-10), as for Zürich HB: 3 sector signs and 3 sector centres
+on track 1, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of platform 1, way
+118037764: the kerb lies 0.12 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py steinmaur`: the underground structures, the underpass and the canopies.

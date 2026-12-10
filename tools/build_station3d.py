@@ -6308,6 +6308,130 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'steinmaur': {
+        'name': 'Steinmaur',
+        'origin': (8.447560, 47.490070),
+        'bbox': (47.48657, 8.44256, 47.49357, 8.45256),
+        'extent': (-160, -72, 160, 52),
+        # Single side platform 1 (way 118037764, ~318 m, tagged layer=1 in OSM) on an embankment and bridge over
+        # Burgweg (rail bridge way 22964942, footbridge way 858613343; Burgweg way 25920697 under it has maxheight=3.4
+        # and foot=no), with a pedestrian and cycle underpass east of the bridge (way 432737173, tunnel=yes, layer=-1),
+        # bus station Steinmaur, Bahnhof (8573275: east bay way 708437245, south-west bay way 708437250, west stop on
+        # Bahnhofstrasse) and four direct accesses along Bahnhofstrasse/Lägernstrasse onto platform 1. OSM maps no lift.
+        'uics': ['8503316', '8573275'],
+        # Level 0 is the surface of platform 1 at the station centre and Burgweg bridge, 451.0 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 451.2-451.3 m west of
+        # the bridge and 450.9 m at the east stairhead (40.5, -7.4); the platform slopes down eastwards to 448.8 m at
+        # its far east tip (drawn flat at level 0).
+        #   -1  -4.7  the underpass south mouth (446.3 m): open clear of any roof at both ends. Terrain reads 446.3 m
+        #             at (53.0, -13.0) and 446.4 m at (53.6, -15.5) (south mouth), confirmed by OSM's counted stairs up
+        #             to platform 1: 11 steps (way 56004334) to the mid-landing at (47.5, -17.1) (terrain 448.2 m vs
+        #             446.4 + 1.87 = 448.27 m, 0.07 m agreement; -2.8 m = level -0.60), then 13 steps (way 56004333) to
+        #             platform 1 (450.9 m vs 448.2 + 2.21 = 450.41 m, 0.49 m; total 24 steps = 4.08 m vs 4.50 m = 0.42 m
+        #             agreement), and 6 steps down from the mid-landing (way 438118537) to (52.3, -23.9) (terrain
+        #             447.1 m vs 448.2 - 1.02 = 447.18 m, 0.08 m agreement; -3.9 m = level -0.83). At the open north
+        #             mouth (48.5, 3.8 .. 47.0, 9.2), terrain reads 445.1-445.0 m (-5.9 m = level -1.25), so underpass
+        #             way 432737173 (13.7 m) rises southwards at 8.8 %.
+        #             On the west side of Burgweg, stairs way 438118540 connect the forecourt approach (10.2, -21.0,
+        #             450.4 m -> snaps to level 0) down to the lower bus bay (16.0, -27.0, terrain 447.6 m = -3.4 m =
+        #             level -0.72): OSM tags step_count=9 (1.53 m) against 2.80 m in terrain (1.27 m disagreement;
+        #             AV wichtige_Treppe shows two flights there, terrain taken).
+        'levels': {
+            -1: (-4.7, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 4.7,
+        'osm_edits': [
+            # platform 1 (tagged layer=1 for the Burgweg crossing) and its Burgweg footbridge approaches at level 0
+            ['tags', 'way', 118037764, {'level': '0'}],
+            ['tags', 'way', 858613343, {'level': '0'}],
+            ['tags', 'way', 858613344, {'level': '0'}],
+            ['tags', 'way', 685318921, {'level': '0'}],
+            ['tags', 'way', 438118539, {'level': '0'}],
+            # underpass way 432737173 rises southwards from open north mouth (445.1 m, -1.25) to open south mouth
+            # (446.3 m, -1; 8.8 %); south mouth stub way 432737172 flat at -1
+            ['tags', 'way', 432737173, {'level': '-1.25;-1', 'incline': 'up'}],
+            ['tags', 'way', 432737172, {'level': '-1'}],
+            # split north underpass approach way 673817407 at 305642984 (47.0, 9.2, 445.0 m = -1.25) so the mouth piece
+            # stays at -1.25 rather than reading the embankment slope (447.8 m at 4316823461)
+            ['drop', 673817407],
+            ['way', [702992996, 6310215768, 305642985, 305642984],
+             {'highway': 'footway', 'bicycle': 'permissive', 'surface': 'asphalt', 'level': '-1.66;-1.25', 'incline': 'up'}],
+            ['way', [305642984, 1394141564, 4316823461],
+             {'highway': 'footway', 'bicycle': 'permissive', 'surface': 'asphalt', 'level': '-1.25'}],
+            # short Burgweg north link from footway 56004330 (702992988) to Stationsstrasse (443161814, 8.8 m)
+            ['way', [443161814, 702992988], {'highway': 'footway', 'surface': 'asphalt'}],
+            # south-east staircases (11 + 13 steps up to platform 1, 6 steps down to south path) and bypass path
+            ['tags', 'way', 56004334, {'level': '-1;-0.60', 'incline': 'up'}],
+            ['tags', 'way', 56004333, {'level': '-0.60;0', 'incline': 'up'}],
+            ['tags', 'way', 438118537, {'level': '-0.60;-0.83', 'incline': 'down'}],
+            ['tags', 'way', 438118538, {'level': '-0.83'}],
+            ['tags', 'way', 685318922, {'level': '-1;-0.83', 'incline': 'up'}],
+            # east bus bay platform way 708437245 (446.8-447.5 m -> level -0.80), linked 1.5 m across the kerb from
+            # 6657128152 to 4358614807 on footway 56004331 (split at 4358614807 so both halves slope smoothly:
+            # 447.0 -> 447.5 m = -0.83 -> -0.80, then 447.5 -> 448.0 m = -0.80 -> -0.64 to Burgweg 702992975), and the
+            # 16 m south Burgweg link 702992975 -> 247434185 (448.0 -> 449.2 m = -0.64 -> -0.38) onto Bahnhofstrasse
+            ['tags', 'way', 708437245, {'level': '-0.80'}],
+            ['way', [4358614807, 6657128152], {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.80'}],
+            ['drop', 56004331],
+            ['way', [4358614809, 11051423710, 702992923, 11051423709, 4358614807],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.83;-0.80', 'incline': 'up'}],
+            ['way', [4358614807, 11051423708, 702992973, 702992975],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.80;-0.64', 'incline': 'up'}],
+            ['way', [702992975, 247434185],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.64;-0.38', 'incline': 'up'}],
+            # west stairs down to bus bay (terrain 450.4 -> 447.6 m = 2.8 m vs OSM step_count=9 = 1.53 m), and
+            # south-west bus platform way 708437250 (448.8 m at stop -> level -0.50); split way 708437249 at
+            # 6657142688 (448.5 m) into the 10.9 m approach ramp (-0.72 -> -0.50, 9.5 %) and flat -0.50 link to the bay
+            ['tags', 'way', 438118540, {'level': '-0.72;0', 'incline': 'down'}],
+            ['drop', 438118541],
+            ['way', [4358614812, 6657142690], {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.72'}],
+            ['tags', 'way', 708437250, {'level': '-0.50'}],
+            ['drop', 708437249],
+            ['way', [6657142690, 6657142688],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.72;-0.50', 'incline': 'up'}],
+            ['way', [6657142688, 6657142689, 6657142691],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.50'}],
+            # station forecourt driveway ways 432737169 and 1190356778 made walkable so Bahnhofstrasse connects to
+            # platform 1's ramp (way 1190356782), Burgweg footbridge and two 3-step kerb stairs (put on level 0)
+            ['tags', 'way', 432737169, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 1190356778, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 1190356775, {'level': '0'}],
+            ['tags', 'way', 1190356777, {'level': '0'}],
+            ['tags', 'way', 1190356781, {'level': '0'}],
+            ['tags', 'way', 1190356776, {'level': '0'}],
+            ['tags', 'way', 1190356782, {'level': '0'}],
+            # drop non-pedestrian Burgweg underpass (foot=no) and unrelated tracks/driveways
+            ['drop', 25920697],
+            ['drop', 673828585],
+            ['drop', 118037930],
+            ['drop', 118040018],
+            ['drop', 1070761017],
+            ['drop', 885131380],
+            ['drop', 698180311],
+        ],
+        # swisstopo terrain (as above), relative to 451.0 m: Bahnhofstrasse, Lägernstrasse, north Burgweg/Stationsstrasse
+        'spots': [
+            [14.9, -57.7, -1.5, 'ground'],
+            [-49.8, -35.1, -0.8, 'ground'],
+            [-68.1, -28.3, -0.5, 'ground'],
+            [58.0, -35.4, -3.9, 'ground'],
+            [111.5, -61.9, -0.8, 'ground'],
+            [149.4, -63.0, -0.2, 'ground'],
+            [21.6, 31.9, -7.8, 'ground'],
+            [11.3, 28.9, -7.6, 'ground'],
+            [15.6, 21.3, -7.1, 'ground'],
+            [25.5, 43.6, -8.3, 'ground'],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (west)', -68.1, -28.3, 0],
+            ['Burgweg (north underpass)', 11.3, 28.9, -1.66],
+            ['Lägernstrasse (south-east)', 58.0, -35.4, -0.83],
+            ['Wagenhalde (east)', 149.4, -63.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
