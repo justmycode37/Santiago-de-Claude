@@ -4988,6 +4988,90 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'niederhasli': {
+        'name': 'Niederhasli',
+        'origin': (8.48951, 47.47811),
+        'bbox': (47.4747, 8.4843, 47.4816, 8.4945),
+        'extent': (-195, -80, 165, 85),
+        # The single-platform station on the Oberglatt–Niederweningen line: side platform 1 (way 117969703, 319 m long,
+        # north of the track) with the station building and bus turnaround (Niederhasli, Bahnhof) on Stationsstrasse at
+        # grade with it. Two ways under the track: the middle foot and cycle underpass (way 27339253), open at both
+        # ends with ramps and stairs on both sides, and at the west end Seestrasse and its foot/cycle path under the
+        # railway bridge (ways 833440310, 833440314), with a footbridge from the west tip of platform 1 over Seestrasse
+        # (way 671866636) and 30 steps down to its west sidewalk (way 551229905), plus a stepped path from platform 1
+        # down to Stationsstrasse. OSM maps no lift.
+        'uics': ['8503314', '8590723'],
+        # Level 0 is the surface of platform 1, about 424.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 423.5 m at its west tip, 423.8 m at the station building,
+        # 424.3-424.4 m at the middle underpass (425.0 m at its far east end, drawn flat), and 423.3-423.8 m at the
+        # bus turnaround.
+        #   -1  -4.2  the middle underpass (way 27339253, tunnel=yes, layer=-1, highway=cycleway, foot=yes): open at
+        #             both mouths, where terrain reads 419.8 m south (29.8, -17.1) and 419.8 m north (33.7, -2.0).
+        #             Its north ramp climbs 4.2 m in 41 m (10.3 %) up to platform 1; its south ramp climbs 3.0 m in
+        #             39 m (7.6 %) to Seebruggstrasse (422.8 m). At the west end, Seestrasse and the path under the
+        #             railway bridge lie open at 418.6-418.8 m (-5.2 to -5.4 m); the 30 steps down from the west
+        #             footbridge (way 551229905) make 5.1 m (418.7 + 5.1 = 423.8 m, matching platform 1 at 423.6 m).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # platform 1 carries no ref tag in OSM, and railway=halt node 984028481 erroneously carries the bus stop's
+            # uic_ref (8590723 instead of 8503314), which otherwise turns the bus stop into a train stop
+            ['tags', 'way', 117969703, {'ref': '1'}],
+            ['tags', 'node', 984028481, {'uic_ref': '8503314', 'uic_name': 'Niederhasli'}],
+            # middle foot & cycle underpass (tagged highway=cycleway, foot=yes): open at 419.8 m (-1) at both mouths;
+            # split north ramp (27339255) at node 300118730 (423.8 m, level 0) where way 639324435 branches to platform 1
+            ['tags', 'way', 27339253, {'highway': 'path', 'level': '-1'}],
+            ['tags', 'way', 27339254, {'highway': 'path', 'level': '-1;-0.29', 'incline': 'down'}],
+            ['drop', 27339255],
+            ['way', [300118729, 300118730],
+             {'highway': 'path', 'foot': 'yes', 'bicycle': 'yes', 'level': '-1;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [300118730, 434321722],
+             {'highway': 'path', 'foot': 'yes', 'bicycle': 'yes', 'level': '0', 'surface': 'asphalt'}],
+            ['tags', 'way', 117969692, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 117969696, {'level': '-1;0', 'incline': 'up'}],
+            # station forecourt service road with sidewalk (653526209, 27373266, 1434441268) connecting Stationsstrasse,
+            # the bus turnaround (689986875, access=no, bus=yes: linked along its pavement), the station building
+            # entrance (639324433), the middle underpass ramp/stairs and Farnweg
+            ['tags', 'way', 653526209, {'highway': 'unclassified'}],
+            ['tags', 'way', 27373266, {'highway': 'unclassified'}],
+            ['tags', 'way', 1434441268, {'highway': 'unclassified'}],
+            ['way', [104683718, 6473278520, 6473278519, 104683844], {'highway': 'footway', 'surface': 'asphalt'}],
+            # west end: foot/cycle underpass (833440310: 419.9 m north = -0.98 to 418.6 m south = -1.29) and sidewalk
+            # under the railway bridge (833440314: 418.6-418.8 m = -1.26), footbridge at platform height (671866636:
+            # level 0, 423.6 m) and 30 steps down to Seestrasse's west sidewalk (551229905: 0 to -1.26)
+            ['tags', 'way', 833440310, {'level': '-1.29;-0.98', 'incline': 'down'}],
+            ['tags', 'way', 833440314, {'level': '-1.26'}],
+            ['tags', 'way', 671866636, {'level': '0', 'layer': None}],
+            ['tags', 'way', 551229905, {'level': '-1.26;0', 'incline': 'down'}],
+            # stepped path from Stationsstrasse (420.5 m) up to the west tip of platform 1 (423.9 m, level 0):
+            # 4 + 4 + 8 steps with gently sloping landings in between
+            ['tags', 'way', 833440322, {'level': '-0.83;-0.69', 'incline': 'up'}],
+            ['tags', 'way', 833440317, {'level': '-0.69;-0.55', 'incline': 'up'}],
+            ['tags', 'way', 833440315, {'level': '-0.55;-0.38', 'incline': 'up'}],
+            ['tags', 'way', 833440323, {'level': '-0.38;-0.26', 'incline': 'up'}],
+            ['tags', 'way', 833440308, {'level': '-0.26;0', 'incline': 'up'}],
+        ],
+        # swisstopo terrain (as above), relative to 424.0 m: south ramp top & Seebruggstrasse (422.8-423.4 m),
+        # bus turnaround & Stationsstrasse falling west toward Seestrasse (423.3 down to 418.7 m)
+        'spots': [[68.0, -26.9, -1.2, 'ground'], [13.4, -21.0, -0.6, 'ground'],
+                  [-70.0, 40.0, -0.7, 'ground'], [-84.6, 49.1, -0.8, 'ground'],
+                  [-126.2, 55.9, -2.0, 'ground'], [-157.3, 63.5, -3.5, 'ground'],
+                  [-159.3, 40.0, -4.1, 'ground'], [-156.0, 25.3, -5.4, 'ground'],
+                  [-156.0, 15.0, -5.2, 'ground'], [-172.0, 27.5, -5.4, 'ground'],
+                  [-175.3, 43.2, -5.3, 'ground'], [-175.9, 46.4, -5.1, 'ground'],
+                  [-179.1, 61.6, -4.5, 'ground']],
+        'entrances': [
+            ['Bus stop (Niederhasli, Bahnhof)', -72.5, 39.5, 0],
+            ['Seebruggstrasse (south underpass)', 68.0, -26.9, -0.06],
+            ['Farnweg (east)', 33.3, 12.8, 0],
+            ['Seestrasse (west footbridge)', -175.3, 43.2, -1.13],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
