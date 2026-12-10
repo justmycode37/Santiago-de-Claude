@@ -593,6 +593,9 @@ A working note for picking up again after a limit or a restart. Remove it before
     529.5 m; lift `node 12233585108` sits beside it), walkable 12.9 % west Haberächerliweg ramp (`way 25797387`) up to
     Burghaldenstrasse, and AV Kanton Zürich surveyed `Bahnsteig` polygons paired with OSM platform lines (`ways
     121900468` and `121900465`).
+- APK in Drive: `santiago-t3-zurich-3d-20261210-1055-589b7853.apk` (102 detailed 3D stations, the review fixes).
+  Same debug key: it updates the installed app and keeps its data. Checked on the Android 16 emulator at 1.35× text:
+  result rows and Settings read whole.
 
 ## Under way
 
