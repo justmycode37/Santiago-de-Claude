@@ -430,6 +430,8 @@
       display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 5px; border: 0; border-radius: 999px;
       background: var(--pressed); color: var(--bar-text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
     }
+    .cat-chip { position: relative; }
+    .cat-chip::after { content: ""; position: absolute; inset: -4px; } /* 44 px tap target: up to half the 8 px gap */
     .cat-chip:active { transform: scale(.96); }
     .cat-icon { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
     .cat-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
@@ -928,7 +930,8 @@
     .kj .round-btn:active { background: var(--tonal-2); }
     .kj .pill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 20px; background: var(--tonal); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
     .kj .pill-btn.start { background: var(--brand); color: var(--on-brand); font-size: 16px; padding: 0 20px; }
-    .kj .pill-btn.small { min-height: 32px; padding: 0 12px; }
+    .kj .pill-btn.small { position: relative; min-height: 32px; padding: 0 12px; }
+    .kj .pill-btn.small::after { content: ""; position: absolute; inset: -6px -4px; } /* 44 px tap target (Stop, Try again…) */
     .kj .pill-btn:active { filter: brightness(.94); }
     .kj .link-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--brand); text-decoration-thickness: 2px; }
     .kj .foot-note { margin: 16px 8px 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
@@ -1247,6 +1250,8 @@
     /* the AR button of the journey (one for the whole trip), beside Start */
     .kj .round-btn.ar-trip { width: auto; min-width: 32px; padding: 0 10px; border-radius: 16px; font-size: 13px; letter-spacing: .02em; }
     .pf-3d, .pf-go { display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--bar-text); color: var(--bar-bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .pf-3d, .pf-go { position: relative; }
+    .pf-3d::after, .pf-go::after { content: ""; position: absolute; inset: -4px; } /* 44 px tap target */
     .pf-3d:active, .pf-go:active { opacity: .7; }
     /* Settings opened over the 3D view (from code: an add-on's link): the view waits hidden under it (settings.ts) */
     html:has(#settingsPage.open) .stv { visibility: hidden; }
