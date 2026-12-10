@@ -399,6 +399,15 @@ Flughofstrasse below by two lifts (159656397 and 159656399) and six staircases (
 ground) and swissBUILDINGS3D (which omits the viaduct, tram shelters and lift towers), with OSM tram stops copying
 ground `ele=431`.
 
+Also left out (December 2026), its layout still in use: **Hettlingen** (1,100 passengers a day, SBB Passagierfrequenz
+2025). Its two side platforms 1 and 2 (ways 136927545 and 136927546, 425.6–425.8 m) are linked only by a single covered
+pedestrian underpass (way 642561724) with two ramps (ways 642561721, 39.9 m, and 642561722, 34.4 m) and three
+staircases (ways 639096861, 639096855 and 639096856, all mistagged `level=1`). Nothing measures the underpass floor:
+OSM counts no steps on any of the three staircases and gives no depth, and both ramps and all three staircases lie
+completely inside the two platform roofs (ways 116965821 and 116965822, confirmed by AV Kanton Zürich `Unterstand`),
+where swisstopo's terrain model (swissALTI3D) reads flat 425.6–425.8 m at every sample along both ramp centerlines with
+no open mouth. Step counts on the underpass stairs or a measured floor depth will settle it.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -548,6 +557,20 @@ ground `ele=431`.
   right beside platform 1 under a shared canopy (Niederglatt's forecourt lane way 639324680, Otelfingen's bus bay
   node 7074720029, Seuzach's bus bay platform way 315997018) need walkable links across the open bay so routes between
   bus and platform 1 do not detour around the parking loop.
+- **AV `Mauer` retaining walls recover truncated OSM ramp lengths.** At Samstagern, OSM drew island ramp way 153854447
+  truncated at 11.1 m (31.5 %, breaking step-free access onto island 2/3), while AV Kanton Zürich's two parallel
+  concrete retaining walls (`Mauer`) trace the full 32.5 m concrete slot (34.1 m from the tunnel axis, 10.3 %
+  step-free); extending the ramp along that centerline and linking both halves of island 2/3 restores step-free routing
+  without guessing.
+- **Split sloping streets cleanly between level-tagged stretches and bus-stop stretches.** At Winterthur Hegi, leaving
+  St. Gallerstrasse sidewalks untagged while stairs and ramps pinned `-0.18`/`-0.20`/`-0.25` let `snap()` shift
+  adjacent untagged nodes toward level 0 and introduce steep 14–26 % stubs; splitting the sloping western stretches
+  with explicit fractional ranges (`-0.25;-0.18`, `-0.18;0`) while keeping the flat eastern bus-stop stretches untagged
+  on level 0 eliminates every double-snap warning.
+- **Comma-separated `layer` tags and bare lift nodes.** At Au ZH, island lift node 12157691817 carried `layer=-1,0`
+  (comma instead of semicolon), `fee=yes` and no `level`, standing 4.6 m east of underpass junction 635034160 with no
+  mapped level −1 path; fixing it to `level=-1;0` (clearing `layer`/`fee`) and adding the 4.6 m level −1 corridor into
+  the lift shaft connects the lift cleanly.
 
 | File | Made by | From |
 | --- | --- | --- |
