@@ -541,15 +541,32 @@ A working note for picking up again after a limit or a restart. Remove it before
     `level=-1;0` plus 4.6 m level −1 corridor from `node 635034160`), and 1.1 m southbound bus bay sidewalk link
     (`way 149140224` onto `way 702437694`).
 
+- **UX audit fixes** (a visual audit of the phone flows by Gemini; each fix checked headless at 360–411 px):
+  - Back (or Stop) from a departure followed from a board returns to that board, where it was.
+  - "Bellevue" in Zürich finds "Zürich, Bellevue" first: an exact name far away no longer beats a close one.
+  - The action bar's Ticket fits at 411 px and becomes an icon beside the fare at 360 px; the distance beside
+    "Departures" in a result row stays whole.
+  - ↱ with a place's card open plans the way there, as the card's Directions does.
+  - Settings: the header with its × stays at the top while scrolling; Stairs and access and Hills have icons.
+  - Rows that scroll sideways (place card actions and photos, the board's nearby stops, saved chips, coach order)
+    fade at an edge with more beyond.
+  - 44 px tap areas: the saved places' Set/Change/Remove, the steppers, the category chips, the board's buttons and
+    the small pills (Stop following, Try again, Replan).
+  - The stand card says "Then stops at" before you board (it said "Next stop").
+  - Left as they are: white text on line badges at 3:1 or more (the operators' own colours), the board's rows at
+    40 px (full width), a journey opening low (by design).
+
 ## Under way
 
-- Batch 16, on `zurich-stations-3d-16` (from df425d1e, with batch 14): Glattfelden, Winterthur Hegi, Hettlingen,
-  Samstagern, Feldbach, Au ZH (Zürich Seebach, next by passengers, has been in 3D since batch 3).
 - Batch 17, on `zurich-stations-3d-17` (from 36f4ba57, with batches 14 and 15): Sennhof-Kyburg, Wiesendangen,
   Niederweningen Dorf, Rikon, Dachsen, Burghalden. Batches made side by side are merged with the helpers in the
   session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`: the other
   side's inserted lines), then the counts recomputed from the files.
-- A visual UX audit of the phone flows (Gemini, report only).
+- Batch 18, on `zurich-stations-3d-18` (from 54493a0c, with batches 14–16): Kemptthal, Aathal, Winterthur
+  Wülflingen, Otelfingen Golfpark, Winterthur Töss, Bauma.
+- A second visual UX audit (Gemini, report only): the 3D station view, the time picker, Already on board, the
+  Language and Add-ons pages, the introduction, sharing, long names at 360 px.
+- An APK with batch 16 and the UX fixes.
 
 ## Next
 
