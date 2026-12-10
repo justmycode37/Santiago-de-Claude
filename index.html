@@ -929,7 +929,9 @@
     .kj .jrow-l1 .chain { flex: 1; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
     .kj .jrow-dur { margin-left: auto; flex: none; white-space: nowrap; }
     .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: calc(46px * var(--tz, 1)) minmax(0, 1fr) calc(46px * var(--tz, 1)); align-items: center; column-gap: calc(12px * var(--tz, 1)); height: max(20px, 1lh); }
-    .kj .jrow-l3 { grid-template-columns: calc(46px * var(--tz, 1)) minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
+    /* (the platform's column as wide as the time's above it, wider for a label that needs it: "Pl. 43/44" ran into
+       "Leave in 6 min") */
+    .kj .jrow-l3 { grid-template-columns: minmax(calc(46px * var(--tz, 1)), max-content) minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
     .kj .jrow-time { font-variant-numeric: tabular-nums; }
     .kj .jrow-time.end { text-align: right; }
     .kj .jrow-plat { color: var(--ink); white-space: nowrap; }
