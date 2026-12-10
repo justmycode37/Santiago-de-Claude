@@ -1188,6 +1188,10 @@
     .kj .round-btn.ar-trip { width: auto; min-width: 32px; padding: 0 10px; border-radius: 16px; font-size: 13px; letter-spacing: .02em; }
     .pf-3d { display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--bar-text); color: var(--bar-bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
     .pf-3d:active { opacity: .7; }
+    /* a stop's board: Directions, then the add-ons' views (the 3D view), on one line while they fit */
+    .pf-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .pf-acts .pf-3d { margin-top: 0; }
+    .pf-go svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
     .kj .expander { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 2px; font-size: 14px; font-weight: 700; }
     /* a change drawn as a ladder (src/app/leeway.ts): the two lines side by side over the stops they share, a capsule
        across both at each stop where the change works (outlined in the brand colour: the planned one); each lane is coloured by its line */

@@ -13,6 +13,7 @@ import { lateMark, mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
 import { popup } from './state.ts';
+import { showDestinationJourney } from './trip-ends.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
@@ -260,9 +261,12 @@ export async function openPlatform(f: PlatformTap) {
   const list = mk('ul', 'pf-list');
   const box = mk('div');
   box.append(head, note, list);
-  // other ways to see this platform, from the add-ons (in a station with a 3D model: the 3D view)
+  // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
+  // from the add-ons (in a station with a 3D model: the 3D view)
+  const acts = mk('div', 'pf-acts');
   const views = { uic: String(f.properties.id), edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null } };
-  box.append(...SLOTS.render('platform.views', (view) => view(views)));
+  acts.append(directionsButton(String(f.properties.id), st!), ...SLOTS.render('platform.views', (view) => view(views)));
+  box.append(acts);
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
   let drawn = '';
@@ -509,6 +513,23 @@ async function openStopBoard(id: string, near: string[]) {
   // and coming from the search box, where you typed, Chrome would draw one)
   const name = card?.querySelector<HTMLElement>('.pf-name b');
   if (name) { name.tabIndex = -1; name.classList.add('sr-focus'); name.focus({ preventScroll: true }); }
+}
+// The turn arrow of the search card's trip button (index.html #tripBtn)
+const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
+/** "Directions" on a stop's board: a trip there from where you are (or the start picked), planned to the stop as the
+ *  engine's station (KANTE.stationIdOf), else to its middle. The board closes as the trip opens (trip-ends.ts). */
+function directionsButton(id: string, st: { name: string; mode: PlatformMode; edges: { ll: LngLat }[] }) {
+  const b = mk('button', 'pf-3d pf-go');
+  b.type = 'button';
+  b.innerHTML = GO_SVG;
+  b.append('Directions');
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const ll = st.edges.reduce<LngLat>((s, x) => [s[0] + x.ll[0] / st.edges.length, s[1] + x.ll[1] / st.edges.length], [0, 0]);
+    const kanteId = (KANTE && KANTE.stationIdOf(id)) || undefined;
+    showDestinationJourney({ title: st.name, subtitle: MODE_WORD[st.mode], lngLat: ll, ...(kanteId ? { kanteId, origin: 'kante' } : {}) });
+  });
+  return b;
 }
 /** A departure tapped on a board: the board closes and the map follows its vehicle. (Imported when tapped: the
  *  journey's sheet comes with it, which the modules that use the boards do not need.) */
