@@ -952,6 +952,24 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
     ['Entrance Zürichstrasse → platform 1', ['entrance', /^Zürichstrasse/], ['stop', 'train', '1']],
   ]],
+  ['steinmaur', [
+    ['Bus (towards north) → platform 1', ['stop', 'bus', '', /towards north/], ['stop', 'train', '1']],
+    ['Platform 1 → bus (towards south)', ['stop', 'train', '1'], ['stop', 'bus', '', /towards south/]],
+    ['Bus (towards west) → platform 1', ['stop', 'bus', '', /towards west/], ['stop', 'train', '1']],
+    ['Entrance Burgweg (north underpass) → platform 1', ['entrance', /^Burgweg/], ['stop', 'train', '1']],
+  ]],
+  ['winkel-am-zuerichsee', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus (towards north) → platform 2', ['stop', 'bus', '', /towards north/], ['stop', 'train', '2']],
+    ['Platform 1 → bus (towards south)', ['stop', 'train', '1'], ['stop', 'bus', '', /towards south/]],
+    ['Bus (towards north) → bus (towards south)', ['stop', 'bus', '', /towards north/], ['stop', 'bus', '', /towards south/]],
+  ]],
+  ['winterthur-wallrueti', [
+    ['Entrance Stofflerenweg / Arvenweg (east underpass) → platform 1', ['entrance', /^Stofflerenweg/], ['stop', 'train', '1']],
+    ['Entrance Eibenweg / Arvenweg (east) → platform 1', ['entrance', /^Eibenweg/], ['stop', 'train', '1']],
+    ['Entrance Guggenbühlstrasse / Stofflerenweg (west) → platform 1', ['entrance', /^Guggenbühlstrasse \/ Stofflerenweg/], ['stop', 'train', '1']],
+    ['Platform 1 → entrance Guggenbühlstrasse (north-west)', ['stop', 'train', '1'], ['entrance', /^Guggenbühlstrasse \(north-west/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

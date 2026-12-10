@@ -368,13 +368,13 @@ Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen, Rüti ZH
 Affoltern am Albis, Bassersdorf, Pfäffikon ZH, Dietlikon, Dübendorf, Meilen, Stäfa, Kloten, Richterswil, Männedorf,
 Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH, Kilchberg ZH, Herrliberg-Feldmeilen, Erlenbach ZH, Oberwinterthur,
 Bonstetten-Wettswil, Dielsdorf, Fehraltorf, Rüschlikon, Andelfingen, Buchs-Dällikon, Horgen Oberdorf, Hedingen, Urdorf,
-Illnau, Opfikon, Eglisau, Uerikon, Urdorf Weihermatt, Elgg, Marthalen, Rafz, Zollikon, Henggart, Niederglatt ZH, Otelfingen, Seuzach and Knonau (241 kB). The index now lists 1,302 stations in 5.44 MB. Their layouts' entries stay in the
+Illnau, Opfikon, Eglisau, Uerikon, Urdorf Weihermatt, Elgg, Marthalen, Rafz, Zollikon, Henggart, Niederglatt ZH, Otelfingen, Seuzach, Knonau and Winkel am Zürichsee (241 kB). The index now lists 1,303 stations in 5.44 MB. Their layouts' entries stay in the
 packs, unused, until the next full build leaves them out (it re-splits every pack after them). A detailed model's
 exterior matches against its own floors, platforms and entrances, so it can hold fewer structures than its layout's
-entry did (Oerlikon: its six platform roofs, against eleven structures). Winterthur Seen, Niederhasli, Hüntwangen-Wil
-and Küsnacht Goldbach have no exterior file: swissBUILDINGS3D has no roof over Winterthur Seen's platforms (its station
-building lies beside them), and none of its structures overlaps Niederhasli's, Hüntwangen-Wil's or Küsnacht Goldbach's
-platforms.
+entry did (Oerlikon: its six platform roofs, against eleven structures). Winterthur Seen, Niederhasli, Hüntwangen-Wil,
+Küsnacht Goldbach, Steinmaur and Winterthur Wallrüti have no exterior file: swissBUILDINGS3D has no roof over
+Winterthur Seen's platforms (its station building lies beside them), and none of its structures overlaps Niederhasli's,
+Hüntwangen-Wil's, Küsnacht Goldbach's, Steinmaur's or Winterthur Wallrüti's platforms.
 
 For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file
 (59,909 bytes) after the shared 38,174-byte index. The 95th percentile is two files and 121,232 bytes. Gzipping

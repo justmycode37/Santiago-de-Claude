@@ -6776,6 +6776,347 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'steinmaur': {
+        'name': 'Steinmaur',
+        'origin': (8.447560, 47.490070),
+        'bbox': (47.48657, 8.44256, 47.49357, 8.45256),
+        'extent': (-160, -72, 160, 52),
+        # Single side platform 1 (way 118037764, ~318 m, tagged layer=1 in OSM) on an embankment and bridge over
+        # Burgweg (rail bridge way 22964942, footbridge way 858613343; Burgweg way 25920697 under it has maxheight=3.4
+        # and foot=no), with a pedestrian and cycle underpass east of the bridge (way 432737173, tunnel=yes, layer=-1),
+        # bus station Steinmaur, Bahnhof (8573275: east bay way 708437245, south-west bay way 708437250, west stop on
+        # Bahnhofstrasse) and four direct accesses along Bahnhofstrasse/Lägernstrasse onto platform 1. OSM maps no lift.
+        'uics': ['8503316', '8573275'],
+        # Level 0 is the surface of platform 1 at the station centre and Burgweg bridge, 451.0 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 451.2-451.3 m west of
+        # the bridge and 450.9 m at the east stairhead (40.5, -7.4); the platform slopes down eastwards to 448.8 m at
+        # its far east tip (drawn flat at level 0).
+        #   -1  -4.7  the underpass south mouth (446.3 m): open clear of any roof at both ends. Terrain reads 446.3 m
+        #             at (53.0, -13.0) and 446.4 m at (53.6, -15.5) (south mouth), confirmed by OSM's counted stairs up
+        #             to platform 1: 11 steps (way 56004334) to the mid-landing at (47.5, -17.1) (terrain 448.2 m vs
+        #             446.4 + 1.87 = 448.27 m, 0.07 m agreement; -2.8 m = level -0.60), then 13 steps (way 56004333) to
+        #             platform 1 (450.9 m vs 448.2 + 2.21 = 450.41 m, 0.49 m; total 24 steps = 4.08 m vs 4.50 m = 0.42 m
+        #             agreement), and 6 steps down from the mid-landing (way 438118537) to (52.3, -23.9) (terrain
+        #             447.1 m vs 448.2 - 1.02 = 447.18 m, 0.08 m agreement; -3.9 m = level -0.83). At the open north
+        #             mouth (48.5, 3.8 .. 47.0, 9.2), terrain reads 445.1-445.0 m (-5.9 m = level -1.25), so underpass
+        #             way 432737173 (13.7 m) rises southwards at 8.8 %.
+        #             On the west side of Burgweg, stairs way 438118540 connect the forecourt approach (10.2, -21.0,
+        #             450.4 m -> snaps to level 0) down to the lower bus bay (16.0, -27.0, terrain 447.6 m = -3.4 m =
+        #             level -0.72): OSM tags step_count=9 (1.53 m) against 2.80 m in terrain (1.27 m disagreement;
+        #             AV wichtige_Treppe shows two flights there, terrain taken).
+        'levels': {
+            -1: (-4.7, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 4.7,
+        'osm_edits': [
+            # platform 1 (tagged layer=1 for the Burgweg crossing) and its Burgweg footbridge approaches at level 0
+            ['tags', 'way', 118037764, {'level': '0'}],
+            ['tags', 'way', 858613343, {'level': '0'}],
+            ['tags', 'way', 858613344, {'level': '0'}],
+            ['tags', 'way', 685318921, {'level': '0'}],
+            ['tags', 'way', 438118539, {'level': '0'}],
+            # underpass way 432737173 rises southwards from open north mouth (445.1 m, -1.25) to open south mouth
+            # (446.3 m, -1; 8.8 %); south mouth stub way 432737172 flat at -1
+            ['tags', 'way', 432737173, {'level': '-1.25;-1', 'incline': 'up'}],
+            ['tags', 'way', 432737172, {'level': '-1'}],
+            # split north underpass approach way 673817407 at 305642984 (47.0, 9.2, 445.0 m = -1.25) so the mouth piece
+            # stays at -1.25 rather than reading the embankment slope (447.8 m at 4316823461)
+            ['drop', 673817407],
+            ['way', [702992996, 6310215768, 305642985, 305642984],
+             {'highway': 'footway', 'bicycle': 'permissive', 'surface': 'asphalt', 'level': '-1.66;-1.25', 'incline': 'up'}],
+            ['way', [305642984, 1394141564, 4316823461],
+             {'highway': 'footway', 'bicycle': 'permissive', 'surface': 'asphalt', 'level': '-1.25'}],
+            # short Burgweg north link from footway 56004330 (702992988) to Stationsstrasse (443161814, 8.8 m)
+            ['way', [443161814, 702992988], {'highway': 'footway', 'surface': 'asphalt'}],
+            # south-east staircases (11 + 13 steps up to platform 1, 6 steps down to south path) and bypass path
+            ['tags', 'way', 56004334, {'level': '-1;-0.60', 'incline': 'up'}],
+            ['tags', 'way', 56004333, {'level': '-0.60;0', 'incline': 'up'}],
+            ['tags', 'way', 438118537, {'level': '-0.60;-0.83', 'incline': 'down'}],
+            ['tags', 'way', 438118538, {'level': '-0.83'}],
+            ['tags', 'way', 685318922, {'level': '-1;-0.83', 'incline': 'up'}],
+            # east bus bay platform way 708437245 (446.8-447.5 m -> level -0.80), linked 1.5 m across the kerb from
+            # 6657128152 to 4358614807 on footway 56004331 (split at 4358614807 so both halves slope smoothly:
+            # 447.0 -> 447.5 m = -0.83 -> -0.80, then 447.5 -> 448.0 m = -0.80 -> -0.64 to Burgweg 702992975), and the
+            # 16 m south Burgweg link 702992975 -> 247434185 (448.0 -> 449.2 m = -0.64 -> -0.38) onto Bahnhofstrasse
+            ['tags', 'way', 708437245, {'level': '-0.80'}],
+            ['way', [4358614807, 6657128152], {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.80'}],
+            ['drop', 56004331],
+            ['way', [4358614809, 11051423710, 702992923, 11051423709, 4358614807],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.83;-0.80', 'incline': 'up'}],
+            ['way', [4358614807, 11051423708, 702992973, 702992975],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.80;-0.64', 'incline': 'up'}],
+            ['way', [702992975, 247434185],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.64;-0.38', 'incline': 'up'}],
+            # west stairs down to bus bay (terrain 450.4 -> 447.6 m = 2.8 m vs OSM step_count=9 = 1.53 m), and
+            # south-west bus platform way 708437250 (448.8 m at stop -> level -0.50); split way 708437249 at
+            # 6657142688 (448.5 m) into the 10.9 m approach ramp (-0.72 -> -0.50, 9.5 %) and flat -0.50 link to the bay
+            ['tags', 'way', 438118540, {'level': '-0.72;0', 'incline': 'down'}],
+            ['drop', 438118541],
+            ['way', [4358614812, 6657142690], {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.72'}],
+            ['tags', 'way', 708437250, {'level': '-0.50'}],
+            ['drop', 708437249],
+            ['way', [6657142690, 6657142688],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.72;-0.50', 'incline': 'up'}],
+            ['way', [6657142688, 6657142689, 6657142691],
+             {'highway': 'footway', 'surface': 'asphalt', 'level': '-0.50'}],
+            # station forecourt driveway ways 432737169 and 1190356778 made walkable so Bahnhofstrasse connects to
+            # platform 1's ramp (way 1190356782), Burgweg footbridge and two 3-step kerb stairs (put on level 0)
+            ['tags', 'way', 432737169, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 1190356778, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 1190356775, {'level': '0'}],
+            ['tags', 'way', 1190356777, {'level': '0'}],
+            ['tags', 'way', 1190356781, {'level': '0'}],
+            ['tags', 'way', 1190356776, {'level': '0'}],
+            ['tags', 'way', 1190356782, {'level': '0'}],
+            # drop non-pedestrian Burgweg underpass (foot=no) and unrelated tracks/driveways
+            ['drop', 25920697],
+            ['drop', 673828585],
+            ['drop', 118037930],
+            ['drop', 118040018],
+            ['drop', 1070761017],
+            ['drop', 885131380],
+            ['drop', 698180311],
+        ],
+        # swisstopo terrain (as above), relative to 451.0 m: Bahnhofstrasse, Lägernstrasse, north Burgweg/Stationsstrasse
+        'spots': [
+            [14.9, -57.7, -1.5, 'ground'],
+            [-49.8, -35.1, -0.8, 'ground'],
+            [-68.1, -28.3, -0.5, 'ground'],
+            [58.0, -35.4, -3.9, 'ground'],
+            [111.5, -61.9, -0.8, 'ground'],
+            [149.4, -63.0, -0.2, 'ground'],
+            [21.6, 31.9, -7.8, 'ground'],
+            [11.3, 28.9, -7.6, 'ground'],
+            [15.6, 21.3, -7.1, 'ground'],
+            [25.5, 43.6, -8.3, 'ground'],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (west)', -68.1, -28.3, 0],
+            ['Burgweg (north underpass)', 11.3, 28.9, -1.66],
+            ['Lägernstrasse (south-east)', 58.0, -35.4, -0.83],
+            ['Wagenhalde (east)', 149.4, -63.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'winkel-am-zuerichsee': {
+        'name': 'Winkel am Zürichsee',
+        'origin': (8.598840, 47.297480),
+        'bbox': (47.29398, 8.59384, 47.30098, 8.60384),
+        'extent': (-112, -162, 68, 172),
+        # Right-bank Lake Zürich station (S6/S16) on a steep hillside 10 m above Seestrasse: two side platforms 1
+        # (west/lakeside, way 115548968, ~323 m) and 2 (east/hillside, way 115548953, ~273 m), linked by the central
+        # Islersteig pedestrian underpass (way 129712239, tunnel=yes, layer=-1) with two staircases to each platform
+        # (ways 638975737/638975738 west, 638975739/638975740 east) and 21 steps down Islersteig towards Seestrasse
+        # (way 138640925). Below on Seestrasse (highway=primary, sidewalk=both) lie the two bus stops of Winkel am
+        # Zürichsee, Bahnhof (8507708), linked across Seestrasse by the pedestrian underpass way 1326222949 (tunnel=yes,
+        # layer=-1). OSM maps no lift and tags the station wheelchair=no.
+        'uics': ['8503111', '8507708'],
+        # Level 0 is the surface of side platforms 1 and 2 at the Islersteig underpass, 425.6 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 425.4-425.7 m on
+        # platform 1 and 425.5-425.6 m on platform 2 at the stairheads (both platforms slope gently from 423.8-424.6 m
+        # north to 426.1-426.5 m south, drawn flat at level 0).
+        #   -1   -3.8  the Islersteig underpass west mouth (421.8 m): open clear of any canopy. Terrain reads 421.8 m
+        #              at (3.0, -31.3) and (3.6, -31.2), confirmed independently by all three counted staircases meeting
+        #              there: 22 steps up to platform 1 north (way 638975737: 425.4 - 3.74 = 421.66 m, 0.14 m), 22 steps
+        #              up to platform 1 south (way 638975738: 425.7 - 3.74 = 421.96 m, 0.16 m), and 21 steps up from
+        #              Islersteig west (way 138640925, foot at 418.0 m: 418.0 + 3.57 = 421.57 m, 0.23 m). At the open
+        #              east mouth (18.1, -28.9; stair bottoms 17.2, -26.2 and 18.8, -30.9), terrain reads 423.0-423.2 m
+        #              (-2.5 m = level -0.66), so underpass way 129712239 (14.0 m) rises eastwards at 9.3 % and the
+        #              shorter east platform 2 staircases (ways 638975739/638975740, 6.4 and 6.1 m vs 9.0 m west) climb
+        #              2.5 m to 425.6 m.
+        #   -2   -9.9  Seestrasse and bus stop Winkel am Zürichsee, Bahnhof (415.7 m): terrain reads 415.8 m at the east
+        #              bus stop (-27.9, -35.6), 415.7 m at the west bus stop (-40.0, -32.3) and 415.3-415.7 m on
+        #              Winkelstrasse. Between -2 and -1, the foot of the 21-step stairs at (-10.8, -35.9) reads 418.0 m
+        #              (-7.6 m = level -1.62).
+        #   -3  -12.1  Seestrasse pedestrian underpass (way 1326222949, 413.5 m): open at both mouths, where terrain
+        #              reads 413.8 m east (-22.4, -39.3) and 413.3 m west (-42.6, -35.5), reached by the 18.2 m east
+        #              loop ramp (way 1326222950, 12.1 %) and the 14.8 m west ramp (way 1326222948, 13.5 %).
+        'levels': {
+            -3: (-12.1, 'Seestrasse underpass'),
+            -2: (-9.9, 'Seestrasse'),
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # central Islersteig underpass rising eastwards from west mouth (-1, 421.8 m) to east mouth (-0.66, 423.1 m)
+            ['tags', 'way', 129712239, {'level': '-1;-0.66', 'incline': 'up'}],
+            ['tags', 'way', 1299373880, {'level': '-1'}],
+            ['tags', 'way', 1246102935, {'level': '-1'}],
+            ['tags', 'way', 1246102937, {'level': '-1'}],
+            ['tags', 'way', 638975737, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 638975738, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1246102938, {'level': '0'}],
+            ['tags', 'way', 1246102936, {'level': '0'}],
+            ['tags', 'way', 1299373881, {'level': '-0.66'}],
+            ['tags', 'way', 1299373882, {'level': '-0.66'}],
+            ['tags', 'way', 1299373883, {'level': '-0.66'}],
+            ['tags', 'way', 638975739, {'level': '-0.66;0', 'incline': 'up'}],
+            ['tags', 'way', 638975740, {'level': '-0.66;0', 'incline': 'up'}],
+            ['tags', 'way', 815825866, {'level': '0'}],
+            ['tags', 'way', 1299373884, {'level': '0'}],
+            ['tags', 'way', 1299373885, {'level': '0'}],
+            ['tags', 'way', 115548956, {'level': '0'}],
+            ['tags', 'way', 1299373873, {'level': '0'}],
+            # east Islersteig way 38978999 climbs 19.7 % inside AV wichtige_Treppe from east mouth (-0.66, 423.1 m) to
+            # platform 2's flat loop at 1305115044 (0, 425.5 m); drop the steeper hillside continuation up to Haldenstrasse
+            ['drop', 38978999],
+            ['way', [1305115016, 1305115044],
+             {'highway': 'steps', 'name': 'Islersteig', 'surface': 'asphalt', 'level': '-0.66;0', 'incline': 'up'}],
+            # west Islersteig: 21-step stairs way 138640925 (-1.62, 418.0 m -> -1, 421.8 m); split way 115548955 into
+            # flat Seestrasse entry (-2), 13.9 m approach ramp (-2 -> -1.62, 14.4 %) and stepped upper section (-1.62 ->
+            # -1, 25.9 %, matching AV wichtige_Treppe x=[-2.7, 2.4] alongside way 138640925)
+            ['tags', 'way', 138640925, {'level': '-1.62;-1', 'incline': 'up'}],
+            ['drop', 138640926],
+            ['way', [5736259759, 1520221622], {'highway': 'footway', 'level': '-1.62'}],
+            ['drop', 115548955],
+            ['way', [1305115071, 12270666022], {'highway': 'footway', 'name': 'Islersteig', 'level': '-2'}],
+            ['way', [12270666022, 5736259759],
+             {'highway': 'footway', 'name': 'Islersteig', 'level': '-2;-1.62', 'incline': 'up'}],
+            ['way', [5736259759, 1430498054],
+             {'highway': 'steps', 'name': 'Islersteig', 'level': '-1.62;-1', 'incline': 'up'}],
+            # Seestrasse underpass (-3, 413.5 m) with east loop ramp (18.2 m, 12.1 %) and west ramp (14.8 m, 13.5 %)
+            ['tags', 'way', 1326222949, {'level': '-3'}],
+            ['tags', 'way', 1326222950, {'level': '-3;-2', 'incline': 'down'}],
+            ['tags', 'way', 1326222948, {'level': '-3;-2', 'incline': 'down'}],
+            # Seestrasse sidewalks (OSM tags sidewalk=both on highway=primary way 95160707 without separate ways) at
+            # level -2 connecting both bus stops of 8507708 to Islersteig and Winkelstrasse (crossing Seestrasse via the
+            # underpass rather than the primary road)
+            ['way', [1305115071, [-27.9, -35.6]],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Seestrasse', 'level': '-2'}],
+            ['drop', 39208990],
+            ['way', [12270666017, 469665306, [-40.0, -32.3]],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Seestrasse', 'level': '-2'}],
+            # keep platform 2 south path flat at level 0 inside extent; drop steep hillside/lakeside streets and distant ways
+            ['tags', 'way', 115548950, {'level': '0'}],
+            ['drop', 1246102934],
+            ['drop', 1246102933],
+            ['drop', 115548957],
+            ['drop', 38978832],
+            ['drop', 15242463],
+            ['drop', 115548965],
+            ['drop', 115548967],
+            ['drop', 8425769],
+            ['drop', 38978557],
+            ['drop', 38979439],
+            ['drop', 140294648],
+            ['drop', 138640929],
+            ['drop', 700305007],
+            ['drop', 813850129],
+            ['drop', 813850131],
+            ['drop', 813850132],
+            ['drop', 813919432],
+        ],
+        'entrances': [
+            ['Seestrasse (east bus stop)', -27.9, -35.6, -2],
+            ['Seestrasse / Winkelstrasse (west bus stop)', -40.0, -32.3, -2],
+            ['Islersteig (platform 2)', 30.0, -26.1, 0],
+            ['Bahnweg (platform 2 north)', -22.9, 70.2, 0],
+            ['Platform 2 south path', 50.6, -147.2, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'winterthur-wallrueti': {
+        'name': 'Winterthur Wallrüti',
+        'origin': (8.760860, 47.517040),
+        'bbox': (47.51354, 8.75586, 47.52054, 8.76586),
+        'extent': (-105, -165, 85, 165),
+        # Cut out unrelated residential driveways and footpaths in the north-east and far south-west corners.
+        'extent_cut': [(25, -20, 85, 165), (-105, -165, -35, -75)],
+        # Suburban halt on the Winterthur–Frauenfeld line (S8/S30): single side platform 1 (way 116236425, ~319 m),
+        # with the Stofflerenweg pedestrian and cycle underpass (sidewalk way 1340577977, road way 720585011,
+        # maxheight:physical=2.5, tunnel=yes, layer=-1) passing underneath platform 1, the track and Arvenweg/Eibenweg
+        # at y = -45..-49. Stairs (way 116236423) descend directly from platform 1 into the open west cutting; two flat
+        # step-free footpaths reach platform 1 from Guggenbühlstrasse on the west side (way 700158703 south-west and
+        # way 4264047 north-west). No bus stop within 250 m; no lift.
+        'uics': ['8506038'],
+        # Level 0 is the surface of platform 1 at the centre and underpass, 458.2 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 458.1-458.2 m from y = -53 to y = 0
+        # (the platform rises gently to 459.4 m at its north end and falls to 457.0 m at its south end, drawn flat at
+        # level 0).
+        #   -1  -3.8  the Stofflerenweg underpass (454.4 m): OSM counts no steps on way 116236423, and there is no roof
+        #             over either cutting. swisstopo terrain reads BOTH open mouths directly outside AV
+        #             Tunnel_Unterfuehrung_Galerie (x = 2.1..28.9): west mouth at (2, -46.8 .. 2, -49.3) reads 454.5 m
+        #             (climbing linearly west at 8.0 % through 455.2 m at the foot of stairs way 116236423 at (-7.5,
+        #             -48.7) up to 459.3 m on Guggenbühlstrasse), and east mouth at (23, -43.4) / (26, -44.7) reads
+        #             454.3-454.4 m (climbing linearly east at 3.8-5.8 % to 456.5 m at Arvenweg, (75.6, -37.9)). Both
+        #             open portals agree within 0.1 m (taken at 454.4 m, -3.8 m below platform 1, ~3.2 m below rail bed
+        #             matching maxheight:physical=2.5).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # Stofflerenweg underpass sidewalk way 1340577977 at level -1 (454.4 m)
+            ['tags', 'way', 1340577977, {'level': '-1'}],
+            # split west cutting sidewalk way 700158699 at the foot of the platform stairs (node 12400478840, -7.5,
+            # -48.7, terrain 455.2 m = level -0.79): 10.2 m lower ramp (-0.79 to -1, 7.8 %) and 51.5 m upper ramp
+            # from Guggenbühlstrasse (459.3 m = +0.29 to -0.79, 8.0 %)
+            ['drop', 700158699],
+            ['way', [6574977586, 6976620767, 11900879502, 11900879501, 11900879500, 12400478837, 12400478838,
+                     12400478839, 12400478840],
+             {'highway': 'footway', 'footway': 'sidewalk', 'lit': 'yes', 'surface': 'asphalt',
+              'level': '-0.79;0.29', 'incline': 'down'}],
+            ['way', [12400478840, 12400478841, 12400478836],
+             {'highway': 'footway', 'footway': 'sidewalk', 'lit': 'yes', 'surface': 'asphalt',
+              'level': '-1;-0.79', 'incline': 'down'}],
+            # platform 1 stairs (way 116236423, 8.1 m: 0 down to -0.79 = 3.0 m) and landing link to sidewalk (trim
+            # dead-end stub onto non-walked service road 720585012)
+            ['tags', 'way', 116236423, {'level': '-0.79;0', 'incline': 'down'}],
+            ['drop', 215800009],
+            ['way', [25586606, 12400478840], {'highway': 'footway', 'surface': 'paved', 'level': '-0.79'}],
+            # east cutting sidewalk way 720467072 trimmed at Arvenweg intersection 7077980587 (75.6, -37.9, 456.5 m =
+            # -0.45): 55.5 m gentle ramp rising from -1 (454.4 m) to -0.45 (3.8 %), plus link onto Arvenweg
+            ['drop', 720467072],
+            ['way', [12400478835, 12400478842, 7077980591, 7077980590, 7077980589, 7077980588, 7077980587],
+             {'highway': 'footway', 'footway': 'sidewalk', 'surface': 'asphalt', 'level': '-1;-0.45', 'incline': 'up'}],
+            ['tags', 'way', 1340577976, {'level': '-0.45'}],
+            ['tags', 'way', 1340577975, {'level': '-0.45'}],
+            # Arvenweg/Eibenweg above the east tunnel roof (457.6 m at (16.3, -51.2) -> level 0, sloping gently down
+            # to 456.5 m = -0.45 at 25586610)
+            ['tags', 'way', 4264064, {'level': '-0.45;0', 'incline': 'down'}],
+            ['tags', 'way', 4264065, {'level': '0'}],
+            ['tags', 'way', 4264066, {'level': '0'}],
+            # south-west step-free path from Guggenbühlstrasse zebra crossing onto platform 1 (64.8 m, 459.4 -> 458.1 m)
+            ['tags', 'way', 700158703, {'level': '0;0.29', 'incline': 'down'}],
+            # Guggenbühlstrasse west crossing loop at 459.3-459.4 m (+0.29)
+            ['tags', 'way', 1340574541, {'level': '0.29'}],
+            ['tags', 'way', 700158698, {'level': '0.29'}],
+            ['tags', 'way', 1340574540, {'level': '0.29'}],
+            ['tags', 'way', 1340574543, {'level': '0.29'}],
+            ['tags', 'way', 700158701, {'level': '0.29'}],
+            ['tags', 'way', 1340574544, {'level': '0.29'}],
+            ['tags', 'way', 608630723, {'level': '0.29'}],
+            ['tags', 'way', 1340574542, {'level': '0.29'}],
+            ['tags', 'way', 1246782893, {'level': '0.29'}],
+            # north-west step-free path way 4264047 onto platform 1 north (459.1-459.4 m -> level 0 with platform)
+            ['tags', 'way', 4264047, {'level': '0'}],
+            # drop duplicate Stofflerenweg service road ways (which carry sidewalk:right=separate)
+            ['drop', 720585011],
+            ['drop', 720585012],
+            ['drop', 800153292],
+            ['drop', 24956614],
+            ['drop', 1246782896],
+        ],
+        # swisstopo terrain (as above), relative to 458.2 m: Guggenbühlstrasse sidewalks (+1.1 m)
+        'spots': [
+            [-68.0, -50.0, 1.1, 'ground'],
+            [-69.0, -62.0, 1.1, 'ground'],
+            [-75.0, 35.0, 1.0, 'ground'],
+        ],
+        'entrances': [
+            ['Guggenbühlstrasse / Stofflerenweg (west)', -59.2, -63.5, 0.29],
+            ['Guggenbühlstrasse (north-west)', -96.1, 120.7, 0],
+            ['Stofflerenweg / Arvenweg (east underpass)', 75.0, -42.5, -0.45],
+            ['Eibenweg / Arvenweg (east)', 16.3, -51.2, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
