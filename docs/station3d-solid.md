@@ -321,6 +321,19 @@ Dürntnerstrasse at its level crossing (way 618039315) and 27 steps down from it
 1155339623); a model without the underpass would send everyone round by the level crossing. Step counts on the
 underpass's stairs would settle it.
 
+Also left out (December 2026), its layout still in use: **Winterthur Grüze** (1,900 passengers a day, SBB
+Passagierfrequenz 2025). The new Leonie-Moser-Brücke (*Querung Grüze*, opening 13 December 2026) crosses both island
+platforms 4/5 (relation 9202353) and 6/7 (relation 9202354) with four lifts (nodes 14115219468, 14115219470, 14115219472
+and 14115219473), four staircases (ways 1551733120, 1551733123, 1551733126 and 1551733127) and the four bus platforms
+A–D (ways 1580202128–1580202131; ATLAS 8595912 already places two of its four bus edges on the bridge). Nothing measures
+the bridge's deck height: OSM counts no steps on any of the four staircases and gives no height on the deck (way
+1580202127), swisstopo's terrain model leaves bridges out (451.0–452.5 m on the ground and tracks underneath), and
+swissBUILDINGS3D does not yet include the new bridge. (The old underpass, way 53051663, has 21 steps on its south
+stairs — 448.5 m, 4.1 m below the platforms — while terrain at its narrow north mouth, way 53051653, reads 449.6 m
+rising to 451.2 m in 4.5 m.) Step counts on Leonie-Moser-Brücke's stairs or a measured deck height, once open, will
+settle it. **Mettmenstetten** (1,900) and **Embrach-Rorbas** (1,800) were also left out: each is a single side platform
+at street level with its bus stop beside it and no underpass or footbridge (nothing to cross).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -423,9 +436,15 @@ underpass's stairs would settle it.
   `uic_ref` (8590723 instead of 8503314), turning the bus stop into a train stop on platform 1; fix `uic_ref` in
   `osm_edits`.
 - **Footways stopping short at forecourts and streets.** Paths ending a couple of metres short of a platform (Hedingen,
-  Urdorf), `highway=service` station forecourts (Illnau, Eglisau, Niederhasli) or `sidewalk=separate` village streets
-  without a mapped crossing (Illnau) break step-free routes or force long detours; check sample route lengths and bridge
-  the gap in `osm_edits`.
+  Urdorf, Elgg's platform 1), `highway=service` station forecourts (Illnau, Eglisau, Niederhasli, Uerikon's bus loop,
+  Urdorf Weihermatt's south Uitikonerstrasse) or `sidewalk=separate` village streets without a mapped crossing (Illnau)
+  break step-free routes or force long detours; check sample route lengths and bridge the gap in `osm_edits`.
+- **Stairs with inverted `incline` tags.** OSM can tag `incline=down` or `incline=up` opposite to the way's node order
+  and the terrain (Urdorf Weihermatt: ways 83019634 and 45020877); check stair endpoints against terrain and flip
+  `incline` in `osm_edits` where it contradicts the slope.
+- **New bridges not yet in terrain or swissBUILDINGS3D.** A newly built footbridge and bus overpass (Winterthur Grüze's
+  Leonie-Moser-Brücke, opening December 2026) is absent from swissALTI3D (which strips bridges) and swissBUILDINGS3D;
+  without OSM step counts or a measured deck elevation, leave the station out rather than guess.
 
 | File | Made by | From |
 | --- | --- | --- |

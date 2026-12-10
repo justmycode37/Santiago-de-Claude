@@ -338,11 +338,33 @@ A working note for picking up again after a limit or a restart. Remove it before
   README names the count of 3D stations instead of all 75 (AGENTS.md: keep it short). `tools/test_station_ghosts.mts`'s
   guard on all the stations' glass parts together goes from 150 to 200 kB (75 stations: 150.5 kB; the page fetches each
   station's own, the median 0.6 kB). check 6/6, tests 64/64, station routes 583/0, all eleven new stations draw.
+- Merged-ready: branch `zurich-stations-3d-11`. **Three more canton Zürich stations in 3D**: Uerikon, Urdorf Weihermatt,
+  Elgg; 78 detailed models now (counted from `stations3d/*.solid.js`). Three left out: **Mettmenstetten** (1,900/day) and
+  **Embrach-Rorbas** (1,800/day) are single side platforms at street level with their bus stops beside them and no
+  underpass or footbridge (nothing to cross); **Winterthur Grüze** (1,900/day) is left out because the new
+  Leonie-Moser-Brücke (*Querung Grüze*, opening 13 December 2026, spanning both island platforms 4/5 and 6/7 with four
+  lifts, four staircases and bus platforms A–D, where ATLAS `8595912` already places two bus edges) has no measured deck
+  height — no `step_count` in OSM, omitted from swissALTI3D, and not yet in swissBUILDINGS3D (`docs/station3d-solid.md`).
+  Worth checking on a phone:
+  - **Uerikon**: underpass depth (−4.1 m, 422.4 m) measured only at the open south mouth (north and island approaches lie
+    under canopies, no OSM step counts), north switchback ramp (11.5–11.6 %, split at its mid-landing where the covered
+    east steps meet it), and the bus loop / forecourt (`way 397468564`, `highway=service` made walkable).
+  - **Urdorf Weihermatt**: west 38-step stairs up to platform 2 (`way 83019634`: terrain reads 5.9 m vs 6.46 m at
+    17 cm/step, 0.56 m disagreement; terrain taken; OSM tags `incline=down` backwards), south 10 steps on platform 1
+    (`way 45020877`: OSM tags `incline=up` backwards; terrain falls 1.1 m vs 1.7 m at 17 cm/step), bus platform
+    `way 85985744` linked 7.5 m across the pavement to Uitikonerstrasse (`node 283803393`), south step-free way to
+    platform 2 via `way 38914004` (`highway=service` made walkable, 6 %) and the 30 m south ramp `way 83019624` (6 % in
+    model, 9 % in terrain), and the 3.5 m southwards slope along both platforms drawn flat.
+  - **Elgg**: underpass depth (−3.9 m, 503.5 m) measured at the open north mouth (503.5 m) and the open south-east
+    cutting ramp (507.1 → 504.3 m at 11–12 %, continuing 10.5 m at 8 % to 503.5 m; no OSM step counts), island ramp
+    (11 %), platform 1 bare-line footway and 3.1 m forecourt link from `node 3257412382` (no SBB BehiG kerb on track 1:
+    check whether passenger trains use platform 1), the two west-facing bus bays on `way 688434582`, and the eastern
+    Bergstrasse road bridge left out.
 
 ## Under way
 
-- Batch 11: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
-  tried and left out: Mettmenstetten, Uerikon, Urdorf Weihermatt, Winterthur Grüze, Elgg, Embrach-Rorbas.
+- Batch 12: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
+  tried and left out: Marthalen, Rafz, Zollikon, Hüntwangen-Wil, Kempten, Pfungen.
 
 ## Next
 
