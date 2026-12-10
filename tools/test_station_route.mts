@@ -743,6 +743,42 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Entrance Brunngasse north-east → platform 1', ['entrance', /Brunngasse \(north-east/], ['stop', 'train', '1']],
     ['Platform 1 → entrance Bahnhofstrasse', ['stop', 'train', '1'], ['entrance', /Bahnhofstrasse/]],
   ]],
+  ['naenikon', [
+    ['Bus (Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Entrance Greifenseestrasse → platform 1', ['entrance', /^Greifenseestrasse/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance Stationsstrasse (north-east)', ['stop', 'train', '2'], ['entrance', /north-east\)$/]],
+  ]],
+  ['ruemlang', [
+    ['Bus (Bahnhof) → platform 3', ['stop', 'bus', ''], ['stop', 'train', '3']],
+    ['Entrance Bahnhofplatz → platform 4', ['entrance', /^Bahnhofplatz/], ['stop', 'train', '4']],
+    ['Entrance Klotenerstrasse → platform 3', ['entrance', /^Klotenerstrasse/], ['stop', 'train', '3']],
+    ['Platform 4 → entrance station building', ['stop', 'train', '4'], ['entrance', /^Bahnhofplatz/]],
+  ]],
+  ['uetikon', [
+    ['Bus (Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Entrance Weihernweg (lake side) → platform 1', ['entrance', /lake side/], ['stop', 'train', '1']],
+    ['Platform 3 → entrance Weihernweg (north)', ['stop', 'train', '3'], ['entrance', /^Weihernweg \(north/]],
+  ]],
+  ['birmensdorf', [
+    ['Bus (Bahnhof Süd) → platform 2', ['stop', 'bus', '', /Bahnhof Süd/], ['stop', 'train', '2']],
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Entrance bus station → platform 1', ['entrance', /^Bus station/], ['stop', 'train', '1']],
+    ['Platform 2 → bus C (Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'C']],
+  ]],
+  ['kilchberg', [
+    ['Bus (Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Entrance Weinbergstrasse (footbridge) → platform 1', ['entrance', /footbridge/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance south underpass', ['stop', 'train', '2'], ['entrance', /^South underpass/]],
+  ]],
+  ['herrliberg', [
+    ['Bus (Bahnhof) → platform 3', ['stop', 'bus', '', /Bahnhof$/], ['stop', 'train', '3']],
+    ['Bus (Bahnhof West) → platform 2', ['stop', 'bus', '', /Bhf West/], ['stop', 'train', '2']],
+    ['Entrance footbridge → platform 2', ['entrance', /^Footbridge/], ['stop', 'train', '2']],
+    ['Platform 3 → bus (Bahnhof Ost)', ['stop', 'train', '3'], ['stop', 'bus', '', /Bhf Ost/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

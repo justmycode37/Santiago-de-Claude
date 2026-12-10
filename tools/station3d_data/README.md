@@ -395,3 +395,49 @@ and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform li
 from it, median, at most 1.3 m; 8 m of its 319 m lie beyond the line's ends). `av_objects.geojson` by
 `tools/station3d_av.py maennedorf`: the underground buildings, the Brunngasse and foot tunnels under the railway, and
 the platform canopies.
+
+## Nänikon-Greifensee (`naenikon/`)
+
+Made by `tools/station3d_sbb_layers.py naenikon` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector centres
+on tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform lines, ways
+51733545 and 97202797: the kerbs lie 0.25 m from them, median, at most 2.5 m). `av_objects.geojson` by
+`tools/station3d_av.py naenikon`: the underground buildings, the underpass and the platform canopies.
+
+## Rümlang (`ruemlang/`)
+
+Made by `tools/station3d_sbb_layers.py ruemlang` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector centres on
+tracks 3 and 4, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 9341106: the kerbs lie 0.06-0.15 m from it, median, at most 0.5 m). `av_objects.geojson` by
+`tools/station3d_av.py ruemlang`: the underground buildings, the underpass and the platform canopies.
+
+## Uetikon (`uetikon/`)
+
+Made by `tools/station3d_sbb_layers.py uetikon` (2026-12-10), as for Zürich HB: 14 sector signs and 9 sector centres on
+tracks 1, 2 and 3, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform line of
+platform 1, way 72016759, and outline of the island platform, way 115613723: the kerbs lie 0.52 m and 0.10-0.12 m from
+them, median, at most 0.6 m). `av_objects.geojson` by `tools/station3d_av.py uetikon`: the underground buildings, the
+underpasses and the platform canopies.
+
+## Birmensdorf ZH (`birmensdorf/`)
+
+Made by `tools/station3d_sbb_layers.py birmensdorf` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres
+on tracks 1 and 2, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 81676806 and 42746217: the kerbs lie 0.07-0.09 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py birmensdorf`: the underground buildings, the underpass and the platform
+canopies.
+
+## Kilchberg ZH (`kilchberg/`)
+
+Made by `tools/station3d_sbb_layers.py kilchberg` (2026-12-10), as for Zürich HB: 9 sector signs and 5 sector centres on
+tracks 1 and 2, 3 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 111640631 and 111640647: the kerbs lie 0.03-0.11 m from them, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py kilchberg`: the underground buildings, the two underpasses and the
+platform canopies.
+
+## Herrliberg-Feldmeilen (`herrliberg/`)
+
+Made by `tools/station3d_sbb_layers.py herrliberg` (2026-12-10), as for Zürich HB: 12 sector signs and 6 sector centres
+on tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 8742910: the kerbs lie 0.53-0.63 m from it, median, at most 0.8 m).
+`av_objects.geojson` by `tools/station3d_av.py herrliberg`: the underground buildings, the underpasses and the cycle-path
+tunnels, and the platform canopies.

@@ -182,6 +182,14 @@ A working note for picking up again after a limit or a restart. Remove it before
   forecourt ramp is drawn 16 m for 4.4 m, so nothing from the street is step-free in the model); Stäfa's west ramp
   (13 %) and the west underpass left out; Richterswil's Strandweg (11 %) and the ramp from the sunken forecourt;
   Männedorf's Brunngasse stairs.
+- **Six more canton Zürich stations in 3D** (branch `zurich-stations-3d-7`): Nänikon-Greifensee, Rümlang, Uetikon,
+  Birmensdorf ZH, Kilchberg ZH, Herrliberg-Feldmeilen; 59 detailed models now, none left out. Worth checking on a
+  phone: Nänikon's covered ramp (16 %); Rümlang's ramp to the bus stop, which ends on a landing 1.4 m below it (a
+  32 % piece, so the island is step-free only from Klotenerstrasse); Uetikon's west underpass (terrain's floor taken
+  over its 20 steps); Birmensdorf's switchback ramp under the station building (8 %, its length from the tunnel's
+  shape) and its 34 steps down to Bahnhof Süd; Kilchberg's lifts (OSM draws them beside the footbridge, linked to it)
+  and the 24 % path beside the north stairs; Herrliberg-Feldmeilen's north-west ramp (11 %), the only step-free way to
+  the island.
 
 - **Larger font sizes** (Android's 130 % and 200 %): the widget's times whole and its status no longer over the first
   row, its rows measured with the font; a stop's card wider with its text and its times whole (in `ch`, which grows
@@ -229,8 +237,9 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- The next canton Zürich stations in 3D, by passengers: Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH,
-  Kilchberg ZH, Herrliberg-Feldmeilen.
+- The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025): Erlenbach ZH, Oberwinterthur,
+  Bonstetten-Wettswil, Glanzenberg, Dielsdorf, Fehraltorf. Their OpenStreetMap boxes are in `tools/cache` on this PC
+  (from the Switzerland extract; the cache is not committed).
 
 ## Next
 
