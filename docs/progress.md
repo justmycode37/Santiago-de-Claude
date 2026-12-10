@@ -246,6 +246,8 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **Trips on a phone held sideways**: the list of journeys showed none at its middle height (the search card took
   half the column). Raised, the sheet now takes the whole column and the card steps aside; the list opens raised.
   Checked in headless Chrome at the emulator's sizes (the emulator stopped at its 2-hour limit).
+- **The introduction held sideways**: its drawing filled the screen and the question was below it; now a smaller
+  drawing, and the answers side by side (going on at the right). The demo itself fits as it was.
 
 ## Under way
 

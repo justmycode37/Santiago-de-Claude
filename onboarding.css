@@ -215,6 +215,16 @@
 .ob-acts[data-act="1"] li:nth-child(1), .ob-acts[data-act="2"] li:nth-child(2), .ob-acts[data-act="3"] li:nth-child(3) { color: var(--bar-text); font-weight: 600; }
 :root[data-theme="dark"] .ob-acts[data-act="1"] li:nth-child(-n+1), :root[data-theme="dark"] .ob-acts[data-act="2"] li:nth-child(-n+2), :root[data-theme="dark"] .ob-acts[data-act="3"] li { border-top-color: var(--accent-ink); }
 
+/* A phone held sideways: the drawing took the whole screen and the question was below it. A smaller drawing, and the
+   two answers side by side (the one going on at the right, as Android's dialogs have it) */
+@media (max-height: 520px) and (min-width: 600px) {
+  .ob-scroll { padding-top: calc(env(safe-area-inset-top) + 14px); }
+  .ob-art { width: auto; max-width: 100%; height: 30vh; margin: 0 auto 14px; }
+  .ob h1 { font-size: 24px; }
+  .ob-lead { margin-bottom: 10px; }
+  .ob-actions:has(> .ob-btn.quiet) { flex-direction: row-reverse; padding-bottom: calc(env(safe-area-inset-bottom) + 10px); }
+  .ob-actions:has(> .ob-btn.quiet) > .ob-btn { flex: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .ob, .ob-page, .ob-pick, .ob-puck-you, .ob-puck-you::after, .ob-puck-tram, .ob-acts li, .ob-plan, .ob-plan *, .ob-plan *::after { animation: none !important; transition: none !important; }
 }
