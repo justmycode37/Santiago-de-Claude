@@ -4421,6 +4421,68 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'bonstetten': {
+        'name': 'Bonstetten-Wettswil',
+        'origin': (8.468015, 47.325955),
+        'bbox': (47.3228, 8.4632, 47.3292, 8.4728),
+        'extent': (-40, -170, 60, 170),
+        # The station on the line from Zürich to Affoltern am Albis, in the flat valley floor between Bonstetten and
+        # Wettswil: one island platform 2/3 (way 73735845, about 320 m long, south-south-west to north-north-east) between
+        # the tracks, and east of them the station building, the bus station (Bonstetten-Wettswil, Bahnhof, A-D) and
+        # Stationsstrasse, about 0.6 m lower. Nothing reaches the island from the west. One way to it: the short
+        # underpass at the north end of the platform roof, under track 2 only, with a ramp down inside the island from
+        # the south and stairs down inside it from the north, and on the east side 24 steps and a switchback ramp up to
+        # the bus station (from its landing 10 steps up to bus stop A). OSM maps no lift.
+        'uics': ['8502222', '8573726'],
+        # Level 0 is the surface of the platform, about 528.7 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 528.7-528.8 along the island and 527.9-528.2 on the bus
+        # station and the paths east of the tracks (-0.5 to -0.8; within 0.15 of a level of 0, so drawn on it).
+        #   -1  -4.5  the underpass (way 822637097, tunnel=yes, layer=-1, no level). It lies under the platform roof
+        #             and the roof over the east side, where terrain does not see it (it reads 528.2-528.7 over its
+        #             stairs). OSM counts 26 steps down to it from the island (way 86219316): 4.4 m (524.3 m); and 24 from
+        #             the path east of the tracks (way 86219330, level=-1; its top 528.2 m): 4.1 m (524.1 m). The mean
+        #             of the two, 524.2 m, is taken.
+        # The landing where the east ramp turns back lies 10 steps (way 86219312: 1.7 m) below bus stop A (528.1 m):
+        # 526.4 m, -2.3 m, level -0.51.
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass and its short pieces at the foot of the island's stairs and of the east stairs
+            ['tags', 'way', 822637097, {'level': '-1'}],
+            ['tags', 'way', 86219320, {'level': '-1'}],
+            ['tags', 'way', 822637096, {'level': '-1'}],
+            # the 26 steps from the island and the 24 steps from the east side
+            ['tags', 'way', 86219316, {'level': '-1;0'}],
+            ['tags', 'way', 86219330, {'level': '-1;0'}],
+            # the ramp inside the island, drawn in three parts from the platform down to the stairs' foot (ways 86219310,
+            # 24.9 m, open; 822637099, 11.3 m, tunnel; 822637098, 4.6 m): 4.5 m in 40.8 m (11 %), its levels shared out
+            # by length (a ramp in parts takes the whole rise in the covered part otherwise)
+            ['tags', 'way', 86219310, {'level': '-0.61;0', 'incline': 'down'}],
+            ['tags', 'way', 822637099, {'level': '-0.89;-0.61', 'incline': 'down'}],
+            ['tags', 'way', 822637098, {'level': '-1;-0.89', 'incline': 'down'}],
+            # the switchback ramp on the east side (way 86219322, incline=down, drawn from the path at bus stop A north
+            # along the bus station, then back south down to the underpass): split at its turn (node 1000833448), the
+            # landing 10 steps below bus stop A; 2.3 m in 27 m (8 %), then 2.2 m in 23 m (10 %); the path from the
+            # landing to the foot of the 10 steps (way 822637100) and the steps (way 86219312)
+            ['drop', 86219322],
+            ['way', [1000833480, 1000833433, 1000833448],
+             {'highway': 'footway', 'level': '-0.51;0', 'incline': 'down', 'lit': 'yes', 'surface': 'concrete'}],
+            ['way', [1000833448, 1000833514],
+             {'highway': 'footway', 'level': '-1;-0.51', 'incline': 'down', 'lit': 'yes', 'surface': 'concrete'}],
+            ['tags', 'way', 822637100, {'level': '-0.51'}],
+            ['tags', 'way', 86219312, {'level': '-0.51;0'}],
+        ],
+        'entrances': [
+            ['Bus station (Bahnhof)', 31, 10, 0],
+            ['Stationsstrasse (north)', 44, 47.5, 0],
+            ['Station building (south)', 31, -26, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

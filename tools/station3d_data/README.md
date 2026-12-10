@@ -458,3 +458,11 @@ island platform, ways 75330118 and 251424762: the kerbs lie 0.03-0.08 m from the
 has no kerb on track 2.
 `av_objects.geojson` by `tools/station3d_av.py oberwinterthur`: the underground buildings, the underpasses and the
 platform canopies.
+
+## Bonstetten-Wettswil (`bonstetten/`)
+
+Made by `tools/station3d_sbb_layers.py bonstetten` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, way 73735845: the kerbs lie 0.15 and 0.07 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py bonstetten`: the underground buildings, the underpass and the platform
+canopies.
