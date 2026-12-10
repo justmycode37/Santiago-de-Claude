@@ -4831,6 +4831,60 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'buchs-daellikon': {
+        'name': 'Buchs-Dällikon',
+        'origin': (8.43651, 47.45328),
+        'bbox': (47.4502, 8.4310, 47.4566, 8.4403),
+        'extent': (-120, -75, 125, 50),
+        # The station on the line from Zürich Oerlikon to Wettingen, on the flat floor of the Furttal: one platform 1 (way
+        # 114321370, about 220 m long, west-north-west to east-south-east) on the north side of the two tracks, with
+        # Bahnhofplatz and the bus stop (Buchs-Dällikon, Bahnhof) at grade beside it; the other bus stop south of the
+        # tracks. One way across: the short underpass at the platform's east end, open at both ends: on the north side a
+        # ramp down along the tracks from the platform (and stairs beside it) and a path down from the north, on the
+        # south side a ramp up along the tracks to the south bus stop (and stairs beside it) and a path up to the south.
+        # OSM maps no lift and counts no steps here.
+        'uics': ['8503527', '8576260'],
+        # Level 0 is the surface of the platform, about 424.8 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 424.7-424.8 along it, 424.4-424.6 at the bus stops.
+        #   -1  -4.4  the underpass (way 114315832, tunnel=yes, layer=-1, no level), open at both ends, where terrain
+        #             reads its floor: 420.3-420.5 m at the north mouth, 420.3 m at the south mouth. The ramps to it
+        #             lie in open cuts, where terrain reads them falling evenly (the north one 423.6, 422.5 and 421.3 m
+        #             10, 20 and 30 m down it; the south one 423.3, 422.3, 421.3 and 420.4 m).
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass and its short piece at the north mouth
+            ['tags', 'way', 114315832, {'level': '-1'}],
+            ['tags', 'way', 751041407, {'level': '-1'}],
+            # the north side: the ramp from the platform's east end down along the tracks (way 637104275, 41 m: 10 %),
+            # the stairs beside it (way 637104276, no step count) and the path down from the north (way 27738871: terrain
+            # 425.2 m at its top, 47 m: 10 %)
+            ['tags', 'way', 637104275, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 637104276, {'level': '-1;0'}],
+            ['tags', 'way', 27738871, {'level': '-1;0', 'incline': 'down'}],
+            # the south side: the ramp up along the tracks to the bus stop (way 114315820, 49 m: 9 %), the stairs beside
+            # it (way 114315827, no step count; 423.9 m at the top) and the path up to the south (way 114315823: terrain
+            # 424.6 m 47 m from the mouth), split at the foot of the stairs
+            ['tags', 'way', 114315820, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 114315827, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 114315823],
+            ['way', [1295229221, 1295229065, 1295229254], {'highway': 'path', 'foot': 'designated',
+                                                          'bicycle': 'designated', 'level': '-1'}],
+            ['way', [1295229254, 1295229126], {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated',
+                                               'level': '-1;0', 'incline': 'up'}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (north)', -53.2, 26.0, 0],
+            ['South side (bus stop)', 62.0, -24.6, 0],
+            ['Path from the south (underpass)', 114.8, -69.4, 0],
+            ['Path from the north (underpass)', 102.2, 43.2, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

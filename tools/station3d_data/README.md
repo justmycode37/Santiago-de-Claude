@@ -497,3 +497,10 @@ Made by `tools/station3d_sbb_layers.py andelfingen` (2026-12-10): no sector sign
 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform lines, ways 116726857 and 116726858: the kerbs
 lie 0.17-0.28 m from them, median, at most 0.9 m). `av_objects.geojson` by `tools/station3d_av.py andelfingen`: the
 underground buildings, the underpasses and the platform canopies.
+
+## Buchs-Dällikon (`buchs-daellikon/`)
+
+Made by `tools/station3d_sbb_layers.py buchs-daellikon` (2026-12-10), as for Zürich HB: 3 sector signs and 2 sector
+centres on track 1, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the platform,
+way 114321370: the kerb lies 0.29 m from it, median, at most 0.6 m). `av_objects.geojson` by `tools/station3d_av.py
+buchs-daellikon`: the underground buildings, the underpass and the platform canopies.
