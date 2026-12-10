@@ -10462,6 +10462,314 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'biel': {
+        'name': 'Biel/Bienne',
+        'origin': (7.24294, 47.13243),
+        'bbox': (47.1280, 7.2355, 47.1370, 7.2505),
+        'extent': (-180, -135, 210, 185),
+        # Biel/Bienne: elevated SBB platforms 1-10 (relations 10216208-10216212, OSM level 1, BehiG P 55) on an
+        # embankment above street level, the covered narrow-gauge ASm terminal platform 11 (way 147167262, tunnel)
+        # at street/underpass level beneath tracks 9/10, the main underpass (ways 26943667/27819551/738595169) running
+        # at grade from Bahnhofplatz straight through to Place Robert-Walser / Carterminal on the south side with
+        # stairs and long SBB ramps up to every platform 1-10, the west underpass (way 733057642, stairs only) from
+        # the west Bahnhof-Passage (way 733028556), and the bus station Biel/Bienne, Bahnhof/Gare (A-O on Bahnhofplatz,
+        # S at Carterminal) plus Biel/Bienne, Carterminal (8510672). Left out: Badhausstrasse (225 m W) and Place
+        # Guisan (301 m N), separate stops, and the P+R parking garage east of Bahnhofplatz 6 (ways 514462544-547,
+        # 516209411-416, 755432384).
+        'uics': ['8504300', '8576391', '8510672'],
+        # Level 0 is street level, the underpasses and ASm platform 11 (~433.0 m above sea level; swisstopo swissALTI3D,
+        # 10.12.2026: 433.0 m at platform 11's open east portal, 432.6 m at the main underpass's open south mouth,
+        # 433.4-434.0 m on Bahnhofplatz, 432.1-432.2 m at Carterminal). Level 1 is SBB platforms 1-10 (+4.4 m,
+        # ~437.4 m in swissALTI3D across all five platforms: 437.2-437.8 m).
+        #   0  0.0   street level, station hall, main & west underpasses and ASm platform 11 (~433.0 m)
+        #   1  +4.4  SBB platforms 1-10 (~437.4 m): OSM counts 24 steps on platform 1 (4.08 m), 26 steps on 2/3, 4/5
+        #            and 6/7 (4.42 m), and 27 steps in the west underpass on 4/5, 6/7 and 9/10 (4.59 m), matching
+        #            437.4 - 433.0 = 4.4 m at Track 11's open east portal (south mouth 432.6 m -> 4.8 m; Bahnhofplatz
+        #            north side lies 0.5-1.0 m higher at 433.4-434.0 m, whence the west underpass steps down via
+        #            way 733057641).
+        'levels': {
+            0: (0.0, 'Street level'),
+            1: (4.4, 'Platforms'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # Combine each of the 5 main-underpass ramps (level=1;0) with its 3-5 m tunnel-entry stub (ways
+            # 1002200746/748/749/750/751, level=0, incline=down) into one continuous level=1;0 ramp way, omitting the
+            # intermediate node shared with the level-1 platform inner hole so the ramp does not pin to level 1:
+            # 1 (35.5 m, 12.4 %), 2/3 (39.0 m, 11.3 %), 4/5 (38.5 m, 11.4 %), 6/7 (38.6 m, 11.4 %), 9/10 (46.8 m, 9.4 %).
+            *[op for rway, stub, nodes in (
+                (642224358, 1002200751, [6046656255, [-1.37, 44.06], 6046656252]),
+                (642224364, 1002200750, [6046656258, [-8.46, 29.77], 6046656240]),
+                (642224369, 1002200749, [6046656261, [-15.28, 15.75], 6046656242]),
+                (642224374, 1002200748, [6046656264, [-21.76, 2.03], 6046656244]),
+                (642224385, 1002200746, [6046656271, [-37.39, -13.45], 6046656268]))
+              for op in (['drop', rway], ['drop', stub],
+                         ['way', nodes, {'highway': 'footway', 'incline': 'down', 'level': '1;0',
+                                         'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}])],
+            # Detach the three stairways whose foot node is shared with a level-1 platform outline (9249725325 on plat 1,
+            # 9249725318 on plat 6/7, 9249712812 on plat 1 west) and clear stale incline tags on flat level-0 stair-foot
+            # tunnel stubs (1002200736-753).
+            ['node', 'st1-foot', -8.50, 47.79],
+            ['drop', 642224353], ['drop', 1002200752],
+            ['way', [6046656251, 'st1-foot'], {'highway': 'steps', 'incline': 'down', 'level': '1;0', 'step_count': '24', 'ramp': 'no'}],
+            ['way', ['st1-foot', 6046656252], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes'}],
+            ['node', 'st67-foot', -28.78, 5.01],
+            ['drop', 642224341], ['drop', 1002200745],
+            ['way', [6046656243, 'st67-foot'], {'highway': 'steps', 'incline': 'down', 'level': '1;0', 'step_count': '26', 'ramp': 'no'}],
+            ['way', ['st67-foot', 6046656244], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes'}],
+            ['node', 'stw1-foot', -99.06, 89.56],
+            ['drop', 739844582], ['drop', 1002200743],
+            ['way', ['stw1-foot', 6927519277], {'highway': 'steps', 'incline': 'up', 'level': '0;1', 'ramp': 'no'}],
+            ['way', [6864514346, 'stw1-foot'], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes'}],
+            *[['tags', 'way', w, {'incline': None}] for w in (1002200753, 1002200744, 1002200747, 1002200741, 1002200739, 1002200736, 1002200737)],
+            # Detach west underpass start node 6864514347 (-102.32, 94.12) from platform 1's outer ring (way 231238506);
+            # way 733057641 steps ~1.2 m down from Bahnhof-Passage (434.0 m) into the west underpass (~432.8 m) on level 0.
+            ['node', 'west-up-start', -102.32, 94.12],
+            ['drop', 733057641], ['drop', 733057642],
+            ['way', [6864514348, 'west-up-start'], {'highway': 'steps', 'incline': 'down', 'indoor': 'yes', 'layer': '-1', 'level': '0'}],
+            ['way', ['west-up-start', 6864514346, 6864514345, 6927559685, 6864514343, 6864514342],
+             {'highway': 'footway', 'layer': '-1', 'level': '0', 'lit': 'yes', 'surface': 'concrete', 'tunnel': 'yes'}],
+            # Platform-top stair landing connectors (untagged in OSM, sitting on level 1 platforms).
+            *[['tags', 'way', w, {'level': '1'}] for w in range(1422276536, 1422276554)],
+            # ASm narrow-gauge platform 11 (way 147167262, line in tunnel at level 0) and its east portal exit (way 26943668):
+            # add level=0 and a walkable footway along the platform line.
+            ['tags', 'way', 147167262, {'level': '0', 'train': 'yes', 'wheelchair': 'yes'}],
+            ['way', [1688389741, 1688389743], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 26943668, {'level': '0'}],
+            # Make the 9 m paved alley (way 1152413701) linking Robert-Walser-Platz footway 727646201 to Carterminal
+            # footway 1151372485 walkable, and add a footway along Carterminal platform line 1151372484 so both
+            # bus bay S (8576391) and Carterminal (8510672) tie right onto the platform.
+            ['tags', 'way', 1152413701, {'highway': 'footway'}],
+            ['way', [10711267473, 10711267474], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            # Mark the station building's ground-floor hall passages (738595169 north exit, 310901553 east-west
+            # arcade) indoor=yes so the hall gets a walkable floor and keeps the 4 hall ticket machines and facade clock.
+            ['tags', 'way', 738595169, {'indoor': 'yes'}],
+            ['tags', 'way', 310901553, {'indoor': 'yes'}],
+            # Drop east P+R parking garage internal stairs/aisle footways (not station platform access) and off-station
+            # south steps 444567842 leading into the cinema/shopping block south of Place Robert-Walser.
+            *[['drop', w] for w in (514462544, 514462546, 514462547, 516209411, 516209412, 516209413, 516209414, 516209416, 755432384, 404646671, 444567842)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main hall)', 7, 72, 0],
+            ['Place Robert-Walser (south underpass)', -58, -76, 0],
+            ['Bahnhof-Passage (west underpass)', -130, 116, 0],
+            ['Bahnhof-Passage (east)', -68, 94, 0],
+            ['Rue Johann-Verresius (east)', 48, 26, 0],
+        ],
+        'area_names': [
+            [-18, 17, 0, 'Main underpass'],
+            [-115, 65, 0, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'renens': {
+        'name': 'Renens VD',
+        'origin': (6.57892, 46.53742),
+        'bbox': (46.5330, 6.5715, 46.5420, 6.5865),
+        'extent': (-195, -180, 220, 170),
+        # Cut off the hillside shopping centre north-east of Rue de Crissier (Migros / Place du Marché, not part of
+        # the station; carries uncounted mall stairs and steep hillside alleys).
+        'extent_cut': [(65, 50, 220, 170)],
+        # Renens VD: SBB platforms 1, 2/3, 4/5 and 7 (BehiG P 55), the m1 light-rail terminus Renens-Gare (8530749,
+        # which also carries the bus bays A, B, F, G, K, L and an unnamed east bus stop) and Renens VD, gare/Epenex
+        # (8511875, bays C, D), linked by the east underpass (level -1, with stairs, ramps to 2/3, 4/5 and 7 and a
+        # south lift to Place de la Gare) and the Passerelle Rayon Vert footbridge (level 1, with stairs, escalators
+        # and lifts down to platforms 2/3, 4/5, 7, M1 and south Place de la Gare, plus its north ramp to Rue de
+        # Crissier).
+        'uics': ['8501118', '8530749', '8511875'],
+        # Level 0 is the SBB platforms, M1 platforms and south Place de la Gare (~416.0 m above sea level; swisstopo
+        # swissALTI3D, 10.12.2026: 415.5-416.5 m on SBB kerbs, 415.4 m on M1, 416.1-416.6 m on south Place de la Gare).
+        #   -1  -5.9  east underpass (way 133730214): OSM counts 34 steps to Place de la Gare (5.78 m), 35 steps to
+        #             platform 2/3 (5.95 m), 35 steps to platform 4/5 (5.95 m) and 30 steps to platform 7 (5.10 m);
+        #             median 34.5 steps -> -5.9 m. With -5.9 m, the three underpass ramps climb 11.6 % (2/3, 50.8 m),
+        #             11.8 % (4/5, 49.8 m) and 12.8 % (7, combined 46.1 m), matching SBB's 11-12 % norm.
+        #    1  +6.8  Passerelle Rayon Vert footbridge (way 913886513): four independent staircases up from platforms
+        #             2/3 (913890276), 4/5 (913890277), 7 (1267796000) and M1 (915432420) all count 40 steps (6.80 m).
+        #             The south mid-landing (way 1083545335) sits 13 steps (+2.2 m, level 0.32) above ground (the upper
+        #             flight 913886515 carries step_count=39 in OSM, likely the whole flight count rather than the 27
+        #             remaining steps). The north ramp (913886514, 48.3 m) lands on Rue de Crissier at 418.4 m (+2.4 m:
+        #             9.1 % real grade; snapped ground level 0.39 -> 8.6 % drawn).
+        'levels': {
+            -1: (-5.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (6.8, 'Rayon Vert'),
+        },
+        'level_height': 5.9,
+        'modes_from_osm': True,
+        'skip_edges': [
+            # ATLAS 8530749 lists two extra 'A' edges north of track 7 (no OSM bus/tram stop or track there) alongside
+            # the real bus bay A on south Place de la Gare (33.7, -91.7; OSM nodes 332083942 / 6799448934).
+            ['8530749', 23.7, 31.0, 'duplicate ATLAS edge A north of track 7 with no OSM stop or track'],
+            ['8530749', 6.9, 38.7, 'duplicate ATLAS edge A on platform 7 edge with no OSM stop or track'],
+        ],
+        'stop_names': [
+            [-103, 34, 'Renens-Gare (m1)', 'train'],
+            [91, -134, 'Renens VD, gare (east)', 'bus'],
+        ],
+        'stop_areas': [
+            ['8530749', 'Renens-Gare (m1)', -55, 8, 'the north M1 platform (rel 12424886) reached by the Rayon Vert stairs'],
+            ['8530749', 'Renens-Gare (m1)', -75, 10, 'the south M1 platform (way 913890275)'],
+        ],
+        'osm_edits': [
+            # Four public SBB lifts on Passerelle Rayon Vert carry access=customers alongside fee=no, opening_hours=24/7,
+            # operator=SBB; clear access so the builder keeps them, and tag the south underpass lift 8489426345 -1;0.
+            *[['tags', 'node', nid, {'access': None}] for nid in (9929807762, 9929807766, 9929807767, 11831001319)],
+            ['tags', 'node', 8489426345, {'level': '-1;0'}],
+            # Bus stop node 6799506425 on Rue de Crissier (bus=yes) lacks local_ref=K, causing modes_from_osm to leave
+            # bus bay K as a train stop; add local_ref=K.
+            ['tags', 'node', 6799506425, {'local_ref': 'K'}],
+            # Combine platform 7's east underpass ramp (tunnel leg 620240920, 11.4 m + open leg 133730215, 34.7 m =
+            # 46.1 m, 12.8 %) into one level=-1;0 ramp, and tag platform 7's 30-step underpass stairs 1267795997 -1;0.
+            ['drop', 620240920], ['drop', 133730215],
+            ['way', [5860237060, 292182762, 1444557005],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;0', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1267795997, {'level': '-1;0'}],
+            # M1 stairs up to Rayon Vert (915432420, 40 steps) are mistagged level=0;2 instead of 0;1.
+            ['tags', 'way', 915432420, {'level': '0;1'}],
+            # Platform 7 stairs (1267796000) and escalator (1267796001) are drawn from Rayon Vert (level 1) down to
+            # platform 7 (level 0) but tagged incline=up (escalator conveying=forward -> runs up like 915697524/525).
+            ['tags', 'way', 1267796000, {'incline': 'down'}],
+            ['tags', 'way', 1267796001, {'incline': 'down', 'conveying': 'backward'}],
+            # South Rayon Vert mid-landing (1083545335, 13 steps = +2.2 m = level 0.32) and its lower/upper flights
+            # (all tagged level=0;1 in OSM; fix 1083545337 conveying=up to forward).
+            ['tags', 'way', 1083545335, {'level': '0.32'}],
+            ['tags', 'way', 1016197307, {'level': '0.32;0'}],
+            ['tags', 'way', 1083545336, {'level': '0.32;0'}],
+            ['tags', 'way', 1083545337, {'level': '0;0.32', 'conveying': 'forward'}],
+            ['tags', 'way', 913886515, {'level': '0.32;1'}],
+            ['tags', 'way', 1083545334, {'level': '0.32;1'}],
+            # Rayon Vert north ramp (913886514, 48.3 m) meets Rue de Crissier (way 913886517) at 418.4 m (+2.4 m,
+            # level 0.39 with terrain spots along Rue de Crissier -> 8.6 % ramp grade).
+            ['tags', 'way', 913886514, {'level': '0.39;1'}],
+            # Cycleway tunnel 1342112812 passes under the Rayon Vert north ramp at 414.6-415.4 m (not under tracks).
+            ['tags', 'way', 1342112812, {'level': '0'}],
+            # Drop disconnected internal station-building stairwell stubs (1083560372/376/377) and the municipal east
+            # underpass / Passerelle du 1er Août beyond the platforms (916895477, 913891291, 1055799654/656/657,
+            # 1369034529, 1547824373; uncounted stairs, no platform access).
+            *[['drop', w] for w in (1083560372, 1083560376, 1083560377, 916895477, 913891291,
+                                    1055799654, 1055799656, 1055799657, 1369034529, 1547824373)],
+        ],
+        # swisstopo terrain (as above), relative to 416.0 m: Rue de Crissier north of Rayon Vert (+2.4 to +3.6 m),
+        # Route de Bussigny (+0.3 to +1.8 m), and east Place de la Gare (-1.7 m).
+        'spots': [
+            [37.0, 58.5, 2.4, 'ground'],
+            [42.1, 66.3, 2.9, 'ground'],
+            [45.9, 85.1, 3.6, 'ground'],
+            [-85.8, 108.3, 1.8, 'ground'],
+            [-150.1, 149.2, 0.3, 'ground'],
+            [91.1, -133.8, -1.7, 'ground'],
+        ],
+        'entrances': [
+            ['Place de la Gare (east underpass)', 32, -79, 0],
+            ['Place de la Gare (Rayon Vert south)', -43, -34, 0],
+            ['Place de la Gare (Rayon Vert lift)', -66, -16, 0],
+            ['Rue de Crissier (Rayon Vert north)', 47, 62, 0.39],
+            ['Avenue du 14-Avril / Route de Bussigny', -100, 118, 0],
+        ],
+        'area_names': [
+            [58, -48, -1, 'Underpass'],
+            [-32, 18, 1, 'Passerelle Rayon Vert'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'st-gallen': {
+        'name': 'St. Gallen',
+        'origin': (9.36878, 47.42283),
+        'bbox': (47.4180, 9.3610, 47.4275, 9.3770),
+        'extent': (-135, -165, 225, 195),
+        # Cut off the 18-storey OST university tower (level 0-19 rooms/lifts), the Hauptpost/Neumarkt SE shopping mall
+        # (level -1/1/2 fixme=imprecise corridors/escalators) and the steep Rosenberg hillside stairs north of the
+        # tracks (Greifentreppe, Schlösslitreppe).
+        'extent_cut': [
+            (-135, -13, -68, 18),
+            (-135, 18, -69, 32),
+            (-135, 32, -80, 52),
+            (60, -165, 225, -15),
+            (-135, 76, -15, 195),
+            (-15, 155, 40, 195),
+        ],
+        # St. Gallen: SBB platforms 1, 2/3, 4/5 and 6/7 (BehiG P 55), Appenzeller Bahnen narrow-gauge platforms 11
+        # and 12 (Gaiserbahnhof, carried under 8506302 in ATLAS) and Bahnhofplatz / Kornhausstrasse bus station
+        # St. Gallen, Bahnhof (8574095, bays A-L and X), linked by the Rathausunterführung (NE underpass, way
+        # 378097947, with ramps to 2/3, 4/5, 6/7 and a -0.5 landing to 1, escalators and lifts to Bahnhofplatz and
+        # Kornhausstrasse) and the West underpass (SW underpass, way 1225619553, with lifts to 2/3, 4/5, 6/7,
+        # Bahnhofplatz and OST Campus, an escalator and stairs to Bahnhofplatz, and an open cycle/foot ramp to
+        # Lagerstrasse).
+        'uics': ['8506302', '8574095'],
+        # Level 0 is the SBB platforms, Bahnhofplatz and Bahnhofstrasse (~669.7 m above sea level; swisstopo
+        # swissALTI3D, 10.12.2026: 669.3-670.1 m on SBB platforms 1-7, 669.1-669.7 m on Bahnhofplatz / bus bays A-J
+        # and X, 669.0 m on AB platforms 11-12, 669.6 m on Lagerstrasse; Kornhausstrasse sits +1.0 to +1.5 m higher
+        # at 670.7-671.2 m, OST Campusplatz +1.7 m at 671.4-671.5 m).
+        #   -1  -3.6  Rathausunterführung (way 378097947) and West underpass (way 1225619553):
+        #             - Rathausunterführung north stairs (way 621984884) count 30 steps (5.10 m) below Kornhausstrasse
+        #               (671.2 m) -> floor 666.1 m (-3.6 m below 669.7 m). The open upper trench of platform 6/7's
+        #               ramp (way 161619898) drops from 670.2 m to 667.2 m over 26.5 m (11.3 % grade) in swissALTI3D
+        #               before passing under roof, matching -3.6 m at the tunnel portal. All four Rathausunterführung
+        #               ramps sit cleanly in SBB's norm at -3.6 m (2/3: 12.8 %, 4/5: 11.2 %, 6/7: 7.8 %, -0.5 landing:
+        #               11.2 %).
+        #             - West underpass open SW cutting ramp (ways 25749580 / 1122127557, 30.2 m) drops linearly in
+        #               swissALTI3D from Lagerstrasse (669.6 m) to 666.6 m at the portal (-3.1 m, 0.5 m shallower than
+        #               Rathausunterführung; -3.6 m gives 11.9 % on the 30.3 m ramp and matches the 8.0 m West SE
+        #               escalator, identical to Rathausunterführung's 7.8-7.9 m escalators). Note: West NW stairs
+        #               (way 350826602) carry step_count=18 (3.06 m) below the 671.5 m OST deck (668.4 m, impossible
+        #               beneath tracks at 669.7 m — likely one flight only or miscounted).
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.6,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Station hall ground-floor corridors (1070827027/028, 1149747330) carry layer=-1 to draw under the
+            # building footprint, without level=0; set level=0 so they stay on the ground floor.
+            ['tags', 'way', 1070827027, {'level': '0'}],
+            ['tags', 'way', 1070827028, {'level': '0'}],
+            ['tags', 'way', 1149747330, {'level': '0'}],
+            # Platform 1 Rathausunterführung stairs 378097954 join the -0.5 landing (1225617597) to platform 1 (0),
+            # not -1;0.
+            ['tags', 'way', 378097954, {'level': '-0.5;0'}],
+            # Split the two-flight Rathausunterführung SE stairs (1225613050 + 1225613051) across a -0.5 mid-landing,
+            # and join the disconnected top node 11365887710 (99.4, 95.7) to platform 1 / Bahnhofplatz (13460142599).
+            ['tags', 'way', 1225613050, {'level': '-1;-0.5'}],
+            ['tags', 'way', 1225613051, {'level': '-0.5;0'}],
+            ['way', [11365887710, 13460142599], {'highway': 'footway', 'level': '0'}],
+            # West underpass tunnel paths carry layer=-1, tunnel=yes without level=-1; tag explicitly.
+            *[['tags', 'way', w, {'level': '-1'}] for w in (
+                685083633, 1308754468, 1308754469, 1308754470, 1308754471, 1308754472, 1308754473,
+            )],
+            # West SW open footway ramp 1122127557 climbs -1->0; ground-level plaza 1123077421 shares its bottom node
+            # 10263199832 in OSM without level=0, which otherwise pulls Lagerstrasse (1122127558) underground.
+            ['tags', 'way', 1122127557, {'incline': 'up', 'ramp': 'yes'}],
+            ['tags', 'way', 1122127558, {'level': '0'}],
+            ['tags', 'way', 1123077421, {'level': '0'}],
+            # Tag platform 4/5 West lift node 3807990395 -1;0, and drop duplicate lift polygon ways that sit on top of
+            # the mapped lift nodes (and duplicate polygon 377429479 on top of 377429476).
+            ['tags', 'node', 3807990395, {'level': '-1;0'}],
+            *[['drop', w] for w in (377429477, 377429478, 378097968, 378097970, 587471788, 587471789, 377429479)],
+            # Drop off-station OST university rooms, paid underground bike garage and imprecise Hauptpost interiors
+            # that straddle the extent_cut boundary.
+            *[['drop', w] for w in (
+                443271783, 1523995547, 1524301868, 1559827121,
+                1334546647, 1343870774, 1555990039, 1344583961, 1344583962, 1344583963,
+            )],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station hall)', 68, 22, 0],
+            ['Bahnhofplatz (Rathausunterführung)', 111, 70, 0],
+            ['Bahnhofplatz (West underpass)', 5, -43, 0],
+            ['Kornhausstrasse (Rathausunterführung north)', 43, 134, 0],
+            ['OST Campus / Rosenbergstrasse (West underpass north)', -65, 25, 0],
+            ['Lagerstrasse (West underpass ramp)', -104, -39, 0],
+        ],
+        'area_names': [
+            [75, 92, -1, 'Rathausunterführung'],
+            [-35, -10, -1, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
