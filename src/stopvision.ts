@@ -1,6 +1,6 @@
 import { pictureTime } from './pictime.ts';
 import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
-import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist } from './util.ts';
+import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist, platformKey } from './util.ts';
 import type { OcrLimits, OcrRuntime, OcrWord } from './ppocr.ts';
 import { openOcrReader, type OcrReader } from './ppocr-reader.ts';
 import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
@@ -1392,7 +1392,7 @@ async function checkRoute(route: StopVisionRoute) {
       && (!to || ratio(norm(String(x.headsign || '').split(',').pop()), to) >= 0.8));
     let edge: number | null = null, exact = false;
     if (d && st) {
-      const k = String(d.quayLabel || '').toUpperCase();
+      const k = platformKey(d.quayLabel); // as the edges' keys ("Gleis 7", "7A-D" → "7")
       const byLabel = k ? st.edges.findIndex((e) => e.key === k) : -1;
       if (byLabel >= 0) { edge = byLabel; exact = true; }
       else if (d.departBearing != null) { // no letter: the one edge whose vehicles leave in that direction
@@ -1931,4 +1931,4 @@ async function bench(img: HTMLImageElement, runs = 8, log: (text: string, sofar?
   return out;
 }
 
-export const STOPVISION = { open: openScan, close: closeScan, bench, _debug: { evidence, candidates: () => candidates, tiles, matchIn, nameVariants, norm, distinctive, useText, setApp: (a: StopVisionHooks) => { app = a; }, recognised, findCandidates, score, edgeOf } };
+export const STOPVISION = { open: openScan, close: closeScan, bench, _debug: { evidence, candidates: () => candidates, tiles, matchIn, nameVariants, norm, distinctive, useText, setApp: (a: StopVisionHooks) => { app = a; }, checkRoute, routeLive: () => routeLive, recognised, findCandidates, score, edgeOf } };

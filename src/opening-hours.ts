@@ -155,15 +155,15 @@ const BY_EASTER = [-2, 0, 1, 49, 50, 60];
  * from Easter, Näfelser Fahrt, the Jeûne genevois, the federal fast and its Monday), '' in none.
  */
 export function publicHoliday(date: Date): 'all' | 'some' | '' {
-  const y = date.getFullYear(), month = date.getMonth(), day = date.getDate();
+  const y = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
   const key = (month + 1) * 100 + day;
   if (EVERYWHERE.has(key)) return 'all';
   const [em, ed] = easter(y);
   const fromEaster = Math.round((Date.UTC(y, month, day) - Date.UTC(y, em, ed)) / 86400000);
   if (fromEaster === 39) return 'all';
   if (SOMEWHERE.has(key) || BY_EASTER.includes(fromEaster)) return 'some';
-  const firstSunday = (m: number) => 1 + (7 - new Date(y, m, 1).getDay()) % 7;
-  const firstThursday = (m: number) => 1 + (11 - new Date(y, m, 1).getDay()) % 7;
+  const firstSunday = (m: number) => 1 + (7 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7;
+  const firstThursday = (m: number) => 1 + (11 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7;
   // Näfelser Fahrt (Glarus): April's first Thursday, a week later when that is Maundy Thursday
   const fahrt = firstThursday(3);
   if (month === 3 && day === (em === 3 && ed - 3 === fahrt ? fahrt + 7 : fahrt)) return 'some';
@@ -179,14 +179,14 @@ const same = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) =
  * before or after a holiday where the place names those.
  */
 function spansOn(hours: Hours, date: Date): Span[] | null {
-  const weekday = (date.getDay() + 6) % 7, usual = hours.week[weekday];
+  const weekday = (date.getUTCDay() + 6) % 7, usual = hours.week[weekday];
   if (hours.holiday && !same(hours.holiday, usual)) {
     const kind = publicHoliday(date);
     if (kind) return kind === 'all' && !hours.later.has(weekday) ? hours.holiday : null;
   }
   for (const [spans, offset] of [[hours.eve, 1], [hours.morrow, -1]] as const) {
     if (!spans || same(spans, usual)) continue;
-    const kind = publicHoliday(new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset));
+    const kind = publicHoliday(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)));
     if (kind) return kind === 'all' ? spans : null;
   }
   return usual;
@@ -194,7 +194,7 @@ function spansOn(hours: Hours, date: Date): Span[] | null {
 
 const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-/** Open or closed at `now` (its local fields are read; left out: the Swiss wall clock now, as the places are in
+/** Open or closed at `now` (its UTC fields are read: swissWallDate(); left out: the Swiss wall clock now, as the places are in
  *  Switzerland, whatever zone the phone is set to), or null. */
 export function openState(value: string | null | undefined, now = swissWallDate(nowMs())): OpenState | null {
   const hours = parsed(value);
@@ -202,10 +202,10 @@ export function openState(value: string | null | undefined, now = swissWallDate(
   const { week } = hours;
   const always = (d: Span[]) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 24 * 60;
   if (week.every(always) && (!hours.holiday || always(hours.holiday))) return { open: true, text: 'Open 24 hours' };
-  const weekday = (now.getDay() + 6) % 7;
+  const weekday = (now.getUTCDay() + 6) % 7;
   /** The hours `offset` days from today (null: see spansOn). */
-  const on = (offset: number) => spansOn(hours, new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
-  const t = now.getHours() * 60 + now.getMinutes();
+  const on = (offset: number) => spansOn(hours, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)));
+  const t = now.getUTCHours() * 60 + now.getUTCMinutes();
   const today = on(0);
   if (!today) return null;
   // yesterday's hours that run past midnight; not known which (a holiday in some cantons): only if none could reach now
@@ -253,12 +253,12 @@ export function openState(value: string | null | undefined, now = swissWallDate(
  * after one), and none (-1) where that holiday is one in some cantons only.
  */
 export function todayLine(lines: string[], now = swissWallDate(nowMs())): number {
-  const weekday = (now.getDay() + 6) % 7;
+  const weekday = (now.getUTCDay() + 6) % 7;
   const hoursOf = (line: string) => line.slice(line.indexOf(': '));
   for (const [name, offset] of [['Public holidays', 0], ['Day before a public holiday', 1], ['Day after a public holiday', -1]] as const) {
     const i = lines.findIndex((line) => line.startsWith(`${name}: `));
     if (i < 0 || hoursOf(lines[i]) === hoursOf(lines[weekday])) continue;
-    const kind = publicHoliday(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+    const kind = publicHoliday(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)));
     if (kind) return kind === 'all' ? i : -1;
   }
   return weekday;
