@@ -90,12 +90,16 @@ body {
   will-change: transform, opacity;
 }
 
-.prop svg {
-  display: block;
+#bulb { mix-blend-mode: screen; }
+#bulb img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  display: block;
 }
+#bulb .off { filter: brightness(.3) saturate(.25) contrast(1.2); }
+#bulb .on { opacity: var(--p, 0); }
 
 .replay {
   position: absolute;
