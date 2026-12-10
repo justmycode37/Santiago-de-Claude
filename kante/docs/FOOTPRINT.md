@@ -16,45 +16,50 @@ map and building register of the same day for both engines), measured on Thursda
 - **Answers and speed.** `kante/tools/compare/same.py` asks two engines the fixed request set
   `same-requests.jsonl` (2,170 requests: Search, Reverse, Plan, PlanWalk, Reach, Departures, Due, GetTrip, Vehicles,
   Identify, Match, GetMeta) and lists every answer that differs, with latency per method.
-- **Cold and warm.** On Linux (WSL2, Ubuntu, 16 cores, NVMe): the OS file cache dropped
-  (`echo 3 > /proc/sys/vm/drop_caches`), the engine started, the request set asked once (cold) and again (warm).
+- **Cold and warm.** On Linux (WSL2, Ubuntu, 16 cores, NVMe), both engines built as the host builds them
+  (`-C target-cpu=native`): the OS file cache dropped (`echo 3 > /proc/sys/vm/drop_caches`), the engine started, the
+  request set asked once (cold) and again (warm).
 - **Disk.** File sizes of `data/built`, `data/raw` and what the host keeps (`deploy/deploy.sh`: two releases, each
   with its own `data/built`; `raw/` shared).
 
 ## Before and after
 
-Main at 4499da87 against this branch, same data, same machine (Linux numbers unless said).
+Main at 4499da87 against this branch, same data, same machine (Linux).
 
 | | main | now | |
 |---|---|---|---|
-| Private memory, started and warmed up | 3,961 MB | 748 MB | 19 % |
-| Private memory, after the request set | 4,661 MB | 1,393 MB | 30 % |
-| Private memory, idle (75 s after the last request) | 4,661 MB | 489 MB | 10.5 % |
-| Pages of the caches mapped and resident, after the request set | 9 MB | 2,374 MB | (the system can drop them) |
-| All resident memory, idle | 4,670 MB | 2,863 MB | 61 % |
-| Start (to listening / to warmed up) | 6.3 s / 10.7 s | 3.4 s / 8.9 s | |
+| Private memory, started | 3,944 MB | 466 MB | 12 % |
+| Private memory, after the request set (twice) | 4,616 MB | 786 MB | 17 % |
+| Private memory, idle (75 s after the last request) | 4,616 MB | 513 MB | 11 % |
+| Pages of the caches mapped and resident, after the request set | 8 MB | 2,077 MB | (the system can drop them) |
+| All resident memory, idle | 4,624 MB | 2,590 MB | 56 % |
+| Smallest memory limit it runs under (systemd `MemoryMax`, no swap) | over 3 GB (killed at start at 3 GB) | 1 GB (slower: below) | |
+| Start (to listening / to warmed up) | 6.8 s / 10.6 s | 2.7 s / 7.9 s | |
 | Build: heap peak (doors step) | 5.3 GB | 4.2 GB | |
-| `data/built` | 2.41 GB | 3.13 GB | 130 % |
+| `data/built` | 2.41 GB | 2.82 GB | 117 % |
+| `data/built` of the release before (packed while it does not run) | 2.41 GB | 0.85 GB | 35 % |
 | Terrain model on disk | 10.11 GB | 0.42 GB | 4 % |
-| Host disk, steady (raw, terrain, two releases, occupancy) | about 16.6 GB | about 8.4 GB | 51 % |
+| Host disk, steady (raw, terrain, two releases) | about 16.6 GB | about 5.5 GB | 33 % |
 
 Answers: 0 of 2,170 differ from main (`same.py`, both engines with slopes); the search evaluations (`main`, `li`,
-`kinds`, `reverse`) lose no case from the top 3; `cargo test --workspace`, `deploy/test_deploy.sh` (clean Linux
-clone), `npm test` and `npm run check` pass.
+`kinds`, `reverse`) lose no case from the top 3; `cargo test --workspace --locked` (434 tests), `deploy/test_deploy.sh`
+(clean Linux clone), `npm test` and `npm run check` pass.
 
-Speed, median / 95th percentile in ms (Linux):
+Speed, median / 95th percentile in ms (Linux, both built with `target-cpu=native`):
 
 | | main warm | now warm | now cold (first pass after a start with the file cache dropped) |
 |---|---|---|---|
-| Plan | 35.4 / 163.1 | 37.5 / 167.7 | 41.6 / 172.9 |
-| PlanWalk | 0.7 / 2.2 | 0.7 / 2.2 | 1.9 / 4.8 |
+| Plan | 35.0 / 170.4 | 36.0 / 161.1 | 41.4 / 164.5 |
+| PlanWalk | 0.7 / 2.0 | 0.7 / 2.1 | 1.7 / 4.3 |
 | Search | 0.3 / 0.9 | 0.3 / 0.9 | 0.5 / 3.2 |
-| Reach | 0.6 / 2.3 | 0.6 / 2.5 | 0.9 / 3.6 |
-| Departures, Due, GetTrip, Vehicles, Identify, Match, Reverse | — | the same within 0.1 | the same within 0.1, Reverse 0.5 / 1.8 |
+| Reach | 0.6 / 2.3 | 0.6 / 2.5 | 0.9 / 3.7 |
+| GetMeta | 9.3 | 7.0 | 13.2 |
+| Departures, Due, GetTrip, Vehicles, Identify, Match, Reverse | — | the same within 0.1 | the same within 0.1, Reverse 0.5 / 1.7 |
 
-Warm, plans take some 2 ms (6 %) longer; everything else is the same. Cold, the first requests after a start read
-the parts of the caches they need from disk (main read all of them before it listened, which is why it started
-slower); on an SSD that is a few milliseconds per request, for the first few hundred requests.
+Warm, plans take about 1 ms (3 %) longer at the median and less at the 95th percentile; everything else is the
+same. Cold, the first requests after a start read the parts of the caches they need from disk (main read all of them
+before it listened, which is why it started slower); on an SSD that is a few milliseconds per request, for the first
+few hundred requests.
 
 ## What was changed
 
@@ -65,56 +70,69 @@ slower); on an SSD that is a few milliseconds per request, for the first few hun
 2. **The walk router's index and the doors' index built once, by `kante build`** (`walkindex.bin`, and the door
    index inside `doors.bin`), instead of at every start (670 MB and 116 MB of heap before).
 3. **Searches' working memory in pools that let go** (`kante_core::pool`). Walk searches, timetable searches and
-   their distance bounds kept 20–60 MB each per thread for good, on every thread that ever searched (after the
-   warm-up 15 threads held 510 MB, after plans 16 more held 356 MB). Pools hold as many as ran at once, and what
-   nobody used for 60 s goes back to the system (with `malloc_trim` on Linux).
-4. **The terrain model's heights the walks read, kept** (`kante_elevation::store`, `raw/dem/terrain.bin`). The slopes
+   their distance bounds kept 20–60 MB each per thread for good, on every thread that ever searched. Pools hold as
+   many as ran at once, and what nobody used for 60 s goes back to the system (with `malloc_trim` on Linux).
+4. **A walk search slot keeps the pages of its last search** (`kante_walk::search::Pages`). Its labels are in 32 kB
+   pages, written when first used; a slot kept every page any search before had written, up to 64 MB (38 MB on
+   average). Past 8 MB, the pages the last search did not write go (a page let go reads as no label, as a stale one
+   does): walk scratch after the request set 422 MB → 62 MB.
+5. **Trips that run the same share their stop times** (`Timetable::trip_times`). 2.7 million trips have 114,000
+   different running times: each is kept once, from the trip's start, and a trip is its start and where its running
+   times are. `timetable.bin` 650 MB → 345 MB.
+6. **The terrain model's heights the walks read, kept** (`kante_elevation::store`, `raw/dem/terrain.bin`). The slopes
    read 86 million of the model's 2.4 billion pixels (11,792 of its 36,120 tiles); those are kept exactly (420 MB),
    and the model is not downloaded (10 GB) but named by its URL (`raw/dem/URL`): a new map reads the tiles it needs
    beside them there, in range requests (a few, some 250 kB each). Slopes made from the store are byte for byte
    those made from the model.
+7. **The release before, packed** (`deploy.sh`: `pack_release`, `unpack_release`). It is only kept to go back to:
+   while no engine runs from it its caches are packed with xz (3.05 GB → 0.85 GB, 34 s on 16 cores) and unpacked
+   (8 s) before a deploy goes back to it. Each file is written under a temporary name and renamed, so a run cut short
+   leaves every file whole; the packed file keeps the original's time, which the manifest compares.
+8. **GetMeta counts the sloped edges once** (at the start, beside it). It counted them on every request, reading all
+   7.1 million edges' slopes: 150 ms with those pages not in memory, and all of `slopes.bin` pulled in by one request.
 
 ## What did not shrink, and why
 
-- **Private memory while answering** is 1.4 GB at most in the request set: the working memory of the searches
-  running at once (a plan splits its departures over 16 threads, each with a 22 MB timetable search; walk searches
-  up to 64 MB each). It goes when idle. Smaller would mean fewer searches at once (slower plans) or a different
-  label layout in the timetable search.
-- **Private memory at rest** (489 MB): what the router computes per service day (the day's departures by pattern
-  and stop for the three days around a query: some 100 MB, more for other dates, at most ten days), the trip id
-  maps (65 MB), footpath sets, id maps and live data.
-- **Resident file pages** (2.4 GB after the request set): the parts of the caches the requests touched. The system
-  drops them when it needs the room, at the price of reading them again (the cold numbers above). How much of them a
-  host needs to stay fast is in "Under a memory limit" below.
-- **`data/built` grew** (2.41 → 3.13 GB): the walk index (647 MB) and the door index (107 MB) are now on disk instead
-  of in RAM, a trade of disk for memory. The rest is the data itself, in the same encodings as before; compressing
-  it would lose reading it in place.
+- **Private memory while answering** is 0.8 GB at most in the request set: the routers' trips of the service days
+  around the dates asked (165 MB for three days, more for other dates, at most ten days), the trip id maps (65 MB),
+  footpath sets, id maps, and the working memory of the searches running at once (a plan splits its departures over
+  the cores, each with a 22 MB timetable search; walk searches 8 MB or what their last search wrote). The day tables
+  are what makes a plan fast (the next departure at a stop is in one or two cache lines); smaller would be slower.
+- **Resident file pages** (2.1 GB after the request set): the parts of the caches the requests touched, of a request
+  set spread over the whole country. The system drops them when it needs the room, at the price of reading them
+  again (the cold numbers above, and "Under a memory limit" below).
+- **`data/built` grew** (2.41 → 2.82 GB): the walk index (647 MB) and the door index (107 MB) are on disk instead
+  of in RAM, a trade of disk for memory, less what the timetable lost. The largest arrays left are the routing
+  network's arcs (455 MB, 32 bytes each, read in the walk searches' innermost loop), the walk graph's geometry
+  (277 MB) and edges (199 MB), and the buildings' outlines (160 MB); their encodings are what the searches read
+  directly, and compressing them would lose reading them in place.
 - **Raw inputs** (1.39 GB: the map of Switzerland 552 MB and of the countries around 352 MB, the timetable 292 MB,
   the address register 143 MB) are compressed already and needed by every build (twice a week).
-- **Two releases** each have their own `data/built` (the one before is kept for going back), and a third while one
-  is built; the map changes with every timetable release, so the files differ between releases.
+- **A third set of caches while a release is built** (2.8 GB more for the build's duration), and the build's own
+  `target/` folder (about 1 GB), not counted above.
 
 ## Under a memory limit
 
-The engine as a systemd service with `MemoryMax` (no swap), the request set asked twice (Linux):
+The engine as a systemd service with `MemoryMax` (no swap), the request set asked twice; the warm pass (Linux,
+before the GetMeta change):
 
-| | no limit | 2.0 GB |
-|---|---|---|
-| Plan, median / 95th percentile (warm pass) | 37.5 / 167.7 ms | 67.1 / 193.2 ms |
-| PlanWalk | 0.7 / 2.2 ms | 9.7 / 18.3 ms |
-| Due | 0.5 / 1.5 ms | 3.8 / 33.8 ms |
-| Search | 0.3 / 0.9 ms | 0.5 / 4.7 ms |
+| | main, no limit | no limit | 2 GB | 1.5 GB | 1.2 GB | 1 GB |
+|---|---|---|---|---|---|---|
+| Plan, median / 95th percentile | 41.8 / 194.3 | 35.6 / 157.7 | 62.7 / 281.6 | 59.2 / 201.1 | 88.5 / 266.7 | 110.4 / 275.9 |
+| PlanWalk | 0.8 / 2.2 | 0.7 / 2.2 | 5.2 / 11.6 | 10.0 / 19.4 | 14.6 / 25.8 | 18.2 / 30.5 |
+| Due | 0.6 / 1.5 | 0.6 / 1.4 | 1.5 / 17.9 | 1.9 / 18.4 | 1.8 / 17.8 | 1.7 / 17.5 |
+| Search | 0.5 / 1.8 | 0.3 / 1.0 | 0.6 / 4.3 | 0.5 / 4.2 | 0.7 / 6.1 | 0.5 / 4.7 |
+| Memory the service used | 7.0 GB | 3.1 GB | 2.1 GB | 1.6 GB | 1.3 GB | 1.0 GB |
 
-At 2 GB it answers everything (no process killed), but the pages of the caches it needs are read from disk again and
-again: the working memory of the plans (up to 1.4 GB) leaves too little room for them. At full speed under this load
-it holds about 3.8 GB (1.4 GB private at most, 2.4 GB of cache pages), against main's 4.7 GB private; at rest it
-needs 0.5 GB private, and the cache pages only as far as requests come.
+Main is killed at start under 3 GB. (The same engine differs by a few ms from run to run: main warm took 35.0 ms in the table above.) This branch answers everything down to 1 GB (no process killed), at the price
+of reading the pages of the caches it needs from disk again and again; at full speed under this load it holds about
+3 GB (0.8 GB private at most, 2.1 GB of cache pages), against main's 7 GB.
 
 ## Against the 10 % target
 
-- Memory at rest: 10.5 % of main's (private, idle).
-- Memory under load: 30 % private; about 80 % counting the cache pages a fast engine keeps resident. Lower would
-  need less working memory per plan (fewer threads per plan, or a smaller label layout) and smaller caches (below).
-- Disk: about half (8.4 GB of 16.6 GB, not counting the build's `target/`), and 3.1 GB more while a release is
-  built. The raw inputs (1.4 GB) and one set of caches (3.1 GB) are the floor without giving up building on the
-  host or going back to the release before; the second set could be compressed while it is not running.
+- Memory at rest: 11 % of main's (private, idle); 12 % started.
+- Memory under load: 17 % private; about 40 % counting the cache pages a fast engine keeps resident (3 GB of 7 GB in
+  the service's own count). Still fast down to about 1.5–2 GB; 1 GB works at three times the plan time.
+- Disk: a third (about 5.5 GB of 16.6 GB, not counting the build's `target/`), and 2.8 GB more while a release is
+  built. The raw inputs (1.4 GB), the terrain heights (0.4 GB) and one set of caches (2.8 GB) are the floor without
+  giving up building on the host, reading the caches in place, or going back to the release before.
