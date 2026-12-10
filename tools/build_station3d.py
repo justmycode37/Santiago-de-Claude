@@ -11029,6 +11029,137 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'fribourg': {
+        'name': 'Fribourg/Freiburg',
+        'origin': (7.14980, 46.80201),
+        'bbox': (46.7975, 7.1430, 46.8070, 7.1570),
+        'extent': (-120, -200, 185, 260),
+        # Cut off the steep eastern drop toward Pérolles/Fribourg Centre malls and upper hillside stairs north of
+        # Avenue de Beauregard.
+        'extent_cut': [
+            (130, -200, 185, 65),
+            (65, -200, 130, -50),
+            (-120, 60, -15, 260),
+        ],
+        # Fribourg/Freiburg: elevated SBB/TPF platforms 1 (way 193652542), 2/3 (rel 13393464) and 4/5 (rel 13393463;
+        # all BehiG P 55), connected by the north underpass (way 202778925) and the rebuilt south underpass (Passage
+        # inférieur Sud, way 1231437119, opened Dec 2024 with lifts and ramps to every platform and both sides) to the
+        # regional bus terminal Gare routière (8504881, bays K-Y), Place de la Gare (8592374, bays A-C), gare/Colisée
+        # (8503889), gare/Tivoli (8588352) and west-side Richemond/gare (8511792).
+        'uics': ['8504100', '8504881', '8592374', '8503889', '8588352', '8511792'],
+        # Level 0 is street level on Place de la Gare, gare/Colisée, Gare routière and both underpasses (~623.5 m ASL;
+        # swisstopo swissALTI3D, 10.12.2026: Place de la Gare bus A/B 623.7-623.8 m, north hall exit 624.3 m, bus C
+        # 621.8 m, gare/Colisée 623.6-623.9 m, Gare routière open SW mouth 0.1,102.3 and NE mouth 122.0,242.6 both
+        # 622.9 m, gare/Tivoli 622.3 m; note 0.8-1.4 m slope across level 0 from north hall exit 624.3 m down to Gare
+        # routière 622.9 m and bus C 621.8 m).
+        #   1  +5.7  Elevated train platforms 1, 2/3 and 4/5 (swissALTI3D 628.8-629.7 m, median 629.2 m), Esplanade de
+        #            l'Ancienne-Gare (628.3-628.8 m) and west side Avenue de Beauregard / Richemond (628.8-629.7 m at
+        #            the south underpass exits, rising to 632.1-633.3 m at the west bus stops):
+        #            - North underpass step counts: 35 steps to platform 1 (way 185198653: 5.95 m -> 623.0 m), 31 to
+        #              2/3 (way 184915624: 5.27 m -> 623.9 m) and 37 to 4/5 (way 184915625: 6.29 m -> 623.0 m; 1.0 m
+        #              spread between 31 and 37 steps; median 35 steps = 5.95 m, mean 5.84 m). Esplanade (628.8 m)
+        #              minus Gare routière open mouths (622.9 m) = +5.9 m; platforms (629.2 m) minus Place de la Gare
+        #              (623.7 m) = +5.5 m; 11.2 m north escalator 184747037 matches ~5.7-5.9 m at 30 deg.
+        #            - South underpass (Passage inférieur Sud, opened Dec 2024; post-dates swissALTI3D, which still
+        #              reads flat pre-rebuild 628.8-629.6 m across its portals): east exit stairs way 1230667682 count
+        #              32 steps (5.44 m below Esplanade 628.8 m -> 623.4 m). Combined platform 1 south ramp (68.5 m,
+        #              8.3 %), platform 4/5 south ramp (57.0 m, 10.0 %) and west switchback ramp (56.8 m, 10.0 %) sit
+        #              cleanly at +5.7 m. Platform 2/3 north access corridor (ways 1230667683/684, 36 m from main
+        #              corridor) rises gently at 5.4 % to level 0.34 (+1.96 m), matching both the 22-step upper stairs
+        #              way 1230667686 (3.74 m) and 25.2 m upper ramp way 1230667693 (14.8 %).
+        'levels': {
+            0: (0.0, 'Underpasses & Bus terminal'),
+            1: (5.7, 'Platforms'),
+        },
+        'level_height': 5.7,
+        'modes_from_osm': True,
+        'extend_platforms': ['2'],
+        'osm_edits': [
+            # Clear stale pre-rebuild wheelchair=limited on platform 2/3 (rel 13393464, now BehiG P 55 with lifts and
+            # ramps on both underpasses) and add platform 1/2/3/4/5 uic_ref=8504100.
+            ['tags', 'relation', 13393464, {'wheelchair': 'yes', 'uic_ref': '8504100'}],
+            ['tags', 'relation', 13393463, {'wheelchair': 'yes', 'uic_ref': '8504100'}],
+            ['tags', 'way', 193652542, {'wheelchair': 'yes', 'uic_ref': '8504100'}],
+            # Clamp Esplanade lift 11837752977 (-3;-1;0;1;2;3;4) to 0;1 (its mapped accesses) and drop upper-storey
+            # Esplanade lift 11928265694 / steps 713109250 (level 1;2) and duplicate lift polygon 1452280779.
+            ['tags', 'node', 11837752977, {'level': '0;1'}],
+            ['tags', 'node', 11928265694, {'highway': None}],
+            *[['drop', w] for w in (713109250, 1224471071, 1359809735, 1359843149, 1452280779)],
+            # South underpass east exit (Esplanade de l'Ancienne-Gare at 628.8 m = level 1): fix mistagged level=0 on
+            # upper lift walkway 1319575853, stairhead 1337517093, Esplanade footways 1337517090/7096 and 32-step
+            # stairs 1230667682 (level=1;0); pin small Esplanade/Richemond curb steps (2-9 steps) to level 1.
+            *[['tags', 'way', w, {'level': '1'}] for w in (1319575853, 1337517093, 1337517090, 1337517096, 1210228309)],
+            ['tags', 'way', 1230667682, {'level': '1;0'}],
+            *[['tags', 'way', w, {'level': '1', 'incline': None}] for w in (1337517091, 1337809628, 1337391377)],
+            # Combine split platform 1 south ramp (1285977433 36.9 m + 1230667681 31.6 m = 68.5 m, 8.3 %, clearing
+            # stale construction=footway) and platform 4/5 south ramp (1285977430 28.1 m + 1230667687 28.9 m = 57.0 m,
+            # 10.0 %), omitting nodes shared with level-0 hall polygon 1423554979 and level-1 platform 4/5 hole
+            # 1230667688 (node 11413101066).
+            ['drop', 1285977433], ['drop', 1230667681],
+            ['way', [11522483926, 12371628139, 11413101052, 11413101051, 12374538586],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '0;1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['drop', 1285977430], ['drop', 1230667687],
+            ['way', [12888393906, 12388346907, 11413101065, 13084371579, 11413139271],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '0;1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # South underpass split staircases to 2/3 (south) and 4/5 (north): lower 5.8 m flights (0;0.34), mid-
+            # landings (0.34) and upper 11 m flights (0.34;1).
+            *[['tags', 'way', w, {'level': '0;0.34'}] for w in (1240217603, 1240217604, 1240217608, 1240217609)],
+            *[['tags', 'way', w, {'level': '0.34'}] for w in (1339253920, 1339253919, 1339251383, 1339251382)],
+            *[['tags', 'way', w, {'level': '0.34;1'}] for w in (1230667692, 1230667696)],
+            # South underpass north branch to platform 2/3 (1230667683/684): split flat south stub (level 0) from 36 m
+            # north sloping leg (0;0.34 = 5.4 %), meeting mid-landing 1339253923 (0.34), 22-step stairs 1230667686
+            # (0.34;1) and 25.2 m ramp 1230667693 (1;0.34 = 14.8 %, step-free).
+            ['drop', 1230667683], ['drop', 1230667684],
+            ['way', [13084371583, 11413101056], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            ['way', [11413101056, 11413101055, 11413101064], {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '0;0.34', 'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            ['way', [13084371582, 11413101058], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            ['way', [11413101058, 11413101057, 11413101064], {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '0;0.34', 'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1339253923, {'level': '0.34'}],
+            ['tags', 'way', 1230667686, {'level': '0.34;1'}],
+            ['tags', 'way', 1230667693, {'level': '1;0.34', 'incline': 'down', 'wheelchair': 'yes'}],
+            # South underpass west exits (Avenue de Beauregard / Richemond at level 1): switchback ramp 1240215886
+            # (0;0.49) -> landing 1240215885 (0.49) -> 1240215888 (0.49;1 = 10.0 %), mid-landing stairs 1240215884
+            # (0.49;1), split stairs 1240215880 (0;0.62) + 1240215882 (0.62;1), and far-west stairs 1240215875 (0;1).
+            ['tags', 'way', 1240215886, {'level': '0;0.49', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1240215885, {'level': '0.49', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1240215888, {'level': '0.49;1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1240215884, {'level': '0.49;1'}],
+            ['tags', 'way', 1240215880, {'level': '0;0.62'}],
+            ['tags', 'way', 1240215882, {'level': '0.62;1'}],
+            ['tags', 'way', 1240215875, {'level': '0;1'}],
+            # Route de Beaumont sidewalks (1218290161 80 m, 1343579898 82 m) descend at 7 % from level 1 at the west
+            # Beauregard plateau down to level 0 at Gare routière / Colisée; drop the parallel trolleybus carriageway
+            # 1423050175 (living_street, psv=yes, sidewalk:left=separate); west-side Richemond footways sit on level 1.
+            ['drop', 1423050175],
+            ['tags', 'way', 1218290161, {'level': '1;0', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1343579898, {'level': '1;0', 'incline': 'down', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '1'}] for w in (1095578578, 1230667679, 1171315613, 1337391379, 1337391374, 1337391376, 1423050176, 1375625415, 1375625416)],
+            # Colisée bus platform line (1092211172): walk as level-0 footway so each Colisée bus stop edge (south-east
+            # and north-west) ties onto its own side of the Colisée bus tunnel.
+            ['tags', 'way', 1092211172, {'highway': 'footway', 'public_transport': None, 'level': '0', 'wheelchair': 'yes'}],
+            # Link south half of Gare routière bay Y (713139463) across 2.9 m to north-underpass exit 1443489204.
+            ['way', [6703857809, 13109281835], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            # Place de la Gare bus platforms A/B/C and Tivoli platform: explicit level=0 so nothing drifts.
+            *[['tags', 'way', w, {'level': '0'}] for w in (713093981, 713093982, 713093983, 1115860469)],
+            # Drop steep hillside stairs 992294734 (62 steps), private Esplanade bridge 1426102153/155, east-edge
+            # Pérolles bus platform 1374344684 (outside uics) and Pérolles tunnel stairs 156337927/931/1211666548.
+            *[['drop', w] for w in (992294734, 1426102153, 1426102155, 27487023, 27487024, 184915617, 1374344684, 156337927, 156337931, 1211666548)],
+        ],
+        'entrances': [
+            ['Place de la Gare (main hall)', 109, 123, 0],
+            ['Gare routière (north-east / Tivoli)', 122, 243, 0],
+            ['Esplanade de l\'Ancienne-Gare (south-east)', 56, -19, 1],
+            ['Avenue de Beauregard / Richemond (south-west)', -38, 1, 1],
+            ['Gare / Colisée (Place de la Gare south)', 106, 95, 0],
+        ],
+        'area_names': [
+            [78, 141, 0, 'North underpass'],
+            [-4, -4, 0, 'Passage inférieur Sud'],
+            [45, 175, 0, 'Gare routière'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

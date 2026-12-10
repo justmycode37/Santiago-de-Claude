@@ -971,3 +971,13 @@ Made by `tools/station3d_sbb_layers.py thun` (2026-12-10): no SBB sector signs (
 from them, median, at most 0.4 m, with 0 m extending past the OSM platform ends).
 `av_objects.geojson` by `tools/station3d_av.py thun` (Amtliche Vermessung Kanton Bern): 13 measured underground walls
 (221 m) and 8 floor fills (151 m²) along the main and north underpasses, plus 7 platform and bus-station canopies.
+
+## Fribourg/Freiburg (`fribourg/`)
+
+Made by `tools/station3d_sbb_layers.py fribourg` (2026-12-10), as for Zürich HB: 24 sector signs (border-style, as at
+Lausanne, Genève and Renens VD) and 22 sector centres on tracks 1, 2, 3 and 5 (0 moved onto their OSM platform by the
+builder; SBB lists no sector signs on track 4), 12 clocks and 5 ticket machines, and `platform_edges.geojson` (a check
+of OSM's outlines of platforms 1, 2/3 and 4/5, way 193652542 and relations 13393464 and 13393463: the P 55 kerbs lie
+0.13–0.59 m from them, median, at most 0.3–0.8 m on tracks 1, 4 and 5 and 2.3–2.7 m on tracks 2 and 3; `extend_platforms`
+extends island platform 2/3 by +47 m² along 12 m of kerbs 2 and 3, while 13 of 276 m of kerb 1 lie past the north end of
+way 193652542). No cadastral survey (Fribourg is not among the cantons `tools/station3d_av.py` fetches).
