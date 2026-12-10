@@ -4727,6 +4727,70 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'urdorf': {
+        'name': 'Urdorf',
+        'origin': (8.43523, 47.39112),
+        'bbox': (47.3876, 8.4300, 47.3946, 8.4404),
+        'extent': (-186, -108, 178, 52),
+        # The hillside south of Stationsstrasse (rising to 453 m) and north of the tracks (Schürrainweg drops 15 m
+        # in 84 steps towards Schlieren): not part of the station.
+        'extent_cut': [(-100, -108, 178, -50), (-186, 15, 115, 52)],
+        # The station on the line from Zürich to Affoltern am Albis (postal address Urdorf, lying in Schlieren): two
+        # side platforms 1 and 2 (ways 86039490 and 86039482, about 320 m long, west-south-west to east-north-east),
+        # platform 1 on the south side along the station building and Stationsstrasse, platform 2 on the north side.
+        # One underpass in the middle (way 86039471), with stairs and a ramp up to each platform (46 m switchback on
+        # the south side, 47 m on the north side), plus the Bahnhofstrasse level crossing at the west end and a path
+        # along the north side at the east end. OSM maps no lift.
+        'uics': ['8502220'],
+        # Level 0 is the surface of the platforms, about 443.0 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 442.7-442.9 on platform 1 (442.8 m at the stairs),
+        # 442.5-443.4 on platform 2 (443.3 m at the stairs), and 442.4 on Stationsstrasse.
+        #   -1  -4.8  the underpass (way 86039471, tunnel=yes, layer=-1, no level). Its stairs and ramps lie under the
+        #             platform roofs (ways 1285134218 and 854254305), where terrain cannot see its floor; OSM's step
+        #             counts measure it: 27 steps down from platform 1 (way 86039451, top 442.8 m -> 438.21 m) and 30
+        #             steps up to platform 2 (ways 86039477 and 934977443, a single flight split 2 m from its top with
+        #             step_count=30 copied onto both parts; top 443.3 m -> 438.20 m). Both give 438.2 m (-4.8 m).
+        'levels': {
+            -1: (-4.8, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass, its south stairs (27 steps) and south switchback ramp (way 86039485, 46 m: 10 %), and
+            # its north ramp onto platform 2 (way 86039469, 47 m: 10 %)
+            ['tags', 'way', 86039471, {'level': '-1'}],
+            ['tags', 'way', 86039451, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 86039485, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 86039469, {'level': '-1;0', 'incline': 'up'}],
+            # the north stairs up to platform 2 are split 2 m from the top (ways 86039477, 15.8 m, and 934977443,
+            # 2.0 m), both carrying step_count=30; merge them into one 30-step flight
+            ['drop', 86039477],
+            ['drop', 934977443],
+            ['way', [998439007, 8664354223, 998438947],
+             {'highway': 'steps', 'level': '-1;0', 'incline': 'up', 'step_count': '30',
+              'handrail': 'yes', 'ramp': 'no', 'surface': 'asphalt'}],
+            # on the south side, the entrance path from Stationsstrasse and the underpass (way 86039455, node
+            # 998438884) passes 1.75 m south of platform 1's outline without joining it, leaving no path onto platform
+            # 1 in the middle (only 130 m away at its west end); link it past the station building's east corner onto
+            # platform 1's outline (node 11921915699, 3.7 m)
+            ['way', [998438884, 11921915699], {'highway': 'footway', 'surface': 'asphalt'}],
+            # east end of platform 2: way 86039470 (1.9 m long, tagged step_count=12) links platform 2 (442.6 m) to
+            # the north path (441.7 m, 0.9 m lower, which joins platform 2's east tip at grade 40 m further east);
+            # both sit on level 0 in the model (platform 2 falls ~1 m eastward and is drawn flat)
+            ['tags', 'way', 86039470, {'level': '0', 'incline': None, 'step_count': None}],
+            # Schürrainweg (way 25905811, 84 steps down north into Schlieren) and the tunnel far west beyond the
+            # level crossing (way 86039484, x=-209) leave the station
+            ['drop', 25905811],
+            ['drop', 86039484],
+        ],
+        'entrances': [
+            ['Stationsstrasse (station building)', -20.8, -32.1, 0],
+            ['Bahnhofstrasse (west crossing)', -137.3, -91.8, 0],
+            ['East path (platform 2)', 170.9, 41.7, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

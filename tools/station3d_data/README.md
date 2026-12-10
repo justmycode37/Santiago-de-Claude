@@ -490,3 +490,11 @@ tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a c
 platforms, ways 117106257 and 117106258: the kerbs lie 0.02-0.08 m from them, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py hedingen`: the underground buildings, the underpasses and the platform
 canopies.
+
+## Urdorf (`urdorf/`)
+
+Made by `tools/station3d_sbb_layers.py urdorf` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres on
+tracks 1 and 2, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 86039490 and 86039482: the kerbs lie 0.05 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py urdorf`: the underground buildings, the underpass and the platform
+canopies.
