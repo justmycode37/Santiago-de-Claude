@@ -235,7 +235,8 @@ export async function openPlatform(f: PlatformTap) {
     : st && st.edges[f.properties.i!];
   if (!edge) return;
   const req = ++popup.req;
-  const word = edge.ref ? nounOf(st!.mode) : 'Stop';
+  // (the stop as a whole: a railway's is a station, as its signs say)
+  const word = edge.ref ? nounOf(st!.mode) : st!.mode === 'train' || st!.mode === 'cable' ? 'Station' : 'Stop';
   const dot = mk('span', 'pf-dot', edge.ref);
   const name = mk('div', 'pf-name');
   const kind = (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : '');
