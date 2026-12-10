@@ -8398,6 +8398,156 @@ STATIONS = {
                    'platform_outlines.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'raeterschen': {
+        'name': 'Räterschen',
+        'origin': (8.794945, 47.498825),
+        'bbox': (47.49533, 8.78995, 47.50233, 8.79995),
+        'extent': (-122, -62, 122, 62),
+        # Winterthur-St. Gallen line station (S12/S35): two ~220 m side platforms 1 (south, way 120595009) and 2
+        # (north, way 120595010) linked by a central pedestrian underpass (ways 51682527 and 126109732, tunnel=yes,
+        # layer=-1). On the south side, stairs (way 51682526) rise directly to St. Gallerstrasse's north sidewalk and
+        # zebra crossing (way 51682525), and an open east ramp (way 706624500, 29.9 m) climbs out east to the
+        # St. Gallerstrasse sidewalk. On the north side, an open ramp (way 126109734, 32.1 m) climbs onto platform 2
+        # with a branch (way 685288582) onto Im Heidenloch, and two stair flights (ways 685288584 and 685288586) climb
+        # onto platform 2 via a mid-landing linked to Stationsstrasse (way 685288583). Bus stop Räterschen, Bahnhof
+        # (8595913) sits on both sidewalks of St. Gallerstrasse just south of platform 1 (8505283 Bhf. Abstellplatz is
+        # an unnumbered service yard staging point, left out). OSM maps no lift.
+        'uics': ['8506015', '8595913'],
+        # Level 0 is the surface of side platforms 1 and 2, 476.0 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 475.9-476.0 m along platform 1 (475.7 m far west) and
+        # 475.7-476.0 m along platform 2 (tracks 475.5-475.6 m, BehiG P 55 on tracks 1 and 2). St. Gallerstrasse
+        # sidewalks sit flat at 475.6-476.2 m (level 0); Im Heidenloch and Stationsstrasse on the north side run
+        # 0.8-1.2 m lower (474.8-475.5 m).
+        #   -1  -3.1  the central pedestrian underpass (472.9 m; OSM counts no steps on any staircase): measured
+        #             independently at three open mouths/cuttings clear of roofs (agreeing within 0.2-0.3 m):
+        #             - North open mouth (21.5..26.0, 0.5..2.0, wide concrete floor slab directly outside AV
+        #               Tunnel_Unterfuehrung_Galerie): dead-flat 472.90 m on a 0.5 m grid.
+        #             - North open ramp way 126109734 (32.1 m): dead-linear climb in terrain 472.90 m -> 475.10 m
+        #               at Im Heidenloch branch node 6421628258 (18.9 m, 11.6 %, level -0.29) -> 476.00 m onto
+        #               platform 2 (13.2 m, 6.8 %).
+        #             - North stairs: lower flight way 685288584 (4.7 m; AV 3.98 m) climbs 472.9 -> 475.0 m (-0.32)
+        #               to the mid-landing linked to Stationsstrasse (474.8 m), upper flight way 685288586 (2.5 m;
+        #               AV 2.43 m) climbs 475.0 -> 475.9 m (total AV stair length 6.41 m, matching ~18 steps).
+        #             - South open stairwell way 51682526 (6.5 m; AV 6.33 m): falls openly 475.9 -> 473.20 m right
+        #               outside AV tunnel edge (y=-18..-19), continuing 0.3 m into tunnel at 472.9 m.
+        #             - East open ramp way 706624500 (29.9 m; AV Mauer 29.44 m): falls linearly in the open 20 m
+        #               trough from 476.00 m (d=2 m) to 473.10 m (d=22 m, 14.5 % real) before entering cover 7 m east
+        #               of AV tunnel end (10.4 % over the full 29.9 m way; phone-check).
+        #             - Note (phone-check): 472.9 m lies 2.65 m below track level (475.55 m, similar to Fehraltorf's
+        #               2.4 m under rails; check on site whether the underpass floor dips slightly under the tracks).
+        'levels': {
+            -1: (-3.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.1,
+        'osm_edits': [
+            # make platform 2 explicitly area=yes (OSM omits area=yes on closed way 120595010)
+            ['tags', 'way', 120595010, {'area': 'yes'}],
+            # underpass tunnels and short flat approaches at level -1 (472.9 m)
+            ['tags', 'way', 51682527, {'level': '-1'}],
+            ['tags', 'way', 126109732, {'level': '-1'}],
+            ['tags', 'way', 685288580, {'level': '-1'}],
+            ['tags', 'way', 685288588, {'level': '-1'}],
+            # south stairs (0 -> -1) and east open ramp (0 -> -1, 10.4 % drawn / 14.5 % in open trough)
+            ['tags', 'way', 51682526, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 706624500, {'level': '0;-1', 'incline': 'down'}],
+            # split north open ramp way 126109734 at Im Heidenloch branch node 6421628258 (5.7, 6.8, 475.1 m ~ -0.32):
+            # lower leg 18.9 m (11.1 %), upper leg 13.2 m (7.6 %); branch way 685288582 flat at -0.32
+            ['drop', 126109734],
+            ['way', [659775637, 6421628258],
+             {'highway': 'footway', 'level': '-1;-0.32', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6421628258, 1398911405, 1398911404],
+             {'highway': 'footway', 'level': '-0.32;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 685288582, {'level': '-0.32', 'name': 'Im Heidenloch'}],
+            # north stairs and mid-landing (-0.32 = 475.0 m): clear bogus incline=down on flat landing ways 685288589
+            # and 1478747741, and link mid-landing flat to Stationsstrasse (474.8-475.0 m = -0.32)
+            ['tags', 'way', 685288584, {'level': '-0.32;-1', 'incline': 'down'}],
+            ['tags', 'way', 1478747741, {'level': '-0.32', 'incline': None}],
+            ['tags', 'way', 685288589, {'level': '-0.32', 'incline': None}],
+            ['tags', 'way', 685288586, {'level': '0;-0.32', 'incline': 'down'}],
+            ['tags', 'way', 685288583, {'level': '-0.32', 'name': 'Stationsstrasse'}],
+            ['tags', 'way', 126109740, {'level': '0'}],
+            # Im Heidenloch (cycleway + foot=yes): make walkable from the P2 west link 6024280339 (-30.1, 23.4) to
+            # Stationsstrasse (22.6, 5.6) at uniform -0.32 (474.9-475.2 m), and grade east Stationsstrasse smoothly up
+            # to platform 2's east approach (-0.16 = 475.5 m)
+            ['drop', 25487876],
+            ['way', [6024280339, 6421628257, 277729493],
+             {'highway': 'footway', 'name': 'Im Heidenloch', 'level': '-0.32', 'surface': 'asphalt'}],
+            ['tags', 'way', 8505908, {'level': '-0.32'}],
+            ['tags', 'way', 639303895, {'level': '-0.32;0', 'incline': 'up'}],
+            ['drop', 1478747742],
+            ['way', [6421628259, 7042409274, 1351839120, 1398911399],
+             {'highway': 'residential', 'name': 'Stationsstrasse', 'level': '-0.32;-0.16', 'incline': 'up',
+              'surface': 'asphalt'}],
+            ['tags', 'way', 126109727, {'level': '-0.16;0', 'incline': 'up'}],
+            # platform 1 short kerb steps (1.1-2.0 m, 0.1-0.4 m rise): keep on level 0 with step_count=2
+            ['tags', 'way', 1279719900, {'level': '0', 'step_count': '2'}],
+            ['tags', 'way', 1279719886, {'level': '0', 'step_count': '2'}],
+            ['tags', 'way', 1279719884, {'level': '0', 'step_count': '2'}],
+            ['tags', 'way', 1279719890, {'level': '0', 'step_count': '2'}],
+            # make station forecourt / P+R access road walkable between St. Gallerstrasse north sidewalk and west P1
+            # accesses (475.6-475.7 m = level 0)
+            ['drop', 37960661],
+            ['way', [6640110987, 4879769064, 4879769062, 4879769057, 11879514684, 11879514685],
+             {'highway': 'footway', 'name': 'Bahnhofplatz', 'level': '0', 'surface': 'asphalt'}],
+            # name St. Gallerstrasse sidewalks and zebra crossing carrying bus stop 8595913 (clip cleanly in extent)
+            ['tags', 'way', 51682525, {'name': 'St. Gallerstrasse', 'level': '0'}],
+            ['tags', 'way', 706624501, {'name': 'St. Gallerstrasse', 'level': '0'}],
+            ['drop', 1011435285],
+            ['way', [6640098175, 6640098176, 6640098177, 6640098178, 6640098182],
+             {'highway': 'footway', 'name': 'St. Gallerstrasse', 'level': '0', 'surface': 'asphalt'}],
+            ['drop', 918597734],
+            ['way', [6640098175, 6640110987, 6694685356, 6694685357],
+             {'highway': 'footway', 'name': 'St. Gallerstrasse', 'level': '0', 'surface': 'asphalt'}],
+            ['drop', 918219703],
+            ['way', [6640110986, 6640098184, 6640110988],
+             {'highway': 'footway', 'name': 'St. Gallerstrasse', 'level': '0', 'surface': 'asphalt'}],
+            ['drop', 918219705],
+            ['way', [6640110991, 6640110990, 9331886796, 6640110985, 6640110986],
+             {'highway': 'footway', 'name': 'St. Gallerstrasse', 'level': '0', 'surface': 'asphalt'}],
+            # drop unrelated hillside streets, footbridges and agricultural tracks away from the station
+            ['drop', 25487888],
+            ['drop', 25487887],
+            ['drop', 25487889],
+            ['drop', 25487890],
+            ['drop', 25487891],
+            ['drop', 25487892],
+            ['drop', 25487893],
+            ['drop', 25487894],
+            ['drop', 685284606],
+            ['drop', 685284607],
+            ['drop', 685284608],
+            ['drop', 685284609],
+            ['drop', 685284610],
+            ['drop', 685284611],
+            ['drop', 685284612],
+            ['drop', 753762572],
+            ['drop', 753762573],
+            ['drop', 328865364],
+            ['drop', 328865386],
+            ['drop', 37392039],
+            ['drop', 37376207],
+            ['drop', 37376208],
+            ['drop', 8505916],
+            ['drop', 25487882],
+            ['drop', 8505907],
+            ['drop', 1011998376],
+            ['drop', 1011998375],
+            ['drop', 135869455],
+            ['drop', 1011435290],
+            ['drop', 135869456],
+            ['drop', 715189034],
+        ],
+        'entrances': [
+            ['St. Gallerstrasse / Bus stop (north)', 12.1, -31.0, 0],
+            ['St. Gallerstrasse / Bus stop (south)', 10.9, -42.0, 0],
+            ['St. Gallerstrasse (east underpass ramp)', 63.4, -33.3, 0],
+            ['Stationsstrasse (north stairs)', 32.7, 2.0, -0.32],
+            ['Im Heidenloch (north ramp)', 6.9, 10.2, -0.32],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -790,3 +790,10 @@ station), and `platform_edges.geojson` (SBB BehiG kerbs for tracks 1 and 2).
 polygons for platforms 1 (525 m²) and 2 (379 m²), because OSM maps both platforms only as lines (kerbs lie 0.23 and
 0.02 m from them, median, at most 0.4 m).
 `av_objects.geojson` by `tools/station3d_av.py burghalden`: the underground structures, the underpass and the canopies.
+
+## Räterschen (`raeterschen/`)
+
+Made by `tools/station3d_sbb_layers.py raeterschen` (2026-12-10): 10 sector signs, 8 sector centres on tracks 1 and 2
+(none moved), 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms
+1 and 2, ways 120595009 and 120595010: the P 55 kerbs lie 0.08 and 0.32 m from them, median, at most 0.3 and 0.6 m).
+`av_objects.geojson` by `tools/station3d_av.py raeterschen`: the underground structures, the underpass and the canopies.
