@@ -338,6 +338,19 @@ rising to 451.2 m in 4.5 m.) Step counts on Leonie-Moser-Brücke's stairs or a m
 settle it. **Mettmenstetten** (1,900) and **Embrach-Rorbas** (1,800) were also left out: each is a single side platform
 at street level with its bus stop beside it and no underpass or footbridge (nothing to cross).
 
+Also left out (December 2026), its layout still in use: **Pfungen** (1,700 passengers a day, SBB Passagierfrequenz
+2025). Its two side platforms 1 and 2 (ways 118287032 and 118287034, 412.0–412.3 m) are linked only by a single
+underpass (ways 1365576688 and 1443930015) with ramps (ways 1365576684 and 1443930013) and stairs (ways 1365576687,
+1365576693, and 1365576691 tagged `fixme=verlauf`). Nothing measures its floor: OSM counts no steps and gives no
+`level=*` (only `layer=-1`), and swisstopo's terrain model (swissALTI3D) reads pre-rebuild flat ground, 411.7–412.4 m
+everywhere across the underpass, both ramps, both stairwells and the entire 12 m × 12 m box around the south mouth (the
+new underpass and ramps were installed during the July–August 2023 BehiG rebuild, with ramp roof way 1443930016 and the
+forecourt completed in summer 2024, post-dating the terrain flight). Step counts on its stairs or a measured floor depth
+will settle it. **Kempten** (1,700) was also left out: a single side platform 1 (way 108775499, ~220 m, 552.9–553.1 m)
+at street level beside Stationsstrasse (552.4 m) and bus stop `Kempten, Bahnhof` (8507908, 552.9 m, 90 m north-east),
+with no underpass or footbridge (nothing to cross; only a 3-step kerb stair way 639113537 beside four flat footpaths
+onto the platform).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -444,11 +457,22 @@ at street level with its bus stop beside it and no underpass or footbridge (noth
   Urdorf Weihermatt's south Uitikonerstrasse) or `sidewalk=separate` village streets without a mapped crossing (Illnau)
   break step-free routes or force long detours; check sample route lengths and bridge the gap in `osm_edits`.
 - **Stairs with inverted `incline` tags.** OSM can tag `incline=down` or `incline=up` opposite to the way's node order
-  and the terrain (Urdorf Weihermatt: ways 83019634 and 45020877); check stair endpoints against terrain and flip
-  `incline` in `osm_edits` where it contradicts the slope.
+  and the terrain (Urdorf Weihermatt: ways 83019634 and 45020877; Zollikon: way 70521999); check stair endpoints against
+  terrain and flip `incline` in `osm_edits` where it contradicts the slope.
 - **New bridges not yet in terrain or swissBUILDINGS3D.** A newly built footbridge and bus overpass (Winterthur Grüze's
   Leonie-Moser-Brücke, opening December 2026) is absent from swissALTI3D (which strips bridges) and swissBUILDINGS3D;
   without OSM step counts or a measured deck elevation, leave the station out rather than guess.
+- **`access=no` overrides `foot=yes`.** The builder drops any way tagged `access=no` even when it also carries
+  `foot=yes` (Marthalen's platform footways, ways 313881363 and 313881368); clear `access` in `osm_edits` where
+  pedestrians walk it.
+- **Explicit non-zero `level` hides outdoor streets from `tie_stops`.** Tagging an open street with a fractional `level`
+  marks it non-outdoor (`open_air` excludes it), so unnumbered bus stops skip it and jump to an indoor path across the
+  tracks (Hüntwangen-Wil: tagging Signalstrasse `-0.43` sent the east bus edge 45 m onto the island ramp). Keep open
+  streets untagged with terrain `spots`, and reserve explicit fractional levels for the bus platforms and immediate
+  paved walkways.
+- **New underpasses post-dating swissALTI3D read flat ground.** A newly rebuilt underpass installed after the terrain
+  flight (Pfungen, 2023–2024 BehiG rebuild) reads as flat pre-rebuild ground across both ramps and mouths; without OSM
+  step counts or another measured depth, leave the station out rather than guess.
 
 | File | Made by | From |
 | --- | --- | --- |

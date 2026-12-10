@@ -362,11 +362,38 @@ A working note for picking up again after a limit or a restart. Remove it before
     (11 %), platform 1 bare-line footway and 3.1 m forecourt link from `node 3257412382` (no SBB BehiG kerb on track 1:
     check whether passenger trains use platform 1), the two west-facing bus bays on `way 688434582`, and the eastern
     Bergstrasse road bridge left out.
+- Branch `zurich-stations-3d-12`. **Four more canton Zürich stations in 3D**: Marthalen, Rafz, Zollikon,
+  Hüntwangen-Wil; 82 detailed models now (counted from `stations3d/*.solid.js`). Hüntwangen-Wil has no exterior file
+  (no swissBUILDINGS3D structure overlaps its platform). Two left out: **Kempten** (1,700/day) is a single side platform
+  at street level beside Stationsstrasse and bus stop `8507908`, with no underpass or footbridge (nothing to cross);
+  **Pfungen** (1,700/day) is left out because its sole platform-to-platform underpass (2023–2024 BehiG rebuild) has no
+  OSM `step_count` or `level=*` (and `fixme=verlauf` on north stairs `way 1365576691`), and swissALTI3D still reads flat
+  pre-rebuild ground (411.7–412.4 m) everywhere across its ramps and mouths (`docs/station3d-solid.md`). Worth checking
+  on a phone:
+  - **Marthalen**: platform footways `ways 313881363` and `313881368` (OSM carries `access=no` alongside `foot=yes`,
+    cleared), Ruedelfingerstrasse under the north railway bridge (drawn flat at level −1 vs actual 406.4–407.8 m dip
+    under the bridge), and the two open ramps (8.3 % east, 7.7 % west).
+  - **Rafz**: north ramp slope (9.7 % real from bus footpath 423.1 m vs 13.1 % drawn with street snapped to level 0),
+    covered island ramp (`way 916940755`, 31.4 m, 12.1 %, under an unmapped OSM island canopy confirmed by AV), repaired
+    6.9 m bus-lane crossing (`node 4414271617` onto `way 695994909`) and walkable forecourt service roads (`ways
+    443909109` and `687379310`), and one narrow-platform walk edge `station3d_clear.py` left crossing the island ramp
+    well.
+  - **Zollikon**: step-free route from the Bahnhofstrasse bus stops via the north forecourt ramp (`way 803279759`,
+    5–8.5 %), sett-paved forecourt (`way 946785306`), Annastrasse east ramp (`way 803279746`, 6.7 %) and 33 m island
+    ramp (`way 1436117813`, 12.4 %); `way 70521999`'s backwards `incline=up` in OSM (flipped); the steep 47 m south path
+    `way 736757662` (17.4 %, flagged not wheelchair-accessible); the 8.5 m sidewalk stretch between the 9-step and
+    12-step stairs (drawn 13.9 % vs 5.9 % real with the south bus stop snapped to level 0); and east bus platform
+    `way 1120779650` (`fixme=survey position`, no `highway=platform` in OSM).
+  - **Hüntwangen-Wil**: underpass depth (−4.2 m, 389.6 m) measured from the open east mouth and linear ramp slopes (no
+    OSM step counts; west stairs `way 639096884` lie under canopy `way 548105126`), the island's ~1.5 m northwards slope
+    drawn flat, the 11.2 % open east ramp (`way 790982217`), and the unnumbered Signalstrasse east bus edge (`8576290`
+    at `(-15, -126)`, 3 m off the street path; OSM also maps an unused bus stop node `6775118932` on Bahnhofstrasse
+    west).
 
 ## Under way
 
-- Batch 12: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
-  tried and left out: Marthalen, Rafz, Zollikon, Hüntwangen-Wil, Kempten, Pfungen.
+- Batch 13: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
+  tried and left out: Kollbrunn, Küsnacht Goldbach, Oberrieden Dorf, Niederweningen, Henggart, Oberrieden.
 
 ## Next
 
