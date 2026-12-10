@@ -169,12 +169,18 @@ A working note for picking up again after a limit or a restart. Remove it before
   software renderer crashed on the 3D view). The 3D view is the **3D stations** add-on: a new install starts
   without add-ons (Settings › Add-ons › Get).
 
+- **The 3D view's signs** write a level below ground with a minus sign (↓ −2 Passages), and the step at hand takes
+  two lines when the sheet is small ("…through Halle Landesmuseum" was cut off).
+- **Eight more canton Zürich stations in 3D** (merged `zurich-stations-3d-5`): Horgen, Dübendorf, Meilen, Dietlikon,
+  Oberglatt ZH, Affoltern am Albis, Bassersdorf, Pfäffikon ZH; 49 detailed models now. Glattbrugg, Regensdorf-Watt
+  and Küsnacht ZH are left out: their island platforms' only way in is an underpass whose depth would be a guess
+  (docs/station3d-solid.md). Worth checking on a phone: Horgen's step-free way over the footbridge lifts;
+  Dietlikon's island ramps (15–17 % in OSM, so not step-free in the model); Pfäffikon ZH's underpass ramps.
+
 ## Under way
 
-- Claude agent, branch `zurich-stations-3d-5` (its own worktree): the next canton Zürich stations in 3D (Horgen,
-  Dübendorf, Meilen, Dietlikon and on).
+- The next canton Zürich stations in 3D, by passengers: Stäfa, Bubikon, Kloten, Richterswil, Männedorf.
 
 ## Next
 
-1. Merge `zurich-stations-3d-5`, check its models in desktop Chrome, a fresh APK.
-2. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
+1. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").

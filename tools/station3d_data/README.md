@@ -308,3 +308,60 @@ Made by `tools/station3d_sbb_layers.py schwerzenbach` (2026-12-10), as for Züri
 centres on tracks 2 and 3, 5 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines).
 `av_objects.geojson` by `tools/station3d_av.py schwerzenbach`: the underground buildings, the underpasses and the
 platform canopies.
+
+## Horgen (`horgen/`)
+
+Made by `tools/station3d_sbb_layers.py horgen` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 3 and 4, 4 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 14195106: the kerbs lie 0.07-0.09 m from it, median). `av_objects.geojson` by
+`tools/station3d_av.py horgen`: the underground buildings, the underpasses, the platform canopies and pillars.
+
+## Oberglatt ZH (`oberglatt/`)
+
+Made by `tools/station3d_sbb_layers.py oberglatt` (2026-12-10), as for Zürich HB: 21 sector signs and 18 sector
+centres on tracks 1-3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs
+lie 0.03-0.06 m from them, median). `av_objects.geojson` by `tools/station3d_av.py oberglatt`: the underground
+buildings, the underpass and the platform canopies.
+
+## Affoltern am Albis (`affoltern-albis/`)
+
+Made by `tools/station3d_sbb_layers.py affoltern-albis` (2026-12-10), as for Zürich HB: 9 sector signs and 9 sector
+centres on tracks 1-3, 7 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the
+kerbs lie 0.04-0.13 m from them, median). `av_objects.geojson` by `tools/station3d_av.py affoltern-albis`: the
+underground buildings, the underpass and the platform canopies.
+
+## Bassersdorf (`bassersdorf/`)
+
+Made by `tools/station3d_sbb_layers.py bassersdorf` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector
+centres on tracks 2 and 3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the
+island platform, relation 9336524: the kerb of track 2 lies 0.06 m from it, median; SBB's points of track 3 do not
+make one line, 504 points zigzagging over 4.6 km of path, so that kerb is no check). `av_objects.geojson` by
+`tools/station3d_av.py bassersdorf`: the underground buildings, the underpass and the platform canopies.
+
+## Pfäffikon ZH (`pfaeffikon/`)
+
+Made by `tools/station3d_sbb_layers.py pfaeffikon` (2026-12-10), as for Zürich HB: 4 sector signs and 3 sector centres
+on tracks 1 and 2, 6 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's platform lines: the
+kerbs lie 0.57 and 0.32 m from them, median). `av_objects.geojson` by `tools/station3d_av.py pfaeffikon`: the
+underground buildings, the underpass and the platform canopies.
+
+## Dietlikon (`dietlikon/`)
+
+Made by `tools/station3d_sbb_layers.py dietlikon` (2026-12-10), as for Zürich HB: 16 sector signs and 7 sector centres
+on tracks 1-3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of platform 1
+and of the island, relation 5763916: the kerbs lie 0.06-0.15 m from them, median). `av_objects.geojson` by
+`tools/station3d_av.py dietlikon`: the underground buildings, the underpasses and the platform canopies.
+
+## Dübendorf (`duebendorf/`)
+
+Made by `tools/station3d_sbb_layers.py duebendorf` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector
+centres on tracks 3 and 4, 4 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of
+the island platform, relation 9310415: the kerbs lie 0.10 m from it, median). `av_objects.geojson` by
+`tools/station3d_av.py duebendorf`: the underground buildings, the underpass and the platform canopies.
+
+## Meilen (`meilen/`)
+
+Made by `tools/station3d_sbb_layers.py meilen` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres on
+tracks 2 and 3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 10875146: the kerbs lie 0.13 m from it, median, at most 0.43 m). `av_objects.geojson` by
+`tools/station3d_av.py meilen`: the underground buildings, the underpasses and the platform canopies.

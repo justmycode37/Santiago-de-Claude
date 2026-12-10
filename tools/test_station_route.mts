@@ -666,6 +666,59 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 2 → entrance Widumstrasse', ['stop', 'train', '2'], ['entrance', /Widumstrasse/]],
     ['Bus edge A → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
   ]],
+  ['horgen', [
+    ['Bus edge B → platform 3', ['stop', 'bus', 'B'], ['stop', 'train', '3']],
+    ['Entrance lake side (underpass) → platform 4', ['entrance', /Lake side \(underpass/], ['stop', 'train', '4']],
+    ['Platform 3 → entrance Piazza', ['stop', 'train', '3'], ['entrance', /Piazza/]],
+    ['Entrance Seegartenstrasse → bus edge E', ['entrance', /Seegartenstrasse/], ['stop', 'bus', 'E']],
+    ['Entrance Bahnhofstrasse (footbridge lift) → platform 4', ['entrance', /footbridge lift/], ['stop', 'train', '4']],
+  ]],
+  ['oberglatt', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Bus (Bahnhof, east) → platform 2', ['stop', 'bus', '', /south-east/], ['stop', 'train', '2']],
+    ['Entrance Kaiserstuhlstrasse → platform 1', ['entrance', /Kaiserstuhlstrasse/], ['stop', 'train', '1']],
+    ['Platform 3 → entrance west side', ['stop', 'train', '3'], ['entrance', /West side/]],
+    ['Entrance Allmendstrasse → platform 2', ['entrance', /Allmendstrasse/], ['stop', 'train', '2']],
+  ]],
+  ['affoltern-albis', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Bus edge A → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Entrance Alte Obfelderstrasse → platform 1', ['entrance', /Obfelderstrasse/], ['stop', 'train', '1']],
+    ['Platform 3 → bus edge D', ['stop', 'train', '3'], ['stop', 'bus', 'D']],
+  ]],
+  ['bassersdorf', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Bus (Bahnhof Süd) → platform 2', ['stop', 'bus', '', /Süd/], ['stop', 'train', '2']],
+    ['Entrance south side → platform 1', ['entrance', /South side/], ['stop', 'train', '1']],
+    ['Platform 3 → bus (Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', '', /Bahnhof$/]],
+  ]],
+  ['pfaeffikon', [
+    ['Bus (Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Entrance Zelglistrasse (underpass) → platform 1', ['entrance', /Zelglistrasse \(underpass/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance station building', ['stop', 'train', '2'], ['entrance', /Station building/]],
+    ['Entrance Bahnhofstrasse (underpass) → platform 2', ['entrance', /Bahnhofstrasse \(underpass/], ['stop', 'train', '2']],
+  ]],
+  ['dietlikon', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Bus (Bahnhof West) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Entrance Claridenstrasse → platform 1', ['entrance', /Claridenstrasse \(underpass/], ['stop', 'train', '1']],
+    ['Platform 3 → entrance Bahnbrüggli, Dornenstrasse', ['stop', 'train', '3'], ['entrance', /Dornenstrasse/]],
+    ['Entrance north underpass → platform 2', ['entrance', /North underpass/], ['stop', 'train', '2']],
+  ]],
+  ['duebendorf', [
+    ['Bus (Bahnhof) → platform 3', ['stop', 'bus', '', /Bahnhof$/], ['stop', 'train', '3']],
+    ['Platform 4 → bus (Bahnhof Nord)', ['stop', 'train', '4'], ['stop', 'bus', '', /Nord/]],
+    ['Entrance north side (lift and stairs) → platform 3', ['entrance', /North side/], ['stop', 'train', '3']],
+    ['Platform 4 → entrance path under the railway (west end)', ['stop', 'train', '4'], ['entrance', /west end/]],
+    ['Entrance south-west (underpass) → bus (Bahnhof Nord)', ['entrance', /South-west/], ['stop', 'bus', '', /Nord/]],
+  ]],
+  ['meilen', [
+    ['Bus (Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Platform 3 → entrance north side', ['stop', 'train', '3'], ['entrance', /North side/]],
+    ['Entrance Dorfstrasse (underpass) → platform 2', ['entrance', /Dorfstrasse \(underpass/], ['stop', 'train', '2']],
+    ['Platform 2 → entrance Kirchgasse (west underpass)', ['stop', 'train', '2'], ['entrance', /^Kirchgasse/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
