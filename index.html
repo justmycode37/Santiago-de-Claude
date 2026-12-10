@@ -121,6 +121,14 @@
        of the sheets and the popups can still be selected. manipulation: no wait for a second tap of a double tap
        on a button, also when the zoom is forced on in Chrome's accessibility settings. */
     button, .maplibregl-marker { -webkit-user-select: none; user-select: none; }
+    /* Nor where a finger drags a sheet: its top, the whole journey sheet while it is not up to the top (a drag from
+       anywhere on it moves it), and its footer; nor the map's credits beside it, or a row of the search. Held a
+       moment before moving (as one does to grab a sheet), Android selected the times and the line instead, with its
+       copy bar, and the sheet stayed where it was. A place's address, phone and hours (its sheet's body) and the
+       steps of a journey up to the top can still be selected and copied. */
+    .sheet-top, .ps-top, .kj.ksheet:not([data-detent="full"]), .sheet-foot, .map-foot, .maplibregl-ctrl-attrib, .results > li {
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    }
     button { touch-action: manipulation; }
     html, body {
       margin: 0;
