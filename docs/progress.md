@@ -540,6 +540,41 @@ A working note for picking up again after a limit or a restart. Remove it before
     `way 49991788` (14.5 % real / 11.9 % drawn), repaired island lift `node 12157691817` (`layer=-1,0` / `fee=yes` →
     `level=-1;0` plus 4.6 m level −1 corridor from `node 635034160`), and 1.1 m southbound bus bay sidewalk link
     (`way 149140224` onto `way 702437694`).
+- Branch `zurich-stations-3d-18` (from 54493a0c, with batches 14, 15 and 16): **Four more canton Zürich stations in
+  3D**: Kemptthal, Aathal, Otelfingen Golfpark, Winterthur Töss; 100 detailed models now on this branch (counted from
+  `stations3d/*.solid.js`). Aathal and Otelfingen Golfpark have swissBUILDINGS3D exteriors; Kemptthal and Winterthur
+  Töss have no exterior file (no swissBUILDINGS3D structure overlaps Kemptthal's rebuilt platform or Winterthur Töss's
+  platforms, whose historic station buildings sit north of track 2 beside Stationsstrasse). Two left out: **Winterthur
+  Wülflingen** (830/day) is a single side platform 1 (`way 118298200`, BehiG P 55, 421.9–422.2 m) at street level
+  directly beside station building `way 28249706` and bus stop `8590921` (`way 195384273`, 421.8–422.1 m), with no
+  underpass or footbridge (nothing to cross; Wieshofstrasse bridge lies 230 m south-east past the platform); **Bauma**
+  (770/day) is completely single-level at street grade (639.3–639.9 m), where side platform 1 (`way 236295755`) and the
+  bay-track platform (`way 236295756`, under *Historische Bahnhofshalle* `way 369086087`) meet at grade behind the west
+  buffer stops (`ways 642113482` and `1531375758`, plus 3-step kerb stair `way 638976932`) directly beside bus stop
+  `8573278` (`way 667259371`), with no underpass, footbridge or tracks to cross (`docs/station3d-solid.md`). Worth
+  checking on a phone:
+  - **Kemptthal**: rebuilt 2023–2024 underpass depth (−4.7 m, 465.2 m) from OSM's 27-step island stairs (`way 75919622`,
+    OSM `level=-1` fixed to `-1;0`) and 25-step west stairs (`way 1366696485`), which agree within 0.36 m while
+    swissALTI3D and AV Kanton Zürich both predate the rebuild; cleared stale pre-rebuild `wheelchair=no` on island
+    platform `rel 9082750`; Winterthurerstrasse south 12-step stairs `way 910348093` (2.04 m at 17 cm/step vs 1.50 m
+    from the 469.6 m wall-base terrain reading, 0.54 m difference / 1.90 m from the flat 469.2 m forecourt); and bus
+    forecourt stops `8575944` snapped 0.7 m to level 0.
+  - **Aathal**: bus stop `8595395` (`Aathal, Bahnhof`) mismatch omitted — ATLAS places its edges 200–229 m east on
+    Zürichstrasse (beside `8510933` `Aathal, Zürichstrasse`) whereas OSM places `node 6552800087` on the station
+    forecourt; steep Gstalderstrasse bridge NE `sidewalk=right` (14.0 % on `way 127456460`) and SE three-flight stairs
+    `way 641885746` (OSM `level=1` fixed to `0;1`, +8.2 m interpolated between 512.0 m NE and 518.2 m SW abutments);
+    covered east ramp `way 638252431` (11.8 % real / 13.5 % drawn) and island ramp `way 638252427` (13.0 %); and ~1.7 m
+    NW-to-SE platform slope drawn flat.
+  - **Otelfingen Golfpark**: added 11.9 m flat pedestrian link across the Golfpark parking-lot edge (`nodes
+    9308315228–9308315229`) connecting both north underpass approaches so south Golfpark reaches platform 1 step-free;
+    ~2.1 m west-to-east platform slope drawn flat; and bus stop `8510954` (`Otelfingen, Industrie/Golfpark`) omitted
+    167 m north on Industriestrasse.
+  - **Winterthur Töss**: skipped ATLAS edge `1` (`-37.6, 0.0`) on unelectrified yard siding `way 79581998`; unbarriered
+    level pedestrian track crossings onto low-kerb platforms 2–4 (BehiG P 20–P 35; OSM station node tags
+    `wheelchair=no`); stairs-only cross-track underpass (−3.8 m, 431.3 m from 27 + 6 south steps corroborated to 0.02 m
+    by open mid-landing terrain); walkable Stationsstrasse service alleys `ways 1227971841` and `4249676`; and the three
+    widely separated ATLAS edges of bus stop `8590920` (Stationsstrasse north, Freiestrasse south, Freiestrasse east;
+    OSM maps no `bus_stop` nodes here).
 
 ## Under way
 

@@ -430,6 +430,17 @@ completely inside the two platform roofs (ways 116965821 and 116965822, confirme
 where swisstopo's terrain model (swissALTI3D) reads flat 425.6–425.8 m at every sample along both ramp centerlines with
 no open mouth. Step counts on the underpass stairs or a measured floor depth will settle it.
 
+Also left out (December 2026), their layouts still in use: **Winterthur Wülflingen** (830 passengers a day, SBB
+Passagierfrequenz 2025) and **Bauma** (770). **Winterthur Wülflingen** is a single side platform 1 (way 118298200,
+~170 m, BehiG P 55, 421.9–422.2 m) at street level directly beside the station building (way 28249706) and bus stop
+`Winterthur Wülflingen, Bahnhof` (`8590921`, way 195384273, 421.8–422.1 m), with no underpass or footbridge (nothing to
+cross; only short kerb stairs ways 1444472581/1444472596 and two 9 m access ramps ways 1444472593/1444472598, while the
+Wieshofstrasse bridge lies 230 m south-east past the platform). **Bauma** is completely single-level at street grade
+(639.3–639.9 m): side platform 1 (way 236295755, ~170 m, 639.9 m) along the station building (way 236295750) and the
+bay-track platform (way 236295756, ~124 m, 639.6–639.7 m, under *Historische Bahnhofshalle* way 369086087) both meet at
+grade behind the west buffer stops (ways 642113482 and 1531375758, plus 3-step kerb stair way 638976932) directly beside
+bus stop `Bauma, Bahnhof` (`8573278`, way 667259371, 639.3–639.4 m), with no underpass, footbridge or tracks to cross.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -601,6 +612,19 @@ no open mouth. Step counts on the underpass stairs or a measured floor depth wil
   (comma instead of semicolon), `fee=yes` and no `level`, standing 4.6 m east of underpass junction 635034160 with no
   mapped level −1 path; fixing it to `level=-1;0` (clearing `layer`/`fee`) and adding the 4.6 m level −1 corridor into
   the lift shaft connects the lift cleanly.
+- **Post-rebuild step counts override stale terrain and AV.** At Kemptthal, both swissALTI3D and AV Kanton Zürich
+  predate SBB's 2023–2024 BehiG underpass rebuild (terrain still reads flat ground across the new ramp cuts and AV maps
+  the demolished old tunnel 12 m north), while OSM's two rebuilt staircases carry `step_count=27` and `25` agreeing
+  within 0.36 m on −4.7 m (465.2 m) — and platform relation 9082750 still carried stale pre-rebuild `wheelchair=no`,
+  cleared in `osm_edits`.
+- **Sloping road bridges measured from both open abutments.** At Aathal, Gstalderstrasse climbs steadily across the
+  valley wall (512.0 m at NE abutment 1410625365 to 518.2 m at SW abutment 259788948 in swissALTI3D); linear
+  interpolation at SE stairhead 658248390 gives 514.6 m (+8.2 m), corroborated within 0.2 m by the three-flight AV
+  `wichtige_Treppe` footprint.
+- **Separating sloping bus-stop streets into untagged islands.** Where two unnumbered ATLAS bus edges sit at different
+  elevations along the same residential street (Winterthur Töss's Freiestrasse: south edge at +0.60, east edge at +1 =
+  +3.4 m), giving the non-stop middle segment (way 218868054) its own explicit slope (`0.60;1`) keeps each bus-stop
+  stretch untagged in its own `ground` component so `tie_stops` binds both edges at their true heights.
 
 | File | Made by | From |
 | --- | --- | --- |
