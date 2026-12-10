@@ -731,3 +731,11 @@ Made by `tools/station3d_sbb_layers.py rikon` (2026-12-10): no sector signs (SBB
 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 104640748 and
 236590471: the kerbs lie 0.23 and 0.07 m from them, median, at most 0.4 m).
 `av_objects.geojson` by `tools/station3d_av.py rikon`: the underground structures, the underpass and the canopies.
+
+## Dachsen (`dachsen/`)
+
+Made by `tools/station3d_sbb_layers.py dachsen` (2026-12-10): no sector signs (SBB lists none here), 2 clocks and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 116950941 and
+116950942: the kerbs lie 0.27 and 0.02 m from them, median, at most 0.7 m).
+`av_objects.geojson` by `tools/station3d_av.py dachsen`: the underground structures, the Hindergartenstrasse underpass
+and the canopies.

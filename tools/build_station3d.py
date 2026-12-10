@@ -7520,6 +7520,142 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'dachsen': {
+        'name': 'Dachsen',
+        'origin': (8.613675, 47.667050),
+        'bbox': (47.66355, 8.60867, 47.67055, 8.61868),
+        'extent': (-75, -100, 96, 102),
+        # Winterthur-Schaffhausen line station (S12/S24/S33): two ~220 m side platforms 1 (east, way 116950941) and 2
+        # (west, way 116950942) running NW-SE, crossed beneath by the Hindergartenstrasse road-and-sidewalk underpass
+        # (way 86300409, 35.4 m, tunnel=yes, layer=-1, maxheight=2.9, sidewalk=right). On the east side, Bahnhofstrasse
+        # and the station forecourt meet platform 1 at grade (with 16 steps way 639052281 shortcutting from
+        # Hindergartenstrasse up to the forecourt), and bus stop Dachsen, Bahnhof (8573455) has two edges on
+        # Bahnhofstrasse / forecourt plus a third edge on Dorfstrasse (way 40122803). On the west side, Püntenweg
+        # (way 40123594) and path way 386068479 climb step-free from the west mouth to platform 2, with 15 steps
+        # (way 481381339) as a shortcut. OSM maps no lift.
+        'uics': ['8506049', '8573455'],
+        # Level 0 is the surface of side platforms 1 and 2, 394.6 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a flat 394.4-394.6 m along both 220 m platforms
+        # (BehiG P 55 on tracks 1 and 2).
+        #   -1  -6.2  Hindergartenstrasse west underpass mouth (388.4 m): open terrain reads 388.4 m at (-14.0, 4.4),
+        #             388.3 m at (-16.0, 2.9) and 388.3 m at the Püntenweg junction (-19.5, 0.3).
+        #             - Underpass tunnel way 86300409 (35.4 m) climbs eastwards at 7.1 % from 388.4 m (-1) to 390.9 m
+        #               (-0.60) at east portal (14.3, 25.6), projected along the dead-linear 9.1 % open east cutting of
+        #               way 86300411 (391.2 m at (17.0, 27.6) -> 391.8 m at (23.3, 31.9) -> 392.5 m at (29.2, 35.8) ->
+        #               393.4 m at Bahnhofstrasse (36.7, 41.5)).
+        #             - Both counted staircases agree with swisstopo terrain to 0.08-0.15 m:
+        #               * East 16-step stairs way 639052281 (13.2 m): terrain 391.8 -> 394.6 m = 2.80 m (-0.45 -> 0) vs
+        #                 16 * 0.17 = 2.72 m (0.08 m agreement).
+        #               * West 15-step stairs way 481381339 (7.6 m): terrain 392.2 -> 394.6 m = 2.40 m (-0.39 -> 0) vs
+        #                 15 * 0.17 = 2.55 m (0.15 m agreement).
+        #             - West step-free ramp: Püntenweg climbs linearly 388.3 -> 392.2 m over 42.2 m (9.2 %), then path
+        #               way 386068479 climbs 392.3 -> 394.5 m over 38.9 m (5.9 %) onto platform 2.
+        'levels': {
+            -1: (-6.2, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 6.2,
+        'osm_edits': [
+            # make platform 1 explicitly area=yes
+            ['tags', 'way', 116950941, {'area': 'yes'}],
+            # Hindergartenstrasse underpass tunnel (highway=residential, tunnel=yes, sidewalk=right): the builder skips
+            # ROAD_HIGHWAYS in tunnels, so mark as footway; climbs 7.1 % eastwards from west mouth (-1, 388.4 m) to
+            # east portal (-0.60, 390.9 m)
+            ['tags', 'way', 86300409, {'highway': 'footway', 'level': '-1;-0.60', 'incline': 'up'}],
+            # East open approach of Hindergartenstrasse (way 86300411, 27.5 m, real 9.1 % in terrain): split at stair
+            # foot node 6022105882 (-0.45, 391.8 m) so it does not snap Bahnhofstrasse (36.7, 41.5, 393.4 m = -0.19)
+            # up to 0 and distort the slope to 14 %
+            ['drop', 86300411],
+            ['way', [1001983354, 6022105882],
+             {'highway': 'footway', 'name': 'Hindergartenstrasse', 'level': '-0.60;-0.45', 'incline': 'up',
+              'surface': 'asphalt'}],
+            ['way', [6022105882, 6504346601, 482849286],
+             {'highway': 'footway', 'name': 'Hindergartenstrasse', 'level': '-0.45;-0.19', 'incline': 'up',
+              'surface': 'asphalt'}],
+            # Pin Bahnhofstrasse approaches to the east cutting junction (482849286 at 393.4 m = -0.19): way 952034076
+            # (31.3 m south to forecourt, 3.8 %) and way 40122773 (50.6 m north-east to Dorfstrasse, 2.3 %)
+            ['tags', 'way', 952034076, {'level': '-0.19;0', 'incline': 'up'}],
+            ['tags', 'way', 40122773, {'level': '0;-0.19', 'incline': 'down'}],
+            # East 16-step stairs (-0.45 -> 0, 2.80 m terrain vs 2.72 m step count)
+            ['tags', 'way', 639052281, {'level': '-0.45;0', 'incline': 'up'}],
+            # West 15-step stairs: OSM tags incline=down and level=-1 backwards; nodes go UP from Püntenweg (392.2 m,
+            # -0.39) to platform 2 (394.6 m, 0; 2.40 m terrain vs 2.55 m step count)
+            ['tags', 'way', 481381339, {'level': '-0.39;0', 'incline': 'up'}],
+            # Kerb steps on platform 1 (ways 642485731, 642485732) and the flat station forecourt ways beside them
+            # (394.3-394.6 m = level 0): pin forecourt at level 0 so the cutting down on Hindergartenstrasse never
+            # pulls it down; give kerb steps step_count=2 (0.34 m) and drop dangling stub way 642485734
+            ['tags', 'way', 642485731, {'level': '0', 'step_count': '2'}],
+            ['tags', 'way', 642485732, {'level': '0', 'step_count': '2'}],
+            ['tags', 'way', 481381342, {'level': '0'}],
+            ['tags', 'way', 952034079, {'level': '0'}],
+            ['tags', 'way', 642485729, {'level': '0'}],
+            ['tags', 'way', 642485730, {'level': '0'}],
+            ['drop', 642485734],
+            # Clip Püntenweg (way 40123594) to the station stretch: -1 at west mouth (-19.5, 0.3, 388.4 m) rising
+            # linearly 9.0 % to -0.39 at stair foot (6.1, -33.3, 392.2 m) and flat 0.9 m to ramp junction (6.7, -33.9)
+            ['drop', 40123594],
+            ['way', [482874384, 4743199623],
+             {'highway': 'footway', 'name': 'Püntenweg', 'level': '-1;-0.39', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [4743199623, 3894131966],
+             {'highway': 'footway', 'name': 'Püntenweg', 'level': '-0.39', 'surface': 'asphalt'}],
+            # Clip platform 2 ramp path (way 386068479) cleanly onto platform 2: -0.39 -> 0 over 38.9 m (6.2 %)
+            ['drop', 386068479],
+            ['way', [3894131966, 11266785156, 3894131965, 11266785155],
+             {'highway': 'footway', 'level': '-0.39;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [11266785155, 3894131964],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Make station forecourt turnaround service roads walkable (connect Bahnhofstrasse & bus edges to P1)
+            ['tags', 'way', 944545926, {'highway': 'footway', 'name': 'Bahnhofstrasse'}],
+            ['tags', 'way', 944545927, {'highway': 'footway', 'name': 'Bahnhofstrasse'}],
+            ['tags', 'way', 952007234, {'highway': 'footway', 'name': 'Bahnhofstrasse'}],
+            # Make short Dorfstrasse stretch walkable so the third ATLAS bus edge of 8573455 at (84.3, 61.9) connects
+            # cleanly to Bahnhofstrasse (79.3, 68.2)
+            ['tags', 'way', 40122803, {'highway': 'footway'}],
+            # Clip Bahnhofstrasse SE (way 857934628) at the station forecourt south entrance (43.0, -14.9) and clip
+            # north footpath (way 952034078) at the platform 1 ramp link (0.7, 25.0)
+            ['drop', 857934628],
+            ['way', [984030943, 8744888263, 8798273767, 4743199627],
+             {'highway': 'residential', 'name': 'Bahnhofstrasse', 'surface': 'asphalt'}],
+            ['drop', 952034078],
+            ['way', [8811963125, 10125043229],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            # Drop surrounding residential streets and park paths outside the station
+            ['drop', 24584821],
+            ['drop', 78223776],
+            ['drop', 969562573],
+            ['drop', 1489193478],
+            ['drop', 952034077],
+            ['drop', 916149071],
+            ['drop', 916149081],
+            ['drop', 969562572],
+            ['drop', 1382926808],
+            ['drop', 1574164550],
+            ['drop', 116950940],
+        ],
+        # swisstopo terrain (as above), relative to 394.6 m: west Hindergartenstrasse, Bahnhofstrasse & Dorfstrasse
+        # (the east Hindergartenstrasse cutting and Püntenweg/P2 ramp are pinned explicitly by level tags above)
+        'spots': [
+            [-67.5, -36.0, -5.8, 'ground'],
+            [-19.5, 0.3, -6.3, 'ground'],
+            [36.7, 41.5, -1.2, 'ground'],
+            [35.1, 23.9, -1.5, 'ground'],
+            [36.2, 10.4, -1.0, 'ground'],
+            [38.7, -0.6, -0.8, 'ground'],
+            [43.0, -14.9, -0.4, 'ground'],
+            [28.2, 4.6, -0.7, 'ground'],
+            [61.3, 59.3, 0.5, 'ground'],
+            [79.3, 68.2, 0.5, 'ground'],
+            [83.8, 58.4, 0.5, 'ground'],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse / Bus stop', 34.7, -3.7, 0],
+            ['Hindergartenstrasse (west underpass)', -19.5, 0.3, -1],
+            ['Hindergartenstrasse / Bahnhofstrasse (east)', 36.7, 41.5, -0.19],
+            ['Dorfstrasse (north-east bus stop)', 83.8, 58.4, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
