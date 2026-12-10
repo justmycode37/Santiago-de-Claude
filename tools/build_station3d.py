@@ -3068,6 +3068,69 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'pfaeffikon': {
+        'name': 'Pfäffikon ZH',
+        'origin': (8.78539, 47.36677),
+        'bbox': (47.3639, 8.7812, 47.3697, 8.7896),
+        'extent': (-125, -110, 100, 120),
+        # The station on the line to Wetzikon: two side platforms (north-west to south-east), platform 1 on the south-
+        # west side with the station building and Bahnhofstrasse, platform 2 on the north-east side with the bus station
+        # along its back (Pfäffikon ZH, Bahnhof; the bus platform, way 676838367, runs 4 m from platform 2's centre
+        # line, between it and the bus lane), and the underpass at the north-west end: stairs from platform 1, a ramp
+        # from platform 2 and stairs to Zelglistrasse on the north-east side, an open cutting with 10 steps and a path up
+        # to Bahnhofstrasse on the south-west side. OSM draws both platforms as lines (their centres), with no path
+        # along them. Left out: the level crossings of Russikerstrasse and Hittnauerstrasse, 230-290 m away.
+        'uics': ['8503301', '8573499'],
+        # Level 0 is the surface of the platforms, about 547.7 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 547.3-548.0 along both platforms and 548.0-548.2 at the bus
+        # station and on Zelglistrasse; Bahnhofstrasse south-west of the tracks lies 0.5-0.8 m lower (546.9-547.2).
+        #   -1  -4.4  the underpass: OSM counts no steps on its stairs, but its south-west mouth is open, and terrain
+        #             reads its floor there: 543.3-543.7 m at the foot of the stairs from platform 1. The 10 steps from
+        #             Bahnhofstrasse (546.9 m) end 1.7 m lower, at 545.2 m (-2.4 m), where the open cutting climbs
+        #             to from the mouth (about 10 %).
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The underpass (way 32845721, tunnel=yes, layer=-1, no level) runs from Zelglistrasse under the tracks to
+            # the foot of the 10 steps on the south-west side. It is level -1 to its mouth (node 5565823227, where the
+            # stairs from platform 1 come down); from there it climbs in the open cutting to the foot of the steps
+            # (spot below).
+            ['drop', 32845721],
+            ['way', [370015771, 5565823227], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [5565823227, 370015775], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes'}],
+            ['tags', 'way', 581786559, {'level': '-1'}],
+            # The platforms are lines (railway=platform, the centre of each); the paths that reach them end on their
+            # nodes. A path along each, on its nodes, so the stops are reached by what OSM maps (without it the builder
+            # tied platform 1 to the bus station across both tracks).
+            ['way', [2919830757, 8236772842, 8236772853, 8236772871, 2919830306, 2919830760, 5565823231, 2919830761],
+             {'highway': 'footway'}],
+            ['way', [5565823223, 1429451832, 3406951345, 1421479129, 3565578146], {'highway': 'footway'}],
+            # the bus platform (a line too, highway=platform, no path to it in OSM)
+            ['way', [6338020947, 6338020948], {'highway': 'footway'}],
+        ],
+        # The bus platform and platform 2 are one paved strip between track 2 and the bus lane (their centre lines lie
+        # 4 m apart, nothing mapped between them): walked across at three places.
+        'links': [[17.4, -5.7, 14.5, -8.4, 0], [-10.0, 24.3, -12.8, 21.7, 0], [45.0, -35.8, 42.0, -38.6, 0]],
+        # swisstopo terrain and the step count (as above), relative to the platforms (547.7 m): the foot of the 10 steps
+        # in the cutting, Bahnhofstrasse at their top and at the path up from the cutting
+        'spots': [[-93.8, 58.2, -2.4, 'bridge'], [-103.4, 49.5, -0.8, 'ground'], [-81.7, 45.1, -0.5, 'ground'],
+                  [-85.4, 39.1, -0.7, 'ground']],
+        # The stairs from the underpass up to Zelglistrasse (way 32845724, 13 m, no step count) end at the street,
+        # level with the platforms (terrain 547.7 m).
+        'ground': [[-75.3, 93.7, 0]],
+        'entrances': [
+            ['Bus station (Zelglistrasse)', 17.4, -5.7, 0],
+            ['Station building (Bahnhofstrasse)', -29.6, -0.8, 0],
+            ['Bahnhofstrasse (underpass)', -82.1, 46.3, 0],
+            ['Zelglistrasse (underpass)', -75.3, 93.7, 0],
+        ],
+        'area_names': [[-75, 75, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

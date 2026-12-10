@@ -337,3 +337,10 @@ centres on tracks 2 and 3, 5 clocks and 1 ticket machine, and `platform_edges.ge
 island platform, relation 9336524: the kerb of track 2 lies 0.06 m from it, median; SBB's points of track 3 do not
 make one line, 504 points zigzagging over 4.6 km of path, so that kerb is no check). `av_objects.geojson` by
 `tools/station3d_av.py bassersdorf`: the underground buildings, the underpass and the platform canopies.
+
+## Pfäffikon ZH (`pfaeffikon/`)
+
+Made by `tools/station3d_sbb_layers.py pfaeffikon` (2026-12-10), as for Zürich HB: 4 sector signs and 3 sector centres
+on tracks 1 and 2, 6 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's platform lines: the
+kerbs lie 0.57 and 0.32 m from them, median). `av_objects.geojson` by `tools/station3d_av.py pfaeffikon`: the
+underground buildings, the underpass and the platform canopies.
