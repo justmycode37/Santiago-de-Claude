@@ -225,3 +225,7 @@ Made by `tools/station3d_sbb_layers.py affoltern` (2026-12-10), as for Zürich H
 ## Zürich Seebach (`seebach/`)
 
 Made by `tools/station3d_sbb_layers.py seebach` (2026-12-10), as for Zürich HB: 4 sector signs and 4 sector centres on tracks 2 and 3, 2 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py seebach` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform canopies.
+
+## Zürich Leimbach (`leimbach/`)
+
+Made by `tools/station3d_sbb_layers.py leimbach` (2026-12-10). SBB publishes no sector signs, clocks or ticket machines for this SZU station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py leimbach` (Amtliche Vermessung Kanton Zürich): the underground structures round the station, the underpass and the platform canopies.

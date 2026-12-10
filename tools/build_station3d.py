@@ -2084,6 +2084,72 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'leimbach': {
+        'name': 'Zürich Leimbach',
+        'origin': (8.51861, 47.33306),
+        'bbox': (47.3319, 8.5170, 47.3342, 8.5206),
+        'extent': (-60, -70, 80, 70),
+        # The station between Leimbachstrasse and the Sihl: the side platforms 1 (west) and 2 (east) of the SZU line
+        # and the underpass under both tracks at their north end. It has stairs down from platform 1, stairs and a
+        # ramp down from Leimbachstrasse in the west, and opens at its east end onto the bank of the Sihl, from where
+        # stairs and a ramp climb to platform 2 and the covered footbridge Leimbachsteg crosses the river.
+        'uics': ['8503094', '8591061'],
+        # Level 0 is the surface of the platforms: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch,
+        # 10.12.2026) reads 436.3-436.4 m on both platforms (ATLAS gives the station 435.9) and 435.8-436.1 on
+        # Leimbachstrasse beside them.
+        #   -1  -3.5  the underpass and the bank of the Sihl at its east end: 20 steps down from platform 1 (3.4 m at
+        #             17 cm a step), 22 up to platform 2 (3.7 m) and 18 down from Leimbachstrasse, which lies 0.5 m
+        #             below the platforms (3.1 + 0.5 m). Terrain reads 433.3-433.6 m at the open mouths, 0.5-0.8 m
+        #             higher than the steps say (the model is coarse in the cutting). The steps win: sure to half a metre
+        'levels': {
+            -1: (-3.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.5,
+        'osm_edits': [
+            # Nothing at the station has a level (levels below are in units of the table above: -0.49 is 1.7 m
+            # down). The stairs from platform 1 (ways 80951510 and 540682551, ten steps each, the landing between
+            # them 1.7 m down), the underpass (ways 540682555 and 69836850, tunnel)
+            ['tags', 'way', 80951510, {'level': '0;-0.49'}],
+            ['tags', 'way', 540682551, {'level': '-0.49;-1'}],
+            ['tags', 'way', 540682555, {'level': '-1'}],
+            ['tags', 'way', 69836850, {'level': '-1'}],
+            # the west mouth: 18 steps down from Leimbachstrasse (way 80951509; terrain 435.8 m at the top) and the
+            # ramp beside the street (way 540275852, 22 m; terrain 436.1 m at its top, 435.3 and 433.7 along it)
+            ['tags', 'way', 80951509, {'level': '-0.14;-1'}],
+            ['tags', 'way', 540275852, {'level': '0;-1'}],
+            # the ramp at the north end of platform 1: the sidewalk of Leimbachstrasse (way 80951503) runs on into the
+            # underpass as its last piece, 17 m from node 1265011505 down to node 5230296842 beside the stairs
+            # (terrain 435.9 m at its top, 434.7 and 433.5 along it): split off as its own way. At about 20 % it is
+            # not step-free; OSM draws no turn in it
+            ['drop', 80951503],
+            ['way', [5725291269, 7401119099, 7401119100, 7401119101, 7401119119, 7401119118, 7401119117, 7401119116,
+                     7401119115, 7401119114, 7401119113, 7401119112, 7401119111, 7401119110, 7401119109, 7401119108,
+                     7401119107, 7401119106, 7401119105, 7401119104, 7401119103, 1265011505],
+             {'highway': 'footway', 'footway': 'sidewalk'}],
+            ['way', [1265011505, 5230296842], {'highway': 'footway', 'incline': 'down', 'level': '0;-1'}],
+            # the east mouth on the bank of the Sihl (ways 608962776 and 26208016) and the footbridge Leimbachsteg
+            # (way 26208024; terrain 433.1 m at its far end), the stairs (way 1155972701, 22 steps) and the ramp (way
+            # 110929785, 33 m; terrain 434.7 and 435.3 m along it) up to platform 2
+            ['tags', 'way', 608962776, {'level': '-1'}],
+            ['tags', 'way', 26208016, {'level': '-1'}],
+            ['tags', 'way', 26208024, {'level': '-1'}],
+            ['tags', 'way', 1155972701, {'level': '-1;0'}],
+            ['tags', 'way', 110929785, {'level': '-1;0'}],
+        ],
+        # the paths round the station without a level, at their terrain heights (swisstopo, 10.12.2026): the path
+        # along the Sihl below the underpass's east mouth (430.2-430.9 m), the far bank (434.0 m) and the street
+        # west of the station, which climbs the slope (438.3 m)
+        'spots': [[32, 6, -5.6, 'ground'], [45, 24, -5.7, 'ground'], [13, -23, -5.6, 'ground'],
+                  [-5, -46, -5.4, 'ground'], [25, -9, -6.1, 'ground'], [71, -34, -2.3, 'ground'],
+                  [-58, 1, 2.0, 'ground']],
+        'entrances': [
+            ['Leimbachstrasse (west)', -5, 31, 0],
+            ['Leimbachsteg (Sihl)', 55, -25, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
