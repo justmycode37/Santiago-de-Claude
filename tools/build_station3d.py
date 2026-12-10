@@ -4791,6 +4791,88 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'illnau': {
+        'name': 'Illnau',
+        'origin': (8.72260, 47.40882),
+        'bbox': (47.4053, 8.7174, 47.4123, 8.7278),
+        'extent': (-75, -168, 72, 200),
+        # The steep hillside rising west of platform 2 (Hagenstrasse, 524-533 m, reached by 62 steps and hillside
+        # stairs 744994216) and the village valley falling east of Stationsstrasse (Schmitteweg / Gupfenstrasse,
+        # 505-511 m): not part of the station.
+        'extent_cut': [(-75, -168, -10, -25), (-75, -25, -35, 110), (-75, 105, -55, 130),
+                       (45, 5, 72, 200), (50, -55, 72, 5)],
+        # The station on the line from Effretikon to Hinwil: two side platforms 1 and 2 (ways 108728025 and 323016015,
+        # about 320 m long, north-north-west to south-south-east), platform 1 on the east side along the station
+        # building, the bus stop (Illnau, Bahnhof) and Stationsstrasse, platform 2 on the west side at the foot of the
+        # hillside. One underpass in the middle (way 348034531), with stairs and long ramps up to both platforms, plus
+        # the Effretikerstrasse level crossing at the north end and 38 steps down to Stationsstrasse at the south end
+        # of platform 1 (where the railway crosses the street on a bridge). OSM maps no lift.
+        'uics': ['8503303', '8575927'],
+        # Level 0 is the surface of the platforms, about 517.6 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 517.5-517.7 along both platforms and 516.7-517.3 at
+        # the station building and bus stop.
+        #   -1  -4.6  the underpass (way 348034531, tunnel=yes, layer=-1, no level). Open at both mouths: terrain
+        #             reads 513.0 m at the west mouth (9.0, -60.5 and 10.5, -60.0) and 513.0-513.2 m at the east
+        #             cutting mouth (25.2, -55.7 and 27.3, -62.3, outside roof 108728027). OSM's step counts agree to
+        #             0.1-0.2 m: 28 steps from platform 2 (way 348034536, top 517.6 m -> 512.84 m) and 22 steps from
+        #             platform 1's side (way 348034520, top 516.8 m -> 513.06 m). Floor taken at 513.0 m (-4.6 m).
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass and its east cutting passage (513.0 m, level -1), and the two flights of stairs (22 and 28
+            # steps, tagged level=-1 in OSM)
+            ['tags', 'way', 348034531, {'level': '-1'}],
+            ['tags', 'way', 348034543, {'level': '-1'}],
+            ['tags', 'way', 348034520, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 348034536, {'level': '-1;0', 'incline': 'down'}],
+            # west ramp from platform 2's path down to the west mouth (way 348034547, 42 m: terrain falls evenly from
+            # 515.2 m at (20.7, -99.0) = level -0.52 to 513.0 m at the mouth = -1, 5.3 %); way 893899712 rises north
+            # from there to 517.6 m beside platform 2 (level 0)
+            ['tags', 'way', 348034547, {'level': '-1;-0.52', 'incline': 'down'}],
+            # east ramp from the east cutting mouth (513.2 m = -1) up through the cutting (way 744314223, 18 m to
+            # 514.6 m = -0.65, 7.7 %), short turn (way 348034550, -0.65), and up to platform 1's side (way 893899717,
+            # 35 m to 516.8 m = 0, 6.4 %)
+            ['tags', 'way', 744314223, {'level': '-1;-0.65', 'incline': 'up'}],
+            ['tags', 'way', 348034550, {'level': '-0.65'}],
+            ['tags', 'way', 893899717, {'level': '-0.65;0', 'incline': 'up'}],
+            # south end of platform 1: 38 steps (way 323016013) from Stationsstrasse (511.2 m, -6.4 m = -1.39) up to
+            # platform 1 (517.8 m, level 0): 38 steps make 6.46 m, matching terrain within 0.14 m
+            ['tags', 'way', 323016013, {'level': '-1.39;0', 'incline': 'up'}],
+            # steep hillside stairs west of platform 2 (way 744314220, 62 steps up to 529 m) and east stairs down to
+            # Schmitteweg (way 119925692, 27 steps to 508.8 m): leave the station
+            ['drop', 744314220],
+            ['drop', 119925692],
+            # bus turnaround / forecourt east of platform 1: OSM maps the bus platform (way 710507838) without a
+            # footway to platform 1 or across the open asphalt forecourt (way 120104292, service=driveway) to
+            # Stationsstrasse (node 1347451515, 5 m from the north-west bus stop), and way 642568758 from the 5 steps
+            # stops on Stationsstrasse (sidewalk=separate) 5.9 m short of the east sidewalk (node 13595395238)
+            ['way', [3542619295, 6680149243], {'highway': 'footway', 'surface': 'asphalt'}],
+            ['way', [6680149242, 6680149244, 1347451451, 6970423742, 1347451666, 6970423741,
+                     1347451524, 1347451485, 1347451333, 1347451515], {'highway': 'footway', 'surface': 'asphalt'}],
+            ['way', [6048888582, 13595395238], {'highway': 'footway', 'surface': 'asphalt'}],
+        ],
+        # swisstopo terrain (as above), relative to 517.6 m: Stationsstrasse along the station building and bus stop
+        # (516.4-516.9 m), descending south to the underpass ramp and south stairs (511.2-515.9 m), path south of the
+        # west ramp (513.4-515.2 m), and the Schmitteweg / Effretikonerstrasse valley east of the station (511.0-513.9 m)
+        'spots': [[-16.9, 104.8, -0.7, 'ground'], [7.9, 45.3, -1.0, 'ground'], [15.9, 29.4, -1.0, 'ground'],
+                  [22.5, 6.3, -0.8, 'ground'], [27.1, -5.4, -0.8, 'ground'], [30.8, -2.2, -0.9, 'ground'],
+                  [31.5, -32.3, -1.2, 'ground'], [34.8, -45.7, -1.7, 'ground'], [39.8, -48.7, -2.0, 'ground'],
+                  [35.4, -79.0, -3.0, 'ground'], [43.8, -76.5, -3.2, 'ground'], [56.8, -100.3, -4.3, 'ground'],
+                  [60.2, -111.7, -4.8, 'ground'], [55.3, -153.1, -6.4, 'ground'], [60.3, -162.9, -6.4, 'ground'],
+                  [20.7, -99.0, -2.4, 'ground'], [31.3, -135.8, -4.2, 'ground'],
+                  [8.7, 89.4, -5.7, 'ground'], [-14.6, 133.2, -3.7, 'ground'], [27.1, 52.6, -6.6, 'ground']],
+        'entrances': [
+            ['Bus stop (Illnau, Bahnhof)', 24.9, -44.8, 0],
+            ['Stationsstrasse (south, underpass ramp)', 35.4, -79.0, -0.65],
+            ['Effretikerstrasse (north crossing)', -36.3, 149.6, 0],
+            ['Stationsstrasse (south stairs)', 55.3, -153.1, -1.39],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

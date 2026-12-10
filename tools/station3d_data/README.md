@@ -498,3 +498,11 @@ tracks 1 and 2, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a c
 platforms, ways 86039490 and 86039482: the kerbs lie 0.05 m from them, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py urdorf`: the underground buildings, the underpass and the platform
 canopies.
+
+## Illnau (`illnau/`)
+
+Made by `tools/station3d_sbb_layers.py illnau` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 1 and 2, 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 108728025 and 323016015: the kerbs lie 0.09 and 0.03 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py illnau`: the underground buildings, the underpass and the platform
+canopy.
