@@ -349,7 +349,10 @@ function insets() {
   // all of them if fewer; else none, rather than a sliver
   const room = R.height - bottom - 30 - (parseFloat(getComputedStyle(ui.floors).top) || 10);
   const need = Math.min(100, ui.floors.children.length * 46 + 8);
-  ui.root.classList.toggle('stv-floors-tight', R.width < 740 && room < need);
+  const tight = R.width < 740 && room < need;
+  const wasTight = ui.root.classList.contains('stv-floors-tight');
+  ui.root.classList.toggle('stv-floors-tight', tight);
+  if (tight && !wasTight && document.activeElement && ui.floors.contains(document.activeElement)) ui.grip.focus({ preventScroll: true });
   // the view centres on what is left; a sheet raised high (full) is read, not looked past: the view stays as at half
   view.setInsets({ top, bottom: Math.min(bottom, R.height * 0.5) });
 }
@@ -663,8 +666,9 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   if (focusLevel != null) {
     const lv = v.levels.find((l) => l.id === focusLevel);
     g.append(el('div', 'stv-text', `Level ${levelTag(focusLevel)}${lv && lv.name ? ', ' + lv.name : ''}`),
-      el('div', 'stv-meta', 'The floors above are lifted away. The button under the floors shows the whole way.'));
-    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start')));
+      el('div', 'stv-meta', 'The floors above are lifted away.'));
+    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start')),
+      btn('stv-btn', null, () => v.whole(), 'Whole way'));
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
@@ -690,7 +694,25 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     if (!r.same) bar.append(povBtn(v, !!lastChange.pov));
     if (lastChange.pov) g.append(el('div', 'stv-pov-note', 'First person, at true heights. The walls are drawn from the edges of the floors: schematic.'));
   }
-  // a way picked on the card (Find your way): another one (Back does the same)
+  // where you are + All steps: kept together at the right end of their line even when the bar wraps at large text
+  const end = el('span', 'stv-end');
+  if (v.locate && v.follow) {
+    const me = btn('stv-btn stv-icon stv-me', 'Follow my position', () => {
+      const on = !(v.user && v.user.follow);
+      v.follow!(on);
+      if (on) v.locate!();
+    }, icon('me', 18));
+    me.hidden = !(v.user && v.user.visible);
+    me.setAttribute('aria-pressed', v.user && v.user.follow ? 'true' : 'false');
+    me.classList.toggle('on', !!(v.user && v.user.follow));
+    end.append(me);
+  }
+  const lb = btn('stv-btn stv-icon stv-listb', listOpen ? 'Hide all steps' : 'All steps', () => { listOpen = !listOpen; if (listOpen && snap !== 'full') setSnap('full'); render(); }, icon('list', 18));
+  lb.setAttribute('aria-expanded', listOpen ? 'true' : 'false');
+  end.append(lb);
+  bar.append(end);
+  g.append(bar);
+  // a way picked on the card (Find your way): another one on its own row below (keeps DOM and visual order aligned)
   // (also on the way the view opened with, where it is not a journey's: the board's "3D view" near the station)
   const own = !!cur && !!cur.opts.explore && !v.model.layoutNote;
   if ((picked || (own && !exploring)) && step < 0 && !lastChange.playing && !lastChange.pov) {
@@ -701,25 +723,8 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
       v.plan(null, null, cur?.opts.prefs || null);
     }, 'Other way');
     other.dataset.k = 'other';
-    bar.append(other);
+    g.append(el('div', 'stv-bar-sub', other));
   }
-  bar.append(el('span', 'stv-grow'));
-  // where you are: shown when the position is known; a tap follows you (and again stops following)
-  if (v.locate && v.follow) {
-    const me = btn('stv-btn stv-icon stv-me', 'Follow my position', () => {
-      const on = !(v.user && v.user.follow);
-      v.follow!(on);
-      if (on) v.locate!();
-    }, icon('me', 18));
-    me.hidden = !(v.user && v.user.visible);
-    me.setAttribute('aria-pressed', v.user && v.user.follow ? 'true' : 'false');
-    me.classList.toggle('on', !!(v.user && v.user.follow));
-    bar.append(me);
-  }
-  const lb = btn('stv-btn stv-icon stv-listb', listOpen ? 'Hide all steps' : 'All steps', () => { listOpen = !listOpen; if (listOpen && snap !== 'full') setSnap('full'); render(); }, icon('list', 18));
-  lb.setAttribute('aria-expanded', listOpen ? 'true' : 'false');
-  bar.append(lb);
-  g.append(bar);
   if (listOpen) {
     const ol = el('ol', 'stv-list');
     r.steps.forEach((s, i) => {

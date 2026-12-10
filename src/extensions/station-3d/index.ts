@@ -127,7 +127,7 @@ export function activate(ctx: ExtensionContext): void {
     if (!key) {
       const station = PLATFORMS.get(uic);
       if (station?.mode !== 'train' || !window.STATION_LAYOUT_IDS?.includes(uic)) return null;
-      return layoutButton('pf-3d', 'rail-' + uic, station.name, edge.ref, undefined, edge.ll);
+      return layoutButton('pf-3d', 'rail-' + uic, station.name, edge.ref, undefined, whole ? undefined : edge.ll);
     }
     const visit = platformWalk(uic, edge.ref);
     if (visit && s3Plan(visit.st)?.key === key) {

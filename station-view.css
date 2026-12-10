@@ -64,12 +64,12 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 /* one sheet: a grip to drag it (or tap: one size up), three sizes (station-view.ts: setSnap) */
 .stv-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; max-width: 580px; margin: 0 auto;
   border-radius: 20px 20px 0 0; background: var(--stv-card); box-shadow: 0 -4px 24px rgba(0,0,0,.18); padding-bottom: var(--stv-safe-b);
-  max-height: max(46vh, 260px); transition: max-height .22s ease; touch-action: none; }
+  max-height: min(100%, max(46vh, 260px)); transition: max-height .22s ease; touch-action: none; }
 /* (half at least 260 px: a phone held sideways, 411 px high, had it 189 px, lower than peek's 220, so "Show more"
-   shrank the card) */
+   shrank the card; full at least as tall as half on very short screens) */
 .stv-bottom.dragging { transition: none; }
-.stv-bottom[data-snap="peek"] { max-height: max(36vh, 220px); }
-.stv-bottom[data-snap="full"] { max-height: 86vh; }
+.stv-bottom[data-snap="peek"] { max-height: min(100%, max(36vh, 220px)); }
+.stv-bottom[data-snap="full"] { max-height: min(100%, max(86vh, 260px)); }
 .stv-grip { flex: none; display: grid !important; place-items: center; height: 22px; width: 100%; cursor: grab !important; touch-action: none; }
 .stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-sub); } /* (the hairline's grey was 1.2:1: hardly seen) */
 .stv-grip { position: relative; }
@@ -128,12 +128,12 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-lg-up { background: var(--stv-up); } .stv-lg-down { background: var(--stv-down); } .stv-lg-stairs { background: #c9c1b3; }
 .stv-lg-lift { background: #7fb2e5; } .stv-lg-route { background: var(--stv-route); box-shadow: inset 0 0 0 1px #14161a; }
 /* The buttons keep their words whole (at 360 px "Start ›" was crushed to "Star" with first person on): the bar wraps,
-   where you are and All steps at the end of their line, and on a phone "Other way" on a line of its own */
+   where you are and All steps stay grouped at the right end of their line, and "Other way" sits on its own row below */
 .stv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.stv-bar > .stv-btn { flex: none; white-space: nowrap; }
-.stv-grow + .stv-btn:not([hidden]), .stv-grow + .stv-btn[hidden] + .stv-btn { margin-left: auto; }
-@media (max-width: 480px) { .stv-bar { gap: 6px; } .stv-bar > [data-k="other"] { order: 1; } }
-.stv-grow { flex: 1; }
+.stv-bar > .stv-btn, .stv-end > .stv-btn, .stv-bar-sub > .stv-btn { flex: none; white-space: nowrap; }
+.stv-end { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+.stv-bar-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+@media (max-width: 480px) { .stv-bar, .stv-end, .stv-bar-sub { gap: 6px; } .stv-bar-sub { margin-top: 6px; } }
 .stv-btn { min-height: 44px; min-width: 44px; padding: 0 14px !important; border-radius: 20px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
 .stv-btn.stv-icon { padding: 0 !important; display: grid; place-items: center; }
 .stv-btn.stv-primary { background: var(--stv-text) !important; color: var(--stv-card) !important; border-color: var(--stv-text) !important; }

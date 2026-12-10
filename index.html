@@ -763,7 +763,7 @@
     .map-attrib { padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--bar-bg) 72%, transparent); color: color-mix(in srgb, var(--bar-text) 72%, transparent); font-size: 10.5px; line-height: 15px; white-space: nowrap; }
     .map-attrib a { position: relative; color: inherit; text-decoration: none; }
     .map-attrib a::after { content: ""; position: absolute; inset: -15px -2px; } /* (44 px to tap; the line is 15 px high) */
-    .map-foot .clock-chip { display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 6px 0 10px; border: 0; border-radius: 15px; background: var(--bar-bg); color: var(--bar-text); box-shadow: var(--shadow); font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+    .map-foot .clock-chip { position: relative; z-index: 1; display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 6px 0 10px; border: 0; border-radius: 15px; background: var(--bar-bg); color: var(--bar-text); box-shadow: var(--shadow); font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
     .map-foot .clock-chip[hidden] { display: none; }
     .map-foot .clock-chip:active { background: var(--pressed); }
     .clock-chip svg { width: 15px; height: 15px; flex: none; }
@@ -1843,7 +1843,7 @@
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
       padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 40px) max(16px, env(safe-area-inset-left));
-      scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 70px); /* (a section opened by name, SETTINGS.open(): its heading below the header) */
+      scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 18px + 52px * var(--tz, 1)); /* (a section opened by name, SETTINGS.open(): its heading below the header, also at large text) */
       transform: translateY(100%);
       visibility: hidden;
       transition: transform .32s var(--spring), visibility 0s linear .32s;
@@ -2023,6 +2023,8 @@
       transition: transform .32s var(--spring), visibility 0s linear .32s;
     }
     .lang-page::-webkit-scrollbar { display: none; }
+    #langPage { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 118px); }
+    #addonsPage { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 58px); }
     .lang-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
     .lang-page [hidden] { display: none !important; }
     /* Back to Settings stays at the top as the page scrolls (it went with it: back only by the phone's Back), and
@@ -2041,15 +2043,11 @@
     /* Where add-ons put their parts of the Settings page (src/extensions/slots.ts 'settings.parts'): not a box of its own */
     html.dev-mode .rider-only, html:not(.dev-mode) [data-dev-only] { display: none !important; }
     .addon-prefs:not(:has(.set-row:not([hidden]), [data-ext-slot] > *, .set-reset:not([hidden]), [role="status"]:not([hidden]), .set-nav:not([hidden]))) { display: none; }
-    /* the label keeps its words on as few lines as it can, the list shrinks (an ellipsis on a long choice) */
-    .set-choice .set-text { flex: 0 1 auto; }
-    .set-choice select { flex: 0 1 auto; min-width: 0; margin-left: auto; text-overflow: ellipsis; }
-    :root[data-big-text] .set-choice { flex-wrap: wrap; } /* (much larger text: the list on a line of its own, whole) */
+    /* the label and choice stay on one line while both fit whole; otherwise the choice drops onto its own line without cutting off */
+    .set-choice { flex-wrap: wrap; row-gap: 6px; }
+    .set-choice .set-text { flex: 1 0 auto; max-width: calc(100% - 46px); }
+    .set-choice select { flex: 0 0 auto; max-width: 100%; margin-left: auto; text-overflow: ellipsis; }
     :root[data-big-text] .set-choice select { flex: 1 0 100%; margin-left: 0; }
-    @media (max-width: 400px) { /* (so too on a 360 px phone: "Fewer stairs, no escalators" was "Fewer stairs, …") */
-      .set-choice { flex-wrap: wrap; row-gap: 6px; }
-      .set-choice select { flex: 1 0 100%; margin-left: 0; }
-    }
     .set-choice select, .set-pick { max-width: 100%; min-height: 44px; padding: 6px; color: var(--bar-text); background: var(--sp-fill); border: 0; border-radius: 6px; font: inherit; }
     .set-pick { flex: none; max-width: 55%; }
     /* big text (src/inline/text-zoom.ts): the choice on a line of its own, whole ("Like your de…" at 200 %) */

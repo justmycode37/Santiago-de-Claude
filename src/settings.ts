@@ -389,6 +389,7 @@ function show() {
 
 function hide() {
   isOpen = false;
+  page.style.scrollPaddingTop = '';
   page.classList.remove('open');
   page.setAttribute('aria-hidden', 'true');
   madeInert.forEach((el) => { el.inert = false; });
@@ -415,6 +416,8 @@ if (window.APP_LANG) {
 }
 
 function reveal() {
+  const top = page.querySelector<HTMLElement>('.set-top');
+  if (top) page.style.scrollPaddingTop = Math.ceil(top.getBoundingClientRect().bottom - page.getBoundingClientRect().top + 8) + 'px';
   const el = scrollTo && document.getElementById(scrollTo);
   scrollTo = '';
   if (el) el.scrollIntoView({ block: 'start' });

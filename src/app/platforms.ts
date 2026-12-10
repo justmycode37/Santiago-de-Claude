@@ -12,7 +12,7 @@ import { fmtTime, icon } from './journey-steps.ts';
 import { lateMark, mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
-import { popup } from './state.ts';
+import { placeView, popup } from './state.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
@@ -615,12 +615,12 @@ async function openStopBoard(id: string, near: string[]) {
   // (the stop in the upper part of the screen, so that its card opens under it: in the middle, the card went over it
   // and its head under the search bar; there it stays as your position first comes, location.ts)
   viewChosen();
-  // (on a wide screen with a journey open, its panel takes the left 444 px: the stop in the middle of the rest, or
-  // its card opened under the panel; a flight of over 2.5 s, from another town, jumps: the card was off the screen
-  // for all of it). The offset is from the middle of the whole map, so the padding a journey's fit left goes (with
+  // (on a wide screen with a journey or place panel open, it takes the left 444 px: the stop in the middle of the rest,
+  // or its card opened under the panel; a flight of over 2.5 s, from another town, jumps: the card was off the screen
+  // for all of it). The offset is from the middle of the whole map, so the padding a previous fit left goes (with
   // it the stop went 222 px further right: its room counted twice)
   const c = map.getContainer();
-  const side = c.clientWidth >= 700 && document.body.classList.contains('journey-mode') ? 222 : 0;
+  const side = c.clientWidth >= 700 && (document.body.classList.contains('journey-mode') || placeView.side) ? 222 : 0;
   map.flyTo({
     center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0, offset: [side, -Math.round(c.clientHeight * 0.22)],
     padding: { top: 0, bottom: 0, left: 0, right: 0 }, maxDuration: 2500,
