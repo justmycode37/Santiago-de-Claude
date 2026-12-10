@@ -24,7 +24,7 @@ interface RemindPlugin {
   schedule(o: { id: number; at: number; title: string; body: string; ask?: boolean }): Promise<unknown>;
   cancel(o: { id: number }): Promise<unknown>;
   /** (not in the first Android apps that had reminders) */
-  ongoing?(o: { title: string; body: string; until: number }): Promise<unknown>;
+  ongoing?(o: { title: string; body: string; until: number; chip?: string }): Promise<unknown>;
   clearOngoing?(): Promise<unknown>;
   /** Capacitor's own, for the permissions a plugin declares. */
   requestPermissions?(o: { permissions: string[] }): Promise<unknown>;
@@ -217,11 +217,25 @@ export function syncOngoing(line: Element) {
   if (!p?.ongoing || !journey.conn) return;
   if (!SETTINGS.prefs().tripNotice) { clearOngoing(); return; }
   const end = journeyEnd(), title = `${journey.dest?.title ?? 'Your trip'} · ${fmtTime(end)}`;
-  const text = lineText(line);
-  if (!text || title + text === ongoing) return;
-  ongoing = title + text;
+  const text = lineText(line), chip = chipText(nowMs());
+  if (!text || title + text + chip === ongoing) return;
+  ongoing = title + text + chip;
   // (until: it goes by itself 10 minutes after the trip ends, should the app be closed before it is taken away)
-  void p.ongoing({ title, body: text, until: onPhone(end + 10 * 60_000) }).catch(() => {});
+  void p.ongoing({ title, body: text, until: onPhone(end + 10 * 60_000), chip }).catch(() => {});
+}
+/** The chip in Android 16's status bar (a Live Update, RemindPlugin.java): how long until what comes next, the next
+ *  ride leaving, or while you are on one your stop; after the last, the arrival. "4 min"; an hour or more off, the
+ *  time ("14:05"); "Now". A few characters: the chip shows no more. */
+export function chipText(now: number) {
+  let at: number | null = null;
+  for (const st of rides()) {
+    if (st.t0 == null || st.t1 == null) continue;
+    if (now < st.t0) { at = st.t0; break; } // (waiting for it)
+    if (now <= st.t1) { at = st.t1; break; } // (on it: to your stop)
+  }
+  at ??= journeyEnd();
+  const m = Math.round((at - now) / 60000); // (as the live line counts: "in 4 min", "leaving now")
+  return m <= 0 ? 'Now' : m < 60 ? `${m} min` : fmtTime(at);
 }
 export function clearOngoing() {
   if (!ongoing) return;
