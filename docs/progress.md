@@ -124,8 +124,17 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **Location or notifications off for the app**: the toast says so as the app's (not a site's) and has a Settings
   button to Android's page for the app. Tested in the APK.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0200-a89baa8c.apk` (everything above).
+- **A departures widget** for the home screen: a stop's card has a button that places it (the launcher's dialog);
+  it asks the engine itself, up to 8 rows with platforms, delays and cancellations, light and dark, ↻, and a tap
+  opens the stop's card. Checked on the Android 17 emulator with Bern. Being reviewed.
+- **No talk of a browser in the app**: the onboarding says Android asks for the location; the camera and location
+  messages point to Android's settings; saved fares are "on this device". The train icon has its lights (it looked
+  like a bus).
 
 ## Under way
+
+- Gemini is reviewing everything since the second review (boards, Live Update, toast Settings, the wrapper's dead
+  page links); a Claude agent is reviewing the widget.
 
 - Claude agent, branch `zurich-stations-3d-4`: the busiest stations of canton Zürich outside the city (Uster,
   Wallisellen, Dietikon, Thalwil and so on, by SBB's passenger counts).
