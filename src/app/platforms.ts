@@ -8,7 +8,7 @@ import { map } from './map.ts';
 import { pinTap } from './pins.ts';
 import { prefetchPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { fmtTime } from './journey-steps.ts';
+import { fmtTime, icon } from './journey-steps.ts';
 import { mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf } from './live-vehicles.ts';
@@ -238,6 +238,7 @@ export async function openPlatform(f: PlatformTap) {
   // (the stop as a whole: a railway's is a station, as its signs say)
   const word = edge.ref ? nounOf(st!.mode) : st!.mode === 'train' || st!.mode === 'cable' ? 'Station' : 'Stop';
   const dot = mk('span', 'pf-dot', edge.ref);
+  if (!edge.ref) dot.innerHTML = icon(st!.mode); // (the stop as a whole: what stops there, not an empty disc)
   const name = mk('div', 'pf-name');
   const kind = (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : '');
   name.append(mk('b', null, st!.name), mk('small', null, kind));
