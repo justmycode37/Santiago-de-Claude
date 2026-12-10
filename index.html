@@ -1290,8 +1290,11 @@
       font-size: 14px;
     }
     .pf-head { display: flex; align-items: center; gap: 10px; }
-    .pf-near { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; font-size: 13px; color: var(--bar-secondary); }
-    .pf-near-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; max-width: 100%; padding: 0 12px; border: 0; border-radius: 22px; background: color-mix(in srgb, var(--bar-text) 9%, transparent); color: var(--bar-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+    /* (one row scrolled sideways, like Android's chips: wrapped, three of them pushed the departures half a card down) */
+    .pf-near { display: flex; align-items: center; gap: 6px; margin: 8px -14px 0; padding: 0 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; font-size: 13px; color: var(--bar-secondary); }
+    .pf-near::-webkit-scrollbar { display: none; }
+    .pf-near > * { flex: none; }
+    .pf-near-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; max-width: 75%; padding: 0 12px; border: 0; border-radius: 22px; background: color-mix(in srgb, var(--bar-text) 9%, transparent); color: var(--bar-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
     .pf-near-btn span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pf-near-btn small { flex: none; font-weight: 400; color: var(--bar-secondary); }
     .pf-near-btn:active { opacity: .7; }
