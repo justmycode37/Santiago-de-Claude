@@ -55,19 +55,23 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-floor.here { box-shadow: inset 0 0 0 2px var(--stv-you); }
 .stv-pb { position: absolute; left: 4px; bottom: 6px; width: 4px; height: calc(var(--p, 0) * 28px); border-radius: 2px; background: var(--stv-you); }
 .stv-station { font-size: 12px !important; border-top: 1px solid var(--stv-hair) !important; }
-.stv-all { border-top: 1px solid var(--stv-hair) !important; border-radius: 0 0 12px 12px !important; }
+.stv-all { border-top: 1px solid var(--stv-hair) !important; }
+/* a sheet raised so high that the rail would be a sliver (74 px for Zürich HB's 282, "−1" cut in half): it goes until
+   the sheet is lowered (station-view.ts insets()) */
+.stv.stv-floors-tight .stv-floors { display: none; }
 
 /* bottom: what the route could not keep, and the step you are at */
 /* one sheet: a grip to drag it (or tap: one size up), three sizes (station-view.ts: setSnap) */
 .stv-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; max-width: 580px; margin: 0 auto;
   border-radius: 20px 20px 0 0; background: var(--stv-card); box-shadow: 0 -4px 24px rgba(0,0,0,.18); padding-bottom: var(--stv-safe-b);
-  max-height: 46vh; transition: max-height .22s ease; touch-action: none; }
+  max-height: max(46vh, 260px); transition: max-height .22s ease; touch-action: none; }
+/* (half at least 260 px: a phone held sideways, 411 px high, had it 189 px, lower than peek's 220, so "Show more"
+   shrank the card) */
 .stv-bottom.dragging { transition: none; }
 .stv-bottom[data-snap="peek"] { max-height: max(36vh, 220px); }
 .stv-bottom[data-snap="full"] { max-height: 86vh; }
 .stv-grip { flex: none; display: grid !important; place-items: center; height: 22px; width: 100%; cursor: grab !important; touch-action: none; }
-.stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-hair); box-shadow: inset 0 0 0 1px var(--stv-hair); }
-.stv-grip:hover .stv-grip-bar { background: var(--stv-sub); }
+.stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-sub); } /* (the hairline's grey was 1.2:1: hardly seen) */
 .stv-grip { position: relative; }
 .stv-grip::after { content: ""; position: absolute; inset: -11px 0; } /* a finger's height (44 px) to tap or drag, the look as small */
 .stv-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; touch-action: pan-y; }
@@ -123,14 +127,19 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
 .stv-lg-up { background: var(--stv-up); } .stv-lg-down { background: var(--stv-down); } .stv-lg-stairs { background: #c9c1b3; }
 .stv-lg-lift { background: #7fb2e5; } .stv-lg-route { background: var(--stv-route); box-shadow: inset 0 0 0 1px #14161a; }
-.stv-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+/* The buttons keep their words whole (at 360 px "Start ›" was crushed to "Star" with first person on): the bar wraps,
+   where you are and All steps at the end of their line, and on a phone "Other way" on a line of its own */
+.stv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.stv-bar > .stv-btn { flex: none; white-space: nowrap; }
+.stv-grow + .stv-btn:not([hidden]), .stv-grow + .stv-btn[hidden] + .stv-btn { margin-left: auto; }
+@media (max-width: 480px) { .stv-bar { gap: 6px; } .stv-bar > [data-k="other"] { order: 1; } }
 .stv-grow { flex: 1; }
 .stv-btn { min-height: 44px; min-width: 44px; padding: 0 14px !important; border-radius: 20px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
 .stv-btn.stv-icon { padding: 0 !important; display: grid; place-items: center; }
 .stv-btn.stv-primary { background: var(--stv-text) !important; color: var(--stv-card) !important; border-color: var(--stv-text) !important; }
 .stv-btn:disabled { opacity: .4; cursor: default; }
 .stv-btn[hidden] { display: none !important; }
-.stv-me { color: var(--stv-you) !important; }
+.stv-me { color: var(--accent-ink, var(--stv-you)) !important; } /* (the dark theme's navy fill was 2.58:1 as an icon) */
 .stv-pov-note { margin-top: 6px; font-size: 12px; color: var(--stv-sub); }
 .stv-me.on, .stv-play[aria-pressed="true"], .stv-pov[aria-pressed="true"] { background: var(--stv-pressed) !important; box-shadow: inset 0 0 0 2px currentColor; }
 /* Find your way (station-view.ts wayPicker): the station's places as tiles, and where the ways start */
@@ -281,6 +290,6 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-head, .stv-floors { transition: opacity .2s ease; }
 .stv.stv-busy .stv-head, .stv.stv-busy .stv-floors { opacity: 0; visibility: hidden; pointer-events: none; }
 .stv.stv-busy .stv-train { display: none !important; }
-.stv.stv-stepping .stv-floors { opacity: .45; }
+.stv.stv-stepping .stv-floors { opacity: .8; } /* (a phone has no hover to bring them back: .45 left 2.8:1) */
 .stv.stv-stepping .stv-floors:is(:hover, :focus-within, :active) { opacity: 1; }
 .stv.stv-stepping .stv-head .stv-sub { display: none; }

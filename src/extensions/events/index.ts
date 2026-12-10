@@ -354,6 +354,8 @@ export function visibleEvents() {
 }
 
 export const EVENT_MIN_ZOOM = OVERLAY_MIN_ZOOM;
+/** An event card's width (index.html .ev-card) and its height without a photo. */
+const CARD_W = 150, CARD_MIN_H = 70;
 // Cards on the map, by venue + events shown. Cards that stay on screen after a move are kept as they are
 // (no rebuild, no reloaded photo, no pop-in animation); only cards that change are added or removed.
 export const eventMarkers = new Map<string, maplibregl.Marker>();
@@ -375,6 +377,8 @@ export function updateCards() {
     || map.getZoom() < EVENT_MIN_ZOOM) { clearCards(); return; }
 
   const { clientWidth, clientHeight } = map.getContainer();
+  // the search bar's bottom (trip-ends.ts layoutTop()): a card under it could hardly be tapped
+  const topUi = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0;
   const venues = new Map<string, EventVenue>();
   const features = categoryEvents ? EVENTS.features.filter((f) => EVENTS.matches(f, []) && categoryEvents(f.properties)) : visibleEvents();
   for (const feature of features) {
@@ -383,8 +387,10 @@ export function updateCards() {
     let venue = venues.get(key);
     if (!venue) {
       const point = map.project(coordinates);
-      // the card's middle on screen (no half-cards at the sides); a card above an off-screen point still shows
-      if (point.x < 0 || point.x > clientWidth || point.y < 0 || point.y > clientHeight + 186) continue;
+      // the whole card on screen (150 px wide, its middle over the point: at 360 px one was 66 px off the left
+      // edge), below the search bar (its lowest card, 70 px, above the point); a card above an off-screen point
+      // still shows
+      if (point.x < CARD_W / 2 || point.x > clientWidth - CARD_W / 2 || point.y < topUi + CARD_MIN_H || point.y > clientHeight + 186) continue;
       venue = { point, coordinates, features: [] };
       venues.set(key, venue);
     }

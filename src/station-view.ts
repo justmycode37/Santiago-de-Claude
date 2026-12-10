@@ -345,6 +345,11 @@ function insets() {
   if (body) body.style.touchAction = body.scrollHeight > body.clientHeight + 2 ? 'pan-y' : 'none';
   const bottom = Math.max(0, R.bottom - sb.top), top = Math.max(0, hb.bottom - R.top);
   ui.root.style.setProperty('--stv-sheet-h', Math.round(bottom) + 'px');
+  // the floors' rail above the sheet (a phone: wider, it has a column of its own) where at least two floors fit, or
+  // all of them if fewer; else none, rather than a sliver
+  const room = R.height - bottom - 30 - (parseFloat(getComputedStyle(ui.floors).top) || 10);
+  const need = Math.min(100, ui.floors.children.length * 46 + 8);
+  ui.root.classList.toggle('stv-floors-tight', R.width < 740 && room < need);
   // the view centres on what is left; a sheet raised high (full) is read, not looked past: the view stays as at half
   view.setInsets({ top, bottom: Math.min(bottom, R.height * 0.5) });
 }
@@ -561,6 +566,7 @@ function floorsRail() {
     all.title = 'The whole station';
     ui.floors.append(all);
   }
+  ringFloors(v.user); // (the rail drawn afresh, Back from a way: the floor you are on keeps its ring and bar)
 }
 function syncFloors() {
   if (!ui) return;
@@ -657,7 +663,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   if (focusLevel != null) {
     const lv = v.levels.find((l) => l.id === focusLevel);
     g.append(el('div', 'stv-text', `Level ${levelTag(focusLevel)}${lv && lv.name ? ', ' + lv.name : ''}`),
-      el('div', 'stv-meta', 'The floors above are lifted away. ⌂ shows the whole way.'));
+      el('div', 'stv-meta', 'The floors above are lifted away. The button under the floors shows the whole way.'));
     bar.append(btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start')));
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
@@ -688,12 +694,14 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   // (also on the way the view opened with, where it is not a journey's: the board's "3D view" near the station)
   const own = !!cur && !!cur.opts.explore && !v.model.layoutNote;
   if ((picked || (own && !exploring)) && step < 0 && !lastChange.playing && !lastChange.pov) {
-    bar.append(btn('stv-btn', null, () => {
+    const other = btn('stv-btn', null, () => {
       if (picked) { wayLayer.close(); return; }
       exploring = true;
       focusNext = 'from';
       v.plan(null, null, cur?.opts.prefs || null);
-    }, 'Other way'));
+    }, 'Other way');
+    other.dataset.k = 'other';
+    bar.append(other);
   }
   bar.append(el('span', 'stv-grow'));
   // where you are: shown when the position is known; a tap follows you (and again stops following)
@@ -1186,18 +1194,23 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
 }
 
 // ------------------------------------------------------------------ you
-function renderYou(u: SolidUserState) {
-  if (!ui || !view) return;
-  const here = !!(u && u.visible && !u.outside && u.x != null && u.y != null);
-  if (here !== pickYou && ui.guide.querySelector('.stv-find')) render();
-  const me = ui.guide.querySelector<HTMLButtonElement>('.stv-me');
-  if (me) { me.hidden = !(u && u.visible); me.setAttribute('aria-pressed', u && u.follow ? 'true' : 'false'); me.classList.toggle('on', !!(u && u.follow)); }
+// The floor you are on, ringed, and each floor's probability as a bar
+function ringFloors(u: SolidUserState | null | undefined) {
+  if (!ui) return;
   const probs = (u && u.visible && u.levelProbs) || {};
   for (const b of ui.floors.querySelectorAll<HTMLButtonElement>('.stv-floor[data-l]')) {
     const id = +b.dataset.l!, p = (probs as Record<string, number>)[id] || 0;
     b.style.setProperty('--p', p.toFixed(3));
     b.classList.toggle('here', !!(u && u.visible && u.level != null && Math.round(u.level) === id));
   }
+}
+function renderYou(u: SolidUserState) {
+  if (!ui || !view) return;
+  const here = !!(u && u.visible && !u.outside && u.x != null && u.y != null);
+  if (here !== pickYou && ui.guide.querySelector('.stv-find')) render();
+  const me = ui.guide.querySelector<HTMLButtonElement>('.stv-me');
+  if (me) { me.hidden = !(u && u.visible); me.setAttribute('aria-pressed', u && u.follow ? 'true' : 'false'); me.classList.toggle('on', !!(u && u.follow)); }
+  ringFloors(u);
   const t = ui.you;
   t.className = 'stv-you';
   if (!u || (!u.visible && !u.outside)) { t.textContent = ''; return; }
@@ -1207,6 +1220,7 @@ function renderYou(u: SolidUserState) {
     return;
   }
   const acc = `±${Math.round(u.acc || 0)} m`;
+  const probs: Record<string, number> = (u.visible && u.levelProbs) || {};
   const top = Object.entries(probs).sort((a, b) => b[1] - a[1]).slice(0, 2).filter(([, p]) => p >= 0.05);
   if (u.level == null) {
     t.className = 'stv-you unsure';

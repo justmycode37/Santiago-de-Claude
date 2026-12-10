@@ -57,11 +57,13 @@
     .kj .ticket-fare-fields [hidden] { display: none; }
     .kj .ticket-fare-fields input { width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--tonal); color: var(--ink); font: inherit; font-size: 16px; }
     .kj .ticket-fare-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-    .kj .ticket-fare-actions .ticket-fare-save { min-height: 36px; height: auto; padding: 7px 12px; }
-    .kj .ticket-fare-suggestions { min-height: 36px; padding: 0 2px; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; cursor: pointer; }
+    .kj .ticket-fare-actions .ticket-fare-save { min-height: 44px; height: auto; padding: 7px 14px; }
+    .kj .ticket-fare-suggestions { min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; cursor: pointer; }
     .kj .ticket-fare-status { margin: 0; color: var(--ink); }
     .kj .ticket-fare-status:not(:empty) { margin-top: 6px; }
     .kj.sheet-foot:has(.ticket-fare-form:not([hidden])) { max-height: 75dvh; overflow-y: auto; overscroll-behavior: contain; }
+    /* (a phone held sideways: at 75 % the form went over the whole journey's head, its Back and × included) */
+    @media (max-height: 500px) { .kj.sheet-foot:has(.ticket-fare-form:not([hidden])) { max-height: 45dvh; } }
     :root {
       --bar-bg: #ffffff;
       --bar-text: #1c1c1e;
@@ -95,7 +97,7 @@
     :root[data-theme="dark"] {
       --bar-bg: #2c2c2e;
       --bar-text: #ffffff;
-      --bar-secondary: #98989f;
+      --bar-secondary: #aeaeb2;   /* 5:1 on --row-bg (#98989f was 3.96:1: an event's details) */
       --icon: #ffffff;
       --pressed: #3a3a3c;
       --clear-bg: #636366;
@@ -263,8 +265,9 @@
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
     /* with a button ("Settings"): it can be pressed while shown */
     .toast.show.has-act { pointer-events: auto; }
-    .toast-act { display: inline-block; min-height: 36px; margin: -6px -6px -6px 8px; padding: 0 8px; border: 0; border-radius: 12px; background: none; color: var(--accent-ink); font: inherit; font-weight: 700; vertical-align: middle; cursor: pointer; }
+    .toast-act { position: relative; display: inline-block; min-height: 36px; margin: -6px -6px -6px 8px; padding: 0 8px; border: 0; border-radius: 12px; background: none; color: var(--accent-ink); font: inherit; font-weight: 700; vertical-align: middle; cursor: pointer; }
     .toast-act:active { opacity: .6; }
+    .toast-act::after { content: ""; position: absolute; inset: -4px 0; } /* (a finger's 44 px, the look as small) */
 
     /* Notice that the walking speed was changed to match how you walk (walk-pace.js). It stays until closed,
        above everything up to the settings page; the toast moves below it. */
@@ -361,6 +364,7 @@
     /* A short screen: the raised journey sheet takes the card's place (sheet.ts, overSearch) */
     body.journey-mode.sheet-over-search .search-wrap { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
     body.journey-mode.sheet-over-search .search-wrap > * { pointer-events: none; }
+    body:not(.sheet-over-search) .kj .when-btn { display: none; } /* (the list's own time button: only while the card with the time chip is aside) */
     /* (in half of a split screen it is as wide as the screen, with no map beside it: the map's buttons, over its
        header, step aside too) */
     @media (max-width: 699px) {
@@ -739,7 +743,7 @@
        map follows you then, and "Back to where you are" brings it back. */
     .locate-btn { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 66px); z-index: 19; transition: opacity .15s ease, background-color .3s ease, color .3s ease; }
     .locate-btn svg { width: 22px; height: 22px; }
-    .locate-btn.on { color: var(--user-blue); }
+    .locate-btn.on { color: var(--accent-ink); } /* (the fill's navy was 2.58:1 on the dark button) */
     .locate-btn.on svg path { fill: currentColor; }
     .locate-btn[aria-busy="true"] svg { animation: locate-wait 1s ease-in-out infinite alternate; }
     @keyframes locate-wait { to { opacity: .35; } }
@@ -757,7 +761,8 @@
       .kj .map-foot { display: none; }
     }
     .map-attrib { padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--bar-bg) 72%, transparent); color: color-mix(in srgb, var(--bar-text) 72%, transparent); font-size: 10.5px; line-height: 15px; white-space: nowrap; }
-    .map-attrib a { color: inherit; text-decoration: none; }
+    .map-attrib a { position: relative; color: inherit; text-decoration: none; }
+    .map-attrib a::after { content: ""; position: absolute; inset: -15px -2px; } /* (44 px to tap; the line is 15 px high) */
     .map-foot .clock-chip { display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 6px 0 10px; border: 0; border-radius: 15px; background: var(--bar-bg); color: var(--bar-text); box-shadow: var(--shadow); font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
     .map-foot .clock-chip[hidden] { display: none; }
     .map-foot .clock-chip:active { background: var(--pressed); }
@@ -1549,6 +1554,7 @@
     .t-seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; margin-bottom: 14px; border-radius: 12px; background: var(--row-bg); }
     .t-seg button { min-height: 44px; border: 0; padding: 9px; border-radius: 10px; background: transparent; color: var(--bar-text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
     .t-seg button.active { background: var(--bar-bg); box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+    :root[data-theme="dark"] .t-seg button.active { background: #636366; } /* (the bar's grey is darker than the track there: the choice looked unchosen) */
     .t-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; padding: 7px 8px 7px 14px; border-radius: 12px; background: var(--row-bg); font-size: 16px; }
     .t-field input { font: inherit; font-size: 17px; font-weight: 600; border: 0; border-radius: 8px; padding: 6px 10px; background: var(--bar-bg); color: var(--bar-text); }
     .t-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 14px; }
@@ -1660,7 +1666,7 @@
     .pc-web svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .ev-related { display: block; margin: 0 0 20px; }
     .ev-related[hidden] { display: none; }
-    .ev-related select { display: block; width: 100%; height: 44px; margin-top: 6px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--row-bg); color: var(--bar-text); font: inherit; }
+    .ev-related select { display: block; width: 100%; height: 44px; margin-top: 6px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--row-bg); color: var(--bar-text); font: inherit; text-overflow: ellipsis; }
     /* ===== Place sheet (src/app/place-sheet.ts): a list of places with their pins, and a place's card.
        A bottom sheet on phones (peek · half · up to the search card), a panel on the left on wide screens; it
        uses the journey sheet's palette (.kj) and is never shown with it. ===== */
@@ -1798,7 +1804,8 @@
     .ev-hero::after  { width: 150px; height: 150px; left: -40px; bottom: -60px; }
     .ev-hero > svg { position: relative; width: 84px; height: 84px; fill: none; stroke: var(--cf, rgba(255,255,255,.95)); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-top: env(safe-area-inset-top); }
     .ev-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .ev-back { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: 12px; z-index: 1; }
+    .ev-back { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: 12px; z-index: 3; }
+    .ev-page.open .ev-back { position: fixed; } /* (in reach as the page scrolls: it scrolled off with the picture) */
     .ev-content { padding: 20px 20px calc(env(safe-area-inset-bottom) + 28px); color: var(--bar-text); }
     .ev-cat { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: color-mix(in srgb, var(--c) 45%, var(--bar-text)); }
     .ev-content h1 { margin: 6px 0 18px; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
@@ -1835,7 +1842,8 @@
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
-      padding: calc(env(safe-area-inset-top) + 10px) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 40px) max(16px, env(safe-area-inset-left));
+      padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 40px) max(16px, env(safe-area-inset-left));
+      scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 70px); /* (a section opened by name, SETTINGS.open(): its heading below the header) */
       transform: translateY(100%);
       visibility: hidden;
       transition: transform .32s var(--spring), visibility 0s linear .32s;
@@ -1845,7 +1853,8 @@
     .set-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
     .set-inner { max-width: 600px; margin: 0 auto; }
     /* stays at the top while the page scrolls, so its × is always in reach */
-    .set-top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; margin: 0 -16px 8px; padding: 0 16px; background: var(--sp-bg); box-shadow: 0 -10px 0 var(--sp-bg); }
+    /* (the page's 10 px above it are its own: under a 10 px shadow, what scrolled past could be tapped there) */
+    .set-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 62px; margin: 0 -16px 8px; padding: 10px 16px 0; background: var(--sp-bg); box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--sp-bg); }
     .set-top h1 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: .01em; }
     .set-close {
       position: relative;
@@ -1968,8 +1977,9 @@
     .set-mini::after { content: ""; position: absolute; inset: -6px -7px; } /* 44 px tap target */
     .set-mini:active { opacity: .55; }
     .set-mini[hidden] { display: none; }
-    .saved-rename { width: 100%; box-sizing: border-box; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: var(--pressed); color: inherit; font: inherit; font-size: 17px; }
+    .saved-rename { width: 100%; min-height: 40px; box-sizing: border-box; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: var(--pressed); color: inherit; font: inherit; font-size: 17px; }
     .saved-rename:focus { outline: 2px solid var(--user-blue); outline-offset: 0; }
+    details.set-foot > summary { display: list-item; min-height: 44px; padding: 13px 0; margin: -13px 0; box-sizing: border-box; cursor: pointer; }
     .set-mini:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 1px; border-radius: 6px; }
     /* Walking speed card: the slider, then "Adjust to how I walk" under a hairline; its privacy promise in full-strength text */
     .set-group > .set-pad { padding: 12px 16px; }
@@ -2007,7 +2017,7 @@
       overflow-y: auto;
       overscroll-behavior: contain;
       scrollbar-width: none;
-      padding: calc(env(safe-area-inset-top) + 10px) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 40px) max(16px, env(safe-area-inset-left));
+      padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 40px) max(16px, env(safe-area-inset-left));
       transform: translateX(100%);
       visibility: hidden;
       transition: transform .32s var(--spring), visibility 0s linear .32s;
@@ -2015,12 +2025,15 @@
     .lang-page::-webkit-scrollbar { display: none; }
     .lang-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
     .lang-page [hidden] { display: none !important; }
+    /* Back to Settings stays at the top as the page scrolls (it went with it: back only by the phone's Back), and
+       the Language page's search under it */
+    .lang-top { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 10px 16px 0; background: var(--sp-bg); box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--sp-bg); }
     .lang-back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin-left: -10px; padding: 0 10px 0 4px; border: 0; border-radius: 10px; background: none; color: var(--accent-ink); font: inherit; font-size: 17px; cursor: pointer; }
     .lang-back:active { opacity: .55; }
     .lang-back:focus-visible { outline: 2px solid var(--user-blue); }
     .lang-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .lang-title { margin: 4px 0 12px; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: .01em; }
-    .lang-find { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 1; display: block; margin: 0 -16px; padding: 8px 16px; background: var(--sp-bg); box-shadow: 0 -10px 0 var(--sp-bg); }
+    .lang-find { position: sticky; top: 54px; z-index: 1; display: block; margin: 0 -16px; padding: 8px 16px; background: var(--sp-bg); }
     .lang-find svg { position: absolute; left: 26px; top: 50%; width: 18px; height: 18px; margin-top: -9px; fill: none; stroke: var(--bar-secondary); stroke-width: 2.4; stroke-linecap: round; pointer-events: none; }
     .lang-find input { width: 100%; height: 44px; padding: 0 12px 0 38px; border: 0; border-radius: 12px; background: var(--sp-fill); color: var(--bar-text); font: inherit; font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
     .lang-find input::placeholder { color: var(--bar-secondary); }
@@ -2033,7 +2046,11 @@
     .set-choice select { flex: 0 1 auto; min-width: 0; margin-left: auto; text-overflow: ellipsis; }
     :root[data-big-text] .set-choice { flex-wrap: wrap; } /* (much larger text: the list on a line of its own, whole) */
     :root[data-big-text] .set-choice select { flex: 1 0 100%; margin-left: 0; }
-    .set-choice select, .set-pick { max-width: 100%; padding: 6px; color: var(--bar-text); background: var(--sp-fill); border: 0; border-radius: 6px; font: inherit; }
+    @media (max-width: 400px) { /* (so too on a 360 px phone: "Fewer stairs, no escalators" was "Fewer stairs, …") */
+      .set-choice { flex-wrap: wrap; row-gap: 6px; }
+      .set-choice select { flex: 1 0 100%; margin-left: 0; }
+    }
+    .set-choice select, .set-pick { max-width: 100%; min-height: 44px; padding: 6px; color: var(--bar-text); background: var(--sp-fill); border: 0; border-radius: 6px; font: inherit; }
     .set-pick { flex: none; max-width: 55%; }
     /* big text (src/inline/text-zoom.ts): the choice on a line of its own, whole ("Like your de…" at 200 %) */
     :root[data-big-text] .set-row:has(> .set-pick) { flex-wrap: wrap; }
@@ -2544,9 +2561,9 @@
     <!-- Settings → Add-ons (URL #settings/addons): get, switch on or off and remove add-ons (src/extensions/addons-page.ts) -->
     <div class="lang-page" id="addonsPage" role="dialog" aria-modal="true" aria-labelledby="addonsTitle" aria-hidden="true">
       <div class="set-inner">
-        <button class="lang-back" id="addonsBack" type="button" aria-label="Back to Settings">
+        <div class="lang-top"><button class="lang-back" id="addonsBack" type="button" aria-label="Back to Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
-        </button>
+        </button></div>
         <h1 class="lang-title" id="addonsTitle">Add-ons</h1>
         <p class="set-foot lang-note">Removing an add-on keeps its saved data on this device.</p>
         <h2 class="set-head" id="addonsOnHead">Installed</h2>
@@ -2596,9 +2613,9 @@
     <!-- Settings → Language (URL #settings/language): every language Google Translate offers (translate.js) -->
     <div class="lang-page" id="langPage" role="dialog" aria-modal="true" aria-labelledby="langTitle" aria-hidden="true">
       <div class="set-inner">
-        <button class="lang-back" id="langBack" type="button" aria-label="Back to Settings">
+        <div class="lang-top"><button class="lang-back" id="langBack" type="button" aria-label="Back to Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
-        </button>
+        </button></div>
         <h1 class="lang-title" id="langTitle">Language</h1>
         <p class="set-foot lang-note">Languages other than English use Google Translate, so text on the screen is sent to Google. Stop, line and place names stay as written on the signs.</p>
         <label class="lang-find">

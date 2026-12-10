@@ -138,10 +138,22 @@ function render() {
   const focused = document.activeElement as HTMLElement | null;
   const focusAddon = focused?.closest<HTMLElement>('.addon')?.dataset.addon;
   const focusKey = focused?.dataset.key;
+  // and the page where it was: the card pressed (or the first one in view) at the same height on the screen, and an
+  // "About this add-on" opened stays open (the page was emptied for a moment: it jumped 460 px up)
+  const cards = () => [...page.querySelectorAll<HTMLElement>('.addon')];
+  const top = page.getBoundingClientRect().top;
+  const anchor = (focusAddon && page.querySelector<HTMLElement>(`.addon[data-addon="${focusAddon}"]`))
+    || cards().find((c) => c.getBoundingClientRect().bottom > top);
+  const anchorId = anchor?.dataset.addon, anchorAt = anchor?.getBoundingClientRect().top;
+  const opened = new Set([...page.querySelectorAll<HTMLDetailsElement>('.addon details.addon-about[open]')].map((d) => d.closest<HTMLElement>('.addon')?.dataset.addon));
+  const scrolled = page.scrollTop;
   const all = EXTENSIONS.list();
   const installed = all.filter((x) => x.installed), available = all.filter((x) => !x.installed);
   onGroup.replaceChildren(...installed.map(card));
   getGroup.replaceChildren(...available.map(card));
+  for (const c of cards()) if (opened.has(c.dataset.addon)) c.querySelector<HTMLDetailsElement>('details.addon-about')?.setAttribute('open', '');
+  const again = anchorId ? page.querySelector<HTMLElement>(`.addon[data-addon="${anchorId}"]`) : null;
+  page.scrollTop = scrolled + (again && anchorAt != null ? again.getBoundingClientRect().top - anchorAt + (page.scrollTop - scrolled) : 0);
   onHead.hidden = onGroup.hidden = !installed.length;
   getHead.hidden = getGroup.hidden = !available.length;
   const host = KANTE.base ? KANTE.base.replace(/^https?:\/\//, '') : '';

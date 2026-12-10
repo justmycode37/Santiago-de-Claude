@@ -472,7 +472,13 @@ function listHead() {
     title.setAttribute('role', 'tablist');
     title.setAttribute('aria-label', 'How to travel');
   }
-  return h('div', 'jhead', h('div', 'sheet-title', title, sheetActions()));
+  // (a phone held sideways: the raised list steps the search card aside, and with it the time chip; this is its way
+  // in, shown only then, index.html)
+  const when = withAct(kBtn('round-btn when-btn', 'Change the time: ' + (document.getElementById('whenText')?.textContent || 'Leave now'),
+    () => document.getElementById('whenChip')?.click(), kIcon('clock', 18)), 'when');
+  const acts = sheetActions();
+  acts.prepend(when);
+  return h('div', 'jhead', h('div', 'sheet-title', title, acts));
 }
 function listBody() {
   const o = journey.options!, now = nowMs(), frag = document.createDocumentFragment();

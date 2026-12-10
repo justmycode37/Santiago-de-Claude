@@ -72,7 +72,9 @@
 }
 
 .fare-dialog summary {
-  padding: 10px 12px;
+  padding: 12px 12px;
+  min-height: 44px;
+  box-sizing: border-box;
   cursor: pointer;
   font-weight: 650;
   border-radius: 13px;
@@ -121,7 +123,7 @@
 }
 
 .fare-fields label { display: grid; align-content: start; gap: 4px; font-size: 13px; font-weight: 600; }
-.fare-check { display: flex; gap: 8px; align-items: baseline; }
+.fare-check { display: flex; gap: 8px; align-items: center; min-height: 44px; } /* (the whole row a finger's height to tap) */
 .fare-profile-hint { display: grid; gap: 6px; }
 .fare-current-rate { margin-inline-start: 6px; font-size: 13px; color: var(--accent-ink); }
 .fare-rate-setting { display: grid; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--hair); }
@@ -144,8 +146,8 @@
 
 .fare-dialog button {
   justify-self: start;
-  padding: 7px 10px;
-  min-height: 34px;
+  padding: 7px 12px;
+  min-height: 44px;
   border: 1px solid var(--hair);
   border-radius: 9px;
   background: var(--pressed);
@@ -160,8 +162,8 @@
 .fare-dialog .fare-close {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
