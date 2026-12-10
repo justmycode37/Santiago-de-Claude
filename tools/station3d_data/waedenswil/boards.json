@@ -1,0 +1,11 @@
+[
+{"ref":"1","xy":[26.52,-55.02],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 122239944"},
+{"ref":"2","xy":[-45.27,124.63],"front":"A","back":"A","mounting":"FS-Mast 45","hanging":true,"ref_from":"sbb","fid":"fid 35483725"},
+{"ref":"2","xy":[-4.23,50.51],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 122239893"},
+{"ref":"2","xy":[48.71,-74.82],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 122240100"},
+{"ref":"3","xy":[-45.27,124.63],"front":"A","back":"A","mounting":"FS-Mast 45","hanging":true,"ref_from":"sbb","fid":"fid 136056621"},
+{"ref":"3","xy":[-4.23,50.51],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 122239883"},
+{"ref":"3","xy":[48.71,-74.82],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 122240018"},
+{"ref":"3","xy":[84.92,-156.24],"front":"D","back":"D","mounting":"FS-Fahrleitungsjoch","hanging":true,"ref_from":"sbb","fid":"fid 125857064"},
+{"ref":"9","xy":[26.52,-55.02],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 122240022"}
+]

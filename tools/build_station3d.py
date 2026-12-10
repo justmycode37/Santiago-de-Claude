@@ -2010,6 +2010,51 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'waedenswil': {
+        'name': 'Wädenswil',
+        'origin': (8.67522, 47.22931),
+        'bbox': (47.2253, 8.6687, 47.2333, 8.6817),
+        'extent': (-130, -130, 110, 110),
+        # The station between the town and the lake: platform 1 on the town side with the bus station beside it
+        # (Wädenswil, Bahnhof, edges A-F) and the Südostbahn's bay platform 9 on its other side at the south end, the
+        # island platform 2/3 (about 400 m long, north-north-west to south-south-east), the north underpass with stairs
+        # and a lift to platform 2/3, from the lake side (Seeplatz) to the town (Gerbestrasse), and the south underpass
+        # with stairs to both platforms. Left out: Wädenswil (See), the boat landing 100 m away.
+        'uics': ['8503206', '8503798'],
+        # OSM has no outline for the island platform 2/3: it comes from the cadastral survey (Amtliche Vermessung
+        # Kanton Zürich, Einzelobjekte, Art Bahnsteig: 1,881 m2), named by the SBB kerb lines along it (tracks 2 and
+        # 3; tools/station3d_av.py --platforms).
+        # Level 0 is the surface of the platforms and the town-side streets, about 408.0 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 407.7-408.1 on the track bed and
+        # 408.2-408.8 at the bus station and in the streets of the town; the lake side is lower (406.5-407.0).
+        #   -1  -4.3  the underpasses: 24 steps on the stairs from platform 2/3 to the north underpass, 26 on those to the
+        #             south underpass (4.1-4.4 m at 17 cm a step)
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The SBB kerb line of track 9 (the bay platform, 72 m) runs all along the west side of the south end of
+            # OSM's platform 1 (way 89688049, within 0.3 m of its outline): the outline is the platform of 1 and 9
+            ['tags', 'way', 89688049, {'ref': '1;9'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (408.0 m): the lake side, the west end of the north
+        # underpass on Gerbestrasse and the passage south from the south underpass, where it opens (404.2 m)
+        'spots': [[60, -40, -1.3, 'ground'], [70, 0, -1.5, 'ground'], [20, 40, -1.0, 'ground'], [7, 60, -0.4, 'ground'],
+                  [-89, 4, -1.6, 'ground'], [14, -76, -3.8, 'ground']],
+        # the bus station and the streets of the town, level with the platforms (terrain, above)
+        'ground': [[-30, -5, 0], [-60, 30, 0], [-50, -60, 0], [0, -90, 0], [-40, -10, 0]],
+        'entrances': [
+            ['Bus station (town side)', -25, 15, 0],
+            ['Gerbestrasse (north underpass)', -89, 4, 0],
+            ['Seeplatz (lake side, north underpass)', 18, 37, -0.24],
+            ['Lake side (south underpass)', 55, -37, -0.22],
+        ],
+        'area_names': [[8, 42, -1, 'North underpass'], [30, -50, -1, 'South underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
