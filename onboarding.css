@@ -43,6 +43,19 @@
   padding: calc(env(safe-area-inset-top) + 28px) max(16px, env(safe-area-inset-right)) 20px max(16px, env(safe-area-inset-left));
 }
 .ob-scroll::-webkit-scrollbar { display: none; }
+/* more below: the list fades into the buttons, until its end is in sight (nothing to scroll: no fade) */
+@property --ob-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes ob-fade { 0%, 90% { --ob-fade: 36px; } 100% { --ob-fade: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .ob-scroll {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--ob-fade)), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--ob-fade)), transparent);
+    animation: ob-fade linear both;
+    animation-timeline: scroll(self);
+  }
+}
+/* a phone's height (740 px and less): the heading higher up, more of the list in sight */
+@media (max-height: 760px) { .ob-scroll { padding-top: calc(env(safe-area-inset-top) + 16px); } .ob-lead { margin-bottom: 18px; } }
 .ob-inner { max-width: 600px; margin: 0 auto; }
 .ob-step { margin: 0 16px 6px; font-size: 13px; letter-spacing: .02em; text-transform: uppercase; color: var(--ob-dim); }
 .ob h1 { margin: 0 16px; font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: .01em; text-wrap: balance; outline: none; }
