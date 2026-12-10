@@ -237,3 +237,10 @@ on tracks 1-3 and 9, 6 clocks and 2 ticket machines, and `platform_edges.geojson
 along the west side of OSM's platform 1). `platform_outlines.geojson` by `tools/station3d_av.py waedenswil
 --platforms`: the island platform 2/3 (1,881 m²), which OpenStreetMap has no outline for. `av_objects.geojson` by
 `tools/station3d_av.py waedenswil`: the underground buildings, the underpasses and the platform canopies.
+
+## Thalwil (`thalwil/`)
+
+Made by `tools/station3d_sbb_layers.py thalwil` (2026-12-10), as for Zürich HB: 24 sector signs and 14 sector centres
+on tracks 3-6, 9 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
+0.06-0.15 m from them, median; there is no kerb of a track 2). `av_objects.geojson` by `tools/station3d_av.py
+thalwil`: the underground buildings, the underpass, the platform canopies and pillars.

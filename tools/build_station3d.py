@@ -2055,6 +2055,54 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'thalwil': {
+        'name': 'Thalwil',
+        'origin': (8.56477, 47.29598),
+        'bbox': (47.292, 8.5583, 47.3, 8.5713),
+        'extent': (-140, -130, 120, 120),
+        # The junction of the lake line and the Zimmerberg line on the hillside above the lake: the island platforms
+        # 3/4 and 5/6 (OSM draws them about 360 m long, north-west to south-east), the underpass in the middle with
+        # stairs to both platforms and up to the station building on the lake side, and the footbridges at the north
+        # and south ends, each with stairs and lifts to both platforms, level with the streets of the town centre up
+        # the hill. The buses of Thalwil, Bahnhof stop on the lake side. Left out: Thalwil Zentrum (8573167) up the
+        # hill, a stop of its own.
+        'uics': ['8503202', '8573168'],
+        # Level 0 is the surface of the platforms, about 435.2 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 435.2-435.3 on the track bed. The town rises to the
+        # west (440.3-446.5 within 100 m), the lake side falls away to the east (434.3 beside the station building,
+        # 428.8-430.3 60-90 m east).
+        #   -1  -4.3  the underpass: 25 steps on each of its four stairs from the platforms (4.3 m at 17 cm a step)
+        #    1  +6.7  the footbridges: 39 and 40 steps on their stairs from the platforms (6.6-6.8 m); terrain at the
+        #             west end of the south one reads 441.5 (+6.3)
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (6.7, 'Footbridges'),
+        },
+        'level_height': 4.0,
+        # ATLAS has an edge 2 7 m east of the kerb of track 3 (SBB's BehiG stop-edge points), where neither OSM has a
+        # platform or a stop position nor SBB's data a kerb (it has 3-6 only): left out, else a route to "platform 2"
+        # ends on a path beside the tracks.
+        'skip_edges': [['8503202', -5, -6, 'edge 2: no platform in OSM, no kerb of a track 2 in SBB\'s data']],
+        'osm_edits': [
+            # the underpass (way 379882546, tunnel=yes, layer=-1, no level) all on level -1: without it the builder made
+            # it a 45 m ramp up to the platforms
+            ['tags', 'way', 379882546, {'level': '-1'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (435.2 m): the town up the hill and the lake side
+        'spots': [[-80, -40, 8.1, 'ground'], [-100, -60, 11.3, 'ground'], [-36, -88, 8.4, 'ground'],
+                  [-120, 0, 8.5, 'ground'], [20, -120, 9.0, 'ground'], [-60, 30, 0.5, 'ground'],
+                  [60, 0, -4.9, 'ground'], [80, 40, -6.4, 'ground'], [100, -100, -1.3, 'ground'],
+                  [30, 20, -0.9, 'ground'], [0, 40, -0.6, 'ground'], [50, -57, -0.4, 'ground']],
+        'entrances': [
+            ['Station building (Bahnhofstrasse, lake side)', 20, 15, 0],
+            ['South footbridge (Gotthardstrasse)', -4, -78, 1],
+            ['North footbridge', -90, 36, 1],
+        ],
+        'area_names': [[-15, 12, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
