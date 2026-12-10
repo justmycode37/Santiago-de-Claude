@@ -48,7 +48,7 @@ fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 fake('live-engine.ts', { rideTrip: () => null });
 // the header's pieces as text: a line's badge is its name
-fake('sheet.ts', { MODE_NAME: {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
+fake('sheet.ts', { MODE_NAME: {}, sheetOverSearch: () => {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
