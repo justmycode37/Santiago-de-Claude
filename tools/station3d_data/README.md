@@ -709,3 +709,10 @@ and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of
 and 662714181: the kerbs lie 0.03 and 0.08 m from them, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py sennhof-kyburg`: the underground structures, the underpass and the
 canopies.
+
+## Wiesendangen (`wiesendangen/`)
+
+Made by `tools/station3d_sbb_layers.py wiesendangen` (2026-12-10): 12 sector signs, 10 sector centres on tracks 2 and 3
+(none moved), 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's multipolygon outline of
+island platform 2/3, relation 9200350: the kerbs lie 0.14 and 0.08 m from it, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py wiesendangen`: the underground structures, the underpass and the canopies.

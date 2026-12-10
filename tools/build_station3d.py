@@ -7236,6 +7236,123 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wiesendangen': {
+        'name': 'Wiesendangen',
+        'origin': (8.775590, 47.525065),
+        'bbox': (47.52156, 8.77059, 47.52857, 8.78059),
+        'extent': (-88, -140, 108, 150),
+        # Winterthur-Frauenfeld line station (S24/S30): one ~232 m island platform 2/3 (multipolygon rel 9200350, outer
+        # way 81043638 with inner ramp hole way 661793441 and stair hole way 661793442), crossed by one pedestrian and
+        # cycle underpass (way 81043665, 48.5 m, tunnel=yes, layer=-1) opening at grade onto the bus station
+        # (Wiesendangen, Bahnhof, 8576227, on Alte Frauenfelderstrasse) in the north-west and onto a footpath along the
+        # tracks to Stationsstrasse in the south-east. From the underpass a 33.2 m ramp (ways 638256327 + 757798150) and
+        # 10.0 m stairs (ways 81043648 + 757798151) climb into the island, and 9.2 m stairs (ways 757798149 + 757798148)
+        # climb north-west to the P+R car park (way 81043674). OSM maps no lift.
+        'uics': ['8506017', '8576227'],
+        # Level 0 is the surface of island platform 2/3 at its ramp and stairs, 470.5 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 470.4 m at the ramp top
+        # (15.7, 25.3) and 470.7 m at the stairhead (39.1, 64.9), rising gently north-east along the 232 m island from
+        # 469.8 m at (-60, -100) to 471.0 m at (70, 120) (drawn flat; BehiG P 55 on tracks 2 and 3).
+        #   -1  -4.3  the underpass (466.2 m, midpoint of its two open mouths 0.5 m apart; OSM counts no steps on
+        #             either staircase, and the platform canopy way 1307918005 lies clear of both mouths):
+        #             - NW open mouth (-1.8, 74.1): terrain reads 466.0 m (-4.5 m), continuing flat onto the east bus
+        #               platform (465.8 m), Alte Frauenfelderstrasse (465.7 m) and west bus platform (465.4-465.6 m),
+        #               then rising gently NE along Alte Frauenfelderstrasse to 467.4 m at (34.7, 146.9).
+        #             - SE open mouth (40.0, 49.6, AV Tunnel_Unterfuehrung_Galerie ends at x = 40.9): terrain reads
+        #               466.6 m at (41.7, 48.6) and 466.5 m at (45.0, 46.6) (-4.0 m), then falls gently NE along the SE
+        #               footpath to 464.6 m at (67.8, 78.2) and 464.2 m at Stationsstrasse (100.1, 143.3).
+        #             - Island ramp (ways 638256327 + 757798150, 10.3 + 22.9 = 33.2 m): 4.3 m rise = 13.0 % (step-free;
+        #               phone-check).
+        #             - NW parking stairs (ways 757798149 + 757798148, 1.7 + 7.5 = 9.2 m) climb to the P+R lot at
+        #               469.9 m (-0.6 m, snapped to level 0; aisle way 81043674 falls gently to 467.4 m on Alte
+        #               Frauenfelderstrasse).
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # underpass tunnel and short stub approaches flat at level -1 (466.2 m)
+            ['tags', 'way', 81043665, {'level': '-1'}],
+            ['tags', 'way', 757798152, {'level': '-1'}],
+            ['tags', 'way', 34869560, {'level': '-1'}],
+            # combine split island ramp (10.3 m tunnel way 638256327 + 22.9 m open way 757798150 = 33.2 m, 13.0 %);
+            # omit intermediate node 7077115807 which is shared with inner platform hole way 661793441 (would force level 0)
+            ['drop', 638256327],
+            ['drop', 757798150],
+            ['way', [944674925, 6015594340],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'surface': 'asphalt'}],
+            # combine split island stairs (1.7 m tunnel way 81043648 + 8.3 m open way 757798151 = 10.0 m);
+            # omit intermediate node 7077115809 shared with inner platform hole way 661793442 (would force level 0)
+            ['drop', 81043648],
+            ['drop', 757798151],
+            ['way', [7077115808, 944674984],
+             {'highway': 'steps', 'level': '-1;0', 'incline': 'up', 'ramp': 'no'}],
+            # combine split NW parking stairs (1.7 m tunnel way 757798149 + 7.5 m open way 757798148 = 9.2 m)
+            ['drop', 757798149],
+            ['drop', 757798148],
+            ['way', [7077115805, 944675068],
+             {'highway': 'steps', 'level': '-1;0', 'incline': 'up'}],
+            # make NW P+R parking aisle walkable from the stair path (21.8, 75.7) north to Alte Frauenfelderstrasse
+            # (34.7, 146.9), leaving out its south dead-end stub
+            ['drop', 81043674],
+            ['way', [944674865, 1223047778, 11523635241, 11523635240, 11523635238, 11523635237, 11523635239,
+                     11523635236, 11523635234, 1223048283, 11523635235, 11523635242, 11523635243, 11523635233,
+                     11523635244, 7077115801, 11523635246, 11523635245, 11523635247, 944674900, 11523635248,
+                     11523635250, 11523635251, 7077115800, 11523635249, 11523635252, 11523635253, 944675037],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            # name unnamed Alte Frauenfelderstrasse bus-area footpaths at level -1 so bus routes say "along Alte
+            # Frauenfelderstrasse" rather than falling back to level -1 ("through the underpass")
+            ['tags', 'way', 81043658, {'name': 'Alte Frauenfelderstrasse'}],
+            ['tags', 'way', 687132262, {'name': 'Alte Frauenfelderstrasse'}],
+            ['tags', 'way', 173343851, {'name': 'Alte Frauenfelderstrasse'}],
+            ['tags', 'way', 173343859, {'name': 'Alte Frauenfelderstrasse'}],
+            # drop surrounding agricultural/field tracks and spurs onto them
+            ['drop', 34869562],
+            ['drop', 81043651],
+            ['drop', 173343862],
+            ['drop', 81043672],
+            ['drop', 106245496],
+            ['drop', 133954069],
+            ['drop', 137122150],
+            ['drop', 1240309541],
+            ['drop', 1240309542],
+        ],
+        # swisstopo terrain (as above), relative to 470.5 m: bus station on Alte Frauenfelderstrasse, NW P+R, SE path
+        'spots': [
+            [-1.8, 74.1, -4.5, 'ground'],
+            [-8.0, 77.7, -4.7, 'ground'],
+            [-1.7, 86.8, -4.7, 'ground'],
+            [-15.9, 66.2, -4.9, 'ground'],
+            [-14.9, 85.0, -4.9, 'ground'],
+            [-27.7, 66.6, -5.1, 'ground'],
+            [-22.9, 64.8, -5.0, 'ground'],
+            [-11.7, 81.6, -4.8, 'ground'],
+            [-7.3, 88.2, -4.7, 'ground'],
+            [4.9, 100.0, -4.5, 'ground'],
+            [15.0, 125.9, -4.1, 'ground'],
+            [34.7, 146.9, -3.1, 'ground'],
+            [11.5, 80.2, -0.6, 'ground'],
+            [21.8, 75.7, -0.6, 'ground'],
+            [32.0, 92.9, -0.5, 'ground'],
+            [28.7, 113.6, -1.0, 'ground'],
+            [38.4, 133.6, -2.3, 'ground'],
+            [40.0, 49.6, -4.0, 'ground'],
+            [45.0, 46.6, -4.0, 'ground'],
+            [57.6, 62.9, -5.4, 'ground'],
+            [67.8, 78.2, -5.9, 'ground'],
+            [89.6, 125.1, -5.3, 'ground'],
+            [100.1, 143.3, -6.3, 'ground'],
+        ],
+        'entrances': [
+            ['Bus station / Alte Frauenfelderstrasse', -8.0, 77.7, -1],
+            ['South-east underpass', 45.0, 46.6, -1],
+            ['Stationsstrasse (south-east path)', 100.1, 143.3, -1.45],
+            ['P+R car park (north-west)', 21.8, 75.7, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
