@@ -1911,6 +1911,71 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'selnau': {
+        'name': 'Zürich Selnau',
+        'origin': (8.53173, 47.37224),
+        'bbox': (47.3698, 8.5297, 47.3741, 8.5335),
+        'extent': (-140, -190, 120, 175),
+        # The SZU's station under the bed of the Sihl: the island platform 1/2 (OSM draws it 160 m long, south-south-west
+        # to north-north-east) about 15 m below the streets, at its south end an escalator up to a short passage and
+        # the two stairs from it to Selnaustrasse, at its north end an escalator, stairs and a lift straight up to
+        # the deck of the Sihl bridge at Sihlbrücke; and the trams on Selnaustrasse (Selnau, Bahnhof) and on
+        # Kasernenstrasse north of the river.
+        'uics': ['8503090', '8591064'],
+        # Level 0 is the streets, 413.0 m above sea level: the height ATLAS gives Selnau, Bahnhof (413.0), and
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 413.1-413.4 at the
+        # south stairs and the tram stops on Selnaustrasse. The north end on the bridge deck is lower: the banks
+        # beside it read 410.9-412.1 (the deck is not in the terrain), drawn at street level.
+        #   -2 -14.7  the platform: ATLAS gives the station 398.3 m (sure to a few decimetres). Its escalators agree:
+        #             the south one, 16 m in plan, rises 9.5 m to the passage at 30°, the north one, 24 m in plan,
+        #             14 m to the bridge at 30°
+        #   -1  -5.4  the south passage: 31 and 33 steps on its stairs from Selnaustrasse (5.3-5.6 m at 17 cm a step)
+        'levels': {
+            -2: (-14.7, 'Platform'),
+            -1: (-5.4, 'Passage'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The platform (way 110466510) has level -2; nothing else of the station has a level. The south passage
+            # (ways 110466508, 124668403, layer -1) between the stairs from Selnaustrasse (ways 110466504, 124668398:
+            # 33 and 31 steps) and the escalator down to the platform (way 110466502, layer -1)
+            ['tags', 'way', 110466508, {'level': '-1'}],
+            ['tags', 'way', 124668403, {'level': '-1'}],
+            ['tags', 'way', 110466504, {'level': '0;-1'}],
+            ['tags', 'way', 124668398, {'level': '0;-1'}],
+            ['tags', 'way', 110466502, {'level': '-2;-1'}],
+            # the north escalator (way 110466507) from the platform up to the lift's landing on the bridge deck (way
+            # 1287656602, which the lift E3353, level 0;-2, opens onto), and the path from there to the street
+            # (ways 1287656603, 110466511, 110466505)
+            ['tags', 'way', 110466507, {'level': '-2;0'}],
+            ['tags', 'way', 1287656602, {'level': '0'}],
+            ['tags', 'way', 1287656603, {'level': '0'}],
+            ['tags', 'way', 110466511, {'level': '0'}],
+            ['tags', 'way', 110466505, {'level': '0'}],
+            # The north stairs: from the bridge deck a short flight (way 1287656604, 6 m in plan) down to a landing
+            # (the ring of ways round it, 1287656601, 1287656598, 1287656595, 1287656596) and a long one (way
+            # 1287656597, 17 m) down to the platform; no step counts, no levels. The landing is put where the two
+            # flights are equally steep (14.7 m over 23 m in plan): 3.8 m under the deck, level -0.7 (unsure by a metre
+            # or two; without it the builder put it on the south passage's level, 5.4 m down, the short flight at 90 %)
+            ['tags', 'way', 1287656601, {'level': '-0.7'}],
+            ['tags', 'way', 1287656598, {'level': '-0.7'}],
+            ['tags', 'way', 1287656595, {'level': '-0.7'}],
+            ['tags', 'way', 1287656596, {'level': '-0.7'}],
+            ['tags', 'way', 1287656604, {'level': '0;-0.7'}],
+            ['tags', 'way', 1287656597, {'level': '-2;-0.7'}],
+        ],
+        # ATLAS's edge of the tram stop at level -2, 14 m from the nearest track, over the SZU platform (no tram stop,
+        # platform or tram track near it; the tram edges lie on Selnaustrasse and Kasernenstrasse)
+        'skip_edges': [['8591064', 9, -36, 'a tram edge at level -2 over the SZU platform, 14 m from any tram track']],
+        'entrances': [
+            ['Selnaustrasse (south stairs)', -27, -112, 0],
+            ['Sihl bridge (north end, lift)', 39, 96, 0],
+        ],
+        'area_names': [[-25, -88, -1, 'Passage']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

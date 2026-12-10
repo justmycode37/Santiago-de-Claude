@@ -213,3 +213,7 @@ Made by `tools/station3d_sbb_layers.py wollishofen` (2026-12-10), as for Zürich
 centres on tracks 3 and 4, 5 clocks and 3 ticket machines. `av_objects.geojson` by `tools/station3d_av.py wollishofen`
 (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform
 canopies.
+
+## Zürich Selnau (`selnau/`)
+
+Made by `tools/station3d_sbb_layers.py selnau` (2026-12-10): data.sbb.ch has no sector signs, clocks or ticket machines for the SZU's station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py selnau` (Amtliche Vermessung Kanton Zürich): the underground buildings and tunnels round the station, the canopies and pillars.
