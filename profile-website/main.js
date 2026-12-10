@@ -6,7 +6,7 @@
 // light in front of everything (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=7';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=8';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -121,7 +121,7 @@ function bakeFlame(seed) {
 const FLAMES = [bakeFlame(7), bakeFlame(91), bakeFlame(353)];
 
 // The bulb is the real Edison photo: a dim copy for the cold glass, the lit copy faded in by power.
-bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=7" alt=""><img class="on" src="./assets/bulb.jpg?v=7" alt="">';
+bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=8" alt=""><img class="on" src="./assets/bulb.jpg?v=8" alt="">';
 
 // ---- Rocket (WebGL) -----------------------------------------------------------------------------------
 // If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
@@ -175,7 +175,7 @@ const LAYOUT_TALL = [
   [0.55, 0.61, 1.02, -2, 1],
 ];
 // "scalable" grows letter by letter as it is lit: from 0.8 em each to 0.86 (s) ... 1.24 em (e).
-const GROW_FROM = 0.8, GROW_TO = [0.86, 1.24];
+const GROW_FROM = 0.8, GROW_TO = [0.6, 1.6];
 const SCALABLE = 4;
 
 let W = 0, H = 0, DPR = 1, L = null;
@@ -388,12 +388,14 @@ function waypoints(r, t) {
     gapNext();
   });
 
-  // Into the rocket from below its fins, then two turns up to the nose.
-  add(rocketPt(r, -0.95, -1.55), { phi: -0.12 * TAU, sig: 0.45 });
+  // Into the rocket below its fins, then two turns up to the nose.
+  // Arrive at the rocket's silhouette edge, already wound to the side, so the coil starts tangent to the
+  // approach instead of turning a corner into it.
+  add(rocketPt(r, 0, -1.7), { A: 0.84 * L.U, phi: -0.25 * TAU, base: 0, wrap: 1, sig: 0.4 });
   const helixStart = wp.length;
   for (const [ly, a, turns] of HELIX) {
     const q = rocketPt(r, 0, ly);
-    add(q, { A: a * L.U, phi: turns * TAU, base: 0, wrap: 1, sig: ly > 1.1 ? 0.34 : 0.16 });
+    add(q, { A: a * L.U, phi: turns * TAU, base: 0, wrap: 1, sig: ly > 1.1 ? 0.34 : 0.2, pin: smooth(-1.25, -0.5, ly) });
   }
   const tip = wp.length - 1;
   add(rocketPt(r, 0, 1.85), { sig: 0.4 });
@@ -457,9 +459,10 @@ function sampleThread(wp, t, smoothTo) {
   }
   SX.set(TX.subarray(0, N));
   SY.set(TY.subarray(0, N));
-  // The free run, bulb to rocket: a wide kernel (twice, for a rounder one), pinned at the bulb and the rocket.
+  // Bulb to the rocket's nose: a wide kernel (twice, for a rounder one), pinned at the bulb and along the
+  // rocket's axis (the coil itself is wound on afterwards).
   const sigFree = 90 * L.k, pinLen = sigFree * 1.2;
-  const freeKeep = (i, a, len) => Math.max(PIN[i], 1 - smooth(0, pinLen, a) * smooth(0, pinLen, len - a));
+  const freeKeep = (i, a) => Math.max(PIN[i], 1 - smooth(0, pinLen, a));
   smoothPath(SX, SY, marks[smoothTo], () => sigFree, freeKeep);
   smoothPath(SX, SY, marks[smoothTo], () => sigFree, freeKeep);
 
@@ -474,22 +477,22 @@ function sampleThread(wp, t, smoothTo) {
   }
   // Then the whole thread once more, with a kernel sized per stretch (tight on the coils, so they keep
   // their shape), so the join into the helix, the coils and the exit past the nose are one smooth piece.
-  const sigAt = (i) => SIG[i] * L.U;
+  const sigAt = (i) => Math.max(SIG[i] * L.U, 18 * L.k);
   smoothPath(X, Y, N - 1, sigAt, (i, a) => 1 - smooth(0, 30, a));
   smoothPath(X, Y, N - 1, sigAt, (i, a) => 1 - smooth(0, 30, a));
   arcLength(X, Y);
   return marks;
 }
 
-/**
- * Gaussian-smooths the free run of the thread (bulb to the rocket's helix) by arc length, so no bend is
- * ever tighter than a gentle curve. Both ends are pinned: the bulb contact and the helix entry.
- */
 function arcLength(xs, ys) {
   S[0] = 0;
   for (let i = 1; i < N; i++) S[i] = S[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
 }
 
+/**
+ * Gaussian-smooths a polyline by arc length, so no bend is ever tighter than a gentle curve.
+ * `sigmaAt(i)` is the kernel width in px at sample i; `keepAt(i, arc, len)` (0..1) pins a sample in place.
+ */
 function smoothPath(xs, ys, end, sigmaAt, keepAt) {
   end = Math.min(end, N - 1);
   const arc = AR;
@@ -646,7 +649,7 @@ function render(t, dt) {
   // Thread
   const r = rocketState(t);
   const { wp, helixStart, tip, anchors } = waypoints(r, t);
-  const marks = sampleThread(wp, t, helixStart);
+  const marks = sampleThread(wp, t, tip);
   const sHelix = S[marks[helixStart]], sTip = S[marks[tip]], sEnd = S[N - 1];
   let sHead = -1;
   if (t >= T.streamStart) sHead = inOutSine(prog(T.streamStart, T.streamEnd, t)) * sHelix;
