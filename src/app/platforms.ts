@@ -20,7 +20,7 @@ import { popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
-import { PlatformIndex } from '../platform-index.ts';
+import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
 
 /** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
 interface PlatformDotProps { id: string; i: number; ref: string }
@@ -305,37 +305,66 @@ export async function openPlatform(f: PlatformTap) {
 //      dots a screen reader cannot reach), and without zooming in until the dots show. ----
 /** How far the nearest stop may be. */
 const NEAREST_M = 1000;
-/** The stop with the edge nearest to `ll`, by its UIC number; null when none is within NEAREST_M (or the platform
- *  data has not come). */
-export function nearestStop(ll: LngLat): string | null {
-  if (!dots) return null;
+/** The stops nearest to `ll` (each by the nearest of its edges), nearest first, by their UIC numbers: at most n, all
+ *  within NEAREST_M; none while the platform data has not come. */
+export function nearestStops(ll: LngLat, n: number): string[] {
+  if (!dots) return [];
   const pack = dots, { stopOf, cells } = dotIndexOf(pack);
   const x = ll[0] * 1e5, y = ll[1] * 1e5, kx = Math.cos(ll[1] * Math.PI / 180);
   const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL);
-  let best = -1, bestD = Infinity;
+  const near = new Map<number, number>(); // stop → its nearest edge's distance², in (1e-5°)²
   // (a cell is 2000 units, ~1.5 km across: the cells round the one it is in reach further than NEAREST_M)
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
     for (const e of cells.get((gx + dx) * 100000 + gy + dy) || []) {
-      const ex = (pack.x[e] - x) * kx, ey = pack.y[e] - y, d = ex * ex + ey * ey;
-      if (d < bestD) { bestD = d; best = e; }
+      const ex = (pack.x[e] - x) * kx, ey = pack.y[e] - y, d = ex * ex + ey * ey, s = stopOf[e];
+      if (d < (near.get(s) ?? Infinity)) near.set(s, d);
     }
   }
-  return best >= 0 && Math.sqrt(bestD) * 1.113 <= NEAREST_M ? String(pack.uic[stopOf[best]]) : null; // (1e-5° ≈ 1.113 m)
+  const reach = (NEAREST_M / 1.113) ** 2; // (1e-5° ≈ 1.113 m)
+  return [...near].filter(([, d]) => d <= reach).sort((a, b) => a[1] - b[1]).slice(0, n).map(([s]) => String(pack.uic[s]));
 }
-/** The board of the stop nearest to `ll`, on the map there; false when there is none near. */
+/** How many other stops near you the board offers, to switch to. */
+const OTHERS = 3;
+/** The board of the stop nearest to `ll`, on the map there, with the other stops near it to switch to; false when there
+ *  is none near. */
 export async function openNearestBoard(ll: LngLat): Promise<boolean> {
   startPlatforms();
   await platformsReady;
-  const id = nearestStop(ll), st = id ? PLATFORMS.get(id) : null;
-  if (!id || !st) return false;
+  const ids = nearestStops(ll, 1 + OTHERS);
+  if (!ids.length) return false;
+  await openStopBoard(ids[0], ids);
+  return true;
+}
+async function openStopBoard(id: string, near: string[]) {
+  const st = PLATFORMS.get(id);
+  if (!st) return;
   const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
   map.flyTo({ center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0 });
   await openPlatform({ properties: { id, i: null } });
+  const card = platformPopup.getElement();
+  // the other stops near you: "Also near: Bern (Train) · Bern, Bahnhof (Tram)", each opens its board in this one's place
+  const others = near.filter((o) => o !== id).map((o) => [o, PLATFORMS.get(o)] as const).filter((o): o is readonly [string, NonNullable<ReturnType<typeof PLATFORMS.get>>] => !!o[1]);
+  const head = card?.querySelector('.pf-head');
+  if (head && others.length) {
+    const row = mk('div', 'pf-near');
+    row.append(mk('span', 'pf-near-label', 'Also near:'));
+    for (const [o, ost] of others) {
+      const b = mk('button', 'pf-near-btn');
+      b.type = 'button';
+      const name = mk('span', null, ost.name);
+      name.translate = false; // (a place's name, as written: not sent to the page's translation)
+      b.append(name, mk('small', null, MODE_WORD[ost.mode]));
+      b.addEventListener('click', (e) => { e.stopPropagation(); void openStopBoard(o, near); });
+      row.append(b);
+    }
+    head.after(row);
+  }
   // (the card has the focus, for a screen reader: the stop's name first)
-  const name = platformPopup.getElement()?.querySelector<HTMLElement>('.pf-name b');
+  const name = card?.querySelector<HTMLElement>('.pf-name b');
   if (name) { name.tabIndex = -1; name.focus({ preventScroll: true }); }
-  return true;
 }
+/** What runs from a stop, for the stops to switch to. */
+const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
 
 // Why a call to the Kante engine failed: off (the page has none), down (it cannot be reached), or null for anything else
 export const engineFailure = (e: unknown): 'off' | 'down' | null => {

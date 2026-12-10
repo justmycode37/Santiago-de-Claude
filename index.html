@@ -1290,6 +1290,11 @@
       font-size: 14px;
     }
     .pf-head { display: flex; align-items: center; gap: 10px; }
+    .pf-near { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; font-size: 13px; color: var(--bar-secondary); }
+    .pf-near-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; max-width: 100%; padding: 0 12px; border: 0; border-radius: 22px; background: color-mix(in srgb, var(--bar-text) 9%, transparent); color: var(--bar-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .pf-near-btn span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pf-near-btn small { flex: none; font-weight: 400; color: var(--bar-secondary); }
+    .pf-near-btn:active { opacity: .7; }
     .pf-dot { flex: none; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 15px; display: grid; place-items: center; background: #fff; color: #3a3a3c; box-shadow: 0 0 0 1px rgba(0,0,0,.18); font-size: 15px; font-weight: 700; }
     .pf-name { min-width: 0; }
     .pf-name b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

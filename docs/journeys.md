@@ -432,7 +432,9 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
 
 **Departures** is the first chip under "Nearby" in the empty search: it opens the board of the stop with the edge
 nearest to you (to the map's centre without a position), within 1 km, as a tap on that stop's dot does, all its
-departures, with the focus on the stop's name (`openNearestBoard()` in `src/app/platforms.ts`). It is the way to a
+departures, with the focus on the stop's name (`openNearestBoard()` in `src/app/platforms.ts`). Under its name, "Also
+near:" offers up to 3 other stops within that kilometre ("Bern · Train", "Bern, Bahnhof · Tram"), nearest first: the
+stop nearest to you at a station is often its bus stop, not its trains. It is the way to a
 board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in.
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
