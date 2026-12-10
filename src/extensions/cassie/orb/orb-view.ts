@@ -1,4 +1,4 @@
-// Cassie's orb on a page: a canvas that draws OrbField (orb-field.ts) every frame, in the theme's greys, and the few
+// Santi's orb on a page: a canvas that draws OrbField (orb-field.ts) every frame, in the theme's greys, and the few
 // texts of a figure over it. A plain-DOM port of her Angular component (orb.ts in github.com/niknal357/Hack-Apertus-Cassie,
 // Apache-2.0), without the move between two places: in Santiago the orb stays in the middle of its box.
 import type { FigureLabel, OrbFigure } from './figures/figure.ts';

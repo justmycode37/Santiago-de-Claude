@@ -1,5 +1,5 @@
-/* The Cassie add-on (src/extensions/cassie/): its button on the map and its page. Greys and black only, in both themes:
-   Cassie's orb and controls are neutral, so the map's line colours stay the only colours on screen. Linked while the
+/* The Santi add-on (src/extensions/cassie/): its button on the map and its page. Greys and black only, in both themes:
+   Santi's orb and controls are neutral, so the map's line colours stay the only colours on screen. Linked while the
    add-on is on. */
 :root {
   --cassie-bg: #f5f5f7;
@@ -76,7 +76,7 @@
 .cassie-orb-label.is-faint { color: var(--cassie-soft); }
 @keyframes cassie-text-in { from { opacity: 0; } }
 
-/* What was said: the caller's words small and grey, Cassie's sentence large */
+/* What was said: the caller's words small and grey, Santi's sentence large */
 .cassie-captions { flex: none; min-height: 4.6em; text-align: center; padding: 0 4px; }
 .cassie-you { margin: 0 0 6px; font-size: 15px; color: var(--cassie-soft); }
 .cassie-you:not(:empty)::before { content: "“"; }

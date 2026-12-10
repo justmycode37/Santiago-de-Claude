@@ -1,4 +1,4 @@
-// What the Cassie add-on and its server (cassie/ at the repository's root) say to each other, and the parts of the
+// What the Santi add-on and its server (cassie/ at the repository's root) say to each other, and the parts of the
 // voice session that need no page: where the server is, waiting between tries, WAV, speech detection, and which
 // figure the orb turns into for a card. tools/test_cassie.mts tests them.
 import type { IconName, OrbFigureSpec } from './orb/figures/spec.ts';
@@ -30,7 +30,7 @@ export type ServerMessage =
   | { type: 'done'; turn: number }
   | { type: 'error'; turn: number | null; code?: string; message: string };
 
-/** The app's context for Cassie: where the caller is, the journey open in Santiago, Home and Work, the language. */
+/** The app's context for Santi: where the caller is, the journey open in Santiago, Home and Work, the language. */
 export interface CassieContext {
   position?: { lat: number; lon: number; acc?: number };
   journey?: { from?: { title: string; lat: number; lon: number } | null; to: { title: string; lat: number; lon: number } };
@@ -72,7 +72,7 @@ const isLocal = (u: string) => /^(https?|wss?):\/\/(localhost|127\.\d+\.\d+\.\d+
 const originOf = (u: string) => { try { const x = new URL(u); return `${x.protocol}//${x.host}`; } catch { return null; } };
 
 /**
- * The server's WebSocket address, or null (switched off). config.js `cassieUrl` names it ('' switches Cassie off);
+ * The server's WebSocket address, or null (switched off). config.js `cassieUrl` names it ('' switches Santi off);
  * a link's ?cassie= may only point at one on this machine or switch it off: what is said goes there, so a link must
  * not pick someone else's server (as for ?kante=, src/engine.ts).
  */
@@ -97,7 +97,7 @@ export function cassieAddress(search: string, config: { cassieUrl?: unknown } | 
 
 export const RECONNECT_FIRST_MS = 1000;
 export const RECONNECT_MAX_MS = 15000;
-/** 1 s, 2 s, 4 s … at most 15 s, each spread by up to 30 % so that many pages do not come back at once (Cassie's). */
+/** 1 s, 2 s, 4 s … at most 15 s, each spread by up to 30 % so that many pages do not come back at once (Santi's). */
 export function reconnectDelayMs(attempt: number, random: () => number = Math.random): number {
   const base = Math.min(RECONNECT_MAX_MS, RECONNECT_FIRST_MS * 2 ** Math.max(0, Math.min(attempt, 10)));
   return Math.round(Math.min(RECONNECT_MAX_MS, base * (1 + 0.3 * (2 * random() - 1))));
@@ -151,7 +151,7 @@ export const rms = (x: Float32Array) => {
 
 /**
  * Where speech starts and ends, from the loudness of short frames: louder than the room's noise (which it learns from
- * the quiet frames) for a while is speech; quiet for a while after it is its end. While Cassie speaks the bar is higher
+ * the quiet frames) for a while is speech; quiet for a while after it is its end. While Santi speaks the bar is higher
  * (`raise`), so her own voice through the speaker, which the browser's echo cancelling mostly removes, does not count.
  */
 export class SpeechDetector {

@@ -1,4 +1,4 @@
-// ---- The Cassie add-on: Cassie, the voice assistant of the team's Hack Apertus project, tuned for public transport.
+// ---- The Santi add-on: Santi, Santiago's voice assistant: Cassie from the team's Hack Apertus project, tuned for public transport.
 //      A round button on the map (and one in a journey's action bar) opens her page (panel.ts); the microphone, the
 //      server and her voice are session.ts; her server is cassie/ at the repository's root (docs/cassie.md). ----
 import type { ExtensionContext } from '../api.ts';
@@ -22,7 +22,7 @@ let panel: CassiePanel | null = null;
 let layer: Layer | null = null;
 let lastFix: Fix | null = null;
 
-/** What Cassie is told of the app: where you are, the journey open, Home and Work, the language. */
+/** What Santi is told of the app: where you are, the journey open, Home and Work, the language. */
 function context(): CassieContext {
   const ctx: CassieContext = { lang: document.documentElement.lang || navigator.language };
   const ll = lastFix && Date.now() - lastFix.t < 5 * 60_000 ? lastFix.ll : userLngLat;
@@ -50,7 +50,7 @@ function closePanel(): void {
 
 function openPanel(): void {
   const url = cassieAddress(location.search, window.APP_CONFIG);
-  if (!url) { showToast('Cassie is switched off on this page.'); return; }
+  if (!url) { showToast('Santi is switched off on this page.'); return; }
   if (!panel) {
     panel = new CassiePanel(url, {
       context,
@@ -83,12 +83,12 @@ export function activate(ctx: ExtensionContext): void {
   ctx.onDispose(() => { closePanel(); layer = null; });
   ctx.contribute('position', (fix) => { lastFix = fix; });
   ctx.contribute('map.buttons', () => {
-    const b = kBtn('fab cassie-fab', 'Ask Cassie, the voice assistant', openPanel);
+    const b = kBtn('fab cassie-fab', 'Ask Santi, the voice assistant', openPanel);
     b.innerHTML = WAVE;
     return b;
   });
   ctx.contribute('journey.actions', () => {
-    const b = kBtn('round-btn cassie-trip', 'Ask Cassie about this trip', openPanel);
+    const b = kBtn('round-btn cassie-trip', 'Ask Santi about this trip', openPanel);
     b.innerHTML = WAVE;
     return b;
   });

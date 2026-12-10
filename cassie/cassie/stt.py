@@ -1,7 +1,7 @@
-"""Speech to text for Cassie: Swiss German (and French, Italian, English) speech in, Standard German (or the language
+"""Speech to text for Santi: Swiss German (and French, Italian, English) speech in, Standard German (or the language
 spoken) text out, on this computer with open weights.
 
-The Whisper model and the decoding are Cassie's (stt_local.py): Flix-AI/flix-swissgerman-full by default, mlx-whisper
+The Whisper model and the decoding are Santi's (stt_local.py): Flix-AI/flix-swissgerman-full by default, mlx-whisper
 on Apple Silicon, faster-whisper elsewhere. This file adds what the server needs around it: reading the browser's WAV,
 the language pick, long audio in pieces, and words that help Whisper with Swiss transport names.
 

@@ -1,4 +1,4 @@
-"""What Cassie knows about travelling in Switzerland and about the Santiago app, as short cards.
+"""What Santi knows about travelling in Switzerland and about the Santiago app, as short cards.
 
 Each card is a few sentences in German, French, Italian and English, with where it comes from. A question is matched to
 cards by words; with Apertus configured the matched cards are its only source (the model rephrases them for the
@@ -163,18 +163,18 @@ CARDS: tuple[Card, ...] = (
     Card("santiago", ("santiago", "app", "kannst du", "can you", "peux-tu", "puoi", "was kann", "what can",
                       "funktion", "feature", "hilfe", "help", "aide", "aiuto", "3d", "ar", "kamera", "camera",
                       "draussen", "outside", "dehors", "fuori", "kälte", "cold", "regen", "rain"),
-         {"de": "Ich bin Cassie, die Stimme von Santiago. Frag mich nach einer Verbindung, etwa: Wie komme ich nach "
+         {"de": "Ich bin Santi, die Stimme von Santiago. Frag mich nach einer Verbindung, etwa: Wie komme ich nach "
                 "Bern? Oder nach den nächsten Abfahrten. Santiago selbst plant Reisen mit live Verspätungen, zeigt "
                 "Bahnhöfe in 3D, führt dich mit der AR-Kamera und findet mit Weniger draussen den Weg mit am wenigsten "
                 "Warten im Freien.",
-          "fr": "Je suis Cassie, la voix de Santiago. Demande-moi une liaison, par exemple : comment aller à Berne ? "
+          "fr": "Je suis Santi, la voix de Santiago. Demande-moi une liaison, par exemple : comment aller à Berne ? "
                 "Ou les prochains départs. Santiago planifie tes voyages avec les retards en direct, montre les gares "
                 "en 3D, te guide avec la caméra AR et trouve avec Moins dehors le trajet avec le moins d'attente "
                 "dehors.",
-          "it": "Sono Cassie, la voce di Santiago. Chiedimi un collegamento, per esempio: come arrivo a Berna? O le "
+          "it": "Sono Santi, la voce di Santiago. Chiedimi un collegamento, per esempio: come arrivo a Berna? O le "
                 "prossime partenze. Santiago pianifica i viaggi con i ritardi in tempo reale, mostra le stazioni in "
                 "3D, ti guida con la fotocamera AR e con Meno fuori trova il percorso con meno attesa all'aperto.",
-          "en": "I'm Cassie, Santiago's voice. Ask me for a connection, like: how do I get to Bern? Or for the next "
+          "en": "I'm Santi, Santiago's voice. Ask me for a connection, like: how do I get to Bern? Or for the next "
                 "departures. Santiago itself plans trips with live delays, shows stations in 3D, guides you with the "
                 "AR camera and, with Less outside, finds the trip with the least waiting outdoors."},
          "Santiago", ""),

@@ -1,8 +1,8 @@
-"""Cassie's voice: the css-tts service of the Cassie project (a Qwen3-TTS voice clone that speaks Swiss German from
+"""Santi's voice: the css-tts service of the Santi project (a Qwen3-TTS voice clone that speaks Swiss German from
 Standard German text, and French, Italian and English), on an NVIDIA machine at TTS_URL.
 
 Without TTS_URL, or while it does not answer, sentences go out without sound and the Santiago add-on speaks them with
-the browser's own voice instead, so Cassie is never silent.
+the browser's own voice instead, so Santi is never silent.
 
     TTS_URL          e.g. http://127.0.0.1:8020 (unset: the browser speaks)
     TTS_DIALECT=0    German in Standard German instead of Swiss German

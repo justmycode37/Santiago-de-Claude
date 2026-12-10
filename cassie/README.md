@@ -1,6 +1,6 @@
-# Cassie's server
+# Santi's server
 
-The backend of Santiago's Cassie add-on: a voice assistant for Swiss public transport, ported from the team's Hack
+The backend of Santiago's Santi add-on: a voice assistant for Swiss public transport, ported from the team's Hack
 Apertus project [Cassie](https://github.com/niknal357/Hack-Apertus-Cassie). What she does and how: [docs/cassie.md](../docs/cassie.md).
 
 ```bash
@@ -18,6 +18,6 @@ uv run --group dev pytest     # the tests, offline
 | `cassie/answers.py` | the sentences and cards, built by code |
 | `cassie/knowledge.py` | travel notes: tickets, travelcards, bikes, dogs, accessibility … |
 | `cassie/safety.py` | emergency words and numbers |
-| `cassie/stt.py`, `cassie/stt_local.py` | Swiss German speech recognition (Cassie's) |
-| `cassie/tts.py` | Cassie's voice service, if there is one |
+| `cassie/stt.py`, `cassie/stt_local.py` | Swiss German speech recognition (Santi's) |
+| `cassie/tts.py` | Santi's voice service, if there is one |
 | `cassie/llm.py` | the Apertus client |

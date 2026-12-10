@@ -1,4 +1,4 @@
-"""The sentences Cassie says and the cards she shows, built by code from what the timetable answered.
+"""The sentences Santi says and the cards she shows, built by code from what the timetable answered.
 
 The model never writes a time, a platform, a line or a number of changes: they are put into these sentences here, in
 the caller's language (German, French, Italian, English). Sentences are short: they are spoken, one after the other.
@@ -179,10 +179,10 @@ def departures_card(place: Place | None, deps: list[Departure], lang: str) -> di
 # ------------------------------------------------------------------ fixed replies
 
 FIXED = {
-    "greeting": {"de": "Hoi! Ich bin Cassie. Wohin möchtest du fahren?",
-                 "fr": "Salut ! Je suis Cassie. Où veux-tu aller ?",
-                 "it": "Ciao! Sono Cassie. Dove vuoi andare?",
-                 "en": "Hi! I'm Cassie. Where would you like to go?"},
+    "greeting": {"de": "Hoi! Ich bin Santi. Wohin möchtest du fahren?",
+                 "fr": "Salut ! Je suis Santi. Où veux-tu aller ?",
+                 "it": "Ciao! Sono Santi. Dove vuoi andare?",
+                 "en": "Hi! I'm Santi. Where would you like to go?"},
     "thanks": {"de": "Gern geschehen. Gute Reise!", "fr": "Avec plaisir. Bon voyage !",
                "it": "Prego. Buon viaggio!", "en": "You're welcome. Have a good trip!"},
     "off_topic": {"de": "Da kann ich leider nicht helfen. Ich kenne mich mit Zug, Bus und Tram aus: frag mich zum "

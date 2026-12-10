@@ -1,6 +1,6 @@
-"""Swiss public transport data for Cassie's answers: stations, connections and departures.
+"""Swiss public transport data for Santi's answers: stations, connections and departures.
 
-Everything Cassie says about a time, a platform, a line or a number of changes comes from here, never from the
+Everything Santi says about a time, a platform, a line or a number of changes comes from here, never from the
 language model: the model only reads the question (reader.py), code looks the answer up and the sentences are built
 from what it found (answers.py).
 

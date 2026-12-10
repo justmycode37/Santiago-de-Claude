@@ -1,6 +1,6 @@
-"""Cassie's server: one WebSocket (/ws) the Santiago add-on talks to, and /api/health.
+"""Santi's server: one WebSocket (/ws) the Santiago add-on talks to, and /api/health.
 
-The protocol is a small part of Cassie's own (her `<css-voicebot>` element's protocol v2), with Santiago's context added:
+The protocol is a small part of Santi's own (her `<css-voicebot>` element's protocol v2), with Santiago's context added:
 
   app -> server   hello | context {context} | text {turn, text, lang?} | audio {turn, mime: audio/wav, data: base64}
                   | interrupt {turn} | reset
@@ -8,7 +8,7 @@ The protocol is a small part of Cassie's own (her `<css-voicebot>` element's pro
                   | say {turn, seq, text, lang, mime, audio: base64 | null} | ui {turn, cards} | cancel {turn}
                   | done {turn} | error {turn, code, message}
 
-A new question while one is being answered drops the old one (talking over Cassie). Nothing said is logged.
+A new question while one is being answered drops the old one (talking over Santi). Nothing said is logged.
 
     CASSIE_ORIGINS   pages allowed to connect (comma separated); default the local dev server and the live app
     CASSIE_TOKEN     if set, the page must send ?token=<it>
@@ -203,7 +203,7 @@ def create_app(services: Services | None = None, load_stt: bool = True) -> FastA
             if close:
                 await close()
 
-    app = FastAPI(title="Cassie for Santiago", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Santi for Santiago", lifespan=lifespan, docs_url=None, redoc_url=None)
     origins = allowed_origins()
 
     @app.get("/api/health")

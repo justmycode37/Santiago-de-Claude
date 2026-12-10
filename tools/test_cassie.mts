@@ -1,4 +1,4 @@
-// Tests for the Cassie add-on's parts that need no page (src/extensions/cassie/protocol.ts): where its server is, the
+// Tests for the Santi add-on's parts that need no page (src/extensions/cassie/protocol.ts): where its server is, the
 // messages it reads, WAV, speech detection and the orb's figure for a card. Offline; exit code 1 on any failure.
 //
 //   node tools/test_cassie.mts
@@ -51,7 +51,7 @@ console.log('speech detection');
   check(run(0.003, 1000).join() === 'end', 'and ends after a pause');
   run(0.1, 140);
   check(run(0.003, 1000).join() === 'short', 'a knock is too short to be a question');
-  check(run(0.03, 600, 3).join() === '', 'while Cassie speaks the bar is higher');
+  check(run(0.03, 600, 3).join() === '', 'while Santi speaks the bar is higher');
   d.reset();
   check(run(0.08, 8000).join() === 'start,short', 'a steady noise (a train) is not a question');
   check(d.threshold() > 0.08 && run(0.08, 3000).join() === '', 'and raises the bar');

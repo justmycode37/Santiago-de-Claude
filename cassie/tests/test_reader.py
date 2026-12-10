@@ -15,7 +15,7 @@ from cassie.reader import guess_lang, read, read_rules, read_time
     ("How do I get to Zurich airport from here?", "journey", None, "Zurich airport"),
     ("Was kostet ein Halbtax?", "question", None, None),
     ("Wie wird das Wetter?", "off_topic", None, None),
-    ("Hallo Cassie!", "greeting", None, None),
+    ("Hallo Santi!", "greeting", None, None),
     ("Merci vielmal", "thanks", None, None),
 ])
 def test_rules_read_journeys_and_questions(q, kind, origin, dest):

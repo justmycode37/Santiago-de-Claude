@@ -1,12 +1,12 @@
-# Cassie, the voice assistant (add-on)
+# Santi, the voice assistant (add-on)
 
-Cassie is the voice assistant the team built for the CSS challenge at Hack Apertus Basel
-([github.com/niknal357/Hack-Apertus-Cassie](https://github.com/niknal357/Hack-Apertus-Cassie)), brought to Santiago as
+Santi is Santiago's voice assistant. She is based on Cassie, the voice assistant the team built for the CSS challenge
+at Hack Apertus Basel ([github.com/niknal357/Hack-Apertus-Cassie](https://github.com/niknal357/Hack-Apertus-Cassie)), brought to Santiago as
 an add-on and tuned for public transport instead of health insurance. You say where you want to go, in Swiss German,
 German, French, Italian or English; she answers aloud with the times, platforms, lines and changes from the timetable,
 shows the connections, and opens the one you tap as Santiago's journey.
 
-Get it in Settings › Add-ons › **Cassie, voice assistant**. A black round button then sits at the bottom right of the
+Get it in Settings › Add-ons › **Santi, voice assistant**. A black round button then sits at the bottom right of the
 map (the `map.buttons` extension point) and one in a journey's action bar. Both open her page.
 
 ## What she does
@@ -26,7 +26,7 @@ questions can be typed.
 ## How it works
 
 ```
-Santiago (src/extensions/cassie/)                         Cassie's server (cassie/, Python)
+Santiago (src/extensions/cassie/)                         Santi's server (cassie/, Python)
   microphone → speech detection → WAV  ──── WebSocket ───▶  speech to text (Swiss German Whisper, on the server)
   context: where you are, the journey,                      emergency words? → fixed handover
            Home and Work, the language                      read the question (Apertus, else rules)
@@ -38,7 +38,7 @@ Santiago (src/extensions/cassie/)                         Cassie's server (cassi
 - **Nothing she says about a trip comes from the model.** Apertus only reads the question (one short call, JSON out);
   times, platforms, lines and changes are put into fixed sentences by code (`cassie/cassie/answers.py`). Travel notes
   may be rephrased by the model, but an answer with a number the notes do not have is replaced by the note itself.
-  This is Cassie's own design: one model call that reads, code for the rest.
+  This is Santi's own design: one model call that reads, code for the rest.
 - **Without a model** (no `LLM_BASE_URL`) questions are read by rules in the four languages, and travel notes are
   read out as they are. **Without speech recognition** (`STT=off`, or its packages not installed) questions are typed.
   **Without her voice service** the browser speaks her sentences (Swiss voices first).
@@ -59,12 +59,12 @@ uv run python -m cassie     # http://127.0.0.1:8787, which the add-on uses by de
 | --- | --- |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_NAME` (`LLM_FAST_NAME`) | an OpenAI-compatible endpoint with Apertus, to read questions and rephrase travel notes |
 | `STT=off`, `STT_BACKEND`, `LOCAL_STT_MODEL` | speech recognition: off, `mlx` / `faster-whisper`, the model (default `Flix-AI/flix-swissgerman-full`) |
-| `TTS_URL`, `TTS_DIALECT=0` | Cassie's voice service (css-tts of the Cassie project, NVIDIA GPU); Standard instead of Swiss German |
+| `TTS_URL`, `TTS_DIALECT=0` | Santi's voice service (css-tts of the Santi project, NVIDIA GPU); Standard instead of Swiss German |
 | `CASSIE_HOST`, `CASSIE_PORT` | where it listens (default `127.0.0.1:8787`) |
 | `CASSIE_ORIGINS` | the pages allowed to connect (default the dev server and the live app) |
 | `CASSIE_TOKEN` | if set, the page must send it (`?cassieToken=` in the app's address) |
 
-In the app, `cassieUrl` in `config.js` names another server ('' switches Cassie off); `?cassie=` in the address may only
+In the app, `cassieUrl` in `config.js` names another server ('' switches Santi off); `?cassie=` in the address may only
 pick one on this machine or switch it off, since what you say goes there. The dependable way to try her is the app
 from `npm run dev` with her server beside it: the live app on GitHub Pages may reach a server on `127.0.0.1` too, but
 browsers may ask first whether a site may talk to this computer, or refuse. The microphone needs HTTPS or `localhost`.

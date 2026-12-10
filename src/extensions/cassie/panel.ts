@@ -1,4 +1,4 @@
-// Cassie's page over the map: her orb, what was said, the cards of her answer, and the bar to switch the microphone
+// Santi's page over the map: her orb, what was said, the cards of her answer, and the bar to switch the microphone
 // or type a question. Built when opened and removed when closed (the voice session with it); cassie.css styles it.
 import { buildFigure } from './orb/figures/figure.ts';
 import { readFigureSpec } from './orb/figures/spec.ts';
@@ -54,14 +54,14 @@ export class CassiePanel {
     this.hooks = hooks;
     const root = this.root = el('div', 'cassie');
     root.setAttribute('role', 'dialog');
-    root.setAttribute('aria-label', 'Cassie, your voice assistant for public transport');
+    root.setAttribute('aria-label', 'Santi, your voice assistant for public transport');
 
     const top = el('header', 'cassie-top');
     const name = el('div', 'cassie-name');
-    name.append(el('b', '', 'Cassie'), this.stateEl = el('span', 'cassie-state', STATE_TEXT.connecting));
+    name.append(el('b', '', 'Santi'), this.stateEl = el('span', 'cassie-state', STATE_TEXT.connecting));
     const x = el('button', 'cassie-x');
     x.type = 'button';
-    x.setAttribute('aria-label', 'Close Cassie');
+    x.setAttribute('aria-label', 'Close Santi');
     x.innerHTML = svg('', 'M5 5l14 14M19 5L5 19');
     x.addEventListener('click', () => hooks.close());
     top.append(name, x);
@@ -73,7 +73,7 @@ export class CassiePanel {
 
     const captions = el('div', 'cassie-captions');
     captions.setAttribute('aria-live', 'polite');
-    captions.append(this.you = el('p', 'cassie-you'), this.says = el('p', 'cassie-says', 'Hi, I’m Cassie. Where would you like to go?'));
+    captions.append(this.you = el('p', 'cassie-you'), this.says = el('p', 'cassie-says', 'Hi, I’m Santi. Where would you like to go?'));
 
     this.cardsEl = el('div', 'cassie-cards');
     this.note = el('div', 'cassie-note');
@@ -89,10 +89,10 @@ export class CassiePanel {
     const type = el('label', 'cassie-type');
     const input = el('input');
     input.type = 'text';
-    input.placeholder = 'Ask Cassie, e.g. “How do I get to Bern?”';
+    input.placeholder = 'Ask Santi, e.g. “How do I get to Bern?”';
     input.enterKeyHint = 'send';
     input.autocomplete = 'off';
-    input.setAttribute('aria-label', 'Type a question for Cassie');
+    input.setAttribute('aria-label', 'Type a question for Santi');
     const send = el('button', 'cassie-send');
     send.type = 'submit';
     send.setAttribute('aria-label', 'Ask');
@@ -149,8 +149,8 @@ export class CassiePanel {
 
   private onProblem(code: string, _message: string): void {
     const text: Record<string, string> = {
-      offline: 'Cassie’s voice service is not reachable. Start it on this computer with <code>cd cassie && uv run python -m cassie</code>, or set <code>cassieUrl</code> in config.js.',
-      stt_unavailable: 'Speech recognition is still loading or not installed on Cassie’s server. Type your question below meanwhile.',
+      offline: 'Santi’s voice service is not reachable. Start it on this computer with <code>cd cassie && uv run python -m cassie</code>, or set <code>cassieUrl</code> in config.js.',
+      stt_unavailable: 'Speech recognition is still loading or not installed on Santi’s server. Type your question below meanwhile.',
       mic_blocked: 'The microphone is blocked for this site. Allow it in the browser’s site settings, or type your question below.',
       mic_insecure: 'The microphone needs this page over HTTPS. Type your question below instead.',
       mic_missing: 'This browser has no microphone access. Type your question below instead.',

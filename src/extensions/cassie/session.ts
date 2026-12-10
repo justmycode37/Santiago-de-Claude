@@ -1,10 +1,10 @@
-// The voice session with Cassie's server: the microphone, speech detection, the WebSocket, and Cassie's voice.
+// The voice session with Santi's server: the microphone, speech detection, the WebSocket, and Santi's voice.
 //
-//   microphone → speech detected (SpeechDetector) → 16 kHz WAV → server → sentences, each with its sound (Cassie's
+//   microphone → speech detected (SpeechDetector) → 16 kHz WAV → server → sentences, each with its sound (Santi's
 //   voice service) or without (the browser's own voice speaks it) → played one after the other
 //
-// Talking while Cassie speaks stops her at once (the server drops the answer too). Typed questions go the same way.
-// One session per open Cassie panel; close() lets go of the microphone and the connection.
+// Talking while Santi speaks stops her at once (the server drops the answer too). Typed questions go the same way.
+// One session per open Santi panel; close() lets go of the microphone and the connection.
 import {
   base64, encodeWav, MAX_UTTERANCE_S, RATE, readMessage, reconnectDelayMs, resample, rms, SpeechDetector,
   type Card, type CassieContext, type Lang, type ServerMessage,
@@ -17,7 +17,7 @@ export interface SessionEvents {
   ready(info: { stt: string; tts: string; llm: string }): void;
   /** What the caller said, as heard. */
   heard(text: string): void;
-  /** A sentence of Cassie's, as it starts to be spoken. */
+  /** A sentence of Santi's, as it starts to be spoken. */
   said(text: string): void;
   cards(cards: Card[]): void;
   /** What the app looks like now, sent before each spoken question (where you are may have changed). */
@@ -63,7 +63,7 @@ export class VoiceSession {
   private readonly detector = new SpeechDetector();
   private micLevel = 0;
   private muted = false;
-  // Cassie's voice
+  // Santi's voice
   private queue: Line[] = [];
   private playing: { stop(): void } | null = null;
   private readonly url: string;
@@ -78,7 +78,7 @@ export class VoiceSession {
   get state(): SessionState { return this.stateNow; }
   get micOn(): boolean { return !!this.stream && !this.muted; }
 
-  /** How loud right now, 0..1, for the orb: Cassie's voice while she speaks, else the caller's. */
+  /** How loud right now, 0..1, for the orb: Santi's voice while she speaks, else the caller's. */
   level(): number {
     if (this.playing && this.analyser) {
       const buf = new Float32Array(this.analyser.fftSize);
@@ -123,7 +123,7 @@ export class VoiceSession {
     return true;
   }
 
-  /** What Cassie should know of the app (sent again after each reconnect). */
+  /** What Santi should know of the app (sent again after each reconnect). */
   setContext(ctx: CassieContext): void {
     this.context = ctx;
     this.send({ type: 'context', context: ctx });
@@ -166,7 +166,7 @@ export class VoiceSession {
       this.waiting = true;
       this.on.heard?.(t);
       this.setState('thinking');
-    } else this.on.problem?.('offline', 'Cassie is not reachable');
+    } else this.on.problem?.('offline', 'Santi is not reachable');
   }
 
   private sendUtterance(frames: Float32Array[], length: number, rate: number): void {
@@ -181,7 +181,7 @@ export class VoiceSession {
     if (this.send({ type: 'audio', turn: this.turn, mime: 'audio/wav', data: base64(wav) })) {
       this.waiting = true;
       this.setState('thinking');
-    } else { this.on.problem?.('offline', 'Cassie is not reachable'); this.settle(); }
+    } else { this.on.problem?.('offline', 'Santi is not reachable'); this.settle(); }
   }
 
   // ---------------------------------------------------------------- the microphone
@@ -299,7 +299,7 @@ export class VoiceSession {
     this.utterance = null;
   }
 
-  // ---------------------------------------------------------------- Cassie's voice
+  // ---------------------------------------------------------------- Santi's voice
 
   private ensureAudio(): AudioContext {
     if (!this.audio) {
@@ -367,7 +367,7 @@ export class VoiceSession {
     synth.speak(u);
   }
 
-  /** Stops what Cassie says; `tellServer`: the caller talked over her, so the answer is dropped there too. */
+  /** Stops what Santi says; `tellServer`: the caller talked over her, so the answer is dropped there too. */
   stopSpeaking(tellServer: boolean): void {
     const was = !!this.playing || this.queue.length > 0 || this.waiting;
     this.queue = [];

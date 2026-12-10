@@ -1,6 +1,6 @@
 """Emergencies: caught by words before anything else runs, answered with fixed sentences, never by the model.
 
-Cassie is a timetable assistant, not an emergency service: on words of danger she gives the emergency numbers at once
+Santi is a timetable assistant, not an emergency service: on words of danger she gives the emergency numbers at once
 (112 Europe-wide, 117 police, 144 ambulance, 118 fire) and, for trouble on board or at a station, the SBB Transport
 Police, and stops. The word lists err on the side of answering: an emergency missed costs more than a timetable
 answer that comes one question later.

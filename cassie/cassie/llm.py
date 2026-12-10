@@ -2,7 +2,7 @@
 
 Set LLM_BASE_URL (e.g. https://api.publicai.co/v1 or a Swiss AI gateway), LLM_API_KEY and LLM_NAME
 (e.g. swiss-ai/Apertus-70B-Instruct-2509); LLM_FAST_NAME is an optional smaller model for reading questions.
-Without them Cassie still works: questions are read by rules (reader.py) and only the timetable answers.
+Without them Santi still works: questions are read by rules (reader.py) and only the timetable answers.
 """
 from __future__ import annotations
 

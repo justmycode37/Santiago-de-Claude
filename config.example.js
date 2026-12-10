@@ -9,8 +9,8 @@
 // machine is accepted that way; any other ?kante=<url> is ignored); ?kante=off or ?engine=off switches it off.
 // engine.js, the engine's one client, reads it.
 //
-// cassieUrl: the server of the Cassie add-on, the voice assistant (docs/cassie.md). Left out: the one on this machine,
-// http://127.0.0.1:8787 (cd cassie && uv run python -m cassie). '' switches Cassie off. ?cassie=http://127.0.0.1:9000
+// cassieUrl: the server of the Santi add-on, the voice assistant (docs/cassie.md). Left out: the one on this machine,
+// http://127.0.0.1:8787 (cd cassie && uv run python -m cassie). '' switches Santi off. ?cassie=http://127.0.0.1:9000
 // picks another one on this machine for a quick test; ?cassie=off switches it off.
 window.APP_CONFIG = {
   // kanteUrl: 'http://127.0.0.1:8080',

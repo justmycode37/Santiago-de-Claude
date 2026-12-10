@@ -165,7 +165,7 @@ def test_question_answered_from_cards_with_the_number_guard():
 def test_off_topic_and_greeting():
     s = Session(FakeTransit(), now=lambda: NOW)
     assert "nicht helfen" in says(run(s, "Wie wird das Wetter morgen?"))[0]
-    assert says(run(s, "Hello!")) == ["Hi! I'm Cassie. Where would you like to go?"]
+    assert says(run(s, "Hello!")) == ["Hi! I'm Santi. Where would you like to go?"]
 
 
 def test_context_is_checked():

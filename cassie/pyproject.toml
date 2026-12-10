@@ -1,7 +1,7 @@
 [project]
 name = "santiago-cassie"
 version = "0.1.0"
-description = "Cassie, Santiago's voice assistant for Swiss public transport (the backend of the Cassie add-on)"
+description = "Santi, Santiago's voice assistant for Swiss public transport (the backend of the Santi add-on)"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [

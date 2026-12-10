@@ -1,4 +1,4 @@
-"""python -m cassie: serves Cassie on CASSIE_HOST:CASSIE_PORT (default 127.0.0.1:8787)."""
+"""python -m cassie: serves Santi on CASSIE_HOST:CASSIE_PORT (default 127.0.0.1:8787)."""
 import os
 
 import uvicorn

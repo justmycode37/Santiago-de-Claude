@@ -67,7 +67,7 @@ jobs:
       - name: Tests
         run: npm test
 
-  # The server of the Cassie add-on (cassie/, Python): its tests, offline (the timetable and the model are stand-ins)
+  # The server of the Santi add-on (cassie/, Python): its tests, offline (the timetable and the model are stand-ins)
   cassie:
     runs-on: ubuntu-latest
     steps:

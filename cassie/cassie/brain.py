@@ -5,7 +5,7 @@
     journey           -> timetable (transit.py), sentences built by code (answers.py)
     departures        -> timetable, sentences built by code
     travel question   -> knowledge cards; Apertus may rephrase them, a number it adds sends the card itself instead
-    anything else     -> a friendly pointer to what Cassie can do
+    anything else     -> a friendly pointer to what Santi can do
 
 The app tells the brain where the caller is, the journey open in Santiago and their saved Home and Work (Session.context);
 nothing of it is kept after the conversation.
@@ -54,7 +54,7 @@ def _vehicle_filter(vehicle: str | None) -> tuple[set[str] | None, str | None]:
 
 @dataclass
 class Context:
-    """What Santiago tells Cassie about the caller (all optional)."""
+    """What Santiago tells Santi about the caller (all optional)."""
     lat: float | None = None
     lon: float | None = None
     #: the journey open in the app: {"from": {"title", "lat", "lon"}, "to": {...}}
@@ -102,7 +102,7 @@ def read_context(raw: Any) -> Context:
     return ctx
 
 
-QUESTION_PROMPT = """You are Cassie, the friendly voice assistant of Santiago, a Swiss public transport app.
+QUESTION_PROMPT = """You are Santi, the friendly voice assistant of Santiago, a Swiss public transport app.
 Santiago plans journeys by train, bus, tram and boat with live delays, exact platforms and stop edges, shows stations
 in 3D, guides with an AR camera, and has a "Less outside" mode for cold or wet days.
 Answer the passenger ONLY from the notes below. Speak {language}, in at most three short sentences, as you would say

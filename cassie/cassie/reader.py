@@ -171,7 +171,7 @@ _STOP = re.compile(r"\b(?:ab|von|vo|at|from|de|à|da|alla|dalla|in|bei|vor)\s+(?
 _VEHICLE = re.compile(r"\b(zug|train|treno|bus|tram|s-bahn|postauto|car postal|autopostale|schiff|boat|bateau|"
                       r"battello|ic|ir|re|s ?\d+|bus ?\d+|tram ?\d+)\b", re.I)
 _GREETING = re.compile(r"^\s*(hallo|hoi|grüezi|gruezi|salü|salut|hello|hi|hey|bonjour|buongiorno|ciao|"
-                       r"guten (?:tag|morgen|abend))\b[\s!.,]*(cassie)?[\s!.,]*$", re.I)
+                       r"guten (?:tag|morgen|abend))\b[\s!.,]*(santi|cassie)?[\s!.,]*$", re.I)
 _THANKS = re.compile(r"^\s*(danke|merci|thank you|thanks|grazie|vielen dank|merci vielmal)\b", re.I)
 _TRANSIT_WORDS = re.compile(
     r"\b(zug|züge|bahn|bus|tram|billett|ticket|fahrkarte|halbtax|ga|abo|gleis|perron|bahnhof|haltestelle|velo|hund|"
@@ -220,7 +220,7 @@ def read_rules(text: str) -> Intent:
 
 # ------------------------------------------------------------------ Apertus
 
-READ_PROMPT = """You read what a passenger said to Cassie, the voice assistant of Santiago, a Swiss public transport app.
+READ_PROMPT = """You read what a passenger said to Santi, the voice assistant of Santiago, a Swiss public transport app.
 The words come from speech recognition: Swiss German is written as Standard German and may contain mistakes.
 Reply with ONE JSON object and nothing else:
 {"kind": "journey" | "departures" | "question" | "greeting" | "thanks" | "off_topic",

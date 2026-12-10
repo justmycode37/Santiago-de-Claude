@@ -1,4 +1,4 @@
-// Writes src/extensions/cassie/orb/figures/icons.data.ts: the pictograms Cassie's orb can turn into (a train, a bus,
+// Writes src/extensions/cassie/orb/figures/icons.data.ts: the pictograms Santi's orb can turn into (a train, a bus,
 // a ticket ...), taken from Ionicons, the icon set of Ionic (MIT licence). Ported from Cassie's own generator
 // (github.com/niknal357/Hack-Apertus-Cassie, src/mycss-mock/scripts/make-orb-icons.mjs), with a list for public transport.
 //
