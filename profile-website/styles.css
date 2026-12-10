@@ -47,48 +47,31 @@ body {
 #front { z-index: 4; }
 
 .headline {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 2;
-  padding: 0 16px;
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font-weight: 800;
-  font-size: clamp(2.3rem, 6.1vw, 6.2rem);
-  line-height: 1.1;
-  letter-spacing: -0.04em;
-  word-spacing: 0.06em;
-  text-align: center;
+  letter-spacing: -0.045em;
+  line-height: 1;
 }
 
-.line {
-  display: block;
-  white-space: nowrap;
-}
-
-/* Each word rises out of its own mask: the outer box clips, the inner glyphs move. */
+/* Words float freely; main.js sizes, places and lights them. The fill is a light falloff clipped to the
+   glyphs, so a word stays in the dark until light reaches it. */
 .w {
-  display: inline-block;
-  overflow: hidden;
-  padding: 0.06em 0 0.14em;
-  margin: -0.06em 0 -0.14em;
-  vertical-align: top;
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0.08em 0.08em 0.18em;
+  white-space: nowrap;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-image: linear-gradient(transparent, transparent);
+  will-change: transform;
 }
 
-.w > i {
-  display: inline-block;
-  font-style: normal;
-  transform: translate3d(0, 105%, 0);
-  opacity: 0;
-  transition:
-    transform 1.15s var(--ease-io),
-    opacity 0.7s var(--ease-io);
-}
-
-.w.on > i {
-  transform: none;
-  opacity: 1;
-}
-
-.stage.instant .w > i { transition: none; }
+#gl { z-index: 3; }
 
 .prop {
   position: absolute;
@@ -145,13 +128,4 @@ body {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.4);
   outline: none;
-}
-
-@media (max-width: 640px) {
-  .headline { font-size: clamp(2rem, 10.5vw, 3.2rem); line-height: 1.12; }
-  .line { display: inline; white-space: normal; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .w > i { transition: none; }
 }
