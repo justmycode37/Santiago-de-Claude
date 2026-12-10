@@ -927,16 +927,47 @@ A working note for picking up again after a limit or a restart. Remove it before
   - **Offline, time picker, 44 px targets & reduced motion:** raised the sheet to `mid`/`full` when rendering cached `.jcopy` offline; appended the year in `swissDayLabel()` when crossing years (tested in `tools/test_clock.mts`), checked `meta.validFrom`/`validTo` on `!opts` with `low`-detent collapse and a `"Leave now"` button when a custom date/time returns no routes; moved partial-offline search notice to top of `#results` and showed an offline toast for empty offline categories; brought `#clear`, `.row-board`, `#paceNoteGo`, `.clock-chip`, `#simSpeed`, `#devSpeed`, `.saved-rename`, `.dev-clock input`, `.coach-retry`, and `.sv-retry` to `>= 44 px` targets; closed the 6 remaining `prefers-reduced-motion: reduce` gaps. Verified: `npm run check` (6/6), `npm test` (64/64), `build.mts --release`, and headless Chrome `verify_audit6.mjs` (18/18 PASS).
 - **Neon Android wrapper, bridge & `c1ece24e` audit (all 12 findings + 3 Android QoL gaps fixed)**:
   - **Web bridge & `c1ece24e` fixes:** added `LAYERS.replaceAddress()` and `window.__openAppLink` so warm Android intents replace layers without zombie Back entries or `pending` drops (with per-hash shortcut dedupe); bypassed `https://localhost` interception in `src/sw/sw.ts` (avoiding the Capacitor cold-start SW race, broken offline fallback, and asset duplication while keeping remote map-tile caching); added `EARLY_GEO.restart()` and `recoverWatch()` on `visibilitychange` + `locate()` so live GPS recovers after granting Location in Android Settings; fixed `cancelSheetDrag()`/`resetDrag()` re-entry on continuing `touchmove` in `sheet.ts` and `place-sheet.ts`; kept recent/starred POI street addresses and towns untranslated in `fillSubtitle()`; added `.sub-text` to `.tr-rtl` bidi list and restored focus on standalone/wide `stopFollowing()`; added one-tap `"Open Settings"` button on Android camera denial (`stopvision.ts`) and native `AppBridge.vibrate` fallback in `alight-buzz.ts`.
-  - **Android wrapper (`Santiago-de-Claude-apk`):** unconditionally installed `navigator.wakeLock` → `AppBridge.keepAwake` (`FLAG_KEEP_SCREEN_ON`) in `android-bridge.js`; wired `MainActivity.onNewIntent()` to `window.__openAppLink`, added static non-capturing `ServiceWorkerClient`, overrode `onGeolocationPermissionsShowPrompt` to stop Approximate-location re-prompt loops, resolved shortened Google Maps share links (`maps.app.goo.gl` / `goo.gl/maps`, including EU `consent.google.*` `continue` extraction) off the UI thread, stripped trailing punctuation + capped share lengths in `localLink()`, called `view.destroy()` on `onRenderProcessGone()`, and gated `onConfigurationChanged()` on actual `fontScale`/`uiMode` changes; persisted/cancelled stop alarm IDs natively on `"Stop following"` + persisted `STOPPED` race-safely + posted immediate disruption alerts directly without `AlarmManager` delay (`RemindPlugin`/`RemindReceiver`); synchronized `BarometerPlugin` state with `resumed` tracking and plugin-thread `execute()` dispatch; checked `upcoming(cached)` and collapsed unused platform columns on unsigned stops in `BoardWidget`; added `AppBridgePlugin.vibrate()`.
+  - **Android wrapper (`Santiago-de-Claude-apk` `70489ed`):** unconditionally installed `navigator.wakeLock` → `AppBridge.keepAwake` (`FLAG_KEEP_SCREEN_ON`) in `android-bridge.js`; wired `MainActivity.onNewIntent()` to `window.__openAppLink`, added static non-capturing `ServiceWorkerClient`, overrode `onGeolocationPermissionsShowPrompt` to stop Approximate-location re-prompt loops, resolved shortened Google Maps share links (`maps.app.goo.gl` / `goo.gl/maps`, including EU `consent.google.*` `continue` extraction) off the UI thread, stripped trailing punctuation + capped share lengths in `localLink()`, called `view.destroy()` on `onRenderProcessGone()`, and gated `onConfigurationChanged()` on actual `fontScale`/`uiMode` changes; persisted/cancelled stop alarm IDs natively on `"Stop following"` + persisted `STOPPED` race-safely + posted immediate disruption alerts directly without `AlarmManager` delay (`RemindPlugin`/`RemindReceiver`); synchronized `BarometerPlugin` state with `resumed` tracking and plugin-thread `execute()` dispatch; checked `upcoming(cached)` and collapsed unused platform columns on unsigned stops in `BoardWidget`; added `AppBridgePlugin.vibrate()`. Fresh APK (`0.2.494819-324d2701`, 80.2 MB) verified on `Pixel_Android16`.
+- Merged batch 25 (`zurich-stations-3d-25`). **Three major Swiss stations outside canton Zürich in 3D**:
+  Lugano (`8505300`, 35,600/weekday; plus Lugano FLP `8505391`, Stazione `8505380` and Stazione Nord `8591805`), Thun
+  (`8507100`, 35,500/weekday; plus Thun, Bahnhof `8507180` and Thun (See) `8507150`) and Fribourg/Freiburg (`8504100`,
+  34,600/weekday; plus Gare routière `8504881`, Pl. Gare `8592374`, gare/Colisée `8503889`, gare/Tivoli `8588352` and
+  Richemond/gare `8511792`); 129 detailed models now (counted from `stations3d/*.solid.js`). All three have
+  swissBUILDINGS3D exteriors (1.2, 2.2 and 39.2 kB; 412 kB added across 94 added detailed models, 1,323 stations in 5.61 MB). Thun uses Amtliche
+  Vermessung Kanton Bern (13 measured underground walls totalling 221 m, 8 floor fills totalling 151 m², 7 canopies);
+  Lugano (TI) and Fribourg/Freiburg (FR) are built without AV. None skipped. Worth checking on a phone:
+  - **Lugano**: five hillside levels (0 down to −4 at Via Paolo Regazzoni, −20.0 m = 314.8 m matching swisstopo terrain
+    to 0.05 m across 118 steps); north FLP stairs (`way 368924524`, `step_count=15` = 2.55 m vs 3.6 m terrain drop —
+    **1.05 m disagreement**, with inverted `incline=down`); Besso east lift `13351510936` omitted until its upper floor
+    is mapped in OSM; funicular stop `8530462` left out of `uics` due to its 16.7 m ATLAS offset from the level −1
+    boarding platforms (hall and platforms still modelled with entrance `Funicolare Lugano–Città`); omitted `8575273`
+    Via Sorengo (active Besso terminal construction) and `8575286` Piazza Besso (uncounted hillside stairs); Provisorium
+    north platform 1 stairs `1455792290` drawn flat at level 0; and 2 short (4–6 m) edges left by `station3d_clear.py`
+    beside platform 2/3's south ramp well.
+  - **Thun**: all five counted main-underpass stairs agree within ±0.4 m on −4.5 m (555.9 m) and the north underpass's
+    26 steps match its open NE terrain mouth to 0.02 m (no >0.5 m disagreement), while level 0 drops 1.1–1.3 m from the
+    platforms (560.4 m) to Seefeldstrasse / bus `X` (559.1 m) and Thun (See) boat quay (558.2–558.9 m, drawn flat); bus
+    bays `D–M` linked across 0.2–2.4 m inferred gaps to Bahnhofplatz, bus `X` ATLAS points 65–92 m SW tied to OSM
+    platform `X`, bus `Z` tied 5–22 m off Aarefeldplatz paths, duplicate unnumbered ATLAS `8507180` edge at bay `I`
+    skipped, and 9 short (5–9 m) edges left by `station3d_clear.py` beside tight platform ramp wells.
+  - **Fribourg/Freiburg**: *Passage inférieur Sud* (opened Dec 2024, post-dating swissALTI3D) north 2/3 branch
+    (`ways 1230667683`/`684`) modelled as sloping gently +1.96 m (4.7 %) to mid-landing `0.34` to reconcile the 22-step
+    upper stairs and 25.2 m (15.0 %) upper ramp (verify on site whether that corridor slopes up ~2 m); **1.0 m**
+    step-count spread across the north underpass stairs (31 steps on 2/3 vs 37 on 4/5; platform 1 stairs `185198653`
+    drawn short at 6.7 m = 85 % in OSM); 0.8–2.5 m street slope across level 0 (Place de la Gare 624.3 m down to Gare
+    routière 622.9 m and bus `C` 621.8 m) and 3–4 m rise westward on level 1 to Richemond/gare (632.1–633.3 m); 13 m of
+    BehiG kerb 1 north of OSM platform 1 (island 2/3 extended +47 m² along kerbs 2 and 3); and 6 short (5–9 m) edges
+    left by `station3d_clear.py` beside platform 4/5's south ramp well.
 
 ## Under way
 
 - All new delegated agents run strictly on Gemini 4 Neon (`antigravity/gemini-4-neon`).
-- Station batches, each on its own branch (Neon): 25 from `9d266f19` (Lugano, Thun, Fribourg/Freiburg); 26 from
-  `9d266f19` (Neuchâtel, Lenzburg, Vevey); 27 from `c1ece24e` (Schaffhausen, Brugg AG, Visp); 28 from `ca57eddf`
-  (Nyon, Bellinzona, Yverdon-les-Bains). With batches 21 and 22 merged, every SBB and SZU station of canton Zürich
-  has a model or a reason it has none.
-- Independent Gemini 4 Neon review of UX Audit 6 fixes (`ca57eddf`) running.
+- Station batches, each on its own branch (Neon): 26 from `9d266f19` (Neuchâtel, Lenzburg, Vevey); 27 from
+  `c1ece24e` (Schaffhausen, Brugg AG, Visp); 28 from `ca57eddf` (Nyon, Bellinzona, Yverdon-les-Bains); 29 from
+  `324d2701` (Brig, Pfäffikon SZ, Ziegelbrücke). With batches 21 and 22 merged, every SBB and SZU station of canton
+  Zürich has a model or a reason it has none.
+- Independent Gemini 4 Neon reviews running for UX Audit 6 (`ca57eddf`) and the Android bridge/wrapper audit fixes
+  (`324d2701` & APK `70489ed`), plus UX Audit 7 (3D viewer, indoor nav, search & place sheet).
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_batch.py`: generated
   indexes, layout packs, exteriors index, AV cantons, and pure-insert builder/route lines), then the counts recomputed
   from the files.
