@@ -235,6 +235,14 @@ A working note for picking up again after a limit or a restart. Remove it before
   (tools/perf/station3d-bench.mjs took it for the 3D button); the platform column takes at most 45 %. The import cycle
   platforms.ts ⇄ trip-ends.ts was checked: same load order as before.
 
+- **A departure followed from a board shows its vehicle**: Live vehicles are off in Settings by default, so the live
+  layer never asked for it, and the camera followed an empty map ("Approximate position"). Now that one vehicle is
+  asked for and drawn at any zoom. Where the live data still lacks it, a dimmed marker with its line sits where its
+  times place it. The vehicles' canvas is hidden from TalkBack. Tested in the APK (tram 9 at Bellevue; the live feed
+  blocked over CDP for the marker).
+- Merged `zurich-stations-3d-7` (59 models); all six draw in headless Chrome without errors.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0523-95c46e17.apk` (everything above).
+
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025): Erlenbach ZH, Oberwinterthur,
