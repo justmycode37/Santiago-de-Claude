@@ -395,3 +395,10 @@ and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform li
 from it, median, at most 1.3 m; 8 m of its 319 m lie beyond the line's ends). `av_objects.geojson` by
 `tools/station3d_av.py maennedorf`: the underground buildings, the Brunngasse and foot tunnels under the railway, and
 the platform canopies.
+
+## Nänikon-Greifensee (`naenikon/`)
+
+Made by `tools/station3d_sbb_layers.py naenikon` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector centres
+on tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform lines, ways
+51733545 and 97202797: the kerbs lie 0.25 m from them, median, at most 2.5 m). `av_objects.geojson` by
+`tools/station3d_av.py naenikon`: the underground buildings, the underpass and the platform canopies.

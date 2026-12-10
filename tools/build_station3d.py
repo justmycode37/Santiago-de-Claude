@@ -3718,6 +3718,106 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'naenikon': {
+        'name': 'Nänikon-Greifensee',
+        'origin': (8.68513, 47.37002),
+        'bbox': (47.3668, 8.6803, 47.3732, 8.6899),
+        'extent': (-130, -135, 160, 110),
+        # the housing up the slope north-east of platform 1 (1.5-3.3 m above it) and the gardens south-west of the
+        # Stationsweg: not part of the station
+        'extent_cut': [(40, 0, 160, 110), (-20, 50, 40, 110), (-60, 95, -20, 110), (-130, -135, 40, -60)],
+        # The station on the line from Zürich to Uster: two side platforms (OSM draws them as lines, ways 51733545 and
+        # 97202797 with their pieces on the bridge, about 260 m long, north-west to south-east), platform 1 north-east
+        # of the tracks with the path along it and the bus stop on Grabenstrasse (Nänikon-Greifensee, Bahnhof), platform
+        # 2 south-west of them along the Stationsweg. The ways across: at the south-east end the Stationsstrasse foot
+        # underpass (way 49186119), with stairs up to platform 1 and a ramp down from the Stationsweg beside platform 2;
+        # at the north-west end the railway crosses Greifenseestrasse on a bridge, and stairs come down from both
+        # platforms to its pavement (way 45961541), with a ramp beside the stairs on the north-east side. OSM maps no
+        # lift.
+        'uics': ['8503126', '8507906'],
+        # Level 0 is the surface of the platforms, about 450.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 450.0 along both, flat from end to end. The ground falls
+        # south-west of the Stationsweg (447.0-447.9 at Stationsstrasse) and rises north-east of platform 1.
+        #   -1  -3.6  the Stationsstrasse underpass. OSM counts no steps here and tags no level; terrain reads its floor
+        #             at both open mouths: 446.2 m at its south-west end (446.5 at the foot of the stairs and the path up
+        #             to Stationsstrasse there), 446.6 m at its north-east end, at the foot of the stairs up to platform 1
+        #             and of the path that climbs to Stationsstrasse (449.1 m, 23 m on: 11 %).
+        # Greifenseestrasse's pavement under the railway bridge lies lower still: 445.1-445.5 m (-4.5 to -4.9) where the
+        # stairs come down to it, at the level extrapolated below -1 at 4 m a level (-1.25 is -4.6 m).
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass (way 49186119, tunnel=yes, layer=-1, no level) and the paths at its mouths: the
+            # Stationsstrasse path south-west (ways 576990878, 576990876: 446.2-446.5 m, up to 447.9 at Stationsstrasse)
+            # and its stairs (way 576990880, 446.5 to 449.4 m), the covered path north-east (way 37641824, 446.6 to 449.1
+            # m), the stairs from it up to platform 1 (way 52171472) and the covered ramp from the Stationsweg down into
+            # the underpass (way 124470386, 22.7 m for 3.6 m: 16 %)
+            ['tags', 'way', 49186119, {'level': '-1'}],
+            ['tags', 'way', 576990878, {'level': '-1'}],
+            ['tags', 'way', 576990875, {'level': '-1'}],
+            ['tags', 'way', 576990876, {'level': '-0.58;-1', 'incline': 'down'}],
+            ['tags', 'way', 576990880, {'level': '-1;-0.17'}],
+            ['tags', 'way', 37641824, {'level': '-1;-0.25', 'incline': 'up'}],
+            ['tags', 'way', 52171472, {'level': '-1;0'}],
+            ['tags', 'way', 124470386, {'level': '0;-1', 'incline': 'down'}],
+            # Greifenseestrasse's pavement (way 45961541, path=sidewalk, no level) passes under the railway bridge at the
+            # platforms' north-west end, 4.5-4.9 m below them (terrain 445.1-445.5 m): that stretch marked as a tunnel,
+            # so the platforms' outlines above it (on the bridge) do not hold it on level 0. The pavement at its terrain
+            # heights as levels (falling from 447.6 m in the north to 444.5 m in the south-west), so the snap of the
+            # ground to whole levels does not lift it.
+            ['drop', 45961541],
+            ['way', [585266052, 312796775, 9517462092, 312796776, 9517462075, 312796777, 9517462089, 312796778, 312796779,
+                     1385427493, 1385427487, 312796780, 312796781, 312793019, 1385427449, 312799245, 1385427438,
+                     1385427437, 910347393],
+             {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated', 'path': 'sidewalk',
+              'level': '-1.25;-0.67', 'incline': 'down'}],
+            ['way', [910347393, 1385427432, 292805374, 910352368],
+             {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated', 'path': 'sidewalk', 'tunnel': 'yes',
+              'layer': '-1', 'level': '-1.33;-1.25', 'incline': 'down'}],
+            ['way', [910352368, 317431253, 1385427423, 292806142, 1385427417, 1385427401, 3110400689],
+             {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated', 'path': 'sidewalk',
+              'level': '-1.48;-1.33', 'incline': 'down'}],
+            # the ramp down to it from the path along platform 1 (way 77339840, 89 m from 449.8 to 445.4 m: 448.4 m at
+            # node 910348105, 446.9 and 445.7 at the ends of the stairs beside it), level with the platforms at its top,
+            # where the ground is within the snap of level 0 (449.5 m), and the stairs that cut it short (ways 77339893,
+            # 77339894 and 550410186: OSM's incline=up on the lowest flight is drawn downhill)
+            ['drop', 77339840],
+            ['way', [317430327, 910347398], {'highway': 'footway', 'level': '0'}],
+            ['way', [910347398, 6478409551, 910347400, 1385427428, 910348105],
+             {'highway': 'footway', 'level': '-0.45;0', 'incline': 'down'}],
+            ['way', [910348105, 6478409552, 6478409553, 910348106, 910348107, 910347401, 6478409555, 6478409554,
+                     910347402, 910353070, 6478409556, 910347393],
+             {'highway': 'footway', 'level': '-1.25;-0.45', 'incline': 'down'}],
+            ['tags', 'way', 77339893, {'level': '-1.16;-0.84', 'incline': 'down'}],
+            ['tags', 'way', 77339894, {'level': '-0.72;-0.45'}],
+            ['tags', 'way', 550410186, {'level': '-0.45;0'}],
+            ['tags', 'way', 77339839, {'level': '0'}],
+            # the Stationsweg on the railway bridge (way 28526222, layer=1), level with platform 2 (terrain 449.7-449.9 m
+            # at its ends)
+            ['tags', 'way', 28526222, {'level': '0'}],
+            # The cycle bridge over Greifenseestrasse north of the railway (way 28876899) and Grabenstrasse's bridge
+            # beside it (way 4962740): nothing measures their decks (swisstopo's terrain model leaves bridges out), and
+            # they lead away from the station.
+            ['drop', 28876899],
+            ['drop', 4962740],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (450.0 m): the path along platform 1 where it falls to
+        # the cycle bridge, and Stationsstrasse on both sides of the tracks
+        'spots': [[-70.4, 91.3, -3.1, 'ground'], [146.8, -75.7, -0.9, 'ground'], [79.4, -123.1, -1.3, 'ground']],
+        # platform 1's path and the bus stop on Grabenstrasse, level with the platforms (449.9-450.1 m)
+        'ground': [[71.4, -31.9, 0], [116.5, -68.9, 0]],
+        'entrances': [
+            ['Bus stop (Bahnhof)', 97, -50, 0],
+            ['Stationsstrasse (underpass, south-west)', 63.9, -125.3, -0.61],
+            ['Stationsstrasse (underpass, north-east)', 146.8, -75.7, -0.14],
+            ['Greifenseestrasse', -91.9, 41.1, -1.33],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
