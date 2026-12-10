@@ -6519,6 +6519,138 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'seuzach': {
+        'name': 'Seuzach',
+        'origin': (8.73935, 47.53557),
+        'bbox': (47.5320, 8.7340, 47.5395, 8.7450),
+        'extent': (-126, -132, 138, 128),
+        # Cut out hillside residential streets north-east of Bahnstrasse (Gotthelfstrasse, Brandbühlweg, Bachtobelstrasse,
+        # 460-465 m) and lower residential streets south-west of Stationsstrasse (Bachwiesenstrasse, Stadlerstrasse,
+        # 446-451 m): not part of the station.
+        'extent_cut': [(-25, 55, 138, 128), (25, 0, 138, 55), (70, -65, 138, 0),
+                       (-126, -132, -25, -20), (-126, -20, -80, 15)],
+        # The station on the Winterthur–Etzwilen line (S11/S29): two ~315 m side platforms 1 (south-west, way
+        # 116582443) and 2 (north-east, way 116582447) running NW-SE, bus stops Seuzach, Bahnhof (8576297: a bus bay
+        # platform way 315997018 beside platform 1 under the shared canopy and a northbound stop on Stationsstrasse
+        # beside platform 1's NW access), and one pedestrian underpass network at the NW end linking both platforms,
+        # Bahnstrasse north-east and both sides of Stationsstrasse south-west via stairs and three open cutting ramps.
+        # OSM maps no lift.
+        'uics': ['8506020', '8576297'],
+        # Level 0 is the surface of side platforms 1 and 2, 455.5 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 455.2-456.0 m along both platforms (BehiG P 55) and
+        # 455.4-455.9 m at the SE bus bay and station forecourt. Stationsstrasse falls NW from 455.5 m beside the
+        # station building to 453.7 m at the P1 west ramp top (-85.5, 45.8) and 453.1 m at the SW ramp top (-95.4, 41.6).
+        #   -1  -3.9  the underpass network (451.6 m): measured independently by three open terrain mouths and two
+        #             agreeing OSM step counts (all within 0.1-0.3 m of 451.6 m):
+        #             - NE open mouth node 1313973620 (-43.4, 61.6): 451.8 m (-3.7 m), reached by open cutting ramp
+        #               way 755328765 falling linearly from 455.4 m (level 0, beside platform 2 entry way 755328766)
+        #               over 42.1 m (8.6 % real / 9.3 % drawn).
+        #             - P1 west open ramp way 116582460 (17.6 m): reads 452.0 m 1.9 m outside portal 1313973600 and
+        #               climbs linearly at 10.3 % to 453.2-453.7 m on Stationsstrasse NE sidewalk (projecting to
+        #               451.8 m at the portal; 10.8 % real / 12.2 % drawn).
+        #             - SW open ramp way 199042445 (21.9 m): reads 451.3 m 1.9 m outside portal 2090957004 and climbs
+        #               linearly at 9.8 % to 453.1 m on Stationsstrasse SW sidewalk (8.2 % real / 6.1 % drawn).
+        #             - Covered P1 stairs (way 116582452, step_count=24): 455.4 - 24 x 0.17 m = 451.32 m (0.28 m diff).
+        #             - SW stairs (way 139371437, step_count=23): 455.4 - 23 x 0.17 m = 451.49 m (0.11 m diff).
+        #             - Measurement disagreement (>0.5 m): NE stairs way 116582451 carry step_count=38 (6.46 m at
+        #               17 cm/step) from underpass mouth 1313973620 (451.8 m) past platform 2 junction 1313973617
+        #               (455.6 m, level 0) up to Bahnstrasse 6974064680 (457.6 m, +2.1 m = level +0.54) against 5.80 m
+        #               in swisstopo terrain (3.8 m lower + 2.0 m upper: 0.66 m disagreement; terrain taken and way
+        #               116582451 split at platform 2 junction 1313973617).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.9,
+        'osm_edits': [
+            # underpass tunnel network at level -1 (451.6 m)
+            ['tags', 'way', 116582462, {'level': '-1'}],
+            ['tags', 'way', 199042446, {'level': '-1'}],
+            ['tags', 'way', 139371451, {'level': '-1'}],
+            ['tags', 'way', 1479632942, {'level': '-1'}],
+            ['tags', 'way', 1479632943, {'level': '-1'}],
+            ['tags', 'way', 1478604817, {'level': '-1'}],
+            # covered P1 stairs (24 steps) and SW stairs (23 steps)
+            ['tags', 'way', 116582452, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1157304439, {'level': '0'}],
+            ['tags', 'way', 139371437, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 139371431, {'level': '0'}],
+            # split NE 38-step staircase (way 116582451) at platform 2 junction node 1313973617 (455.6 m = level 0):
+            # lower flight (-1 to 0, 3.8 m terrain), upper flight (0 to +0.54 = 457.6 m on Bahnstrasse, 2.0 m terrain;
+            # 5.8 m total vs 38 x 0.17 = 6.46 m)
+            ['drop', 116582451],
+            ['way', [1313973620, 1313973617],
+             {'highway': 'steps', 'handrail': 'yes', 'incline': 'up', 'ramp': 'no', 'level': '-1;0', 'surface': 'paving_stones'}],
+            ['way', [1313973617, 6974064680],
+             {'highway': 'steps', 'handrail': 'yes', 'incline': 'up', 'ramp': 'no', 'level': '0;0.54', 'surface': 'paving_stones'}],
+            ['tags', 'way', 744983820, {'level': '0'}],
+            ['tags', 'way', 116582464, {'level': '0.54'}],
+            # NE cutting ramp (way 755328765, 42.1 m from platform 2 / Bahnstrasse at 455.4 m = 0 down to NE mouth -1,
+            # 8.6 % real / 9.3 % drawn) and upper Bahnstrasse service alley way 913470726 (63.1 m, 3.6 %) made walkable
+            ['tags', 'way', 755328765, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 755328766, {'level': '0'}],
+            ['tags', 'way', 913470726, {'highway': 'footway', 'level': '0;0.54', 'incline': 'up'}],
+            # P1 west ramp (way 116582460, 17.6 m from portal -1 up to Stationsstrasse NE sidewalk at snapped -0.43:
+            # 12.6 % drawn / 10.8 % real) and SW ramp (way 199042445, 21.9 m from portal -1 up to Stationsstrasse SW
+            # sidewalk at snapped -0.68: 5.7 % drawn / 8.2 % real)
+            ['tags', 'way', 116582460, {'level': '-1;-0.43', 'incline': 'up'}],
+            ['tags', 'way', 199042445, {'level': '-1;-0.68', 'incline': 'up'}],
+            # connect SE bus bay platform (way 315997018, isolated in OSM) to platform 1 (6.4 m from NW tip
+            # 3221154746 to 1313973571 under the shared canopy) and to bus loop service ways 116582467 & 1127561086
+            # (made walkable at level 0)
+            ['tags', 'way', 116582467, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 1127561086, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 315997018, {'level': '0'}],
+            ['way', [3221154746, 1313973571], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [3221154746, 1423005253], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [3221154745, 6440875969], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # SE platform 2 7-step access (way 764451998: 455.8 -> 456.8 m = +0.33, 7 x 0.17 = 1.19 m vs 1.0 m terrain)
+            ['tags', 'way', 764451998, {'level': '0;0.33', 'incline': 'up'}],
+            ['tags', 'way', 764451999, {'level': '0.33;0.46', 'incline': 'up'}],
+            # drop unrelated hillside/valley streets and service roads outside station access
+            ['drop', 913094398],
+            ['drop', 1191555328],
+            ['drop', 913094397],
+            ['drop', 845104083],
+            ['drop', 116582448],
+            ['drop', 1367268107],
+            ['drop', 1367163356],
+            ['drop', 13872897],
+            ['drop', 13872895],
+            ['drop', 1157304436],
+            ['drop', 1157304437],
+            ['drop', 144013670],
+            ['drop', 135309587],
+            ['drop', 844844724],
+            ['drop', 844844718],
+            ['drop', 912411405],
+            ['drop', 116582457],
+            ['drop', 116582465],
+            ['drop', 140785832],
+            ['drop', 844844728],
+            ['drop', 845111129],
+            ['drop', 1293302419],
+            ['drop', 1293302420],
+            ['drop', 1293302421],
+        ],
+        # swisstopo terrain (as above), relative to 455.5 m: Stationsstrasse NE and SW sidewalks falling smoothly NW
+        'ground': [[-56.4, 26.1, 0], [-54.1, 9.1, 0], [-21.9, -5.1, 0]],
+        'spots': [[-70.3, 37.4, -0.8, 'ground'], [-85.5, 45.8, -1.8, 'ground'], [-104.4, 57.9, -3.0, 'ground'],
+                  [-73.6, 25.5, -1.0, 'ground'], [-95.4, 41.6, -2.4, 'ground'], [-115.5, 54.1, -3.7, 'ground']],
+        'stop_names': [
+            [-1.5, -12.2, 'Seuzach, Bahnhof (bus bay)', 'bus'],
+            [-67.6, 33.2, 'Seuzach, Bahnhof (Stationsstrasse)', 'bus'],
+        ],
+        'entrances': [
+            ['Bus bay (Seuzach, Bahnhof)', -1.5, -12.2, 0],
+            ['Stationsstrasse (bus stop, north-west)', -70.3, 37.4, -0.08],
+            ['Stationsstrasse (south-west ramp)', -95.4, 41.6, -0.68],
+            ['Bahnstrasse (north-east, 38 steps)', -28.6, 50.3, 0.54],
+            ['Platform 2 (south-east)', 111.8, -105.5, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -659,3 +659,12 @@ platforms 1 and 2, ways 114392893 and 114392894: the kerbs lie 0.09 and 0.07 m f
 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py otelfingen`: the underground structures, the underpass and the platform
 canopies.
+
+## Seuzach (`seuzach/`)
+
+Made by `tools/station3d_sbb_layers.py seuzach` (2026-12-10), as for Zürich HB: 9 sector signs and 6 sector centres on
+tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platforms 1 and 2, ways 116582443 and 116582447: the kerbs lie 0.04 and 0.10 m from them, median, at most 0.1 and
+0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py seuzach`: the underground structures, the underpass and the platform and
+bus-bay canopies.
