@@ -229,3 +229,7 @@ Made by `tools/station3d_sbb_layers.py seebach` (2026-12-10), as for Zürich HB:
 ## Zürich Leimbach (`leimbach/`)
 
 Made by `tools/station3d_sbb_layers.py leimbach` (2026-12-10). SBB publishes no sector signs, clocks or ticket machines for this SZU station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py leimbach` (Amtliche Vermessung Kanton Zürich): the underground structures round the station, the underpass and the platform canopies.
+
+## Zürich Saalsporthalle (`saalsporthalle/`)
+
+Made by `tools/station3d_sbb_layers.py saalsporthalle` (2026-12-10). SBB publishes no sector signs, clocks or ticket machines for this SZU station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py saalsporthalle` (Amtliche Vermessung Kanton Zürich): the underground structures round the station, the underpass and the platform canopies.

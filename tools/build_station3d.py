@@ -2150,6 +2150,122 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'saalsporthalle': {
+        'name': 'Zürich Saalsporthalle',
+        'origin': (8.52207, 47.35782),
+        'bbox': (47.3566, 8.5198, 47.3590, 8.5242),
+        'extent': (-132, -97, 55, 113),     # east of x 55 Sihlcity, whose own floors OSM numbers
+        'extent_cut': [[28, 34, 55, 113]],  # Kalanderplatz in front of it, reached only through Sihlcity's paths
+        # The SZU station between Allmendstrasse and Sihlcity: the side platforms 1 (east) and 2 (west) on the
+        # embankment and, at their north part, on the bridge over the road; the underpass under the tracks at their
+        # south end, level with Allmendstrasse in the west; the path to Sihlcity along the east side, half way up.
+        'uics': ['8503087', '8591329'],
+        # Level 0 is the surface of the platforms where the stairs and ramps reach them: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 421.2-421.6 m on platform 1 there
+        # (ATLAS gives the station 421.0). The platforms are not level: they fall with the line from 422.2 m at
+        # their south end to about 420.3 at their north end; the model keeps them flat at 421.5 (up to 0.7 m too low
+        # at the south end, 1.2 too high at the north end).
+        #   -1  -4.6  the underpass, level with the pavement of Allmendstrasse at its west mouth: 27 steps down from
+        #             platform 1 (4.6 m at 17 cm a step); terrain 416.6-416.8 m there (4.7-4.9 m down): sure to half
+        #             a metre
+        # Most streets round the station lie between the two, at -0.54 (2.5 m down): the path to Sihlcity east of
+        # the tracks, half way down the 27 steps (OSM tags them 0;1;2) and 14 steps (2.4 m) below platform 1 at its
+        # north stairs, terrain 418.8-419.1 m (sure to a few decimetres); Allmendstrasse at the tram stop,
+        # 418.7-419.4 m. They are not a level of their own: a level 2.5 m from the next makes the short stairs from
+        # Allmendstrasse to platform 2 (4.6 m in 8 m) climb two levels, faster than a position on them can follow.
+        'levels': {
+            -1: (-4.6, 'Street level'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.6,                # below -1 only the streets west of the station (spots)
+        'osm_edits': [
+            # Only the stairs at the south end of platform 1 have a level (0;1;2, counted from the underpass). The
+            # underpass (way 80651703, tunnel) and its west mouth on the pavement of Allmendstrasse (ways 80651701,
+            # 80651704)
+            ['tags', 'way', 80651703, {'level': '-1'}],
+            ['tags', 'way', 80651701, {'level': '-1'}],
+            ['tags', 'way', 80651704, {'level': '-1'}],
+            ['tags', 'node', 940723084, {'level': None, 'layer': None}],
+            ['tags', 'node', 9038928556, {'level': None, 'layer': None}],
+            # platform 1: the stairs at its south end (way 976778066, 27 steps, its middle node on the path to
+            # Sihlcity, way 976778064) and the way to them (976778065)
+            ['tags', 'way', 976778066, {'level': '0;-1'}],
+            ['tags', 'way', 976778065, {'level': '0'}],
+            ['tags', 'way', 976778064, {'level': '-0.54'}],
+            # the 14 steps at its north stairs (way 30612337) and the ramp beside them, a hairpin (ways 1573749958
+            # and 110895887; terrain 418.9-419.1 m at its foot, 419.7 at the turn, where the path north (way
+            # 976355907) leaves it): 25 m for 0.7 m to the turn, 28 m for 1.8 m from there; split at the turn
+            ['tags', 'way', 1003502196, {'level': '0'}],
+            ['tags', 'way', 30612337, {'level': '0;-0.52'}],
+            ['tags', 'way', 1003502195, {'level': '-0.52'}],
+            ['tags', 'way', 1573749958, {'level': '-0.52'}],
+            ['drop', 110895887],
+            ['way', [1264808489, 1264808482, 1264808481], {'highway': 'footway', 'incline': 'up', 'level': '-0.52;-0.39'}],
+            ['way', [1264808481, 338491911], {'highway': 'footway', 'incline': 'up', 'level': '-0.39;0'}],
+            # the path to Sihlcity: two of its nodes and a way at its end carry Sihlcity's own floor numbers
+            ['tags', 'node', 11073677518, {'level': None}],
+            ['tags', 'node', 11073677519, {'level': None}],
+            ['tags', 'node', 9050382392, {'level': None}],
+            ['tags', 'way', 1155346046, {'level': None}],
+            # the ramp from there down to the east mouth of the underpass (way 80651702, 38 m)
+            ['tags', 'way', 80651702, {'level': '-0.52;-1'}],
+            # way 976778063 runs beside it at the height of the path (terrain 418.8-419.1 m) and ends on the mouth
+            # 2 m lower, its last 3 m impossible: it ends at node 9038928550
+            ['drop', 976778063],
+            ['way', [9038928551, 9038928550], {'highway': 'footway'}],
+            # platform 2: the two flights from Allmendstrasse at its south end (ways 110895885 and 1003502192, no step
+            # counts; terrain 416.8, 419.2 and 421.9 m at their ends), the landing between them (1003502193) and the
+            # way on to the platform (1003502194)
+            ['tags', 'way', 110895885, {'level': '-1;-0.5'}],
+            ['tags', 'way', 1003502193, {'level': '-0.5'}],
+            ['tags', 'way', 1003502192, {'level': '-0.5;0'}],
+            ['tags', 'way', 1003502194, {'level': '0'}],
+            # the stairs from Bubenbergstrasse down to Giesshübelstrasse west of the station (three flights of nine
+            # steps, ways 214071235, 1003503595 and 1003503593, and two short pieces between them drawn as steps
+            # without a count, 1003503596 and 1003503594, the landings): terrain 419.4 m at the top and 415.8 at the
+            # foot, 3.6 m, 13 cm a step (17 cm would put the foot 1 m lower than the street it reaches)
+            ['tags', 'way', 214071235, {'level': '-0.46;-0.72'}],
+            ['tags', 'way', 1003503596, {'highway': 'footway', 'level': '-0.72'}],
+            ['tags', 'way', 1003503595, {'level': '-0.72;-0.98'}],
+            ['tags', 'way', 1003503594, {'highway': 'footway', 'level': '-0.98'}],
+            ['tags', 'way', 1003503593, {'level': '-0.98;-1.24'}],
+            # the tram stop on Allmendstrasse south of the station (way 755835759, towards the south; terrain 418.7-419.1 m)
+            ['tags', 'way', 755835759, {'level': '-0.57'}],
+            # and the one on Giesshübelstrasse west of it (way 496914397, towards the south-east; 418.9-419.9 m)
+            ['tags', 'way', 496914397, {'level': '-0.43'}],
+            # and the one towards the north-west (way 496914396, 418.9-419.9 m), at the height of the path at its
+            # east end, where the way to it starts
+            ['tags', 'way', 496914396, {'level': '-0.55'}],
+        ],
+        # the paths round the station without a level, at their terrain heights (swisstopo, 10.12.2026), in metres
+        # from level 0: east of the tracks; the pavement of Allmendstrasse climbing south from the underpass to the
+        # tram stop (419.2 m); Allmendstrasse and Giesshübelstrasse west of the station, from 414.7 m under the
+        # bridge to 422.6 at the west edge; Bubenbergstrasse; the paths north of the platforms
+        'spots': [[31, 26, -2.6, 'ground'], [61, 31, -2.5, 'ground'], [25, -62, -2.0, 'ground'],
+                  [5, -76, -2.2, 'ground'], [-19.1, -90.6, -2.4, 'ground'], [-29.0, -66.8, -2.8, 'ground'],
+                  [-35, -56, -3.5, 'ground'], [-45, -32, -4.3, 'ground'], [-53, -53, -3.1, 'ground'],
+                  [-60, -85, -2.1, 'ground'], [-66, -67, -1.7, 'ground'], [-87, -63, -1.6, 'ground'],
+                  [-90, -41, -2.3, 'ground'], [-112, -73, 0.4, 'ground'], [-128, -80, 1.1, 'ground'],
+                  [-131, -68, 0.9, 'ground'], [-47, -8, -5.0, 'ground'], [-54, -13, -4.6, 'ground'],
+                  [-83, 14, -2.0, 'ground'], [-130, 25, -1.6, 'ground'], [-135, 16, -1.6, 'ground'],
+                  [-123, 9, -1.8, 'ground'], [-115, 3, -1.9, 'ground'], [-120, -4, -2.0, 'ground'],
+                  [-106, -14, -2.2, 'ground'], [-98, -9, -2.4, 'ground'], [-92, -13, -2.6, 'ground'],
+                  [-98, -18, -2.6, 'ground'], [-85, -17, -2.8, 'ground'], [-80, -20, -3.0, 'ground'],
+                  [-75, -22, -3.3, 'ground'], [-68, -34, -3.2, 'ground'], [-79, -31, -3.0, 'ground'],
+                  [-66, -24, -3.5, 'ground'], [-129, 40, -1.8, 'ground'], [-123, 44, -1.9, 'ground'],
+                  [-119, 60, -2.1, 'ground'], [-82, 69, -2.2, 'ground'], [-75, 85, -2.3, 'ground'],
+                  [-88, 79, -2.3, 'ground'], [-67, 78, -2.1, 'ground'], [12, 58, -1.8, 'ground'],
+                  [-60, -14, -4.2, 'ground'], [-72, -14, -3.7, 'ground'], [-62, 5, -1.8, 'ground'],
+                  [-39, 2, -5.7, 'ground'], [-32, 34, -6.8, 'ground'], [-36, 19, -2.1, 'ground'],
+                  [-43, 64, -2.2, 'ground'], [-52, 88, -5.2, 'ground'], [-4, 103, -1.9, 'ground'],
+                  [-6, 75, -1.9, 'ground']],
+        'entrances': [
+            ['Allmendstrasse (underpass)', -11, -28, -1],
+            ['Sihlcity', 31, 26, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
