@@ -300,6 +300,43 @@ export async function openPlatform(f: PlatformTap) {
   };
   load();
 }
+// ---- "Departures" among the categories of the empty search (categories.ts): the board of the stop nearest to you, or
+//      to the map's centre without a position, as a tap on its dot opens it. A way to a board without the map (whose
+//      dots a screen reader cannot reach), and without zooming in until the dots show. ----
+/** How far the nearest stop may be. */
+const NEAREST_M = 1000;
+/** The stop with the edge nearest to `ll`, by its UIC number; null when none is within NEAREST_M (or the platform
+ *  data has not come). */
+export function nearestStop(ll: LngLat): string | null {
+  if (!dots) return null;
+  const pack = dots, { stopOf, cells } = dotIndexOf(pack);
+  const x = ll[0] * 1e5, y = ll[1] * 1e5, kx = Math.cos(ll[1] * Math.PI / 180);
+  const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL);
+  let best = -1, bestD = Infinity;
+  // (a cell is 2000 units, ~1.5 km across: the cells round the one it is in reach further than NEAREST_M)
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    for (const e of cells.get((gx + dx) * 100000 + gy + dy) || []) {
+      const ex = (pack.x[e] - x) * kx, ey = pack.y[e] - y, d = ex * ex + ey * ey;
+      if (d < bestD) { bestD = d; best = e; }
+    }
+  }
+  return best >= 0 && Math.sqrt(bestD) * 1.113 <= NEAREST_M ? String(pack.uic[stopOf[best]]) : null; // (1e-5° ≈ 1.113 m)
+}
+/** The board of the stop nearest to `ll`, on the map there; false when there is none near. */
+export async function openNearestBoard(ll: LngLat): Promise<boolean> {
+  startPlatforms();
+  await platformsReady;
+  const id = nearestStop(ll), st = id ? PLATFORMS.get(id) : null;
+  if (!id || !st) return false;
+  const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
+  map.flyTo({ center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0 });
+  await openPlatform({ properties: { id, i: null } });
+  // (the card has the focus, for a screen reader: the stop's name first)
+  const name = platformPopup.getElement()?.querySelector<HTMLElement>('.pf-name b');
+  if (name) { name.tabIndex = -1; name.focus({ preventScroll: true }); }
+  return true;
+}
+
 // Why a call to the Kante engine failed: off (the page has none), down (it cannot be reached), or null for anything else
 export const engineFailure = (e: unknown): 'off' | 'down' | null => {
   const why = KANTE ? KANTE.failure(e) : 'off';

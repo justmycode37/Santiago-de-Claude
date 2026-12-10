@@ -21,6 +21,8 @@ import { PlaceSearch, nearestPool, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
+import { openNearestBoard } from './platforms.ts';
+import { userLngLat } from './location.ts';
 import { nowMs } from '../now.ts';
 import { swissParts } from '../swiss-time.ts';
 
@@ -100,6 +102,24 @@ function chipFor(c: SearchCategory) {
   onTap(b, () => enterCategory(c));
   return b;
 }
+// "Departures": the board of the stop nearest to you (or to the map's centre), first among the chips (platforms.ts)
+const BOARD_ICON = '<rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M7 9h4M7 13h7M15 9h2M9 21h6M12 17v4"/>';
+function departuresChip() {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'cat-chip';
+  const icon = document.createElement('span');
+  icon.className = 'cat-icon';
+  icon.style.background = 'var(--navy)';
+  icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${BOARD_ICON}</svg>`;
+  b.append(icon, 'Departures');
+  onTap(b, () => {
+    closeSearch();
+    const at = userLngLat || (map.getCenter().toArray() as [number, number]);
+    void openNearestBoard(at).then((found) => { if (!found) showToast(userLngLat ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.'); });
+  });
+  return b;
+}
 export function renderCategories() {
   const all = categoriesForYou();
   const groups: [string, SearchCategory[]][] = [
@@ -115,7 +135,7 @@ export function renderCategories() {
     h.textContent = title;
     const row = document.createElement('div');
     row.className = 'cats-row';
-    row.append(...cats.map(chipFor));
+    row.append(...(title === 'Nearby' ? [departuresChip()] : []), ...cats.map(chipFor));
     li.append(h, row);
     list.appendChild(li);
   }
