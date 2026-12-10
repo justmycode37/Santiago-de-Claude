@@ -3383,6 +3383,108 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'staefa': {
+        'name': 'Stäfa',
+        'origin': (8.72263, 47.24052),
+        'bbox': (47.2373, 8.7178, 47.2437, 8.7274),
+        'extent': (-232, -95, 165, 90),
+        # The station on the right bank of the lake: the island platform 3/4 (way 120176991, about 320 m long, west-north-
+        # west to east-south-east, on a bridge over the Goethestrasse underpass at its middle), the station building and
+        # the bus station south of it (Stäfa, Bahnhof), the east underpass through the embankment at the platform's east
+        # end (stairs down from both ends of a stairwell in the platform; out at grade on both sides), and at the
+        # platform's west end a ramp down to the foot and cycle tunnel under the tracks. OSM maps no lift. Left out:
+        # the west underpass under the platform's middle (two flights of stairs down from the platform, ways 305442526
+        # and 120177019, stairs up to the north side, way 7771369; its way south, way 269295445, is foot=no): it is
+        # closed, OSM counts no steps on its stairs, and nothing gives its depth.
+        'uics': ['8503107', '8576101'],
+        # Level 0 is the surface of the platform, about 414.8 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 414.1-414.9 along the platform's edges (the track bed at the
+        # low end), flat from end to end. The streets round it lie within 2 m of it; the ground east of the station
+        # falls to 410.9-412.2 south of the embankment.
+        #   -1  -3.5  the underpasses. OSM counts no steps on any stair here and tags no level; the depths come from
+        #             terrain where an underpass is open. The east underpass is out at grade on both sides of the
+        #             embankment: 410.9 m at its south end, 411.6 at its north end on the Bahnweg (-3.9 and -3.2), so
+        #             about -3.35 at the foot of the stairs from the platform. The west foot and cycle tunnel reads 410.5
+        #             and 411.9 at its mouths (-4.3, -2.9) and 411.2 in the open cutting where the ramp from the
+        #             platform leaves it (-3.6); the ramp reads 412.2, 413.1 and 414.0 on its way up (27 m for 3.5 m:
+        #             13 %).
+        # Levels below -1 are extrapolated at 4 m a level: -1.1 is -3.9 m, -1.2 is -4.3 m. Above 0: 0.175 is +0.7 m.
+        'levels': {
+            -1: (-3.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the west underpass and its stairs, left out (see above)
+            ['drop', 1568716904],
+            ['drop', 305442526],
+            ['drop', 120177019],
+            ['drop', 7771369],
+            ['drop', 269295445],
+            ['drop', 269295433],
+            # the east underpass (way 5137422, tunnel=yes, layer=-1, no level): level -1 under the tracks, rising to
+            # its ends at grade (see the levels), and the stairs down to it from the platform
+            ['drop', 5137422],
+            ['way', [35637399, 2736597312], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1.1;-1',
+                                             'incline': 'up'}],
+            ['way', [2736597312, 1348076203, 2736597319], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes',
+                                                           'level': '-1'}],
+            ['way', [2736597319, 35637427], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1;-0.91',
+                                             'incline': 'up'}],
+            ['tags', 'way', 120177014, {'level': '-1;0'}],
+            ['tags', 'way', 325280304, {'level': '-1;0'}],
+            # the paths at its ends, at their terrain heights: the Bahnweg along the tracks down to its north end
+            # (416.1 m 80 m east, 414.2 and 412.3 on the way), the stairs up from there to the path along the tracks
+            # (413.5 m at the top), the footway west from its south end (412.1 m at the far end) and the stairs south
+            # (411.9 m at the top)
+            ['tags', 'way', 8041135, {'level': '0.325;-0.91', 'incline': 'down'}],
+            ['tags', 'way', 5137421, {'level': '-0.91;-0.37'}],
+            ['tags', 'way', 5137419, {'level': '-1.1;-0.77', 'incline': 'up'}],
+            ['tags', 'way', 33191560, {'level': '-1.1;-0.83'}],
+            ['tags', 'way', 268309271, {'level': '-0.74;-0.37', 'incline': 'up'}],
+            # the foot and cycle tunnel at the west end (way 1030730363), rising from its south mouth to its north
+            # mouth, level -1 where the ramp from the platform leaves it (way 120177016), and the ramp (way 1030730368)
+            ['drop', 1030730363],
+            ['way', [9501009758, 11685867135, 9501009772, 1348076569],
+             {'highway': 'path', 'foot': 'designated', 'layer': '-1', 'tunnel': 'yes', 'level': '-1.2;-1',
+              'incline': 'up'}],
+            ['way', [1348076569, 9501009774, 384957812],
+             {'highway': 'path', 'foot': 'designated', 'layer': '-1', 'tunnel': 'yes', 'level': '-1;-0.83',
+              'incline': 'up'}],
+            ['tags', 'way', 120177016, {'level': '-1'}],
+            ['tags', 'way', 1030730368, {'level': '-1;0', 'incline': 'up'}],
+            # the paths at its mouths, at their terrain heights: south (410.5 m) up to the path along the tracks
+            # (413.5 m at the east end) and to Bahnhofstrasse west (412.9 m), north (411.9 m) up to Hüldelistrasse
+            # (415.5 m)
+            ['tags', 'way', 5137322, {'level': '-1.2'}],
+            ['tags', 'way', 590138172, {'level': '-1.2;-0.37', 'incline': 'up'}],
+            ['tags', 'way', 1030730367, {'level': '-0.54;-1.2', 'incline': 'down'}],
+            ['tags', 'way', 33651183, {'level': '-0.83;0.175', 'incline': 'up'}],
+            # the 12 steps (2 m) up from that path to the path along the top of the tunnel (414.7 m)
+            ['tags', 'way', 1030730369, {'level': '-0.51'}],
+            ['tags', 'way', 1030730364, {'level': '-0.51;0.05'}],
+            # the footway on the railway bridge over the Goethestrasse underpass (way 1030401712, bridge=yes, layer=1):
+            # level with the street at both ends (terrain 414.2 and 414.7 m)
+            ['tags', 'way', 1030401712, {'level': '0'}],
+            # The pavement through the Goethestrasse underpass (way 268289711, tunnel=yes, layer=-1, 410.5-410.6 m at
+            # its ends): a street under the railway with no way to the platform; without heights it pulled the streets
+            # round the station down to the underpass's level.
+            ['drop', 268289711],
+        ],
+        # the bus station and the path along the station building, level with the platform (413.9-414.3 m, within what
+        # the builder snaps to the level)
+        'ground': [[-60, -17, 0], [-30, -20, 0], [-88, -12, 0]],
+        'entrances': [
+            ['Bus station (Bahnhof)', -60, -17, 0],
+            ['Bahnweg (east underpass)', 125.4, -39.9, -0.91],
+            ['South side (east underpass)', 109.2, -74.3, -1.1],
+            ['Foot and cycle tunnel (south)', -201.6, 5.7, -1.2],
+            ['Foot and cycle tunnel (north)', -193.3, 51.2, -0.83],
+        ],
+        'area_names': [[118, -58, -1, 'East underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

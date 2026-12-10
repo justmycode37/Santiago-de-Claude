@@ -365,3 +365,10 @@ Made by `tools/station3d_sbb_layers.py meilen` (2026-12-10), as for Zürich HB: 
 tracks 2 and 3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
 platform, relation 10875146: the kerbs lie 0.13 m from it, median, at most 0.43 m). `av_objects.geojson` by
 `tools/station3d_av.py meilen`: the underground buildings, the underpasses and the platform canopies.
+
+## Stäfa (`staefa/`)
+
+Made by `tools/station3d_sbb_layers.py staefa` (2026-12-10), as for Zürich HB: 12 sector signs and 6 sector centres on
+tracks 3 and 4, 3 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, way 120176991: the kerbs lie 0.09-0.15 m from it, median, at most 0.2 m). `av_objects.geojson` by
+`tools/station3d_av.py staefa`: the underground buildings, the underpasses and the platform canopies.
