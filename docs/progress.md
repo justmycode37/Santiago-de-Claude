@@ -95,17 +95,21 @@ A working note for picking up again after a limit or a restart. Remove it before
   - A link that arrives while the app is open loads without a reload.
   - The service worker runs in the APK, so a map seen before draws offline.
 
+- Merged `review-fixes-a11y`: the review's search-focus and screen-reader findings (the empty search list no longer
+  closes when TalkBack presses ×, Set home or Clear; a failed plan is said; focus stays on the bell, a tab or a step
+  in any language; toasts said while Settings is open; Escape closes the time sheet; the place sheet's focus). A
+  visible Cancel on the time sheet was left out (Escape, Back and a tap outside close it). Checked in the APK: × on
+  a focused history row keeps the list open, focus back in the search box.
+- A stop's board names a railway's whole stop a Station. The APK's icon has a monochrome layer for Android 13's
+  themed icons (checked on the emulator's home screen).
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0052-6d210ec1.apk` (everything above).
+
 ## Under way
 
 - Claude agent, branch `zurich-stations-3d-3`: the rest of Zürich city's stations in 3D (Selnau, Giesshübel,
   Wollishofen, Affoltern, Seebach, Leimbach, Saalsporthalle, Brunau, Manegg, Binz, Triemli, Schweighof, Friesenberg).
-- Claude agent, branch `review-fixes-a11y`: the review's search-focus and screen-reader findings (the empty search
-  list closing under TalkBack, errors not said, focus after the bell or a step, names sent to translation, toasts
-  silent under Settings, the time sheet's Escape, the place sheet's focus).
 
 ## Next
 
-1. Merge the agents' branches, check them, and build a fresh APK into Drive. The last one in Drive is
-   `santiago-t3-zurich-3d-20261209-2305-5102544b.apk`; it has everything up to the search with no connection.
-2. Merge `review-fixes-a11y`.
-3. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
+1. Merge `zurich-stations-3d-3`, check it, and build a fresh APK into Drive.
+2. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
