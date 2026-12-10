@@ -769,3 +769,11 @@ centres on track 1 (0 moved onto their OSM platform by the builder), 2 clocks an
 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py otelfingen-golfpark`: the underpass wall/floor fill and the platform
 canopy.
+
+## Winterthur Töss (`winterthur-toess/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur-toess` (2026-12-10): no sector signs (SBB lists none here), 1 clock
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platforms 2, 3 and 4, ways 118302643, 118302644
+and 118302646: the P 20–P 35 kerbs lie 0.19, 0.22 and 0.11 m from them, median, at most 0.3, 0.3 and 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py winterthur-toess`: the underground structures and the cross-track
+underpass walls.

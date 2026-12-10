@@ -8059,6 +8059,131 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'winterthur-toess': {
+        'name': 'Winterthur Töss',
+        'origin': (8.70936, 47.48965),
+        'bbox': (47.4851, 8.7029, 47.4941, 8.7159),
+        'extent': (-62, -26, 148, 64),
+        # Cut out surrounding residential apartment blocks outside the station corridor while keeping platforms 2-4,
+        # the historic station buildings, the cross-track underpass, Stationsstrasse and Freiestrasse to its east stop.
+        'extent_cut': [(88, 18, 148, 64), (-62, 42, -38, 64), (58, -26, 148, -17), (-62, -26, 20, -18)],
+        # The Tösstal S-Bahn station (S11/S26/S41): three low-kerb platforms 2, 3 and 4 (ways 118302643, 118302644,
+        # 118302646; BehiG P 20-P 35) reached at grade from Stationsstrasse (north) via two unbarriered pedestrian
+        # track crossings (ways 135081948, 135081949 and 652916624-652916627), plus a stairs-only cross-track
+        # pedestrian underpass (way 73502202) linking Stationsstrasse to Freiestrasse (south) and bus stop 8590920
+        # (Winterthur Töss, Bahnhof: three ATLAS edges on Stationsstrasse north, Freiestrasse south and Freiestrasse
+        # east). ATLAS edge 1 (-37.6, 0.0) lies on unelectrified yard siding way 79581998 and is skipped.
+        'uics': ['8506044', '8590920'],
+        'skip_edges': [['8506044', -37.6, 0.0,
+                        'edge 1 lies on unelectrified yard siding way 79581998 with no OSM platform and no SBB BehiG '
+                        'kerb (tracks 2, 3 and 4 only)']],
+        # Level 0 is the surface of platforms 2, 3 and 4, 435.1 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 435.0-435.3 m across all three platforms
+        # and Stationsstrasse on the north side (434.9-435.3 m). South of the railway, Freiestrasse climbs gently
+        # eastwards from 436.9-437.1 m (+0.53..+0.59) at the underpass exit/Querstrasse through 437.3 m (+0.65) at
+        # Kernstrasse and 438.2 m (+0.91) at Rosenaustrasse to 438.5 m (+3.4 m = level 1) at Feldeggstrasse (1.4 %).
+        #   -1  -3.8  the cross-track pedestrian underpass (way 73502202, 31.5 m; 431.3 m), measured by OSM's two
+        #             south staircases corroborated to 0.02 m by open mid-landing terrain:
+        #             - South entrance (node 871001399, 27.4, -12.3): open terrain 436.90 m (+1.8 m = +0.53 of +3.4 m).
+        #             - Upper south stairs way 1126773540 (step_count=6, 2.0 m): 436.90 - 6 x 0.17 = 435.88 m, matching
+        #               open mid-landing way 1126773541 terrain 435.90 m (+0.8 m = +0.24) to 0.02 m.
+        #             - Lower south stairs way 73502083 (step_count=27, 11.9 m): 435.90 - 27 x 0.17 = 431.31 m (-3.8 m
+        #               below level 0, -5.6 m below Freiestrasse; 33 total steps = 431.29 m).
+        #             - Uncounted north stairs way 73502107 (8.3 m, AV wichtige_Treppe 7.8 m) climb 4.0 m from 431.3 m
+        #               up to 435.3 m (level 0). Both narrow 2.8 m stairwells are averaged with adjacent walls in
+        #               swissALTI3D (432.9-433.5 m), so the corroborated south step counts govern.
+        #   +1  +3.4  Freiestrasse east (438.5 m at Feldeggstrasse / east bus stop 8590920).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (3.4, 'Freiestrasse east'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # cross-track underpass (way 73502202) at level -1 (431.3 m); north stairs (way 73502107, -1;0); south
+            # lower 27-step stairs (way 73502083, -1;0.24), flat mid-landing (way 1126773541, +0.24, clearing
+            # incline=up), upper 6-step stairs (way 1126773540, 0.24;0.53) and short Freiestrasse link (way 73502182)
+            ['tags', 'way', 73502202, {'level': '-1'}],
+            ['tags', 'way', 73502107, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 73502083, {'level': '-1;0.24', 'incline': 'up'}],
+            ['tags', 'way', 1126773541, {'level': '0.24', 'incline': None}],
+            ['tags', 'way', 1126773540, {'level': '0.24;0.53', 'incline': 'up'}],
+            ['tags', 'way', 73502182, {'level': '0.53;0.60', 'incline': 'up'}],
+            # north station access: make Stationsstrasse service alleys (ways 1227971841, 4249676) walkable on level 0
+            # so north track crossing 135081948 joins 73502232 and Stationsstrasse; leave Stationsstrasse way 750218837
+            # untagged on level 0 so north bus stop 8590920 (-30.8, 56.4) ties cleanly onto node 25428663
+            ['tags', 'way', 1227971841, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 4249676, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 73502232, {'level': '0'}],
+            ['tags', 'way', 135081948, {'level': '0'}],
+            ['tags', 'way', 135081949, {'level': '0'}],
+            ['tags', 'way', 652916624, {'level': '0'}],
+            ['tags', 'way', 652916625, {'level': '0'}],
+            ['tags', 'way', 652916626, {'level': '0'}],
+            ['tags', 'way', 652916627, {'level': '0'}],
+            # trim trackside footpath way 118302642 at node 1330704275 (81.0, 22.6) and keep flat on level 0
+            ['drop', 118302642],
+            ['way', [25426991, 1330704271, 1483901711, 1483901729, 1330704275],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Freiestrasse (south): trim west of Querstrasse 25427772 and east of Feldeggstrasse 25428727, add node
+            # freiestr_bus_s at (39.1, -14.8) beside ATLAS south bus edge (39.1, -9.9); give middle stretch way
+            # 218868054 (65.7 m, 437.3 -> 438.2 m, 1.4 % real / 2.1 % drawn) its own sloping level 0.60;1 so the south
+            # and east bus-stop stretches stay untagged in their own components (0.60 and 1) and tie both stops cleanly
+            ['drop', 4248935],
+            ['node', 'freiestr_bus_s', 39.1, -14.8],
+            ['way', [25427772, 'freiestr_bus_s', 25427834],
+             {'highway': 'residential', 'name': 'Freiestrasse', 'surface': 'asphalt'}],
+            ['tags', 'way', 218868054, {'level': '0.60;1', 'incline': 'up'}],
+            ['drop', 24772722],
+            ['way', [25426993, 13655066826, 25428727],
+             {'highway': 'residential', 'name': 'Freiestrasse', 'surface': 'asphalt'}],
+            # drop surrounding neighborhood streets, dead-end alleys and elevated footways outside station access
+            ['drop', 4249778],
+            ['drop', 934786132],
+            ['drop', 750218168],
+            ['drop', 750218169],
+            ['drop', 750218170],
+            ['drop', 891558513],
+            ['drop', 82691382],
+            ['drop', 82691387],
+            ['drop', 4249239],
+            ['drop', 4249707],
+            ['drop', 4249864],
+            ['drop', 4249517],
+            ['drop', 4249048],
+            ['drop', 4249305],
+            ['drop', 82742607],
+            ['drop', 1089480802],
+            ['drop', 1089480803],
+            ['drop', 1089480806],
+            ['drop', 1089480807],
+            ['drop', 1227971838],
+            ['drop', 1227971848],
+            ['drop', 4248885],
+            ['drop', 4249308],
+            ['drop', 4249476],
+            ['drop', 4249621],
+            ['drop', 783282141],
+            ['drop', 4249083],
+            ['drop', 4249182],
+            ['drop', 4248977],
+        ],
+        'ground': [[-28.5, 55.0, 0], [5.8, 34.6, 0], [39.1, -14.8, 0.60], [138.8, 2.0, 1.0]],
+        'spots': [],
+        'stop_names': [
+            [-30.8, 56.4, 'Winterthur Töss, Bahnhof (Stationsstrasse north)', 'bus'],
+            [39.1, -9.9, 'Winterthur Töss, Bahnhof (Freiestrasse south)', 'bus'],
+            [139.2, 1.1, 'Winterthur Töss, Bahnhof (Freiestrasse east)', 'bus'],
+        ],
+        'entrances': [
+            ['Stationsstrasse (north bus stop)', -28.5, 55.0, 0],
+            ['Stationsstrasse (station forecourt)', 5.8, 34.6, 0],
+            ['Freiestrasse / Querstrasse (south)', 29.0, -15.9, 0.60],
+            ['Freiestrasse / Feldeggstrasse (east bus stop)', 138.8, 2.0, 1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
