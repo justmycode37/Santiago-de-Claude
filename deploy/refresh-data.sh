@@ -35,8 +35,9 @@ now=0
 dow=$(date +%u)   # 1 = Monday … 7 = Sunday
 repo=$ROOT/repo
 
+# (exported: fetch-data.sh reads some of them too, e.g. KANTE_GTFS_AHEAD_DAYS, KANTE_DEM_RESERVE)
 # shellcheck disable=SC1091
-[[ -f $ROOT/config.env ]] && . "$ROOT/config.env"
+if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
 PORT=${KANTE_PORT:-8080}
 failed=0  # a release failed this run
 started=$(date +%s)
@@ -71,7 +72,7 @@ fi
 # Compared with the timetable of the release that is running, not with the last download, so a
 # failed download or build is tried again the next day (and the year change is not missed).
 running=$(cat "$ROOT/current/DATASET" 2>/dev/null || true)
-want=$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-data.sh"); echo "timetable-$(timetable_year)-gtfs2020")
+want=${KANTE_GTFS_DATASET:-$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-data.sh"); echo "timetable-$(timetable_year)-gtfs2020")}
 # The running engine's timetable ends within the days fetch-data.sh joins the next year ahead (the next year is not
 # joined yet: not published, or a download or build that failed): tried again every night, not only on Mondays and
 # Thursdays, so one failure in the last days before the timetable change does not leave trips after it unplannable.
