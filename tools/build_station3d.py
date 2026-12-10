@@ -5745,6 +5745,89 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'marthalen': {
+        'name': 'Marthalen',
+        'origin': (8.656125, 47.63092),
+        'bbox': (47.6275, 8.6510, 47.6345, 8.6615),
+        'extent': (-55, -118, 48, 145),
+        # The station south of Marthalen on the Winterthur–Schaffhausen line: two side platforms 1 (east, way
+        # 259265900) and 2 (west, way 259265901), ~220 m long, elevated on a 4.6 m embankment above the bus station
+        # (Marthalen, Bahnhof, 8506875, bays A–C on the north-east forecourt) and Ruedelfingerstrasse (which passes
+        # under the tracks at the north end). One pedestrian underpass (way 313881371, tunnel=yes, layer=-1) crosses
+        # under both tracks at grade with the bus station and forecourt, with 27 steps (ways 313881365 and 313881374)
+        # and a long open ramp (ways 313881367, 56 m, and 313881369, 60 m) climbing up to each platform. OSM maps no
+        # lift.
+        'uics': ['8506048', '8506875'],
+        # Level 0 is the surface of platforms 1 and 2, 414.6 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 414.4–414.8 m along both platforms (tracks at 413.8–414.0 m).
+        #   -1  -4.6  the underpass and bus station forecourt (410.0 m): measured independently by swisstopo terrain at
+        #             BOTH open mouths (east mouth 410.1 m at (3.5, 51.5) and (5.1, 51.8); west mouth 409.8 m at
+        #             (-16.0, 48.8) and (-17.5, 48.6)) and by BOTH 27-step staircases (ways 313881365 and 313881374:
+        #             27 × 0.17 m = 4.59 m → 410.0 m from platform 414.6 m; all three agree to 0.1–0.2 m). Both ramps
+        #             climb linearly from 410.2 / 409.8 m to 414.9 m (east 8.3 %, west 7.7 %). The bus station bays A–C
+        #             sit along the north-east forecourt footway at 409.9 m (A), 409.4 m (B) and 409.0 m (C), level
+        #             with the underpass, before Ruedelfingerstrasse dips to 406.4–407.8 m under the railway bridge.
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # underpass tunnel and open east/west mouths at level -1 (409.8-410.1 m)
+            ['tags', 'way', 313881371, {'level': '-1'}],
+            ['tags', 'way', 313881364, {'level': '-1'}],
+            ['tags', 'way', 398882396, {'level': '-1'}],
+            # 27-step staircases up to platform 1 (313881365) and platform 2 (313881374)
+            ['tags', 'way', 313881365, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 313881374, {'level': '-1;0', 'incline': 'up'}],
+            # east ramp up to platform 1 (way 313881367, 55.1 m from 410.2 m to 414.9 m = 8.3 %, tagged highway=track,
+            # vehicle=no): split before the 1.4 m flat top onto platform 1
+            ['drop', 313881367],
+            ['way', [2646240422, 4016184432], {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [4016184432, 3199225604], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # west ramp up to platform 2 (way 313881369, 59.5 m from west mouth 409.8 m to 414.9 m = 7.7 %): split at
+            # west mouth node 3199225619 (-1) and ramp top node 4016184429 (0)
+            ['drop', 313881369],
+            ['way', [3199225614, 3199225619], {'highway': 'footway', 'level': '-1', 'surface': 'concrete'}],
+            ['way', [3199225619, 4016184429], {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'surface': 'concrete'}],
+            ['way', [4016184429, 2646240410, 10776263832], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            # platform footways: ways 313881363 (platform 1) and 313881368 (platform 2) carry access=no + foot=yes in
+            # OSM (no vehicles) which the builder would drop; clear access and tag level 0 along the platforms
+            ['tags', 'way', 1158781234, {'level': '0'}],
+            ['tags', 'way', 313881363, {'access': None, 'level': '0'}],
+            ['tags', 'way', 313881368, {'access': None, 'level': '0'}],
+            # bus station forecourt footway (48011488: 409.0-410.2 m), bus bay links (692806829-6831) and bus platforms
+            # A, B, C (692806832-6834) all sit at the lower underpass level (-1) below the embankment
+            ['tags', 'way', 48011488, {'level': '-1'}],
+            ['tags', 'way', 692806829, {'level': '-1'}],
+            ['tags', 'way', 692806830, {'level': '-1'}],
+            ['tags', 'way', 692806831, {'level': '-1'}],
+            ['tags', 'way', 692806832, {'level': '-1'}],
+            ['tags', 'way', 692806833, {'level': '-1'}],
+            ['tags', 'way', 692806834, {'level': '-1'}],
+            ['tags', 'way', 1536590242, {'level': '-1'}],
+            # east footpath (way 259265902) rises gently from 410.2 m (-1) at the east ramp foot to 411.5 m at the
+            # parking edge; keep on level -1 near the station
+            ['tags', 'way', 259265902, {'level': '-1'}],
+            # north loop under the railway bridge (Ruedelfingerstrasse, 406.4-409.0 m) and west approach track
+            # (414226308, 406.4 to 409.6 m): keep at lower level (-1)
+            ['tags', 'way', 692806828, {'level': '-1'}],
+            ['tags', 'way', 414226308, {'level': '-1'}],
+            ['tags', 'way', 314110602, {'level': '-1'}],
+            ['tags', 'way', 314110601, {'level': '-1'}],
+            # drop agricultural farm tracks west of platform 2 (not part of the station; climb to 416.8 m)
+            ['drop', 1536590243],
+            ['drop', 398882389],
+        ],
+        'entrances': [
+            ['Bus station (bays A–C)', 4.0, 62.2, -1],
+            ['East underpass (P+R / village path)', 5.6, 47.1, -1],
+            ['West underpass (Bahnweg)', -24.8, 47.6, -1],
+            ['Ruedelfingerstrasse (north underpass)', -14.7, 128.9, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
