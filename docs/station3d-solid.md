@@ -261,6 +261,17 @@ the flight. The Oberwachtstrasse road tunnel that passes under the station (port
 separate structure and does not fix it either. A depth from the stairs' lengths in plan (7.8-14.2 m) would be a guess
 of ±1 m, enough to make the ramp from the platform (32.6 m) step-free or not.
 
+Also left out (December 2026), its layout still in use: **Bubikon** (5,600 passengers a day, SBB Passagierfrequenz
+2025). The island platform 2/3 (relation 9303778) has two underpasses. The south-east one is measured: swisstopo
+terrain reads 505.6 and 505.4 m at its open mouths, 3.8 m below the platform (509.3 m), and a 30.5 m ramp climbs from
+it through a hole in the island. The north-west one, beside Stationsstrasse, the station building and the buses, is the
+main way in, with a 25 m ramp up to the island's north-west tip (way 97380210) and a 26 m ramp down from the station
+side (way 1185548314), whose middle the 10 steps up to Stationsstrasse (way 642214943) put at about 508.3 m. Nothing
+measures its floor: OSM counts no steps on the ramps and gives no level, the underpass is covered, and terrain reads its
+north mouth path at 507.6-507.7 m (way 1084055254), only 1.6 m below the track bed over it (509.3-509.4 m), so the
+floor must dip where nothing maps it. At the south-east underpass's depth the two ramps would be 15-16 % and not
+step-free; shallower they would be. Step counts or a level on the north-west underpass would settle it.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -284,7 +295,19 @@ of ±1 m, enough to make the ramp from the platform (32.6 m) step-free or not.
 - **`highway=service` is not walked**: a foot and cycle tunnel mapped as a service road with `foot=designated`
   needs `highway=footway` in osm_edits (Rüti).
 - **Spirals drawn short.** OSM draws spiral ramps as one turn (Bülach: 13 and 16 m for 4.6 m), so the model takes
-  them as too steep; their true length is not mapped, and they stay not step-free.
+  them as too steep; their true length is not mapped, and they stay not step-free. A switchback ramp drawn as one
+  leg is the same (Kloten's forecourt ramp: 16 m for 4.4 m).
+- **A second underpass nothing measures.** Where the platforms keep a measured way, drop only the unmeasured
+  underpass (Stäfa's west underpass, closed, stairs without a step count; Affoltern am Albis); where it is the main
+  way in, leave the station out (Bubikon, Glattbrugg).
+- **Levels beat spots at tunnel mouths.** A spot claims the nearest untagged ground node, often the wrong one where
+  a road dips under the railway beside the path (Stäfa's Goethestrasse); split the path at the mouth and tag its
+  pieces' levels from terrain instead (Stäfa, Männedorf's Brunngasse).
+- **A level range rises in drawing direction.** `level=-1.23;-1.53` is read as low to high whatever the order, and
+  rises the way the way is drawn; a tunnel drawn downhill needs `incline=down` as well (Männedorf's north-west foot
+  tunnel).
+- **Hillside villages.** Where the town climbs away from the track (Männedorf's north-east side), its streets end up
+  a level above the platforms; `extent_cut` boxes keep them out of the model.
 - **Ground snaps to whole levels.** Ground within 0.15 of a level is put on it, and between the builder steepens the
   slope (`snap`): with an underpass 4.6 m down, a street 0.7 m below the platforms is drawn level with them. A level
   given to an exit or an entrance must be the snapped one, not the terrain's.
