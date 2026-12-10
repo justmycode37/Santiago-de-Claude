@@ -52,6 +52,7 @@ export class VoiceSession {
   private micNode: AudioNode | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
   private workletUrl = '';
+  private micStarting: Promise<boolean> | null = null;
   private pending: Float32Array[] = [];
   private pendingLen = 0;
   private preroll: Float32Array[] = [];
@@ -167,6 +168,7 @@ export class VoiceSession {
     let at = 0;
     for (const f of frames) { all.set(f.subarray(0, Math.min(f.length, length - at)), at); at += f.length; if (at >= length) break; }
     const wav = encodeWav(resample(all, rate, RATE));
+    this.stopSpeaking(false); // what is left of the answer before goes: the caller has asked again
     this.turn++;
     if (this.send({ type: 'audio', turn: this.turn, mime: 'audio/wav', data: base64(wav) })) {
       this.waiting = true;
@@ -177,7 +179,13 @@ export class VoiceSession {
   // ---------------------------------------------------------------- the microphone
 
   /** Opens the microphone (call it from a tap: browsers allow sound and the microphone only then). */
-  async startMic(): Promise<boolean> {
+  startMic(): Promise<boolean> {
+    // (a second tap while the browser still asks: the same microphone, not a second one that would stay on)
+    if (!this.micStarting) this.micStarting = this.openMic().finally(() => { this.micStarting = null; });
+    return this.micStarting;
+  }
+
+  private async openMic(): Promise<boolean> {
     this.muted = false;
     const ctx = this.ensureAudio();
     if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
@@ -207,6 +215,7 @@ export class VoiceSession {
       node.onaudioprocess = (e) => onSamples(e.inputBuffer.getChannelData(0).slice(0));
       this.micNode = node;
     }
+    if (this.closed || !this.micSource) { this.releaseMic(); return false; } // closed while the worklet loaded
     // (connected to a silent gain: some browsers only run a node that leads to the speakers)
     const mute = ctx.createGain();
     mute.gain.value = 0;
@@ -245,7 +254,7 @@ export class VoiceSession {
 
   private onFrame(frame: Float32Array, rate: number): void {
     this.micLevel = rms(frame);
-    const cassieSpeaks = !!this.playing || this.queue.length > 0;
+    const cassieSpeaks = !!this.playing || (this.queue.length > 0 && !this.utterance);
     const event = this.detector.feed(this.micLevel, 20, cassieSpeaks ? 2.5 : 1);
     if (event === 'start') {
       if (cassieSpeaks) { this.stopSpeaking(true); } // talked over: she stops, and the server drops the answer
@@ -259,11 +268,13 @@ export class VoiceSession {
       if (event === 'end' || this.utteranceLen >= MAX_UTTERANCE_S * rate) {
         const frames = this.utterance, len = this.utteranceLen;
         this.utterance = null;
-        if (event !== 'end') this.detector.reset();
+        // (at the cap the detector is left speaking: the rest of the sentence ends with its silence, and is not
+        //  taken for a new question that would drop this one)
         this.sendUtterance(frames, len, rate);
       } else if (event === 'short') {
         this.utterance = null;
         this.settle();
+        this.playNext(); // (a cough: the answer held meanwhile is said)
       }
     }
     this.preroll.push(frame);
@@ -294,6 +305,8 @@ export class VoiceSession {
 
   private playNext(): void {
     if (this.playing || this.closed) return;
+    if (this.utterance) { this.settle(); return; } // the caller is speaking: the answer waits (or goes, if they ask again)
+    this.queue = this.queue.filter((l) => l.turn === this.turn);
     const line = this.queue.shift();
     if (!line) { this.settle(); return; }
     this.setState('speaking');
@@ -333,10 +346,12 @@ export class VoiceSession {
     u.lang = voice?.lang || tags[0];
     u.rate = 1.02;
     let over = false;
-    const end = () => { if (!over) { over = true; done(); } };
+    // (some browsers never say a sentence ended, or drop it unsaid: she goes on after a generous reading time)
+    const watchdog = window.setTimeout(() => end(), Math.min(30_000, 3000 + line.text.length * 120));
+    const end = () => { if (!over) { over = true; clearTimeout(watchdog); done(); } };
     u.onend = end;
     u.onerror = end;
-    keep({ stop: () => { over = true; synth.cancel(); } });
+    keep({ stop: () => { over = true; clearTimeout(watchdog); synth.cancel(); } });
     synth.speak(u);
   }
 
@@ -356,8 +371,9 @@ export class VoiceSession {
   private settle(): void {
     if (this.closed) return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) { this.setState(this.ws ? 'connecting' : 'offline'); return; }
-    if (this.playing || this.queue.length) this.setState('speaking');
+    if (this.playing) this.setState('speaking');
     else if (this.utterance) this.setState('hearing');
+    else if (this.queue.length) this.setState('speaking');
     else if (this.waiting) this.setState('thinking');
     else this.setState(this.micOn ? 'listening' : 'idle');
   }
