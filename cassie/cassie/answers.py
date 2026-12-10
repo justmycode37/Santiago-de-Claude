@@ -136,7 +136,7 @@ def departures_sentences(place: Place | None, deps: list[Departure], lang: str, 
     parts = []
     for d in deps[:3]:
         line = spoken_line(d.line, d.category, lang)
-        mins = max(0, round((d.time - now).total_seconds() / 60)) + d.delay_min
+        mins = max(0, round((d.time + timedelta(minutes=d.delay_min) - now).total_seconds() / 60))
         when = hhmm(d.time + timedelta(minutes=d.delay_min)) if mins > 20 else {"de": f"in {minutes(mins, lang)}" if mins else "jetzt",
                                                "fr": f"dans {minutes(mins, lang)}" if mins else "maintenant",
                                                "it": f"tra {minutes(mins, lang)}" if mins else "ora",

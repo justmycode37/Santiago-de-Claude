@@ -38,6 +38,20 @@ _VEHICLE_CATS |= {"train": _VEHICLE_CATS["zug"], "treno": _VEHICLE_CATS["zug"], 
                   "battello": {"BAT", "BAV"}}
 
 
+_LINE = re.compile(r"^(tram|bus|s|ic|ir|re)\s*-?\s*(\d+)?$", re.I)
+_LINE_CATS = {"tram": _VEHICLE_CATS["tram"], "bus": _VEHICLE_CATS["bus"], "s": {"S", "SN"}, "ic": {"IC"},
+              "ir": {"IR"}, "re": {"RE"}}
+
+
+def _vehicle_filter(vehicle: str | None) -> tuple[set[str] | None, str | None]:
+    """The categories and line number asked for: "Tram 9" -> ({T, TRAM, NFT}, "9"); "Bus" -> (bus, None)."""
+    v = (vehicle or "").strip().lower()
+    if v in _VEHICLE_CATS:
+        return _VEHICLE_CATS[v], None
+    m = _LINE.match(v)
+    return (_LINE_CATS[m.group(1).lower()], m.group(2)) if m else (None, None)
+
+
 @dataclass
 class Context:
     """What Santiago tells Cassie about the caller (all optional)."""
@@ -262,7 +276,7 @@ class Session:
 
     async def _departures(self, intent: Intent) -> AsyncIterator[Event]:
         L, ctx = self.lang, self.context
-        cats = _VEHICLE_CATS.get((intent.vehicle or "").lower())
+        cats, number = _vehicle_filter(intent.vehicle)
         try:
             if intent.stop:
                 place = await self.transit.find(intent.stop)
@@ -284,7 +298,8 @@ class Session:
             for place in candidates:
                 at, all_deps = await self.transit.departures(place.id or place.name, self._when(intent),
                                                              limit=30 if cats else 12)
-                chosen = [d for d in all_deps if d.category.upper() in cats] if cats else all_deps
+                chosen = [d for d in all_deps if d.category.upper() in cats
+                          and (number is None or d.line.split()[-1:] == [number])] if cats else all_deps
                 if chosen or not cats:
                     found, deps = at or place, chosen
                     break

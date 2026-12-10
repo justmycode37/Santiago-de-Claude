@@ -108,3 +108,14 @@ def test_evening_words_and_open_hours():
     assert read_rules("nach Bern um 7").open_hour is True
     assert read_rules("nach Bern um 19:00").open_hour is False
     assert read_rules("nach Bern um 7 Uhr morgens").open_hour is False
+
+
+def test_neon_review_cases():
+    assert read_rules("Wie komme ich zur Kramgasse 10 Bern?").destination == "Kramgasse 10 Bern"
+    assert read_rules("How to buy a ticket?").kind == "question"
+    assert read_rules("Faut-il un billet pour un chien ?").kind == "question"
+    i = read_rules("Von Bern nach Hause")
+    assert (i.origin, i.destination) == ("Bern", "home")
+    assert read_rules("I'm at home, how do I get to Bern?").destination == "Bern"
+    assert read_rules("abfahrten ab wankdorf").stop == "wankdorf"
+    assert read_time("Next train to Bern 6:30 pm")[0] == "18:30"

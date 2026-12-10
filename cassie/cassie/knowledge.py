@@ -67,16 +67,16 @@ CARDS: tuple[Card, ...] = (
          "Swiss Travel System", "https://www.swisstravelsystem.com"),
     Card("children", ("kind", "kinder", "child", "children", "kids", "enfant", "enfants", "bambino", "bambini",
                       "junior", "baby", "familie", "family", "famille", "famiglia"),
-         {"de": "Kinder unter 6 Jahren fahren in Begleitung gratis, von 6 bis 16 Jahren zum halben Preis. Mit der "
+         {"de": "Kinder unter 6 Jahren fahren in Begleitung gratis, von 6 Jahren bis zum 16. Geburtstag zum halben Preis. Mit der "
                 "Junior-Karte oder der Kinder-Mitfahrkarte reisen sie mit einem Elternteil oder einer Begleitperson "
                 "das ganze Jahr gratis mit.",
-          "fr": "Les enfants de moins de 6 ans accompagnés voyagent gratuitement, de 6 à 16 ans à moitié prix. Avec "
+          "fr": "Les enfants de moins de 6 ans accompagnés voyagent gratuitement, de 6 ans jusqu'à leurs 16 ans à moitié prix. Avec "
                 "la carte Junior ou la carte Enfant accompagné, ils voyagent gratuitement avec un parent ou un "
                 "accompagnant toute l'année.",
-          "it": "I bambini sotto i 6 anni accompagnati viaggiano gratis, dai 6 ai 16 anni a metà prezzo. Con la carta "
+          "it": "I bambini sotto i 6 anni accompagnati viaggiano gratis, dai 6 anni fino al 16° compleanno a metà prezzo. Con la carta "
                 "Junior o la carta Accompagnamento bambini viaggiano gratis con un genitore o un accompagnatore "
                 "tutto l'anno.",
-          "en": "Children under 6 travel free with an adult, from 6 to 16 at half price. With the Junior or the "
+          "en": "Children under 6 travel free with an adult, from 6 until their 16th birthday at half price. With the Junior or the "
                 "Children's Co-Travel card they travel free all year with a parent or companion."},
          "SBB, children", "https://www.sbb.ch"),
     Card("bike", ("velo", "fahrrad", "bike", "bicycle", "vélo", "bici", "bicicletta", "e-bike", "trottinett",
@@ -105,14 +105,14 @@ CARDS: tuple[Card, ...] = (
                     "accessibilità", "lift", "aufzug", "elevator", "ascenseur", "ascensore", "treppe", "stairs",
                     "handicap", "behinderung", "disability", "blind", "sehbehindert"),
          {"de": "In Santiago kannst du unter Einstellungen stufenlose Wege wählen, dann meidet die Route Treppen. Für "
-                "Hilfe beim Ein- und Aussteigen ist das SBB Call Center Handicap unter 0800 007 102 da.",
+                "Hilfe beim Ein- und Aussteigen ist das SBB Contact Center Handicap unter 0800 007 102 da.",
           "fr": "Dans Santiago, tu peux choisir des trajets sans marches dans les réglages, l'itinéraire évite alors "
-                "les escaliers. Pour de l'aide à monter ou descendre, le Call Center Handicap CFF répond au "
+                "les escaliers. Pour de l'aide à monter ou descendre, le Contact Center Handicap CFF répond au "
                 "0800 007 102.",
           "it": "In Santiago puoi scegliere percorsi senza gradini nelle impostazioni, così il percorso evita le "
-                "scale. Per aiuto a salire o scendere, il Call Center Handicap FFS risponde allo 0800 007 102.",
+                "scale. Per aiuto a salire o scendere, il Contact Center Handicap FFS risponde allo 0800 007 102.",
           "en": "In Santiago you can choose step-free routes in Settings, so the route avoids stairs. For help getting "
-                "on and off, the SBB Call Center Handicap answers on 0800 007 102."},
+                "on and off, the SBB Contact Center Handicap answers on 0800 007 102."},
          "SBB, travellers with a disability", "https://www.sbb.ch"),
     Card("lost", ("verloren", "vergessen", "lost", "forgot", "left", "perdu", "oublié", "perso", "dimenticato",
                   "fundbüro", "fundbuero", "lost property", "objets trouvés", "oggetti smarriti"),

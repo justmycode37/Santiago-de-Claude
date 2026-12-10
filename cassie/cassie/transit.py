@@ -170,8 +170,10 @@ def read_connection(raw: dict[str, Any]) -> Connection | None:
                         dep_name=ds.name, dep_time=dt, dep_platform=_platform(d),
                         arr_name=as_.name, arr_time=at, arr_platform=_platform(a)))
     transfers = raw.get("transfers")
-    return Connection(origin=origin, destination=destination, dep_time=dep, arr_time=arr, delay_min=_delay(frm),
-                      platform=_platform(frm),
+    # (from a position, or with a walk first, the delay and the platform are those of the first ride, not of "from")
+    first = next((sec.get("departure") or {} for sec in raw.get("sections") or [] if sec.get("journey")), frm)
+    return Connection(origin=origin, destination=destination, dep_time=dep, arr_time=arr,
+                      delay_min=_delay(frm) or _delay(first), platform=_platform(frm) or _platform(first),
                       transfers=int(transfers) if isinstance(transfers, int) else max(0, len(legs) - 1), legs=legs)
 
 

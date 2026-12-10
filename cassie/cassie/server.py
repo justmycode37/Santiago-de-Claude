@@ -137,6 +137,7 @@ class Connection:
                 data = msg.get("data")
                 if not isinstance(data, str) or msg.get("mime", "audio/wav") != "audio/wav":
                     await self.send({"type": "error", "turn": turn, "code": "bad_audio", "message": "WAV expected"})
+                    await self.send({"type": "done", "turn": turn})
                     return
                 self.task = asyncio.create_task(self.hear(turn, data, lang, self.dropped))
 

@@ -71,8 +71,8 @@ _FILLER = re.compile(
     r"komme|chume|reisen|travel|voyager|viaggiare|mit dem (?:zug|bus|tram)|by (?:train|bus|tram)|en (?:train|bus|tram)|"
     r"in (?:treno|bus|tram)|am schnellsten|fastest|le plus vite)\b", re.I)
 _TIME_TAIL = re.compile(
-    r"\b(?:um|at|à|a|alle|ab|for|pour|per|to arrive|ankunft|bis|by|avant|entro)?\s*"
-    r"(\d{1,2})(?:[:.h](\d{2}))?\s*(?:uhr|h|o'clock|am|pm|heures|ore)?\b.*$", re.I)
+    r"(?:\b(?:um|at|à|a|alle|ab|for|pour|per|to arrive|ankunft|bis|by|avant|entro)\s+\d{1,2}(?:[:.h]\d{2})?\b"
+    r"|\b\d{1,2}[:.h]\d{2}\b|\b\d{1,2}\s*(?:uhr|h|o'clock|am|pm|heures|ore)\b).*$", re.I)
 
 
 def _clean_place(s: str | None) -> str | None:
@@ -116,7 +116,7 @@ def read_time_open(text: str) -> tuple[str | None, int, bool, bool]:
                             r"spätestens|spaetestens|bis um|at the latest)\b", t))
     m = re.search(r"\b(?:um|at|à|a|alle|ab|vor|bis|by|avant|entro|for|pour|per)\s+(\d{1,2})(?:[:.h](\d{2}))?"
                   r"\s*(uhr|h|heures?|ore|o'clock|am|pm)?\b", t) or \
-        re.search(r"\b(\d{1,2})[:.h](\d{2})\b", t) or re.search(r"\b(\d{1,2})\s*(uhr|heures?|ore|o'clock|am|pm)\b", t)
+        re.search(r"\b(\d{1,2})[:.h](\d{2})\s*(am|pm)?\b", t) or re.search(r"\b(\d{1,2})\s*(uhr|heures?|ore|o'clock|am|pm)\b", t)
     if not m:
         return None, day, arrive, False
     hour = int(m.group(1))
@@ -136,7 +136,10 @@ def read_time_open(text: str) -> tuple[str | None, int, bool, bool]:
 
 
 # "to" before a verb starts an infinitive ("I want to go to Basel"), not the way to a place
-_TO = r"to(?!\s+(?:go|get|travel|come|ride|head|reach|be|take|catch|make|know|find|see|visit|leave|arrive|drive)\b)"
+_TO = (r"to(?!\s+(?:go|get|travel|come|ride|head|reach|be|take|catch|make|know|find|see|visit|leave|arrive|drive|"
+       r"buy|book|reserve|pay|use|bring|change|cancel|validate|show|do|have|ask|check|board|carry|take|stamp)\b)")
+_POUR = r"pour(?!\s+(?:un|une|le|la|les|des|mon|ma|mes|moi|toi|lui|combien|quoi)\b)"
+_ZU = r"zu(?!\s+(?:den|dem|der|einem|einer|meinem|meiner|diesem|dieser)\b)"
 _JOURNEY = [
     # (must) be in Y (by ...)
     re.compile(r"\b(?:sein|be|être|etre|essere)\s+(?:in|at|à|a|au)\s+(?P<d>.+)$", re.I),
@@ -147,24 +150,24 @@ _JOURNEY = [
     re.compile(rf"\b(?:von|vo|ab|from|de|depuis|da|dalla|dal)\s+(?P<o>.+?)\s+(?:nach|uf|{_TO}|à|a|au|aux|jusqu'à|fino a|"
                r"zum|zur|zu|in die|in den|ins|bis)\s+(?P<d>.+)$", re.I),
     # to Y from X
-    re.compile(rf"\b(?:nach|uf|{_TO}|à|a|zum|zur|zu)\s+(?P<d>.+?)\s+(?:von|vo|ab|from|de|depuis|da|dalla)\s+(?P<o>.+)$",
+    re.compile(rf"\b(?:nach|uf|{_TO}|à|a|zum|zur|{_ZU})\s+(?P<d>.+?)\s+(?:von|vo|ab|from|de|depuis|da|dalla)\s+(?P<o>.+)$",
                re.I),
     # (how do I get) to Y
-    re.compile(rf"\b(?:nach|uf|{_TO}|zum|zur|zu|in die|ins|jusqu'à|pour aller à|pour aller au|pour|aller à|aller au|"
+    re.compile(rf"\b(?:nach|uf|{_TO}|zum|zur|{_ZU}|in die|ins|jusqu'à|pour aller à|pour aller au|{_POUR}|aller à|aller au|"
                r"vers|per andare a|per andare al|andare a|verso)\s+(?P<d>.+)$", re.I),
     # (come) arrivo a Y, je vais à Y, wie komme ich an den Y
     re.compile(r"\b(?:arrivo|arrivare|arriva|vado|vai|va|vais|vas|arriver|arrive|komme|kommen|komm|chume|gehe|fahre)"
                r"\s+(?:ich\s+|i\s+)?(?:a|à|al|alla|allo|all'|au|aux|an den|an die|ans|auf den|auf die)\s+(?P<d>.+)$", re.I),
 ]
 _SAVED = re.compile(
-    r"(?P<h>\b(?:nach hause|heim|hei|get home|go home|going home|home\b(?!\s+\w)|rentrer|chez moi|à la maison|"
+    r"(?P<h>\b(?:nach hause|heim|hei|get home|go home|going home|(?<!at )home\b(?!\s+\w)|rentrer|chez moi|à la maison|"
     r"a casa|tornare a casa))|(?P<w>\b(?:zur arbeit|is büro|ins büro|to work|to the office|au travail|au bureau|"
     r"al lavoro|in ufficio))", re.I)
 _DEPARTURES = re.compile(
     r"\b(abfahrt|abfahrten|abfahrtszeiten|fährt|faehrt|goht|departures?|leaves?|départs?|part|partenz[ae]|parte|"
     r"nächste[rn]?|naechste[rn]?|next|prochain|prochaine|prossim[oa]|stationboard)\b", re.I)
 _STOP = re.compile(r"\b(?:ab|von|vo|at|from|de|à|da|alla|dalla|in|bei|vor)\s+(?:der haltestelle\s+|the stop\s+|"
-                   r"l'arrêt\s+|la fermata\s+)?(?P<s>[A-ZÄÖÜÉÈÀ][\w .,'-]+?)\s*[?.!]*$")
+                   r"l'arrêt\s+|la fermata\s+)?(?P<s>[^\W\d_][\w .,'-]+?)\s*[?.!]*$", re.I)
 _VEHICLE = re.compile(r"\b(zug|train|treno|bus|tram|s-bahn|postauto|car postal|autopostale|schiff|boat|bateau|"
                       r"battello|ic|ir|re|s ?\d+|bus ?\d+|tram ?\d+)\b", re.I)
 _GREETING = re.compile(r"^\s*(hallo|hoi|grüezi|gruezi|salü|salut|hello|hi|hey|bonjour|buongiorno|ciao|"
@@ -192,7 +195,10 @@ def read_rules(text: str) -> Intent:
     asks_departures = bool(_DEPARTURES.search(t))
     saved = _SAVED.search(t)
     if saved and not re.search(r"\b(?:von|from|de|da)\s+(?:zu hause|home|chez moi|casa)\b", t, re.I):
-        return Intent("journey", destination="home" if saved.group("h") else "work", time=time, day=day,
+        said_from = re.search(r"\b(?:von|vo|ab|from|depuis|dalla|dal|de|da)\s+(?P<o>.+?)\s*"
+                              r"(?:\b(?:nach|to|à|a|au|zur|zum|ins|is|al|in|chez)\s*)?$", t[:saved.start()], re.I)
+        return Intent("journey", origin=_place_or_here(said_from.group("o")) if said_from else None,
+                      destination="home" if saved.group("h") else "work", time=time, day=day,
                       arrive_by=arrive, open_hour=open_hour, vehicle=vehicle)
     for i, pat in enumerate(_JOURNEY):
         m = pat.search(t)
