@@ -300,8 +300,9 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **After a place's card, a planned journey is shown on the map again**: the card's camera leaves its padding on the
   map (276 + 409 px of 838), MapLibre adds a fit's padding to it, and the journey's fit (198 + 443 more) did not fit,
   so the map stayed where it was ("Map cannot fit within canvas", found by collecting the console's warnings on a
-  tour of the app). The fits now ask for the room wanted less the map's own (`src/app/fit-padding.ts`): the
-  journey's, and the vehicle-following and line views' fits. Checked: both ends of the trip in the clear part of the map.
+  tour of the app). The fits now replace the map's padding instead of adding to it (`absolutePadding`, after the
+  review below; first a helper that took the map's own off): the journey's, and the vehicle-following and line
+  views' fits. Checked: both ends of the trip in the clear part of the map.
 - Merged `zurich-stations-3d-9`. **Five more canton Zürich stations in 3D**: Rüschlikon, Andelfingen, Buchs-Dällikon,
   Winterthur Seen, Horgen Oberdorf; 69 detailed models now. Hinwil is left out: its island's main way in is an underpass
   whose ramps and stairs all lie under roofs, with no step count, so nothing measures its depth
@@ -408,6 +409,17 @@ A working note for picking up again after a limit or a restart. Remove it before
   keyboard (`--fullh`). Chrome unchanged.
 - Split screen (a window 380 px tall): the trip list shows no journey until the sheet is pulled up (the search card
   and the list's own rows fill the room). Left as is: a smaller header there would crowd the menu.
+- **Where a trip starts without a position**: before the first fix of a visit (the app opened by a shortcut or a
+  shared place) it waits for it, 5 s at most ("Finding where you are…"). With location off, the map's centre was the
+  app's default view, Bern, so a place shared in Zürich got a trip from Bern; now the sheet asks "Where are you
+  starting from?" (the map on the destination, the start's field focused) while the centre is no place of yours.
+  Location refused at start no longer gives the iPhone's Safari advice on Android.
+- **Gemini review of tonight's changes** (offline notes, keyboard, fit padding, reduced motion): all six findings
+  fixed except one that was already handled (the low sheet re-placed as its header grows: a ResizeObserver). The
+  engine is no longer kept "down" after an offline search once the phone is online; `searchState.partial` reset
+  everywhere; "Last live update" only for trips with live data and not during a poll just asked; `--fullh` kept per
+  width and only for typing fields; Remove animations now covers the menu's closing, the time and place sheets, the
+  event page and cards, the position ring; fits use MapLibre's `absolutePadding`.
 - Merged batch 13 (`zurich-stations-3d-13`). **Two more canton Zürich stations in 3D**: Küsnacht Goldbach, Henggart; 84 detailed
   models now (counted from `stations3d/*.solid.js`). Küsnacht Goldbach has no exterior file (no swissBUILDINGS3D
   structure overlaps its platforms). Four left out: **Kollbrunn** (1,700/day) and **Niederweningen** (1,500/day) are
