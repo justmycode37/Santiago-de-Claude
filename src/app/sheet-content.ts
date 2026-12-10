@@ -14,7 +14,7 @@ import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
-import { livePoll, rideTrip } from './live-engine.ts';
+import { livePoll, liveStale, rideTrip } from './live-engine.ts';
 import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
@@ -613,6 +613,9 @@ function buildHead(): HTMLDivElement {
   reminders.syncLeave();
   if (following) reminders.syncOngoing(act); // (the lock screen's notification: the same line)
   if (act.childNodes.length) head.append(act);
+  // live times that have stopped coming (in a tunnel, no connection): since when the times above are
+  const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
+  if (stale) head.append(h('div', 'jhead-stale', stale));
   return head;
 }
 // What the sheet is now about, for the focus: the journeys to choose from, one journey, one under way, why there are

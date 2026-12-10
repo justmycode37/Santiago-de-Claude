@@ -178,6 +178,11 @@ while you are still on the one before. A walk you leave for another way to the s
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
 planned again.
 
+When the live times stop coming (no connection in a tunnel, or the engine not answering), the header of a trip you
+follow, or of a ride under way, says since when its times are: "No connection · last live update 09:28" as soon as
+the phone is offline, or "Last live update 09:28" once the newest answer is over 75 s old (two missed). Back online,
+the trips are asked again at once (`liveStale()`).
+
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
 ([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and the app does not offer a
