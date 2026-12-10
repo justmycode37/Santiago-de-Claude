@@ -720,6 +720,40 @@ A working note for picking up again after a limit or a restart. Remove it before
     the time picker's chosen segment lighter than its track. In 3D: the sheet's grip and the floors while stepping.
   - 44 px: the fares form's and dialog's buttons, the toast's action, the map credits, the walking-map credits, rename.
   Checked headless at 360×740, 411×860 and 860×411.
+- Merged batch 20 (`zurich-stations-3d-20`). **Three more canton Zürich stations in 3D**: Schottikon, Tann-Dürnten,
+  Reutlingen; 112 detailed models now (counted from `stations3d/*.solid.js`). None of the three has a swissBUILDINGS3D exterior (no
+  qualifying structure overlaps their platforms). Three left out (`docs/station3d-solid.md`):
+  - **Gibswil** (450/day): single side platform 1 (`way 236127250`, 756.6–757.4 m, `wheelchair=yes`) on a single track
+    directly at street level beside station building `way 236127248`, Tösstalstrasse and bus stop `8587936` (`Gibswil,
+    Bahnhof`, 757.1–757.3 m, 54 m away via flat footpath `way 1148460565`), with no underpass, footbridge or tracks to
+    cross (confirmed by AV Kanton Zürich).
+  - **Feuerthalen** (340/day): two side platforms 1 and 2 (`ways 239725626` and `239725624`, dead-flat 408.5–409.0 m)
+    directly at street level beside station building `way 151294214`, Diessenhoferstrasse (`408.6 m`) and bus stops
+    `8510035` (`Feuerthalen, Bahnhofplatz`, 408.4–408.7 m) and `8580596` (`Feuerthalen, Bahnhof`, 408.4–408.5 m), linked
+    solely by two flat unbarriered pedestrian level crossings (`ways 1480668430` and `1480668431`), with no underpass,
+    footbridge or lift (confirmed by AV Kanton Zürich; same as Ossingen).
+  - **Steg** (300/day): single side platform 1 (`way 236019421`, 694.7–695.4 m) on a single track directly at street
+    level beside station building `way 236019303`, Bahnhofstrasse (`694.7–695.1 m`) and bus stop `8587950` (`Steg im
+    Tösstal, Bahnhof`, 694.7 m, 20 m away), with only a 4-step kerb stair (`way 765839167`, 0.6 m) and flat footpaths,
+    and no underpass or footbridge (confirmed by AV Kanton Zürich).
+  Worth checking on a phone:
+  - **Schottikon**: underpass depth (−3.5 m = 482.5 m from open lower landings `482.95–483.05 m` minus 3 covered portal
+    steps vs `481.9 m` from 24 north / 22 south OSM steps at 17 cm/step, **0.52–0.63 m disagreement**; open terrain floor
+    taken), cleared `oneway=yes` on St. Gallerstrasse north path (`ways 1011489476` and `1011489468`) and added 8.8 m
+    south bus-bay sidewalk stub east from marked refuge-island zebra crossing `node 2089430350` along AV `Mauer` to
+    eastbound bus stop `8595914`, cleared `layer=1` on flat Stegackerstrasse stream bridge (`way 37386288`), and ~1.5 m
+    westwards platform slope drawn flat.
+  - **Tann-Dürnten**: added AV-confirmed 2.4 m east and west Hauptstrasse sidewalk tunnels beneath the railway bridges
+    connecting platform 2 stairs and Abernstrasse to the north sidewalks and zebra crossing, ~3.5–4.0 m W → E platform
+    slope drawn flat at `516.7 m` (making platform 2 west approach `way 603756875` 12.4 % drawn vs 4.3 % real, and
+    platform 1 west kerb steps `way 1020318779` 1.5 m drawn vs ~0.2 m real), walkable paved service lanes (`ways
+    34430859` and `31367779`) giving step-free platform 1 access from the west underpass ramp branch (`ways 1020318781`
+    and `1020318780`), and Eichholzstrasse stairs `way 1020597479` (4.80 m terrain rise vs 15 steps = 2.55 m, **2.25 m
+    difference** because AV maps two short flights separated by a sloping path).
+  - **Reutlingen**: Randbühlstrasse road-and-sidewalk underpass (`way 37135030`, `sidewalk=left`, marked walkable) and
+    dead-linear 58.5 m NE ramp (`way 96321318`, 10.2 %), step-free village route from SW Randbühlstrasse via the
+    underpass and NE ramp (182 m) vs stairs-only west Reutlingerstrasse entrance, and ~1.1 m NW → SE platform slope
+    drawn flat.
 
 ## Under way
 

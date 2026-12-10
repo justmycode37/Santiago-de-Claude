@@ -846,3 +846,28 @@ Made by `tools/station3d_sbb_layers.py stammheim` (2026-12-10): no sector signs 
 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 237728308 and
 237728307: the P 55 kerbs lie 0.07 and 0.09 m from them, median, at most 0.2 and 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py stammheim`: the underground structures, the underpass and the canopies.
+
+## Schottikon (`schottikon/`)
+
+Made by `tools/station3d_sbb_layers.py schottikon` (2026-12-10): no sector signs (SBB lists none here), 3 clocks and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 120600874 and
+135330640: the P 55 kerbs lie 0.08 and 0.14 m from them, median, at most 0.1 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py schottikon`: the underground structures, the underpass walls/floor fills
+and the canopies.
+
+## Tann-Dürnten (`tann-duernten/`)
+
+Made by `tools/station3d_sbb_layers.py tann-duernten` (2026-12-10): 8 sector signs, 6 sector centres on tracks 1 and 2
+(2 moved onto their platform by the builder), 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of
+OSM's outlines of elevated side platforms 1 and 2, ways 687313981 and 687313984: the P 55 kerbs lie 0.06 and 0.28 m from
+them, median, at most 0.1 and 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py tann-duernten`: the underground structures, the Hauptstrasse sidewalk
+portals, the west pedestrian underpass walls/floor fills and the canopies.
+
+## Reutlingen (`reutlingen/`)
+
+Made by `tools/station3d_sbb_layers.py reutlingen` (2026-12-10): 7 sector signs, 6 sector centres on track 1 (3 moved
+onto their platform by the builder), 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's
+outline of side platform 1, way 96321297: the P 55 kerb lies 0.11 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py reutlingen`: the underground structures, the Randbühlstrasse underpass
+walls/floor fills and the platform canopy.

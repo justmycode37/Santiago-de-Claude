@@ -9178,6 +9178,343 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'schottikon': {
+        'name': 'Schottikon',
+        'origin': (8.810235, 47.500210),
+        'bbox': (47.49671, 8.80523, 47.50371, 8.81524),
+        'extent': (-120, -52, 178, 36),
+        # Winterthur-St. Gallen line station (S35): two ~220 m side platforms 1 (south, way 120600874) and 2 (north,
+        # way 135330640) linked at their east end both at grade by the barrier-controlled Stegackerstrasse pedestrian
+        # level crossing (way 824986075, nodes 9557560736-9557560737) and by the stairs-only pedestrian underpass
+        # (way 497957622, 10.9 m, tunnel=yes, layer=-1) immediately east of Stegackerstrasse. South of the tracks,
+        # Stegackerstrasse crosses the stream bridge (way 37386288, flat at street level) to St. Gallerstrasse and
+        # bus stop Schottikon, Bahnhof (8595914), with a refuge-island zebra crossing (way 51682531). OSM maps no lift.
+        'uics': ['8506035', '8595914'],
+        # Level 0 is the east end of side platforms 1 and 2, the level crossing and the surrounding streets, 486.0 m
+        # above sea level: swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) reads 486.0-486.5 m at the
+        # east ends of platforms 1 and 2 (falling gently westwards to 484.3-484.8 m over ~220 m, drawn flat),
+        # 485.8-486.2 m at the level crossing and tracks, 485.9-486.0 m at the north stairhead (7703368137/13205818174),
+        # 485.6-485.8 m at the south stairhead (13205818175/7703368136), 485.6 m on both ends of the Stegackerstrasse
+        # stream bridge (way 37386288), and 485.7-486.2 m at bus stop 8595914 on St. Gallerstrasse.
+        #   -1  -3.5  the floor of pedestrian underpass way 497957622 (482.5 m), measured independently at both open
+        #             lower landings clear of AV Tunnel_Unterfuehrung_Galerie (y=-4.4..+8.3) plus the 3 covered portal
+        #             steps on each side:
+        #             - North open lower landing (way 1436798963, y=8.5..10.0, x=138..141): dead-flat 482.90-483.00 m
+        #               (-0.86); open mid-landing (way 1433538303) reads 484.40 m (-0.46; 11 steps down 1.60 m, 10 steps
+        #               down 1.40 m -> 14.0-14.5 cm/step); 3 covered portal steps (way 1436798962, incline=down) drop
+        #               ~0.5 m to 482.45-482.50 m.
+        #             - South open lower landing (way 1436798960, y=-5.5..-4.0, x=140..143): dead-flat 483.00-483.10 m
+        #               (-0.86); open mid-landing (way 497957624) reads 484.70 m (-0.37; 7 steps down 0.90 m, 12 steps
+        #               down 1.65 m -> 12.9-13.8 cm/step); 3 covered portal steps (way 1436798961, incline=up) drop
+        #               ~0.5 m to 482.50 m.
+        #             Note: pure OSM step counts at 17 cm/step give 24 * 0.17 = 4.08 m north (-> 481.92 m) and 22 *
+        #             0.17 = 3.74 m south from 485.6 m (-> 481.86 m), agreeing with each other to 0.06 m but 0.52-0.63 m
+        #             deeper than open-landing terrain minus 3 steps (482.45-482.50 m). Open terrain floor taken;
+        #             0.52-0.63 m disagreement noted on the phone-check list.
+        'levels': {
+            -1: (-3.5, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.5,
+        'osm_edits': [
+            # pedestrian underpass floor (-1, 482.5 m)
+            ['tags', 'way', 497957622, {'level': '-1'}],
+            # north staircase: 3 covered portal steps (-0.86 -> -1, incline=down), open lower landing (-0.86, 483.0 m),
+            # 10 open steps (-0.86 -> -0.46), open mid-landing (-0.46, 484.4 m), 11 open steps (-0.46 -> 0), top (0)
+            ['tags', 'way', 1436798962, {'level': '-0.86;-1', 'incline': 'down'}],
+            ['tags', 'way', 1436798963, {'level': '-0.86'}],
+            ['tags', 'way', 497957625, {'level': '-0.86;-0.46', 'incline': 'up'}],
+            ['tags', 'way', 1433538303, {'level': '-0.46'}],
+            ['tags', 'way', 1433538302, {'level': '-0.46;0', 'incline': 'up'}],
+            ['tags', 'way', 1436798964, {'level': '0'}],
+            # south staircase: 3 covered portal steps (-1 -> -0.86, incline=up), open lower landing (-0.86, 483.0 m),
+            # 12 open steps (-0.86 -> -0.37), open mid-landing (-0.37, 484.7 m), 7 open steps (-0.37 -> 0), top (0)
+            ['tags', 'way', 1436798961, {'level': '-1;-0.86', 'incline': 'up'}],
+            ['tags', 'way', 1436798960, {'level': '-0.86'}],
+            ['tags', 'way', 1433538304, {'level': '-0.86;-0.37', 'incline': 'up'}],
+            ['tags', 'way', 497957624, {'level': '-0.37'}],
+            ['tags', 'way', 1433538305, {'level': '-0.37;0', 'incline': 'up'}],
+            ['tags', 'way', 497957623, {'level': '0'}],
+            # Stegackerstrasse stream bridge way 37386288 sits flat at 485.6 m (level 0); clear layer=1 so it does not
+            # lift to level +1
+            ['tags', 'way', 37386288, {'layer': None, 'level': '0'}],
+            # St. Gallerstrasse north foot/cycle path (way 1011489476) and east continuation (way 1011489468, cycleway
+            # with foot=yes): clear oneway=yes (cycle direction) so pedestrians walk both ways to bus stop 8595914
+            ['tags', 'way', 1011489476, {'oneway': None, 'name': 'St. Gallerstrasse'}],
+            ['tags', 'way', 1011489468, {'highway': 'footway', 'oneway': None, 'name': 'St. Gallerstrasse'}],
+            ['tags', 'way', 712003920, {'name': 'St. Gallerstrasse'}],
+            # south bus bay of Schottikon, Bahnhof (8595914, eastbound edge 161.3, -36.5 along AV Mauer x=150.3..177.3)
+            # has no mapped sidewalk east of marked zebra crossing way 51682531 landing node 2089430350 (153.1, -39.7):
+            # add the 8.8 m sidewalk stub so eastbound buses tie on the south side via the zebra crossing
+            ['way', [2089430350, [161.3, -36.5]],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'St. Gallerstrasse', 'surface': 'asphalt'}],
+        ],
+        'entrances': [
+            ['Stegackerstrasse (north)', 124.9, 14.4, 0],
+            ['Haldenstrasse', 164.0, 25.8, 0],
+            ['St. Gallerstrasse / Bus stop', 150.5, -28.7, 0],
+            ['Schottikerstrasse (platform 2)', 39.0, 8.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'tann-duernten': {
+        'name': 'Tann-Dürnten',
+        'origin': (8.853165, 47.268215),
+        'bbox': (47.26421, 8.84766, 47.27222, 8.85867),
+        'extent': (-110, -48, 92, 58),
+        # Tösstallinie station (S26): two elevated ~160 m side platforms 1 (north, way 687313981) and 2 (south,
+        # way 687313984; both tagged layer=1 in OSM) crossing over Hauptstrasse (secondary road) on railway bridges
+        # (ways 687313969 and 25112755) in the middle of the platforms. Three multi-flight open concrete staircases
+        # (ways 1020597472, 1020597477 and 1020634757) climb from Hauptstrasse's sidewalks up to both platforms. At
+        # the west end, a pedestrian underpass (way 118337012, 19.8 m) with a west ramp branch (ways 1020318781 and
+        # 1020318780, 32.0 m) passes under the tracks and connects step-free via paved access roads (ways 603756875,
+        # 34430859 and 31367779) to both platforms. Nearest bus stop Tann, Sonnenberg (8503171) lies 209 m south on
+        # Hauptstrasse and is left out. OSM maps no lift.
+        'uics': ['8503139'],
+        # Level 0 is the surface of elevated side platforms 1 and 2 at the middle railway bridges over Hauptstrasse,
+        # 516.7 m above sea level: swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) reads 516.6-517.0 m
+        # on platform 1 and 516.5-517.2 m on platform 2 flanking the bridges (track 1 reads 516.9 m west and 516.7 m
+        # east of bridge way 687313969). Both platforms climb ~3.5-4.0 m W -> E from 514.8-515.3 m at their west ends
+        # (x=-75) to 518.7-518.9 m at their east ends (x=+75) and are drawn flat at 516.7 m.
+        #   -1  -5.2  Hauptstrasse directly beneath the railway bridges (511.5 m): swisstopo terrain strips the bridges
+        #             and reads dead-flat 511.40-511.50 m beneath both tracks (511.0-511.3 m south at Abernstrasse and
+        #             platform 2's stair foot; 511.7-511.9 m north at platform 1's stair feet and zebra crossing
+        #             way 1344078316). AV Kanton Zürich maps dedicated 2.4 m wide east (x=4.0..6.4, y=-9.5..+5.4) and
+        #             west (x=-4.4..-2.0, y=-6.5..+8.4) sidewalk portals beneath the bridges.
+        #   West pedestrian underpass (ways 118337012 and 1020318781/1020318780): every mouth is open in terrain:
+        #   - South open mouth 349336335 (-75.3, 17.4): 512.10 m (-4.6 m = -0.88; 511.80 m 1 m inside the 3.9 m wide
+        #     AV mouth), climbing smoothly south along open ramp way 31367766 (16.2 m between AV Mauer walls) to
+        #     513.90 m (-0.54, 11.1 %, step-free) and flat 4.0 m way 1187869479 to Alte Tannerstrasse 338134337
+        #     (-81.0, -1.8, 513.80 m = -0.56).
+        #   - North open mouth 11030294930 (-71.6, 36.9): 512.80 m (-3.9 m = -0.75), climbing up two open AV
+        #     wichtige_Treppe stair flights (way 1187869480, 7.0 m) to Alte Tannerstrasse north at 515.10 m (-0.31).
+        #   - Tunnel junction 9410631452 (-72.5, 31.9): 512.50 m (-0.81), branching west via covered ramp way 1020318781
+        #     (8.5 m, -0.81 -> -0.75) and 2.4 m wide AV Mauer concrete ramp cutting way 1020318780 (23.5 m, -0.75 ->
+        #     -0.60; 3.4 % overall) out to open service lane way 34430859 at node 9410631449 (-100.4, 44.8, 513.60 m =
+        #     -0.60), which climbs gently (5.5 %) to 341570054 (-79.1, 40.5, 514.90 m = -0.35).
+        #   - Eichholzstrasse stairs way 1020597479 (18.5 m, step_count=15): terrain climbs 512.0 -> 516.8 m (4.80 m vs
+        #     15 * 0.17 = 2.55 m, because AV maps two short stair flights separated by a sloping path; terrain taken).
+        'levels': {
+            -1: (-5.2, 'Underpass / Hauptstrasse'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 5.2,
+        'osm_edits': [
+            # clear layer=1 on the two elevated platforms so they sit at level 0
+            ['tags', 'way', 687313981, {'layer': None, 'level': '0'}],
+            ['tags', 'way', 687313984, {'layer': None, 'level': '0'}],
+            # Hauptstrasse north sidewalks, crossing and stair approaches at level -1 (511.5-512.0 m)
+            ['tags', 'way', 1020597473, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078313, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 31367768, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078312, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078316, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078315, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078314, {'name': 'Hauptstrasse', 'level': '-1'}],
+            # add AV-confirmed dedicated east and west sidewalk tunnels under the railway bridges (AV
+            # Tunnel_Unterfuehrung_Galerie x=4.0..6.4 and x=-4.4..-2.0; OSM maps only the secondary carriageway
+            # way 34570434 under the bridges) and drop carriageway stub way 1020634758
+            ['drop', 1020634758],
+            ['node', 'hs_e_s', 5.2, -9.5],
+            ['node', 'hs_e_n', 5.2, 5.4],
+            ['way', [9413518749, 'hs_e_s'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', ['hs_e_s', 'hs_e_n'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'tunnel': 'yes',
+              'surface': 'asphalt'}],
+            ['way', ['hs_e_n', 9413122917],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            ['node', 'hs_w_s', -3.2, -6.5],
+            ['node', 'hs_w_n', -3.2, 8.4],
+            ['way', [39562744, 'hs_w_s'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', ['hs_w_s', 'hs_w_n'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'tunnel': 'yes',
+              'surface': 'asphalt'}],
+            ['way', ['hs_w_n', 9413122934],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            # three multi-flight concrete staircases from Hauptstrasse (-1) up to platforms 1 and 2 (0)
+            ['tags', 'way', 1020597472, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1020597471, {'level': '0'}],
+            ['tags', 'way', 1020597477, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1020597478, {'level': '0'}],
+            ['tags', 'way', 668859070, {'level': '0'}],
+            ['tags', 'way', 1020634757, {'level': '-1;0', 'incline': 'up'}],
+            # Eichholzstrasse stairs (18.5 m, -1 -> 0, 512.0 -> 516.8 m; two AV flights + sloped path)
+            ['tags', 'way', 1020597479, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 34430858, {'level': '0'}],
+            ['tags', 'way', 30810362, {'level': '0'}],
+            # west pedestrian underpass way 118337012 split at junction 9410631452 (-0.81 = 512.5 m): north leg
+            # -0.75 (512.8 m) -> -0.81, south leg -0.81 -> -0.88 (512.1 m)
+            ['drop', 118337012],
+            ['way', [11030294930, 9410631452],
+             {'highway': 'footway', 'tunnel': 'yes', 'layer': '-1', 'level': '-0.75;-0.81', 'incline': 'down',
+              'surface': 'concrete'}],
+            ['way', [9410631452, 349336335],
+             {'highway': 'footway', 'tunnel': 'yes', 'layer': '-1', 'level': '-0.81;-0.88', 'incline': 'down',
+              'surface': 'concrete'}],
+            # north stairs way 1187869480 (-0.31 -> -0.75) and flat Alte Tannerstrasse north top (-0.31, 515.1 m)
+            ['tags', 'way', 1187869480, {'level': '-0.31;-0.75', 'incline': 'down'}],
+            ['tags', 'way', 31367765, {'level': '-0.31'}],
+            ['drop', 1254103120],
+            ['tags', 'way', 261986815, {'level': '-0.31;-0.35', 'incline': 'down'}],
+            # west ramp branch: covered way 1020318781 (-0.81 -> -0.75) + open Mauer trough way 1020318780
+            # (-0.75 -> -0.60, 513.6 m at 9410631449) + walkable service road way 34430859 (-0.60 -> -0.35, 5.5 %)
+            ['tags', 'way', 1020318781, {'level': '-0.81;-0.75', 'incline': 'up'}],
+            ['tags', 'way', 1020318780, {'level': '-0.75;-0.60', 'incline': 'up'}],
+            ['drop', 34430859],
+            ['way', [341570054, 9410631447, 10916603899, 9410631449],
+             {'highway': 'footway', 'name': 'Alte Tannerstrasse', 'level': '-0.35;-0.60', 'incline': 'down',
+              'surface': 'asphalt'}],
+            # paved north service lane way 31367779 made walkable (-0.35 -> -0.29 at kerb steps 349336332 -> 0 at
+            # platform 1 west ramp approach) + ways 1020597474-1020597475 at level 0
+            ['drop', 31367779],
+            ['way', [341570054, 349336332],
+             {'highway': 'footway', 'level': '-0.35;-0.29', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [349336332, 1330944038, 2414238711, 9413122918, 349336337],
+             {'highway': 'footway', 'level': '-0.29;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 1020597474, {'level': '0'}],
+            ['tags', 'way', 1020597475, {'level': '0'}],
+            ['tags', 'way', 1020318779, {'level': '0;-0.29', 'incline': 'down'}],
+            # south open ramp way 31367766 (-0.88 -> -0.54, 11.1 % step-free) and flat stub way 1187869479 (-0.54)
+            ['tags', 'way', 31367766, {'level': '-0.88;-0.54', 'incline': 'up'}],
+            ['tags', 'way', 1187869479, {'level': '-0.54'}],
+            # platform 2 west approach way 603756875 (Alte Tannerstrasse, 23.4 m, 0 -> -0.54: 12.0 % drawn vs 4.3 %
+            # real from 514.8 m west end of platform 2); drop unpaved back track Bahnweg (way 30810397) and its stub
+            # steps way 1020318778
+            ['drop', 603756875],
+            ['way', [9410631445, 9410631441, 338134337],
+             {'highway': 'footway', 'name': 'Alte Tannerstrasse', 'level': '0;-0.54', 'incline': 'down',
+              'surface': 'asphalt'}],
+            ['drop', 1020318778],
+            ['drop', 30810397],
+            # south street loop: Abernstrasse (511.0 -> 512.7 -> 512.2 m) and Alte Tannerstrasse south (512.2 ->
+            # 513.8 m = -0.54)
+            ['tags', 'way', 30592640, {'name': 'Abernstrasse', 'level': '-1;-0.77', 'incline': 'down'}],
+            ['tags', 'way', 30592664, {'level': '-0.87;-0.77', 'incline': 'up'}],
+            ['tags', 'way', 30592687, {'level': '-0.54;-0.87', 'incline': 'down'}],
+            # drop unrelated hillside/side paths and private driveways
+            ['drop', 1174845571],
+            ['drop', 1175744493],
+            ['drop', 1187869476],
+            ['drop', 30592652],
+            ['drop', 34430860],
+            ['drop', 34570433],
+            ['drop', 1174707484],
+            ['drop', 1175156992],
+        ],
+        'entrances': [
+            ['Hauptstrasse (north)', 5.4, 31.1, -1],
+            ['Hauptstrasse / Abernstrasse (south)', 0.2, -32.8, -1],
+            ['Alte Tannerstrasse (north-west)', -73.5, 47.0, -0.31],
+            ['Alte Tannerstrasse (south-west)', -81.0, -1.8, -0.54],
+            ['Eichholzstrasse (north-east)', 25.5, 45.3, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'reutlingen': {
+        'name': 'Reutlingen',
+        'origin': (8.753120, 47.529010),
+        'bbox': (47.52521, 8.74762, 47.53281, 8.75862),
+        'extent': (-140, -108, 134, 120),
+        # Winterthur-Etzwilen line halt (S29): single ~300 m side platform 1 (north-east of the single track, way
+        # 96321297) separated from Reutlingen village on the south-west side by the railway. Randbühlstrasse passes
+        # underneath the track in a road-and-sidewalk underpass (way 37135030, 30.8 m, tunnel=yes, layer=-1,
+        # sidewalk=left) right in the middle of platform 1. On the platform (NE) side, a dead-linear 58.5 m asphalt
+        # ramp (way 96321318, 10.1 %) climbs straight from the NE underpass portal onto platform 1, while Randbühlstrasse
+        # NE (way 37135029) loops up at 7.1 % to the flat NW platform approach (way 96321343). On the village (SW) side,
+        # 23.0 m concrete stairs (way 56305102) and the gentle 4.6-6.0 % Randbühlstrasse SW sidewalk (way 96413109) +
+        # footway way 50336308 climb to the SW footpath network (way 1246005561 and 7-step metal stairs way 96413434
+        # down to Reutlingerstrasse). Nearest bus stop Winterthur, Reutlingen (8590987) lies 194 m SW in the village
+        # and is omitted. OSM maps no lift.
+        'uics': ['8506036'],
+        # Level 0 is the surface of side platform 1 at the middle above the underpass, 454.7 m above sea level:
+        # swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) reads 454.5 m (NW) -> 454.2 m -> 454.7 m
+        # (middle) -> 455.0 m -> 455.6 m (SE) along the ~300 m platform (gently sloping ~1.1 m NW -> SE, drawn flat),
+        # 454.0-454.6 m along flat NW approach way 96321343 and NE Randbühlstrasse top, and 454.0-454.7 m along flat
+        # SW sidewalk way 1246005561.
+        #   -1  -6.0  Randbühlstrasse underpass floor (way 37135030, 448.75 m): BOTH open portals are measured directly
+        #             in swisstopo terrain and agree to 0.10 m:
+        #             - SW open portal 432490267 (-23.0, -12.7): 448.80 m (-5.90 m).
+        #             - NE open portal 432490268 (-2.5, 10.3) and junction 8383220186 (-0.9, 12.3): 448.70 m (-6.00 m).
+        #             - NE platform ramp way 96321318 (58.5 m): dead-linear in terrain from 448.70 m (-1) through
+        #               449.70 -> 450.70 -> 452.00 -> 453.20 m up to 454.60 m (0) on platform 1 (10.1 %, step-free).
+        #             - SW stairs way 56305102 (23.0 m, AV wichtige_Treppe): 448.80 m (-1) -> 454.40 m (0) (+5.60 m).
+        #             - SW Randbühlstrasse way 96413109 (62.1 m to footway junction 639544014 at 452.50 m = -0.37,
+        #               6.0 %, then 27.2 m to 1117289719 at 452.90 m = -0.30, 1.5 %; step-free) and SW footway
+        #               way 50336308 (53.3 m from 639544014 at -0.37 to stairhead 1117286628 at 454.40 m = 0, 4.1 %).
+        #             - NW Reutlingerstrasse metal stairs way 96413434 (step_count=7, 3.0 m): terrain climbs 453.00 ->
+        #               454.30 m across stairs + 1.4 m stub way 1246005564 (1.30 m vs 7 * 0.17 = 1.19 m, 0.11 m
+        #               agreement; set -0.21 = -1.26 m below level 0 so the 7 steps keep their real 1.26 m rise).
+        'levels': {
+            -1: (-6.0, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 6.0,
+        'osm_edits': [
+            # Randbühlstrasse road-and-sidewalk underpass (way 37135030, sidewalk=left; ROAD_HIGHWAYS in tunnels are
+            # skipped, so make it a walkable footway at level -1) and its 2.5 m NE portal stub way 902581779
+            ['tags', 'way', 37135030, {'highway': 'footway', 'level': '-1'}],
+            ['tags', 'way', 902581779, {'highway': 'footway', 'level': '-1'}],
+            # NE platform ramp way 96321318 (58.5 m, 0 -> -1, 10.2 % step-free) and flat NW approach way 96321343 (0)
+            ['tags', 'way', 96321318, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 96321343, {'level': '0'}],
+            # split NE Randbühlstrasse way 37135029 at crest node 432490270 (35.4, 82.3, 454.5 m = 0): 81.2 m climb
+            # (-1 -> 0, 7.3 % step-free) then flat level 0 back to NW approach 432490265
+            ['drop', 37135029],
+            ['way', [8383220186, 641263432, 1116370968, 432490269, 432490270],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '-1;0', 'incline': 'up',
+              'surface': 'asphalt'}],
+            ['way', [432490270, 1116372586, 432490271, 641891497, 432490272, 432490265],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '0', 'surface': 'asphalt'}],
+            # SW concrete stairs way 56305102 (23.0 m, -1 -> 0)
+            ['tags', 'way', 56305102, {'level': '-1;0', 'incline': 'up'}],
+            # split SW Randbühlstrasse way 96413109 at footway junction 639544014 (-68.3, -54.4, 452.5 m = -0.37)
+            ['drop', 96413109],
+            ['way', [1117289719, 11583758352, 639544014],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '-0.30;-0.37', 'incline': 'down',
+              'surface': 'asphalt'}],
+            ['way', [639544014, 1117290756, 432490266, 11583758360, 1117287297, 432490267],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '-0.37;-1', 'incline': 'down',
+              'surface': 'asphalt'}],
+            # split SW footway way 50336308 at stairhead 1117286628 (-40.0, -12.3, 454.4 m = 0): 53.3 m gentle 4.1 %
+            # climb (-0.37 -> 0) then 11.1 m flat level 0 to Etzwilerstrasse SW sidewalk 639544015
+            ['drop', 50336308],
+            ['way', [639544014, 11583758353, 1117289202, 1117286628],
+             {'highway': 'footway', 'level': '-0.37;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [1117286628, 1117289038, 639544015],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # SW sidewalk way 1246005561 (454.0-454.7 m = level 0) + 7-step metal stairs way 96413434 (-0.21 -> 0)
+            ['tags', 'way', 1246005561, {'name': 'Etzwilerstrasse', 'level': '0'}],
+            ['tags', 'way', 1246005564, {'level': '0'}],
+            ['tags', 'way', 96413434, {'level': '-0.21;0', 'incline': 'up'}],
+            ['drop', 37140513],
+            # drop Randbühlstrasse motorway bridge (outside station), dead-end driveway path way 96413014, and
+            # surrounding agricultural tracks / distant streets
+            ['drop', 1230292217],
+            ['drop', 37135026],
+            ['drop', 96413014],
+            ['drop', 96412943],
+            ['drop', 96413199],
+            ['drop', 1246002821],
+            ['drop', 50436292],
+            ['drop', 50436328],
+            ['drop', 50436329],
+            ['drop', 37135027],
+            ['drop', 37135241],
+            ['drop', 650568045],
+        ],
+        'entrances': [
+            ['Randbühlstrasse (south-west)', -91.6, -68.4, -0.30],
+            ['Randbühlstrasse (north-west)', -116.7, 110.8, 0],
+            ['Randbühlstrasse (north-east)', 35.4, 82.3, 0],
+            ['Reutlingerstrasse (west stairs)', -133.1, 71.6, -0.21],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

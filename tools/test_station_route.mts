@@ -1079,6 +1079,26 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus (Stammheim, Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
     ['Entrance Bahnhofstrasse / Bus stop (north) → platform 2', ['entrance', /^Bahnhofstrasse \/ Bus stop/], ['stop', 'train', '2']],
   ]],
+  ['schottikon', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus (Schottikon, Bahnhof) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
+    ['Bus (Schottikon, Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Entrance Stegackerstrasse (north) → platform 1', ['entrance', /^Stegackerstrasse \(north\)/], ['stop', 'train', '1']],
+    ['Entrance Schottikerstrasse (platform 2) → platform 1', ['entrance', /^Schottikerstrasse/], ['stop', 'train', '1']],
+  ]],
+  ['tann-duernten', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Entrance Hauptstrasse (north) → platform 1', ['entrance', /^Hauptstrasse \(north\)/], ['stop', 'train', '1']],
+    ['Entrance Hauptstrasse (north) → platform 2', ['entrance', /^Hauptstrasse \(north\)/], ['stop', 'train', '2']],
+    ['Entrance Alte Tannerstrasse (north-west) → platform 2', ['entrance', /^Alte Tannerstrasse \(north-west\)/], ['stop', 'train', '2']],
+    ['Entrance Alte Tannerstrasse (south-west) → platform 1', ['entrance', /^Alte Tannerstrasse \(south-west\)/], ['stop', 'train', '1']],
+  ]],
+  ['reutlingen', [
+    ['Entrance Randbühlstrasse (south-west) → platform 1', ['entrance', /^Randbühlstrasse \(south-west\)/], ['stop', 'train', '1']],
+    ['Entrance Randbühlstrasse (north-west) → platform 1', ['entrance', /^Randbühlstrasse \(north-west\)/], ['stop', 'train', '1']],
+    ['Entrance Randbühlstrasse (north-east) → platform 1', ['entrance', /^Randbühlstrasse \(north-east\)/], ['stop', 'train', '1']],
+    ['Entrance Reutlingerstrasse (west stairs) → platform 1', ['entrance', /^Reutlingerstrasse/], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
