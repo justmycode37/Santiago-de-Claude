@@ -275,13 +275,29 @@ A working note for picking up again after a limit or a restart. Remove it before
   from under way and a replan bring the card back, a closed journey clears it.
 - Merged `zurich-stations-3d-8` (64 models); all five draw in headless Chrome without errors.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0600-88746445.apk` (everything above).
+- **Five more canton Zürich stations in 3D** (branch `zurich-stations-3d-9`): Rüschlikon, Andelfingen, Buchs-Dällikon,
+  Winterthur Seen, Horgen Oberdorf; 69 detailed models now. Hinwil is left out: its island's main way in is an underpass
+  whose ramps and stairs all lie under roofs, with no step count, so nothing measures its depth
+  (docs/station3d-solid.md). Winterthur Seen has no exterior (swissBUILDINGS3D has no roof over its platforms). Worth
+  checking on a phone: Rüschlikon's ramp beside the tracks up to Bahnhofstrasse (13-14 %), the path from
+  Weingartenstrasse down to the underpass's west mouth (16 % in terrain, 12 % as drawn), the Pilgerweg pavement (OSM
+  joined it to the rail tunnel; rejoined to Bahnhofstrasse's) and the 20 steps from Bahnhofstrasse (by their count the
+  floor would be 0.6 m deeper than terrain reads); its south underpass, left out; Andelfingen's switchback ramp from Ob
+  der Gass (7 and 9 %), its north ramp (12 %) and the 37 steps split at the landing with the bridge to platform 2 (the
+  route from platform 1 to 2 crosses Landstrasse's level crossings); Buchs-Dällikon's ramps (11 %); Winterthur Seen's
+  underpass floor, which rises westward by 1.1 m (OSM's incline on the indoor ramp, way 852425856, turned), its west
+  switchback ramp (9 %) and the ramp along platform 2 (10 %); at Horgen Oberdorf whether platform 1 (ATLAS quay 2,
+  beside a siding) can be entered from the station building's forecourt (OSM maps only the steps at its south end) and
+  whether trains stop there, the 2 m path the model adds from the island's lift, the 43 steps inside the building at the
+  footbridge's west end (drawn 3.9 m long) and the ramp in the island (8.4 %). OSM: Winterthur Seen's way 852425856
+  carries `incline=up` against the terrain; Horgen Oberdorf's platform 1 is numbered 1 where ATLAS has 2.
 
 ## Under way
 
-- The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025), leaving out those already tried
-  and left out: Rüschlikon, Andelfingen, Buchs-Dällikon, Hinwil, Winterthur Seen, Horgen Oberdorf. Their OpenStreetMap
-  boxes are in `tools/cache` of the `zurich-stations-3d-8` worktree on this PC (from the Switzerland extract; the cache
-  is not committed).
+- The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025), leaving out those already tried and
+  left out: Hedingen, Urdorf, Illnau, Opfikon, Niederhasli, Eglisau. Their OpenStreetMap boxes still have to be cut from
+  the Switzerland extract (`tools/cache` of the `zurich-stations-3d-9` worktree has those of batch 9; the cache is not
+  committed).
 
 ## Next
 

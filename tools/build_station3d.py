@@ -4903,16 +4903,16 @@ STATIONS = {
         # Level 0 is the surface of the platforms, about 468.35 m above sea level: swisstopo terrain (swissALTI3D,
         # height service of api3.geo.admin.ch, 10.12.2026) reads 468.2-468.5 on them and 468.0-468.2 on the west side.
         # The east side lies 1-3 m higher (469.3-471.6 m).
-        #   -1  -4.25 the underpass (ways 38349840, 638254022, 677727208, level=-1 in OSM) at its east end, where terrain
-        #             reads its floor at the foot of the open ramp along platform 2 (464.1 m; the ramp falls evenly from
-        #             468.5 m, terrain reading 465.7 and 464.6 m 22 and 33 m down it) and in the open stairwell of the
-        #             28 steps from platform 2 (464.0 m); the 28 steps make 463.7 m, the 33 steps from the east side
-        #             (469.7 m) 464.1 m. The floor rises westward: the 22 steps from the west side (468.2 m) reach it at
-        #             464.5 m (-3.85 m, level -0.91) in the station building's basement, and at the west end of the
-        #             underpass, beside the station building, terrain reads the open switchback ramp falling at 10 % to
-        #             465.5 m 3 m from its foot: 465.2 m (-3.15 m, level -0.74). OSM's incline=up on the indoor ramp
-        #             from that end east to the 22 steps (way 852425856) contradicts it and is turned; its incline=up on
-        #             the piece under the tracks (way 38349840, 9 m) is not measured and is dropped.
+        #   -1  -4.25 the underpass (ways 38349840, 638254022, 677727208, level=-1 in OSM) at its east end, where
+        #             terrain reads its floor at the foot of the open ramp along platform 2 (464.1 m; the ramp falls
+        #             evenly from 468.5 m, terrain reading 465.7 and 464.6 m 22 and 33 m down it) and in the open
+        #             stairwell of the 28 steps from platform 2 (464.0 m); the 28 steps make 463.7 m, the 33 steps from
+        #             the east side (469.7 m) 464.1 m. The floor rises westward: the 22 steps from the west side
+        #             (468.2 m) reach it at 464.5 m (-3.85 m, level -0.91) in the station building's basement, and at
+        #             the west end of the underpass, beside the station building, terrain reads the open switchback ramp
+        #             falling at 10 % to 465.5 m 3 m from its foot: 465.2 m (-3.15 m, level -0.74). OSM's incline=up on
+        #             the indoor ramp from that end east to the 22 steps (way 852425856) contradicts it and is turned;
+        #             its incline=up on the piece under the tracks (way 38349840, 9 m) is not measured and is dropped.
         'levels': {
             -1: (-4.25, 'Underpass'),
             0: (0.0, 'Street level'),

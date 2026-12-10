@@ -302,6 +302,16 @@ only (two flights from the platforms, ways 106075024 and 106075033, no step coun
 would say the island has no step-free way. Step counts on the underpass's stairs (way 637079454) or a height on its
 ramps would settle it.
 
+Also left out (December 2026), its layout still in use: **Hinwil** (2,700 passengers a day, SBB Passagierfrequenz 2025).
+The island platform 2/3 (relation 9231290) is reached mainly through the underpass from the station building and the bus
+station: a ramp (way 639096870) and stairs (way 639096865) down from the island, a ramp (way 639096867) and stairs (way
+639096866) on the east side. Nothing measures its floor: OSM counts no steps and gives no level, and all of it lies
+under roofs (ways 1269040916, 664374782 and 664387062), where swisstopo's terrain model reads the ground beside them,
+565.4-566.2 m everywhere. The other ways onto the island are a footway at grade from its south-east tip to
+Dürntnerstrasse at its level crossing (way 618039315) and 27 steps down from its north-west tip to a path (way
+1155339623); a model without the underpass would send everyone round by the level crossing. Step counts on the
+underpass's stairs would settle it.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -385,6 +395,15 @@ ramps would settle it.
   range.
 - **A strip with no way onto it.** An ATLAS edge on a platform OSM draws as a narrow strip between two tracks, with no
   path onto it and no SBB kerb, is left out with `skip_edges` (Oberwinterthur's platform 2).
+- **Platform numbers that differ.** ATLAS can number an edge differently from OSM and SBB's stop-edge points (Horgen
+  Oberdorf: ATLAS 2, OSM and BehiG 1, beside a siding). The stop is then put on the nearest path, 23 m off; give the
+  outline both numbers (`ref=1;2`), as at Wädenswil's bay platform 9.
+- **An underpass whose floor slopes.** Measure each open end on its own (Winterthur Seen: 4.25 m below the platforms at
+  the east end, 3.15 m at the west end, the 22 steps from the station building in between at 3.85 m); give the joints
+  fractional levels and turn an indoor `incline` that contradicts both ends.
+- **Service ways and uncounted steps.** The builder leaves out `highway=service`; where OSM's footways end on one
+  (Horgen Oberdorf's ways to the footbridge lift and to platform 1), walk it as a footway. Steps with no count get a
+  default rise: where terrain reads both ends level, tag them with the one level and pin the ground at their foot.
 
 | File | Made by | From |
 | --- | --- | --- |
