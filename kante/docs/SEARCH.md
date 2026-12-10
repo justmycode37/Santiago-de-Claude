@@ -169,7 +169,7 @@ whose `GetMeta.features` list `reverse-poi` do the first step.
 
 ## Rebuilding
 
-The index format is `search-v4`. Station hits name the timetable's stations by index, so the index belongs to
+The index format is `search-v5`. Station hits name the timetable's stations by index, so the index belongs to
 one timetable: `kante build` rebuilds `search.bin` whenever the timetable is built again, when the OSM extract or
 one of the swisstopo inputs above changes, or when it finds an older format or one it did not write
 (`built/manifest.json`, see `docs/ARCHITECTURE.md`). With the Swiss extract and all three inputs this takes about

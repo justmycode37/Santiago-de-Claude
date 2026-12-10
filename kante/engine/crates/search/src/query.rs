@@ -987,8 +987,8 @@ impl SearchIndex {
                     push(a + i0 + k, B_HOUSE_PREFIX);
                 }
             }
-            if num_is_last && pure_digits {
-                // Still typing: 3 → 30…39, 300…399.
+            if num_is_last && pure_digits && !num.starts_with('0') {
+                // Still typing: 3 → 30…39, 300…399. No house number starts with 0.
                 let mut mult = 10u32;
                 let mut shown = 0.0f32;
                 while mult <= 1000 && n_int < 10_000 && shown < 3.0 {

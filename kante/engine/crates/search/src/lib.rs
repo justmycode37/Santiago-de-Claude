@@ -118,10 +118,11 @@ pub use official::{Official, PlaceStats};
 pub use osm::RawData;
 pub use pictures::Pictures;
 
-/// Schema tag of the index file ([`save`], [`load`]). `search-v4`: the official inputs it was built with
-/// (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
+/// Schema tag of the index file ([`save`], [`load`]). `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
+/// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
+/// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v4";
+pub const SEARCH_SCHEMA: &str = "search-v5";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
