@@ -934,6 +934,9 @@
     .kj .round-btn::after { content: ""; position: absolute; inset: -6px; } /* 44 px touch target */
     .kj .round-btn:disabled { opacity: .35; cursor: default; }
     .kj .round-btn:active { background: var(--tonal-2); }
+    /* in the action bar, as tall as Start and the ticket beside it */
+    .kj .actionbar .round-btn:not(.ar-trip) { width: 44px; height: 44px; }
+    .kj .actionbar .round-btn:not(.ar-trip)::after { inset: 0; }
     .kj .pill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 20px; background: var(--tonal); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
     .kj .pill-btn.start { background: var(--brand); color: var(--on-brand); font-size: 16px; padding: 0 20px; }
     .kj .pill-btn.small { position: relative; min-height: 32px; padding: 0 12px; }
