@@ -8667,7 +8667,7 @@ STATIONS = {
         #             freight embankment and track 1 onto the south Golfpark path (way 96332838, 418.1-418.4 m).
         'levels': {
             -1: (-4.3, 'Underpass'),
-            0: (0.0, 'Platform'),
+            0: (0.0, 'Street level'),
         },
         'level_height': 4.3,
         'osm_edits': [
@@ -9409,6 +9409,85 @@ STATIONS = {
             ['Tösstalstrasse / Bus stop (southbound)', 51.6, -105.0, 0],
             ['Tösstalstrasse (south crossing)', 41.5, -137.2, 0],
             ['Tösstalstrasse (north path)', 14.1, 22.8, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'grueenfeld': {
+        'name': 'Grüenfeld',
+        'origin': (8.687360, 47.198310),
+        'bbox': (47.19551, 8.68336, 47.20111, 8.69136),
+        'extent': (-58, -32, 112, 62),
+        # SOB Wädenswil-Einsiedeln line halt (S13): single ~167 m side platform 1 (way 121993288, BehiG P 55) on the
+        # NW side of single track 670, reached step-free at grade from Frohbergstrasse / Eselweidweg (way 816252288)
+        # and from the SE side (Reesstrasse / Reesweg) via stairs-only pedestrian underpass way 25767965 beneath the
+        # track with open staircases on both sides (NW way 816252287 + stub way 25767963; SE L-shaped way 25767962).
+        # Bus stop 8576118 (Samstagern, Frohberg) lies 113-123 m north on Bergstrasse across a residential quarter
+        # under a different stop/locality name and is omitted. OSM maps no lift.
+        'uics': ['8503293'],
+        # Level 0 is the surface of side platform 1 at the underpass stairhead and Frohbergstrasse access (node
+        # 4575686444), 592.0 m above sea level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch,
+        # 10.12.2026) reads 592.8 m SW -> 592.6 m mid -> 592.0 m at node 4575686444 -> 589.0 m far NE along the ~2.2 %
+        # SOB hill grade (drawn flat at 592.0 m; BehiG P 55 kerb).
+        #   -1  -4.3  the pedestrian underpass beneath SOB track 670 (way 25767965, 5.5 m; 587.7 m): no roofs or
+        #             canopies sit near the underpass (confirmed by OSM and AV Kanton Zürich), and both open mouths
+        #             read dead flat in a 1 m swisstopo DTM grid, agreeing within 0.20 m:
+        #             - NW open mouth (nodes 7623385832 / 281042887): flat 587.60 m (-4.40 m); open NW stairs way
+        #               816252287 falls linearly 592.00 -> 590.50 -> 589.30 -> 587.60 m.
+        #             - SE open mouth (node 281042884): flat 587.80 m (-4.20 m); open L-shaped SE stairs way 25767962
+        #               climbs linearly 587.80 -> 589.70 (mid-bend 1364178171) -> 591.70 m (Reesstrasse node
+        #               281042633).
+        #             Track bed over the tunnel reads 590.80 m (3.1 m above the underpass floor).
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # NW stairs (platform 1 down to underpass), flat NW stair-foot stub on level -1, and SE L-shaped stairs
+            # (underpass up to Reesstrasse); leave 5.7 m Frohbergstrasse access way 816252288 untagged so it slopes
+            # smoothly from Frohbergstrasse (591.5 m) onto platform 1 (592.0 m, level 0)
+            ['tags', 'way', 816252287, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 25767963, {'level': '-1'}],
+            ['tags', 'way', 25767962, {'level': '-1;0', 'incline': 'up'}],
+            # clip Frohbergstrasse cleanly beside platform 1 (593.4 m SW -> 591.5 m at station access -> 590.3 m NE)
+            ['drop', 19979504],
+            ['way', [1062582699, 210359178, 1645046245, 210359179, 7623385889, 1645046244, 7623385888, 7623385887,
+                     7623385886, 210359180],
+             {'highway': 'residential', 'name': 'Frohbergstrasse', 'sidewalk': 'right', 'surface': 'asphalt'}],
+            # make first leg of Eselweidweg walkable north from Frohbergstrasse junction 210359178
+            ['drop', 45135935],
+            ['way', [210359178, 1016563155],
+             {'highway': 'footway', 'name': 'Eselweidweg', 'surface': 'asphalt'}],
+            # clip Reesstrasse cleanly east from SE stairhead 281042633 (591.7 m) to 281041932 (591.2 m, 2.0 %, level 0)
+            ['drop', 34905506],
+            ['way', [281042633, 281041932],
+             {'highway': 'residential', 'level': '0', 'name': 'Reesstrasse', 'surface': 'asphalt'}],
+            # make flat 6.4 m Reesweg entry onto SE stairhead walkable; drop steep uphill farm track way 54685004
+            ['tags', 'way', 25767904, {'highway': 'footway', 'level': '0', 'name': 'Reesweg', 'surface': 'asphalt'}],
+            ['drop', 54685004],
+            # drop residential footpaths outside the station neighbourhood
+            ['drop', 151665323],
+            ['drop', 151665321],
+            ['drop', 151665322],
+            ['drop', 525030549],
+            ['drop', 525030550],
+        ],
+        # swisstopo terrain (as above), relative to 592.0 m: Frohbergstrasse (-1.7 m NE to +1.4 m SW) and Eselweidweg
+        # (-1.2 m)
+        'spots': [
+            [98.1, 53.5, -1.7, 'ground'],
+            [36.1, 24.1, -0.5, 'ground'],
+            [2.8, 9.2, 0.3, 'ground'],
+            [-46.4, -0.2, 1.4, 'ground'],
+            [33.2, 43.2, -1.2, 'ground'],
+        ],
+        'entrances': [
+            ['Frohbergstrasse / Eselweidweg', 36.1, 24.1, 0],
+            ['Eselweidweg (north)', 33.2, 43.2, -0.18],
+            ['Frohbergstrasse (south-west)', -46.4, -0.2, 0.25],
+            ['Frohbergstrasse (north-east)', 98.1, 53.5, -0.35],
+            ['Reesstrasse / Reesweg (south-east stairs)', 46.8, 8.5, 0],
         ],
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights

@@ -861,3 +861,10 @@ Made by `tools/station3d_sbb_layers.py saland` (2026-12-10): 2 sector signs on t
 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways
 236297572 and 662914821: the P 55 kerbs lie 0.03 and 0.03 m from them, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py saland`: the underground structures, the underpass and the canopies.
+
+## Grüenfeld (`grueenfeld/`)
+
+Made by `tools/station3d_sbb_layers.py grueenfeld` (2026-12-10): no sector signs, clocks or ticket machines (SOB
+station), and `platform_edges.geojson` (a check of OSM's outline of side platform 1, way 121993288: the P 55 kerb lies
+0.02 m from it, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py grueenfeld`: the underground structures, the underpass and the canopies.
