@@ -102,7 +102,7 @@ async function stageOf(t: Station3DTrain, ctx: CoachPlanContext): Promise<Stage 
   const boardT: Station3DTrain = { ...t, role: 'board', uic: t.board.uic, ref: t.board.ref, sectors: t.board.sectors, toUic: t.alight.uic, toName: t.alight.name };
   const f = await formationFor(boardT, ctx.engine);
   const at = coachesAt(f, boardT), atB = at.coaches;
-  if (!atB) return !at.unplacedCoaches && (at.missing === 'failed' || at.missing === 'pending') ? 'retry' : null;
+  if (!atB) return at.missing === 'failed' || at.missing === 'pending' ? 'retry' : null;
   const atA = t.through ? coachesAt(f, { ...t, role: 'alight', uic: t.alight.uic, ref: t.alight.ref, sectors: t.alight.sectors }).coaches : null;
   const fit = coachesFor(atB, ctx.cls, !!(ctx.prefs && ctx.prefs.wheelchair));
   if (fit.missing) return { missing: fit.missing };
@@ -131,12 +131,13 @@ function planChain(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<
   }
   return chains.get(id)!;
 }
-/** Null: a formation failed or not published yet: to be tried again. */
+/** Null: a formation failed or not published yet (and no ride that can never take part): to be tried again. */
 async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<string, CoachPlan> | null> {
   const out = new Map<string, CoachPlan>();
   const stages = await Promise.all(chain.map((t) => stageOf({ ...t, role: "board" }, ctx)));
+  // a ride that can never take part: each on its own (kept); else a formation failed or not published yet: tried again
+  if (stages.some((s) => s !== 'retry' && (!s || 'missing' in s || !s.atA))) return out;
   if (stages.includes('retry')) return null;
-  if (stages.some((s) => !s || s === 'retry' || 'missing' in s || !s.atA)) return out;   // each ride on its own
   const S = stages as (Stage & { atA: TrainCoach[] })[], n = S.length;
   const SR = ctx.router();
   if (!SR) return out;
