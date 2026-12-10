@@ -3872,6 +3872,74 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'uetikon': {
+        'name': 'Uetikon',
+        'origin': (8.67964, 47.25868),
+        'bbox': (47.2555, 8.6748, 47.2619, 8.6844),
+        'extent': (-150, -100, 170, 95),
+        # the village up the hill north-east of the station and the gardens down to the lake south-west of the tracks
+        # (4 m below the platforms): not part of the station
+        'extent_cut': [(20, 0, 170, 95), (-30, 60, 20, 95), (80, -15, 110, 0), (-150, -100, -80, 10),
+                       (-80, -100, -20, -15), (-20, -100, 40, -40), (40, -100, 100, -62)],
+        # The station on the right bank of the lake: platform 1 on the town side (OSM draws it as a line, way 72016759,
+        # about 320 m long, north-west to south-east), at grade with the station building, the forecourt and the bus
+        # stops north of it (Uetikon am See, Bahnhof), and the island platform 2/3 (way 115613723) on the lake side. Two
+        # underpasses lead to the island: the west one from a sunken path north of the tracks (20 steps up to the
+        # station building's side, a path and 10 steps up to platform 1, a path up to the forecourt), with stairs and a
+        # ramp up to the island in opposite directions; and the Weihernweg at the island's east end, a public foot
+        # underpass open at both ends, with 24 steps up to the island. OSM maps no lift.
+        'uics': ['8503105', '8587951'],
+        # Level 0 is the surface of the platforms, about 414.5 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 414.1-414.6 on them and 414.0-414.6 at the station building
+        # and the bus stops. The ground climbs north-east of the tracks and falls to the lake south-west of them (the
+        # path along the shore at 410.3-410.5).
+        #   -1  -3.3  the west underpass. OSM tags no level; terrain reads its floor at its open north mouth: 411.2 m
+        #             (the 20 steps from there up to the station building's side, 414.0 m at the top, would make it 3.4 m,
+        #             0.6 m deeper: the measured floor is taken). The sunken path from the mouth rises to 412.8 m at the
+        #             foot of the 10 steps up to platform 1 (1.7 m: 414.2 m at the top, as terrain reads it).
+        # The Weihernweg underpass lies at 411.7 m at its north mouth and 411.1 m at its south mouth (terrain, both open;
+        # its 24 steps up to the island would make it 4.1 m deep), between levels -0.85 and -1.03 (levels below -1 are
+        # extrapolated at 4 m a level: -1.03 is -3.4 m).
+        'levels': {
+            -1: (-3.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the west underpass (way 72016762, tunnel=yes, layer=-1, no level), from its north mouth to the island, and
+            # the stairs and the ramp up to the island (ways 115613726 and 639052581, 36 m: 9 %; both start where the
+            # underpass ends)
+            ['tags', 'way', 72016762, {'level': '-1'}],
+            ['tags', 'way', 115613726, {'level': '-1;0'}],
+            ['tags', 'way', 639052581, {'level': '-1;0', 'incline': 'up'}],
+            # the sunken path at its north mouth (way 592786902, 411.2 to 412.8 m), the 10 steps from it up to platform
+            # 1's path (way 592786903), the path from it up to the forecourt (way 639052582, 414.0 m at the top) and the
+            # 20 steps from the mouth up to the station building's side (way 72016761)
+            ['tags', 'way', 592786902, {'level': '-1;-0.52', 'incline': 'up'}],
+            ['tags', 'way', 592786903, {'level': '-0.52;0'}],
+            ['tags', 'way', 639052582, {'level': '-0.52;0', 'incline': 'up'}],
+            ['tags', 'way', 72016761, {'level': '-1;0'}],
+            # the Weihernweg underpass (way 72016880, tunnel=yes, layer=-1, drawn from its north mouth to its south
+            # mouth) and the 24 steps from the island's east end down to it (way 1124149449)
+            ['tags', 'way', 72016880, {'level': '-1.03;-0.85', 'incline': 'down'}],
+            ['tags', 'way', 1124149449, {'level': '-0.93;0'}],
+            # the Rankweg's tunnel under the road at the model's north edge (way 35779545): a path up the hill, away
+            # from the station
+            ['drop', 35779545],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (414.5 m): the Weihernweg falling along the tracks to
+        # the underpass's north mouth (416.4, 414.5 and 412.6 m on the way; its top up the hill, 418.5 m, left out), and
+        # the path from its south mouth towards the lake
+        'spots': [[95.7, -21.0, 1.9, 'ground'], [118.2, -31.1, 0.0, 'ground'],
+                  [139.0, -38.7, -1.9, 'ground'], [146.7, -80.5, -3.4, 'ground']],
+        'entrances': [
+            ['Bus stop (Bahnhof)', -60, 62, 0],
+            ['Weihernweg (north)', 118.2, -31.1, 0],
+            ['Weihernweg (lake side)', 146.7, -80.5, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
