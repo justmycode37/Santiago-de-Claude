@@ -106,6 +106,7 @@ pub fn slope_steep(g: f32) -> f32 {
 
 /// One edge's slopes, from its node `a` to `b` (`[0]`) and back (`[1]`), in decimetres.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct EdgeSlope {
     /// Metres climbed and descended from `a` to `b` (the other way they swap), ×10.
     pub up_dm: u16,
@@ -146,7 +147,7 @@ pub struct Slopes {
     /// slopes again from another).
     pub source: String,
     /// One per edge of the graph.
-    pub edges: Vec<EdgeSlope>,
+    pub edges: crate::flat::Arr<EdgeSlope>,
 }
 
 /// What a set of slopes is, for the caches made from it ([`crate::LinkData::slopes`]): 0 for none.
@@ -196,3 +197,4 @@ mod tests {
         assert_eq!(slope_steep(0.05), 0.0);
     }
 }
+crate::flat_struct!(EdgeSlope: u16, u16, [u16; 2], [u16; 2], [u16; 2]);

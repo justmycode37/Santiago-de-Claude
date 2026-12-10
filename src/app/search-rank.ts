@@ -39,3 +39,16 @@ export function nudgeNearYou<T extends Ranked>(text: string, list: T[], nearestF
   scored.sort((a, b) => a.s - b.s || a.i - b.i);
   return scored.map((x) => x.r);
 }
+
+// A town or village OpenStreetMap maps twice (a node and its area, or two nodes: the engine's "Engelberg",
+// "Village · 6390" twice, kilometres apart) once: the first, the nearer or better match. Only settlements: two
+// shops of one name and street are two shops.
+const SETTLEMENT = /^(City|Town|Village|Hamlet|Suburb|Quarter|Neighbourhood|Locality|Isolated dwelling)$/;
+export function onceEach<T extends { name: string; detail?: string }>(places: T[]): T[] {
+  const seen = new Set<string>();
+  return places.filter((p) => {
+    if (!SETTLEMENT.test((p.detail || '').split(' · ')[0])) return true;
+    const k = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') + '|' + p.detail;
+    return !seen.has(k) && !!seen.add(k);
+  });
+}

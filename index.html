@@ -219,7 +219,9 @@
     .toast {
       position: fixed;
       left: 50%;
-      top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 10px);
+      /* below the top card; never higher than where it usually ends, as --top-ui is 0 while the card is hidden
+         (first start, before it is measured), which put the toast under a phone's status bar */
+      top: calc(max(var(--top-ui, 0px), env(safe-area-inset-top) + 58px) + 10px);
       transform: translate(-50%, -8px);
       max-width: calc(100% - 32px);
       padding: 10px 16px;
@@ -1667,6 +1669,8 @@
     .set-track::before { right: 0; background: var(--sp-rail); }
     .set-fill { width: calc(var(--h) + (100% - var(--h)) * var(--f)); background: var(--user-blue); }
     .set-dot { position: absolute; top: 50%; left: calc(var(--h) / 2 + (100% - var(--h)) * var(--d)); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; }
+    /* (on the light rail a white dot alone hardly shows, and the five stops read as two ends and a middle) */
+    :root:not([data-theme="dark"]) .set-dot { box-shadow: 0 0 0 1.5px rgba(60, 60, 67, .35); }
     .set-thumb {
       position: absolute;
       top: 50%;
@@ -1925,7 +1929,7 @@
       <span class="clock-chip-text"></span>
       <svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
     </button>
-    <div class="map-attrib">© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
+    <div class="map-attrib">© <a translate="no" href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a> · © <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
   </div>
 
   <div class="toast" id="toast" role="status"></div>
@@ -2098,7 +2102,7 @@
           <input class="switch" type="checkbox" role="switch" data-setting="autoSpeed" aria-labelledby="setAutoT" aria-describedby="setAutoD setAutoPrivacy" />
         </label>
       </div>
-      <details class="set-foot"><summary>Walking map credits</summary><p class="set-foot">Walking routes follow paths from © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).</p></details>
+      <details class="set-foot"><summary>Walking map credits</summary><p class="set-foot">Walking routes follow paths from © <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).</p></details>
       <p class="set-foot set-private" id="setAutoPrivacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>Pace stays on this device and is deleted when switched off.</p>
 
       <h2 class="set-head" id="setModesHead">Transport types</h2>
@@ -2237,7 +2241,7 @@
               </div>
               <div class="set-group" id="setMapGroup" role="group" aria-labelledby="setLayersHead"></div>
               <p class="set-foot">Show these layers from the map’s ••• menu.</p>
-              <p class="set-foot">Sources, merged and shortened by us: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
+              <p class="set-foot">Sources, merged and shortened by us: © <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
             </div>
           </div>
         </div>
@@ -2308,7 +2312,7 @@
         <span class="clock-chip-text"></span>
         <svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
       </button>
-      <div class="map-attrib">© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
+      <div class="map-attrib">© <a translate="no" href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a> · © <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
     </div>
     <div class="sheet-top">
       <button class="sheet-handle" id="jHandle" type="button" aria-label="Show more of the journey"><span></span></button>

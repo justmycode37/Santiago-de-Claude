@@ -21,6 +21,7 @@ import { PlaceSearch, nearestPool, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
+import { mk } from '../dom.ts';
 import { nowMs } from '../now.ts';
 import { swissParts } from '../swiss-time.ts';
 
@@ -136,10 +137,11 @@ export function categoryRow(c: SearchCategory) {
   text.className = 'text';
   const t = document.createElement('div');
   t.className = 'title';
-  t.textContent = c.label;
+  // (a kind of place, not a name: in spans, which App language translates; see subtitleNodes)
+  t.append(mk('span', null, c.label));
   const s = document.createElement('div');
   s.className = 'subtitle';
-  s.textContent = c.subtitle || 'The best ones in this area';
+  s.append(mk('span', null, c.subtitle || 'The best ones in this area'));
   text.append(t, s);
   li.append(icon, text);
   onTap(li, () => enterCategory(c));
