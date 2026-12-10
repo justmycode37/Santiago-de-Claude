@@ -27,6 +27,8 @@ const fail = (title: string, text: string, e: unknown): never => {
   throw e;
 };
 const q = new URLSearchParams(location.search);
+/** A height as the view says it: "−4.9 m" (a minus sign, not a hyphen). */
+const metres = (z: number) => `${z < 0 ? '−' : ''}${Math.abs(z)} m`;
 const key = await window.SOLID_READY.catch((e) => fail('No 3D model for this station', 'Its plan did not load. Check your connection, then try again.', e));
 const { open } = await load(import.meta.url, () => import('../station3d-solid.ts'))
   .catch((e) => fail('The 3D view didn’t load', 'Check your connection, then try again.', e));
@@ -147,7 +149,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
     $('sum').textContent = 'Explore: pick a floor, drag to turn, pinch to zoom';
     const lvls = window.STATION3D_SOLID![key].levels;
     $('stepText').textContent = focusLevel != null ? `Level ${focusLevel}: ${(lvls.find((l) => l.id === focusLevel) || {} as Partial<StationLevel>).name || ''}` : model.name;
-    $('stepMeta').textContent = (model.layoutNote && [layoutStatus, model.layoutNote].filter(Boolean).join(' · ')) || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${lvls[0].z} m to ${lvls[lvls.length - 1].z} m`;
+    $('stepMeta').textContent = (model.layoutNote && [layoutStatus, model.layoutNote].filter(Boolean).join(' · ')) || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${metres(lvls[0].z)} to ${metres(lvls[lvls.length - 1].z)}`;
     $('prev').disabled = $('next').disabled = true;
     return;
   }
@@ -155,7 +157,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   if (focusLevel != null) {
     const lv: Partial<StationLevel> = window.STATION3D_SOLID![key].levels.find((l) => l.id === focusLevel) || {};
     $('stepText').textContent = `Level ${focusLevel}: ${lv.name || ''}`;
-    $('stepMeta').textContent = `${lv.z} m · the floors above it are lifted away (their outlines stay). ⌂ shows the whole building.`;
+    $('stepMeta').textContent = `${metres(lv.z ?? 0)} · the floors above it are lifted away (their outlines stay). ⌂ shows the whole building.`;
     $('next').textContent = 'Start ›'; $('prev').disabled = true; $('next').disabled = false;
     return;
   }
