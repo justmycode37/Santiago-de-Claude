@@ -359,7 +359,7 @@
       display: none;
       flex: 0 1 auto;
       min-height: 0;
-      max-height: 50vh;
+      max-height: calc(var(--fullh, 100vh) / 2); /* half the screen without the keyboard (keepResultsAboveKeyboard()) */
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;

@@ -147,7 +147,9 @@ The page is made for a phone first (Chrome and the Android WebView, 360–412 px
 - **TalkBack** reads only what can be seen: the menu's buttons are `inert` while it is closed (they are only faded
   out), the time sheet is `aria-hidden` and `inert` while down. More in *Screen readers* below.
 - **The keyboard** covers the page in Chrome (it does not resize it); the results list stops above it (`--vvh`,
-  `keepResultsAboveKeyboard()` in `src/main.ts`).
+  `keepResultsAboveKeyboard()` in `src/main.ts`). In the Android app it resizes the page (and `vh` with it), so the
+  list's own cap, half the screen, is half of the height without the keyboard (`--fullh`, taken while no text field
+  has the focus): some six rows above the keyboard rather than three.
 - **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`src/app/sheet.ts`,
   `src/app/place-sheet.ts`).
 - **Held sideways** (at least 700 px wide, under 520 px high: a phone in landscape), the journey sheet stands beside

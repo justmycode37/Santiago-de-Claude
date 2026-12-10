@@ -156,11 +156,21 @@ LAYERS.start(resume.resumed());
 resume.start();
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
-// (.search-wrap's max-height)
+// (.search-wrap's max-height). Its own cap, half the screen (.results), is half of the window without the keyboard
+// (--fullh): the Android app's view is resized by the keyboard (vh with it), where Chrome only shrinks what is
+// visible, and half of what the keyboard leaves would show some three rows. Taken while no text field has the focus
+// (a split screen or the phone turned resizes the window too), or the width changed (turned while typing).
 function keepResultsAboveKeyboard() {
   if (window.visualViewport) {
     const vv = window.visualViewport;
-    const place = () => root.style.setProperty('--vvh', Math.round(vv.height + vv.offsetTop) + 'px');
+    let fullH = 0, fullW = 0;
+    const typing = () => { const a = document.activeElement; return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement; };
+    const place = () => {
+      root.style.setProperty('--vvh', Math.round(vv.height + vv.offsetTop) + 'px');
+      if (fullH && typing() && innerWidth === fullW) return;
+      fullH = innerHeight; fullW = innerWidth;
+      root.style.setProperty('--fullh', fullH + 'px');
+    };
     vv.addEventListener('resize', place);
     vv.addEventListener('scroll', place);
     place();
