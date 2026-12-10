@@ -596,6 +596,14 @@ A working note for picking up again after a limit or a restart. Remove it before
 - APK in Drive: `santiago-t3-zurich-3d-20261210-1055-589b7853.apk` (102 detailed 3D stations, the review fixes).
   Same debug key: it updates the installed app and keeps its data. Checked on the Android 16 emulator at 1.35× text:
   result rows and Settings read whole.
+- The second visual UX audit (Gemini): all ten findings fixed and checked headless at 360×740, 411×860 and sideways:
+  - Already on board: Back goes back to the card's question; which way a vehicle goes is said shorter and may wrap.
+  - A list to arrive by a time shows the journey chosen for it, the sheet raised where it is further down.
+  - 3D view: floors, steps and list 44 px; the standalone page dims disabled buttons, wraps at 360 px, shrinks sideways.
+  - Journeys: Earlier/Later, Start, ticket, 3D view and folds 44 px; the time picker's tabs 44 px, a centred card sideways.
+  - Language page: the search seals the top, 44 px; no stray hairline in a search; right-to-left names line up.
+  - Add-ons: About and Remove 44 px with no tap area over the next row; Get and switches 44 px; "Events on the map".
+  - Intro: a list with more below fades into the buttons; the heading higher on a phone.
 
 ## Under way
 
@@ -605,8 +613,6 @@ A working note for picking up again after a limit or a restart. Remove it before
   side's inserted lines), then the counts recomputed from the files.
 - Batch 19, on `zurich-stations-3d-19` (from 1daf6259, with batches 14–17): Räterschen, Schloss Laufen am Rheinfall,
   Rämismühle-Zell, Wila, Stammheim, Ossingen.
-- A second visual UX audit (Gemini, report only): the 3D station view, the time picker, Already on board, the
-  Language and Add-ons pages, the introduction, sharing, long names at 360 px.
 
 ## Next
 
