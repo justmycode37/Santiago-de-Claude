@@ -4,7 +4,7 @@ import { SETTINGS } from '../settings.ts';
 import { onPosition, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
-import { showToast } from '../toast.ts';
+import { appSettingsAction, showToast } from '../toast.ts';
 import { CLOCK, nowMs } from '../now.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 
@@ -12,10 +12,15 @@ const locateBtn = document.getElementById('locateBtn')!;
 let asking = false;
 
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// What to do when the browser does not let the page have the location
-const blockedText = () => (isIos()
-  ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
-  : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
+const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
+// What to do when the browser (or Android, for the app) does not let the page have the location
+const blockedText = () => (inApp()
+  ? 'Location is off for this app. Allow it in Android’s settings (Permissions › Location), then try again.'
+  : isIos()
+    ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
+    : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
+// (the app: a button to Android's page for it)
+const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction() : null);
 async function blocked() {
   try { return (await navigator.permissions.query({ name: 'geolocation' })).state === 'denied'; } catch (e) { return false; }
 }
@@ -35,7 +40,7 @@ async function locate() {
   if (asking) return;
   if (!window.isSecureContext) { showToast('Open this page over HTTPS to use your location.', 6000); return; }
   if (!('geolocation' in navigator)) { showToast('This browser does not support location.', 6000); return; }
-  if (await blocked()) { showToast(blockedText(), 8000); return; }
+  if (await blocked()) { sayBlocked(); return; }
   setAsking(true);
   // (the first visit's introduction may have held the live updates back: they start now)
   if (window.EARLY_GEO && window.EARLY_GEO.start && !window.EARLY_GEO.started) window.EARLY_GEO.start();
@@ -46,7 +51,8 @@ async function locate() {
   }, (e) => {
     setAsking(false);
     if (userLngLat) { centreOn(userLngLat); return; } // a fix came in meanwhile
-    showToast(e.code === 1 ? blockedText() : e.code === 3 ? 'Your location could not be found in time. Try again in a moment.' : 'Your location could not be found.', 8000);
+    if (e.code === 1) { sayBlocked(); return; }
+    showToast(e.code === 3 ? 'Your location could not be found in time. Try again in a moment.' : 'Your location could not be found.', 8000);
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
 }
 

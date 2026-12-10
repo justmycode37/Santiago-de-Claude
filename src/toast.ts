@@ -8,10 +8,31 @@ const emptyWhenHidden = new MutationObserver(() => {
   setTimeout(() => { if (!toast.classList.contains('show')) toast.textContent = ''; }, 400);
 });
 emptyWhenHidden.observe(toast, { attributes: true, attributeFilter: ['class'] });
-export function showToast(text: string, ms = 4000) {
+/** A button in the toast (as Android's snackbars have): "Settings" after something is off for the app. */
+export interface ToastAction { label: string; run: () => void }
+export function showToast(text: string, ms = 4000, action?: ToastAction | null) {
   toast.textContent = text;
+  toast.classList.toggle('has-act', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-act';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { toast.classList.remove('show'); action.run(); });
+    toast.append(b);
+  }
   toast.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove('show'), ms);
   announce(text); // (the toast itself is no live region: the page's translation would have it read twice)
+}
+
+// ---- Android's page for this app (its permissions): the Android app's AppBridge plugin; null in a browser, or in an
+//      app from before it had the call ----
+type SettingsBridge = { openSettings?(): Promise<unknown> };
+const bridge = () => (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: SettingsBridge } } }).Capacitor?.Plugins?.AppBridge;
+/** A toast's "Settings" that opens it, where the app can. */
+export function appSettingsAction(): ToastAction | null {
+  const b = bridge();
+  return b?.openSettings ? { label: 'Settings', run: () => { void b.openSettings!().catch(() => {}); } } : null;
 }

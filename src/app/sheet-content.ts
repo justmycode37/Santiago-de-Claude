@@ -9,7 +9,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
-import { showToast } from '../toast.ts';
+import { appSettingsAction, showToast } from '../toast.ts';
 import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
@@ -585,7 +585,7 @@ function buildHead(): HTMLDivElement {
   const bell = !following && reminders.offerLeave(now)
     ? withAct(kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => {
       void reminders.toggleLeave().then((r) => {
-        if (r === 'refused') showToast('Notifications are off for this app: allow them in Android’s settings to be reminded.', 6000);
+        if (r === 'refused') showToast('Notifications are off for this app: allow them in Android’s settings to be reminded.', 8000, appSettingsAction());
         renderHead(true);
       });
     }, kIcon('bell', 18)), 'bell')

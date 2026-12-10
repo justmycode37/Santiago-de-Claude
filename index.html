@@ -252,6 +252,10 @@
       z-index: 30;
     }
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    /* with a button ("Settings"): it can be pressed while shown */
+    .toast.show.has-act { pointer-events: auto; }
+    .toast-act { display: inline-block; min-height: 36px; margin: -6px -6px -6px 8px; padding: 0 8px; border: 0; border-radius: 12px; background: none; color: var(--accent-ink); font: inherit; font-weight: 700; vertical-align: middle; cursor: pointer; }
+    .toast-act:active { opacity: .6; }
 
     /* Notice that the walking speed was changed to match how you walk (walk-pace.js). It stays until closed,
        above everything up to the settings page; the toast moves below it. */
