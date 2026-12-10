@@ -153,6 +153,12 @@ function btn(cls: string, label: string | null, onClick: (e: MouseEvent) => void
   b.addEventListener('click', onClick);
   return b;
 }
+// "Start ›", "Next ›": the chevron is drawn, not said (TalkBack would name the sign)
+function onward(text: string) {
+  const c = el('span', null, ' ›');
+  c.setAttribute('aria-hidden', 'true');
+  return [text, c] as const;
+}
 const ICON: Record<string, string> = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   walk: '<circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2.2-6.5L15 17v4M12.2 14.5L13 9l-3.5 2V14M13 9l2.5 3H18"/>',
@@ -343,6 +349,15 @@ function insets() {
   view.setInsets({ top, bottom: Math.min(bottom, R.height * 0.5) });
 }
 let sheetRO: ResizeObserver | null = null;
+// While it is up, the rest of the page is inert, as under Settings (settings.ts): a screen reader stays in the view.
+// aria-modal alone is not enough: Android's WebView lets TalkBack read on past it, into the search and the stop's
+// card behind. What a screen reader is told, #srSay and the toast, is still said.
+let madeInert: HTMLElement[] = [];
+function inertBehind(on: boolean) {
+  madeInert.forEach((el) => { el.inert = false; });
+  madeInert = on && ui ? ([...document.body.children] as HTMLElement[]).filter((el) => el !== ui!.root && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert) : [];
+  madeInert.forEach((el) => { el.inert = true; });
+}
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); close3d(); return; }
   if (!view || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -392,6 +407,7 @@ function open(opts: Station3DOpenOptions) {
   ui.sheet.style.maxHeight = '';
   if (!ui.root.isConnected) {
     document.body.appendChild(ui.root);
+    inertBehind(true); // (the opener is known: returnFocus, above)
     layer.open();
     document.addEventListener('keydown', onKey);   // on the page: a button that re-renders takes the focus with it
   }
@@ -478,6 +494,7 @@ function close3d() {
   const back = cur && cur.returnFocus;
   cur = null;
   if (ui) ui.root.remove();
+  inertBehind(false); // (before the focus goes back to what opened it)
   document.documentElement.classList.remove('stv-open');
   document.removeEventListener('keydown', onKey);
   emit('close');
@@ -610,7 +627,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     const lv = v.levels.find((l) => l.id === focusLevel);
     g.append(el('div', 'stv-text', `Level ${levelTag(focusLevel)}${lv && lv.name ? ', ' + lv.name : ''}`),
       el('div', 'stv-meta', 'The floors above are lifted away. ⌂ shows the whole way.'));
-    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), 'Start ›'));
+    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start')));
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
@@ -619,7 +636,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)
       .map(([c, t]) => el('span', null, el('i', c), t))));
-    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), 'Start ›'));
+    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start')));
     if (!r.same) bar.append(playBtn(v, false), povBtn(v, false));
   } else {
     const s = r.steps[step];
@@ -628,7 +645,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     const nx = r.steps[step + 1];
     if (nx) g.append(el('div', 'stv-then', 'Then: ', el('span', null, nx.text)));
     bar.append(btn('stv-btn', 'Previous step', () => goStep(step - 1), '‹'));
-    bar.append(step < n - 1 ? btn('stv-btn stv-primary', null, () => goStep(step + 1), 'Next ›')
+    bar.append(step < n - 1 ? btn('stv-btn stv-primary', null, () => goStep(step + 1), ...onward('Next'))
       : btn('stv-btn stv-primary', null, () => emit('done', { route: r }), 'Done'));
     if (step < n - 1 || lastChange.playing) bar.append(playBtn(v, !!lastChange.playing));
     if (!r.same) bar.append(povBtn(v, !!lastChange.pov));
