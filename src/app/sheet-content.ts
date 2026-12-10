@@ -25,7 +25,7 @@ import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney,
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
-import { outside, type OutsideWait } from '../outside.ts';
+import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
@@ -266,6 +266,17 @@ function stepNav(): HTMLDivElement {
 //      its vehicles, times and first boarding point; walking all the way, when that is near enough, on a tab of
 //      its own. The one shown first is drawn on the map; a tap on a row opens that journey. ----
 export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
+// "Less outside": a journey's minutes outside. Until the shelter data has come (a plan waits 4 s for it at most)
+// every stop counts as open; once it is in, the sheet is drawn again with the stops' roofs (outside() works them out
+// again then)
+let shelterAsked = false;
+function outside(conn: Journey) {
+  if (!shelterKnown() && !shelterAsked) {
+    shelterAsked = true;
+    loadShelter().then(() => { shelterAsked = false; if (journey.conn) queueSheet(true); });
+  }
+  return outsideOf(conn);
+}
 // A row is timed by its journey's steps, their walks through a station model routed as the sheet routes them
 // (routing.ts rowSteps()), so that a journey's row and its sheet say the same
 const stepsOf = (c: Journey) => rowSteps(c, (journey.dest && journey.dest.title) || '');
