@@ -338,6 +338,8 @@ A working note for picking up again after a limit or a restart. Remove it before
   README names the count of 3D stations instead of all 75 (AGENTS.md: keep it short). `tools/test_station_ghosts.mts`'s
   guard on all the stations' glass parts together goes from 150 to 200 kB (75 stations: 150.5 kB; the page fetches each
   station's own, the median 0.6 kB). check 6/6, tests 64/64, station routes 583/0, all eleven new stations draw.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0715-82bcca53.apk` (everything above: 75 detailed 3D stations, the
+  journey framed after a place card, "Remove animations").
 
 ## Under way
 
