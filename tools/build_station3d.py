@@ -9463,6 +9463,145 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'sood-oberleimbach': {
+        'name': 'Sood-Oberleimbach',
+        'origin': (8.521520, 47.319620),
+        'bbox': (47.3151, 8.5150, 47.3241, 8.5280),
+        'extent': (-95, -56, 26, 118),
+        'extent_cut': [(-95, -56, -25, 35)],        # industrial lots west of Sihltalstrasse south of the footbridge
+        # SZU Sihltal line halt (S4): single 115 m side platform 1 (bare line way 110929789) on the east side of the
+        # single track beside Soodstrasse, linked at grade to Soodstrasse via a building passage (way 860839682),
+        # the footbridge forecourt (way 136134945), the north approach (way 858123608) and the barrier-controlled
+        # Soodstrasse level crossing (node 8004095802) north to rail-replacement bus stop Adliswil, Sood (8511412).
+        # A tall pedestrian footbridge (way 1159736952 over the railway + way 1217525665 over primary road
+        # Sihltalstrasse) links platform 1 to the west forecourt (lift node 10784750701 and four-flight concrete stair
+        # tower) and directly onto hillside path Bürgliweg (way 10589817) in the west, with a lift (node 7904829542)
+        # and two-turn spiral staircase (ways 1159705254 and 1159705250, 20 + 20 steps) on the platform side.
+        'uics': ['8503095', '8511412'],
+        # Level 0 is the surface of side platform 1, 443.7 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 443.6-443.8 m along the 115 m platform,
+        # 443.0-443.6 m along Soodstrasse east, 443.3-443.5 m at the west tower base and bus stop 8511412, and
+        # 442.9 m at the north level crossing.
+        #    1  +6.7  the pedestrian footbridge over the SZU railway (450.4 m): measured by OSM's counted east spiral
+        #             staircase (ways 1159705254 and 1159705250, 20 + 20 = 40 steps at 17 cm/step = 6.8 m above its
+        #             443.6 m foot -> 450.4 m, +6.7 m above platform 1), corroborated by the four 5.0 m concrete stair
+        #             flights in the west tower (20 m horizontal run) and 15 kV catenary clearance.
+        #             - Disagreement (>0.5 m): at the west abutment onto Bürgliweg (node 10785165259, (-87.2, +70.9)),
+        #               open swisstopo terrain reads 448.40 m (+4.7 m = +0.70, 2.0 m lower than the 450.4 m east deck).
+        #               West span way 1217525665 (46.4 m) over Sihltalstrasse (443.6 m) is modelled sloping gently down
+        #               at 4.3 % (1 -> 0.70, keeping 5.8 m clearance over Sihltalstrasse at midspan); flagged to check
+        #               on site whether the west span slopes ~4.3 % or the east spiral risers are shallower.
+        'levels': {
+            0: (0.0, 'Street level'),
+            1: (6.7, 'Footbridge'),
+        },
+        'level_height': 6.7,
+        'osm_edits': [
+            # platform 1 (bare line way 110929789): add level 0 footway along its nodes
+            ['way', [1265011518, 1265011531, 12012410581, 12012410579, 12012410582, 1265011502, 12012410583,
+                     12012410578, 12012410584, 1265011540, 12012410585, 8023279901, 1998270277, 1493772779,
+                     1265011506],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # east and west footbridge lifts serve level 0 and level 1
+            ['tags', 'node', 7904829542, {'level': '0;1'}],
+            ['tags', 'node', 10784750701, {'level': '0;1'}],
+            # level 0 ground approaches, building passage, Soodstrasse east sidewalk and north level crossing
+            ['tags', 'way', 860839682, {'level': '0'}],
+            ['tags', 'way', 860839681, {'level': '0'}],
+            ['tags', 'way', 136134945, {'level': '0'}],
+            ['tags', 'way', 136134944, {'level': '0'}],
+            ['tags', 'way', 1159705239, {'level': '0'}],
+            ['tags', 'way', 1159705236, {'level': '0'}],
+            ['tags', 'way', 858123608, {'level': '0'}],
+            ['tags', 'way', 858616465, {'level': '0'}],
+            ['tags', 'way', 1159705252, {'level': '0'}],
+            ['tags', 'way', 1159705243, {'level': '0'}],
+            ['tags', 'way', 1159705246, {'level': '0'}],
+            # clip Soodstrasse east sidewalk way 858616459 to [8004095795, 1493772783] and south approach 963431195
+            ['drop', 858616459],
+            ['way', [8004095795, 1493772783],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Soodstrasse', 'level': '0', 'surface': 'asphalt'}],
+            ['drop', 963431195],
+            ['way', [12012410580, 1265011518],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'asphalt'}],
+            # clip north level-crossing sidewalk way 1159705256 at west forecourt junction 8004095808 (carries bus 8511412)
+            ['drop', 1159705256],
+            ['way', [8004095800, 8004095801, 8004095802, 8004095803, 8004095804, 8004095805, 8004095806, 8004095807,
+                     8004095808],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Soodstrasse', 'level': '0', 'lit': 'yes',
+              'surface': 'asphalt'}],
+            # make flat west forecourt lane way 1064288720 walkable between west tower 5957115986 and sidewalk 8004095808
+            ['drop', 1064288720],
+            ['way', [8004095808, 3599348689, 3599348686, 3599348682, 5957115986],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # east two-turn spiral staircase (20 + 20 = 40 steps, 0 -> 0.5 -> 1)
+            ['tags', 'way', 1159705254, {'level': '0;0.5', 'incline': 'up'}],
+            ['tags', 'way', 1159705250, {'level': '0.5;1', 'incline': 'up'}],
+            # west four-flight concrete stair tower (0 -> 0.25 -> 0.5 -> 0.75 -> 1)
+            ['tags', 'way', 1159705253, {'level': '0;0.25', 'incline': 'up'}],
+            ['tags', 'way', 1159705257, {'level': '0.25'}],
+            ['tags', 'way', 1159705233, {'level': '0.25;0.5', 'incline': 'up'}],
+            ['tags', 'way', 1159705249, {'level': '0.5'}],
+            ['tags', 'way', 630935804, {'level': '0.5;0.75', 'incline': 'up'}],
+            ['tags', 'way', 1159705240, {'level': '0.75'}],
+            ['tags', 'way', 1159705242, {'level': '0.75;1', 'incline': 'up'}],
+            # footbridge deck over the railway (level 1 = +6.7 m = 450.4 m) and lift links
+            ['tags', 'way', 1159736952, {'level': '1'}],
+            ['tags', 'way', 1159705234, {'level': '1'}],
+            ['tags', 'way', 1159705245, {'level': '1'}],
+            # west bridge span over Sihltalstrasse slopes gently (4.3 %) from 450.4 m (1) to Bürgliweg 448.4 m (0.70);
+            # OSM draws way 1217525665 west-to-east (10785165259 -> 11281289704), so incline=up
+            ['tags', 'way', 1217525665, {'level': '0.70;1', 'incline': 'up'}],
+            ['tags', 'way', 10589817, {'level': '0.70', 'name': 'Bürgliweg'}],
+            # drop dead-end upper office building stairs/footbridge (layer=3 into building 36005114)
+            ['drop', 1159705235],
+            ['drop', 1159705258],
+            ['drop', 1159705247],
+            ['drop', 1159705244],
+            # drop unrelated surrounding roads, crossings and distant sidewalks
+            ['drop', 26233435],
+            ['drop', 35962434],
+            ['drop', 35962438],
+            ['drop', 36392329],
+            ['drop', 110929787],
+            ['drop', 136134422],
+            ['drop', 136134423],
+            ['drop', 354174494],
+            ['drop', 504628722],
+            ['drop', 604628407],
+            ['drop', 604628408],
+            ['drop', 604628409],
+            ['drop', 604628850],
+            ['drop', 858616463],
+            ['drop', 858616464],
+            ['drop', 859673992],
+            ['drop', 930557156],
+            ['drop', 1159705255],
+            ['drop', 1159705260],
+            ['drop', 1161108645],
+            ['drop', 1191834542],
+            ['drop', 1191834546],
+            ['drop', 1191834547],
+            ['drop', 1191834548],
+            ['drop', 1191834549],
+            ['drop', 1191834550],
+            ['drop', 1191834552],
+            ['drop', 1191834553],
+            ['drop', 1226247448],
+            ['drop', 1370389607],
+            ['drop', 1370389608],
+        ],
+        'entrances': [
+            ['Soodstrasse (east forecourt)', 11.8, 49.9, 0],
+            ['Soodstrasse (south building passage)', 19.2, 40.6, 0],
+            ['Soodstrasse (south platform end)', 7.4, -50.7, 0],
+            ['West forecourt (footbridge tower)', -16.4, 47.1, 0],
+            ['Bürgliweg (west footbridge)', -91.1, 72.7, 0.70],
+        ],
+        'area_names': [[-10, 47, 1, 'Footbridge']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

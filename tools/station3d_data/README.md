@@ -859,3 +859,9 @@ Made by `tools/station3d_sbb_layers.py langnau-gattikon` (2026-12-10): no sector
 station, outside SBB's lists).
 `av_objects.geojson` by `tools/station3d_av.py langnau-gattikon`: the underground structures, the underpasses and the
 canopies.
+
+## Sood-Oberleimbach (`sood-oberleimbach/`)
+
+Made by `tools/station3d_sbb_layers.py sood-oberleimbach` (2026-12-10): no sector signs, clocks or ticket machines (SZU
+station, outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py sood-oberleimbach`: the pillars and the platform canopy.
