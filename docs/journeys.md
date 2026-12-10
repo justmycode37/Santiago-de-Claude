@@ -352,6 +352,7 @@ A departure tapped on a stop's board follows its vehicle too, outside a journey.
 by default, so while the map shows none the live layer asks for that one vehicle only (`followOnly()`, mode
 `trip:<key>`), around the map and where its trip's answer says it is, and draws it at any zoom. Before, it was never
 asked for, and the camera followed the trip's `GetTrip` place with nothing drawn there. Stopping ends that stream.
+During a journey, whose vehicles alone are asked for, the one followed from a board is kept as well.
 Where the live layer still does not draw it, a dimmed marker (`showPlaced()`, the ride marker's look, line badge
 and mode) sits where its times place it, so the camera never follows an empty map. A journey's ride under way
 uses `tracking.ts`'s marker instead. Test it by blocking `*Vehicles*` over CDP (`Network.setBlockedURLs`).

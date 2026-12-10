@@ -403,7 +403,8 @@ function vehSet(data: VehiclesResponse) {
   // (a line's only; the one followed is never left out)
   const near = (v: Vehicle) => { const p = ll(v.point || v.from); return focusKey === VehicleLayout.key(v) ? -1 : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2; };
   const line = trips ? null : lineFilter, one = !trips && !line && followOnly() ? focusKey : null;
-  let list = ((data && data.vehicles) || []).filter((v) => (trips ? trips.has(v.tripId + '|' + v.serviceDate)
+  // (during a journey, a departure followed from a stop's board too)
+  let list = ((data && data.vehicles) || []).filter((v) => (trips ? trips.has(v.tripId + '|' + v.serviceDate) || v.tripId + '|' + v.serviceDate === focusKey
     : line ? line.match(v.line || NO_LINE) : !one || v.tripId + '|' + v.serviceDate === one));
   if (list.length > VEH_MAX) list = list.map((v) => [near(v), v] as const).sort((a, b) => a[0] - b[0]).slice(0, VEH_MAX).map((x) => x[1]);
   vehList = mergeAnswer(vehList, list.map((v): LiveVehicle => ({ ...v, line: v.line || NO_LINE, t, j: KANTE_LIVE.journeyLike(v.line, v.headsign), info: KANTE_LIVE.liveInfoOf(v) })));
