@@ -236,7 +236,7 @@ function shell(): Ui {
 }
 
 // ------------------------------------------------------------------ the sheet
-// peek: the step at hand in one line and its buttons; half: the card as it was (the train's coaches, the legend);
+// peek: the step at hand in two lines at most and its buttons; half: the card as it was (the train's coaches, the legend);
 // full: all of it with the list of steps. Remembered between openings. Dragged by its grip (or by any part of it that
 // is not a button, while it does not scroll), tapped on the grip it goes one size up (from full, back to peek). While the way plays or in first
 // person it drops to peek by itself (and back after, unless you moved it meanwhile).

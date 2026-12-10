@@ -48,8 +48,8 @@ Use fresh cache paths when updating inputs. The generated database in `stations3
 
 ## The card
 
-The step at hand, the train and the notices are one **sheet** at the bottom. It opens at its smallest (the step in a
-line and its buttons first, then where to get on), is dragged up by its grip (or anywhere on it that is not a button) to half the
+The step at hand, the train and the notices are one **sheet** at the bottom. It opens at its smallest (the step in two
+lines at most and its buttons first, then where to get on), is dragged up by its grip (or anywhere on it that is not a button) to half the
 screen (the coaches, the legend) or to all of it (with the list of steps), and remembers the size. In first person and
 while the way plays it drops to its smallest by itself and comes back after. The view frames the way in what the sheet
 leaves free (the camera's centre is moved up by an off-centre projection, `setInsets`; not in first person, so the
