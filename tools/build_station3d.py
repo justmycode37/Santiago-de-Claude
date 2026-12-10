@@ -4583,6 +4583,65 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'fehraltorf': {
+        'name': 'Fehraltorf',
+        'origin': (8.750175, 47.385075),
+        'bbox': (47.3819, 8.7456, 47.3883, 8.755),
+        'extent': (-110, -95, 110, 95),
+        # The station on the line from Effretikon to Hinwil, on flat ground in the village: two side platforms (ways
+        # 108748089 and 108748088, about 180 m long, north-west to south-east), platform 1 on the north-east side with
+        # the station building, the bus stops (Fehraltorf, Bahnhof) and Bahnhofstrasse at grade with it, platform 2 on
+        # the south-west side with the tennis courts and the paths to Am Talbach behind it, about 1 m below it. One way
+        # across: the underpass in the middle, reached from the bus stops by a covered ramp that turns back on itself
+        # beside platform 1 (and stairs down to its turn from the station building's side), and on the south-west side
+        # open onto a forecourt, from which a ramp climbs to platform 2 along the tracks, stairs lead up to it and a path
+        # leads on to the village. OSM maps no lift and no step count here.
+        'uics': ['8503302', '8573507'],
+        # Level 0 is the surface of the platforms, about 531.9 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 531.9-532.0 on them and 531.7-531.9 at the bus stops.
+        #   -1  -3.0  the underpass (way 29240622, tunnel=yes, layer=-1, no level, no incline). Open at its south-west
+        #             mouth: terrain reads the forecourt there, outside the roof over the stairs, at 528.7-529.0 m
+        #             (way 29240621: 529.1, 528.7 and 529.0 m at its nodes). OSM counts no steps on any stair here and
+        #             the north-east ramp is under a roof (terrain reads 531.7-531.8 m over it), so the floor is the
+        #             forecourt's: 528.9 m. It lies only 2.4 m under the rails, so the floor probably dips under the
+        #             tracks; nothing maps that, and it is drawn flat.
+        'levels': {
+            -1: (-3.0, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass and the open forecourt at its south-west mouth
+            ['tags', 'way', 29240622, {'level': '-1'}],
+            ['tags', 'way', 29240621, {'level': '-1'}],
+            # the covered ramp from the bus stops down to the underpass (way 27250380, footway, layer=-1, incline=down,
+            # 49 m: 3.0 m, 6 %), and the 5 m from the end of the bus platform to its top (way 742730681, level=-1 in
+            # OSM, at grade: terrain 531.7 m at the bus platform); the ramp turns back on itself, and the stairs from
+            # the station building's side (way 172333407, level=-1 in OSM, no step count) land on its turn, 26 m down
+            # it: on its even slope, level -0.53 (1.6 m down)
+            ['tags', 'way', 742730681, {'level': '0'}],
+            ['tags', 'way', 27250380, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 172333407, {'level': '-0.53;0'}],
+            # from the forecourt: the ramp up to platform 2's south-east part (way 108748100, 41 m: terrain 529.0 m at
+            # its foot, 530.2 m 15 m on, 531.9 m at the platform: 7 %); the path from platform 2 to the stairs
+            # (way 172333415: 531.5 m at the platform's edge, 530.9-531.0 m at the top of the stairs, the ground behind
+            # the platform) and the stairs down to the forecourt (way 172333416, no step count)
+            ['tags', 'way', 108748100, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 172333415, {'level': '-0.3;0', 'incline': 'down'}],
+            ['tags', 'way', 172333416, {'level': '-1;-0.3'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (531.9 m): the path from the forecourt out to the
+        # village south-west of the station, and the street north-west of the station building
+        'spots': [[-29.6, -6.7, -2.3, 'ground'], [-44.2, -18.3, -1.6, 'ground'], [-61.9, -39.3, -1.8, 'ground'],
+                  [-21.5, 43.7, -0.6, 'ground']],
+        'entrances': [
+            ['Bus stops (Bahnhof)', -1.9, 27.5, 0],
+            ['Bahnhofstrasse (east)', 33.5, 48.6, 0],
+            ['Forecourt (south-west, Am Talbach)', -61.9, -39.3, -0.64],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
