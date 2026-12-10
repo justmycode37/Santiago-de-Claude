@@ -9829,6 +9829,107 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'biel': {
+        'name': 'Biel/Bienne',
+        'origin': (7.24294, 47.13243),
+        'bbox': (47.1280, 7.2355, 47.1370, 7.2505),
+        'extent': (-180, -135, 210, 185),
+        # Biel/Bienne: elevated SBB platforms 1-10 (relations 10216208-10216212, OSM level 1, BehiG P 55) on an
+        # embankment above street level, the covered narrow-gauge ASm terminal platform 11 (way 147167262, tunnel)
+        # at street/underpass level beneath tracks 9/10, the main underpass (ways 26943667/27819551/738595169) running
+        # at grade from Bahnhofplatz straight through to Place Robert-Walser / Carterminal on the south side with
+        # stairs and long SBB ramps up to every platform 1-10, the west underpass (way 733057642, stairs only) from
+        # the west Bahnhof-Passage (way 733028556), and the bus station Biel/Bienne, Bahnhof/Gare (A-O on Bahnhofplatz,
+        # S at Carterminal) plus Biel/Bienne, Carterminal (8510672). Left out: Badhausstrasse (225 m W) and Place
+        # Guisan (301 m N), separate stops, and the P+R parking garage east of Bahnhofplatz 6 (ways 514462544-547,
+        # 516209411-416, 755432384).
+        'uics': ['8504300', '8576391', '8510672'],
+        # Level 0 is street level, the underpasses and ASm platform 11 (~433.0 m above sea level; swisstopo swissALTI3D,
+        # 10.12.2026: 433.0 m at platform 11's open east portal, 432.6 m at the main underpass's open south mouth,
+        # 433.4-434.0 m on Bahnhofplatz, 432.1-432.2 m at Carterminal). Level 1 is SBB platforms 1-10 (+4.4 m,
+        # ~437.4 m in swissALTI3D across all five platforms: 437.2-437.8 m).
+        #   0  0.0   street level, station hall, main & west underpasses and ASm platform 11 (~433.0 m)
+        #   1  +4.4  SBB platforms 1-10 (~437.4 m): OSM counts 24 steps on platform 1 (4.08 m), 26 steps on 2/3, 4/5
+        #            and 6/7 (4.42 m), and 27 steps in the west underpass on 4/5, 6/7 and 9/10 (4.59 m), matching
+        #            437.4 - 433.0 = 4.4 m at Track 11's open east portal (south mouth 432.6 m -> 4.8 m; Bahnhofplatz
+        #            north side lies 0.5-1.0 m higher at 433.4-434.0 m, whence the west underpass steps down via
+        #            way 733057641).
+        'levels': {
+            0: (0.0, 'Street level'),
+            1: (4.4, 'Platforms'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # Combine each of the 5 main-underpass ramps (level=1;0) with its 3-5 m tunnel-entry stub (ways
+            # 1002200746/748/749/750/751, level=0, incline=down) into one continuous level=1;0 ramp way, omitting the
+            # intermediate node shared with the level-1 platform inner hole so the ramp does not pin to level 1:
+            # 1 (35.5 m, 12.4 %), 2/3 (39.0 m, 11.3 %), 4/5 (38.5 m, 11.4 %), 6/7 (38.6 m, 11.4 %), 9/10 (46.8 m, 9.4 %).
+            *[op for rway, stub, nodes in (
+                (642224358, 1002200751, [6046656255, [-1.37, 44.06], 6046656252]),
+                (642224364, 1002200750, [6046656258, [-8.46, 29.77], 6046656240]),
+                (642224369, 1002200749, [6046656261, [-15.28, 15.75], 6046656242]),
+                (642224374, 1002200748, [6046656264, [-21.76, 2.03], 6046656244]),
+                (642224385, 1002200746, [6046656271, [-37.39, -13.45], 6046656268]))
+              for op in (['drop', rway], ['drop', stub],
+                         ['way', nodes, {'highway': 'footway', 'incline': 'down', 'level': '1;0',
+                                         'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}])],
+            # Detach the three stairways whose foot node is shared with a level-1 platform outline (9249725325 on plat 1,
+            # 9249725318 on plat 6/7, 9249712812 on plat 1 west) and clear stale incline tags on flat level-0 stair-foot
+            # tunnel stubs (1002200736-753).
+            ['node', 'st1-foot', -8.50, 47.79],
+            ['drop', 642224353], ['drop', 1002200752],
+            ['way', [6046656251, 'st1-foot'], {'highway': 'steps', 'incline': 'down', 'level': '1;0', 'step_count': '24', 'ramp': 'no'}],
+            ['way', ['st1-foot', 6046656252], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes'}],
+            ['node', 'st67-foot', -28.78, 5.01],
+            ['drop', 642224341], ['drop', 1002200745],
+            ['way', [6046656243, 'st67-foot'], {'highway': 'steps', 'incline': 'down', 'level': '1;0', 'step_count': '26', 'ramp': 'no'}],
+            ['way', ['st67-foot', 6046656244], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes'}],
+            ['node', 'stw1-foot', -99.06, 89.56],
+            ['drop', 739844582], ['drop', 1002200743],
+            ['way', ['stw1-foot', 6927519277], {'highway': 'steps', 'incline': 'up', 'level': '0;1', 'ramp': 'no'}],
+            ['way', [6864514346, 'stw1-foot'], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes'}],
+            *[['tags', 'way', w, {'incline': None}] for w in (1002200753, 1002200744, 1002200747, 1002200741, 1002200739, 1002200736, 1002200737)],
+            # Detach west underpass start node 6864514347 (-102.32, 94.12) from platform 1's outer ring (way 231238506);
+            # way 733057641 steps ~1.2 m down from Bahnhof-Passage (434.0 m) into the west underpass (~432.8 m) on level 0.
+            ['node', 'west-up-start', -102.32, 94.12],
+            ['drop', 733057641], ['drop', 733057642],
+            ['way', [6864514348, 'west-up-start'], {'highway': 'steps', 'incline': 'down', 'indoor': 'yes', 'layer': '-1', 'level': '0'}],
+            ['way', ['west-up-start', 6864514346, 6864514345, 6927559685, 6864514343, 6864514342],
+             {'highway': 'footway', 'layer': '-1', 'level': '0', 'lit': 'yes', 'surface': 'concrete', 'tunnel': 'yes'}],
+            # Platform-top stair landing connectors (untagged in OSM, sitting on level 1 platforms).
+            *[['tags', 'way', w, {'level': '1'}] for w in range(1422276536, 1422276554)],
+            # ASm narrow-gauge platform 11 (way 147167262, line in tunnel at level 0) and its east portal exit (way 26943668):
+            # add level=0 and a walkable footway along the platform line.
+            ['tags', 'way', 147167262, {'level': '0', 'train': 'yes', 'wheelchair': 'yes'}],
+            ['way', [1688389741, 1688389743], {'highway': 'footway', 'layer': '-1', 'level': '0', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 26943668, {'level': '0'}],
+            # Make the 9 m paved alley (way 1152413701) linking Robert-Walser-Platz footway 727646201 to Carterminal
+            # footway 1151372485 walkable, and add a footway along Carterminal platform line 1151372484 so both
+            # bus bay S (8576391) and Carterminal (8510672) tie right onto the platform.
+            ['tags', 'way', 1152413701, {'highway': 'footway'}],
+            ['way', [10711267473, 10711267474], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            # Mark the station building's ground-floor hall passages (738595169 north exit, 310901553 east-west
+            # arcade) indoor=yes so the hall gets a walkable floor and keeps the 4 hall ticket machines and facade clock.
+            ['tags', 'way', 738595169, {'indoor': 'yes'}],
+            ['tags', 'way', 310901553, {'indoor': 'yes'}],
+            # Drop east P+R parking garage internal stairs/aisle footways (not station platform access) and off-station
+            # south steps 444567842 leading into the cinema/shopping block south of Place Robert-Walser.
+            *[['drop', w] for w in (514462544, 514462546, 514462547, 516209411, 516209412, 516209413, 516209414, 516209416, 755432384, 404646671, 444567842)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main hall)', 7, 72, 0],
+            ['Place Robert-Walser (south underpass)', -58, -76, 0],
+            ['Bahnhof-Passage (west underpass)', -130, 116, 0],
+            ['Bahnhof-Passage (east)', -68, 94, 0],
+            ['Rue Johann-Verresius (east)', 48, 26, 0],
+        ],
+        'area_names': [
+            [-18, 17, 0, 'Main underpass'],
+            [-115, 65, 0, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

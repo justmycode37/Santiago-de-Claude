@@ -893,3 +893,14 @@ Made by `tools/station3d_sbb_layers.py grueenfeld` (2026-12-10): no sector signs
 station), and `platform_edges.geojson` (a check of OSM's outline of side platform 1, way 121993288: the P 55 kerb lies
 0.02 m from it, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py grueenfeld`: the underground structures, the underpass and the canopies.
+
+## Biel/Bienne (`biel/`)
+
+Made by `tools/station3d_sbb_layers.py biel` (2026-12-10), as for Zürich HB: 36 sector signs and 34 sector centres on
+tracks 1–7 and 9–10 (2 moved onto their OSM platform by the builder; no SBB signs on ASm narrow-gauge track 11),
+14 clocks and 7 ticket machines, all in one SBB section (`Biel/Bienne`), and `platform_edges.geojson` (a check of OSM's
+outlines of platforms 1, 2/3, 4/5, 6/7 and 9/10, relations 10216208–10216212: the P 55 kerbs lie 0.03–0.19 m from them,
+median, at most 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py biel` (Amtliche Vermessung Kanton Bern): the platform canopies, the
+station building glass canopy and Carterminal shelter (7 canopies on levels 0 and 1; the underpasses sit at street
+level 0, so no underground wall layer is emitted).
