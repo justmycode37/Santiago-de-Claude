@@ -297,6 +297,18 @@ impl Input {
     }
 }
 
+/// The pool's hop with points `q` found as `kind`, added if new. Keyed on the kind too: a straight hop and a found
+/// one may share their points.
+fn pool_hop(out: &mut Shapes, pool_ix: &mut FxHashMap<(Vec<LatLon>, u8), u32>, q: &[LatLon], kind: u8) -> u32 {
+    let next = pool_ix.len() as u32;
+    *pool_ix.entry((q.to_vec(), kind)).or_insert_with_key(|(q, _)| {
+        out.pts.extend_from_slice(q);
+        out.hop_off.push(out.pts.len() as u32);
+        out.hop_kind.push(kind);
+        next
+    })
+}
+
 /// Lays every pattern of `tt` onto the network read from the extracts `pbfs`, with `threads` searches at once.
 pub fn build(tt: &Timetable, pbfs: &[PathBuf], threads: usize) -> Result<(Shapes, BuildStats)> {
     build_input(Input::of(tt), pbfs, threads)
@@ -313,7 +325,7 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
     let mut out = Shapes { timetable, shape_off: vec![0].into(), hop_off: vec![0].into(), ..Default::default() };
     let mut st = BuildStats { patterns: group_of.len(), shapes: groups.len(), ..Default::default() };
     let mut snaps: Vec<f32> = Vec::new();
-    let mut pool_ix: FxHashMap<Vec<LatLon>, u32> = FxHashMap::default();
+    let mut pool_ix: FxHashMap<(Vec<LatLon>, u8), u32> = FxHashMap::default();
     // a chunk of groups at a time, each chunk's results put into the hop pool in order (the same file as all at
     // once, without holding every pattern's points until the end)
     const CHUNK: usize = 4096;
@@ -371,14 +383,7 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
                         }
                     }
                 }
-                let q = ll[a..=b].to_vec();
-                let next = pool_ix.len() as u32;
-                let id = *pool_ix.entry(q).or_insert_with_key(|q| {
-                    out.pts.extend_from_slice(q);
-                    out.hop_off.push(out.pts.len() as u32);
-                    out.hop_kind.push(kind);
-                    next
-                });
+                let id = pool_hop(&mut out, &mut pool_ix, &ll[a..=b], kind);
                 out.shape_hops.push(id);
             }
             out.shape_off.push(out.shape_hops.len() as u32);
