@@ -513,6 +513,9 @@ The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engin
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.
 A stop's board loaded in the last minute (`KANTE_BOARD.recent()`) is shown at once when the same stop is tapped
 again, or another of its edges, while it is asked afresh; the rows change only if the new answer differs.
+An open card asks again every 30 s while the page is shown, and at once when it is shown again or the phone comes
+back online, so departures that have left go and delays follow. The rows stay as they are until the answer, and stay
+if it fails; with no connection the card says "No connection · departures as of 09:41" until an answer comes.
 
 ## Sharing a journey: `src/shared-journey.ts`
 

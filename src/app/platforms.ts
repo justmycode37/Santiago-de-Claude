@@ -25,6 +25,7 @@ import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
 import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
+import { nowMs } from '../now.ts';
 
 /** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
 interface PlatformDotProps { id: string; i: number; ref: string }
@@ -259,8 +260,10 @@ export async function openPlatform(f: PlatformTap) {
   if (widget) head.append(widget);
   const note = mk('p', 'pf-note', 'Loading departures…');
   const list = mk('ul', 'pf-list');
+  // (the departures asked again and not answered, with no connection: since when they are)
+  const stale = mk('p', 'pf-note pf-stale');
   const box = mk('div');
-  box.append(head, note, list);
+  box.append(head, note, list, stale);
   // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
   // from the add-ons (in a station with a 3D model: the 3D view)
   const acts = mk('div', 'pf-acts');
@@ -270,6 +273,7 @@ export async function openPlatform(f: PlatformTap) {
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
   let drawn = '';
+  let askedAt = nowMs(); // (when the departures shown were answered: refresh() below)
   const noun = nounOf(st!.mode);
   // a platform changed today: another number or letter ("12, not 7"), not just other sectors of the same platform
   // (the engine names each sector's quay by its platform alone: 12 A–C → 12 D–F comes as "12", planned "12")
@@ -410,6 +414,8 @@ export async function openPlatform(f: PlatformTap) {
     try {
       const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
       if (req !== popup.req || !platformPopup.isOpen()) return; // (closed meanwhile: Back, a departure followed)
+      askedAt = nowMs();
+      stale.textContent = '';
       draw(all);
       if (whole) boardSeen(String(f.properties.id), st!);
     } catch (e) {
@@ -430,6 +436,34 @@ export async function openPlatform(f: PlatformTap) {
     keepOnScreen(false);
   };
   load();
+  // Asked again every 30 s while the card is open and the page shown (departures leave, delays change), at once when
+  // the page is shown again or the phone is back online. Quietly: the rows stay as they are until the answer, and stay
+  // should it fail (with no connection, the card says since when they are). Not while the card shows no departures
+  // (loading, or why they could not be loaded: Try again, and coming online, load it).
+  const refresh = async () => {
+    if (req !== popup.req || !platformPopup.isOpen()) { stop(); return; }
+    if (document.hidden || !drawn) return;
+    try {
+      const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
+      if (req !== popup.req || !platformPopup.isOpen()) return;
+      askedAt = nowMs();
+      stale.textContent = '';
+      draw(all);
+    } catch {
+      if (req !== popup.req || !platformPopup.isOpen() || !drawn) return;
+      stale.textContent = navigator.onLine === false ? `No connection · departures as of ${fmtTime(askedAt)}` : '';
+    }
+  };
+  const onShow = () => { if (!document.hidden) void refresh(); };
+  const timer = window.setInterval(refresh, 30000);
+  const stop = () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onShow);
+    removeEventListener('online', onShow);
+  };
+  document.addEventListener('visibilitychange', onShow);
+  addEventListener('online', onShow);
+  platformPopup.once('close', stop);
 }
 // ---- "Departures" among the categories of the empty search (categories.ts): the board of the stop nearest to you, or
 //      to the map's centre without a position, as a tap on its dot opens it. A way to a board without the map (whose
