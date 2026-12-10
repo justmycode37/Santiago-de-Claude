@@ -1904,6 +1904,56 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'uster': {
+        'name': 'Uster',
+        'origin': (8.71800, 47.35090),
+        'bbox': (47.3464, 8.7122, 47.3544, 8.7252),
+        'extent': (-165, -125, 165, 150),
+        # The station on the line to Rapperswil: the side platform 1 on the south-west side with the bus station
+        # along it (Uster, Bahnhof) and the island platform 2/3 (OSM draws them about 320 m long, north-west to
+        # south-east), the main underpass in the middle (a ramp and stairs to each platform) from the bus station to
+        # Industriestrasse on the north-east side, and the smaller underpasses at the north-west and south-east ends.
+        # Left out: Uster, Stadthaus and Uster, Stadtpark, stops of their own 200-300 m south.
+        'uics': ['8503125', '8573504'],
+        # OSM gives no level here (the underpasses are tunnel=yes, layer=-1). Level 0 is the surface of the platforms,
+        # about 463.5 m above sea level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch,
+        # 10.12.2026) reads 463.5-464.2 on the track bed and the platforms. The streets north-east of the tracks are
+        # level with them (463.2-463.7); south-west of the bus station the town falls gently (461.6 at 120 m).
+        #   -1  -4.9  the underpasses: 28 and 30 steps on the stairs from the platforms (4.8-5.1 m at 17 cm a step);
+        #             the ramps to platform 1 and 2/3 (43 and 42 m in OSM) come out at 11-12 %
+        'levels': {
+            -1: (-4.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The main underpass (way 1029365480) rises towards its north-east mouth on Industriestrasse: terrain
+            # reads 460.7 m (-2.8) at the mouth and 461.6, 463.2 on the open path up from it (way 28527062). It is
+            # split at the foot of the stairs to platform 2/3 (node 638334465): level -1 to there, then up to the mouth
+            # (the spot below). Without it the builder put the whole underpass, the mouth and the streets beyond it
+            # on level -1 (Industriestrasse 4.9 m under the platforms).
+            ['drop', 1029365480],
+            ['way', [313359278, 638334465], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [638334465, 9490299590], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (463.5 m): the mouth of the main underpass and the
+        # path up from it, and the streets south-west of the bus station
+        'spots': [[9.6, 19.9, -2.8, 'bridge'], [8.6, 34.2, -1.9, 'ground'], [20.8, 48.8, -0.3, 'ground'],
+                  [-50, 0, 0.3, 'ground'], [-100, 20, -0.4, 'ground'], [-30, -50, -1.0, 'ground'],
+                  [-120, -60, -1.9, 'ground'], [0, -60, 0.4, 'ground'], [60, -80, 0.5, 'ground'],
+                  [-80, -20, -0.7, 'ground']],
+        # the streets north-east of the tracks, level with the platforms (terrain, above)
+        'ground': [[24, 60, 0], [40, 80, 0], [60, 30, 0], [-40, 60, 0], [100, 60, 0], [-100, 120, 0], [150, 20, 0]],
+        'entrances': [
+            ['Bus station (south-west side, main underpass)', 14, -38, 0],
+            ['Industriestrasse (north-east side, main underpass)', 24, 60, 0],
+            ['South-east underpass', 113, -119, 0],
+            ['North-west underpass', -118, 106, 0],
+        ],
+        'area_names': [[11, -12, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

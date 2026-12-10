@@ -214,3 +214,10 @@ on tracks 1-5, 9 clocks and 2 ticket machines, and `platform_edges.geojson` (as 
 tracks). `platform_outlines.geojson` by `tools/station3d_av.py wetzikon --platforms`: the island platforms 2/3
 (2,515 m²) and 4/5 (2,322 m²), which OpenStreetMap has no outline for. `av_objects.geojson` by
 `tools/station3d_av.py wetzikon`: the underground buildings, the underpasses and the platform canopies.
+
+## Uster (`uster/`)
+
+Made by `tools/station3d_sbb_layers.py uster` (2026-12-10), as for Zürich HB: 21 sector signs and 18 sector centres on
+tracks 1-3, 15 clocks and 4 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
+0.07-0.27 m from them, median). `av_objects.geojson` by `tools/station3d_av.py uster`: the underground buildings, the
+underpasses and the platform canopies.

@@ -362,8 +362,8 @@ cost 27,636 bytes. Two single-station packs exceed the usual cap at 88,006 and 9
 
 **Models added since.** A station that gets a detailed model later has its exterior built on its own (`--keys`), which
 writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Chur, Zollikofen, Zürich Stadelhofen,
-Zürich Hardbrücke, Zürich Enge, Zürich Wiedikon, Zürich Wipkingen, Zürich Tiefenbrunnen, Stettbach, Zürich Altstetten
-and Wetzikon (125 kB). The index now lists 1,244 stations in 5.32 MB. Their layouts' entries stay in the packs,
+Zürich Hardbrücke, Zürich Enge, Zürich Wiedikon, Zürich Wipkingen, Zürich Tiefenbrunnen, Stettbach, Zürich Altstetten,
+Wetzikon and Uster (134 kB). The index now lists 1,245 stations in 5.33 MB. Their layouts' entries stay in the packs,
 unused, until the next full build leaves them out (it re-splits every pack after them). A detailed model's exterior
 matches against its own floors, platforms and entrances, so it can hold fewer structures than its layout's entry did
 (Oerlikon: its six platform roofs, against eleven structures).
