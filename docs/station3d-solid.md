@@ -219,6 +219,9 @@ of `stations3d/index.js`).
 | Opfikon (`opfikon`) | 8503340 trains, 8590742 buses (Opfikon, Bahnhof) | the cut-and-cover underground island platform 1/2 (−1), 6.7 m below the street cover above it from swisstopo terrain at both open ends of the tunnel (the uncovered south extension reads 429.8–428.9 m down to the south portal and the open tracks at the north portal read 425.6–425.8 m, +0.55 m = 426.2 m, falling ~1.1 % northwards parallel to the street from 434.9 m at Giebeleichstrasse to 432.6 m at Schaffhauserstrasse; OSM tags 47 steps on the south stairs, which would make 8.0 m at 17 cm/step), reached from street level (0) by two lifts and two flights of stairs (south on Giebeleichstrasse with its two bus stops, north on Schaffhauserstrasse with its two bus stops); step-free everywhere by the two lifts | December 2026 |
 | Eglisau (`eglisau`) | 8503402 trains, 8510939 buses (Eglisau, Bahnhof) | the underpass at the east end (−1), 4.4 m below the platforms (386.4 m) by OSM's step counts (22 steps from 390.2 m on the north side → 386.5 m; 28 steps from 390.8 m on island 2/3 → 386.0 m) and the open north switchback ramp (terrain reads 390.5 m at its top, 388.9 m at its turn and 387.3 m at its portal, continuing down the 7.6 m tunnel mouth at 12 % to 386.4 m), with a ramp up inside the island (35 m: 12.7 %) and the switchback ramp on the north side (43 m at 8–9 % plus the 8 m portal); side platform 1, island platform 2/3, the station building, the open asphalt forecourt (ways 97597438 and 97597436 made walkable to connect Bahnhofstrasse) and the bus stop north on Bahnhofstrasse (0, falling 2.7 m to the bus stop); OSM maps no lift: step-free everywhere by the two ramps | December 2026 |
 | Niederhasli (`niederhasli`) | 8503314 trains, 8590723 buses (Niederhasli, Bahnhof) | the middle foot and cycle underpass (−1), 4.2 m below platform 1 where terrain reads both open mouths (419.8 m north and south; tagged `highway=cycleway, foot=yes` in OSM), with ramps (41 m at 10 % north to platform 1, 39 m at 8–10 % south to Seebruggstrasse) and stairs on both sides; single side platform 1 (untagged `ref` in OSM; `railway=halt` node 984028481 carried the bus stop's UIC 8590723 instead of 8503314), the station building, bus turnaround and Stationsstrasse forecourt (0; ways 653526209, 27373266, 1434441268 and bus-bay pavement made walkable); at the west end Seestrasse and its foot/cycle path under the railway bridge (open at 418.6–418.8 m, 5.2–5.4 m down), a footbridge from platform 1's west tip over Seestrasse with 30 steps down (5.1 m, matching terrain 418.7 m to 423.6 m), and a stepped path (4 + 4 + 8 steps) to Stationsstrasse; OSM maps no lift: step-free everywhere by the forecourt, Stationsstrasse and the middle underpass ramps | December 2026 |
+| Uerikon (`uerikon`) | 8503108 trains, 8576057 buses (Uerikon, Bahnhof) | the underpass (−1), 4.1 m below island platform 2/3 where swisstopo terrain reads its open south mouth clear of the platform roof (422.4 m; OSM counts no steps here and the north and island approaches lie under canopies), with stairs and a ramp up into the island (38 m: 11 %), stairs and a switchback ramp up to the north side (36 m: 11.5 %, split at its mid-landing where the covered east steps meet it), and Schoorensteig climbing out south-west to Rietlirain (9 %); island platform 2/3 (flat at 426.5 m), the station and Max Vogt service building, the bus loop (way 397468564 made walkable) and Stationsstrasse (0); OSM maps no lift: step-free everywhere by the ramps | December 2026 |
+| Urdorf Weihermatt (`urdorf-weihermatt`) | 8502229 trains, 8590834 buses (Urdorf Weihermatt, Bahnhof) | the middle underpass (−1), 4.3 m below the platforms (457.7 m) where swisstopo terrain reads both open mouths (453.7 m east, 453.1 m west), with an open 37 m east ramp up to platform 1 (11 %), three flights of east stairs (8 + 8 + 7 = 23 steps: 3.7 m terrain vs 3.9 m at 17 cm/step) to Uetlibergweg and platform 1, and In der Breiti descending west (8–9 %) past the 38 steps up to platform 2 (way 83019634: 5.9 m terrain vs 6.5 m at 17 cm/step; OSM tags `incline=down` backwards) to Uitikonerstrasse and bus stop Urdorf Weihermatt, Bahnhof (−2, −8.0 m, 449.7 m; bus platform way 85985744 linked 7.5 m across the pavement); two side platforms 1 and 2 (0; rising ~3.5 m southwards, drawn flat), with south steps on platform 1 (way 45020877, 10 steps; `incline=up` flipped to match terrain) and south step-free access to platform 2 via Uitikonerstrasse (way 38914004, 6 %) and the 30 m south ramp (way 83019624, 6 % in model, 9 % in terrain); OSM maps no lift: step-free to both platforms via the east and south ramps | December 2026 |
+| Elgg (`elgg`) | 8506014 trains, 8581613 buses (Elgg, Bahnhof) | the middle underpass (−1), 3.9 m below island platform 2/3 (507.4 m, flat) where swisstopo terrain reads both open ends: a flat 503.5 m at its open north mouth clear of the platform roof and a linear descent along the open 26 m south-east cutting ramp (507.1 m down to 504.3 m at the portal, 11–12 %, continuing 10.5 m at 8 % to 503.5 m; OSM counts no steps here), with stairs and a ramp up into the island (36 m: 11 %), stairs through the Max Vogt station building, and on the north side Äntenschnabel's cutting path (9 %), hairpin switchback ramp (4–5 %) and 22 m stairs up to Stutzstrasse (1, +4.1 m, 511.5 m); island platform 2/3, side platform 1 (drawn as a line in OSM with no path; footway added along it and linked 3.1 m across the forecourt to the south-east ramp top; SBB BehiG has no kerb on track 1), Bahnhofstrasse and the two west-facing bus bays of Elgg, Bahnhof (0); Bergstrasse road bridge east of the station left out (unmeasured, serves no platform); OSM maps no lift: step-free everywhere by the ramps | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.
@@ -317,6 +320,19 @@ under roofs (ways 1269040916, 664374782 and 664387062), where swisstopo's terrai
 Dürntnerstrasse at its level crossing (way 618039315) and 27 steps down from its north-west tip to a path (way
 1155339623); a model without the underpass would send everyone round by the level crossing. Step counts on the
 underpass's stairs would settle it.
+
+Also left out (December 2026), its layout still in use: **Winterthur Grüze** (1,900 passengers a day, SBB
+Passagierfrequenz 2025). The new Leonie-Moser-Brücke (*Querung Grüze*, opening 13 December 2026) crosses both island
+platforms 4/5 (relation 9202353) and 6/7 (relation 9202354) with four lifts (nodes 14115219468, 14115219470, 14115219472
+and 14115219473), four staircases (ways 1551733120, 1551733123, 1551733126 and 1551733127) and the four bus platforms
+A–D (ways 1580202128–1580202131; ATLAS 8595912 already places two of its four bus edges on the bridge). Nothing measures
+the bridge's deck height: OSM counts no steps on any of the four staircases and gives no height on the deck (way
+1580202127), swisstopo's terrain model leaves bridges out (451.0–452.5 m on the ground and tracks underneath), and
+swissBUILDINGS3D does not yet include the new bridge. (The old underpass, way 53051663, has 21 steps on its south
+stairs — 448.5 m, 4.1 m below the platforms — while terrain at its narrow north mouth, way 53051653, reads 449.6 m
+rising to 451.2 m in 4.5 m.) Step counts on Leonie-Moser-Brücke's stairs or a measured deck height, once open, will
+settle it. **Mettmenstetten** (1,900) and **Embrach-Rorbas** (1,800) were also left out: each is a single side platform
+at street level with its bus stop beside it and no underpass or footbridge (nothing to cross).
 
 ### Lessons from the stations of canton Zürich (December 2026)
 
@@ -420,9 +436,15 @@ underpass's stairs would settle it.
   `uic_ref` (8590723 instead of 8503314), turning the bus stop into a train stop on platform 1; fix `uic_ref` in
   `osm_edits`.
 - **Footways stopping short at forecourts and streets.** Paths ending a couple of metres short of a platform (Hedingen,
-  Urdorf), `highway=service` station forecourts (Illnau, Eglisau, Niederhasli) or `sidewalk=separate` village streets
-  without a mapped crossing (Illnau) break step-free routes or force long detours; check sample route lengths and bridge
-  the gap in `osm_edits`.
+  Urdorf, Elgg's platform 1), `highway=service` station forecourts (Illnau, Eglisau, Niederhasli, Uerikon's bus loop,
+  Urdorf Weihermatt's south Uitikonerstrasse) or `sidewalk=separate` village streets without a mapped crossing (Illnau)
+  break step-free routes or force long detours; check sample route lengths and bridge the gap in `osm_edits`.
+- **Stairs with inverted `incline` tags.** OSM can tag `incline=down` or `incline=up` opposite to the way's node order
+  and the terrain (Urdorf Weihermatt: ways 83019634 and 45020877); check stair endpoints against terrain and flip
+  `incline` in `osm_edits` where it contradicts the slope.
+- **New bridges not yet in terrain or swissBUILDINGS3D.** A newly built footbridge and bus overpass (Winterthur Grüze's
+  Leonie-Moser-Brücke, opening December 2026) is absent from swissALTI3D (which strips bridges) and swissBUILDINGS3D;
+  without OSM step counts or a measured deck elevation, leave the station out rather than guess.
 
 | File | Made by | From |
 | --- | --- | --- |

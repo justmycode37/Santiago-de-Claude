@@ -5469,6 +5469,282 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'uerikon': {
+        'name': 'Uerikon',
+        'origin': (8.75196, 47.23571),
+        'bbox': (47.2320, 8.7465, 47.2395, 8.7575),
+        'extent': (-180, -30, 180, 48),
+        # Exclude the hillside climbing north-east along Stationsstrasse / Poststrasse (y > 40, 428-436 m) and the
+        # steep stairs down towards Seestrasse south of Schoorensteig.
+        'extent_cut': [(105, 30, 180, 48)],
+        # The lake-shore station between Stäfa and Feldbach on the Rechtsufrige Zürichseebahn: one island platform 2/3
+        # (way 120183207, 340 m long, west to east), reached by one underpass (way 639052837) beneath both tracks from
+        # Stationsstrasse and the bus stop (Uerikon, Bahnhof, 8576057) on the north side (with Max Vogt's service
+        # building and canopy over the north entrance) to Schoorensteig and Rietlirain on the south (lake) side.
+        # Stairs and ramps on both the north side (35.5 m switchback) and inside the island (38.3 m). OSM maps no lift.
+        'uics': ['8503108', '8576057'],
+        # Level 0 is the surface of island platform 2/3, 426.5 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 426.5-426.6 m uniformly along the whole 340 m island, and
+        # 425.8-426.0 m along Stationsstrasse and at both bus stops north of the station.
+        #   -1  -4.1  the underpass (422.4 m): OSM counts no steps and gives no level here, and the north stairs,
+        #             north switchback ramp and island ramp all lie under canopies (ways 1279751668, 1279751670,
+        #             761911953) where terrain cannot see them. Its south mouth (node 281076269 at (64.6, -4.8)) opens
+        #             clear of roof 1279751668 onto Schoorensteig, where swisstopo terrain reads a flat 422.4 m across
+        #             the open landing (y = -4.5 to -7.0), putting the underpass floor 4.1 m below the island (matching
+        #             the 38.3 m island ramp at 10.7 % and the 35.5 m north switchback ramp at 11.5 %).
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass tunnel (way 639052837), island stairs (639052841, 11.5 m) and island ramp (639052842,
+            # 38.3 m: 10.7 %), and north stairs (25771034, 8.6 m)
+            ['tags', 'way', 639052837, {'level': '-1'}],
+            ['tags', 'way', 639052841, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 639052842, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 25771034, {'level': '-1;0', 'incline': 'down'}],
+            # split the north switchback ramp (way 639052839, 35.5 m) at node 6022122197 (14.8 m from the top, where
+            # the covered east steps way 639052840, 3.6 m, meet it): linear slope along the 35.5 m ramp puts that
+            # landing at -0.42 (-1.7 m, ~424.8 m), giving 11.5-11.6 % on both ramp legs and 47 % on the 3.6 m steps
+            ['drop', 639052839],
+            ['way', [11879791580, 6022122195, 11879791585, 6022122197],
+             {'highway': 'footway', 'level': '-0.42;0', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [6022122197, 6022122196, 6022122194],
+             {'highway': 'footway', 'level': '-1;-0.42', 'incline': 'down', 'surface': 'asphalt'}],
+            ['tags', 'way', 639052840, {'level': '-0.42;0', 'incline': 'up'}],
+            # split Schoorensteig (way 25771033) at the edge of the open south mouth landing (node 7118678797,
+            # 422.4 m = -1), then rising smoothly 2.3 m in 24.4 m (9.4 %) to Rietlirain (node 281076268, 424.7 m = -0.44);
+            # Rietlirain (way 25771031, 57.5 m) falls gently from (-7.6, -12.7) at 427.1 m (0) down to 424.7 m (-0.44)
+            ['drop', 25771033],
+            ['way', [281076269, 7118678798, 7118678797],
+             {'highway': 'footway', 'name': 'Schoorensteig', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', [7118678797, 2622427285, 281076268],
+             {'highway': 'footway', 'name': 'Schoorensteig', 'level': '-1;-0.44', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 25771031, {'level': '-0.44;0', 'incline': 'down'}],
+            # bus loop / station forecourt (way 397468564, tagged highway=service): carries bus stop Uerikon, Bahnhof
+            # (node 4002629919) and is the only link between the station entrance path (way 25771030) and Stationsstrasse
+            ['tags', 'way', 397468564, {'highway': 'unclassified'}],
+            # hillside stairs leaving the station to Poststrasse north (1034229093) and down to Seestrasse south (25771032)
+            ['drop', 1034229093],
+            ['drop', 25771032],
+        ],
+        # swisstopo terrain (as above), relative to 426.5 m: Rietlirain west (-50, -17: 427.5 m) and Stationsstrasse /
+        # Untere Stationsstrasse (425.8-427.4 m)
+        'spots': [[-50.0, -17.0, 1.0, 'ground'], [65.8, 36.0, -0.6, 'ground'], [72.7, 37.5, -0.5, 'ground'],
+                  [98.7, 23.4, -0.7, 'ground'], [-50.0, 36.0, 0.9, 'ground']],
+        'entrances': [
+            ['Stationsstrasse (bus stop, station building)', 63.5, 31.6, 0],
+            ['Untere Stationsstrasse (east)', 98.7, 23.4, 0],
+            ['Schoorensteig (south underpass)', 62.7, -7.2, -1],
+            ['Rietlirain (south-west)', 45.6, -18.5, -0.44],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'urdorf-weihermatt': {
+        'name': 'Urdorf Weihermatt',
+        'origin': (8.43029, 47.38093),
+        'bbox': (47.3772, 8.4248, 47.3847, 8.4358),
+        'extent': (-80, -180, 95, 165),
+        # Exclude the residential paths of In der Fadmatt west of the platforms (falling away from the embankment) and
+        # the hillside east of Uetlibergweg.
+        'extent_cut': [(-80, -35, -35, 145), (-80, -180, -50, -110)],
+        # The halt south of Urdorf on the Knonaueramt line (Zürich–Affoltern–Zug): two side platforms 1 (east) and 2
+        # (west), about 320 m long, north-north-west to south-south-east on a gentle embankment climbing ~3.5 m
+        # southwards. A middle pedestrian underpass (way 38771088, open at both mouths) links In der Breiti and the
+        # bus stop Urdorf Weihermatt, Bahnhof (8590834, on Uitikonerstrasse 7-8 m below the platforms) to Uetlibergweg
+        # and platform 1 via a 46 m open east ramp (way 38771086) and three short flights of stairs (8 + 8 + 7 = 23
+        # steps). Platform 2 is reached from In der Breiti by 38 steps (way 83019634) in the middle, and step-free at
+        # its south end via Uitikonerstrasse (way 38914004) and the south ramp (way 83019624). OSM maps no lift.
+        'uics': ['8502229', '8590834'],
+        # Level 0 is the surface of the platforms around the middle underpass and stairs, 457.7 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 457.2-457.8 m on
+        # platform 1 and 457.7 m on platform 2 there (the platforms climb ~3.5 m from 454.8 m at their north tips to
+        # 458.3 m at their south tips, drawn flat as at Wipkingen and Saalsporthalle).
+        #   -1  -4.3  the middle underpass (way 38771088, 453.4 m mean): completely open at both mouths (tracks cross
+        #             on a bridge, no roofs near y = -80). Terrain reads 453.7 m at the east mouth (44.6, -78.0),
+        #             453.6 m midway, and 453.1 m at the west mouth (31.7, -84.7). Confirmed by the east ramp
+        #             (way 38771086: terrain falls evenly from 457.8 to 453.7 m over 46 m, 8.9 %) and the east stairs
+        #             (ways 1186854693/1186854694/1186854692: 8 + 8 + 7 = 23 steps = 3.91 m at 17 cm/step vs 3.7 m
+        #             terrain, 454.1 to 457.8 m).
+        #   West of the underpass, In der Breiti (way 38771087) falls smoothly from 453.1 m to 451.8 m at the foot of
+        #   the 38 steps to platform 2 (way 83019634; terrain delta 5.9 m vs 6.46 m at 17 cm/step, 0.56 m disagreement)
+        #   and down to 450.5 m at the Uitikonerstrasse bus turnaround and 449.7 m (-8.0 m) at bus stop Weihermatt
+        #   Bahnhof.
+        'levels': {
+            -2: (-8.0, 'Uitikonerstrasse'),
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # the middle underpass (way 38771088, 14.5 m, 453.7 m east to 453.1 m west = level -1)
+            ['tags', 'way', 38771088, {'level': '-1'}],
+            # split the open east ramp (way 38771086, 46 m) at node 11022666896 (east stairs branch, 2 m from mouth,
+            # terrain 453.7 m = -0.93) and node 459794953 (platform 1 link way 45020876, 457.6 m = level 0): 37.1 m
+            # ramp climbing 4.0 m (10.8 %)
+            ['drop', 38771086],
+            ['way', [459794950, 459794953], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [459794953, 462271802, 1318982295, 1318982292, 11022666896],
+             {'highway': 'footway', 'level': '-0.93;0', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [11022666896, 459794956], {'highway': 'footway', 'level': '-1;-0.93', 'incline': 'down', 'surface': 'asphalt'}],
+            # east stairs from the east mouth up to Uetlibergweg and platform 1 (8 + 8 + 7 = 23 steps, matching terrain
+            # 453.7 -> 454.1 -> 455.4 -> 456.6 -> 457.8 m to 0.2 m)
+            ['tags', 'way', 45020874, {'level': '-0.93;-0.84', 'incline': 'up'}],
+            ['tags', 'way', 1186854693, {'level': '-0.84;-0.53', 'incline': 'up'}],
+            ['tags', 'way', 1186854695, {'level': '-0.53'}],
+            ['tags', 'way', 1186854694, {'level': '-0.53;-0.26', 'incline': 'up'}],
+            ['tags', 'way', 1186854691, {'level': '-0.26'}],
+            ['tags', 'way', 45020875, {'level': '-0.26'}],
+            ['tags', 'way', 1186854692, {'level': '-0.26;0', 'incline': 'up'}],
+            ['tags', 'way', 1186854690, {'level': '0'}],
+            # split Uetlibergweg east of platform 1 (way 37888326) at its measured terrain heights: 457.8 m (0) at
+            # node 459794950, falling gently to 456.6 m (-0.26) at node 283220432 (east stairs) and rising to 457.0 m
+            # (-0.16) at node 570802487 (south 10 steps)
+            ['drop', 37888326],
+            ['way', [283220435, 283220429, 570818144, 459794950],
+             {'highway': 'track', 'name': 'Uetlibergweg', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [459794950, 1318982297, 283220432],
+             {'highway': 'track', 'name': 'Uetlibergweg', 'level': '-0.26;0', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [283220432, 1318982284, 283220431, 570802487],
+             {'highway': 'track', 'name': 'Uetlibergweg', 'level': '-0.26;-0.16', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [570802487, 569036400, 569036401, 569036402, 569036398, 286406657],
+             {'highway': 'track', 'name': 'Uetlibergweg', 'level': '-0.16', 'surface': 'asphalt'}],
+            # split In der Breiti (way 38771087, 32.9 m) at the foot of the 38 steps (node 965933118, 451.8 m = -1.43)
+            # down to the Uitikonerstrasse crossing (node 1318982286, 450.5 m = -1.78): 7.9 % overall
+            ['drop', 38771087],
+            ['way', [459794958, 10175221298, 965933118],
+             {'highway': 'footway', 'name': 'In der Breiti', 'level': '-1.43;-1', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [965933118, 1318982286],
+             {'highway': 'footway', 'name': 'In der Breiti', 'level': '-1.78;-1.43', 'incline': 'down', 'surface': 'asphalt'}],
+            # 38 steps (way 83019634) up from In der Breiti (451.8 m = -1.43) to platform 2 (457.7 m = 0); OSM tags
+            # incline=down against the node order (965933118 -> 951385949)
+            ['tags', 'way', 83019634, {'level': '-1.43;0', 'incline': 'up'}],
+            # Uitikonerstrasse bus turnaround (way 38914003, 450.5-451.0 m = -1.78), crossing (1382823635), street to
+            # bus stop Weihermatt Bahnhof (way 85985730: 449.7 m = -2 to 450.5 m = -1.78), bus platform (way 85985744,
+            # level -2, linked 7.5 m across the pavement to bus stop node 283803393)
+            ['tags', 'way', 1382823635, {'level': '-1.78'}],
+            ['tags', 'way', 1382823634, {'level': '-1.78'}],
+            ['tags', 'way', 1382823633, {'level': '-1.78'}],
+            ['tags', 'way', 38914003, {'level': '-1.78'}],
+            ['tags', 'way', 85985730, {'level': '-2;-1.78', 'incline': 'up'}],
+            ['tags', 'way', 85985744, {'level': '-2'}],
+            ['way', [283803393, 998029473], {'highway': 'footway', 'level': '-2', 'surface': 'asphalt'}],
+            # south access to platform 2: Uitikonerstrasse (way 38914004, tagged highway=service) split at node
+            # 965933093 (455.8 m = -0.44), climbing smoothly from the bus turnaround (-1.78, 89 m at 6.0 %) to the
+            # 30 m south ramp (way 83019624, 6.4 % in the flat-platform model, 9.1 % in terrain) up to platform 2
+            ['drop', 38914004],
+            ['way', [462271097, 12802766819, 283803405, 1318982273, 283803406, 965933093],
+             {'highway': 'unclassified', 'name': 'Uitikonerstrasse', 'level': '-1.78;-0.44', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [965933093, 11022666891, 283803410, 1318982267, 3865294232, 11022666887, 1318982260, 569036399, 283803413, 286406657],
+             {'highway': 'unclassified', 'name': 'Uitikonerstrasse', 'level': '-0.44;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 83019624, {'level': '-0.44;0', 'incline': 'up'}],
+            # south steps on platform 1 (way 45020877, 10 steps, 5.1 m): terrain falls from 458.1 m on platform 1 to
+            # 457.0 m on Uetlibergweg (OSM tags incline=up backwards); drop 0.7 m below level 0 (-0.16) onto Uetlibergweg
+            ['tags', 'way', 45020877, {'level': '-0.16;0', 'incline': 'down'}],
+        ],
+        # swisstopo terrain (as above), relative to 457.7 m: Uitikonerstrasse west of bus stop, Sportweg, In der Breiti
+        # south, and In der Fadmatt west of platform 2
+        'spots': [[-70.0, -65.0, -9.3, 'ground'], [-10.7, -118.9, -7.2, 'ground'], [42.7, -161.2, -4.9, 'ground'],
+                  [-20.1, -41.9, -4.6, 'ground']],
+        'entrances': [
+            ['Bus stop (Urdorf Weihermatt, Bahnhof)', -32.5, -91.9, -2],
+            ['In der Breiti (west underpass)', 16.6, -92.4, -1.43],
+            ['Uetlibergweg (east ramp)', 38.6, -42.0, 0],
+            ['Uitikon / south access (platform 2)', 70.8, -170.6, -0.44],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'elgg': {
+        'name': 'Elgg',
+        'origin': (8.86391, 47.49858),
+        'bbox': (47.4948, 8.8584, 47.5023, 8.8694),
+        'extent': (-145, -45, 98, 48),
+        # Exclude the eastern Bergstrasse road bridge / stairs (x > 85, south of platform 2/3; road bridge height not
+        # measured by terrain and serves no platform) and the hillside paths climbing north of Stutzstrasse.
+        'extent_cut': [(80, -45, 98, -14), (25, 16, 98, 48)],
+        # The station north of Elgg on the Winterthur–St. Gallen line: island platform 2/3 (relation 8419372, 231 m
+        # long, west-north-west to east-south-east) and side platform 1 (way 1279867112, 91 m line along siding track
+        # 199510554 beside the Max Vogt station building; SBB BehiG lists kerbs on tracks 2 and 3 only), with bus stop
+        # Elgg, Bahnhof (8581613) on Bahnhofstrasse immediately south of the station building. One underpass in the
+        # middle (ways 319327933 and 1064571247) with stairs and a ramp up to island 2/3, stairs through the station
+        # building and a south-east cutting ramp (way 319327906) to Bahnhofstrasse and platform 1, and an open north
+        # mouth onto Äntenschnabel (switchback ramp and stairs up to Stutzstrasse). OSM maps no lift.
+        'uics': ['8506014', '8581613'],
+        # Level 0 is the surface of island platform 2/3, 507.4 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 507.4 m along the entire 231 m island, 507.0-507.2
+        # along side platform 1, and 506.9-507.4 along Bahnhofstrasse and at bus stop Elgg, Bahnhof.
+        #   -1  -3.9  the underpass (503.5 m): OSM counts no steps here, and the island stairs/ramp and south stairs lie
+        #             under roofs (ways 1279867117 and 1279867110). Terrain measures it at BOTH open ends: at its open
+        #             north mouth clear of roof 1279867117 (node 8418577822 at (-18.3, 18.5)), terrain reads a flat
+        #             503.5 m across x = -20..-17, y = 18..19 (-3.9 m below island 2/3), and along the open south-east
+        #             cutting ramp (way 319327906, 25.7 m), terrain falls linearly from 507.1 m at (10.7, -14.2) to
+        #             504.3 m at its tunnel portal (node 3257412387 at (-14.3, -8.5), 10.9 %), continuing 10.5 m through
+        #             way 1064571247 at 7.6 % to 503.5 m. Island ramp (way 603789571, 35.7 m) climbs 3.9 m at 10.9 %.
+        #    1  +4.1  Stutzstrasse on the hillside north of the tracks (511.5 m at nodes 3257412418 and 3257412422),
+        #             reached from the north mouth by the Äntenschnabel switchback ramp (ways 319327912 + 319327957)
+        #             and 22 m stairs (way 1435027742).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (4.1, 'Stutzstrasse'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # main underpass tunnel (way 319327933, 503.5 m = level -1), island stairs (603789569, 10.8 m) and island
+            # ramp (603789571, 35.7 m: 10.9 %), both tagged level=-1 in OSM
+            ['tags', 'way', 319327933, {'level': '-1'}],
+            ['tags', 'way', 603789569, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 603789571, {'level': '-1;0', 'incline': 'down'}],
+            # south stairs through the station building (way 637109054, 8.6 m, + covered way 1279867111, 2.8 m = 11.4 m
+            # total): share out the drop proportionally at node 11880919537 (-0.75)
+            ['tags', 'way', 637109054, {'level': '-0.75;0', 'incline': 'down'}],
+            ['tags', 'way', 1279867111, {'level': '-1;-0.75', 'incline': 'down'}],
+            # south-east cutting ramp (way 319327906, 25.7 m: terrain 504.3 m = -0.79 at portal node 3257412387 up to
+            # 507.1 m = 0 at node 3257412382, 10.9 %) and its 10.5 m tunnel leg (way 1064571247, -0.79 down to -1, 7.6 %)
+            ['tags', 'way', 319327906, {'level': '-0.79;0', 'incline': 'up'}],
+            ['tags', 'way', 1064571247, {'level': '-1;-0.79', 'incline': 'down'}],
+            # platform 1 (way 1279867112) is drawn as a bare line with no footway along or to it; add a level-0 path
+            # along it and link it 3.1 m across the open asphalt forecourt from the top of the south-east ramp
+            # (node 3257412382 at (10.7, -14.2) to (11.5, -11.2) on platform 1)
+            ['node', 'p1_join', 11.5, -11.2],
+            ['way', [11880919539, 'p1_join', 11880919540], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [3257412382, 'p1_join'], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # north exit onto Äntenschnabel: cutting path (way 319327912, 29.4 m: 503.5 m = -1 up to 506.2 m = -0.31,
+            # 9.2 %), upper switchback ramp (way 319327957, split at its level-0 hairpin turn node 13190179712 at
+            # 507.1 m, rising 4.4 m in 81 m = 5.4 % to Stutzstrasse at 511.5 m = 1), and north stairs (way 1435027742,
+            # 22.2 m, -1 up to 1)
+            ['tags', 'way', 319327912, {'level': '-1;-0.31', 'incline': 'up'}],
+            ['drop', 319327957],
+            ['way', [3257412419, 6199255465, 13190179712],
+             {'highway': 'footway', 'name': 'Äntenschnabel', 'level': '-0.31;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [13190179712, 13190179621, 3257412423, 3257412418, 3257412422],
+             {'highway': 'footway', 'name': 'Äntenschnabel', 'level': '0;1', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 1435027742, {'level': '-1;1', 'incline': 'up'}],
+            ['tags', 'way', 1435027743, {'level': '1'}],
+            ['tags', 'way', 1478870769, {'level': '1'}],
+            ['tags', 'way', 29209560, {'level': '1'}],
+            # drop east Bergstrasse bridge stairs (way 319327910, unmeasured road bridge) and far hillside stairs
+            ['drop', 319327910],
+        ],
+        # swisstopo terrain (as above), relative to 507.4 m: Bahnhofstrasse flat along level 0 (506.9-507.6 m)
+        'ground': [[-42.3, -27.6, 0], [15.1, -21.9, 0], [-89.4, -16.1, 0]],
+        # ATLAS lists two unnumbered west-facing bus edges along the same 15 m covered bay (bearings 285 and 270)
+        'stop_names': [
+            [-42.1, -24.0, 'Elgg, Bahnhof (west bay)', 'bus'],
+            [-32.3, -27.3, 'Elgg, Bahnhof (east bay)', 'bus'],
+        ],
+        'entrances': [
+            ['Bus stop (Elgg, Bahnhof)', -28.8, -25.8, 0],
+            ['Bahnhofstrasse (south-east ramp)', 15.1, -21.9, 0],
+            ['Äntenschnabel (north underpass)', -18.3, 18.5, -1],
+            ['Stutzstrasse (north)', 4.3, 38.4, 1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

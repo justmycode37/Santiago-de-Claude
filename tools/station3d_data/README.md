@@ -567,3 +567,28 @@ Made by `tools/station3d_sbb_layers.py niederhasli` (2026-12-10), as for Zürich
 on track 1, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of platform 1, way
 117969703: the kerb lies 0.04 m from it, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py niederhasli`: the underground structures and the underpasses.
+
+## Uerikon (`uerikon/`)
+
+Made by `tools/station3d_sbb_layers.py uerikon` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 2 and 3, 3 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of island platform
+2/3, way 120183207: the kerbs lie 0.02 and 0.18 m from it, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py uerikon`: the underground buildings, the underpass and the platform
+canopies.
+
+## Urdorf Weihermatt (`urdorf-weihermatt/`)
+
+Made by `tools/station3d_sbb_layers.py urdorf-weihermatt` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector
+centres on tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the
+two platforms, ways 81626679 and 81626696: the kerbs lie 0.06 m from them, median, at most 0.2 and 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py urdorf-weihermatt`: the underground structures, the underpass and the
+platform canopy.
+
+## Elgg (`elgg/`)
+
+Made by `tools/station3d_sbb_layers.py elgg` (2026-12-10), as for Zürich HB: 12 sector signs and 10 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island platform
+2/3, relation 8419372: the kerbs lie 0.04 and 0.06 m from it, median, at most 0.1 and 0.2 m; SBB lists no kerb for track
+1).
+`av_objects.geojson` by `tools/station3d_av.py elgg`: the underground buildings, the underpass and the platform
+canopies.
