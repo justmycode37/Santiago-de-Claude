@@ -490,6 +490,32 @@ hillside steps (ways 749824206 and 22233672, both tagging `incline=up` backwards
 422.8 m) begin 26 m south heading down to `Underem Berg`, and the Truttikerstrasse railway bridge (ways 100078139 and
 237716068) lies 54 m east past platform 3 serving no platform access.
 
+Also left out (December 2026), their layouts still in use: **Dinhard** (240 passengers a day, SBB Passagierfrequenz
+2025), **Fischenthal** (230), **Thalheim-Altikon** (210) and **Zweidlen** (120). **Dinhard** is a single ~158 m side
+platform (way 131591910, untagged `ref`, BehiG P 55, 462.8–463.3 m) on single track 821, directly at street level
+beside `Sagiweg` (462.2–463.2 m, reached by flat footpaths ways 131591907, 1515699355 and 238999200 plus two 4-step
+kerb stairs ways 639060232 and 639060235), with no underpass, footbridge or lift (nothing to cross; `Sagiweg` crosses
+track 821 at grade via barrier-controlled level crossing node 431292787 to `Seuzacherstrasse` and bus stop
+`Dinhard, Bahnhof/Welsikon`, `8576298`, 116–132 m north at 461.0–461.9 m). **Fischenthal** has two side platforms 1
+(way 236298358, 185 m, BehiG P 55, 734.8–735.4 m, south end 733.5–733.8 m) and 2 (way 236298357, 171 m, BehiG P 55,
+734.6–735.6 m) at street level with no underpass, cross-track footbridge or lift — all transfers between platforms run
+flat at level 0 across the south barrier-controlled level crossing on `Schönaustrasse`/`Grundbach` (nodes 1274390061
+and 6208670241, 735.4–735.5 m; footpaths ways 935016527 and 1247240128), with only short kerb/door steps (ways
+639073958 and 935016524; AV `wichtige_Treppe` along platform 1's back edge is a 0.9 m-wide kerb step strip at
+735.0–735.4 m) and `Stationsstrasse` (way 112004839 bridge over the Töss stream) sloping 2.2 m down to
+`Tösstalstrasse` and bus stop `Fischenthal, Bahnhof` (`8587933`, 732.9–733.0 m). **Thalheim-Altikon** has two low side
+platforms 2 and 3 (ways 237408892 and 237408894, BehiG P 25, 151 m, dead-flat 445.7–446.4 m) directly at street level
+beside station building way 237408887, `Stationsstrasse` (446.0 m) and bus stop `Thalheim-Altikon, Bahnhof` (`8576301`,
+445.8–446.2 m, 25–46 m away), with no underpass, footbridge, steps or lift — all transfers run flat at level 0 across
+two unbarriered pedestrian level crossings (ways 1487221175 and 1487221290, nodes 13633881980/81 and 13633983556/57;
+residential street `Im Obmann`, way 40012092, 46 m north past platform 2, carries a stray `layer=-1` tag in OSM but
+reads dead-flat 445.7–445.9 m in swisstopo terrain and crosses track 821 at grade at node 2453133395). **Zweidlen**
+has two low side platforms 2 and 3 (ways 234333359 and 234333360, BehiG ≤P 20 / P 20, 122–128 m, dead-flat
+367.9–368.2 m) directly at street level beside `Bahnhofstrasse` and bus stop `Zweidlen, Bahnhof` (`8575950`, way
+718934220, 368.0–368.1 m, 20–39 m away), with no underpass, footbridge, steps or lift — all transfers run flat at
+level 0 across two unbarriered pedestrian level crossings (ways 1484953124 and 1484953125, linked by way 1484953126,
+nodes 13614498250/51 and 13614498254/55).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -696,9 +722,15 @@ hillside steps (ways 749824206 and 22233672, both tagging `incline=up` backwards
   footways onto Bahnhofplatz to `level=0` while leaving the plaza untagged with terrain `spots` created 2 m 14–25 %
   bumps where they met; leaving gentle open-air approach paths untagged lets terrain slope them smoothly (3–4 %).
 - **Flat grade-level halts and ticketed tourist cliff lifts.** A station whose platforms sit directly at street level
-  with only flat pedestrian level crossings (Ossingen), or a single cliffside platform whose only vertical links are
+  with only flat pedestrian level crossings (Ossingen, Thalheim-Altikon, Zweidlen, Fischenthal) or a single side
+  platform at street level with nothing to cross (Dinhard), or a single cliffside platform whose only vertical links are
   tourist cliff lifts tagged `access=customers` alongside uncounted ticketed trail stairs (Schloss Laufen am Rheinfall),
   is left out rather than guessed.
+- **Outdoor footpaths named on level −1 can rename the adjacent underpass floor.** Where a named outdoor footpath sits
+  at the same level as a short underpass (Langwiesen: 23 m of `way 25336073` snapping onto level −1 next to the 9 m
+  underpass), the builder merges them into one derived level −1 plaza named after the footpath, making tunnel steps read
+  `"across the footpath"`. Clearing the derived area's name via `area_names` keeps `"through the underpass"` inside the
+  tunnel and `"along the footpath"` outside.
 
 | File | Made by | From |
 | --- | --- | --- |
