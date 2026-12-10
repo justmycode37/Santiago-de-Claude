@@ -514,3 +514,12 @@ boards at Opfikon without track numbers, left out), 7 clocks and 1 ticket machin
 check of OSM's outlines of the island platform, relation 5763755 and way 108032638: the kerbs lie 0.76 and 0.90 m from
 them, median, at most 1.9 m).
 `av_objects.geojson` by `tools/station3d_av.py opfikon`: the underground structures and canopies round the station.
+
+## Eglisau (`eglisau/`)
+
+Made by `tools/station3d_sbb_layers.py eglisau` (2026-12-10), as for Zürich HB: 20 sector signs and 17 sector centres
+on tracks 1, 2 and 3, 6 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platform 1, way 120840190, and island platform 2/3, relation 13386784: the kerbs lie 0.02-0.07 m from them, median, at
+most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py eglisau`: the underground buildings, the underpass and the platform
+canopies.

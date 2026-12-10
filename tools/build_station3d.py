@@ -4921,6 +4921,73 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'eglisau': {
+        'name': 'Eglisau',
+        'origin': (8.51500, 47.57264),
+        'bbox': (47.5692, 8.5098, 47.5756, 8.5202),
+        'extent': (-170, -75, 180, 80),
+        # The junction station south-west of Eglisau (lines from Bülach, Winterthur and Schaffhausen): side platform 1
+        # (way 120840190) on the north side with the station building and Bahnhofstrasse (and the bus stop Eglisau,
+        # Bahnhof 55 m north of the station building), and island platform 2/3 (relation 13386784) south of track 1.
+        # One underpass at the east end of the station (ways 175935760, 175935757, 997665365), with stairs and a
+        # switchback ramp on the north side and stairs and a ramp up through the well in island platform 2/3. OSM maps
+        # no lift.
+        'uics': ['8503402', '8510939'],
+        # Level 0 is the surface of the platforms around the underpass, about 390.8 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 390.7-390.8 m on platforms 1
+        # and 2/3 near the underpass (falling slightly to 390.0 m at their west ends, drawn flat), 390.1-390.2 m at
+        # the station building and top of the north stairs, and 388.1 m north on Bahnhofstrasse at the bus stop.
+        #   -1  -4.4  the underpass (386.4 m): measured by both OSM step counts and the open switchback ramp on the
+        #             north side. On the open switchback ramp (way 175935763, uncovered), terrain reads 390.5 m at the
+        #             top on platform 1, 388.9 m at the mid-ramp turn (74.2, -14.0), and descends evenly at ~10 % to
+        #             387.3 m at the portal (90.0, -22.7; -3.5 m = -0.80). Continuing that slope through the 7.6 m
+        #             tunnel mouth (way 175935757) to the main underpass junction (97.1, -25.3) reaches 386.4 m
+        #             (-4.4 m, 11.8 %), matching OSM's 22 steps on the north stairs (way 175935759, top 390.2 m ->
+        #             386.46 m) to 0.06 m and 28 steps on the island stairs (way 175935758, top 390.8 m -> 386.04 m)
+        #             within 0.4 m. Island ramp (way 175935756, 34.7 m) climbs 4.4 m at 12.7 %.
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # split the open switchback ramp (way 175935763) at its measured mid-ramp turn (388.9 m, level -0.43),
+            # where the side path from Bahnhofstrasse (way 639068687) joins it, descending to the portal at 387.3 m
+            # (-0.80) and continuing down way 175935757 (7.6 m, 11.8 %) to the underpass junction (-1, 386.4 m)
+            ['drop', 175935763],
+            ['way', [1864969614, 1864969616, 1864969617],
+             {'highway': 'footway', 'level': '-0.43;0', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [1864969617, 1864969615],
+             {'highway': 'footway', 'level': '-0.43', 'surface': 'asphalt'}],
+            ['way', [1864969615, 1864969612],
+             {'highway': 'footway', 'level': '-0.80;-0.43', 'incline': 'down', 'surface': 'asphalt'}],
+            ['tags', 'way', 175935757, {'level': '-1;-0.80', 'incline': 'up'}],
+            # side stairs (way 639068685, 2.5 m) and path (way 639068687, 6.7 m) from Bahnhofstrasse's path down to
+            # the switchback ramp's turn landing (-0.43)
+            ['tags', 'way', 639068685, {'level': '-0.30;-0.07', 'layer': None}],
+            ['tags', 'way', 639068687, {'level': '-0.43;-0.30', 'incline': 'down'}],
+            # open asphalt station forecourt (ways 97597438 and 97597436, tagged highway=service) linking platform 1's
+            # path (175935761) and the station building to Bahnhofstrasse and its footway (11338491) to the bus stop,
+            # plus Bahnhofweg (872980240, motor_vehicle=no) and the short forecourt road west (175934503)
+            ['tags', 'way', 97597438, {'highway': 'unclassified'}],
+            ['tags', 'way', 97597436, {'highway': 'unclassified'}],
+            ['tags', 'way', 175934503, {'highway': 'unclassified'}],
+            ['tags', 'way', 872980240, {'highway': 'path'}],
+        ],
+        # swisstopo terrain (as above), relative to 390.8 m: Bahnhofstrasse falling gently north to the bus stop
+        # (388.1 m) and Industriestrasse north-west of the station (385.8-386.2 m)
+        'spots': [[86.8, 0.0, -1.1, 'ground'], [93.3, -2.3, -1.2, 'ground'], [96.3, 5.8, -1.5, 'ground'],
+                  [107.1, 36.1, -2.7, 'ground'], [147.7, -18.4, -1.3, 'ground'],
+                  [7.3, 56.6, -5.0, 'ground'], [-64.4, 69.0, -4.6, 'ground']],
+        'entrances': [
+            ['Bus stop (Eglisau, Bahnhof)', 107.1, 36.1, -0.66],
+            ['Station building (forecourt)', 104.2, -6.5, 0],
+            ['Bahnhofstrasse (west forecourt)', 86.8, 0.0, -0.14],
+            ['Bahnhofweg (east)', 147.7, -18.4, -0.21],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
