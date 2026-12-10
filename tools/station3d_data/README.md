@@ -206,3 +206,11 @@ is not in order along the edge, so the points are ordered along it; P 55 all alo
 two island platforms, 2,806 m² (tracks 3 and 4) and 3,133 m² (tracks 6 and 7), which OpenStreetMap has no outline
 for; the builder adds them. `av_objects.geojson` by `tools/station3d_av.py altstetten`: the underground buildings
 round the station, the underpasses, the platform canopies and pillars.
+
+## Wetzikon (`wetzikon/`)
+
+Made by `tools/station3d_sbb_layers.py wetzikon` (2026-12-10), as for Zürich HB: 22 sector signs and 14 sector centres
+on tracks 1-5, 9 clocks and 2 ticket machines, and `platform_edges.geojson` (as at Altstetten; P 55 on all five
+tracks). `platform_outlines.geojson` by `tools/station3d_av.py wetzikon --platforms`: the island platforms 2/3
+(2,515 m²) and 4/5 (2,322 m²), which OpenStreetMap has no outline for. `av_objects.geojson` by
+`tools/station3d_av.py wetzikon`: the underground buildings, the underpasses and the platform canopies.

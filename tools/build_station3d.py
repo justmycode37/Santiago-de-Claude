@@ -1846,6 +1846,64 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wetzikon': {
+        'name': 'Wetzikon ZH',
+        'origin': (8.79229, 47.31803),
+        'bbox': (47.314, 8.7858, 47.322, 8.7988),
+        'extent': (-170, -120, 120, 150),
+        # The junction of the Zürcher Oberland: the side platform 1 on the north-east side with the station building
+        # and the bus station (Wetzikon ZH, Bahnhof) along it, the island platforms 2/3 and 4/5 (all 215-330 m long,
+        # north-west to south-east), the underpass under the tracks from Guyer-Zeller-Strasse (Bahnhof Süd, buses) to
+        # the station building (stairs to every platform, a ramp to each island platform), and the second underpass
+        # at the north-west end (Morgenstrasse).
+        'uics': ['8503123', '8576105', '8594731'],
+        # OSM has an outline only for platform 1. The island platforms come from the cadastral survey (Amtliche
+        # Vermessung Kanton Zürich, Einzelobjekte, Art Bahnsteig: 2,515 and 2,322 m2), named by the SBB kerb lines
+        # along them (tracks 2 and 3, 4 and 5; tools/station3d_av.py --platforms).
+        # Level 0 is the surface of the platforms and the streets round the station, about 531.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 531.4-532.3 on the
+        # track bed, at the station building and on Guyer-Zeller-Strasse: flat.
+        #   -1  -4.9  the underpasses: 29 steps on each of the stairs from platforms 1, 2/3 and 4/5 (4.9 m at 17 cm a
+        #             step). OSM gives no level anywhere here (the underpasses are tunnel=yes, layer=-1).
+        'levels': {
+            -1: (-4.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The main underpass (way 34797649) is level -1 all along. Without it its south-west end, which opens
+            # onto a sunken forecourt (below), was put on the street and the underpass became an 85 m slope.
+            ['tags', 'way', 34797649, {'level': '-1'}],
+            # The ramps from the underpass up to the island platforms (incline=up in OSM, 40 and 41 m from the foot
+            # of the stairs to the platforms; 12 % for the 4.9 m)
+            ['tags', 'way', 128476017, {'level': '-1;0'}],
+            ['tags', 'way', 128476027, {'level': '-1;0'}],
+            # The north-west underpass (tunnel=yes, layer=-1 under the tracks) and its two ramps (incline=up, 33 and
+            # 35 m) up on the south-west side towards Morgenstrasse: no steps are counted there, so it is put on the level of the main
+            # underpass, the first level of the table that clears the tracks (as the builder does for any
+            # underpass without a level)
+            ['tags', 'way', 97239172, {'level': '-1'}],
+            ['tags', 'way', 97239151, {'level': '-1'}],
+            ['tags', 'way', 97239170, {'level': '-1'}],
+            ['tags', 'way', 368714815, {'level': '-1'}],
+            ['tags', 'way', 97239164, {'level': '-1;0'}],
+            ['tags', 'way', 97239169, {'level': '-1;0'}],
+        ],
+        # The south-west mouth of the main underpass opens onto a sunken forecourt: terrain 528.2-529.2 m there (2.8-
+        # 3.8 m below the platforms), with 15 steps (2.6 m) up to Guyer-Zeller-Strasse from it and a path up to the
+        # bus stops of Bahnhof Süd. OSM's paths between the mouth and the forecourt come out at 17 %: not step-free.
+        'spots': [[-40, -45, -2.8, 'ground']],
+        # The streets and bus stops round the station are level with the platforms (terrain, above); without these
+        # the builder put the bus stops of Bahnhof Süd on the forecourt's slope
+        'ground': [[-28, -80, 0], [-64, -2, 0], [-55, -36, 0], [-130, 66, 0], [-40, 45, 0]],
+        'entrances': [
+            ['Station building (Poststrasse, bus station)', -10, 30, 0],
+            ['Guyer-Zeller-Strasse (south side)', -55, -36, 0],
+            ['North-west underpass (Morgenstrasse)', -135, 75, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
