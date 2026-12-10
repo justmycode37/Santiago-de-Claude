@@ -9515,6 +9515,194 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'zug': {
+        'name': 'Zug',
+        'origin': (8.515696, 47.174757),
+        'bbox': (47.1705, 8.5095, 47.1790, 8.5220),
+        'extent': (-195, -275, 108, 255),
+        # Zug (8502204, 47,200 passengers/weekday, SBB Passagierfrequenz 2025): elevated junction station on an
+        # embankment (+4.7 m above street level), with four platforms serving tracks 1-7 (1;2, 3;4, 5;6 and side
+        # platform 7; platform 3/4 wraps around Bahnhofplatz where the Zürich and Luzern lines split). At street
+        # level (0): the Main Hall (Unterführung Bahnhof) with 6 lifts serving every platform and the station
+        # building's upper concourse, the Middle Underpass, Bahnhofplatz (climbing southwards to two step-free ramps
+        # onto platform 3/4), and the bus hubs Bahnhofplatz (8502280), Metalli/Bahnhof A-D (8502781), Bahnhof/Damm
+        # (8510976), Landis & Gyr/Bahnhof (8587514) and Dammstrasse/Bahnhof (8588622). Further north the land slopes
+        # gently down to the North Underpass (-0.47, 6.3 m below platforms) and at the SW corner to the
+        # Grafenaustrasse underpass (-0.59, 6.7 m below platforms). Below street level (-1): Metalli Passage under
+        # Baarerstrasse (34 m ramp west to Main Hall, two 24-step stairs east) and the Landis & Gyr west underpass
+        # under Dammstrasse.
+        'uics': ['8502204', '8587514', '8510976', '8502781', '8588622', '8502280'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) and OSM step counts (17 cm):
+        #    1  +4.7  Elevated platforms 1-7: terrain 424.9-425.4 m (425.1 m).
+        #    0   0.0  Street level / Main Hall (Unterführung Bahnhof, 420.4 m): main hall E mouth 420.6-420.7 m,
+        #             W mouth / Bahnhof/Damm 420.0-420.1 m; Middle Underpass W path 420.2-420.3 m, E mouth 421.4 m
+        #             and 27-28 steps (4.59-4.76 m -> 420.3-420.5 m); Main Hall stairs 30 steps (5.10 m -> 420.0 m).
+        #   -0.47 (-1.6 m, 418.8 m)  North Underpass: all four open approaches read 418.4-419.2 m (mean 418.8 m,
+        #             6.3 m below platforms), agreeing with three 36-step staircases (6.12 m, 0.18 m agreement) and
+        #             platform 7's 17+17-step switchback stairs (5.78 m, 0.52 m difference).
+        #   -0.59 (-2.0 m, 418.4 m)  Grafenaustrasse underpass: open portals 418.3-418.4 m (6.7 m below platforms),
+        #             matching 36-step and 38-step stairs (6.12-6.46 m, 0.24-0.58 m agreement).
+        #   -1  -3.4  Lower passages (417.0 m): Metalli Passage 417.1 m (24 steps = 4.08 m below Baarerstrasse
+        #             421.2 m; open mid-ramp terrain 419.2 m vs linear 419.05 m = 0.15 m agreement); Landis & Gyr
+        #             west underpass 416.9 m at both open portals (18 steps = 3.06 m vs 2.90 m terrain north).
+        'levels': {
+            -1: (-3.4, 'Lower passages'),
+            0: (0.0, 'Street level'),
+            1: (4.7, 'Platforms'),
+        },
+        'level_height': 4.0,
+        'spots': [
+            # Baarerstrasse / Metalli east (420.9-421.4 m)
+            [22.5, -158.1, 0.6, 'ground'],
+            [60.1, -224.1, 0.6, 'ground'],
+            [69.2, -172.1, 0.7, 'ground'],
+            [89.6, -140.1, 0.7, 'ground'],
+            [77.5, -195.3, 0.7, 'ground'],
+            [28.0, -95.0, 1.0, 'ground'],
+            # West side sloping gently down northwards (420.0 m -> 418.6 m)
+            [-87.5, -119.1, -0.4, 'ground'],
+            [-50.0, -63.0, -0.1, 'ground'],
+            [-77.6, -1.9, -0.8, 'ground'],
+            [-150.3, -110.2, -1.5, 'ground'],
+            # Grafenaustrasse underpass portals (418.4 m)
+            [-170.3, -212.6, -2.0, 'ground'],
+            [-178.2, -188.2, -2.1, 'ground'],
+        ],
+        'extend_platforms': ['7'],
+        'osm_edits': [
+            # Platform 7 and its three access bridges (layer=1 -> level=1)
+            ['tags', 'way', 34349749, {'level': '1'}],
+            ['tags', 'way', 379720064, {'level': '1'}],
+            ['tags', 'way', 379720065, {'level': '1'}],
+            ['tags', 'way', 379720074, {'level': '1'}],
+            # Way 379720071 (level 1 path from platform 7 to lift 3830476002) accidentally shares level-0 node
+            # 3830421891 with corridor 383038064 underneath; redraw omitting node 3830421891
+            ['drop', 379720071],
+            ['way', [3830475995, 3830475986, 3830476002],
+             {'highway': 'footway', 'level': '1', 'lit': 'yes', 'surface': 'concrete'}],
+            # Remove bare Velostation elevator node 12157691824 (layer=-1;0;1, no connected paths; platform 7 has 2 lifts)
+            ['tags', 'node', 12157691824, {'highway': None}],
+            # Main Hall (level 0) stairs up to platforms (level 1): OSM tags level=0 only
+            *[['tags', 'way', w, {'level': '0;1'}] for w in (
+                379720058, 379720059, 31818765, 379727068, 379727071, 31818744, 379715071)],
+            # Main Hall east portal stub 31818647 (layer=-1 -> level=0)
+            ['tags', 'way', 31818647, {'level': '0'}],
+            # Main station building indoor switchback stairs (0 -> 0.5 -> 1)
+            ['tags', 'way', 379723301, {'level': '0;0.5', 'incline': 'up'}],
+            ['tags', 'way', 379723299, {'level': '0.5'}],
+            ['tags', 'way', 379723300, {'level': '0.5;1', 'incline': 'up'}],
+            # Middle Underpass (420.4 m = level 0) corridor, stubs and stairs up to platforms (level 0;1)
+            *[['tags', 'way', w, {'level': '0'}] for w in (30764103, 379736075, 379736069, 379736078)],
+            *[['tags', 'way', w, {'level': '0;1'}] for w in (379736072, 379736073, 379736074)],
+            # Middle Underpass east exterior stairs 328318381 (23 steps) split at mid-landing 3830648587 (+0.53)
+            # where 9-step south branch 379736067 joins; approach stubs 379736070/379736081 meet Baarerstrasse at 0
+            ['drop', 328318381],
+            ['way', [3830648591, 3830648587], {'highway': 'steps', 'incline': 'up', 'level': '0;0.53',
+                                               'step_count': '9', 'handrail': 'yes', 'surface': 'metal'}],
+            ['way', [3830648587, 3351424706], {'highway': 'steps', 'incline': 'up', 'level': '0.53;1',
+                                               'step_count': '14', 'handrail': 'yes', 'surface': 'metal'}],
+            ['tags', 'way', 379736067, {'level': '0;0.53', 'incline': 'up'}],
+            ['tags', 'way', 379736070, {'level': '0'}],
+            ['tags', 'way', 379736081, {'level': '0'}],
+            # Bahnhofplatz gentle rise from Main Hall (0 = 420.4 m) to plaza/bus stops (422.0-422.6 m = +0.34..+0.45)
+            # and south ramp feet (422.8-423.3 m = +0.51..+0.62), then falling south back to 420.4 m (0):
+            # split loop way 700158649 so snap() never distorts the two step-free platform 3/4 ramps
+            ['drop', 700158649],
+            ['way', [6574973576, 6574973569], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6574973569, 6574973575], {'highway': 'footway', 'level': '0;0.43', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6574973575, 6574973577, 6574973578, 6574973579, 6574973580, 6574973582, 6574973581, 3830364180],
+             {'highway': 'footway', 'level': '0.36;0.43', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [3830364180, 6574957958, 6574957957, 6574957956, 6574957955, 6574957954, 6574957953, 356263535],
+             {'highway': 'footway', 'level': '0;0.36', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [356263535, 6574957952, 6574957951, 6574957950, 6574957949, 6574957948, 6574973561],
+             {'highway': 'footway', 'level': '0;0.34', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6574973561, 6574957947, 6574957946, 6574957945, 6574973574, 6574973573, 6574973572, 3830364174],
+             {'highway': 'footway', 'level': '0.34;0.45', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [3830364174, 6574973570], {'highway': 'footway', 'level': '0;0.45', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [6574973570, 6574973571], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['tags', 'way', 34350833, {'level': '0'}],
+            ['tags', 'way', 379709505, {'level': '0.36;0.51', 'incline': 'up'}],
+            ['tags', 'way', 379709511, {'level': '0.36;0.40', 'incline': 'up'}],
+            ['tags', 'way', 379709508, {'level': '0.34'}],
+            ['tags', 'way', 379709514, {'level': '0.45;0.62', 'incline': 'up'}],
+            ['tags', 'way', 379709506, {'level': '0.62'}],
+            ['tags', 'way', 678072323, {'level': '0;0.43', 'incline': 'up'}],
+            ['tags', 'way', 700158648, {'level': '0.43'}],
+            ['tags', 'way', 700158647, {'level': '0'}],
+            ['tags', 'way', 678072324, {'level': '0;0.45', 'incline': 'up'}],
+            ['tags', 'way', 700158646, {'level': '0'}],
+            # Bahnhofplatz ramps and stairs up to platform 3/4 and 1/2 (level 1):
+            # W31818627 (24 steps) is drawn from platform 3/4 (1) DOWN to Bahnhofplatz (+0.34), flip incline=down
+            ['tags', 'way', 31818627, {'level': '0.34;1', 'incline': 'down'}],
+            ['tags', 'way', 379709510, {'level': '0.62;1', 'incline': 'up'}],
+            ['tags', 'way', 85329939, {'level': '0.40;1', 'incline': 'up'}],
+            ['tags', 'way', 379751873, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 379751881, {'level': '0'}],
+            ['tags', 'way', 379709513, {'level': '0.62;1', 'incline': 'up'}],
+            ['tags', 'way', 379709512, {'level': '0.51;1', 'incline': 'up'}],
+            # Metalli Passage (-1 = 417.0 m): walkable 34 m west ramp 379747825 (-1;0) & stub 379747812 (0),
+            # east 24-step stairs 379747823 & 379747833 (-1;0); drop unmapped Metalli mall passage 29898669
+            ['tags', 'way', 379747825, {'highway': 'footway', 'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 379747812, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 379747823, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 379747833, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 29898669],
+            # Direct sidewalk links (1.6-3.1 m) for Metalli/Bahnhof bus bays A-D onto Baarerstrasse sidewalks
+            ['way', [6578604151, 13360393457], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [14252006461, 3862446806], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6578604154, 3830775922], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6578604155, 12705451221], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # North Underpass (-0.47 = 418.8 m, 6.3 m below platforms) tubes, open mouths and stairs.
+            # OSM draws the three 36-step platform staircases (379747835, 379747838, 379747818) only 6.6-7.4 m long
+            # (>40 deg) because their lower half lies covered inside AV Tunnel_Unterfuehrung_Galerie (AV wichtige_Treppe
+            # maps only the open 5.5-5.6 m upper half); start each staircase 3.1-3.9 m earlier along its 10.5 m flat
+            # stub (10.5 m total = 29 cm/step, 31 deg)
+            *[['tags', 'way', w, {'level': '-0.47'}] for w in (
+                379747847, 379747848, 379747839, 379753847,
+                379747845, 379747840, 379747819, 379747815, 737527145, 700127966, 1343732300, 1343732301,
+                379747811)],
+            ['node', 'nup_s12', 22.00, -2.04],
+            ['drop', 379747836], ['drop', 379747835],
+            ['way', [3830777564, 'nup_s12'], {'highway': 'footway', 'layer': '-1', 'level': '-0.47', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', ['nup_s12', 3830777580], {'highway': 'steps', 'incline': 'up', 'level': '-0.47;1', 'step_count': '36', 'handrail': 'yes', 'surface': 'paving_stones'}],
+            ['node', 'nup_s34', 6.73, -0.14],
+            ['drop', 379747820], ['drop', 379747838],
+            ['way', [3830777565, 'nup_s34'], {'highway': 'footway', 'layer': '-1', 'level': '-0.47', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', ['nup_s34', 3830777583], {'highway': 'steps', 'incline': 'up', 'level': '-0.47;1', 'step_count': '36', 'handrail': 'yes', 'surface': 'paving_stones'}],
+            ['node', 'nup_s56', -9.25, 0.45],
+            ['drop', 379747814], ['drop', 379747818],
+            ['way', [3830777573, 'nup_s56'], {'highway': 'footway', 'layer': '-1', 'level': '-0.47', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', ['nup_s56', 3830777589], {'highway': 'steps', 'incline': 'up', 'level': '-0.47;1', 'step_count': '36', 'handrail': 'yes', 'surface': 'paving_stones'}],
+            ['tags', 'way', 379747821, {'level': '-0.47;1', 'incline': 'up'}],
+            ['tags', 'way', 379753846, {'level': '-0.47;0.33', 'incline': 'up'}],
+            ['tags', 'way', 379753845, {'level': '0.33'}],
+            ['tags', 'way', 379753848, {'level': '0.33;1', 'incline': 'up'}],
+            # Landis & Gyr west underpass (-1 = 417.0 m): ramps and stairs (flip 1311739996 incline=down -> up)
+            ['tags', 'way', 34349740, {'level': '-1;-0.47', 'incline': 'up'}],
+            ['tags', 'way', 379747828, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1083557556, {'level': '-1;-0.18', 'incline': 'up'}],
+            ['tags', 'way', 1311739996, {'level': '-1;-0.47', 'incline': 'up'}],
+            # Grafenaustrasse SW underpass (-0.59 = 418.4 m) and 36-/38-step stairs up to platforms 5/6 and 3/4
+            *[['tags', 'way', w, {'level': '-0.59'}] for w in (1532203826, 133331972, 379751879, 379751875)],
+            ['tags', 'way', 379751874, {'level': '-0.59;1', 'incline': 'up'}],
+            ['tags', 'way', 379751878, {'level': '-0.59;1', 'incline': 'up'}],
+        ],
+        'area_names': [
+            [-32, -138, 0, 'Main hall (Unterführung Bahnhof)'],
+            [-10, -80, 0, 'Middle underpass'],
+            [0, -18, -0.47, 'North underpass'],
+            [73, -164, -1, 'Metalli Passage'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main hall)', -40.5, -164.9, 0],
+            ['Baarerstrasse (east / Metalli)', 22.5, -158.1, 0],
+            ['Albisstrasse / Dammstrasse (west)', -79.4, -116.0, 0],
+            ['North underpass (west / Landis & Gyr)', -44.9, -25.9, -0.47],
+            ['North underpass (east)', 41.8, -30.7, -0.47],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -871,3 +871,12 @@ onto their platform by the builder), 1 clock and 1 ticket machine, and `platform
 outline of side platform 1, way 96321297: the P 55 kerb lies 0.11 m from it, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py reutlingen`: the underground structures, the Randbühlstrasse underpass
 walls/floor fills and the platform canopy.
+
+## Zug (`zug/`)
+
+Made by `tools/station3d_sbb_layers.py zug` (2026-12-10): 26 sector signs, 26 sector centres on tracks 1–7 (1 moved onto
+its platform by the builder), 21 clocks and 6 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines
+of elevated platforms 1/2, 3/4, 5/6 and 7: the P 55 kerbs lie 0.06–0.17 m from them, median, and track 7's kerb extends
+OSM's side platform 7, way 34349749, by 45 m northwards).
+`av_objects.geojson` by `tools/station3d_av.py zug` (Amtliche Vermessung Kanton Zug, open via geodienste.ch under
+opendata.swiss free terms): 6 measured walls (129 m), 8 floor fills (73 m²) and 11 canopies.
