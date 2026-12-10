@@ -604,6 +604,12 @@ A working note for picking up again after a limit or a restart. Remove it before
   - Language page: the search seals the top, 44 px; no stray hairline in a search; right-to-left names line up.
   - Add-ons: About and Remove 44 px with no tap area over the next row; Get and switches 44 px; "Events on the map".
   - Intro: a list with more below fades into the buttons; the heading higher on a phone.
+- **3D view: Find your way.** Without a journey the card lists the station's platforms (tiles), tram and bus stops,
+  services (the nearest toilets, tickets…) and ways out, from where you are, an entrance or a platform. A pick draws
+  the way; "Other way" and Back go back to the choice. Checked headless at Stadelhofen and Zürich HB.
+- On the emulator at 135 % text: results, the departure board and the 3D view read whole. The 3D view's "far from the
+  station" ring was invisible on the light card: now grey. The 3D sheet's grip is 44 px to tap.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-1135-3c9aa2f9.apk` (the audit fixes; not yet Find your way).
 
 ## Under way
 
@@ -611,6 +617,8 @@ A working note for picking up again after a limit or a restart. Remove it before
   Wülflingen, Otelfingen Golfpark, Winterthur Töss, Bauma. Batches made side by side are merged with the helpers in
   the session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`: the other
   side's inserted lines), then the counts recomputed from the files.
+- A third visual UX audit (Gemini, report only): place cards, saved places, search, the map menu, boards, following,
+  sharing. A Claude review of Find your way.
 - Batch 19, on `zurich-stations-3d-19` (from 1daf6259, with batches 14–17): Räterschen, Schloss Laufen am Rheinfall,
   Rämismühle-Zell, Wila, Stammheim, Ossingen.
 
