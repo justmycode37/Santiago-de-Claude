@@ -553,8 +553,10 @@ pub(crate) struct Net {
     pub arcs: Vec<Arc>,
     /// Routing end nodes of the edges that touch a lift.
     pub remap: FxHashMap<u32, [u32; 2]>,
-    /// Longest `EdgeKind::Lift` edge: slack for the A* bound inside lifts.
+    /// Longest reach of a lift: slack for the A* bound inside lifts.
     pub lift_slack_m: f32,
+    /// How far each lift that can beat walking reaches sideways (metres): what it can save against the A* bound.
+    pub lift_reach_m: Vec<f32>,
     pub n_lift_nodes: u32,
     /// Routing nodes `>= lift_from` belong to a lift (floors and "inside"
     /// twins); virtual nodes below it are floors of a [`LevelJoin`].
@@ -832,16 +834,33 @@ impl Net {
                 special.push(n as u32);
             }
         }
-        let mut lift_slack_m = 0f32;
-        for ed in &g.edges {
-            if ed.kind == EdgeKind::Lift {
-                special.push(ed.a);
-                special.push(ed.b);
-                lift_slack_m = lift_slack_m.max(ed.len_m());
-            }
+        let lifts: Vec<&WalkEdge> = g.edges.iter().filter(|ed| ed.kind == EdgeKind::Lift).collect();
+        for ed in &lifts {
+            special.push(ed.a);
+            special.push(ed.b);
         }
         special.sort_unstable();
         special.dedup();
+        // Reach of each lift (its edges joined through shared ends): the diagonal of its box, over the 0.995
+        // of the A* bound's planar metric. From the first boarding of a lift to the last alighting, a route moves at
+        // most that, for at least one LIFT_S, whatever it does in between.
+        let at = |n: u32| special.binary_search(&n).unwrap() as u32;
+        let mut dsu = Dsu::new(special.len());
+        for ed in &lifts {
+            dsu.union(at(ed.a), at(ed.b));
+        }
+        // (lat min, lon min, lat max, lon max)
+        let mut lift_box = vec![(i32::MAX, i32::MAX, i32::MIN, i32::MIN); special.len()];
+        for ed in &lifts {
+            let b = &mut lift_box[dsu.find(at(ed.a)) as usize];
+            for p in &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize] {
+                *b = (b.0.min(p.lat), b.1.min(p.lon), b.2.max(p.lat), b.3.max(p.lon));
+            }
+        }
+        let mut lift_reach_m: Vec<f32> = lift_box.into_iter().filter(|b| b.0 <= b.2).map(|b| LatLon { lat: b.0, lon: b.1 }.dist_m(&LatLon { lat: b.2, lon: b.3 }) / 0.995).collect();
+        let lift_slack_m = lift_reach_m.iter().fold(0f32, |m, &r| m.max(r));
+        // Only a lift that rides further than the slowest bound rate walks in LIFT_S can save anything.
+        lift_reach_m.retain(|&r| r * 0.995 / ESCALATOR_MPS > LIFT_S);
 
         let mut orig: Vec<u32> = Vec::new();
         let mut remap: FxHashMap<u32, [u32; 2]> = FxHashMap::default();
@@ -1149,7 +1168,7 @@ impl Net {
 
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut net = Net { id, n0, n, orig, arc_off, arcs, remap, lift_slack_m, n_lift_nodes: special.len() as u32, lift_from, joins, flipped, jun: Junctions::default(), ns: n, hours: Vec::new(), edge_hours: Vec::new() };
+        let mut net = Net { id, n0, n, orig, arc_off, arcs, remap, lift_slack_m, lift_reach_m, n_lift_nodes: special.len() as u32, lift_from, joins, flipped, jun: Junctions::default(), ns: n, hours: Vec::new(), edge_hours: Vec::new() };
         if has_attrs {
             net.hours = g.attrs.hours.iter().map(|h| parse_hours_entry(h)).collect();
             net.edge_hours = g.attrs.edge_hours.clone();
@@ -1474,6 +1493,7 @@ impl Net {
             + self.arc_off.len() * 4
             + self.orig.len() * 4
             + self.remap.len() * 16
+            + self.lift_reach_m.len() * 4
             + self.jun.of.len() * 4
             + self.jun.node.len() * 15
             + self.jun.cost.len()
