@@ -362,12 +362,15 @@ function inertBehind(on: boolean) {
   madeInert = on && ui ? [...document.body.children].filter(behind) : [];
   madeInert.forEach((el) => { el.inert = true; });
   if (!on || !ui || typeof MutationObserver !== 'function') return;
+  // (only while it is on top: with Settings over it, what Settings opens, a dialog or the introduction, is in front)
   inertWatch = new MutationObserver((records) => {
-    for (const r of records) for (const n of r.addedNodes) if (behind(n as Element)) { (n as HTMLElement).inert = true; madeInert.push(n as HTMLElement); }
+    if (LAYERS.top() !== 'station3d') return;
+    for (const r of records) for (const n of r.addedNodes) if (behind(n as Element) && !(n as Element).matches('dialog, [aria-modal="true"]')) { (n as HTMLElement).inert = true; madeInert.push(n as HTMLElement); }
   });
   inertWatch.observe(document.body, { childList: true });
 }
 function onKey(e: KeyboardEvent) {
+  if (LAYERS.top() !== 'station3d') return; // (Settings over it: its keys are Settings')
   if (e.key === 'Escape') { e.preventDefault(); close3d(); return; }
   if (!view || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = e.target as HTMLElement;

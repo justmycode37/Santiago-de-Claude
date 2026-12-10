@@ -458,11 +458,14 @@ export function nearestStops(ll: LngLat, n: number, reachM = NEAREST_M): string[
 const OTHERS = 3;
 /** The board of the stop nearest to `ll`, on the map there, with the other stops near it to switch to; false when there
  *  is none within `reachM`. */
+// Boards asked for by number or place, waiting for the platform data: a newer one wins, as does anything that opens or
+// closes a card meanwhile (popup.req). Their own counter: asking does not stop a card that is open and still loading.
+let boardAsks = 0;
 export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<boolean> {
-  const req = ++popup.req;
+  const ask = ++boardAsks, req = popup.req;
   startPlatforms();
   await platformsReady;
-  if (req !== popup.req) return true; // (a trip planned, another stop or the empty map tapped meanwhile: that wins)
+  if (ask !== boardAsks || req !== popup.req) return true; // (a trip planned, another stop or the empty map tapped meanwhile: that wins)
   const first = nearestStops(ll, 1, reachM)[0];
   if (!first) return false;
   const ids = [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS);
@@ -473,10 +476,10 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
  *  '#go=board&id=…', main.ts). False for a stop the map does not have; true too when something newer came first
  *  while the platform data loaded (no "not on the map" for it). */
 export async function openBoardById(id: string): Promise<boolean> {
-  const req = ++popup.req;
+  const ask = ++boardAsks, req = popup.req;
   startPlatforms();
   await platformsReady;
-  if (req !== popup.req) return true; // (as above)
+  if (ask !== boardAsks || req !== popup.req) return true; // (as above)
   const st = PLATFORMS.get(id);
   if (!st) return false;
   const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
@@ -548,7 +551,7 @@ const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.
 /** "Directions" on a stop's board: a trip there from where you are (or the start picked), planned to the stop as the
  *  engine's station (KANTE.stationIdOf), else to its middle. The board closes as the trip opens (trip-ends.ts). */
 function directionsButton(id: string, st: { name: string; mode: PlatformMode; edges: { ll: LngLat }[] }) {
-  const b = mk('button', 'pf-3d pf-go');
+  const b = mk('button', 'pf-go');
   b.type = 'button';
   b.innerHTML = GO_SVG;
   b.append('Directions');

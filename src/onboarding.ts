@@ -637,6 +637,8 @@ function render() {
 }
 
 function setInert() {
+  // (this overlay is the one to use now, also where another made it inert behind itself: the 3D view, station-view.ts)
+  if (el) el.inert = false;
   for (const n of document.body.children as HTMLCollectionOf<HTMLElement>) {
     // (what a screen reader is told, #srSay and the toast, is still said: inert would silence them)
     if (n === el || n.inert || n.id === 'srSay' || n.id === 'toast' || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) continue;

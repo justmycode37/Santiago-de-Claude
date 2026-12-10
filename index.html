@@ -931,7 +931,8 @@
     .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: calc(46px * var(--tz, 1)) minmax(0, 1fr) calc(46px * var(--tz, 1)); align-items: center; column-gap: calc(12px * var(--tz, 1)); height: max(20px, 1lh); }
     /* (the platform's column as wide as the time's above it, wider for a label that needs it: "Pl. 43/44" ran into
        "Leave in 6 min") */
-    .kj .jrow-l3 { grid-template-columns: minmax(calc(46px * var(--tz, 1)), max-content) minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
+    .kj .jrow-l3 { grid-template-columns: fit-content(45%) minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
+    .kj .jrow-l3 .jrow-plat { min-width: calc(46px * var(--tz, 1)); overflow: clip; overflow-clip-margin: 6px; } /* (at most 45 %: "Leave in" keeps the rest) */
     .kj .jrow-time { font-variant-numeric: tabular-nums; }
     .kj .jrow-time.end { text-align: right; }
     .kj .jrow-plat { color: var(--ink); white-space: nowrap; }
@@ -1186,13 +1187,13 @@
     .ar-dbg { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
     /* the AR button of the journey (one for the whole trip), beside Start */
     .kj .round-btn.ar-trip { width: auto; min-width: 32px; padding: 0 10px; border-radius: 16px; font-size: 13px; letter-spacing: .02em; }
-    .pf-3d { display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--bar-text); color: var(--bar-bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-    .pf-3d:active { opacity: .7; }
+    .pf-3d, .pf-go { display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--bar-text); color: var(--bar-bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .pf-3d:active, .pf-go:active { opacity: .7; }
     /* Settings opened over the 3D view (from code: an add-on's link): the view waits hidden under it (settings.ts) */
     html:has(#settingsPage.open) .stv { visibility: hidden; }
     /* a stop's board: Directions, then the add-ons' views (the 3D view), on one line while they fit */
     .pf-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .pf-acts .pf-3d { margin-top: 0; }
+    .pf-acts .pf-3d, .pf-acts .pf-go { margin-top: 0; }
     .pf-go svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
     .kj .expander { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 2px; font-size: 14px; font-weight: 700; }
     /* a change drawn as a ladder (src/app/leeway.ts): the two lines side by side over the stops they share, a capsule
