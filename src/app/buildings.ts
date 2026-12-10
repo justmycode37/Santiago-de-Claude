@@ -30,8 +30,8 @@ import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { inRing, type XY } from '../geom2d.ts';
 import { distM, metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
-import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorLngLat, mercatorMetres,
-  pickCells, tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
+import { BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, footGround, mercatorLngLat,
+  mercatorMetres, pickCells, tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
 import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './ghost-worker.ts';
 
 declare const __GHOST_WORKER__: string | undefined;
@@ -97,6 +97,8 @@ interface Tile {
   bases: Float32Array[];
   /** What the bases were worked out for: the terrain and the glass stations ('': not yet). */
   basesFor: string;
+  /** They were worked out while some of the land under it had not come (placeBases()). */
+  partial?: boolean;
   /** Each part's buildings standing under a glass station (1), for the stations' version they were found for. */
   glass?: Uint8Array[];
   glassFor?: number;
@@ -128,17 +130,24 @@ const HIDDEN = -1e6;
 let datasets: Dataset[] | null = null;
 let datasetsP: Promise<void> | null = null;
 let datasetsRetry = 0;
+/** How long (ms) a tileset may take to come: one stalled (a train in a tunnel) held the buildings back all visit. */
+const TILESET_TIMEOUT = 20000;
+/** A tileset's JSON, given up after TILESET_TIMEOUT. */
+async function tileset(url: string) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(new Error(`${url}: no answer in ${TILESET_TIMEOUT / 1000} s`)), TILESET_TIMEOUT);
+  try {
+    const r = await fetch(url, { signal: stop.signal });
+    if (!r.ok) throw new Error(`${url}: ${r.status}`);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
 /** The datasets (and the folder of the current release): the root tileset and each dataset's own, about 1.7 kB each. */
 function loadDatasets(): void {
   if (datasets || datasetsP || Date.now() < datasetsRetry) return;
   datasetsP = (async () => {
-    const root = await fetch(BUILDINGS_BASE + 'tileset.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+    const root = await tileset(BUILDINGS_BASE + 'tileset.json');
     // (all of them, or none for now: one missing would leave its part of the country without buildings all visit)
-    const found = await Promise.all(datasetTilesets(root).map(async ({ name, url }) => {
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(`${name}: ${r.status}`);
-      return datasetOf(name, url, await r.json());
-    }));
+    const found = await Promise.all(datasetTilesets(root).map(async ({ name, url }) => datasetOf(name, url, await tileset(url))));
     const known = found.filter((d): d is Dataset => !!d); // (one of a kind this code does not know is left out)
     await loadEmpty(known);
     datasets = known;
@@ -233,13 +242,15 @@ function startWorker(): Worker | null {
 }
 const draco = () => ({ js: new URL(__DRACO_JS__!, document.baseURI).href, wasm: new URL(__DRACO_WASM__!, document.baseURI).href });
 /** The worker stopped (the setting off, or the buildings given up): Draco's heap (16 MB) goes with it, and the cells it
- *  was fetching are let go. */
+ *  was fetching are let go. So are the timers that would fetch again (one firing later started a new worker). */
 function stopWorker() {
   if (worker) { worker.terminate(); worker = undefined; }
   waiting.clear();
   loading = 0;
   decoderOk = decoderAsked = false;
   for (const t of tiles.values()) if (t.state === 'loading') t.state = 'waiting';
+  for (const id of [retryTimer, decoderTimer, repickTimer, basesTimer, routeTimer]) clearTimeout(id);
+  retryTimer = decoderTimer = repickTimer = basesTimer = routeTimer = 0;
 }
 /** Stops the buildings for this visit. */
 function giveUp(why: string) {
@@ -273,24 +284,34 @@ function loadDecoder(w: Worker) {
 function decoderFailed(why: string) {
   if (++decoderFails >= DECODER_TRIES) { giveUp(`Draco's decoder: ${why}`); return; }
   decoderRetryAt = Date.now() + RETRY_MS * 2 ** (decoderFails - 1);
-  window.setTimeout(pump, decoderRetryAt - Date.now() + 100);
+  clearTimeout(decoderTimer);
+  decoderTimer = window.setTimeout(() => { decoderTimer = 0; pump(); }, decoderRetryAt - Date.now() + 100);
 }
+let decoderTimer = 0;
 
 let retryTimer = 0;
-/** Tries the failed cells again when they may be, even if the map has not moved since. */
+/** Tries the failed cells of the view again when the first of them may be, even if the map has not moved since (one
+ *  timer for the earliest: those that failed later, while it waited, used to wait for the map to move). Those whose
+ *  time has come are tried as a place among the PARALLEL frees (each answer pumps). */
 function retryLater() {
-  if (!retryTimer) retryTimer = window.setTimeout(() => { retryTimer = 0; pump(); }, RETRY_MS + 100);
+  const now = Date.now();
+  let at = Infinity;
+  for (const t of wanted) if (t.state === 'failed' && (t.retryAt ?? 0) > now) at = Math.min(at, t.retryAt!);
+  clearTimeout(retryTimer);
+  retryTimer = at < Infinity ? window.setTimeout(() => { retryTimer = 0; pump(); }, at - now + 100) : 0;
 }
 
 let loading = 0;
 /** Fetches the cells wanted that are not here yet, the nearest first, PARALLEL at a time. Those of a coarser dataset
  *  first: where it has the buildings, the finer one's cells under them are then known to be empty before they are
- *  asked for (ready()); where it has none, its few big cells answer 403 at once, and are remembered. */
+ *  asked for (ready()); where it has none, its few big cells answer 403 at once, and are remembered. Nothing while the
+ *  setting is off (the worker is not started again), or while the page is hidden (fetched again as it shows: a phone
+ *  in a pocket used up the decoder's tries offline). */
 function pump() {
-  if (broken || Date.now() < decoderRetryAt) return;
+  if (broken || !on() || document.hidden || !wanted.length || Date.now() < decoderRetryAt) return;
   const w = startWorker();
   if (!w) return;
-  if (!decoderOk) { if (wanted.length) loadDecoder(w); return; }
+  if (!decoderOk) { loadDecoder(w); return; }
   for (const t of [...wanted].sort((a, b) => a.cell.level - b.cell.level)) {
     if (loading >= PARALLEL) break;
     if (t.state === 'failed' && Date.now() >= (t.retryAt ?? 0)) t.state = 'waiting';
@@ -317,6 +338,7 @@ function pump() {
     });
     w.postMessage({ type: 'buildings', id, url: t.cell.url, origin: t.cell.center, draco: draco() } satisfies BuildingsAsk);
   }
+  retryLater();
 }
 function ready(t: Tile, data: BuildingTile) {
   t.state = 'ready';
@@ -376,13 +398,15 @@ function radius(): number {
   return lean() ? SAVE_RADIUS : Math.min(RADIUS_MAX, Math.max(RADIUS_MIN, RADIUS * 2 ** (16 - map.getZoom())));
 }
 
-/** Picks the cells for where the map is now, and fetches those it does not have. */
+/** Picks the cells for where the map is now, and fetches those it does not have (not while the page is hidden: picked
+ *  again as it shows). */
 function pick() {
   if (broken || !on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5) {
     if (wanted.length) { wanted = []; syncShown(); }
     if (!on()) { stopWorker(); freeAll(); }
     return;
   }
+  if (document.hidden) return;
   loadDatasets();
   if (!datasets) return;
   const t0 = performance.now();
@@ -408,10 +432,14 @@ function pick() {
     // (one behind the camera is not seen, however near: map.project() puts it on the screen mirrored. Its land may
     // fall away from its middle: taken half its size lower, as on a slope of 45°.)
     if (behindEye(x0, y0, x1, y1, ground - cell.size / 2, [cam.east, cam.north, cam.up], look)) return { eyeDist, onScreen: false };
-    // on the screen, or within its own size of it (a cell is big near the camera)
-    const p = map.project(cell.center), margin = cell.size * cam.focal / Math.max(1, eyeDist);
     // (lean: those round the middle of the map, where you look, not those nearest the camera at the screen's foot)
-    return { eyeDist, rank: save ? off(0, 0) : eyeDist, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
+    const rank = save ? off(0, 0) : eyeDist;
+    // the one under the middle of the map is on the screen, however big: its middle may be behind the camera (an sb2_0
+    // cell at zoom 18, tilted 60°, looking out from near its edge), and was found off the screen
+    if (x0 <= 0 && x1 >= 0 && y0 <= 0 && y1 >= 0) return { eyeDist, rank, onScreen: true };
+    // the others: on the screen, or within their own size of it (a cell is big near the camera)
+    const p = map.project(cell.center), margin = cell.size * cam.focal / Math.max(1, eyeDist);
+    return { eyeDist, rank, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
   }, { focalPx: cam.focal, minPx: MIN_CELL_PX, maxCells: save ? SAVE_CELLS : MAX_CELLS });
   // (drawn and fetched the nearest to the camera first, whatever picked them)
   picked.sort((a, b) => a.eyeDist - b.eyeDist);
@@ -453,9 +481,10 @@ function evict() {
 function freeAll() {
   for (const t of tiles.values()) free(t);
   tiles.clear();
+  frame = []; // (a frame drawn before the next prerender draws none of them)
 }
 function free(t: Tile) {
-  if (gl && t.gpu) {
+  if (gl && t.gpu && !gl.isContextLost()) { // (a lost context took them with it)
     for (const v of t.gpu.vaos) gl.deleteVertexArray(v);
     for (const b of t.gpu.buffers) gl.deleteBuffer(b);
   }
@@ -465,17 +494,21 @@ function free(t: Tile) {
 // ---- The ground under each building, and the glass stations ----
 /** Raised when the land drawn may have changed (its tiles came, a new terrain). */
 let terrainVersion = 0;
-/** Works out the heights the buildings' feet stand at: the ground as the map draws it under each building's lowest
- *  corner (where its foot meets the ground: on a slope its downhill side), sampled at most GROUND_STEP apart over the
- *  cell (16 samples for an sb3_0 cell, 171 for an sb2_0 one; 3 × 3 put Lausanne's buildings up to 47 m off) and taken
- *  between those; HIDDEN for a building under a glass station. False while the land there has not come. */
+/** Works out the heights the buildings' feet stand at: the lowest ground as the map draws it under each building's
+ *  lowest corners (where its foot meets the ground: on a slope its downhill side; footGround()), sampled at most
+ *  GROUND_STEP apart over the cell (16 samples for an sb3_0 cell, 171 for an sb2_0 one; 3 × 3 put Lausanne's buildings
+ *  up to 47 m off) and taken between those; HIDDEN for a building under a glass station. False without the terrain.
+ *  Where the land's tiles have not come, the map gives 0 m (no land in Switzerland lies there): the cell is `partial`,
+ *  and worked out again as soon as more of them come (syncBases()). */
 function placeBases(t: Tile, stations: ReturnType<typeof glassFootprints>): boolean {
   const c = t.cell;
   const hx = mercatorMetres(c.center, [c.east, c.center[1]])[0], hy = mercatorMetres(c.center, [c.center[0], c.north])[1];
   const nx = Math.ceil(2 * hx / GROUND_STEP) + 1, ny = Math.ceil(2 * hy / GROUND_STEP) + 1, g = new Float64Array(nx * ny);
+  let partial = false;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const e = map.queryTerrainElevation([c.west + (c.east - c.west) * i / (nx - 1), c.south + (c.north - c.south) * j / (ny - 1)]);
     if (e === null) return false;
+    if (e === 0) partial = true;
     g[j * nx + i] = e;
   }
   // the ground at x, y (m from the cell's middle): between the samples, or asked of the map where a building reaches
@@ -484,6 +517,7 @@ function placeBases(t: Tile, stations: ReturnType<typeof glassFootprints>): bool
     let u = (x / hx + 1) / 2 * (nx - 1), v = (y / hy + 1) / 2 * (ny - 1);
     if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) {
       const e = map.queryTerrainElevation(mercatorLngLat(c.center, x, y));
+      if (e === 0) partial = true;
       if (e !== null) return e;
       u = Math.min(nx - 1, Math.max(0, u)); v = Math.min(ny - 1, Math.max(0, v));
     }
@@ -510,12 +544,13 @@ function placeBases(t: Tile, stations: ReturnType<typeof glassFootprints>): bool
   t.lowest.forEach((lowest, k) => {
     const bases = t.bases[k], glass = t.glass![k];
     for (let b = 0; b < glass.length; b++) {
-      const base = ground(lowest[b * 2], lowest[b * 2 + 1]);
+      const base = footGround(lowest, b, ground);
       bases[b] = glass[b] ? HIDDEN : base;
       if (!glass[b]) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
     }
   });
   if (t.low > t.high) t.low = t.high = g[Math.floor(ny / 2) * nx + Math.floor(nx / 2)];
+  t.partial = partial;
   return true;
 }
 /** The glass stations drawn, for the version they are of: each one's frame, how far its footprints reach from its
@@ -542,17 +577,21 @@ function glassNear(stations: ReturnType<typeof glassFootprints>, c: Cell) {
   return glassStations.filter((s) => { const [x, y] = s.frame.toXY(c.center); return Math.hypot(x, y) < s.reach + c.size * 0.75 + 30; });
 }
 let basesTimer = 0;
-/** Works out the feet of the cells wanted that have none (they are not drawn till then) and, with `all`, of those the
- *  land or the glass stations have changed under: in a handler, not while a frame is drawn, and at most BASES_MS a
- *  call (an sb2_0 cell's 171 samples of the land take 1.3 ms on a slow phone, and the whole view used to take 22 ms in
- *  one frame). What is left: in the next frame (those without feet), or in a moment (the others). */
+/** A cell whose feet are to be worked out in the next frame: it has none yet, or they were worked out where the land
+ *  had not come, and more of it has come since (on a ride the follow camera glides on, and the map is never idle: they
+ *  stood at 0 m, under the land, till the ride stopped). */
+const urgent = (t: Tile) => !t.basesFor || (!!t.partial && !t.basesFor.startsWith(`${terrainVersion}/`));
+/** Works out the feet of the cells wanted that have none or are `urgent` (not drawn till then) and, with `all`, of
+ *  those the land or the glass stations have changed under: in a handler, not while a frame is drawn, and at most
+ *  BASES_MS a call (an sb2_0 cell's 171 samples of the land take 1.3 ms on a slow phone, and the whole view used to
+ *  take 22 ms in one frame). What is left: in the next frame (the urgent ones), or in a moment (the others). */
 function syncBases(all: boolean) {
   if (!map.terrain) return;
   const t0 = performance.now(), stations = glassFootprints(), key = `${terrainVersion}/${stations.version}`;
   let changed = false, left = false;
   for (const fresh of all ? [true, false] : [true]) {
     for (const t of wanted) {
-      if (t.state !== 'ready' || t.basesFor === key || !!t.basesFor === fresh) continue;
+      if (t.state !== 'ready' || t.basesFor === key || urgent(t) !== fresh) continue;
       if (performance.now() - t0 > BASES_MS) { left = true; break; }
       if (placeBases(t, stations)) { t.basesFor = key; changed = true; }
     }
@@ -736,16 +775,22 @@ let sinceUpload = false;
 
 function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;
-  for (const [type, src] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]] as const) {
-    const s = g.createShader(type)!;
-    g.shaderSource(s, src);
-    g.compileShader(s);
-    if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s) || 'shader');
-    g.attachShader(p, s);
+  let built = false;
+  try {
+    for (const [type, src] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]] as const) {
+      const s = g.createShader(type)!;
+      g.attachShader(p, s); // (first: one that does not build is deleted with the others)
+      g.shaderSource(s, src);
+      g.compileShader(s);
+      if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s) || 'shader');
+    }
+    g.linkProgram(p);
+    if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) || 'program');
+    built = true;
+  } finally {
+    for (const s of g.getAttachedShaders(p) ?? []) { g.detachShader(p, s); g.deleteShader(s); } // (the program keeps what it needs)
+    if (!built) g.deleteProgram(p);
   }
-  g.linkProgram(p);
-  for (const s of g.getAttachedShaders(p) ?? []) { g.detachShader(p, s); g.deleteShader(s); } // (the program keeps what it needs)
-  if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) || 'program');
   return { p, u: Object.fromEntries(uniforms.map((n) => [n, g.getUniformLocation(p, n)])) };
 }
 
@@ -829,14 +874,44 @@ function gpuGone() {
     if (t.state === 'ready' && !t.data) t.state = 'waiting';
   }
 }
-/** The layer's own GL objects: its programs, the mask, the route and the corners. */
-function releaseOwn(g: WebGL2RenderingContext) {
-  for (const p of [prog, seeProg, maskProg]) if (p) g.deleteProgram(p.p);
-  if (mask) { g.deleteFramebuffer(mask.fbo); g.deleteTexture(mask.tex); }
-  if (route) { g.deleteVertexArray(route.vao); g.deleteBuffer(route.buffer); }
-  if (corners) g.deleteBuffer(corners);
+/** The layer's own GL objects let go: its programs, the mask, the route and the corners. Deleted only from a context
+ *  that has not been lost (`g`): one lost took them with it, and the same context comes back restored, where they no
+ *  longer are (the mask kept for the same size, and the route for the same segments, were drawn into and read from
+ *  for every frame after). */
+function releaseOwn(g: WebGL2RenderingContext | null) {
+  if (g && !g.isContextLost()) {
+    for (const p of [prog, seeProg, maskProg]) if (p) g.deleteProgram(p.p);
+    if (mask) { g.deleteFramebuffer(mask.fbo); g.deleteTexture(mask.tex); }
+    if (route) { g.deleteVertexArray(route.vao); g.deleteBuffer(route.buffer); }
+    if (corners) g.deleteBuffer(corners);
+  }
   prog = seeProg = maskProg = null; mask = null; route = null; corners = null;
   frame = [];
+  masked = false;
+}
+/** Builds the layer's programs and the corners for the mask, if they are not there; false if they cannot be now (the
+ *  context lost: tried again in a frame, once it is back; or the shaders did not build: the buildings stop). */
+function setup(g: WebGL2RenderingContext): boolean {
+  if (prog) return true;
+  if (broken || g.isContextLost()) return false;
+  try {
+    prog = program(g, VS, FS, UNIFORMS);
+    seeProg = program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS);
+    maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
+  } catch (e) {
+    releaseOwn(g);
+    // (lost while they were built: getShaderParameter() then says no. Built again once it is back)
+    if (g.isContextLost()) return false;
+    // (a GPU whose driver does not build them: nothing is fetched for what could not be drawn. Not in a frame: the
+    // layer is taken out of the style)
+    broken = `the shader: ${String(e)}`;
+    setTimeout(() => giveUp(broken!));
+    return false;
+  }
+  corners = g.createBuffer();
+  g.bindBuffer(g.ARRAY_BUFFER, corners);
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
+  return true;
 }
 
 const layer: maplibregl.CustomLayerInterface = {
@@ -845,21 +920,9 @@ const layer: maplibregl.CustomLayerInterface = {
   renderingMode: '3d',
   onAdd(_map, g) {
     if (gl === g && !g.isContextLost()) releaseOwn(g); // (the same context again, a style rebuilt without onRemove: the cells stay)
-    else { gpuGone(); if (gl && !gl.isContextLost()) releaseOwn(gl); }
+    else { gpuGone(); releaseOwn(gl); }
     gl = g;
-    try {
-      prog = program(g, VS, FS, UNIFORMS);
-      seeProg = program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS);
-      maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
-    } catch (e) {
-      // (a GPU whose driver does not build them: nothing is fetched for what could not be drawn)
-      releaseOwn(g);
-      giveUp(`the shader: ${String(e)}`);
-      return;
-    }
-    corners = g.createBuffer();
-    g.bindBuffer(g.ARRAY_BUFFER, corners);
-    g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
+    setup(g);
     // the cells for the view picked again: after a lost context the layer comes back on a new style (MapLibre does
     // not keep custom layers), and those picked meanwhile were picked for a map that drew nothing
     setTimeout(pick);
@@ -867,14 +930,14 @@ const layer: maplibregl.CustomLayerInterface = {
   // (also as the context is lost: Android takes it from a page in the background)
   onRemove() {
     gpuGone();
-    if (gl && !gl.isContextLost()) releaseOwn(gl);
+    releaseOwn(gl);
     gl = null;
   },
   // the cells of the frame, and the route into the mask, before the frame: switching to another framebuffer in the
   // middle of a frame costs a phone's GPU a copy of the whole screen
   prerender(g, args) {
     const t0 = performance.now();
-    try { prepare(g, args); } finally { stats.maskMs += performance.now() - t0; }
+    try { if (setup(g)) prepare(g, args); else frame = []; } finally { stats.maskMs += performance.now() - t0; }
   },
   render(g, args) {
     const t0 = performance.now();
@@ -893,14 +956,17 @@ function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodI
   stats.crossed = 0;
   if (!prog || !wanted.length || !map.terrain) return;
   const now = performance.now();
-  let budget = UPLOAD_BYTES;
+  let budget = UPLOAD_BYTES, refetch = false;
   for (const t of wanted) {
-    if (t.state !== 'ready' || t.gpu || budget <= 0) continue;
-    if (!t.data) { t.state = 'waiting'; continue; } // (its buffers went with a context: fetched again)
+    if (t.state !== 'ready' || t.gpu) continue;
+    if (!t.data) { t.state = 'waiting'; refetch = true; continue; } // (its buffers went with a context: fetched again)
+    // (those left for the next frame ask for it: one uploaded off the screen does not rise, and did not)
+    if (budget <= 0) { map.triggerRepaint(); break; }
     budget -= t.bytes;
     upload(g, t);
     t.born = now;
   }
+  if (refetch) setTimeout(pump); // (not in the frame)
   const lift = risen();
   if (lift < 0.01) return;
   const c = map.getCenter(), middle: LngLat = [c.lng, c.lat], r = radius(), main = args.defaultProjectionData.mainMatrix;
@@ -1073,11 +1139,19 @@ export const stats = {
   ready: () => wanted.filter((t) => t.gpu).length,
   /** The cells round the middle of the map left out of the view as empty. */
   empty: () => emptyInView,
-  /** The drawn cells' buildings: each one's lowest corner and middle (lng, lat), and the height its foot is put at, to
-   *  compare with the land there. */
+  /** The drawn cells' buildings: each one's lowest corner where the land is lowest (its downhill one) and middle (lng,
+   *  lat), and the height its foot is put at, to compare with the land there. */
   feet: () => wanted.filter((t) => t.gpu && t.basesFor).map((t) => ({
     box: [t.cell.west, t.cell.south, t.cell.east, t.cell.north], dataset: t.cell.dataset,
-    lowest: t.lowest.flatMap((l) => Array.from({ length: l.length / 2 }, (_, b) => mercatorLngLat(t.cell.center, l[b * 2], l[b * 2 + 1]))),
+    lowest: t.lowest.flatMap((l) => Array.from({ length: l.length / (FOOT_POINTS * 2) }, (_, b) => {
+      let best: LngLat | null = null, low = Infinity;
+      footGround(l, b, (x, y) => {
+        const p = mercatorLngLat(t.cell.center, x, y), e = map.queryTerrainElevation(p) ?? 0;
+        if (e < low) { low = e; best = p; }
+        return e;
+      });
+      return best!;
+    })),
     middles: t.centers.flatMap((l) => Array.from({ length: l.length / 2 }, (_, b) => mercatorLngLat(t.cell.center, l[b * 2], l[b * 2 + 1]))),
     bases: t.bases.flatMap((l, k) => Array.from(l.subarray(0, t.centers[k].length / 2))),
   })),
@@ -1140,7 +1214,8 @@ export function start() {
   map.on('sourcedata', (e) => { if (e.sourceId === 'terrain-dem' && e.tile) { terrainVersion++; schedule(); } });
   map.on('terrain', () => { terrainVersion++; schedule(); });
   map.on('idle', () => syncBases(true));
-  map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && !t.basesFor)) syncBases(false); });
+  map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && urgent(t))) syncBases(false); });
   SETTINGS.onChange((patch) => { if ('buildings3d' in patch) { pick(); map.triggerRepaint(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pick(); });
   pick();
 }

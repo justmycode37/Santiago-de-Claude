@@ -297,7 +297,7 @@ export function toEcef(lng: number, lat: number, h = 0): [number, number, number
  *  metres there: what meterInMercatorCoordinateUnits scales), and z up (m) from the ellipsoid. The map's Mercator is
  *  of a sphere: its metres east and north at 47° are 0.18 % shorter and 0.14 % longer than the ellipsoid's (11 cm and
  *  8 cm across half a cell), so true metres are scaled to them. Over a cell (a few hundred metres) the plane departs
- *  from the Earth's curve by millimetres. */
+ *  from the Earth's curve by millimetres (tileMesh() takes that out of z). */
 export function enuFrame(origin: LngLat): (x: number, y: number, z: number, out: Float64Array, at: number) => void {
   const l = origin[0] * RAD, p = origin[1] * RAD;
   const [ox, oy, oz] = toEcef(origin[0], origin[1], 0);
@@ -334,6 +334,10 @@ export const PART_BUILDINGS = 960;
 export const FOOT = 1024;
 /** Corners of a wall this close above the building's foot (m) are its foot. */
 const FOOT_ABOVE = 0.3;
+/** Points a building's foot is put on the ground by (BuildingPart.lowest): its lowest corners furthest out in eight
+ *  ways (east, north-east, …), so that one of them is its downhill corner whichever way the land falls. */
+export const FOOT_POINTS = 8;
+const WAYS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
 /** A piece of a cell the layer draws in one call: at most PART_BUILDINGS buildings, fewer than 65 536 corners. */
 export interface BuildingPart {
@@ -344,9 +348,12 @@ export interface BuildingPart {
   indices: Uint16Array;
   /** Each building's middle (m from the cell's middle, x then y), for the glass stations (and cellsUnder()). */
   centers: Float32Array;
-  /** Each building's lowest corner (m from the cell's middle, x then y): its foot is put on the ground there. On a
-   *  slope that is its downhill side; its other walls stand as much higher as the data has them (on a steep street
-   *  in Lausanne, one building in five has walls whose foot is 9–30 m over its lowest corner). */
+  /** Each building's lowest corners, FOOT_POINTS of them (m from the cell's middle, x then y; the same point again
+   *  where there are fewer): its foot is put on the ground where that is lowest under them (footGround()). Where its
+   *  walls follow the slope, they lie at its downhill side; its other walls stand as much higher as the data has them
+   *  (on a steep street in Lausanne, one building in five has walls whose foot is 9–30 m over its lowest corner).
+   *  Where its floor is flat (most of sb2_0, and many houses of sb3_0), they lie round all of it, and its downhill
+   *  corner is among them: one corner of it alone was as likely its uphill one (7.3 m in the air downhill). */
   lowest: Float32Array;
   /** Each building's height (m from its foot to its top). */
   heights: Float32Array;
@@ -354,9 +361,9 @@ export interface BuildingPart {
 /** What the map draws of a cell. */
 export interface BuildingTile { parts: BuildingPart[]; buildings: number; triangles: number; top: number }
 
-/** A building of a cell: its corners, its lowest (and which corner that is) and highest, and the sum of its corners'
- *  x and y (their mean is about its middle). */
-interface Building { ids: number[]; minH: number; low: number; maxH: number; x: number; y: number }
+/** A building of a cell: its corners, its lowest and highest, and the sum of its corners' x and y (their mean is about
+ *  its middle). */
+interface Building { ids: number[]; minH: number; maxH: number; x: number; y: number }
 
 /** The buildings of a cell, from its b3dm and its meshes decoded (`decoded`, in the order of dracoPrimitives()),
  *  in the cell's own frame round `origin` (Cell.center). */
@@ -375,7 +382,12 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
       const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
       // the node's transform (glTF, y up), then the tile's frame (z up: x, −z, y), round its centre
       const gx = m[0] * x + m[4] * y + m[8] * z + m[12], gy = m[1] * x + m[5] * y + m[9] * z + m[13], gz = m[2] * x + m[6] * y + m[10] * z + m[14];
-      enu(gx + rx, -gz + ry, gy + rz, xyz, (base + i) * 3);
+      const at = (base + i) * 3;
+      enu(gx + rx, -gz + ry, gy + rz, xyz, at);
+      // (up from the Earth's curve, not from the plane at the cell's middle, which falls away from it by x² + y² over
+      // twice its radius: under a millimetre over a cell, but it made the corner of a flat floor furthest from the
+      // middle its lowest)
+      xyz[at + 2] += (xyz[at] * xyz[at] + xyz[at + 1] * xyz[at + 1]) / (2 * A);
       batchOf[base + i] = batchIds ? Math.round(batchIds[i]) : 0;
     }
     for (let i = 0; i < indices.length; i++) tris.push(indices[i] + base);
@@ -385,10 +397,10 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   const buildings = new Map<number, Building>();
   for (let i = 0; i < count; i++) {
     let b = buildings.get(batchOf[i]);
-    if (!b) buildings.set(batchOf[i], b = { ids: [], minH: Infinity, low: i, maxH: -Infinity, x: 0, y: 0 });
+    if (!b) buildings.set(batchOf[i], b = { ids: [], minH: Infinity, maxH: -Infinity, x: 0, y: 0 });
     b.ids.push(i);
     b.x += xyz[i * 3]; b.y += xyz[i * 3 + 1];
-    if (xyz[i * 3 + 2] < b.minH) { b.minH = xyz[i * 3 + 2]; b.low = i; }
+    b.minH = Math.min(b.minH, xyz[i * 3 + 2]);
     b.maxH = Math.max(b.maxH, xyz[i * 3 + 2]);
   }
   const footOf = feet(tile.batch, buildings);
@@ -425,7 +437,7 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
       h = Math.max(h, xyz[i * 3 + 2] - foot);
     }
     centers.push((x0 + x1) / 2, (y0 + y1) / 2);
-    lowest.push(xyz[b.low * 3], xyz[b.low * 3 + 1]);
+    lowest.push(...footPoints(xyz, b));
     heights.push(h);
     top = Math.max(top, h);
     // the corners welded (the data gives each face its own, for its normals: the layer finds a face's own way)
@@ -458,6 +470,36 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   }
   flush();
   return { parts, buildings: order.length, triangles, top };
+}
+
+/** A building's lowest corners (those within FOOT_ABOVE of its lowest) furthest out each of the WAYS: FOOT_POINTS
+ *  points, x then y (the first again in place of one already there). */
+function footPoints(xyz: Float64Array, b: Building): number[] {
+  const best = WAYS.map(() => -1), far = WAYS.map(() => -Infinity);
+  for (const i of b.ids) {
+    if (xyz[i * 3 + 2] > b.minH + FOOT_ABOVE) continue;
+    const x = xyz[i * 3], y = xyz[i * 3 + 1];
+    WAYS.forEach(([dx, dy], k) => { const d = x * dx + y * dy; if (d > far[k]) { far[k] = d; best[k] = i; } });
+  }
+  const out: number[] = [];
+  for (const i of best) {
+    const x = xyz[i * 3], y = xyz[i * 3 + 1];
+    if (out.some((_, k) => k % 2 === 0 && out[k] === x && out[k + 1] === y)) out.push(out[0], out[1]);
+    else out.push(x, y);
+  }
+  return out;
+}
+
+/** The height a building's foot stands at: the lowest of the ground (`ground(x, y)`, x and y m from the cell's middle)
+ *  under its lowest corners (BuildingPart.lowest, building `b` of the part). */
+export function footGround(lowest: ArrayLike<number>, b: number, ground: (x: number, y: number) => number): number {
+  const at = b * FOOT_POINTS * 2, x0 = lowest[at], y0 = lowest[at + 1];
+  let low = ground(x0, y0);
+  for (let k = 2; k < FOOT_POINTS * 2; k += 2) {
+    const x = lowest[at + k], y = lowest[at + k + 1];
+    if (x !== x0 || y !== y0) low = Math.min(low, ground(x, y));
+  }
+  return low;
 }
 
 /** Where each building's foot is (its z in the cell's frame): its lowest corner, where its walls meet the ground. A

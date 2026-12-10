@@ -67,10 +67,14 @@ interface Draco {
   _malloc(bytes: number): number; _free(ptr: number): void; destroy(o: unknown): void;
 }
 let dracoP: Promise<Draco> | null = null;
+/** How long (ms) Draco's WebAssembly may take to come: one stalled held every cell back for the visit. */
+const DRACO_TIMEOUT = 30000;
 /** Draco's decoder: its script (which defines DracoDecoderModule) and its WebAssembly, loaded once. */
 function draco(urls: { js: string; wasm: string }): Promise<Draco> {
   dracoP ||= (async () => {
-    const wasm = await fetch(urls.wasm).then((r) => { if (!r.ok) throw new Error(`Draco: ${r.status}`); return r.arrayBuffer(); });
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(new Error(`Draco: no answer in ${DRACO_TIMEOUT / 1000} s`)), DRACO_TIMEOUT);
+    const wasm = await fetch(urls.wasm, { signal: stop.signal }).then((r) => { if (!r.ok) throw new Error(`Draco: ${r.status}`); return r.arrayBuffer(); })
+      .finally(() => clearTimeout(timer));
     const scope = self as unknown as { importScripts(url: string): void; DracoDecoderModule?: (o: { wasmBinary: ArrayBuffer }) => Promise<Draco> };
     scope.importScripts(urls.js);
     return scope.DracoDecoderModule!({ wasmBinary: wasm });
