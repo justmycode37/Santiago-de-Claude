@@ -6,7 +6,7 @@
 // light in front of everything (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=12';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=13';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -22,13 +22,13 @@ const outExpo = (k) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k));
 
 // ---- Timeline (seconds) --------------------------------------------------------------------------------
 const T = {
-  bulbIn: 0.3,
-  bulbOn: 0.8,
-  streamStart: 1.3,
-  threadEnd: 8.2, // the thread has crossed every word and run up past the top-right corner, off screen
-  rocketGo: 5.8, // the rocket climbs in from below...
-  land: 9.8, // ...flies into the thread, along it, and settles in the top-right corner
-  done: 10.6,
+  bulbIn: 0.25,
+  bulbOn: 0.65,
+  streamStart: 1.05,
+  rocketGo: 1.7, // the rocket climbs in from below and onto the thread's path, still dark...
+  threadEnd: 7.0, // ...the light catches it mid-flight and winds up around it, then runs on off screen
+  land: 7.6, // the rocket settles in the top-right corner
+  done: 8.8,
 };
 
 // ---- DOM ----------------------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ function bakeFlame(seed) {
 const FLAMES = [bakeFlame(7), bakeFlame(91), bakeFlame(353)];
 
 // The bulb is the real Edison photo: a dim copy for the cold glass, the lit copy faded in by power.
-bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=12" alt=""><img class="on" src="./assets/bulb.jpg?v=12" alt="">';
+bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=13" alt=""><img class="on" src="./assets/bulb.jpg?v=13" alt="">';
 
 // ---- Rocket (WebGL) -----------------------------------------------------------------------------------
 // If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
@@ -365,7 +365,6 @@ function rocketState(t) {
     thrust: Math.max(thrust, t >= T.land ? 0.32 : 0),
     railS: sMerge + onRail,
     m: smooth(-rocketPx * 0.9, rocketPx * 0.1, onRail),
-    lit: smooth(0, rocketPx * 1.3, onRail),
   };
 }
 
@@ -446,6 +445,7 @@ function waypoints(r, t) {
   // runs alongside the exhaust, not through it, easing back onto the rail further down. All of it grows in
   // as the rocket flies into the thread.
   const rail = L.rail, total = rail.s[rail.n - 1], step = 0.16 * L.U, q = {};
+  let coilFrom = -1, coilTo = -1;
   for (let sR = 0; sR <= total; sR += step) {
     polyAt(rail, sR, q);
     const ly = (sR - r.railS) / L.U;
@@ -453,13 +453,15 @@ function waypoints(r, t) {
     const onAxis = r.m * smooth(-2.6, -1.2, ly) * (1 - smooth(1.6, 3.0, ly));
     const ax = rocketPt(r, 0, ly);
     const coil = r.m * smooth(-1.75, -1.2, ly);
+    if (ly > -1.6 && coilFrom < 0) coilFrom = wp.length;
+    if (ly < 1.6) coilTo = wp.length;
     add({ x: lerp(q.x, ax.x, onAxis), y: lerp(q.y, ax.y, onAxis) }, {
       // Wound so the side it runs along behind the rocket is the side away from the exhaust trail.
       A: -helixAt(ly, 1) * near * L.U, phi: helixAt(ly, 2) * TAU, base: 1, wrap: coil,
       pin: smooth(0, L.rocketPx * 0.6, sR), sig: 0.42 * coil,
     });
   }
-  return { wp, anchors };
+  return { wp, anchors, coilFrom, coilTo };
 }
 
 const CAP = 12000;
@@ -715,7 +717,7 @@ function render(t, dt) {
 
   // Thread
   const r = rocketState(t);
-  const { wp, anchors } = waypoints(r, t);
+  const { wp, anchors, coilFrom, coilTo } = waypoints(r, t);
   const marks = sampleThread(wp, t);
   // One slow-in, slow-out sweep from the bulb to off screen past the corner, on the un-coiled length.
   const s0End = S0[N - 1];
@@ -727,6 +729,9 @@ function render(t, dt) {
     sHead = lerp(S[i - 1], S[i], clamp((target - S0[i - 1]) / (S0[i] - S0[i - 1] || 1), 0, 1));
   }
   if (sHead > 0) pointAt(sHead, head);
+  // How much of the coil around the rocket the light has wound so far (0..1).
+  const c0 = S[marks[Math.max(coilFrom, 0)]], c1 = S[marks[Math.max(coilTo, 0)]];
+  const wound = coilFrom >= 0 && c1 > c0 ? clamp((sHead - c0) / (c1 - c0), 0, 1) : 0;
 
   // Words: dark until the thread's light reaches them, lit from where the light is, then fully lit.
   const amb = 0.028 * p;
@@ -768,10 +773,10 @@ function render(t, dt) {
   drawThread(sHead, 1);
   for (const c of [bctx, fctx]) c.globalCompositeOperation = 'lighter';
 
-  // Rocket: black on black until it flies into the thread's light. The coil lights its near side, and as
-  // it settles onto the thread the studio reflections fade up.
+  // Rocket: black on black until the thread's light catches it and winds around it; the coil lights its
+  // near side, and once wound the studio reflections fade up.
   const rocketOn = t > T.rocketGo - 0.3;
-  const lit = r.lit;
+  const lit = smooth(0.25, 1, wound);
   if (rocketOn && renderer) {
     pivot.position.copy(toWorld(r.x, r.y, 0, tmpW));
     pivot.rotation.z = -r.rot;
@@ -779,7 +784,7 @@ function render(t, dt) {
     const near = sHead > 0 ? 1 - smooth(L.rocketPx * 0.7, L.rocketPx * 1.6, Math.hypot(head.x - r.x, head.y - r.y)) : 0;
     threadLight.position.copy(toWorld(head.x, head.y, head.d * 0.75, tmpW));
     threadLight.intensity = 5 * near * (1 - lit * 0.6);
-    const coil = r.m;
+    const coil = wound;
     const c = rocketPt(r, 0, 0.2);
     coilLight.position.copy(toWorld(c.x - L.rocketPx * 0.2, c.y, 1.4, tmpW));
     coilLight.intensity = 2.2 * coil * (1 - lit * 0.7);
