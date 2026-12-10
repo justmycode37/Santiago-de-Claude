@@ -159,6 +159,8 @@ const K = KANTE;
 // The app's transport types (settings.ts) → the engine's modes
 const ENGINE_MODES: Record<TransportMode, Mode[]> = { train: [Mode.RAIL, Mode.RACK], tram: [Mode.TRAM, Mode.METRO], bus: [Mode.BUS, Mode.ON_DEMAND, Mode.OTHER],
   ship: [Mode.BOAT], cableway: [Mode.CABLEWAY, Mode.FUNICULAR, Mode.LIFT] };
+/** Walking slower than this, or step-free, the engine is asked for CAREFUL_MARGIN_S in hand at every change. */
+const NORMAL_KMH = 4.7, CAREFUL_MARGIN_S = 60;
 /** The traveller's settings as routing options. */
 function options(): RoutingOptions {
   const p = SETTINGS.prefs();
@@ -169,7 +171,9 @@ function options(): RoutingOptions {
     wheelchair: !!p.wheelchair,
     hills: p.avoidHills ? Hills.AVOID : p.ignoreHills ? Hills.IGNORE : Hills.NORMAL,
     flatterChanges: p.flatterChanges,
-    transferMarginS: p.extraChangeMin * 60,
+    // a minute in hand at every change for whom a walk takes longer than planned (slower, step-free: a lift to wait
+    // for): without it the engine offers changes that only just fit, "0 s to spare" (known bugs)
+    transferMarginS: Math.max(p.extraChangeMin * 60, p.stepFree || p.wheelchair || p.walkKmh < NORMAL_KMH ? CAREFUL_MARGIN_S : 0),
     maxWalkMin: p.maxWalkMin,
   };
   const modes = SETTINGS.transportations();
@@ -460,12 +464,14 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;
   // "Less outside": the journeys that walk less to and from the stops and leave more time at changes are asked for too
-  // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts)
-  const less = !want && SETTINGS.prefs().lessOutside;
+  // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts). A shared journey
+  // (a link, a reload) is looked for as it was planned, without the second request, but its minutes outside are
+  // still counted, so the shelter data is loaded for it too.
+  const lessOn = !!SETTINGS.prefs().lessOutside, less = !want && lessOn;
   const closer: PlanBody | null = less ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
     transferMarginS: body.options.transferMarginS + 120 } } : null;
   const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
-    less ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
+    lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
   if (!answer) return null;
   let res = answer;
   if (extra && extra.journeys.length) {

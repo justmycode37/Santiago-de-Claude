@@ -86,6 +86,8 @@ interface JourneyFootStep extends JourneyStepBase {
   /** …and what the last request was for (an answer may still be on its way). */
   _askFor?: LngLat[][];
   _askSig?: string;
+  /** A row of the list timed by a station model's way (routing.ts rowSteps()): its times go to the sheet when it is opened. */
+  _rowTimed?: boolean;
   toLL?: LngLat;
   /** Rerouted from where GPS put you (walk-reroute.ts): the part already walked, as it was drawn (the planned way up
    *  to where you left it, then a straight bit to where the new way begins), kept out of `lines` so that nothing
@@ -407,15 +409,20 @@ export function applyLiveTimes(steps: JourneyStep[]) {
 
 // When the journey leaves as it now stands: when its first walk starts (a walk routed again moves it), else the
 // timetable's departure
-export function journeyStart() {
-  const first = journey.steps[0];
-  return first && first.type === 'walk' && first.t0 != null ? first.t0 : journey.conn!.t0;
-}
+export const journeyStart = () => startOf(journey.steps, journey.conn!);
 // When the journey arrives as it now stands: the arrival step's time (the live times', and the last walk's as routed
 // again), else the timetable's
-export function journeyEnd() {
-  const a = journey.steps[journey.steps.length - 1];
-  return a && a.time != null ? a.time : journey.conn!.t1;
+export const journeyEnd = () => endOf(journey.steps, journey.conn!);
+/** When a journey leaves, as these steps of it stand (the one on show: journey.steps; a row of the list: its own
+ *  steps, routing.ts rowSteps(), so that the row and the sheet say the same). */
+export function startOf(steps: readonly JourneyStep[], conn: Journey) {
+  const first = steps[0];
+  return first && first.type === 'walk' && first.t0 != null ? first.t0 : conn.t0;
+}
+/** When a journey arrives, as these steps of it stand. */
+export function endOf(steps: readonly JourneyStep[], conn: Journey) {
+  const a = steps[steps.length - 1];
+  return a && a.type === 'arrive' && a.time != null ? a.time : conn.t1;
 }
 // Spare time on a change: from getting off to the next departure, less the walk
 /** Seconds there are to walk a change in, after the extra change time asked for in Settings (null: no times). */

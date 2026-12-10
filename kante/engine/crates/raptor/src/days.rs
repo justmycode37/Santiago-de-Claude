@@ -48,19 +48,22 @@ impl DayData {
         }
         col_off.push(total);
         let mut deps = vec![0; total as usize];
-        for (p, pat) in tt.patterns.iter().enumerate() {
+        for p in 0..tt.patterns.len() {
             let trips = idx.pattern_trips(p as PatternIdx);
-            let (m, n) = (trips.len(), pat.n_stops as usize);
+            let m = trips.len();
             let block = &mut deps[col_off[p] as usize..col_off[p + 1] as usize];
             for (j, &t) in trips.iter().enumerate() {
-                let row = pat.times_off as usize + (t - pat.trips_off) as usize * 2 * n;
-                for (i, d) in tt.times[row..row + 2 * n].as_chunks::<2>().0.iter().enumerate() {
-                    block[i * m + j] = d[1];
+                let tm = tt.trip_times(t);
+                for (i, d) in tm.rel.as_chunks::<2>().0.iter().enumerate() {
+                    block[i * m + j] = d[1] + tm.start;
                 }
             }
         }
         // Stop departure lists, built stop by stop in parallel.
-        let sd_ok = tt.stop_pattern_off.windows(2).all(|w| w[1] - w[0] <= 1 << ENT_BITS) && tt.times.iter().step_by(4097).all(|&t| (0..MAX_PACKED_TIME).contains(&t));
+        let sd_ok = tt.stop_pattern_off.windows(2).all(|w| w[1] - w[0] <= 1 << ENT_BITS) && (0..tt.trips.len() as u32).all(|t| {
+                let tm = tt.trip_times(t);
+                tm.iter().all(|t| (0..MAX_PACKED_TIME).contains(&t))
+            });
         let lists: Vec<Vec<u32>> = if !sd_ok {
             Vec::new()
         } else {

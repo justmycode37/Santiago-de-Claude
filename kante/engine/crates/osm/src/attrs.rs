@@ -463,7 +463,7 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
         .collect();
     st.kerb_sided_edges = kerb.iter().filter(|&&k| (k & KB_LEFT != 0) != (k & KB_RIGHT != 0)).count();
     st.kerb_tagged_edges = kerb.iter().filter(|&&k| k & KB_TAGGED != 0).count();
-    let mut attrs = WalkAttrs { graph: graph_fingerprint(g), edge: Vec::with_capacity(per.len()), node: vec![0; g.nodes.len()], hours, edge_hours: Vec::new(), kerb };
+    let mut attrs = WalkAttrs { graph: graph_fingerprint(g), edge: Vec::with_capacity(per.len()).into(), node: vec![0; g.nodes.len()].into(), hours, edge_hours: Vec::new(), kerb: kerb.into() };
     for (i, &(bits, h, by_area)) in per.iter().enumerate() {
         attrs.edge.push(bits);
         if h != u32::MAX {
