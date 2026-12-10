@@ -610,6 +610,13 @@ A working note for picking up again after a limit or a restart. Remove it before
 - On the emulator at 135 % text: results, the departure board and the 3D view read whole. The 3D view's "far from the
   station" ring was invisible on the light card: now grey. The 3D sheet's grip is 44 px to tap.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-1135-3c9aa2f9.apk` (the audit fixes; not yet Find your way).
+- **Claude's review of Find your way** (8 findings, all fixed): Back and Escape with a way picked go back to the
+  choice; one tile per tram or bus stop, to its nearest pole; the floors follow the way; places closed only later are
+  shown; the choice only where the board opens the view; focus kept; where you are as the default.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-1203-30b81793.apk` (Find your way with the review fixes). On the
+  Android 16 emulator: Stadelhofen's board, 3D view, platform 2, Other way, Back to the board. The emulator must run
+  on the PC's GPU (`emulator -avd Pixel_Android16 -gpu host`): its software renderer (lavapipe) ends the whole emulator
+  as soon as the 3D view draws a way (no empty draws; not the instanced arrows; the route code is as on `main`).
 
 ## Under way
 
@@ -618,7 +625,7 @@ A working note for picking up again after a limit or a restart. Remove it before
   the session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`: the other
   side's inserted lines), then the counts recomputed from the files.
 - A third visual UX audit (Gemini, report only): place cards, saved places, search, the map menu, boards, following,
-  sharing. A Claude review of Find your way.
+  sharing.
 - Batch 19, on `zurich-stations-3d-19` (from 1daf6259, with batches 14–17): Räterschen, Schloss Laufen am Rheinfall,
   Rämismühle-Zell, Wila, Stammheim, Ossingen.
 
