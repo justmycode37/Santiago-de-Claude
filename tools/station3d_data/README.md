@@ -739,3 +739,12 @@ ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side 
 116950942: the kerbs lie 0.27 and 0.02 m from them, median, at most 0.7 m).
 `av_objects.geojson` by `tools/station3d_av.py dachsen`: the underground structures, the Hindergartenstrasse underpass
 and the canopies.
+
+## Burghalden (`burghalden/`)
+
+Made by `tools/station3d_sbb_layers.py burghalden` (2026-12-10): no sector signs, clocks or ticket machines (SOB
+station), and `platform_edges.geojson` (SBB BehiG kerbs for tracks 1 and 2).
+`platform_outlines.geojson` by `tools/station3d_av.py --platforms burghalden`: surveyed AV Kanton Zürich `Bahnsteig`
+polygons for platforms 1 (525 m²) and 2 (379 m²), because OSM maps both platforms only as lines (kerbs lie 0.23 and
+0.02 m from them, median, at most 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py burghalden`: the underground structures, the underpass and the canopies.

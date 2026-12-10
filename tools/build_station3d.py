@@ -7656,6 +7656,116 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'burghalden': {
+        'name': 'Burghalden',
+        'origin': (8.692600, 47.208670),
+        'bbox': (47.20517, 8.6876, 47.21217, 8.6976),
+        'extent': (-72, -76, 88, 78),
+        # SOB Wädenswil-Einsiedeln line station (S13): two side platforms 1 (SE, 202 m, OSM line way 121900468) and 2
+        # (NW, 119 m, OSM line way 121900465) whose outlines come from AV Kanton Zürich (Art "Bahnsteig", named from
+        # SBB BehiG kerbs via station3d_av.py --platforms). One pedestrian underpass (way 44786587, 32.1 m, tunnel=yes,
+        # layer=-1) runs beneath both tracks from Haberächerliweg (SE) to Feldstrasse stairs (NW, way 153663761),
+        # serving platform 1 by a lift (node 12233585108), 9.9 m stairs (way 153663767) and a 31.9 m ramp (ways
+        # 153663758 + 44786588), and platform 2 by 10.2 m stairs (way 25798232) and a 45.4 m ramp (ways 153955587 +
+        # 153663764). Burghaldenstrasse (living_street) runs flat beside platform 1; no bus stop lies within 200 m.
+        'uics': ['8503287'],
+        # Level 0 is the surface of side platforms 1 and 2 at the underpass, 529.8 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 529.7-529.9 m along platform 1 (531.2 m
+        # far SW) and 529.8-530.1 m along platform 2 (529.2 m far NE; drawn flat; BehiG P 55 on tracks 1 and 2).
+        # Burghaldenstrasse sits flat at 529.2-529.4 m (-0.4 to -0.6 m) and Feldstrasse at 530.1-530.3 m (+0.3 to
+        # +0.5 m).
+        #   -1  -4.9  the underpass at the lift and platform 1 junctions (524.9 m; OSM counts no steps on any
+        #             staircase): four independent open terrain profiles agree to 0.1-0.2 m:
+        #             - SE open mouth (6.9, -23.3): 524.6 m, flat across way 44786589 to Haberächerliweg (13.5, -31.1)
+        #               at 524.4 m (-5.4 m); west Haberächerliweg rises linearly 524.4 -> 527.0 -> 529.3 m over 37.9 m
+        #               (12.9 %) up to Burghaldenstrasse (-22.9, -41.5).
+        #             - NW open mouth (-14.5, 0.5): 526.1 m (-3.7 m = -0.76), climbing NW stairs way 153663761 (22.9 m,
+        #               3 AV flights) to Feldstrasse (530.3 m).
+        #             - Underpass way 44786587 rises gently NW at 5.0 % (524.6 -> 526.1 m over 32.1 m), giving
+        #               524.9-525.0 m (-1) at the lift (1.0, -16.7) and P1 (-0.4, -15.2) junctions, and 526.0 m (-0.78)
+        #               at the P2 junction (-12.7, -1.6).
+        #             - P1 open ramp trough (cross-section +1.5 m NW): dead linear 526.4 -> 527.0 -> 527.7 -> 528.3 ->
+        #               529.0 -> 529.5 m; combined with the 9.6 m tunnel leg (31.9 m total) gives 4.9 m / 31.9 m =
+        #               15.4 % (14.1 % to 529.5 m; step-free under RAMP_MAX_MAPPED=0.16; phone-check, lift beside it).
+        #             - P2 open ramp trough (cross-section +1.5 m NW): dead linear 526.8 -> 527.0 -> 527.7 -> 528.4 ->
+        #               529.2 -> 529.8 -> 530.2 m; combined with the 7.1 m tunnel leg (45.4 m total) gives 3.82 m /
+        #               45.4 m = 8.4 % (step-free).
+        'levels': {
+            -1: (-4.9, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.9,
+        'osm_edits': [
+            # Convert OSM's line-only platform ways to level-0 footways so survey_platforms() supplies the real AV
+            # Kanton Zürich Bahnsteig polygons while every platform access stays connected along the platform
+            ['tags', 'way', 121900468, {'railway': None, 'public_transport': None, 'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 121900465, {'railway': None, 'public_transport': None, 'highway': 'footway', 'level': '0'}],
+            # Split underpass tunnel way 44786587 into flat SE/lift/P1 stretch (-1, 524.6-525.0 m) and gentle 5.2 % NW
+            # slope (-1 -> -0.78 at P2 junction -> -0.76 at NW mouth 526.1 m)
+            ['drop', 44786587],
+            ['way', [567943663, 12233585106, 567943661],
+             {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [567943661, 281395197],
+             {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1;-0.78', 'incline': 'up'}],
+            ['way', [281395197, 1663025162],
+             {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-0.78;-0.76', 'incline': 'up'}],
+            # Lift node 12233585108 serves levels -1 and 0, with lower tunnel approach at -1 and upper approach at 0
+            ['tags', 'node', 12233585108, {'level': '-1;0'}],
+            ['tags', 'way', 1321992630, {'level': '-1'}],
+            ['tags', 'way', 1321992629, {'level': '0'}],
+            # Combine P1 ramp (9.6 m tunnel way 153663758 + 22.3 m open way 44786588 = 31.9 m, 15.4 %) and tag P1
+            # stairs (way 153663767, 9.9 m)
+            ['drop', 153663758],
+            ['drop', 44786588],
+            ['way', [567943661, 1663025153, 1663025143],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 153663767, {'level': '-1;0', 'incline': 'up'}],
+            # Combine P2 ramp (7.1 m tunnel way 153955587 + 38.3 m open way 153663764 = 45.4 m, 8.4 %) and tag P2
+            # stairs (way 25798232, 10.2 m) and NW Feldstrasse stairs (way 153663761, 22.9 m)
+            ['drop', 153955587],
+            ['drop', 153663764],
+            ['way', [281395197, 281395094, 1663025148],
+             {'highway': 'footway', 'level': '-0.78;0', 'incline': 'up'}],
+            ['tags', 'way', 25798232, {'level': '-0.78;0', 'incline': 'up'}],
+            ['tags', 'way', 153663761, {'level': '-0.76;0', 'incline': 'up'}],
+            # SE underpass exit path (way 44786589, flat at -1) and west Haberächerliweg ramp (way 25797387, 37.9 m
+            # climbing 12.9 % from 524.4 m at (13.5, -31.1) up to Burghaldenstrasse at (-22.9, -41.5)); drop the steep
+            # east hillside branch down to Glärnischstrasse
+            ['tags', 'way', 44786589, {'level': '-1'}],
+            ['drop', 25797387],
+            ['way', [281386136, 281386135],
+             {'highway': 'footway', 'name': 'Haberächerliweg', 'level': '-1;0', 'incline': 'up'}],
+            # Short 0.4 m kerb steps onto P1 NE (way 1321992627, 1.8 m)
+            ['tags', 'way', 1321992627, {'level': '0', 'step_count': '2'}],
+            # Clip P2 SW footpath way 68696827 at (-60.8, -47.0)
+            ['drop', 68696827],
+            ['way', [1663025148, 281395097],
+             {'highway': 'footway', 'level': '0'}],
+            # Drop unrelated steep hillside streets and distant stairs
+            ['drop', 8081554],
+            ['drop', 44695948],
+            ['drop', 44786586],
+            ['drop', 1272749826],
+            ['drop', 25557488],
+            ['drop', 25630438],
+            ['drop', 25796924],
+            ['drop', 25810026],
+            ['drop', 1277867789],
+            ['drop', 20001497],
+            ['drop', 1277867788],
+            ['drop', 1403056290],
+            ['drop', 1408439629],
+        ],
+        'entrances': [
+            ['Burghaldenstrasse (lift & stairs)', 11.4, -13.0, 0],
+            ['Haberächerliweg (south-east underpass)', 13.5, -31.1, -1],
+            ['Feldstrasse (north-west stairs)', -30.5, 16.9, 0],
+            ['Platform 2 south-west footpath', -60.8, -47.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson',
+                   'platform_outlines.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
