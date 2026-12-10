@@ -217,3 +217,7 @@ canopies.
 ## Zürich Selnau (`selnau/`)
 
 Made by `tools/station3d_sbb_layers.py selnau` (2026-12-10): data.sbb.ch has no sector signs, clocks or ticket machines for the SZU's station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py selnau` (Amtliche Vermessung Kanton Zürich): the underground buildings and tunnels round the station, the canopies and pillars.
+
+## Zürich Affoltern (`affoltern/`)
+
+Made by `tools/station3d_sbb_layers.py affoltern` (2026-12-10), as for Zürich HB: 5 sector signs and 4 sector centres on tracks 1 and 2, 3 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py affoltern` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the tunnels, the platform canopies and pillars.

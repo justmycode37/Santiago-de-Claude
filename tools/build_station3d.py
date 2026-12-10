@@ -1976,6 +1976,65 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'affoltern': {
+        'name': 'Zürich Affoltern',
+        'origin': (8.50926, 47.42074),
+        'bbox': (47.4194, 8.5068, 47.4224, 8.5112),
+        'extent': (-175, -140, 140, 175),
+        # The station in the north-west of the city: the side platforms 1 (south) and 2 (north), both level with the
+        # streets beside them (OSM draws them 220 m long, west-north-west to east-south-east), the pedestrian
+        # underpass at their west end (stairs only) and the Kunzweg, a footpath and cycle path under the tracks
+        # 100 m east of it, with the buses round the station (Affoltern, Bahnhof) on Riedenhaldenstrasse and
+        # Zehntenhausstrasse. Left out: Fronwald (8591153), a stop of its own 150 m north-east.
+        'uics': ['8503008', '8591054'],
+        # Level 0 is the surface of the platforms: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch,
+        # 10.12.2026) reads 456.3 m there (ATLAS gives the station 455.7) and 455.7-456.9 on the streets on both sides.
+        #   -1  -4.8  the west underpass: its stairs from the streets come down to open landings at 452.9 m (terrain;
+        #             22 and 19 steps, 3.2-3.7 m at 17 cm a step), and 7 more steps go down into the tunnel from each
+        #             (1.2 m): 451.5 m, sure to half a metre
+        # The Kunzweg is no floor of its own: a sloping path, from 457.6 m on Riedenhaldenstrasse down to 452 m
+        # under the tracks and up to 455.4 m in the north (terrain at its open parts and portals; spots below).
+        'levels': {
+            -1: (-4.8, 'Underpass'),
+            0: (0.0, 'Platforms and streets'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # Nothing of the west underpass has a level. Its stairs from the streets (ways 107067362, 405316298,
+            # 107067364, 1105736986) end on the landings (ways 638225842, 41474203), from which the flights of 7
+            # steps (ways 638225841, 638225844) go down into the tunnel (way 638225843).
+            ['tags', 'way', 107067362, {'level': '0;-0.7'}],
+            ['tags', 'way', 405316298, {'level': '0;-0.7'}],
+            ['tags', 'way', 107067364, {'level': '0;-0.7'}],
+            ['tags', 'way', 1105736986, {'level': '0;-0.7'}],
+            ['tags', 'way', 638225842, {'level': '-0.7'}],
+            ['tags', 'way', 41474203, {'level': '-0.7'}],
+            ['tags', 'way', 638225841, {'level': '-1;-0.7'}],
+            ['tags', 'way', 638225844, {'level': '-1;-0.7'}],
+            ['tags', 'way', 638225843, {'level': '-1'}],
+            # A footway at the level of the platforms (way 186354841, terrain 456.4 m at its west end) shares a node
+            # with the Kunzweg in its tunnel under the tracks, 4 m below (node 513430650): a crossing over it, drawn
+            # as a junction
+            ['drop', 186354841],
+        ],
+        # The Kunzweg, relative to the platforms (456.3 m), at the nodes of its ways: swisstopo terrain (as above) on its
+        # open ramps, 453.5 m at the south portal and 453.0 just outside the north one (the terrain in the portals
+        # themselves reads the structure); under the tracks its floor is put at 452.2, as at the north portal (a path
+        # needs 2.5 m and the deck about 1 m under the rails, 455.8); the foot of the 17 steps from the bus stops at
+        # (-40, -19) between the two (they give 454.0 from the forecourt, 456.9)
+        'spots': [[-12.4, 23.4, -4.1, 'bridge'], [-26.0, 3.8, -4.1, 'bridge'], [-32.6, -7.6, -3.4, 'bridge'],
+                  [-40.4, -18.8, -2.6, 'bridge'], [-35.4, -20.5, -2.8, 'bridge'],
+                  [-21.2, -32.8, -0.5, 'ground'], [-22.6, -46.3, 1.3, 'ground'],
+                  [-1.5, 40.7, -3.3, 'ground'], [4.5, 53.7, -2.3, 'ground'], [10.8, 79.4, -0.8, 'ground'],
+                  [20.4, 95.2, -0.9, 'ground']],
+        'entrances': [
+            ['Riedenhaldenstrasse (bus stops)', -100, 22, 0],
+            ['Zehntenhausstrasse (north side)', -110, 70, 0],
+        ],
+        'area_names': [[-119, 52, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
