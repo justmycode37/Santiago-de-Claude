@@ -7,6 +7,7 @@ import { nowMs } from '../now.ts';
 import { defineKey } from '../store.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 import { SETTINGS } from '../settings.ts';
+import { KANTE } from '../engine.ts';
 
 /** When the trip should be: leave at ('dep') or arrive by ('arr') a date and time; both empty = now. */
 export type TimeMode = 'dep' | 'arr';
@@ -43,6 +44,8 @@ function openTimeSheet(mode: TimeMode) {
   setTMode(mode);
   const ref = journey.conn ? (mode === 'arr' ? journey.conn.t1 : journey.conn.t0) : nowMs();
   tDate.value = journey.query.date || dateValue(ref);
+  // only the days the engine's timetable has (known bugs P3: past its end there was only "no connection")
+  KANTE.ready().then((m) => { tDate.min = m?.validFrom || ''; tDate.max = m?.validTo || ''; }, () => {});
   tTime.value = journey.query.time || timeValue(ref);
   if (journey.query.mode !== mode && journey.conn) { tDate.value = dateValue(ref); tTime.value = timeValue(ref); }
   tSheet.classList.add('open');

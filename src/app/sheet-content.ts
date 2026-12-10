@@ -10,6 +10,7 @@ import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
 import { showToast } from '../toast.ts';
+import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
@@ -511,11 +512,27 @@ async function loadMoreJourneys(dir: JourneyMoreDir) {
   if (!o || journey.more) return;
   journey.more = dir;
   renderBody();
+  const had = new Set(o.list.map((c) => c.id));
+  let failed = false;
   try { await KanteJourney.more(o, dir); }
-  catch (e) { showToast(`${cap(dir)} journeys could not be loaded.`); }
+  catch (e) { failed = true; showToast(`${cap(dir)} journeys could not be loaded.`); }
+  // none later, and the last one listed is on the timetable's last day: it ends there, and the list says so (the
+  // button did nothing before)
+  const ends = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) ? await timetableEnd(o.list[o.list.length - 1]) : null;
   if (o !== journey.options) return; // another trip has been planned meanwhile
   journey.more = null;
+  if (ends) {
+    o.later = false;
+    if (o.request) o.request.later = null;
+    showToast(`No later journeys: the timetable ends on ${ends}.`);
+  }
   if (journey.list) renderBody();
+}
+/** The timetable's last day, written out, when this journey leaves on it or after it (else null). */
+async function timetableEnd(last: Journey | undefined) {
+  const meta = last ? await KANTE.ready().catch(() => null) : null;
+  if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
+  return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
 }
 // The countdowns in the rows ("Leaves in 6 min") move on with the clock
 export function refreshList() {

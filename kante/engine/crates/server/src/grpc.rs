@@ -48,16 +48,21 @@ fn at(t: u32) -> Result<Moment, Status> {
 }
 
 /// A journey asked for on a day the timetable has (by its Swiss date, so 23:30 on its last day is one, and so is the
-/// night after it, which its last day's trips still run into): else OUT_OF_RANGE, naming the days it has, for the app
-/// to say so rather than "no connection".
+/// night after it, until NIGHT_AFTER_S, which its last day's trips still run into): else OUT_OF_RANGE, naming the days
+/// it has, for the app to say so rather than "no connection". (The whole day after the last was let in: a journey asked
+/// for at noon of it found nothing, and the app said "no connection".)
 fn in_timetable(tt: &kante_core::Timetable, t: Moment) -> Result<(), Status> {
-    let day = t.service_time().0;
-    if day < tt.start_date || day > tt.end_date() + 1 {
+    let (day, secs) = t.service_time();
+    if day < tt.start_date || day > tt.end_date() + 1 || (day == tt.end_date() + 1 && secs >= NIGHT_AFTER_S) {
         let (from, to, day) = (time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), time::fmt_date(day));
         return Err(Status::out_of_range(format!("no timetable for {day}: it runs from {from} to {to}")));
     }
     Ok(())
 }
+
+/// How far into the day after the timetable's last day its trips are still asked for: the night's buses and trains of
+/// the last day run until about four in the morning.
+const NIGHT_AFTER_S: i32 = 6 * 3600;
 
 fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
     t.map(at).transpose()
@@ -526,8 +531,10 @@ mod tests {
             // late on its last day, and early on its first, it has
             assert!(out(s.plan(plan_req(at(today + 1, 22 * 3600 + 1800), arrive_by, None)).await).is_none());
             assert!(out(s.plan(plan_req(at(today - 1, 3600), arrive_by, None)).await).is_none());
-            // and the night after its last day, which its last day's trips run into
+            // and the night after its last day, which its last day's trips run into, but not the day after it
             assert!(out(s.plan(plan_req(at(today + 2, 1800), arrive_by, None)).await).is_none());
+            let e = out(s.plan(plan_req(at(today + 2, 12 * 3600), arrive_by, None)).await).expect("the day after its last day");
+            assert!(e.contains(&last), "{e}");
         }
         // a further page is not refused for its day
         let page = format!("l:{}", time::to_unix(today + 5, 3600));
