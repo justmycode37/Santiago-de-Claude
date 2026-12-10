@@ -368,7 +368,7 @@ Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen, Rüti ZH
 Affoltern am Albis, Bassersdorf, Pfäffikon ZH, Dietlikon, Dübendorf, Meilen, Stäfa, Kloten, Richterswil, Männedorf,
 Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH, Kilchberg ZH, Herrliberg-Feldmeilen, Erlenbach ZH, Oberwinterthur,
 Bonstetten-Wettswil, Dielsdorf, Fehraltorf, Rüschlikon, Andelfingen, Buchs-Dällikon, Horgen Oberdorf, Hedingen, Urdorf,
-Illnau, Opfikon, Eglisau, Uerikon, Urdorf Weihermatt, Elgg, Marthalen, Rafz, Zollikon, Henggart, Niederglatt ZH, Otelfingen, Seuzach, Knonau, Winkel am Zürichsee, Glattfelden, Winterthur Hegi, Samstagern, Feldbach, Au ZH, Wiesendangen, Burghalden, Aathal, Otelfingen Golfpark, Zug and Baden (289 kB). The index now lists 1,314 stations in 5.48 MB. Their layouts' entries stay in the
+Illnau, Opfikon, Eglisau, Uerikon, Urdorf Weihermatt, Elgg, Marthalen, Rafz, Zollikon, Henggart, Niederglatt ZH, Otelfingen, Seuzach, Knonau, Winkel am Zürichsee, Glattfelden, Winterthur Hegi, Samstagern, Feldbach, Au ZH, Wiesendangen, Burghalden, Aathal, Otelfingen Golfpark, Zug, Baden and Rapperswil SG (293 kB). The index now lists 1,315 stations in 5.49 MB. Their layouts' entries stay in the
 packs, unused, until the next full build leaves them out (it re-splits every pack after them). A detailed model's
 exterior matches against its own floors, platforms and entrances, so it can hold fewer structures than its layout's
 entry did (Oerlikon: its six platform roofs, against eleven structures). Winterthur Seen, Niederhasli, Hüntwangen-Wil,

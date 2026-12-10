@@ -9874,6 +9874,117 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'rapperswil': {
+        'name': 'Rapperswil SG',
+        'origin': (8.816514, 47.224579),
+        'bbox': (47.2210, 8.8105, 47.2280, 8.8230),
+        'extent': (-175, -72, 245, 105),
+        # Rapperswil SG (8503110, 27,000 passengers/weekday, SBB Passagierfrequenz 2025): lakeside hub on level 0
+        # (409.1 m) with side platform 1 and island platforms 2/3, 4/5 and 6/7, linked to the north bus station
+        # (Rapperswil SG, Bahnhof 8576090) and south Oberseestrasse (Rapperswil SG, Bahnhof Süd 8591746) by the main
+        # pedestrian underpass (W443444985, -1 = -4.5 m), which has ramps onto every island platform and at both
+        # street mouths (no lifts mapped in OSM; step-free everywhere via the ramps). West of the station building,
+        # the Bahnhofstrasse pedestrian underpass (W193102051, -0.82 = -3.7 m) is stairs-only. Built without cadastral
+        # survey (Canton St. Gallen AV terms forbid redistribution without permission). South extent (-72 m) excludes
+        # OST Campus Rapperswil-Jona indoor rooms.
+        'uics': ['8503110', '8576090', '8591746'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) and OSM step counts (17 cm):
+        #    0   0.0  Platforms 1-7 (409.0-409.2 m, dead flat), station building, north bus station (408.6-408.8 m),
+        #             Fischmarktplatz (408.3 m).
+        #   -1  -4.5  Main Underpass (404.6 m): four independent measurements agree to 0.1-0.2 m:
+        #             - platform 2/3 stairs W147712603 (26 steps = 4.42 m -> 404.68 m)
+        #             - platform 4/5 stairs W147712611 (26 steps = 4.42 m -> 404.68 m)
+        #             - north stairs W39363185 (24 steps = 4.08 m below 408.8 m -> 404.72 m)
+        #             - open south mouth N4410281080/N291356792 (404.50 m in terrain), confirmed by the dead-linear
+        #               28.3 m south ramp W1240398612 (407.70 -> 406.10 -> 404.50 m = 11.3 %, step-free) and south
+        #               19-step stairs W1302230541 (407.40 - 3.23 = 404.17 m, 0.33 m agreement).
+        #             The north leg of W443444985 climbs from N8479031935 (404.6 m = -1) around the covered turn to
+        #             open north portal N471611598 (406.10 m = -0.67, 1.5 m over 14.0 m = 10.7 %), continuing straight
+        #             up open north ramp W241613347 (25.0 m, terrain 406.10 -> 407.70 -> 408.70 m = 10.4 % real /
+        #             12.0 % drawn, step-free).
+        #   -0.82 (-3.7 m, 405.4 m) West Bahnhofstrasse underpass (W193102051): open north stairwell floor reads
+        #             405.60 m in terrain; 18-step stairs W225140091 and W242315922 (3.06 m below 408.3 m -> 405.24 m)
+        #             and 20-step stair W193102050 (3.40 m below 408.6 m -> 405.20 m) all agree within 0.2 m.
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Platforms & streets'),
+        },
+        'level_height': 4.5,
+        'spots': [
+            # Oberseestrasse / Bahnhof Süd (407.4-407.8 m = -1.4 m)
+            [25.0, -58.0, -1.4, 'ground'],
+            [60.0, -55.0, -1.4, 'ground'],
+            [87.4, -54.4, -1.4, 'ground'],
+            [124.4, -65.5, -1.4, 'ground'],
+            [170.0, -40.0, -1.4, 'ground'],
+            [65.0, -65.0, -1.4, 'ground'],
+            [60.0, -70.0, -1.4, 'ground'],
+            # North bus plaza & Fischmarktplatz (408.3-408.8 m)
+            [35.0, 62.0, -0.5, 'ground'],
+            [69.0, 75.0, -0.5, 'ground'],
+            [-34.0, 76.0, -0.8, 'ground'],
+        ],
+        'osm_edits': [
+            # Drop the few OST Campus indoor rooms that overlap y = -66.5..-72 so no campus floors enter the model
+            *[['drop', w] for w in (
+                588727034, 588907934, 906509806, 906579001,
+                588727030, 588727031, 588727032, 588727035,
+                906500763, 906554193, 906579002)],
+            # Main Underpass W443444985: ground sidewalk W39363187 accidentally shares tunnel node 8479031935 at
+            # (55.7, 55.0); use synthetic tunnel node up_n_turn there so the two floors stay separate. Flat -1
+            # (404.6 m) to up_n_turn, then climbing at 10.6 % around the covered north turn to open portal 471611598
+            # (406.1 m = -0.67)
+            ['node', 'up_n_turn', 55.7, 55.0],
+            ['drop', 443444985],
+            ['way', [4410281080, 4410281085, 4410281088, 4410281090, 11524415067, 4410281093, 'up_n_turn'],
+             {'highway': 'footway', 'level': '-1', 'tunnel': 'passage', 'covered': 'yes', 'wheelchair': 'yes', 'surface': 'asphalt'}],
+            ['way', ['up_n_turn', 471611597, 471611598],
+             {'highway': 'footway', 'level': '-1;-0.67', 'incline': 'up', 'tunnel': 'passage', 'covered': 'yes', 'wheelchair': 'yes', 'surface': 'asphalt'}],
+            *[['tags', 'way', w, {'level': '-1'}] for w in (
+                1240398617, 1240398615, 1240398613, 643269708, 443444984)],
+            # Main Underpass stairs & ramps up to platforms and north/south streets
+            ['tags', 'way', 39363185, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 241613347, {'level': '-0.67;0', 'incline': 'up'}],
+            ['tags', 'way', 147712610, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 147712603, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 147712605, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 147712611, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1318856632, {'level': '-1;-0.55', 'incline': 'up'}],
+            ['tags', 'way', 147712615, {'level': '-0.55;0', 'incline': 'up'}],
+            ['tags', 'way', 1240398612, {'level': '-1;-0.31', 'incline': 'down'}],
+            ['tags', 'way', 1302230541, {'level': '-1;-0.31', 'incline': 'down'}],
+            ['tags', 'way', 1302230544, {'level': '-0.62;-0.31', 'incline': 'down'}],
+            ['tags', 'way', 1302230543, {'level': '-0.62'}],
+            # Oberseestrasse & Bahnhof Süd (407.4-407.8 m = -0.31, below the 409.1 m rail embankment)
+            *[['tags', 'way', w, {'level': '-0.31'}] for w in (
+                255549627, 301254444, 330197486, 323626425, 762680431,
+                35177096, 308577271, 308577270, 1138075099, 330197487)],
+            # Mark eastbound Bahnhof Süd stop kerb on W301254444 beside OSM bus_stop node 3152077097
+            ['way', [4528903158, 12060931600, 12060931599],
+             {'highway': 'platform', 'public_transport': 'platform', 'bus': 'yes', 'level': '-0.31', 'uic_ref': '8591746'}],
+            # Link north bus platform 762680406 to forecourt footway 643269707 (3.4 m flat) and cross 30 km/h
+            # Oberseestrasse (lane_markings=no) 6.9 m from south ramp top 2497099111 to Bahnhof Süd platform 762680431
+            ['way', [7126509987, 392903317], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [2497099111, 7126462852], {'highway': 'footway', 'level': '-0.31', 'surface': 'asphalt'}],
+            # West Bahnhofstrasse underpass W193102051 (-0.82 = 405.4 m) and three counted stairs
+            ['tags', 'way', 193102051, {'level': '-0.82'}],
+            ['tags', 'way', 193102050, {'level': '-0.82;0', 'incline': 'down'}],
+            ['tags', 'way', 225140091, {'level': '-0.82;0', 'incline': 'up'}],
+            ['tags', 'way', 242315922, {'level': '-0.82;0', 'incline': 'down'}],
+        ],
+        'area_names': [
+            [62, 10, -1, 'Main underpass'],
+            [-31, 62, -0.82, 'Bahnhofstrasse underpass'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (north stairs)', 51.9, 49.9, 0],
+            ['Bahnhofplatz (north ramp)', 75.8, 77.8, 0],
+            ['Bahnhof Süd (south ramp)', 100.1, -61.8, -0.31],
+            ['Fischmarktplatz (west underpass)', -24.5, 77.3, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

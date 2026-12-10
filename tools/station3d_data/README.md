@@ -890,3 +890,12 @@ and 4/5: the P 55 kerbs lie 0.06–0.18 m from them, median, at most 0.3–0.7 m
 opendata.swiss free terms): 32 measured walls (238 m), 30 floor fills (182 m²) and 4 canopies; its three 29.5 m `Mauer`
 ramp troughs also confirm the real 42.2–45.0 m length of the Main Underpass ramps to platforms 2/3, 4/5 and Bahnhof
 West.
+
+## Rapperswil SG (`rapperswil/`)
+
+Made by `tools/station3d_sbb_layers.py rapperswil` (2026-12-10): 19 sector signs, 19 sector centres on tracks 1–7 (none
+moved), 12 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3,
+4/5 and 6/7: the P 55 kerbs lie 0.06–0.19 m from them, median, at most 0.2–0.5 m).
+No `av_objects.geojson`: Canton St. Gallen's cadastral survey on geodienste.ch is subject to cantonal AGB
+(`sg.ch/bauen/geoinformation/datenbezug/agb.html`, clause 18b) requiring express permission for redistribution rather
+than opendata.swiss free terms.

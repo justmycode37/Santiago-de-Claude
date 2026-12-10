@@ -1117,6 +1117,15 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus (Bahnhof West U) → platform 1', ['stop', 'bus', 'U'], ['stop', 'train', '1']],
     ['Entrance Unterführung Sterk (west) → platform 2', ['entrance', /^Unterführung Sterk \(west\)/], ['stop', 'train', '2']],
   ]],
+  ['rapperswil', [
+    ['Platform 1 → platform 6', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 2 → platform 5', ['stop', 'train', '2'], ['stop', 'train', '5']],
+    ['Bus (Rapperswil SG, Bahnhof) → platform 4', ['stop', 'bus', '', /Rapperswil SG, Bahnhof\b/], ['stop', 'train', '4']],
+    ['Bus (Bahnhof Süd, towards west) → platform 3', ['stop', 'bus', '', /Bahnhof Süd.*west/], ['stop', 'train', '3']],
+    ['Bus (Bahnhof Süd, towards east) → platform 7', ['stop', 'bus', '', /Bahnhof Süd.*east/], ['stop', 'train', '7']],
+    ['Entrance Bahnhofplatz (north ramp) → platform 6', ['entrance', /^Bahnhofplatz \(north ramp\)/], ['stop', 'train', '6']],
+    ['Entrance Fischmarktplatz (west underpass) → platform 2', ['entrance', /^Fischmarktplatz/], ['stop', 'train', '2']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
