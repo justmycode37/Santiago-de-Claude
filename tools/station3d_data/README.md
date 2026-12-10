@@ -846,3 +846,11 @@ Made by `tools/station3d_sbb_layers.py stammheim` (2026-12-10): no sector signs 
 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 237728308 and
 237728307: the P 55 kerbs lie 0.07 and 0.09 m from them, median, at most 0.2 and 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py stammheim`: the underground structures, the underpass and the canopies.
+
+## Schottikon (`schottikon/`)
+
+Made by `tools/station3d_sbb_layers.py schottikon` (2026-12-10): no sector signs (SBB lists none here), 3 clocks and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 120600874 and
+135330640: the P 55 kerbs lie 0.08 and 0.14 m from them, median, at most 0.1 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py schottikon`: the underground structures, the underpass walls/floor fills
+and the canopies.

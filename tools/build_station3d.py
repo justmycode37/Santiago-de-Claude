@@ -9178,6 +9178,86 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'schottikon': {
+        'name': 'Schottikon',
+        'origin': (8.810235, 47.500210),
+        'bbox': (47.49671, 8.80523, 47.50371, 8.81524),
+        'extent': (-120, -52, 178, 36),
+        # Winterthur-St. Gallen line station (S35): two ~220 m side platforms 1 (south, way 120600874) and 2 (north,
+        # way 135330640) linked at their east end both at grade by the barrier-controlled Stegackerstrasse pedestrian
+        # level crossing (way 824986075, nodes 9557560736-9557560737) and by the stairs-only pedestrian underpass
+        # (way 497957622, 10.9 m, tunnel=yes, layer=-1) immediately east of Stegackerstrasse. South of the tracks,
+        # Stegackerstrasse crosses the stream bridge (way 37386288, flat at street level) to St. Gallerstrasse and
+        # bus stop Schottikon, Bahnhof (8595914), with a refuge-island zebra crossing (way 51682531). OSM maps no lift.
+        'uics': ['8506035', '8595914'],
+        # Level 0 is the east end of side platforms 1 and 2, the level crossing and the surrounding streets, 486.0 m
+        # above sea level: swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) reads 486.0-486.5 m at the
+        # east ends of platforms 1 and 2 (falling gently westwards to 484.3-484.8 m over ~220 m, drawn flat),
+        # 485.8-486.2 m at the level crossing and tracks, 485.9-486.0 m at the north stairhead (7703368137/13205818174),
+        # 485.6-485.8 m at the south stairhead (13205818175/7703368136), 485.6 m on both ends of the Stegackerstrasse
+        # stream bridge (way 37386288), and 485.7-486.2 m at bus stop 8595914 on St. Gallerstrasse.
+        #   -1  -3.5  the floor of pedestrian underpass way 497957622 (482.5 m), measured independently at both open
+        #             lower landings clear of AV Tunnel_Unterfuehrung_Galerie (y=-4.4..+8.3) plus the 3 covered portal
+        #             steps on each side:
+        #             - North open lower landing (way 1436798963, y=8.5..10.0, x=138..141): dead-flat 482.90-483.00 m
+        #               (-0.86); open mid-landing (way 1433538303) reads 484.40 m (-0.46; 11 steps down 1.60 m, 10 steps
+        #               down 1.40 m -> 14.0-14.5 cm/step); 3 covered portal steps (way 1436798962, incline=down) drop
+        #               ~0.5 m to 482.45-482.50 m.
+        #             - South open lower landing (way 1436798960, y=-5.5..-4.0, x=140..143): dead-flat 483.00-483.10 m
+        #               (-0.86); open mid-landing (way 497957624) reads 484.70 m (-0.37; 7 steps down 0.90 m, 12 steps
+        #               down 1.65 m -> 12.9-13.8 cm/step); 3 covered portal steps (way 1436798961, incline=up) drop
+        #               ~0.5 m to 482.50 m.
+        #             Note: pure OSM step counts at 17 cm/step give 24 * 0.17 = 4.08 m north (-> 481.92 m) and 22 *
+        #             0.17 = 3.74 m south from 485.6 m (-> 481.86 m), agreeing with each other to 0.06 m but 0.52-0.63 m
+        #             deeper than open-landing terrain minus 3 steps (482.45-482.50 m). Open terrain floor taken;
+        #             0.52-0.63 m disagreement noted on the phone-check list.
+        'levels': {
+            -1: (-3.5, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.5,
+        'osm_edits': [
+            # pedestrian underpass floor (-1, 482.5 m)
+            ['tags', 'way', 497957622, {'level': '-1'}],
+            # north staircase: 3 covered portal steps (-0.86 -> -1, incline=down), open lower landing (-0.86, 483.0 m),
+            # 10 open steps (-0.86 -> -0.46), open mid-landing (-0.46, 484.4 m), 11 open steps (-0.46 -> 0), top (0)
+            ['tags', 'way', 1436798962, {'level': '-0.86;-1', 'incline': 'down'}],
+            ['tags', 'way', 1436798963, {'level': '-0.86'}],
+            ['tags', 'way', 497957625, {'level': '-0.86;-0.46', 'incline': 'up'}],
+            ['tags', 'way', 1433538303, {'level': '-0.46'}],
+            ['tags', 'way', 1433538302, {'level': '-0.46;0', 'incline': 'up'}],
+            ['tags', 'way', 1436798964, {'level': '0'}],
+            # south staircase: 3 covered portal steps (-1 -> -0.86, incline=up), open lower landing (-0.86, 483.0 m),
+            # 12 open steps (-0.86 -> -0.37), open mid-landing (-0.37, 484.7 m), 7 open steps (-0.37 -> 0), top (0)
+            ['tags', 'way', 1436798961, {'level': '-1;-0.86', 'incline': 'up'}],
+            ['tags', 'way', 1436798960, {'level': '-0.86'}],
+            ['tags', 'way', 1433538304, {'level': '-0.86;-0.37', 'incline': 'up'}],
+            ['tags', 'way', 497957624, {'level': '-0.37'}],
+            ['tags', 'way', 1433538305, {'level': '-0.37;0', 'incline': 'up'}],
+            ['tags', 'way', 497957623, {'level': '0'}],
+            # Stegackerstrasse stream bridge way 37386288 sits flat at 485.6 m (level 0); clear layer=1 so it does not
+            # lift to level +1
+            ['tags', 'way', 37386288, {'layer': None, 'level': '0'}],
+            # St. Gallerstrasse north foot/cycle path (way 1011489476) and east continuation (way 1011489468, cycleway
+            # with foot=yes): clear oneway=yes (cycle direction) so pedestrians walk both ways to bus stop 8595914
+            ['tags', 'way', 1011489476, {'oneway': None, 'name': 'St. Gallerstrasse'}],
+            ['tags', 'way', 1011489468, {'highway': 'footway', 'oneway': None, 'name': 'St. Gallerstrasse'}],
+            ['tags', 'way', 712003920, {'name': 'St. Gallerstrasse'}],
+            # south bus bay of Schottikon, Bahnhof (8595914, eastbound edge 161.3, -36.5 along AV Mauer x=150.3..177.3)
+            # has no mapped sidewalk east of marked zebra crossing way 51682531 landing node 2089430350 (153.1, -39.7):
+            # add the 8.8 m sidewalk stub so eastbound buses tie on the south side via the zebra crossing
+            ['way', [2089430350, [161.3, -36.5]],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'St. Gallerstrasse', 'surface': 'asphalt'}],
+        ],
+        'entrances': [
+            ['Stegackerstrasse (north)', 124.9, 14.4, 0],
+            ['Haldenstrasse', 164.0, 25.8, 0],
+            ['St. Gallerstrasse / Bus stop', 150.5, -28.7, 0],
+            ['Schottikerstrasse (platform 2)', 39.0, 8.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
