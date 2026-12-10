@@ -627,8 +627,9 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
       g.append(el('div', 'stv-text', 'No way found inside the station for this walk.'), el('div', 'stv-meta', 'Its steps are in the journey.'));
     } else {
       const oneEnd = !!(cur && (cur.opts.from || cur.opts.to)) && !exploring;
-      g.append(el('div', 'stv-text', oneEnd && lv ? `Level ${levelTag(lv.id)}${lv.name ? ', ' + lv.name : ''}` : v.model.name));
       const find = wayPicker(v);
+      // (the station's name is the card's at the top: with the choice, "Find your way" heads the sheet)
+      if (!find || (oneEnd && lv)) g.append(el('div', 'stv-text', oneEnd && lv ? `Level ${levelTag(lv.id)}${lv.name ? ', ' + lv.name : ''}` : v.model.name));
       if (find) g.append(find);
     }
     return;
