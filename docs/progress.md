@@ -555,6 +555,8 @@ A working note for picking up again after a limit or a restart. Remove it before
   - The stand card says "Then stops at" before you board (it said "Next stop").
   - Left as they are: white text on line badges at 3:1 or more (the operators' own colours), the board's rows at
     40 px (full width), a journey opening low (by design).
+- APK in Drive: `santiago-t3-zurich-3d-20261210-1036-2c56af39.apk` (96 detailed 3D stations, the UX audit fixes).
+  Same debug key: it updates the installed app and keeps its data.
 
 ## Under way
 
@@ -566,7 +568,6 @@ A working note for picking up again after a limit or a restart. Remove it before
   Wülflingen, Otelfingen Golfpark, Winterthur Töss, Bauma.
 - A second visual UX audit (Gemini, report only): the 3D station view, the time picker, Already on board, the
   Language and Add-ons pages, the introduction, sharing, long names at 360 px.
-- An APK with batch 16 and the UX fixes.
 
 ## Next
 
