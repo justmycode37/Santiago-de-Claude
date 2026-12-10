@@ -789,6 +789,36 @@ A working note for picking up again after a limit or a restart. Remove it before
     omits step counts and `level`/`incline` tags (both open mouths measured directly in swisstopo DTM at 587.6–587.8 m =
     −4.3 m), step-free platform 1 access from `Frohbergstrasse` (`way 816252288`, 5.7 m, 8.8 % real), and omitted bus
     stop `8576118` (`Samstagern, Frohberg`, 113–123 m north across a residential quarter).
+- Branch `zurich-stations-3d-24`. **Three major Swiss stations outside canton Zürich in 3D**: Biel/Bienne (`8504300`,
+  53,200/weekday), Renens VD (`8501118`, 51,800/weekday) and St. Gallen (`8506302`, 51,300/weekday); 118 detailed
+  models now from base `7a93b11e` (counted from `stations3d/*.solid.js`). All three have swissBUILDINGS3D exteriors
+  (19.5, 2.7 and 51.8 kB; 324 kB added, 1,315 stations in 5.52 MB). Biel/Bienne uses Amtliche Vermessung Kanton Bern
+  (7 canopies; underpasses sit at street level 0); Renens VD and St. Gallen are built without AV (Canton Vaud WFS
+  requires cantonal release; Canton St. Gallen lists no open-data licence and AGB §18 forbids redistribution). None
+  skipped. Worth checking on a phone:
+  - **Biel/Bienne**: elevated SBB platforms (+4.4 m from median 26 OSM steps and terrain) above street-level
+    underpasses, Bahnhofplatz and ASm track 11 (Bahnhofplatz rises 0.4–1.0 m above the 433.0 m underpass portals, drawn
+    flat), repaired OSM levels/directions on the west underpass (`Bahnhof-Passage`) stairs and escalators, platform
+    ramps (11.2–11.8 %), Carterminal (`8510672`) and bus bays `A–O`/`S` (`8576391`), and 2 short (3 m) edges left by
+    `station3d_clear.py` beside platform 1's ramp well.
+  - **Renens VD**: underpass depth (−5.9 m from 34–35 steps on Place de la Gare, 2/3 and 4/5 vs `step_count=30` = 5.1 m
+    on platform 7 stairs `way 1267795997`, **0.8 m disagreement**; −5.9 m matches all three ramps at 11.6–12.8 %),
+    south *Rayon Vert* upper flight `way 913886515` (`step_count=39` above 13-step lower flight `1016197307`, vs 40
+    steps on all four platform flights; mid-landing placed at +2.2 m and bridge at +6.8 m), platform 7 *Rayon Vert*
+    stairs/escalator (`1267796000`/`6001`) flipped from `incline=up` to `down` (verify escalator direction on site),
+    cleared `access=customers` on the four public SBB *Rayon Vert* lifts, skipped two duplicate ATLAS `8530749` edges
+    `A` north of track 7, ATLAS `8511875` bay `C` lying 67 m south of OSM platform `C`, added `local_ref=K` on bus node
+    `6799506425`, omitted hillside Migros mall and municipal east tunnel / *Passerelle du 1er Août*, and 8 short (3–5 m)
+    edges left by `station3d_clear.py` at tight platform wells.
+  - **St. Gallen**: West underpass open SW cutting ramp (`ways 25749580`/`1122127557`) reads 666.6 m (−3.1 m) at its
+    portal, **0.5 m shallower** than Rathausunterführung's 666.1 m (−3.6 m from 30 north steps and platform 6/7's open
+    11.3 % ramp cut; check whether the West ramp dips 0.5 m under the OST roof or the historic West underpass is ~0.5 m
+    shallower), West NW stairs to OST Campusplatz (`way 350826602`, `step_count=18` = 3.06 m below the 671.5 m deck →
+    668.4 m, **>2 m disagreement** and impossible under tracks at 669.7 m; likely one flight only or miscounted),
+    repaired dead-end top of Rathaus SE stairs `1225613051` onto platform 1, fixed ground-floor station hall corridors
+    mistagged `layer=-1` and plaza `1123077421` sharing the West ramp bottom node, bus islands `B/C` and `E/F` linked
+    across 7 m (no OSM footways onto them), omitted OST tower / Hauptpost–Neumarkt mall (`fixme=imprecise`) / Rosenberg
+    hillside stairs, and 2 edges left by `station3d_clear.py` beside the Kornhausstrasse U-turn stair well.
 
 ## Under way
 
