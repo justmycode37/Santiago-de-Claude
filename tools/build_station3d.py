@@ -4950,6 +4950,95 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'horgen-oberdorf': {
+        'name': 'Horgen Oberdorf',
+        'origin': (8.5895, 47.2588),
+        'bbox': (47.2555, 8.5852, 47.2619, 8.5945),
+        'extent': (-160, -90, 95, 165),
+        # The station lies on a shelf of the slope: the hillside south-west of it climbs to 8-33 m above the platforms
+        # (Fabrikgasse, the Panorama quarter), the ground north-east of Oberdorfstrasse falls 7-31 m towards the
+        # lake. Both are left out, as boxes stepped along the tracks.
+        'extent_cut': [(-160, -90, -95, 74), (-95, -90, -72, 45), (-72, -90, -15, -15), (-15, -90, 20, -50),
+                       (-100, 135, 95, 165), (-70, 110, -40, 135), (-40, 85, 95, 135), (0, 45, 95, 85),
+                       (15, 35, 95, 45), (40, 10, 95, 35), (75, -30, 95, 10)],
+        # The station on the line from Thalwil to Zug, above Horgen: the island platform of tracks 3 and 4 (way
+        # 111842105, about 320 m long, north-west to south-east), where the trains stop, and the platform of track 1
+        # (way 1572452221) along the station building on Oberdorfstrasse; track 1 is a siding without overhead
+        # line in OSM, and SBB's stop-edge points (BehiG) number its edge 1 as OSM does (ATLAS calls it quay 2).
+        # Two ways onto the island: the underpass from the station building, 22 steps down, under track 1 to the
+        # island, and up onto it by 24 steps or by a ramp in its middle (47 m); and the footbridge north-west of the
+        # station building, from Oberdorfstrasse (46 steps, a lift) over the tracks to the island (43 steps, a lift)
+        # and on through a building to Fabrikgasse on the hillside, with 43 steps down in that building to
+        # Dammstrasse beside the tracks.
+        'uics': ['8502208', '8573554'],
+        # Level 0 is the surface of the platforms, about 484.0 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 484.0-484.1 on the island and 483.6-483.8 in
+        # front of the station building and on Dammstrasse.
+        #   -1  -3.95 the underpass (way 128416242, level=-1 in OSM; 111842100, tunnel=yes), all under the station
+        #             building and the island's roof, by OSM's step counts: the 22 steps from the station building
+        #             (483.8 m) make its floor 480.06 m, the 24 steps from the island (484.1 m) 480.02 m.
+        #    1  +7.4  the footbridge (way 1365395627, bridge=yes, layer=1), by OSM's step counts: the 46 steps from
+        #             Oberdorfstrasse (483.7 m) make it 491.5 m, the 43 steps from the island (484.0 m) 491.3 m; at its
+        #             west end, out of the building it runs into, terrain reads 491.3 m.
+        'levels': {
+            -1: (-3.95, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (7.4, 'Footbridge'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass: OSM's level=-1 on the stairs and the ramp is their foot; the ramp from the island
+            # (47 m, 3.95 m: 8.4 %) and the stairs reach level 0 at their top
+            ['tags', 'way', 111842098, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 111842100, {'level': '-1'}],
+            ['tags', 'way', 111842101, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 128416242, {'level': '-1;0', 'incline': 'down'}],
+            # the footbridge (OSM gives no level: layer=1) and its stairs
+            ['tags', 'way', 1365395627, {'level': '1'}],
+            ['tags', 'way', 1319609713, {'level': '0;1', 'incline': 'down'}],
+            ['tags', 'way', 1319609715, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 1572452222, {'level': '1'}],
+            # its lifts (highway=elevator nodes, no level in OSM): at its east end beside Oberdorfstrasse, on the
+            # node where the bridge and the path to the street meet, and on the island, at the end of a short path
+            # from the bridge; OSM draws no path from that one onto the island: a short one (2 m, along it)
+            ['tags', 'node', 12644129264, {'level': '0;1'}],
+            ['tags', 'node', 14325424411, {'level': '0;1'}],
+            ['way', [14325424411, [-33.7, 28.9]], {'highway': 'footway', 'level': '0'}],
+            # its west end: the passage through the building to Fabrikgasse, and the 43 steps down inside it to the
+            # path to Dammstrasse (drawn 3.9 m long: a stair tower; by the count its foot is 484.1 m, Dammstrasse
+            # at the path's end 483.7 m)
+            ['tags', 'way', 1319609716, {'level': '1'}],
+            ['tags', 'way', 1365561502, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 1365561503, {'level': '0'}],
+            # The ways from Oberdorfstrasse to the lift at the footbridge's east end and to the steps at the south
+            # end of platform 1 are highway=service, which the builder leaves out (public, no access tags; OSM's
+            # footways to the lift, to the foot of the 46 steps and to the steps end on them): walked as footways
+            ['tags', 'way', 404089478, {'highway': 'footway'}],
+            ['tags', 'way', 111842099, {'highway': 'footway'}],
+            ['tags', 'way', 111842102, {'highway': 'footway'}],
+            # the steps at the south end of platform 1 (no step count): terrain reads 483.7 m at their top and
+            # 483.8 m at their foot (483.6 m 3 m on), a step or two: on level 0
+            ['tags', 'way', 1573750224, {'level': '0'}],
+            # ATLAS's edge 2 of the station lies 0.9 m from track 1, 3.4 m from platform 1 (OSM ref 1; SBB's
+            # stop-edge points number this edge 1 too): the outline is the platform of 1 and 2
+            ['tags', 'way', 1572452221, {'ref': '1;2'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (484.0 m): Fabrikgasse at the footbridge's west
+        # end, Dammstrasse at the north-west edge, and Oberdorfstrasse falling north-west and south-east of the
+        # station
+        'spots': [[-69.4, -1.5, 8.1, 'ground'], [-143.1, 130.5, -0.5, 'ground'], [-55.2, 101.4, -4.8, 'ground'],
+                  [-30.5, 74.0, -2.3, 'ground'], [-18.2, 60.3, -1.1, 'ground'], [71.0, -29.8, -1.1, 'ground'],
+                  # the path along platform 1 from Oberdorfstrasse to the steps at its south end
+                  [53.3, -29.0, -0.3, 'ground'], [58.9, -40.3, -0.2, 'ground'], [79.0, -55.0, -0.2, 'ground']],
+        'entrances': [
+            ['Station building (Oberdorfstrasse)', 39.4, -6.2, 0],
+            ['Oberdorfstrasse (footbridge)', -10.1, 31.3, 0],
+            ['Fabrikgasse (footbridge)', -69.4, -1.5, 1.04],
+            ['Dammstrasse', -46.1, 26.9, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

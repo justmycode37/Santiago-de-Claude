@@ -512,3 +512,10 @@ centres on tracks 1 and 2, 5 clocks and 2 ticket machines, and `platform_edges.g
 platforms, ways 80992545 and 80992538: the kerbs lie 0.14 and 0.17 m from them, median, at most 0.5 m).
 `av_objects.geojson` by `tools/station3d_av.py winterthur-seen`: the underground buildings, the underpass and the
 platform canopies.
+
+## Horgen Oberdorf (`horgen-oberdorf/`)
+
+Made by `tools/station3d_sbb_layers.py horgen-oberdorf` (2026-12-10), as for Zürich HB: no sector signs, 1 clock and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the platforms, ways 111842105 and 1572452221:
+the kerbs of tracks 3 and 1 lie 0.18 and 0.75 m from them, median, at most 0.5 and 1.2 m). `av_objects.geojson` by
+`tools/station3d_av.py horgen-oberdorf`: the underground buildings, the underpass and the platform canopies.
