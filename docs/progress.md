@@ -881,6 +881,34 @@ A working note for picking up again after a limit or a restart. Remove it before
     mistagged `layer=-1` and plaza `1123077421` sharing the West ramp bottom node, bus islands `B/C` and `E/F` linked
     across 7 m (no OSM footways onto them), omitted OST tower / Hauptpost–Neumarkt mall (`fixme=imprecise`) / Rosenberg
     hillside stairs, and 2 edges left by `station3d_clear.py` beside the Kornhausstrasse U-turn stair well.
+- Branch `zurich-stations-3d-26` (batch 26). **Three more major Swiss stations outside canton Zürich in 3D**:
+  Neuchâtel (`8504221`, 32,600/weekday), Lenzburg (`8502119`, 31,500/weekday) and Vevey (`8501200`, 30,400/weekday);
+  126 detailed models now (counted from `stations3d/*.solid.js`). All three have swissBUILDINGS3D exteriors (10.2, 3.2
+  and 2.2 kB; 342 kB added, 1,320 stations in 5.54 MB). All three are built without AV (none of NE, AG, VD is among the
+  verified open-data AV cantons in `tools/station3d_av.py`). None skipped. Worth checking on a phone:
+  - **Neuchâtel**: underground Fun'ambule terminus (`8530791`) on level −1 (−4.4 m, five step counts agreeing within
+    0.17 m; platforms tagged `train=yes, uic_ref=8530791` so street bus bay `F` does not snap underground), sloping
+    Place de la Gare and Avenue de la Gare down to bus bays `A/C/D` (`8571849`, 475.3–477.1 m) and Rue de la Côte up to
+    `gare nord` (`8579625`) and the east footbridge (+6.5 m, 0.04 m agreement between south 38 steps and north 6 steps),
+    added 5.4 m Place de la Gare link (`10875619692` → `1209598356`) for bus bay `F`, and 0 obstacle crossings left by
+    `station3d_clear.py`.
+  - **Lenzburg**: east pedestrian/cycle underpass (`way 387163499`, level −0.88 = −3.6 m from open swisstopo terrain at
+    both ends) where OSM `step_count=38` (south stairs `387163502`, 6.5 m) and `step_count=44` (north stairs
+    `387163466`, 7.5 m) disagree by **2.9 m and 4.8 m** with open terrain (56–59 cm run/step suggests shallow terraced
+    steps / landings; verify stair profile on site); Breitfeldstrasse lies 1.0 m lower at the east underpass so north
+    ramps draw 14.5–15.7 % vs 10.6–11.4 % real; BehiG track 2's 403 kerb points double back over 746 m for a 374 m edge;
+    main underpass (−4.1 m) with lifts and ramps to platforms 1–7 (P 30–P 55); and 1 short (5 m) edge left by
+    `station3d_clear.py` beside platform 4/5's ramp well.
+  - **Vevey**: elevated embankment platforms 1, 2/4 (BehiG P 55) and MVR narrow-gauge 5/7 (+4.3 m = 386.5 m) above
+    street-level Place de la Gare, bus bays `A–G` (`8579174`) and all four underpasses (~382.2 m), plus north-side Rue
+    des Deux-Gares and bus bay `M` (`8511667`, at grade with platform 5/7); east underpass platform 2/4 stairs
+    (`35424664`, 31 steps = 5.27 m) and north stairs (`35424754`, 34 steps = 5.78 m) read **~0.9 m deeper** than open
+    terrain at the mouths (382.7 m S / 382.1 m N; verify whether the east tunnel dips or has shallow exterior steps);
+    west underpass dips 1.5 m northwards to Rue des Bosquets tunnel (380.9 m); main underpass ramp `274652893` (37 m,
+    11.6 %, cleared wrong `ramp=no`) and lifts `10880428662` (platform 1, bare OSM node 3.5 m from main underpass) and
+    `10880426761` (platform 5/7); west bridge/ramp `647503133` onto platform 1 (9.0 % real / 14.8 % drawn across 0→1);
+    bus bay `G` linked via Manor parking lanes `32473967`/`32473968`; and 5 short (5–8 m) edges left by
+    `station3d_clear.py` along the narrow margins beside platform 2/4's two ramp wells.
 
 ## Under way
 
