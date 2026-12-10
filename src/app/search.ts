@@ -159,7 +159,9 @@ export function parseResult(attrs: SwisstopoLocationAttrs): Pick<SearchResult, '
       return { title: name, subtitle: `Postcode ${zip}`.trim(), kind: 'postcode' };
     }
     default: { // gazetteer: "<i>Type</i> <b>Name</b> (BE) - Municipality,Municipality,…"
-      const munis = (stripTags(label).split(' - ')[1] || '').split(',').map((x) => x.trim()).filter(Boolean);
+      // (all after the first " - " after the name: the name may have one itself, "Bahnhof - Werft", and so may a
+      // municipality, "Blonay - Saint-Légier")
+      const munis = ((stripTags(label.replace(/^[\s\S]*<\/b>/i, '')).match(/(?:^|\s)-\s([\s\S]*)$/) || [])[1] || '').split(',').map((x) => x.trim()).filter(Boolean);
       const [kind, typeLabel] = gazetteerKind(italic, attrs.objectclass || '');
       let where = munis[0] && munis[0] !== bold ? munis[0] + (munis.length > 1 ? ` +${munis.length - 1}` : '') : '';
       where = [...new Set([where, cantonName(canton)])].filter(Boolean).join(', '); // not "Bern, Bern"

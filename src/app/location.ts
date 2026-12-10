@@ -74,16 +74,21 @@ function updateAccuracy() {
 
 // Waiting for the first fix (a journey from where you are, opened again by a reload: journey-nav.ts)
 let waiting: (() => void)[] = [];
+let outside = false; // the last fix was outside Switzerland (said once, not with every fix)
+/** The newest fix was outside Switzerland (where you are, userLngLat, is then the last place inside it, or none). */
+export const isOutside = () => outside;
 const located = () => { const w = waiting; waiting = []; w.forEach((fn) => fn()); };
-/** Resolves with the first fix of this visit (at once when there is one), when location fails, or after `ms`. */
+/** Resolves with the first fix of this visit (at once when there is one), when location fails or is outside
+ *  Switzerland, or after `ms`. */
 export function whenLocated(ms: number): Promise<void> {
-  if (userLngLat) return Promise.resolve();
+  if (userLngLat || outside) return Promise.resolve(); // (outside Switzerland: no usable location to wait for)
   return new Promise((ok) => { waiting.push(ok); setTimeout(ok, ms); });
 }
 
 let lastSavedAt = 0;
 let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
 let lastRealPos: PositionFix | null = null; // the newest fix from the phone itself, to come back to after a simulated walk
+let newestAt = 0; // when the newest fix taken was taken, inside Switzerland or out (raw: only those inside)
 export function onPosition(pos: PositionFix) {
   const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
   // (a fix without a place or an accuracy says nothing)
@@ -92,14 +97,19 @@ export function onPosition(pos: PositionFix) {
     lastRealPos = pos;
     if (simulating) return; // or the next fix would take you straight back
   }
-  if (!inSwitzerland(lngLat)) {
-    showToast('You are outside Switzerland');
-    return;
-  }
-  // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one
+  // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one (also before
+  // it is told inside or outside Switzerland: an old fix says nothing about where you are now)
   const now = Date.now();
   const takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
-  if (raw && takenAt < raw.t) return;
+  if (takenAt < newestAt) return;
+  newestAt = takenAt;
+  if (!inSwitzerland(lngLat)) {
+    if (!outside) showToast('You are outside Switzerland');
+    outside = true;
+    located(); // no usable location: those waiting go on without it (as when location fails)
+    return;
+  }
+  outside = false;
   const acc = pos.coords.accuracy || 0;
   const hd = pos.coords.heading, v = pos.coords.speed;
   raw = { ll: lngLat, acc, t: takenAt, speed: v != null && Number.isFinite(v) ? v : null,
@@ -171,7 +181,7 @@ export function start() {
     restore: () => {
       simulating = false;
       if (!lastRealPos) return; // no real position: you stay where the walk ended
-      lastFixAt = 0;
+      lastFixAt = newestAt = 0;
       raw = taken = null;
       onPosition(lastRealPos);
     },
