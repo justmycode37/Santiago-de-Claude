@@ -600,3 +600,11 @@ tracks 1 and 2, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a c
 platforms, ways 259265900 and 259265901: the kerbs lie 0.08 and 0.07 m from them, median, at most 0.4 and 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py marthalen`: the underground structures, the underpasses and the platform
 canopies.
+
+## Rafz (`rafz/`)
+
+Made by `tools/station3d_sbb_layers.py rafz` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 3 and 4, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island
+platform 3/4, way 120856967: the kerbs lie 0.14 and 0.10 m from it, median, at most 0.3 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py rafz`: the underground structures, the underpass and the platform and
+bus-station canopies.

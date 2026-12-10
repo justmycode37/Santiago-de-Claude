@@ -5828,6 +5828,70 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'rafz': {
+        'name': 'Rafz',
+        'origin': (8.54277, 47.603165),
+        'bbox': (47.5998, 8.5375, 47.6068, 8.5485),
+        'extent': (-130, -118, 132, 145),
+        # The station at Rafz on the Eglisau–Schaffhausen line: one island platform 3/4 (way 120856967, ~320 m long,
+        # south-west to north-east), reached by one underpass (ways 639303856 and 120856969) under track 3 from the
+        # station building, Bahnhofstrasse and the two covered bus bays (Rafz, Bahnhof, 8573709) on the north-west
+        # side. Stairs (way 916940754, 20 steps) and a ramp (way 120856970, 29 m) descend on the north-west side, and
+        # a ramp (way 916940755, 31.4 m, plus the 14.3 m covered island leg of way 120856969) climbs onto island 3/4.
+        # OSM maps no lift.
+        'uics': ['8503404', '8573709'],
+        # Level 0 is the surface of island platform 3/4, 424.1 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 424.1–424.2 m along the island midline
+        # (tracks 3 and 4 at 423.3 m), 423.4–423.6 m at the station building forecourt, 423.1–423.4 m at the two bus
+        # bays and 422.6–422.9 m along Bahnhofstrasse.
+        #   -1  -3.8  the underpass (420.3 m): measured independently by OSM's 20 steps (way 916940754, from the
+        #             forecourt at 423.6 m: 20 × 0.17 m = 3.40 m → 420.2 m) and by swisstopo terrain descending dead
+        #             linearly along the north ramp (way 120856970 straight leg (88.8, 105.9) → (75.0, 93.6): 422.7 m
+        #             down to 420.8 m over 16.2 m = 11.7 %, projecting 2.3 m to portal node 8516370560 at 420.5 m; the
+        #             portal itself lies under the wide bus-station canopy way 695994908 where terrain interpolates up
+        #             to 421.2–422.2 m). Taking 420.3 m (-3.8 m) matches both within 0.2 m.
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # underpass tunnel (639303856 and crossing leg of 120856969) at level -1; split 120856969 at turn node
+            # 1354086324 (82.6, 74.3) under the island so we can inspect the covered island leg
+            ['tags', 'way', 639303856, {'level': '-1'}],
+            ['tags', 'way', 120856969, {'level': '-1'}],
+            # north stairs (way 916940754, 20 steps) and north ramp (way 120856970, 29.0 m from bus footpath 423.1 m
+            # down to portal: split at top bend node 6535542698 where terrain reads 422.7 m = -0.37? Keep as one smooth
+            # ramp from level 0 at 6535542697 down to -1 at 8516370560: 29.0 m, 13.1 % in flat-street model, 9.7 % real)
+            ['tags', 'way', 916940754, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 120856970, {'level': '-1;0', 'incline': 'down'}],
+            # island ramp (way 916940755, 31.4 m from 8516370562 up to 1354086320 on island 3/4: 12.1 %)
+            ['tags', 'way', 916940755, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 283274173, {'level': '0'}],
+            # station forecourt service roads (443909109, 687379310) connecting Bahnhofstrasse to the station entrance
+            # footway (695994913) and bus bays (695994909, 695994911, 695994914), plus a 6.9 m crossing across the bus
+            # lane entrance from node 4414271617 (62.7, 101.8) onto the bus walkway (695994909) at (67.5, 96.8)
+            ['tags', 'way', 443909109, {'highway': 'unclassified'}],
+            ['tags', 'way', 687379310, {'highway': 'unclassified'}],
+            ['drop', 695994909],
+            ['node', 'bus_cross', 67.5, 96.8],
+            ['way', [6535467282, 'bus_cross', 6535467281, 6535542697, 8516369479, 6535542694],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [4414271617, 'bus_cross'], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+        ],
+        'ground': [[57.2, 109.8, 0], [94.9, 134.5, 0], [51.7, 91.5, 0]],
+        'stop_names': [
+            [73.6, 106.7, 'Rafz, Bahnhof (west bay)', 'bus'],
+            [94.6, 125.5, 'Rafz, Bahnhof (east bay)', 'bus'],
+        ],
+        'entrances': [
+            ['Bus station / Bahnhofstrasse', 74.0, 103.8, 0],
+            ['Station building (forecourt)', 55.9, 86.4, 0],
+            ['Bahnhofstrasse (west)', 25.0, 88.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
