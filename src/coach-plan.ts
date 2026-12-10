@@ -85,20 +85,24 @@ export function planCoach(t: Station3DTrain, ctx: CoachPlanContext): Promise<Coa
   const id = [t.id, prefsKey(ctx)].join('|');
   if (!plans.has(id)) {
     const chain = t.chain && t.chain.length > 1 ? t.chain : null;
-    const job = (chain ? planChain(chain, ctx).then((m) => m.get(t.id) || plan(t, ctx)) : plan(t, ctx)).catch((e) => { console.warn(e); return null; });
+    // a ride of a chain not planned yet (a formation failed or not published) is planned on its own, kept only a moment (RETRY_MS): the chain is tried again at the next opening
+    let keep = true;
+    const job = (chain ? planChain(chain, ctx).then((m) => m?.get(t.id) || (keep = !!m, plan(t, ctx))) : plan(t, ctx)).catch((e) => { console.warn(e); return null; });
     plans.set(id, job);
-    job.then((r) => { if (!r) plans.delete(id); });
+    const drop = () => { if (plans.get(id) === job) plans.delete(id); };
+    job.then((r) => { if (!keep) setTimeout(drop, RETRY_MS); else if (!r) drop(); });
   }
   return plans.get(id)!;
 }
 
 /** What a ride offers to choose from: its coaches at both ends, the ones that suit you, and how each is laid out. */
 interface Stage { t: Station3DTrain; atB: TrainCoach[]; atA: TrainCoach[] | null; picks: number[]; idxA(c: TrainCoach): number }
-async function stageOf(t: Station3DTrain, ctx: CoachPlanContext): Promise<Stage | { missing: CoachPlan['missing'] } | null> {
+/** 'retry': the formation failed or is not published yet (asked again later). */
+async function stageOf(t: Station3DTrain, ctx: CoachPlanContext): Promise<Stage | { missing: CoachPlan['missing'] } | 'retry' | null> {
   const boardT: Station3DTrain = { ...t, role: 'board', uic: t.board.uic, ref: t.board.ref, sectors: t.board.sectors, toUic: t.alight.uic, toName: t.alight.name };
   const f = await formationFor(boardT, ctx.engine);
-  const atB = coachesAt(f, boardT).coaches;
-  if (!atB) return null;
+  const at = coachesAt(f, boardT), atB = at.coaches;
+  if (!atB) return !at.unplacedCoaches && (at.missing === 'failed' || at.missing === 'pending') ? 'retry' : null;
   const atA = t.through ? coachesAt(f, { ...t, role: 'alight', uic: t.alight.uic, ref: t.alight.ref, sectors: t.alight.sectors }).coaches : null;
   const fit = coachesFor(atB, ctx.cls, !!(ctx.prefs && ctx.prefs.wheelchair));
   if (fit.missing) return { missing: fit.missing };
@@ -109,23 +113,30 @@ async function stageOf(t: Station3DTrain, ctx: CoachPlanContext): Promise<Stage 
   return { t, atB, atA, picks, idxA };
 }
 
-const chains = new Map<string, Promise<Map<string, CoachPlan>>>();
+const chains = new Map<string, Promise<Map<string, CoachPlan> | null>>();
+/** How long a chain not planned yet (and the rides planned on their own meanwhile) is kept before it is tried again. */
+const RETRY_MS = 3e3;
 /** Several trains in a row, changing from one to the next: the coaches chosen together, for the shortest walk over
  *  all of it (to the first train, from coach to coach at each change, from the last train), not one ride at a time.
  *  A change whose walk cannot be weighed (no model, or no way) counts as nothing; a ride that cannot take part (no
  *  formation, another class missing, …) leaves the others to be chosen on their own. */
-function planChain(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<string, CoachPlan>> {
+function planChain(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<string, CoachPlan> | null> {
   const id = chain.map((t) => t.id).join('>') + '|' + prefsKey(ctx);
   if (!chains.has(id)) {
-    const job = chainPlan(chain, ctx).catch((e) => { console.warn(e); return new Map<string, CoachPlan>(); });
+    const job = chainPlan(chain, ctx).catch((e) => { console.warn(e); return null; });
     chains.set(id, job);
+    // not planned (a formation failed or not published yet): planned again at the next opening, as loadTrain does
+    // (kept a moment: the same opening asks for it more than once)
+    job.then((m) => { if (!m) setTimeout(() => { if (chains.get(id) === job) chains.delete(id); }, RETRY_MS); });
   }
   return chains.get(id)!;
 }
-async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<string, CoachPlan>> {
+/** Null: a formation failed or not published yet: to be tried again. */
+async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<string, CoachPlan> | null> {
   const out = new Map<string, CoachPlan>();
   const stages = await Promise.all(chain.map((t) => stageOf({ ...t, role: "board" }, ctx)));
-  if (stages.some((s) => !s || 'missing' in s || !s.atA)) return out;   // each ride on its own
+  if (stages.includes('retry')) return null;
+  if (stages.some((s) => !s || s === 'retry' || 'missing' in s || !s.atA)) return out;   // each ride on its own
   const S = stages as (Stage & { atA: TrainCoach[] })[], n = S.length;
   const SR = ctx.router();
   if (!SR) return out;
@@ -141,17 +152,17 @@ async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promis
     const LA = model && layoutTrain(model, a.t.alight.ref, { coaches: a.atA, sectors: [] });
     const LB = model && layoutTrain(model, b.t.board.ref, { coaches: b.atB, sectors: [] });
     if (!model || !LA || !LB || LA.guessed || LB.guessed) return null;
-    const memo = new Map<string, { from: Door; to: Door; seconds: number } | null>();
+    const memo = new Map<string, { from: Door; to: Door; seconds: number; rank: number } | null>();
     return {
       LA, LB,
       walk(ia: number, ib: number) {
         const mk = ia + '>' + ib;
         if (memo.has(mk)) return memo.get(mk)!;
-        let best: { from: Door; to: Door; seconds: number } | null = null;
+        let best: { from: Door; to: Door; seconds: number; rank: number } | null = null;
         for (const da of doorsOf(LA, ia)) for (const db of doorsOf(LB, ib)) {
           const r = SR.route(model, { stop: { uic: a.t.alight.uic, ref: a.t.alight.ref, at: da.xy, sector: da.sector } },
             { stop: { uic: b.t.board.uic, ref: b.t.board.ref, at: db.xy, sector: db.sector } }, prefs);
-          if (r && !r.incomplete && (!best || r.seconds < best.seconds)) best = { from: da, to: db, seconds: r.seconds };
+          if (r && !r.incomplete && (!best || rank(r) < best.rank)) best = { from: da, to: db, seconds: r.seconds, rank: rank(r) };
         }
         memo.set(mk, best);
         return best;
@@ -174,7 +185,7 @@ async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promis
         const before = table[k - 1][j].cost;
         if (!Number.isFinite(before)) return;
         const w = ch ? ch.walk(S[k - 1].idxA(S[k - 1].atB[i]), ib) : null;
-        const c = before + (ch ? (w ? w.seconds : Infinity) : 0);
+        const c = before + (ch ? (w ? w.rank : Infinity) : 0);
         if (c < cell.cost) cell = { cost: c, prev: j };
       });
       return cell;
@@ -216,7 +227,7 @@ async function plan(t: Station3DTrain, ctx: CoachPlanContext): Promise<CoachPlan
   // the end shown can be weighed, so only a boarding view chooses then
   if (!t.through && t.role === 'alight') return null;
   const stage = await stageOf(t, ctx);
-  if (!stage) return null;
+  if (!stage || stage === 'retry') return null;
   if ('missing' in stage) return { coachId: null, board: null, alight: null, missing: stage.missing, weighed: [] };
   const { atB, atA, picks, idxA } = stage;
 
@@ -246,7 +257,9 @@ async function plan(t: Station3DTrain, ctx: CoachPlanContext): Promise<CoachPlan
 async function anchorIn(t: Station3DTrain, ctx: CoachPlanContext): Promise<StationRouteEndpoint | null> {
   const via = t.board.via;
   if (via && via.alight.key === t.board.key) {
-    const vp = await planCoach({ ...via, role: 'alight' }, ctx);
+    // with the chain it is in, as its own view asks for it (the same plan, kept or not kept the same way)
+    const chain = via.chain || (t.chain && t.chain.some((c) => c.id === via.id) ? t.chain : null);
+    const vp = await planCoach({ ...via, role: 'alight', chain }, ctx);
     const d = vp && vp.alight && vp.alight.door;
     if (d) return { stop: { uic: via.alight.uic, ref: via.alight.ref, at: d.xy, sector: d.sector } };
   }
