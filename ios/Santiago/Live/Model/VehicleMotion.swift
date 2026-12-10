@@ -1,0 +1,389 @@
+import CoreLocation
+import Foundation
+
+// Where a vehicle on the map is at a moment (src/live.ts, `hopFrac`, `wayShare`, `hopAt`, `showVehicle`). Switzerland
+// publishes no live GPS positions of vehicles: the engine places each one from stop times. An answer says which hop a
+// vehicle is on (the boarding points of two stops, its way on the rails and roads between them, the times it leaves and
+// reaches them, how it speeds up and brakes) and how far along it is at the answer's time. This moves it on from there,
+// at the pace of the hop, along its way, and between answers glides what is shown towards where it is, never back.
+
+/// How a vehicle moves on a hop: from `dep`, speeding up at `accel` (m/s²) to `cruise` (m/s), running at it, braking at
+/// `brake` (m/s²) into the stop at `arr`; `lenM`: the hop's length on its way.
+nonisolated struct HopMotion: Sendable, Equatable {
+    var accel: Double
+    var brake: Double
+    var cruise: Double
+    var lenM: Double
+}
+
+/// A vehicle's way between two stops: a polyline (precision 5) that may be only part of the whole way (`start`…`end` are
+/// the shares of the whole way's length it starts and ends at), and how the vehicle moves on it.
+nonisolated struct HopWayData: Sendable, Equatable {
+    var path: String?
+    var start = 0.0
+    var end = 1.0
+    var motion: HopMotion?
+
+    init(path: String? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
+        self.path = path
+        self.start = start
+        self.end = end
+        self.motion = motion
+    }
+
+    init(_ w: Kante_V1_HopWay) {
+        path = w.hasPath && !w.path.isEmpty ? w.path : nil
+        if w.hasSpan { start = Double(w.span.start); end = Double(w.span.end) }
+        if w.hasMotion { motion = HopMotion(accel: Double(w.motion.accel), brake: Double(w.motion.brake), cruise: Double(w.motion.cruise), lenM: Double(w.motion.lenM)) }
+    }
+}
+
+/// The hop a vehicle drives after the one it is on.
+nonisolated struct OnwardHop: Sendable, Equatable {
+    var nextSeq: Int
+    var to: CLLocationCoordinate2D
+    var dep: Double
+    var arr: Double
+    var way: HopWayData
+
+    static func == (a: OnwardHop, b: OnwardHop) -> Bool { a.nextSeq == b.nextSeq && a.dep == b.dep && a.arr == b.arr && a.way == b.way }
+}
+
+/// One hop of one vehicle, as an answer of the engine tells it (`Vehicle`). Times are Unix seconds on the engine's clock.
+nonisolated struct VehicleHop: Sendable {
+    var from: CLLocationCoordinate2D
+    var to: CLLocationCoordinate2D
+    var dep: Double
+    var arr: Double
+    var nextSeq: Int
+    /// How far along the hop it was at `t` (the answer's time); nil: by the times.
+    var frac: Double?
+    var t: Double?
+    var way: HopWayData?
+    /// Where it is on its track or road when it stands at a stop.
+    var point: CLLocationCoordinate2D?
+    var onward: OnwardHop?
+    var mode: Kante_V1_Mode = .bus
+
+    /// It stands at a stop (the hop goes nowhere).
+    var standing: Bool { from.latitude == to.latitude && from.longitude == to.longitude }
+    var onRoad: Bool { mode == .bus || mode == .onDemand }
+
+    init(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, dep: Double, arr: Double, nextSeq: Int, frac: Double? = nil, t: Double? = nil,
+         way: HopWayData? = nil, point: CLLocationCoordinate2D? = nil, onward: OnwardHop? = nil, mode: Kante_V1_Mode = .bus) {
+        self.from = from; self.to = to; self.dep = dep; self.arr = arr; self.nextSeq = nextSeq
+        self.frac = frac; self.t = t; self.way = way; self.point = point; self.onward = onward; self.mode = mode
+    }
+
+    /// The hop a vehicle of the engine's answer is on, as of the answer's time `t`.
+    init(_ v: Kante_V1_Vehicle, t: Double) {
+        from = v.from.coordinate
+        to = v.to.coordinate
+        dep = Double(v.dep)
+        arr = Double(v.arr)
+        nextSeq = Int(v.nextSeq)
+        frac = Double(v.frac)
+        self.t = t
+        way = v.hasWay ? HopWayData(v.way) : nil
+        point = v.hasPoint && !v.point.isZero ? v.point.coordinate : nil
+        onward = v.hasOnward && v.onward.hasTo ? OnwardHop(nextSeq: Int(v.onward.nextSeq), to: v.onward.to.coordinate, dep: Double(v.onward.dep),
+                                                           arr: Double(v.onward.arr), way: v.onward.hasWay ? HopWayData(v.onward.way) : HopWayData()) : nil
+        mode = v.line.mode
+    }
+}
+
+/// The decoded ways of the hops, by their encoded path (a way is the same string in every answer for it).
+nonisolated final class HopPaths {
+    private var lines: [String: LiveLine] = [:]
+    private var order: [String] = []
+    private let capacity: Int
+
+    init(capacity: Int = 600) { self.capacity = capacity }
+
+    func line(_ path: String) -> LiveLine {
+        if let l = lines[path] { return l }
+        let l = LiveLine(Polyline.decode(path, precision: Polyline.hopPrecision))
+        lines[path] = l
+        order.append(path)
+        if order.count > capacity { lines[order.removeFirst()] = nil }
+        return l
+    }
+}
+
+nonisolated enum VehicleMotion {
+    static func clamp01(_ x: Double?) -> Double {
+        guard let x, x > 0 else { return 0 }
+        return x < 1 ? x : 1
+    }
+
+    /// How far along its hop (0…1, by time) a vehicle is at `tNow`: from its `frac` at the answer's time, going on at the
+    /// pace of its dep→arr.
+    static func hopFrac(_ v: VehicleHop, _ tNow: Double) -> Double {
+        let span = v.arr - v.dep
+        if let f = v.frac, let t = v.t { return clamp01(f + (span > 0 ? (tNow - t) / span : 0)) }
+        return clamp01(span > 0 ? (tNow - v.dep) / span : (tNow >= v.arr ? 1 : 0))
+    }
+
+    /// How far along its way (a share of its length) a vehicle is a share `f` of the time into its hop: speeding up away
+    /// from the stop, running, braking into the next (the engine's `motion`); at an even pace without one.
+    static func wayShare(_ m: HopMotion?, _ t: Double, _ f: Double) -> Double {
+        let f = clamp01(f)
+        guard let m, m.lenM > 0, t > 0, m.accel > 0, m.brake > 0 else { return f }
+        let tau = f * t, t1 = m.cruise / m.accel, t3 = m.cruise / m.brake
+        let d: Double
+        if tau < t1 { d = 0.5 * m.accel * tau * tau }
+        else if tau < t - t3 { d = 0.5 * m.cruise * t1 + m.cruise * (tau - t1) }
+        else { d = m.lenM - 0.5 * m.brake * pow(t - tau, 2) }
+        return clamp01(d / m.lenM)
+    }
+
+    /// Where a way's part sent starts and ends in the whole way (shares of its length).
+    static func span(_ w: HopWayData?) -> (Double, Double) { w.map { ($0.start, $0.end) } ?? (0, 1) }
+
+    /// The point a share `f` of the way (of its length) along a vehicle's hop: on its way on the rails and roads where
+    /// known, else on the straight line between the stops.
+    static func point(_ v: VehicleHop, share f: Double, paths: HopPaths) -> CLLocationCoordinate2D {
+        let f = clamp01(f)
+        if let path = v.way?.path {
+            let line = paths.line(path)
+            if line.points.count >= 2 {
+                // the same share of the way's length as of the time; on the part sent, where it starts and ends in the whole way
+                // (a vehicle that has run off the part sent stays at its end, outside the window, until the next answer)
+                let (a, b) = span(v.way)
+                return line.point(atShare: b > a ? (f - a) / (b - a) : 0) ?? v.from
+            }
+        }
+        if let p = v.point, v.standing { return p }
+        return CLLocationCoordinate2D(latitude: v.from.latitude + (v.to.latitude - v.from.latitude) * f,
+                                      longitude: v.from.longitude + (v.to.longitude - v.from.longitude) * f)
+    }
+
+    /// The point a share `f` (of the time) along a vehicle's hop.
+    static func point(_ v: VehicleHop, timeShare f: Double, paths: HopPaths) -> CLLocationCoordinate2D {
+        point(v, share: wayShare(v.way?.motion, v.arr - v.dep, f), paths: paths)
+    }
+
+    /// Where a vehicle is at `tNow` (unix s).
+    static func position(_ v: VehicleHop, at tNow: Double, paths: HopPaths) -> CLLocationCoordinate2D {
+        let h = hopAt(v, tNow, paths: paths)
+        return point(h, timeShare: hopFrac(h, tNow), paths: paths)
+    }
+
+    /// The direction (degrees) a vehicle drives in at a share of its way: along the way over about 30 m, else along the
+    /// straight line between the stops.
+    static func heading(_ v: VehicleHop, share f: Double, paths: HopPaths) -> Double? {
+        if v.standing { return nil }
+        let a = point(v, share: f - 0.01, paths: paths), b = point(v, share: f + 0.01, paths: paths)
+        if LiveGeo.distM(a, b) > 1 { return LiveGeo.bearing(a, b) }
+        return LiveGeo.distM(v.from, v.to) > 1 ? LiveGeo.bearing(v.from, v.to) : nil
+    }
+
+    /// The hop a vehicle is on at `tNow` by its own times, when that is later than its answer: past the end of its hop it
+    /// stands at the stop it was heading for (where its way ends), and from the onward hop's departure it drives that one.
+    static func hopAt(_ v: VehicleHop, _ tNow: Double, paths: HopPaths) -> VehicleHop {
+        guard let o = v.onward, v.standing || tNow >= v.arr else { return v }
+        let stop = v.standing ? v.from : v.to
+        if tNow < o.dep {
+            // (standing until it leaves on the onward hop: that is its departure)
+            if v.standing { return v }
+            var s = v
+            s.from = stop
+            s.to = stop
+            s.dep = o.dep
+            s.point = v.way?.path != nil ? point(v, share: 1, paths: paths) : stop
+            s.frac = nil
+            s.t = nil
+            s.way = nil
+            return s
+        }
+        var n = v
+        n.from = stop
+        n.to = o.to
+        n.nextSeq = o.nextSeq
+        n.dep = o.dep
+        n.arr = o.arr
+        n.frac = nil
+        n.t = nil
+        n.way = o.way
+        n.point = nil
+        n.onward = nil
+        return n
+    }
+
+    // MARK: What is shown
+
+    /// What is shown of a vehicle: the hop it is shown on, how far along it (`f`, a share of the way's length), where that
+    /// is, and how fast it is shown going (m/s: it changes no faster than a vehicle speeds up or brakes).
+    struct Shown: Sendable {
+        var hop: VehicleHop
+        var f: Double
+        var coordinate: CLLocationCoordinate2D
+        var speed: Double
+        var heading: Double?
+    }
+
+    static let glideS = 3.0, jumpS = 60.0
+    static let accelMax = 2.0, brakeInto = 1.2 // m/s²: the most its shown speed changes; how it brakes into a place it is to reach
+
+    /// Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies).
+    static func wayLenM(_ v: VehicleHop, paths: HopPaths) -> Double {
+        if let len = v.way?.motion?.lenM, len > 0 { return len }
+        if let path = v.way?.path {
+            let line = paths.line(path)
+            if line.points.count >= 2 { let (a, b) = span(v.way); return line.lengthKm * 1000 / max(1e-6, b - a) }
+        }
+        return max(1, LiveGeo.distM(v.from, v.to))
+    }
+
+    /// How far along its trip a vehicle shown on a hop a share `f` along is: heading for stop n, n − ½ … n; standing at n, n.
+    private static func progress(_ x: VehicleHop, _ f: Double) -> Double { Double(x.nextSeq) - (x.standing ? 0 : 0.5 * (1 - f)) }
+
+    private static func same(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool { a.latitude == b.latitude && a.longitude == b.longitude }
+
+    /// Where vehicle `answer` (the newest answer) is shown at `tNow` (the engine's clock), `dt` seconds after the last time
+    /// it was shown as `s`. A newer answer is followed, not jumped to: on the same hop; into the stop at the end of the hop
+    /// it is shown on; out of the stop it is shown at onto the next hop. Anything else ahead is jumped to; anything behind
+    /// what is shown (a delay, an answer worked out a moment before the last) is waited for: a vehicle shown never goes
+    /// back along its way. What is shown has a speed of its own, which changes no faster than a vehicle speeds up or brakes:
+    /// it never halts or sets off at once, and it comes to a stand at every stop (the end of each hop).
+    static func show(_ s: Shown?, answer: VehicleHop, at tNow: Double, dt rawDt: Double, paths: HopPaths) -> Shown {
+        let dt = s == nil ? 0 : min(1, max(0, rawDt))
+        let v = hopAt(answer, tNow, paths: paths)
+        // shares of the way's length (so a newer answer with other times or motion for the same hop moves nothing by
+        // itself), and how fast that share grows (a second on)
+        func share(_ x: VehicleHop, _ t: Double) -> Double { wayShare(x.way?.motion, x.arr - x.dep, hopFrac(x, t)) }
+        func rate(_ x: VehicleHop) -> Double { max(0, share(x, tNow + 1) - share(x, tNow)) }
+        // on average (a hop given no time, as measured times can leave one: as if driven at 25 m/s, not leapt)
+        func pace(_ x: VehicleHop) -> Double { 1 / max(x.arr - x.dep, wayLenM(x, paths: paths) / 25, 1) }
+        func sameHop(_ a: VehicleHop, _ b: VehicleHop) -> Bool { a.nextSeq == b.nextSeq && same(a.from, b.from) && same(a.to, b.to) }
+
+        // what it follows: on hop `rec` towards share `goal` going on at `goalRate` (shares a second); `jumped`: put there
+        var rec = v, goal = 0.0, goalRate = 0.0, from = s?.f ?? 0, speed = s?.speed ?? 0, jumped = false
+        if let s {
+            if sameHop(s.hop, v) {
+                if !v.standing { goal = share(v, tNow); goalRate = rate(v) }
+                // the way as it was first sent while it still reaches well past the vehicle: kept (another part sent for
+                // another box is the same way, give or take a metre: none of that shows)
+                if let was = s.hop.way?.path, v.way?.path != was, wayLeft(s.hop, s.f, paths: paths) > 0.4 {
+                    rec.way = s.hop.way
+                    rec.way?.motion = v.way?.motion ?? s.hop.way?.motion
+                }
+            } else if !s.hop.standing, s.f < 1, v.standing ? s.hop.nextSeq == v.nextSeq : same(s.hop.to, v.from) {
+                rec = s.hop; goal = 1; goalRate = 0 // the answer has it at (or already past) the stop its hop leads to: into it first
+            } else if !v.standing, s.hop.standing || s.f >= 1, same(s.hop.to, v.from) {
+                from = 0; goal = share(v, tNow); goalRate = rate(v) // it has left the stop it is shown at: out of it
+            } else if v.standing, !s.hop.standing, same(s.hop.from, v.from) {
+                rec = s.hop; goal = s.f // shown leaving a stop that a newer answer has it still standing at (a delay): it stops
+            } else {
+                jumped = true
+            }
+        } else {
+            jumped = true
+        }
+        // never back along its way: an answer behind what is shown is waited for, the vehicle coming to a stand
+        if let s, progress(rec, jumped ? (rec.standing ? 0 : share(rec, tNow)) : goal) < progress(s.hop, s.f) - 1e-9 {
+            rec = s.hop; from = s.f; goal = s.f; goalRate = 0; jumped = false
+        }
+        var f: Double
+        if rec.standing {
+            f = 0
+            speed = 0
+        } else {
+            let len = wayLenM(rec, paths: paths)
+            if jumped {
+                f = share(rec, tNow)
+                speed = rate(rec) * len
+            } else {
+                // metres along the hop: where it is shown, where it is to be and how fast that goes on
+                let at = from * len, to = goal * len, r = goalRate * len, err = to - at
+                if err > jumpS * max(r, pace(rec) * len) {
+                    f = goal
+                    speed = r
+                } else {
+                    // the speed it is to have: its own, closing a gap in about glideS (or braking into it: no creeping up
+                    // on it), at most twice its pace; behind it, slower (never back); and slow enough to stand at the stop
+                    // the hop ends at
+                    let cap = max(2 * r, 2 * pace(rec) * len, 1)
+                    var want = err >= 0 ? min(cap, max(r + err / glideS, (2 * brakeInto * err).squareRoot())) : max(0, r + err / glideS)
+                    want = min(want, (2 * brakeInto * max(0, len - at)).squareRoot())
+                    speed += max(-accelMax * dt, min(accelMax * dt, want - speed))
+                    speed = max(0, speed)
+                    var m = at + speed * dt
+                    if m >= len - 0.02 { m = len; speed = 0 }
+                    f = len > 0 ? m / len : 1
+                }
+            }
+        }
+        f = clamp01(f)
+        let at = rec.standing ? (rec.point ?? rec.from) : point(rec, share: f, paths: paths)
+        return Shown(hop: rec, f: f, coordinate: at, speed: speed, heading: heading(rec, share: f, paths: paths))
+    }
+
+    /// Km of its way sent (its way's `path`) left beyond share `f` (the way's whole length unknown: as if it were 1 km).
+    static func wayLeft(_ v: VehicleHop, _ f: Double, paths: HopPaths) -> Double {
+        guard let path = v.way?.path else { return 0 }
+        let line = paths.line(path)
+        guard line.points.count >= 2 else { return 0 }
+        let (a, b) = span(v.way)
+        if f < a { return 0 }
+        if b >= 1 { return .infinity }
+        return b > a ? ((b - f) / (b - a)) * line.lengthKm : 0
+    }
+
+    // MARK: Boxes
+
+    /// The engine refuses boxes larger than this (diagonal, km).
+    static let maxBoxKm = 120.0
+
+    /// A box (south, west, north, east) grown by `share` of its size each way.
+    static func pad(_ b: LiveBox, _ share: Double) -> LiveBox {
+        let dy = (b.north - b.south) * share, dx = (b.east - b.west) * share
+        return LiveBox(south: b.south - dy, west: b.west - dx, north: b.north + dy, east: b.east + dx)
+    }
+}
+
+/// A box on the map in degrees.
+nonisolated struct LiveBox: Sendable, Equatable {
+    var south: Double
+    var west: Double
+    var north: Double
+    var east: Double
+
+    init(south: Double, west: Double, north: Double, east: Double) {
+        self.south = south; self.west = west; self.north = north; self.east = east
+    }
+
+    init(_ r: LiveRegion) {
+        south = r.latitude - r.latitudeDelta / 2; north = r.latitude + r.latitudeDelta / 2
+        west = r.longitude - r.longitudeDelta / 2; east = r.longitude + r.longitudeDelta / 2
+    }
+
+    /// The point is inside the box.
+    func contains(point p: CLLocationCoordinate2D) -> Bool {
+        p.latitude >= south && p.latitude <= north && p.longitude >= west && p.longitude <= east
+    }
+
+    /// The box contains `inner` all the way.
+    func contains(_ inner: LiveBox) -> Bool { inner.south >= south && inner.west >= west && inner.north <= north && inner.east <= east }
+
+    var diagonalKm: Double {
+        LiveGeo.distKm(CLLocationCoordinate2D(latitude: south, longitude: west), CLLocationCoordinate2D(latitude: north, longitude: east))
+    }
+
+    var isAskable: Bool { diagonalKm <= VehicleMotion.maxBoxKm }
+
+    var proto: Kante_V1_BBox {
+        var b = Kante_V1_BBox()
+        b.southWest = Kante_V1_Coord(CLLocationCoordinate2D(latitude: south, longitude: west))
+        b.northEast = Kante_V1_Coord(CLLocationCoordinate2D(latitude: north, longitude: east))
+        return b
+    }
+}
+
+/// A region as centre and span in degrees (MapKit's `MKCoordinateRegion` is not available to the Mac logic tests).
+nonisolated struct LiveRegion: Sendable {
+    var latitude: Double
+    var longitude: Double
+    var latitudeDelta: Double
+    var longitudeDelta: Double
+}
