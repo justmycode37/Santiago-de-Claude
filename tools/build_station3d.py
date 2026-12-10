@@ -3485,6 +3485,87 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'kloten': {
+        'name': 'Kloten',
+        'origin': (8.58255, 47.44781),
+        'bbox': (47.4446, 8.5778, 47.451, 8.5874),
+        'extent': (-150, -105, 175, 125),
+        # The station in the town centre, on the line from Zürich Oerlikon to Winterthur under the airport's approach:
+        # the island platform 3/4 (a multipolygon in OSM, relation 9336822, about 360 m long, south-west to north-east,
+        # its stairwells and the ramp drawn as holes), the station building on the north-west side with the forecourt
+        # and the bus stops (Kloten, Bahnhof), and two underpasses. The east underpass runs from the forecourt (26 steps
+        # and a switchback ramp down) under the tracks to the south-east side (25 steps, 12+10 steps and 13 steps up,
+        # near the bus stops Kloten, Breitistrasse/Bahnhof), with 27 steps and a 43 m ramp up to the island. The west
+        # underpass, 140 m south-west, has 15+14 steps up to the island and stairs to both sides (20, 37 and 40
+        # steps). OSM maps no lift, and the ramp from the forecourt is drawn too short to be step-free (see below):
+        # the island is step-free only from the underpass, by its 43 m ramp.
+        'uics': ['8503308', '8587420', '8590693'],
+        # Level 0 is the surface of the island, about 447.2 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 447.1-447.2 along it. The forecourt lies a little lower
+        # (446.5-446.7), the south-east side a little higher near the underpass (447.1-447.5) and lower at its south
+        # end (446.1); the ground round the west underpass is 446.3-448.4.
+        #   -1  -4.6  the underpasses: 27 steps from the island to the east underpass (4.6 m at 17 cm a step). The east
+        #             underpass rises to its south end: the 25 steps and the 12+10 steps up from it reach the
+        #             south-east side at 447.5 and 447.1 m (terrain), so their feet lie 4.0 and 3.9 m below the island,
+        #             and the 13 steps at its south end reach 446.1 m, so its south mouth lies 3.3 m below it (terrain
+        #             reads 444.9 at the foot of these stairs, in the open). The 26 steps from the forecourt put the
+        #             forecourt 0.2 m below the island (terrain: 0.5-0.7 m). The west underpass: 15+14 steps from the
+        #             island (4.9 m), 20 steps from the north-west side (446.3 m: 4.3 m below the island), 37 and 40
+        #             steps from the higher ground north-west and south (448.0 and 448.4 m: 5.5 and 5.6 m below it):
+        #             it is put on the same level, and its stairs take the counts as they come.
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The east underpass (way 43067402, tunnel=yes, layer=-1, no level): level -1 from the forecourt's stairs to
+            # the foot of the stairs and the ramp from the island, then rising 1.3 m to its south mouth (see the levels)
+            ['drop', 43067402],
+            ['way', [539515656, 1205536563], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [1205536563, 1205536536, 1998528165, 539515651], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes',
+                                                                      'level': '-1;-0.72', 'incline': 'up'}],
+            # the 27 steps up to the island (way 104482680: level=-1 alone and incline=down, drawn from the underpass)
+            ['tags', 'way', 104482680, {'level': '-1;0', 'incline': 'up'}],
+            # the ramp up to the island (way 633731423, level=-1 alone, 43 m for 4.6 m: 10.7 %), drawn in a hole of
+            # the island from its top down to the underpass
+            ['tags', 'way', 633731423, {'level': '0;-1'}],
+            # the 26 steps down from the forecourt (way 633731424, level=-1 alone) take their height from the count.
+            # The switchback ramp beside them (way 639113562, level=0;-1, 28 m) runs from the covered path along the
+            # station building to the forecourt, where a path joins it (node 5981940725, way 1281394191), before it
+            # turns down: only its last 16 m go down to the underpass, too steep to count as step-free (29 %; its true
+            # length is not mapped, as with Bülach's spirals).
+            ['tags', 'way', 633731424, {'level': None}],
+            ['drop', 639113562],
+            ['way', [5981940724, 5981940725], {'highway': 'footway', 'level': '0'}],
+            ['way', [5981940725, 5981940726, 539515656], {'highway': 'footway', 'level': '0;-1', 'incline': 'down'}],
+            # the west underpass (ways 104482686 and 633731420, tunnel=yes, layer=-1, no level) and its stairs up to
+            # the island in two flights (ways 104482690, 15 steps, and 104482671, 14 steps)
+            ['tags', 'way', 104482686, {'level': '-1'}],
+            ['tags', 'way', 633731420, {'level': '-1'}],
+            ['tags', 'way', 104482690, {'level': '-1;-0.48'}],
+            ['tags', 'way', 104482671, {'level': '-0.48;0'}],
+            # two flights of the west underpass's exits are footways with a step count (4 and 7 steps): stairs
+            ['tags', 'way', 1237480634, {'highway': 'steps'}],
+            ['tags', 'way', 1237480633, {'highway': 'steps'}],
+            # the footbridge over the line to Bülach south-west of the station (way 1384364348, bridge=yes, layer=1, no
+            # level), at the model's edge and not on the way to any platform
+            ['drop', 1384364348],
+        ],
+        # the forecourt and the bus stops north-west of the station building, level with the island (446.0-446.7 m in
+        # the terrain, within what the builder snaps to the level), and the bus stops on the south-east side
+        'ground': [[92, 100, 0], [115, 15, 0]],
+        'entrances': [
+            ['Forecourt (station building)', 88, 92, 0],
+            ['South-east side (east underpass)', 100.9, 37.0, 0],
+            ['Breitistrasse (east underpass)', 136.7, 10.8, -0.24],
+            ['North-west side (west underpass)', -95.4, 1.7, 0],
+            ['South side (west underpass)', -83.5, -92.6, 0],
+        ],
+        'area_names': [[100, 55, -1, 'East underpass'], [-97, -40, -1, 'West underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

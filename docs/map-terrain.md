@@ -365,9 +365,9 @@ writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Ch
 Zürich Hardbrücke, Zürich Enge, Zürich Wiedikon, Zürich Wipkingen, Zürich Tiefenbrunnen, Stettbach, Zürich Altstetten,
 Zürich Wollishofen, Zürich Selnau, Zürich Affoltern, Zürich Seebach, Zürich Leimbach, Zürich Saalsporthalle, Wetzikon,
 Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen, Rüti ZH, Schwerzenbach ZH, Horgen, Oberglatt ZH,
-Affoltern am Albis, Bassersdorf, Pfäffikon ZH, Dietlikon, Dübendorf, Meilen and Stäfa (196 kB). The index now lists
-1,268 stations in 5.39 MB. Their layouts' entries stay in the packs, unused, until the next full build leaves them out
-(it re-splits every pack after them). A detailed model's exterior matches against its own floors, platforms and
+Affoltern am Albis, Bassersdorf, Pfäffikon ZH, Dietlikon, Dübendorf, Meilen, Stäfa and Kloten (196 kB). The index now
+lists 1,269 stations in 5.39 MB. Their layouts' entries stay in the packs, unused, until the next full build leaves them
+out (it re-splits every pack after them). A detailed model's exterior matches against its own floors, platforms and
 entrances, so it can hold fewer structures than its layout's entry did (Oerlikon: its six platform roofs, against eleven
 structures).
 
