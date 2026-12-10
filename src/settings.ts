@@ -84,7 +84,8 @@ for (const g of GROUPS) {
   text.className = 'set-text';
   const b = document.createElement('b');
   b.id = 'setLayer-' + g.key;
-  b.textContent = g.label;
+  // (the events' switch sits under the add-on's own name, "Community events": it says what it switches)
+  b.textContent = g.key === 'events' ? 'Events on the map' : g.label;
   text.append(b);
   if (g.note) {
     const small = document.createElement('small');

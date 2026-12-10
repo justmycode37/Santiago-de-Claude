@@ -2006,15 +2006,20 @@
     .addon-get:disabled { opacity: .5; cursor: default; }
     .addon-get:focus-visible, .addon-act:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
     .addon-get.busy { color: var(--bar-secondary); }
-    .addon-about { margin: 10px 0 0 46px; font-size: 14px; line-height: 1.4; color: var(--bar-text); }
+    /* a finger's height to tap (44 px) without the look growing: Get and the switch (About and Remove are that tall) */
+    .addon-get { position: relative; }
+    .addon-get::after { content: ""; position: absolute; inset: -6px 0; }
+    .addon-top .switch::after { content: ""; position: absolute; inset: -7px -2px; }
+    .addon-about summary { padding: 12px 0; cursor: pointer; }
+    .addon-about { margin: 0 0 0 46px; font-size: 14px; line-height: 1.4; color: var(--bar-text); }
     .addon-kante { margin: 8px 0 0 46px; padding: 0; list-style: none; font-size: 13px; line-height: 1.4; color: var(--bar-secondary); }
     .addon-kante li::before { content: "● "; color: var(--k, var(--bar-secondary)); }
     .addon-kante li[data-state="on"] { --k: #30a46c; }
     .addon-kante li[data-state="missing"], .addon-kante li[data-state="off"] { --k: #e5484d; }
     .addon-note { margin: 8px 0 0 46px; font-size: 13px; line-height: 1.4; color: var(--bar-secondary); }
     .addon-note.bad { color: #e5484d; }
-    .addon-acts { display: flex; gap: 18px; margin: 8px 0 0 46px; }
-    .addon-act { padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 15px; cursor: pointer; }
+    .addon-acts { display: flex; gap: 18px; margin: 0 0 0 46px; }
+    .addon-act { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 15px; cursor: pointer; }
     .addon-act:active, .addon-get:active { opacity: .55; }
     .lang-row { min-height: 56px; }
     /* the hairline between rows in sight (a search hides the others) */
