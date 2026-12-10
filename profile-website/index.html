@@ -9,11 +9,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <main id="stage" class="stage">
     <canvas id="back" class="layer" aria-hidden="true"></canvas>
+    <canvas id="backGlow" class="layer glow" aria-hidden="true"></canvas>
 
     <h1 id="headline" class="headline" aria-label="We turn ideas into scalable software solutions">
       <span class="w" aria-hidden="true">We</span>
@@ -29,6 +30,7 @@
     <canvas id="gl" class="layer" aria-hidden="true"></canvas>
 
     <canvas id="front" class="layer" aria-hidden="true"></canvas>
+    <canvas id="frontGlow" class="layer glow" aria-hidden="true"></canvas>
 
     <button id="replay" class="replay" type="button" aria-label="Replay animation" title="Replay (R)">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -36,6 +38,6 @@
       </svg>
     </button>
   </main>
-  <script type="module" src="./main.js?v=5"></script>
+  <script type="module" src="./main.js?v=7"></script>
 </body>
 </html>

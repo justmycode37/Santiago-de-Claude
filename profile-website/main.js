@@ -6,7 +6,7 @@
 // light in front of everything (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=5';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=7';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -43,6 +43,9 @@ const front = document.getElementById('front');
 const glCanvas = document.getElementById('gl');
 const bctx = back.getContext('2d');
 const fctx = front.getContext('2d');
+const backGlow = document.getElementById('backGlow'), frontGlow = document.getElementById('frontGlow');
+const bgctx = backGlow.getContext('2d'), fgctx = frontGlow.getContext('2d');
+const GLOW_RES = 0.5; // the halo is blurred anyway, so it renders at half resolution
 const bulbEl = document.getElementById('bulb');
 const replayBtn = document.getElementById('replay');
 
@@ -118,7 +121,7 @@ function bakeFlame(seed) {
 const FLAMES = [bakeFlame(7), bakeFlame(91), bakeFlame(353)];
 
 // The bulb is the real Edison photo: a dim copy for the cold glass, the lit copy faded in by power.
-bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=5" alt=""><img class="on" src="./assets/bulb.jpg?v=5" alt="">';
+bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=7" alt=""><img class="on" src="./assets/bulb.jpg?v=7" alt="">';
 
 // ---- Rocket (WebGL) -----------------------------------------------------------------------------------
 // If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
@@ -187,6 +190,10 @@ function measure() {
     c.width = Math.round(W * DPR);
     c.height = Math.round(H * DPR);
   }
+  for (const c of [backGlow, frontGlow]) {
+    c.width = Math.round(W * DPR * GLOW_RES);
+    c.height = Math.round(H * DPR * GLOW_RES);
+  }
   if (renderer) {
     renderer.setPixelRatio(DPR);
     renderer.setSize(W, H, false);
@@ -212,6 +219,7 @@ function measure() {
   const sol = wd[6], sw = wd[5];
   sw.cx = clamp(sol.cx - sol.w / 2 + sol.w * 0.36 - sw.w / 2, sw.w / 2 + 6, W - sw.w / 2 - 6);
   sw.cy = sol.cy - sol.fs * 0.84;
+  wd[SCALABLE].ax = letterX();
 
   const bulbH = clamp(vmin * 0.37, 150, 340);
   // Photo is 290x396; the glass and base span about 72% of its height.
@@ -269,6 +277,12 @@ function wordPose(i, t) {
   };
 }
 /** A point in a word's own frame (`u` along the line, `v` down from the centre) to screen pixels. */
+/** Centre of the first "a" in "scalable", across the word from its middle. */
+function letterX() {
+  const b = growLetters[2];
+  return b.offsetLeft + b.offsetWidth / 2 - words[SCALABLE].offsetWidth / 2;
+}
+
 function wordPt(p, u, v) {
   const c = Math.cos(p.rot), s = Math.sin(p.rot);
   return { x: p.x + u * c - v * s, y: p.y + u * s + v * c };
@@ -325,7 +339,7 @@ const HELIX = [ // along the axis, coil radius (model units), turns — two turn
 
 function waypoints(r, t) {
   const wp = [];
-  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, phi: 0, base: 1, wrap: 0, gap: false, ...o }); };
+  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, phi: 0, base: 1, wrap: 0, pin: 0, gap: false, ...o }); };
   const gapNext = () => { wp[wp.length - 1].gap = true; };
 
   // Out of the bulb's contact with a soft curl around the base, then up past the glass, free.
@@ -345,22 +359,31 @@ function waypoints(r, t) {
       const c = centre(i);
       const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
       const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len;
-      const half = Math.min(d.w * 0.32, len * 0.2);
+      const half = Math.min(d.w * 0.16, len * 0.1);
       const b0 = i % 2 ? 1 : -1;
-      add({ x: c.x - ux * half, y: c.y - uy * half }, { base: b0 });
+      add({ x: c.x - ux * half, y: c.y - uy * half }, { base: b0, pin: 0.3 });
       anchors.push(wp.length - 1);
-      add({ x: c.x + ux * half, y: c.y + uy * half }, { base: -b0 });
+      add({ x: c.x + ux * half, y: c.y + uy * half }, { base: -b0, pin: 0.3 });
     } else {
-      // One slow, widening loop around the word, like a ring: behind across the top, in front across the bottom.
-      const n = 20, th0 = -Math.PI, th1 = -3.15 * Math.PI;
+      // One slow, widening loop around the word, like a ring (behind across the top, in front across
+      // the bottom), then down through the first "a" and on.
+      const rx0 = d.w / 2 + d.fs * 0.4, ry0 = d.fs * 0.72, n = 18, R = d.fs * 0.5;
+      const top = d.line - ry0 * 1.05;
+      // End the ring over the top just right of the "a", then a rounded quarter turn straight down through it.
+      const th0 = -Math.PI, th1 = -2 * Math.PI - Math.acos(clamp((d.ax + R * 1.6) / (rx0 * 1.1), -0.9, 0.9));
       for (let j = 0; j <= n; j++) {
         if (j === 3) anchors.push(wp.length);
-        const th = lerp(th0, th1, j / n);
-        const grow = 1 + 0.16 * (j / n);
-        const rx = (d.w / 2 + d.fs * 0.4) * grow, ry = d.fs * 0.56 * grow;
-        const q = wordPt({ ...p, rot: p.rot - 0.13 }, rx * Math.cos(th), d.line + ry * Math.sin(th));
-        add(q, { base: Math.sin(th) });
+        const th = lerp(th0, th1, j / n), grow = 1 + 0.1 * (j / n);
+        const q = wordPt({ ...p, rot: p.rot - 0.13 * (1 - j / n) }, rx0 * grow * Math.cos(th), d.line + ry0 * grow * Math.sin(th));
+        add(q, { base: Math.sin(th), pin: 0.6 * smooth(0, 4, j) });
       }
+      for (let j = 1; j <= 4; j++) {
+        const a = (j / 4) * Math.PI / 2; // from heading left to heading down
+        add(wordPt(p, d.ax + R - R * Math.sin(a), top + R - R * Math.cos(a)), { base: -1, pin: 0.6 });
+      }
+      add(wordPt(p, d.ax, d.line), { base: 0, pin: 0.6 });
+      add(wordPt(p, d.ax, d.line + d.fs * 0.55), { base: 1, pin: 0.3 });
+      add(wordPt(p, d.ax - d.fs * 0.06, d.line + d.fs * 1.1), { base: 1 });
     }
     gapNext();
   });
@@ -381,7 +404,7 @@ function waypoints(r, t) {
 const CAP = 12000;
 const SX = new Float32Array(CAP), SY = new Float32Array(CAP), SWAY = new Float32Array(CAP);
 const AMP = new Float32Array(CAP), PH = new Float32Array(CAP), BASE = new Float32Array(CAP);
-const WRAP = new Float32Array(CAP);
+const WRAP = new Float32Array(CAP), PIN = new Float32Array(CAP);
 const TX = new Float32Array(CAP), TY = new Float32Array(CAP), AR = new Float32Array(CAP);
 const X = new Float32Array(CAP), Y = new Float32Array(CAP), D = new Float32Array(CAP), S = new Float64Array(CAP);
 let N = 0;
@@ -416,26 +439,37 @@ function sampleThread(wp, t, smoothTo) {
       catmull(p0, p1, p2, p3, k, tmp);
       SX[N] = tmp.x; SY[N] = tmp.y;
       AMP[N] = lerp(p1.A, p2.A, k); PH[N] = lerp(p1.phi, p2.phi, k);
-      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k);
+      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k); PIN[N] = lerp(p1.pin, p2.pin, k);
       SWAY[N] = p1.gap ? Math.sin(Math.PI * k) : 0;
       N++;
     }
     marks.push(N - 1);
   }
-  smoothPath(marks[smoothTo]);
-  S[0] = 0;
-  for (let i = 1; i < N; i++) S[i] = S[i - 1] + Math.hypot(SX[i] - SX[i - 1], SY[i] - SY[i - 1]);
+  // Let the free runs sway gently, then smooth everything so no bend is ever sharp.
+  arcLength(SX, SY);
   const swayAmp = 14 * L.k;
   for (let i = 0; i < N; i++) {
     const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
-    let tx = SX[b] - SX[a], ty = SY[b] - SY[a];
-    const l = Math.hypot(tx, ty) || 1;
-    tx /= l; ty /= l;
-    const off = AMP[i] * Math.sin(PH[i]) + SWAY[i] * swayAmp * Math.sin(S[i] * 0.0042 - t * 0.85);
-    X[i] = SX[i] - ty * off;
-    Y[i] = SY[i] + tx * off;
+    const tx = SX[b] - SX[a], ty = SY[b] - SY[a], l = Math.hypot(tx, ty) || 1;
+    const off = SWAY[i] * swayAmp * Math.sin(S[i] * 0.0042 - t * 0.85);
+    TX[i] = SX[i] - (ty / l) * off;
+    TY[i] = SY[i] + (tx / l) * off;
+  }
+  SX.set(TX.subarray(0, N));
+  SY.set(TY.subarray(0, N));
+  smoothPath(marks[smoothTo]);
+  smoothPath(marks[smoothTo]); // twice: a wider, rounder kernel
+
+  // The helix around the rocket: the thread winds about the axis (A, phi), front or back by its phase.
+  for (let i = 0; i < N; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
+    const tx = SX[b] - SX[a], ty = SY[b] - SY[a], l = Math.hypot(tx, ty) || 1;
+    const off = AMP[i] * Math.sin(PH[i]);
+    X[i] = SX[i] - (ty / l) * off;
+    Y[i] = SY[i] + (tx / l) * off;
     D[i] = lerp(BASE[i], Math.cos(PH[i]), WRAP[i]);
   }
+  arcLength(X, Y);
   return marks;
 }
 
@@ -443,9 +477,14 @@ function sampleThread(wp, t, smoothTo) {
  * Gaussian-smooths the free run of the thread (bulb to the rocket's helix) by arc length, so no bend is
  * ever tighter than a gentle curve. Both ends are pinned: the bulb contact and the helix entry.
  */
+function arcLength(xs, ys) {
+  S[0] = 0;
+  for (let i = 1; i < N; i++) S[i] = S[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
+}
+
 function smoothPath(end) {
   end = Math.min(end, N - 1);
-  const sigma = 62 * L.k, reach = sigma * 2.5, pin = sigma * 2;
+  const sigma = 90 * L.k, reach = sigma * 2.5, pin = sigma * 1.2;
   const arc = AR;
   arc[0] = 0;
   for (let i = 1; i <= end; i++) arc[i] = arc[i - 1] + Math.hypot(SX[i] - SX[i - 1], SY[i] - SY[i - 1]);
@@ -460,7 +499,7 @@ function smoothPath(end) {
       const d = (arc[j] - arc[i]) / sigma, w = Math.exp(-0.5 * d * d);
       wx += SX[j] * w; wy += SY[j] * w; ws += w;
     }
-    const keep = 1 - smooth(0, pin, arc[i]) * smooth(0, pin, len - arc[i]);
+    const keep = Math.max(PIN[i], 1 - smooth(0, pin, arc[i]) * smooth(0, pin, len - arc[i]));
     TX[i] = lerp(wx / ws, SX[i], keep); TY[i] = lerp(wy / ws, SY[i], keep);
   }
   SX.set(TX.subarray(0, end + 1));
@@ -484,16 +523,17 @@ function pointAt(s, out) {
 }
 
 // ---- Drawing the thread -------------------------------------------------------------------------------
-// Matched to the lit filament in the photo: a white-hot centre, champagne body, warm amber edge,
-// and only a faint halo around it.
-const HALOS = [
-  { w: 26, a: 0.035, col: 'rgb(255,170,90)' },
-  { w: 12, a: 0.08, col: 'rgb(255,190,120)' },
+// Matched to the lit filament in the photo, as pure light: a thin white-hot wire with a champagne edge;
+// the halo is blurred separately. Every layer adds, so it never darkens what's beneath it.
+const PROFILE = [
+  { w: 3.4, a: 0.3, col: 'rgb(246,205,150)' },
+  { w: 2.2, a: 0.75, col: 'rgb(255,232,196)' },
+  { w: 1.2, a: 1, col: 'rgb(255,251,244)' },
 ];
-const CORE = [
-  { w: 4.2, col: 'rgb(196,150,98)' },
-  { w: 2.8, col: 'rgb(226,196,152)' },
-  { w: 1.5, col: 'rgb(253,246,234)' },
+// Into the blurred halo canvases: a near amber glow and a wider, fainter one.
+const HALO = [
+  { w: 9, a: 0.18, col: 'rgb(255,160,80)' },
+  { w: 3.5, a: 0.85, col: 'rgb(255,190,120)' },
 ];
 const runs = [];
 
@@ -525,28 +565,24 @@ function drawThread(sHead, intensity) {
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'round';
   }
-  for (const layer of HALOS) {
+  for (const layer of PROFILE) {
     for (const r of runs) {
       const ctx = r.front ? fctx : bctx;
-      ctx.globalAlpha = layer.a * intensity * (r.front ? 1 : 0.38);
+      ctx.globalAlpha = layer.a * intensity;
+      ctx.strokeStyle = layer.col;
+      ctx.lineWidth = Math.max(layer.w * k, layer.w * 0.6);
+      ctx.stroke(r.p);
+    }
+  }
+  for (const layer of HALO) {
+    for (const r of runs) {
+      const ctx = r.front ? fgctx : bgctx;
+      ctx.globalAlpha = layer.a * intensity;
       ctx.strokeStyle = layer.col;
       ctx.lineWidth = layer.w * k;
       ctx.stroke(r.p);
     }
   }
-  // Light only ever adds: the amber body brightens what's beneath it, only the white-hot centre is solid.
-  for (const layer of CORE) {
-    const solid = layer === CORE[CORE.length - 1];
-    for (const ctx of [bctx, fctx]) ctx.globalCompositeOperation = solid ? 'source-over' : 'lighter';
-    for (const r of runs) {
-      const ctx = r.front ? fctx : bctx;
-      ctx.globalAlpha = intensity * (r.front ? 1 : 0.4) * (solid ? 1 : 0.7);
-      ctx.strokeStyle = layer.col;
-      ctx.lineWidth = Math.max(layer.w * k, layer.w * 0.45);
-      ctx.stroke(r.p);
-    }
-  }
-  for (const ctx of [bctx, fctx]) ctx.globalCompositeOperation = 'lighter';
 }
 
 // ---- Frame --------------------------------------------------------------------------------------------
@@ -578,6 +614,14 @@ function render(t, dt) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, W, H);
+  }
+  for (const ctx of [bgctx, fgctx]) {
+    ctx.setTransform(DPR * GLOW_RES, 0, 0, DPR * GLOW_RES, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
   }
   replayBtn.classList.toggle('visible', t > T.done && FIXED_T === null);
 
@@ -618,6 +662,7 @@ function render(t, dt) {
       d.h = words[i].offsetHeight;
       const scale = GROW_FROM + (sum / growLetters.length) * ((GROW_TO[0] + GROW_TO[1]) / 2 - GROW_FROM);
       d.line = d.h / 2 - 0.18 * d.fs - 0.5 * d.fs * scale;
+      d.ax = letterX();
     }
     const pose = wordPose(i, t);
     words[i].style.transform = `translate3d(${(pose.x - d.w / 2).toFixed(2)}px, ${(pose.y - d.h / 2).toFixed(2)}px, 0) rotate(${pose.rot.toFixed(4)}rad)`;
@@ -707,8 +752,10 @@ async function boot() {
   } catch { /* no font loading API: measure with the fallback font */ }
   measure();
   const still = FIXED_T !== null ? FIXED_T : REDUCED ? T.done + 2 : null;
-  addEventListener('resize', () => { measure(); if (still !== null) render(still, 0); });
-  if (still !== null) { render(still, 0); return; }
+  // A still renders twice: the second pass routes the thread around the letters' final sizes.
+  const paintStill = () => { render(still, 0); render(still, 0); };
+  addEventListener('resize', () => { measure(); if (still !== null) paintStill(); });
+  if (still !== null) { paintStill(); return; }
   replayBtn.addEventListener('click', replay);
   addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') replay(); });
   t0 = lastNow = performance.now();

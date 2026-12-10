@@ -44,7 +44,11 @@ body {
 }
 
 #back { z-index: 1; }
-#front { z-index: 4; }
+#front { z-index: 4; mix-blend-mode: screen; }
+/* The thread's halo: drawn small and blurred by the compositor, so it falls off like real light. */
+.glow { filter: blur(7px); mix-blend-mode: screen; }
+#backGlow { z-index: 1; }
+#frontGlow { z-index: 4; }
 
 .headline {
   position: absolute;
