@@ -676,3 +676,10 @@ tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a c
 platforms 1 and 2, ways 117181290 and 117181291: the kerbs lie 0.11 and 0.04 m from them, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py knonau`: the underground structures, the underpass and the platform
 canopies.
+
+## Glattfelden (`glattfelden/`)
+
+Made by `tools/station3d_sbb_layers.py glattfelden` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres
+on tracks 1 and 2, 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island
+platform 1/2, relation 13386626: the P 20 kerbs lie 0.11 and 0.06 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py glattfelden`: the underpass and the platform and bus-stop canopies.

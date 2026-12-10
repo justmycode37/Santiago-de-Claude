@@ -6776,6 +6776,94 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'glattfelden': {
+        'name': 'Glattfelden',
+        'origin': (8.52394, 47.54890),
+        'bbox': (47.5445, 8.5170, 47.5540, 8.5305),
+        'extent': (-48, -158, 52, 160),
+        # Cut out the steep 22 m drop into the Glatt gorge west of Stationsweg and residential/forestry slopes east
+        # of Stationsstrasse.
+        'extent_cut': [(-48, -60, -18, 160), (-48, -158, -44, -60)],
+        # The station on the Bülach–Eglisau line (S9): one ~295 m island platform 1/2 (relation 13386626), bus stop
+        # Glattfelden, Bahnhof (8575955) along Stationsstrasse east of the tracks, and one pedestrian underpass (way
+        # 120829623 + short island stub 1428953333) opening directly onto Stationsweg in the west and onto an open
+        # sunken forecourt with stairs and a ramp up to Stationsstrasse and the bus stop in the east, plus stairs and
+        # a 35.6 m ramp up into the island platform. OSM maps no lift.
+        'uics': ['8503401', '8575955'],
+        # Level 0 is the surface of island platform 1/2 at the underpass, 410.1 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 410.0-410.1 m across the island's middle
+        # (tracks 409.5 m; the far north and south tips dip gently to 409.2-409.4 m, drawn flat on level 0) and
+        # 409.4-409.7 m along Stationsstrasse and bus platform way 718934225 (snapping to level 0).
+        #   -1  -3.9  the underpass (406.2 m): OSM counts no steps on its two staircases (ways 26561021 and 639089001),
+        #             and the island ramp/stairs lie under roof way 718934252, but BOTH ends of the underpass open clear
+        #             of cover into swisstopo terrain (confirmed against AV Tunnel_Unterfuehrung_Galerie):
+        #             - West open mouth (0.6-3.4 m outside portal node 99407994, along way 26561023 to node 1126934282
+        #               at (-8.8, 31.0)): dead flat 406.00 m (-4.1 m), continuing north along Stationsweg (way 97597437),
+        #               which climbs smoothly at 2.1 % to 409.1 m.
+        #             - East open portal (1.8 m outside portal node 1353867342 at (13.0, 23.6)): 406.50 m (-3.6 m),
+        #               rising gently along the 7.5 m open passage way 26561022 to 407.00 m (-3.1 m = level -0.79) at
+        #               the open east landing node 99407993 (18.3, 21.8). From there, open south ramp way 743320107
+        #               (29.7 m) climbs linearly in terrain to 409.70 m (9.1 % real / 10.4 % drawn) and east stairs way
+        #               26561021 (11.5 m) climb to 409.70 m.
+        #             - Taking level -1 = -3.9 m (406.2 m, within 0.2-0.3 m of both open portals), the 35.6 m island
+        #               ramp way 639089002 is 11.0 % (step-free).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.9,
+        'osm_edits': [
+            # main underpass tunnel (way 120829623), island tunnel stub (way 1428953333) and west open mouth stub
+            # (way 26561023) at level -1 (406.2 m)
+            ['tags', 'way', 120829623, {'level': '-1'}],
+            ['tags', 'way', 1428953333, {'level': '-1'}],
+            ['tags', 'way', 26561023, {'level': '-1'}],
+            # island stairs (way 639089001, 11.1 m) and island ramp (way 639089002, 35.6 m, 11.0 %)
+            ['tags', 'way', 639089001, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 639089002, {'level': '-1;0', 'incline': 'down'}],
+            # east open passage (way 26561022, 7.5 m) rising gently from portal (-1, 406.5 m) to open east landing
+            # node 99407993 (407.0 m = level -0.79); east stairs (way 26561021, OSM level=-1 -> fix to -0.79;0) and
+            # east open ramp (way 743320107, 29.7 m, 9.1 % real / 10.4 % drawn) up to Stationsstrasse / bus stop (0)
+            ['tags', 'way', 26561022, {'level': '-1;-0.79', 'incline': 'down'}],
+            ['tags', 'way', 26561021, {'level': '-0.79;0', 'incline': 'down'}],
+            ['tags', 'way', 743320107, {'level': '-0.79;0', 'incline': 'down'}],
+            # Stationsstrasse sidewalk and forecourt paths at level 0 (409.5-409.7 m); link bus platform way 718934225
+            # directly onto sidewalk way 896535033 (1.9 m across the kerb) so the bus stop has no gap
+            ['tags', 'way', 11164928, {'level': '0'}],
+            ['tags', 'way', 120829625, {'level': '0'}],
+            ['tags', 'way', 896535033, {'level': '0'}],
+            ['tags', 'way', 718934225, {'level': '0'}],
+            ['way', [6750399077, 10316207495], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6750399076, 10316207494], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Stationsweg west of the tracks: rises smoothly along terrain from 406.0 m (-1) at node 1126934282 to
+            # 408.7 m (-0.36) at (-13.7, 137.9); split its first gentle segment from -1 to -0.92 at (-8.6, 57.4) so it
+            # leaves the west mouth cleanly at -1
+            ['drop', 97597437],
+            ['way', [1126934282, 10848240072], {'highway': 'footway', 'level': '-1;-0.92', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [10848240072, 99407995, 291165977, 99407996],
+             {'highway': 'footway', 'level': '-0.92;-0.36', 'incline': 'up', 'surface': 'asphalt'}],
+            # drop the 116-step Glatt gorge hiking trail (drops 22 m west of the station) and unrelated forest/field
+            # tracks outside the station
+            ['drop', 1232164481],
+            ['drop', 1232164484],
+            ['drop', 1232164485],
+            ['drop', 286053304],
+            ['drop', 1166303634],
+            ['drop', 720969537],
+            ['drop', 38478092],
+        ],
+        # swisstopo terrain (as above), relative to 410.1 m: Stationsstrasse flat at 409.3-409.6 m (snaps to level 0),
+        # rising gently to 410.8 m (+0.7 m) at the north edge
+        'ground': [[24.8, -20.2, 0], [27.3, -6.7, 0], [34.9, 37.8, 0]],
+        'spots': [[6.8, -88.2, -0.8, 'ground'], [18.7, 126.3, 0.7, 'ground']],
+        'entrances': [
+            ['Stationsstrasse (bus stop)', 21.5, -6.6, 0],
+            ['Stationsstrasse (east stairs)', 28.7, 37.0, 0],
+            ['Stationsweg (west underpass)', -8.8, 31.0, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
