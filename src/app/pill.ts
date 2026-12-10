@@ -666,12 +666,18 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.more = null;
   // (from the map's centre, read now: not planned before, no start picked, no fix; and whether that centre is a place
   // of yours, before the map flies to the destination: not when the map shows a whole region, nor while it shows
-  // the app's default view, Bern, which you have not moved: location off, nothing saved of where you were)
+  // the app's default view, Bern, which you have not moved: location off, nothing saved of where you were; nor when
+  // it is the destination itself, as after the map has flown there)
   const prevOrigin = keepQuery ? journey.origin : null;
   const centreNow = !origin && !prevOrigin && !searchState.tripStart && !userLngLat;
-  const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet());
-  journey.origin = origin || planOrigin(prevOrigin, searchState.tripStart, userLngLat, () => map.getCenter().toArray());
-  journey.from = journey.origin.label;
+  const centre = map.getCenter().toArray() as LngLat;
+  const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200;
+  // While the first fix is waited for, or the start asked for (below), the trip has no start yet: not the map's
+  // centre, which a reload, Back, ⇅ or another time meanwhile would take for one
+  const waitFix = centreNow && fixComing();
+  const asking = !waitFix && !origin && !searchState.tripStart && !userLngLat && ((centreNow && noPlace) || askedStartFor === r);
+  journey.origin = waitFix || asking ? null : origin || planOrigin(prevOrigin, searchState.tripStart, userLngLat, () => centre);
+  journey.from = journey.origin ? journey.origin.label : waitFix ? 'Your location' : '';
   planOpened(); // its history entry (journey-nav.ts)
   updateWhenChip();
   sheet.focus = null;
@@ -707,26 +713,27 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   // From where you are, before the first fix of this visit (the app opened by a shortcut or a shared place: a fix takes
   // a few seconds): that fix first, 5 s at most and once a visit (whenLocated(), as a reload's trip waits:
   // journey-nav.ts), rather than the map's centre
-  if (centreNow && fixComing()) {
+  if (waitFix) {
     sheet.msg = 'Finding where you are…';
     renderSheet();
     inputs.from.placeholder = 'Your location'; // (what it waits for; the map's centre again if it does not come)
     await whenLocated(5000);
     if (id !== journey.req) return;
+    // where you are; else the map's centre as it was before the map flew to the destination, if a place of yours
+    journey.origin = userLngLat ? { ll: userLngLat, label: 'Your location' } : noPlace ? null : { ll: centre, label: 'Map centre' };
     if (!userLngLat) inputs.from.placeholder = 'Map centre';
-    if (userLngLat) {
-      journey.origin = { ll: userLngLat, label: 'Your location' };
+    if (journey.origin) {
       journey.from = journey.origin.label;
-      planOpened(); // (its history entry: from where you are, as a reload plans it again)
-    }
-    sheet.msg = 'Finding a connection…';
-    renderSheet();
+      planOpened(); // (its history entry: from where it starts now, as a reload plans it again)
+      sheet.msg = 'Finding a connection…';
+      renderSheet();
+    } else journey.from = '';
   }
-  // Still from the map's centre, and that centre is no place of yours (location off: the app's default view, or a
-  // whole region): nothing is planned from it. Where from is asked instead: the
+  // Without a start, a fix, or a map centre that is a place of yours (location off: the app's default view, a whole
+  // region, the destination itself): nothing is planned from the map's centre. Where from is asked instead: the
   // start's field, which lists your saved places and recent searches. Asked again as the same trip is planned again
   // (another time) until a start is picked; planned by itself once a fix comes.
-  if (!origin && !searchState.tripStart && !userLngLat && ((centreNow && noPlace) || askedStartFor === r)) {
+  if (!journey.origin) {
     const first = askedStartFor !== r;
     askedStartFor = r;
     sheet.msg = 'Where are you starting from? Pick a start above, or turn on location.';

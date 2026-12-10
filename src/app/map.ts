@@ -73,3 +73,13 @@ export function setTwoFingerTurn(on: boolean) {
   if (on) map.touchZoomRotate.enableRotation();
   else map.touchZoomRotate.disableRotation();
 }
+/** The map's padding back to none, the view left as it is. A fit or a move with padding leaves it on the map
+ *  (docs/development.md): once the journey or the line's vehicles it made room for have gone, moves that place
+ *  something by the middle of the whole map (a stop's board, a trip's destination) must not be put off by it. */
+export function dropPadding() {
+  const p = map.getPadding();
+  if (!p.top && !p.bottom && !p.left && !p.right) return;
+  const c = map.getContainer();
+  // (the place now in the middle of the whole map becomes its centre: nothing moves)
+  map.jumpTo({ center: map.unproject([c.clientWidth / 2, c.clientHeight / 2]), padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+}

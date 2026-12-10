@@ -37,7 +37,7 @@ const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: ()
 /** The page's own updateProgress() (pill.ts) follows the trip with every fix: trackJourney() first, then it draws. */
 let follow = nothing;
 fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing },
-  CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing } });
+  CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} } });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });

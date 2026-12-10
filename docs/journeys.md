@@ -516,6 +516,9 @@ again, or another of its edges, while it is asked afresh; the rows change only i
 An open card asks again every 30 s while the page is shown, and at once when it is shown again or the phone comes
 back online, so departures that have left go and delays follow. The rows stay as they are until the answer, and stay
 if it fails; with no connection the card says "No connection · departures as of 09:41" until an answer comes.
+Only the rows that changed are drawn again (rows are keyed by trip, service day and stop sequence): the others stay
+the same elements, so a row TalkBack is on keeps the focus; if that departure has left, the focus goes to the row now
+in its place. A card that grew or shrank is fitted on the screen again, unless you have moved the map since it opened.
 
 ## Sharing a journey: `src/shared-journey.ts`
 
@@ -534,10 +537,15 @@ centre:
   takes a few seconds), "Finding where you are…" waits for it, 5 s at most and once a visit (`whenLocated()`,
   `fixComing()` in `src/app/location.ts`; at once when location has failed).
 - **No fix, and the centre is no place of yours**: the map still on the app's default view (Bern, nothing saved of
-  where you were, not moved by you: `openedOnFallback`, `viewChosenYet()`) or showing a whole region (zoom under
-  11). The sheet asks "Where are you starting from? Pick a start above, or turn on location.", the map shows the
-  destination, and the start's field ("Where from?") is focused with your saved places and recent searches. The
-  same trip planned again (another time) asks again; a fix that comes plans it.
+  where you were, not moved by you: `openedOnFallback`, `viewChosenYet()`), showing a whole region (zoom under
+  11), or centred on the destination itself (within 200 m). The sheet asks "Where are you starting from? Pick a
+  start above, or turn on location.", the map shows the destination, and the start's field ("Where from?") is
+  focused with your saved places and recent searches. The same trip planned again (another time) asks again; a fix
+  that comes plans it.
+
+While it waits or asks, the trip has no start (`journey.origin` is `null`), so nothing takes the map's centre for
+one: a reload or Back reopens the trip and asks again, another time asks again, and ⇅ makes the destination the
+start and asks where to (`swapEnds()` in `src/app/trip-ends.ts`).
 
 Location refused says what to do for the phone and browser it is on (the Android app: Android's settings, with a
 button to them), at start as from "Show my location" (`sayBlocked()`).

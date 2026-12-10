@@ -159,7 +159,7 @@ const fake = (file: string, exports: Record<string, unknown>) => mock.module(new
   (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {};
 const marker = { remove: nothing };
-fake('map.ts', { map: { flyTo: nothing } });
+fake('map.ts', { map: { flyTo: nothing }, dropPadding: nothing });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { userLngLat: null });
 fake('search.ts', { destMarker: marker, startMarker: marker });

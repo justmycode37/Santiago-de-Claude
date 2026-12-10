@@ -447,6 +447,13 @@ A working note for picking up again after a limit or a restart. Remove it before
     `ways 620327154` and `639096846`, detached ground-level Alte Andelfingerstrasse path `way 511291719` from the
     sunken west ramp turn and linked it 6.3 m flat to platform 1 entry `6022536674`, and 5.7 m crossing connecting bus
     island platform `way 502363045` to Oberwilerstrasse across the `foot=yes` bus-loop entry.
+- **Claude's review of the board refresh and the trip start**: all six findings fixed.
+  - While "Where from?" is asked or the first fix waited for, the trip keeps no start, so a reload, Back, another
+    time or ⇅ no longer plans from Bern; ⇅ then makes the destination the start and asks where to.
+  - The board's refresh redraws only the rows that changed; focus stays on its departure, and the card is fitted again.
+  - The journey's map padding goes when the trip or a line's vehicles close (`dropPadding()`), without moving the map.
+  Checked headless: ask → another time → reload → ⇅; board rows kept across a refresh; padding after a trip; plan →
+  journey → Start → Back, portrait and sideways.
 
 ## Under way
 

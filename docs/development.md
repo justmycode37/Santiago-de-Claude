@@ -363,7 +363,9 @@ padding on the map, and every later move without one is placed within it. `fitBo
 own `padding` to it: after a place's card a journey's fit asked for more room than the screen has, and MapLibre left
 the map where it was ("Map cannot fit within canvas", only in the console). Give a fit `absolutePadding: true`
 (MapLibre 6.19): its `padding` then replaces the map's own, which becomes that padding, so no older padding (a
-place card's, a side panel's from before the phone turned) is left on the map for later moves.
+place card's, a side panel's from before the phone turned) is left on the map for later moves. The fit's own padding
+does stay, so when the journey ends (`endJourney()`) or a line's vehicles close (`closeLine()`), `dropPadding()` in
+`src/app/map.ts` sets it back to none, keeping the view: the place in the middle of the whole map becomes its centre.
 
 ## Time
 

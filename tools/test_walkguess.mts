@@ -44,7 +44,7 @@ const dest = { _map: null as object | null, at: P, getLngLat: () => ({ toArray: 
 /** What the stubs count and answer: the walks asked of the engine's PlanWalk and its answer, the station model, where
  *  the blue dot was put. */
 const page = { asked: 0, answer: null as ApiWalk | null, plan: null as { key: string } | null, dot: null as LngLat | null };
-fake('map.ts', { map: { flyTo: nothing } });
+fake('map.ts', { map: { flyTo: nothing }, dropPadding: nothing });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { fixAge: () => 0, fixTime: () => Date.now(), gpsOn: () => true, rawFix: () => null, takenFix: () => null, userAccuracy: 10, userLngLat: P, userMarker: { setLngLat: (ll: LngLat) => { page.dot = ll; } } });
 fake('search.ts', { destMarker: dest, startMarker: marker });

@@ -5,7 +5,7 @@
 // before the engine routed walks (footWalk()): its line and directions, never a time (the engine's stays). With
 // "walks-abroad" it stays the straight line with the engine's time. Rides are drawn along the way the engine sends
 // with each of them (its shapes, kante/engine/crates/shapes); a ride it sends without one is drawn through its stops.
-import { map } from './map.ts';
+import { dropPadding, map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { userLngLat } from './location.ts';
 import { destMarker, startMarker } from './search.ts';
@@ -417,6 +417,7 @@ export function endJourney(keepPlan?: boolean) {
   searchState.last = null;
   updateWhenChip();
   render();
+  dropPadding(); // (the journey's fits left room for the sheet on the map)
   if (keepPlan === true) return;
   searchState.tripStart = null;
   startMarker.remove();

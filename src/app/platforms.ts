@@ -283,7 +283,32 @@ export async function openPlatform(f: PlatformTap) {
   const movedAway = (d: BoardDeparture) => !!edgeKey && changed(d) && platformKey(d.plannedLabel) === edgeKey && !d.edges.includes(f.properties.i!);
   // how many rows: 6, and 6 more with each "Later departures" (the board holds the next hour or more)
   let limit = BOARD_ROWS, last: BoardDeparture[] = [];
-  const draw = (all: BoardDeparture[]) => {
+  const rowOf = (d: BoardDeparture, place: string) => {
+    const li = mk('li');
+    // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
+    const row = mk('button', d.cancelled ? 'pf-row cancelled' : 'pf-row');
+    row.type = 'button';
+    row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
+    // (a cancelled one is listed, not left out: the train you were waiting for, gone without a word)
+    if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
+    else if (d.late > 0) row.append(lateMark(d.late, 'j-delay'));
+    if (place) {
+      // a platform changed today stands out, and says which it was ("Platform 12, not 7")
+      const chip = mk('span', changed(d) ? 'pf-pl changed' : 'pf-pl');
+      chip.append(mk('span', 'sr-only', `${noun} `), place);
+      if (changed(d)) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
+      row.append(chip);
+    }
+    row.addEventListener('click', (e) => { e.stopPropagation(); followFromBoard(d); });
+    li.append(row);
+    return li;
+  };
+  // The rows on show, by departure, and what each one says: the board asked afresh changes only the rows that changed
+  // (a departure gone, one more at the end, a delay), and the others stay as they are, focus and all
+  let shown = new Map<string, { li: HTMLElement; sig: string }>();
+  const keyOf = (d: BoardDeparture) => (d.tripId ? `${d.tripId} ${d.serviceDate} ${d.seq}` : `${d.time} ${JSON.stringify(d.shown)} ${d.headsign || d.towards || ''}`);
+  // true: the board has changed (its card may be taller or shorter now)
+  const draw = (all: BoardDeparture[]): boolean => {
     last = all;
     const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
     const pool = here.length ? here : all, rows = pool.slice(0, limit);
@@ -291,36 +316,37 @@ export async function openPlatform(f: PlatformTap) {
     // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
     const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '');
     // (the same rows again, as the board asked afresh mostly is: left as they are)
-    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d)].join(' ')).join('|') + (pool.length > limit ? '+' : '');
-    if (sig === drawn) return;
+    const sigs = rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d)].join(' '));
+    const sig = text + sigs.join('|') + (pool.length > limit ? '+' : '');
+    if (sig === drawn) return false;
     drawn = sig;
     note.textContent = text;
-    // (the focus on a row, or on Later departures, stays on the row at its place: a screen reader is not sent back to
-    // the top of the page as the board is redrawn with its answer)
+    // The focus on a departure, or on Later departures, stays with it; on a departure gone, it goes to the one now in its
+    // place: a screen reader is not sent back to the top of the page as the board is drawn again with its answer
+    const active = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const buttons = () => [...list.querySelectorAll<HTMLElement>('button')];
-    const focused = list.contains(document.activeElement) ? buttons().indexOf(document.activeElement as HTMLElement) : -1;
-    list.replaceChildren(...rows.map((d) => {
-      const li = mk('li');
-      // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
-      const row = mk('button', d.cancelled ? 'pf-row cancelled' : 'pf-row');
-      row.type = 'button';
-      row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
-      // (a cancelled one is listed, not left out: the train you were waiting for, gone without a word)
-      if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
-      else if (d.late > 0) row.append(lateMark(d.late, 'j-delay'));
-      const place = placeOf(d);
-      if (place) {
-        // a platform changed today stands out, and says which it was ("Platform 12, not 7")
-        const chip = mk('span', changed(d) ? 'pf-pl changed' : 'pf-pl');
-        chip.append(mk('span', 'sr-only', `${noun} `), place);
-        if (changed(d)) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
-        row.append(chip);
-      }
-      row.addEventListener('click', (e) => { e.stopPropagation(); followFromBoard(d); });
-      li.append(row);
+    const activeAt = active ? buttons().indexOf(active) : -1;
+    const activeKey = active && ([...shown].find(([, r]) => r.li.contains(active))?.[0] ?? (active.closest('.pf-later') ? 'later' : null));
+    const next = new Map<string, { li: HTMLElement; sig: string }>();
+    const lis = rows.map((d, i) => {
+      let k = keyOf(d);
+      while (next.has(k)) k += '+'; // (the same departure twice: each its own row)
+      const had = shown.get(k);
+      const li = had && had.sig === sigs[i] ? had.li : rowOf(d, placeOf(d));
+      next.set(k, { li, sig: sigs[i] });
       return li;
-    }), ...(pool.length > limit ? [laterRow()] : []));
-    if (focused >= 0) { const all = buttons(); (all[focused] ?? all[all.length - 1])?.focus({ preventScroll: true }); }
+    });
+    shown = next;
+    if (pool.length > limit) lis.push(list.querySelector<HTMLElement>(':scope > .pf-later') ?? laterRow());
+    // (what stays is neither taken out nor put back: taken out, a row would lose the focus)
+    for (const c of [...list.children]) if (!lis.includes(c as HTMLElement)) c.remove();
+    lis.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] ?? null); });
+    if (active && document.activeElement !== active) {
+      const again = activeKey === 'later' ? list.querySelector<HTMLElement>('.pf-later-btn') : activeKey && next.get(activeKey)?.li.querySelector('button');
+      const all = buttons();
+      (again || all[Math.min(activeAt, all.length - 1)])?.focus({ preventScroll: true });
+    }
+    return true;
   };
   // The taller card ran off the screen: off the bottom (a card under its stop), the map moves it up, as far as the
   // search card lets it; off the top, under the search card (a card over its stop, which grows upwards), down, as far
@@ -410,6 +436,7 @@ export async function openPlatform(f: PlatformTap) {
     else {
       note.textContent = 'Loading departures…';
       list.replaceChildren();
+      shown.clear();
     }
     try {
       const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
@@ -422,6 +449,7 @@ export async function openPlatform(f: PlatformTap) {
       if (req !== popup.req || !platformPopup.isOpen()) return;
       drawn = '';
       list.replaceChildren();
+      shown.clear();
       const why = engineFailure(e);
       note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
       if (why === 'down' && !navigator.onLine) addEventListener('online', () => { if (req === popup.req && platformPopup.isOpen()) load(); }, { once: true }); // (by itself once there is a connection)
@@ -440,19 +468,25 @@ export async function openPlatform(f: PlatformTap) {
   // the page is shown again or the phone is back online. Quietly: the rows stay as they are until the answer, and stay
   // should it fail (with no connection, the card says since when they are). Not while the card shows no departures
   // (loading, or why they could not be loaded: Try again, and coming online, load it).
+  // (a card made taller or shorter by it is fitted again, kept on the screen unless you have moved the map since)
   const refresh = async () => {
     if (req !== popup.req || !platformPopup.isOpen()) { stop(); return; }
     if (document.hidden || !drawn) return;
+    const before = stale.textContent;
+    let redrawn = false;
     try {
       const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
       if (req !== popup.req || !platformPopup.isOpen()) return;
       askedAt = nowMs();
       stale.textContent = '';
-      draw(all);
+      redrawn = draw(all);
     } catch {
       if (req !== popup.req || !platformPopup.isOpen() || !drawn) return;
       stale.textContent = navigator.onLine === false ? `No connection · departures as of ${fmtTime(askedAt)}` : '';
     }
+    if (!redrawn && stale.textContent === before) return;
+    platformPopup.setLngLat(edge.ll);
+    keepOnScreen(false);
   };
   const onShow = () => { if (!document.hidden) void refresh(); };
   const timer = window.setInterval(refresh, 30000);

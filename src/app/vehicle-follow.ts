@@ -14,7 +14,7 @@
 //      the map's moveend handlers (cards, places, vehicles). Dragging the map stops following; a pinch or the wheel
 //      only zooms (it follows on at that zoom); a tap on the ride again, or "Stop", stops it. ----
 import * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { dropPadding, map } from './map.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown, type LiveVehicle } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
@@ -165,6 +165,7 @@ export function closeLine() {
   stopFollowing();
   vehLine(null);
   renderCard();
+  dropPadding(); // (the fit of its vehicles left room for the card on the map)
 }
 const lineName = (j: LineLike) => {
   const mode = modeOf(j.category), label = lineLabel(j);
@@ -257,8 +258,8 @@ function setText(text: string) {
   if (small && cur) { small.textContent = text; (small as HTMLElement).title = text; }
 }
 // The middle of the free map (between the card or the top of the screen and the sheet), as an offset from the middle of
-// the whole map: an ease given padding would keep it on the map, and every fit after it would count it twice (so
-// follow-cam.ts does the same)
+// the whole map: an ease given padding would keep it on the map, and every move after it that gives none would be
+// placed within it (so follow-cam.ts does the same)
 function aimAt(): { offset: [number, number]; padding: { top: number; bottom: number; left: number; right: number } } {
   const p = cardPadding();
   return { offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], padding: { top: 0, bottom: 0, left: 0, right: 0 } };

@@ -181,6 +181,14 @@ export function select(i: number) {
 function swapEnds() {
   const a = searchState.tripStart, b = journey.dest;
   if (!a && !b) return;
+  // the trip has no start yet (where from is asked, or the first fix waited for: startJourney()): the destination
+  // becomes the start, and the destination is asked for
+  if (!a && b && !journey.origin && !userLngLat) {
+    endJourney(true);
+    setStart(b);
+    inputs.to.focus();
+    return;
+  }
   // (where the trip on show starts, not the map centre now: planning it has moved the map)
   const o = planOrigin(b && journey.origin, null, userLngLat, () => map.getCenter().toArray());
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
