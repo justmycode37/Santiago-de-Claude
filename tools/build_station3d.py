@@ -6097,6 +6097,110 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'kuesnacht-goldbach': {
+        'name': 'Küsnacht Goldbach',
+        'origin': (8.576210, 47.326445),
+        'bbox': (47.3228, 8.5710, 47.3300, 8.5814),
+        'extent': (-130, -178, 120, 178),
+        # Cut out the steep hillside residential streets east of the station (Rebhaldensteig, Bühlstrasse, upper
+        # Zürichstrasse, 422-445 m) and Seestrasse down at the lake shore (408.3 m) to the south-west.
+        'extent_cut': [(18, 55, 120, 178), (78, -50, 120, 55), (-130, -178, -42, 30)],
+        # The station on the right-bank Lake Zürich line (S6/S16) north-west of Küsnacht: two side platforms 1 (east /
+        # hillside, way 108005068) and 2 (west / lakeside, way 108005066), ~320 m long, linked by three crossings:
+        # (1) a central pedestrian underpass (way 55489916, tunnel=yes, layer=-1) with stairs up to both platforms
+        # (ways 639307502 and 639307504), a 41 m ramp up to Zürichstrasse and platform 1 (way 108005069) and a 38 m
+        # path down to Kusenstrasse (way 108005067); (2) Goldbacherstrasse passing under the railway bridges at the
+        # north end (ways 15219819 and 108005061) with a 66 m ramp up to platform 1 (way 114223358) and 50 steps plus a
+        # narrow 31 m concrete channel up to platform 2 (ways 639307497 and 639307499); (3) Boglerenstrasse passing
+        # under the railway bridges at the south end (ways 15219826 and 108005062) with ramps up to platform 2 (way
+        # 50656244, 48 m) and platform 1 (way 50656237, 31 m), plus Schiffliweg west ramp up to platform 2 (way
+        # 537507741, 39 m) and east access onto platform 1 (way 1075494362). No bus stop within 450 m; no lift.
+        'uics': ['8503141'],
+        # Level 0 is the surface of platforms 1 and 2 at the middle underpass, 417.5 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 417.3-417.6 m on both platforms
+        # at the middle underpass (tracks 416.7-416.9 m); both platforms climb gently ~2 m northwards from 416.4 m
+        # south to 418.4-418.9 m north (drawn flat at level 0).
+        #   -1  -4.0  the middle pedestrian underpass (413.5 m): OSM counts no steps on its two platform staircases
+        #             (ways 639307502 and 639307504), and neither mouth has any canopy overhead. swisstopo terrain
+        #             reads BOTH open mouths directly in crisp open troughs: east mouth (8.9, 0.9) at 413.7 m (-3.8 m)
+        #             and west mouth (-4.5, -8.6) at 413.4 m (-4.1 m), taking 413.5 m (-4.0 m, matching both to 0.1-0.2 m).
+        #             The open 41.2 m east ramp (way 108005069) descends linearly from Zürichstrasse (417.7 m) to the
+        #             east mouth (413.7 m: 9.7 %). West of the underpass, way 108005067 (37.9 m) descends gently to
+        #             Kusenstrasse (411.9 m = -1.40, 4.0 %).
+        #             At the north end, swisstopo terrain strips the railway bridges and reads Goldbacherstrasse
+        #             directly at 413.0 m west (way 54375372, -1.12) and 413.7 m east (node 6024310803, -0.95). On the
+        #             west side, way 639307497 carries step_count=50 (8.5 m at 17 cm/step) against 5.9 m in terrain
+        #             (413.0 -> 418.9 m, 2.6 m disagreement; terrain taken); the parallel concrete strip way 639307499
+        #             (31.3 m, 0.36 m wide in AV, 18.8 % real) is a bicycle/stroller channel along the steps and is
+        #             dropped so step-free routing does not send wheelchairs up it. At the south end, terrain reads
+        #             Boglerenstrasse directly under the railway bridges at 412.6-412.7 m (-1.20).
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # middle underpass tunnel (way 55489916) at level -1 (413.5 m), stairs up to platforms 1 & 2, east ramp
+            # down from Zürichstrasse/platform 1 (way 108005069, 41.2 m, 9.7 %) and west path down to Kusenstrasse
+            # (way 108005067, 37.9 m down to Kusenstrasse at 412.5 m = level -1.25)
+            ['tags', 'way', 55489916, {'level': '-1'}],
+            ['tags', 'way', 639307502, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 639307504, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 108005069, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 108005067, {'level': '-1.20;-1', 'incline': 'down'}],
+            # north end (Goldbacherstrasse under railway bridge, ways 52880241, 54375592, 8423485 and 54375372 at
+            # 412.7-413.7 m = level -1): east ramp to platform 1 (way 114223358, 66.4 m, 6.0 % drawn / 6.9 % real),
+            # west 50-step stairs (way 639307497, 30.6 m, terrain 413.0 -> 418.9 m = 5.9 m vs 50 steps = 8.5 m);
+            # drop parallel 0.36 m-wide 18.8 % concrete bicycle/stroller channel (way 639307499)
+            ['tags', 'way', 52880241, {'level': '-1'}],
+            ['tags', 'way', 54375592, {'level': '-1'}],
+            ['tags', 'way', 8423485, {'level': '-1'}],
+            ['tags', 'way', 54375372, {'level': '-1'}],
+            ['tags', 'way', 114223358, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 639307497, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 639307499],
+            # south and west streets (Kusenstrasse way 15242513 and Boglerenstrasse under south railway bridge, ways
+            # 217651896 and 1430792758, 411.9-412.7 m = level -1.20): south-west ramp to platform 2 (way 50656244,
+            # 48.2 m, 9.3 % real / 10.0 % drawn), south-east ramp to platform 1 (way 50656237, 31.1 m, 12.5 % real /
+            # 15.4 % drawn), and Schiffliweg west ramp to platform 2 (way 537507741, 38.6 m, 11.9 % real / 12.4 %
+            # drawn)
+            ['tags', 'way', 15242513, {'level': '-1.20'}],
+            ['tags', 'way', 217651896, {'level': '-1.20'}],
+            ['tags', 'way', 1430792758, {'level': '-1.20'}],
+            ['tags', 'way', 50656244, {'level': '-1.20;0', 'incline': 'up'}],
+            ['tags', 'way', 50656237, {'level': '-1.20;0', 'incline': 'up'}],
+            ['tags', 'way', 537507741, {'level': '-1.20;0', 'incline': 'up'}],
+            # Schiffliweg east service stub (way 50655990) made walkable so Schiffliweg east connects to platform 1
+            ['tags', 'way', 50655990, {'highway': 'footway'}],
+            # drop dead-end private walkway stub into Goldbach Center (way 1327215785) and unrelated hillside/lakeside ways
+            ['drop', 1327215785],
+            ['drop', 639307500],
+            ['drop', 55423627],
+            ['drop', 708451389],
+            ['drop', 54375423],
+            ['drop', 39215598],
+            ['drop', 140644517],
+            ['drop', 144489208],
+            ['drop', 39215550],
+            ['drop', 55423374],
+            ['drop', 39215520],
+            ['drop', 1350010626],
+            ['drop', 217651897],
+        ],
+        # swisstopo terrain (as above), relative to 417.5 m: Zürichstrasse (+0.2 to +2.1 m) and Schiffliweg east
+        # (-0.6 to +1.0 m)
+        'spots': [[-15.7, 34.0, 0.2, 'ground'], [24.0, 58.0, 2.1, 'ground'],
+                  [58.7, -62.0, -0.6, 'ground'], [76.5, -54.8, 1.0, 'ground']],
+        'entrances': [
+            ['Zürichstrasse (platform 1)', -15.7, 34.0, 0],
+            ['Kusenstrasse (middle underpass)', -34.1, -31.2, -1.20],
+            ['Goldbacherstrasse (north)', -118.9, 153.2, -1],
+            ['Boglerenstrasse (south)', 100.9, -159.5, -1.20],
+            ['Schiffliweg (east)', 58.7, -62.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

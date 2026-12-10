@@ -625,3 +625,12 @@ builder) and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's ou
 104373913: the kerbs lie 0.07 and 0.20 m from it, median, at most 0.2 and 0.4 m).
 `av_objects.geojson` by `tools/station3d_av.py huentwangen-wil`: the underground structures, the underpass and the
 canopies.
+
+## Küsnacht Goldbach (`kuesnacht-goldbach/`)
+
+Made by `tools/station3d_sbb_layers.py kuesnacht-goldbach` (2026-12-10), as for Zürich HB: 14 sector signs and 6 sector
+centres on tracks 1 and 2, 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of
+side platforms 1 and 2, ways 108005068 and 108005066: the kerbs lie 0.10 and 0.04 m from them, median, at most 0.3 and
+0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py kuesnacht-goldbach`: the underground structures, the underpass and the
+shelters.
