@@ -10041,6 +10041,102 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'st-gallen': {
+        'name': 'St. Gallen',
+        'origin': (9.36878, 47.42283),
+        'bbox': (47.4180, 9.3610, 47.4275, 9.3770),
+        'extent': (-135, -165, 225, 195),
+        # Cut off the 18-storey OST university tower (level 0-19 rooms/lifts), the Hauptpost/Neumarkt SE shopping mall
+        # (level -1/1/2 fixme=imprecise corridors/escalators) and the steep Rosenberg hillside stairs north of the
+        # tracks (Greifentreppe, Schlösslitreppe).
+        'extent_cut': [
+            (-135, -13, -68, 18),
+            (-135, 18, -69, 32),
+            (-135, 32, -80, 52),
+            (60, -165, 225, -15),
+            (-135, 76, -15, 195),
+            (-15, 155, 40, 195),
+        ],
+        # St. Gallen: SBB platforms 1, 2/3, 4/5 and 6/7 (BehiG P 55), Appenzeller Bahnen narrow-gauge platforms 11
+        # and 12 (Gaiserbahnhof, carried under 8506302 in ATLAS) and Bahnhofplatz / Kornhausstrasse bus station
+        # St. Gallen, Bahnhof (8574095, bays A-L and X), linked by the Rathausunterführung (NE underpass, way
+        # 378097947, with ramps to 2/3, 4/5, 6/7 and a -0.5 landing to 1, escalators and lifts to Bahnhofplatz and
+        # Kornhausstrasse) and the West underpass (SW underpass, way 1225619553, with lifts to 2/3, 4/5, 6/7,
+        # Bahnhofplatz and OST Campus, an escalator and stairs to Bahnhofplatz, and an open cycle/foot ramp to
+        # Lagerstrasse).
+        'uics': ['8506302', '8574095'],
+        # Level 0 is the SBB platforms, Bahnhofplatz and Bahnhofstrasse (~669.7 m above sea level; swisstopo
+        # swissALTI3D, 10.12.2026: 669.3-670.1 m on SBB platforms 1-7, 669.1-669.7 m on Bahnhofplatz / bus bays A-J
+        # and X, 669.0 m on AB platforms 11-12, 669.6 m on Lagerstrasse; Kornhausstrasse sits +1.0 to +1.5 m higher
+        # at 670.7-671.2 m, OST Campusplatz +1.7 m at 671.4-671.5 m).
+        #   -1  -3.6  Rathausunterführung (way 378097947) and West underpass (way 1225619553):
+        #             - Rathausunterführung north stairs (way 621984884) count 30 steps (5.10 m) below Kornhausstrasse
+        #               (671.2 m) -> floor 666.1 m (-3.6 m below 669.7 m). The open upper trench of platform 6/7's
+        #               ramp (way 161619898) drops from 670.2 m to 667.2 m over 26.5 m (11.3 % grade) in swissALTI3D
+        #               before passing under roof, matching -3.6 m at the tunnel portal. All four Rathausunterführung
+        #               ramps sit cleanly in SBB's norm at -3.6 m (2/3: 12.8 %, 4/5: 11.2 %, 6/7: 7.8 %, -0.5 landing:
+        #               11.2 %).
+        #             - West underpass open SW cutting ramp (ways 25749580 / 1122127557, 30.2 m) drops linearly in
+        #               swissALTI3D from Lagerstrasse (669.6 m) to 666.6 m at the portal (-3.1 m, 0.5 m shallower than
+        #               Rathausunterführung; -3.6 m gives 11.9 % on the 30.3 m ramp and matches the 8.0 m West SE
+        #               escalator, identical to Rathausunterführung's 7.8-7.9 m escalators). Note: West NW stairs
+        #               (way 350826602) carry step_count=18 (3.06 m) below the 671.5 m OST deck (668.4 m, impossible
+        #               beneath tracks at 669.7 m — likely one flight only or miscounted).
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.6,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Station hall ground-floor corridors (1070827027/028, 1149747330) carry layer=-1 to draw under the
+            # building footprint, without level=0; set level=0 so they stay on the ground floor.
+            ['tags', 'way', 1070827027, {'level': '0'}],
+            ['tags', 'way', 1070827028, {'level': '0'}],
+            ['tags', 'way', 1149747330, {'level': '0'}],
+            # Platform 1 Rathausunterführung stairs 378097954 join the -0.5 landing (1225617597) to platform 1 (0),
+            # not -1;0.
+            ['tags', 'way', 378097954, {'level': '-0.5;0'}],
+            # Split the two-flight Rathausunterführung SE stairs (1225613050 + 1225613051) across a -0.5 mid-landing,
+            # and join the disconnected top node 11365887710 (99.4, 95.7) to platform 1 / Bahnhofplatz (13460142599).
+            ['tags', 'way', 1225613050, {'level': '-1;-0.5'}],
+            ['tags', 'way', 1225613051, {'level': '-0.5;0'}],
+            ['way', [11365887710, 13460142599], {'highway': 'footway', 'level': '0'}],
+            # West underpass tunnel paths carry layer=-1, tunnel=yes without level=-1; tag explicitly.
+            *[['tags', 'way', w, {'level': '-1'}] for w in (
+                685083633, 1308754468, 1308754469, 1308754470, 1308754471, 1308754472, 1308754473,
+            )],
+            # West SW open footway ramp 1122127557 climbs -1->0; ground-level plaza 1123077421 shares its bottom node
+            # 10263199832 in OSM without level=0, which otherwise pulls Lagerstrasse (1122127558) underground.
+            ['tags', 'way', 1122127557, {'incline': 'up', 'ramp': 'yes'}],
+            ['tags', 'way', 1122127558, {'level': '0'}],
+            ['tags', 'way', 1123077421, {'level': '0'}],
+            # Tag platform 4/5 West lift node 3807990395 -1;0, and drop duplicate lift polygon ways that sit on top of
+            # the mapped lift nodes (and duplicate polygon 377429479 on top of 377429476).
+            ['tags', 'node', 3807990395, {'level': '-1;0'}],
+            *[['drop', w] for w in (377429477, 377429478, 378097968, 378097970, 587471788, 587471789, 377429479)],
+            # Drop off-station OST university rooms, paid underground bike garage and imprecise Hauptpost interiors
+            # that straddle the extent_cut boundary.
+            *[['drop', w] for w in (
+                443271783, 1523995547, 1524301868, 1559827121,
+                1334546647, 1343870774, 1555990039, 1344583961, 1344583962, 1344583963,
+            )],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station hall)', 68, 22, 0],
+            ['Bahnhofplatz (Rathausunterführung)', 111, 70, 0],
+            ['Bahnhofplatz (West underpass)', 5, -43, 0],
+            ['Kornhausstrasse (Rathausunterführung north)', 43, 134, 0],
+            ['OST Campus / Rosenbergstrasse (West underpass north)', -65, 25, 0],
+            ['Lagerstrasse (West underpass ramp)', -104, -39, 0],
+        ],
+        'area_names': [
+            [75, 92, -1, 'Rathausunterführung'],
+            [-35, -10, -1, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -913,3 +913,13 @@ signs on the m1 light-rail platforms), 12 clocks and 5 ticket machines, all in o
 `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3, 4/5 and 7, ways 133857437 and 1267796002 and
 relations 9909541–9909542: the P 55 kerbs lie 0.07–0.13 m from them, median, at most 0.5 m). No cadastral survey:
 Canton Vaud does not publish its Amtliche Vermessung openly on geodienste.ch (WFS access requires cantonal release).
+
+## St. Gallen (`st-gallen/`)
+
+Made by `tools/station3d_sbb_layers.py st-gallen` (2026-12-10), as for Zürich HB: 49 sector signs and 42 sector centres
+on tracks 1–7 (4 moved onto their OSM platform by the builder; no SBB signs on Appenzeller Bahnen tracks 11–12), 21
+clocks and 9 ticket machines (across `St. Gallen` and `St. Gallen AB`, all at ground level), and
+`platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3, 4/5 and 6/7, relations 5623005–5623007 and
+8289655: the P 55 kerbs lie 0.06–0.79 m from them, median, at most 1.3 m on track 2, with 0 m extending past the OSM
+platform ends). No cadastral survey: Canton St. Gallen's AV on geodienste.ch carries no open-data licence and its
+cantonal terms (AGB §18) forbid redistributing downloaded data without express permission.
