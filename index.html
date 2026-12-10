@@ -1978,9 +1978,9 @@
     .lang-back:focus-visible { outline: 2px solid var(--user-blue); }
     .lang-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .lang-title { margin: 4px 0 12px; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: .01em; }
-    .lang-find { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 1; display: block; margin: 0 -16px; padding: 8px 16px; background: var(--sp-bg); }
+    .lang-find { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 1; display: block; margin: 0 -16px; padding: 8px 16px; background: var(--sp-bg); box-shadow: 0 -10px 0 var(--sp-bg); }
     .lang-find svg { position: absolute; left: 26px; top: 50%; width: 18px; height: 18px; margin-top: -9px; fill: none; stroke: var(--bar-secondary); stroke-width: 2.4; stroke-linecap: round; pointer-events: none; }
-    .lang-find input { width: 100%; height: 40px; padding: 0 12px 0 38px; border: 0; border-radius: 12px; background: var(--sp-fill); color: var(--bar-text); font: inherit; font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
+    .lang-find input { width: 100%; height: 44px; padding: 0 12px 0 38px; border: 0; border-radius: 12px; background: var(--sp-fill); color: var(--bar-text); font: inherit; font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
     .lang-find input::placeholder { color: var(--bar-secondary); }
     .lang-find input:focus-visible { box-shadow: 0 0 0 2px var(--user-blue); }
     /* Where add-ons put their parts of the Settings page (src/extensions/slots.ts 'settings.parts'): not a box of its own */
@@ -2017,9 +2017,12 @@
     .addon-act { padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 15px; cursor: pointer; }
     .addon-act:active, .addon-get:active { opacity: .55; }
     .lang-row { min-height: 56px; }
-    .lang-row + .lang-row { position: relative; }
-    .lang-row + .lang-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--hair); }
+    /* the hairline between rows in sight (a search hides the others) */
+    .lang-row:not([hidden]) ~ .lang-row { position: relative; }
+    .lang-row:not([hidden]) ~ .lang-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--hair); }
     .lang-row .set-text b, .lang-row .set-text small { overflow-wrap: anywhere; }
+    /* a name written right to left (العربية) lined up with the one above it (the app's pages run left to right) */
+    .lang-row .set-text small { text-align: left; }
     /* The chosen language: a tick, like iOS; the radio itself stays for keyboards and screen readers */
     .lang-check { flex: none; width: 22px; height: 22px; margin: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
     .lang-check:checked {
