@@ -634,3 +634,11 @@ side platforms 1 and 2, ways 108005068 and 108005066: the kerbs lie 0.10 and 0.0
 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py kuesnacht-goldbach`: the underground structures, the underpass and the
 shelters.
+
+## Henggart (`henggart/`)
+
+Made by `tools/station3d_sbb_layers.py henggart` (2026-12-10): no sector signs (SBB lists none here), 2 clocks and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 116725378 and
+116725377: the kerbs lie 0.93 and 0.69 m from them, median, at most 1.2 and 0.9 m).
+`av_objects.geojson` by `tools/station3d_av.py henggart`: the underground structures, the underpass and the platform and
+bus-station canopies.

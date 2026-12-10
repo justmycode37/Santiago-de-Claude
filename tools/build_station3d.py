@@ -6201,6 +6201,113 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'henggart': {
+        'name': 'Henggart',
+        'origin': (8.684650, 47.565360),
+        'bbox': (47.5618, 8.6794, 47.5690, 8.6899),
+        'extent': (-58, -184, 64, 140),
+        # The station on the Winterthur–Schaffhausen line (S12/S33): two side platforms 1 (west, way 116725378) and 2
+        # (east, way 116725377), ~235 m long, with level crossings at both ends (Oberwilerstrasse south, Alte
+        # Andelfingerstrasse north), bus station Henggart, Bahnhof (8573701: island platform way 502363045 with two
+        # bays plus an eastbound/westbound stop on Oberwilerstrasse) south of the south level crossing, and one
+        # symmetric pedestrian underpass at the south end of the platforms with switchback ramps and staircases on both
+        # sides. OSM maps no lift.
+        'uics': ['8506046', '8573701'],
+        # Level 0 is the surface of platforms 1 and 2 at the south underpass, 434.2 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 434.1-434.3 m on both platforms
+        # at the south end (falling ~0.8 m northwards to 433.3-433.7 m at the north end, drawn flat) and 433.7-434.1 m
+        # across Oberwilerstrasse and the bus station.
+        #   -1  -4.6  the underpass (429.6 m): measured independently by OSM's step counts on all six staircases and by
+        #             swisstopo terrain along the open east switchback ramp (and a terrain peek in the west ramp turn):
+        #             - South staircases: two flights with a mid-landing at 431.0 m (-3.23 m = level -0.70): upper 19
+        #               steps (west way 620327155, AV 6.3 m; east way 620327154, AV 6.6 m, where OSM swapped 8 and 19
+        #               with way 639096846) + lower 8 steps (west way 639096848, AV 2.6 m; east way 639096846, AV
+        #               2.7 m, tagged incline=up from the cross-tunnel to the mid-landing) = 27 steps x 0.17 m = 4.59 m
+        #               -> 429.6 m.
+        #             - North staircases and switchback ramps: open east outer ramp (way 639096844, 32.1 m clear of
+        #               canopy way 1497347042) descends linearly in terrain from 434.2 m to 431.3 m at the north turn
+        #               landing (35.8, -75.9) (9.0 %), matching the 17-step north flights on BOTH sides (ways 639096845
+        #               and 639096850: 17 x 0.17 m = 2.89 m -> 431.3 m = level -0.63; west turn terrain peek also reads
+        #               431.4-431.5 m at (14, -86)/(16, -86)). The inner ramp legs (17.9 m east, 17.2 m west) descend
+        #               from 431.3 m (-0.63) to 429.6 m (-1) at 9.5-9.9 %, passing right through an open terrain peek
+        #               of 430.5 m at (36.7, -88.1) (midpoint of the east inner leg).
+        #             - AV Kanton Zürich (Tunnel_Unterfuehrung_Galerie, y = -98.9..-92.2) confirms the cross-tunnel
+        #               joins the bottom nodes 6022536671 and 6022536666 at the foot of the 8-step stairs and inner
+        #               ramps; OSM erroneously anchored way 620327156 4.6 m too far south at the mid-landing nodes
+        #               5860908098 and 5860908096.
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # re-anchor cross-tunnel way 620327156 to the true underpass bottom nodes 6022536671 and 6022536666 at
+            # level -1 (429.6 m), matching AV Tunnel_Unterfuehrung_Galerie and letting both switchback ramps enter the
+            # tunnel step-free
+            ['drop', 620327156],
+            ['way', [6022536671, 6022536666],
+             {'highway': 'footway', 'level': '-1', 'layer': '-1', 'tunnel': 'yes', 'surface': 'concrete', 'lit': 'yes'}],
+            # west south stairs: 19 steps down from level 0 to mid-landing (-0.70, 431.0 m) and 8 steps up from -1 to -0.70
+            ['tags', 'way', 620327155, {'level': '-0.70;0', 'incline': 'down'}],
+            ['tags', 'way', 639096848, {'level': '-1;-0.70', 'incline': 'up'}],
+            # east south stairs: fix OSM's swapped step_count (8 <-> 19) confirmed by AV stair lengths (6.6 m vs 2.7 m)
+            ['tags', 'way', 620327154, {'level': '-0.70;0', 'incline': 'down', 'step_count': '19'}],
+            ['tags', 'way', 639096846, {'level': '-1;-0.70', 'incline': 'up', 'step_count': '8'}],
+            # north 17-step staircases up from mid-landing (-0.63, 431.3 m) to platforms 1 & 2 (0)
+            ['tags', 'way', 639096850, {'level': '-0.63;0', 'incline': 'up'}],
+            ['tags', 'way', 639096845, {'level': '-0.63;0', 'incline': 'up'}],
+            # west switchback ramp: split way 639096847 (remove ground-level stub from 5001676578 into the sunken
+            # turn landing 6022536673, re-linking 5001676578 flat 6.3 m north at level 0 to platform 1 entry
+            # 6022536674); outer ramp 6022536670 -> 6022536673 (31.4 m: 0 to -0.63, 9.2 %); split way 639096849 into
+            # flat turn landing 6022536673 -> 6022536672 (-0.63) and inner ramp 6022536672 -> 6022536671 (17.2 m:
+            # -0.63 to -1, 9.9 %)
+            ['drop', 639096847],
+            ['way', [6022536670, 6022536673],
+             {'highway': 'footway', 'level': '-0.63;0', 'incline': 'down', 'surface': 'asphalt', 'lit': 'yes'}],
+            ['way', [5001676578, 6022536674],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'lit': 'yes'}],
+            ['drop', 639096849],
+            ['way', [6022536673, 6022536672],
+             {'highway': 'footway', 'level': '-0.63', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [6022536672, 6048797796, 6022536671],
+             {'highway': 'footway', 'level': '-1;-0.63', 'incline': 'down', 'surface': 'concrete', 'lit': 'yes'}],
+            # east switchback ramp (way 639096844): split into flat top (6022536662 -> 7125152822, level 0), outer
+            # ramp (7125152822 -> 6022536664, 32.1 m: 0 to -0.63, 9.0 %), flat north turn landing (6022536664 ->
+            # 6022536665, -0.63) and inner ramp (6022536665 -> 6048797798 -> 6022536666, 17.9 m: -0.63 to -1, 9.5 %)
+            ['drop', 639096844],
+            ['way', [6022536662, 7125152822],
+             {'highway': 'footway', 'level': '0', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [7125152822, 6022536664],
+             {'highway': 'footway', 'level': '-0.63;0', 'incline': 'down', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [6022536664, 6022536665],
+             {'highway': 'footway', 'level': '-0.63', 'surface': 'concrete', 'lit': 'yes'}],
+            ['way', [6022536665, 6048797798, 6022536666],
+             {'highway': 'footway', 'level': '-1;-0.63', 'incline': 'down', 'surface': 'concrete', 'lit': 'yes'}],
+            # connect bus island platform (way 502363045, isolated by access=no bus-only service lanes in OSM) via a
+            # 5.7 m crossing from node 6443218851 to its north tip (12707918667) and the 7.1 m northern leg of
+            # foot=yes bus entry way 502370152 from 6443218851 to Oberwilerstrasse crossing node 1315208607
+            ['way', [12707918667, 6443218851, 1315208607],
+             {'highway': 'footway', 'footway': 'crossing', 'surface': 'asphalt'}],
+            # drop unrelated highway A4 trunk and distant west/east residential stubs
+            ['drop', 297070976],
+            ['drop', 1524233008],
+            ['drop', 13872122],
+            ['drop', 13872129],
+            ['drop', 13872098],
+            ['drop', 40005922],
+            ['drop', 40005839],
+            ['drop', 40005871],
+            ['drop', 47296281],
+        ],
+        'entrances': [
+            ['Bus station (Henggart, Bahnhof)', 24.3, -152.7, 0],
+            ['Oberwilerstrasse (west)', 0.1, -140.6, 0],
+            ['Oberwilerstrasse (east)', 50.7, -132.8, 0],
+            ['Alte Andelfingerstrasse (north)', -26.8, 134.6, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
