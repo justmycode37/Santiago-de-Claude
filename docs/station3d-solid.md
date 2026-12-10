@@ -353,6 +353,26 @@ at street level beside Stationsstrasse (552.4 m) and bus stop `Kempten, Bahnhof`
 with no underpass or footbridge (nothing to cross; only a 3-step kerb stair way 639113537 beside four flat footpaths
 onto the platform).
 
+Also left out (December 2026), their layouts still in use: **Oberrieden Dorf** (1,600 passengers a day, SBB
+Passagierfrequenz 2025) and **Oberrieden** (1,500). At **Oberrieden Dorf**, the main north underpass (ways 111825741
+and 639321810, the primary access between platform 1 / bus station `8590734` and platform 2) has no measured depth:
+OSM counts no steps on any of its five staircases (ways 111825756, 111825764, 207753286, 639321811 and 1292857531),
+its west stairs lie under roof way 841767825 (swissALTI3D reads flat 460.2 m everywhere), its platform 2 stairs lie
+under the Max Vogt station building (way 93950575 / roof way 1292857534), and its east stairs climb indoors through
+way 1292857531 with no open floor-level mouth; moreover, the station is actively under BehiG reconstruction (May
+2026–2029, with a provisional scaffolding ramp on Haldenstrasse, new lift/stair towers and ramps under construction,
+and `fixme=resurvey` on all four south/east stairs and paths). At **Oberrieden**, the sole cross-track underpass (way
+96837180) has no OSM step counts on either platform staircase (ways 639321895 and 639321896), and both staircases plus
+the west spiral ramp (way 96837179) lie completely under platform roofs (ways 119779868 and 119779865; terrain flat
+424.2–424.7 m); its open east cutting (way 687727762, 22.5 m east of platform 2's stairs) reads 421.7 m at portal
+(17.7, 29.7) while still sloping down at 5.7 % — only 2.3 m below the tracks (424.0 m; 2.9 m below the 424.6 m
+platforms) — so the floor must dip deeper inside the covered east tunnel beneath Bahnhofstrasse (AV's 7.3 m platform 2
+stair polygon implies ~4 m depth, ~420.4 m), and guessing 421.7 m vs ~420.4 m would flip the ~28 m west spiral ramp
+between 9 % (step-free) and ~13.7 % (not step-free). **Kollbrunn** (1,700) and **Niederweningen** (1,500) were also
+left out: each is a single side platform at street level directly beside its bus stop (`8573538` and `8572586`) with
+no underpass or footbridge (nothing to cross; Niederweningen's `tunnel=yes` way 893618593 is a flat 9.2 m ground-level
+passage at 444.3–444.4 m through the station building).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -475,6 +495,19 @@ onto the platform).
 - **New underpasses post-dating swissALTI3D read flat ground.** A newly rebuilt underpass installed after the terrain
   flight (Pfungen, 2023–2024 BehiG rebuild) reads as flat pre-rebuild ground across both ramps and mouths; without OSM
   step counts or another measured depth, leave the station out rather than guess.
+- **AV catches mis-anchored cross-tunnels and swapped step counts.** At Henggart, OSM anchored the cross-tunnel (way
+  620327156) 4.6 m south at the mid-landing nodes between the 19-step and 8-step south flights (blocking step-free ramp
+  entry) and swapped `step_count=8` and `19` on east ways 620327154 and 639096846; AV Kanton Zürich's
+  `Tunnel_Unterfuehrung_Galerie` and `wichtige_Treppe` polygons pinpoint the true tunnel bottom and stair lengths.
+- **Narrow concrete runnels alongside steps.** At Küsnacht Goldbach, way 639307499 is a 0.36 m-wide concrete
+  bicycle/stroller channel at 18.8 % real grade alongside 50-step stairs way 639307497; drop it rather than tagging
+  `wheelchair=no`, because `edge()` filters out falsy attribute values and would otherwise keep it step-free.
+- **An open portal far from the tracks still leaves the track crossing unmeasured.** At Oberrieden, terrain reads
+  421.7 m at the open east mouth 22.5 m east of platform 2's stairs — only 2.3 m below the rails while still descending
+  at 5.7 % — so the covered floor depth under the tracks and west spiral ramp remains unmeasured; leave the station out.
+- **Stations mid-rebuild under BehiG.** Where major BehiG construction is actively replacing accesses and provisional
+  ramps are in place while OSM carries `fixme=resurvey` and uncounted covered stairs (Oberrieden Dorf, May 2026–2029),
+  leave the station out until rebuilt and surveyed.
 
 | File | Made by | From |
 | --- | --- | --- |
