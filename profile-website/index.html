@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>2y3w.dev — We turn ideas into scalable software solutions</title>
+  <meta name="description" content="2y3w.dev — we turn ideas into scalable software solutions." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
+</head>
+<body>
+  <main id="stage" class="stage">
+    <canvas id="back" class="layer" aria-hidden="true"></canvas>
+    <canvas id="backGlow" class="layer glow" aria-hidden="true"></canvas>
+
+    <h1 id="headline" class="headline" aria-label="We turn ideas into scalable software solutions">
+      <span class="w" aria-hidden="true">We</span>
+      <span class="w" aria-hidden="true">turn</span>
+      <span class="w" aria-hidden="true">ideas</span>
+      <span class="w" aria-hidden="true">into</span>
+      <span class="w grow" aria-hidden="true"><b style="--k:-0.200">s</b><b style="--k:-0.057">c</b><b style="--k:0.086">a</b><b style="--k:0.229">l</b><b style="--k:0.371">a</b><b style="--k:0.514">b</b><b style="--k:0.657">l</b><b style="--k:0.800">e</b></span>
+      <span class="w" aria-hidden="true">software</span>
+      <span class="w" aria-hidden="true">solutions</span>
+    </h1>
+
+    <div id="bulb" class="prop" aria-hidden="true"></div>
+    <canvas id="gl" class="layer" aria-hidden="true"></canvas>
+
+    <canvas id="front" class="layer" aria-hidden="true"></canvas>
+    <canvas id="frontGlow" class="layer glow" aria-hidden="true"></canvas>
+
+    <button id="replay" class="replay" type="button" aria-label="Replay animation" title="Replay (R)">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+      </svg>
+    </button>
+  </main>
+  <script type="module" src="./main.js?v=16"></script>
+</body>
+</html>
