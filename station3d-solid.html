@@ -25,10 +25,10 @@
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14); backdrop-filter: blur(8px); }
     #top { position: fixed; top: 12px; left: 12px; right: 72px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; z-index: 5; }
     #top h1 { margin: 0; font-size: 18px; }
-    #top select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; max-width: 100%; }
+    #top select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; min-height: 44px; padding: 6px 8px; max-width: 100%; }
     #sum { color: var(--muted); font-size: 13px; }
     #floors { position: fixed; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; padding: 6px; z-index: 5; }
-    #floors button, .btn { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 10px; min-width: 44px; min-height: 40px; padding: 4px 8px; cursor: pointer; }
+    #floors button, .btn { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 10px; min-width: 44px; min-height: 44px; padding: 4px 8px; cursor: pointer; }
     #floors button { font-weight: 700; position: relative; }
     #floors button.used::after { content: ''; position: absolute; right: 4px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--route); }
     #floors button.on, .btn.on { background: var(--accent); color: var(--bg); }

@@ -135,7 +135,8 @@ model (Bern's RBS platforms) it stands along the platform's own walkway. The shi
 is in view. Trains at other platforms are not drawn: they would read as yours.
 
 Step by step (**Next ›**), the camera looks across each floor change so the climb shows in profile, a stair or an
-escalator close up; **Whole way** shows it all. The floor buttons lift away everything above a floor (its outlines stay, as a ghost). Labels are
+escalator close up; **Whole way** shows it all. On the last step **Done** takes Next's place (it closes the view and moves the
+journey on); a tap on it in the first half second after it appears is ignored, so a quick double tap on Next does not leave. The floor buttons lift away everything above a floor (its outlines stay, as a ghost). Labels are
 limited to about 15 at a time, the way's own first.
 
 ## Data

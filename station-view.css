@@ -43,10 +43,11 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-you.unsure::before { background: #7d8aa3; }
 .stv-you.off::before { background: transparent; }
 
-/* the floors: only the route's (and ⌂), with the indoor position's probability as a bar */
-.stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 2px;
-  padding: 4px; border-radius: 16px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); max-height: calc(100% - var(--stv-sheet-h, 300px) - 30px - var(--stv-safe-t)); overflow-y: auto; }
-.stv-floor { position: relative; min-width: 44px; min-height: 40px; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
+/* the floors: only the route's (and ⌂), with the indoor position's probability as a bar; the rail ends 30px above the sheet,
+   clear of the grip's hit area */
+.stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 8px;
+  padding: 4px; border-radius: 16px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); max-height: calc(100% - var(--stv-sheet-h, 300px) - 40px - var(--stv-safe-t)); overflow-y: auto; }
+.stv-floor { position: relative; flex: none; min-width: 44px; min-height: 44px; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
 .stv-floor.used::after { content: ""; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--stv-route); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
 .stv-floor.on { background: var(--stv-text) !important; color: var(--stv-card) !important; }
 .stv-floor.here { box-shadow: inset 0 0 0 2px var(--stv-you); }
@@ -62,7 +63,9 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-bottom.dragging { transition: none; }
 .stv-bottom[data-snap="peek"] { max-height: max(36vh, 220px); }
 .stv-bottom[data-snap="full"] { max-height: 86vh; }
-.stv-grip { flex: none; display: grid !important; place-items: center; height: 22px; width: 100%; cursor: grab !important; touch-action: none; }
+.stv-grip { position: relative; flex: none; display: grid !important; place-items: center; height: 28px; width: 100%; cursor: grab !important; touch-action: none; }
+/* the grip's hit area reaches up over the view's edge (44px in all): the one handle of a card that scrolls */
+.stv-grip::before { content: ""; position: absolute; left: 0; right: 0; top: -16px; bottom: 0; }
 .stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-hair); box-shadow: inset 0 0 0 1px var(--stv-hair); }
 .stv-grip:hover .stv-grip-bar { background: var(--stv-sub); }
 .stv-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; touch-action: pan-y; }
@@ -107,7 +110,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-lg-lift { background: #7fb2e5; } .stv-lg-route { background: var(--stv-route); box-shadow: inset 0 0 0 1px #14161a; }
 .stv-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .stv-grow { flex: 1; }
-.stv-btn { min-height: 40px; min-width: 44px; padding: 0 14px !important; border-radius: 20px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
+.stv-btn { min-height: 44px; min-width: 44px; padding: 0 14px !important; border-radius: 22px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
 .stv-btn.stv-icon { padding: 0 !important; display: grid; place-items: center; }
 .stv-btn.stv-primary { background: var(--stv-text) !important; color: var(--stv-card) !important; border-color: var(--stv-text) !important; }
 .stv-btn:disabled { opacity: .4; cursor: default; }
@@ -115,8 +118,8 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-me { color: var(--stv-you) !important; }
 .stv-pov-note { margin-top: 6px; font-size: 12px; color: var(--stv-sub); }
 .stv-me.on, .stv-play[aria-pressed="true"], .stv-pov[aria-pressed="true"] { background: var(--stv-pressed) !important; box-shadow: inset 0 0 0 2px currentColor; }
-.stv-list { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--stv-hair); }
-.stv-li { display: flex !important; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 6px !important; border-radius: 10px !important; text-align: left; font-size: 14px !important; }
+.stv-list { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--stv-hair); display: flex; flex-direction: column; gap: 4px; }
+.stv-li { display: flex !important; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px !important; border-radius: 10px !important; text-align: left; font-size: 14px !important; }
 .stv-li .stv-kind { width: 28px; height: 28px; border-radius: 8px; }
 .stv-li .stv-dir { width: 14px; height: 14px; }
 .stv-li .stv-dir svg { width: 9px; height: 9px; }
@@ -129,7 +132,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-train[hidden] { display: none; }
 .stv-berth { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--stv-sub); }
 .stv-berth span { flex: 1; }
-.stv-berth-b { min-height: 32px !important; font-size: 13px !important; }
+.stv-berth-b { font-size: 13px !important; }
 .stv-vehicle + .stv-vehicle { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--stv-hair); }
 .stv-vehicle.alight .stv-k-train { background: #eef1f4; color: #4b5866; }
 .stv-vehicle.alight .stv-car.on, :root[data-theme="dark"] .stv-vehicle.alight .stv-car.on { background: #3ddc84; color: #0b2a17; box-shadow: inset 0 0 0 2px #0b2a17; }
@@ -140,7 +143,9 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-train-name b { font-size: 15px; line-height: 19px; }
 .stv-train-name small { font-size: 12px; color: var(--stv-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stv-seg { flex: none; display: flex; padding: 2px; border-radius: 12px; background: var(--stv-pressed); }
-.stv-seg-b { min-width: 44px; min-height: 32px; padding: 0 8px !important; border-radius: 10px !important; font-size: 13px !important; font-weight: 700 !important; color: var(--stv-sub) !important; }
+.stv-seg-b { position: relative; min-width: 44px; min-height: 40px; padding: 0 8px !important; border-radius: 10px !important; font-size: 13px !important; font-weight: 700 !important; color: var(--stv-sub) !important; }
+/* the track's padding taps the class it is next to: 44px in all */
+.stv-seg-b::before { content: ""; position: absolute; left: 0; right: 0; top: -2px; bottom: -2px; }
 .stv-seg-b.on { background: var(--stv-card) !important; color: var(--stv-text) !important; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
 .stv-cars { display: flex; gap: 3px; margin: 10px 0 2px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
 .stv-car-w { flex: 1 0 26px; max-width: 46px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; }

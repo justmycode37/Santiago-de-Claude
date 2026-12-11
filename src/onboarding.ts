@@ -745,16 +745,19 @@ function abort() {
 }
 
 // ---------- Settings › "Show the introduction again" ----------
+// In a group of its own above "Reset all settings": a tap a little low must not land on the reset
 let replay = false;
-const reset = document.getElementById('settingsReset');
-if (reset) {
+const resetGroup = document.getElementById('settingsReset')?.parentElement;
+if (resetGroup) {
   const b = document.createElement('button');
   b.className = 'set-reset';
   b.id = 'settingsIntro';
   b.type = 'button';
   b.textContent = 'Show the introduction again';
-  reset.classList.add('set-line');
-  reset.before(b);
+  const group = document.createElement('div');
+  group.className = 'set-group set-gap';
+  group.append(b);
+  resetGroup.before(group);
   b.addEventListener('click', () => { replay = true; SETTINGS.close(); });
   SETTINGS.onClose(() => { if (replay) { replay = false; open(); } });
 }

@@ -379,6 +379,9 @@ const CSS = `
   .sv-btn { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center;
             background: rgba(28,28,30,.72); color: #fff; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); cursor: pointer; }
   .sv-btn svg { width: 22px; height: 22px; }
+  /* the only way out on screen, in the corner a right thumb reaches worst: 60 × 60 to tap, as drawn */
+  .sv-close { position: relative; }
+  .sv-close::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
   .sv-status { flex: 1; min-width: 0; padding-top: 4px; font-size: 13px; line-height: 1.35; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
   .sv-status b { display: block; font-size: 16px; font-weight: 600; }
   .sv-status:empty { display: none; }
@@ -404,7 +407,7 @@ const CSS = `
               max-height: 58vh; overflow-y: auto; border-radius: 22px 22px 0 0; background: rgba(28,28,30,.86);
               backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
   .sv-hint { margin: 0; font-size: 14px; color: #c7c7cc; }
-  .sv-retry { margin-top: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .sv-retry { margin-top: 8px; height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .sv-main { display: flex; gap: 12px; align-items: center; }
   .sv-main .sv-ic { width: 40px; height: 40px; }
   .sv-main .sv-ic svg { width: 24px; height: 24px; }
@@ -429,11 +432,14 @@ const CSS = `
   .sv-actions button.sec { background: rgba(255,255,255,.14); }
   .sv-photo { display: flex; gap: 10px; align-items: center; margin-top: 12px; font-size: 12px; color: #aeaeb2; }
   .sv-photo img { flex: none; width: 56px; height: 42px; object-fit: cover; border-radius: 6px; background: #333; }
-  .sv-photo a { color: #c7c7cc; }
+  a.sv-photo { min-height: 44px; color: #c7c7cc; text-decoration: none; }
+  a.sv-photo span { text-decoration: underline; }
   .sv-alt { list-style: none; margin: 12px 0 0; padding: 0; }
-  .sv-alt li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 14px; cursor: pointer; }
-  .sv-alt li > span:not(.sv-ic) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sv-alt li small { color: #aeaeb2; }
+  .sv-alt li { border-top: 1px solid rgba(255,255,255,.1); }
+  .sv-alt button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 0; border: 0; background: none;
+                   color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .sv-alt button > span:not(.sv-ic) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sv-alt button small { color: #aeaeb2; }
   .sv-file { display: none; }
   .sv-hl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .sv-hl-box { fill: none; stroke: #fff; stroke-width: 3; filter: drop-shadow(0 0 6px rgba(255,255,255,.8)); }
@@ -488,7 +494,7 @@ function buildUI() {
   const ar = $('div', 'sv-ar');
   const ring = $('div', 'sv-ring');
   const top = $('div', 'sv-top');
-  const close = $('button', 'sv-btn');
+  const close = $('button', 'sv-btn sv-close');
   close.type = 'button'; close.setAttribute('aria-label', 'Close scan');
   close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
   const status = $('div', 'sv-status');
@@ -1692,20 +1698,23 @@ function renderSheet() {
 
   const ref = ev.visRef && ev.vis! >= VIS_MIN ? ev.visRef : null;
   if (ref) {
-    const p = $('div', 'sv-photo');
+    // with a page to link to, the whole row (picture and credit) is the link
+    let p: HTMLElement = $('div', 'sv-photo');
+    if (ref.page) { const a = $('a', 'sv-photo'); a.href = ref.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; p = a; }
     if (ref.thumb) { const img = $('img'); img.src = ref.thumb; img.alt = 'Reference photo'; img.loading = 'lazy'; p.append(img); }
-    const a = $('a', null, `Closest reference photo: ${ref.credit}${ref.licence ? ', ' + ref.licence : ''}`);
-    if (ref.page) { a.href = ref.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
-    p.append(a);
+    p.append($('span', null, `Closest reference photo: ${ref.credit}${ref.licence ? ', ' + ref.licence : ''}`));
     nodes.push(p);
   }
   const alts = candidates.slice(1, 4);
   if (alts.length) {
     const ul = $('ul', 'sv-alt');
     for (const a of alts) {
+      const b = $('button');
+      b.type = 'button';
+      b.append(icon(a.st.mode), $('span', null, a.st.name), $('small', null, pos ? Math.round(a.dist) + ' m' : ''));
+      b.addEventListener('click', () => { closeScan(); app!.openStop(a.uic, null); });
       const li = $('li');
-      li.append(icon(a.st.mode), $('span', null, a.st.name), $('small', null, pos ? Math.round(a.dist) + ' m' : ''));
-      li.addEventListener('click', () => { closeScan(); app!.openStop(a.uic, null); });
+      li.append(b);
       ul.appendChild(li);
     }
     nodes.push(ul);

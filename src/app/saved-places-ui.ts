@@ -288,7 +288,11 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
     const rename = setBtn('Rename', () => renameInPlace(e!, b, small, rename));
     row.append(rename);
   }
-  if (e) row.append(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); }));
+  if (e) row.append(setBtn('Remove', () => {
+    if (!window.confirm('Remove this saved place?')) return; // (no way back but searching it again)
+    status(SAVED_PLACES.remove(e.id));
+    changed();
+  }));
   return row;
 }
 // A starred place: the name you gave it, and below its own name (or, with none given, where it is)

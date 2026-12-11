@@ -112,7 +112,7 @@ function card(x: ExtensionInfo): HTMLElement {
     remove.type = 'button';
     remove.dataset.key = 'remove';
     remove.setAttribute('aria-label', `Remove ${m.name}`);
-    remove.addEventListener('click', () => act(EXTENSIONS.uninstall(m.id), `${m.name} could not be removed.`));
+    remove.addEventListener('click', () => window.confirm(`Remove ${m.name}?`) && act(EXTENSIONS.uninstall(m.id), `${m.name} could not be removed.`));
     acts.append(remove);
   }
   if (acts.children.length) box.append(acts);

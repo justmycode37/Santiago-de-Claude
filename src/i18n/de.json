@@ -2575,5 +2575,9 @@
 "Day after a public holiday: {1}–{2}, {3}–{4}": "Nach Feiertagen: {1}–{2}, {3}–{4}",
 "Day after a public holiday: {1}–{2}, {3}–{4}, {5}–{6}": "Nach Feiertagen: {1}–{2}, {3}–{4}, {5}–{6}",
 "Day before a public holiday": "Vor Feiertagen",
-"Day after a public holiday": "Nach Feiertagen"
+"Day after a public holiday": "Nach Feiertagen",
+"Reset all settings? Your saved places and search history stay.": "Alle Einstellungen zurücksetzen? Gespeicherte Orte und Suchverlauf bleiben erhalten.",
+"Remove {1}?": "{1} entfernen?",
+"Remove this saved place?": "Diesen gespeicherten Ort entfernen?",
+"Delete the recorded walks? This can’t be undone.": "Die aufgezeichneten Fusswege löschen? Das lässt sich nicht rückgängig machen."
 }

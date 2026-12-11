@@ -233,8 +233,10 @@ export function start() {
       clearTimeout(searchState.debounce);
       typeAheadOff();
       clearPlacePins();
-      if (settingRole()) { /* Home or Work being set: only the text goes, the trip on show stays */ }
-      else if (f === 'to' && journey.dest) endJourney(true); // the card stays open for another destination
+      // Home or Work being set, or the destination of a trip on show: only the text goes, the trip stays until
+      // another place is picked (leaving the field brings its name back). The sheet's ✕ ends a trip, not this one
+      // beside the field and the swap button.
+      if (settingRole() || (f === 'to' && journey.dest)) { /* the text only */ }
       else if (f === 'from' && searchState.tripStart) setStart(null);
       setField(f, '');
       render();

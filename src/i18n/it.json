@@ -2758,5 +2758,9 @@
 "Day after a public holiday: {1}–{2}, {3}–{4}": "Giorni dopo i festivi: {1}–{2}, {3}–{4}",
 "Day after a public holiday: {1}–{2}, {3}–{4}, {5}–{6}": "Giorni dopo i festivi: {1}–{2}, {3}–{4}, {5}–{6}",
 "Day before a public holiday": "Vigilie dei giorni festivi",
-"Day after a public holiday": "Giorni dopo i festivi"
+"Day after a public holiday": "Giorni dopo i festivi",
+"Reset all settings? Your saved places and search history stay.": "Ripristinare tutte le impostazioni? I luoghi salvati e la cronologia delle ricerche restano.",
+"Remove {1}?": "Rimuovere {1}?",
+"Remove this saved place?": "Rimuovere questo luogo salvato?",
+"Delete the recorded walks? This can’t be undone.": "Cancellare i tragitti registrati? Non si può annullare."
 }
