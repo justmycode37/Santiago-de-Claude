@@ -91,6 +91,8 @@ function setDetent(d: Detent, animate = true) {
   detent = d;
   sheetEl.dataset.detent = d;
   placeView.side = wide();
+  // pulled up to the search card, the sheet's top is where the map's buttons are (locate, north): they give way
+  document.body.classList.toggle('places-full', isOpen && d === 'full' && !placeView.side);
   if (placeView.side) {
     sheetEl.style.height = '';
     placeView.covered = 0;
@@ -125,7 +127,7 @@ function hidePanel() {
   isOpen = false;
   placesLayer.closed();
   req++;
-  document.body.classList.remove('places-open');
+  document.body.classList.remove('places-open', 'places-full');
   sheetEl.classList.remove('open');
   placeView.covered = 0;
   placeView.side = false;

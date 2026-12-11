@@ -338,7 +338,11 @@ Get off at Stop" once you are there, on a tinted background so it stands out.
 
 A ride in the journey sheet (its line and where it goes, marked "Follow") and a ride in the bar at the top under way
 follow that ride's vehicle on the map; a second tap, "Stop" on the card at the top, or dragging the map stops it (a
-pinch or the wheel only zooms). A ride you stay seated on follows the trip that runs now. The live layer
+pinch or the wheel only zooms). A ride you stay seated on follows the trip that runs now. The bar's taps
+(`src/app/bar-targets.ts`) are stretches of at least 44 px: a change too short for one goes half to each ride beside
+it (only a long walk or wait is a target of its own, showing that step), and when the bar is too narrow for every
+ride (many rides on a small phone) neighbouring rides share a stretch, which follows the one being followed (to stop
+it) or else the first of them not over yet. The bar never draws past its own end: its parts shrink alike instead. The live layer
 (`live-vehicles.ts`, `vehFocus()`) draws the vehicle with a ring and moves it on every frame; the camera reads where
 it is drawn every frame and eases a little ahead of it a few times a second, so the map glides along without moving
 on every frame (each camera move runs the map's `moveend` handlers). Where the live layer does not have it, the card

@@ -198,6 +198,9 @@ let cur: { key: string; opts: Station3DOpenOptions; returnFocus: HTMLElement | n
 let seq = 0;                     // the latest open(): an older one that finishes loading later is dropped
 let user: Station3DUser | null = null, userAt = 0;
 let listOpen = false;
+/** When Done (the last step's button, where Next was) appeared, and for which route: taps on it are ignored at first. */
+let doneFor: StationRouteResult | null = null, doneAt = 0;
+const DONE_GRACE_MS = 500;
 let lastChange: SolidChange = { route: null, step: -1, focusLevel: null };
 /** The view is a layer of the Back stack (src/layers.ts): Back closes it, and closing it goes back past its entry. */
 const layer = LAYERS.kind('station3d', { close: () => close3d() });
@@ -627,8 +630,12 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     const nx = r.steps[step + 1];
     if (nx) g.append(el('div', 'stv-then', 'Then: ', el('span', null, nx.text)));
     bar.append(btn('stv-btn', 'Previous step', () => goStep(step - 1), '‹'));
+    // Done takes Next's place on the last step: a tap in the first moment after it appears is the second tap of a
+    // quick double tap on Next, not a choice to leave the view
+    if (step < n - 1) doneFor = null;
+    else if (doneFor !== r) { doneFor = r; doneAt = performance.now(); }
     bar.append(step < n - 1 ? btn('stv-btn stv-primary', null, () => goStep(step + 1), 'Next ›')
-      : btn('stv-btn stv-primary', null, () => emit('done', { route: r }), 'Done'));
+      : btn('stv-btn stv-primary', null, () => { if (performance.now() - doneAt >= DONE_GRACE_MS) emit('done', { route: r }); }, 'Done'));
     if (step < n - 1 || lastChange.playing) bar.append(playBtn(v, !!lastChange.playing));
     if (!r.same) bar.append(povBtn(v, !!lastChange.pov));
     if (lastChange.pov) g.append(el('div', 'stv-pov-note', 'First person, at true heights. The walls are drawn from the edges of the floors: schematic.'));

@@ -11,6 +11,9 @@ before and simply remembers nothing.
   above the categories. A tap opens the entry again: a place becomes that end of the trip, a category puts its
   places on the map, a trip plans both ends at once, leaving now. × forgets one entry; "Clear" (tapped twice)
   forgets all of them.
+- **× in a field** clears its text. In the start field it also starts the trip from where you are again; in the
+  destination field of a trip on show it clears only the text: the trip stays until another place is picked, and
+  leaving the field brings its name back (the sheet's ✕ ends the trip).
 - **Where the trip starts** ("From") lists places only. Categories are offered only while no trip is on show
   (their places are not on the map during one).
 - **While typing**: up to 2 of your saved places the text matches (by name, the name you gave it, or "home" /
@@ -64,6 +67,7 @@ them; each of those says so.
   starred; a tap takes it away. Your Home or Work shows its own icon there instead.
 - **Settings › Saved places**: all of them. Home and Work: Change, Remove (then "Not set" and Set). Starred places:
   Rename (in place; Enter or leaving the field keeps it, Escape does not, empty gives back its own name), Remove.
+  Remove asks first (there is no undo).
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
   typed match already among the results is not repeated (its row's star is filled).
 

@@ -902,15 +902,15 @@ function buildBody() {
   }
   if (!journey.conn) {
     if (shared) {
-      if (journey.options) frag.append(kBtn('pill-btn', null, () => {
+      // (in a row of their own: side by side, 8 px apart)
+      frag.append(h('div', 'shared-acts', journey.options ? kBtn('pill-btn', null, () => {
         const opts = journey.options;
         if (!opts) return;
         journey.shared = null;
         journey.list = optionCount() > 1;
         journey.tab = opts.best === opts.walk ? 'walk' : 'pt';
         showOption(opts.best);
-      }, 'See available routes'));
-      frag.append(kBtn('pill-btn', null, shareJourney, kIcon('share', 18), 'Share journey'));
+      }, 'See available routes') : null, kBtn('pill-btn', null, shareJourney, kIcon('share', 18), 'Share journey')));
       return frag;
     }
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));

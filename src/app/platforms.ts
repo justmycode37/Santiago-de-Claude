@@ -321,22 +321,46 @@ export const engineFailure = (e: unknown): 'off' | 'down' | null => {
 // from it; the map, search, events and places do not need it.
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
 
+/** What else on the map a tap can open, weighed against the dots and icons by how near it is: the live vehicles
+ *  (live-vehicles.ts). Given the tap's point, the nearest one it would open (d: px from its middle, or its middle
+ *  line), or null. */
+export type MapTap = { d: number; open: () => void };
+const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
+export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => { mapTaps.push(fn); };
+// Two dots (or icons) about as near to a tap as each other: it is not clear which one was meant
+const TAP_R = 16, UNSURE_PX = 8, SAME_PX = 2;
+
 export function start() {
   map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
-  // Forgiving tap: the nearest dot or place icon within ~16 px, so small dots are easy to hit on a phone
+  // One handler for every tap on the map, so what is nearest the finger opens: the platform dots and what the add-ons
+  // draw that can be tapped (the places' icons) within ~16 px, so small dots are easy to hit on a phone, and the live
+  // vehicles (within 16 px of their outline). Where two dots are about as near as each other (a big station, as the
+  // dots first show), the map zooms in on them instead of guessing: they move apart and the next tap is clear.
   map.on('click', (e) => {
     if (WALK_PACE.drawing()) return; // the taps draw a path (developer options)
     if (pinTap(e.lngLat.toArray())) return; // placing a pin, or closing the "From here / To here" menu
-    const r = 16;
-    // the platform dots, and what the add-ons draw that can be tapped (the places' icons)
+    const r = TAP_R;
     const overlays = SLOTS.list('map.overlays');
     const layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));
-    const hits = layers.length
+    const found = layers.length
       ? map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers }) : [];
+    const hits = found.map((f) => ({ f, d: map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point) }))
+      .sort((a, b) => a.d - b.d);
+    const other = mapTaps.map((fn) => fn(e.point)).filter((t): t is MapTap => !!t).sort((a, b) => a.d - b.d)[0];
+    if (other && (!hits.length || other.d < hits[0].d)) { other.open(); return; }
     if (!hits.length) { popup.req++; popup.place = null; platformPopup.remove(); return; }
-    const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point);
-    const hit = hits.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+    const hit = hits[0].f;
+    // the next one that is somewhere else (the same dot from two tiles, or two at one spot, cannot be told apart)
+    const at = map.project((hit.geometry as GeoJSON.Point).coordinates as LngLat);
+    const next = hits.find((x) => x.d - hits[0].d < UNSURE_PX && map.project((x.f.geometry as GeoJSON.Point).coordinates as LngLat).dist(at) > SAME_PX);
+    if (next && map.getZoom() < map.getMaxZoom() - 1) {
+      popup.req++;
+      popup.place = null;
+      platformPopup.remove();
+      map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 });
+      return;
+    }
     if (hit.layer.id === 'platform-dot') openPlatform(hit as PlatformDotFeature);
     else overlays.find((o) => (o.tapLayers || []).includes(hit.layer.id))?.onTap?.(hit);
   });

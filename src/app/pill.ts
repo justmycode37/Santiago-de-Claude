@@ -33,6 +33,7 @@ import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
+import { barTargets } from './bar-targets.ts';
 import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
@@ -406,7 +407,7 @@ async function accept() {
 const jBar = document.getElementById('jBar')!;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>) => { const e = document.createElementNS(SVG_NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k] as string); return e; };
-const BAR = { pad: 6, lineY: 26, textY: 14, dot: 8, ball: 2.5, node: 4.2, inset: 4 }; // ball: walking dots, node: ends of a ride
+const BAR = { pad: 6, lineY: 33, textY: 21, dot: 8, ball: 2.5, node: 4.2, inset: 4 }; // ball: walking dots, node: ends of a ride (the bar is the pill's height, 54 px)
 // → { segs: [{ kind, a, b, x0, x1, label }], t0, t1, W, x(t), tAt(px) }
 /** A part of the bar: from when to when (ms), its least width, and (once laid out) its width and where it is, px. */
 interface BarPart { a: number; b: number; min: number; w: number; x0: number; x1: number }
@@ -420,14 +421,18 @@ function barLayout() {
   let cursor = t0, rides = 0;
   journey.conn!.parts.filter(isRide).forEach((s) => {
     const a = Math.max(cursor, liveMs(s.from, 'dep')!), b = Math.max(a, liveMs(s.to, 'arr')!);
-    if (a > cursor || rides) segs.push({ kind: 'gap', a: cursor, b: a, min: rides ? 28 : 17 } as BarGap); // a change, or the walk to the first stop
+    if (a > cursor || rides) segs.push({ kind: 'gap', a: cursor, b: a, min: rides ? 16 : 17 } as BarGap); // a change, or the walk to the first stop
     segs.push({ kind: 'ride', a, b, min: 26, label: lineLabel(s.line), ride: s } as BarRide);
     cursor = b;
     rides++;
   });
   if (t1 > cursor || !rides) segs.push({ kind: 'gap', a: cursor, b: Math.max(cursor, t1), min: 17 } as BarGap);
-  // widths in proportion to time, but never below each part's minimum
-  let fixed = new Set<BarSeg>();
+  // widths in proportion to time, but never below each part's minimum; when the minimums alone are more than the bar
+  // (many rides on a narrow phone), all of them smaller alike: the bar never runs past its end (a tap there would be
+  // the arrival time's, or nothing's). Taps: bar-targets.ts.
+  const sumMin = segs.reduce((s, g) => s + g.min, 0);
+  if (sumMin >= L) segs.forEach((g) => { g.min *= L / sumMin; });
+  let fixed = new Set<BarSeg>(sumMin >= L ? segs : []);
   for (let pass = 0; pass < 4; pass++) {
     const freeMs = segs.reduce((s, g) => s + (fixed.has(g) ? 0 : g.b - g.a), 0);
     const freePx = L - segs.reduce((s, g) => s + (fixed.has(g) ? g.min : 0), 0);
@@ -802,9 +807,12 @@ export function start() {
     if (!journey.conn || !journey.steps.length) return;
     const geo = barLayout();
     const x = e.clientX - jBar.getBoundingClientRect().left;
-    // a ride: follow its vehicle (again: stop); between rides, that step
-    const seg = geo.segs.find((s) => x >= s.x0 && x <= s.x1);
-    if (seg && seg.kind === 'ride') {
+    // a ride: follow its vehicle (again: stop); a wide walk or wait between rides, that step. Rides too narrow to
+    // hit alone share a stretch: it is for the one followed (to stop), else the first not over yet.
+    const zone = barTargets(geo.segs, geo.W).find((z) => x < z.hi);
+    if (zone && zone.kind === 'ride') {
+      const rides = zone.parts.map((i) => geo.segs[i] as BarRide), now = progressTime().t;
+      const seg = rides.find((s) => followsRide(s.ride)) || rides.find((s) => s.b > now) || rides[rides.length - 1];
       const k = journey.steps.findIndex((st) => st.type === 'ride' && st.s === seg.ride);
       if (k >= 0) { toggleRide(k); return; }
     }

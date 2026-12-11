@@ -2512,5 +2512,9 @@
 "Day after a public holiday: {1}–{2}, {3}–{4}": "Lendemains de jours fériés : {1}–{2}, {3}–{4}",
 "Day after a public holiday: {1}–{2}, {3}–{4}, {5}–{6}": "Lendemains de jours fériés : {1}–{2}, {3}–{4}, {5}–{6}",
 "Day before a public holiday": "Veilles de jours fériés",
-"Day after a public holiday": "Lendemains de jours fériés"
+"Day after a public holiday": "Lendemains de jours fériés",
+"Reset all settings? Your saved places and search history stay.": "Réinitialiser tous les réglages? Vos lieux enregistrés et votre historique de recherche sont conservés.",
+"Remove {1}?": "Supprimer {1}?",
+"Remove this saved place?": "Supprimer ce lieu enregistré?",
+"Delete the recorded walks? This can’t be undone.": "Supprimer les parcours enregistrés? Cette action est irréversible."
 }

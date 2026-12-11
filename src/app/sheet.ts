@@ -195,7 +195,7 @@ export function start() {
       const dy = cy - startY;
       if (mode === '') {
         const dx = cx - startX;
-        if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+        if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return; // a tap that drifts a little stays a tap (as the platforms' ~8–10 px)
         if (Math.abs(dx) > Math.abs(dy)) mode = 'native';
         else if (sheetDetent === 'full' && target && jBody.contains(target as Node)) mode = jBody.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
         else mode = 'drag';

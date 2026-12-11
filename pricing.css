@@ -72,13 +72,13 @@
 }
 
 .fare-dialog summary {
-  padding: 10px 12px;
+  padding: 12px;
   cursor: pointer;
   font-weight: 650;
   border-radius: 13px;
 }
 
-.fare-dialog details > :not(summary) { margin: 0; padding: 4px 12px 12px; }
+.fare-dialog details > :not(summary) { margin: 0; padding: 8px 12px 12px; }
 .fare-alternatives { display: grid; list-style: none; }
 
 .fare-alternatives li {
@@ -121,13 +121,13 @@
 }
 
 .fare-fields label { display: grid; align-content: start; gap: 4px; font-size: 13px; font-weight: 600; }
-.fare-check { display: flex; gap: 8px; align-items: baseline; }
+.fare-check { display: flex; gap: 10px; align-items: center; min-height: 44px; } /* the whole line is the tap target */
 .fare-profile-hint { display: grid; gap: 6px; }
 .fare-current-rate { margin-inline-start: 6px; font-size: 13px; color: var(--accent-ink); }
 .fare-rate-setting { display: grid; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--hair); }
 .fare-rate-setting label { font-weight: 650; }
 .fare-form > label:has(select) { display: grid; gap: 4px; }
-.fare-check input { accent-color: var(--user-blue); margin: 0; }
+.fare-check input { flex: none; width: 20px; height: 20px; accent-color: var(--user-blue); margin: 0; }
 
 .fare-dialog input[type="number"], .fare-dialog select {
   box-sizing: border-box;
@@ -144,8 +144,9 @@
 
 .fare-dialog button {
   justify-self: start;
-  padding: 7px 10px;
-  min-height: 34px;
+  box-sizing: border-box;
+  padding: 7px 12px;
+  min-height: 44px;
   border: 1px solid var(--hair);
   border-radius: 9px;
   background: var(--pressed);
@@ -160,8 +161,8 @@
 .fare-dialog .fare-close {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -171,6 +172,8 @@
 
 .fare-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .fare-actions p { flex-basis: 100%; }
+/* what removes (a trip, all of them) at the far end of its row, away from Save fares / Cancel */
+.fare-actions > button + button:last-child { margin-inline-start: auto; }
 .fare-dialog [hidden] { display: none; }
 .fare-dialog :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 

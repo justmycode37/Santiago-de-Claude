@@ -349,6 +349,7 @@ devTools.addEventListener('click', (e) => {
       break;
     }
     case 'clear':
+      if (!window.confirm('Delete the recorded walks? This can’t be undone.')) break;
       data.walks = [];
       data.dev = false;
       live.drop();
