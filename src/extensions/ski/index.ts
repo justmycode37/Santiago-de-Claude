@@ -3,7 +3,8 @@
 //      red, with black…, each on the map, one picked in a small panel, with the skier's speed. The data is ski/ (tools/build_ski.py): a list
 //      of the areas, then each area's own file as the map comes to it. With its Lift busyness switch on, lifts also say
 //      whether they are open and about how long the wait is (busy.ts). Switched on in its settings, it also measures
-//      how fast the skier skis on each kind of run (track.ts), offered as their speed ("Mine"). ----
+//      how fast the skier skis on each kind of run (track.ts), offered as their speed ("Mine"). In an area that has one, its
+//      own piste map with you on it (pistemap.ts; ski/maps.json, by hand). ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
 import { popup } from '../../app/state.ts';
@@ -20,6 +21,7 @@ import type { Fix } from '../../gps-filter.ts';
 import { DEFAULT_PREFS, DIFFICULTIES, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, isFresh, matchLifts, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
+import { onMap, type PisteMap } from './pistemap.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
 /** A route's end; `area`, the ski area it was tapped in (area boxes overlap). */
@@ -66,6 +68,12 @@ const tracker: Tracker = { last: null };
 const askedAreas = new Set<string>();
 const welcomed = new Set<string>();
 let startToast = 0; // "Now tap where to go": gone once the route is there
+let maps: Record<string, PisteMap> = {};
+let here: LL | null = null, mapAt: AreaInfo | null = null;
+let mapBtn: HTMLButtonElement | null = null, mapDialog: HTMLDialogElement | null = null, mapLayer: Layer | null = null;
+let mapDot: (() => void) | null = null; // the open map's dot, placed again at each fix
+const MAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
+const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
 
 const inBox = (ll: LL, b: AreaInfo['b'], m = 0) => ll[0] >= b[0] - m && ll[0] <= b[2] + m && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
 /** The ski area a point is in (the smallest box, where boxes overlap). */
@@ -621,10 +629,170 @@ function welcome(ll: LL) {
   showToast(`${a.n}: runs and lifts are on the map.`, 5000);
 }
 
+// ---- the area's own piste map (ski/maps.json): a button while you are in an area that has one ----
+
+function position(ll: LL) {
+  here = ll;
+  mapAt = areas.find((a) => maps[a.id] && inBox(ll, a.b, MARGIN)) || null; // (the areas with a map do not overlap)
+  if (mapAt && !mapBtn) {
+    const b = mapBtn = mk('button', 'fab ski-map-btn');
+    b.type = 'button';
+    b.innerHTML = MAP_ICON;
+    b.append(mk('span', null, 'Piste map'));
+    b.setAttribute('aria-haspopup', 'dialog');
+    b.addEventListener('click', () => { if (mapAt && !mapDialog) openMap(mapAt); });
+    document.body.append(b); // (after the north button: ski.css puts it below that one while it shows)
+  }
+  if (mapBtn) mapBtn.hidden = !mapAt;
+  mapDot?.();
+}
+
+/** The map over the whole screen: dragged and pinched (or arrow keys, + and −, the wheel), you a dot on it. */
+function openMap(a: AreaInfo) {
+  const m = maps[a.id];
+  const dialog = mapDialog = mk('dialog', 'ski-map');
+  dialog.setAttribute('aria-label', `Piste map, ${a.n}`);
+  const view = mk('div', 'ski-map-view');
+  view.tabIndex = 0;
+  view.setAttribute('role', 'group');
+  view.setAttribute('aria-label', 'The map: arrow keys move it, + and − zoom');
+  const pic = mk('div', 'ski-map-pic');
+  pic.style.width = m.w + 'px';
+  pic.style.height = m.h + 'px';
+  const img = mk('img');
+  img.alt = `The piste map of ${a.n}, from its lift company`;
+  img.width = m.w;
+  img.height = m.h;
+  img.draggable = false;
+  img.referrerPolicy = 'no-referrer'; // (the lift company's site need not know the page)
+  const dot = mk('div', 'ski-map-dot');
+  dot.setAttribute('role', 'img');
+  dot.setAttribute('aria-label', 'You are here');
+  const note = mk('p', 'ski-map-note');
+  note.setAttribute('role', 'status');
+  const close = mk('button', 'fab ski-map-close');
+  close.type = 'button';
+  close.innerHTML = CLOSE_ICON;
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', () => dialog.close());
+  pic.append(img, dot);
+  view.append(pic);
+  dialog.append(view, close, note);
+
+  let state: 'loading' | 'ok' | 'failed' = 'loading';
+  const place = () => {
+    const xy = state === 'ok' && here ? onMap(m, here) : null;
+    dot.hidden = !xy;
+    if (xy) { dot.style.left = xy[0] + 'px'; dot.style.top = xy[1] + 'px'; }
+    if (state !== 'failed') note.textContent = state === 'loading' ? 'Loading the piste map…' : xy ? '' : 'You are not on this map.';
+  };
+  // a picture of another size is a new edition, which the control points do not fit
+  img.addEventListener('load', () => {
+    if (img.naturalWidth !== m.w || img.naturalHeight !== m.h) return broken();
+    state = 'ok';
+    place();
+  });
+  const broken = () => {
+    state = 'failed';
+    place();
+    const link = mk('a', null, 'Open it');
+    link.href = m.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    note.replaceChildren('The piste map did not load. ', link);
+  };
+  img.addEventListener('error', broken);
+  img.src = m.url;
+
+  // zoom s and offset (tx, ty) of the picture in the view: from the whole of it to twice its size (or filling the view)
+  let s = 1, tx = 0, ty = 0;
+  const limits = () => {
+    const fx = view.clientWidth / m.w, fy = view.clientHeight / m.h;
+    return [Math.min(fx, fy), Math.max(2, fx, fy)];
+  };
+  const apply = () => {
+    const [lo, hi] = limits(), vw = view.clientWidth, vh = view.clientHeight;
+    s = Math.min(hi, Math.max(lo, s));
+    const w = m.w * s, h = m.h * s;
+    tx = w <= vw ? (vw - w) / 2 : Math.min(0, Math.max(vw - w, tx));
+    ty = h <= vh ? (vh - h) / 2 : Math.min(0, Math.max(vh - h, ty));
+    pic.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    dot.style.setProperty('--s', String(1 / s)); // (the dot keeps its size)
+  };
+  /** Zooms by f about the point (x, y) of the view. */
+  const zoom = (f: number, x: number, y: number) => {
+    const [lo, hi] = limits(), s0 = s;
+    s = Math.min(hi, Math.max(lo, s * f));
+    tx = x - (x - tx) * s / s0;
+    ty = y - (y - ty) * s / s0;
+    apply();
+  };
+  const fingers = new Map<number, { x: number; y: number }>();
+  view.addEventListener('pointerdown', (e) => {
+    view.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  });
+  view.addEventListener('pointermove', (e) => {
+    const p = fingers.get(e.pointerId);
+    if (!p) return;
+    const other = [...fingers.values()].find((q) => q !== p);
+    if (!other) { tx += e.clientX - p.x; ty += e.clientY - p.y; apply(); } else {
+      // two fingers: the middle moves half as far as this one, and the spread zooms about it
+      tx += (e.clientX - p.x) / 2;
+      ty += (e.clientY - p.y) / 2;
+      const d0 = Math.hypot(p.x - other.x, p.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      const r = view.getBoundingClientRect();
+      zoom(d0 ? d1 / d0 : 1, (e.clientX + other.x) / 2 - r.left, (e.clientY + other.y) / 2 - r.top);
+    }
+    p.x = e.clientX;
+    p.y = e.clientY;
+  });
+  const lift = (e: PointerEvent) => { fingers.delete(e.pointerId); };
+  view.addEventListener('pointerup', lift);
+  view.addEventListener('pointercancel', lift);
+  view.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = view.getBoundingClientRect();
+    zoom(Math.exp(-e.deltaY / 300), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  view.addEventListener('keydown', (e) => {
+    const move = ({ ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] } as Record<string, number[]>)[e.key];
+    if (move) { tx += move[0]; ty += move[1]; apply(); } else if (e.key === '+' || e.key === '=' || e.key === '-') {
+      zoom(e.key === '-' ? .8 : 1.25, view.clientWidth / 2, view.clientHeight / 2);
+    } else return;
+    e.preventDefault();
+  });
+  const onResize = () => apply();
+  addEventListener('resize', onResize);
+  dialog.addEventListener('close', () => {
+    removeEventListener('resize', onResize);
+    dialog.remove();
+    mapDialog = null;
+    mapDot = null;
+    mapLayer?.closed();
+    if (mapBtn && !mapBtn.hidden) mapBtn.focus({ preventScroll: true });
+  });
+
+  document.body.append(dialog);
+  dialog.showModal(); // (Escape closes it)
+  mapLayer?.open();
+  mapDot = place;
+  place();
+  // first: the picture as high as the view, on you when you are on it
+  const [, hi] = limits();
+  s = Math.min(hi, Math.max(view.clientWidth / m.w, view.clientHeight / m.h));
+  const xy = here && onMap(m, here);
+  tx = view.clientWidth / 2 - (xy ? xy[0] : m.w / 2) * s;
+  ty = view.clientHeight / 2 - (xy ? xy[1] : m.h / 2) * s;
+  apply();
+}
+
 export async function activate(ctx: ExtensionContext): Promise<void> {
   ctxStorage = ctx.storage;
   history = readHistory();
   layer = ctx.layer('ski', { close: hidePanel });
+  // the piste map is a layer of the Back stack (src/layers.ts): Back closes it, as its button does
+  mapLayer = ctx.layer('ski-map', { close: () => mapDialog?.close() });
   const onStyle = () => ensure();
   const onMove = () => { showAreasInView(); };
   map.on('styledata', onStyle);
@@ -644,6 +812,11 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     layer = null;
     dest = start = from = null;
     options = [];
+    mapLayer = null;
+    mapDialog?.close();
+    mapBtn?.remove();
+    mapBtn = null;
+    here = mapAt = null;
     removeFromMap();
     routeFC = skiFC = { type: 'FeatureCollection', features: [] };
     shownIds = '';
@@ -653,6 +826,9 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   const res = await fetch(at('ski/areas.json'), { cache: 'no-cache', signal: ctx.signal });
   if (!res.ok) throw new Error(`ski/areas.json: HTTP ${res.status}`);
   areas = await res.json();
+  // the piste maps: without them, no Piste map button
+  maps = await fetch(at('ski/maps.json'), { cache: 'no-cache', signal: ctx.signal })
+    .then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   if (ctx.signal.aborted) return;
   showAreasInView();
 
@@ -668,7 +844,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return b;
   });
-  ctx.contribute('position', (fix) => { welcome(fix.ll); record(fix); }); // (called at once with the last fix)
+  ctx.contribute('position', (fix) => { welcome(fix.ll); record(fix); position(fix.ll); }); // (called at once with the last fix)
 
   // Add-ons › Ski areas: the Lift busyness switch
   busyOn = ctx.storage.get('busy') === '1';

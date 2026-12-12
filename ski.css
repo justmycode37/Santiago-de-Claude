@@ -1,4 +1,4 @@
-/* The ski add-on (src/extensions/ski/): the route card and the second button of its map cards. */
+/* The ski add-on (src/extensions/ski/): the route card, the second button of its map cards, and the area's piste map. */
 .pl-go.ski-alt { background: var(--row-bg); color: var(--bar-text); }
 .pl-go.ski-alt:active { background: var(--pressed); }
 
@@ -117,3 +117,62 @@
 .ski-stats tr:first-child th { font-size: 13px; color: var(--bar-secondary); }
 .ski-stats td small { display: block; font-size: 12px; color: var(--bar-secondary); }
 .ski-stats .ski-dot { display: inline-block; margin-right: 7px; vertical-align: 0; }
+
+/* the area's own piste map: its button under the locate button (and under the north button while that shows) */
+.ski-map-btn {
+  position: fixed;
+  z-index: 19;
+  right: 12px;
+  top: calc(env(safe-area-inset-top) + 120px);
+  width: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 0 11px;
+  border-radius: 22px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: opacity .15s ease, background-color .3s ease;
+}
+.ski-map-btn[hidden] { display: none; }
+.north-btn:not([hidden]) ~ .ski-map-btn { top: calc(env(safe-area-inset-top) + 174px); }
+body.following .ski-map-btn, body.vehicle-following .ski-map-btn { display: none; } /* (the column is the journey's then) */
+.menu.open ~ .ski-map-btn, body.searching .ski-map-btn, body.places-full .ski-map-btn { opacity: 0; pointer-events: none; }
+
+/* the map over the whole screen, dragged and pinched */
+.ski-map { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--page-bg); color: var(--bar-text); }
+.ski-map-view { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
+.ski-map-view:focus-visible { outline: 3px solid var(--user-blue); outline-offset: -3px; }
+.ski-map-pic { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.ski-map-pic img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ski-map-dot {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--user-blue);
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--user-blue) 30%, transparent), 0 1px 4px rgba(0, 0, 0, .4);
+  transform: scale(var(--s, 1));
+}
+.ski-map-close { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 12px; }
+.ski-map-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: var(--bar-bg);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+.ski-map-note:empty { display: none; }
+.ski-map-note a { display: inline-block; margin: -12px 0; padding: 12px 2px; color: var(--accent-ink); font-weight: 600; } /* (44 px to tap) */

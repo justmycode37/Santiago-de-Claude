@@ -293,7 +293,7 @@ def main(argv):
     areas, used = [], {}
     os.makedirs(OUT, exist_ok=True)
     for old in os.listdir(OUT):
-        if old.endswith('.json'):
+        if old.endswith('.json') and old != 'maps.json':  # (maps.json is made by hand: docs/ski.md)
             os.remove(os.path.join(OUT, old))
     for grp in groups.values():
         if len(grp['lifts']) < MIN_LIFTS or sum(length_m(p['c']) for p in grp['pistes']) < MIN_PISTE_M:
