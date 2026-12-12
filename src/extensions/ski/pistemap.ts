@@ -35,16 +35,17 @@ export function mapPixel(m: PisteMap, ll: LngLat): [number, number] {
   return [b.reduce((s, v, i) => s + v * a[i][N] / a[i][i], 0), b.reduce((s, v, i) => s + v * a[i][N + 1] / a[i][i], 0)];
 }
 
-/** About 1 km: how far beyond its control points a map is still trusted. */
-const PAD = .01;
+/** 1.5 km, in degrees of latitude: how far from its nearest control point a map is still trusted (further, a
+ *  perspective painting may not show the place at all: the dot would land in its sky). */
+const NEAR = 1.5 / 111.195;
 
-/** Where `ll` is on the map, or null when it is not on it: further out than PAD beyond its control points (an area
+/** Where `ll` is on the map, or null when it is not on it: further than NEAR from all its control points (an area
  *  can reach beyond its map, Corvatsch beyond Corviglia's), or off the picture. */
 export function onMap(m: PisteMap, ll: LngLat): [number, number] | null {
-  const lon = m.p.map((q) => q[0]), lat = m.p.map((q) => q[1]);
-  if (ll[0] < Math.min(...lon) - PAD || ll[0] > Math.max(...lon) + PAD || ll[1] < Math.min(...lat) - PAD || ll[1] > Math.max(...lat) + PAD) return null;
+  const k = Math.cos(ll[1] * Math.PI / 180);
+  if (!m.p.some((q) => Math.hypot((q[0] - ll[0]) * k, q[1] - ll[1]) <= NEAR)) return null;
   const [x, y] = mapPixel(m, ll);
-  return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
+  return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null; // (NaN, from points in a line, is never on it)
 }
 
 /** The map to offer at `ll`, of the areas `ids` it is in (their boxes overlap), best first: one that puts you on its

@@ -666,8 +666,17 @@ function welcome(ll: LL) {
 
 function position(ll: LL) {
   here = ll;
-  // best first: a box that has you without the margin, then the smallest (else a neighbour's map is offered)
-  const ids = areas.filter((a) => inBox(ll, a.b, MARGIN)).sort((x, y) => +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y)).map((a) => a.id);
+  // best first: the area whose lifts and runs are nearest; while one is still loading, a box that has you without
+  // the margin, then the smallest (else a neighbour's map is offered)
+  const k = Math.cos(ll[1] * Math.PI / 180), near = new Map<string, number>();
+  for (const a of areas) {
+    if (!inBox(ll, a.b, MARGIN)) continue;
+    const d = loaded.get(a.id);
+    if (!d && !askedAreas.has(a.id)) { askedAreas.add(a.id); loadArea(a.id).then((x) => x && here && position(here)); }
+    near.set(a.id, d ? Math.min(...[...d.lifts, ...d.pistes].flatMap((w) => w.c.map((c) => ((c[0] - ll[0]) * k) ** 2 + (c[1] - ll[1]) ** 2))) : Infinity);
+  }
+  const ids = areas.filter((a) => near.has(a.id))
+    .sort((x, y) => near.get(x.id)! - near.get(y.id)! || +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y)).map((a) => a.id);
   mapAt = pickMap(maps, ids, ll);
   if (mapAt && !mapBtn) {
     const b = mapBtn = mk('button', 'fab ski-map-btn');

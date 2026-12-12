@@ -156,7 +156,8 @@ const bent: PisteMap = { ...flat, p: flat.p.map((q, i) => (i === 4 ? [q[0], q[1]
 check(bent.p.every((q) => near(mapPixel(bent, [q[0], q[1]]), [q[2], q[3]], 1e-6)), 'exact at every control point');
 const half = mapPixel(bent, [8.01, 46.005]);
 check(near(half, affine([8.01, 46.005]), 40) && half[0] > affine([8.01, 46.005])[0], `between them: a part of the bend (${Math.round(half[0] - affine([8.01, 46.005])[0])} of 40 px)`);
-check(onMap(bent, [8, 46.005]) !== null && onMap(bent, [8.2, 46.005]) === null, 'off the map beyond its points: no position');
+check(onMap(bent, [8, 46.005]) !== null && onMap(bent, [8.2, 46.005]) === null && onMap(bent, [8, 46.02]) === null,
+  'over 1.5 km from all its points (also between them): no position');
 // which map, where area boxes overlap: `moved` is `flat` drawn 0.01° further east; `l` has only a link
 const moved: PisteMap = { ...flat, p: flat.p.map(([lon, ...q]) => [lon + .01, ...q] as [number, number, number, number]) };
 const pick = (ids: string[], ll: LngLat) => { const r = pickMap({ x: flat, z: [{ url: 'l' }, moved], l: { url: 'l' } }, ids, ll); return r && r.id + (r.m === moved ? ':moved' : ''); };
@@ -208,11 +209,11 @@ if (fs.existsSync('ski/areas.json')) {
     for (const m of all) {
       if (!('p' in m)) { check(Object.keys(m).join() === 'url', `the link of ${id}: an address only`); continue; }
       const ok = m.p.length >= 4 && new Set(m.p.map(([lon, lat]) => lon + ',' + lat)).size === m.p.length && m.p.every(([, , x, y]) => x >= 0 && x <= m.w && y >= 0 && y <= m.h);
-      const miss = m.p.map(([lon, lat, x, y], i) => {
+      const errs = m.p.map(([lon, lat, x, y], i) => {
         const [px, py] = mapPixel({ ...m, p: m.p.filter((_, j) => j !== i) }, [lon, lat]);
         return Math.hypot(px - x, py - y);
-      }).sort((a, b) => a - b)[m.p.length >> 1];
-      check(ok && miss < m.w * .06, `piste map of ${id}: ${m.p.length} points, a point left out is ${Math.round(miss)} px off (median, ${m.w} px wide)`);
+      }), miss = [...errs].sort((a, b) => a - b)[m.p.length >> 1];
+      check(ok && errs.every(Number.isFinite) && miss < m.w * .06, `piste map of ${id}: ${m.p.length} points, a point left out is ${Math.round(miss)} px off (median, ${m.w} px wide)`);
       const at = new Set(Object.keys(maps).filter((i) => [maps[i]].flat().some((e) => e.url === m.url)).flatMap(known));
       const stray = m.p.filter(([lon, lat]) => !at.has(`${lon},${lat}`)).map(([lon, lat]) => `[${lon}, ${lat}]`);
       check(!stray.length, `piste map of ${id}: every point a vertex of a lift or a run, or a place${stray.length ? `; not: ${stray.join(' ')}` : ''}`);

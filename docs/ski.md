@@ -147,12 +147,15 @@ the repository: the maps are their artwork; not a PDF, not a signed address), it
 opened in a new tab, no dot. A piste map is a painting, not a projection, so a point's pixel is the flattest surface
 through the control points (an affine fit plus a cone at each point, a linear radial basis): exact at the points,
 and between two of them nearly straight, as a painted lift is (measured on the lifts with both ends as points,
-December 2026: half stray under 0.4 % of the picture's width, the worst 4 %; the inverse-distance fit before it
-bent them twice as much). You get a dot only within about 1 km of the points and on the picture; an area can reach
+December 2026: half stray under 0.4 % of the picture's width; the worst, 7 %, are painted curved; the
+inverse-distance fit before it bent them twice as much). You get a dot only within 1.5 km of a control point and on
+the picture (further, a perspective painting may not show the place: the dot landed in its sky); an area can reach
 beyond its map (Corvatsch is not on Corviglia's). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…), so of
-the maps of the areas you are in (their box, plus 300 m: `REACH_M`) the button opens one that has you on its
-picture, of several the one whose points' centre is nearest; else the first map of the best area (a box that has you
-without the 300 m first, then the smallest), and none if it has none: not a neighbour's (`pickMap`).
+the maps of the areas you are in (their box, plus `REACH_M`, 300 m north–south) the button opens one that has you on
+its picture, of several the one whose points' centre is nearest; else the first map of the best area, the one with
+the nearest lift or run (while its file loads: a box that has you without the margin, then the smallest), and none if
+it has none: not a neighbour's (`pickMap`). Over every lift vertex of `ski/` (December 2026): no area got another's
+map or link.
 
 To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
 in `ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other
@@ -176,7 +179,7 @@ page. Without one, an area of 5 lifts or more gets a link to the operator's PDF 
 December 2026: 98 of the 232 areas, 56 with a map and 42 with a link only (of the 90 areas of 5 lifts or more, 85: 43 maps).
 Most of the links are resorts that show their map only as a PDF or as a live map drawn over a bare painting (SIS,
 infosnow, intermaps): Laax, Davos, Engelberg, Adelboden-Lenk, Andermatt-Sedrun, Crans-Montana, Mürren, the Jungfrau
-areas (Glacier 3000, Eggli and Wispile are on Gstaad's map, with Schönried's). Of the 98 areas of 2 to 4 lifts, 13 have a map (most others publish none, or one under 1200 px).
+areas. Glacier 3000, Eggli and Wispile are on Gstaad's map, with Schönried's. Of the 98 areas of 2 to 4 lifts, 13 have a map (most others publish none, or one under 1200 px).
 How accurate, as that left-out median: 0.4 to 4.7 % of the picture's width (Zermatt 53 px of 3262; Arosa Lenzerheide
 1.1 % on 55 points: the painting bends the valley a lot, so it takes many). Points were added on lifts that strayed
 off their painted line; those `fit` still names are painted curved, or bend on the ground too. Near a control point it is closer: enough to tell which

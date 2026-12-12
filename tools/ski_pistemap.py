@@ -20,7 +20,7 @@ TMP = os.path.join(tempfile.gettempdir(), 'ski_pistemap')
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 BROWSER_ACCEPT = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
 SIGNED = re.compile(r'sig|token|expir|x-amz-|policy|key-pair-id|hmac', re.I)
-PAD = .01  # onMap's: about 1 km beyond the control points
+NEAR = 1.5 / 111.195  # onMap's: within 1.5 km of a control point
 
 
 def fetch(url, accept):
@@ -180,6 +180,8 @@ def map_pixel(p, ll):
     for c in range(N):  # Gauss-Jordan, pivoting: the diagonal starts as zeros
         r = max(range(c, N), key=lambda i: abs(a[i][c]))
         a[c], a[r] = a[r], a[c]
+        if not a[c][c]:  # points in a line, or one twice: no fit (mapPixel gives NaN)
+            return math.nan, math.nan
         for i in range(N):
             if i != c:
                 f = a[i][c] / a[c][c]
@@ -190,8 +192,8 @@ def map_pixel(p, ll):
 
 
 def on_map(m, ll):
-    lon, lat = [q[0] for q in m['p']], [q[1] for q in m['p']]
-    if not (min(lon) - PAD <= ll[0] <= max(lon) + PAD and min(lat) - PAD <= ll[1] <= max(lat) + PAD):
+    k = math.cos(ll[1] * math.pi / 180)
+    if not any(math.hypot((q[0] - ll[0]) * k, q[1] - ll[1]) <= NEAR for q in m['p']):
         return None
     x, y = map_pixel(m['p'], ll)
     return (x, y) if 0 <= x <= m['w'] and 0 <= y <= m['h'] else None
