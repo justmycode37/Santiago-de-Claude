@@ -15,6 +15,9 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   drawn in its colours, the others in grey, and a tap on a grey one (or its card) picks it. Its steps are folded
   away under "n steps". The speed, three choices (Relaxed 15, Steady 25, Fast 40 km/h on an easy run), is kept on
   the device (`ext:ski:kmh`).
+- **The piste map**: in an area that has one in `ski/maps.json`, a **Piste map** button under the locate button opens
+  the lift company's own piste map over the whole screen (dragged and pinched, or arrow keys and + / −), with a dot
+  where you are, moving with each fix. Back, Escape and its ✕ close it.
 
 ## The router (`src/extensions/ski/route.ts`)
 
@@ -68,3 +71,24 @@ swisstopo's official cableways (swissTLM3D) and terrain:
 - In the whole dataset, 16 lifts were drawn summit to valley and 9 runs uphill in OpenStreetMap (turned round now,
   as above), and 4 areas were misnamed by the old rule of overlapping boxes (Espace Liberté was "Champéry…",
   Corviglia was "Corvatsch-Furtschellas").
+
+## The piste maps (`ski/maps.json`)
+
+By hand, one entry per area id of `ski/areas.json`: the picture's address on the lift company's or the resort's own
+site (linked to, never copied into the repository: the maps are their artwork; not a PDF, not a signed address), its
+size in px, and control points `[lon, lat, x, y]` (`src/extensions/ski/pistemap.ts`). A piste map is a painting, not
+a projection, so a point's pixel is an affine fit over the control points plus what that fit misses at each of them,
+spread by inverse distance squared: exact at the points, smooth between. You get a dot only within about 1 km of the
+points and on the picture; an area can reach beyond its map (Corvatsch is not on Corviglia's).
+
+To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
+in `ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other
+stations on the picture and fix or drop points that are off. `tools/test_ski.mts` checks every entry: an area of the
+list, at least 4 points on the picture, and each point, left out, put back within 6 % of the picture's width
+(median).
+
+How accurate (December 2026), as that left-out median: Zermatt 97 px of 3262 (the 2023/24 map, the newest one as a
+picture), 4 Vallées 80 of 1785, Aletsch Arena 135 of 4000, Saas-Fee 47 of 1328 (2023/24), Corviglia 42 of 1140.
+Near a control point it is closer: enough to tell which lift or run you are on, not which turn.
+Laax, Davos, Engelberg, Adelboden-Lenk, Arosa Lenzerheide, Andermatt-Sedrun, Crans-Montana, Mürren and the Jungfrau
+areas publish theirs only as a PDF (or as live maps drawn over a bare painting), so they have none.

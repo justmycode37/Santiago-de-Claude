@@ -1,10 +1,11 @@
 // Tests for the ski add-on's router (src/extensions/ski/route.ts): up the lift and down the run, the hardest runs the
-// skier takes, one-way runs, lifts that ride down, and a route in every ski area of ski/ (tools/build_ski.py).
-// Offline; exit code 1 on any failure.
+// skier takes, one-way runs, lifts that ride down, and a route in every ski area of ski/ (tools/build_ski.py); and the
+// piste maps' pixel for a position (src/extensions/ski/pistemap.ts, ski/maps.json). Offline; exit code 1 on any failure.
 //
 //   node tools/test_ski.mts
 import fs from 'node:fs';
 import { skiRoute, skiRouteOptions, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { mapPixel, onMap, type PisteMap } from '../src/extensions/ski/pistemap.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -50,6 +51,19 @@ check(skiRoute(area(), [9, 47], H, DEFAULT_PREFS) === null, 'a start far from th
 const slow = skiRoute(area(), S, V, { ...DEFAULT_PREFS, kmh: 12 })!, fast = skiRoute(area(), S, V, { ...DEFAULT_PREFS, kmh: 40 })!;
 check(slow.s > fast.s * 2, 'a slower skier takes longer');
 
+console.log('the piste maps');
+// a map that is a plain affine picture of the ground, then the same with one point drawn 40 px off
+const affine = (ll: LngLat): [number, number] => [1000 + (ll[0] - 8) * 20_000 - (ll[1] - 46) * 3000, 800 - (ll[1] - 46) * 25_000 + (ll[0] - 8) * 2000];
+const corners: LngLat[] = [[7.98, 45.99], [8.02, 45.99], [7.98, 46.02], [8.02, 46.02], [8, 46.005]];
+const flat: PisteMap = { url: '', w: 2000, h: 1200, p: corners.map((c) => [...c, ...affine(c)] as [number, number, number, number]) };
+const near = (a: [number, number], b: [number, number], px: number) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= px;
+check(near(mapPixel(flat, [8.011, 46.013]), affine([8.011, 46.013]), 1e-6), 'an affine picture: exact everywhere');
+const bent: PisteMap = { ...flat, p: flat.p.map((q, i) => (i === 4 ? [q[0], q[1], q[2] + 40, q[3]] : q)) };
+check(bent.p.every((q) => near(mapPixel(bent, [q[0], q[1]]), [q[2], q[3]], 1e-6)), 'exact at every control point');
+const half = mapPixel(bent, [8.01, 46.005]);
+check(near(half, affine([8.01, 46.005]), 40) && half[0] > affine([8.01, 46.005])[0], `between them: a part of the bend (${Math.round(half[0] - affine([8.01, 46.005])[0])} of 40 px)`);
+check(onMap(bent, [8, 46.005]) !== null && onMap(bent, [8.2, 46.005]) === null, 'off the map beyond its points: no position');
+
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('ski/areas.json')) {
   console.log('the ski areas of ski/');
@@ -75,6 +89,19 @@ if (fs.existsSync('ski/areas.json')) {
   check(!longWalks, `${longWalks} walks longer than ${2 * REACH_M + JOIN_M} m in the options`);
   check(!twins, `${twins} options as hard as another`);
   check(ms < 1500, `the slowest route took ${Math.round(ms)} ms`);
+
+  // ski/maps.json: an area of the list, enough points on the picture, and each point where the others put it, within
+  // 6 % of the picture's width at the median (a point read wrong stands out)
+  const maps: Record<string, PisteMap> = JSON.parse(fs.readFileSync('ski/maps.json', 'utf8'));
+  for (const [id, m] of Object.entries(maps)) {
+    const area = areas.find((a) => a.id === id);
+    const ok = m.p.length >= 4 && m.p.every(([, , x, y]) => x >= 0 && x <= m.w && y >= 0 && y <= m.h);
+    const miss = m.p.map(([lon, lat, x, y], i) => {
+      const [px, py] = mapPixel({ ...m, p: m.p.filter((_, j) => j !== i) }, [lon, lat]);
+      return Math.hypot(px - x, py - y);
+    }).sort((a, b) => a - b)[m.p.length >> 1];
+    check(!!area && ok && miss < m.w * .06, `piste map of ${id}: ${m.p.length} points, a point left out is ${Math.round(miss)} px off (median, ${m.w} px wide)`);
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
