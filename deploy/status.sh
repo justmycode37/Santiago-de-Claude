@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Show what is deployed, whether the engine answers, and the public address.
 ROOT=$HOME/kante-host
+unset KANTE_QUICK_TUNNEL # as tunnel.sh: only config.env turns it on
 # shellcheck disable=SC1091
 [[ -f $ROOT/config.env ]] && . "$ROOT/config.env"
 PORT=${KANTE_PORT:-8080}
@@ -39,10 +40,15 @@ fi
 
 if [[ -f $ROOT/cloudflared.yml ]]; then
   echo "address:  https://$(awk '/hostname:/ {print $NF; exit}' "$ROOT/cloudflared.yml")"
-elif [[ -s $ROOT/secrets/tunnel-token ]]; then
+elif grep -q '[^[:space:]]' "$ROOT/secrets/tunnel-token" 2>/dev/null; then
   echo "address:  the hostname set for this tunnel in the Cloudflare dashboard"
 else
+  # asked also without KANTE_QUICK_TUNNEL=1: a quick tunnel started before tunnel.sh needed it runs until its restart
   url=$(curl -fsS -m 3 http://127.0.0.1:20248/quicktunnel 2>/dev/null | python3 -c 'import json,sys; print("https://" + json.load(sys.stdin)["hostname"])' 2>/dev/null)
-  echo "address:  ${url:-none yet} (quick tunnel: changes when the tunnel restarts)"
+  if [[ -n $url || ${KANTE_QUICK_TUNNEL:-} == 1 ]]; then
+    echo "address:  ${url:-none yet} (quick tunnel: changes when the tunnel restarts)"
+  else
+    echo "address:  none: no tunnel set up, so kante-tunnel fails (deploy/README.md, \"The public address\")"
+  fi
 fi
 systemctl --user --no-pager list-timers kante-deploy.timer 2>/dev/null | sed -n 2p | awk '{print "next check: " $1, $2, $3}'
