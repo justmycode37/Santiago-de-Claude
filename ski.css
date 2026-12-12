@@ -1,54 +1,86 @@
-/* The ski add-on (src/extensions/ski/): the route panel and the second button of its cards. */
+/* The ski add-on (src/extensions/ski/): the route card and the second button of its map cards. */
 .pl-go.ski-alt { background: var(--row-bg); color: var(--bar-text); }
 .pl-go.ski-alt:active { background: var(--pressed); }
 
+/* the route: a card floating over the bottom of the map */
 .ski-panel {
   position: fixed;
   z-index: 14; /* over the place and journey sheets (12, 13), under the menus */
   left: 50%;
-  bottom: 0;
+  bottom: calc(10px + env(safe-area-inset-bottom));
   box-sizing: border-box;
-  width: min(520px, 100%);
-  max-height: 60vh;
-  max-height: 60dvh;
+  width: min(420px, calc(100% - 20px));
+  max-height: 55vh;
+  max-height: 55dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px 16px calc(16px + env(safe-area-inset-bottom));
+  padding: 12px 14px 14px;
   border: 1px solid var(--hair);
-  border-bottom: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: 20px;
   background: var(--sheet-bg);
   color: var(--bar-text);
   box-shadow: var(--shadow);
-  transform: translate(-50%, 110%);
+  transform: translate(-50%, calc(100% + 20px));
   transition: transform .3s var(--spring);
   visibility: hidden;
 }
 .ski-panel.open { transform: translate(-50%, 0); visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .ski-panel { transition: none; } }
 
-.ski-head { display: flex; align-items: center; gap: 8px; }
-.ski-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 600; }
+.ski-head { display: flex; align-items: flex-start; gap: 8px; }
+.ski-title { flex: 1; min-width: 0; padding-top: 4px; }
+.ski-title h2 { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ski-title small { display: block; margin-top: 1px; font-size: 13px; color: var(--bar-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ski-close {
   flex: none;
   width: 44px;
   height: 44px;
-  margin-right: -10px;
+  margin: -6px -8px 0 0;
   border: 0;
+  border-radius: 50%;
   background: none;
   color: var(--bar-secondary);
   font: inherit;
-  font-size: 26px;
+  font-size: 24px;
   line-height: 1;
   cursor: pointer;
 }
-.ski-line { margin: 2px 0 8px; font-size: 14px; color: var(--bar-secondary); }
+.ski-note { margin: 6px 0 2px; font-size: 14px; color: var(--bar-secondary); }
 
-.ski-steps { margin: 0 0 8px; padding: 0; list-style: none; }
-.ski-steps li { display: flex; align-items: baseline; gap: 4px; padding: 7px 0; border-top: 1px solid var(--hair); font-size: 15px; }
-.ski-steps small { color: var(--bar-secondary); font-size: 13px; white-space: nowrap; }
-.ski-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.ski-dot { flex: none; align-self: center; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: #7a7a80; }
+/* the options, one picked */
+.ski-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ski-option {
+  flex: 1 1 92px; /* (four or five wrap on a phone) */
+  min-width: 0;
+  min-height: 56px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 7px;
+  padding: 8px 10px;
+  border: 1.5px solid var(--hair);
+  border-radius: 14px;
+  background: none;
+  color: var(--bar-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ski-option b { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.ski-option small { grid-column: 1 / -1; font-size: 12px; color: var(--bar-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ski-option[aria-checked="true"] { border-color: var(--user-blue); background: color-mix(in srgb, var(--user-blue) 10%, transparent); }
+
+/* its steps, folded away */
+.ski-steps summary { display: flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--accent-ink); cursor: pointer; list-style: none; }
+.ski-steps summary::-webkit-details-marker { display: none; }
+.ski-steps summary::after { content: "›"; margin-left: 6px; transition: transform .2s ease; }
+.ski-steps[open] summary::after { transform: rotate(90deg); }
+.ski-steps ol { margin: 0 0 4px; padding: 0; list-style: none; }
+.ski-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+.ski-step { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ski-steps li small { color: var(--bar-secondary); font-size: 13px; white-space: nowrap; }
+
+.ski-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #7a7a80; }
 .ski-dot.novice, .ski-dot.easy { background: #2a6fdb; }
 .ski-dot.intermediate { background: #d8312b; }
 .ski-dot.advanced, .ski-dot.expert { background: #111; }
@@ -57,16 +89,18 @@
 .ski-dot.lift { border-radius: 2px; background: var(--bar-text); }
 .ski-dot.walk { background: transparent; border: 2px solid #8e8e93; box-sizing: border-box; }
 
-.ski-prefs { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 8px; border-top: 1px solid var(--hair); }
-.ski-pref { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
-.ski-pref output { min-width: 4.5em; font-variant-numeric: tabular-nums; }
-.ski-pref input[type="range"] { width: 120px; height: 44px; accent-color: var(--user-blue); }
-.ski-pref select {
+/* the speed: three choices */
+.ski-speed { display: flex; gap: 8px; margin-top: 8px; padding: 2px; border-radius: 12px; background: var(--row-bg); }
+.ski-speed button {
+  flex: 1;
   min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--hair);
+  border: 0;
   border-radius: 10px;
-  background: var(--row-bg);
+  background: none;
   color: var(--bar-text);
   font: inherit;
+  font-size: 14px;
+  cursor: pointer;
 }
+.ski-speed button[aria-checked="true"] { background: var(--sheet-bg); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+:root[data-theme="dark"] .ski-speed button[aria-checked="true"] { background: #636366; }

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """The ski areas of the ski add-on (ski/, docs/ski.md), from the Geofabrik Switzerland extract (tools/osm_pbf.py finds it).
 
-Reads the downhill pistes (lines: an area has no direction to ski it in), the lifts that carry skiers and the places
-to eat, groups pistes and lifts that lie within GAP_M of each other into ski areas, names each after the
-landuse=winter_sports area it overlaps most (else the nearest village), and writes:
+Reads the downhill pistes (lines: an area has no direction to ski it in) and the lifts that carry skiers, leaving out
+those OpenStreetMap marks disused, abandoned or closed, and the places to eat. Turns lifts drawn summit to valley,
+and one-way runs drawn uphill, the right way round by swisstopo's terrain heights (heights(), cached; --no-heights
+skips it). Groups pistes and lifts that lie within GAP_M of each other into ski areas, names each after the
+landuse=winter_sports areas holding most of it (both, when two each hold a quarter; else the nearest village), and
+writes:
 
   ski/areas.json    [{"id", "n": name, "b": [w, s, e, n]}]                  what the add-on loads first
   ski/<id>.json     {"n", "b", "lifts": [...], "pistes": [...], "places": [...]}   one area, loaded when the map shows it
@@ -13,19 +16,22 @@ landuse=winter_sports area it overlaps most (else the nearest village), and writ
           piste:type=connection)}
   place  {"n": name, "k": amenity, "c": [lon, lat]}
 
-Needs pyosmium (pip install osmium).  Usage: python tools/build_ski.py [--pbf FILE]
+Needs pyosmium (pip install osmium).  Usage: python tools/build_ski.py [--pbf FILE] [--no-heights]
 """
 import json
 import math
 import os
 import re
 import sys
+import time
 import unicodedata
+import urllib.parse
+import urllib.request
 
 import osmium
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from osm_pbf import ROOT, extracts  # noqa: E402
+from osm_pbf import CACHE, ROOT, extracts  # noqa: E402
 
 OUT = os.path.join(ROOT, 'ski')
 # lifts a skier rides; goods, zip_line, station, pylon are not
@@ -37,6 +43,15 @@ TOWNS = {'city', 'town', 'village'}
 GAP_M = 200          # pistes and lifts this close belong to one ski area (Groups)
 PLACE_M = 150        # a restaurant this close to a piste or lift is on the ski area
 MIN_LIFTS, MIN_PISTE_M = 1, 1000  # smaller groups (a sledge run by a rope tow) are left out
+HEIGHTS = os.path.join(CACHE, 'ski-heights.json')  # swisstopo terrain heights of lift and run ends, by LV95 point
+PROFILE = 'https://api3.geo.admin.ch/rest/services/profile.json'
+
+
+def dead(t, lift=False):
+    """Marked as no longer in use (a lift taken down, a run given up, a lift closed for good)."""
+    return ('yes' in (t.get('disused'), t.get('abandoned'), t.get('piste:abandoned'))
+            or t.get('operational_status') in ('closed', 'out_of_order', 'abandoned')
+            or (lift and 'no' in (t.get('access'), t.get('aerialway:access'))))
 
 
 def dist_m(a, b):
@@ -91,6 +106,8 @@ class Read(osmium.SimpleHandler):
         types = set(t.get('piste:type', '').split(';'))
         closed = len(w.nodes) > 2 and w.nodes[0].ref == w.nodes[-1].ref
         if kind in LIFTS:
+            if dead(t, lift=True):
+                return
             c = self.coords(w)
             if c and len(c) >= 2:
                 lift = {'n': t.get('name', ''), 'k': kind, 'c': c}
@@ -99,6 +116,8 @@ class Read(osmium.SimpleHandler):
                     lift['s'] = s
                 self.lifts.append(lift)
         elif types & {'downhill', 'connection'} and not (closed and t.get('area') != 'no'):
+            if dead(t):
+                return
             c = self.coords(w)
             if not c or len(c) < 2:
                 return
@@ -120,12 +139,13 @@ class Read(osmium.SimpleHandler):
     def area(self, a):
         if a.tags.get('landuse') == 'winter_sports' and 'name' in a.tags:
             try:
-                pts = [(n.lon, n.lat) for ring in a.outer_rings() for n in ring]
+                rings = [[(n.lon, n.lat) for n in ring] for ring in a.outer_rings()]
             except osmium.InvalidLocationError:
                 return
+            pts = [p for ring in rings for p in ring]
             if pts:
                 xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-                self.resorts.append((a.tags['name'], [min(xs), min(ys), max(xs), max(ys)]))
+                self.resorts.append((a.tags['name'], [min(xs), min(ys), max(xs), max(ys)], rings))
 
 
 class Groups:
@@ -166,9 +186,93 @@ def slug(name):
     return s or 'ski-area'
 
 
-def overlap(a, b):
-    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
-    return w * h if w > 0 and h > 0 else 0
+def inside(p, ring):
+    """Ray casting: p in the polygon `ring`."""
+    x, y, n, j, yes = p[0], p[1], len(ring), len(ring) - 1, False
+    for i in range(n):
+        (xi, yi), (xj, yj) = ring[i], ring[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            yes = not yes
+        j = i
+    return yes
+
+
+def name_of(pts, box, resorts, towns):
+    """The landuse=winter_sports areas holding the most of `pts` (from a fifth; two when both hold a quarter), else
+    the nearest town or village."""
+    sample = pts[::max(1, len(pts) // 400)]
+    by_name = {}  # (a resort may be mapped as several polygons of one name)
+    for name, b, rings in resorts:
+        if b[0] > box[2] or b[2] < box[0] or b[1] > box[3] or b[3] < box[1]:
+            continue
+        share = sum(any(inside(p, ring) for ring in rings) for p in sample if b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]) / len(sample)
+        by_name[name] = by_name.get(name, 0) + share
+    shares = sorted(((v, k) for k, v in by_name.items()), reverse=True)
+    if shares and shares[0][0] >= .2:
+        two = len(shares) > 1 and shares[1][0] >= .25
+        return f'{shares[0][1]} / {shares[1][1]}' if two else shares[0][1]
+    mid = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
+    return min(towns, key=lambda t: dist_m(t[1], mid))[0] if towns else 'Ski area'
+
+
+def lv95(p):
+    """swisstopo's approximate WGS84 to LV95 formulas (about 1 m), as the key of a height."""
+    a, l = (p[1] * 3600 - 169028.66) / 10000, (p[0] * 3600 - 26782.5) / 10000
+    e = 2600072.37 + 211455.93 * l - 10938.51 * l * a - 0.36 * l * a * a - 44.54 * l ** 3
+    n = 1200147.07 + 308807.95 * a + 3745.25 * l * l + 76.63 * a * a - 194.56 * l * l * a + 119.79 * a ** 3
+    return f'{e:.1f},{n:.1f}'
+
+
+def heights(points):
+    """Terrain heights (m) of `points` from swisstopo's profile service, 1000 a request, kept in HEIGHTS; {} when it
+    cannot be reached (the build then keeps every line the way OpenStreetMap draws it)."""
+    try:
+        with open(HEIGHTS, encoding='utf-8') as f:
+            have = json.load(f)
+    except (OSError, ValueError):
+        have = {}
+    want = sorted({lv95(p) for p in points} - have.keys())
+    done = 0
+    try:
+        for i in range(0, len(want), 1000):
+            chunk = [[float(v) for v in k.split(',')] for k in want[i:i + 1000]]
+            if len(chunk) == 1:  # (a line needs two points: one 1 m east, its height kept too)
+                chunk.append([chunk[0][0] + 1, chunk[0][1]])
+            geom = json.dumps({'type': 'LineString', 'coordinates': chunk}, separators=(',', ':'))
+            body = urllib.parse.urlencode({'geom': geom, 'sr': '2056', 'nb_points': '2', 'distinct_points': 'true'}).encode()
+            req = urllib.request.Request(PROFILE, data=body, headers={'User-Agent': 'ski-areas-build/1.0'})
+            with urllib.request.urlopen(req, timeout=90) as res:
+                for row in json.load(res):
+                    have[f"{row['easting']:.1f},{row['northing']:.1f}"] = row['alts'].get('DTM2') or row['alts'].get('COMB')
+            done = min(len(want), i + 1000)
+            time.sleep(.5)  # (a public service)
+    except Exception as e:  # noqa: BLE001 — offline: the heights there are
+        print(f'terrain heights: {e}; {len(want) - done} points without', file=sys.stderr)
+    if done:  # (written whole, then moved over the old: a failed write keeps the heights there were)
+        os.makedirs(os.path.dirname(HEIGHTS), exist_ok=True)
+        with open(HEIGHTS + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump(have, f)
+        os.replace(HEIGHTS + '.tmp', HEIGHTS)
+    return have
+
+
+def turn_round(lifts, pistes):
+    """Lifts drawn summit to valley (top more than max(10 m, 5 % of the length) under the bottom) and one-way runs drawn
+    uphill (end more than 30 m above the start), the right way round. Returns how many of each."""
+    h = heights([f['c'][i] for f in lifts + pistes for i in (0, -1)])
+    at = lambda p: h.get(lv95(p))
+    nl = nr = 0
+    for l in lifts:
+        a, b = at(l['c'][0]), at(l['c'][-1])
+        if a is not None and b is not None and b < a - max(10, .05 * length_m(l['c'])):
+            l['c'].reverse()
+            nl += 1
+    for p in pistes:
+        a, b = at(p['c'][0]), at(p['c'][-1])
+        if 'w' not in p and a is not None and b is not None and b > a + 30:
+            p['c'].reverse()
+            nr += 1
+    return nl, nr
 
 
 def main(argv):
@@ -177,6 +281,9 @@ def main(argv):
     for f in extracts(pbf):
         print(f'reading {f}', file=sys.stderr)
         r.apply_file(f, locations=True)
+    if '--no-heights' not in argv:
+        nl, nr = turn_round(r.lifts, r.pistes)
+        print(f'turned {nl} lifts and {nr} runs the right way round', file=sys.stderr)
     feats = [('lifts', f) for f in r.lifts] + [('pistes', f) for f in r.pistes]
     g = Groups([f for _, f in feats])
     groups = {}
@@ -193,15 +300,7 @@ def main(argv):
             continue
         pts = [p for f in grp['lifts'] + grp['pistes'] for p in f['c']]
         box = [min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)]
-        # the winter-sports area that matches the group best: overlap over the larger of the two (a canton-wide
-        # area holding many groups scores low against each)
-        size = lambda b: max((b[2] - b[0]) * (b[3] - b[1]), 1e-9)
-        best = max(r.resorts, key=lambda rs: overlap(rs[1], box) / max(size(rs[1]), size(box)), default=None)
-        if best and overlap(best[1], box) > 0:
-            name = best[0]
-        else:
-            mid = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
-            name = min(r.towns, key=lambda t: dist_m(t[1], mid))[0] if r.towns else 'Ski area'
+        name = name_of(pts, box, r.resorts, r.towns)
         # places near any vertex (a grid of PLACE_M cells over this area's vertices)
         cell = PLACE_M / 111_195
         grid = {}

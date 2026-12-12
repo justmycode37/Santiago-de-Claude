@@ -31,7 +31,13 @@ export interface Leg {
   s: number;
   c: LngLat[];
 }
-export interface Route { s: number; m: number; legs: Leg[] }
+export interface Route {
+  s: number;
+  m: number;
+  legs: Leg[];
+  /** The hardest run it takes (no run: easy). */
+  hardest: Difficulty;
+}
 
 export const DIFFICULTIES: Difficulty[] = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'];
 export const DEFAULT_PREFS: Prefs = { kmh: 25, max: 'advanced' };
@@ -112,23 +118,26 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
       }
     }
   };
+  // a join leads to the vertex's copy n + 2 + j, which has no joins: one walk at a time, so no walking on from
+  // vertex to vertex of a run not taken (stepping stones) or along one
+  const S = n, T = n + 1, FOOT = n + 2;
   for (let i = 0; i < n; i++) {
     within(pts[i], JOIN_M, (j, m) => {
-      if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push({ to: j, s: m / WALK_MS, m, f: -1, c: [pts[i], pts[j]] });
+      if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push({ to: FOOT + j, s: m / WALK_MS, m, f: -1, c: [pts[i], pts[j]] });
     });
   }
   // the start (n) and the end (n + 1)
-  const S = n, T = n + 1;
   out.push([], []);
   within(from, REACH_M, (i, m) => out[S].push({ to: i, s: m / WALK_MS, m, f: -1, c: [from, pts[i]] }));
   within(to, REACH_M, (i, m) => out[i].push({ to: T, s: m / WALK_MS, m, f: -1, c: [pts[i], to] }));
   const direct = distM(from, to);
   if (direct <= REACH_M) out[S].push({ to: T, s: direct / WALK_MS, m: direct, f: -1, c: [from, to] });
   if (!out[S].length) return null;
+  for (let i = 0; i < n; i++) out.push(out[i].filter((e) => e.f >= 0 || e.to === T));
 
   // Dijkstra, with a binary heap of [seconds, vertex]
-  const best = new Float64Array(n + 2).fill(Infinity);
-  const via: (Edge & { from: number })[] = new Array(n + 2);
+  const best = new Float64Array(out.length).fill(Infinity);
+  const via: (Edge & { from: number })[] = new Array(out.length);
   const heap: [number, number][] = [];
   const push = (x: [number, number]) => {
     heap.push(x);
@@ -170,7 +179,8 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
   const edges: Edge[] = [];
   for (let v = T; v !== S; v = via[v].from) edges.unshift(via[v]);
   const legs: Leg[] = [];
-  let lastF = NaN;
+  const rank = (d: Difficulty) => DIFFICULTIES.indexOf(d);
+  let lastF = NaN, hardest: Difficulty = 'easy';
   for (const e of edges) {
     const leg = legs[legs.length - 1];
     if (leg && e.f === lastF) {
@@ -180,7 +190,11 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
     lastF = e.f;
     if (e.f < 0) legs.push({ kind: 'walk', name: '', m: e.m, s: e.s, c: [...e.c] });
     else if (e.f < nl) { const l = area.lifts[e.f]; legs.push({ kind: 'lift', name: l.n || '', what: l.k, m: e.m, s: e.s, c: [...e.c] }); }
-    else { const p = area.pistes[e.f - nl]; legs.push({ kind: 'piste', name: p.n || p.r || '', what: p.d, m: e.m, s: e.s, c: [...e.c] }); }
+    else {
+      const p = area.pistes[e.f - nl], d = p.d || (p.w ? 'easy' : 'intermediate');
+      if (rank(d) > rank(hardest)) hardest = d;
+      legs.push({ kind: 'piste', name: p.n || p.r || '', what: p.d, m: e.m, s: e.s, c: [...e.c] });
+    }
   }
   // a run's name on two runs in a row (a run cut into ways) is one run
   const merged: Leg[] = [];
@@ -190,5 +204,18 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
       prev.m += l.m; prev.s += l.s; prev.c.push(...l.c.slice(1));
     } else merged.push(l);
   }
-  return { s: best[T], m: merged.reduce((a, l) => a + l.m, 0), legs: merged };
+  return { s: best[T], m: merged.reduce((a, l) => a + l.m, 0), legs: merged, hardest };
+}
+
+/** The routes to offer, easiest first: the quickest on blue runs only, then with red, black, expert runs, ski routes,
+ *  each only when it is at least a minute quicker than the one before (else the easier one is as good). */
+export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: number): Route[] {
+  const out: Route[] = [];
+  for (const max of ['easy', 'intermediate', 'advanced', 'expert', 'freeride'] as Difficulty[]) {
+    const r = skiRoute(area, from, to, { kmh, max });
+    const last = out[out.length - 1];
+    // (one as hard as the one before is quicker only by walking a little more to or from a harder run)
+    if (r && (!last || (r.s < last.s - 60 && r.hardest !== last.hardest))) out.push(r);
+  }
+  return out;
 }

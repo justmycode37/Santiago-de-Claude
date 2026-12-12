@@ -4,7 +4,7 @@
 //
 //   node tools/test_ski.mts
 import fs from 'node:fs';
-import { skiRoute, DEFAULT_PREFS, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { skiRoute, skiRouteOptions, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -12,9 +12,9 @@ const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; 
 // A valley station V, a summit S 2 km north, a red run down from S to V on the east, a black one on the west, and a
 // hut H halfway down the red run. The lift's top is 25 m from the runs' start (no shared node: a join on foot).
 const V: LngLat = [8, 46], S: LngLat = [8, 46.018];
-const east = (t: number): LngLat => [8.006, 46.018 - t * .018];
+const east = (t: number): LngLat => [8.012, 46.018 - t * .018];
 const west = (t: number): LngLat => [7.999, 46.018 - t * .018];
-const H: LngLat = [8.006, 46.009];
+const H: LngLat = [8.012, 46.009];
 const area = (liftKind = 'chair_lift'): SkiArea => ({
   n: 'Test', b: [7.99, 46, 8.01, 46.02], places: [{ n: 'Hut', k: 'restaurant', c: H }],
   lifts: [{ n: 'Lift', k: liftKind, c: [V, [8, 46.009], [8, 46.0178]] }],
@@ -36,6 +36,12 @@ check(kinds(skiRoute(area(), S, V, DEFAULT_PREFS)) === 'piste:Black', 'down: the
 check(kinds(skiRoute(area(), S, V, { ...DEFAULT_PREFS, max: 'intermediate' })) === 'piste:Red', 'no black runs: the red one');
 check(skiRoute(area(), S, V, { ...DEFAULT_PREFS, max: 'easy' }) === null, 'blue runs only: no way down');
 
+console.log('the options');
+const opts = skiRouteOptions(area(), S, V, 25);
+check(opts.map((o) => o.hardest).join() === 'intermediate,advanced', `down: red, then the quicker black (${opts.map((o) => o.hardest)})`);
+check(opts.length === 2 && opts[1].s < opts[0].s, 'each option quicker than the one before');
+check(skiRouteOptions(area(), V, S, 25).length === 1, 'up: one way, the lift (one option, not one per colour)');
+
 console.log('which way');
 check(kinds(skiRoute(area(), V, S, DEFAULT_PREFS)) === 'lift:Lift', 'up: the lift, never a run uphill');
 check(skiRoute(area(), S, [8, 46.0005], { ...DEFAULT_PREFS, max: 'easy' }) === null, 'a chair lift does not ride down');
@@ -48,7 +54,7 @@ check(slow.s > fast.s * 2, 'a slower skier takes longer');
 if (fs.existsSync('ski/areas.json')) {
   console.log('the ski areas of ski/');
   const areas: { id: string; n: string }[] = JSON.parse(fs.readFileSync('ski/areas.json', 'utf8'));
-  let routed = 0, asked = 0, ms = 0;
+  let routed = 0, asked = 0, ms = 0, longWalks = 0, twins = 0;
   for (const a of areas) {
     const data: SkiArea = JSON.parse(fs.readFileSync(`ski/${a.id}.json`, 'utf8'));
     const len = (c: LngLat[]) => c.length;
@@ -58,10 +64,16 @@ if (fs.existsSync('ski/areas.json')) {
       const t = performance.now();
       if (skiRoute(data, lift.c[0], p.c, DEFAULT_PREFS)) routed++;
       ms = Math.max(ms, performance.now() - t);
+      // every option: no walk on from vertex to vertex (to and from the runs, and one join, at most), no two as hard
+      const opts = skiRouteOptions(data, lift.c[0], p.c, DEFAULT_PREFS.kmh);
+      for (const r of opts) longWalks += r.legs.filter((l) => l.kind === 'walk' && l.m > 2 * REACH_M + JOIN_M + 1).length;
+      twins += opts.length - new Set(opts.map((r) => r.hardest)).size;
     }
   }
   check(areas.length > 100, `${areas.length} areas`);
   check(routed > asked * .7, `${routed} of ${asked} places reached from a valley station`);
+  check(!longWalks, `${longWalks} walks longer than ${2 * REACH_M + JOIN_M} m in the options`);
+  check(!twins, `${twins} options as hard as another`);
   check(ms < 1500, `the slowest route took ${Math.round(ms)} ms`);
 }
 
