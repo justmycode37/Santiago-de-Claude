@@ -53,8 +53,8 @@ names both by a marker, and the build writes in their files' names). Add `--rele
 without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
 sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
 The workflow (`.github/workflows/pages.yml`) runs that on every pull request and publishes it on every push to
-`main`; `npm run dev` builds without minifying. The build makes everything before it writes anything, so one that
-fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
+`main` whose type checks and tests pass; `npm run dev` builds without minifying. The build makes everything before
+it writes anything, so one that fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 
 ### Files and deploys
 
@@ -299,7 +299,8 @@ into `src/gen/`): the generated data's format, the libraries the pages load (all
 and models") and
 what the browser's own types lack (`browser.d.ts`).
 
-A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
+A type error never blocks a build; `npm run check` and the workflow's check job report it, and on `main` a failing
+check job holds the deploy back.
 
 ## Outside the site
 
