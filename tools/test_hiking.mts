@@ -1,5 +1,5 @@
 // Tests for the hiking add-on's arithmetic (src/extensions/hiking/hikes.ts). Run: node tools/test_hiking.mts
-import { climb, formatDuration, hikeKm, hikeMinutes, joinParts, parseGpx, splitTitle, thin, toLv95 } from '../src/extensions/hiking/hikes.ts';
+import { climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, parseGpx, routeSign, splitTitle, thin, toLv95 } from '../src/extensions/hiking/hikes.ts';
 
 let passed = 0, failed = 0;
 function test(name: string, fn: () => void) {
@@ -25,10 +25,59 @@ test('GPX: a route when there is no track; the file name when nothing else is na
   assert(parseGpx('not xml at all') === null);
   assert(parseGpx('<gpx><trkpt lat="91" lon="8"/><trkpt lat="x" lon="8"/></gpx>') === null, 'bad coordinates left out');
 });
+const P2 = '<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>';
+test('GPX as apps write it: the route’s name with route points, not an author’s or a comment’s; GPX 1.0’s file name', () => {
+  assert(parseGpx(`<gpx><trk><name>Rec</name><trkseg/></trk><rte><name>Plan</name><rtept lat="47" lon="8"/><rtept lat="47.1" lon="8.1"/></rte></gpx>`)!.name === 'Plan');
+  assert(parseGpx(`<gpx><metadata><author><name>Max</name></author></metadata><trk><trkseg>${P2}</trkseg></trk></gpx>`)!.name === '');
+  assert(parseGpx(`<gpx><trk><extensions><x:c>M</x:c></extensions><name>Garmin</name><trkseg>${P2}</trkseg></trk></gpx>`)!.name === 'Garmin');
+  assert(parseGpx(`<gpx version="1.0"><name>Napf</name><trk><trkseg>${P2}</trkseg></trk></gpx>`)!.name === 'Napf');
+  const c = parseGpx(`<gpx><!-- <name>Old</name> <trkpt lat="10" lon="10"/> --><trk><name>Real</name><trkseg>${P2}</trkseg></trk></gpx>`)!;
+  assert(c.name === 'Real' && c.points.length === 2, JSON.stringify(c));
+});
+test('GPX: namespace prefixes, spaces in closing tags, comma heights, no-fix points, CDATA kept as written', () => {
+  const g = parseGpx(`<gpx:gpx xmlns:gpx="x"><gpx:trk><gpx:name><![CDATA[A &amp; B]]></gpx:name><gpx:trkseg>
+    <gpx:trkpt lat="47" lon="8"><gpx:ele >1000,5</gpx:ele ></gpx:trkpt ><gpx:trkpt lat="0" lon="0"/><gpx:trkpt lat="47.1" lon="8.1"/></gpx:trkseg></gpx:trk></gpx:gpx>`)!;
+  assert(g.points.length === 2 && g.points[0][2] === 1000.5 && g.name === 'A &amp; B', JSON.stringify(g));
+  const a = parseGpx(`<g:gpx><g:metadata><g:author><g:name>Max</g:name></g:author></g:metadata><g:trk><g:trkseg>${P2}</g:trkseg></g:trk></g:gpx>`)!;
+  assert(a.name === '', a.name);
+});
+test('GPX: runs of unclosed <trkpt and <ele cost one pass, not one each', () => {
+  const t0 = performance.now();
+  parseGpx('<gpx><trk><trkseg>' + '<trkpt '.repeat(100000) + '</trkseg></trk></gpx>');
+  parseGpx('<gpx><trk><trkseg><trkpt lat="47" lon="8.1">' + '<ele '.repeat(100000) + '</trkpt>' + P2 + '</trkseg></trk></gpx>');
+  assert(performance.now() - t0 < 1000, `${Math.round(performance.now() - t0)} ms`);
+});
+test('GPX names: self-closing links and metadata, spaced end tags, CDATA with "<!--" or in parts, hyphenated tags', () => {
+  const n = (body: string) => parseGpx(`<gpx>${body}<trk><trkseg>${P2}</trkseg></trk></gpx>`)?.name;
+  assert(n('<metadata><link href="a"/><name>Gurten</name><link href="b"><text>B</text></link></metadata>') === 'Gurten');
+  assert(n('<metadata/><wpt lat="47" lon="8"><name>Parking</name></wpt>') === '');
+  assert(n('<metadata><time>t</time></metadata ><wpt lat="47" lon="8"><name>Parking</name></wpt>') === '');
+  assert(n('<metadata><desc><![CDATA[Note <!-- unfinished]]></desc><name>Rigi</name></metadata>') === 'Rigi');
+  assert(n('<metadata><name>Tour: <![CDATA[A & B]]> &amp; C</name></metadata>') === 'Tour: A & B & C');
+  assert(n('<metadata><x:name-en>Wrong</x:name-en><name>Right</name></metadata>') === 'Right');
+  assert(parseGpx(`<g:gpx version="1.0"><g:wpt lat="47" lon="8"><g:name>Parking</g:name></g:wpt><g:trk><g:trkseg>${P2}</g:trkseg></g:trk></g:gpx>`)!.name === '');
+});
+test('decodeGpx: UTF-16 with its mark, ISO-8859-1 as declared, UTF-8 otherwise', () => {
+  const s = '<gpx><trk><name>Grüebli</name></trk></gpx>';
+  const le = new Uint8Array(2 + s.length * 2); le[0] = 0xff; le[1] = 0xfe;
+  for (let i = 0; i < s.length; i++) le[2 + i * 2] = s.charCodeAt(i);
+  assert(decodeGpx(le) === s, decodeGpx(le));
+  const latin = '<?xml version="1.0" encoding="ISO-8859-1"?>' + s;
+  assert(decodeGpx(Uint8Array.from(latin, (c) => c.charCodeAt(0))) === latin);
+  assert(decodeGpx(new TextEncoder().encode(s)) === s);
+  const lying = '<?xml version="1.0" encoding="utf-16"?>' + s; // .NET: declared UTF-16, saved as UTF-8
+  assert(decodeGpx(new TextEncoder().encode(lying)) === lying);
+});
+test('routeSign: number and kind from the id, none for a GPX hike', () => {
+  assert(JSON.stringify(routeSign('s:2.09')) === '{"n":2,"kind":"National"}');
+  assert(routeSign('s:38.01')!.kind === 'Regional' && routeSign('s:379.00')!.kind === 'Local');
+  assert(routeSign('g:abc') === null && routeSign('s:x') === null);
+});
 test('splitTitle: name and stretch, brackets inside the stretch kept', () => {
   const t = splitTitle('Gantrisch-Panoramaweg (Plaffeien (Zollhaus) - Gurnigelbad)');
   assert(t.name === 'Gantrisch-Panoramaweg' && t.stretch === 'Plaffeien (Zollhaus) – Gurnigelbad', JSON.stringify(t));
   assert(splitTitle('Aareweg').stretch === '' && splitTitle('(Only brackets)').name === '(Only brackets)');
+  assert(splitTitle('Säntis (2502 m)').name === 'Säntis (2502 m)' && splitTitle('Track (1)').stretch === '');
 });
 test('GPX: a point’s name is not the track’s; bad entities and blank coordinates are left alone; points left open are read fast', () => {
   const g = parseGpx('<gpx><trk><trkseg><trkpt lat="47" lon="8"><name>Bench</name></trkpt><trkpt lat="" lon=""/><trkpt lat="47.01" lon="8.01"/></trkseg></trk>'

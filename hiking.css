@@ -26,6 +26,17 @@
 .kj .hk-hi { top: -2px; }
 .kj .hk-lo { bottom: 0; }
 .kj .ps-action[hidden], .kj .ps-btn[hidden] { display: none; }
+/* a route's sign, as on the signposts (Swiss hiking signage handbook, Tab. 4): white number, black-weight italic,
+   on the hiking green (Pantone 368 C), square-cornered */
+.kj .hk-sign {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px;
+  background: #4AAC24; color: #fff; font: italic 900 20px/1 system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -.02em;
+}
+.kj .hk-sign.d3 { font-size: 15px; }
+.kj .hk-sign.big { width: 40px; height: 40px; font-size: 23px; }
+.kj .hk-sign.big.d3 { font-size: 17px; }
+.kj .hk-head > span:empty { display: none; }
 /* a list of places opened over the hikes (a category picked meanwhile) covers them; Back shows them again */
 body.places-open .kj.hk-sheet { display: none; }
 /* on wide screens the panel on the left also hugs what it shows, rather than reaching the bottom */

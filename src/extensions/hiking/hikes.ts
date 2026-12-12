@@ -16,33 +16,78 @@ const attr = (tag: string, name: string) => {
   return m ? Number(m[1]) : NaN;
 };
 
+/** The text of a GPX file's bytes: UTF-16 by its byte-order mark, else UTF-8 when the bytes are valid UTF-8 (whatever
+ *  the declaration claims: .NET tools write "utf-16" over UTF-8), else the declared encoding (ISO-8859-1 from older
+ *  devices), else Windows-1252. */
+export function decodeGpx(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { /* not UTF-8 */ }
+  const declared = String.fromCharCode(...bytes.subarray(0, 200)).match(/^<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/)?.[1];
+  try { if (declared && !/^utf-?16/i.test(declared)) return new TextDecoder(declared).decode(bytes); } catch { /* unknown label */ }
+  return new TextDecoder('windows-1252').decode(bytes);
+}
+
+/** Without XML comments (`<!-- <trkpt …/> -->` is no point): in one pass, an unclosed comment ending the file. A
+ *  CDATA section is kept whole, so a description's HTML with "<!--" in it is not a comment. */
+function stripComments(s: string): string {
+  let out = '', i = 0;
+  for (;;) {
+    const a = s.indexOf('<!--', i), c = s.indexOf('<![CDATA[', i);
+    if (c >= 0 && (a < 0 || c < a)) {
+      const e = s.indexOf(']]>', c + 9);
+      if (e < 0) return out + s.slice(i);
+      out += s.slice(i, e + 3);
+      i = e + 3;
+      continue;
+    }
+    if (a < 0) return out + s.slice(i);
+    out += s.slice(i, a);
+    const b = s.indexOf('-->', a + 4);
+    if (b < 0) return out;
+    i = b + 3;
+  }
+}
+
 /** A GPX file's name and its points: the track's (all its segments, in order), else the route's. Null: no points. */
-export function parseGpx(xml: string): { name: string; points: HikePoint[] } | null {
-  // (by pattern, not DOMParser: the same code runs in the tests; GPX is flat enough for that). A point's content
-  // stops at the next point's tag, so a file with points left open is still read in one pass, never to its end each.
+export function parseGpx(text: string): { name: string; points: HikePoint[] } | null {
+  // (by pattern, not DOMParser: the same code runs in the tests; GPX is flat enough for that). A namespace prefix on
+  // the tags read here is dropped (<gpx:trkpt> is a <trkpt>). A point's content stops at the next point's tag, so a
+  // file with points left open is still read in one pass, never to its end each.
+  const xml = stripComments(text).replace(/<(\/?)[\w.-]+:(gpx|metadata|wpt|trk|trkseg|trkpt|rte|rtept|name|ele|author|link|extensions|copyright)(?=[\s/>])/g, '<$1$2');
   const read = (kind: 'trkpt' | 'rtept') => {
     const out: HikePoint[] = [];
-    const re = new RegExp(`<${kind}\\b([^>]*?)(?:/>|>((?:[^<]|<(?!/?${kind}\\b))*)</${kind}>)`, 'g');
+    const re = new RegExp(`<${kind}\\b([^<>]*?)(?:/>|>((?:[^<]|<(?!/?${kind}\\b))*)</${kind}\\s*>)`, 'g');
     for (const m of xml.matchAll(re)) {
       const lat = attr(m[1], 'lat'), lon = attr(m[1], 'lon');
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
-      const ele = Number((m[2] || '').match(/<ele>\s*([-\d.eE+]+)\s*<\/ele>/)?.[1]);
+      if (lat === 0 && lon === 0) continue; // a device's "no fix yet", not a place
+      const ele = Number((m[2] || '').match(/<ele(?:\s[^<>]*)?>\s*([-\d.,eE+]+)\s*<\/ele\s*>/)?.[1].replace(',', '.'));
       out.push(Number.isFinite(ele) ? [lon, lat, ele] : [lon, lat]);
     }
     return out;
   };
+  let kind: 'trk' | 'rte' = 'trk';
   let points = read('trkpt');
-  if (points.length < 2) points = read('rtept');
+  if (points.length < 2) { kind = 'rte'; points = read('rtept'); }
   if (points.length < 2) return null;
-  // the track's or route's own name (before its first point, not a point's), else the file's, else none
+  // the element's own <name>: before its points, and not a <name> inside its author, link or extensions (Garmin puts
+  // <extensions> before the name). The first 20 000 characters bound the regex work on a file with nothing closed.
   const nameIn = (tag: string, stops: string[]) => {
-    const i = xml.search(new RegExp(`<${tag}\\b`));
+    const i = xml.search(new RegExp(`<${tag}(?=[\\s/>])`));
     if (i < 0) return '';
-    const end = Math.min(...stops.map((t) => { const j = xml.indexOf(t, i + 1); return j < 0 ? xml.length : j; }));
-    const m = xml.slice(i, end).match(/<name>([\s\S]*?)<\/name>/);
-    return m ? unescapeXml(m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/, '$1')).trim() : '';
+    const end = Math.min(i + 20000, ...stops.map((t) => { const j = xml.indexOf(t, i + 1); return j < 0 ? xml.length : j; }));
+    const raw = xml.slice(i, end).replace(/<(author|link|extensions|copyright)(?=[\s/>])(?:[^<>]*\/>|[\s\S]*?<\/\1\s*>)/g, '')
+      .match(/<name(?=[\s/>])[^<>]*>([\s\S]*?)<\/name\s*>/)?.[1];
+    if (raw == null) return '';
+    // text and CDATA sections, each as written ("A ]]>" is two sections)
+    return raw.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/).map((p, k) => k % 2 ? p.slice(9, -3) : unescapeXml(p)).join('').trim();
   };
-  const name = nameIn('trk', ['<trkseg', '<trkpt', '</trk>']) || nameIn('rte', ['<rtept', '</rte>']) || nameIn('metadata', ['</metadata>']);
+  // stops by prefix, so "</metadata >" stops too; a <metadata/> with nothing in it stops at what follows it
+  const own = kind === 'trk' ? nameIn('trk', ['<trkseg', '<trkpt', '</trk']) : nameIn('rte', ['<rtept', '</rte']);
+  // then the file's: GPX 1.1 in <metadata>, GPX 1.0 right in <gpx>
+  const name = own || nameIn('metadata', ['</metadata', '<wpt', '<rte', '<trk'])
+    || nameIn('gpx', ['<metadata', '<wpt', '<rte', '<trk']);
   return { name, points };
 }
 
@@ -54,11 +99,20 @@ export function splitTitle(label: string): { name: string; stretch: string } {
   for (let i = t.length - 1; i >= 0; i--) {
     if (t[i] === ')') depth++;
     else if (t[i] === '(' && --depth === 0) {
-      const name = t.slice(0, i).trim();
-      return name ? { name, stretch: t.slice(i + 1, -1).replace(/\s+-\s+/g, ' – ') } : { name: t, stretch: '' };
+      const name = t.slice(0, i).trim(), inside = t.slice(i + 1, -1);
+      // (only "(From - To)": a GPX name's "Säntis (2502 m)" or "Track (1)" stays whole)
+      return name && /\s-\s/.test(inside) ? { name, stretch: inside.replace(/\s+-\s+/g, ' – ') } : { name: t, stretch: '' };
     }
   }
   return { name: t, stretch: '' };
+}
+
+/** A SchweizMobil route's number and kind from its id ('s:2.09': route 2, stage 9); null for a GPX hike. One digit
+ *  is a national route, two a regional one, three a local one (as their signs are numbered). */
+export function routeSign(id: string): { n: number; kind: 'National' | 'Regional' | 'Local' } | null {
+  const n = Number(id.match(/^s:(\d+)\./)?.[1]);
+  if (!(n > 0)) return null;
+  return { n, kind: n < 10 ? 'National' : n < 100 ? 'Regional' : 'Local' };
 }
 
 /** At most `max` points, evenly picked, the first and the last always kept. */

@@ -14,11 +14,11 @@ import { showToast } from '../../toast.ts';
 import { cumKm, type LngLat } from '../../geo.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
-import { climb, formatDuration, hikeKm, hikeMinutes, joinParts, parseGpx, splitTitle, thin, toLv95, type HikePoint } from './hikes.ts';
+import { climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, parseGpx, routeSign, splitTitle, thin, toLv95, type HikePoint } from './hikes.ts';
 
 const API = 'https://api3.geo.admin.ch/rest/services';
 const ROUTES = 'ch.astra.wanderland';
-const ATTRIBUTION = 'Routes © SchweizMobil, heights © swisstopo';
+const ATTRIBUTION = 'Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo';
 const GLYPH = 'M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5';
 /** Imported hikes are kept on the device with at most this many points (a long GPX track has tens of thousands). */
 const KEEP_POINTS = 1500;
@@ -166,6 +166,16 @@ const ICON = {
   trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
   hike: svg(`<path d="${GLYPH}"/>`),
 };
+/** A route's sign as on the trail's signposts (the Swiss hiking signage handbook): its number in white on the hiking
+ *  green; null for a GPX hike. */
+function signFor(id: string, cls = 'hk-sign'): HTMLElement | null {
+  const r = routeSign(id);
+  if (!r) return null;
+  const s = mk('span', cls + (r.n > 99 ? ' d3' : ''), String(r.n));
+  s.setAttribute('role', 'img');
+  s.setAttribute('aria-label', `${r.kind} route ${r.n}`);
+  return s;
+}
 function button(cls: string, label: string, icon: string, text?: string): HTMLButtonElement {
   const b = mk('button', cls) as HTMLButtonElement;
   b.type = 'button';
@@ -205,7 +215,8 @@ export function activate(ctx: ExtensionContext): void {
   const title = mk('b', null, 'Hikes'), sub = mk('small');
   titleBox.append(title, sub);
   const closeBtn = button('ps-btn', 'Close', ICON.close);
-  head.append(backBtn, titleBox, closeBtn);
+  const headSign = mk('span'); // the route's sign before its name on a card
+  head.append(backBtn, headSign, titleBox, closeBtn);
   const top = mk('div', 'ps-top');
   top.append(head);
   const body = mk('div', 'ps-body');
@@ -233,12 +244,12 @@ export function activate(ctx: ExtensionContext): void {
   foundBox.setAttribute('aria-live', 'polite');
   listView.append(search, importRow, mineBox, foundBox, mk('p', 'ps-attr', ATTRIBUTION));
 
-  const rowButton = (name: string, line: string, onClick: () => void) => {
+  const rowButton = (id: string, name: string, line: string, onClick: () => void) => {
     const li = mk('li', 'ps-row');
     const b = mk('button', 'ps-row-btn') as HTMLButtonElement;
     b.type = 'button';
-    const icon = mk('span', 'hk-row-icon');
-    icon.innerHTML = ICON.hike;
+    let icon = signFor(id);
+    if (!icon) { icon = mk('span', 'hk-row-icon'); icon.innerHTML = ICON.hike; }
     const text = mk('span', 'ps-row-text');
     text.append(mk('span', 'ps-name', name));
     if (line) text.append(mk('span', 'ps-line', line));
@@ -256,10 +267,10 @@ export function activate(ctx: ExtensionContext): void {
   };
   const kmLine = (h: Hike) => [h.stretch, `${hikeKm(h.points).toFixed(1)} km`].filter(Boolean).join(' · ');
   function drawMine() {
-    mineBox.replaceChildren(...(mine.length ? [section('Your hikes', mine.map((h) => rowButton(h.name, kmLine(h), () => openHike(h.id))))] : []));
+    mineBox.replaceChildren(...(mine.length ? [section('Your hikes', mine.map((h) => rowButton(h.id, h.name, kmLine(h), () => openHike(h.id))))] : []));
   }
   function drawFound(heading: string, rows: RouteRow[] | null, empty: string) {
-    foundBox.replaceChildren(rows ? section(heading, rows.map((r) => rowButton(r.name, r.stretch, () => openHike(r.id))), empty)
+    foundBox.replaceChildren(rows ? section(heading, rows.map((r) => rowButton(r.id, r.name, r.stretch, () => openHike(r.id))), empty)
       : section(heading, [], 'Loading…'));
   }
   async function loadRoutes() {
@@ -295,9 +306,9 @@ export function activate(ctx: ExtensionContext): void {
     const f = file.files?.[0];
     file.value = '';
     if (!f) return;
-    if (f.size > 25e6) { showToast('That file is too big for a hike.'); return; }
+    if (f.size > 50e6) { showToast('That file is too big for a hike.'); return; }
     let gpx: ReturnType<typeof parseGpx> = null;
-    try { gpx = parseGpx(await f.text()); } catch { /* unreadable: as no track */ }
+    try { gpx = parseGpx(decodeGpx(new Uint8Array(await f.arrayBuffer()))); } catch { /* unreadable: as no track */ }
     if (!gpx) { showToast('No track found in that file.'); return; }
     const { name, stretch } = splitTitle(gpx.name || f.name.replace(/\.gpx$/i, ''));
     const kept = thin(gpx.points, KEEP_POINTS).map(([lng, lat, ele]): HikePoint => ele == null ? [round(lng, 6), round(lat, 6)] : [round(lng, 6), round(lat, 6), round(ele, 1)]);
@@ -376,6 +387,7 @@ export function activate(ctx: ExtensionContext): void {
     title.textContent = h.name;
     sub.textContent = h.stretch;
     backBtn.hidden = false;
+    headSign.replaceChildren(...[signFor(h.id, 'hk-sign big')].filter((e): e is HTMLElement => !!e));
     deleteBtn.hidden = !h.id.startsWith('g:');
     cardNote.textContent = h.id.startsWith('s:') ? ATTRIBUTION : 'From your GPX file. Heights © swisstopo where the file has none.';
     body.replaceChildren(cardView);
@@ -430,6 +442,7 @@ export function activate(ctx: ExtensionContext): void {
     loading = false;
     listHeader();
     backBtn.hidden = true;
+    headSign.replaceChildren();
     body.replaceChildren(listView);
     drawMine();
     showNetwork(true);
