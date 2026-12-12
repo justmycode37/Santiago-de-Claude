@@ -26,7 +26,8 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   from waits under it, until a new search shows it again (Back closes the route, then the place) and the map's credit stands above it.
 - **The piste map**: in an area that has one in `ski/maps.json`, a round map button (**Piste map**) under the locate button opens
   the lift company's own piste map over the whole screen (dragged and pinched, or arrow keys and + / −), with a dot
-  where you are, moving with each fix. Back, Escape and its ✕ close it.
+  where you are, moving with each fix. Back, Escape and its ✕ close it. Where area boxes overlap, it is the map that
+  has you on it. Where the company publishes only a PDF or a map page, the button opens that in a new tab.
 
 ## Your speed, measured (`src/extensions/ski/track.ts`)
 
@@ -139,21 +140,40 @@ swisstopo's official cableways (swissTLM3D) and terrain:
 
 ## The piste maps (`ski/maps.json`)
 
-By hand, one entry per area id of `ski/areas.json`: the picture's address on the lift company's or the resort's own
-site (linked to, never copied into the repository: the maps are their artwork; not a PDF, not a signed address), its
-size in px, and control points `[lon, lat, x, y]` (`src/extensions/ski/pistemap.ts`). A piste map is a painting, not
-a projection, so a point's pixel is an affine fit over the control points plus what that fit misses at each of them,
-spread by inverse distance squared: exact at the points, smooth between. You get a dot only within about 1 km of the
-points and on the picture; an area can reach beyond its map (Corvatsch is not on Corviglia's).
+By hand, per area id of `ski/areas.json`: a map, a list of them (an area's panels, or the maps of its parts), or a
+link only. A map: the picture's address on the lift company's or the resort's own site (linked to, never copied into
+the repository: the maps are their artwork; not a PDF, not a signed address), its size in px, and control points
+`[lon, lat, x, y]` (`src/extensions/ski/pistemap.ts`). A link only, `{ "url": … }`: the operator's PDF or map page,
+opened in a new tab, no dot. A piste map is a painting, not a projection, so a point's pixel is an affine fit over
+the control points plus what that fit misses at each of them, spread by inverse distance squared: exact at the
+points, smooth between. You get a dot only within about 1 km of the points and on the picture; an area can reach
+beyond its map (Corvatsch is not on Corviglia's). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…), so of
+the maps of the areas you are in (their box, plus 40 m) the button opens one that has you on its picture, of several
+the one whose points' centre is nearest; else the first of them (`pickMap`).
 
 To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
 in `ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other
 stations on the picture and fix or drop points that are off. `tools/test_ski.mts` checks every entry: an area of the
-list, at least 4 points on the picture, and each point, left out, put back within 6 % of the picture's width
-(median).
+list, an https address and no keys but `url`, `w`, `h`, `p`; a map: at least 4 points on the picture, and each
+point, left out, put back within 6 % of the picture's width (median); a link: its address only.
+`tools/ski_pistemap.py` helps: `check` an address will last, `grid` the picture to read pixels off, `stations` lists
+the candidate points, and `fit` prints each point's left-out error and draws (`--overlay`) where every lift lands;
+aim for at least 8 points and a median within 5 %.
 
-How accurate (December 2026), as that left-out median: Zermatt 97 px of 3262 (the 2023/24 map, the newest one as a
-picture), 4 Vallées 80 of 1785, Aletsch Arena 135 of 4000, Saas-Fee 47 of 1328 (2023/24), Corviglia 42 of 1140.
-Near a control point it is closer: enough to tell which lift or run you are on, not which turn.
-Laax, Davos, Engelberg, Adelboden-Lenk, Arosa Lenzerheide, Andermatt-Sedrun, Crans-Montana, Mürren and the Jungfrau
-areas publish theirs only as a PDF (or as live maps drawn over a bare painting), so they have none.
+Where a picture may come from: one JPG, PNG or WebP of the winter map from the lift company, the resort's tourism
+office or their own CDN (a CDN's resized or converted copy counts; so does the painting behind their live map, if
+runs and lifts are painted on it). Not third-party copies (skimap.org, bergfex, onthesnow…), not stitched tiles, not
+a signed address. `check` asks for 1200 to 4500 px wide, at most 12 MP and about 4 MB (8 MB at most), the same size
+whatever the browser accepts (a CDN can send WebP to one and JPEG to another), and nothing that refuses a foreign
+page. Without one, an area of 5 lifts or more gets a link to the operator's PDF or map page; a smaller one gets none.
+
+December 2026: 98 of the 232 areas, 53 with a map and 45 with a link only (of the 90 areas of 5 lifts or more, 85: 40 maps).
+Most of the links are resorts that show their map only as a PDF or as a live map drawn over a bare painting (SIS,
+infosnow, intermaps): Laax, Davos, Engelberg, Adelboden-Lenk, Andermatt-Sedrun, Crans-Montana, Mürren, the Jungfrau
+areas, Glacier 3000. Of the 98 areas of 2 to 4 lifts, 13 have a map (most others publish none, or one under 1200 px).
+How accurate, as that left-out median: 0.6 to 4.6 % of the picture's width (Zermatt 97 px of 3262, Arosa Lenzerheide
+4.4 % on 39 points: the painting bends the valley a lot). Near a control point it is closer: enough to tell which
+lift or run you are on, not which turn. Some pictures are older than this season (Arosa Lenzerheide 2020/21, Scuol
+2020, Belalp 2023/24: the newer ones are PDFs or too big); the lifts on them were compared with the current map.
+The addresses are the operators' own, and break when they upload a new edition: `node tools/test_ski.mts` does not
+fetch them, `python3 tools/ski_pistemap.py check <url>` does.

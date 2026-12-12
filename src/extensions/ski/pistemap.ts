@@ -4,6 +4,10 @@ import type { LngLat } from './route.ts';
 
 /** One entry of ski/maps.json: the operator's picture, its size in px, and control points [lon, lat, x, y]. */
 export interface PisteMap { url: string; w: number; h: number; p: [number, number, number, number][] }
+/** Only the operator's PDF or map page: no picture to put you on. */
+export interface MapLink { url: string }
+/** An area's value in ski/maps.json: one map, several (its panels, or the maps of its parts), or a link only. */
+export type AreaMaps = PisteMap | MapLink | (PisteMap | MapLink)[];
 
 /** The pixel of `ll` on the map. A piste map is drawn, not projected: a least-squares affine fit over its control
  *  points, plus what it misses at each of them spread by inverse distance squared, so it is exact at them and
@@ -42,4 +46,20 @@ export function onMap(m: PisteMap, ll: LngLat): [number, number] | null {
   if (ll[0] < Math.min(...lon) - PAD || ll[0] > Math.max(...lon) + PAD || ll[1] < Math.min(...lat) - PAD || ll[1] > Math.max(...lat) + PAD) return null;
   const [x, y] = mapPixel(m, ll);
   return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
+}
+
+/** The map to offer at `ll`, of the areas `ids` it is in (their boxes overlap): one that puts you on its picture, of
+ *  several the one whose control points' centre is nearest; else the first map of those areas; null when none has one. */
+export function pickMap(maps: Record<string, AreaMaps>, ids: string[], ll: LngLat): { id: string; m: PisteMap | MapLink } | null {
+  type Pick = { id: string; m: PisteMap | MapLink };
+  let first: Pick | null = null, best: Pick | null = null, bd = Infinity;
+  const k = Math.cos(ll[1] * Math.PI / 180);
+  for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
+    first ??= { id, m };
+    if (!('p' in m) || !onMap(m, ll)) continue;
+    const c = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
+    const d = ((c(0) - ll[0]) * k) ** 2 + (c(1) - ll[1]) ** 2;
+    if (d < bd) { bd = d; best = { id, m }; }
+  }
+  return best ?? first;
 }

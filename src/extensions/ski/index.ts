@@ -21,7 +21,7 @@ import type { Fix } from '../../gps-filter.ts';
 import { DEFAULT_PREFS, DIFFICULTIES, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, isFresh, matchLifts, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
-import { onMap, type PisteMap } from './pistemap.ts';
+import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
 /** A route's end; `area`, the ski area it was tapped in (area boxes overlap). */
@@ -69,8 +69,8 @@ const tracker: Tracker = { last: null };
 const askedAreas = new Set<string>();
 const welcomed = new Set<string>();
 let startToast = 0; // "Now tap a restaurant or a lift": gone once the route is there
-let maps: Record<string, PisteMap> = {};
-let here: LL | null = null, mapAt: AreaInfo | null = null;
+let maps: Record<string, AreaMaps> = {};
+let here: LL | null = null, mapAt: { id: string; m: PisteMap | MapLink } | null = null;
 let mapBtn: HTMLButtonElement | null = null, mapDialog: HTMLDialogElement | null = null, mapLayer: Layer | null = null;
 let mapDot: (() => void) | null = null; // the open map's dot, placed again at each fix
 const MAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
@@ -666,23 +666,29 @@ function welcome(ll: LL) {
 
 function position(ll: LL) {
   here = ll;
-  mapAt = areas.find((a) => maps[a.id] && inBox(ll, a.b, MARGIN)) || null; // (the areas with a map do not overlap)
+  mapAt = pickMap(maps, areas.filter((a) => inBox(ll, a.b, MARGIN)).map((a) => a.id), ll);
   if (mapAt && !mapBtn) {
     const b = mapBtn = mk('button', 'fab ski-map-btn');
     b.type = 'button';
     b.innerHTML = MAP_ICON;
-    b.setAttribute('aria-label', 'Piste map');
-    b.setAttribute('aria-haspopup', 'dialog');
-    b.addEventListener('click', () => { if (mapAt && !mapDialog) openMap(mapAt); });
+    b.addEventListener('click', () => {
+      if (!mapAt || mapDialog) return;
+      const { id, m } = mapAt;
+      if ('p' in m) openMap(areas.find((a) => a.id === id)!, m); else window.open(m.url, '_blank', 'noopener,noreferrer');
+    });
     document.body.append(b); // (after the north button: ski.css puts it below that one while it shows)
   }
-  if (mapBtn) mapBtn.hidden = !mapAt;
+  if (mapBtn) {
+    const link = !!mapAt && !('p' in mapAt.m);
+    mapBtn.hidden = !mapAt;
+    mapBtn.setAttribute('aria-label', link ? 'Piste map (opens in a new tab)' : 'Piste map');
+    mapBtn.setAttribute('aria-haspopup', link ? 'false' : 'dialog');
+  }
   mapDot?.();
 }
 
 /** The map over the whole screen: dragged and pinched (or arrow keys, + and −, the wheel), you a dot on it. */
-function openMap(a: AreaInfo) {
-  const m = maps[a.id];
+function openMap(a: AreaInfo, m: PisteMap) {
   const dialog = mapDialog = mk('dialog', 'ski-map');
   dialog.setAttribute('aria-label', `Piste map, ${a.n}`);
   const view = mk('div', 'ski-map-view');

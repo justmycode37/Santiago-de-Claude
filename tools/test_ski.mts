@@ -10,7 +10,7 @@ import { skiRoute, skiRouteOptions, distM, DEFAULT_PREFS, REACH_M, JOIN_M, type 
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { nextDay } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
-import { mapPixel, onMap, type PisteMap } from '../src/extensions/ski/pistemap.ts';
+import { mapPixel, onMap, pickMap, type AreaMaps, type PisteMap } from '../src/extensions/ski/pistemap.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -157,6 +157,13 @@ check(bent.p.every((q) => near(mapPixel(bent, [q[0], q[1]]), [q[2], q[3]], 1e-6)
 const half = mapPixel(bent, [8.01, 46.005]);
 check(near(half, affine([8.01, 46.005]), 40) && half[0] > affine([8.01, 46.005])[0], `between them: a part of the bend (${Math.round(half[0] - affine([8.01, 46.005])[0])} of 40 px)`);
 check(onMap(bent, [8, 46.005]) !== null && onMap(bent, [8.2, 46.005]) === null, 'off the map beyond its points: no position');
+// which map, where area boxes overlap: `moved` is `flat` drawn 0.01° further east; `l` has only a link
+const moved: PisteMap = { ...flat, p: flat.p.map(([lon, ...q]) => [lon + .01, ...q] as [number, number, number, number]) };
+const pick = (ids: string[], ll: LngLat) => { const r = pickMap({ x: flat, z: [{ url: 'l' }, moved], l: { url: 'l' } }, ids, ll); return r && r.id + (r.m === moved ? ':moved' : ''); };
+check(pick(['x', 'z'], [8.012, 46.005]) === 'z:moved' && pick(['x', 'z'], [7.99, 46.005]) === 'x',
+  `on both pictures: the map whose points' centre is nearer (${pick(['x', 'z'], [8.012, 46.005])}, ${pick(['x', 'z'], [7.99, 46.005])})`);
+check(pick(['x', 'l'], [7.95, 46.005]) === 'x' && pick(['x'], [9, 47]) === 'x', 'on no picture: still the first map of the areas');
+check(pick(['l', 'x'], [9, 47]) === 'l' && pick(['l', 'x'], [8, 46.005]) === 'x' && pick(['y'], [8, 46.005]) === null, 'a link only: when no picture has you');
 
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('ski/areas.json')) {
@@ -184,17 +191,23 @@ if (fs.existsSync('ski/areas.json')) {
   check(!twins, `${twins} options as hard as another`);
   check(ms < 1500, `the slowest route took ${Math.round(ms)} ms`);
 
-  // ski/maps.json: an area of the list, enough points on the picture, and each point where the others put it, within
-  // 6 % of the picture's width at the median (a point read wrong stands out)
-  const maps: Record<string, PisteMap> = JSON.parse(fs.readFileSync('ski/maps.json', 'utf8'));
-  for (const [id, m] of Object.entries(maps)) {
-    const area = areas.find((a) => a.id === id);
-    const ok = m.p.length >= 4 && m.p.every(([, , x, y]) => x >= 0 && x <= m.w && y >= 0 && y <= m.h);
-    const miss = m.p.map(([lon, lat, x, y], i) => {
-      const [px, py] = mapPixel({ ...m, p: m.p.filter((_, j) => j !== i) }, [lon, lat]);
-      return Math.hypot(px - x, py - y);
-    }).sort((a, b) => a - b)[m.p.length >> 1];
-    check(!!area && ok && miss < m.w * .06, `piste map of ${id}: ${m.p.length} points, a point left out is ${Math.round(miss)} px off (median, ${m.w} px wide)`);
+  // ski/maps.json: an area of the list, an https address and no other keys; a map with a dot: enough points on the
+  // picture, and each point where the others put it, within 6 % of the picture's width at the median (a point read
+  // wrong stands out); a link: its address only
+  const maps: Record<string, AreaMaps> = JSON.parse(fs.readFileSync('ski/maps.json', 'utf8'));
+  for (const [id, entry] of Object.entries(maps)) {
+    const all = [entry].flat(), area = areas.find((a) => a.id === id);
+    check(!!area && all.length > 0 && all.every((e) => /^https:\/\//.test(e.url) && Object.keys(e).every((k) => ['url', 'w', 'h', 'p'].includes(k))),
+      `piste maps of ${id}: ${all.length}, an area of the list, https, no other keys`);
+    for (const m of all) {
+      if (!('p' in m)) { check(Object.keys(m).join() === 'url', `the link of ${id}: an address only`); continue; }
+      const ok = m.p.length >= 4 && m.p.every(([, , x, y]) => x >= 0 && x <= m.w && y >= 0 && y <= m.h);
+      const miss = m.p.map(([lon, lat, x, y], i) => {
+        const [px, py] = mapPixel({ ...m, p: m.p.filter((_, j) => j !== i) }, [lon, lat]);
+        return Math.hypot(px - x, py - y);
+      }).sort((a, b) => a - b)[m.p.length >> 1];
+      check(ok && miss < m.w * .06, `piste map of ${id}: ${m.p.length} points, a point left out is ${Math.round(miss)} px off (median, ${m.w} px wide)`);
+    }
   }
 }
 
