@@ -12,7 +12,7 @@ points.json: [[lon, lat, x, y], ...], an entry {url, w, h, p}, or ski/maps.json 
 Downloads are cached in <temp>/ski_pistemap, keyed by the address; PNGs go there too unless --out says otherwise.
 Needs pymupdf only.
 """
-import argparse, hashlib, json, math, os, re, ssl, sys, tempfile, urllib.error, urllib.parse, urllib.request
+import argparse, hashlib, json, math, os, re, sys, tempfile, urllib.error, urllib.parse, urllib.request
 import pymupdf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,18 +23,14 @@ SIGNED = re.compile(r'sig|token|expir|x-amz-|policy|key-pair-id|hmac', re.I)
 PAD = .01  # onMap's: about 1 km beyond the control points
 
 
-def fetch(url, accept, verify=True):
+def fetch(url, accept):
     req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': accept})  # no Referer
     try:
-        with urllib.request.urlopen(req, timeout=60, context=None if verify else ssl._create_unverified_context()) as r:
+        with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, r.headers, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.headers, b''
-    except urllib.error.URLError as e:
-        # Python does not fetch missing intermediate certificates the way browsers do (www.saas-fee.ch's fails here)
-        if verify and isinstance(e.reason, ssl.SSLCertVerificationError):
-            print(f'  WARN  {e.reason.verify_message}: read without verifying (browsers fetch the missing certificate)')
-            return fetch(url, accept, False)
+    except urllib.error.URLError as e:  # a certificate Python refuses fails too: an address must not need leniency
         sys.exit(f'GET {url}: {e.reason}')
 
 
@@ -82,7 +78,8 @@ def cmd_check(a):
     res(corp not in ('same-origin', 'same-site'), f"Cross-Origin-Resource-Policy: {corp or 'none'}")
     wh = size(data) if status == 200 else None
     res(wh is not None, 'pymupdf reads the picture')
-    status2, _, data2 = fetch(a.url, 'image/jpeg')
+    status2, hdr2, data2 = fetch(a.url, 'image/jpeg')
+    res((hdr2.get('Cross-Origin-Resource-Policy') or '').lower() not in ('same-origin', 'same-site'), 'no CORP on the second answer either')
     wh2 = size(data2) if status2 == 200 else None
     res(wh is not None and wh == wh2, f'same size when asked for image/jpeg: {wh} vs {wh2}')
     if wh:
@@ -93,6 +90,8 @@ def cmd_check(a):
         res(n <= 4e6, f'{n} bytes <= 4 MB' + (' (8 MB is the hard limit)' if n > 4e6 else ''), warn=n <= 8e6)
         open(cache_path(a.url), 'wb').write(data)
     print(f"w {wh[0] if wh else '?'}  h {wh[1] if wh else '?'}  bytes {len(data)}  {ctype}  {'PASS' if ok else 'FAIL'}")
+    if not ok:
+        sys.exit(1)
 
 
 def page_with(doc, pix, w, h, ox=0, oy=0, s=1):
@@ -169,25 +168,25 @@ def cmd_stations(a):
 
 
 def map_pixel(p, ll):
-    """mapPixel of pistemap.ts: a least-squares affine fit plus its misses spread by inverse distance squared."""
-    n, k = len(p), math.cos(p[0][1] * math.pi / 180)
-    lon0, lat0, x0, y0 = (sum(q[i] for q in p) / n for i in range(4))
-    uu = uv = vv = ux = vx = uy = vy = 0
-    for lon, lat, x, y in p:
+    """mapPixel of pistemap.ts: an affine picture plus a cone at each control point (a linear radial basis)."""
+    n, (lon0, lat0) = len(p), p[0][:2]
+    N, k = n + 3, math.cos(lat0 * math.pi / 180)
+
+    def basis(lon, lat):
         u, v = (lon - lon0) * k, lat - lat0
-        uu += u * u; uv += u * v; vv += v * v; ux += u * (x - x0); vx += v * (x - x0); uy += u * (y - y0); vy += v * (y - y0)
-    det = uu * vv - uv * uv
-    ax, bx, ay, by = (ux * vv - vx * uv) / det, (vx * uu - ux * uv) / det, (uy * vv - vy * uv) / det, (vy * uu - uy * uv) / det
-    fit = lambda lon, lat: (x0 + ax * (lon - lon0) * k + bx * (lat - lat0), y0 + ay * (lon - lon0) * k + by * (lat - lat0))
-    sw = dx = dy = 0
-    for lon, lat, x, y in p:
-        d2 = ((ll[0] - lon) * k) ** 2 + (ll[1] - lat) ** 2
-        if not d2:
-            return x, y
-        fx, fy = fit(lon, lat)
-        sw += 1 / d2; dx += (x - fx) / d2; dy += (y - fy) / d2
-    fx, fy = fit(*ll)
-    return fx + dx / sw, fy + dy / sw
+        return [math.hypot(u - (q[0] - lon0) * k, v - (q[1] - lat0)) for q in p] + [1, u, v]
+    a = [basis(lon, lat) + [x, y] for lon, lat, x, y in p]
+    a += [[a[i][j] for i in range(n)] + [0] * 5 for j in range(n, N)]
+    for c in range(N):  # Gauss-Jordan, pivoting: the diagonal starts as zeros
+        r = max(range(c, N), key=lambda i: abs(a[i][c]))
+        a[c], a[r] = a[r], a[c]
+        for i in range(N):
+            if i != c:
+                f = a[i][c] / a[c][c]
+                for j in range(c, N + 2):
+                    a[i][j] -= f * a[c][j]
+    b = basis(*ll)
+    return tuple(sum(v * a[i][N + d] / a[i][i] for i, v in enumerate(b)) for d in (0, 1))
 
 
 def on_map(m, ll):
@@ -201,6 +200,10 @@ def on_map(m, ll):
 def cmd_fit(a):
     ar, d = area(a.area), json.load(open(a.points, encoding='utf8'))
     m = d.get(a.area, d) if isinstance(d, dict) else {'p': d}
+    if isinstance(m, list) and m and isinstance(m[0], dict):  # an area's panels: --panel picks one
+        m = m[a.panel]
+    if 'url' in m and 'p' not in m:
+        sys.exit('a link only: no points to fit')
     m['url'] = a.url or m.get('url')
     pix = pymupdf.Pixmap(load(m['url'])) if m['url'] and (a.overlay or 'w' not in m) else None
     if pix:
@@ -210,17 +213,25 @@ def cmd_fit(a):
     if 'w' not in m:
         sys.exit('need the picture: --url, or {url, w, h, p}')
     p, w = m['p'], m['w']
-    known = {tuple(l['c'][j]) for l in ar['lifts'] for j in (0, -1)} | {tuple(q['c']) for q in ar.get('places', [])}
+    known = {tuple(c) for w in ar['lifts'] + ar.get('pistes', []) for c in w['c']} | {tuple(q['c']) for q in ar.get('places', [])}
     miss = []
     for i, (lon, lat, x, y) in enumerate(p):
         px, py = map_pixel(p[:i] + p[i + 1:], (lon, lat))
         e = math.hypot(px - x, py - y)
         miss.append(e)
-        flags = (' > 15 %' if e > .15 * w else '') + ('' if (lon, lat) in known else ' NOT A STATION OR PLACE') + \
+        flags = (' > 15 %' if e > .15 * w else '') + ('' if (lon, lat) in known else ' NOT A LIFT OR RUN VERTEX OR A PLACE OF THIS AREA') + \
                 ('' if 0 <= x <= w and 0 <= y <= m['h'] else ' OFF THE PICTURE')
         print(f"{i:3}  [{lon}, {lat}, {x}, {y}]  left out: {e:.0f} px, {100 * e / w:.1f} %{flags}")
     med = sorted(miss)[len(p) >> 1]  # as tools/test_ski.mts takes it
     ok = med <= .05 * w and len(p) >= 8
+    for l in ar['lifts']:  # a painted lift is straight: how far its middle lands off the line between its ends
+        q = [on_map(m, c) for c in l['c']]
+        if len(q) > 2 and q[0] and q[-1] and all(q):
+            (x0, y0), (x1, y1) = q[0], q[-1]
+            L = math.hypot(x1 - x0, y1 - y0) or 1
+            dev = max(abs((x1 - x0) * (y0 - y) - (x0 - x) * (y1 - y0)) / L for x, y in q[1:-1])
+            if dev > .02 * w:
+                print(f"  STRAYS  {l['n']}: its middle {100 * dev / w:.1f} % off the line between its ends")
     print(f"{len(p)} points, left-out median {med:.0f} px of {w} = {100 * med / w:.1f} %  {'PASS' if ok else 'FAIL'} (<= 5 %, >= 8 points)")
     if a.overlay:
         if not pix:
@@ -232,9 +243,10 @@ def cmd_fit(a):
         ctrl = {(q[0], q[1]) for q in p}
         for i, l in enumerate(ar['lifts']):
             ends = [on_map(m, l['c'][j]) for j in (0, -1)]
-            pts = [(x * s, y * s) for x, y in filter(None, ends)]
-            if len(pts) == 2:
-                page.draw_line(*pts, color=(1, 0, 1), width=2)
+            line = [on_map(m, c) for c in l['c']]  # every vertex: a lift the fit bends shows where it lands
+            for u, v in zip(line, line[1:]):
+                if u and v:
+                    page.draw_line((u[0] * s, u[1] * s), (v[0] * s, v[1] * s), color=(1, 0, 1), width=2)
             for j, e in zip((0, -1), ends):
                 if e:
                     c = tuple(l['c'][j]) in ctrl
@@ -261,6 +273,7 @@ f.add_argument('area')
 f.add_argument('points')
 f.add_argument('--url')
 f.add_argument('--overlay')
+f.add_argument('--panel', type=int, default=0)
 a = ap.parse_args()
 sys.stdout.reconfigure(encoding='utf-8')  # lift names have dashes and umlauts; the Windows console default is cp1252
 {'check': cmd_check, 'grid': cmd_grid, 'stations': cmd_stations, 'fit': cmd_fit}[a.cmd](a)

@@ -9,31 +9,30 @@ export interface MapLink { url: string }
 /** An area's value in ski/maps.json: one map, several (its panels, or the maps of its parts), or a link only. */
 export type AreaMaps = PisteMap | MapLink | (PisteMap | MapLink)[];
 
-/** The pixel of `ll` on the map. A piste map is drawn, not projected: a least-squares affine fit over its control
- *  points, plus what it misses at each of them spread by inverse distance squared, so it is exact at them and
- *  smooth between. */
+/** The pixel of `ll` on the map. A piste map is drawn, not projected: the flattest surface through its control
+ *  points, an affine picture plus a cone at each of them (a linear radial basis, weights solved once per call), so
+ *  it is exact at them and between two of them runs nearly straight, as a painted lift does. */
 export function mapPixel(m: PisteMap, ll: LngLat): [number, number] {
-  const p = m.p, n = p.length, k = Math.cos(p[0][1] * Math.PI / 180);
-  const mean = (i: number) => p.reduce((s, q) => s + q[i], 0) / n;
-  const lon0 = mean(0), lat0 = mean(1), x0 = mean(2), y0 = mean(3);
-  let uu = 0, uv = 0, vv = 0, ux = 0, vx = 0, uy = 0, vy = 0;
-  for (const [lon, lat, x, y] of p) {
+  const p = m.p, n = p.length, N = n + 3, [lon0, lat0] = p[0], k = Math.cos(lat0 * Math.PI / 180);
+  // what a ground point is made of: its distance to each control point, then 1, east, north
+  const basis = (lon: number, lat: number) => {
     const u = (lon - lon0) * k, v = lat - lat0;
-    uu += u * u; uv += u * v; vv += v * v; ux += u * (x - x0); vx += v * (x - x0); uy += u * (y - y0); vy += v * (y - y0);
+    return [...p.map((q) => Math.hypot(u - (q[0] - lon0) * k, v - (q[1] - lat0))), 1, u, v];
+  };
+  // n rows "basis · weights = pixel", 3 rows keeping the cones free of any affine part; x and y as two right sides
+  const a = p.map(([lon, lat, x, y]) => [...basis(lon, lat), x, y]);
+  for (let j = n; j < N; j++) a.push([...p.map((_, i) => a[i][j]), 0, 0, 0, 0, 0]);
+  for (let c = 0; c < N; c++) {  // Gauss-Jordan, pivoting: the diagonal starts as zeros
+    let r = c;
+    for (let i = c + 1; i < N; i++) if (Math.abs(a[i][c]) > Math.abs(a[r][c])) r = i;
+    [a[c], a[r]] = [a[r], a[c]];
+    for (let i = 0; i < N; i++) if (i !== c) {
+      const f = a[i][c] / a[c][c];
+      for (let j = c; j < N + 2; j++) a[i][j] -= f * a[c][j];
+    }
   }
-  const det = uu * vv - uv * uv;
-  const ax = (ux * vv - vx * uv) / det, bx = (vx * uu - ux * uv) / det, ay = (uy * vv - vy * uv) / det, by = (vy * uu - uy * uv) / det;
-  const fit = (lon: number, lat: number): [number, number] =>
-    [x0 + ax * (lon - lon0) * k + bx * (lat - lat0), y0 + ay * (lon - lon0) * k + by * (lat - lat0)];
-  let sw = 0, dx = 0, dy = 0;
-  for (const [lon, lat, x, y] of p) {
-    const d2 = ((ll[0] - lon) * k) ** 2 + (ll[1] - lat) ** 2;
-    if (!d2) return [x, y];
-    const [fx, fy] = fit(lon, lat);
-    sw += 1 / d2; dx += (x - fx) / d2; dy += (y - fy) / d2;
-  }
-  const [fx, fy] = fit(ll[0], ll[1]);
-  return [fx + dx / sw, fy + dy / sw];
+  const b = basis(ll[0], ll[1]);
+  return [b.reduce((s, v, i) => s + v * a[i][N] / a[i][i], 0), b.reduce((s, v, i) => s + v * a[i][N + 1] / a[i][i], 0)];
 }
 
 /** About 1 km: how far beyond its control points a map is still trusted. */
@@ -48,14 +47,15 @@ export function onMap(m: PisteMap, ll: LngLat): [number, number] | null {
   return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
 }
 
-/** The map to offer at `ll`, of the areas `ids` it is in (their boxes overlap): one that puts you on its picture, of
- *  several the one whose control points' centre is nearest; else the first map of those areas; null when none has one. */
+/** The map to offer at `ll`, of the areas `ids` it is in (their boxes overlap), best first: one that puts you on its
+ *  picture, of several the one whose control points' centre is nearest; else the first map of ids[0] only (a
+ *  neighbour's would be the wrong one); null when it has none. */
 export function pickMap(maps: Record<string, AreaMaps>, ids: string[], ll: LngLat): { id: string; m: PisteMap | MapLink } | null {
   type Pick = { id: string; m: PisteMap | MapLink };
   let first: Pick | null = null, best: Pick | null = null, bd = Infinity;
   const k = Math.cos(ll[1] * Math.PI / 180);
   for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
-    first ??= { id, m };
+    if (id === ids[0]) first ??= { id, m };
     if (!('p' in m) || !onMap(m, ll)) continue;
     const c = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
     const d = ((c(0) - ll[0]) * k) ** 2 + (c(1) - ll[1]) ** 2;

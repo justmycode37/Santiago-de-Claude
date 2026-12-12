@@ -77,9 +77,9 @@ const MAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
 
 const inBox = (ll: LL, b: AreaInfo['b'], m = 0) => ll[0] >= b[0] - m && ll[0] <= b[2] + m && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
+const size = (a: AreaInfo) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]);
 /** The ski area a point is in (the smallest box, where boxes overlap). */
-const areaAt = (ll: LL, m = 0) => areas.filter((a) => inBox(ll, a.b, m))
-  .sort((x, y) => (x.b[2] - x.b[0]) * (x.b[3] - x.b[1]) - (y.b[2] - y.b[0]) * (y.b[3] - y.b[1]))[0] || null;
+const areaAt = (ll: LL, m = 0) => areas.filter((a) => inBox(ll, a.b, m)).sort((x, y) => size(x) - size(y))[0] || null;
 const at = (file: string) => new URL(file, document.baseURI).href;
 /** An area's name up to its first "/": "4 Vallées – Verbier" of "4 Vallées – Verbier/La Tzoumaz/…" (for toasts and cards). */
 const shortName = (n: string) => n.split('/')[0].trim();
@@ -666,7 +666,9 @@ function welcome(ll: LL) {
 
 function position(ll: LL) {
   here = ll;
-  mapAt = pickMap(maps, areas.filter((a) => inBox(ll, a.b, MARGIN)).map((a) => a.id), ll);
+  // best first: a box that has you without the margin, then the smallest (else a neighbour's map is offered)
+  const ids = areas.filter((a) => inBox(ll, a.b, MARGIN)).sort((x, y) => +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y)).map((a) => a.id);
+  mapAt = pickMap(maps, ids, ll);
   if (mapAt && !mapBtn) {
     const b = mapBtn = mk('button', 'fab ski-map-btn');
     b.type = 'button';
@@ -682,7 +684,7 @@ function position(ll: LL) {
     const link = !!mapAt && !('p' in mapAt.m);
     mapBtn.hidden = !mapAt;
     mapBtn.setAttribute('aria-label', link ? 'Piste map (opens in a new tab)' : 'Piste map');
-    mapBtn.setAttribute('aria-haspopup', link ? 'false' : 'dialog');
+    if (link) mapBtn.removeAttribute('aria-haspopup'); else mapBtn.setAttribute('aria-haspopup', 'dialog');
   }
   mapDot?.();
 }

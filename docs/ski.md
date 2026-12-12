@@ -144,35 +144,42 @@ By hand, per area id of `ski/areas.json`: a map, a list of them (an area's panel
 link only. A map: the picture's address on the lift company's or the resort's own site (linked to, never copied into
 the repository: the maps are their artwork; not a PDF, not a signed address), its size in px, and control points
 `[lon, lat, x, y]` (`src/extensions/ski/pistemap.ts`). A link only, `{ "url": … }`: the operator's PDF or map page,
-opened in a new tab, no dot. A piste map is a painting, not a projection, so a point's pixel is an affine fit over
-the control points plus what that fit misses at each of them, spread by inverse distance squared: exact at the
-points, smooth between. You get a dot only within about 1 km of the points and on the picture; an area can reach
+opened in a new tab, no dot. A piste map is a painting, not a projection, so a point's pixel is the flattest surface
+through the control points (an affine fit plus a cone at each point, a linear radial basis): exact at the points,
+and between two of them nearly straight, as a painted lift is (measured on the lifts with both ends as points,
+December 2026: half stray under 0.4 % of the picture's width, the worst 4 %; the inverse-distance fit before it
+bent them twice as much). You get a dot only within about 1 km of the points and on the picture; an area can reach
 beyond its map (Corvatsch is not on Corviglia's). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…), so of
-the maps of the areas you are in (their box, plus 40 m) the button opens one that has you on its picture, of several
-the one whose points' centre is nearest; else the first of them (`pickMap`).
+the maps of the areas you are in (their box, plus 300 m: `REACH_M`) the button opens one that has you on its
+picture, of several the one whose points' centre is nearest; else the first map of the best area (a box that has you
+without the 300 m first, then the smallest), and none if it has none: not a neighbour's (`pickMap`).
 
 To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
 in `ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other
 stations on the picture and fix or drop points that are off. `tools/test_ski.mts` checks every entry: an area of the
-list, an https address and no keys but `url`, `w`, `h`, `p`; a map: at least 4 points on the picture, and each
-point, left out, put back within 6 % of the picture's width (median); a link: its address only.
+list, an https address and no keys but `url`, `w`, `h`, `p`; a map: at least 4 points on the picture, each exactly a
+vertex of a lift or a run, or a place, of the area (or of an area on the same picture), and each point, left out, put back
+within 6 % of the picture's width (median); a link: its address only.
 `tools/ski_pistemap.py` helps: `check` an address will last, `grid` the picture to read pixels off, `stations` lists
-the candidate points, and `fit` prints each point's left-out error and draws (`--overlay`) where every lift lands;
-aim for at least 8 points and a median within 5 %.
+the candidate points, and `fit` prints each point's left-out error and draws (`--overlay`) where every lift lands,
+each of its vertices, and names the lifts whose middle strays over 2 % of the width off the line between their ends
+(a painted lift is straight); aim for at least 8 points and a median within 5 %. A lift that strays needs a point
+nearer it: one of its own vertices, read at the same share of the way along the painted line.
 
 Where a picture may come from: one JPG, PNG or WebP of the winter map from the lift company, the resort's tourism
 office or their own CDN (a CDN's resized or converted copy counts; so does the painting behind their live map, if
 runs and lifts are painted on it). Not third-party copies (skimap.org, bergfex, onthesnow…), not stitched tiles, not
 a signed address. `check` asks for 1200 to 4500 px wide, at most 12 MP and about 4 MB (8 MB at most), the same size
 whatever the browser accepts (a CDN can send WebP to one and JPEG to another), and nothing that refuses a foreign
-page. Without one, an area of 5 lifts or more gets a link to the operator's PDF or map page; a smaller one gets none.
+page. Without one, an area of 5 lifts or more gets a link to the operator's PDF or map page where there is one; a smaller one gets none.
 
-December 2026: 98 of the 232 areas, 53 with a map and 45 with a link only (of the 90 areas of 5 lifts or more, 85: 40 maps).
+December 2026: 98 of the 232 areas, 56 with a map and 42 with a link only (of the 90 areas of 5 lifts or more, 85: 43 maps).
 Most of the links are resorts that show their map only as a PDF or as a live map drawn over a bare painting (SIS,
 infosnow, intermaps): Laax, Davos, Engelberg, Adelboden-Lenk, Andermatt-Sedrun, Crans-Montana, Mürren, the Jungfrau
-areas, Glacier 3000. Of the 98 areas of 2 to 4 lifts, 13 have a map (most others publish none, or one under 1200 px).
-How accurate, as that left-out median: 0.6 to 4.6 % of the picture's width (Zermatt 97 px of 3262, Arosa Lenzerheide
-4.4 % on 39 points: the painting bends the valley a lot). Near a control point it is closer: enough to tell which
+areas (Glacier 3000, Eggli and Wispile are on Gstaad's map, with Schönried's). Of the 98 areas of 2 to 4 lifts, 13 have a map (most others publish none, or one under 1200 px).
+How accurate, as that left-out median: 0.4 to 4.7 % of the picture's width (Zermatt 53 px of 3262; Arosa Lenzerheide
+1.1 % on 55 points: the painting bends the valley a lot, so it takes many). Points were added on lifts that strayed
+off their painted line; those `fit` still names are painted curved, or bend on the ground too. Near a control point it is closer: enough to tell which
 lift or run you are on, not which turn. Some pictures are older than this season (Arosa Lenzerheide 2020/21, Scuol
 2020, Belalp 2023/24: the newer ones are PDFs or too big); the lifts on them were compared with the current map.
 The addresses are the operators' own, and break when they upload a new edition: `node tools/test_ski.mts` does not
