@@ -1003,17 +1003,39 @@ pub fn is_part(parts: &[String], headsign: &str) -> bool {
     !h.is_empty() && parts.contains(&h)
 }
 
+/// Why heavy work gave no answer ([`run_heavy`]).
+#[derive(Debug, PartialEq)]
+pub enum NoAnswer {
+    /// No slot came free in time: the engine is busy, and the same request may be answered a moment later.
+    Busy,
+    /// The work panicked (or its slots are closed, which nothing but a test does).
+    Failed,
+}
+
+/// How long a request waits for a slot before it is told the engine is busy. Below what the app waits for the answer
+/// (src/engine.ts: 6 s for Due, 8 s for a board, a walk or the vehicles, 15 s for a plan), with time left for the
+/// work, so it hears "busy" rather than running into its own timeout, which it takes for an engine that is down; long
+/// enough that a short rush is waited out, as it was.
+pub const SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+/// [`SLOT_WAIT`] of a short lookup (Search, Reverse, GetTrip): the app waits 3 s for a search, and the work takes
+/// milliseconds, so a second without a slot is a queue that will not clear in time.
+pub const LOOKUP_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Run CPU-heavy work off the request threads, at most as many at once as `heavy` has
-/// permits. The permit goes with the work: a request that is given up (the client went
-/// away) does not free it while the work still runs. `None` when shutting down or the work failed.
-pub async fn run_heavy<T: Send + 'static>(heavy: &Arc<tokio::sync::Semaphore>, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let permit = heavy.clone().acquire_owned().await.ok()?;
+/// permits, waiting at most `wait` for one: requests beyond what the slots get through are told the engine is busy
+/// rather than queued without end. The permit goes with the work: a request that is given up (the client went
+/// away) does not free it while the work still runs.
+pub async fn run_heavy<T: Send + 'static>(heavy: &Arc<tokio::sync::Semaphore>, wait: std::time::Duration, work: impl FnOnce() -> T + Send + 'static) -> Result<T, NoAnswer> {
+    let permit = match tokio::time::timeout(wait, heavy.clone().acquire_owned()).await {
+        Ok(permit) => permit.map_err(|_| NoAnswer::Failed)?,
+        Err(_) => return Err(NoAnswer::Busy),
+    };
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         work()
     })
     .await
-    .ok()
+    .map_err(|_| NoAnswer::Failed)
 }
 
 /// A station from a UIC/DiDok number (`8507000`) or an engine id (`st:…`).
@@ -1232,26 +1254,33 @@ impl Drop for StreamSlot {
 }
 
 /// Vehicles in `bbox`: at once, on every live update, and at least every 15 s, until the server stops. The lists are
-/// computed off the request threads, a few at a time.
+/// computed off the request threads, a few at a time. A list no slot came free for is left out, and the next one is
+/// sent (the stream stays open: the app drives its vehicles on meanwhile, and a stream ended would only be opened
+/// again); the first list, without which the map is empty, is asked for again at once.
 pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util::Stream<Item = model::VehiclesResponse> {
     let rx = app.live_tx.subscribe();
     let stop = app.shutdown.subscribe();
     futures_util::stream::unfold((app, rx, stop, true, slot), move |(app, mut rx, mut stop, first, slot)| async move {
-        if *stop.borrow() {
-            return None;
-        }
-        if !first {
-            let tick = tokio::time::sleep(std::time::Duration::from_secs(15));
-            tokio::select! {
-                r = rx.changed() => { r.ok()?; }
-                _ = stop.changed() => return None,
-                _ = tick => {}
+        loop {
+            if *stop.borrow() {
+                return None;
+            }
+            if !first {
+                let tick = tokio::time::sleep(std::time::Duration::from_secs(15));
+                tokio::select! {
+                    r = rx.changed() => { r.ok()?; }
+                    _ = stop.changed() => return None,
+                    _ = tick => {}
+                }
+            }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            let a = app.clone();
+            match run_heavy(&app.heavy, SLOT_WAIT, move || vehicles(&a, &bbox, now)).await {
+                Ok(body) => return Some((body, (app, rx, stop, false, slot))),
+                Err(NoAnswer::Busy) => {}
+                Err(NoAnswer::Failed) => return None,
             }
         }
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        let a = app.clone();
-        let body = run_heavy(&app.heavy, move || vehicles(&a, &bbox, now)).await?;
-        Some((body, (app, rx, stop, false, slot)))
     })
 }
 
@@ -1326,7 +1355,7 @@ mod tests {
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let h = heavy.clone();
         let req = tokio::spawn(async move {
-            run_heavy(&h, move || {
+            run_heavy(&h, SLOT_WAIT, move || {
                 wait.recv().ok();
                 done_tx.send(()).ok();
             })
@@ -1349,5 +1378,19 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
         panic!("the permit was not given back after the work ended");
+    }
+
+    #[tokio::test]
+    async fn a_request_no_slot_comes_free_for_is_told_busy() {
+        let heavy = Arc::new(tokio::sync::Semaphore::new(1));
+        let wait = std::time::Duration::from_millis(20);
+        let held = heavy.clone().acquire_owned().await.unwrap();
+        assert_eq!(run_heavy(&heavy, wait, || 1).await, Err(NoAnswer::Busy));
+        assert_eq!(heavy.available_permits(), 0, "the one who gave up took no slot with it");
+        drop(held);
+        assert_eq!(run_heavy(&heavy, wait, || 1).await, Ok(1), "a slot is free again: answered");
+        // work that panics is a failure, not "busy"; its slot is given back
+        assert_eq!(run_heavy(&heavy, wait, || -> i32 { panic!("the work fails (expected in this test)") }).await, Err(NoAnswer::Failed));
+        assert_eq!(run_heavy(&heavy, wait, || 2).await, Ok(2));
     }
 }

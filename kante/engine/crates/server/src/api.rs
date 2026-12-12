@@ -17,6 +17,17 @@ fn bad(msg: impl Into<String>) -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, msg.into())
 }
 
+/// Work off the request threads that gave no answer (`liveapi::run_heavy`). Busy is a status of its own (429, gRPC
+/// RESOURCE_EXHAUSTED): the engine is up and the request may be asked again, which a failure does not say.
+impl From<liveapi::NoAnswer> for ApiError {
+    fn from(e: liveapi::NoAnswer) -> ApiError {
+        match e {
+            liveapi::NoAnswer::Busy => ApiError(StatusCode::TOO_MANY_REQUESTS, "the engine is busy: try again".into()),
+            liveapi::NoAnswer::Failed => ApiError(StatusCode::INTERNAL_SERVER_ERROR, "the request failed".into()),
+        }
+    }
+}
+
 /// A latitude the grid and the metric approximations can work with.
 fn valid_lat(lat: f64) -> bool {
     lat.is_finite() && (-85.0..=85.0).contains(&lat)
@@ -118,7 +129,12 @@ const TAG_RADIUS_M: u32 = 1_500;
 const TAG_RADIUS_MAX_M: u32 = 25_000;
 const MAX_TAGS: usize = 24;
 
-pub fn search_of(app: &App, p: SearchParams) -> Result<model::SearchResponse, ApiError> {
+/// A search reads this many characters of what was typed (a place's full name and address is well under it).
+const MAX_QUERY: usize = 200;
+
+pub fn search_of(app: &App, mut p: SearchParams) -> Result<model::SearchResponse, ApiError> {
+    // (by characters: a cut at a byte may fall inside one, an umlaut's second)
+    p.q = p.q.chars().take(MAX_QUERY).collect();
     let near = match (p.lat, p.lon) {
         (Some(a), Some(b)) if valid_lat(a) && b.is_finite() && (-180.0..=180.0).contains(&b) => Some(LatLon::from_deg(a, b)),
         _ => None,
@@ -246,7 +262,7 @@ pub async fn departures_of(app: Arc<App>, p: DepParams) -> Result<model::Departu
     // (a place not known is refused at once, without waiting for a slot)
     let at = board_of(&app, &p)?;
     let a = app.clone();
-    liveapi::run_heavy(&app.due_slots, move || board(&a, p, at)).await.ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
+    Ok(liveapi::run_heavy(&app.due_slots, liveapi::SLOT_WAIT, move || board(&a, p, at)).await?)
 }
 
 /// The station a board is of, and the quays on it.
@@ -430,7 +446,7 @@ pub async fn vehicles_of(app: Arc<App>, bbox: BBox, t: Option<Moment>) -> Result
     let bbox = vehicle_box(bbox)?;
     let t = t.unwrap_or_else(Moment::now).unix();
     let a = app.clone();
-    liveapi::run_heavy(&app.heavy, move || liveapi::vehicles(&a, &bbox, t)).await.ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
+    Ok(liveapi::run_heavy(&app.heavy, liveapi::SLOT_WAIT, move || liveapi::vehicles(&a, &bbox, t)).await?)
 }
 
 #[derive(Default)]
@@ -487,7 +503,7 @@ pub async fn due_of(app: Arc<App>, p: DueParams) -> Result<model::DueResponse, A
         },
     };
     let a = app.clone();
-    liveapi::run_heavy(&app.due_slots, move || liveapi::due(&a, &q)).await.ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
+    Ok(liveapi::run_heavy(&app.due_slots, liveapi::SLOT_WAIT, move || liveapi::due(&a, &q)).await?)
 }
 
 pub struct IdentifyParams {
@@ -528,7 +544,7 @@ pub async fn identify_of(app: Arc<App>, p: IdentifyParams) -> Result<model::Iden
         stops,
     };
     let a = app.clone();
-    liveapi::run_heavy(&app.heavy, move || crate::identify::identify(&a, &q)).await.ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
+    Ok(liveapi::run_heavy(&app.heavy, liveapi::SLOT_WAIT, move || crate::identify::identify(&a, &q)).await?)
 }
 
 pub struct MatchParams {
@@ -549,9 +565,7 @@ pub async fn match_of(app: Arc<App>, p: MatchParams) -> Result<model::MatchRespo
     };
     let (dep, arr) = (p.dep.unix(), p.arr.map(Moment::unix));
     let a = app.clone();
-    liveapi::run_heavy(&app.due_slots, move || liveapi::match_trip(&a, &liveapi::MatchQuery { from, dep, to, arr, line: &p.line, number: &p.number }))
-        .await
-        .ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
+    Ok(liveapi::run_heavy(&app.due_slots, liveapi::SLOT_WAIT, move || liveapi::match_trip(&a, &liveapi::MatchQuery { from, dep, to, arr, line: &p.line, number: &p.number })).await?)
 }
 
 // ------------------------------------------------------------------ planning
@@ -581,7 +595,7 @@ pub async fn plan_of(app: Arc<App>, req: model::PlanRequest) -> Result<model::Pl
         onboard_of(&app, ob)?;
     }
     let a = app.clone();
-    let res = liveapi::run_heavy(&app.plan_slots, move || a.plan(&req)).await.ok_or_else(failed)?;
+    let res = liveapi::run_heavy(&app.plan_slots, liveapi::SLOT_WAIT, move || a.plan(&req)).await?;
     res.map_err(bad)
 }
 
@@ -593,7 +607,7 @@ pub struct ReachRequest {
 /// The boarding points within reach: [quay id, seconds, how: station | point | door | line].
 pub async fn reach_of(app: Arc<App>, req: ReachRequest) -> Result<Vec<(String, time::Secs, &'static str)>, ApiError> {
     let a = app.clone();
-    let res = liveapi::run_heavy(&app.plan_slots, move || -> Result<Vec<(String, time::Secs, &'static str)>, String> {
+    let res = liveapi::run_heavy(&app.plan_slots, liveapi::SLOT_WAIT, move || -> Result<Vec<(String, time::Secs, &'static str)>, String> {
         let app = a;
         let profile = crate::plan::profile_from(&req.options);
         let ep = app.resolve(&req.from)?;
@@ -602,18 +616,12 @@ pub async fn reach_of(app: Arc<App>, req: ReachRequest) -> Result<Vec<(String, t
         // [quay id, seconds, how: station | point | door | line]
         Ok(r.stops.iter().map(|&(s, t)| (app.tt.stops[s as usize].gtfs_id.clone(), t, r.via.get(&s).copied().unwrap_or(""))).collect())
     })
-    .await
-    .ok_or_else(failed)?;
+    .await?;
     res.map_err(bad)
 }
 
 pub async fn walk_of(app: Arc<App>, req: model::WalkRequest) -> Result<model::WalkLeg, ApiError> {
     let a = app.clone();
-    let res = liveapi::run_heavy(&app.plan_slots, move || a.walk_direct(&req)).await.ok_or_else(failed)?;
+    let res = liveapi::run_heavy(&app.plan_slots, liveapi::SLOT_WAIT, move || a.walk_direct(&req)).await?;
     res.map_err(bad)
-}
-
-/// The work of a plan, walk or reach did not finish (it panicked).
-fn failed() -> ApiError {
-    ApiError(StatusCode::INTERNAL_SERVER_ERROR, "the request failed".into())
 }

@@ -458,6 +458,18 @@ when it is asked. Every answer says how long the server took for it, from the re
 builds byte for byte, and `tools/perf/kante-first-ask.mts` times the first plan from each of 20 big stations' points
 and from points near them.
 
+**Load.** The work of a call runs off the request threads, in slots (`liveapi::run_heavy`): plans, walks and reaches
+one per core (`plan_slots`), boards, `Due` and `Match` one per core (`due_slots`), `Search`, `Reverse` and `GetTrip`
+one per core (`lookup_slots`), vehicle lists and `Identify` four (`heavy`). A request waits for a slot 4 s at most
+(a search, reverse lookup or trip 1 s: below what the app waits for the answer) and is then answered
+RESOURCE_EXHAUSTED, "busy: try again", so requests beyond what the slots get through are not queued without end. The
+app takes that answer for a failed request but not for an engine that is down (`docs/journeys.md`); a live stream
+leaves that list out and stays open (its first list is waited for). A search reads the first 200 characters of what
+was typed. The list of train formations that failed is bounded like the answers kept (`formation.rs`). The engine
+does not tell one client from another: limiting what one address may ask is left to a rate-limit rule at Cloudflare,
+in front of it (set in its dashboard, not in this repository). Cloudflare's HTTP 429 reaches the app as UNAVAILABLE,
+not as "busy": a client over that limit takes the engine for down until its next try, 30 s later.
+
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
 engine builds: `kante/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
 `Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`crates/server/src/shares.rs`) are kept in
