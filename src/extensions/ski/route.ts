@@ -1,0 +1,194 @@
+// The ski add-on's router (docs/ski.md): the quickest way from one point of a ski area to another, down its pistes
+// and up its lifts, for the skier's speed and the hardest runs they take. No DOM, so tools/test_ski.mts imports it.
+//
+// The graph: every vertex of a piste (pistes are drawn downhill, so they are one-way unless the data says both) and
+// the two ends of a lift (no getting on or off halfway; gondolas and cable cars also ride down). Pistes and lifts in
+// OpenStreetMap often do not share a node where you go from one to the other, so vertices of different runs and lifts
+// within JOIN_M of each other are joined by a short walk (sidestepping, skating). The start and the end are joined to
+// every vertex within REACH_M, on foot.
+
+/** [lon, lat] */
+export type LngLat = [number, number];
+export type Difficulty = 'novice' | 'easy' | 'intermediate' | 'advanced' | 'expert' | 'freeride';
+export interface Lift { n?: string; k: string; c: LngLat[]; s?: number }
+export interface Piste { n?: string; r?: string; d?: Difficulty; c: LngLat[]; w?: 1 }
+export interface Place { n: string; k: string; c: LngLat }
+/** One file of ski/ (tools/build_ski.py). */
+export interface SkiArea { n: string; b: [number, number, number, number]; lifts: Lift[]; pistes: Piste[]; places: Place[] }
+export interface Prefs {
+  /** The skier's speed on an easy run, stops included. */
+  kmh: number;
+  /** The hardest runs they take. */
+  max: Difficulty;
+}
+export interface Leg {
+  kind: 'piste' | 'lift' | 'walk';
+  /** The lift's or the run's name, or its number. */
+  name: string;
+  /** The run's difficulty; the lift's kind (chair_lift…). */
+  what?: string;
+  m: number;
+  s: number;
+  c: LngLat[];
+}
+export interface Route { s: number; m: number; legs: Leg[] }
+
+export const DIFFICULTIES: Difficulty[] = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'];
+export const DEFAULT_PREFS: Prefs = { kmh: 25, max: 'advanced' };
+// slower on harder runs: shorter turns, more stops
+const PACE: Record<Difficulty, number> = { novice: 1, easy: 1, intermediate: .9, advanced: .75, expert: .65, freeride: .6 };
+/** Line speeds, m/s, where the data has no ride time (aerialway:duration). */
+const LIFT_MS: Record<string, number> = {
+  chair_lift: 4, gondola: 5.5, cable_car: 8, mixed_lift: 5, funicular: 6,
+  drag_lift: 2.8, 't-bar': 2.8, 'j-bar': 2.8, platter: 2.8, rope_tow: 2, magic_carpet: .6,
+};
+const RIDE_DOWN = new Set(['gondola', 'cable_car', 'mixed_lift', 'funicular']);
+const LIFT_WAIT_S = 120;
+const WALK_MS = 1;
+export const JOIN_M = 40;
+export const REACH_M = 300;
+
+export function distM(a: LngLat, b: LngLat): number {
+  const k = Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180);
+  return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111_195;
+}
+const lengthM = (c: LngLat[]) => c.reduce((s, p, i) => (i ? s + distM(c[i - 1], p) : 0), 0);
+
+/** A run the skier takes: missing difficulties count as intermediate, connections (no difficulty, both ways) as easy. */
+export const takes = (p: Piste, max: Difficulty) =>
+  DIFFICULTIES.indexOf(p.d || (p.w ? 'easy' : 'intermediate')) <= DIFFICULTIES.indexOf(max);
+
+interface Edge { to: number; s: number; m: number; f: number; c: LngLat[] }
+
+/** The quickest route from `from` to `to` in `area`, or null when either is not near a run or a lift, or the runs
+ *  the skier takes do not lead there. */
+export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs): Route | null {
+  const pts: LngLat[] = [];
+  const ids = new Map<string, number>();
+  const out: Edge[][] = [];
+  const vertex = (p: LngLat) => {
+    const k = p[0] + ',' + p[1];
+    let i = ids.get(k);
+    if (i === undefined) { ids.set(k, (i = pts.length)); pts.push(p); out.push([]); }
+    return i;
+  };
+  // features: lifts first, then pistes (f indexes both; -1 is a walk)
+  const nl = area.lifts.length;
+  const owner: number[] = [];
+  const own = (i: number, f: number) => { if (owner[i] === undefined) owner[i] = f; else if (owner[i] !== f) owner[i] = -2; };
+  area.lifts.forEach((l, f) => {
+    if (l.c.length < 2) return;
+    const a = vertex(l.c[0]), b = vertex(l.c[l.c.length - 1]);
+    own(a, f); own(b, f);
+    const m = lengthM(l.c);
+    const s = (l.s || m / (LIFT_MS[l.k] || 4)) + LIFT_WAIT_S;
+    out[a].push({ to: b, s, m, f, c: l.c });
+    if (RIDE_DOWN.has(l.k)) out[b].push({ to: a, s, m, f, c: [...l.c].reverse() });
+  });
+  area.pistes.forEach((p, j) => {
+    if (!takes(p, prefs.max)) return;
+    const f = nl + j, ms = (prefs.kmh / 3.6) * PACE[p.d || (p.w ? 'easy' : 'intermediate')];
+    for (let i = 1; i < p.c.length; i++) {
+      const a = vertex(p.c[i - 1]), b = vertex(p.c[i]), m = distM(p.c[i - 1], p.c[i]);
+      own(a, f); own(b, f);
+      out[a].push({ to: b, s: m / ms, m, f, c: [p.c[i - 1], p.c[i]] });
+      if (p.w) out[b].push({ to: a, s: m / ms, m, f, c: [p.c[i], p.c[i - 1]] });
+    }
+  });
+  const n = pts.length;
+  // a grid of ~JOIN_M cells over the vertices, for the joins and for reaching the start and the end
+  const cell = JOIN_M / 111_195;
+  const grid = new Map<string, number[]>();
+  const key = (p: LngLat, dx = 0, dy = 0) => (Math.floor(p[0] / cell) + dx) + ':' + (Math.floor(p[1] / cell) + dy);
+  pts.forEach((p, i) => { const k = key(p); const g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); });
+  const within = (p: LngLat, r: number, fn: (i: number, m: number) => void) => {
+    const span = Math.ceil(r / JOIN_M / Math.cos(p[1] * Math.PI / 180));
+    for (let dx = -span; dx <= span; dx++) {
+      for (let dy = -span; dy <= span; dy++) {
+        for (const i of grid.get(key(p, dx, dy)) || []) {
+          const m = distM(p, pts[i]);
+          if (m <= r) fn(i, m);
+        }
+      }
+    }
+  };
+  for (let i = 0; i < n; i++) {
+    within(pts[i], JOIN_M, (j, m) => {
+      if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push({ to: j, s: m / WALK_MS, m, f: -1, c: [pts[i], pts[j]] });
+    });
+  }
+  // the start (n) and the end (n + 1)
+  const S = n, T = n + 1;
+  out.push([], []);
+  within(from, REACH_M, (i, m) => out[S].push({ to: i, s: m / WALK_MS, m, f: -1, c: [from, pts[i]] }));
+  within(to, REACH_M, (i, m) => out[i].push({ to: T, s: m / WALK_MS, m, f: -1, c: [pts[i], to] }));
+  const direct = distM(from, to);
+  if (direct <= REACH_M) out[S].push({ to: T, s: direct / WALK_MS, m: direct, f: -1, c: [from, to] });
+  if (!out[S].length) return null;
+
+  // Dijkstra, with a binary heap of [seconds, vertex]
+  const best = new Float64Array(n + 2).fill(Infinity);
+  const via: (Edge & { from: number })[] = new Array(n + 2);
+  const heap: [number, number][] = [];
+  const push = (x: [number, number]) => {
+    heap.push(x);
+    for (let i = heap.length - 1; i > 0;) {
+      const p = (i - 1) >> 1;
+      if (heap[p][0] <= heap[i][0]) break;
+      [heap[p], heap[i]] = [heap[i], heap[p]]; i = p;
+    }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+      }
+    }
+    return top;
+  };
+  best[S] = 0;
+  push([0, S]);
+  while (heap.length) {
+    const [s, v] = pop();
+    if (s > best[v]) continue;
+    if (v === T) break;
+    for (const e of out[v]) {
+      const t = s + e.s;
+      if (t < best[e.to]) { best[e.to] = t; via[e.to] = { ...e, from: v }; push([t, e.to]); }
+    }
+  }
+  if (best[T] === Infinity) return null;
+
+  // the edges back from the end, then joined into legs: one a run, a lift or a walk
+  const edges: Edge[] = [];
+  for (let v = T; v !== S; v = via[v].from) edges.unshift(via[v]);
+  const legs: Leg[] = [];
+  let lastF = NaN;
+  for (const e of edges) {
+    const leg = legs[legs.length - 1];
+    if (leg && e.f === lastF) {
+      leg.m += e.m; leg.s += e.s; leg.c.push(...e.c.slice(1));
+      continue;
+    }
+    lastF = e.f;
+    if (e.f < 0) legs.push({ kind: 'walk', name: '', m: e.m, s: e.s, c: [...e.c] });
+    else if (e.f < nl) { const l = area.lifts[e.f]; legs.push({ kind: 'lift', name: l.n || '', what: l.k, m: e.m, s: e.s, c: [...e.c] }); }
+    else { const p = area.pistes[e.f - nl]; legs.push({ kind: 'piste', name: p.n || p.r || '', what: p.d, m: e.m, s: e.s, c: [...e.c] }); }
+  }
+  // a run's name on two runs in a row (a run cut into ways) is one run
+  const merged: Leg[] = [];
+  for (const l of legs) {
+    const prev = merged[merged.length - 1];
+    if (prev && l.kind === 'piste' && prev.kind === 'piste' && l.name && l.name === prev.name && l.what === prev.what) {
+      prev.m += l.m; prev.s += l.s; prev.c.push(...l.c.slice(1));
+    } else merged.push(l);
+  }
+  return { s: best[T], m: merged.reduce((a, l) => a + l.m, 0), legs: merged };
+}

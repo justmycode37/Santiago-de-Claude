@@ -326,7 +326,11 @@ export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnava
  *  line), or null. */
 export type MapTap = { d: number; open: () => void };
 const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
-export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => { mapTaps.push(fn); };
+/** Returns its remover (an add-on's, switched off). */
+export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => {
+  mapTaps.push(fn);
+  return () => { const i = mapTaps.indexOf(fn); if (i >= 0) mapTaps.splice(i, 1); };
+};
 // Two dots (or icons) about as near to a tap as each other: it is not clear which one was meant
 const TAP_R = 16, UNSURE_PX = 8, SAME_PX = 2;
 

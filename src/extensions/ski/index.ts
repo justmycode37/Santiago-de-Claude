@@ -1,0 +1,400 @@
+// ---- The ski add-on (docs/ski.md): a ski area's runs, lifts and restaurants on the map once the map shows it, and
+//      the quickest way on skis to a restaurant, a lift or any place in it (route.ts), drawn on the map with a panel
+//      of its steps, the skier's speed and the hardest runs they take. The data is ski/ (tools/build_ski.py): a list
+//      of the areas, then each area's own file as the map comes to it. ----
+import { map } from '../../app/map.ts';
+import { addMapTap, platformPopup } from '../../app/platforms.ts';
+import { popup } from '../../app/state.ts';
+import { userLngLat } from '../../app/location.ts';
+import { overDraped } from '../../app/terrain.ts';
+import { currentTheme } from '../../theme.ts';
+import { mk } from '../../dom.ts';
+import { showToast } from '../../toast.ts';
+import type { ExtensionContext } from '../api.ts';
+import type { Layer } from '../../layers.ts';
+import { DEFAULT_PREFS, DIFFICULTIES, REACH_M, skiRoute, type Difficulty, type LngLat as LL, type Prefs, type Route, type SkiArea } from './route.ts';
+
+type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
+/** A route's end; `area`, the ski area it was tapped in (area boxes overlap). */
+type End = { title: string; ll: LL; area?: string };
+
+const SOURCE = 'ski', ROUTE_SOURCE = 'ski-route';
+const MIN_ZOOM = 10;
+/** A point this close outside an area's box still belongs to it (a hut just off the last run). */
+const MARGIN = REACH_M / 111_195;
+const LIFT_NAMES: Record<string, string> = {
+  chair_lift: 'Chair lift', gondola: 'Gondola', cable_car: 'Cable car', mixed_lift: 'Gondola', funicular: 'Funicular',
+  drag_lift: 'Drag lift', 't-bar': 'T-bar', 'j-bar': 'Drag lift', platter: 'Button lift', rope_tow: 'Rope tow',
+  magic_carpet: 'Magic carpet',
+};
+const RUN_NAMES: Record<Difficulty, string> = {
+  novice: 'Beginners’ run', easy: 'Blue run', intermediate: 'Red run', advanced: 'Black run', expert: 'Black run',
+  freeride: 'Ski route',
+};
+// the hardest runs to take, as the panel offers them
+const MAX_CHOICES: [Difficulty, string][] = [['easy', 'Blue'], ['intermediate', 'Blue and red'], ['advanced', 'Up to black'], ['freeride', 'Also ski routes']];
+const SKIER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4"/></svg>';
+
+const runColor = (dark: boolean): maplibregl.ExpressionSpecification => ['match', ['coalesce', ['get', 'd'], ''],
+  ['novice', 'easy'], '#2a6fdb', 'intermediate', '#d8312b', ['advanced', 'expert'], dark ? '#eeeeee' : '#111111',
+  'freeride', '#e8a200', dark ? '#9a9a9f' : '#7a7a80'];
+
+let areas: AreaInfo[] = [];
+const loaded = new Map<string, SkiArea>();
+const loading = new Map<string, Promise<SkiArea | null>>();
+let shownIds = '', viewReq = 0, planReq = 0;
+let skiFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let routeFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let dest: End | null = null, start: End | null = null;
+let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
+let ctxStorage: ExtensionContext['storage'] | null = null;
+const welcomed = new Set<string>();
+
+const inBox = (ll: LL, b: AreaInfo['b'], m = 0) => ll[0] >= b[0] - m && ll[0] <= b[2] + m && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
+/** The ski area a point is in (the smallest box, where boxes overlap). */
+const areaAt = (ll: LL, m = 0) => areas.filter((a) => inBox(ll, a.b, m))
+  .sort((x, y) => (x.b[2] - x.b[0]) * (x.b[3] - x.b[1]) - (y.b[2] - y.b[0]) * (y.b[3] - y.b[1]))[0] || null;
+const at = (file: string) => new URL(file, document.baseURI).href;
+
+function loadArea(id: string): Promise<SkiArea | null> {
+  if (loaded.has(id)) return Promise.resolve(loaded.get(id)!);
+  if (!loading.has(id)) {
+    loading.set(id, fetch(at(`ski/${id}.json`), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null))
+      .then((a: SkiArea | null) => { if (a) loaded.set(id, a); return a; }, () => null)
+      .finally(() => loading.delete(id)));
+  }
+  return loading.get(id)!;
+}
+
+function prefs(): Prefs {
+  const kmh = Number(ctxStorage?.get('kmh'));
+  const max = ctxStorage?.get('max') as Difficulty | null;
+  return {
+    kmh: kmh >= 5 && kmh <= 80 ? kmh : DEFAULT_PREFS.kmh,
+    max: max && DIFFICULTIES.includes(max) ? max : DEFAULT_PREFS.max,
+  };
+}
+
+// ---- the map: the runs, lifts and restaurants of the areas in view, and the route ----
+
+function featuresOf(id: string, a: SkiArea): GeoJSON.Feature[] {
+  return [
+    ...a.pistes.map((p): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'p', d: p.d || '', n: p.n || p.r || '' }, geometry: { type: 'LineString', coordinates: p.c } })),
+    ...a.lifts.map((l, i): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'l', a: id, i, n: l.n || '' }, geometry: { type: 'LineString', coordinates: l.c } })),
+    ...a.places.map((p, i): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'h', a: id, i, n: p.n }, geometry: { type: 'Point', coordinates: p.c } })),
+  ];
+}
+
+async function showAreasInView() {
+  const req = ++viewReq; // a load still on its way for an earlier view is dropped
+  if (map.getZoom() < MIN_ZOOM - .5) return;
+  const v = map.getBounds();
+  const box: AreaInfo['b'] = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()];
+  const ids = areas.filter((a) => a.b[0] < box[2] && a.b[2] > box[0] && a.b[1] < box[3] && a.b[3] > box[1]).map((a) => a.id);
+  await Promise.all(ids.map(loadArea));
+  if (req !== viewReq) return;
+  const have = ids.filter((id) => loaded.has(id));
+  if (have.join() === shownIds) return;
+  shownIds = have.join();
+  skiFC = { type: 'FeatureCollection', features: have.flatMap((id) => featuresOf(id, loaded.get(id)!)) };
+  (map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(skiFC);
+}
+
+const LAYER_IDS = ['ski-pistes', 'ski-lifts', 'ski-route-halo', 'ski-route', 'ski-places', 'ski-line-names', 'ski-place-names'];
+
+function layers(dark: boolean): maplibregl.LayerSpecification[] {
+  const ink = dark ? '#d1d1d6' : '#2c2c2e', halo = dark ? '#1c1c1e' : '#ffffff';
+  const names = { 'text-font': ['Frutiger Neue Regular'], 'text-size': 11 };
+  return [
+    { id: 'ski-pistes', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: ['==', ['get', 't'], 'p'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': runColor(dark), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.2, 15, 4] } },
+    { id: 'ski-lifts', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: ['==', ['get', 't'], 'l'],
+      paint: { 'line-color': ink, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .8, 15, 2] } },
+    { id: 'ski-route-halo', type: 'line', source: ROUTE_SOURCE, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#0a84ff', 'line-opacity': .45, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 15, 14] } },
+    { id: 'ski-route', type: 'line', source: ROUTE_SOURCE, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['match', ['get', 'kind'], 'lift', ink, 'walk', '#8e8e93', runColor(dark)],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 15, 5] } },
+    { id: 'ski-places', type: 'circle', source: SOURCE, minzoom: 12, filter: ['==', ['get', 't'], 'h'],
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 7], 'circle-color': '#FF7241',
+        'circle-stroke-color': halo, 'circle-stroke-width': 2 } },
+    { id: 'ski-line-names', type: 'symbol', source: SOURCE, minzoom: 14, filter: ['!=', ['get', 't'], 'h'],
+      layout: { ...names, 'symbol-placement': 'line', 'text-field': ['get', 'n'] },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.4 } },
+    { id: 'ski-place-names', type: 'symbol', source: SOURCE, minzoom: 14, filter: ['==', ['get', 't'], 'h'],
+      layout: { ...names, 'text-field': ['get', 'n'], 'text-anchor': 'top', 'text-offset': [0, .9], 'text-optional': true },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.4 } },
+  ] as maplibregl.LayerSpecification[];
+}
+
+/** The sources and layers, on every style the map gets (a new theme or view comes without them). */
+function ensure() {
+  try {
+    if (!map.getSource('route')) return; // the app's style is not there yet
+    if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: skiFC });
+    if (!map.getSource(ROUTE_SOURCE)) map.addSource(ROUTE_SOURCE, { type: 'geojson', data: routeFC });
+    if (map.getLayer(LAYER_IDS[0])) return;
+    // over the map's draped layers (terrain.ts overDraped), under its names
+    const before = overDraped(...LAYER_IDS);
+    for (const l of layers(currentTheme() === 'dark')) map.addLayer(l, before);
+  } catch { /* the style is still on its way: its 'styledata' comes */ }
+}
+
+function removeFromMap() {
+  for (const id of [...LAYER_IDS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SOURCE, ROUTE_SOURCE]) if (map.getSource(id)) map.removeSource(id);
+}
+
+function setRouteLine(r: Route | null) {
+  routeFC = { type: 'FeatureCollection', features: (r ? r.legs : []).map((l) => ({
+    type: 'Feature', properties: { kind: l.kind, d: l.kind === 'piste' ? l.what || '' : '' },
+    geometry: { type: 'LineString', coordinates: l.c },
+  })) };
+  (map.getSource(ROUTE_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(routeFC);
+}
+
+// ---- taps: a restaurant or a lift opens its card ----
+
+/** Distance in px from `p` to the line `c` on the screen. */
+function pxToLine(p: maplibregl.Point, c: LL[]): number {
+  let best = Infinity;
+  for (let i = 1; i < c.length; i++) {
+    const a = map.project(c[i - 1]), b = map.project(c[i]);
+    const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
+    best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+  }
+  return best;
+}
+
+function tap(p: maplibregl.Point) {
+  const layersShown = ['ski-places', 'ski-lifts'].filter((id) => map.getLayer(id));
+  if (!layersShown.length) return null;
+  const r = 16;
+  const found = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: layersShown });
+  let best: { d: number; open: () => void } | null = null;
+  for (const f of found) {
+    const a = loaded.get(f.properties.a as string);
+    if (!a) continue;
+    const i = f.properties.i as number, id = f.properties.a as string;
+    // a lift's line is drawn over everything near it: a restaurant on it wins when as near
+    const d = f.properties.t === 'h' ? map.project(a.places[i].c).dist(p) : pxToLine(p, a.lifts[i].c) + 4;
+    if (d > r || (best && best.d <= d)) continue;
+    best = { d, open: f.properties.t === 'h' ? () => placeCard(id, a, i) : () => liftCard(id, a, i, map.unproject(p).toArray() as LL) };
+  }
+  return best;
+}
+
+function showCard(ll: LL, title: string, sub: string, buttons: HTMLElement[]) {
+  const body = mk('div', 'pl-body');
+  const head = mk('div', 'pf-head');
+  const name = mk('div', 'pf-name');
+  const b = mk('b', null, title);
+  b.translate = false; // a name, as written
+  name.append(b, mk('small', null, sub));
+  head.append(name);
+  body.append(head, ...buttons);
+  card = body;
+  popup.req++;
+  popup.place = null;
+  platformPopup.setLngLat(ll).setDOMContent(body).addTo(map);
+}
+const closeCard = () => { if (card && platformPopup.getElement()?.contains(card)) platformPopup.remove(); card = null; };
+function button(text: string, primary: boolean, fn: () => void) {
+  const b = mk('button', primary ? 'pl-go' : 'pl-go ski-alt', text);
+  b.type = 'button';
+  b.addEventListener('click', () => { closeCard(); fn(); });
+  return b;
+}
+function placeCard(id: string, a: SkiArea, i: number) {
+  const p = a.places[i];
+  const end: End = { title: p.n, ll: p.c, area: id };
+  showCard(p.c, p.n, `${p.k === 'restaurant' ? 'Restaurant' : p.k === 'cafe' ? 'Café' : p.k === 'bar' || p.k === 'pub' ? 'Bar' : 'Snack bar'} · ${a.n}`,
+    [button('Ski here', true, () => routeTo(end)), button('Start here', false, () => startAt(end))]);
+}
+function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
+  const l = a.lifts[i];
+  const kind = LIFT_NAMES[l.k] || 'Lift';
+  const name = l.n || kind;
+  const bottom = l.c[0], top = l.c[l.c.length - 1];
+  showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${a.n}`, [
+    button('Ski to this lift', true, () => routeTo({ title: name, ll: bottom, area: id })),
+    button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
+  ]);
+}
+
+// ---- the route and its panel ----
+
+function startAt(end: End) {
+  if (!layer) return; // switched off: a card's button left behind
+  start = end;
+  if (dest) plan(true);
+  else showToast(`Starting at ${end.title}. Now tap where to ski to.`);
+}
+
+function routeTo(end: End) {
+  if (!layer) return;
+  dest = end;
+  plan(true);
+}
+
+const fmtMin = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
+const fmtM = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+
+async function plan(fit: boolean) {
+  if (!dest) return;
+  const req = ++planReq;
+  const info = (dest.area && areas.find((a) => a.id === dest!.area)) || areaAt(dest.ll, MARGIN);
+  if (!info) { showToast('That place is not in a ski area.'); return; }
+  const area = await loadArea(info.id);
+  if (req !== planReq || !dest || !layer) return; // closed, switched off or asked again meanwhile
+  if (!area) { showToast('The ski area could not be loaded. Check your connection.'); return; }
+  const you = userLngLat && inBox(userLngLat, info.b, MARGIN) ? userLngLat : null;
+  const from: End | null = start && inBox(start.ll, info.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
+  const p = prefs();
+  const r = from ? skiRoute(area, from.ll, dest.ll, p) : null;
+  setRouteLine(r);
+  openPanel(info, from, r, p, !!userLngLat);
+  if (r && fit) {
+    const c = r.legs.flatMap((l) => l.c);
+    const b: [number, number, number, number] = [Math.min(...c.map((x) => x[0])), Math.min(...c.map((x) => x[1])), Math.max(...c.map((x) => x[0])), Math.max(...c.map((x) => x[1]))];
+    map.fitBounds(b, { padding: { top: 70, left: 40, right: 40, bottom: (panel?.offsetHeight || 0) + 30 }, maxZoom: 16, duration: 700 });
+  }
+}
+
+function openPanel(info: AreaInfo, from: End | null, r: Route | null, p: Prefs, located: boolean) {
+  if (!panel) {
+    panel = mk('section', 'ski-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Ski route');
+    panelBody = mk('div');
+    panel.append(panelBody, prefsRow(p));
+    document.body.append(panel);
+  }
+  const body = panelBody!;
+  body.replaceChildren();
+  const head = mk('div', 'ski-head');
+  const title = mk('h2', null, `Ski to ${dest!.title}`);
+  const close = mk('button', 'ski-close', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', () => layer?.close());
+  head.append(title, close);
+  body.append(head);
+
+  const line = (text: string) => body.append(mk('p', 'ski-line', text));
+  if (!from) {
+    line(located ? `You are not in ${info.n}. Tap a restaurant or a lift there and choose its Start button.`
+      : `To ski there from where you are, turn on your location in ${info.n}, or tap a restaurant or a lift and choose its Start button.`);
+  }
+  else if (!r) line(`No way there from ${from.title} on the runs you take. Allow harder runs below, or start somewhere else.`);
+  else {
+    const lifts = r.legs.filter((l) => l.kind === 'lift').length;
+    line(`${fmtMin(r.s)} · ${fmtM(r.m)}${lifts ? ` · ${lifts} lift${lifts > 1 ? 's' : ''}` : ''} · from ${from.title}`);
+    const steps = mk('ol', 'ski-steps');
+    for (const l of r.legs) {
+      if (l.kind === 'walk' && l.m < 30) continue;
+      const li = mk('li');
+      const dot = mk('span', `ski-dot ${l.kind === 'piste' ? l.what || 'unknown' : l.kind}`);
+      const what = l.kind === 'lift' ? LIFT_NAMES[l.what || ''] || 'Lift' : l.kind === 'walk' ? 'On foot' : l.what ? RUN_NAMES[l.what as Difficulty] : 'Run';
+      const name = mk('span', 'ski-name', l.name);
+      name.translate = false;
+      li.append(dot, mk('span', null, what + (l.name ? ' ' : '')), name, mk('small', null, ` · ${fmtMin(l.s)} · ${fmtM(l.m)}`));
+      steps.append(li);
+    }
+    body.append(steps);
+  }
+  panel.classList.add('open');
+  layer?.open();
+}
+
+/** The skier: speed and the hardest runs, kept for next time (made once: changing one keeps its focus). */
+function prefsRow(p: Prefs) {
+  const prefsRow = mk('div', 'ski-prefs');
+  const speed = mk('label', 'ski-pref');
+  const out = mk('output', null, `${p.kmh} km/h`);
+  const range = mk('input');
+  Object.assign(range, { type: 'range', min: '10', max: '60', step: '5', value: String(p.kmh) });
+  range.setAttribute('aria-label', 'Your skiing speed');
+  range.addEventListener('input', () => { out.textContent = `${range.value} km/h`; });
+  range.addEventListener('change', () => { ctxStorage?.set('kmh', range.value); plan(false); });
+  speed.append(mk('span', null, 'Speed '), out, range);
+  const runs = mk('label', 'ski-pref');
+  const sel = mk('select');
+  const rank = (d: Difficulty) => DIFFICULTIES.indexOf(d);
+  const chosen = MAX_CHOICES.find(([d]) => rank(d) >= rank(p.max))?.[0];
+  for (const [d, text] of MAX_CHOICES) {
+    const o = mk('option', null, text);
+    o.value = d;
+    o.selected = d === chosen;
+    sel.append(o);
+  }
+  sel.addEventListener('change', () => { ctxStorage?.set('max', sel.value); plan(false); });
+  runs.append(mk('span', null, 'Runs '), sel);
+  prefsRow.append(speed, runs);
+  return prefsRow;
+}
+
+function hidePanel() {
+  panel?.classList.remove('open');
+  planReq++;
+  dest = start = null; // the next route starts where you are again
+  setRouteLine(null);
+}
+
+// ---- entering a ski area ----
+
+function welcome(ll: LL) {
+  const a = areaAt(ll);
+  if (!a || welcomed.has(a.id)) return;
+  welcomed.add(a.id);
+  loadArea(a.id);
+  showToast(`${a.n}: its runs and lifts are on the map. Tap a restaurant or a lift to ski there.`, 6000);
+}
+
+export async function activate(ctx: ExtensionContext): Promise<void> {
+  ctxStorage = ctx.storage;
+  layer = ctx.layer('ski', { close: hidePanel });
+  const onStyle = () => ensure();
+  const onMove = () => { showAreasInView(); };
+  map.on('styledata', onStyle);
+  map.on('moveend', onMove);
+  const removeTap = addMapTap(tap);
+  ctx.onDispose(() => {
+    viewReq++;
+    planReq++;
+    map.off('styledata', onStyle);
+    map.off('moveend', onMove);
+    removeTap();
+    closeCard();
+    panel?.remove();
+    panel = panelBody = null;
+    layer = null;
+    dest = start = null;
+    removeFromMap();
+    routeFC = skiFC = { type: 'FeatureCollection', features: [] };
+    shownIds = '';
+  });
+  ensure();
+
+  const res = await fetch(at('ski/areas.json'), { cache: 'no-cache', signal: ctx.signal });
+  if (!res.ok) throw new Error(`ski/areas.json: HTTP ${res.status}`);
+  areas = await res.json();
+  if (ctx.signal.aborted) return;
+  showAreasInView();
+
+  // a place's card in a ski area: the way there on skis
+  ctx.contribute('place.actions', ({ title, lngLat, where }) => {
+    if (!areaAt(lngLat, MARGIN)) return null;
+    const b = mk('button', where === 'popup' ? 'pl-go ski-alt' : 'ps-action');
+    b.type = 'button';
+    if (where === 'card') { b.innerHTML = SKIER; b.append(mk('span', null, 'Ski route')); } else b.textContent = 'Ski route';
+    b.addEventListener('click', () => {
+      if (where === 'popup') { popup.place = null; platformPopup.remove(); }
+      routeTo({ title, ll: lngLat });
+    });
+    return b;
+  });
+  ctx.contribute('position', (fix) => welcome(fix.ll)); // (called at once with the last fix)
+}

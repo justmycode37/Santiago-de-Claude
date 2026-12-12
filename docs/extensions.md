@@ -11,6 +11,7 @@ off there without a reload, and removed again. Each is a module of its own under
 | Community events | `events/` | event cards on the map, the event page (`#event/…`), "Language courses" in the search, Settings › Events for you; its data (`bern-events.js` & co., ~600 kB) | — |
 | Places on the map | `places/` | toilets, water, help… as map icons ([places-data.md](places-data.md#on-the-map)) | — |
 | Fare optimizer | `fares/` | Trip history, the fare form in a journey, the fare suggestions | — |
+| Ski areas | `ski/` | runs, lifts and restaurants of Swiss ski areas on the map, the quickest way on skis, Ski route on place cards; its data `ski/` ([ski.md](ski.md)) | — |
 
 ## How it works
 
@@ -32,7 +33,7 @@ src/extensions/
   it: `scripts/build.mts` stops if anything of `src/extensions/<id>/` but `manifest.ts` is in what a page loads as it
   starts. An add-on's code may import core modules freely.
 - **Extension points** (`SlotMap` in `slots.ts`): `journey.stepViews`, `journey.actions`, `journey.fare`,
-  `journey.planned`, `platform.views`, `position`, `map.overlays`, `search.categories`, `settings.parts`. Core draws
+  `journey.planned`, `platform.views`, `position`, `map.overlays`, `place.actions`, `search.categories`, `settings.parts`. Core draws
   whatever is in them and draws again when an add-on comes or goes (`SLOTS.onChange`). An item that throws is left
   out (`SLOTS.render`), so one add-on cannot break the part of the page that draws it. Two are events, called with
   each new value (`SLOTS.emit`): `journey.planned` and `position`. An add-on that starts later (they start after the

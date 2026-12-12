@@ -44,6 +44,9 @@ export interface MapOverlay {
   onTap?: (feature: maplibregl.MapGeoJSONFeature) => void;
   update: () => void;
 }
+/** A place whose card is open: the map's place popup ('popup', app/map-places.ts) or the search's card ('card',
+ *  app/place-sheet.ts). */
+export interface PlaceActionArgs { title: string; lngLat: LngLat; where: 'popup' | 'card' }
 /** A part of the Settings page: `where` names its place (a slot in index.html, data-ext-slot="settings.<where>"). */
 export interface SettingsPart {
   /** Locations on the Add-ons page for fare preferences, station display, custom sections and developer tools. */
@@ -67,6 +70,8 @@ export interface SlotMap {
   /** Called with every GPS fix, as location.ts hands it on (onFix()). */
   'position': (fix: Fix) => void;
   'map.overlays': MapOverlay;
+  /** Buttons on a place's card, after Directions ("Ski route"). */
+  'place.actions': (args: PlaceActionArgs) => HTMLElement | null;
   /** More chips for the empty search ("Language courses"). */
   'search.categories': SearchCategory;
   'settings.parts': SettingsPart;

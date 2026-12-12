@@ -26,6 +26,7 @@ import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlaceRef } from '../places.ts';
 import { LAYERS } from '../layers.ts';
+import { SLOTS } from '../extensions/slots.ts';
 
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
 export interface PlaceList {
@@ -414,6 +415,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   action('Start here', ICON.start, false, () => choose(dest, 'from'));
   const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
   if (save) actions.append(save);
+  actions.append(...SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' })));
   if (d && d.phone) action('Call', ICON.phone, false, 'tel:' + d.phone.replace(/[^\d+]/g, ''));
   if (d && d.website) action('Website', ICON.web, false, d.website);
   parts.push(actions);
