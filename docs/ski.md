@@ -12,7 +12,8 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 - **The options**, as a card over the bottom of the map: the quickest way on blue runs only, then with red, with
   black, with expert runs, with ski routes, each shown only when it is at least a minute quicker than the easier one
   before it and takes harder runs than it (`skiRouteOptions`). Each says its time, its hardest runs and its lifts; the quickest is picked. The one picked is
-  drawn in its colours, the others in grey, and a tap on a grey one (or its card) picks it. Its steps are folded
+  drawn in its colours, the others in grey, and a tap on a grey one (or its card) picks it. While they are on the
+  map, the area's runs, lifts, restaurants and names fade to a quarter. The steps of the one picked are folded
   away under "n steps". The speed, three choices (Relaxed 15, Steady 25, Fast 40 km/h on an easy run), is kept on
   the device (`ext:ski:kmh`).
 
