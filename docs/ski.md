@@ -14,7 +14,37 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   before it and takes harder runs than it (`skiRouteOptions`). Each says its time, its hardest runs and its lifts; the quickest is picked. The one picked is
   drawn in its colours, the others in grey, and a tap on a grey one (or its card) picks it. Its steps are folded
   away under "n steps". The speed, three choices (Relaxed 15, Steady 25, Fast 40 km/h on an easy run), is kept on
-  the device (`ext:ski:kmh`).
+  the device (`ext:ski:kmh`), with a fourth, **Mine**, once your speed is measured (below).
+
+## Your speed, measured (`src/extensions/ski/track.ts`)
+
+Off until switched on: **Track my skiing speed** in Settings › Add-ons › Ski areas (`ext:ski:track`). While it is on
+and you are in a ski area (its box, plus 40 m), each GPS fix (the `position` extension point) is matched to the
+nearest rated one-way run within 40 m. Two fixes in a row on the same run, going down it (runs are drawn downhill),
+are a stretch skied: its seconds, its metres along the run (the run's length, as the router counts it, not the turns
+across it) and the top speed: the phone's own speed when it gives one that fits the stretch (above 0, and under 1.5
+times the stretch's speed or 15 km/h more), else the progress along the run over 5 s or more (over 1 s the fixes'
+error is most of it). Left out:
+
+- fixes coarser than 25 m, and simulated ones (the developer options' walks);
+- going up a run (a lift beside it), and a fix nearer a gondola, cable car or funicular than the run (they also ride
+  down; lifts that only go up are told apart by the direction, so a run under a chair lift keeps its fixes);
+- a jump faster than 120 km/h from the fix before (that fix is dropped), a gap over 20 s, and under 3 km/h
+  (standing, queueing);
+- a stretch further along the run than the fixes are apart (×1.3 + 5 m): a fix snapped onto the run's other leg at a
+  hairpin;
+- runs without a difficulty, and two-way runs and connections (going up them is not told from skiing them).
+
+Limits: phones stop sending locations with the screen locked, so only skiing with the app open is measured; and a
+train, a road or a path within 40 m of a run, going the run's way downhill, can be counted as skiing.
+
+Only sums are kept, per Swiss day and difficulty (`ext:ski:history`: seconds, metres, top km/h), the last 100 days,
+on the device; what is read back is checked (`sanitize`). Turning it off keeps them, and so does removing the add-on
+(the switch too: tracking resumes when it is added back); **Delete my ski history** under the switch removes them. The settings show
+the average and top speed by colour for the last day skied and all days. After 10 minutes on runs, the speed row of
+a route offers **Mine**: the easy-run speed that gives the measured time on all runs at the router's pace for each
+colour (`measuredKmh`). It is picked only by hand (`ext:ski:kmh` = `mine`) and then follows the measurements; a
+speed picked otherwise stays. Measured on the move, it is a little quicker than the presets, which count stops.
 
 ## Lift busyness (`src/extensions/ski/busy.ts`)
 

@@ -1,10 +1,14 @@
 // Tests for the ski add-on's router (src/extensions/ski/route.ts): up the lift and down the run, the hardest runs the
-// skier takes, one-way runs, lifts that ride down, and a route in every ski area of ski/ (tools/build_ski.py).
+// skier takes, one-way runs, lifts that ride down, and a route in every ski area of ski/ (tools/build_ski.py); and
+// for measuring the skier's speed (track.ts): a run counted under its colour, lifts, coarse fixes and jumps not.
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_ski.mts
 import fs from 'node:fs';
-import { skiRoute, skiRouteOptions, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { skiRoute, skiRouteOptions, distM, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
+import { nextDay } from '../src/swiss-time.ts';
+import type { Fix } from '../src/gps-filter.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -54,6 +58,90 @@ console.log('lift waits (Lift busyness)');
 const up = skiRoute(area(), V, S, DEFAULT_PREFS)!;
 check(skiRoute(area(), V, S, { ...DEFAULT_PREFS, waits: [600] })!.s - up.s === 480, 'a 10 min wait instead of 2 adds 8 min');
 check(skiRoute(area(), V, S, { ...DEFAULT_PREFS, waits: [Infinity] }) === null, 'a closed lift is not ridden');
+
+// Measuring the skier's speed (track.ts): fixes every second down a line, `ms` m/s, `side` m across it and back
+console.log('measuring the speed');
+const fixes = (from: LngLat, to: LngLat, ms: number, o: { side?: number; jitter?: number; acc?: number; speed?: number; simulated?: boolean } = {}): Fix[] => {
+  const n = Math.floor(distM(from, to) / ms), dLat = 1 / 111_195, dLon = dLat / Math.cos(46 * Math.PI / 180);
+  return Array.from({ length: n + 1 }, (_, i) => ({
+    ll: [from[0] + (to[0] - from[0]) * i / n + ((i % 2 ? 1 : -1) * (o.side || 0)) * dLon,
+      from[1] + (to[1] - from[1]) * i / n + ((i % 2 ? 1 : -1) * (o.jitter || 0)) * dLat] as LngLat,
+    acc: o.acc ?? 5, t: 1e12 + i * 1000, speed: o.speed ?? null, simulated: o.simulated,
+  }));
+};
+const ski = (fs: Fix[], a = area()) => {
+  const st: Tracker = { last: null }, h: History = {};
+  for (const f of fs) { const x = trackFix(st, a, f); if (x) addStretch(h, '2026-12-12', x); }
+  return h;
+};
+// down the red run's long straight (east(0) → east(.75), 1.5 km) at 10 m/s, turning 12 m either side of its line
+const red = ski(fixes(east(.05), east(.65), 10, { side: 12 }))['2026-12-12'] || {};
+const rt = red.intermediate;
+check(!!rt && Object.keys(red).join() === 'intermediate', `a descent of the red run counts as red (${Object.keys(red)})`);
+check(!!rt && Math.abs(rt.m - 1200) < 15 && Math.abs(rt.s - 120) < 2, `1.2 km in 2 min along the run (${rt && Math.round(rt.m)} m, ${rt && rt.s} s)`);
+check(!!rt && Math.abs(rt.m / rt.s * 3.6 - 36) < 1 && rt.top < 60, `36 km/h on average (${rt && (rt.m / rt.s * 3.6).toFixed(1)}), no wild top speed (${rt && Math.round(rt.top)})`);
+const doppler = ski(fixes(east(.05), east(.65), 10, { side: 12, speed: 11 }))['2026-12-12']?.intermediate;
+check(!!doppler && Math.round(doppler.top) === 40, `the top speed is the phone's where it gives one (${doppler && doppler.top})`);
+check(!Object.keys(ski(fixes(V, [8, 46.0175], 5))).length, 'riding the lift: nothing');
+check(!Object.keys(ski(fixes(west(1), west(0), 5))).length, 'going up the black run (a lift beside it): nothing');
+const under = area('gondola');
+under.pistes.push({ n: 'Under', d: 'easy', c: [[8.0002, 46.0178], [8.0002, 46.001]] }); // a run 15 m beside the gondola
+check(!Object.keys(ski(fixes([8, 46.0175], [8, 46.001], 7), under)).length, 'riding the gondola down beside a run: nothing');
+check(!!ski(fixes([8.0004, 46.0175], [8.0004, 46.001], 7), under)['2026-12-12']?.easy, 'skiing that run (nearer it than the gondola) counts');
+check(!Object.keys(ski(fixes(east(.05), east(.65), 10, { acc: 40 }))).length, 'coarse fixes: nothing');
+check(!Object.keys(ski(fixes(east(.3), east(.3), 1).concat(fixes(east(.3), east(.31), .5)))).length, 'standing and shuffling on the run: nothing');
+const jumpy = fixes(east(.05), east(.65), 10);
+jumpy[40] = { ...jumpy[40], ll: [8.02, 46.01] }; // one fix 600 m off
+const gappy = fixes(east(.05), east(.65), 10).filter((_, i) => i < 30 || i > 60); // 30 s without a fix
+const jt = ski(jumpy)['2026-12-12']?.intermediate, gt = ski(gappy)['2026-12-12']?.intermediate;
+check(!!jt && Math.abs(jt.m - 1200) < 15 && jt.top < 40, `a GPS jump is left out (${jt && Math.round(jt.m)} m, top ${jt && Math.round(jt.top)})`);
+check(!!gt && gt.s === 88, `a gap of 30 s is not measured (${gt && gt.s} s)`);
+check(!Object.keys(ski(fixes(east(.05), east(.65), 10, { simulated: true }))).length, 'simulated fixes (a developer walk): nothing');
+const twice = fixes(east(.05), east(.65), 10).flatMap((f) => [f, { ...f }]);
+check(ski(twice)['2026-12-12']?.intermediate?.s === 120, 'a fix given twice (no time between): counted once');
+const twoWay = area();
+twoWay.pistes[0].w = 1;
+check(!ski(fixes(east(.05), east(.65), 10), twoWay)['2026-12-12']?.intermediate, 'a two-way run: nothing (going up it is not told from skiing it)');
+// two runs end to end down a straight line: each counted under its own colour, the stretch from one to the other not
+const run2 = area();
+run2.pistes = [{ n: 'Upper', d: 'intermediate', c: [[8.05, 46.02], [8.05, 46.01]] }, { n: 'Lower', d: 'easy', c: [[8.05, 46.01], [8.05, 46.0]] }];
+const both = ski(fixes([8.05, 46.019], [8.05, 46.001], 10), run2)['2026-12-12'] || {};
+check(!!both.intermediate && !!both.easy && Math.abs(both.intermediate.m + both.easy.m - 2000) < 15,
+  `switching runs: red then blue (${both.intermediate && Math.round(both.intermediate.m)} + ${both.easy && Math.round(both.easy.m)} m)`);
+// a hairpin: 500 m down, 40 m across, 500 m back; a fix nearer the other leg is not 100 m along the run
+const hair = area();
+const dLat = 1 / 111_195, dLon = dLat / Math.cos(46 * Math.PI / 180);
+hair.pistes = [{ n: 'Hairpin', d: 'advanced', c: [[8.1, 46.02], [8.1, 46.02 - 500 * dLat], [8.1 + 40 * dLon, 46.02 - 500 * dLat], [8.1 + 40 * dLon, 46.02]] }];
+const hairFix = (east: number, south: number, t: number): Fix => ({ ll: [8.1 + east * dLon, 46.02 - south * dLat], acc: 5, t: 1e12 + t * 1000 });
+const hst: Tracker = { last: null };
+trackFix(hst, hair, hairFix(15, 400, 0));
+check(!!trackFix(hst, hair, hairFix(15, 450, 5)), 'down the hairpin\'s first leg: counted');
+check(!trackFix(hst, hair, hairFix(28, 470, 10)), 'a fix snapped onto its other leg: not 100 m along the run');
+// the top speed: the phone's only when it fits the stretch, else along the run over 5 s
+const topOf = (o: Parameters<typeof fixes>[3]) => ski(fixes(east(.05), east(.65), 10, o))['2026-12-12']?.intermediate?.top ?? -1;
+check(Math.round(topOf({ speed: 0 })) === 36, `the phone's speed 0 is not the top speed (${Math.round(topOf({ speed: 0 }))})`);
+check(Math.round(topOf({ speed: 60 })) === 36, `a spike of the phone's (216 km/h) is not (${Math.round(topOf({ speed: 60 }))})`);
+check(Math.round(topOf({ speed: 25 })) === 36, `nor 90 km/h on a 36 km/h stretch (${Math.round(topOf({ speed: 25 }))})`);
+const noisy = ski(fixes(east(.05), east(.65), 10, { jitter: 4 }))['2026-12-12']?.intermediate;
+check(!!noisy && Math.abs(noisy.m / noisy.s * 3.6 - 36) < 1 && noisy.top < 45,
+  `fixes 4 m off along the run: 36 km/h on average, top ${noisy && Math.round(noisy.top)} (not the 65 of a 1 s stretch)`);
+// what is kept, read back: only well-formed days and sums
+const bad = sanitize({
+  '2026-12-12': { easy: null, bogus: { s: 1, m: 1, top: 1 }, intermediate: { s: 0, m: 1, top: 1 }, advanced: { s: 10, m: 'x', top: 1 },
+    expert: { s: 10, m: 5, top: -1 }, freeride: { s: Infinity, m: 5, top: 1 }, novice: { s: 10, m: 50, top: 20 } },
+  'garbage': { easy: { s: 1, m: 1, top: 1 } }, '2026-12-11': { easy: { s: 10 } }, '2026-12-10': [],
+});
+check(JSON.stringify(bad) === '{"2026-12-12":{"novice":{"s":10,"m":50,"top":20}}}', `corrupt history: the good sums kept (${JSON.stringify(bad)})`);
+check([null, [], 'x', 5].every((x) => JSON.stringify(sanitize(x)) === '{}') && measuredKmh(bad) === null && tally(bad).novice?.m === 50, 'not an object: none');
+const days: History = {};
+for (let i = 0; i < MAX_DAYS + 5; i++) addStretch(days, nextDay('2026-01-01', i), { d: 'easy', s: 1, m: 5, top: 18 });
+check(Object.keys(days).length === MAX_DAYS && !days['2026-01-01'], `${MAX_DAYS} days kept, the oldest gone`);
+check(tally(days).easy?.s === MAX_DAYS && measuredKmh(days) === null, 'not enough skiing for a speed');
+// 10 min on red at 36 km/h is the time the router gives an easy-run speed of 40 (red at 90 %)
+check(measuredKmh({ d: { intermediate: { s: 600, m: 6000, top: 50 } } }) === 40, `the router's speed from it (${measuredKmh({ d: { intermediate: { s: 600, m: 6000, top: 50 } } })})`);
+// 5 min on blue at 36 km/h and 5 min on black at 27 (75 %): 36 on an easy run
+check(measuredKmh({ a: { easy: { s: 300, m: 3000, top: 40 } }, b: { advanced: { s: 300, m: 2250, top: 30 } } }) === 36, 'over several colours and days');
+check(measuredKmh({ d: { easy: { s: 600, m: 24000, top: 0 } } }) === 80 && measuredKmh({ d: { easy: { s: 600, m: 300, top: 0 } } }) === 5, 'kept within the router\'s 5–80 km/h');
 
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('ski/areas.json')) {

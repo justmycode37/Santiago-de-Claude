@@ -108,3 +108,12 @@
 /* Lift busyness: open or closed and the wait, on a lift's card */
 .ski-busy { margin: 6px 0 10px; font-size: 15px; }
 .ski-busy small { display: block; margin-top: 2px; font-size: 12px; color: var(--bar-secondary); }
+
+/* Settings › Add-ons › Ski areas: the speeds measured (track.ts) */
+.ski-stats { width: 100%; margin: 10px 0 4px; border-collapse: collapse; font-size: 15px; color: var(--bar-text); }
+.ski-stats caption { padding: 0 0 4px; text-align: left; font-size: 13px; color: var(--bar-secondary); }
+.ski-stats th, .ski-stats td { padding: 6px 4px; text-align: right; font-weight: 400; vertical-align: top; }
+.ski-stats tr > :first-child { padding-left: 0; text-align: left; white-space: nowrap; }
+.ski-stats tr:first-child th { font-size: 13px; color: var(--bar-secondary); }
+.ski-stats td small { display: block; font-size: 12px; color: var(--bar-secondary); }
+.ski-stats .ski-dot { display: inline-block; margin-right: 7px; vertical-align: 0; }

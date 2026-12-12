@@ -2,7 +2,8 @@
 //      the ways on skis to a restaurant, a lift or any place in it (route.ts): the quickest on blue runs only, with
 //      red, with black…, each on the map, one picked in a small panel, with the skier's speed. The data is ski/ (tools/build_ski.py): a list
 //      of the areas, then each area's own file as the map comes to it. With its Lift busyness switch on, lifts also say
-//      whether they are open and about how long the wait is (busy.ts). ----
+//      whether they are open and about how long the wait is (busy.ts). Switched on in its settings, it also measures
+//      how fast the skier skis on each kind of run (track.ts), offered as their speed ("Mine"). ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
 import { popup } from '../../app/state.ts';
@@ -11,11 +12,14 @@ import { overDraped } from '../../app/terrain.ts';
 import { currentTheme } from '../../theme.ts';
 import { mk } from '../../dom.ts';
 import { hideToast, showToast } from '../../toast.ts';
-import { switchRow } from '../settings-ui.ts';
+import { section, switchRow } from '../settings-ui.ts';
+import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
-import { DEFAULT_PREFS, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import type { Fix } from '../../gps-filter.ts';
+import { DEFAULT_PREFS, DIFFICULTIES, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, matchLifts, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
+import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
 /** A route's end; `area`, the ski area it was tapped in (area boxes overlap). */
@@ -56,6 +60,10 @@ let routeFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 let dest: End | null = null, start: End | null = null;
 let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
 let ctxStorage: ExtensionContext['storage'] | null = null;
+let history: History = {}, mineBtn: HTMLButtonElement | null = null, deletedNote: HTMLElement | null = null;
+const tracker: Tracker = { last: null };
+/** Areas asked for while tracking: each once a page (a failed one is not asked again at every fix). */
+const askedAreas = new Set<string>();
 const welcomed = new Set<string>();
 let startToast = 0; // "Now tap where to go": gone once the route is there
 
@@ -75,8 +83,11 @@ function loadArea(id: string): Promise<SkiArea | null> {
   return loading.get(id)!;
 }
 
+/** The speed picked: a number, or 'mine', the one measured (while there is one). */
 function kmh(): number {
-  const v = Number(ctxStorage?.get('kmh'));
+  const saved = ctxStorage?.get('kmh'), mine = saved === 'mine' && measuredKmh(history);
+  if (mine) return mine;
+  const v = Number(saved);
   return v >= 5 && v <= 80 ? v : DEFAULT_PREFS.kmh;
 }
 
@@ -402,6 +413,7 @@ function render(areaName: string, located: boolean) {
     panel.append(panelBody, speedRow());
     document.body.append(panel);
   }
+  syncSpeed();
   const body = panelBody!;
   const wasOpen = !!body.querySelector('details[open]');
   body.replaceChildren();
@@ -468,32 +480,116 @@ function render(areaName: string, located: boolean) {
   layer?.open();
 }
 
-/** The skier's speed, kept for next time (made once: changing it keeps its focus). */
+/** The skier's speed, kept for next time (made once: changing it keeps its focus), and "Mine" once enough of their
+ *  skiing is measured. */
 function speedRow() {
   const row = mk('div', 'ski-speed');
   row.setAttribute('role', 'radiogroup');
   row.setAttribute('aria-label', 'Your speed');
-  const now = kmh();
-  const nearest = SPEEDS.reduce((a, b) => (Math.abs(b[0] - now) < Math.abs(a[0] - now) ? b : a))[0];
-  for (const [v, text] of SPEEDS) {
-    const b = mk('button', null, text);
+  for (const [v, text] of [...SPEEDS, ['mine', 'Mine']]) {
+    const b = mk('button', null, String(text));
     b.type = 'button';
+    b.dataset.v = String(v);
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', String(v === nearest));
-    b.tabIndex = v === nearest ? 0 : -1;
     b.addEventListener('click', () => {
-      for (const x of row.children as HTMLCollectionOf<HTMLElement>) {
-        x.setAttribute('aria-checked', String(x === b));
-        x.tabIndex = x === b ? 0 : -1;
-      }
       ctxStorage?.set('kmh', String(v));
+      syncSpeed();
       plan(false);
     });
     row.append(b);
+    if (v === 'mine') mineBtn = b;
   }
   radioKeys(row, (i) => { const b = row.children[i] as HTMLElement; b.click(); b.focus(); });
   return row;
 }
+
+/** The speed row as saved: "Mine" in it only while there is a measured speed (out of the row, not hidden, so the
+ *  arrow keys skip it), and the one picked. */
+function syncSpeed() {
+  const row = mineBtn?.parentElement || panel?.querySelector('.ski-speed');
+  if (!row || !mineBtn) return;
+  const mine = measuredKmh(history);
+  if (!mine) mineBtn.remove();
+  else {
+    mineBtn.textContent = `Mine · ${mine}`;
+    mineBtn.setAttribute('aria-label', `Mine, ${mine} km/h measured`);
+    if (mineBtn.parentElement !== row) row.append(mineBtn); // (moving it again would take its focus)
+  }
+  const now = kmh();
+  const picked = ctxStorage?.get('kmh') === 'mine' && mine ? 'mine'
+    : String(SPEEDS.reduce((a, b) => (Math.abs(b[0] - now) < Math.abs(a[0] - now) ? b : a))[0]);
+  for (const x of row.children as HTMLCollectionOf<HTMLElement>) {
+    x.setAttribute('aria-checked', String(x.dataset.v === picked));
+    x.tabIndex = x.dataset.v === picked ? 0 : -1;
+  }
+}
+
+// ---- measuring the skier's speed (track.ts): only while switched on, kept on the device ----
+
+const tracking = () => ctxStorage?.get('track') === '1';
+
+function readHistory(): History {
+  try { return sanitize(JSON.parse(ctxStorage?.get('history') || '{}')); } catch { return {}; }
+}
+
+function record(fix: Fix) {
+  if (!tracking()) return;
+  // (an area's box is its lines' extent: a skier at the edge of a run is up to SNAP_M outside it)
+  const a = areaAt(fix.ll, SNAP_M / 111_195), area = a && loaded.get(a.id);
+  if (!area) {
+    tracker.last = null;
+    if (a && !askedAreas.has(a.id)) { askedAreas.add(a.id); loadArea(a.id); }
+    return;
+  }
+  const x = trackFix(tracker, area, fix);
+  if (!x) return;
+  // read again first: history deleted in another tab is not written back from this one's copy
+  history = readHistory();
+  addStretch(history, swissDate(fix.t), x);
+  ctxStorage?.set('history', JSON.stringify(history));
+  if (deletedNote) deletedNote.hidden = true;
+  if (panel?.classList.contains('open')) syncSpeed(); // ("Mine" comes once there is enough)
+}
+
+/** The tallies by the colour shown (expert runs are black too), easiest first. */
+function byColour(t: Partial<Record<Difficulty, Tally>>): Map<string, Tally & { d: Difficulty }> {
+  const out = new Map<string, Tally & { d: Difficulty }>();
+  for (const d of DIFFICULTIES) {
+    const x = t[d], o = x && out.get(RUN_NAMES[d]);
+    if (!x) continue;
+    if (o) { o.s += x.s; o.m += x.m; o.top = Math.max(o.top, x.top); } else out.set(RUN_NAMES[d], { ...x, d });
+  }
+  return out;
+}
+
+/** What was measured: average and top speed by kind of run, on the last day skied and on all. */
+function statsTable(): HTMLElement | null {
+  const days = Object.keys(history).sort();
+  if (!days.length) return null;
+  const last = days[days.length - 1];
+  const all = byColour(tally(history)), day = byColour(tally(history, [last]));
+  const table = mk('table', 'ski-stats');
+  table.append(mk('caption', null, 'Average and top speed'));
+  const head = mk('tr');
+  head.append(mk('td'), mk('th', null, swissDayLabel(fromSwiss(last, '12:00'), Date.now())), mk('th', null, 'All days'));
+  for (const th of head.querySelectorAll('th')) th.scope = 'col';
+  table.append(head);
+  const cell = (t?: Tally) => {
+    const td = mk('td', null, t ? `${Math.round(t.m / t.s * 3.6)} km/h` : '–');
+    if (t) td.append(mk('small', null, `top ${Math.round(t.top)}`));
+    return td;
+  };
+  for (const [name, t] of all) {
+    const tr = mk('tr');
+    const th = mk('th');
+    th.scope = 'row';
+    th.append(mk('span', `ski-dot ${t.d}`), name);
+    tr.append(th, cell(day.get(name)), cell(t));
+    table.append(tr);
+  }
+  return table;
+}
+
 
 function hidePanel() {
   panel?.classList.remove('open');
@@ -515,6 +611,7 @@ function welcome(ll: LL) {
 
 export async function activate(ctx: ExtensionContext): Promise<void> {
   ctxStorage = ctx.storage;
+  history = readHistory();
   layer = ctx.layer('ski', { close: hidePanel });
   const onStyle = () => ensure();
   const onMove = () => { showAreasInView(); };
@@ -530,7 +627,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     removeTap();
     closeCard();
     panel?.remove();
-    panel = panelBody = null;
+    panel = panelBody = mineBtn = null;
+    tracker.last = null;
     layer = null;
     dest = start = from = null;
     options = [];
@@ -558,7 +656,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return b;
   });
-  ctx.contribute('position', (fix) => welcome(fix.ll)); // (called at once with the last fix)
+  ctx.contribute('position', (fix) => { welcome(fix.ll); record(fix); }); // (called at once with the last fix)
 
   // Add-ons › Ski areas: the Lift busyness switch
   busyOn = ctx.storage.get('busy') === '1';
@@ -576,4 +674,50 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     if (dest) plan(false);
   });
   ctx.contribute('settings.parts', { where: 'ski', element: busyRow, render: () => { busyInput.checked = busyOn; } });
+
+  // Settings › Add-ons › Ski areas: measuring your speed (off until switched on), what it measured, deleting it
+  const trackRow = switchRow({ id: 'skiTrack', title: 'Track my skiing speed',
+    note: 'In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device.' });
+  const trackInput = trackRow.querySelector('input')!;
+  const status = (deletedNote = mk('p', 'set-foot'));
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+  trackInput.addEventListener('change', () => {
+    tracker.last = null;
+    if (!trackInput.checked) { ctx.storage.remove('track'); return; }
+    const saved = ctx.storage.set('track', '1');
+    trackInput.checked = saved;
+    status.hidden = saved;
+    if (!saved) status.textContent = 'Could not save the setting: this browser keeps nothing for the page.';
+  });
+  const del = mk('button', 'set-reset set-line', 'Delete my ski history');
+  del.type = 'button';
+  const stats = mk('div');
+  del.addEventListener('click', () => {
+    if (!window.confirm('Delete the skiing speeds measured on this device?')) return;
+    history = {};
+    tracker.last = null;
+    ctx.storage.remove('history');
+    if (ctx.storage.get('kmh') === 'mine') ctx.storage.remove('kmh');
+    if (document.activeElement === del) trackInput.focus(); // (the button goes)
+    status.hidden = false;
+    status.textContent = 'Ski history deleted.';
+    renderStats();
+    if (panel?.classList.contains('open')) plan(false); // not at the speed deleted
+  });
+  const part = section({ title: 'Your skiing', rows: [trackRow, del], notes: [
+    'Turning it off keeps what was measured. Removing the add-on keeps it too, and tracking resumes if you add it back: turn it off and delete the history here first.',
+  ] });
+  part.append(stats, status);
+  ctx.onDispose(() => { deletedNote = null; });
+  function renderStats() {
+    history = readHistory(); // (changed in another tab)
+    if (Object.keys(history).length && status.textContent === 'Ski history deleted.') status.hidden = true; // kept again since
+    trackInput.checked = tracking();
+    del.hidden = !Object.keys(history).length;
+    const table = statsTable(), mine = measuredKmh(history);
+    stats.replaceChildren(...(table ? [table] : []),
+      ...(mine ? [mk('p', 'set-foot', `That is ${mine} km/h on a blue run: pick “Mine” under a ski route to go by it.`)] : []));
+  }
+  ctx.contribute('settings.parts', { where: 'ski-track', element: part, render: renderStats });
 }

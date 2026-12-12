@@ -44,13 +44,13 @@ export interface Route {
 export const DIFFICULTIES: Difficulty[] = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'];
 export const DEFAULT_PREFS: Prefs = { kmh: 25, max: 'advanced' };
 // slower on harder runs: shorter turns, more stops
-const PACE: Record<Difficulty, number> = { novice: 1, easy: 1, intermediate: .9, advanced: .75, expert: .65, freeride: .6 };
+export const PACE: Record<Difficulty, number> = { novice: 1, easy: 1, intermediate: .9, advanced: .75, expert: .65, freeride: .6 };
 /** Line speeds, m/s, where the data has no ride time (aerialway:duration). */
 const LIFT_MS: Record<string, number> = {
   chair_lift: 4, gondola: 5.5, cable_car: 8, mixed_lift: 5, funicular: 6,
   drag_lift: 2.8, 't-bar': 2.8, 'j-bar': 2.8, platter: 2.8, rope_tow: 2, magic_carpet: .6,
 };
-const RIDE_DOWN = new Set(['gondola', 'cable_car', 'mixed_lift', 'funicular']);
+export const RIDE_DOWN = new Set(['gondola', 'cable_car', 'mixed_lift', 'funicular']);
 const LIFT_WAIT_S = 120;
 const WALK_MS = 1;
 export const JOIN_M = 40;
