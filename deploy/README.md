@@ -39,6 +39,9 @@ services. `kante-data` names swisstopo's terrain model the first night and build
 tiles the walks need, in ranges, and keeps their heights: some 400 MB); until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
 `{"siri-et": "…"}` (mode 600) before running it, or add it later and restart `kante-engine`.
 
+The engine has no public address until a tunnel is set up ("The public address" below). Until then `kante-tunnel`
+fails, and `status.sh`, which `install.sh` ends with, says so.
+
 ## What a deploy does
 
 `deploy.sh` fetches `main`. If neither `kante/engine` nor the API schema (`kante/proto/kante`) differs from the running
@@ -92,13 +95,21 @@ their size) while no engine runs from it, and unpacked when a deploy goes back t
 
 ## The public address
 
-`tunnel.sh` picks one of three ways:
+`tunnel.sh` picks one of three ways, the first that is set up:
 
 | If this exists | Tunnel | Address |
 |---|---|---|
 | `~/kante-host/cloudflared.yml` | named tunnel, set up with `cloudflared tunnel login` | fixed, on your own domain |
 | `~/kante-host/secrets/tunnel-token` | tunnel made in the Cloudflare dashboard or with its API | fixed, on your own domain |
-| neither | quick tunnel, no Cloudflare account | `https://….trycloudflare.com`, new at every start |
+| `KANTE_QUICK_TUNNEL=1` in `~/kante-host/config.env` | quick tunnel, no Cloudflare account | `https://….trycloudflare.com`, new at every start |
+
+With none of them there is no public address: `tunnel.sh` says what is missing and exits with status 78, and
+`kante-tunnel` stays failed (systemd does not start it again after that status; `status.sh` says so too). So a token
+that is lost or emptied stops the tunnel; it does not move the engine to an address nobody chose. Set one of the
+three up, then `systemctl --user restart kante-tunnel`. The quick tunnel is for trying things out: anyone who has the address
+reaches the engine. Take the setting out again once the host has a fixed address, or a lost token would fall back to it.
+Only `config.env` turns it on; the same variable in the environment does not. (A token that is there but wrong is
+not caught by `tunnel.sh`: `cloudflared` fails and is started again every 5 s, which the journal shows.)
 
 A fixed address needs a domain on a Cloudflare account. For the token way, make a tunnel under Zero Trust ›
 Networks › Tunnels, add a public hostname that points to `http://127.0.0.1:8080`, and save the token it
