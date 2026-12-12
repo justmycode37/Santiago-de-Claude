@@ -65,7 +65,9 @@ function categoriesForYou(): SearchCategory[] {
     : h >= 15 && h < 21 ? ['restaurants', 'supermarkets', 'bars', 'cafes', 'hotels', 'pharmacies', 'gyms', 'museums']
     : ['bars', 'restaurants', 'hotels', 'atms', 'pharmacies', 'supermarkets', 'cafes', 'parks'];
   const newcomer = SETTINGS.prefs().newcomer ? allCategories().filter((c) => c.newcomer) : [];
-  return [...newcomer, ...order.map(categoryByKey)];
+  // an add-on's own category for everyone (Hikes) comes first of the rest: nothing else shows it
+  const addons = SLOTS.list('search.categories').filter((c) => !c.newcomer);
+  return [...newcomer, ...addons, ...order.map(categoryByKey)];
 }
 // What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist")
 export function categoryForText(text: string): SearchCategory | null {

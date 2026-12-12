@@ -1,0 +1,545 @@
+// ---- The hiking add-on: Switzerland's signed hiking routes (SchweizMobil's "Wanderland", through swisstopo's
+//      geo.admin.ch API) and hikes imported from GPX files, on a sheet over the map. A hike's card shows its trail on
+//      the map with its start and end, its length, climb and walking time and its height profile, and plans the
+//      journey to its start. The trail stays on the map through that journey, to walk once you are there.
+//      docs/hiking.md ----
+import * as maplibregl from 'maplibre-gl';
+import { mk } from '../../dom.ts';
+import { map } from '../../app/map.ts';
+import { showDestinationJourney } from '../../app/trip-ends.ts';
+import { endJourney } from '../../app/routing.ts';
+import { journey } from '../../app/state.ts';
+import { exitCategory, type SearchCategory } from '../../app/categories.ts';
+import { showToast } from '../../toast.ts';
+import { cumKm, type LngLat } from '../../geo.ts';
+import type { ExtensionContext } from '../api.ts';
+import type { Layer } from '../../layers.ts';
+import { climb, formatDuration, hikeKm, hikeMinutes, joinParts, parseGpx, splitTitle, thin, toLv95, type HikePoint } from './hikes.ts';
+
+const API = 'https://api3.geo.admin.ch/rest/services';
+const ROUTES = 'ch.astra.wanderland';
+const ATTRIBUTION = 'Routes © SchweizMobil, heights © swisstopo';
+const GLYPH = 'M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5';
+/** Imported hikes are kept on the device with at most this many points (a long GPX track has tens of thousands). */
+const KEEP_POINTS = 1500;
+
+interface Hike {
+  /** 's:<featureId>' (a route of swisstopo's layer) or 'g:<random>' (a GPX file). */
+  id: string;
+  name: string;
+  /** "From – To" when the name says so. */
+  stretch: string;
+  points: HikePoint[];
+}
+interface RouteRow { id: string; name: string; stretch: string }
+
+// ---------------------------------------------------------------- the routes (geo.admin.ch, CORS *)
+async function getJson<T>(url: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, { ...init, signal });
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return r.json() as Promise<T>;
+}
+const rowOf = (id: string, label: string): RouteRow => ({ id: 's:' + id, ...splitTitle(label.replace(/<[^>]*>/g, '')) });
+
+/** The routes crossing the map's view, by name (a route of several stages is one row a stage). */
+async function routesInView(signal: AbortSignal): Promise<RouteRow[]> {
+  const b = map.getBounds(), c = map.getCanvas();
+  const box = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(5)).join(',');
+  const q = new URLSearchParams({
+    geometry: box, geometryType: 'esriGeometryEnvelope', layers: 'all:' + ROUTES, mapExtent: box,
+    imageDisplay: `${c.clientWidth},${c.clientHeight},96`, tolerance: '0', sr: '4326', returnGeometry: 'false', limit: '50', lang: 'en',
+  });
+  const j = await getJson<{ results: { featureId: string; attributes: { label: string } }[] }>(`${API}/api/MapServer/identify?${q}`, signal);
+  return j.results.map((r) => rowOf(String(r.featureId), r.attributes.label));
+}
+async function searchRoutes(text: string, signal: AbortSignal): Promise<RouteRow[]> {
+  const q = new URLSearchParams({ type: 'featuresearch', features: ROUTES, searchText: text, sr: '4326', limit: '30' });
+  const j = await getJson<{ results: { attrs: { featureId: string; label: string } }[] }>(`${API}/api/SearchServer?${q}`, signal);
+  return j.results.map((r) => rowOf(r.attrs.featureId, r.attrs.label));
+}
+async function routeHike(featureId: string, signal: AbortSignal): Promise<Hike> {
+  const j = await getJson<{ feature: { geometry: GeoJSON.LineString | GeoJSON.MultiLineString; properties: { label: string } } }>(
+    `${API}/api/MapServer/${ROUTES}/${encodeURIComponent(featureId)}?geometryFormat=geojson&sr=4326&lang=en`, signal);
+  const g = j.feature.geometry;
+  const parts = (g.type === 'LineString' ? [g.coordinates] : g.coordinates) as LngLat[][];
+  const points = joinParts(parts);
+  if (points.length < 2) throw new Error('A route without a line: ' + featureId);
+  return { ...rowOf(featureId, j.feature.properties.label), points };
+}
+/** Heights along the hike from swisstopo's terrain model (its profile takes LV95 only, and ~300 points is plenty). */
+async function profileHeights(points: readonly HikePoint[], signal: AbortSignal): Promise<number[]> {
+  const line = thin(points, 300).map(([lng, lat]) => toLv95(lng, lat));
+  const body = new URLSearchParams({ geom: JSON.stringify({ type: 'LineString', coordinates: line }), sr: '2056', nb_points: '300' }).toString();
+  // (a string with its type named: the browser's own type for URLSearchParams adds ";charset=UTF-8", which it refuses)
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  const j = await getJson<{ alts: { COMB?: number; DTM2?: number; DTM25?: number } }[]>(`${API}/profile.json`, signal, { method: 'POST', body, headers });
+  return j.map((p) => p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25 ?? NaN);
+}
+
+// ---------------------------------------------------------------- imported hikes (this add-on's storage)
+type Storage = ExtensionContext['storage'];
+const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+function readMine(storage: Storage): Hike[] {
+  try {
+    const list = JSON.parse(storage.get('hikes') || '[]');
+    return Array.isArray(list) ? list.filter((h): h is Hike => h && typeof h.id === 'string' && Array.isArray(h.points) && h.points.length > 1) : [];
+  } catch { return []; }
+}
+const writeMine = (storage: Storage, list: Hike[]) => storage.set('hikes', JSON.stringify(list));
+
+// ---------------------------------------------------------------- the trail on the map
+const SRC = 'hike', NET = 'hike-net';
+const LAYERS = ['hike-net', 'hike-casing', 'hike-line', 'hike-ends', 'hike-label'];
+const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let trail: GeoJSON.FeatureCollection = EMPTY;
+let netShown = false;
+
+function trailData(h: Hike | null): GeoJSON.FeatureCollection {
+  if (!h) return EMPTY;
+  const pts = h.points.map((p) => [p[0], p[1]]);
+  const end = (at: number[], kind: string, label: string): GeoJSON.Feature => ({ type: 'Feature', properties: { kind, label }, geometry: { type: 'Point', coordinates: at } });
+  return {
+    type: 'FeatureCollection', features: [
+      { type: 'Feature', properties: { kind: 'line' }, geometry: { type: 'LineString', coordinates: pts } },
+      end(pts[pts.length - 1], 'end', 'End'),
+      end(pts[0], 'start', 'Start'),
+    ],
+  };
+}
+/** The trail's source and layers, on every style the map gets (a theme or the satellite view comes without them);
+ *  under the journey's route, so the walk to the start is drawn over the trail. */
+function ensureLayers() {
+  try {
+    if (!map.getSource('route')) return; // the app's style is not there yet
+    if (!map.getSource(NET)) {
+      map.addSource(NET, {
+        type: 'raster', tileSize: 256, maxzoom: 16, attribution: '© swisstopo, SchweizMobil',
+        tiles: [`https://wmts.geo.admin.ch/1.0.0/${ROUTES}/default/current/3857/{z}/{x}/{y}.png`],
+      });
+    }
+    if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: trail });
+    const before = map.getLayersOrder().find((id) => id.startsWith('route-'));
+    const isEnd = ['==', ['get', 'kind'], 'end'] as maplibregl.ExpressionSpecification;
+    const specs: maplibregl.LayerSpecification[] = [
+      { id: 'hike-net', type: 'raster', source: NET, layout: { visibility: netShown ? 'visible' : 'none' }, paint: { 'raster-opacity': .85 } },
+      { id: 'hike-casing', type: 'line', source: SRC, filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 5, 16, 10] } },
+      { id: 'hike-line', type: 'line', source: SRC, filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#C55A82', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 16, 6] } },
+      { id: 'hike-ends', type: 'circle', source: SRC, filter: ['!=', ['get', 'kind'], 'line'],
+        paint: { 'circle-radius': 7, 'circle-color': ['case', isEnd, '#C55A82', '#ffffff'], 'circle-stroke-color': ['case', isEnd, '#ffffff', '#C55A82'], 'circle-stroke-width': 3 } },
+      { id: 'hike-label', type: 'symbol', source: SRC, filter: ['!=', ['get', 'kind'], 'line'], minzoom: 11,
+        layout: { 'text-field': ['get', 'label'], 'text-font': ['Frutiger Neue Regular'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 1], 'text-optional': true },
+        paint: { 'text-color': '#C55A82', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } },
+    ];
+    for (const s of specs) if (!map.getLayer(s.id)) map.addLayer(s, before);
+  } catch { /* the style is still on its way: its 'styledata' comes */ }
+}
+function drawTrail(h: Hike | null) {
+  trail = trailData(h);
+  (map.getSource(SRC) as maplibregl.GeoJSONSource | undefined)?.setData(trail);
+}
+function showNetwork(on: boolean) {
+  netShown = on;
+  if (map.getLayer(NET)) map.setLayoutProperty(NET, 'visibility', on ? 'visible' : 'none');
+}
+function removeLayers() {
+  for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SRC, NET]) if (map.getSource(id)) map.removeSource(id);
+}
+/** Room the sheet takes: the bottom of a phone's screen, the left of a wide one. */
+function fitHike(h: Hike) {
+  const b = h.points.reduce((bb, p) => bb.extend([p[0], p[1]]), new maplibregl.LngLatBounds([h.points[0][0], h.points[0][1]], [h.points[0][0], h.points[0][1]]));
+  const wide = window.innerWidth >= 700;
+  const padding = wide ? { top: 90, bottom: 40, left: 460, right: 40 } : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 24, left: 36, right: 36 };
+  map.fitBounds(b, { padding, maxZoom: 15, bearing: 0, pitch: 0, duration: 700 });
+}
+
+// ---------------------------------------------------------------- the sheet
+const svg = (inner: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const ICON = {
+  back: svg('<path d="M15 5l-7 7 7 7"/>'),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  go: svg('<path d="M12 3l8 8-8 8M20 11H4"/>'),
+  file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 18v-6M9 15l3 3 3-3"/>'),
+  swap: svg('<path d="M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3"/>'),
+  trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
+  hike: svg(`<path d="${GLYPH}"/>`),
+};
+function button(cls: string, label: string, icon: string, text?: string): HTMLButtonElement {
+  const b = mk('button', cls) as HTMLButtonElement;
+  b.type = 'button';
+  b.innerHTML = icon;
+  // (a button with text is named by it, so voice control finds it by what it shows)
+  if (text) b.append(mk('span', null, text));
+  else b.setAttribute('aria-label', label);
+  return b;
+}
+
+export function activate(ctx: ExtensionContext): void {
+  const { signal, storage } = ctx;
+  let mine = readMine(storage);
+  /** The hike whose card is open, or whose trail is kept on the map (a journey to its start). */
+  let shown: Hike | null = null;
+  // Questions to the API, two at a time at most: the list's (routes in view, by name) and the hike's (its line, its
+  // heights). A newer one of the same kind replaces the one before; one kind never cancels the other.
+  const channel = () => {
+    let n = 0, ac: AbortController | null = null;
+    return {
+      fresh() { ac?.abort(); ac = new AbortController(); if (signal.aborted) ac.abort(); return { id: ++n, signal: ac.signal }; },
+      current: (id: number) => id === n && !signal.aborted,
+      drop() { n++; ac?.abort(); },
+    };
+  };
+  const listAsk = channel(), hikeAsk = channel();
+  /** A route's line is on its way (the list stays as it is meanwhile). */
+  let loading = false;
+
+  // --- the elements
+  const sheet = mk('section', 'kj psheet hk-sheet');
+  sheet.id = 'hikeSheet';
+  sheet.setAttribute('aria-label', 'Hikes');
+  const head = mk('div', 'ps-head hk-head');
+  const backBtn = button('ps-btn', 'All hikes', ICON.back);
+  const titleBox = mk('div', 'ps-title');
+  const title = mk('b', null, 'Hikes'), sub = mk('small');
+  titleBox.append(title, sub);
+  const closeBtn = button('ps-btn', 'Close', ICON.close);
+  head.append(backBtn, titleBox, closeBtn);
+  const top = mk('div', 'ps-top');
+  top.append(head);
+  const body = mk('div', 'ps-body');
+  sheet.append(top, body);
+  const file = mk('input') as HTMLInputElement;
+  file.type = 'file';
+  file.accept = '.gpx,application/gpx+xml';
+  file.hidden = true;
+  sheet.append(file);
+  document.getElementById('searchWrap')!.before(sheet);
+  ctx.onDispose(() => { sheet.remove(); listAsk.drop(); hikeAsk.drop(); });
+
+  let typing = 0;
+  // --- the list: search, import, your hikes, the routes in view
+  const listView = mk('div', 'hk-list');
+  const search = mk('input', 'hk-search') as HTMLInputElement;
+  search.type = 'search';
+  search.placeholder = 'Search hiking routes';
+  search.setAttribute('aria-label', 'Search hiking routes');
+  search.enterKeyHint = 'search';
+  const importRow = mk('div', 'ps-actions');
+  const importBtn = button('ps-action', 'Import a GPX file', ICON.file, 'Import GPX');
+  importRow.append(importBtn);
+  const mineBox = mk('div'), foundBox = mk('div');
+  foundBox.setAttribute('aria-live', 'polite');
+  listView.append(search, importRow, mineBox, foundBox, mk('p', 'ps-attr', ATTRIBUTION));
+
+  const rowButton = (name: string, line: string, onClick: () => void) => {
+    const li = mk('li', 'ps-row');
+    const b = mk('button', 'ps-row-btn') as HTMLButtonElement;
+    b.type = 'button';
+    const icon = mk('span', 'hk-row-icon');
+    icon.innerHTML = ICON.hike;
+    const text = mk('span', 'ps-row-text');
+    text.append(mk('span', 'ps-name', name));
+    if (line) text.append(mk('span', 'ps-line', line));
+    b.append(icon, text);
+    b.addEventListener('click', onClick);
+    li.append(b);
+    return li;
+  };
+  const section = (heading: string, rows: HTMLElement[], empty?: string) => {
+    const box = mk('div', 'hk-section');
+    box.append(mk('h2', 'hk-h', heading));
+    if (rows.length) { const ul = mk('ul'); ul.setAttribute('role', 'list'); ul.append(...rows); box.append(ul); }
+    else if (empty) box.append(mk('p', 'ps-empty', empty));
+    return box;
+  };
+  const kmLine = (h: Hike) => [h.stretch, `${hikeKm(h.points).toFixed(1)} km`].filter(Boolean).join(' · ');
+  function drawMine() {
+    mineBox.replaceChildren(...(mine.length ? [section('Your hikes', mine.map((h) => rowButton(h.name, kmLine(h), () => openHike(h.id))))] : []));
+  }
+  function drawFound(heading: string, rows: RouteRow[] | null, empty: string) {
+    foundBox.replaceChildren(rows ? section(heading, rows.map((r) => rowButton(r.name, r.stretch, () => openHike(r.id))), empty)
+      : section(heading, [], 'Loading…'));
+  }
+  async function loadRoutes() {
+    clearTimeout(typing);
+    if (!isOpen() || shownCard) return;
+    const text = search.value.trim();
+    if (!text && map.getZoom() < 9) { listAsk.drop(); drawFound('On the map', [], 'Zoom in to see the hiking routes here, or search for one.'); return; }
+    const q = listAsk.fresh();
+    drawFound(text ? 'Routes' : 'On the map', null, '');
+    try {
+      const rows = text ? await searchRoutes(text, q.signal) : await routesInView(q.signal);
+      if (!listAsk.current(q.id)) return;
+      // (a route of several stages answers once a stage; the same id twice never)
+      const seen = new Set<string>();
+      drawFound(text ? 'Routes' : 'On the map', rows.filter((r) => !seen.has(r.id) && seen.add(r.id)),
+        text ? 'No hiking route by that name.' : 'No signed hiking route here. Move the map, or search for one.');
+    } catch (e) {
+      if (!listAsk.current(q.id) || (e as Error).name === 'AbortError') return;
+      drawFound('On the map', [], 'Could not reach swisstopo. Check the connection and try again.');
+    }
+  }
+  ctx.listen(search, 'input', () => { clearTimeout(typing); typing = window.setTimeout(loadRoutes, 300); });
+  ctx.onDispose(() => clearTimeout(typing));
+  ctx.listen(search, 'keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') { clearTimeout(typing); loadRoutes(); search.blur(); } });
+  // (not while a route loads, nor under a list of places opened over the sheet)
+  const onMove = () => { if (!loading && !search.value.trim() && !document.body.classList.contains('places-open')) loadRoutes(); };
+  map.on('moveend', onMove);
+  ctx.onDispose(() => map.off('moveend', onMove));
+
+  // --- import
+  ctx.listen(importBtn, 'click', () => file.click());
+  ctx.listen(file, 'change', async () => {
+    const f = file.files?.[0];
+    file.value = '';
+    if (!f) return;
+    if (f.size > 25e6) { showToast('That file is too big for a hike.'); return; }
+    let gpx: ReturnType<typeof parseGpx> = null;
+    try { gpx = parseGpx(await f.text()); } catch { /* unreadable: as no track */ }
+    if (!gpx) { showToast('No track found in that file.'); return; }
+    const { name, stretch } = splitTitle(gpx.name || f.name.replace(/\.gpx$/i, ''));
+    const kept = thin(gpx.points, KEEP_POINTS).map(([lng, lat, ele]): HikePoint => ele == null ? [round(lng, 6), round(lat, 6)] : [round(lng, 6), round(lat, 6), round(ele, 1)]);
+    const h: Hike = { id: 'g:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'Hike', stretch, points: kept };
+    mine = [h, ...mine];
+    if (!writeMine(storage, mine)) showToast('Not enough room on this device to keep it: it is here until you close the app.');
+    drawMine();
+    openHike(h.id);
+  });
+
+  // --- a hike's card
+  const cardView = mk('div', 'hk-card');
+  const stats = mk('div', 'hk-stats');
+  const profile = mk('div', 'hk-profile');
+  const actions = mk('div', 'ps-actions');
+  const goBtn = button('ps-action primary', 'Directions to the start', ICON.go, 'Directions');
+  const swapBtn = button('ps-action', 'Walk it the other way', ICON.swap, 'Reverse');
+  const deleteBtn = button('ps-action', 'Delete this hike', ICON.trash, 'Delete');
+  actions.append(goBtn, swapBtn, deleteBtn);
+  const cardNote = mk('p', 'ps-attr');
+  cardView.append(stats, profile, actions, cardNote);
+  /** The card on screen (null: the list is). */
+  let shownCard: Hike | null = null;
+  let heights: number[] = [];
+  /** Heights: on their way, there, or not to be had (outside Switzerland, no connection). */
+  let heightsAre: 'loading' | 'ok' | 'none' = 'loading';
+
+  function stat(value: string, label: string) {
+    const s = mk('div', 'hk-stat');
+    s.append(mk('b', null, value), mk('small', null, label));
+    return s;
+  }
+  function drawStats(h: Hike) {
+    const km = hikeKm(h.points);
+    const c = heightsAre === 'ok' ? climb(heights) : null;
+    const none = heightsAre === 'loading' ? '…' : '–';
+    stats.replaceChildren(
+      stat(`${km.toFixed(1)} km`, 'Distance'),
+      stat(c ? `${c.up} m` : none, 'Up'),
+      stat(c ? `${c.down} m` : none, 'Down'),
+      // (without heights, the time on the flat)
+      stat(heightsAre === 'loading' ? '…' : formatDuration(hikeMinutes(km, c?.up ?? 0, c?.down ?? 0)), 'Walking time'),
+    );
+    profile.replaceChildren();
+    const hs = heights.filter(Number.isFinite);
+    if (hs.length < 2) return;
+    // the height profile: an area under the line, the lowest and highest point written beside it
+    const lo = Math.min(...hs), hi = Math.max(...hs), span = Math.max(hi - lo, 50), W = 300, H = 64;
+    const xy = heights.map((v, i) => Number.isFinite(v) ? `${(i / (heights.length - 1) * W).toFixed(1)},${(H - (v - lo) / span * (H - 6) - 3).toFixed(1)}` : '').filter(Boolean);
+    profile.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Height profile from ${Math.round(lo)} m to ${Math.round(hi)} m">`
+      + `<path class="hk-area" d="M0,${H} L${xy.join(' L')} L${W},${H} Z"/><path class="hk-curve" d="M${xy.join(' L')}"/></svg>`;
+    profile.append(mk('small', 'hk-hi', `${Math.round(hi)} m`), mk('small', 'hk-lo', `${Math.round(lo)} m`));
+  }
+  const setHeights = (h: Hike, hs: number[]) => {
+    heights = hs;
+    heightsAre = hs.filter(Number.isFinite).length > 1 ? 'ok' : 'none';
+    drawStats(h);
+  };
+  async function loadHeights(h: Hike) {
+    heightsAre = 'loading';
+    const own = h.points.map((p) => p[2] ?? NaN);
+    // the file's own heights, evened out to ~300 like the profile's
+    if (own.filter(Number.isFinite).length > own.length * .8) return setHeights(h, thin(own, 300));
+    drawStats(h);
+    const q = hikeAsk.fresh();
+    try {
+      const hs = await profileHeights(h.points, q.signal);
+      if (hikeAsk.current(q.id) && shownCard === h) setHeights(h, hs);
+    } catch (e) {
+      if (hikeAsk.current(q.id) && shownCard === h && (e as Error).name !== 'AbortError') setHeights(h, []);
+    }
+  }
+  function showCard(h: Hike) {
+    shownCard = shown = h;
+    heights = [];
+    title.textContent = h.name;
+    sub.textContent = h.stretch;
+    backBtn.hidden = false;
+    deleteBtn.hidden = !h.id.startsWith('g:');
+    cardNote.textContent = h.id.startsWith('s:') ? ATTRIBUTION : 'From your GPX file. Heights © swisstopo where the file has none.';
+    body.replaceChildren(cardView);
+    body.scrollTop = 0;
+    clearTimeout(typing);
+    listAsk.drop();
+    loadHeights(h);
+    showNetwork(false);
+    drawTrail(h);
+    fitHike(h);
+  }
+  ctx.listen(swapBtn, 'click', () => {
+    const h = shownCard;
+    if (!h) return;
+    const flipped: Hike = { ...h, points: [...h.points].reverse(), stretch: h.stretch.split(' – ').reverse().join(' – ') };
+    if (h.id.startsWith('g:')) { mine = mine.map((m) => (m.id === h.id ? flipped : m)); writeMine(storage, mine); drawMine(); }
+    shownCard = shown = flipped;
+    sub.textContent = flipped.stretch;
+    // heights still on their way are asked again for this way round (the answer for the other is dropped)
+    if (heightsAre === 'loading') loadHeights(flipped);
+    else setHeights(flipped, heights.slice().reverse());
+    drawTrail(flipped);
+  });
+  ctx.listen(deleteBtn, 'click', () => {
+    const h = shownCard;
+    if (!h || !confirm(`Delete “${h.name}” from this device?`)) return;
+    mine = mine.filter((m) => m.id !== h.id);
+    writeMine(storage, mine);
+    drawMine();
+    cardLayer.close();
+  });
+  ctx.listen(goBtn, 'click', () => {
+    const h = shownCard;
+    if (!h) return;
+    const [lng, lat] = h.points[0];
+    // the journey takes the sheet's place; the trail stays on the map to walk once you are there
+    hideSheet(true);
+    cardLayer.closed();
+    listLayer.closed();
+    showDestinationJourney({ title: `Start of ${h.name}`, lngLat: [lng, lat] });
+  });
+
+  // --- opening and closing: the list and the card are layers of the page's Back stack ('#hikes', '#hike/<id>')
+  const isOpen = () => sheet.classList.contains('open');
+  function listHeader() {
+    title.textContent = 'Hikes';
+    sub.textContent = 'Signed routes in Switzerland and your own';
+  }
+  function showList() {
+    shownCard = null;
+    hikeAsk.drop();
+    loading = false;
+    listHeader();
+    backBtn.hidden = true;
+    body.replaceChildren(listView);
+    drawMine();
+    showNetwork(true);
+    drawTrail(null);
+    shown = null;
+    loadRoutes();
+  }
+  function openSheet() {
+    sheet.classList.add('open');
+  }
+  /** keepTrail: a journey to the hike's start takes over, and its trail stays on the map. */
+  function hideSheet(keepTrail = false) {
+    clearTimeout(typing);
+    listAsk.drop();
+    hikeAsk.drop();
+    loading = false;
+    sheet.classList.remove('open');
+    showNetwork(false);
+    if (!keepTrail) { shown = null; drawTrail(null); }
+    shownCard = null;
+  }
+  async function findHike(id: string): Promise<Hike | null> {
+    const own = mine.find((h) => h.id === id);
+    if (own) return own;
+    if (!id.startsWith('s:')) return null;
+    const q = hikeAsk.fresh();
+    loading = true;
+    sub.textContent = 'Loading the route…';
+    try {
+      const h = await routeHike(id.slice(2), q.signal);
+      return hikeAsk.current(q.id) ? h : null;
+    } catch (e) {
+      if (hikeAsk.current(q.id) && (e as Error).name !== 'AbortError') showToast('Could not load that route from swisstopo.');
+      return null;
+    } finally {
+      if (hikeAsk.current(q.id)) { loading = false; if (!shownCard && isOpen()) listHeader(); }
+    }
+  }
+  const cardPart = (id: string) => ({ d: id, h: 'hike/' + encodeURIComponent(id) });
+  async function openHike(id: string) {
+    const h = await findHike(id);
+    if (!h || !listLayer.isOpen()) return;
+    showCard(h);
+    cardLayer.open(cardPart(id));
+  }
+  const listLayer: Layer = ctx.layer('hikes', {
+    close: () => hideSheet(),
+    reopen: () => { openSheet(); showList(); return true; },
+  });
+  const cardLayer: Layer = ctx.layer('hike', {
+    within: ['hikes'], // (closing with the list: the list's close is enough)
+    close: () => { if (listLayer.isOpen()) showList(); },
+    reopen: (p) => {
+      if (typeof p.d !== 'string') return false;
+      const id = p.d;
+      openSheet();
+      const known = mine.find((h) => h.id === id) || (shown?.id === id ? shown : null);
+      if (known) { showCard(known); return true; }
+      findHike(id).then((h) => {
+        if (h && cardLayer.isOpen()) showCard(h);
+        else if (!h && cardLayer.isOpen()) { cardLayer.closed(); showList(); }
+      });
+      return true;
+    },
+  });
+  ctx.readAddress(30, (url) => {
+    if (url.hash === '#hikes') return [{ k: 'hikes', part: { h: 'hikes' } }];
+    const m = url.hash.match(/^#hike\/(.+)$/);
+    let id = '';
+    try { id = m ? decodeURIComponent(m[1]) : ''; } catch { /* a link cut short */ }
+    return id ? [{ k: 'hikes', part: { h: 'hikes' } }, { k: 'hike', part: cardPart(id) }] : [];
+  });
+  ctx.listen(backBtn, 'click', () => cardLayer.close());
+  ctx.listen(closeBtn, 'click', () => listLayer.close());
+
+  /** The "Hikes" chip of the empty search: the sheet, on the hike whose trail is still on the map if there is one. */
+  function openHikes() {
+    const kept = shown;
+    openSheet();
+    listLayer.open({ h: 'hikes' });
+    if (kept) { showCard(kept); cardLayer.open(cardPart(kept.id)); }
+    else showList();
+  }
+  const category: SearchCategory = {
+    key: 'hikes', label: 'Hikes', subtitle: 'Hiking routes and your GPX tracks',
+    icon: { color: 'var(--sun)', fg: '#344D77', svg: `<path d="${GLYPH}"/>` },
+    words: ['hike', 'hikes', 'hiking', 'wandern', 'wanderung', 'wanderweg', 'randonnée', 'escursione', 'trail', 'gpx'],
+    enter: () => {
+      // the sheet is the category: the search's own trace of it goes (one Back closes the sheet)
+      exitCategory();
+      // a journey on screen ends, as for any category (its sheet and this one are never shown together)
+      if (journey.dest) endJourney(true);
+      openHikes();
+    },
+  };
+  ctx.contribute('search.categories', category);
+  // a journey planned somewhere other than the kept hike's start: its trail has had its day
+  ctx.contribute('journey.planned', () => {
+    const d = journey.dest, h = shown;
+    if (!h || isOpen() || !d) return;
+    if (Math.abs(d.lngLat[0] - h.points[0][0]) > 1e-6 || Math.abs(d.lngLat[1] - h.points[0][1]) > 1e-6) { shown = null; drawTrail(null); }
+  });
+
+  // --- the map's part
+  ensureLayers();
+  map.on('styledata', ensureLayers);
+  ctx.onDispose(() => {
+    map.off('styledata', ensureLayers);
+    trail = EMPTY;
+    netShown = false;
+    try { removeLayers(); } catch { /* the map is being torn down */ }
+  });
+}

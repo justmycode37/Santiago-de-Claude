@@ -11,6 +11,7 @@ off there without a reload, and removed again. Each is a module of its own under
 | Community events | `events/` | event cards on the map, the event page (`#event/…`), "Language courses" in the search, Settings › Events for you; its data (`bern-events.js` & co., ~600 kB) | — |
 | Places on the map | `places/` | toilets, water, help… as map icons ([places-data.md](places-data.md#on-the-map)) | — |
 | Fare optimizer | `fares/` | Trip history, the fare form in a journey, the fare suggestions | — |
+| Hiking | `hiking/` | "Hikes" in the search: Swiss hiking routes and GPX hikes, a hike's trail, figures and journey to its start ([hiking.md](hiking.md)) | — |
 
 ## How it works
 
