@@ -1,0 +1,45 @@
+/* The hiking add-on's sheet (src/extensions/hiking/): the place sheet's look (.kj .psheet, .ps-* in index.html),
+   with what a hike adds: the search, its figures and its height profile. Linked only while the add-on is on. */
+/* as tall as what it shows (a card is short), up to 60 % of a phone's screen */
+.kj.hk-sheet { padding-top: 12px; height: auto; max-height: 60vh; }
+.kj.hk-sheet .hk-head { padding-left: 10px; }
+.kj.hk-sheet .ps-title { padding-left: 4px; }
+.kj .hk-search {
+  display: block; width: calc(100% - 32px); height: 44px; margin: 2px 16px 0; padding: 0 14px;
+  border: 0; border-radius: 12px; background: var(--tonal); color: var(--ink); font: inherit; font-size: 16px;
+}
+.kj .hk-search::placeholder { color: var(--ink-3); }
+.kj .hk-h { margin: 10px 16px 2px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.kj .hk-section ul { margin: 0; padding: 0; list-style: none; }
+.kj .hk-row-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--sun); color: #344D77; }
+.kj .hk-row-icon svg, .kj .hk-stat svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kj .hk-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 8px; padding: 6px 16px 4px; }
+.kj .hk-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kj .hk-stat b { font-size: 17px; line-height: 22px; white-space: nowrap; }
+.kj .hk-stat small { color: var(--ink-3); }
+.kj .hk-profile { position: relative; height: 64px; margin: 10px 16px 2px 58px; }
+.kj .hk-profile:empty { display: none; }
+.kj .hk-profile svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.kj .hk-area { fill: color-mix(in srgb, #C55A82 16%, transparent); }
+.kj .hk-curve { fill: none; stroke: #C55A82; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.kj .hk-hi, .kj .hk-lo { position: absolute; right: calc(100% + 8px); white-space: nowrap; color: var(--ink-3); font-size: 11px; line-height: 14px; pointer-events: none; }
+.kj .hk-hi { top: -2px; }
+.kj .hk-lo { bottom: 0; }
+.kj .ps-action[hidden], .kj .ps-btn[hidden] { display: none; }
+/* a route's sign, as on the signposts (Swiss hiking signage handbook, Tab. 4): white number, black-weight italic,
+   on the hiking green (Pantone 368 C), square-cornered */
+.kj .hk-sign {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px;
+  background: #4AAC24; color: #fff; font: italic 900 20px/1 system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -.02em;
+}
+.kj .hk-sign.d3 { font-size: 15px; }
+.kj .hk-sign.big { width: 40px; height: 40px; font-size: 23px; }
+.kj .hk-sign.big.d3 { font-size: 17px; }
+.kj .hk-head > span:empty { display: none; }
+/* a list of places opened over the hikes (a category picked meanwhile) covers them; Back shows them again */
+body.places-open .kj.hk-sheet { display: none; }
+/* on wide screens the panel on the left also hugs what it shows, rather than reaching the bottom */
+@media (min-width: 700px) {
+  .kj.hk-sheet { bottom: auto; max-height: calc(100dvh - var(--top-ui, 70px) - 22px); }
+}
