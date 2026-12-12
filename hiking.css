@@ -1,7 +1,8 @@
 /* The hiking add-on's sheet (src/extensions/hiking/): the place sheet's look (.kj .psheet, .ps-* in index.html),
    with what a hike adds: the search, its figures and its height profile. Linked only while the add-on is on. */
-/* as tall as what it shows (a card is short), up to 60 % of a phone's screen */
-.kj.hk-sheet { padding-top: 12px; height: auto; max-height: 60vh; }
+/* as tall as what it shows (a card is short), up to 60 % of a phone's screen; dragged by its handle to a peek or
+   up to the search card (index.ts sets those heights) */
+.kj.hk-sheet { height: auto; max-height: 60vh; }
 .kj.hk-sheet .hk-head { padding-left: 10px; }
 .kj.hk-sheet .ps-title { padding-left: 4px; }
 .kj .hk-search {
@@ -9,7 +10,8 @@
   border: 0; border-radius: 12px; background: var(--tonal); color: var(--ink); font: inherit; font-size: 16px;
 }
 .kj .hk-search::placeholder { color: var(--ink-3); }
-.kj .hk-h { margin: 10px 16px 2px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+/* (as the search's own "Nearby") */
+.kj .hk-h { margin: 14px 16px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .02em; }
 .kj .hk-section ul { margin: 0; padding: 0; list-style: none; }
 .kj .hk-row-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--sun); color: #344D77; }
 .kj .hk-row-icon svg, .kj .hk-stat svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -36,10 +38,16 @@
 .kj .hk-sign.d3 { font-size: 15px; }
 .kj .hk-sign.big { width: 40px; height: 40px; font-size: 23px; }
 .kj .hk-sign.big.d3 { font-size: 17px; }
-.kj .hk-head > span:empty { display: none; }
+/* a card's head: the route's sign, then its whole name (wrapped, not cut) */
+.kj .hk-name-row { display: flex; align-items: center; gap: 12px; }
+.kj .hk-name-row > span:empty { display: none; }
 /* a list of places opened over the hikes (a category picked meanwhile) covers them; Back shows them again */
 body.places-open .kj.hk-sheet { display: none; }
+/* the map's attribution rides on the sheet (its copy in it); pulled up to the search card, the map's buttons give way */
+body.hikes-open:not(.places-open) > .map-foot { display: none; }
+body.hikes-full .locate-btn, body.hikes-full .north-btn { opacity: 0; pointer-events: none; }
 /* on wide screens the panel on the left also hugs what it shows, rather than reaching the bottom */
 @media (min-width: 700px) {
   .kj.hk-sheet { bottom: auto; max-height: calc(100dvh - var(--top-ui, 70px) - 22px); }
+  body.hikes-open:not(.places-open) > .map-foot { display: flex; left: 444px; }
 }

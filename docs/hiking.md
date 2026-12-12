@@ -9,6 +9,9 @@ Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the
 - **Hikes** is a chip of the empty search (also found by typing "hike", "wandern", "gpx"…). It opens the sheet:
   a search for routes by name, **Import GPX**, your imported hikes, and the routes crossing the map's view (the
   list follows the map). While the list is open, the map shows every signed route (SchweizMobil's tiles).
+- The sheet is the place sheet's: on phones it hugs what it shows (up to 60 % of the screen) and is dragged by its
+  handle down to a peek or up to the search card; on wide screens it is a panel on the left. The search field reads
+  "Hikes" meanwhile, and its ✕ closes the sheet, as it does a category of places. A search also filters your hikes.
 - A signed route wears its number on a green field, as on the trail signs (the signage handbook's route field,
   #4AAC24): one digit a national route, two regional, three local. It is drawn here from the number in the
   route's id (`routeSign`), not SchweizMobil's own route artwork, which is theirs. An imported hike has the hike glyph.

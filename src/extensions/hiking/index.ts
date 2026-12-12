@@ -6,7 +6,8 @@
 import * as maplibregl from 'maplibre-gl';
 import { mk } from '../../dom.ts';
 import { map } from '../../app/map.ts';
-import { showDestinationJourney } from '../../app/trip-ends.ts';
+import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
+import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
 import { journey } from '../../app/state.ts';
 import { exitCategory, type SearchCategory } from '../../app/categories.ts';
@@ -121,15 +122,16 @@ function ensureLayers() {
     const before = map.getLayersOrder().find((id) => id.startsWith('route-'));
     const isEnd = ['==', ['get', 'kind'], 'end'] as maplibregl.ExpressionSpecification;
     const specs: maplibregl.LayerSpecification[] = [
-      { id: 'hike-net', type: 'raster', source: NET, layout: { visibility: netShown ? 'visible' : 'none' }, paint: { 'raster-opacity': .85 } },
+      { id: 'hike-net', type: 'raster', source: NET, layout: { visibility: netShown ? 'visible' : 'none' }, paint: { 'raster-opacity': .6 } }, // (a hint of where the routes are, under the map's names)
       { id: 'hike-casing', type: 'line', source: SRC, filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 5, 16, 10] } },
       { id: 'hike-line', type: 'line', source: SRC, filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#C55A82', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 16, 6] } },
       { id: 'hike-ends', type: 'circle', source: SRC, filter: ['!=', ['get', 'kind'], 'line'],
         paint: { 'circle-radius': 7, 'circle-color': ['case', isEnd, '#C55A82', '#ffffff'], 'circle-stroke-color': ['case', isEnd, '#ffffff', '#C55A82'], 'circle-stroke-width': 3 } },
-      { id: 'hike-label', type: 'symbol', source: SRC, filter: ['!=', ['get', 'kind'], 'line'], minzoom: 11,
-        layout: { 'text-field': ['get', 'label'], 'text-font': ['Frutiger Neue Regular'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 1], 'text-optional': true },
+      { id: 'hike-label', type: 'symbol', source: SRC, filter: ['!=', ['get', 'kind'], 'line'],
+        // (at every zoom and over the map's own names: a whole hike in view is far out, and where it starts is the point)
+        layout: { 'text-field': ['get', 'label'], 'text-font': ['Frutiger Neue Regular'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 1], 'text-allow-overlap': true },
         paint: { 'text-color': '#C55A82', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } },
     ];
     for (const s of specs) if (!map.getLayer(s.id)) map.addLayer(s, before);
@@ -151,7 +153,9 @@ function removeLayers() {
 function fitHike(h: Hike) {
   const b = h.points.reduce((bb, p) => bb.extend([p[0], p[1]]), new maplibregl.LngLatBounds([h.points[0][0], h.points[0][1]], [h.points[0][0], h.points[0][1]]));
   const wide = window.innerWidth >= 700;
-  const padding = wide ? { top: 90, bottom: 40, left: 460, right: 40 } : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 24, left: 36, right: 36 };
+  const padding = wide ? { top: 90, bottom: 40, left: 460, right: 40 } : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 48, left: 36, right: 36 };
+  // (a padding another camera move left on the map, a place's card's, would add to this one and leave no room)
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   map.fitBounds(b, { padding, maxZoom: 15, bearing: 0, pitch: 0, duration: 700 });
 }
 
@@ -215,12 +219,17 @@ export function activate(ctx: ExtensionContext): void {
   const title = mk('b', null, 'Hikes'), sub = mk('small');
   titleBox.append(title, sub);
   const closeBtn = button('ps-btn', 'Close', ICON.close);
-  const headSign = mk('span'); // the route's sign before its name on a card
-  head.append(backBtn, headSign, titleBox, closeBtn);
+  head.append(backBtn, titleBox, closeBtn);
   const top = mk('div', 'ps-top');
-  top.append(head);
+  const handle = mk('button', 'sheet-handle') as HTMLButtonElement;
+  handle.type = 'button';
+  handle.append(mk('span'));
+  top.append(handle, head);
   const body = mk('div', 'ps-body');
   sheet.append(top, body);
+  // the map's attribution, on the map just above the sheet (as over the place sheet)
+  const mapFoot = document.querySelector('body > .map-foot');
+  if (mapFoot) sheet.prepend(mapFoot.cloneNode(true));
   const file = mk('input') as HTMLInputElement;
   file.type = 'file';
   file.accept = '.gpx,application/gpx+xml';
@@ -228,6 +237,53 @@ export function activate(ctx: ExtensionContext): void {
   sheet.append(file);
   document.getElementById('searchWrap')!.before(sheet);
   ctx.onDispose(() => { sheet.remove(); listAsk.drop(); hikeAsk.drop(); });
+
+  // --- the sheet's height on phones, as the place sheet's: dragged by its top between a peek, what it shows (up to
+  // 60 % of the screen) and up to the search card; a tap on the handle goes between the last two
+  type Detent = 'peek' | 'mid' | 'full';
+  let detent: Detent = 'mid';
+  const wide = () => window.innerWidth >= 700;
+  const fullPx = () => Math.max(260, window.innerHeight - topUiBottom() - 10);
+  const heightOf = (d: Detent) => d === 'peek' ? Math.min(fullPx(), 168)
+    : d === 'full' ? fullPx() : Math.min(window.innerHeight * .6, top.offsetHeight + body.scrollHeight + 12);
+  function setDetent(d: Detent) {
+    detent = d;
+    sheet.dataset.detent = d;
+    const fixed = !wide() && d !== 'mid'; // (mid: as tall as what it shows, by the style sheet)
+    sheet.style.height = fixed ? `${heightOf(d)}px` : '';
+    sheet.style.maxHeight = fixed ? 'none' : '';
+    // pulled up to the search card, its top is where the map's buttons are: they give way
+    document.body.classList.toggle('hikes-full', sheet.classList.contains('open') && d === 'full' && !wide());
+    handle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the list');
+  }
+  ctx.listen(handle, 'click', () => setDetent(detent === 'full' ? 'mid' : 'full'));
+  ctx.listen(window, 'resize', () => { if (isOpen()) setDetent(detent); });
+  let startY = 0, startH = 0, dragging = false;
+  ctx.listen(top, 'touchstart', (e) => {
+    const t = (e as TouchEvent).touches;
+    if (wide() || t.length !== 1) return;
+    startY = t[0].clientY;
+    startH = sheet.getBoundingClientRect().height;
+    dragging = false;
+  }, { passive: true });
+  ctx.listen(top, 'touchmove', (e) => {
+    const t = (e as TouchEvent).touches;
+    if (wide() || t.length !== 1) return;
+    const dy = t[0].clientY - startY;
+    if (!dragging && Math.abs(dy) < 6) return;
+    dragging = true;
+    if (e.cancelable) e.preventDefault();
+    sheet.style.transition = 'none';
+    sheet.style.maxHeight = 'none';
+    sheet.style.height = `${Math.max(heightOf('peek') - 40, Math.min(fullPx(), startH - dy))}px`;
+  }, { passive: false });
+  ctx.listen(top, 'touchend', () => {
+    if (!dragging) return;
+    dragging = false;
+    sheet.style.transition = '';
+    const h = sheet.getBoundingClientRect().height;
+    setDetent((['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(heightOf(b) - h) < Math.abs(heightOf(a) - h) ? b : a)));
+  });
 
   let typing = 0;
   // --- the list: search, import, your hikes, the routes in view
@@ -251,7 +307,7 @@ export function activate(ctx: ExtensionContext): void {
     let icon = signFor(id);
     if (!icon) { icon = mk('span', 'hk-row-icon'); icon.innerHTML = ICON.hike; }
     const text = mk('span', 'ps-row-text');
-    text.append(mk('span', 'ps-name', name));
+    text.append(mk('b', 'ps-name', name));
     if (line) text.append(mk('span', 'ps-line', line));
     b.append(icon, text);
     b.addEventListener('click', onClick);
@@ -267,7 +323,10 @@ export function activate(ctx: ExtensionContext): void {
   };
   const kmLine = (h: Hike) => [h.stretch, `${hikeKm(h.points).toFixed(1)} km`].filter(Boolean).join(' · ');
   function drawMine() {
-    mineBox.replaceChildren(...(mine.length ? [section('Your hikes', mine.map((h) => rowButton(h.id, h.name, kmLine(h), () => openHike(h.id))))] : []));
+    // (a search shows those of yours it names too)
+    const text = search.value.trim().toLowerCase();
+    const yours = text ? mine.filter((h) => `${h.name} ${h.stretch}`.toLowerCase().includes(text)) : mine;
+    mineBox.replaceChildren(...(yours.length ? [section('Your hikes', yours.map((h) => rowButton(h.id, h.name, kmLine(h), () => openHike(h.id))))] : []));
   }
   function drawFound(heading: string, rows: RouteRow[] | null, empty: string) {
     foundBox.replaceChildren(rows ? section(heading, rows.map((r) => rowButton(r.id, r.name, r.stretch, () => openHike(r.id))), empty)
@@ -277,6 +336,7 @@ export function activate(ctx: ExtensionContext): void {
     clearTimeout(typing);
     if (!isOpen() || shownCard) return;
     const text = search.value.trim();
+    drawMine();
     if (!text && map.getZoom() < 9) { listAsk.drop(); drawFound('On the map', [], 'Zoom in to see the hiking routes here, or search for one.'); return; }
     const q = listAsk.fresh();
     drawFound(text ? 'Routes' : 'On the map', null, '');
@@ -329,7 +389,14 @@ export function activate(ctx: ExtensionContext): void {
   const deleteBtn = button('ps-action', 'Delete this hike', ICON.trash, 'Delete');
   actions.append(goBtn, swapBtn, deleteBtn);
   const cardNote = mk('p', 'ps-attr');
-  cardView.append(stats, profile, actions, cardNote);
+  const cardHead = mk('div', 'ps-card-head');
+  const nameRow = mk('div', 'hk-name-row');
+  const cardSign = mk('span');
+  const cardName = mk('h2', 'ps-card-title');
+  const cardStretch = mk('p', 'ps-summary');
+  nameRow.append(cardSign, cardName);
+  cardHead.append(nameRow, cardStretch);
+  cardView.append(cardHead, stats, profile, actions, cardNote);
   /** The card on screen (null: the list is). */
   let shownCard: Hike | null = null;
   let heights: number[] = [];
@@ -384,10 +451,13 @@ export function activate(ctx: ExtensionContext): void {
   function showCard(h: Hike) {
     shownCard = shown = h;
     heights = [];
-    title.textContent = h.name;
-    sub.textContent = h.stretch;
+    title.textContent = 'Hikes';
+    sub.textContent = '';
     backBtn.hidden = false;
-    headSign.replaceChildren(...[signFor(h.id, 'hk-sign big')].filter((e): e is HTMLElement => !!e));
+    cardSign.replaceChildren(...[signFor(h.id, 'hk-sign big')].filter((e): e is HTMLElement => !!e));
+    cardName.textContent = h.name;
+    cardStretch.textContent = h.stretch;
+    if (detent === 'peek') setDetent('mid');
     deleteBtn.hidden = !h.id.startsWith('g:');
     cardNote.textContent = h.id.startsWith('s:') ? ATTRIBUTION : 'From your GPX file. Heights © swisstopo where the file has none.';
     body.replaceChildren(cardView);
@@ -405,7 +475,7 @@ export function activate(ctx: ExtensionContext): void {
     const flipped: Hike = { ...h, points: [...h.points].reverse(), stretch: h.stretch.split(' – ').reverse().join(' – ') };
     if (h.id.startsWith('g:')) { mine = mine.map((m) => (m.id === h.id ? flipped : m)); writeMine(storage, mine); drawMine(); }
     shownCard = shown = flipped;
-    sub.textContent = flipped.stretch;
+    cardStretch.textContent = flipped.stretch;
     // heights still on their way are asked again for this way round (the answer for the other is dropped)
     if (heightsAre === 'loading') loadHeights(flipped);
     else setHeights(flipped, heights.slice().reverse());
@@ -442,7 +512,6 @@ export function activate(ctx: ExtensionContext): void {
     loading = false;
     listHeader();
     backBtn.hidden = true;
-    headSign.replaceChildren();
     body.replaceChildren(listView);
     drawMine();
     showNetwork(true);
@@ -451,7 +520,11 @@ export function activate(ctx: ExtensionContext): void {
     loadRoutes();
   }
   function openSheet() {
+    if (!isOpen()) setDetent('mid');
     sheet.classList.add('open');
+    document.body.classList.add('hikes-open');
+    // the search field names what is on show, as for a category of places; its ✕ closes the sheet
+    if (!journey.dest) setField('to', 'Hikes');
   }
   /** keepTrail: a journey to the hike's start takes over, and its trail stays on the map. */
   function hideSheet(keepTrail = false) {
@@ -460,6 +533,8 @@ export function activate(ctx: ExtensionContext): void {
     hikeAsk.drop();
     loading = false;
     sheet.classList.remove('open');
+    document.body.classList.remove('hikes-open', 'hikes-full');
+    if (!journey.dest && inputs.to.value === 'Hikes') setField('to', '');
     showNetwork(false);
     if (!keepTrail) { shown = null; drawTrail(null); }
     shownCard = null;
@@ -517,6 +592,9 @@ export function activate(ctx: ExtensionContext): void {
   });
   ctx.listen(backBtn, 'click', () => cardLayer.close());
   ctx.listen(closeBtn, 'click', () => listLayer.close());
+  // the search field's ✕ (core's own click has cleared it and opened the search): the sheet goes, as the places' does
+  ctx.listen(clears.to, 'click', () => { if (isOpen()) { hideSheet(); cardLayer.closed(); listLayer.closed(); } });
+
 
   /** The "Hikes" chip of the empty search: the sheet, on the hike whose trail is still on the map if there is one. */
   function openHikes() {
