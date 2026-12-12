@@ -94,26 +94,34 @@ const statusOf = new Map<string, { at: number; p: Promise<Status | null> }>();
 const known = new Map<string, Status>();
 
 function getJSON(url: string) {
+  if (!busyOn) return Promise.reject(new Error('Lift busyness is off')); // (switched off between two reads: no more)
   if (!url.startsWith(RADAR)) return Promise.reject(new Error(`not LiftRadar: ${url}`)); // (paths come from its answers)
   return fetch(url, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`))));
 }
 
-/** The area's lifts' status, read again after an hour; null when LiftRadar has none of its resorts or cannot be read. */
+/** The area's lifts' status, read again after an hour; null when LiftRadar has none of its resorts or cannot be read
+ *  (a read that fails is tried again at the next ask, not an hour later). */
 function liftStatus(id: string, a: SkiArea): Promise<Status | null> {
   const have = statusOf.get(id);
   if (have && Date.now() - have.at < RADAR_TTL) return have.p;
-  radarIndex ||= getJSON(RADAR + 'json/index.json').then((j) => j.resorts, (e) => { radarIndex = null; throw e; });
+  radarIndex ||= getJSON(RADAR + 'json/index.json').then((j) => {
+    if (!Array.isArray(j?.resorts)) throw new Error('LiftRadar: no resorts');
+    return j.resorts.filter((r: RadarResort) => r?.location && typeof r.id === 'string' && typeof r.country === 'string');
+  }).catch((e) => { radarIndex = null; throw e; });
   const p = radarIndex.then(async (resorts): Promise<Status | null> => {
-    const details: { updated_at: string; lifts: RadarLift[] }[] = (await Promise.all(resortsFor(id, a.b, resorts).map((r) =>
-      getJSON(`${RADAR}json/${r.country}/${r.id}.json`).then((j) => getJSON(new URL(j.details, RADAR).href)).catch(() => null))))
-      .filter((d) => d && Array.isArray(d.lifts));
+    const details: { updated_at?: string; lifts: RadarLift[] }[] = (await Promise.all(resortsFor(id, a.b, resorts).map((r) =>
+      getJSON(`${RADAR}json/${encodeURIComponent(r.country)}/${encodeURIComponent(r.id)}.json`)
+        .then((j) => (typeof j?.details === 'string' ? getJSON(new URL(j.details, RADAR).href) : null)))))
+      .filter((d) => Array.isArray(d?.lifts));
     if (!details.length) return null;
-    const theirs = details.flatMap((d) => d.lifts);
-    const s = { open: matchLifts(a.lifts, theirs).map((k) => (k < 0 ? null : theirs[k].status === 'open')), updated: details.map((d) => d.updated_at).sort()[0] };
+    const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string'));
+    // 'unknown', 'preparation'…: not known to be either
+    const open = matchLifts(a.lifts, theirs).map((k) => (k < 0 ? null : theirs[k].status === 'open' ? true : theirs[k].status === 'closed' ? false : null));
+    const s = { open, updated: details.map((d) => d.updated_at).filter((u) => typeof u === 'string').sort()[0] || '' };
     known.set(id, s);
     if (busyOn && shownIds.split(',').includes(id)) { shownIds = ''; showAreasInView(); } // closed lifts fade
     return s;
-  }).catch(() => { statusOf.delete(id); return null; });
+  }).catch(() => { statusOf.delete(id); known.delete(id); return null; });
   statusOf.set(id, { at: Date.now(), p });
   return p;
 }
@@ -122,9 +130,10 @@ function liftStatus(id: string, a: SkiArea): Promise<Status | null> {
 const waits = (a: SkiArea, s: Status | null, now = new Date()) =>
   a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : estimateWait(l.k, now) * 60));
 
-/** "13:40", or "11 Dec, 13:40" when not today, Swiss time. */
+/** "13:40", or "11 Dec, 13:40" when not today, Swiss time ('' for no time). */
 function asOf(iso: string) {
   const d = new Date(iso), tz = 'Europe/Zurich';
+  if (isNaN(d.getTime())) return '';
   const day = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: tz });
   return d.toLocaleString(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit', ...(day(d) === day(new Date()) ? {} : { day: 'numeric', month: 'short' }) });
 }
@@ -132,10 +141,14 @@ function asOf(iso: string) {
 /** A lift card's line: open or closed, the wait, and where that comes from. */
 function busyLine(id: string, a: SkiArea, i: number) {
   const line = mk('p', 'ski-busy', 'Checking whether it is open…');
+  line.setAttribute('aria-live', 'polite');
   liftStatus(id, a).then((s) => {
     const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date());
-    line.textContent = open === false ? 'Closed' : !wait ? 'Outside the usual opening hours' : `${open ? 'Open · ' : ''}about ${wait} min wait (estimate)`;
-    if (s && open !== null) line.append(mk('small', null, `Open or closed: infosnow via LiftRadar, as of ${asOf(s.updated)}`));
+    const text = open === false ? 'Closed'
+      : [open ? 'Open' : '', wait ? `about ${wait} min wait (estimate)` : 'outside the usual opening hours'].filter(Boolean).join(' · ');
+    line.textContent = text[0].toUpperCase() + text.slice(1);
+    const t = s && asOf(s.updated);
+    if (s && open !== null) line.append(' ', mk('small', null, `Open or closed: infosnow via LiftRadar${t ? `, as of ${t}` : ''}`));
   });
   return line;
 }
@@ -339,7 +352,7 @@ async function plan(fit: boolean) {
   if (req !== planReq || !dest || !layer) return; // closed, switched off or asked again meanwhile
   if (!area) return fail('The ski area could not be loaded. Check your connection.');
   // (a slow LiftRadar does not hold the route up long: without its answer, only the waits are estimated)
-  const status = busyOn ? known.get(info.id) ?? await Promise.race([liftStatus(info.id, area), new Promise<null>((r) => setTimeout(r, 3000, null))]) : null;
+  const status = busyOn ? await Promise.race([liftStatus(info.id, area), new Promise<null>((r) => setTimeout(r, 3000, null))]) : null;
   if (req !== planReq || !dest || !layer) return;
   const you = userLngLat && inBox(userLngLat, info.b, MARGIN) ? userLngLat : null;
   from = start && inBox(start.ll, info.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
@@ -511,6 +524,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.onDispose(() => {
     viewReq++;
     planReq++;
+    busyOn = false;
     map.off('styledata', onStyle);
     map.off('moveend', onMove);
     removeTap();
