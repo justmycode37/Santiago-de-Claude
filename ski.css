@@ -75,7 +75,7 @@
 .ski-steps summary::-webkit-details-marker { display: none; }
 .ski-steps summary::after { content: "›"; margin-left: 6px; transition: transform .2s ease; }
 .ski-steps[open] summary::after { transform: rotate(90deg); }
-.ski-steps ol { margin: 0 0 4px; padding: 0; list-style: none; }
+.ski-steps ol { max-height: min(196px, 24vh); margin: 0 0 4px; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; } /* (scrolls: the panel stays small) */
 .ski-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
 .ski-step { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ski-steps li small { color: var(--bar-secondary); font-size: 13px; white-space: nowrap; }

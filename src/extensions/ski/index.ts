@@ -9,7 +9,7 @@ import { userLngLat } from '../../app/location.ts';
 import { overDraped } from '../../app/terrain.ts';
 import { currentTheme } from '../../theme.ts';
 import { mk } from '../../dom.ts';
-import { showToast } from '../../toast.ts';
+import { hideToast, showToast } from '../../toast.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import { DEFAULT_PREFS, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
@@ -54,6 +54,7 @@ let dest: End | null = null, start: End | null = null;
 let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
 let ctxStorage: ExtensionContext['storage'] | null = null;
 const welcomed = new Set<string>();
+let startToast = 0; // "Now tap where to go": gone once the route is there
 
 const inBox = (ll: LL, b: AreaInfo['b'], m = 0) => ll[0] >= b[0] - m && ll[0] <= b[2] + m && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
 /** The ski area a point is in (the smallest box, where boxes overlap). */
@@ -242,7 +243,7 @@ function startAt(end: End) {
   if (!layer) return; // switched off: a card's button left behind
   start = end;
   if (dest) plan(true);
-  else showToast(`Start: ${end.title}. Now tap where to go.`);
+  else startToast = showToast(`Start: ${end.title}. Now tap where to go.`, 8000);
 }
 
 function routeTo(end: End) {
@@ -379,6 +380,7 @@ function render(areaName: string, located: boolean) {
     body.append(steps);
   }
   panel.classList.add('open');
+  hideToast(startToast);
   layer?.open();
 }
 
