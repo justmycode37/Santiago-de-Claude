@@ -1349,7 +1349,7 @@
 "Walking map credits": "Crédits de la carte piétonne",
 "Walking routes follow paths from ©": "Les itinéraires piétons suivent les chemins de ©",
 "contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).": "contributeurs (ODbL); entrées de bâtiments aussi de swisstopo (Amtliches Gebäudeadressverzeichnis).",
-"Pace stays on this device and is deleted when switched off.": "L’allure reste sur cet appareil et est supprimée à la désactivation.",
+"The measurements stay on this device and are deleted when switched off. The walking speed they set is sent with journey requests.": "Les mesures restent sur cet appareil et sont supprimées à la désactivation. La vitesse de marche qui en résulte est envoyée avec les demandes d’itinéraire.",
 "Transport types": "Types de transport",
 "Cable car and funicular": "Téléphérique et funiculaire",
 "Map and display": "Carte et affichage",

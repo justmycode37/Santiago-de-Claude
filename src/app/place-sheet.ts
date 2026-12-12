@@ -12,7 +12,8 @@
 // on wide screens; never at the same time as the journey sheet (Directions closes it, opening it ends the trip on
 // show). What the rest of the page needs to know of it is in state.ts (placeView), so nothing imports this file but
 // through load().
-import { mk } from '../dom.ts';
+import { mk, nameEl } from '../dom.ts';
+import { named } from '../names.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
@@ -280,14 +281,15 @@ function renderList(restore: boolean) {
     btn.type = 'button';
     const open = openOf(r);
     const text = mk('span', 'ps-row-text');
-    text.append(mk('b', 'ps-name', r.title));
+    text.append(nameEl('b', 'ps-name', r.title));
     const l2 = mk('span', 'ps-line');
     const kind = r.category || r.subtitle.split(' · ')[0];
-    if (kind) l2.append(kind);
+    if (kind) l2.append(r.category ? kind : nameEl('span', null, kind)); // (no kind known: the line's first part may be an address)
     const l3 = mk('span', 'ps-line');
     if (open) l3.append(openLine(open));
-    const rest = [r.distance != null ? fmtDist(r.distance) : '', r.address || ''].filter(Boolean).join(' · ');
-    if (rest) l3.append(`${open ? ' · ' : ''}${rest}`);
+    const dist = r.distance != null ? fmtDist(r.distance) : '';
+    if (dist) l3.append(`${open ? ' · ' : ''}${dist}`);
+    if (r.address) l3.append(open || dist ? ' · ' : '', nameEl('span', null, r.address));
     text.append(l2);
     if (l3.childNodes.length) text.append(l3);
     btn.append(text);
@@ -327,14 +329,14 @@ function mapCard(r: SearchResult) {
   const inner = mk('div', 'ev-inner');
   const b = mk('button', 'ev-body') as HTMLButtonElement;
   b.type = 'button';
-  b.setAttribute('aria-label', `${r.title}: show its card`);
+  b.setAttribute('aria-label', `${named(r.title)}: show its card`);
   const src = r.photo || '';
   const photo = document.createElement('img');
   photo.alt = '';
   photo.referrerPolicy = 'no-referrer';
   photo.addEventListener('error', () => b.classList.add('no-photo'));
   const caption = mk('span', 'ev-caption');
-  caption.append(mk('strong', null, r.title));
+  caption.append(nameEl('strong', null, r.title));
   if (r.category) caption.append(mk('small', null, r.category));
   if (open) caption.append(mk('small', null, open.text.split(' · ')[0]));
   b.append(photo, iconEl(r, 'pc-icon'), caption);
@@ -369,7 +371,7 @@ export async function showPlace(r: SearchResult, fromList = false) {
   setSelected(r);
   reveal(r.lngLat);
   if (!wide() && detent === 'peek') setDetent('mid');
-  body.replaceChildren(mk('p', 'ps-loading', `Loading ${r.title}…`));
+  body.replaceChildren(mk('p', 'ps-loading', `Loading ${named(r.title)}…`));
   body.scrollTop = 0;
   const d = await PlaceSearch.details(refOf(r)).catch(() => null);
   if (id !== req) return;
@@ -389,7 +391,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
 
   // name, kind, open state
   const head = mk('div', 'ps-card-head');
-  head.append(mk('h2', 'ps-card-title', (d && d.title) || r.title));
+  head.append(nameEl('h2', 'ps-card-title', (d && d.title) || r.title));
   const what = [d && d.category || r.category || '', r.distance != null ? fmtDist(r.distance) : ''].filter(Boolean);
   if (what.length) head.append(mk('div', 'ps-line', what.join(' · ')));
   const open = d ? d.open : openOf(r);
@@ -422,7 +424,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   const rows = mk('ul', 'ps-info');
   const row = (icon: string, content: Node | string) => { const li = mk('li'); li.innerHTML = icon; const s = mk('div'); s.append(content); li.append(s); rows.append(li); return s; };
   const address = (d && d.address) || r.address;
-  if (address) row(ICON.pin, address);
+  if (address) row(ICON.pin, nameEl('span', null, address));
   if (d && d.weekHours.length) {
     const det = mk('details', 'ps-hours') as HTMLDetailsElement;
     const sum = mk('summary');
@@ -435,7 +437,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   } else if (d && d.hoursText) row(ICON.clock, d.hoursText);
   if (d && d.phone) { const a = mk('a', null, d.phone) as HTMLAnchorElement; a.href = 'tel:' + d.phone.replace(/[^\d+]/g, ''); row(ICON.phone, a); }
   if (d && d.website) {
-    const a = mk('a', null, hostOf(d.website)) as HTMLAnchorElement;
+    const a = nameEl('a', null, hostOf(d.website));
     a.href = d.website; a.target = '_blank'; a.rel = 'noopener noreferrer';
     row(ICON.web, a);
   }

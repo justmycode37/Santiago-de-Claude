@@ -166,7 +166,7 @@ async function fix(e: number, n: number, when: number, accuracy = 10) {
   const t = S.tracking.track!, line = LL.liveParts(Date.now());
   const done = JS.stepFeatures(S.journey.steps).filter((f) => f.properties.kind === 'walk' && f.properties.step === 0 && f.properties.done)
     .reduce((m, f) => m + G.lengthKm(f.geometry.coordinates) * 1000, 0);
-  return { i: t.i, off: t.off, live: line ? line.parts.join('') : '', done: Math.round(done) };
+  return { i: t.i, off: t.off, live: line ? line.parts.join('').replace(/[\u2068\u2069]/g, '') : '', done: Math.round(done) };
 }
 type Shown = Awaited<ReturnType<typeof fix>>;
 /** Along the walk's street to e = 60 (fixes every 5 s), then north up the cross street at 1.3 m/s, a fix a second,

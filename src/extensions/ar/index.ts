@@ -22,6 +22,7 @@ import { bearingDeg } from '../../geo.ts';
 import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
 import { pictureTime } from '../../pictime.ts';
 import { developerMode } from '../../dom.ts';
+import { named, namedIn } from '../../names.ts';
 import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../app/tracking.ts';
 import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
 import type { OcrRuntime } from '../../ppocr.ts';
@@ -202,7 +203,7 @@ type ArPhase =
 function boardPhase(r: JourneyRideStep | null | undefined): ArPhase | null {
   if (!r || !r.depLL) return null;
   const q = quayOf(r, 'dep');
-  const label = q.label ? `${q.word} ${q.label}` : (stopName(r.s.from) || 'the stop');
+  const label = q.label ? `${q.word} ${q.label}` : stopName(r.s.from) ? named(stopName(r.s.from)) : 'the stop';
   return { kind: 'board', key: `board|${rideId(r)}|${r.s.from.quay?.id || ''}|${label}`, ride: r, ll: r.depLL,
     label, line: lineLabel(r.s.line), to: r.s.headsign || '' };
 }
@@ -217,7 +218,7 @@ const destLL = (st: JourneyStep): LngLat | null => {
   const ls = st.lines || [], last = ls[ls.length - 1];
   return last && last.length ? last[last.length - 1] : null;
 };
-const destTitle = () => (journey.dest && journey.dest.title) || 'your destination';
+const destTitle = () => (journey.dest && journey.dest.title ? named(journey.dest.title) : 'your destination'); // (a name inside the camera's sentences)
 /** GPS follows you on the trip (not only the timetable). */
 const gpsTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
 
@@ -244,7 +245,7 @@ function arPhase(now = nowMs()): ArPhase | null {
   if (st.type === 'arrive') return { kind: 'arrived', key: 'arrived', label: destTitle() };
   if (st.type === 'walk' && st.final) {
     const ll = destLL(st);
-    return ll ? { kind: 'walk', key: 'walk', ll, label: st.toName || destTitle() } : { kind: 'arrived', key: 'arrived', label: destTitle() };
+    return ll ? { kind: 'walk', key: 'walk', ll, label: st.toName ? named(st.toName) : destTitle() } : { kind: 'arrived', key: 'arrived', label: destTitle() };
   }
   if (st.type !== 'ride') return boardPhase(st.nextRide);
   const onBoard = t ? t.i === i && !t.missed && t.kmIn > 0.1 : st.t0 != null && now > st.t0 + 120000;
@@ -262,13 +263,13 @@ function arRideOf(t: Extract<ArPhase, { kind: 'board' }>): ArRide {
 
 /** On board: where to get off, and how many stops are left (by GPS along the ride, else by where its vehicle is). */
 function rideText(st: JourneyRideStep, now: number): [string, string] {
-  const off = stopName(st.s.to) || 'your stop', at = liveMs(st.s.to, 'arr');
+  const off = stopName(st.s.to) ? named(stopName(st.s.to)) : 'your stop', at = liveMs(st.s.to, 'arr');
   const t = gpsTrack();
   const km = t && journey.steps[t.i] === st ? t.kmIn : (vehicleState(st, now) || { km: null }).km;
   let left: number | null = null;
   if (km != null) { const kms = stopKms(st); if (kms.length) left = kms.filter((k) => k > km + 0.05).length; }
   const mode = modeOf(st.s.line.category);
-  return [`On ${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(st.s.line)} → ${st.s.headsign || ''}`.trim(),
+  return [`On ${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(st.s.line)} → ${named(st.s.headsign || '')}`.trim(),
     [`Get off at ${off}`, left != null && left > 1 ? `${left} stops` : left === 1 ? 'next stop' : '', at ? fmtTime(at) : ''].filter(Boolean).join(' · ')];
 }
 
@@ -686,7 +687,7 @@ function arLayer(mine: number) {
     if (!ses) { if (boxes.childNodes.length) boxes.replaceChildren(); return; }
     boxes.replaceChildren(...ses.labels(now).filter((l) => l.kind === 'green' || l.kind === 'red' || !!l.text).map((l) => {
       const [x, y, w, hh] = toScreen(l.box);
-      const el = h('div', 'ar-box' + (l.kind === 'green' ? ' ok' : l.kind === 'red' ? ' no' : ' faint'), l.text ? h('span', null, l.text) : null);
+      const el = h('div', 'ar-box' + (l.kind === 'green' ? ' ok' : l.kind === 'red' ? ' no' : ' faint'), l.text ? h('span', null, namedIn(l.text, [phase && phase.kind === 'board' ? phase.to : null])) : null); // (your ride's destination, in the label)
       el.style.cssText += `left:${x}px;top:${y}px;width:${w}px;height:${hh}px`;
       return el;
     }));
@@ -717,7 +718,7 @@ function arLayer(mine: number) {
     } else arrow.style.display = 'none';
     const where = !to ? '' : dist == null ? to.label : dist <= 8 ? `You're at ${to.label}` : `${to.label} · ${dist} m`;
     if (!ph) say('No journey', 'Plan a journey to use the AR camera.');
-    else if (ph.kind === 'board') say(ses ? ses.banner(now).text : `${ph.line} → ${ph.to}`, where);
+    else if (ph.kind === 'board') say(ses ? namedIn(ses.banner(now).text, [ph.to]) : `${ph.line} → ${named(ph.to)}`, where);
     else if (ph.kind === 'ride') { const [a, b] = rideText(ph.ride, nowMs()); say(a, b); }
     else if (ph.kind === 'walk') say(`Walk to ${ph.label}`, dist == null ? 'Turn on location for the way' : where);
     else say("You're there", ph.label);

@@ -15,6 +15,7 @@ import { startMarker } from './search.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { JourneyRide } from '../engine-journey.ts';
+import { named } from '../names.ts';
 
 // ---------------------------------------------------------------- the live line in the sheet's header
 
@@ -37,7 +38,7 @@ interface LiveLine {
 function boardName(r: JourneyRideStep) {
   const raw = platformOf(r.s.from), edge = r.depAt && r.depAt.edge;
   const num = splitPlatform(raw === '–' ? '' : raw).num || (edge && edge.ref) || '';
-  return num ? `${platformWord(r.s.line)} ${num}` : stopName(r.s.from);
+  return num ? `${platformWord(r.s.line)} ${num}` : named(stopName(r.s.from));
 }
 // r: the ride, when it has only "left" once that was measured (rideGone()): before, it was due, and may just be late
 const leaves = (t: number, now: number, r?: JourneyRide) => {
@@ -88,7 +89,7 @@ export function liveParts(now: number): LiveLine | null {
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!;
     const gone = dep <= now && rideGone(broken.next) === 'measured';
-    return { kind: 'off', replan: true, parts: [`Not enough time to change at ${stopName(broken.next.from)} · `, kBadge(broken.next.line), ` ${gone ? 'left' : dep <= now ? 'was due' : 'leaves'} ${fmtTime(dep)}`] };
+    return { kind: 'off', replan: true, parts: [`Not enough time to change at ${named(stopName(broken.next.from))} · `, kBadge(broken.next.line), ` ${gone ? 'left' : dep <= now ? 'was due' : 'leaves'} ${fmtTime(dep)}`] };
   }
   if (t) {
     const st = journey.steps[t.i], lay = tripLayout(), left = Math.max(0, lay.lens[t.i] - t.kmIn) * 1000; // from where you are (on a guessed stretch too)
@@ -107,7 +108,7 @@ export function liveParts(now: number): LiveLine | null {
       return { kind: 'gps', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, lateTag(lateMin(st.s.to, 'arr'))] };
     }
     const r = st.nextRide;
-    if (st.final || !r) return { kind: 'gps', parts: [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
+    if (st.final || !r) return { kind: 'gps', parts: [`${fmtDist(left)} to ${st.toName ? named(st.toName) : 'your destination'}`] };
     const board = boardName(r);
     const where = left < 30 ? `At ${board} ·` : `${fmtDist(left)} to ${board} ·`;
     const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM) : null;

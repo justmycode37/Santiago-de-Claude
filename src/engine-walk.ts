@@ -2,6 +2,7 @@ import type { KanteFloorChange, KanteWalkDir } from './engine.ts';
 import type { RoutedWalk } from './app/routing.ts';
 import { factsOf } from './app/journey-notes.ts';
 import { distKm, lengthKm } from './geo.ts';
+import { named, namedIn } from './names.ts';
 import { CoverKind, DoorKind, WalkKind, WalkStepKind, ll, lls, wordOf, type FlatterWay, type Walk } from './kante-api.ts';
 
 /** The steps that change floor, and the word the page calls the way they do it by. */
@@ -40,6 +41,9 @@ export function walkParts(leg: Walk): KanteWalkParts {
     || (leg.steps || []).some((s) => s.from >= r0 && s.to <= r1 && s.toLevel != null && floor(s.toLevel) !== floor(s.level));
   const all = (to != null || from != null) && (r1 <= r0 || (!climbs && lengthKm(coords.slice(r0, r1 + 1)) * 1000 < 0.5));
   const dirs: KanteWalkDir[] = [];
+  // the names in the engine's sentences: "… along Marktgasse", "Take the lift to Neuengasse", and the walk's ends
+  // ("Walk about 390 m to Kramgasse 12", a walk it has no path for)
+  const streets = [...(leg.steps || []).map((s) => s.name), leg.from?.name, leg.to?.name];
   (leg.steps || []).forEach((s) => {
     if (s.kind === WalkStepKind.ARRIVE) return; // the page ends the list with its own "Arrive at …"
     const v = VERTICAL.get(s.kind), vertical = !!v;
@@ -47,7 +51,7 @@ export function walkParts(leg: Walk): KanteWalkParts {
     const change = vertical && toLevel != null && floor(toLevel) !== floor(fromLevel);
     const down = v?.up === false || (change && toLevel! < floor(fromLevel));
     const up = v?.up === true || (change && !down);
-    const d: KanteWalkDir = { kind: down ? 'stairs-down' : up ? 'stairs-up' : !dirs.length ? 'depart' : 'walk', text: s.text,
+    const d: KanteWalkDir = { kind: down ? 'stairs-down' : up ? 'stairs-up' : !dirs.length ? 'depart' : 'walk', text: namedIn(s.text, streets),
       coords: coords.slice(Math.max(s.from, r0), Math.min(s.to, r1) + 1) }; // the engine's directions are of the routed part
     if (v) d.connector = v.connector;
     if (change) {
@@ -85,7 +89,7 @@ export function walkParts(leg: Walk): KanteWalkParts {
   // the building at the end: which door, or that none is step-free
   const door = leg.door ? { ll: ll(leg.door.pos), type: wordOf(DoorKind, leg.door.kind), addr: leg.door.addr || '' } : null;
   if (leg.noStepFreeDoor) dirs.push({ kind: 'walk', text: 'No step-free entrance is mapped for this building', coords: [] });
-  if (door) dirs.push({ kind: 'walk', text: door.addr ? `In at the entrance, ${door.addr}` : door.type === 'main' ? 'In at the main entrance' : 'In at the door marked on the map', coords: [door.ll] });
+  if (door) dirs.push({ kind: 'walk', text: door.addr ? `In at the entrance, ${named(door.addr)}` : door.type === 'main' ? 'In at the main entrance' : 'In at the door marked on the map', coords: [door.ll] });
   // a change walked round a hill because there is time for it: said first
   if (leg.flatter && dirs.length) dirs.unshift({ kind: 'walk', text: flatterText(leg.flatter), coords: [] });
   const walk: KanteRoutedWalk = { coords, levels, steps: null, dist, dirs, net: true, door, facts: factsOf(leg), ...(leg.climbM ? { climb: leg.climbM } : {}),

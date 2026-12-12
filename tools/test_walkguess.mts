@@ -243,7 +243,7 @@ const GUESS = /^(Walk|Then) about \d+ m where no way is mapped$/;
 
 console.log("1. without approxStart / approxEnd (today's engine): exactly as before");
 const plain = await all(NO);
-for (const k of Object.keys(scenarios) as Name[]) check(same(JSON.parse(JSON.stringify(plain[k], (key, value) => key === 'levels' ? undefined : value)), BEFORE[k]), `${k}: as before`);
+for (const k of Object.keys(scenarios) as Name[]) check(same(JSON.parse(JSON.stringify(plain[k], (key, value) => key === 'levels' ? undefined : typeof value === 'string' ? value.replace(/[\u2068\u2069]/g, '') : value)), BEFORE[k]), `${k}: as before`); // (but for the marks round a name, src/names.ts)
 check(same(walkLines(plain.basic.features), [['solid', 6]]) && plain.basic.kanteWalk && plain.basic.asked === 0, "basic: drawn solid, the engine's path kept in a station without a way through");
 check(!plain.offRoute.second.off && plain.offRoute.second.d === 0 && plain.door.atDoor.arrived, 'on the line and at the door: on the route, arrived');
 

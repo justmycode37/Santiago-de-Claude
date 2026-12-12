@@ -385,14 +385,35 @@ function hide() {
 }
 
 // A layer of the Back stack (src/layers.ts) at #settings; its own pages are layers above it: the language list
-// (translate.ts) at #settings/language, Add-ons (extensions/addons-page.ts) at #settings/addons. An address with
-// one of them opens it.
+// (translate.ts) at #settings/language, Add-ons (extensions/addons-page.ts) at #settings/addons, Privacy (below) at
+// #settings/privacy. An address with one of them opens it.
 const settingsLayer = LAYERS.kind('settings', { close: () => { if (isOpen) hide(); }, reopen: () => { if (!isOpen) show(); return true; } });
 const languageLayer = LAYERS.kind('language', {
   close: () => window.APP_LANG?.picker.hide(),
   reopen: () => { if (!isOpen || !window.APP_LANG) return false; window.APP_LANG.picker.show(); return true; },
 });
-const SUBPAGES: Record<string, string> = { '#settings/language': 'language', '#settings/addons': 'addons' };
+// Settings → Privacy (#settings/privacy): what stays on the device and what is sent to whom. A page of text
+// (index.html), a layer above Settings as the language list and Add-ons are.
+const privacyPage = document.getElementById('privacyPage')!;
+const privacyRow = document.getElementById('setPrivacyBtn')!;
+const privacyBack = document.getElementById('privacyBack')!;
+function showPrivacy(on: boolean) {
+  if (on === privacyPage.classList.contains('open')) return;
+  page.querySelector<HTMLElement>('.set-inner')!.inert = on;
+  privacyPage.classList.toggle('open', on);
+  privacyPage.setAttribute('aria-hidden', String(!on));
+  if (on) { privacyPage.scrollTop = 0; privacyBack.focus({ preventScroll: true }); }
+  else if (isOpen) privacyRow.focus({ preventScroll: true });
+}
+const privacyLayer = LAYERS.kind('privacy', { close: () => showPrivacy(false), reopen: () => { if (!isOpen) return false; showPrivacy(true); return true; } });
+privacyRow.addEventListener('click', () => { showPrivacy(true); privacyLayer.open({ h: 'settings/privacy' }); });
+privacyBack.addEventListener('click', () => privacyLayer.close());
+privacyPage.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  e.stopPropagation(); // not the settings page's Escape
+  privacyLayer.close();
+});
+const SUBPAGES: Record<string, string> = { '#settings/language': 'language', '#settings/addons': 'addons', '#settings/privacy': 'privacy' };
 LAYERS.readAddress(20, (url) => (url.hash === '#settings' || url.hash.startsWith('#settings/')
   ? [{ k: 'settings', part: { h: 'settings' } }, ...(SUBPAGES[url.hash] ? [{ k: SUBPAGES[url.hash], part: { h: url.hash.slice(1) } }] : [])] : []));
 if (window.APP_LANG) {

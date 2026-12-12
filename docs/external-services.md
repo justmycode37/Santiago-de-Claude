@@ -21,6 +21,11 @@ swisstopo search) and transport.opendata.ch, which goes when fares come from the
 either one it contacts, with the reason, or a link or credit, and a host on neither list fails the tests. Hosts that
 only data names (the map style's, Scan's photos) are listed in the table below by hand.
 
+Users are told what each of these hosts receives in Settings → Privacy (`index.html`, `#privacyPage`). The same test
+fails when a contacted host is not named there: a new service, or a request that carries more than before, changes
+that page too. Text for Google Translate never includes a name the code marks (`named()` in `src/names.ts`,
+`nameEl()` in `src/dom.ts`); a new sentence with a place, stop, street or address in it marks it the same way.
+
 ## Runtime, browser
 
 | Service | Used for | Where | Verdict |

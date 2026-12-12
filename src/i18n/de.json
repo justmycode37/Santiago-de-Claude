@@ -1414,7 +1414,7 @@
 "Walking map credits": "Quellen der Fusswegkarte",
 "Walking routes follow paths from ©": "Fusswege folgen Wegen von ©",
 "contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).": "Mitwirkende (ODbL); Gebäudeeingänge auch von swisstopo (Amtliches Gebäudeadressverzeichnis).",
-"Pace stays on this device and is deleted when switched off.": "Das Tempo bleibt auf diesem Gerät und wird gelöscht, wenn es ausgeschaltet wird.",
+"The measurements stay on this device and are deleted when switched off. The walking speed they set is sent with journey requests.": "Die Messungen bleiben auf diesem Gerät und werden gelöscht, wenn es ausgeschaltet wird. Das daraus bestimmte Gehtempo wird mit den Verbindungsanfragen gesendet.",
 "Transport types": "Verkehrsmittel",
 "Cable car and funicular": "Seilbahn und Standseilbahn",
 "Map and display": "Karte und Anzeige",

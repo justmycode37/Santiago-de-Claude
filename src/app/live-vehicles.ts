@@ -8,6 +8,7 @@ import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
 import { cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
+import { named } from '../names.ts';
 import { map } from './map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
@@ -932,10 +933,10 @@ export function start() {
     detail.dataset.devOnly = '';
     const status = old ? 'Live updates paused' : KANTE_LIVE.liveText(v.info, { basis: v.basis }, false).text;
     const body = h('div', null,
-      h('div', 'pf-head', kBadge(v.j), h('span', 'pf-name', h('b', null, `to ${v.headsign}`), h('small', null, `Next stop: ${v.nextStop}`))),
+      h('div', 'pf-head', kBadge(v.j), h('span', 'pf-name', h('b', null, `to ${v.headsign}`), h('small', null, `Next stop: ${named(v.nextStop)}`))),
       v.extra ? h('p', 'pf-note vh-extra', 'Extra journey, not in the timetable') : null,
       detail, status ? h('p', 'vh-how rider-only', status) : null,
-      followHandler ? kBtn('vh-follow', `Follow ${propsOf(v).label} to ${v.headsign}`, () => { vehPopup.remove(); followHandler!(v); }, 'Follow') : null);
+      followHandler ? kBtn('vh-follow', `Follow ${propsOf(v).label} to ${named(v.headsign)}`, () => { vehPopup.remove(); followHandler!(v); }, 'Follow') : null);
     platformPopup.remove();
     vehPopup.setLngLat(at).setDOMContent(body).addTo(map);
   }

@@ -15,8 +15,9 @@ import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { livePoll, rideTrip } from './live-engine.ts';
-import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
+import { ACCESS, STEP_FREE_UNKNOWN, alertText, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
+import { named } from '../names.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
@@ -172,9 +173,10 @@ export const lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.hea
 
 function walkTarget(st: JourneyStep) {
   const r = st.type === 'change' || !st.final ? st.nextRide : null;
-  if (!r) return st.toName || (journey.dest && journey.dest.title) || 'your destination';
+  const place = st.toName || (journey.dest && journey.dest.title);
+  if (!r) return place ? named(place) : 'your destination'; // (a name: a saved place's, an address, a stop's)
   const q = quayOf(r, 'dep');
-  return q.label ? `${q.word} ${q.label}` : stopName(r.s.from);
+  return q.label ? `${q.word} ${q.label}` : named(stopName(r.s.from));
 }
 // Metres on foot, once every part of the walk has been routed (null until then); rerouted from where you were, the
 // part already walked as well
@@ -219,7 +221,7 @@ export function walkDirections(st: JourneyStep) {
 function firstAction(now: number) {
   const first = journey.steps[0], ride = journey.steps.find((st) => st.type === 'ride');
   // a journey from on board: you are on its first ride already, so what matters is where you get off
-  if (ride && isOnboard(journey.conn) && ride.t1 != null && now <= ride.t1 + 60000) return { text: `On board · get off at ${stopName(ride.s.to)}`, state: 'plain', delay: 0, quay: null };
+  if (ride && isOnboard(journey.conn) && ride.t1 != null && now <= ride.t1 + 60000) return { text: `On board · get off at ${named(stopName(ride.s.to))}`, state: 'plain', delay: 0, quay: null };
   const walkFirst = first && first.type === 'walk';
   const when = walkFirst ? first.t0 : ride ? ride.t0 : null;
   if (when == null) return { text: '', quay: ride && quayOf(ride, 'dep') };
@@ -363,7 +365,7 @@ function optionRow(conn: Journey, now: number) {
     h('span', 'jrow-l3', h('span', 'jrow-plat', first ? kPlat(quayOf({ s: first }, 'dep')) : null),
       h('span', 'jrow-mid', act,
         h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => h('span', null, t))))),
-    notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
+    notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', alertText(conn, notes.alert))) : null,
     out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
   return row;
@@ -392,7 +394,7 @@ function onboardCard(): HTMLElement | null {
     // their displays do), and "I'm walking": first when GPS says you walk
     const walk = walkRow();
     const rows = st.picks.map((p) => h('li', null, kBtn('ob-pick', null, () => pickOnboard(p), kBadge(lineOf(p.trip)),
-      h('span', 'ob-main', h('span', 'ob-head trunc', p.trip.headsign), h('small', 'ob-next trunc', pickDetail(p))),
+      h('span', 'ob-main', h('span', 'ob-head trunc', named(p.trip.headsign)), h('small', 'ob-next trunc', pickDetail(p))),
       kIcon('right', 16, 'ob-go'))));
     card.append(h('div', 'ob-q', h('b', null, st.picks.length ? 'Which one are you on?' : 'No vehicle found around you'),
       h('span', 'ob-acts', kBtn('ob-x', 'Look again', findOnboard, kIcon('refresh', 16)), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))),
@@ -420,7 +422,7 @@ function walkRow() {
 function pickDetail(p: OnboardPick) {
   const way = p.track ? 'moving with you' : p.turn != null ? (p.turn <= 45 ? 'your direction' : p.turn >= 135 ? 'opposite direction' : null)
     : p.toward != null ? (p.toward ? 'towards your destination' : 'away from your destination') : null;
-  return [p.next ? `Next: ${p.next}` : null, p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
+  return [p.next ? `Next: ${named(p.next)}` : null, p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
 }
 // Open a journey as a row tapped in the list does (the journey from on board)
 export function openJourney(conn: Journey) { openOption(conn); }
@@ -642,8 +644,8 @@ function walkExtras(st: JourneyWalkStep | JourneyChangeStep, i: number): HTMLEle
 // A change whose two rides share a stretch: the ladder (leeway.ts), headed by the change's own button
 function ladder(st: JourneyChangeStep, i: number) {
   const n = st.next;
-  const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${n.headsign}. Show on map`, () => goToStep(i),
-    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', `→ ${n.headsign}`)));
+  const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${named(n.headsign)}. Show on map`, () => goToStep(i),
+    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', `→ ${named(n.headsign)}`)));
   // what is on the planned change's walk, and what the engine says about it (as walkBlock()); a tight or missed
   // change gets its own line, under the planned stop's row
   const spare = spareOf(st);
@@ -683,7 +685,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   // what the engine says about this walk (step-free access it could not check); else, asked for step-free ways, the
   // walk's own unmapped parts
   const said = journey.conn ? walkAlerts(journey.conn, legs) : [];
-  said.forEach((a) => out.push(h('div', 'quiet-line' + (a.severity <= AlertSeverity.INFO ? '' : ' warn'), kIcon(a.severity <= AlertSeverity.INFO ? 'info' : 'alert', 14), h('span', null, a.text))));
+  said.forEach((a) => out.push(h('div', 'quiet-line' + (a.severity <= AlertSeverity.INFO ? '' : ' warn'), kIcon(a.severity <= AlertSeverity.INFO ? 'info' : 'alert', 14), h('span', null, journey.conn ? alertText(journey.conn, a) : a.text))));
   // (an engine warning there says why; its info, that the walking time is a guess, does not)
   if (!said.some((a) => a.severity > AlertSeverity.INFO) && st.walks && stepFreeUnknown(st.walks, stepFreeAsked)) out.push(h('div', 'quiet-line warn', kIcon('alert', 14), STEP_FREE_UNKNOWN));
   return out;
@@ -774,8 +776,8 @@ function standCard(st: JourneyRideStep, i: number) {
 function slashBreaks(name: string): (Node | string)[] {
   return name.split(/(?<=\/)(?=.)/).flatMap((part, k) => (k ? [document.createElement('wbr'), part] : [part]));
 }
-function nameSpan(name: string) {
-  const e = h('span', null, slashBreaks(name));
+function nameSpan(name: string, tag: 'span' | 'b' = 'span') {
+  const e = h(tag, null, slashBreaks(name));
   e.setAttribute('translate', 'no');
   return e;
 }
@@ -793,7 +795,7 @@ function liveTag(st: JourneyRideStep) {
 // The line and where it goes: a tap follows its vehicle on the map (vehicle-follow.ts), a second tap stops
 function rideLine(st: JourneyRideStep, i: number) {
   const j = st.s.line, on = followsRide(st.s);
-  const mode = modeOf(j.category), label = `${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(j)} to ${st.s.headsign}`;
+  const mode = modeOf(j.category), label = `${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(j)} to ${named(st.s.headsign)}`;
   const b = kBtn('ride-line follow' + (on ? ' on' : ''), `Follow ${label} on the map`, () => toggleRide(i),
     kBadge(j, 'lg'), kIcon('go', 14), h('span', 'ride-head', slashBreaks(st.s.headsign)), h('span', 'follow-cue', on ? 'Following' : 'Follow'));
   b.setAttribute('aria-pressed', String(on));
@@ -812,7 +814,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   if (!before) li.append(h('div', 'tl-row board',
     aboard ? h('span', 'tl-time', h('b', null, 'Now')) : callTime(s.from, 'dep', true),
     h('span', 'tl-rail ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
-    aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', `since ${stopName(s.from)}`))
+    aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', `since ${named(stopName(s.from))}`))
       : h('span', 'tl-name', h('strong', null, slashBreaks(stopName(s.from)))),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
   // cancelled (as planned, or by the trip's live data); a ride that runs every so often rather than to a timetable
@@ -870,7 +872,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     li.append(lineVars(h('div', 'tl-row turn',
       callTime(list[t.k], 'arr', true),
       lineVars(h('span', 'tl-rail ride turn', h('i', 'tl-stay', kIcon('stay', 15))), lineAt(t.k - 1)),
-      h('span', 'tl-name', h('strong', 'stay-head', 'Stay on board'), h('span', 'stay-at', 'at ', h('b', null, slashBreaks(stopName(list[t.k])))))), t.line));
+      h('span', 'tl-name', h('strong', 'stay-head', 'Stay on board'), h('span', 'stay-at', 'at ', nameSpan(stopName(list[t.k]), 'b')))), t.line));
     const head = h('span', 'ride-head', slashBreaks(t.to));
     head.setAttribute('translate', 'no');
     li.append(lineVars(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
@@ -896,8 +898,9 @@ function buildBody() {
   const frag = document.createDocumentFragment();
   const shared = journey.shared;
   if (shared) {
-    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : shared.description || sharedWhen(shared)),
-      shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
+    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), // (the sender's words for it name its stops, and the line under them is the destination's address: as written)
+      journey.conn || !shared.description ? h('span', null, journey.conn ? journeyHeadline() : sharedWhen(shared)) : nameSpan(shared.description),
+      shared.to.subtitle ? nameSpan(shared.to.subtitle) : null,
       journey.conn && journey.sharedBySender ? h('span', null, "Timed with the sender's settings: your walks and changes may take longer.") : null));
   }
   if (!journey.conn) {
@@ -926,7 +929,7 @@ function buildBody() {
   // (while stepping through directions, the header's own button leads back to the whole journey)
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
   // the engine's alerts that no step says by itself (journey-notes.ts), most serious first
-  topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
+  topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, alertText(journey.conn!, a)))));
   const tl = h('ol', 'tl');
   const first = journey.steps[0];
   if (first && first.type === 'walk') tl.append(placeRow(first.t0, journey.from, 'from'));

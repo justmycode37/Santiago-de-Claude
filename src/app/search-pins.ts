@@ -26,6 +26,7 @@ import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
 import { subtitleNodes } from '../dom.ts';
+import { named } from '../names.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -203,7 +204,7 @@ export async function showPlacesOnMap() {
   const mod = await loadPlaceSheet();
   if (!mod || id !== searchState.reqId) return;
   const places = typed;
-  const title = searchState.placeCategory || `“${text}”`;
+  const title = searchState.placeCategory || `“${named(text)}”`;
   enrichList(places, mod, mod.showResults({ title, text, field: text, places, openNow: splitOpenNow(text)[1] }));
 }
 // OpenStreetMap's places: their photos, hours and websites join the rows when they arrive (one request per type); the
@@ -238,13 +239,13 @@ async function searchArea() {
   if (id !== searchState.reqId || !pins || pins.text !== text) return;
   const found = combineResults(text, null, online, searchPlaces(text, true), kante)
     .filter((r) => isPlaceResult(r) && view.contains(r.lngLat));
-  if (!found.length) { showToast(`Nothing found for “${text}” in this part of the map.`); return; }
+  if (!found.length) { showToast(`Nothing found for “${named(text)}” in this part of the map.`); return; }
   searchState.results = found;
   searchState.last = { field, text };
   if (field === 'from') { drawPlacePins(found, text, field, (r) => choose(r, 'from')); pinsLayer.open(); return; }
   const mod = await loadPlaceSheet();
   if (!mod || id !== searchState.reqId) return;
-  enrichList(found, mod, mod.showResults({ title: searchState.placeCategory || `“${text}”`, text, places: found, openNow: !!(online && online.openNow) }, false));
+  enrichList(found, mod, mod.showResults({ title: searchState.placeCategory || `“${named(text)}”`, text, places: found, openNow: !!(online && online.openNow) }, false));
 }
 
 // A tap on a result row. On phones the click only comes after the browser has moved focus away from the

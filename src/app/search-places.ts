@@ -16,6 +16,7 @@ import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import { nudgeNearYou, onceEach } from './search-rank.ts';
+import { named } from '../names.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 const stem = (w: string) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
   : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
@@ -326,7 +327,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     // its photo, else its brand's logo (the engine's pictures from Wikidata; for an engine without them: fillPhotos())
     return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
       category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '), openNow: open ? open.open : null, openText: open ? open.text : '',
-      subtitle: [what, serves, dist, where.join(' · ')].filter(Boolean).join(' · ') };
+      subtitle: [what, serves, dist, ...where.map(named)].filter(Boolean).join(' · ') }; // (where: marked names, as in places.ts)
   })];
 }
 

@@ -26,6 +26,7 @@ import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
 import { categoryMode } from './line-colors.ts';
+import { namedIn } from './names.ts';
 import { loadShelter, outside, pickLessOutside } from './outside.ts';
 
 // ---------------------------------------------------------------- a journey
@@ -302,7 +303,7 @@ function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   const q = ride.stops[k].quay!;
   const pos = ll(q.pos);
   const exact = q.precision === QuayPrecision.EDGE || (q.precision === QuayPrecision.EDGE_AT_STATION && !!q.label);
-  const edge = exact ? { ref: q.label || '', level: q.level == null ? null : q.level, ll: pos, side: q.side ? q.side.text : '' } : null;
+  const edge = exact ? { ref: q.label || '', level: q.level == null ? null : q.level, ll: pos, side: q.side ? namedIn(q.side.text, [q.side.street]) : '' } : null;
   const b = k === 0 ? ride.legs[0].bearing : null;
   return { ll: pos, edge, travel: b == null ? null : b, quay: q.id };
 }
