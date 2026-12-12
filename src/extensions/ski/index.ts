@@ -203,7 +203,7 @@ function layers(dark: boolean): maplibregl.LayerSpecification[] {
     { id: 'ski-lifts', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: ['==', ['get', 't'], 'l'],
       // a lift infosnow says is closed (Lift busyness): faded
       paint: { 'line-color': ink, 'line-opacity': ['case', ['get', 'x'], .3, 1], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .8, 15, 2] } },
-    // the options not picked: grey, under the one picked (a tap on one picks it)
+    // the options not picked: grey, under the one picked (a tap on one picks it); the area fades under them (dimSki)
     { id: 'ski-route-other', type: 'line', source: ROUTE_SOURCE, filter: ['!', ['get', 'sel']], layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': dark ? '#8e8e93' : '#9a9aa0', 'line-opacity': .8, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 15, 8] } },
     { id: 'ski-route-halo', type: 'line', source: ROUTE_SOURCE, filter: ['get', 'sel'], layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -233,7 +233,18 @@ function ensure() {
     // over the map's draped layers (terrain.ts overDraped), under its names
     const before = overDraped(...LAYER_IDS);
     for (const l of layers(currentTheme() === 'dark')) map.addLayer(l, before);
+    dimSki();
   } catch { /* the style is still on its way: its 'styledata' comes */ }
+}
+
+/** While routes are on the map, the area's runs, lifts, restaurants and names fade (MapLibre's own transition). */
+const DIM = [['ski-pistes', ['line-opacity']], ['ski-lifts', ['line-opacity']],
+  ['ski-places', ['circle-opacity', 'circle-stroke-opacity']], ['ski-line-names', ['text-opacity']], ['ski-place-names', ['text-opacity']]] as const;
+function dimSki() {
+  const k = routeFC.features.length ? .25 : 1;
+  for (const [id, props] of DIM) if (map.getLayer(id)) for (const p of props)
+    // a closed lift stays faded on top of the dimming
+    map.setPaintProperty(id, p, id === 'ski-lifts' ? ['*', k, ['case', ['get', 'x'], .3, 1]] : k);
 }
 
 function removeFromMap() {
@@ -247,6 +258,7 @@ function setRouteLine() {
     geometry: { type: 'LineString', coordinates: l.c },
   }))) };
   (map.getSource(ROUTE_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(routeFC);
+  dimSki();
 }
 
 // ---- taps: a restaurant or a lift opens its card ----
