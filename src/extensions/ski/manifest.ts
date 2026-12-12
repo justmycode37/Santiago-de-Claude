@@ -5,7 +5,7 @@ export const manifest: ExtensionManifest = {
   id: 'ski',
   name: 'Ski areas',
   version: '1.0.0',
-  summary: 'Pistes and lifts on the map, the quickest way on skis to a hut or a lift, and, if you switch it on, how fast you ski.',
+  summary: 'Pistes, lifts and the quickest way on skis to a hut or a lift.',
   description: 'In a Swiss ski area the map shows its runs (blue, red, black, ski routes), its lifts and its '
     + 'restaurants. Tap a restaurant or a lift, or Ski route on a place’s card, for the quickest way there down the '
     + 'runs and up the lifts from where you are, at your own speed and on the runs you take. With Lift busyness on, lifts '

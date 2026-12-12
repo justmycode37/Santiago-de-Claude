@@ -5,18 +5,24 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 
 - **The map**: runs in their colours (blue, red, black, yellow for ski routes and freeride), lifts as dark lines,
   restaurants, cafés and bars as orange dots, names from zoom 14.
-- **Arriving**: the first GPS fix inside a ski area says so, once per page.
+- **Arriving**: the first GPS fix inside a ski area says so, once per page. The toast and the cards name the area up to
+  the first "/" of its name ("4 Vallées – Verbier").
 - **A route**: tap a restaurant (**Ski here**) or a lift (**Ski to this lift**), or **Ski route** on any place's card in
   a ski area (the map's place popups and the search's cards: the `place.actions` extension point). The route starts
-  at your position when it is in that ski area, else at a place or a lift top picked with its **Start** button.
+  at your position when it is in that ski area, else at a place or a lift top picked with its **Start** button. A
+  card that opens partly off the screen moves the map to bring it in (all the map's cards: `platforms.ts`).
 - **The options**, as a card over the bottom of the map: the quickest way on blue runs only, then with red, with
   black, with expert runs, with ski routes, each shown only when it is at least a minute quicker than the easier one
   before it and takes harder runs than it (`skiRouteOptions`). Each says its time, its hardest runs and its lifts; the quickest is picked. The one picked is
-  drawn in its colours, the others in grey, and a tap on a grey one (or its card) picks it. While they are on the
-  map, the area's runs, lifts, restaurants and names fade to a quarter. The steps of the one picked are folded
-  away under "n steps". The speed, three choices (Relaxed 15, Steady 25, Fast 40 km/h on an easy run), is kept on
-  the device (`ext:ski:kmh`), with a fourth, **Mine**, once your speed is measured (below).
-- **The piste map**: in an area that has one in `ski/maps.json`, a **Piste map** button under the locate button opens
+  drawn in its colours on a casing as the app's journeys are, its lifts dashed, with a dark dot where it ends; the
+  others in grey, and a tap on a grey one (or its card) picks it. While they are on the map, the area's runs, lifts,
+  restaurants and names fade to a quarter. The map fits the routes between the search card, the buttons on the right
+  and the card, and again when the steps open or close. Under the options, the speed, three choices (Relaxed 15,
+  Steady 25, Fast 40 km/h on an easy run), kept on the device (`ext:ski:kmh`), with a fourth, **Mine**, once your
+  speed is measured (below). Then the steps of the one picked, folded away under "n steps" (with Lift busyness on,
+  its note on waits and closed lifts in there too). Only the card scrolls. While it is open, a place's card it came
+  from waits under it (Back closes the route, then the place) and the map's credit stands above it.
+- **The piste map**: in an area that has one in `ski/maps.json`, a round map button (**Piste map**) under the locate button opens
   the lift company's own piste map over the whole screen (dragged and pinched, or arrow keys and + / −), with a dot
   where you are, moving with each fix. Back, Escape and its ✕ close it.
 
@@ -69,7 +75,8 @@ data), so what is real and what is guessed are kept apart:
   times the share of the day's crowd (Swiss time: from 08:15, most at 10:00, little at lunch, shut after 16:30), ×1.6
   at weekends and ×1.4 from 24 December to 6 January and in February (the sports holidays); at most 25 min.
 
-With it on: a lift's card says "Open · about 6 min wait (estimate)" or "Closed", and when it was read; closed lifts
+With it on: a lift's card says "Open · about 6 min wait (estimate)" (just "Open" outside the usual hours) or
+"Closed", with "infosnow via LiftRadar · 08:12" under it; closed lifts
 are faded on the map; and routes leave closed lifts out and count each lift's estimated wait instead of 2 minutes
 (a route waits at most 3 s for LiftRadar, then goes without it). `tools/test_ski_busy.mts` tests the matching and
 the estimate.

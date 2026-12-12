@@ -226,6 +226,15 @@ export function platformLayers(): maplibregl.LayerSpecification[] {
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
 // (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
 popupLayer(platformPopup, 'popup');
+// A card that opens partly off the screen or under the search card (--top-ui, trip-ends.ts): the map moves it in, once
+platformPopup.on('open', () => requestAnimationFrame(() => {
+  const r = platformPopup.getElement()?.getBoundingClientRect();
+  if (!r) return;
+  const m = 8, top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + m;
+  const dx = r.left < m ? r.left - m : r.right > innerWidth - m ? Math.min(r.right - innerWidth + m, r.left - m) : 0;
+  const dy = r.top < top ? r.top - top : r.bottom > innerHeight - m ? Math.min(r.bottom - innerHeight + m, r.top - top) : 0;
+  if (dx || dy) map.panBy([dx, dy]);
+}));
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
   const st = PLATFORMS.get(String(f.properties.id));
