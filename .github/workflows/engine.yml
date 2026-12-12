@@ -1,15 +1,15 @@
 # The engine (kante/engine) and its API's schema (kante/proto): on pull requests and pushes to main that touch them,
 # the schema lints and breaks no client, the code generated from it (src/gen, kante/tools/pb: `npm run proto`) is
 # what the schema makes, the Python client (kante/tools/kante_client.py) and the deploy's guards (deploy/test_deploy.sh)
-# pass their tests, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own server, deploy/deploy.sh, not from here.)
+# pass their tests, the deploy's shell scripts parse, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own server, deploy/deploy.sh, not from here.)
 name: Engine
 
 on:
   pull_request:
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/scripts/fetch-data.sh', 'deploy/**', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/scripts/*.sh', 'deploy/**', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/scripts/fetch-data.sh', 'deploy/**', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/scripts/*.sh', 'deploy/**', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The host runs these from the checkout they update (a timer, deploy/README.md): one that does not parse on main
+      # stops every later deploy before it fetches the fix. bash -n reads one script and takes any more as that script's
+      # arguments, so one at a time; all are tried, and one that fails (or a pattern that matches none) fails the step.
+      - name: The deploy's shell scripts parse (bash -n)
+        run: |
+          rc=0
+          for f in deploy/*.sh kante/scripts/*.sh; do
+            bash -n "$f" || { echo "::error file=$f::$f does not parse (bash -n)"; rc=1; }
+          done
+          exit $rc
       - uses: actions/setup-node@v7
         with:
           node-version: 24
