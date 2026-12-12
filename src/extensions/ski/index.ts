@@ -62,6 +62,7 @@ let routeFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 let dest: End | null = null, start: End | null = null;
 let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
 let ctxStorage: ExtensionContext['storage'] | null = null;
+let resizeObs: ResizeObserver | null = null;
 let history: History = {}, mineBtn: HTMLButtonElement | null = null, deletedNote: HTMLElement | null = null;
 const tracker: Tracker = { last: null };
 /** Areas asked for while tracking: each once a page (a failed one is not asked again at every fix). */
@@ -275,7 +276,7 @@ function setRouteLine() {
     type: 'Feature', properties: { sel: o === chosen, kind: l.kind, d: l.kind === 'piste' ? l.what || '' : '' },
     geometry: { type: 'LineString', coordinates: l.c },
   }))) };
-  if (options.length && dest) routeFC.features.push({ type: 'Feature', properties: { kind: 'end' }, geometry: { type: 'Point', coordinates: dest.ll } });
+  if (options.length && dest) routeFC.features.push({ type: 'Feature', properties: { kind: 'end', sel: false }, geometry: { type: 'Point', coordinates: dest.ll } });
   (map.getSource(ROUTE_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(routeFC);
   dimSki();
 }
@@ -418,7 +419,10 @@ function fitRoute() {
   const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 70) + 16;
   // MapLibre adds the map's own padding, the place sheet's (easeTo in place-sheet.ts): that sheet waits under the panel
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  map.fitBounds(b, { padding: { top, left: 40, right: 72, bottom: (panel?.offsetHeight || 0) + 30 }, maxZoom: 16, duration: 700 });
+  // below: the panel, the map's credit above it (ski.css) and the end's label; at least 80 px of map are left between
+  const bottom = (panel ? panel.offsetHeight + (parseFloat(getComputedStyle(panel).bottom) || 0) : 0) + 64; // (it may still be sliding in; the end's name under it)
+  const k = Math.min(1, Math.max(0, innerHeight - 80) / (top + bottom));
+  map.fitBounds(b, { padding: { top: top * k, left: 40, right: 72, bottom: bottom * k }, maxZoom: 16, duration: 700 });
 }
 
 function choose(o: number) {
@@ -453,7 +457,7 @@ function render(areaName: string, located: boolean) {
     document.body.append(panel);
     // the map's credit (body > .map-foot) stands above the panel (ski.css)
     const p = panel;
-    new ResizeObserver(() => document.body.style.setProperty('--ski-panel-h', p.offsetHeight + 'px')).observe(p);
+    (resizeObs = new ResizeObserver(() => document.body.style.setProperty('--ski-panel-h', p.offsetHeight + 'px'))).observe(p);
   }
   syncSpeed();
   const body = panelBody!;
@@ -641,6 +645,7 @@ function statsTable(): HTMLElement | null {
 
 function hidePanel() {
   panel?.classList.remove('open');
+  document.body.classList.remove('ski-over-sheet');
   planReq++;
   dest = start = from = null; // the next route starts where you are again
   options = [];
@@ -827,7 +832,14 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   map.on('styledata', onStyle);
   map.on('moveend', onMove);
   const removeTap = addMapTap(tap);
+  // a new search shows its sheet again, over the one the route came from
+  const onFocus = (e: FocusEvent) => { if (e.target instanceof HTMLInputElement && !panel?.contains(e.target)) document.body.classList.remove('ski-over-sheet'); };
+  document.addEventListener('focusin', onFocus);
   ctx.onDispose(() => {
+    document.removeEventListener('focusin', onFocus);
+    document.body.classList.remove('ski-over-sheet');
+    resizeObs?.disconnect();
+    document.body.style.removeProperty('--ski-panel-h');
     viewReq++;
     planReq++;
     busyOn = false;
@@ -869,6 +881,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     if (where === 'card') { b.innerHTML = SKIER; b.append(mk('span', null, 'Ski route')); } else b.textContent = 'Ski route';
     b.addEventListener('click', () => {
       if (where === 'popup') { popup.place = null; platformPopup.remove(); }
+      document.body.classList.toggle('ski-over-sheet', where === 'card'); // (ski.css)
       routeTo({ title, ll: lngLat });
     });
     return b;
@@ -923,8 +936,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     renderStats();
     if (panel?.classList.contains('open')) plan(false); // not at the speed deleted
   });
-  // (that removing the add-on keeps it, the Add-ons page says)
-  const part = section({ title: 'Your skiing', rows: [trackRow, del], notes: ['Turning it off keeps what was measured.'] });
+  const part = section({ title: 'Your skiing', rows: [trackRow, del], notes: ['Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.'] });
   part.querySelector('.set-group')!.after(stats); // what was measured, then the note
   part.append(status);
   ctx.onDispose(() => { deletedNote = null; });

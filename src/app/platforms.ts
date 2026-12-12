@@ -227,7 +227,10 @@ export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnC
 // (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
 popupLayer(platformPopup, 'popup');
 // A card that opens partly off the screen or under the search card (--top-ui, trip-ends.ts): the map moves it in, once
-platformPopup.on('open', () => requestAnimationFrame(() => {
+// (after a camera move still under way, e.g. Scan's flyTo to the stop; never while the map follows you or a vehicle)
+platformPopup.on('open', () => requestAnimationFrame(function fit() {
+  if (!platformPopup.isOpen() || document.body.matches('.following, .vehicle-following')) return;
+  if (map.isMoving()) { map.once('moveend', fit); return; }
   const r = platformPopup.getElement()?.getBoundingClientRect();
   if (!r) return;
   const m = 8, top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + m;
