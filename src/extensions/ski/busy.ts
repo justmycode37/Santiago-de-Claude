@@ -64,6 +64,12 @@ export function matchLifts(ours: Lift[], theirs: RadarLift[]): number[] {
   return out;
 }
 
+/** How old a resort's open-or-closed may be: LiftRadar reads infosnow about three times a day, and has gone a day
+ *  without (11–12 December 2026); yesterday's closed lift may run today. */
+export const STALE_MS = 12 * 3_600_000;
+/** Whether LiftRadar's `updated_at` is recent enough to show and to route by (no time, or a bad one: not). */
+export const isFresh = (updated: unknown, now = Date.now()) => typeof updated === 'string' && now - Date.parse(updated) < STALE_MS;
+
 /** The wait at a lift's busiest (a weekday morning out of the holidays), minutes: big cabins fill from one crowd at the
  *  valley station, chairs load all the time, drags faster still. */
 const PEAK_MIN: Record<string, number> = {

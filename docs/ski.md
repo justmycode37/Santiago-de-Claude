@@ -57,7 +57,9 @@ data), so what is real and what is guessed are kept apart:
   area, as it asks. An area's resorts are those LiftRadar links to it or places in its box (2 km round); their lifts
   are matched to ours by name: the words two names share (Dice ≥ 0.6, the lift's kind and ref left out), never a drag
   lift to a chair, a carpet or a funicular. Only `open` and `closed` count; `unknown`, `preparation` and the
-  like leave the lift as if LiftRadar did not have it. A read that fails is tried again at the next ask. In December 2026, 83 of our 232 areas had a resort, and 710 of their 1,049
+  like leave the lift as if LiftRadar did not have it. A read that fails is tried again at the next ask. A resort's status
+  more than 12 hours old is not used (LiftRadar went a day without a read in December 2026): its lifts get the
+  estimated wait only. In December 2026, 83 of our 232 areas had a resort, and 710 of their 1,049
   named lifts a match.
 - **The wait** is an estimate (`estimateWait`): a peak wait by the kind of lift (cable car 12 min … drag lift 4),
   times the share of the day's crowd (Swiss time: from 08:15, most at 10:00, little at lunch, shut after 16:30), ×1.6

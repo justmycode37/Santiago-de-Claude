@@ -3,7 +3,7 @@
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_ski_busy.mts
-import { matchLifts, resortsFor, estimateWait, type RadarLift, type RadarResort } from '../src/extensions/ski/busy.ts';
+import { matchLifts, resortsFor, estimateWait, isFresh, type RadarLift, type RadarResort } from '../src/extensions/ski/busy.ts';
 import type { Lift } from '../src/extensions/ski/route.ts';
 
 let passed = 0, failed = 0;
@@ -55,6 +55,12 @@ check(sat('08:30') > tue('08:30'), `Saturday 09:30 > Tuesday 09:30 (${sat('08:30
 check(tue('08:30') > tue('11:30'), `09:30 > 12:30 (${tue('08:30')} > ${tue('11:30')})`);
 check(tue('08:30') > tue('08:30', 'drag_lift'), `gondola > drag lift (${tue('08:30')} > ${tue('08:30', 'drag_lift')})`);
 check(at('2027-02-13T08:30:00Z', 'cable_car') <= 25, 'capped at 25 min');
+
+console.log('stale status');
+const noon = Date.parse('2026-12-12T11:00:00Z');
+check(isFresh('2026-12-12T09:40:00+01:00', noon), 'read this morning: used');
+check(!isFresh('2026-12-11T13:40:00+01:00', noon), 'read yesterday afternoon (22 h): not used');
+check(!isFresh(undefined, noon) && !isFresh('soon', noon), 'no time, or a bad one: not used');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -18,7 +18,7 @@ import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { DEFAULT_PREFS, DIFFICULTIES, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
-import { estimateWait, matchLifts, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
+import { estimateWait, isFresh, matchLifts, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
@@ -123,7 +123,7 @@ function liftStatus(id: string, a: SkiArea): Promise<Status | null> {
     const details: { updated_at?: string; lifts: RadarLift[] }[] = (await Promise.all(resortsFor(id, a.b, resorts).map((r) =>
       getJSON(`${RADAR}json/${encodeURIComponent(r.country)}/${encodeURIComponent(r.id)}.json`)
         .then((j) => (typeof j?.details === 'string' ? getJSON(new URL(j.details, RADAR).href) : null)))))
-      .filter((d) => Array.isArray(d?.lifts));
+      .filter((d) => Array.isArray(d?.lifts) && isFresh(d.updated_at)); // (older: only the waits, estimated)
     if (!details.length) return null;
     const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string'));
     // 'unknown', 'preparation'…: not known to be either
