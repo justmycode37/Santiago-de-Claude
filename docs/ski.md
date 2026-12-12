@@ -16,6 +16,27 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   away under "n steps". The speed, three choices (Relaxed 15, Steady 25, Fast 40 km/h on an easy run), is kept on
   the device (`ext:ski:kmh`).
 
+## Lift busyness (`src/extensions/ski/busy.ts`)
+
+A switch on the add-on's card in Add-ons, off by default (`ext:ski:busy`). No Swiss resort publishes its lift queues
+(searched December 2026: LAAX, Zermatt and Vail's apps keep theirs in the app; Skidata and Axess sell gates, not
+data), so what is real and what is guessed are kept apart:
+
+- **Open or closed** is real: [LiftRadar](https://liftradar.eu/api) (CC BY 4.0, from infosnow, which must be
+  credited), read from the browser (it allows any origin) about three times a day, and by us at most once an hour per
+  area, as it asks. An area's resorts are those LiftRadar links to it or places in its box (2 km round); their lifts
+  are matched to ours by name: the words two names share (Dice ≥ 0.6, the lift's kind and ref left out), never a drag
+  lift to a chair, a carpet or a funicular. In December 2026, 83 of our 232 areas had a resort, and 710 of their 1,049
+  named lifts a match.
+- **The wait** is an estimate (`estimateWait`): a peak wait by the kind of lift (cable car 12 min … drag lift 4),
+  times the share of the day's crowd (Swiss time: from 08:15, most at 10:00, little at lunch, shut after 16:30), ×1.6
+  at weekends and ×1.4 from 24 December to 6 January and in February (the sports holidays); at most 25 min.
+
+With it on: a lift's card says "Open · about 6 min wait (estimate)" or "Closed", and when it was read; closed lifts
+are faded on the map; and routes leave closed lifts out and count each lift's estimated wait instead of 2 minutes
+(a route waits at most 3 s for LiftRadar, then goes without it). `tools/test_ski_busy.mts` tests the matching and
+the estimate.
+
 ## The router (`src/extensions/ski/route.ts`)
 
 Dijkstra over a graph built per request (under 40 ms for the largest area):
@@ -25,7 +46,8 @@ Dijkstra over a graph built per request (under 40 ms for the largest area):
   difficulty counts as red, a connection as blue. Runs harder than the option's are left out.
 - **Lifts** are ridden end to end (no getting on or off halfway), up only, except gondolas, cable cars and funiculars,
   which also go down. Time: `aerialway:duration` where mapped, else the length at a typical line speed (chair 4 m/s,
-  gondola 5.5, cable car 8, drag lifts 2.8), plus 2 minutes' wait.
+  gondola 5.5, cable car 8, drag lifts 2.8), plus 2 minutes' wait (with Lift busyness on: the estimated wait, and
+  closed lifts left out).
 - **On foot** (1 m/s): between vertices of different runs and lifts within 40 m (OpenStreetMap seldom joins a run to
   the lift station it ends at), and from the start and to the end, up to 300 m. One such walk at a time: a walk from a
   vertex leads to a copy of the next one with no walks of its own, so a route never hops on foot from vertex to vertex

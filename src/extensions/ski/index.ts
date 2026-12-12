@@ -1,7 +1,8 @@
 // ---- The ski add-on (docs/ski.md): a ski area's runs, lifts and restaurants on the map once the map shows it, and
 //      the ways on skis to a restaurant, a lift or any place in it (route.ts): the quickest on blue runs only, with
 //      red, with black…, each on the map, one picked in a small panel, with the skier's speed. The data is ski/ (tools/build_ski.py): a list
-//      of the areas, then each area's own file as the map comes to it. ----
+//      of the areas, then each area's own file as the map comes to it. With its Lift busyness switch on, lifts also say
+//      whether they are open and about how long the wait is (busy.ts). ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
 import { popup } from '../../app/state.ts';
@@ -10,9 +11,11 @@ import { overDraped } from '../../app/terrain.ts';
 import { currentTheme } from '../../theme.ts';
 import { mk } from '../../dom.ts';
 import { hideToast, showToast } from '../../toast.ts';
+import { switchRow } from '../settings-ui.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import { DEFAULT_PREFS, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import { estimateWait, matchLifts, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
 /** A route's end; `area`, the ski area it was tapped in (area boxes overlap). */
@@ -77,12 +80,73 @@ function kmh(): number {
   return v >= 5 && v <= 80 ? v : DEFAULT_PREFS.kmh;
 }
 
+// ---- Lift busyness (its switch on the Add-ons page, off by default): whether each lift is open, from infosnow by way
+//      of LiftRadar (CC BY 4.0, read about three times a day), and an estimate of the wait (busy.ts: no Swiss resort
+//      publishes its queues). Routes then leave closed lifts out and count the estimated waits. ----
+
+const RADAR = 'https://liftradar.eu/';
+const RADAR_TTL = 3_600_000; // LiftRadar asks for at most one read an hour
+/** Whether each of an area's lifts is open, by its index (null: LiftRadar does not have it), and as of when. */
+type Status = { open: (boolean | null)[]; updated: string };
+let busyOn = false;
+let radarIndex: Promise<RadarResort[]> | null = null;
+const statusOf = new Map<string, { at: number; p: Promise<Status | null> }>();
+const known = new Map<string, Status>();
+
+function getJSON(url: string) {
+  if (!url.startsWith(RADAR)) return Promise.reject(new Error(`not LiftRadar: ${url}`)); // (paths come from its answers)
+  return fetch(url, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`))));
+}
+
+/** The area's lifts' status, read again after an hour; null when LiftRadar has none of its resorts or cannot be read. */
+function liftStatus(id: string, a: SkiArea): Promise<Status | null> {
+  const have = statusOf.get(id);
+  if (have && Date.now() - have.at < RADAR_TTL) return have.p;
+  radarIndex ||= getJSON(RADAR + 'json/index.json').then((j) => j.resorts, (e) => { radarIndex = null; throw e; });
+  const p = radarIndex.then(async (resorts): Promise<Status | null> => {
+    const details: { updated_at: string; lifts: RadarLift[] }[] = (await Promise.all(resortsFor(id, a.b, resorts).map((r) =>
+      getJSON(`${RADAR}json/${r.country}/${r.id}.json`).then((j) => getJSON(new URL(j.details, RADAR).href)).catch(() => null))))
+      .filter((d) => d && Array.isArray(d.lifts));
+    if (!details.length) return null;
+    const theirs = details.flatMap((d) => d.lifts);
+    const s = { open: matchLifts(a.lifts, theirs).map((k) => (k < 0 ? null : theirs[k].status === 'open')), updated: details.map((d) => d.updated_at).sort()[0] };
+    known.set(id, s);
+    if (busyOn && shownIds.split(',').includes(id)) { shownIds = ''; showAreasInView(); } // closed lifts fade
+    return s;
+  }).catch(() => { statusOf.delete(id); return null; });
+  statusOf.set(id, { at: Date.now(), p });
+  return p;
+}
+
+/** Each lift's wait for the router, s: closed ones left out (Infinity). */
+const waits = (a: SkiArea, s: Status | null, now = new Date()) =>
+  a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : estimateWait(l.k, now) * 60));
+
+/** "13:40", or "11 Dec, 13:40" when not today, Swiss time. */
+function asOf(iso: string) {
+  const d = new Date(iso), tz = 'Europe/Zurich';
+  const day = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: tz });
+  return d.toLocaleString(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit', ...(day(d) === day(new Date()) ? {} : { day: 'numeric', month: 'short' }) });
+}
+
+/** A lift card's line: open or closed, the wait, and where that comes from. */
+function busyLine(id: string, a: SkiArea, i: number) {
+  const line = mk('p', 'ski-busy', 'Checking whether it is open…');
+  liftStatus(id, a).then((s) => {
+    const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date());
+    line.textContent = open === false ? 'Closed' : !wait ? 'Outside the usual opening hours' : `${open ? 'Open · ' : ''}about ${wait} min wait (estimate)`;
+    if (s && open !== null) line.append(mk('small', null, `Open or closed: infosnow via LiftRadar, as of ${asOf(s.updated)}`));
+  });
+  return line;
+}
+
 // ---- the map: the runs, lifts and restaurants of the areas in view, and the route ----
 
 function featuresOf(id: string, a: SkiArea): GeoJSON.Feature[] {
   return [
     ...a.pistes.map((p): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'p', d: p.d || '', n: p.n || p.r || '' }, geometry: { type: 'LineString', coordinates: p.c } })),
-    ...a.lifts.map((l, i): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'l', a: id, i, n: l.n || '' }, geometry: { type: 'LineString', coordinates: l.c } })),
+    ...a.lifts.map((l, i): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'l', a: id, i, n: l.n || '', x: busyOn && known.get(id)?.open[i] === false },
+      geometry: { type: 'LineString', coordinates: l.c } })),
     ...a.places.map((p, i): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'h', a: id, i, n: p.n }, geometry: { type: 'Point', coordinates: p.c } })),
   ];
 }
@@ -96,6 +160,7 @@ async function showAreasInView() {
   await Promise.all(ids.map(loadArea));
   if (req !== viewReq) return;
   const have = ids.filter((id) => loaded.has(id));
+  if (busyOn) for (const id of have) liftStatus(id, loaded.get(id)!); // (a new one draws the map again)
   if (have.join() === shownIds) return;
   shownIds = have.join();
   skiFC = { type: 'FeatureCollection', features: have.flatMap((id) => featuresOf(id, loaded.get(id)!)) };
@@ -112,7 +177,8 @@ function layers(dark: boolean): maplibregl.LayerSpecification[] {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': runColor(dark), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.2, 15, 4] } },
     { id: 'ski-lifts', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: ['==', ['get', 't'], 'l'],
-      paint: { 'line-color': ink, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .8, 15, 2] } },
+      // a lift infosnow says is closed (Lift busyness): faded
+      paint: { 'line-color': ink, 'line-opacity': ['case', ['get', 'x'], .3, 1], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .8, 15, 2] } },
     // the options not picked: grey, under the one picked (a tap on one picks it)
     { id: 'ski-route-other', type: 'line', source: ROUTE_SOURCE, filter: ['!', ['get', 'sel']], layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': dark ? '#8e8e93' : '#9a9aa0', 'line-opacity': .8, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 15, 8] } },
@@ -232,6 +298,7 @@ function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
   const name = l.n || kind;
   const bottom = l.c[0], top = l.c[l.c.length - 1];
   showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${a.n}`, [
+    ...(busyOn ? [busyLine(id, a, i)] : []),
     button('Ski to this lift', true, () => routeTo({ title: name, ll: bottom, area: id })),
     button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
   ]);
@@ -271,10 +338,13 @@ async function plan(fit: boolean) {
   const area = await loadArea(info.id);
   if (req !== planReq || !dest || !layer) return; // closed, switched off or asked again meanwhile
   if (!area) return fail('The ski area could not be loaded. Check your connection.');
+  // (a slow LiftRadar does not hold the route up long: without its answer, only the waits are estimated)
+  const status = busyOn ? known.get(info.id) ?? await Promise.race([liftStatus(info.id, area), new Promise<null>((r) => setTimeout(r, 3000, null))]) : null;
+  if (req !== planReq || !dest || !layer) return;
   const you = userLngLat && inBox(userLngLat, info.b, MARGIN) ? userLngLat : null;
   from = start && inBox(start.ll, info.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
-  options = from ? skiRouteOptions(area, from.ll, dest.ll, kmh()) : [];
+  options = from ? skiRouteOptions(area, from.ll, dest.ll, kmh(), busyOn ? waits(area, status) : undefined) : [];
   // the same kind of route as before (a new speed), else the quickest
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (!before || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
@@ -379,6 +449,7 @@ function render(areaName: string, located: boolean) {
     steps.append(ol);
     body.append(steps);
   }
+  if (from && busyOn) body.append(mk('p', 'ski-note', 'Lift waits are estimates. Lifts infosnow says are closed are left out.'));
   panel.classList.add('open');
   hideToast(startToast);
   layer?.open();
@@ -474,4 +545,21 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     return b;
   });
   ctx.contribute('position', (fix) => welcome(fix.ll)); // (called at once with the last fix)
+
+  // Add-ons › Ski areas: the Lift busyness switch
+  busyOn = ctx.storage.get('busy') === '1';
+  const busyRow = switchRow({
+    id: 'skiBusy', title: 'Lift busyness',
+    note: 'Which lifts are open (infosnow, through LiftRadar) and about how long the wait is at each: an estimate by the time and the day. Routes leave closed lifts out.',
+    icon: { path: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2', color: 'var(--navy)' },
+  });
+  const busyInput = busyRow.querySelector('input')!;
+  busyInput.addEventListener('change', () => {
+    busyOn = busyInput.checked;
+    ctx.storage.set('busy', busyOn ? '1' : '0');
+    shownIds = '';
+    showAreasInView();
+    if (dest) plan(false);
+  });
+  ctx.contribute('settings.parts', { where: 'ski', element: busyRow, render: () => { busyInput.checked = busyOn; } });
 }

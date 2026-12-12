@@ -49,8 +49,8 @@ export interface MapOverlay {
 export interface PlaceActionArgs { title: string; lngLat: LngLat; where: 'popup' | 'card' }
 /** A part of the Settings page: `where` names its place (a slot in index.html, data-ext-slot="settings.<where>"). */
 export interface SettingsPart {
-  /** Locations on the Add-ons page for fare preferences, station display, custom sections and developer tools. */
-  where: 'tickets' | 'map' | 'sections' | 'dev';
+  /** Locations on the Add-ons page for fare preferences, station display, custom sections, developer tools and ski areas. */
+  where: 'tickets' | 'map' | 'sections' | 'dev' | 'ski';
   element: HTMLElement;
   /** Called whenever the page draws its switches again (a change, opening it). */
   render?: () => void;

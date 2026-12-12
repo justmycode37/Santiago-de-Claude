@@ -28,6 +28,7 @@ const CONTACTED: Record<string, string> = {
   'www.wikidata.org': "a place's picture, until the engine lists search-pictures",
   'api3.geo.admin.ch': 'swisstopo search, until the engine lists search-names / search-register',
   'transport.opendata.ch': 'fares, and formations the engine has none of',
+  'liftradar.eu': 'ski lifts open or closed (infosnow), with the ski add-on\'s Lift busyness switch on',
 };
 
 /** Hosts named only as links the user may open, credits, licences or XML namespaces: never fetched by the app. */

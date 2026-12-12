@@ -1,0 +1,60 @@
+// Tests for the ski add-on's lift busyness (src/extensions/ski/busy.ts): OSM lifts matched to LiftRadar's by name and
+// kind, the LiftRadar resorts of a ski area, and the estimated waits by hour, weekday and lift.
+// Offline; exit code 1 on any failure.
+//
+//   node tools/test_ski_busy.mts
+import { matchLifts, resortsFor, estimateWait, type RadarLift, type RadarResort } from '../src/extensions/ski/busy.ts';
+import type { Lift } from '../src/extensions/ski/route.ts';
+
+let passed = 0, failed = 0;
+const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+
+console.log('matching lifts (Zermatt)');
+const theirs: RadarLift[] = [
+  { name: 'P1 • Zermatt - Furi (Matterhorn-Express)', type: 'gondola', status: 'open' },
+  { name: 'O1 • Zermatt - Furi (Pendelbahn)', type: 'cable_car', status: 'open' },
+  { name: 'U1 • Furgg - Sandiger Boden', type: 'chairlift', status: 'closed' },
+  { name: '3S • Matterhorn Glacier Ride II', type: 'gondola', status: 'open' },
+];
+const lift = (n: string | undefined, k: string): Lift => ({ n, k, c: [[7.75, 46], [7.76, 46.01]] });
+const ours = [
+  lift('Zermatt - Furi', 'gondola'), lift('Zermatt - Furi', 'cable_car'), lift('Furgg - Sandiger Boden', 'chair_lift'),
+  lift('Matterhorn Glacier Ride II', 'gondola'), lift('Furi - Trockener Steg', 'gondola'), lift(undefined, 'chair_lift'),
+];
+const m = matchLifts(ours, theirs);
+check(m[0] === 0, `the gondola Zermatt - Furi: the Matterhorn-Express (${m[0]})`);
+check(m[1] === 1, `the cable car Zermatt - Furi: the Pendelbahn (${m[1]})`);
+check(m[2] === 2, `Furgg - Sandiger Boden (${m[2]})`);
+check(m[3] === 3, `Matterhorn Glacier Ride II (${m[3]})`);
+check(m[4] === -1, `Furi - Trockener Steg: none (${m[4]})`);
+check(m[5] === -1, `no name: none (${m[5]})`);
+check(matchLifts([lift('Matterhorn-Express', 'gondola')], theirs)[0] === 0, 'the proper name alone: the Matterhorn-Express');
+// (Wildhaus: a platter and the magic carpet beside it share a name)
+check(matchLifts([lift('Skilift Oberdorf', 'platter')], [{ name: 'F • Zauberteppich Oberdorf', type: 'carpet', status: 'open' }])[0] === -1,
+  'a platter is not the magic carpet of the same name');
+
+console.log('the resorts of an area');
+const resort = (id: string, lat: number, lon: number, linked_area: string | null = null, country = 'ch'): RadarResort =>
+  ({ id, country, name: id, location: { lat, lon }, linked_area });
+const resorts = [
+  resort('adelboden', 46.49, 7.56, 'adelboden-lenk'), resort('zermatt', 46.02, 7.75), resort('saas-fee', 46.11, 7.93),
+  resort('cervinia', 45.94, 7.63, null, 'it'), resort('near', 45.99, 7.85),
+];
+const box: [number, number, number, number] = [7.65, 45.93, 7.84, 46.03];
+const ids = (rs: RadarResort[]) => rs.map((r) => r.id).join(' ');
+check(ids(resortsFor('adelboden-lenk', [0, 0, 1, 1], resorts)) === 'adelboden', 'by linked_area');
+const inBox = ids(resortsFor('zermatt', box, resorts));
+check(inBox === 'zermatt near', `by the box, 2 km around, Swiss only (${inBox})`);
+
+console.log('the estimated wait (Zurich is UTC+1 in winter)');
+const at = (iso: string, kind = 'gondola') => estimateWait(kind, new Date(iso));
+const tue = (hm: string, kind?: string) => at(`2027-01-12T${hm}:00Z`, kind), sat = (hm: string) => at(`2027-01-16T${hm}:00Z`);
+check(tue('06:00') === 0, `07:00: shut (${tue('06:00')})`);
+check(tue('17:00') === 0, `18:00: shut (${tue('17:00')})`);
+check(sat('08:30') > tue('08:30'), `Saturday 09:30 > Tuesday 09:30 (${sat('08:30')} > ${tue('08:30')})`);
+check(tue('08:30') > tue('11:30'), `09:30 > 12:30 (${tue('08:30')} > ${tue('11:30')})`);
+check(tue('08:30') > tue('08:30', 'drag_lift'), `gondola > drag lift (${tue('08:30')} > ${tue('08:30', 'drag_lift')})`);
+check(at('2027-02-13T08:30:00Z', 'cable_car') <= 25, 'capped at 25 min');
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);

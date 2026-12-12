@@ -50,6 +50,11 @@ check(skiRoute(area(), [9, 47], H, DEFAULT_PREFS) === null, 'a start far from th
 const slow = skiRoute(area(), S, V, { ...DEFAULT_PREFS, kmh: 12 })!, fast = skiRoute(area(), S, V, { ...DEFAULT_PREFS, kmh: 40 })!;
 check(slow.s > fast.s * 2, 'a slower skier takes longer');
 
+console.log('lift waits (Lift busyness)');
+const up = skiRoute(area(), V, S, DEFAULT_PREFS)!;
+check(skiRoute(area(), V, S, { ...DEFAULT_PREFS, waits: [600] })!.s - up.s === 480, 'a 10 min wait instead of 2 adds 8 min');
+check(skiRoute(area(), V, S, { ...DEFAULT_PREFS, waits: [Infinity] }) === null, 'a closed lift is not ridden');
+
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('ski/areas.json')) {
   console.log('the ski areas of ski/');

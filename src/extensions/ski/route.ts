@@ -20,6 +20,8 @@ export interface Prefs {
   kmh: number;
   /** The hardest runs they take. */
   max: Difficulty;
+  /** Each lift's wait, s, by its index (Infinity: closed); without one, LIFT_WAIT_S (the Lift busyness switch). */
+  waits?: number[];
 }
 export interface Leg {
   kind: 'piste' | 'lift' | 'walk';
@@ -83,11 +85,12 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
   const owner: number[] = [];
   const own = (i: number, f: number) => { if (owner[i] === undefined) owner[i] = f; else if (owner[i] !== f) owner[i] = -2; };
   area.lifts.forEach((l, f) => {
-    if (l.c.length < 2) return;
+    const wait = prefs.waits?.[f] ?? LIFT_WAIT_S;
+    if (l.c.length < 2 || wait === Infinity) return;
     const a = vertex(l.c[0]), b = vertex(l.c[l.c.length - 1]);
     own(a, f); own(b, f);
     const m = lengthM(l.c);
-    const s = (l.s || m / (LIFT_MS[l.k] || 4)) + LIFT_WAIT_S;
+    const s = (l.s || m / (LIFT_MS[l.k] || 4)) + wait;
     out[a].push({ to: b, s, m, f, c: l.c });
     if (RIDE_DOWN.has(l.k)) out[b].push({ to: a, s, m, f, c: [...l.c].reverse() });
   });
@@ -209,10 +212,10 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
 
 /** The routes to offer, easiest first: the quickest on blue runs only, then with red, black, expert runs, ski routes,
  *  each only when it is at least a minute quicker than the one before (else the easier one is as good). */
-export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: number): Route[] {
+export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: number, waits?: number[]): Route[] {
   const out: Route[] = [];
   for (const max of ['easy', 'intermediate', 'advanced', 'expert', 'freeride'] as Difficulty[]) {
-    const r = skiRoute(area, from, to, { kmh, max });
+    const r = skiRoute(area, from, to, { kmh, max, waits });
     const last = out[out.length - 1];
     // (one as hard as the one before is quicker only by walking a little more to or from a harder run)
     if (r && (!last || (r.s < last.s - 60 && r.hardest !== last.hardest))) out.push(r);
