@@ -1492,3 +1492,54 @@ Made by `tools/station3d_sbb_layers.py aarburg-oftringen` (2026-12-13): 14 secto
 1–3, 5 clocks, 1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
 `tools/station3d_av.py aarburg-oftringen` (Amtliche Vermessung Kanton Aargau): 3 measured underground walls (9 m), 2
 floor fills (9 m²) and 2 canopies.
+
+## Erstfeld (`erstfeld/`)
+
+Made by `tools/station3d_sbb_layers.py erstfeld` (2026-12-13): 7 clocks, 1 ticket machine and BehiG platform kerbs on
+tracks 1, 2 and 4 (`platform_edges.geojson`; SBB `sektortafel` omits `kundengleisnummer` here). `av_objects.geojson` by
+`tools/station3d_av.py erstfeld` (Amtliche Vermessung Kanton Uri): 2 measured underground walls (34 m) and 3 floor fills
+(8 m²).
+
+## Göschenen (`goeschenen/`)
+
+Made by `tools/station3d_sbb_layers.py goeschenen` (2026-12-13): 13 sector signs, 12 sector centres on tracks 1–3, 5
+clocks, 1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py goeschenen` (Amtliche Vermessung Kanton Uri): 7 measured underground walls (87 m), 5 floor fills
+(35 m²) and 1 canopy.
+
+## Andermatt (`andermatt/`)
+
+Made by `tools/station3d_sbb_layers.py andermatt` (2026-12-13): MGB private station (0 SBB sector signs, clocks, ticket
+machines or BehiG kerbs). `av_objects.geojson` by `tools/station3d_av.py andermatt` (Amtliche Vermessung Kanton Uri): 4
+measured underground walls (126 m), 5 floor fills (74 m²) and 2 canopies.
+
+## Giubiasco (`giubiasco/`)
+
+Made by `tools/station3d_sbb_layers.py giubiasco` (2026-12-13): 30 sector signs, 26 sector centres on tracks 1–5, 6
+clocks, 1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). Canton TI AV returned 0 features within the
+station extent.
+
+## Biasca (`biasca/`)
+
+Made by `tools/station3d_sbb_layers.py biasca` (2026-12-13): 18 sector signs, 16 sector centres on tracks 2–3, 4 clocks,
+3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
+biasca` (Amtliche Vermessung Kanton Tessin): 15 live objects (0 walls/canopies intersecting walkable floors).
+
+## Appenzell (`appenzell/`)
+
+Made by `tools/station3d_sbb_layers.py appenzell` (2026-12-13): Appenzeller Bahnen private station (0 SBB open-data
+layers). `av_objects.geojson` by `tools/station3d_av.py appenzell` (Amtliche Vermessung Kanton Appenzell Innerrhoden): 6
+measured underground walls (67 m), 5 floor fills (27 m²) and 1 canopy.
+
+## Wildegg (`wildegg/`)
+
+Made by `tools/station3d_sbb_layers.py wildegg` (2026-12-13): 10 sector signs, 8 sector centres on tracks 1–2, 4 clocks,
+2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
+wildegg` (Amtliche Vermessung Kanton Aargau): 3 measured underground walls (58 m), 2 floor fills (38 m²) and 1 canopy.
+
+## Konolfingen (`konolfingen/`)
+
+Made by `tools/station3d_sbb_layers.py konolfingen` (2026-12-13): 25 sector signs, 21 sector centres on tracks 2–6, 7
+clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py konolfingen` (Amtliche Vermessung Kanton Bern): 6 measured underground walls (56 m), 7 floor
+fills (31 m²) and 5 canopies.
