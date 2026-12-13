@@ -12308,6 +12308,141 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'solothurn': {
+        'name': 'Solothurn',
+        'origin': (7.54395, 47.20406),
+        'bbox': (47.1995, 7.5360, 47.2085, 7.5525),
+        'extent': (-255, -138, 215, 125),
+        # Solothurn (SBB + RBS + ASm hub, Canton SO): SBB side platform 1 (rel 7772770) and island platforms 2/3
+        # (rel 10344486) and 5/6 (rel 10344485; BehiG P 55 on tracks 1-6), RBS narrow-gauge island platform 9/10
+        # (rel 10344484) on the south side, ASm narrow-gauge platform 21 (way 156615866) on the north forecourt
+        # beside Bus A, plus bus hubs Solothurn, Hauptbahnhof (8572373, bays A-D, I, R and two unnumbered bays),
+        # Solothurn, Zuchwilerstr./Bhf (8510916, bay Z) and Solothurn, Holunderweg (8505439, beside bay R). Linked
+        # by the main underpass (way 338172526, with ramps to platforms 1 and 2/3, lifts to platforms 5/6 and 9/10,
+        # stairs to every platform and Holunderweg, a south tunnel to Zuchwilerstrasse, and north/west Dornacherplatz
+        # underpass branches with three step-free ramps and stairs).
+        'uics': ['8500207', '8572373', '8510916', '8505439'],
+        # Level 0 is the platforms, Bahnhofplatz/Dornacherplatz and Holunderweg (~431.9 m ASL; swisstopo swissALTI3D,
+        # 13.12.2026: SBB platforms 1/2/3/5/6 431.6-432.3 m, RBS platform 9/10 431.4-431.5 m, ASm platform 21 431.8 m,
+        # bus bays A/I/B/C/D 431.4-432.0 m, Dornacherplatz/forecourt 431.7-431.9 m, Holunderweg/bay R 431.7 m, bay Z
+        # 432.5 m, Hauptbahnhofstrasse falling gently west to 430.7 m at the western unnumbered bus bay).
+        #   -1  -4.1  Main underpass (way 338172526, ~427.8 m ASL):
+        #             - Platform 1 stairs 148116504: 23 steps = 3.91 m below 432.2 m -> 428.29 m; U-turn ramp
+        #               (1289681485 + 123695460, 41.2 m total) has mid-landing node 1348472130 at level -0.46 (-1.89 m),
+        #               matching 11-step stair 120222517 (1.87 m, 0.02 m agreement), giving 9.7 % lower / 11.3 % upper.
+        #             - Platform 2/3 stairs (1000790345 7 steps + 156467122 18 steps = 25 steps = 4.25 m -> 427.65 m);
+        #               combined ramp (1000790344 + 156430666, 41.9 m) climbs at 9.8 %.
+        #             - Platform 5/6 stairs 156430667: 25 steps = 4.25 m -> 427.85 m (plus lift 9237779781).
+        #             - Platform 9/10 stairs 156467121: 24 steps = 4.08 m below 431.5 m -> 427.42 m (plus lift 9237427480).
+        #             - South exit stairs 155432928: 25 steps = 4.25 m below 431.8 m -> 427.55 m.
+        #             - Outer Dornacherplatz tunnel portals sit higher in swissALTI3D than the track underpass (-4.1 m),
+        #               keeping all three outer ramps step-free:
+        #               - North tunnel 338172524 (45.7 m) rises gently (3.9 %) to open portal 1687169328 (429.2 m =
+        #                 -2.3 m below top 431.5 m, level -0.56); north ramp 156467125 (16.4 m) climbs linearly at 14.0 %.
+        #               - West tunnel 49588511 (west of 1687169299, 74 m) rises gently (1.6 %) to SW portal 1687169270
+        #                 (428.9 m = -2.9 m below top 431.8 m, level -0.71); SW ramp 156467127 (25.7 m) climbs at 11.3 %.
+        #               - NW tunnel extension (26 m) rises gently (1.9 %) to NW portal 1687169301 (open ramp 429.3 ->
+        #                 430.9 m over 13.1 m = 12.2 %, projecting to 428.5 m at portal, -2.4 m = level -0.59); NW ramp
+        #                 156467124 (19.7 m) climbs at 12.2 %.
+        #             - Disagreements (>0.5 m): Dornacherplatz stairs 156467123 count 29 steps (4.93 m -> 426.97 m,
+        #               ~0.8 m deeper than -4.1 m); south building-passage stairs 251197201 and 1134005174 count 20 steps
+        #               (3.40 m -> 428.5-428.8 m, ~0.8 m higher, and open foot of 1134005174 reads 429.9 m in
+        #               swissALTI3D, indicating gentle southward rise along tunnel 148116568; kept at -1).
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # Tag both lifts explicitly level=-1;0 (OSM omits level on both nodes, leaving RBS lift 9237427480 out)
+            # and keep their short underpass access corridors on level -1.
+            ['tags', 'node', 9237427480, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'node', 9237779781, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 303301619, {'level': '-1'}],
+            ['tags', 'way', 303301620, {'level': '-1'}],
+            # Platform 1 U-turn ramp (1289681485 4.5 m + 123695460 36.7 m = 41.2 m): OSM tags both legs level=0;-1,
+            # making the 4.5 m entry 92 % and bouncing 123695460 at mid-landing 1348472130. Split cleanly at the
+            # mid-landing (-0.46 = -1.89 m, matching 11-step stair 120222517 at 1.87 m): lower leg 9.7 %, upper 11.3 %.
+            ['drop', 1289681485],
+            ['drop', 123695460],
+            ['way', [1348472141, 11958660473, 7015374366, 1348472130],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.46', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [1348472130, 4266855189],
+             {'highway': 'footway', 'level': '-0.46', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [4266855189, 4266855190],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.46;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 120222517, {'level': '-0.46;0'}],
+            # Combine Platform 2/3 split ramp (1000790344 9.1 m + 156430666 32.8 m = 41.9 m, 9.8 %), omitting midpoint
+            # node 9237907425 shared with Platform 2/3's level-0 polygon ring so the ramp does not pin to 0 mid-slope,
+            # and combine split stairs (1000790345 7 steps mistagged footway + 156467122 18 steps = 25 steps).
+            ['drop', 1000790344],
+            ['drop', 156430666],
+            ['way', [1427533234, [-34.6, 3.0], 1427533236],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['drop', 1000790345],
+            ['drop', 156467122],
+            ['way', [1427533234, [-47.8, 0.3], 1687169263],
+             {'highway': 'steps', 'handrail': 'yes', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'ramp': 'no',
+              'step_count': '25', 'surface': 'concrete', 'tactile_paving': 'yes'}],
+            # Keep Platform 5/6, 9/10 and Dornacherplatz stair feeder corridors flat on level -1, and tag the south
+            # tunnel 148116568 (-1) and its two staircases (251197201, 1134005174).
+            ['tags', 'way', 1000790343, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 1000787608, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 156467126, {'level': '-1'}],
+            ['tags', 'way', 148116568, {'level': '-1'}],
+            ['tags', 'way', 251197201, {'level': '-1;0'}],
+            ['tags', 'way', 1134005174, {'level': '0;-1'}],
+            # Dornacherplatz outer underpass branches rise gently to their measured swissALTI3D ramp portals:
+            # north tunnel 338172524 (-1 -> -0.56, 3.9 %) -> north ramp 156467125 (16.4 m, 14.0 %);
+            # west tunnel 49588511 split at 1687169299 (flat -1 east half) -> 510825243 (-1 -> -0.71, 1.6 %) ->
+            # SW branch 148116554 (-0.71) & SW ramp 156467127 (25.7 m, 11.3 %), and NW branch (-0.71 -> -0.59, 1.9 %)
+            # -> NW ramp 156467124 (19.7 m, 12.2 %).
+            ['tags', 'way', 338172524, {'level': '-1;-0.56', 'incline': 'up'}],
+            ['tags', 'way', 156467125, {'level': '-0.56;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['drop', 49588511],
+            ['way', [409454832, 1687169299],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [1687169299, 510825243],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;-0.71', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [510825243, 630642493, 1687169301],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-0.71;-0.59', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 148116554, {'level': '-0.71'}],
+            ['tags', 'way', 156467127, {'level': '-0.71;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 156467124, {'level': '-0.59;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            # Zuchwilerstrasse (way 171691412, primary, sidewalk=both) has no separate OSM sidewalk way; add the
+            # north sidewalk from Holunderweg (4317411568) past Bus Z (6522700681) so 8510916 ties at its stop.
+            ['node', 'bus-z', -107.6, -96.2],
+            ['way', [4317411568, 6522700681, 'bus-z'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Zuchwilerstrasse',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Link Bahnhofplatz front pavement across Bus I (-60.8, 48.7) and Bus B south edge (-113.5, 36.5), and
+            # link Bus C's south island (99310673) cleanly to its north island (99310752) and crossing 1187928882.
+            ['node', 'bus-b-s', -113.5, 36.5],
+            ['way', [1149004603, 'bus-b-s', 1687169291, 13203317698, 13901551092, 9239959551],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9238945282, 1148870092, 11944956143],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Dornacherplatz', -75, 36, 0],
+            ['Hauptbahnhofstrasse (NW ramp)', -180, 64, 0],
+            ['Dornacherplatz Nord (north ramp)', -84, 81, 0],
+            ['Bahnhofstrasse (SW ramp)', -146, 17, 0],
+            ['Holunderweg (south exit)', -21, -77, 0],
+        ],
+        'area_names': [
+            [-45, -15, -1, 'Main underpass'],
+            [-110, 45, -1, 'Dornacherplatz underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
