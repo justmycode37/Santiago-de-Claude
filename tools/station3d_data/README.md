@@ -144,14 +144,16 @@ on tracks 1-8, 45 clocks and 11 ticket machines, all in one SBB section (no `sbb
 ## Olten (`olten/`)
 
 Made by `tools/station3d_sbb_layers.py olten` (2026-12-09), as for Zürich HB: 51 sector signs and 35 sector centres on
-tracks 1-4 and 7-12, 23 clocks and 7 ticket machines, all in one SBB section. Solothurn's cadastral survey is not
-fetched (`tools/station3d_av.py` has the cantons whose terms were checked), so there is no `av_objects.geojson`.
+tracks 1-4 and 7-12, 23 clocks and 7 ticket machines, all in one SBB section. `av_objects.geojson` by
+`tools/station3d_av.py olten` (Amtliche Vermessung Kanton Solothurn, 2026-12-13): 41 measured underground walls
+(1,004 m), 54 floor fills (295 m²) and 15 canopies.
 
 ## Aarau (`aarau/`)
 
 Made by `tools/station3d_sbb_layers.py aarau` (2026-12-09), as for Zürich HB: 27 sector signs and 27 sector centres on
-tracks 1-6 (none on the AVA's 11-13), 17 clocks and 7 ticket machines, all in one SBB section. No cadastral survey
-(Aargau is not among the cantons `tools/station3d_av.py` fetches).
+tracks 1-6 (none on the AVA's 11-13), 17 clocks and 7 ticket machines, all in one SBB section. `av_objects.geojson` by
+`tools/station3d_av.py aarau` (Amtliche Vermessung Kanton Aargau, 2026-12-13): 49 measured underground walls (381 m),
+39 floor fills (160 m²) and 9 canopies.
 
 ## Chur (`chur/`)
 
@@ -1005,7 +1007,8 @@ Made by `tools/station3d_sbb_layers.py lugano` (2026-12-10), as for Zürich HB: 
 tracks 1–4 (2 moved onto their OSM platform by the builder; no SBB signs on FLP track 11), 13 clocks and 7 ticket
 machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3 and 4, ways 619424793, 1455792276,
 368958158 and relation 8590259: the P 55 kerbs lie 0.13–0.36 m from them, median, at most 0.4 m, with 0 m extending past
-the OSM platform ends). No cadastral survey (Ticino is not among the cantons `tools/station3d_av.py` fetches).
+the OSM platform ends). `av_objects.geojson` by `tools/station3d_av.py lugano` (Misurazione ufficiale Cantone Ticino,
+2026-12-13): 23 measured underground walls (195 m), 16 floor fills (147 m²) and 9 canopies.
 
 ## Thun (`thun/`)
 
@@ -1024,7 +1027,8 @@ builder; SBB lists no sector signs on track 4), 12 clocks and 5 ticket machines,
 of OSM's outlines of platforms 1, 2/3 and 4/5, way 193652542 and relations 13393464 and 13393463: the P 55 kerbs lie
 0.13–0.59 m from them, median, at most 0.3–0.8 m on tracks 1, 4 and 5 and 2.3–2.7 m on tracks 2 and 3; `extend_platforms`
 extends island platform 2/3 by +47 m² along 12 m of kerbs 2 and 3, while 13 of 276 m of kerb 1 lie past the north end of
-way 193652542). No cadastral survey (Fribourg is not among the cantons `tools/station3d_av.py` fetches).
+way 193652542). `av_objects.geojson` by `tools/station3d_av.py fribourg` (Mensuration officielle Canton de Fribourg,
+2026-12-13): 5 platform and station canopies (no negative-ID underground levels).
 
 ## Neuchâtel (`neuchatel/`)
 
@@ -1043,8 +1047,8 @@ sector centres on tracks 2–6 (0 moved onto their OSM platform by the builder; 
 outlines of platforms 1, 2/3, 4/5, 6 and 7, ways 165514521, 109073072, 104368289 and relations 5762116–5762117: P 42 on
 track 1, P 55 on tracks 2–3, P 30 on tracks 4–6 and P 35 on track 7; tracks 1 and 3–7 lie 0.11–1.01 m median from OSM's
 outlines with 0 m beyond their ends, while track 2's 403 BehiG points double back over 746 m for a 374 m edge, 0.38 m
-median / 2.9 m max with 7 m beyond). No cadastral survey: Canton Aargau is not among the verified open-data AV cantons
-in `tools/station3d_av.py`.
+median / 2.9 m max with 7 m beyond). `av_objects.geojson` by `tools/station3d_av.py lenzburg` (Amtliche Vermessung
+Kanton Aargau, 2026-12-13): 11 measured underground walls (127 m), 10 floor fills (27 m²) and 5 canopies.
 
 ## Vevey (`vevey/`)
 
@@ -1062,8 +1066,9 @@ Made by `tools/station3d_sbb_layers.py schaffhausen` (2026-12-10), as for Züric
 centres on tracks 1–6 (0 moved onto their OSM platform by the builder), 14 clocks and 6 ticket machines, and
 `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3, 4/5 and 6, ways 116945340 and 172527012 and
 relations 13502721 and 13502720: the P 55 kerbs — with short P 30/35 ends — lie 0.07–0.12 m from them, median, at most
-0.4 m, with 0 m extending past the OSM platform ends). No cadastral survey: Canton Schaffhausen is not an open AV
-canton in `tools/station3d_av.py`.
+0.4 m, with 0 m extending past the OSM platform ends). `av_objects.geojson` by `tools/station3d_av.py schaffhausen`
+(Amtliche Vermessung Kanton Schaffhausen, 2026-12-13): 35 measured underground walls (395 m), 29 floor fills (210 m²)
+and 8 canopies.
 
 ## Brugg AG (`brugg/`)
 
@@ -1071,8 +1076,8 @@ Made by `tools/station3d_sbb_layers.py brugg` (2026-12-10), as for Zürich HB: 2
 tracks 1–5 (0 moved onto their OSM platform by the builder), 14 clocks and 4 ticket machines, and
 `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3 and 4/5, relations 5746324, 13387616 and
 5746326: the P 55 kerbs — with lower P 25/35 ends — lie 0.08–0.20 m from them, median, at most 0.7 m, with 0 m
-extending past the OSM platform ends). No cadastral survey: Canton Aargau is not an open AV canton in
-`tools/station3d_av.py`.
+extending past the OSM platform ends). `av_objects.geojson` by `tools/station3d_av.py brugg` (Amtliche Vermessung Kanton
+Aargau, 2026-12-13): 17 measured underground walls (337 m), 13 floor fills (147 m²) and 4 canopies.
 
 ## Visp (`visp/`)
 
@@ -1080,8 +1085,9 @@ Made by `tools/station3d_sbb_layers.py visp` (2026-12-10), as for Zürich HB: 30
 SBB tracks 4–7 (0 moved onto their OSM platform by the builder; no SBB signs on MGB tracks 1–3), 16 clocks and 2 ticket
 machines, and `platform_edges.geojson` (a check of OSM's outlines of MGB platforms 1 and 2/3 and SBB platforms 4/5 and
 6/7, way 281369783 and relations 7634648, 7634647 and 7634646: the BehiG kerbs — P 42 on MGB 1–3 and P 55 on SBB 4–7 —
-lie 0.05–0.27 m from them, median, at most 0.6 m, with 0 m extending past the OSM platform ends). No cadastral survey:
-Canton Valais WFS can be layered in a follow-up where coverage exists.
+lie 0.05–0.27 m from them, median, at most 0.6 m, with 0 m extending past the OSM platform ends). `av_objects.geojson`
+by `tools/station3d_av.py visp` (Mensuration officielle Canton du Valais / Amtliche Vermessung Kanton Wallis,
+2026-12-13): 4 platform canopies (no negative-ID underground levels).
 
 ## Brig (`brig/`)
 
@@ -1333,3 +1339,47 @@ on geodienste.ch).
 Made by `tools/station3d_sbb_layers.py emmenbruecke` (2026-12-13): 10 sector signs, 7 sector centres, 3 clocks, 1 ticket
 machine and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton Luzern requires cantonal
 release on geodienste.ch).
+
+## Basel Bad Bf (`basel-bad/`)
+
+Made by `tools/station3d_sbb_layers.py basel-bad` (2026-12-13): DB-operated station (0 SBB sector signs, clocks, ticket
+machines or BehiG kerbs). `av_objects.geojson` by `tools/station3d_av.py basel-bad` (Amtliche Vermessung Kanton
+Basel-Stadt): 11 measured underground walls (75 m), 13 floor fills (50 m²), 4 pillars and 25 canopies.
+
+## Rheinfelden (`rheinfelden/`)
+
+Made by `tools/station3d_sbb_layers.py rheinfelden` (2026-12-13): 8 sector signs, 6 sector centres on tracks 3–4, 6
+clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py rheinfelden` (Amtliche Vermessung Kanton Aargau): 11 measured underground walls (89 m), 6 floor
+fills (25 m²) and 1 canopy.
+
+## Dornach-Arlesheim (`dornach-arlesheim/`)
+
+Made by `tools/station3d_sbb_layers.py dornach-arlesheim` (2026-12-13): 5 clocks, 3 ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py dornach-arlesheim` (Amtliche Vermessung
+Kanton Solothurn / Basel-Landschaft): 7 measured underground walls (71 m), 2 floor fills (23 m²) and 4 canopies.
+
+## Lancy-Pont-Rouge (`lancy-pont-rouge/`)
+
+Made by `tools/station3d_sbb_layers.py lancy-pont-rouge` (2026-12-13): 12 sector signs, 10 sector centres on tracks 1–2,
+5 clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py lancy-pont-rouge` (Mensuration officielle Canton de Genève): 2 pillars and 14 canopies.
+
+## Grenchen Süd (`grenchen-sued/`)
+
+Made by `tools/station3d_sbb_layers.py grenchen-sued` (2026-12-13): 9 sector signs, 9 sector centres on tracks 1–3, 4
+clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py grenchen-sued` (Amtliche Vermessung Kanton Solothurn): 4 measured underground walls (58 m), 2
+floor fills (5 m²) and 6 canopies.
+
+## Grenchen Nord (`grenchen-nord/`)
+
+Made by `tools/station3d_sbb_layers.py grenchen-nord` (2026-12-13): 3 clocks, 1 ticket machine and BehiG platform kerbs
+(`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py grenchen-nord` (Amtliche Vermessung Kanton
+Solothurn): 6 measured underground walls (124 m), 1 floor fill (13 m²) and 3 canopies.
+
+## Lyss (`lyss/`)
+
+Made by `tools/station3d_sbb_layers.py lyss` (2026-12-13): 24 sector signs, 21 sector centres on tracks 1–5, 4 clocks,
+3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
+lyss` (Amtliche Vermessung Kanton Bern): 7 measured underground walls (128 m), 7 floor fills (36 m²) and 3 canopies.

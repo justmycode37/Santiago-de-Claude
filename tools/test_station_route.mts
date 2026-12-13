@@ -1612,6 +1612,55 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus A (Bahnhof Süd) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
     ['Bus D (Bahnhof Süd) → Bus J (Bahnhof Ost)', ['stop', 'bus', 'D'], ['stop', 'bus', 'J']],
   ]],
+  ['basel-bad', [
+    ['Platform 2 → platform 11', ['stop', 'train', '2'], ['stop', 'train', '11']],
+    ['Platform 5 → Tram C (Badischer Bahnhof)', ['stop', 'train', '5'], ['stop', 'tram', 'C']],
+    ['Tram G (Rosentalstrasse) → platform 7', ['stop', 'tram', 'G'], ['stop', 'train', '7']],
+    ['Bus A (Schwarzwaldallee) → platform 9', ['stop', 'bus', 'A'], ['stop', 'train', '9']],
+    ['Entrance Bahnhofplatz (main hall) → Bus F', ['entrance', /main hall/], ['stop', 'bus', 'F']],
+  ]],
+  ['rheinfelden', [
+    ['Platform 3 → platform 4', ['stop', 'train', '3'], ['stop', 'train', '4']],
+    ['Bus (south side) → platform 3', ['stop', 'bus', '', /south side/], ['stop', 'train', '3']],
+    ['Bus (towards north-east) → platform 4', ['stop', 'bus', '', /towards north-east/], ['stop', 'train', '4']],
+    ['Bus (towards south-west) → platform 3', ['stop', 'bus', '', /towards south-west/], ['stop', 'train', '3']],
+    ['Entrance Feldschlösschenstrasse → platform 4', ['entrance', /Feldschlösschenstrasse/], ['stop', 'train', '4']],
+  ]],
+  ['dornach-arlesheim', [
+    ['Platform 2 → platform 3', ['stop', 'train', '2'], ['stop', 'train', '3']],
+    ['Platform 2 → Tram G (BLT Tram 10)', ['stop', 'train', '2'], ['stop', 'tram', 'G']],
+    ['Tram H (BLT Tram 10) → platform 3', ['stop', 'tram', 'H'], ['stop', 'train', '3']],
+    ['Bus A (Dornach, Bahnhof) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus F (Dornach, Bahnhof) → Tram K (BLT Tram 10)', ['stop', 'bus', 'F'], ['stop', 'tram', 'K']],
+  ]],
+  ['lancy-pont-rouge', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → Tram 17 A (Lancy-Pont-Rouge, gare)', ['stop', 'train', '1'], ['stop', 'tram', 'A']],
+    ['Bus C (Lancy-Pont-Rouge, gare) → platform 2', ['stop', 'bus', 'C'], ['stop', 'train', '2']],
+    ['Tram 15/17 F (gare/Etoile) → platform 1', ['stop', 'tram', 'F'], ['stop', 'train', '1']],
+    ['Bus H (gare/Etoile) → Tram 17 B (Lancy-Pont-Rouge, gare)', ['stop', 'bus', 'H'], ['stop', 'tram', 'B']],
+  ]],
+  ['grenchen-sued', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus A (Grenchen Süd, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Bus B (Grenchen Süd, Bahnhof) → platform 3', ['stop', 'bus', 'B'], ['stop', 'train', '3']],
+    ['Bus C (Grenchen Süd, Bahnhof) → Bus D (Grenchen Süd, Bahnhof)', ['stop', 'bus', 'C'], ['stop', 'bus', 'D']],
+    ['Entrance Riedernstrasse (south underpass) → Bus A', ['entrance', /Riedernstrasse/], ['stop', 'bus', 'A']],
+  ]],
+  ['grenchen-nord', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus (Grenchen Nord, Bahnhof south side)', ['stop', 'train', '2'], ['stop', 'bus', '', /south side/]],
+    ['Bus (Grenchen Nord, Bahnhof north side) → platform 3', ['stop', 'bus', '', /north side/], ['stop', 'train', '3']],
+    ['Entrance Simplonstrasse (west underpass ramp) → Bus (south side)', ['entrance', /Simplonstrasse \(west underpass ramp\)/], ['stop', 'bus', '', /south side/]],
+    ['Entrance Simplonstrasse North → platform 1', ['entrance', /Simplonstrasse North/], ['stop', 'train', '1']],
+  ]],
+  ['lyss', [
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 2 → Bus A (Lyss, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Bus D (Lyss, Bahnhof) → platform 4', ['stop', 'bus', 'D'], ['stop', 'train', '4']],
+    ['Platform 3 → Bus (Lyss, Bahnhof Ost towards south-west)', ['stop', 'train', '3'], ['stop', 'bus', '', /Bahnhof Ost \(towards south-west\)/]],
+    ['Bus (Lyss, Bahnhof station front) → Bus (Lyss, Bahnhof Ost towards north-east)', ['stop', 'bus', '', /^Lyss, Bahnhof$/], ['stop', 'bus', '', /Bahnhof Ost \(towards north-east\)/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
