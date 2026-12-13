@@ -20332,6 +20332,128 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'herzogenbuchsee': {
+        'name': 'Herzogenbuchsee',
+        'origin': (7.70073, 47.18780),
+        'bbox': (47.1823, 7.6927, 47.1933, 7.7087),
+        'extent': (-62, -188, 138, 158),
+        # Cut off peripheral residential blocks and unrelated streets/parking north-west, south-west and south-east
+        # outside Platforms 1 & 2/3, the rebuilt underpass with its 3 lifts & 3 ramps, and Bus hub Bahnhof (A–G).
+        'extent_cut': [
+            (-62, -188, -44, 42),
+            (-62, 86, -24, 158),
+            (46, -188, 138, -22),
+            (130, 26, 138, 92),
+            (68, 118, 138, 158),
+        ],
+        # Herzogenbuchsee (SBB Olten–Bern mainline hub, Canton BE, open AV): side platform 1 (W159535378, 320.0 m
+        # BehiG P 55) and island platform 2/3 (R10983146, track 2: 320.0 m BehiG P 55; outer track 3), linked directly
+        # to the ASM Auto / Libero bus hub Herzogenbuchsee, Bahnhof (8576917: bays A & G on Lagerstrasse north of the
+        # station building, B on Lagerstrasse south, C/D/E along Bahnhofstrasse, and F on Bitziusstrasse). The rebuilt
+        # full-width station underpass (W1339542424 + branches W1339542411..W1339542423, level -1) links East
+        # (Lagerstrasse / Platform 1: 27-step stairs W1312827893, lift N12390676285, and 55.5 m helical BehiG ramp
+        # W1339542415 + W1339542416), Island Platform 2/3 (36-step stairs W637104879, lift N12390676281, and 59.5 m
+        # straight BehiG ramp W1339542410 + W1339542412), and West (Güterstrasse: 27-step stairs W1339542422, lift
+        # N12390676297, and 53.4 m helical BehiG ramp W1339542421 + W1339542418).
+        'uics': ['8508008', '8576917'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m/step),
+        # and BehiG ramp geometry:
+        #   -1  -5.1  Main station underpass W1339542424 & branches (~459.6 m ASL):
+        #             - East stairs W1312827893 count 27 steps = 4.59 m below 464.20 m east stairhead N85327557 ->
+        #               459.61 m ASL (0.01 m from 459.6 m / -5.1 m below 464.7 m platform median).
+        #             - West stairs W1339542422 count 27 steps = 4.59 m below 464.20 m west stairhead N12390979804 ->
+        #               459.61 m ASL (0.01 m from 459.6 m; both east & west street plazas lie 0.5 m below the BehiG
+        #               P 55 platforms at 464.7 m).
+        #             - All three BehiG pedestrian ramps grade cleanly at 5.1 m rise: East helical ramp (55.5 m =
+        #               9.2 %), West helical ramp (53.4 m = 9.6 %), and Island P2/3 straight ramp W1339542410 +
+        #               W1339542412 (27.4 + 32.1 = 59.5 m = 8.6 %). Nearby Lorrainestrasse railway underpass W49972373
+        #               (maxheight 3.6 m, 150 m south) sits at 460.0–460.1 m ASL (~5.0 m below the tracks).
+        #             - Disagreement (>0.5 m) on level -1: Platform 2/3 stairs W637104879 carry OSM step_count=36
+        #               (36 * 0.17 = 6.12 m below 464.70 m -> 458.58 m ASL, -1.03 m deeper than the symmetrical 27-step
+        #               east & west stairs at 459.61 m; W637104879 spans only 13.7 m plan length vs 16.5 m east /
+        #               14.4 m west, consistent with ~0.14 m risers or a pre-rebuild step count).
+        #    0   0.0  Platforms 1 & 2/3, Lagerstrasse, Bahnhofstrasse & Bus Bays A–G (~464.7 m ASL median): swissALTI3D
+        #             reads 464.60–464.90 m along P1 & P2/3, 464.50 m at guidepost N7698727607 (OSM ele=464 on station
+        #             building W159535375 & guidepost), and 464.30–465.10 m across Bus bays B–G.
+        #             Disagreements (>0.5 m) on level 0: P1 far south (-32,-165) reads 465.30 m (+0.6 m); Bus Bay A
+        #             (45.4,64.1) reads 464.10 m (-0.6 m); West elevator N12390676297 reads 463.90 m (-0.8 m) and west
+        #             ramp top N12390676299 reads 463.50 m (-1.2 m, gentle westward slope along Güterstrasse).
+        'levels': {
+            -1: (-5.1, 'Underpass'),
+            0: (0.0, 'Platforms, Lagerstrasse & Bus'),
+        },
+        'level_height': 5.1,
+        'osm_edits': [
+            # Pin SBB rail platforms 1 (W159535378) & 2/3 (R10983146) on level 0.
+            ['tags', 'way', 159535378, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8508008', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10983146, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8508008', 'wheelchair': 'yes'}],
+            # Main underpass and level -1 branch tunnels.
+            *[['tags', 'way', w, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (1339542424, 1339542411, 1339542413, 1339542414, 1339542417, 1339542419, 1339542420, 1339542423)],
+            # Three lifts (normalize OSM "0, -1" comma syntax to "0;-1" and tie East lift N12390676285 on level 0
+            # directly to Platform 1 N14143120235 and Lagerstrasse sidewalk under canopy W1554613493).
+            *[['tags', 'node', n, {'level': '0;-1', 'wheelchair': 'yes'}]
+              for n in (12390676281, 12390676285, 12390676297)],
+            ['node', 'bus_a_sw', 44.0, 64.1],
+            ['node', 'bus_g_sw', 44.8, 71.9],
+            ['way', [14143120235, 12390676285, 'bus_a_sw'],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            # Three staircases: East W1312827893 (27 steps, -1 -> 0), P2/3 W637104879 (36 steps, 0 -> -1), and West
+            # W1339542422 (27 steps, -1 -> 0).
+            *[['tags', 'way', w, {'layer': None, 'level': '-1;0', 'incline': 'up'}]
+              for w in (1312827893, 1339542422)],
+            ['tags', 'way', 637104879, {'layer': None, 'level': '0;-1', 'incline': 'down'}],
+            # Un-share self-intersecting helical ramp nodes N12390676292 (East W1339542415 + W1339542416, 55.5 m) and
+            # N12390676294 (West W1339542421 + W1339542418, 53.4 m) so each spiral descends cleanly 0 -> -1 without a
+            # vertical shortcut at the crossover point.
+            ['drop', 1339542415],
+            ['drop', 1339542416],
+            ['node', 'east_ramp_top', 37.75, 54.84],
+            ['way', [12390676288, 'east_ramp_top', 12390676289, 12390676290, 12390676291, 12390676292, 12390676293],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['drop', 1339542421],
+            ['drop', 1339542418],
+            ['node', 'west_ramp_top', -46.54, 62.40],
+            ['way', [12390676299, 'west_ramp_top', 12390676300, 12390979801, 12390979802, 12390676294, 12390676295],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            # Island Platform 2/3 BehiG ramp: continuous 8.6 % descent across open ramp W1339542410 (27.4 m, 0 -> -0.46)
+            # and covered tunnel ramp W1339542412 (32.1 m, -0.46 -> -1).
+            ['tags', 'way', 1339542410, {'incline': 'down', 'level': '0;-0.46', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1339542412, {'incline': 'down', 'layer': None, 'level': '-0.46;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Split Lagerstrasse sidewalk W1433717858 through bus_a_sw & bus_g_sw so ATLAS Bays A (45.4,64.1) & G
+            # (44.6,71.9) snap cleanly; clear stale OSM local_ref=A on N11736539158 (31.2,1.8, pre-rebuild position) and
+            # pin OSM bus platforms B, C, D, E, F cleanly on level 0.
+            ['drop', 1433717858],
+            ['way', [85327557, 12390676288, 'bus_a_sw', 'bus_g_sw', 13176511127, 9515660514],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'node', 11736539158, {'local_ref': None, 'public_transport': None, 'highway': None}],
+            *[['tags', 'node', n, {'bus': 'yes', 'level': '0', 'local_ref': None, 'ref': r, 'uic_ref': '8576917', 'wheelchair': 'yes'}]
+              for n, r in ((11736539157, 'B'), (11736539153, 'C'), (11736539155, 'D'), (11736539156, 'E'), (11736539154, 'F'))],
+            # W1483436213 is a 0.6 m curb ramp tagged step_count=0: normalize to level-0 footway; pin W637104874
+            # (minor embankment steps) and surface walkways/streets cleanly on level 0.
+            ['tags', 'way', 1483436213, {'highway': 'footway', 'incline': None, 'level': '0', 'step_count': None, 'wheelchair': 'yes'}],
+            ['tags', 'way', 637104874, {'level': '0'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1033707662, 1033707663, 1033708088, 1033707850, 1033707851, 1177680957, 1482259045, 1482259046,
+                        1450744462, 1450744463, 642556754, 1339542425, 1482259040, 1482259043, 1554613496, 49971996,
+                        120932054, 1435021440, 1433717859, 1263186853, 1466260509, 1466260511, 8871321, 1293472614,
+                        1293472613, 10255778, 98641967, 23998546)],
+            # Drop unrelated south Lorrainestrasse road tunnel (y~-143, no station access) & private/service stubs.
+            *[['drop', w] for w in (49972373, 49972375, 204961767, 10255790, 10351629, 10351630, 10255780, 330941069,
+                                    330941070, 330941071, 330941072, 330941073, 798784711, 1483436214)],
+        ],
+        'entrances': [
+            ['Lagerstrasse (east entrance & Bus A/G)', 40.2, 49.8, 0],
+            ['Bahnhofstrasse (Bus B–E)', 55.9, 20.0, 0],
+            ['Bitziusstrasse (Bus F)', 116.3, 102.5, 0],
+            ['Güterstrasse (west underpass entrance)', -47.9, 62.7, 0],
+        ],
+        'area_names': [
+            [6, 56, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
