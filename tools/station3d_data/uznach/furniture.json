@@ -1,0 +1,12 @@
+[
+{"kind":"clock","xy":[10.38,-19.51],"mounting":"BA-Dach_BE PD Uznach Gleis 4","level":null,"source":"SBB haltestelle-uhr","source_id":"329804975"},
+{"kind":"clock","xy":[60.02,25.06],"mounting":"BA-Dach_BE Dach Bushof","level":null,"source":"SBB haltestelle-uhr","source_id":"38856884"},
+{"kind":"clock","xy":[92.65,-27.75],"mounting":"BA-Dach_BE PD Perron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38858057"},
+{"kind":"clock","xy":[28.58,-8.05],"mounting":"BA-Dach_BE PD Perron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38856875"},
+{"kind":"clock","xy":[26.7,4.85],"mounting":"BA-Dach_BE PD2 Perron 1","level":null,"source":"SBB haltestelle-uhr","source_id":"112286237"},
+{"kind":"clock","xy":[30.48,33.73],"mounting":"BA-Dach_BE Dach Bushof","level":null,"source":"SBB haltestelle-uhr","source_id":"38856879"},
+{"kind":"clock","xy":[-59.1,17.04],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"38858053"},
+{"kind":"clock","xy":[110.08,-20.02],"mounting":"BA-Dach_BE PD1 Perron 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38858066"},
+{"kind":"clock","xy":[80.08,-0.8],"mounting":"BA-Dach_BE PD1 Perron 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38858062"},
+{"kind":"ticket_machine","xy":[88.92,-5.33],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03116253"}
+]
