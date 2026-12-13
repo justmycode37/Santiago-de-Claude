@@ -23407,6 +23407,192 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'wattwil': {
+        'name': 'Wattwil',
+        'origin': (9.08630, 47.29930),
+        'bbox': (47.2940, 9.0780, 47.3045, 9.0945),
+        'extent': (-82, -212, 136, 95),
+        # Keep full platforms 1 (-23..93, -132..70), 2/3 (-42..93, -165..74) and 4/5 (-51..81, -173..65), Bus Bahnhof
+        # (A/B) and Bus Bahnhof West, both North & South underpasses (including the Rickenstrasse west underpass and
+        # Rollenstrasse covered ramp), while cutting peripheral town blocks, Migros/Zentrum parking, and west hillside.
+        'extent_cut': [
+            (-82, 42, -38, 95),
+            (62, 45, 136, 95),
+            (-82, -212, -26, -32),
+            (-26, -212, 22, -135),
+            (84, -95, 136, 45),
+            (96, -212, 136, -148),
+        ],
+        # Wattwil (SOB / SBB Toggenburg regional rail interchange, Canton SG — no AV layer under Canton SG AGB):
+        # Side platform 1 (W91276612), island platform 2/3 (W91276605) and island platform 4/5 (W91276601; BehiG P 55
+        # on all 5 tracks 1-5), companion bus hubs Wattwil, Bahnhof (8574008, bays A & B on covered island W205975963)
+        # and Wattwil, Bahnhof West (8578554, unnumbered stop on Rickenstrasse east sidewalk). Linked by:
+        #   - North underpass (W37535058, 40.1 m): 23-step stairs W91276595 & ramp W91276614 (18.4 m as mapped, 21.2 %)
+        #     to platform 2/3; swissALTI3D-measured 36.0 m ramp to platform 4/5 (10.8 %, step-free); two-flight east
+        #     stairs W91276591/W91276603 (9+7=16 steps) & ramp W419638177 (17.7 m as mapped, 22.0 %) to platform 1 /
+        #     Bahnhofplatz; west ramp W37535055 (16.4 m, 11.6 %) rising to the Rickenstrasse stairwell landing (-0.51 =
+        #     -2.0 m) with 23-step south stairs W37535054 & 19-step north stairs W37535057 up to Bus Bahnhof West on
+        #     Rickenstrasse (+1.5 m), continuing west via tunnel W37535062 (13.3 m) under Rickenstrasse to west stairs
+        #     W37535059 and 17.0 m ramp W37535061/W37535052.
+        #   - South underpass (W227817204, 64.8 m): platform stairs W227817193 (platform 2/3) & W227817197 (platform
+        #     4/5, confirmed stairs by Gemeinde Wattwil), east 25-step stairs W956155526 & elevator N14185557318 to
+        #     Bahnhofstrasse, and west 34.8 m covered ramp W618367523 (11.2 %, step-free) to Rollenstrasse.
+        'uics': ['8506200', '8574008', '8578554'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and OSM step counts (0.17 m)
+        # (no Canton SG AV):
+        #   -1  -3.9  North & South underpasses (~610.2 m ASL):
+        #             - North underpass Platform 2/3 stairs W91276595 count 23 steps = 3.91 m below 614.10 m ->
+        #               610.19 m ASL (0.01 m agreement with -3.9 m).
+        #             - Independently corroborated by swissALTI3D 2D profile along the open Platform 4/5 ramp trench:
+        #               611.40 m (s=12 m) -> 611.90 m (15 m) -> 612.50 m (18 m, where OSM truncated W91276589) ->
+        #               613.00 m (24 m) -> 613.70 m (30 m) -> 613.90 m (36 m), a linear 10.4 % grade whose
+        #               extrapolation back to s=0 m gives 610.15 m ASL (0.04 m agreement with the 23-step stairs!).
+        #             - West stairwell landing N439567474 (-0.51 = -2.0 m, ~612.1 m ASL): confirmed by two independent
+        #               staircases — W37535054 (23 steps = 3.91 m below 615.90 m -> 611.99 m) and W37535057 (19 steps =
+        #               3.23 m below 615.40 m -> 612.17 m; 0.18 m agreement; swissALTI3D reads 612.50 m in the open pit
+        #               and slopes down along W37535055 to 610.80 m at portal N439567491).
+        #             - Disagreements (>0.5 m): (1) North underpass east stairs W91276591+W91276603 count 9+7=16 steps
+        #               = 2.72 m below 613.70 m -> 610.98 m (+0.79 m above 610.19 m); (2) South underpass east stairs
+        #               W956155526 count 25 steps = 4.25 m below 613.80 m -> 609.55 m (-0.64 m deeper than North
+        #               underpass 610.19 m); (3) Bahnhofplatz & Bus A/B sit at 613.3-613.5 m (-0.6 to -0.8 m below
+        #               614.1 m platforms); (4) Rickenstrasse east embankment / Bus Bahnhof West sits +1.4 to +1.8 m
+        #               higher at 615.4-615.9 m (modelled explicitly at level +0.38 = +1.5 m), and west Rickenstrasse
+        #               at 614.7-615.1 m (level +0.18 = +0.7 m).
+        #             - Note: OSM maps North underpass Platform 2/3 ramp W91276614 (18.4 m, 21.2 %) and Hausperron
+        #               ramp W419638177 (17.7 m, 22.0 %; SOB has a PGV project to lengthen/widen it) under canopies
+        #               where LiDAR reads flat deck; kept at exact OSM lengths (flagged steep, not step-free).
+        #    0   0.0  Platforms 1, 2/3 & 4/5, station building, Bahnhofplatz & Bus A/B (~614.1 m ASL; OSM ele=614).
+        'levels': {
+            -1: (-3.9, 'Underpasses'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 3.9,
+        'osm_edits': [
+            # Rail platforms 1, 2/3 & 4/5 on level 0 under 8506200.
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8506200', 'wheelchair': 'yes'}]
+              for w in (91276612, 91276605, 91276601)],
+            # Bus terminal Wattwil, Bahnhof (8574008, bays A & B) on W205975963, pinned on level 0.
+            ['tags', 'way', 205975963, {'bus': 'yes', 'level': '0', 'ref': 'A;B', 'uic_ref': '8574008', 'wheelchair': 'yes'}],
+            # North underpass trunk (W37535058): replace shared level-0 Platform 1 outline node 439567476 with a
+            # dedicated level -1 node 'nup-e' so Platform 1 (0) and the underpass (-1) never collide.
+            ['drop', 37535058],
+            ['drop', 91276593],
+            ['node', 'nup-e', 6.7, 32.11],
+            ['way', [439567491, 1059687140, 1059686924, 4196639428, 'nup-e'],
+             {'foot': 'yes', 'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1',
+              'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['nup-e', 1059686919],
+             {'foot': 'yes', 'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # North underpass east two-flight stairs (9+7 steps) onto Bahnhofplatz / north end of Platform 1.
+            ['tags', 'way', 91276591, {'incline': 'up', 'level': '-1;-0.44'}],
+            ['tags', 'way', 91276603, {'incline': 'up', 'level': '-0.44;0'}],
+            # North underpass Platform 1 ramp (W419638177, 17.7 m as mapped, 22.0 % — steep as mapped) and Platform 2/3
+            # stairs (W91276595, 23 steps) & ramp (W91276614, 18.4 m as mapped, 21.2 %, split at its platform-deck
+            # portal with parallel edge walks so level-0 routes clear the open well cleanly).
+            ['tags', 'way', 419638177, {'incline': 'down', 'layer': None, 'level': '0;-1', 'ramp': 'yes', 'tunnel': None}],
+            ['tags', 'way', 91276595, {'incline': 'up', 'level': '-1;0'}],
+            ['drop', 91276614],
+            ['node', 'p23-portal', -6.34, 16.70],
+            ['way', [1059686924, 'p23-portal'],
+             {'foot': 'yes', 'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'level': '-1;-0.60', 'ramp': 'yes',
+              'surface': 'concrete', 'tunnel': 'yes'}],
+            ['way', ['p23-portal', 1059687088],
+             {'foot': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.60;0', 'ramp': 'yes',
+              'surface': 'concrete'}],
+            ['way', [6045669110, [-6.5, 24.5], [-2.0, 16.5], 6045669113],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6045669109, [-13.0, 21.0], [-8.5, 13.0], 6045669112],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # North underpass Platform 4/5 ramp: extend OSM's truncated 18.1 m W91276589 along the swissALTI3D-measured
+            # 36.0 m concrete trench (611.4 m at s=12 m -> 613.9 m at s=36 m, 10.8 % step-free), splitting at the s=12 m
+            # portal (-17.0, 5.6, level -0.70) so only the open upper 24 m cuts a well; drop mid-trench cross-link
+            # W642088374 and add level-0 platform-edge bypass walk along Platform 4/5.
+            ['drop', 91276589],
+            ['drop', 642088374],
+            ['node', 'p45-portal', -17.0, 5.6],
+            ['node', 'p45-top', -5.4, -15.4],
+            ['way', [1059687140, 'p45-portal'],
+             {'foot': 'yes', 'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'level': '-1;-0.70', 'ramp': 'yes',
+              'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p45-portal', 'p45-top'],
+             {'foot': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.70;0', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', ['p45-top', [-9.5, -14.0], [-14.0, -5.5], 1113708039],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p45-top', [-2.5, -13.5], [-7.5, -4.5], 6045669108],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # North underpass west branch & Rickenstrasse underpass: W37535055 climbs -1 -> -0.51 (-2.0 m, 11.6 %
+            # step-free) to stairwell landing N439567474; W37535054 (23 steps) & W37535057 (19 steps) climb to
+            # Rickenstrasse east sidewalk (+0.38 = +1.5 m) & Bus Wattwil, Bahnhof West (8578554); W37535062 crosses
+            # under Rickenstrasse at -0.51 to west stairs W37535059 (-0.51;0.18) and ramp W37535061+W37535052
+            # (-0.51;0.18, 15.8 % step-free).
+            ['tags', 'way', 37535055, {'incline': 'down', 'level': '-0.51;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 37535062, {'indoor': 'yes', 'level': '-0.51', 'wheelchair': 'yes'}],
+            ['tags', 'way', 625153283, {'level': '-0.51', 'wheelchair': 'yes'}],
+            ['tags', 'way', 625153284, {'level': '-0.51', 'wheelchair': 'yes'}],
+            ['tags', 'way', 37535054, {'incline': 'up', 'level': '-0.51;0.38'}],
+            ['tags', 'way', 37535057, {'incline': 'down', 'level': '0.38;-0.51'}],
+            ['tags', 'way', 37535053, {'level': '0.38', 'wheelchair': 'yes'}],
+            ['tags', 'way', 37535056, {'level': '0.38', 'wheelchair': 'yes'}],
+            ['tags', 'way', 37535059, {'incline': 'up', 'level': '-0.51;0.18'}],
+            ['tags', 'way', 37535060, {'level': '0.18', 'wheelchair': 'yes'}],
+            ['drop', 37535061],
+            ['drop', 37535052],
+            ['way', [439567472, 439567494, 5902632886],
+             {'foot': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.51;0.18', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Rickenstrasse east & west sidewalks near Bahnhof West (8578554): replace long clipping sidewalks with
+            # clean local segments at their measured heights (+0.38 east, +0.18 west) and add Bus Bahnhof West bay.
+            ['drop', 625153288],
+            ['drop', 625153269],
+            ['drop', 625153278],
+            ['way', [5902632978, 8849255001, 12431289474, 5902632977],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0.38', 'name': 'Rickenstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'node', 12431289474, {'bus': 'yes', 'level': '0.38', 'uic_ref': '8578554', 'wheelchair': 'yes'}],
+            ['way', [5902632886, 8849255000, 8849254999, 5902632885],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0.18', 'name': 'Rickenstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # South underpass (W227817204, level -1): platform stairs W227817193 (P2/3) & W227817197 (P4/5; confirmed
+            # stairs by Gemeinde Wattwil), east 25-step stairs W956155526 (incline=down from 8849255274 to 3808823247),
+            # east elevator N14185557318 (-1;0) linked to W1559380519 on level 0 and W227817204 on level -1, and west
+            # 34.8 m covered ramp W618367523 (-1;0, 11.2 % step-free) to Rollenstrasse.
+            ['tags', 'way', 227817204, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 227817193, {'highway': 'steps', 'incline': 'up', 'layer': None, 'level': '-1;0', 'ramp': 'no'}],
+            ['tags', 'way', 227817197, {'highway': 'steps', 'incline': 'up', 'layer': None, 'level': '-1;0', 'ramp': 'no'}],
+            ['tags', 'way', 956155526, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 1559380519, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'node', 14185557318, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [3808823247, 14185557318],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 618367523, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 227817211, {'level': '0', 'wheelchair': 'yes'}],
+            # Pin level-0 Bahnhofplatz, Bahnhofstrasse & platform walkways; drop private/paid Tiefgarage Zentrum
+            # parking aisles/lifts and disconnected peripheral alleys.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (419638184, 419638201, 625153243, 229203501, 419638161, 419638200, 91277558, 975288489,
+                        797892333, 419638163, 625153289, 625153295, 1565015925, 1565015926, 1565011547, 1565011548,
+                        1565010967, 956155527, 642088375, 642088376, 642088377, 642088394, 642088395, 419638194)],
+            *[['drop', w] for w in (608686060, 608686055, 608686056, 608686057, 608686058, 608686059, 608686062,
+                                    419638172, 608686042, 220754163, 876310038, 876310039, 202577701, 202577702,
+                                    202577703, 956155482, 943592548, 956155525, 956155500, 101697291, 385224744,
+                                    385224927, 419638197, 419638186, 625153478, 625153250, 625153252, 419638205,
+                                    199351281, 419638192, 625153282, 625153296, 625153297)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building & Bus A/B)', 26.0, 22.0, 0],
+            ['Bahnhofplatz North (north underpass)', 13.4, 44.5, 0],
+            ['Rickenstrasse East (Bus Bahnhof West)', -46.0, 7.0, 0.38],
+            ['Rickenstrasse West (west ramp)', -69.2, 20.2, 0.18],
+            ['Bahnhofstrasse South (south underpass)', 116.3, -123.2, 0],
+            ['Rollenstrasse (south underpass west ramp)', 56.9, -193.5, 0],
+        ],
+        'area_names': [
+            [-10.0, 23.0, -1, 'North underpass'],
+            [72.0, -146.0, -1, 'South underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
