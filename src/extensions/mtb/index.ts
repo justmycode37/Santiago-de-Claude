@@ -432,10 +432,14 @@ function dropTrip() {
   if (panel?.classList.contains('open')) layer?.close(); else hidePanel();
   // (after what planned the trip again: this may be in the middle of its startJourney())
   queueMicrotask(() => {
-    if (t && journey.dest?.lngLat === t.pos) showDestinationJourney(t.to, true);
-    else if (d && journey.dest && journey.origin?.ll === d.valley.ll) { journey.origin = d.origin; startJourney(journey.dest, true); }
+    ownTrip = true; // (its journey.started is not another sheet: a bike route picked meanwhile, still loading, stays)
+    try {
+      if (t && journey.dest?.lngLat === t.pos) showDestinationJourney(t.to, true);
+      else if (d && journey.dest && journey.origin?.ll === d.valley.ll) { journey.origin = d.origin; startJourney(journey.dest, true); }
+    } finally { ownTrip = false; }
   });
 }
+let ownTrip = false;
 
 /** The map on the routes: below the search card (--top-ui, trip-ends.ts), left of the buttons, above the panel. */
 function fitRoute(): boolean {
@@ -1010,7 +1014,7 @@ function statsTable(): HTMLElement | null {
  *  (layers.ts popupLayer). */
 let gone = false;
 function giveWay(now: boolean) {
-  if (gone || !layer?.isOpen() || dest?.trip) return;
+  if (gone || ownTrip || !layer?.isOpen() || dest?.trip) return;
   hidePanel();
   if (now) layer.closed(); else gone = true;
 }
