@@ -76,6 +76,14 @@ export const STALE_MS = 12 * 3_600_000;
 /** Whether LiftRadar's `updated_at` is recent enough to show and to route by (no time, or a bad one: not). */
 export const isFresh = (updated: unknown, now = Date.now()) => typeof updated === 'string' && now - Date.parse(updated) < STALE_MS;
 
+export const RADAR_TTL = 3_600_000; // LiftRadar asks for at most one read an hour
+/** How long after a read that failed it is tried again (not at every pan of the map while LiftRadar is down). */
+export const RETRY_MS = 5 * 60_000;
+/** Until when a read of an area's lifts is kept, ms: an hour, and no longer than its oldest resort's status is fresh
+ *  (`updated`: each fresh resort's `updated_at`); null, a read that failed: 5 min. */
+export const keepUntil = (now: number, updated: string[] | null) =>
+  updated ? Math.min(now + RADAR_TTL, ...updated.map((u) => Date.parse(u) + STALE_MS)) : now + RETRY_MS;
+
 /** The wait at a lift's busiest (a weekday morning out of the holidays), minutes: big cabins fill from one crowd at the
  *  valley station, chairs load all the time, drags faster still. */
 const PEAK_MIN: Record<string, number> = {
