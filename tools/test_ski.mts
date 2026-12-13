@@ -127,6 +127,45 @@ check(Math.round(topOf({ speed: 25 })) === 36, `nor 90 km/h on a 36 km/h stretch
 const noisy = ski(fixes(east(.05), east(.65), 10, { jitter: 4 }))['2026-12-12']?.intermediate;
 check(!!noisy && Math.abs(noisy.m / noisy.s * 3.6 - 36) < 1 && noisy.top < 45,
   `fixes 4 m off along the run: 36 km/h on average, top ${noisy && Math.round(noisy.top)} (not the 65 of a 1 s stretch)`);
+// GPS error along the run that lasts (each fix's ~70 % of the one before's), `hz` fixes a second down a straight run at
+// `ms` m/s, standing `stop` s of every 40: a backwards or too-slow stretch's error is not carried into the next one
+const straight: SkiArea = { n: 'Straight', b: [8.2, 46, 8.2, 46.05], lifts: [], places: [], pistes: [{ n: 'Long', d: 'easy', c: [[8.2, 46.05], [8.2, 46.0]] }] };
+const noisyRun = (ms: number, sigma: number, hz: number, stop = 0) => {
+  let seed = 7919, e = 0, at = 0;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const fs = Array.from({ length: 400 * hz }, (_, i): Fix => {
+    e = .7 * e + Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd()) * sigma * Math.sqrt(1 - .49);
+    if (i && (i / hz) % 40 < 40 - stop) at += ms / hz;
+    return { ll: [8.2, 46.05 - (at + e) * dLat], acc: 5, t: 1e12 + i / hz * 1000 };
+  });
+  const t = ski(fs, straight)['2026-12-12']?.easy;
+  return { kmh: t ? t.m / t.s * 3.6 : 0, s: t?.s ?? 0 };
+};
+for (const [ms, sigma, hz, lo, hi] of [[3, 3, 1, 10.3, 11.3], [2, 4, 1, 7.2, 10.5], [10, 2, 5, 35.5, 36.5], [2, 2, 5, 7, 8], [25, 3, 5, 88.5, 91.5]] as const) {
+  const r = noisyRun(ms, sigma, hz);
+  check(r.kmh >= lo && r.kmh <= hi, `${ms * 3.6} km/h at ${hz} Hz, ${sigma} m of error: ${r.kmh.toFixed(1)} km/h`);
+}
+for (const [sigma, hz] of [[1, 1], [2, 5]] as const) {
+  const r = noisyRun(8, sigma, hz, 15);
+  check(r.kmh > 23 && r.kmh < 30 && r.s < 305, `28.8 km/h with stops of 15 s in 40, ${hz} Hz: ${r.kmh.toFixed(1)} km/h over ${r.s.toFixed(0)} s of 400`);
+}
+for (const [sigma, hz] of [[3, 1], [2, 5]] as const) {
+  const r = noisyRun(0, sigma, hz);
+  check(r.s < 100, `standing at ${hz} Hz, ${sigma} m of error: mostly not skiing (${r.s.toFixed(0)} s of 400)`);
+}
+// (seconds, metres down the straight run): a fix held is not where jumps and gaps are measured from
+const along = (pts: [number, number][]) => ski(pts.map(([t, m]): Fix => ({ ll: [8.2, 46.05 - m * dLat], acc: 5, t: 1e12 + t * 1000 })), straight)['2026-12-12']?.easy;
+check(!along([[0, 100], [1, 100], [2, 100], [3, 100], [4, 100], [5, 250], [6, 100], [7, 100]]), 'standing, a jump 5 s after the fix held: nothing');
+check(along([[0, 100], [1, 100], [2, 100], [3, 100], [4, 100], [21, 270]])?.m.toFixed() === '170', 'a gap of 17 s after fixes held: counted');
+check(!along([[0, 100], [.2, 85], [.4, 85], [.6, 100], [.9, 100]]), 'standing, two wrong fixes that agree: the way back is not skiing');
+// a wrong fix that says it is good, first or after a gap: the right ones after it are not all jumps
+const wrongFirst = ski([{ ll: [8.02, 46.01], acc: 5, t: 1e12 - 1000 } as Fix, ...fixes(east(.05), east(.65), 10)])['2026-12-12']?.intermediate;
+check(!!wrongFirst && Math.abs(wrongFirst.m - 1200) < 25, `a wrong first fix: the run after it is still measured (${wrongFirst && Math.round(wrongFirst.m)} m)`);
+const twoOff = fixes(east(.05), east(.65), 10);
+twoOff[40] = { ...twoOff[40], ll: [8.02, 46.01] };
+twoOff[41] = { ...twoOff[41], ll: [8.02, 46.0101] };
+const tt = ski(twoOff)['2026-12-12']?.intermediate;
+check(!!tt && tt.m < 1215 && tt.m > 1100 && tt.top < 40, `two wrong fixes that agree: nothing skied between them and the run (${tt && Math.round(tt.m)} m, top ${tt && Math.round(tt.top)})`);
 // what is kept, read back: only well-formed days and sums
 const bad = sanitize({
   '2026-12-12': { easy: null, bogus: { s: 1, m: 1, top: 1 }, intermediate: { s: 0, m: 1, top: 1 }, advanced: { s: 10, m: 'x', top: 1 },
