@@ -22242,6 +22242,177 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'arbon': {
+        'name': 'Arbon',
+        'origin': (9.43322, 47.510465),
+        'bbox': (47.5060, 9.4250, 47.5150, 9.4410),
+        'extent': (-146, -125, 44, 108),
+        # Trim peripheral residential/commercial blocks SW of Hamel/Stickereistrasse, far NW north of the bus
+        # terminal, and SE south of the station building while keeping full Platforms 1 & 2 (y=-120..+70), the
+        # east/west underpass & lift, Arbon, Bahnhof bus terminal (A-F under W770892445), and Arbon, Bahnhof Ost.
+        'extent_cut': [
+            (-146, -125, -18, 28),
+            (-146, 94, -40, 108),
+            (28, -125, 44, -18),
+        ],
+        # Arbon (SBB / Thurbo Seelinie S7 hub, Canton TG — open AV): east Hausperron Platform 1 (W120937588, 186 m,
+        # SBB BehiG P 55 on 110 m) and narrow Zwischenperron Platform 2 (W120937576, 141 m, AV Bahnsteig 211 m2,
+        # reached via flat at-grade Track 1 crossing N1354781263 at the north platform ends), plus companion bus
+        # hubs Arbon, Bahnhof (8574251, covered island bays A-F under W770892445) west of Stickereistrasse and
+        # Arbon, Bahnhof Ost (8507329, 2 unnumbered bays along Bahnhofstrasse east of the station). Connected under
+        # the railway and Stickereistrasse (Route 13) by the pedestrian underpass (W259189671 + W467447154, level -1,
+        # Canton TG AV Tunnel_Unterfuehrung_Galerie 228 m2) with east 25-step stairs (W259189672) & U-turn ramp
+        # (W1308442641), west 36.1 m ramp (W259189669) to Seestrasse, and west Hamel lift (N9063110725, level -1;0)
+        # & split twin stairs (W978870810 + W978870814/815) directly toward Bus Terminal A-F.
+        'uics': ['8506308', '8574251', '8507329'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step_count (0.17 m),
+        # Canton TG AV footprints, and ramp/railhead geometry:
+        #   -1  -4.2  Pedestrian underpass W259189671 + W467447154 (~394.1 m ASL; 3.85 m below Track 1/2 railheads
+        #             at 397.95 m):
+        #             - East staircase W259189672 carries OSM step_count=25 (25 x 0.17 = 4.25 m below 398.00 m top
+        #               N4281538436 -> 393.75 m ASL, 0.35 m from 394.1 m; AV wichtige_Treppe 7.73 m run -> 28.8 deg).
+        #             - West ramp W259189669 descends linearly in swissALTI3D from 398.80 m (y=102) -> 398.20 (y=92)
+        #               -> 397.10 (y=82) -> 396.00 (y=72) at exactly 11.0%; projecting to y=65.8 gives 395.32 m and
+        #               into the tunnel 394.08 m (0.02 m from 394.1 m; 4.2 m / 36.1 m = 11.6% step-free).
+        #             - East U-turn ramp W1308442641 descends 19.1 m (0 -> -0.55, 12.1%) + 3.1 m landing (-0.55) +
+        #               14.5 m (-0.55 -> -1, 13.0%) = 33.6 m sloped run (12.5% overall, step-free).
+        #             - West Hamel exit has lift N9063110725 (-1;0) beside twin stairs W978870810 + W978870814/815.
+        #    0   0.0  Platforms 1 & 2, Station Building, Bus Terminal A-F, Bahnhof Ost & streets (~398.3 m ASL):
+        #             Platform 1 reads 397.8-398.6 m (398.2 m at north crossing), Platform 2 reads 397.8-398.3 m
+        #             (398.1 m at north crossing), Bus A-F read 398.3-398.6 m, Bahnhof Ost reads 397.8-397.9 m.
+        #             Disagreements (>0.5 m): (1) West Hamel upper terrace (lift top & west stairheads at y=42..60)
+        #             sits at 398.9-399.2 m (+0.6 to +0.9 m above datum, stepped up by 6-step stairs W978619872-874
+        #             and 21.9 m step-free ramp W978620568 at 4.1%, gently sloping down to Bus A-F at 2%); (2) East
+        #             Bahnhofstrasse & Bahnhof Ost sit at 397.8-397.9 m (-0.4 to -0.5 m); (3) OSM bus/station nodes
+        #             tag ele=399 (+0.7 m above DEM).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms & Bus Terminals'),
+        },
+        'level_height': 4.2,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Pin SBB platforms 1 & 2 cleanly to level 0 with uic_ref=8506308; add real 5.6 m level-0 Track 1 crossing
+            # via OSM railway=crossing node N1354781263 (-1.4,67.6) connecting Platform 1 & Platform 2 north tips.
+            ['tags', 'way', 120937588, {'level': '0', 'uic_ref': '8506308', 'wheelchair': 'yes'}],
+            ['tags', 'way', 120937576, {'level': '0', 'uic_ref': '8506308', 'wheelchair': 'yes'}],
+            ['way', [1354781264, 1354781263, 2510554803],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Arbon, Bahnhof bus hub (8574251, bays A-F under canopy W770892445): OSM maps nodes only without island
+            # platforms or spine footway; add level-0 platform strips at OSM's covered island bays linked to east
+            # Seestrasse approach N7195691230, Hamel/lift approach N10693203345, north path N9054614189, and west
+            # Klarastrasse sidewalk N9054093789.
+            ['node', 'bus-a', -63.1, 82.9],
+            ['node', 'bus-d', -78.9, 73.3],
+            ['node', 'bus-b', -83.1, 74.9],
+            ['node', 'bus-e', -98.6, 65.4],
+            ['node', 'bus-c', -103.0, 66.9],
+            ['node', 'bus-f', -118.4, 57.5],
+            ['way', [[-56.0, 85.7], 'bus-a', [-70.2, 80.1]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A', 'name': 'Arbon, Bahnhof',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8574251', 'wheelchair': 'yes'}],
+            ['way', [[-76.0, 77.7], 'bus-b', [-90.2, 72.1]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'B', 'name': 'Arbon, Bahnhof',
+              'public_transport': 'platform', 'ref': 'B', 'uic_ref': '8574251', 'wheelchair': 'yes'}],
+            ['way', [[-95.9, 69.7], 'bus-c', [-110.1, 64.1]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Arbon, Bahnhof',
+              'public_transport': 'platform', 'ref': 'C', 'uic_ref': '8574251', 'wheelchair': 'yes'}],
+            ['way', [[-71.8, 76.1], 'bus-d', [-86.0, 70.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'D', 'name': 'Arbon, Bahnhof',
+              'public_transport': 'platform', 'ref': 'D', 'uic_ref': '8574251', 'wheelchair': 'yes'}],
+            ['way', [[-91.5, 68.2], 'bus-e', [-105.7, 62.6]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'E', 'name': 'Arbon, Bahnhof',
+              'public_transport': 'platform', 'ref': 'E', 'uic_ref': '8574251', 'wheelchair': 'yes'}],
+            ['way', [[-111.3, 60.3], 'bus-f', [-125.5, 54.7]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'F', 'name': 'Arbon, Bahnhof',
+              'public_transport': 'platform', 'ref': 'F', 'uic_ref': '8574251', 'wheelchair': 'yes'}],
+            ['way', [7195691230, 'bus-a', 'bus-b', 'bus-c', 9054093789],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [10693203345, 'bus-d', 'bus-e', 'bus-f', 9054093789],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [10693203345, 'bus-a'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-b', 'bus-d'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-c', 'bus-e'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9054614189, 'bus-b'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Arbon, Bahnhof Ost (8507329, 2 unnumbered bays along Bahnhofstrasse): insert bay vertices on the west
+            # sidewalk W497138688 (southbound bay at 24.5,62.5) and east sidewalk W497138741 (northbound bay at
+            # 35.8,79.0) so both ATLAS stops tie cleanly to their own sidewalk.
+            ['drop', 497138688],
+            ['node', 'bus-ost-s', 24.5, 62.5],
+            ['way', [4887496402, 14408515868, 'bus-ost-s', 4887496403, 9060003331],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[24.4, 67.5], 'bus-ost-s', [24.6, 57.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Arbon, Bahnhof Ost',
+              'public_transport': 'platform', 'uic_ref': '8507329', 'wheelchair': 'yes'}],
+            ['drop', 497138741],
+            ['node', 'bus-ost-n', 35.8, 79.0],
+            ['way', [8607510184, 'bus-ost-n', 9063113765, 4887496404],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[35.6, 84.0], 'bus-ost-n', [36.0, 74.0]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Arbon, Bahnhof Ost',
+              'public_transport': 'platform', 'uic_ref': '8507329', 'wheelchair': 'yes'}],
+            # Underpass spine (level -1, -4.2 m): W259189671, W467447154, W978870812, W978870813, W979703283.
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (259189671, 467447154, 978870812, 978870813, 979703283)],
+            # West Hamel lift (N9063110725, level -1;0) & upper lobby W979703282 (level 0).
+            ['tags', 'node', 9063110725, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 979703282, {'level': '0', 'wheelchair': 'yes'}],
+            # East 25-step stairs W259189672: fix mistagged level=-1, layer=-1 -> level=0;-1.
+            ['tags', 'way', 259189672, {'layer': None, 'level': '0;-1', 'incline': 'down'}],
+            # East U-turn ramp W1308442641: split into 19.1 m upper leg (0 -> -0.55, 12.1%), 3.1 m landing (-0.55),
+            # and 14.5 m lower leg (-0.55 -> -1, 13.0%).
+            ['drop', 1308442641],
+            ['way', [4281538440, 4281538439],
+             {'bicycle': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-0.55', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [4281538439, 4281538438],
+             {'bicycle': 'yes', 'highway': 'footway', 'level': '-0.55', 'lit': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [4281538438, 2645437936],
+             {'bicycle': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '-0.55;-1', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            # West ramp W259189669 (36.1 m, 0 -> -1, 11.6% matching 11.0% DEM).
+            ['tags', 'way', 259189669, {'level': '0;-1', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # West Hamel split stairs: lower flight W978870810 (-1 -> -0.5), upper flights W978870814 & W978870815
+            # (-0.5 -> 0).
+            ['tags', 'way', 978870810, {'level': '-1;-0.5', 'incline': 'up'}],
+            ['tags', 'way', 978870814, {'level': '-0.5;0', 'incline': 'up'}],
+            ['tags', 'way', 978870815, {'level': '-0.5;0', 'incline': 'up'}],
+            # Shared foot/cycleway W497138699 along Stickereistrasse: make bidirectional level-0 footway.
+            ['tags', 'way', 497138699, {'highway': 'footway', 'level': '0', 'oneway': None, 'wheelchair': 'yes'}],
+            # Pin surface walkways & short level-0 terrace/building steps cleanly to level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (259189670, 429809690, 467447156, 497138665, 497138666, 497138667, 497138669, 497138685,
+                        497138693, 497138695, 497138697, 259191793, 642093838, 978499586, 978556960, 978619867,
+                        978619868, 978619870, 978619871, 978619875, 978619876, 978620568, 978620569, 978870811,
+                        978870816, 979294194, 979704048, 979704049, 979756138, 1308003568, 1308651270, 1332874605,
+                        1364670092, 1583586519, 1583586520)],
+            *[['tags', 'way', w, {'level': '0'}]
+              for w in (641902070, 978619872, 978619873, 978619874)],
+            # Drop unrelated cycleway one-way stubs & peripheral residential paths inside the trimmed corners.
+            *[['drop', w] for w in (978554304, 1364670107, 1364670108, 497138702)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (East underpass & Platform 1)', 24.8, 51.0, 0],
+            ['Station building (Bahnhofstrasse 48a)', 22.1, 11.0, 0],
+            ['Arbon, Bahnhof Ost (Bahnhofstrasse)', 35.8, 79.0, 0],
+            ['Arbon, Bahnhof (Bus terminal A-F)', -78.9, 73.3, 0],
+            ['Hamel plaza (West underpass & lift)', -39.5, 54.7, 0],
+            ['Seestrasse (West ramp top)', -12.6, 102.0, 0],
+        ],
+        'area_names': [
+            [-5.0, 54.5, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
