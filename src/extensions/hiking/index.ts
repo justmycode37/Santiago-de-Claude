@@ -23,6 +23,9 @@ const ATTRIBUTION = 'Routes © FEDRO, cantons, SchweizMobil · heights © swisst
 const GLYPH = 'M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5';
 /** Imported hikes are kept on the device with at most this many points (a long GPX track has tens of thousands). */
 const KEEP_POINTS = 1500;
+/** At most this many characters of imported hikes (~40 of 1,500 points): the device's storage is the app's too, and a
+ *  full one keeps no settings, places or history either. */
+const KEEP_CHARS = 2e6;
 
 interface Hike {
   /** 's:<featureId>' (a route of swisstopo's layer) or 'g:<random>' (a GPX file). */
@@ -80,10 +83,14 @@ async function profileHeights(points: readonly HikePoint[], signal: AbortSignal)
 // ---------------------------------------------------------------- imported hikes (this add-on's storage)
 type Storage = ExtensionContext['storage'];
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+const isPoint = (p: unknown) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(Number.isFinite);
+/** Each kept hike checked on its own: one that is not whole is left out, not the list. */
+const isHike = (h: Partial<Hike> | null): h is Hike => !!h && typeof h.id === 'string' && typeof h.name === 'string'
+  && typeof h.stretch === 'string' && Array.isArray(h.points) && h.points.length > 1 && h.points.every(isPoint);
 function readMine(storage: Storage): Hike[] {
   try {
     const list = JSON.parse(storage.get('hikes') || '[]');
-    return Array.isArray(list) ? list.filter((h): h is Hike => h && typeof h.id === 'string' && Array.isArray(h.points) && h.points.length > 1) : [];
+    return Array.isArray(list) ? list.filter(isHike) : [];
   } catch { return []; }
 }
 const writeMine = (storage: Storage, list: Hike[]) => storage.set('hikes', JSON.stringify(list));
@@ -307,6 +314,8 @@ export function activate(ctx: ExtensionContext): void {
     let icon = signFor(id);
     if (!icon) { icon = mk('span', 'hk-row-icon'); icon.innerHTML = ICON.hike; }
     const text = mk('span', 'ps-row-text');
+    // (a file's name and stretch stay on the device: never sent to App language's translator)
+    if (id.startsWith('g:')) text.translate = false;
     text.append(mk('b', 'ps-name', name));
     if (line) text.append(mk('span', 'ps-line', line));
     b.append(icon, text);
@@ -373,6 +382,7 @@ export function activate(ctx: ExtensionContext): void {
     const { name, stretch } = splitTitle(gpx.name || f.name.replace(/\.gpx$/i, ''));
     const kept = thin(gpx.points, KEEP_POINTS).map(([lng, lat, ele]): HikePoint => ele == null ? [round(lng, 6), round(lat, 6)] : [round(lng, 6), round(lat, 6), round(ele, 1)]);
     const h: Hike = { id: 'g:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'Hike', stretch, points: kept };
+    if (JSON.stringify([h, ...mine]).length > KEEP_CHARS) { showToast('No room for more hikes on this device. Delete one of yours to import another.', 6000); return; }
     mine = [h, ...mine];
     if (!writeMine(storage, mine)) showToast('Not enough room on this device to keep it: it is here until you close the app.');
     drawMine();
@@ -445,7 +455,8 @@ export function activate(ctx: ExtensionContext): void {
       const hs = await profileHeights(h.points, q.signal);
       if (hikeAsk.current(q.id) && shownCard === h) setHeights(h, hs);
     } catch (e) {
-      if (hikeAsk.current(q.id) && shownCard === h && (e as Error).name !== 'AbortError') setHeights(h, []);
+      // (no profile: the file's own heights, however few)
+      if (hikeAsk.current(q.id) && shownCard === h && (e as Error).name !== 'AbortError') setHeights(h, thin(own, 300));
     }
   }
   function showCard(h: Hike) {
@@ -455,6 +466,7 @@ export function activate(ctx: ExtensionContext): void {
     sub.textContent = '';
     backBtn.hidden = false;
     cardSign.replaceChildren(...[signFor(h.id, 'hk-sign big')].filter((e): e is HTMLElement => !!e));
+    cardHead.translate = !h.id.startsWith('g:'); // (as rowButton's)
     cardName.textContent = h.name;
     cardStretch.textContent = h.stretch;
     if (detent === 'peek') setDetent('mid');
@@ -473,7 +485,12 @@ export function activate(ctx: ExtensionContext): void {
     const h = shownCard;
     if (!h) return;
     const flipped: Hike = { ...h, points: [...h.points].reverse(), stretch: h.stretch.split(' – ').reverse().join(' – ') };
-    if (h.id.startsWith('g:')) { mine = mine.map((m) => (m.id === h.id ? flipped : m)); writeMine(storage, mine); drawMine(); }
+    if (h.id.startsWith('g:')) {
+      const next = mine.map((m) => (m.id === h.id ? flipped : m));
+      if (!writeMine(storage, next)) { showToast('Could not save that on this device.'); return; }
+      mine = next;
+      drawMine();
+    }
     shownCard = shown = flipped;
     cardStretch.textContent = flipped.stretch;
     // heights still on their way are asked again for this way round (the answer for the other is dropped)
@@ -484,8 +501,9 @@ export function activate(ctx: ExtensionContext): void {
   ctx.listen(deleteBtn, 'click', () => {
     const h = shownCard;
     if (!h || !confirm(`Delete “${h.name}” from this device?`)) return;
-    mine = mine.filter((m) => m.id !== h.id);
-    writeMine(storage, mine);
+    const next = mine.filter((m) => m.id !== h.id);
+    if (!writeMine(storage, next)) { showToast('Could not delete it on this device.'); return; }
+    mine = next;
     drawMine();
     cardLayer.close();
   });
@@ -494,10 +512,12 @@ export function activate(ctx: ExtensionContext): void {
     if (!h) return;
     const [lng, lat] = h.points[0];
     // the journey takes the sheet's place; the trail stays on the map to walk once you are there
+    // (closed first: the journey's layers open over where the sheet's were). Refused (its start is where the trip
+    // starts; it says so): the card comes back.
     hideSheet(true);
     cardLayer.closed();
     listLayer.closed();
-    showDestinationJourney({ title: `Start of ${h.name}`, lngLat: [lng, lat] });
+    if (!showDestinationJourney({ title: `Start of ${h.name}`, lngLat: [lng, lat] })) openHikes();
   });
 
   // --- opening and closing: the list and the card are layers of the page's Back stack ('#hikes', '#hike/<id>')
@@ -507,6 +527,7 @@ export function activate(ctx: ExtensionContext): void {
     sub.textContent = 'Signed routes in Switzerland and your own';
   }
   function showList() {
+    pick++;
     shownCard = null;
     hikeAsk.drop();
     loading = false;
@@ -528,6 +549,7 @@ export function activate(ctx: ExtensionContext): void {
   }
   /** keepTrail: a journey to the hike's start takes over, and its trail stays on the map. */
   function hideSheet(keepTrail = false) {
+    pick++;
     clearTimeout(typing);
     listAsk.drop();
     hikeAsk.drop();
@@ -541,7 +563,7 @@ export function activate(ctx: ExtensionContext): void {
   }
   async function findHike(id: string): Promise<Hike | null> {
     const own = mine.find((h) => h.id === id);
-    if (own) return own;
+    if (own) { hikeAsk.drop(); loading = false; return own; } // (a route still on its way is not wanted now)
     if (!id.startsWith('s:')) return null;
     const q = hikeAsk.fresh();
     loading = true;
@@ -557,9 +579,12 @@ export function activate(ctx: ExtensionContext): void {
     }
   }
   const cardPart = (id: string) => ({ d: id, h: 'hike/' + encodeURIComponent(id) });
+  /** Goes up with every hike asked for and every close: an answer for an earlier one is dropped. */
+  let pick = 0;
   async function openHike(id: string) {
+    const my = ++pick;
     const h = await findHike(id);
-    if (!h || !listLayer.isOpen()) return;
+    if (my !== pick || !h || !listLayer.isOpen()) return;
     showCard(h);
     cardLayer.open(cardPart(id));
   }
@@ -572,13 +597,14 @@ export function activate(ctx: ExtensionContext): void {
     close: () => { if (listLayer.isOpen()) showList(); },
     reopen: (p) => {
       if (typeof p.d !== 'string') return false;
-      const id = p.d;
+      const id = p.d, my = ++pick;
       openSheet();
       const known = mine.find((h) => h.id === id) || (shown?.id === id ? shown : null);
       if (known) { showCard(known); return true; }
       findHike(id).then((h) => {
-        if (h && cardLayer.isOpen()) showCard(h);
-        else if (!h && cardLayer.isOpen()) { cardLayer.closed(); showList(); }
+        if (my !== pick || !cardLayer.isOpen()) return;
+        if (h) showCard(h);
+        else { cardLayer.closed(); showList(); }
       });
       return true;
     },

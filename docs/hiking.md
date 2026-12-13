@@ -30,18 +30,22 @@ Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the
 | Routes in view | `api3.geo.admin.ch/rest/services/api/MapServer/identify`, layer `ch.astra.wanderland` (SchweizMobil's national, regional and local routes; one feature a stage), without geometry |
 | Routes by name | `SearchServer?type=featuresearch&features=ch.astra.wanderland` |
 | A route's line | `MapServer/ch.astra.wanderland/<featureId>?geometryFormat=geojson&sr=4326`: its parts joined into one line (`joinParts`) |
-| Heights | `profile.json` (POST, LV95 only: points converted with swisstopo's approximate formulas, `toLv95`, at most 300); a GPX file's own `<ele>` when most points have one |
+| Heights | `profile.json` (POST, LV95 only: points converted with swisstopo's approximate formulas, `toLv95`, at most 300); a GPX file's own `<ele>` when most points have one, or when the profile cannot be had |
 | Route map | WMTS `wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png` (to z16) |
 
 All answer with `Access-Control-Allow-Origin: *` and are free under the FSDI terms (fair use, credit: the sheet
 says "Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo"). The routes carry only a title and a number, so length, climb and
-time are worked out here: climb ignores changes under 3 m, and the walking time is the trail signs' reckoning
-(DIN 33466: 4 km/h on the flat, 300 m/h up, 500 m/h down; the longer of the two plus half the shorter, to 5 min).
+time are worked out here: climb ignores changes under 3 m, and the walking time is a DIN 33466 estimate (4 km/h on
+the flat, 300 m/h up, 500 m/h down; the longer of the two plus half the shorter, to 5 min), not the Swiss trail signs'
+own reckoning, so it can differ from a signpost's.
 
 ## Kept on the device
 
 Imported hikes are in `ext:hiking:hikes` (the add-on's storage): `[{ id, name, stretch, points: [lng, lat, ele?][] }]`,
-each thinned to at most 1,500 points. Nothing is sent anywhere but the heights' request for a file without them.
+each thinned to at most 1,500 points, and together at most 2 million characters (about 40 hikes: the device's storage
+is the whole app's); an import past that is refused until you delete one. Nothing is sent anywhere but the heights'
+request for a file without them: their names are marked `translate="no"`, so App language never sends them to its
+translator. A kept hike that is not whole is left out on its own.
 
 ## GPX files
 
@@ -52,7 +56,8 @@ write them (`parseGpx`, checked against 77 real and made-up files):
   (ISO-8859-1 from older devices; `decodeGpx`).
 - The tracks' points (all segments, joined in order), else the route's; waypoints alone are not a hike. Points at
   0,0 (a device without a fix) are left out; a height may use a decimal comma. Prefixed tags (`<gpx:trkpt>`) and
-  comments are fine; a cut-off file keeps the points before the cut.
+  comments are fine, and nothing inside a comment or a CDATA section is a point; a cut-off file keeps the points
+  before the cut.
 - The name is the track's (or route's) own, else the file's (`<metadata>`, or GPX 1.0's `<gpx><name>`), else the file
   name; never an author's or a link's. A name like "Säntis (2502 m)" stays whole; only "Name (From - To)" is split.
 
