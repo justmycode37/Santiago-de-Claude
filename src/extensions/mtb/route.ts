@@ -5,7 +5,8 @@
 // The graph: every vertex of a trail (both ways unless the data says one way) and the two ends of a lift (no getting
 // on or off halfway; gondolas, cable cars and funiculars also ride down). Trails and lifts in OpenStreetMap often do
 // not share a node where you go from one to the other, so vertices of different trails and lifts within JOIN_M of each
-// other are joined by a short push of the bike. The start and the end are joined to every vertex within REACH_M.
+// other are joined by a short push of the bike. The start and the end are joined to every vertex within REACH_M and to
+// the nearest point of each trail there.
 
 /** [lon, lat] */
 export type LngLat = [number, number];
@@ -121,78 +122,140 @@ export function profile(t: Trail): number[] {
 
 interface Edge { to: number; s: number; m: number; dz: number; f: number; c: LngLat[] }
 
+/** How far `p` is from the line `c` (m), how far along it (m), and the edge (i - 1 to i) and the share of it there. */
+export function beside(c: readonly (readonly number[])[], p: LngLat): { d: number; along: number; i: number; t: number } {
+  const ky = 111_195, kx = Math.cos(p[1] * Math.PI / 180) * ky;
+  let d = Infinity, along = 0, run = 0, at = 1, share = 0;
+  for (let i = 1; i < c.length; i++) {
+    const ax = (c[i - 1][0] - p[0]) * kx, ay = (c[i - 1][1] - p[1]) * ky;
+    const dx = (c[i][0] - p[0]) * kx - ax, dy = (c[i][1] - p[1]) * ky - ay, len = Math.hypot(dx, dy);
+    const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (len * len))) : 0;
+    const e = Math.hypot(ax + t * dx, ay + t * dy);
+    if (e < d) { d = e; along = run + t * len; at = i; share = t; }
+    run += len;
+  }
+  return { d, along, i: at, t: share };
+}
+const pointAt = (c: readonly (readonly number[])[], i: number, t: number): LngLat =>
+  [c[i - 1][0] + (c[i][0] - c[i - 1][0]) * t, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * t];
+
+/** The nearest point to `ll` where a route can start or end: on a trail, or a lift's end, within REACH_M; or null. */
+export function nearestOn(area: MtbArea, ll: LngLat): { m: number; ll: LngLat } | null {
+  let best: { m: number; ll: LngLat } | null = null;
+  const take = (m: number, p: LngLat) => { if (m <= REACH_M && (!best || m < best.m)) best = { m, ll: p }; };
+  for (const t of area.trails) { const b = beside(t.c, ll); if (b.d <= REACH_M) take(b.d, pointAt(t.c, b.i, b.t)); }
+  for (const l of area.lifts) for (const p of [l.c[0], l.c[l.c.length - 1]]) take(distM(p, ll), p);
+  return best;
+}
+
 /** The quickest route from `from` to `to` in `area`, or null when either is not near a trail or a lift, or the
  *  trails the rider takes do not lead there. */
 export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Route | null {
   const pts: LngLat[] = [];
   const ids = new Map<string, number>();
-  const out: Edge[][] = [];
-  const vertex = (p: LngLat) => {
-    const k = p[0] + ',' + p[1];
-    let i = ids.get(k);
-    if (i === undefined) { ids.set(k, (i = pts.length)); pts.push(p); out.push([]); }
-    return i;
-  };
-  // features: lifts first, then trails (f indexes both; -1 is a walk)
+  const key = (p: readonly number[]) => p[0] + ',' + p[1];
+  // features: lifts first, then trails (f indexes both; -1 is a walk). Every lift end and trail vertex is a vertex,
+  // whatever the max, so the joins are the same for every option
   const nl = area.lifts.length;
   const owner: number[] = [];
-  const own = (i: number, f: number) => { if (owner[i] === undefined) owner[i] = f; else if (owner[i] !== f) owner[i] = -2; };
-  // riding down, the wait is where a piece another goes on from is boarded: at its top only when none goes on from it
-  const goneOn = new Set(area.lifts.filter((l) => l.j).map((l) => [l.n, l.k, l.c[0]].join()));
-  area.lifts.forEach((l, f) => {
-    if (l.c.length < 2) return;
-    const a = vertex(l.c[0]), b = vertex(l.c[l.c.length - 1]);
-    own(a, f); own(b, f);
-    const m = lengthM(l.c);
-    const ride = l.s || m / (LIFT_MS[l.k] || 4);
-    out[a].push({ to: b, s: ride + (l.j ? 0 : LIFT_WAIT_S), m, dz: 0, f, c: l.c });
-    if (RIDE_DOWN.has(l.k)) out[b].push({ to: a, s: ride + (goneOn.has([l.n, l.k, l.c.at(-1)].join()) ? 0 : LIFT_WAIT_S), m, dz: 0, f, c: [...l.c].reverse() });
-  });
-  area.trails.forEach((t, j) => {
-    const d = difficultyOf(t);
-    if (d > prefs.max) return;
-    const f = nl + j, z = profile(t), ll = t.c.map((p): LngLat => [p[0], p[1]]);
-    for (let i = 1; i < ll.length; i++) {
-      const a = vertex(ll[i - 1]), b = vertex(ll[i]), m = distM(ll[i - 1], ll[i]), dz = z[i] - z[i - 1];
-      own(a, f); own(b, f);
-      out[a].push({ to: b, s: segmentSeconds(m, dz, d, prefs), m, dz, f, c: [ll[i - 1], ll[i]] });
-      if (!t.o) out[b].push({ to: a, s: segmentSeconds(m, -dz, d, prefs), m, dz: -dz, f, c: [ll[i], ll[i - 1]] });
+  const vertex = (p: readonly number[], f: number) => {
+    let i = ids.get(key(p));
+    if (i === undefined) { ids.set(key(p), (i = pts.length)); pts.push([p[0], p[1]]); owner.push(f); } else if (owner[i] !== f) owner[i] = -2;
+    return i;
+  };
+  const ends = area.lifts.map((l, f) => (l.c.length < 2 ? null : { a: vertex(l.c[0], f), b: vertex(l.c[l.c.length - 1], f) }));
+  const trailV = area.trails.map((t, j) => t.c.map((p) => vertex(p, nl + j)));
+  // the start, the end, then each vertex's copy reached on foot (FOOT + i), which has no walks: one walk at a time,
+  // so no walking on from vertex to vertex of a trail not taken (stepping stones) or along one; then more vertices
+  const n = pts.length, S = n, T = n + 1, FOOT = n + 2;
+  const out: Edge[][] = Array.from({ length: 2 * n + 2 }, () => []);
+  const extra = () => out.push([]) - 1;
+
+  // A lift drawn in pieces (`j`: going on from the piece below) is ridden on without a wait only from the piece before
+  // it, the same way: a piece another goes on from arrives at a copy of its end, with the next piece and 0 s to the
+  // station.
+  const lift = (f: number) => area.lifts[f];
+  const same = (x: Lift, y: Lift) => x.n === y.n && x.k === y.k;
+  const nextUp = (f: number) => area.lifts.flatMap((g, i) => (ends[i] && g.j && same(g, lift(f)) && key(g.c[0]) === key(lift(f).c.at(-1)!) ? [i] : []));
+  const nextDown = (f: number) => (lift(f).j && RIDE_DOWN.has(lift(f).k)
+    ? area.lifts.flatMap((g, i) => (ends[i] && i !== f && same(g, lift(f)) && key(g.c.at(-1)!) === key(lift(f).c[0]) ? [i] : [])) : []);
+  const upTo: number[] = [], downTo: number[] = [];
+  ends.forEach((e, f) => { if (e) { upTo[f] = nextUp(f).length ? extra() : e.b; downTo[f] = nextDown(f).length ? extra() : e.a; } });
+  const ride = (l: Lift) => l.s || lengthM(l.c) / (LIFT_MS[l.k] || 4);
+  ends.forEach((e, f) => {
+    if (!e) return;
+    const l = lift(f), m = lengthM(l.c), down = [...l.c].reverse();
+    out[e.a].push({ to: upTo[f], s: ride(l) + LIFT_WAIT_S, m, dz: 0, f, c: l.c });
+    if (RIDE_DOWN.has(l.k)) out[e.b].push({ to: downTo[f], s: ride(l) + LIFT_WAIT_S, m, dz: 0, f, c: down });
+    if (upTo[f] !== e.b) {
+      out[upTo[f]].push({ to: e.b, s: 0, m: 0, dz: 0, f, c: [l.c[l.c.length - 1]] });
+      for (const g of nextUp(f)) out[upTo[f]].push({ to: upTo[g], s: ride(lift(g)), m: lengthM(lift(g).c), dz: 0, f: g, c: lift(g).c });
+    }
+    if (downTo[f] !== e.a) {
+      out[downTo[f]].push({ to: e.a, s: 0, m: 0, dz: 0, f, c: [l.c[0]] });
+      for (const g of nextDown(f)) out[downTo[f]].push({ to: downTo[g], s: ride(lift(g)), m: lengthM(lift(g).c), dz: 0, f: g, c: [...lift(g).c].reverse() });
     }
   });
-  const n = pts.length;
+  // the trails taken: a to b along trail f, rising dz, and back unless one way
+  const zs = area.trails.map((t) => (difficultyOf(t) <= prefs.max ? profile(t) : null));
+  const along = (f: number, a: number, b: number, A: LngLat, B: LngLat, dz: number) => {
+    const t = area.trails[f - nl], d = difficultyOf(t), m = distM(A, B);
+    out[a].push({ to: b, s: segmentSeconds(m, dz, d, prefs), m, dz, f, c: [A, B] });
+    if (!t.o) out[b].push({ to: a, s: segmentSeconds(m, -dz, d, prefs), m, dz: -dz, f, c: [B, A] });
+  };
+  trailV.forEach((v, j) => {
+    const z = zs[j];
+    if (z) for (let i = 1; i < v.length; i++) along(nl + j, v[i - 1], v[i], pts[v[i - 1]], pts[v[i]], z[i] - z[i - 1]);
+  });
+
   // a grid of ~JOIN_M cells over the vertices, for the joins and for reaching the start and the end
   const cell = JOIN_M / 111_195;
   const grid = new Map<string, number[]>();
-  const key = (p: LngLat, dx = 0, dy = 0) => (Math.floor(p[0] / cell) + dx) + ':' + (Math.floor(p[1] / cell) + dy);
-  pts.forEach((p, i) => { const k = key(p); const g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); });
+  const gkey = (p: LngLat, dx = 0, dy = 0) => (Math.floor(p[0] / cell) + dx) + ':' + (Math.floor(p[1] / cell) + dy);
+  pts.forEach((p, i) => { const k = gkey(p); const g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); });
   const within = (p: LngLat, r: number, fn: (i: number, m: number) => void) => {
     const span = Math.ceil(r / JOIN_M / Math.cos(p[1] * Math.PI / 180));
     for (let dx = -span; dx <= span; dx++) {
       for (let dy = -span; dy <= span; dy++) {
-        for (const i of grid.get(key(p, dx, dy)) || []) {
+        for (const i of grid.get(gkey(p, dx, dy)) || []) {
           const m = distM(p, pts[i]);
           if (m <= r) fn(i, m);
         }
       }
     }
   };
-  // a join leads to the vertex's copy n + 2 + j, which has no joins: one walk at a time, so no walking on from
-  // vertex to vertex of a trail not taken (stepping stones) or along one
-  const S = n, T = n + 1, FOOT = n + 2;
   const walk = (to: number, m: number, a: LngLat, b: LngLat): Edge => ({ to, s: m / WALK_MS, m, dz: 0, f: -1, c: [a, b] });
   for (let i = 0; i < n; i++) {
     within(pts[i], JOIN_M, (j, m) => {
       if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push(walk(FOOT + j, m, pts[i], pts[j]));
     });
   }
-  // the start (n) and the end (n + 1)
-  out.push([], []);
-  within(from, REACH_M, (i, m) => out[S].push(walk(i, m, from, pts[i])));
+  // the start and the end: on foot to and from the vertices within REACH_M, and the nearest point of each trail taken
+  // there, a vertex splitting its edge (a long road's vertices can be far apart)
+  const snap = (ll: LngLat) => area.trails.flatMap((t, j) => {
+    const z = zs[j], b = z && beside(t.c, ll);
+    if (!z || !b || b.d > REACH_M || b.t <= 0 || b.t >= 1) return []; // (at a vertex: walked to as one)
+    const v = extra(), i = b.i, a = trailV[j][i - 1], c = trailV[j][i], P = pointAt(t.c, i, b.t), zp = z[i - 1] + (z[i] - z[i - 1]) * b.t;
+    along(nl + j, a, v, pts[a], P, zp - z[i - 1]);
+    along(nl + j, v, c, P, pts[c], z[i] - zp);
+    return [{ v, j, i, t: b.t, P, z: zp }];
+  });
+  const starts = snap(from), stops = snap(to);
+  for (const s of starts) {
+    out[S].push(walk(s.v, distM(from, s.P), from, s.P));
+    // both on one edge: from one to the other along it
+    for (const e of stops) {
+      if (e.j !== s.j || e.i !== s.i) continue;
+      if (s.t < e.t) along(nl + s.j, s.v, e.v, s.P, e.P, e.z - s.z); else along(nl + s.j, e.v, s.v, e.P, s.P, s.z - e.z);
+    }
+  }
+  for (const e of stops) out[e.v].push(walk(T, distM(e.P, to), e.P, to));
+  within(from, REACH_M, (i, m) => out[S].push(walk(FOOT + i, m, from, pts[i])));
   within(to, REACH_M, (i, m) => out[i].push(walk(T, m, pts[i], to)));
   const direct = distM(from, to);
   if (direct <= REACH_M) out[S].push(walk(T, direct, from, to));
   if (!out[S].length) return null;
-  for (let i = 0; i < n; i++) out.push(out[i].filter((e) => e.f >= 0 || e.to === T));
+  for (let i = 0; i < n; i++) out[FOOT + i] = out[i].filter((e) => e.f >= 0);
 
   // Dijkstra, with a binary heap of [seconds, vertex]
   const best = new Float64Array(out.length).fill(Infinity);
@@ -263,6 +326,8 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
     } else merged.push(l);
   }
   const sum = (k: 'm' | 'up' | 'down') => merged.reduce((a, l) => a + l[k], 0);
+  // (riding nothing: only a walk of REACH_M at most is a route)
+  if (direct > REACH_M && !merged.some((l) => l.kind !== 'walk' && l.m > 0)) return null;
   return { s: best[T], m: sum('m'), up: sum('up'), down: sum('down'), legs: merged, hardest };
 }
 
@@ -273,8 +338,8 @@ export function mtbRouteOptions(area: MtbArea, from: LngLat, to: LngLat, kmh: nu
   for (const max of [1, 2, 3, 4, 5] as Difficulty[]) {
     const r = mtbRoute(area, from, to, { kmh, climb, max });
     const last = out[out.length - 1];
-    // (one as hard as the one before is quicker only by walking a little more to or from a harder trail)
-    if (r && (!last || (r.s < last.s - 60 && r.hardest !== last.hardest))) out.push(r);
+    // (each harder and a minute quicker than the one before: else the easier one is as good)
+    if (r && (!last || (r.s < last.s - 60 && r.hardest > last.hardest))) out.push(r);
   }
   return out;
 }
@@ -289,15 +354,12 @@ export const inBox = (ll: LngLat, b: Box, m = 0) => {
 /** The bike areas whose boxes, widened by m (degrees), have a point, best first: the one whose trails and lifts are
  *  nearest, of those loaded (boxes overlap); then a box that has it without the margin; then the smallest. */
 export function areasAt<A extends { id: string; b: Box }>(list: A[], loaded: Map<string, MtbArea>, ll: LngLat, m = 0): A[] {
-  const k = Math.cos(ll[1] * Math.PI / 180), near = new Map<A, number>();
+  const near = new Map<A, number>();
   for (const a of list) {
     if (!inBox(ll, a.b, m)) continue;
     const d = loaded.get(a.id);
-    let best = Infinity;
-    for (const w of d ? [...d.lifts, ...d.trails] : []) {
-      for (const c of w.c) best = Math.min(best, ((c[0] - ll[0]) * k) ** 2 + (c[1] - ll[1]) ** 2);
-    }
-    near.set(a, best);
+    // (to the lines, not their vertices: a long road's vertices can be far from a point on it)
+    near.set(a, Math.min(Infinity, ...(d ? [...d.lifts, ...d.trails] : []).map((w) => beside(w.c, ll).d)));
   }
   const size = (a: A) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]);
   return [...near.keys()].sort((x, y) => near.get(x)! - near.get(y)! || +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y));

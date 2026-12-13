@@ -17,7 +17,7 @@ import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import type { Fix } from '../../gps-filter.ts';
-import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, mtbRouteOptions, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
+import { areasAt, DEFAULT_PREFS, DIFFICULTIES, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
 import { addStretch, measuredClimb, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
@@ -66,6 +66,10 @@ const askedAreas = new Set<string>(), tried = new Set<string>();
 const welcomed = new Set<string>();
 let startToast = 0; // "Now tap a restaurant or a lift": gone once the route is there
 let here: LL | null = null;
+let signal: AbortSignal | null = null; // the activation's (ctx.signal)
+/** The area the panel shows (for planning again at the first fix in it), what opened the panel (focus goes back to
+ *  it), and the map's padding before a route was fitted (a place sheet's, put back when the route closes). */
+let shownArea: AreaInfo | null = null, trigger: Element | null = null, padBefore: maplibregl.PaddingOptions | null = null;
 
 /** The bike area a point is in: where boxes overlap, the one whose trails and lifts are nearest, of those loaded (areasAt). */
 const areaAt = (ll: LL, m = 0) => areasAt(areas, loaded, ll, m)[0] || null;
@@ -77,12 +81,15 @@ const gradeOf = (l: Leg): Difficulty | null => (l.kind === 'trail' && /^[0-5]$/.
 
 function loadArea(id: string): Promise<MtbArea | null> {
   if (loaded.has(id)) return Promise.resolve(loaded.get(id)!);
-  if (!loading.has(id)) {
-    loading.set(id, fetch(at(`mtb/${id}.json`), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null))
-      .then((a: MtbArea | null) => { if (a) loaded.set(id, a); return a; }, () => null)
-      .finally(() => loading.delete(id)));
+  let p = loading.get(id);
+  if (!p) {
+    const sig = signal; // this activation's: an answer after switching off is dropped, not kept for the next
+    p = fetch(at(`mtb/${id}.json`), { cache: 'no-cache', signal: sig ?? undefined }).then((r) => (r.ok ? r.json() : null))
+      .then((a: MtbArea | null) => { if (sig?.aborted) return null; if (a) loaded.set(id, a); return a; }, () => null)
+      .finally(() => { if (loading.get(id) === p) loading.delete(id); });
+    loading.set(id, p);
   }
-  return loading.get(id)!;
+  return p;
 }
 
 const saved = () => pick ?? { kmh: ctxStorage?.get('kmh') ?? '', climb: ctxStorage?.get('climb') ?? '' };
@@ -302,7 +309,10 @@ function startAt(end: End) {
 
 function routeTo(end: End) {
   if (!layer) return;
+  // what opened it gets the focus back when it closes (a button of a card gone by then: the map)
+  if (!panel?.classList.contains('open')) trigger = document.activeElement;
   dest = end;
+  layer.open(); // at once: Back while the area is still loading closes it (hidePanel), and the route does not come later
   plan(true);
 }
 
@@ -316,31 +326,37 @@ let fitPending = false;
 /** No route there: the panel and the line of the last one go. */
 function fail(text: string) {
   showToast(text);
-  if (panel?.classList.contains('open')) layer?.close();
-  else { dest = null; options = []; setRouteLine(); document.body.classList.remove('mtb-over-sheet'); }
+  if (layer?.isOpen()) layer.close(); else hidePanel();
 }
 
 async function plan(fit: boolean) {
   if (!dest) return;
   const req = ++planReq;
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
-  let info = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
-  if (!info) { // where boxes overlap, the area whose trails and lifts are nearest: each loaded first
-    const c = areasAt(areas, loaded, dest.ll, MARGIN);
-    const got = c.length > 1 ? await Promise.all(c.map((a) => loadArea(a.id))) : [];
-    if (req !== planReq || !dest || !layer) return;
-    if (got.includes(null)) return fail('The bike area could not be loaded. Check your connection.');
-    info = areaAt(dest.ll, MARGIN);
-  }
-  if (!info) return fail('That place is not in a bike area.');
-  const area = await loadArea(info.id);
-  if (req !== planReq || !dest || !layer) return; // closed, switched off or asked again meanwhile
-  if (!area) return fail('The bike area could not be loaded. Check your connection.');
-  const you = userLngLat && inBox(userLngLat, info.b, MARGIN) ? userLngLat : null;
-  from = start && inBox(start.ll, info.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
+  const named = dest.area ? areas.filter((a) => a.id === dest!.area) : areasAt(areas, loaded, dest.ll, MARGIN);
+  const got = await Promise.all(named.map((a) => loadArea(a.id)));
+  if (req !== planReq || !dest || !layer) return; // closed (Back), switched off or asked again meanwhile
+  if (!named.length) return fail('That place is not in a bike area.');
+  if (got.includes(null)) return fail('The bike area could not be loaded. Check your connection.');
+  // where boxes overlap: the nearest first (areasAt, all loaded now), before them those that hold the start too, and
+  // of those the first with a way there (a hut in two areas, the start at the valley station of only one of them)
+  const near = dest.area ? named : areasAt(areas, loaded, dest.ll, MARGIN);
+  const begin = start?.ll ?? userLngLat;
+  const holds = (a: AreaInfo) => !!begin && inBox(begin, a.b, MARGIN);
+  const tries = [...near.filter(holds), ...near.filter((a) => !holds(a))];
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
   const sp = speed();
-  options = from ? mtbRouteOptions(area, from.ll, dest.ll, sp.kmh, sp.climb) : [];
+  let info = tries[0];
+  options = [];
+  from = null;
+  for (const a of tries) {
+    const you = userLngLat && inBox(userLngLat, a.b, MARGIN) ? userLngLat : null;
+    const f: End | null = start && inBox(start.ll, a.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
+    const o = f ? mtbRouteOptions(loaded.get(a.id)!, f.ll, dest.ll, sp.kmh, sp.climb) : [];
+    if (a === tries[0] || o.length) { info = a; from = f; options = o; }
+    if (o.length) break;
+  }
+  shownArea = info;
   // the same kind of route as before (a new speed), else the quickest (S0 is a kind too: not `!before`)
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (before === undefined || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
@@ -358,6 +374,7 @@ function fitRoute() {
   const b: [number, number, number, number] = [Math.min(...c.map((x) => x[0])), Math.min(...c.map((x) => x[1])), Math.max(...c.map((x) => x[0])), Math.max(...c.map((x) => x[1]))];
   const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 70) + 16;
   // MapLibre adds the map's own padding, the place sheet's (easeTo in place-sheet.ts): that sheet waits under the panel
+  padBefore ??= { ...map.getPadding() }; // (put back in hidePanel)
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   // below: the panel, the map's credit above it (mtb.css) and the end's label; at least 80 px of map are left between
   const bottom = (panel ? panel.offsetHeight + (parseFloat(getComputedStyle(panel).bottom) || 0) : 0) + 64; // (it may still be sliding in; the end's name under it)
@@ -472,9 +489,11 @@ function render(areaName: string, located: boolean) {
     steps.append(ol);
     body.append(steps);
   }
+  const opening = !panel.classList.contains('open');
   panel.classList.add('open');
   hideToast(startToast);
   layer?.open();
+  if (opening) close.focus({ preventScroll: true });
 }
 
 /** The rider's speed, kept for next time (made once: changing it keeps its focus), and "Mine" once enough of their
@@ -593,7 +612,13 @@ function statsTable(): HTMLElement | null {
 }
 
 function hidePanel() {
+  const was = !!panel?.classList.contains('open'), focus = document.activeElement;
   panel?.classList.remove('open');
+  // (focus taken elsewhere meanwhile, the search: left there)
+  if (was && (!focus || focus === document.body || panel!.contains(focus))) (trigger instanceof HTMLElement && trigger.isConnected ? trigger : map.getCanvas()).focus({ preventScroll: true });
+  trigger = shownArea = null;
+  if (padBefore) map.easeTo({ padding: padBefore, duration: 300 });
+  padBefore = null;
   document.body.classList.remove('mtb-over-sheet');
   planReq++;
   dest = start = from = null; // the next route starts where you are again
@@ -624,6 +649,7 @@ function welcome(ll: LL) {
 
 export async function activate(ctx: ExtensionContext): Promise<void> {
   ctxStorage = ctx.storage;
+  signal = ctx.signal;
   history = readHistory();
   layer = ctx.layer('mtb', { close: hidePanel });
   const onStyle = () => ensure();
@@ -644,6 +670,14 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     map.off('styledata', onStyle);
     map.off('moveend', onMove);
     removeTap();
+    hideToast(startToast);
+    loaded.clear(); // (and loads still on their way are dropped: loadArea)
+    loading.clear();
+    askedAreas.clear();
+    tried.clear();
+    signal = null;
+    if (padBefore) map.setPadding(padBefore);
+    trigger = shownArea = padBefore = null;
     closeCard();
     panel?.remove();
     panel = panelBody = mineBtn = null;
@@ -681,12 +715,23 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   // not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a village), core's menu.
   ctx.contribute('map.press', (ll) => {
     const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
-    const near = (c: LL | number[]) => distM([c[0], c[1]], ll) <= REACH_M;
-    if (!a || !d || !(d.lifts.some((l) => near(l.c[0]) || near(l.c[l.c.length - 1])) || d.trails.some((t) => t.c.some(near)))) return null;
+    // along a graded or signposted trail (not only at its vertices), or a lift's end; near roads alone (a town's
+    // station) the trip's menu stays
+    if (!a || !d || !nearestOn({ ...d, trails: d.trails.filter((t) => t.d !== undefined || t.r) }, ll)) return null;
     const end: End = { title: 'Dropped pin', ll, area: a.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
   });
-  ctx.contribute('position', (fix) => { here = fix.ll; ask(areasAt(areas, loaded, fix.ll, MARGIN)); welcome(fix.ll); record(fix); }); // (called at once with the last fix)
+  ctx.contribute('position', (fix) => { // (called at once with the last fix)
+    here = fix.ll;
+    ask(areasAt(areas, loaded, fix.ll, MARGIN));
+    welcome(fix.ll);
+    record(fix);
+    // the panel opened before any fix ("Turn on your location"): planned again at the first one in its area. After
+    // the listeners location.ts sets where you are (userLngLat), and only from a fix it takes
+    if (panel?.classList.contains('open') && !from && shownArea) queueMicrotask(() => {
+      if (!from && shownArea && userLngLat && inBox(userLngLat, shownArea.b, MARGIN)) plan(false);
+    });
+  });
 
   // Settings › Add-ons › Mountain biking: measuring your speed (off until switched on), what it measured, deleting it
   const trackRow = switchRow({ id: 'mtbTrack', title: 'Track my riding speed',

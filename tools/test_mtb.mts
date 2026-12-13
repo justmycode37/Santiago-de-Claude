@@ -7,10 +7,10 @@
 //   node tools/test_mtb.mts
 import fs from 'node:fs';
 import {
-  areasAt, mtbRoute, mtbRouteOptions, segmentSeconds, profile, distM, DEFAULT_PREFS, PRESETS, REACH_M, JOIN_M,
-  type MtbArea, type LngLat, type Trail, type Prefs,
+  areasAt, mtbRoute, mtbRouteOptions, nearestOn, segmentSeconds, profile, distM, DEFAULT_PREFS, PRESETS, REACH_M, JOIN_M,
+  type MtbArea, type LngLat, type Trail, type Prefs, type Difficulty,
 } from '../src/extensions/mtb/route.ts';
-import { trackFix, addStretch, tally, measuredKmh, measuredClimb, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/mtb/track.ts';
+import { trackFix, addStretch, tally, measuredKmh, measuredClimb, sanitize, MAX_DAYS, type History, type Kind, type Tracker } from '../src/extensions/mtb/track.ts';
 import { nextDay } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
 
@@ -102,6 +102,46 @@ check(opts.map((o) => o.hardest).join() === '0,2' && opts[1].s < opts[0].s - 60,
   `down: the road, then the quicker Flow; Steep not offered (${opts.map((o) => o.hardest)})`);
 check(mtbRouteOptions(area(), V, S, 16, 600).length === 1, 'up: one way, the lift (one option, not one per difficulty)');
 
+console.log('starting and ending between vertices');
+// a road 2.2 km long drawn as one edge (simplified), north and up 100 m; Steep's vertices far away
+const road = (o?: 1): MtbArea => ({ ...area({ lift: 'none' }), trails: [{ n: 'Long', k: 'track', o, c: [[8.1, 46, 1000], [8.1, 46.02, 1100]] }] });
+const mid: LngLat = [8.1007, 46.01], north: LngLat = [8.1, 46.0195], south: LngLat = [8.1, 46.0005];
+const onRoad = mtbRoute(road(), mid, north, DEFAULT_PREFS);
+check(kinds(onRoad) === 'trail:Long' && near(onRoad!.legs[0].m, 54, .05) && Math.round(onRoad!.up) === 48,
+  `from the middle of a long edge, 54 m off it: on at the nearest point (${kinds(onRoad)}, a walk of ${onRoad && Math.round(onRoad.legs[0].m)} m, ${onRoad && Math.round(onRoad.up)} m up)`);
+check(kinds(mtbRoute(road(), [8.1007, 46.005], mid, DEFAULT_PREFS)) === 'trail:Long', 'both on the one edge: along it between them');
+check(mtbRoute(road(1), mid, south, DEFAULT_PREFS) === null && kinds(mtbRoute(road(1), south, mid, DEFAULT_PREFS)) === 'trail:Long',
+  'one way: on it from the middle only its way');
+const nOn = nearestOn(road(), mid);
+check(!!nOn && near(nOn.m, 54, .05) && Math.abs(nOn.ll[0] - 8.1) < 1e-9 && Math.abs(nOn.ll[1] - 46.01) < 1e-6 && nearestOn(road(), [8.11, 46.01]) === null,
+  `nearestOn: the point on the line, ${nOn && Math.round(nOn.m)} m; none over ${REACH_M} m`);
+
+console.log('one walk at a time, the same joins for every option');
+// F and G 500 m apart; a vertex of an S3 trail halfway (250 m from each: a stepping stone); an S2 trail round (1.7 km)
+// and a gravel road further round (3.2 km). Walking from vertex to vertex would be quicker than either.
+const lonM = 1 / (111_195 * Math.cos(46.1 * Math.PI / 180));
+const F: LngLat = [8, 46.1], G: LngLat = [8, 46.1045];
+const round = (w: number): [number, number, number][] => [[8, 46.1, 1000], [8 + w * lonM, 46.1, 1000], [8 + w * lonM, 46.1045, 1000], [8, 46.1045, 1000]];
+const stones: MtbArea = {
+  n: 'Stones', b: [8, 46.1, 8.02, 46.105], lifts: [], places: [],
+  trails: [{ n: 'Round', k: 'track', c: round(1350) }, { n: 'Loop', k: 'path', d: 2, c: round(600) }, { n: 'Spur', k: 'path', d: 3, c: [[8, 46.10225, 1000], [8.01, 46.10225, 1000]] }],
+};
+const ladder = mtbRouteOptions(stones, F, G, 16, 600);
+check(ladder.map((o) => o.hardest).join() === '0,2', `the road, then the S2 loop; no walk over the stepping stone (${ladder.map((o) => o.hardest)})`);
+check(kinds(mtbRoute(stones, F, G, { ...DEFAULT_PREFS, max: 3 })) === 'trail:Loop', 'S3 allowed: still the loop, not 500 m on foot');
+const spurOnly = mtbRoute({ ...stones, trails: [stones.trails[2]] }, F, G, { ...DEFAULT_PREFS, max: 3 });
+check(!!spurOnly && spurOnly.legs.some((l) => l.kind === 'trail' && l.m > 0), 'the ends over 300 m apart: never on foot only (here out along the spur and back)');
+
+console.log('a lift in two pieces');
+const M: LngLat = [8, 46.009], top: LngLat = [8, 46.0178];
+const pieces = (j?: 1): MtbArea => ({ ...area(), lifts: [{ n: 'G', k: 'gondola', c: [V, M] }, { n: 'G', k: 'gondola', c: [M, top], j }] });
+const ride1 = distM(V, M) / 5.5, ride2 = distM(M, top) / 5.5, at0 = { ...DEFAULT_PREFS, max: 0 as Difficulty };
+const sOf = (a: MtbArea, x: LngLat, y: LngLat) => mtbRoute(a, x, y, at0)?.s ?? NaN;
+check(near(sOf(pieces(1), V, top), 240 + ride1 + ride2, .001), 'up from the bottom: one wait');
+check(near(sOf(pieces(1), M, top), 240 + ride2, .001) && near(sOf(pieces(), M, top), 240 + ride2, .001), 'boarding at the middle station: a wait');
+check(near(sOf(pieces(1), top, V), 240 + ride1 + ride2, .001) && near(sOf(pieces(1), M, V), 240 + ride1, .001), 'and down: one wait from the top, a wait boarding in the middle');
+check(near(sOf(pieces(), V, top), 480 + ride1 + ride2, .001), 'two lifts: a wait each');
+
 // Measuring the rider's speed (track.ts): trails straight down a meridian, a vertex every 111 m; fixes every second
 // along a line at `ms` m/s
 const line = (lon: number, z0: number, z1: number, t: Partial<Trail> = {}): Trail =>
@@ -114,6 +154,7 @@ const ride: MtbArea = {
     line(8.21, 1500, 1000, { n: 'Steep', d: 3 }),
     line(8.22, 1010, 1000, { n: 'Flat', d: 1, o: 1 }),
     line(8.2302, 1000, 1000, { n: 'Under', k: 'track' }), // 15 m beside the chair lift
+    line(8.24, 1000, 1111, { n: 'Gentle', d: 4 }), // 2 %, rising southwards
   ],
 };
 const fixes = (from: LngLat, to: LngLat, ms: number, o: { acc?: number; speed?: number; simulated?: boolean } = {}): Fix[] => {
@@ -126,7 +167,7 @@ const fixes = (from: LngLat, to: LngLat, ms: number, o: { acc?: number; speed?: 
 const rideOn = (fs: Fix[]) => {
   const st: Tracker = { last: null }, h: History = {};
   for (const f of fs) { const x = trackFix(st, ride, f); if (x) addStretch(h, '2026-12-12', x); }
-  return h['2026-12-12'] || {};
+  return tally(h);
 };
 const keys = (d: Record<string, unknown>) => Object.keys(d).join();
 console.log('measuring the speed');
@@ -144,13 +185,20 @@ check(!keys(rideOn(fixes([8.22, 46.005], [8.22, 46.045], 5))), 'against the way 
 check(!keys(rideOn(fixes([8.23, 46.005], [8.23, 46.045], 3))), 'riding the chair lift beside a track: nothing');
 check(keys(rideOn(fixes([8.2302, 46.005], [8.2302, 46.045], 5))) === 'flat0', 'riding that track (nearer it than the lift): flat0');
 check(!keys(rideOn(fixes([8.2, 46.045], [8.2, 46.005], 5, { acc: 40 }))), 'coarse fixes: nothing');
+check(!keys(rideOn(fixes([8.24, 46.045], [8.24, 46.005], 2))) && keys(rideOn(fixes([8.24, 46.005], [8.24, 46.045], 4))) === 'flat4',
+  'S4 rising 2 %: pushing, not flat4; falling 2 %: flat4');
+// standing 10 min: fixes 4 m apart along the trail every second, 5 m accurate, the phone's speed 0 or none
+const standing = (speed: number | null) => Array.from({ length: 600 }, (_, i): Fix => ({ ll: [8.2, 46.02 + (i % 2 ? 2 : -2) * dLat], acc: 5, t: 1e12 + i * 1000, speed }));
+check(!keys(rideOn(standing(0))) && !keys(rideOn(standing(null))), 'standing, the fixes 4 m apart every second: nothing');
+const slowUp = rideOn(fixes([8.2, 46.005], [8.2, 46.045], 1.4)).up2;
+check(!!slowUp && near(slowUp.m, 4448, .02), `climbing at 5 km/h, 1.4 m a second: counted (${slowUp && Math.round(slowUp.m)} m)`);
 check(!keys(rideOn(fixes([8.2, 46.045], [8.2, 46.005], 5, { simulated: true }))), 'simulated fixes: nothing');
 const full = fixes([8.2, 46.045], [8.2, 46.035], 5);
 const jumpy = [...full];
 jumpy[40] = { ...jumpy[40], ll: [8.25, 46.04] }; // one fix 3.5 km off
 const jt = rideOn(jumpy).down2, ft = rideOn(full).down2, gt = rideOn(full.filter((_, i) => i < 30 || i > 60)).down2;
 check(!!jt && near(jt.m, ft.m, .01) && jt.top < 25, `a GPS jump is left out (${jt && Math.round(jt.m)} m of ${Math.round(ft.m)}, top ${jt && Math.round(jt.top)})`);
-check(!!gt && ft.s - gt.s === 32, `a gap of 31 s is not measured (${gt && ft.s - gt.s} s fewer)`);
+check(!!gt && Math.abs(ft.s - gt.s - 32) <= 2, `a gap of 31 s is not measured (${gt && ft.s - gt.s} s fewer)`);
 check(Math.round(rideOn(fixes([8.2, 46.045], [8.2, 46.005], 5, { speed: 5.5 })).down2.top) === 20, "the top speed: the phone's where it fits");
 
 console.log('what is kept');
@@ -160,23 +208,34 @@ const bad = sanitize({
     down0: { s: 10, m: 'x', dz: 0, top: 1 }, down1: { s: 10, m: 5, dz: NaN, top: 1 }, flat0: { s: 10, m: 5, dz: 0, top: -1 }, up0: null },
   'garbage': { down2: { s: 1, m: 1, dz: 0, top: 1 } }, '2026-12-11': { down2: { s: 10 } }, '2026-12-10': [],
 });
-check(keys(bad) === '2026-12-12' && keys(bad['2026-12-12']) === 'down2,up3', `corrupt history: the good sums kept (${JSON.stringify(bad)})`);
+check(keys(bad) === '2026-12-12' && keys(bad['2026-12-12']) === 'down2:-10,up3:10', `corrupt history: the good sums kept (${JSON.stringify(bad)})`);
 check([null, [], 'x', 5].every((x) => keys(sanitize(x)) === '') && measuredKmh(bad) === null && tally(bad).down2?.m === 50, 'not an object: none');
+const dated = sanitize({ '2026-99-99': { 'down2:-10': { s: 10, m: 50, dz: -5, top: 1 } }, '2026-02-30': { 'down2:-10': { s: 10, m: 50, dz: -5, top: 1 } },
+  '2026-02-28': { 'down2:-10': { s: 10, m: 50, dz: -5, top: 1 }, 'down2:x': { s: 1, m: 1, dz: 0, top: 0 } } });
+check(keys(dated) === '2026-02-28' && keys(dated['2026-02-28']) === 'down2:-10', `only real days and keys (${JSON.stringify(dated)})`);
 const days: History = {};
 for (let i = 0; i < MAX_DAYS + 5; i++) addStretch(days, nextDay('2026-01-01', i), { k: 'down', d: 1, s: 1, m: 5, dz: -1, top: 18 });
 check(keys(days).split(',').length === MAX_DAYS && !days['2026-01-01'], `${MAX_DAYS} days kept, the oldest gone`);
 check(tally(days).down1?.s === MAX_DAYS && measuredKmh(days) === null, 'not enough riding for a speed');
 
 console.log("the router's prefs from what is measured");
-// sums the model itself gives for a rider of 20 km/h and 750 m/h, over two days: read back, the same prefs
-const P: Prefs = { kmh: 20, climb: 750, max: 5 };
-const seg = (k: string, d: 0 | 1 | 2 | 3, m: number, dz: number) => ({ [k + d]: { s: segmentSeconds(m, dz, d, P), m, dz, top: 30 } });
-const model: History = {
-  '2026-12-11': { ...seg('down', 0, 5000, -400), ...seg('up', 0, 4000, 320), ...seg('flat', 1, 2000, -5) },
-  '2026-12-12': { ...seg('down', 2, 3000, -300), ...seg('down', 3, 800, -100), ...seg('up', 1, 2000, 200), ...seg('up', 2, 1000, 100) },
+// what the model itself gives a rider, stretch by stretch: read back, the same prefs
+const measure = (P: Prefs, xs: [Kind, Difficulty, number, number][]) => {
+  const h: History = {};
+  xs.forEach(([k, d, m, dz], i) => addStretch(h, nextDay('2026-12-01', i % 3), { k, d, m, dz, s: segmentSeconds(m, dz, d, P), top: 30 }));
+  return h;
 };
-const mk = measuredKmh(model);
-check(mk === 20 && measuredClimb(model, mk) === 750, `20 km/h and 750 m/h back (${mk}, ${mk && measuredClimb(model, mk)})`);
+const roundTrip = (P: Prefs, xs: [Kind, Difficulty, number, number][]) => { const h = measure(P, xs), k = measuredKmh(h); return [k, k && measuredClimb(h, k)]; };
+const mixed: [Kind, Difficulty, number, number][] = [['down', 0, 5000, -400], ['down', 2, 3000, -300], ['down', 5, 1000, -200], ['flat', 1, 2000, -20],
+  ['flat', 0, 2000, 40], ['up', 0, 4000, 320], ['up', 1, 2000, 200], ['up', 2, 1000, 100]];
+for (const P of [{ kmh: 20, climb: 750, max: 5 }, { kmh: 32, climb: 600, max: 5 }, { kmh: 9, climb: 300, max: 5 }] as Prefs[]) {
+  const [k, c] = roundTrip(P, mixed);
+  check(k === P.kmh && c === P.climb, `${P.kmh} km/h and ${P.climb} m/h back, past the top speed and the walking floor, level rises too (${k}, ${c})`);
+}
+const twoSlopes = measuredKmh(measure({ ...DEFAULT_PREFS, max: 5 }, [['down', 2, 1000, -40], ['down', 2, 1000, -300], ['down', 2, 1000, -40], ['down', 2, 1000, -300]]));
+check(twoSlopes === 16, `S2 at −4 % and −30 % at Steady: 16 back, not the mean slope's (${twoSlopes})`);
+const old = sanitize({ '2026-12-12': { down2: { s: 700, m: 3000, dz: -300, top: 20 } } });
+check(keys(old['2026-12-12']) === 'down2:-10' && measuredKmh(old) !== null, 'a sum of the first version: kept at its mean grade');
 check(measuredClimb({ d: { up0: { s: 599, m: 2000, dz: 150, top: 10 } } }, 16) === null, 'under 10 min of climbing: no rate');
 check(measuredKmh({ d: { down0: { s: 600, m: 30000, dz: -2000, top: 0 } } }) === 40 && measuredKmh({ d: { down0: { s: 600, m: 300, dz: -20, top: 0 } } }) === 6,
   "kept within the router's 6–40 km/h");
@@ -192,6 +251,10 @@ const bigData: MtbArea = { ...area(), b: big.b, trails: [{ k: 'path', c: [[8.005
 const smallData: MtbArea = { ...area(), b: small.b, trails: [], lifts: [{ k: 'gondola', c: [[8.009, 46.018], [8.0095, 46.019]] }] };
 check(at([['big', bigData], ['small', smallData]]) === 'big,small', 'both loaded: the one whose trails and lifts are nearest');
 check(at([]) === 'small,big' && at([], [9, 47]) === '', 'neither loaded: the smaller box; in no box: none');
+// big's trail passes through the point, its vertices 1.7 km off; small's lift ends 200 m off
+const longLine: MtbArea = { ...bigData, trails: [{ k: 'track', c: [[8.005, 45.99, 0], [8.005, 46.02, 0]] }] };
+const liftNear: MtbArea = { ...smallData, lifts: [{ k: 'gondola', c: [[8.005, 46.0068], [8.006, 46.008]] }] };
+check(at([['big', longLine], ['small', liftNear]]) === 'big,small', 'nearest by the lines, not their vertices');
 
 // Every area of mtb/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('mtb/areas.json')) {

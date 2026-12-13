@@ -12,9 +12,12 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   on the map."). Area boxes overlap: a point belongs to the area whose lifts and trails are nearest (`areasAt`), as
   in the ski add-on.
 - **A route**: tap a place (**Ride here**) or a lift (**Ride to this lift**), or **Bike route** on any place's card in
-  a bike area (`place.actions`), or a long press (right click) within 300 m of a point of a trail or a lift's end:
-  its menu says **Start here** · **Ride here** in place of core's From here · To here (`map.press`). The route starts
-  at your position when it is in that area, else at a place or a lift top picked with its **Start** button. A lift
+  a bike area (`place.actions`), or a long press (right click) within 300 m of a graded or signposted trail (anywhere
+  along it) or a lift's end: its menu says **Start here** · **Ride here** in place of core's From here · To here
+  (`map.press`; near roads only, as in a town, core's). The route starts at your position when it is in that area,
+  else at a place or a lift top picked with its **Start** button; where area boxes overlap, an area that holds both
+  ends and has a way there comes first. Opened before your location is known, the card plans again at the first fix
+  in the area. A lift
   with no bike tag in OpenStreetMap (a gondola, cable car or funicular the build takes to carry bikes, `"u": 1`) says
   "Bikes: check with the operator" on its card.
 - **The options**, as a card over the bottom of the map: the quickest way on S1 trails only, then up to S2, S3, S4,
@@ -43,7 +46,7 @@ Only sums are kept, per Swiss day, kind and grade (`ext:mtb:history`: seconds, m
 top speed downhill by grade, and the climbing rate and metres climbed, for the last day ridden and all days. After
 10 minutes riding down or on the flat, the speed row offers **Mine**: the speed on the flat that gives the measured
 time at the router's pace (`measuredKmh`), and the climbing rate the same way from 10 minutes of climbing
-(`measuredClimb`; until then, the presets' ratio: 37.5 m an hour per km/h). It is picked only by hand (`ext:mtb:kmh` =
+(`measuredClimb`; until then, Steady's ratio: 37.5 m an hour per km/h). It is picked only by hand (`ext:mtb:kmh` =
 `mine`) and then follows the measurements. Measured on the move, it is a little quicker than the presets, which
 count stops, the more so uphill.
 
@@ -65,8 +68,8 @@ Dijkstra over a graph built per request, as the ski router:
 - **On foot**, pushing (0.9 m/s): between trails and lifts within 40 m, and from the start and to the end, up to
   300 m, one walk at a time.
 
-`tools/test_mtb.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 367 of 462 places
-reached from the valley station of their area's longest lift, the slowest route 24 ms; no option walks further than
+`tools/test_mtb.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 317 of 376 places
+reached from the valley station of their area's longest lift, the slowest route 35 ms; no option walks further than
 that or is as hard as another).
 
 ## The data (`mtb/`)
@@ -88,22 +91,23 @@ them**, not a cluster of trails:
   way of a `route=mtb` relation, paths with `mtb:type` or a `bicycle` yes tag, and tracks and small roads for getting
   about. Hiking paths with no bike tag are left out: whether they can be ridden is not in the data. Roads with a dead
   end are pruned (they would be three quarters of the data), and lines simplified (5 m on roads, 2 m on paths).
-- **At least** one bike lift and 3 km of trails rated S1 or harder: town funiculars and sightseeing cable cars are
-  left out. Named as the ski areas are, after the `landuse=winter_sports` outline holding most of its lifts, else the
-  town or village nearest its lowest lift station. Lifts within one outline are one area while its file stays under
-  300 KB (4 Vallées and La Tzoumaz, Arosa and Lenzerheide are kept apart); a part named so takes the town nearest
+- **At least** one bike lift and 3 km of trails rated S1 or harder, an untagged lift counting only in a ski area or
+  with a rated or route trail within 300 m of its top and a climb of 150 m: town funiculars, boat lifts and
+  sightseeing cable cars are left out (a town's paths are often rated). Named as the ski areas are, after the
+  `landuse=winter_sports` outline holding most of its lifts, else the town or village nearest its lowest lift station. Lifts within one outline are one area while its file stays under
+  300 KB (Verbier–Nendaz and Veysonnaz–La Tzoumaz, Arosa and Lenzerheide are kept apart); a part named so takes the town nearest
   most of its lift stations, or a name from `NAMES` in the build where that town is a neighbour's.
 - **Places** within 150 m of a trail: restaurants, cafés, bars, mountain huts, bike shops, rental and repair stations.
 - **Heights** of every vertex from swisstopo's terrain (the profile service of api3.geo.admin.ch, cached in
   `~/.cache/osm-extracts/mtb-heights.json`; `--no-heights` writes 0, for tests only).
 
-159 areas and 7.9 MB in December 2026 (median 39 KB, the largest, 4 Vallées, 262 KB); km of trails by grade, summed
-per area: S0 641, S1 1,030, S2 918, S3 376, S4 77, S5 28, and 5,400 of roads, tracks and paths without one. The files
+127 areas and 7.9 MB in December 2026 (median 50 KB, the largest, 4 Vallées, 262 KB); km of trails by grade, summed
+per area: S0 544, S1 919, S2 836, S3 318, S4 71, S5 21, and 7,000 of roads, tracks and paths without one. The files
 are served as they are, not kept for offline use by the service worker.
 
 ## How accurate it is (December 2026)
 
 In the Swiss data, 10,373 km of ways carry `mtb:scale`, and of 832 cable cars, gondolas, chair and mixed lifts in
-use, 301 have a bike tag (250 yes, 51 no): of the 753 lifts in `mtb/`, 383 are
+use, 301 have a bike tag (250 yes, 51 no): of the 418 lifts in `mtb/`, 132 are
 untagged and say "check with the operator". The router's times are the model's above; they were not compared with
 measured rides.

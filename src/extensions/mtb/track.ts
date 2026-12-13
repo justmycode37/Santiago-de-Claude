@@ -4,20 +4,21 @@
 // heights, never the phone's altitude) and the top speed. Lifts, coarse fixes, jumps, gaps, standing still, pushing
 // and going against a one-way trail are left out. Kept as a sum per day and kind of stretch, no track. No DOM, so
 // tools/test_mtb.mts imports it.
-import { DEFAULT_PREFS, difficultyOf, distM, profile, RIDE_MAX, segmentSeconds, type Difficulty, type LngLat, type MtbArea, type Prefs } from './route.ts';
+import { beside, DEFAULT_PREFS, difficultyOf, distM, profile, RIDE_MAX, segmentSeconds, type Difficulty, type LngLat, type MtbArea } from './route.ts';
 import type { Fix } from '../../gps-filter.ts';
 
 export type Kind = 'down' | 'flat' | 'up';
 /** One kind of stretch on one day: seconds, metres along the trail, metres up (+) or down, top speed (km/h; 0: none
  *  measured). */
 export interface Tally { s: number; m: number; dz: number; top: number }
-/** By Swiss date ("2026-12-12"), then by kind and difficulty ("down2", "up0"). */
+/** By Swiss date ("2026-12-12"), then by kind, difficulty and grade in steps of 2 % ("down2:-8", "up0:6"): the speed
+ *  model is not linear in the grade, so a sum over several grades is not one grade's. */
 export type History = Record<string, Record<string, Tally>>;
 /** A stretch ridden between two fixes. */
 export interface Stretch extends Tally { k: Kind; d: Difficulty }
 /** A fix taken: when, where, on which trail (-1: none), how far along it and at what height of it; `from`, the earlier
  *  fix the next stretch is measured from, when not this one (HOLD_S). */
-export interface Taken { t: number; ll: LngLat; area: MtbArea; p: number; along: number; z: number; from?: Taken }
+export interface Taken { t: number; ll: LngLat; acc: number; area: MtbArea; p: number; along: number; z: number; from?: Taken }
 /** The last fix taken, for the next one; `win`, the last seconds ridden on its trail without a break (for the top
  *  speed); `jump`, the last fix left out as a jump from `last`. */
 export interface Tracker {
@@ -50,21 +51,6 @@ export const MAX_DAYS = 100;
 /** Measured time descending and on the flat, or climbing, before the router's speed is offered from it. */
 export const ENOUGH_S = 600;
 
-/** How far `p` is from the line `c` (m), how far along it (m), and the edge (i - 1 to i) and the share of it there. */
-function beside(c: readonly (readonly number[])[], p: LngLat): { d: number; along: number; i: number; t: number } {
-  const ky = 111_195, kx = Math.cos(p[1] * Math.PI / 180) * ky;
-  let d = Infinity, along = 0, run = 0, at = 1, share = 0;
-  for (let i = 1; i < c.length; i++) {
-    const ax = (c[i - 1][0] - p[0]) * kx, ay = (c[i - 1][1] - p[1]) * ky;
-    const dx = (c[i][0] - p[0]) * kx - ax, dy = (c[i][1] - p[1]) * ky - ay, len = Math.hypot(dx, dy);
-    const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (len * len))) : 0;
-    const e = Math.hypot(ax + t * dx, ay + t * dy);
-    if (e < d) { d = e; along = run + t * len; at = i; share = t; }
-    run += len;
-  }
-  return { d, along, i: at, t: share };
-}
-
 /** The trail `p` the rider is on (-1: none, or a lift is nearer: bikes ride lifts up), how far along it, its height. */
 function onTrail(area: MtbArea, ll: LngLat): { p: number; along: number; z: number } {
   let p = -1, best = { d: SNAP_M, along: 0, i: 1, t: 0 };
@@ -96,23 +82,26 @@ export function trackFix(st: Tracker, area: MtbArea, fix: Fix): Stretch | null {
     anew = true;
   }
   st.jump = undefined;
-  const at = onTrail(area, fix.ll), last: Taken = st.last = { t: fix.t, ll: fix.ll, area, ...at, p: anew ? -1 : at.p };
+  const at = onTrail(area, fix.ll), last: Taken = st.last = { t: fix.t, ll: fix.ll, acc: fix.acc, area, ...at, p: anew ? -1 : at.p };
   const win = st.win ||= [];
   const counts = (): Stretch | null | undefined => {
-    if (!prev || dt > MAX_GAP_S || at.p < 0) return null;
+    // (the phone's speed 0: standing, whatever the positions say)
+    if (!prev || dt > MAX_GAP_S || at.p < 0 || fix.speed === 0) return null;
     // measured from the fix held, if any (jumps and gaps are told from the last fix)
     const from = prev.from ?? prev, s = (fix.t - from.t) / 1000;
     if (at.p !== from.p) return null;
     const t = area.trails[at.p], fwd = at.along - from.along, m = Math.abs(fwd), kmh = m / s * 3.6;
-    // (on a one-way trail, a little backwards is the fixes' error)
-    if (kmh < MIN_KMH && s < HOLD_S && fwd > -SNAP_M) { last.from = from; return undefined; }
+    // no further than the two fixes' error: held up to MAX_GAP_S (standing still, the fixes wander a few metres a
+    // second); slower than MIN_KMH: held up to HOLD_S. (On a one-way trail, a little backwards is the fixes' error.)
+    const inError = m <= from.acc + fix.acc;
+    if ((inError || kmh < MIN_KMH) && s < (inError ? MAX_GAP_S : HOLD_S) && fwd > -SNAP_M) { last.from = from; return undefined; }
     // against the way of a one-way trail: not riding it
-    if (kmh < MIN_KMH || kmh > MAX_KMH || (t.o && fwd < 0)) return null;
+    if (inError || kmh < MIN_KMH || kmh > MAX_KMH || (t.o && fwd < 0)) return null;
     // further along the trail than across the ground: snapped onto the trail's other leg (a hairpin)
     if (m > distM(from.ll, fix.ll) * 1.3 + 5) return null;
     const dz = at.z - from.z, g = dz / m, d = difficultyOf(t), k: Kind = g < -FLAT_G ? 'down' : g > FLAT_G ? 'up' : 'flat';
-    // up: a lift over a zigzag, or pushing
-    if (k === 'up' && (dz / s * 3600 > MAX_CLIMB_MH || g > RIDE_MAX[d])) return null;
+    // rising: pushing (S4 and S5 always), or a lift over a zigzag
+    if (g > 0 && (g > RIDE_MAX[d] || dz / s * 3600 > MAX_CLIMB_MH)) return null;
     return { k, d, s, m, dz, top: 0 };
   };
   const x = counts();
@@ -132,13 +121,16 @@ export function trackFix(st: Tracker, area: MtbArea, fix: Fix): Stretch | null {
 
 /** Adds a stretch to the day's sums, and forgets the oldest days beyond MAX_DAYS. */
 export function addStretch(h: History, day: string, x: Stretch): void {
-  const t = ((h[day] ||= {})[x.k + x.d] ||= { s: 0, m: 0, dz: 0, top: 0 });
-  t.s += x.s;
-  t.m += x.m;
-  t.dz += x.dz;
-  t.top = Math.max(t.top, x.top);
+  add((h[day] ||= {}), x.k + x.d + ':' + grade(x.dz / x.m), x);
   for (const k of Object.keys(h).sort().slice(0, -MAX_DAYS)) delete h[k];
 }
+
+/** The grade's step of 2 %, in %. */
+const grade = (g: number) => Math.round(g * 50) * 2 || 0;
+const add = (sums: Record<string, Tally>, k: string, x: Tally) => {
+  const t = (sums[k] ||= { s: 0, m: 0, dz: 0, top: 0 });
+  t.s += x.s; t.m += x.m; t.dz += x.dz; t.top = Math.max(t.top, x.top);
+};
 
 /** History as kept (localStorage, any version, maybe edited): only well-formed days and sums, the last MAX_DAYS. */
 export function sanitize(raw: unknown): History {
@@ -146,50 +138,51 @@ export function sanitize(raw: unknown): History {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return h;
   const ok = (v: unknown, min: number) => typeof v === 'number' && Number.isFinite(v) && v >= min;
   for (const [day, kinds] of Object.entries(raw)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !kinds || typeof kinds !== 'object') continue;
+    // (a real day: not 2026-99-99)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) continue;
+    if (!kinds || typeof kinds !== 'object') continue;
     for (const [k, t] of Object.entries(kinds as Record<string, Partial<Tally> | null>)) {
-      // (no climbs are kept on S4 and S5: always pushed)
-      if (!/^((down|flat)[0-5]|up[0-3])$/.test(k)) continue;
-      if (t && ok(t.s, 0) && t.s! > 0 && ok(t.m, 0) && ok(t.dz, -Infinity) && ok(t.top, 0)) (h[day] ||= {})[k] = { s: t.s!, m: t.m!, dz: t.dz!, top: t.top! };
+      // (no climbs are kept on S4 and S5: always pushed. A sum of the first version, without its grade: at its mean.)
+      const x = /^((down|flat)[0-5]|up[0-3])(:-?\d+)?$/.exec(k);
+      if (!x || !t || !(ok(t.s, 0) && t.s! > 0 && ok(t.m, 0) && t.m! > 0 && ok(t.dz, -Infinity) && ok(t.top, 0))) continue;
+      add((h[day] ||= {}), x[3] ? k : k + ':' + grade(t.dz! / t.m!), { s: t.s!, m: t.m!, dz: t.dz!, top: t.top! });
     }
   }
   for (const k of Object.keys(h).sort().slice(0, -MAX_DAYS)) delete h[k];
   return h;
 }
 
-/** The sums of the given days (all by default), by kind and difficulty. */
-export function tally(h: History, days = Object.keys(h)): Record<string, Tally> {
+/** The sums of the given days (all by default), by kind and difficulty ("down2"); with `grades`, by grade too. */
+export function tally(h: History, days = Object.keys(h), grades = false): Record<string, Tally> {
   const out: Record<string, Tally> = {};
-  for (const day of days) {
-    for (const [k, t] of Object.entries(h[day] || {})) {
-      const o = (out[k] ||= { s: 0, m: 0, dz: 0, top: 0 });
-      o.s += t.s; o.m += t.m; o.dz += t.dz; o.top = Math.max(o.top, t.top);
-    }
-  }
+  for (const day of days) for (const [k, t] of Object.entries(h[day] || {})) add(out, grades ? k : k.split(':')[0], t);
   return out;
 }
 
-/** Each tally of a kind ("down", "flat", "up") with its difficulty, as one segment of the speed model. */
-const segments = (h: History, kinds: Kind[]) => Object.entries(tally(h)).flatMap(([k, t]) => {
-  const kind = k.slice(0, -1) as Kind, d = +k.slice(-1) as Difficulty;
-  return kinds.includes(kind) ? [{ ...t, d, dz: kind === 'flat' ? Math.min(t.dz, 0) : t.dz }] : [];
-});
+/** Each grade's sum as one segment of the speed model, falling or level ones or rising ones. */
+const segments = (h: History, rising: boolean) => Object.entries(tally(h, undefined, true))
+  .map(([k, t]) => ({ ...t, d: +k.split(':')[0].slice(-1) as Difficulty }))
+  .filter((t) => (t.dz > 0) === rising);
 
-/** The router's kmh (route.ts Prefs.kmh, 6–40) that gives the time measured descending and on the flat, or null before
- *  ENOUGH_S of it: the model's time there is in proportion to 1 / kmh. Measured on the move, so a little quick. */
-export function measuredKmh(h: History): number | null {
-  let s = 0, model = 0;
-  for (const t of segments(h, ['down', 'flat'])) { s += t.s; model += segmentSeconds(t.m, t.dz, t.d, DEFAULT_PREFS); }
-  return s >= ENOUGH_S ? Math.min(40, Math.max(6, Math.round(DEFAULT_PREFS.kmh * model / s))) : null;
+/** The value in lo..hi (to `step`) where `time`, falling with it, gives `s` seconds (the model is not in proportion:
+ *  the walking floor, the top speed). */
+function solve(time: (x: number) => number, s: number, lo: number, hi: number, step: number): number {
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (time(mid) > s) lo = mid; else hi = mid; }
+  return Math.round((lo + hi) / 2 / step) * step;
 }
 
-/** The router's climbing rate (m/h, 100–2000, to 10) that, with `kmh`, gives the time measured climbing, or null before
+/** The router's kmh (route.ts Prefs.kmh, 6–40) that gives the time measured descending and on the level, or null before
+ *  ENOUGH_S of it. Measured on the move, so a little quick. */
+export function measuredKmh(h: History): number | null {
+  const segs = segments(h, false), s = segs.reduce((a, t) => a + t.s, 0);
+  if (s < ENOUGH_S) return null;
+  return solve((kmh) => segs.reduce((a, t) => a + segmentSeconds(t.m, t.dz, t.d, { ...DEFAULT_PREFS, kmh }), 0), s, 6, 40, 1);
+}
+
+/** The router's climbing rate (m/h, 100–2000, to 10) that, with `kmh`, gives the time measured rising, or null before
  *  ENOUGH_S of it. */
 export function measuredClimb(h: History, kmh: number): number | null {
-  const up = segments(h, ['up']), s = up.reduce((a, t) => a + t.s, 0);
+  const segs = segments(h, true), s = segs.reduce((a, t) => a + t.s, 0);
   if (s < ENOUGH_S) return null;
-  const time = (climb: number) => up.reduce((a, t) => a + segmentSeconds(t.m, t.dz, t.d, { kmh, climb, max: 5 } satisfies Prefs), 0);
-  let lo = 100, hi = 2000;
-  for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (time(mid) > s) lo = mid; else hi = mid; }
-  return Math.round((lo + hi) / 20) * 10;
+  return solve((climb) => segs.reduce((a, t) => a + segmentSeconds(t.m, t.dz, t.d, { kmh, climb, max: 5 }), 0), s, 100, 2000, 10);
 }
