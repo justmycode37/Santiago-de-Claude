@@ -23335,6 +23335,129 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'st-moritz': {
+        'name': 'St. Moritz',
+        'uics': ['8509253', '8574515'],
+        'origin': (9.846128, 46.497778),
+        'bbox': (46.4935, 9.8390, 46.5020, 9.8535),
+        'extent': (-145, -75, 170, 170),
+        # Heights from swissALTI3D + OSM step_count=24 on platform 2/3 stairs:
+        #   0  terminus platforms, concourse plaza W472155049, station building, Plazza da la Staziun & bus terminal
+        #      8574515: measured 1775.1 m (Plat 1 1775.1–1775.3 m, Plat 2/3 1775.0–1775.4 m, Plat 6/7 1775.3–1775.4 m,
+        #      concourse 1774.9–1775.1 m, Plazza da la Staziun 1774.8–1775.0 m, Bus bays A–E 1774.7–1775.0 m,
+        #      Bay F 1774.5 m / -0.6 m, NW bus crossing N9151473711 1773.6 m / -1.5 m).
+        #  -1  central Personenunterführung W89058597 under tracks 1–7: -4.1 m (~1771.0–1771.3 m ASL). Plat 2/3 stairs
+        #      W1034263034 have 24 steps (24 × 0.17 = 4.08 m below 1775.4 m = 1771.32 m); Plat 2/3 & 6/7 ramps
+        #      W1034263031 (29.5 m) & W1034263032 (29.3 m) are 13.9–14.0 % step-free; NW annex stairs W1071203300
+        #      (8.1 m) & W1071203307 (8.4 m) descend to the same underpass.
+        #      The SE tunnel leg (N9527975520 -> N1033363298, 26.3 m) slopes gently (-1 -> -1.25, 3.9 %) to the open
+        #      lakeside portal (measured 1770.00 m = -5.1 m) and Via Grevas / lakeside promenade (-1.35, 1769.4–1769.6 m).
+        #      The Serletta car-park/village escalator tunnel begins >200 m SW past the Inn bridge and is peripheral.
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Platforms / Plazza da la Staziun'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # RhB platforms 1 (W217009483), 2/3 (R13840264), 6/7 (R13840265) and SW terminus concourse W472155049:
+            # all at level 0 (OSM omits level=*). Link W472155049 across its shared at-grade head-end edges onto
+            # platforms 1, 2/3 and 6/7 so terminus transfers and bus connections route step-free on level 0.
+            ['tags', 'way', 217009483, {'level': '0', 'uic_ref': '8509253'}],
+            ['tags', 'relation', 13840264, {'level': '0', 'uic_ref': '8509253'}],
+            ['tags', 'relation', 13840265, {'level': '0', 'uic_ref': '8509253'}],
+            ['tags', 'way', 472155049, {'level': '0', 'name': 'Bahnhofplatz'}],
+            ['node', 'conc-1', -75.0, -36.5],
+            ['node', 'conc-23', -66.5, -45.5],
+            ['node', 'conc-67', -48.5, -61.5],
+            ['way', [9527902977, 'conc-1', 'conc-23', 'conc-67'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['conc-1', [-71.5, -31.5]], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', ['conc-23', [-62.5, -42.0]], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', ['conc-67', [-44.5, -57.5]], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            # Central Personenunterführung W89058597 (OSM only sets layer=-1, no level=*): split SE leg (26.3 m)
+            # so it slopes gently down from -1 (-4.1 m under Plat 6/7) to -1.25 (-5.13 m = 1770.0 m at lakeside portal),
+            # then Via Grevas crossing W89058596 (-1.25;-1.35) and lakeside landing W990655878 (-1.35).
+            ['drop', 89058597],
+            ['way', [1033363298, 9527975520],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1.25;-1', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [9527975520, 9527975517, 9018982405, 9830481843, 1033363303],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 89058596, {'level': '-1.35;-1.25', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 990655878, {'level': '-1.35', 'wheelchair': 'yes'}],
+            # Platform 2/3 & 6/7 underpass ramps & stairs inside cutouts W1034263030 / W1034263029 (OSM omits level=*).
+            ['tags', 'way', 1034263031, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1034263034, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1034263032, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1034263033, {'level': '-1;0', 'incline': 'up'}],
+            # NW annex (W916015457) covered arcade and dual staircases down to the underpass.
+            ['tags', 'way', 1071203303, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1071203304, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1071203305, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1071203306, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1071203300, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1071203301, {'level': '-1', 'tunnel': 'building_passage'}],
+            ['tags', 'way', 1071203307, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1071203308, {'level': '-1', 'tunnel': 'building_passage'}],
+            # Drop legacy 2010 NW straight-line tail (W1071203302 + W89058598, 9.0 m untagged footway from -4.1 m
+            # underground N1033363303 directly to level-0 road N7656901711 = 45.6 % cliff), 1.1 m dead-end stub
+            # W974540574 under Platform 1, steep hillside Via Serlas footpaths climbing to 1780.3 m (+5.2 m)
+            # above the retaining walls W1302952748–2750, and off-station lakeside forest/promenade trails.
+            *[['drop', w] for w in (1071203302, 89058598, 974540574, 916015461, 990843490, 990843492, 1240463110,
+                                    88727863, 723115598, 819940306)],
+            # Plazza da la Staziun service road (W268146932, W819940303) & zebra crossings to station entrance.
+            ['tags', 'way', 268146932, {'highway': 'pedestrian', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 819940303, {'highway': 'pedestrian', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1422107935, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1467908726, {'level': '0', 'wheelchair': 'yes'}],
+            # Bus terminal 8574515 (St. Moritz, Bahnhof, W1366248843): OSM tags every concrete-plate bus lane
+            # foot=yes, motor_vehicle=no, psv=yes (shared plaza between bays A–F) plus perimeter footways.
+            *[['tags', 'way', w, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}]
+              for w in (519913257, 519913259, 519913261, 519913263, 519913265, 531892740,
+                        894516575, 894622277, 897620166, 1531235630, 1531761230)],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (966727279, 519913268, 990356205, 990356206, 990356207, 990843491, 990843493)],
+            # Bus bay platforms A–F at OSM's exact bus_stop platform nodes (N8418159014/13, N5068626635/34/33/32),
+            # each linked directly into the adjacent foot=yes bus lane.
+            ['way', [[-70.5, -16.5], 8418159014, [-64.3, -11.4]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'St. Moritz, Bahnhof',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8574515', 'wheelchair': 'yes'}],
+            ['way', [8418159014, 5068626631], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [[-93.0, -35.3], 8418159013, [-86.9, -30.3]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'St. Moritz, Bahnhof',
+              'public_transport': 'platform', 'ref': 'B', 'uic_ref': '8574515', 'wheelchair': 'yes'}],
+            ['way', [8418159013, 13955921121], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [8418159013, 9151217534], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [[-96.0, -10.7], 5068626635, [-86.0, -11.8]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'St. Moritz, Bahnhof',
+              'public_transport': 'platform', 'ref': 'C', 'uic_ref': '8574515', 'wheelchair': 'yes'}],
+            ['way', [5068626635, 13955921125], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [[-105.0, -17.8], 5068626634, [-95.0, -18.9]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'St. Moritz, Bahnhof',
+              'public_transport': 'platform', 'ref': 'D', 'uic_ref': '8574515', 'wheelchair': 'yes'}],
+            ['way', [5068626634, 13955921124], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [[-113.5, -24.9], 5068626633, [-103.5, -26.0]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'St. Moritz, Bahnhof',
+              'public_transport': 'platform', 'ref': 'E', 'uic_ref': '8574515', 'wheelchair': 'yes'}],
+            ['way', [5068626633, 13955921123], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [[-121.5, -32.2], 5068626632, [-111.5, -33.3]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'St. Moritz, Bahnhof',
+              'public_transport': 'platform', 'ref': 'F', 'uic_ref': '8574515', 'wheelchair': 'yes'}],
+            ['way', [5068626632, 13955921122], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+        ],
+        'entrances': [
+            ['Plazza da la Staziun (station building)', -33.2, 27.9, 0],
+            ['Plazza da la Staziun (NE arcade)', -10.7, 53.6, 0],
+            ['Bus terminal (St. Moritz, Bahnhof)', -80.4, -32.2, 0],
+            ['Via Grevas / Lake St. Moritz', 74.5, -19.4, -1.35],
+        ],
+        'area_names': [
+            [25, 30, -1, 'Underpass'],
+            [-64, -50, 0, 'Bahnhofplatz'],
+        ],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
