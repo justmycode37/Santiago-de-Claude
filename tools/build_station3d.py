@@ -13315,6 +13315,158 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'interlaken-ost': {
+        'name': 'Interlaken Ost',
+        'origin': (7.86986, 46.69084),
+        'bbox': (46.6855, 7.8620, 46.6960, 7.8780),
+        'extent': (-136, -108, 402, 118),
+        # Cut off peripheral residential streets / parking far east beyond the platforms & underpasses, the non-regular
+        # ship-parking piers (Ländte 3/4) north-east of the canal bridge, and peripheral blocks far SW/NW.
+        'extent_cut': [
+            (110, 62, 402, 118),
+            (130, -108, 402, -32),
+            (40, -108, 130, -68),
+            (-136, 42, -92, 118),
+            (-136, 10, -88, 42),
+        ],
+        # Interlaken Ost (BE): SBB/BLS/ZB/BOB multi-gauge interchange and Lake Brienz ferry hub on the Aare plain.
+        # South side platform 1 (W230306425) directly continues east into BOB bay platform 10 (rel 10038297, sharing
+        # nodes 3114837642/44), with island platforms 2/3 (rel 7685047, BOB/ZB), 4/5 (rel 7685067, ZB/SBB) and 7/8
+        # (rel 7685085, SBB/BLS), bus hub Interlaken Ost, Bahnhof (8576376: bays A-C in front of the station and on
+        # Untere Bönigstrasse, plus the east bus bay along W1086429445 beside platform 10), and the directly connected
+        # Lake Brienz boat landing Interlaken Ost (See) (8508370, pier W81817403, ~55 m north of the west underpass).
+        # Two underpasses link all platforms and both sides: the shallower west underpass (W168798173) with stairs and
+        # 23-29 m step-free ramps to every platform, Bahnhofplatz and the ferry promenade, and the deeper east underpass
+        # (W214275996) with step-counted stairs (17-29 steps) to platforms 10, 2/3, 4/5, 7/8 and both sides.
+        'uics': ['8507492', '8576376', '8508370'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry and Canton BE cadastral survey (AV ms:SOSF):
+        #   -2  -4.6  East underpass W214275996 (~562.7 m ASL): all seven step-counted staircases converge within
+        #             0.33 m: platform 10 (W306540022, 27 steps = 4.59 m below 567.3 m -> 562.71 m), platform 2/3
+        #             (W306540027, 28 steps = 4.76 m below 567.2 m -> 562.44 m), platform 4/5 (W306540026, 28 steps ->
+        #             562.54 m), platform 7/8 west & east (W306540028/29, 29 & 28 steps -> 562.37-562.54 m), south
+        #             forecourt stairs (W535971658, 19 steps = 3.23 m below 566.2 m forecourt -> 562.97 m), and north
+        #             bank stairs (W214275995, 17 steps = 2.89 m below 565.8 m Kammistrasse -> 562.91 m).
+        #   -1  -3.5  West underpass W168798173 (~563.8 m ASL): ~1.1 m shallower than the east underpass, confirmed by
+        #             Canton BE AV wichtige_Treppe horizontal lengths (8.9-9.4 m platform stairs vs 10.4-11.5 m east;
+        #             4.9 m north stairs vs 7.1 m east). All five west-underpass ramps stay step-free: platforms 2/3
+        #             (24.4 m, 14.3 %), 4/5 (24.5 m, 14.3 %), 7/8 (23.2 m, 15.1 %), south ramp (23.9 m to 566.2 m =
+        #             10.0 %) and north ramp (29.3 m to 566.1 m = 7.8 %).
+        #    0   0.0  Rail platforms, station forecourt, bus bays & boat pier (~567.3 m ASL): swissALTI3D reads a flat
+        #             567.2-567.5 m across all rail platforms 1-10 (median 567.35 m), 566.5-567.1 m across station
+        #             front & Bus A-C, 566.2-566.4 m at the south underpass promenade (-1.1 m = level -0.31),
+        #             565.8-566.1 m along Kammistrasse north (-1.2 to -1.5 m = level -0.34/-0.43), and 565.1-565.5 m
+        #             on the Interlaken Ost (See) ferry pier W81817403 (kept on level 0 like Thun (See) so the boat
+        #             landing renders as a level-0 platform slab; gentle outdoor promenade slope).
+        'levels': {
+            -2: (-4.6, 'East underpass'),
+            -1: (-3.5, 'West underpass'),
+            0: (0.0, 'Platforms, Bus & Ferry pier'),
+        },
+        'level_height': 3.5,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Rail platforms on level 0; drop disconnected/employee-only east track-2 stub W306540039 and non-regular
+            # ship-parking pier W724683139 / bridge W724683141.
+            ['tags', 'way', 230306425, {'level': '0', 'uic_ref': '8507492', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 7685047, {'level': '0', 'uic_ref': '8507492', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 7685067, {'level': '0', 'uic_ref': '8507492', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 7685085, {'level': '0', 'uic_ref': '8507492', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10038297, {'level': '0', 'uic_ref': '8507492', 'wheelchair': 'yes'}],
+            ['drop', 306540039], ['drop', 724683139], ['drop', 724683141],
+            # Tag Interlaken Ost (See) boat pier W81817403 with its UIC so 8508370 binds directly to the quay.
+            ['tags', 'way', 81817403, {'boat': 'yes', 'level': '0', 'name': 'Interlaken Ost (See)', 'uic_ref': '8508370', 'wheelchair': 'yes'}],
+            # East underpass on level -2 (-4.6 m): trunk W214275996, branch stubs W724539683-686, platform stairs
+            # (-2;0), 19-step south stairs W535971658 (-0.31;-2) and 17-step north stairs W214275995 (-2;-0.43).
+            *[['tags', 'way', w, {'level': '-2', 'wheelchair': 'yes'}]
+              for w in (214275996, 724539683, 724539684, 724539685, 724539686)],
+            *[['tags', 'way', w, {'level': '-2;0', 'incline': 'up'}]
+              for w in (306540022, 306540026, 306540027, 306540028, 306540029)],
+            ['tags', 'way', 535971658, {'level': '-0.31;-2', 'incline': 'down'}],
+            ['tags', 'way', 214275995, {'level': '-2;-0.43', 'incline': 'up'}],
+            # West underpass on level -1 (-3.5 m): trunk W168798173, branch stubs, platform stairs & ramps (-1;0),
+            # south stairs W168801494 (-1;0), south ramp W490090404 (-1;-0.31, 10.0 %), north stairs W168801496
+            # (-1;-0.34, 28.7 deg) and north ramp W168798184 (-0.34;-1, 7.8 %).
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (168798173, 168798162, 724539681, 724539689, 724539690, 724539691)],
+            *[['tags', 'way', w, {'level': '-1;0', 'incline': 'up'}]
+              for w in (168801494, 306540023, 306540030, 307146696)],
+            *[['tags', 'way', w, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}]
+              for w in (306540021, 306540024, 306540025)],
+            ['tags', 'way', 490090404, {'level': '-1;-0.31', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 168801496, {'level': '-1;-0.34', 'incline': 'up'}],
+            ['tags', 'way', 168798184, {'level': '-0.34;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            # South covered promenade between Platform 1, Platform 10, West & East underpasses, and Bahnhofplatz:
+            # W724539682 climbs gently (-0.31 -> 0, 23 m = 4.7 %) from East UP south stairhead / West UP south ramp
+            # up to Bahnhofplatz; add direct level-0 links onto Platform 1 (N1800024056 -> N4822758712 and gentle
+            # ramp N1800020711 -> N6635041291, 10.1 m = 10.7 %) and across the shared Platform 1/10 seam
+            # (N3114837642/44) onto Platform 10 so track 10 has step-free access as on the continuous side platform.
+            ['drop', 724539682],
+            ['way', [5193251216, 1800020711],
+             {'covered': 'yes', 'highway': 'footway', 'level': '-0.31', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1800020711, 6795000577, 7629572934, 1800020726],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.31;0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1800024056, 4822758712],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1800020711, 6635041291],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.31;0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6635041291, [22.1, -20.7], 2249289787],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # North bank & Ferry pier promenade: West UP exits at -0.34 (566.1 m) and climbs gently along W724589973
+            # (9.9 m, 12.1 %, step-free) to Kammistrasse & lakeside plaza (REL 10040614) / Interlaken Ost (See) pier
+            # W81817403 (level 0); East UP north exit (-0.43, 565.8 m) climbs gently along W214275993 (10.9 m, 13.8 %)
+            # onto Kammistrasse (level 0).
+            ['tags', 'way', 724539688, {'level': '-0.34', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1272547462, {'level': '-0.34', 'wheelchair': 'yes'}],
+            ['tags', 'way', 724589973, {'level': '0;-0.34', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 214275993, {'level': '-0.43;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 168786330, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 187844347, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 911593452, {'level': '0', 'wheelchair': 'yes'}],
+            # Bus hub Interlaken Ost, Bahnhof (8576376): tag bus island W171385885 for Bay A, add Bay B curb south of
+            # the bus loop (-54.5,-66.2), add Bay C platform along Untere Bönigstrasse (-49.9,-90.5), and connect the
+            # east rail-replacement / PostAuto bus bay at (73.0,-22.0) along W1086429445 from zebra crossing W1086429446.
+            ['tags', 'way', 171385885, {'level': '0', 'local_ref': 'A', 'uic_ref': '8576376', 'wheelchair': 'yes'}],
+            ['node', 'bus-b', -54.5, -66.2],
+            ['way', [2388274189, 'bus-b', 9954817758],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[-62.0, -67.5], 'bus-b', [-44.0, -64.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'B', 'name': 'Interlaken Ost, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8576376', 'wheelchair': 'yes'}],
+            ['node', 'bus-c', -49.9, -90.5],
+            ['way', [[-60.0, -92.1], 'bus-c', [-40.0, -88.9]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Interlaken Ost, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8576376', 'wheelchair': 'yes'}],
+            ['way', ['bus-c', [-50.5, -95.3], 8960553113],
+             {'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [9954771539, [44.7, -26.5], [73.0, -22.0]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin remaining level-0 south forecourt / Bahnhofplatz sidewalks.
+            *[['tags', 'way', w, {'level': '0'}] for w in (168798186, 535984989, 315776255, 1086429446, 968537481,
+                                                           968537482, 968537483, 968537484, 968537485, 1272547463,
+                                                           1272547464, 1272547466, 1272547468, 185858846, 185858848,
+                                                           185859472, 185859476, 168574609, 171658073, 171658074,
+                                                           1086603232, 1086442974)],
+            # Drop off-station peripheral paths/roads leading out of the hub.
+            *[['drop', w] for w in (174974056, 174974061, 168786329, 306540932, 19785243, 720918683, 26172051,
+                                    236781244, 236781245, 214275997, 168576530, 833565052, 8066105, 168783738,
+                                    214173909, 1272547467)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', -34, -42, 0],
+            ['Bus terminal (Bays A–B)', -55, -54, 0],
+            ['Untere Bönigstrasse (Bus C)', -50, -91, 0],
+            ['Interlaken Ost (See) (ferry pier)', -49, 96, 0],
+            ['Kammistrasse (west underpass north)', -40, 41, -0.34],
+            ['Kammistrasse (east underpass north)', 79, 59, -0.43],
+        ],
+        'area_names': [
+            [-30, 0, -1, 'West underpass'],
+            [50, 10, -2, 'East underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
