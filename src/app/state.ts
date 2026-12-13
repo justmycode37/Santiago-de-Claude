@@ -45,6 +45,10 @@ export function planOrigin(prev: JourneyOrigin | null, start: JourneyDest | null
   if (you) return { ll: you, label: 'Your location', you: true };
   return prev || { ll: centre(), label: 'Map centre' };
 }
+/** The same start for a trip planned again: from you both times (wherever you are now), or the same place (planOrigin()
+ *  makes a new origin for a picked start at every plan). */
+export const sameOrigin = (a: JourneyOrigin | null, b: JourneyOrigin | null) =>
+  a === b || (!!a && !!b && (a.you || b.you ? !!a.you && !!b.you : a.ll[0] === b.ll[0] && a.ll[1] === b.ll[1]));
 /** The list's two tabs: by public transport, or on foot all the way. */
 export type JourneyTab = 'pt' | 'walk';
 /** Which way the list is being extended (`journeyMore`). */
