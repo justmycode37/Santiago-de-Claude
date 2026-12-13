@@ -16866,6 +16866,110 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'la-chaux-de-fonds': {
+        'name': 'La Chaux-de-Fonds',
+        'origin': (6.82599, 47.09863),
+        'bbox': (47.0940, 6.8190, 47.1030, 6.8330),
+        'extent': (-195, -120, 120, 95),
+        # Cut off peripheral residential blocks far NW beyond Av. Léopold-Robert, SW beyond Bus A & P5/6, and SE
+        # hillside apartments south of Rue du Commerce & east of Platform 5/6.
+        'extent_cut': [
+            (-195, 76, 30, 95),
+            (-195, -120, -145, 36),
+            (-145, -120, -118, -25),
+            (-65, -120, 120, -84),
+            (0, -84, 120, -35),
+            (45, -35, 120, 15),
+            (85, 15, 120, 35),
+        ],
+        # La Chaux-de-Fonds (NE): SBB standard-gauge (tracks 3-6, BehiG P 55) and CJ/TRN-cmn metre-gauge (tracks 1-2,
+        # <=P20) hub on a raised terrace (8504314: island platforms 1/2 R9379555, 3/4 R9379557, 5/6 R9379556), above
+        # street-level Place de la Gare, station hall (W49325158), covered bus terminal La Chaux-de-Fonds, gare
+        # (8504764: bays A-E W875858185-189), and Avenue Léopold-Robert bus stop La Chaux-de-F,gare/Av.L-Robert
+        # (8510897: bays J, K). The main underpass (W138417094) runs straight from the station hall on level 0 beneath
+        # all six tracks with three 31.7-35.5 m step-free ramps (W1228698951, W1203966907, W1203966906) and two stairs
+        # (W675252250, W675252247) up to platforms 1/2, 3/4, 5/6, ending at the south cliffside lift tower (W202280543,
+        # elevator N2122534520) climbing directly from level 0 to Rue du Commerce on level 2.
+        'uics': ['8504314', '8504764', '8510897'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step count (0.17 m),
+        # and ramp geometry:
+        #    0   0.0  Place de la Gare, Hall, Bus & Underpass (~991.0 m ASL underpass datum; swissALTI3D reads
+        #             991.2-991.6 m across Place de la Gare & station hall [median 991.4 m = +0.4 m], 991.7-991.8 m at
+        #             Bus Bays A-E [+0.7-0.8 m], and 991.1-991.6 m on Avenue Léopold-Robert at Bus Bays J/K).
+        #    1  +3.5  Platforms 1/2, 3/4 & 5/6 (swissALTI3D 994.2-994.7 m, median 994.5 m ASL; P1/2 metre-gauge <=P20
+        #             at 994.2-994.5 m, P3/4 & P5/6 SBB P 55 at 994.6-994.7 m):
+        #             - All three BehiG ramps match +3.5 m at standard ~10-11 % grade: P1/2 W1228698951 (31.7 m =
+        #               11.0 %; 10.4 % to 994.3 m), P3/4 W1203966907 (34.8 m = 10.1 %), P5/6 W1203966906 (35.5 m =
+        #               9.9 %); stairs W675252250 (12.0 m, 16.3 deg) and W675252247 (11.3 m, 17.2 deg).
+        #             - Disagreements (>0.5 m): (1) P5/6 stairs W675252247 tag step_count=24 -> 4.08 m at 0.17 m/step
+        #               (+0.58 m deeper than 3.5 m, or 14.6 cm/step); (2) Bus Bays A-E (991.7-991.8 m) sit 0.7-0.8 m
+        #               above the 991.0 m underpass datum (gentle forecourt grade); (3) OSM bus stop nodes N310030244
+        #               & N8152002081 tag ele=990 vs 991.7-991.8 m swissALTI3D (-1.7 to -1.8 m).
+        #    2 +16.6  Rue du Commerce (south cliffside lift tower W202280543): swissALTI3D reads 1007.6 m ASL at the
+        #             main upper entrance N12731824621 (+13.1 m above platforms, +16.6 m above the 991.0 m underpass)
+        #             and 1007.3-1007.4 m across Rue du Commerce; served by elevator N2122534520 (0 <-> 2).
+        'levels': {
+            0: (0.0, 'Place de la Gare, Hall, Bus & Underpass'),
+            1: (3.5, 'Platforms'),
+            2: (16.6, 'Rue du Commerce'),
+        },
+        'level_height': 3.5,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Three raised island platforms on level 1 (P1/2 CJ/TRN metre-gauge, P3/4 & P5/6 SBB standard-gauge).
+            *[['tags', 'relation', r, {'level': '1', 'train': 'yes', 'uic_ref': '8504314', 'wheelchair': 'yes'}]
+              for r in (9379555, 9379557, 9379556)],
+            # CJ metre-gauge track 1 W155125203 carries layer=1 for a distant bridge east of the station; pin on L1.
+            ['tags', 'way', 155125203, {'layer': None, 'level': '1'}],
+            # Main underpass W138417094, station hall corridor W1118666122, building passages, and forecourt on L0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}] for w in (
+                138417094, 1118666122, 1121092824, 1121092823, 1375084842,
+                1118666123, 1118666124, 1118666125, 741313368, 1121092831,
+                1121092832, 1121092833, 1121092834, 1121092835, 1121092836,
+                1121092837, 1121092838, 1121092839, 1121092840, 1121092841,
+                588856670, 588856671, 588856672, 781129568, 874415295, 875858190,
+                1121092825, 1121092826, 1121092827, 1121092828, 1121092829, 1121092830, 1125221457,
+                948847695, 991701547, 991701550, 1000589779,
+            )],
+            # Three BehiG ramps (1 -> 0) and two stairs (0 -> 1) between underpass and raised platforms.
+            *[['tags', 'way', w, {'level': '1;0', 'incline': 'down', 'wheelchair': 'yes'}]
+              for w in (1228698951, 1203966907, 1203966906)],
+            ['tags', 'way', 675252250, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 675252247, {'level': '0;1', 'incline': 'up'}],
+            # Bus terminal 8504764 (La Chaux-de-Fonds, gare: bays A-E) on level 0.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8504764', 'wheelchair': 'yes'}]
+              for w in (875858185, 875858186, 875858187, 875858188, 875858189)],
+            # Avenue Léopold-Robert bus stop 8510897 (Bays J & K): link Bay J along the central pedestrian esplanade
+            # W1000589779 from zebra crossing N9236007926, and place a node at Bay K on SE sidewalk W948847695.
+            ['way', [9236007926, [-176.3, 52.3]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8783765042, [-149.0, 52.3]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # South cliffside lift tower W202280543 (0 <-> 2) and Rue du Commerce upper entrance on level 2.
+            ['tags', 'node', 2122534520, {'level': '0;2', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '2', 'wheelchair': 'yes'}]
+              for w in (202280545, 1424924308)],
+            # Drop dead-end 5.1 m folded stairwell stub W1199248850 inside W202280543 and off-station city streets.
+            *[['drop', w] for w in (
+                1199248850, 556506853, 1131114948, 1173273585, 1379872206, 1050734205, 1131114974,
+                24521014, 1219241794, 29144110, 1375084851, 1424924309,
+                1501287253, 1000589780, 1000589783, 991701548, 991701549, 36274987, 1154975182, 1375084841,
+            )],
+        ],
+        'entrances': [
+            ['Place de la Gare (main hall)', -77.4, 7.6, 0],
+            ['Bus terminal (Bays A–E)', -108.0, 15.0, 0],
+            ['Avenue Léopold-Robert (Bays J & K)', -149.0, 52.3, 0],
+            ['Rue du Commerce (south lift)', -9.1, -78.9, 2],
+        ],
+        'area_names': [
+            [-40, -40, 0, 'Main underpass'],
+            [-69, -2, 0, 'Station hall'],
+            [-170, 50, 0, 'Avenue Léopold-Robert'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
