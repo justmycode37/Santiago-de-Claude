@@ -1,6 +1,7 @@
 // ---- Time picker: tap the departure or arrival time ----
 import { dayLabel } from './journey-steps.ts';
 import { startJourney } from './pill.ts';
+import { planChanged } from './journey-copy.ts';
 import { journey } from './state.ts';
 import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
@@ -38,8 +39,16 @@ export function updateWhenChip() {
 }
 function setTMode(m: TimeMode) {
   tMode = m;
-  document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+  document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === m);
+    b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+  });
 }
+// The button the sheet was opened with: the focus goes back to it when the sheet closes (a screen reader stays there)
+let opener: HTMLElement | null = null;
+// While it is up, the rest of the page is inert, as under Settings (settings.ts): a screen reader stays in the sheet
+// (aria-modal alone does not keep Chrome's reader there). The toast stays readable.
+let madeInert: HTMLElement[] = [];
 function openTimeSheet(mode: TimeMode) {
   if (!journey.dest) return;
   setTMode(mode);
@@ -51,14 +60,32 @@ function openTimeSheet(mode: TimeMode) {
   if (journey.query.mode !== mode && journey.conn) { tDate.value = dateValue(ref); tTime.value = timeValue(ref); }
   tSheet.classList.add('open');
   tDim.classList.add('open');
+  // up: in front of everything for a screen reader too, which starts on the mode chosen; down: hidden from it and
+  // out of the keyboard's way (inert)
   tSheet.setAttribute('aria-hidden', 'false');
+  tSheet.setAttribute('aria-modal', 'true');
+  tSheet.inert = false;
+  if (!madeInert.length) {
+    madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== tSheet && el !== tDim && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
+  }
+  opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  tSheet.querySelector<HTMLButtonElement>('#tSeg button.active')?.focus({ preventScroll: true });
+  madeInert.forEach((el) => { el.inert = true; }); // (after the opener is known: inert takes the focus away)
   timeLayer.open();
 }
 export function closeTimeSheet() {
   timeLayer.closed();
+  const had = tSheet.contains(document.activeElement) || document.activeElement === document.body; // (body: a tap on the dim)
   tSheet.classList.remove('open');
   tDim.classList.remove('open');
   tSheet.setAttribute('aria-hidden', 'true');
+  tSheet.removeAttribute('aria-modal');
+  tSheet.inert = true;
+  madeInert.forEach((el) => { el.inert = false; });
+  madeInert = [];
+  // back where it was opened, if that is still to be seen (a trip searched anew redraws the pill's times, not the button)
+  if (had && opener && opener.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true });
+  opener = null;
 }
 // A layer of the Back stack (src/layers.ts), of the journey's (it ends with it)
 const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet });
@@ -73,7 +100,7 @@ const MODE_KEY = defineKey<TimeMode>('timeMode', {
   resets: true,
 });
 const lastMode = (): TimeMode => MODE_KEY.get();
-const rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); }; // (blocked: this visit only)
+export const rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); }; // (blocked: this visit only)
 
 export function start() {
   document.getElementById('whenChip')!.addEventListener('click', () => {
@@ -83,18 +110,22 @@ export function start() {
   document.getElementById('outsideChip')!.addEventListener('click', () => {
     SETTINGS.set({ lessOutside: !SETTINGS.prefs().lessOutside });
     updateWhenChip();
+    planChanged();
     if (journey.dest) startJourney(journey.dest, true);
   });
   document.getElementById('jDepBtn')!.addEventListener('click', () => openTimeSheet('dep'));
   document.getElementById('jArrBtn')!.addEventListener('click', () => openTimeSheet('arr'));
   document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => b.addEventListener('click', () => setTMode(b.dataset.mode as TimeMode)));
   tDim.addEventListener('click', closeTimeSheet);
+  // Escape: as a tap beside it or Back (a keyboard, a screen reader on a computer: the sheet has no Cancel button)
+  tSheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeTimeSheet(); } });
   // (no trip any more: a place's card opened in its place, which ends it, while the sheet was still on the screen)
   document.getElementById('tNow')!.addEventListener('click', () => {
     closeTimeSheet();
     if (!journey.dest) return;
     journey.query = { mode: 'dep', date: '', time: '' };
     rememberMode('dep');
+    planChanged();
     startJourney(journey.dest, true);
   });
   document.getElementById('tDone')!.addEventListener('click', () => {
@@ -102,6 +133,7 @@ export function start() {
     if (!journey.dest) return;
     journey.query = { mode: tMode, date: tDate.value, time: tTime.value };
     rememberMode(tMode);
+    planChanged();
     startJourney(journey.dest, true);
   });
 }

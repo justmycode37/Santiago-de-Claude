@@ -22,6 +22,7 @@ const fake = (file: string, names: string[], exports: Record<string, unknown> = 
 };
 (globalThis as Record<string, unknown>).document = any;
 (globalThis as Record<string, unknown>).window = any;
+(globalThis as Record<string, unknown>).HTMLElement = class {};
 (globalThis as Record<string, unknown>).ResizeObserver = any;
 
 let submit: ((e: object) => Promise<void>) | null = null;
@@ -36,25 +37,29 @@ fake('../src/app/location.ts', [], { userLngLat: null });
 fake('../src/app/search.ts', ['clears', 'destMarker', 'list', 'startMarker', 'wrap'],
   { FIELDS: ['from', 'to'], form, inputs: { from: any, to: { value: 'cafe federal', blur() {}, addEventListener() {} } }, isPlaceResult: (r: { origin?: string }) => r.origin === 'place' });
 fake('../src/app/search-places.ts', ['search', 'searchKept', 'typeAhead', 'typeAheadOff']);
-fake('../src/app/search-pins.ts', ['areaChip', 'clearPlacePins', 'pins', 'render', 'showPlacesOnMap'],
+fake('../src/app/search-pins.ts', ['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'],
   { loadPlaceSheet: () => new Promise((r) => { sheet = r; }) });
 fake('../src/app/pins.ts', ['armPin', 'pinMenu']);
+fake('../src/app/platforms.ts', ['closeBoard']);
 fake('../src/app/categories.ts', ['enterCategory'], { categoryForText: () => null });
 fake('../src/app/map-places.ts', ['loadPlaces']);
-fake('../src/app/sheet.ts', ['placeSheet', 'sheetDetent']);
+fake('../src/app/sheet.ts', ['overSearch', 'placeSheet', 'sheetDetent']);
 fake('../src/app/sheet-content.ts', ['renderFoot', 'renderHead']);
 fake('../src/app/pill.ts', ['startJourney']);
 fake('../src/app/routing.ts', ['endJourney']);
 fake('../src/app/follow-cam.ts', ['stopFollowCam']);
 fake('../src/app/search-history-ui.ts', ['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false });
 fake('../src/app/saved-places-ui.ts', ['endSetting', 'saveChoice'], { settingRole: () => null });
-fake('../src/app/state.ts', ['planOrigin'], { journey: {}, searchState });
+fake('../src/app/state.ts', ['placeView', 'planOrigin'], { journey: {}, searchState });
 fake('../src/shared-journey.ts', ['sharedQuery']);
 fake('../src/layers.ts', ['LAYERS']);
 fake('../src/app/journey-nav.ts', ['followLayer']);
 fake('../src/toast.ts', ['showToast']);
 fake('../src/geo.ts', ['distKm']);
 fake('../src/app/wake-lock.ts', ['keepScreenOn']);
+fake('../src/engine.ts', ['KANTE']);
+fake('../src/app/journey-copy.ts', ['planChanged']);
+fake('../src/app/trip-reminders.ts', ['cancelReminders', 'startedFollowing']);
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const ends: { start(): void } = await import(new URL('../src/app/trip-ends.ts', import.meta.url).href);

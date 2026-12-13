@@ -19,6 +19,7 @@ import { journey, searchState } from './state.ts';
 import { PlaceSearch } from '../places.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { tick } from '../haptic.ts';
 const PIN_WORD = { from: 'start', to: 'destination' };
 const pinHint = document.getElementById('pinHint')!;
 let armedPin: TripField | null = null; // the pin that the next tap on the map places
@@ -53,12 +54,13 @@ export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
   pickLayer.open();
 }
 
-// → false when the pin cannot go there
-function dropPin(f: TripField, lngLat: LngLat) {
+// → false when the pin cannot go there. A pin with a name (a place shared with the app: shared-place-ui.ts) keeps it;
+// one without is named by the address at that point.
+export function dropPin(f: TripField, lngLat: LngLat, name?: string) {
   if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return false; }
-  const r: SearchResult = { title: 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
+  const r: SearchResult = { title: name || 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
   if (!(f === 'from' ? setStart(r) : showDestinationJourney(r, true))) return false; // (where the other end is)
-  namePin(r);
+  if (!name) namePin(r);
   return true;
 }
 // "Dropped pin" → "Kramgasse 12", once the address at that point is known
@@ -122,6 +124,7 @@ function panAtEdge(d: PinDrag) {
 }
 function beginPinDrag(f: TripField, d: PinDrag) {
   d.on = true;
+  if (d.lift) tick(); // (picked up by a finger)
   armPin(null);
   closeSearch();
   setMenu(false);
@@ -251,7 +254,7 @@ export function start() {
       if (oe.touches.length !== 1 || oe.target !== map.getCanvas()) return; // not a pinch, not a marker
       at = e.point;
       const lngLat = e.lngLat.toArray();
-      timer = setTimeout(() => { timer = 0; openPinMenu(lngLat); }, 550);
+      timer = setTimeout(() => { timer = 0; tick(); openPinMenu(lngLat); }, 550); // (a tick, as Android's long press)
     });
     map.on('touchmove', (e) => { if (timer && (e.originalEvent.touches.length !== 1 || e.point.dist(at!) > 10)) cancel(); });
     map.on('touchend', () => { cancel(); if (pinMenu.isOpen()) pinMenuQuiet = Date.now() + 400; });
@@ -264,7 +267,7 @@ export function start() {
   });
   // A pin on the map dragged somewhere else moves that end of the trip (and stays where it was if it cannot go there)
   for (const [f, marker] of [['from', startMarker], ['to', destMarker]] as const) {
-    marker.on('dragstart', () => { pinMenu.remove(); armPin(null); });
+    marker.on('dragstart', () => { tick(); pinMenu.remove(); armPin(null); });
     marker.on('dragend', () => {
       const was = pointOf(f);
       if (!dropPin(f, marker.getLngLat().toArray()) && was) marker.setLngLat(was.lngLat);

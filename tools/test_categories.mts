@@ -35,7 +35,7 @@ const shows = (m: string | RegExp) => toast.shown && (typeof m === 'string' ? to
 // what a load waits for, answered by the test
 type Defer<T> = { promise: Promise<T>; resolve(v: T): void };
 const defer = <T,>(): Defer<T> => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; };
-let online: Defer<null>, sheet: Defer<object | null>;
+let online: Defer<{ results: unknown[] } | null>, sheet: Defer<object | null>;
 const nextLoad = () => { online = defer(); sheet = defer(); };
 nextLoad();
 
@@ -59,6 +59,8 @@ fake('../src/places.ts', { PlaceSearch: { wantsDetails: () => false, matchCatego
 fake('../src/settings.ts', { SETTINGS: { prefs: () => ({}) } });
 fake('../src/extensions/slots.ts', { SLOTS: { list: () => [] } });
 fake('../src/layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) } });
+fake('../src/app/platforms.ts', { openNearestBoard: () => Promise.resolve(false) });
+fake('../src/app/location.ts', { userLngLat: null });
 fake('../src/now.ts', { nowMs: () => clock });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
@@ -73,7 +75,7 @@ const firstChips = (swissHour: number) => {
   list.children.length = 0;
   cats.renderCategories();
   const row = (list.children[0] as El).children[1] as El; // li: title, row
-  return row.children.map((b) => (b as El).children[1]).slice(0, 3).join(', ');
+  return row.children.map((b) => (b as El).children[1]).filter((t) => t !== 'Departures').slice(0, 3).join(', ');
 };
 const NIGHT = 'Bars, Restaurants, Hotels', MORNING = 'Cafés, Bakeries, Supermarkets', MIDDAY = 'Restaurants, Cafés, Supermarkets';
 check(firstChips(23) === NIGHT, `23:30: the night's (${firstChips(23)})`);
@@ -86,7 +88,9 @@ console.log('the messages of a category');
 const A: Cat = { key: 'cafes', label: 'Cafés', query: 'cafe' }, B: Cat = { key: 'bars', label: 'Bars', query: 'bar' };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const load = (c: Cat) => { searchState.category = c; nextLoad(); const r = { online, sheet, done: cats.loadCategory(c, false) }; return r; };
-const finish = async (l: ReturnType<typeof load>, mod: object | null = {}) => { l.online.resolve(null); l.sheet.resolve(mod); await l.done; await tick(); };
+const finish = async (l: ReturnType<typeof load>, mod: object | null = {}, res: { results: unknown[] } | null = { results: [] }) => {
+  l.online.resolve(res); l.sheet.resolve(mod); await l.done; await tick();
+};
 
 // another category tapped meanwhile: the first one's answer does not hide the second one's "Finding…"
 let a = load(A); const b = load(B);

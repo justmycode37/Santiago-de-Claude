@@ -12,7 +12,7 @@ const [major, minor] = process.versions.node.split('.').map(Number);
 const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 && minor >= 15);
 const maplibre = { Marker: class {} };
 mock.module('maplibre-gl', (hasExports ? { exports: maplibre } : { namedExports: maplibre }) as Parameters<typeof mock.module>[1]);
-(globalThis as Record<string, unknown>).document = { getElementById: () => ({ querySelector: () => ({}) }), createElement: () => ({}) };
+(globalThis as Record<string, unknown>).document = { getElementById: () => ({ querySelector: () => ({}) }), createElement: () => ({ setAttribute: () => {} }) };
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const { parseResult }: { parseResult(a: { label: string; origin: string; objectclass?: string }): { title: string; subtitle: string } } =

@@ -556,7 +556,7 @@ export function openSuggestions({ history, trigger = document.activeElement as H
       confirmClear.hidden = true;
       clear.focus();
     });
-    confirmClear.append(el('p', 'Remove all confirmed trips from this browser?'), cancel,
+    confirmClear.append(el('p', 'Remove all confirmed trips from this device?'), cancel,
       button('Clear all trips', () => {
         if (!history.clear()) {
           status.textContent = 'Could not clear trip history.';

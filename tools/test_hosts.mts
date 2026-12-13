@@ -18,6 +18,7 @@ const CONTACTED: Record<string, string> = {
   'kante.omniroute.app': 'the Kante engine (ours)',
   'vectortiles.geo.admin.ch': 'swisstopo base map: style, tiles, fonts, icons',
   'tiles.mapterhorn.com': 'terrain for the tilted map',
+  '3d.geo.admin.ch': 'swisstopo swissBUILDINGS3D: the buildings in 3D on the tilted map',
   'translate.googleapis.com': 'page translation',
   'upload.wikimedia.org': 'Commons photos (places, Scan)',
   'unpkg.com': 'in the pages only as addresses the build rewrites to the site (scripts/build.mts checkNoCdn)',

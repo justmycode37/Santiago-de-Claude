@@ -27,6 +27,11 @@ const fail = (title: string, text: string, e: unknown): never => {
   throw e;
 };
 const q = new URLSearchParams(location.search);
+/** A height as the view says it: "−4.9 m" (a minus sign, not a hyphen). */
+const metres = (z: number) => `${z < 0 ? '−' : ''}${Math.abs(z)} m`;
+// a level's number as the app writes it: +1, 0, −0.5, −1 (a minus sign, not a hyphen; declared before open(), which
+// calls sync() at once)
+const tag = (l: number) => (l > 0 ? '+' : l < 0 ? '−' : '') + Math.abs(l);
 const key = await window.SOLID_READY.catch((e) => fail('No 3D model for this station', 'Its plan did not load. Check your connection, then try again.', e));
 const { open } = await load(import.meta.url, () => import('../station3d-solid.ts'))
   .catch((e) => fail('The 3D view didn’t load', 'Check your connection, then try again.', e));
@@ -90,7 +95,7 @@ try {
   fail('3D isn’t available here', 'This browser or device can’t draw 3D graphics. The walking route is still in the app.', e);
 }
 const levels = view!.levels.slice().reverse();
-$('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${l.id > 0 ? '+' + l.id : l.id}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
+$('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${tag(l.id)}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
 $('floors').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.dataset.l === 'all' ? view!.whole() : view!.floor(+b.dataset.l!); };
 function layoutPlace(endpoint: StationRouteEndpoint | null): KanteAsk<typeof PlaceRefSchema> | null {
   const label = endpoint?.stop?.uic === model.uics[0] && platforms.find(p => p.text === endpoint.stop?.ref);
@@ -146,30 +151,35 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   if (!route) {
     $('sum').textContent = 'Explore: pick a floor, drag to turn, pinch to zoom';
     const lvls = window.STATION3D_SOLID![key].levels;
-    $('stepText').textContent = focusLevel != null ? `Level ${focusLevel}: ${(lvls.find((l) => l.id === focusLevel) || {} as Partial<StationLevel>).name || ''}` : model.name;
-    $('stepMeta').textContent = (model.layoutNote && [layoutStatus, model.layoutNote].filter(Boolean).join(' · ')) || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${lvls[0].z} m to ${lvls[lvls.length - 1].z} m`;
+    $('stepText').textContent = focusLevel != null ? `Level ${tag(focusLevel)}: ${(lvls.find((l) => l.id === focusLevel) || {} as Partial<StationLevel>).name || ''}` : model.name;
+    $('stepMeta').textContent = (model.layoutNote && [layoutStatus, model.layoutNote].filter(Boolean).join(' · ')) || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${metres(lvls[0].z)} to ${metres(lvls[lvls.length - 1].z)}`;
     $('prev').disabled = $('next').disabled = true;
     return;
   }
-  const changes = route.steps.filter((s) => s.kind !== 'walk' && s.kind !== 'arrive' && Math.round(s.toLevel) !== Math.round(s.level));
+  // (whole levels, as the app's view says them: a station's floors between levels are at fractions, "−0.58"; a half
+  // away from 0, as −0.5 is no street level)
+  const whole = (l: number) => Math.sign(l) * Math.round(Math.abs(l));
+  const changes = route.steps.filter((s) => s.kind !== 'walk' && s.kind !== 'arrive' && whole(s.toLevel) !== whole(s.level));
   if (focusLevel != null) {
     const lv: Partial<StationLevel> = window.STATION3D_SOLID![key].levels.find((l) => l.id === focusLevel) || {};
-    $('stepText').textContent = `Level ${focusLevel}: ${lv.name || ''}`;
-    $('stepMeta').textContent = `${lv.z} m · the floors above it are lifted away (their outlines stay). ⌂ shows the whole building.`;
+    $('stepText').textContent = `Level ${tag(focusLevel)}: ${lv.name || ''}`;
+    $('stepMeta').textContent = `${metres(lv.z ?? 0)} · the floors above it are lifted away (their outlines stay). ⌂ shows the whole building.`;
     $('next').textContent = 'Start ›'; $('prev').disabled = true; $('next').disabled = false;
     return;
   }
   $('sum').textContent = `${Math.round(route.length)} m · ${Math.max(1, Math.round(route.seconds / 60))} min · ${changes.length} change${changes.length === 1 ? '' : 's'} of floor`
     + (route.notice ? ' · ' + route.notice : '');
   $('prev').disabled = step <= 0; $('next').disabled = step >= route.steps.length - 1;
+  const lv = (l: number) => (whole(l) > 0 ? '+' : whole(l) < 0 ? '−' : '') + Math.abs(whole(l));
   if (step < 0) {
-    $('stepText').textContent = changes.filter((s) => s.toLevel !== s.level).map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${s.toLevel}`).join('  ·  ') || (model.layoutNote ? 'Station walk' : 'All on one floor');
+    $('stepText').textContent = changes.map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${lv(s.toLevel)}`).join('  ·  ') || (model.layoutNote ? 'Station walk' : 'All on one floor');
     $('stepMeta').textContent = 'The whole way. Next › goes step by step.';
     $('next').textContent = 'Start ›';
   } else {
     const s = route.steps[step];
     $('stepText').textContent = s.text;
-    $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${s.level}${s.toLevel !== s.level ? ' → ' + s.toLevel : ''}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
+    const moves = whole(s.toLevel) !== whole(s.level);
+    $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${lv(s.level)}${moves ? ' → ' + lv(s.toLevel) : ''}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
     $('next').textContent = 'Next ›';
   }
 }

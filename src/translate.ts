@@ -84,7 +84,8 @@ const SKIP = 'script, style, noscript, template, svg, canvas, textarea, code, [t
 // Names as written on the signs: search results, stops on the timeline and in departures, lines, platforms, where a
 // ride goes, the next stop, and the sectors of the coach order (Google made "Brigg" "Brick", "Bern" "Berne", sector A "UN")
 const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name > b, .pf-to, .pf-dot, .tl-name, '
-  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ride-head, .stop-name, .coach-cell > small';
+  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ps-name, .ps-card-title, '
+  + '.ps-mapcard .ev-caption > strong, .stand-dir b, .ride-head, .stop-name, .coach-cell > small';
 const NAME_LABELS = '.place-pin'; // its aria-label is a place name and address
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
 const NUM = /(?<![\p{L}\d])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu; // "4", "12:40", "4.7", "1'000"; not the 1 of "S1"
@@ -542,6 +543,9 @@ const appLang = {
   picker: pickerLayer,
   /** The app's language as Google Translate names it: 'en', 'de', 'zh-CN', 'iw', … */
   get code(): string { return lang; },
+  /** `text` in the app's language, to `cb` (at once in English): for words that are only said, never shown, such as
+   *  what a screen reader is told (src/announce.ts), which the page's translation does not see. */
+  say: (text: string, cb: (t: string) => void) => { if (lang === 'en' || !worth(text)) cb(text); else translate(text, cb); },
   /** The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
    *  ones the service offers (['de', 'fr', 'it', 'en']), else `fallback` ('en' when left out). */
   pick: (offered: readonly string[], fallback = 'en'): string => {

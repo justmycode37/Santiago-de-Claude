@@ -135,6 +135,119 @@ the light page's `#fcfcfc`; the page's `theme-color` follows the theme from ther
 `icons/icon.svg` is the drawing; `scripts/gen-icons.sh` renders the PNGs from it with `rsvg-convert` (librsvg).
 Run it after changing the SVG and commit the PNGs.
 
+### On a phone
+
+The page is made for a phone first (Chrome and the Android WebView, 360–412 px wide; Safari on iOS):
+
+- **44 px to tap.** A button drawn smaller (a chip, the clear ×, a round button in a sheet) gets an invisible
+  `::after` around it, as far as the space beside it allows. Search results with a photo, the star and ↖ show the
+  photo in place of the kind's icon below 401 px, so the name and address keep half the row.
+- **No text selection by a long press** on buttons and on the map's markers (`user-select: none`): on Android it
+  would open the copy bar over the map's own long press. Buttons have `touch-action: manipulation`, no wait for a
+  double tap even where the zoom is forced on.
+- **TalkBack** reads only what can be seen: the menu's buttons are `inert` while it is closed (they are only faded
+  out), the time sheet is `aria-hidden` and `inert` while down. More in *Screen readers* below.
+- **The keyboard** covers the page in Chrome (it does not resize it); the results list stops above it (`--vvh`,
+  `keepResultsAboveKeyboard()` in `src/main.ts`). In the Android app it resizes the page (and `vh` with it), so the
+  list's own cap, half the screen, is half of the height without the keyboard (`--fullh`, taken while no text field
+  has the focus): some six rows above the keyboard rather than three.
+- **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`src/app/sheet.ts`,
+  `src/app/place-sheet.ts`).
+- **A short screen** (under 520 px high: a phone held sideways, where the journey sheet stands beside the map under
+  the search card; or the app in half of a split screen, where it is below it), the sheet's middle detent showed no
+  journey. There, raised (`full`), it takes the whole column from the card's top and the card steps aside (`overSearch()`, `sheetOverSearch()`: `body.sheet-over-search`,
+  and the card's children `inert`, so focus and TalkBack leave it at once); the list of journeys opens raised, also
+  back from a journey. The low and middle detents stay below the card. Not under way (the progress pill stays), not
+  while you type in the card, and back from under way the sheet comes down to the middle. Planned again in place, it
+  comes down while it plans; a journey closed clears it. Turning the phone places it again. Under 700 px wide (split
+  screen) the sheet is as wide as the window, so the map's buttons (menu, north, locate), which would stand over its
+  header, step aside with the card. Checked in Chrome at 914 × 411, 780 × 320, 411 × 380 and 411 × 838.
+
+### Screen readers
+
+Audited in December 2026 in desktop Chromium's accessibility tree (what Chrome hands TalkBack), with a phone's
+viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver. The rules the fixes follow:
+
+- **Reading order.** The search card and the progress pill come first in `index.html`, before the map; they are drawn
+  over it all the same (each has its own `z-index`).
+- **Said, not shown:** `announce()` (`src/announce.ts`) puts a sentence in one polite live region, `#srSay`. It says
+  the number of search results once the list settles, why there are none ("No connection…"), every toast, and the
+  walking direction stepped to. The toast itself is not a live region, and the sentence is put there already
+  translated (`APP_LANG.say()`): TalkBack hears it once, not in English and then again in the app's language. It is
+  given the English, never words the page's translation has already rewritten; a sentence of parts ("3 of 5.", the
+  direction) is translated part by part, so the direction is the same translation as on the screen, not a new text
+  sent with the names in it (`tools/test_announce.mts`). A page that makes the rest inert (Settings, the
+  introduction, the time sheet) leaves `#srSay` and the toast out, or they would be silenced.
+- **Live data:** `src/app/live-say.ts` tells only what changes for an opened or followed journey: a ride 2 min or
+  more later or earlier than last said, a new platform, a cancellation. Each once, not at every poll, nor again when
+  the journey is shown again, the live answers lapse for a while, or a poll names no platform
+  (`tools/test_live_say.mts`).
+- **Focus:** a sheet that opens takes the focus at its heading (`focusOn()`): a place's card, a list of places, the
+  journeys, an opened journey (its heading is its lines: "Walk 15 min, Tram 7, S44"). Only when the focus is lost or
+  already in that sheet, never away from a field being typed in, or from the place's pin pressed on the map. The time
+  sheet takes it and gives it back; Escape closes it (as Back and a tap beside it do). A button drawn anew gets it
+  back: in the journey's header found by what it does (`data-act`: the page's translation rewrites labels, and the
+  bell's changes), else the heading, or the first button that can still be pressed (the last direction: Previous);
+  a walking direction pressed in the list keeps it on its row; a place's row that is gone gives it to the list's
+  heading.
+- **The search list** stays open while the focus is on a button in it (☆, ↖, a category): TalkBack focuses a
+  button as it presses it. A button that draws the list anew (×, Clear, "Set home", Cancel) hands the focus to the
+  search box first: the button going with the focus on it would close the search and end setting Home. A row's name
+  is its title and subtitle, by `aria-labelledby`.
+- **No place names in an `aria-label`**: the page's translation sends labels to Google. Name by reference
+  (`aria-labelledby`, `aria-describedby`), or with words a screen reader reads but the eye does not (`.sr-only`,
+  `kSaid()` in `src/app/sheet.ts`). An `aria-label` on a plain `span` is not read at all.
+- **Signs are said as words**: a delay drawn "+3′" or "+3 min" is read "3 minutes late" (`lateMark()` in
+  `src/dom.ts` for the departure boards, `kDelay()` in `src/app/sheet.ts` for the trips); TalkBack would say "plus 3
+  prime". A level's "−1" is read "minus 1".
+- **Small grey text** (`--bar-secondary`) is `#6c6c70` in the light theme: 4.5:1 on the grey rows.
+
+What this did not cover: the map's own content (stops, platforms and their departure boards are drawn in the canvas
+and need a tap; the map is one region named "Map"), the 3D station view, the AR and Scan cameras, and the add-ons'
+own pages beyond their list. Place names are read in the app's language: their own (German, French, Italian) is not
+known per name. The page cannot be zoomed (`user-scalable=no`, for the map's own pinch); Chrome's "Force enable
+zoom" overrides it.
+
+### Larger font sizes
+
+The Android app hands Android's font size to its WebView as text zoom (the wrapper's `MainActivity`): the text
+grows, but `px` and `em` lengths do not, so a column sized for "05:04" cut it to "05:0" at 200 %. `ch` and `lh`
+grow with the text, by the font that has loaded (not to the pixel). `src/inline/text-zoom.ts` puts the zoom on the
+page's root as `--tz` (2 at 200 %), measured on a 16 px probe (a desktop browser's larger default font size, which
+px text does not follow, does not count) and kept up to date when the font size changes while the app is open. From
+115 % the root has the class `big-text` (a few crowded rows give way: the ticket button becomes its icon), from 150 %
+also `data-big-text`. A width that must hold its text is `calc(46px * var(--tz, 1))` (the trips' time and
+platform columns, a stop's card and its times), a height at least a line (`max(20px, 1lh)`), and what needs a second
+line at big text gets it under `:root[data-big-text]` (a trip's "Leave in 5 min +1 min"). At the normal size all of
+these are their px. Checked on the Android 17 emulator at 130 % and 200 %: the trips, a stop's card, search.
+
+### Remove animations
+
+Android's "Remove animations" (Accessibility) reaches the WebView as `prefers-reduced-motion: reduce`. MapLibre then
+jumps instead of flying (its own check, for every `easeTo`/`flyTo` not marked `essential`); the page's CSS turns its
+slides into fades or nothing: the menu's buttons fade in and out at their places, the toast and the journey's pill
+appear where they stay, the journey sheet and the settings pages do not slide, the time sheet, the place sheet and an
+event's page fade in, the event cards on the map fade rather than grow, the ring round your position and the
+skeletons stand still (`index.html`, the `prefers-reduced-motion` blocks); the introduction steps by "Next" ([onboarding.md](onboarding.md)) and the 3D
+view's walk goes step by step ([station3d-solid.md](station3d-solid.md)). Checked in headless Chrome with the
+media feature emulated: opening the menu, planning, a journey, Start and closing start only fades.
+
+### Tested on Android only
+
+The quality-of-life changes of December 2026 were made with Android in mind and tested only there: Chrome and an
+Android app wrapper around the site, on an Android 16 emulator. They are ordinary web changes, not Android code, and
+should work elsewhere, but no iPhone or desktop browser has been tried. They are:
+
+- ↖ beside a search suggestion, which puts its name in the box to type on ([search-history.md](search-history.md)).
+- Two fingers: a pinch zooms without turning the map, a deliberate twist turns it, and Settings › Map and display ›
+  *Turn the map with two fingers* switches turning off ([journeys.md](journeys.md)).
+- `appUrl` in `config.js`, the address shared journeys point to when the page itself runs elsewhere (an app wrapper
+  at `https://localhost`).
+- Station exteriors for 1,229 stations instead of 286 ([map-terrain.md](map-terrain.md)): looked at on the Android
+  emulator; their loading times were measured in desktop Chromium.
+- The phone fixes in *On a phone* above: 44 px tap areas, no text selection by a long press, the closed menu
+  hidden from TalkBack, the trip card's chips wrapping, sheets measured once a drag.
+
 ## Modules
 
 - A module imports what it uses from the module that has it, with the file's extension
@@ -246,6 +359,15 @@ started from that copy asks for: only from the browser's cache; and just after t
 which tabs those are, the site's requests go through it unchanged): the site's own stylesheets and the data that keep
 their names stay the browser's, so a new version of the site is never held back. Raise `VERSION` in it to start with
 empty caches.
+
+A camera move with `padding` (`easeTo`, `flyTo`, `jumpTo`: the place card, the locate button, a step) leaves that
+padding on the map, and every later move without one is placed within it. `fitBounds` and `cameraForBounds` add their
+own `padding` to it: after a place's card a journey's fit asked for more room than the screen has, and MapLibre left
+the map where it was ("Map cannot fit within canvas", only in the console). Give a fit `absolutePadding: true`
+(MapLibre 6.19): its `padding` then replaces the map's own, which becomes that padding, so no older padding (a
+place card's, a side panel's from before the phone turned) is left on the map for later moves. The fit's own padding
+does stay, so when the journey ends (`endJourney()`) or a line's vehicles close (`closeLine()`), `dropPadding()` in
+`src/app/map.ts` sets it back to none, keeping the view: the place in the middle of the whole map becomes its centre.
 
 ## Time
 

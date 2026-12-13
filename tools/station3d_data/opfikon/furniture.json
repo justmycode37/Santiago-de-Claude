@@ -1,0 +1,10 @@
+[
+{"kind":"clock","xy":[29.36,87.06],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859064"},
+{"kind":"clock","xy":[5.07,-20.63],"mounting":"BA-Dach_BE Dach Giebeleich Nord","level":null,"source":"SBB haltestelle-uhr","source_id":"38859226"},
+{"kind":"clock","xy":[37.01,132.29],"mounting":"BA-Dach_BE Dach Schaffhauser S","level":null,"source":"SBB haltestelle-uhr","source_id":"38858842"},
+{"kind":"clock","xy":[1.8,-28.55],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38857020"},
+{"kind":"clock","xy":[-12.81,-61.73],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38849520"},
+{"kind":"clock","xy":[16.61,23.44],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38857025"},
+{"kind":"clock","xy":[39.57,148.24],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38857030"},
+{"kind":"ticket_machine","xy":[23.09,44.01],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03340253"}
+]

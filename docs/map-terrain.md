@@ -1,9 +1,9 @@
-# The tilted map: terrain, glass stations, vehicles in 3D and road tunnel icons
+# The tilted map: terrain, buildings and glass stations, vehicles in 3D and road tunnel icons
 
 Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers under way, the follow camera), it
-shows the land's real shape and the train stations as glass volumes. The live vehicles stand on the land as bodies,
-and go under it in tunnels, as a journey's rides do. No other building stands up. Road tunnels have an icon at each
-end, flat or tilted.
+shows the land's real shape, every building with its real roof, and the train stations as glass volumes. The live
+vehicles stand on the land as bodies, and go under it in tunnels, as a journey's rides do. Road tunnels have an icon at
+each end, flat or tilted.
 
 ## Terrain and a fast tilt (`src/app/terrain.ts`)
 
@@ -33,6 +33,12 @@ end, flat or tilted.
     edges. The terrain model's tiles stay a zoom level coarser.
   - **Textures kept for the next gesture:** MapLibre frees every unused drape texture whenever the map comes to rest;
     6 are kept.
+  - **No drapes of a lost WebGL context.** When the context comes back, MapLibre's `setTerrain()` ends the old terrain,
+    whose tiles hand their drapes back to the map's painter, by then the new one. They went into its pool and were
+    drawn into again: textures of a context that no longer is (a white square with a name's letters over the land, a
+    tile's route and areas missing, a WebGL error every frame; the 6 kept never let them go). Each painter now takes
+    back only its own, and is made lean as the context comes back, before the style. Tested on the emulator with
+    `WEBGL_lose_context` while following a ride over Bern: no stale texture is bound after.
   - **Anisotropic filtering at 4**, not the phone's up to 16 samples a pixel.
   - **Where each tile lies in each drape** (a matrix for every pair, worked out every frame by MapLibre) is kept until
     the drapes' tiles change.
@@ -72,6 +78,150 @@ end, flat or tilted.
   with the data saver on or on a slow connection (`navigator.connection`: 3g or slower), where a tilt fetches what
   it needs itself. (MapLibre says the map is idle after every frame drawn at rest; the area is listed only when the
   map's middle is in a new tile.)
+
+## Buildings in 3D (`src/app/buildings.ts`, `src/building-tiles.ts`)
+
+From zoom 15, tilted, every building stands up with its real walls and roof: swisstopo's swissBUILDINGS3D 3.0 (LoD2),
+streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped with the app.
+
+- **Source:** `3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json` names two datasets, `sb3_0` (most of
+  Switzerland, newer) and `sb2_0` (the rest, older: Lausanne, Zermatt). Their regions overlap (Lausanne and Bern lie in
+  both), but each place has its buildings in one of them only; the other's cells there answer 403. Each dataset's own
+  tileset.json (about 1 KB) gives its region. Their nested tilesets are 5–11 MB of JSON, so they are never read: the
+  leaves lie on a regular quadtree (`sb3_0` at level 11, cells of about 120 × 110 m; `sb2_0` at level 9, about
+  685 × 290 m and 200–370 KB each in Lausanne), so a cell's address `<dataset>/<level>/<x>/<y>.b3dm` is computed from
+  where it lies.
+- **Empty cells:** a cell with no buildings answers 403. It is remembered on the device (IndexedDB
+  `santiago-buildings`, at most 10,000, for the release its address names; the service worker does not keep a 403) and
+  never counted towards a view's cells, so empty cells do not crowd out those with buildings. The coarser dataset's
+  cells are fetched first; once one answers with buildings, the finer dataset's cells under them are known to be empty
+  and not asked for (this visit only: a coarse cell may reach over where the datasets meet). Lausanne's Cité at zoom
+  16.5 used to pick 45 empty `sb3_0` cells and 6 `sb2_0` cells; now it draws 14 `sb2_0` cells (119,000 triangles,
+  3.0 MB) after 6 empty answers, and with the data saver 5 instead of 2. In Bern (`sb3_0`), the empty `sb2_0` cells
+  cost 15 answers of 403 on the first visit and none after.
+- **Which cells (`pick()`, `pickCells()`):** those whose box comes within a radius of the middle of the map (1,100 m
+  at zoom 16, halved per zoom level, 420–1,500 m; while the map moves, only those within 55% of it are fetched, so no
+  cells are fetched for the views passed through, but those further out that are here already stay drawn: during a
+  40° turn Zürich HB kept a median of 261,000 of its 285,000 triangles, where it used to keep 141,000), on the
+  screen, and at least 36 px wide there (the screen error a cell may have to be left out), the nearest to the camera
+  first (by the nearest point of their box), at most 64. By the box, not the middle: the corner of a 685 m `sb2_0`
+  cell is 372 m from its middle, and the one under the middle of the map would be left out. A cell all behind the
+  camera (`behindEye()`) is left out: `map.project()` put it on the screen mirrored, and at zoom 18.5 over Zürich HB 5
+  of 30 cells were behind it (now 25 cells, 0.8 MB instead of 1.2 MB, 69,000 triangles sent to the GPU instead of
+  112,000). The cell under the middle of the map is always on the screen: its middle may be behind the camera (an
+  `sb2_0` cell at zoom 18, tilted 60°, looking out from near its edge), and in Lausanne it was left out (3 cells,
+  22,000 triangles; now 4, 42,000). A cell sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are
+  drawn, counted over the cells on the screen only (one off it used to take another's place); ready cells beyond that
+  wait. Up to 140 cells (28 MB) stay on the GPU for coming back.
+- **Fetching and decoding:** a second instance of the ghost worker (`ghost-worker.ts`, `buildings`) fetches a cell, 4 at
+  a time, decodes its glTF's Draco meshes with Google's decoder (`draco3d`, its JS and 286 KB of WebAssembly, loaded
+  by the worker the first time only), and builds the mesh in `tileMesh()`: the data has each face twice (both sides)
+  and its own corners per face, so corners are welded and repeated faces dropped (about half the triangles go).
+  Positions are 16-bit, in decimetres round the cell's centre, with each corner's building in the fourth value. Uploads
+  to the GPU are spread over frames, at most 400 KB per frame.
+- **On the ground:** each building's foot is put on the land as the map draws it where that is lowest under its lowest
+  corners, and its walls go 6 m further down, so none floats on a slope; its other walls stand as much higher as the
+  data has them. Its lowest corners are those within 0.3 m of its lowest; of them, the 8 furthest out east, north-east,
+  north and so on are kept (`BuildingPart.lowest`, `footGround()`). Where the walls follow the slope, they all lie on
+  its downhill side. Where the floor is flat (most of `sb2_0`, and many houses of `sb3_0`), they lie all round it, and
+  the downhill one is among them. It used to be one corner: the lowest, which on a flat floor was the one furthest
+  from the cell's middle (the plane at the middle falls away from the Earth's curve by under a millimetre there; the
+  heights are now taken from the curve), uphill as often as downhill. Both houses of the test's cell in Höngg have
+  flat floors (42 and 85 m across); on land falling 20%, that one corner was up to 8 and 17 m above the lowest ground
+  under them. The land is sampled at most 40 m apart over each cell (16 samples for an
+  `sb3_0` cell, 171 for an `sb2_0` one; again when the terrain's tiles change) and taken as plane between them; a
+  building reaching over the cell's edge is asked of the map itself. It used to be the land under each building's
+  middle, from a 3 × 3 grid (339 m apart in an `sb2_0` cell). Against the map's land at each lowest corner
+  (measured in the page with `buildings3d.feet()`, 9 Dec 2026): Lausanne's Cité, 2,743 buildings, median 3.7 m off
+  before, 0.6 m after, 90th percentile 20.7 m → 2.4 m, worst +121/−68 m → +11.8/−9.6 m, more than the 6 m sunk
+  979 → 28; by Lausanne's station 3.0 → 0.5 m (worst +39/−33 → +9.9/−7.1 m); on the Zürichberg 0.9 → 0.4 m (worst
+  +8.7/−5.2 → +6.7/−3.9 m). A building whose lowest point stands clear of its ground (`DACH_MAX` minus its height
+  above `GELAENDEPUNKT`: an open roof, a canopy on pillars) keeps that clearance (`feet()`).
+- **Look:** matte and quiet, in the map's own tones for light and dark; each pixel is lit by the way its face looks
+  (the normal from screen-space derivatives, straight up for a face seen edge-on, which has none; the data's normals
+  are not loaded), roofs a little darker than walls, darker towards the foot. Buildings rise in with the tilt, the
+  zoom and as each cell arrives (450 ms), and sink and fade into the map's colour towards the edge of the radius. The
+  glass stations, the vehicles and the names stay on top.
+- **The route through them:** the journey's route (rides not underground, walks) is drawn into a half-resolution mask
+  before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
+  through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
+  stand, and the third of a radius the middle may move before it is worked out again), worked out off the frame (in
+  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. Its
+  heights are put in the scale of its origin's latitude. With Zürich–Lausanne (224 km) shown, tilted over Bern at
+  4× CPU slowdown, the mask's worst frame took 134–229 ms (the whole journey, again for every tile of the land); now
+  1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame. The mask is one byte a pixel (R8), and is
+  drawn only when the route's band crosses the box on the screen of a cell drawn in that frame (worked out before the
+  frame, in `prepare()`); only those cells are drawn with the program that may leave a pixel out (`SEE_THROUGH`:
+  `discard`, which keeps a phone's GPU from testing depth before it shades), all the others with one without it.
+  Over Bern on Zürich–Lausanne, 26 of 47 cells (median, during a turn) take the see-through program, where all of
+  them used to; over Stadelhofen, off the route, none, and the mask was drawn in none of 665 frames, where it used to
+  be every frame. The picture is the same (Prime Tower over the route at Hardbrücke: the same pixels).
+- **Feet off the frame:** the buildings' feet are worked out in the map's `render` handler for new cells only, and for
+  the others once the map is idle, at most 2 ms of work a call (the rest in the next frame, or a moment later); which
+  buildings stand under a glass station is found again only when the stations drawn change. The whole view used to
+  be done in one call (9–13 ms in the run above; 21.7 ms seen in a review). Now the longest call during a turn is
+  0.4–1.8 ms at 4× CPU slowdown; on the first tilt, the code still cold, 2–13 ms (a call does at least one cell).
+  Where the land's tiles have not come, the map gives 0 m: a cell worked out then is worked out again in the next
+  frame after more of them come. On a ride the follow camera glides all the time and the map is never idle, so such
+  a cell used to stand at 0 m, under the land, until the ride stopped.
+- **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
+  `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
+- **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
+- **When something fails:** the worker loads Draco's decoder before any cell is fetched (`buildings-decoder`); if it
+  does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop for the visit, as they do
+  when the layer's shaders do not build. With the decoder's file failing, a minute used to ask for it 39 times and
+  download 153 cells that could not be decoded; now twice, and none. A cell that has not come after 20 s is given up
+  (and tried again 20 s later), and one no longer wanted is given up at once (`buildings-abort`): with the first 4
+  requests stalled (a train in a tunnel), no cell stood after 45 s; now the view's 48 do. The tilesets are given up
+  after 20 s and Draco's WebAssembly after 30 s (one stalled held everything back for the visit). Each failed cell is
+  tried again 20 s after it failed, even with the map still (one timer for the earliest: those that failed while it
+  waited used to wait for the map to move). Switching the setting off stops the worker, and Draco's 16 MB heap with
+  it, and clears the timers that would fetch again (one firing later started a new worker).
+- **In the background:** while the page is hidden nothing is picked or fetched; it starts again when the page shows
+  (a phone in a pocket, offline, used up the decoder's three tries). When the WebGL context is lost (Android takes it
+  from a page in the background), the layer lets go of all its GL objects, not only the cells: the route's mask and
+  its buffers used to stay, dead, and every frame with the route through the buildings failed after the context came
+  back. The programs are built in the first frame the context is there again; built while it was lost, they used to
+  fail and stop the buildings for the visit.
+- **Data saver, and rides:** with Save-Data or a 2G/3G connection, and while the follow camera follows a ride (whatever
+  the connection: a phone on a hotspot says Wi-Fi), only the 12 cells round the middle of the map (within 300 m; 55%
+  of that while the map moves, which on a ride it does all the time). On a ride through central Zürich at 100 km/h
+  (`buildings.mjs --ride`: the follow camera's zoom 15.6, tilt 45 and glides) that is 1.6 MB a km (158 MB an hour);
+  with the whole view it was 3.1 MB a km. The setting's description says so.
+- **Switching it off:** Settings › Map and display › **Buildings in 3D** (`buildings3d`, on by default).
+
+Measured with `node tools/perf/buildings.mjs --theme light` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×,
+9 Mbit/s; zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026, after the changes above:
+
+| View | Cells drawn | Triangles | Cells over the network | More while turning | Frame median (p90) |
+|---|---|---|---|---|---|
+| Zürich HB | 48 (+3 empty) | 285,000 | 2.9 MB | 1.6 MB | 28 ms (50) |
+| Stadelhofen | 50 | 308,000 | 3.4 MB | 1.2 MB | 39 ms (50) |
+| Oerlikon | 52 (+1 empty) | 114,000 | 1.3 MB | 0.5 MB | 11 ms (39) |
+| Bellevue | 33 (+18 empty, lake) | 160,000 | 1.7 MB | 0.3 MB | 17 ms (39) |
+| Lausanne, Cité (`sb2_0`) | 14 | 119,000 | 2.9 MB | 0.1 MB | 6 ms (33) |
+
+Plus 337 KB for the decoder, once. From the tilt to all cells standing: 2.1–3.5 s. The buildings' own main-thread
+work is 0.9–3.0 ms a frame (drawing 0.7–1.5 ms, the frame's cells and the route's mask before it 0.1–0.6 ms, picking
+the cells 0.1–0.9 ms). Frame times are only a rough guide: the same view's median varied from 22 to 72 ms between
+runs of the day, and with the buildings off they were 28–50 ms in an earlier run, so the buildings' share is within
+the noise of the slowed CPU (the GPU was a desktop one: a phone's GPU cost is not measured). A second visit fetched
+0–7 KB. With the data saver: 12 cells round the middle of the map, 0.4–0.6 MB, 36,000–56,000 triangles.
+
+With a journey shown (`--journey`: Zürich HB to Lausanne, planned and opened in the app), over Zürich HB the route's
+mask was drawn in every frame of the turn and 10 cells (median) were drawn see-through; over Stadelhofen and
+Lausanne's Cité, in none. At rest every view said `idle` 2–49 ms after a repaint and drew no frame in the 3 s after
+(`idleOk`; so did the code before these changes): the layer asks for frames only while a cell rises or uploads.
+
+`node tools/test_building_tiles.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
+the transforms against the map's Mercator (within 5 mm), decodes a real cell (`tools/fixtures/`), and puts flat
+floors on land falling every way. `tools/test_buildings_layer.mts` runs `buildings.ts` with the map and the worker
+faked: the failed cells tried again with the map still, the worker staying stopped when switched off, and nothing
+fetched while the page is hidden.
+
+Not yet: a building is not cut where a tunnel's route runs under it (the route shows through only where it is drawn);
+the `sb2_0` leaf level is fixed in the code (a new swisstopo release could change it); the buildings do not cast
+shadows.
 
 ## The glass layer (`src/app/ghost-layer.ts`)
 
@@ -124,8 +274,8 @@ map in pale blue light.
 - **Outside**, from the best source there is, in this order (a lower one is left out where a higher one already
   stands):
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
-     station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
-     larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
+     station building as they are built (gables, vaults, towers). Built ahead wherever the modelled station or
+     rail layout matches a surveyed structure, plus Bern's hand-picked key structures
      (`shellMesh`). Those, and which of a modelled station's floors are its own, come in a small file a station the
      build makes from the models (`station-ghosts-<hash>/<key>.json`: Bern's 23 kB zipped, the others 0.2–3.5 kB),
      not with the whole model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes
@@ -133,8 +283,8 @@ map in pale blue light.
      - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
      - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
 
-     The meshes are loose triangle soups with each face given twice, once per side (each face counts once). So for
-     each open edge, the tool looks just past it in its own plane: if the surface carries on in the same plane it is a
+     The source meshes often give each face twice, once per side. The exterior builder stores one copy. For
+     each open edge, the renderer looks just past it in its own plane: if the surface carries on in the same plane it is a
      seam, not an edge. Folds gentler than 20° (a curved roof's facets) aren't edges. A roof is a thin slab, so of two
      parallel edges closer than 0.5 m only one is drawn. Fine edges under 1 m are left out.
   2. **The station's data**: its buildings as glass volumes, with a strong outline round their top and foot and finer
@@ -147,7 +297,7 @@ map in pale blue light.
      reads every one in its tiles, so a station is looked for again only when new tiles come or the map has moved
      (MapLibre says the map is idle after every frame drawn at rest).
 
-  Kiosks under 60 m² are left out.
+  The fallback building volumes have a 60 m² minimum. Surveyed platform shelters can be smaller.
 - **Inside**, quieter, and fading in later in the tilt:
   - **Floors:** each floor above or below the street becomes one glass plate with one outline. Its pieces are filled
     into a grid and closed (gaps under 1.5 m filled, corners kept square), then the outline is traced (marching
@@ -164,7 +314,7 @@ map in pale blue light.
   the oldest go first), so a station seen before is shown without even loading its data again. The base map's
   buildings over a station are built in the worker too, and kept.
 - **Which stations:** the four train stations nearest the middle of the map, counting a station within 600 m past the
-  edge of the view (a big station reaches that far round its middle, so zoomed in on one end it is still drawn). The ten modelled stations use
+  edge of the view (a big station reaches that far round its middle, so zoomed in on one end it is still drawn). The modelled stations use
   `stations3d/<key>.solid.js` with their model, and every other station uses its generated layout
   (`stations3d/layouts/`).
 
@@ -172,23 +322,80 @@ map in pale blue light.
 
 swissBUILDINGS3D 3.0 is published as 3D Tiles (`3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/`): tilesets
 nested by region, leaf tiles of about 120 m as b3dm, holding glTF with Draco compression. Each building has its
-attributes (kind `OBJEKTART`, EGID, heights) in the batch table. For each station the tool:
+attributes (kind `OBJEKTART`, EGID, heights) in the batch table. The builder processes each station in six steps.
 
-1. walks the tilesets to the leaf tiles over the station;
-2. decodes them (`DracoPy`) and splits each mesh into its buildings by their batch id;
-3. places each building: its node turns its local east, north and up into the tile's frame;
-4. keeps those that stand over the station's platforms and halls (an open structure, such as a platform roof, at a
-   lower share) or that hold one of its entrances (the station building);
-5. writes them in the station's own metres, in whole decimetres, about 5–140 kB a station: a modelled station in
-   `stations3d/exterior/<key>.json`, the layout stations several to a `rails-<uic>.json` (in UIC order, up to 64 kB),
-   all listed in `index.json`.
+1. Find the leaf tiles over the station.
+2. Decode them with `DracoPy` and split each mesh into buildings by batch ID.
+3. Transform each building from its node's local coordinates into the tile's frame.
+4. Project the triangles onto the ground and compare their combined footprint with mapped floors and station
+   structures, preserving courtyards. For structures of at least 40 m², at least 40% must overlap (25% for open roofs),
+   or a modelled station entrance must fall inside.
+5. Check structures down to 12 m² against additional station evidence. A match can cover at least 75% of a mapped station building or roof if that
+   accounts for at least 25% of the mesh footprint. A canopy within 8 m of a mapped track can overhang a narrow
+   platform strip if at least 5% overlaps directly and at least half is supported after widening those strips by
+   1.5 m. Full-width platform outlines keep their mapped boundary.
+6. Store positions in whole decimetres relative to the station ground. Ground comes from surveyed roof altitudes
+   minus measured above-ground heights where available, otherwise from the feet of closed buildings. At a station
+   with roof surfaces alone, the builder estimates 3.4 m of clearance below the lowest edges (median across roofs).
+   Degenerate and duplicate triangles are dropped. A station with no qualifying mesh has no exterior file.
 
-Downloads are cached, so a second run is offline.
+A modelled station has one file. Layout stations share packs in UIC order, capped at 64,000 bytes including JSON
+framing. A station that exceeds the cap gets a pack of its own. From zoom 13.8, a cold view loads the index once
+and requests files only for the four closest eligible stations within half the view diagonal (capped at 3 km)
+plus 600 m. Concurrent requests share a pack. A station already built and kept on the device needs no exterior
+fetch. A temporary download failure leaves the layout visible and allows the next visit to retry.
+
+**Coverage.** All 1,791 layouts were checked. The build includes 1,219 layout stations and all 10 detailed stations.
+The other 572 layouts keep their existing map geometry. The previous release contained 286 exteriors in 4.00 MB
+with 59 layout packs. With the same revised matching rules, the cost of lowering the slab cutoff is:
+
+| Minimum above-ground layout slabs | Stations with exteriors, including detailed | Layout packs | Exterior directory, decimal MB |
+| ---: | ---: | ---: | ---: |
+| 15 | 298 | 38 | 2.52 |
+| 8 | 661 | 58 | 3.76 |
+| 4 | 1,021 | 74 | 4.71 |
+| 1 | 1,220 | 81 | 5.17 |
+| **0** | **1,229** | **81** | **5.19** |
+
+Zero also tests layouts with a mapped station building or roof and no above-ground slab. Those last nine matches
+cost 27,636 bytes. Two single-station packs exceed the usual cap at 88,006 and 99,643 bytes.
+
+**Models added since.** A station that gets a detailed model later has its exterior built on its own (`--keys`), which
+writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Chur, Zollikofen, Zürich Stadelhofen,
+Zürich Hardbrücke, Zürich Enge, Zürich Wiedikon, Zürich Wipkingen, Zürich Tiefenbrunnen, Stettbach, Zürich Altstetten,
+Zürich Wollishofen, Zürich Selnau, Zürich Affoltern, Zürich Seebach, Zürich Leimbach, Zürich Saalsporthalle, Wetzikon,
+Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen, Rüti ZH, Schwerzenbach ZH, Horgen, Oberglatt ZH,
+Affoltern am Albis, Bassersdorf, Pfäffikon ZH, Dietlikon, Dübendorf, Meilen, Stäfa, Kloten, Richterswil, Männedorf,
+Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH, Kilchberg ZH, Herrliberg-Feldmeilen, Erlenbach ZH, Oberwinterthur,
+Bonstetten-Wettswil, Dielsdorf, Fehraltorf, Rüschlikon, Andelfingen, Buchs-Dällikon, Horgen Oberdorf, Hedingen, Urdorf,
+Illnau, Opfikon, Eglisau, Uerikon, Urdorf Weihermatt, Elgg, Marthalen, Rafz, Zollikon, Henggart, Niederglatt ZH, Otelfingen, Seuzach, Knonau, Winkel am Zürichsee, Glattfelden, Winterthur Hegi, Samstagern, Feldbach, Au ZH, Wiesendangen, Burghalden, Aathal, Otelfingen Golfpark, Adliswil, Langnau-Gattikon, Biel/Bienne, Renens VD, St. Gallen, Zug, Baden, Rapperswil SG, Lugano, Thun, Fribourg/Freiburg, Neuchâtel, Lenzburg, Vevey, Schaffhausen, Brugg AG and Visp (471 kB). The index now lists 1,329 stations in 5.67 MB. Their layouts' entries stay in the
+packs, unused, until the next full build leaves them out (it re-splits every pack after them). A detailed model's
+exterior matches against its own floors, platforms and entrances, so it can hold fewer structures than its layout's
+entry did (Oerlikon: its six platform roofs, against eleven structures). Winterthur Seen, Niederhasli, Hüntwangen-Wil,
+Küsnacht Goldbach, Steinmaur, Winterthur Wallrüti, Sennhof-Kyburg, Niederweningen Dorf, Rikon, Dachsen, Kemptthal,
+Winterthur Töss, Räterschen, Rämismühle-Zell, Stammheim, Schottikon, Tann-Dürnten, Reutlingen, Langwiesen, Saland,
+Grüenfeld, Sood-Oberleimbach, Wildpark-Höfli and Sihlau have no exterior file: swissBUILDINGS3D has no roof over
+Winterthur Seen's or Winterthur Töss's platforms (their station buildings lie beside them), and none of its structures
+overlaps Niederhasli's, Hüntwangen-Wil's, Küsnacht Goldbach's, Steinmaur's, Winterthur Wallrüti's, Sennhof-Kyburg's,
+Niederweningen Dorf's, Rikon's, Dachsen's, Kemptthal's, Räterschen's, Rämismühle-Zell's, Stammheim's, Schottikon's,
+Tann-Dürnten's, Reutlingen's, Langwiesen's, Saland's, Grüenfeld's, Sood-Oberleimbach's, Wildpark-Höfli's or Sihlau's
+platforms.
+
+For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file
+(59,909 bytes) after the shared 38,174-byte index. The 95th percentile is two files and 121,232 bytes. Gzipping
+the same files gives 18,753 and 38,164 bytes respectively, plus 3,927 bytes for the index. These figures exclude
+the base map and station layouts.
+
+SWISSIMAGE spot checks covered Gampel-Steg, Rafz, Turbenthal, Frick, Bex and Payerne. Comparing the platform
+edges at Unterentfelden Oberdorf and Fribourg Poya also confirmed roofs that overhang schematic strips. At 4× CPU
+throttling in desktop Chromium, pack parsing and coordinate scaling for the six sample stations took 0.6–7.3 ms
+(per-station medians of five runs with the JSON already in memory). Their geometry took 19–60 ms to build once
+using the code that runs in the map's worker. These are CPU timings. Physical Android frame rates are unmeasured.
 
 ```sh
-pip install DracoPy numpy
-python tools/build_station_exteriors.py --detailed        # the modelled stations
-python tools/build_station_exteriors.py --layouts 15      # and layout stations with at least 15 platform pieces
+pip install DracoPy numpy "shapely>=2"
+python tools/build_station_exteriors.py --detailed --layouts 0 --cache .cache/swissbuildings3d
+python tools/build_station_exteriors.py --keys oerlikon --cache .cache/swissbuildings3d   # one new model
 ```
 
 ## The walk at its floors' heights (`src/app/xray.ts`)
@@ -279,7 +486,8 @@ Not yet: bridges (a train on a viaduct is drawn on the ground under it), and the
 
 Settings › Map and display › **3D stations when tilted** (`stations3dMap`, on by default). Off, the tilted map draws
 no stations and the route as the flat map does: no walk at its floors' heights, no ride under the land, no shift by
-depth, floor changes as icons only. The terrain, the vehicles in 3D and the road tunnel icons stay.
+depth, floor changes as icons only. The terrain, the buildings in 3D (they then stand at the stations too), the
+vehicles in 3D and the road tunnel icons stay.
 
 ## Road tunnel icons (`src/app/xray.ts`, `tunnelPortals()`)
 

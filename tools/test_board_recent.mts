@@ -17,6 +17,8 @@ const quays = [{ id: 'qA', label: 'A', precision: QuayPrecision.EDGE, pos: coord
 let asked = 0, quaysAsked = 0;
 // an engine with "departures-top-up" (topUps: true) gives each quay's own next ones in the board's answer
 let topUps = false;
+// and later a cancelled departure (from B, planned from A)
+let cancelled = false;
 const KANTE = {
   stationIdOf: (uic: string | number) => `st:${uic}`,
   failure: () => null,
@@ -25,12 +27,13 @@ const KANTE = {
     asked++;
     if (req.at.case === 'quay') { quaysAsked++; return { departures: req.at.value === 'qA' ? [dep('qA', 3, 30)] : [], quays }; }
     const given = req.topUp ? [{ quayId: 'qA', departures: [dep('qA', 3, 30)] }, { quayId: 'qB', departures: [] }] : [];
-    return { departures: [dep('qA', 1, 5), dep('qB', 2, 7)], quays, topUps: given };
+    const more = cancelled ? [{ ...dep('qB', 4, 9), cancelled: true, plannedLabel: 'A' }] : [];
+    return { departures: [dep('qA', 1, 5), dep('qB', 2, 7), ...more], quays, topUps: given };
   },
 };
 mock.module(new URL('../src/engine.ts', import.meta.url).href, { exports: { KANTE } });
 // (by its URL: it is the page's, typed against the DOM, which the tools' type check has not got)
-type Board = { tripId: string; edges: number[] }[];
+type Board = { tripId: string; edges: number[]; label: string; cancelled: boolean; plannedLabel?: string }[];
 const { KANTE_BOARD }: { KANTE_BOARD: {
   load(uic: number, stop: typeof st, edge?: number | null): Promise<Board>;
   recent(uic: number, stop: typeof st, edge?: number | null): Board | null;
@@ -61,4 +64,13 @@ assert.equal(titles(await KANTE_BOARD.load(8500001, st, 0)), 't1 t2 t3', "edge A
 assert.deepEqual([asked, quaysAsked], [1, 0], 'one call');
 asked = 0;
 assert.equal(titles(await KANTE_BOARD.load(8500001, st, null)), 't1 t2', 'the whole stop: none of its quays');
+
+// a cancelled departure stays on the board, marked (the card says so); each one has its boarding point's name, and a
+// moved one the name of the one planned
+cancelled = true;
+const c = await KANTE_BOARD.load(8500003, st, null);
+assert.equal(titles(c), 't1 t2 t4', 'the cancelled one is on the board');
+assert.deepEqual(c.map((d) => d.cancelled), [false, false, true], 'marked cancelled');
+assert.deepEqual(c.map((d) => d.label), ['A', 'B', 'B'], "each with its quay's name");
+assert.deepEqual(c.map((d) => d.plannedLabel), [undefined, undefined, 'A'], 'the moved one with the one planned');
 console.log('board recent: all passed');
