@@ -12308,6 +12308,135 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'brig': {
+        'name': 'Brig',
+        'origin': (7.98820, 46.31950),
+        'bbox': (46.3155, 7.9810, 46.3245, 7.9970),
+        'extent': (-232, -84, 400, 98),
+        # Cut off peripheral residential streets south-east of Bahnhofplatz (Tunnelstrasse / Chavezweg / Rosswaldstrasse)
+        # and the unrelated NE service/auto-shuttle approach and NW Rotten bridge crossing beyond the north exit.
+        'extent_cut': [(80, -84, 400, -18), (65, 84, 400, 98), (-232, 70, -108, 98)],
+        # Brig (SBB/BLS + MGB Matterhorn Gotthard Bahn hub): elevated standard-gauge platforms 1 (rel 7831633), 3/4
+        # (rel 2997736), 6/7 (rel 7831635) and 8/9 (rel 7831634; all BehiG P 55, with short <=P20 far-east tips on
+        # 8/9) on the 6 m Simplon embankment (level 1), street-level MGB Brig Bahnhofplatz (8515296, platforms 11/12
+        # way 180541175 and 14 way 180541176) and PostAuto bus terminal Brig, Bahnhof (8501753, bays A-F, I, J, K, L,
+        # M) on Bahnhofplatz (level 0), linked by the twin-corridor main underpass (ways 310647642 and 1339793216) with
+        # ramps up to all four SBB/BLS platforms, stairs to 1, 3/4 and 6/7, and a north exit (15-step stairs and 22.8 m
+        # ramp) up to the north embankment path toward Naters.
+        'uics': ['8501609', '8515296', '8501753'],
+        # Level 0 is Bahnhofplatz, MGB Brig Bahnhofplatz (11/12, 14), bus bays A-M and the main underpass (~672.1 m ASL;
+        # swisstopo swissALTI3D, 13.12.2026: Bahnhofplatz & bus bays A-M 671.8-672.2 m, MGB 11/12 & 14 671.9-672.5 m,
+        # main entrance (-2.1, -32.0) 672.2 m, SW underpass mouth (-38.0, -31.1) 672.1 m, west road tunnel 672.1 m S /
+        # 672.3 m N).
+        # Level 1 is the elevated SBB/BLS platforms 1, 3/4, 6/7 and 8/9 (+6.1 m, ~678.2 m ASL; swissALTI3D: platform 1
+        # 678.0-678.1 m, 3/4 678.3-678.4 m, 6/7 678.2-678.3 m, 8/9 678.2 m dipping to 677.6 m at its far east end; track
+        # beds 677.4-677.6 m + 0.55 m P 55 = 678.0-678.2 m).
+        #   0  0.0   Bahnhofplatz, MGB (11-14), bus terminal & main underpass (~672.1 m)
+        #   1  +6.1  elevated SBB/BLS platforms 1, 3/4, 6/7, 8/9 (~678.2 m): combined ramps measure 39.0 m (plat 1,
+        #            15.6 %), 39.9 m (plat 3/4, 15.3 %), 39.4 m (plat 6/7, 15.5 %) and 44.9 m (plat 8/9, 13.6 %), all
+        #            step-free (< 16 %). Note (>0.5 m): the north exit top reads 677.1-677.3 m in swissALTI3D (+5.1 m =
+        #            level 0.84), while both its 15-step staircase (way 305008859: 2.55 m at 17 cm/step) and its 22.8 m
+        #            ramp (way 305008861: 11.2 % for 2.55 m) place the north underpass landing at ~674.65 m (+2.55 m =
+        #            level 0.42), 2.55 m above Bahnhofplatz; the 38.3 m north underpass leg north of platform 6/7
+        #            absorbs this gentle rise at 6.7 % (0 -> 0.42), and the real underpass may also grade gently upward
+        #            from Bahnhofplatz toward the platforms (which would make the four platform ramps ~10-12 % in situ).
+        'levels': {
+            0: (0.0, 'Bahnhofplatz & Underpass'),
+            1: (6.1, 'SBB/BLS Platforms'),
+        },
+        'level_height': 6.1,
+        # ATLAS edge 90 of 8501609 at (7.99320, 46.32101) is the Simplon Autoverlad car-loading ramp (OSM node
+        # 12390216737 description=Autorampe beside 8515180 Brig Autoquai, toll=yes; absent from SBB BehiG & sektortafel).
+        'skip_edges': [['8501609', 385, 167, 'Simplon Autoverlad car-loading ramp (Brig Autoquai, Autorampe, toll=yes)']],
+        'osm_edits': [
+            # Combine each of the four split SBB/BLS platform ramps (OSM tags the covered lower leg level=0, tunnel=yes
+            # and the open upper leg level=1;0 or untagged) and three split staircases into continuous 1;0 connectors,
+            # keeping the 4.8-5.0 m cross-passages between the west and east underpass corridors flat on level 0.
+            *[['drop', w] for w in (310647637, 750524570, 310647636, 750524569,
+                                    310647640, 750524567, 310647638, 750524568,
+                                    310647634, 750524565, 310647639, 750524566,
+                                    310647641, 310647635)],
+            ['way', [3161049694, 7017568006, 3161049693],
+             {'highway': 'footway', 'incline': 'down', 'level': '1;0', 'lit': 'yes', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [3161049692, 7017568005, 3161049693],
+             {'highway': 'steps', 'incline': 'down', 'level': '1;0', 'handrail': 'yes', 'lit': 'yes', 'ramp': 'no', 'surface': 'paving_stones'}],
+            ['way', [3161049696, 12393371721],
+             {'highway': 'footway', 'layer': '-1', 'level': '0', 'lit': 'yes', 'surface': 'paving_stones', 'tunnel': 'yes'}],
+            ['way', [3161049695, 7017568003, 12393371721],
+             {'highway': 'footway', 'incline': 'down', 'level': '1;0', 'lit': 'yes', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [3161049697, 7017568004, 3161049696],
+             {'highway': 'steps', 'incline': 'down', 'level': '1;0', 'handrail': 'yes', 'lit': 'yes', 'ramp': 'no', 'surface': 'paving_stones'}],
+            ['way', [3161049699, 12393371722],
+             {'highway': 'footway', 'layer': '-1', 'level': '0', 'lit': 'yes', 'surface': 'paving_stones', 'tunnel': 'yes'}],
+            ['way', [3161049700, 7017568001, 12393371722],
+             {'highway': 'footway', 'incline': 'down', 'level': '1;0', 'lit': 'yes', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [3161049698, 7017568002, 3161049699],
+             {'highway': 'steps', 'incline': 'down', 'level': '1;0', 'handrail': 'yes', 'lit': 'yes', 'ramp': 'no', 'surface': 'paving_stones'}],
+            ['way', [3161049702, 3161049703, 12393371723],
+             {'highway': 'footway', 'incline': 'down', 'level': '1;0', 'lit': 'yes', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Split west underpass corridor 310647642 at platform 6/7 (node 3161049699): flat on level 0 south of 6/7,
+            # rising gently at 6.7 % (38.3 m) to the north portal landing at level 0.42 (+2.55 m = 674.65 m), where the
+            # 15-step stairs (305008859, 2.55 m) and 22.8 m ramp (305008861, 11.2 %) climb to the north embankment road
+            # at level 0.84 (+5.1 m = 677.2 m in swissALTI3D).
+            ['drop', 310647642],
+            ['way', [3161049693, 12393371725, 3161049696, 3161049699],
+             {'highway': 'footway', 'layer': '-1', 'level': '0', 'lit': 'yes', 'surface': 'paving_stones', 'tunnel': 'yes'}],
+            ['way', [3161049699, 7017568000],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '0;0.42', 'lit': 'yes', 'surface': 'paving_stones', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 750524564, {'level': '0.42'}],
+            ['tags', 'way', 305008859, {'level': '0.84;0.42', 'incline': 'down'}],
+            ['tags', 'way', 305008861, {'level': '0.84;0.42', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 781268930, {'level': '0.84'}],
+            ['tags', 'way', 781269912, {'level': '0.84'}],
+            # Drop the tiny side stair stub 642203495 (meeting ramp 305008861 mid-bend) and dead-end east path 781268926.
+            ['drop', 642203495],
+            ['drop', 781268926],
+            # North embankment path 32357819 descends gently westward from 677.1 m (0.84) at (-5.3, 82.9) to 673.9 m
+            # (0.30) at (-112.3, 67.8) (3.0 % over 108 m), continuing down 543991377/960661098 to level 0 (672.3 m) at
+            # the north mouth of the west road tunnel.
+            ['tags', 'way', 32357819, {'level': '0.30;0.84', 'incline': 'up'}],
+            ['tags', 'way', 543991377, {'level': '0.08;0.30', 'incline': 'up'}],
+            ['tags', 'way', 960661098, {'level': '0;0.08', 'incline': 'up'}],
+            # Tag MGB Bahnhofplatz platforms 11/12 (180541175) and 14 (180541176) with uic_ref=8515296 and level=0, and
+            # south bus island (781098201) with ref=A;B;C;D;E;F;K and uic_ref=8501753 so north-side bays I, J, L and M
+            # tie onto the north Bahnhofplatz sidewalk rather than across the bus lane.
+            ['tags', 'way', 180541175, {'level': '0', 'uic_ref': '8515296', 'train': 'yes'}],
+            ['tags', 'way', 180541176, {'level': '0', 'uic_ref': '8515296', 'train': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 781098201, {'level': '0', 'ref': 'A;B;C;D;E;F;K', 'uic_ref': '8501753', 'wheelchair': 'yes'}],
+            # Bahnhofplatz north sidewalk along the station facade (open air at street level 0): link main entrance
+            # walkway 777303769 (-2.5, -35.6), bus bays M & L (extending 1424078751 5 m east to +21, -35.2), SW
+            # underpass mouth 12393407299 (-38.0, -31.1), and bus bays I (-84.0, -32.5) & J (-103.0, -32.5) west to
+            # Bahnhofplatz path 839004838 (-126.7, -30.8), plus a Bahnhofplatz crossing to bus island 781098201.
+            ['node', 'bus-l', 21.0, -35.2],
+            ['node', 'sw-plaza', -38.0, -33.0],
+            ['node', 'bus-i', -84.0, -32.5],
+            ['node', 'bus-j', -103.0, -32.5],
+            ['way', [13088807748, 'bus-l'], {'highway': 'footway', 'footway': 'sidewalk', 'surface': 'asphalt'}],
+            ['way', [13088807747, 'sw-plaza', 'bus-i', 'bus-j', 2786813792],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Bahnhofplatz', 'surface': 'asphalt'}],
+            ['way', [12393407299, 'sw-plaza'], {'highway': 'footway', 'surface': 'asphalt'}],
+            ['way', ['sw-plaza', [-38.0, -45.8]], {'highway': 'footway', 'footway': 'crossing', 'surface': 'asphalt'}],
+            ['way', ['bus-i', [-84.0, -45.8]], {'highway': 'footway', 'footway': 'crossing', 'surface': 'asphalt'}],
+            # Drop staff-only east dead-end stub off platform 1 (960181651), tiny unmeasured kerb steps 642203458 and
+            # crossing stub 1433320762/763 beyond the west tunnel loop.
+            ['drop', 960181651],
+            ['drop', 642203458],
+            ['drop', 1433320762],
+            ['drop', 1433320763],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main hall)', -2, -32, 0],
+            ['Bahnhofplatz West (underpass)', -38, -31, 0],
+            ['Viktoriastrasse (south)', -3, -61, 0],
+            ['Nordausgang (Rottenpromenade)', -5, 83, 0.84],
+            ['MGB Bahnhofplatz West', -200, -74, 0],
+        ],
+        'area_names': [
+            [-2, 10, 0, 'Main underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
