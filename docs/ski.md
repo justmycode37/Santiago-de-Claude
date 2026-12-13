@@ -42,8 +42,11 @@ error is most of it). Left out:
 - fixes coarser than 25 m, and simulated ones (the developer options' walks);
 - going up a run (a lift beside it), and a fix nearer a gondola, cable car or funicular than the run (they also ride
   down; lifts that only go up are told apart by the direction, so a run under a chair lift keeps its fixes);
-- a jump faster than 120 km/h from the fix before (that fix is dropped), a gap over 20 s, and under 3 km/h
-  (standing, queueing);
+- a jump faster than 120 km/h from the fix before (that fix is dropped; if it is over 40 m beyond 120 km/h and the
+  next fix agrees with the dropped one, the one before was wrong: tracking goes on from the next, its stretch and the
+  one after not counted), a gap over 20 s, and under 3 km/h (standing, queueing). A stretch under 3 km/h (or up to
+  40 m backwards) shorter than 5 s is not dropped yet: the next fix is measured from the same one, so the fixes'
+  error along the run is not counted only when it is forwards (which made slow skiing look fast);
 - a stretch further along the run than the fixes are apart (×1.3 + 5 m): a fix snapped onto the run's other leg at a
   hairpin;
 - runs without a difficulty, and two-way runs and connections (going up them is not told from skiing them).

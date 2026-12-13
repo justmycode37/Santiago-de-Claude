@@ -12,11 +12,15 @@ export interface Tally { s: number; m: number; top: number }
 export type History = Record<string, Partial<Record<Difficulty, Tally>>>;
 /** A stretch skied between two fixes. */
 export interface Stretch extends Tally { d: Difficulty }
+/** A fix taken: when, where, on which run (-1: none) and how far along it; `from`, the earlier fix the next stretch is
+ *  measured from, when not this one (HOLD_S). */
+export interface Taken { t: number; ll: LngLat; area: SkiArea; p: number; along: number; from?: Taken }
 /** The last fix taken, for the next one; `win`, the last seconds skied on its run without a break (for the top
- *  speed). */
+ *  speed); `jump`, the last fix left out as a jump from `last`. */
 export interface Tracker {
-  last: { t: number; ll: LngLat; area: SkiArea; p: number; along: number } | null;
+  last: Taken | null;
   win?: { t: number; along: number }[];
+  jump?: { t: number; ll: LngLat };
 }
 
 /** Fixes coarser than this (m) are left out: a stretch of 1 s is ~10 m, so their error would be the speed. */
@@ -27,6 +31,9 @@ export const SNAP_M = 40;
 export const MAX_KMH = 120;
 /** Slower than this is standing, queueing or waiting for friends: left out. */
 export const MIN_KMH = 3;
+/** A slower stretch shorter than this (s) is not yet a stop: the next one is measured from the same fix, so the fixes'
+ *  error along the run is not left out when it is backwards and counted when it is forwards. */
+export const HOLD_S = 5;
 /** A longer gap between fixes (a tunnel, the phone asleep) is not measured. */
 export const MAX_GAP_S = 20;
 /** The top speed from positions alone is taken over at least this long: over 1 s their error is most of it. */
@@ -68,25 +75,40 @@ function onRun(area: SkiArea, ll: LngLat): { p: number; along: number } {
 /** Takes a fix: the stretch skied since the last one, if it counts. */
 export function trackFix(st: Tracker, area: SkiArea, fix: Fix): Stretch | null {
   if (fix.simulated || !(fix.acc <= MAX_ACC)) return null;
-  const prev = st.last?.area === area ? st.last : null;
+  let prev = st.last?.area === area ? st.last : null;
   const dt = prev ? (fix.t - prev.t) / 1000 : Infinity;
   if (dt <= 0) return null; // the same fix again
   const moved = prev ? distM(prev.ll, fix.ll) : 0;
-  // a jump: this fix is left out (one after a gap is taken as it is)
-  if (dt <= MAX_GAP_S && moved / dt * 3.6 > MAX_KMH) return null;
-  const at = onRun(area, fix.ll);
-  st.last = { t: fix.t, ll: fix.ll, area, ...at };
+  // a jump: this fix is left out (one after a gap is taken as it is), unless the one left out just before agrees with
+  // it and the jump is more than noise (SNAP_M beyond MAX_KMH: at 5 fixes a second, fast skiing's noise jumps too):
+  // then the fix taken before them was the wrong one, and this one is taken instead; neither its stretch nor the next
+  // is counted (which side was wrong is not known yet)
+  let anew = false;
+  if (dt <= MAX_GAP_S && moved / dt * 3.6 > MAX_KMH) {
+    const j = st.jump, jdt = j ? (fix.t - j.t) / 1000 : 0;
+    st.jump = { t: fix.t, ll: fix.ll };
+    if (!j || moved - MAX_KMH / 3.6 * dt < SNAP_M || !(jdt > 0 && jdt <= MAX_GAP_S && distM(j.ll, fix.ll) / jdt * 3.6 <= MAX_KMH)) return null;
+    prev = null;
+    anew = true;
+  }
+  st.jump = undefined;
+  const at = onRun(area, fix.ll), last: Taken = st.last = { t: fix.t, ll: fix.ll, area, ...at, p: anew ? -1 : at.p };
   const win = st.win ||= [];
-  const counts = (): Stretch | null => {
-    if (!prev || dt > MAX_GAP_S || at.p < 0 || at.p !== prev.p) return null;
+  const counts = (): Stretch | null | undefined => {
+    if (!prev || dt > MAX_GAP_S || at.p < 0) return null;
+    // measured from the fix held, if any (jumps and gaps are told from the last fix)
+    const from = prev.from ?? prev, s = (fix.t - from.t) / 1000;
+    if (at.p !== from.p) return null;
     // runs are drawn downhill: going back up one is a lift or a walk
-    const m = at.along - prev.along, kmh = m / dt * 3.6;
+    const m = at.along - from.along, kmh = m / s * 3.6;
+    if (kmh < MIN_KMH && m > -SNAP_M && s < HOLD_S) { last.from = from; return undefined; }
     if (kmh < MIN_KMH || kmh > MAX_KMH) return null;
     // further along the run than across the ground: snapped onto the run's other leg (a hairpin, a run crossing itself)
-    if (m > moved * 1.3 + 5) return null;
-    return { d: area.pistes[at.p].d!, s: dt, m, top: 0 };
+    if (m > distM(from.ll, fix.ll) * 1.3 + 5) return null;
+    return { d: area.pistes[at.p].d!, s, m, top: 0 };
   };
   const x = counts();
+  if (x === undefined) return null; // held: the next stretch is measured from `last.from`
   if (!x) { win.length = 0; win.push({ t: fix.t, along: at.along }); return null; }
   // the top speed: the phone's own (Doppler, steadier than positions) when it fits the stretch, else along the run
   // over TOP_WINDOW_S or more
