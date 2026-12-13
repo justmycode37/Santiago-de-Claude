@@ -1115,3 +1115,75 @@ kerbs (`platform_edges.geojson`). No cadastral survey (Canton Vaud requires cant
 
 Made by `tools/station3d_sbb_layers.py morges` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
 kerbs (`platform_edges.geojson`). No cadastral survey (Canton Vaud requires cantonal release on geodienste.ch).
+
+## Frauenfeld (`frauenfeld/`)
+
+Made by `tools/station3d_sbb_layers.py frauenfeld` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py frauenfeld` (Amtliche
+Vermessung Kanton Thurgau): 22 measured underground walls (238 m), 21 floor fills (106 m²) and 3 canopies.
+
+## Wil SG (`wil-sg/`)
+
+Made by `tools/station3d_sbb_layers.py wil-sg` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton St. Gallen AGB restricts redistribution without permission).
+
+## Weinfelden (`weinfelden/`)
+
+Made by `tools/station3d_sbb_layers.py weinfelden` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py weinfelden` (Amtliche
+Vermessung Kanton Thurgau): 20 measured underground walls (218 m), 14 floor fills (132 m²) and 5 canopies.
+
+## Spiez (`spiez/`)
+
+Made by `tools/station3d_sbb_layers.py spiez` (2026-12-13): BLS/SBB clocks, ticket machines and BehiG platform kerbs
+(`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py spiez` (Amtliche Vermessung Kanton Bern): 9
+measured walls (308 m), 13 floor fills (151 m²) and 2 canopies.
+
+## Burgdorf (`burgdorf/`)
+
+Made by `tools/station3d_sbb_layers.py burgdorf` (2026-12-13): 19 sector signs and 19 sector centres across all 6 tracks,
+10 clocks, 4 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py burgdorf` (Amtliche Vermessung Kanton Bern): 7 measured walls (168 m), 4 floor fills (38 m²) and
+7 canopies.
+
+## Interlaken Ost (`interlaken-ost/`)
+
+Made by `tools/station3d_sbb_layers.py interlaken-ost` (2026-12-13): 12 clocks and BehiG platform kerbs
+(`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py interlaken-ost` (Amtliche Vermessung Kanton
+Bern): 3 measured walls (427 m), 10 floor fills (43 m²) and 6 canopies.
+
+## Sion (`sion/`)
+
+Made by `tools/station3d_sbb_layers.py sion` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey: Canton Valais WFS `ms:SOSF` returned 0 objects for Sion.
+
+## Sargans (`sargans/`)
+
+Made by `tools/station3d_sbb_layers.py sargans` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton St. Gallen AGB restricts redistribution without permission).
+
+## Arth-Goldau (`arth-goldau/`)
+
+Made by `tools/station3d_sbb_layers.py arth-goldau` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py arth-goldau` (Amtliche
+Vermessung Kanton Schwyz): 11 measured underground walls (266 m), 15 floor fills (96 m²) and 11 canopies.
+
+## Liestal (`liestal/`)
+
+Made by `tools/station3d_sbb_layers.py liestal` (2026-12-13): 36 sector signs, 25 sector centres on tracks 1–3, 10 clocks,
+5 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py liestal` (Amtliche Vermessung Kanton Basel-Landschaft): 23 measured underground walls (318 m), 36
+floor fills (181 m²) and 2 canopies.
+
+## Muttenz (`muttenz/`)
+
+Made by `tools/station3d_sbb_layers.py muttenz` (2026-12-13): 16 sector signs, 13 sector centres on tracks 1–4, 5 clocks,
+1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py muttenz` (Amtliche Vermessung Kanton Basel-Landschaft): 5 measured underground walls (37 m), 5
+floor fills (15 m²) and 2 canopies.
+
+## Pratteln (`pratteln/`)
+
+Made by `tools/station3d_sbb_layers.py pratteln` (2026-12-13): 5 clocks, 2 ticket machines and BehiG platform kerbs
+(`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py pratteln` (Amtliche Vermessung Kanton
+Basel-Landschaft): 3 measured underground walls (91 m), 1 floor fill (28 m²) and 6 canopies.
