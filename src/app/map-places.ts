@@ -147,6 +147,8 @@ export function featuresOf(key: string): GeoJSON.Feature<GeoJSON.Point, PlaceDot
 const WHEELCHAIR = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
 const ACCESS = { customers: 'Customers only', private: 'Private', permit: 'Permit needed', key: 'Key needed', permissive: 'Open to the public',
   wheelchair: 'Wheelchair users only', unsure: 'May be closed or locked' };
+// an add-on came or went: a place's popup that is open would keep its old buttons, so it closes
+SLOTS.onChange('place.actions', () => { if (popup.place && platformPopup.isOpen()) { popup.req++; popup.place = null; platformPopup.remove(); } });
 export function openPlace(i: number) {
   const row = PLACES && PLACES.items[i];
   if (!row) return;
