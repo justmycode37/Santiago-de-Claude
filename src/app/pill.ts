@@ -699,6 +699,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   openStops.clear();
   openWays.clear();
   refreshOverlays(); // hide events and places: only the trip and the destination
+  SLOTS.render('journey.changed', (fn) => fn()); // (an add-on's part of the last trip may not be this one's: the way on skis)
   const wasOpen = document.body.classList.contains('journey-mode');
   setPlanOpen(true);
   document.body.classList.add('journey-mode');
@@ -767,11 +768,11 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
-  const from = journey.origin.ll;
+  const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
-    const planned = KanteJourney.plans(from, r, journey.query, shared && { rides: shared.rides, core: shared.core });
-    warmStations([from, r.lngLat], journey.query.date); // meanwhile: the station models at either end, ready for their walks
+    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core });
+    warmStations([from, r.lngLat], asked.date); // meanwhile: the station models at either end, ready for their walks
     let opts = await planned;
     if (id !== journey.req) return;
     if (shared && !opts?.shared) {

@@ -46,7 +46,7 @@ fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => s
 fake('../src/app/journey-steps.ts', { journeyEnd: () => tripEnd });
 fake('../src/app/sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => { calls.showOptions++; }, showPicked: nothing });
 fake('../src/app/journey-copy.ts', { copyGone: nothing, copyLoaded: nothing, reopening: nothing }); // (the copy kept of its journey: test_journey_copy.mts)
-fake('../src/app/state.ts', { journey: { options: null }, searchState: {} });
+fake('../src/app/state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}) });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const nav: { restoring(): { rides?: string } | undefined; restoreDropped(): void; restored(found: boolean): void;
