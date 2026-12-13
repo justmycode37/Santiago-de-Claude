@@ -67,7 +67,8 @@ Dijkstra over a graph built per request, as the ski router:
 - **Lifts** end to end, up only, except gondolas, cable cars, mixed lifts and funiculars, which also go down. Time:
   `aerialway:duration` where mapped, else the length at a typical line speed, plus 4 minutes' wait (loading
   the bike), none for a piece that goes on from another piece of the same lift.
-- **On foot**, pushing (0.9 m/s): between trails and lifts within 40 m, and from the start and to the end, up to
+- **On foot**, pushing (0.9 m/s; uphill timed as pushing up a trail, from the trail points' heights, the start's and
+  end's taken from the nearest one): between trails and lifts within 40 m, and from the start and to the end, up to
   300 m, one walk at a time.
 
 `tools/test_mtb.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 319 of 374 places
