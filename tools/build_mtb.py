@@ -188,10 +188,10 @@ def direction(t):
     overriding it, closing it: NOT_RIDDEN, or WORK_ONLY from vehicle or access)."""
     ow = next((ONEWAY[v] for v in (t.get('oneway:bicycle'), t.get('oneway')) if v in ONEWAY),
               1 if t.get('junction') == 'roundabout' else 0)
-    free = t.get('oneway:bicycle') == 'no'  # (a vehicle or access ban one way is then the oneway bikes are spared)
+    free = t.get('oneway:bicycle') == 'no'  # (a vehicle or access `no` one way is then the oneway bikes are spared)
     def shut(d):
         k = next((k for m in ('bicycle', 'vehicle', 'access') for k in (f'{m}:{d}', m)
-                  if k in t and not (free and m != 'bicycle' and k != m)), None)
+                  if k in t and not (free and m != 'bicycle' and k != m and t[k] == 'no')), None)
         return bool(k) and {x.strip() for x in t[k].split(';')} <= NOT_RIDDEN | (set() if k.startswith('bicycle') else WORK_ONLY)
     on, back = ow != -1 and not shut('forward'), ow != 1 and not shut('backward')
     return 0 if on and back else 1 if on else -1 if back else None

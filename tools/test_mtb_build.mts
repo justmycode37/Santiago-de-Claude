@@ -137,6 +137,8 @@ j, _ = build_mtb.join_lifts([dict(g('East', (8, 46), (8, 46.001)), k='gondola'),
 assert sorted(l['n'] for l in j) == ['East', 'West'], 'lifts named differently: not joined through a piece with no name'
 assert build_mtb.direction({'highway': 'path', 'oneway:bicycle': 'no', 'vehicle:backward': 'no'}) == 0, 'oneway:bicycle=no over vehicle:backward=no'
 assert build_mtb.direction({'oneway:bicycle': 'no', 'bicycle:backward': 'no'}) == 1, '... but not over bicycle:backward=no'
+assert build_mtb.direction({'oneway:bicycle': 'no', 'access:forward': 'private', 'access:backward': 'forestry'}) is None, '... nor over a private or work-only one'
+assert build_mtb.direction({'oneway:bicycle': 'no', 'vehicle': 'no', 'vehicle:forward': 'yes'}) == 1, '... nor over vehicle:forward=yes'
 print(json.dumps([built, [a['n'] for _, a in split]]))
 `;
 fs.writeFileSync(join(dir, "t.py"), SCRIPT);

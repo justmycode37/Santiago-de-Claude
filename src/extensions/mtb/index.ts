@@ -551,7 +551,7 @@ const tracking = () => ctxStorage?.get('track') === '1';
  *  history2 at the next save. */
 function readHistory(): History {
   try {
-    const kept = ctxStorage?.get('history2');
+    const kept = (seen2 = ctxStorage?.get('history2') ?? null);
     return kept != null ? sanitize(JSON.parse(kept)) : migrateHistory(JSON.parse(ctxStorage?.get('history') || '{}'));
   } catch { return {}; }
 }
@@ -559,6 +559,8 @@ function readHistory(): History {
 /** Stretches counted and not written yet: written at most every 30 s (and as the page goes or the add-on is switched
  *  off), not at every fix. */
 let unsaved: [string, Stretch][] = [], saveTimer = 0;
+/** history2 as this tab last read or wrote it. */
+let seen2: string | null = null;
 /** Writes the stretches not written yet onto the history as stored (deleted in another tab: not written back from
  *  this one's copy), and reads it back. Not written (storage full or blocked): kept, and tried again at the next save. */
 function saveHistory() {
@@ -567,7 +569,8 @@ function saveHistory() {
   if (!ctxStorage) return;
   const h = readHistory();
   for (const [day, x] of unsaved) addStretch(h, day, x);
-  if (!unsaved.length || ctxStorage.set('history2', JSON.stringify(h))) unsaved = [];
+  const json = unsaved.length ? JSON.stringify(h) : '';
+  if (json && ctxStorage.set('history2', json)) { unsaved = []; seen2 = json; }
   history = h;
 }
 
@@ -695,7 +698,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     const { key, newValue } = e as StorageEvent;
     // (the first version's key alone, or all storage cleared: key null)
     if (newValue !== null || (key !== null && !key.startsWith('ext:mtb:history'))) return;
-    if (key === 'ext:mtb:history') ctxStorage?.remove('history2'); // (deleted by a tab on the first version: its copy here too)
+    // deleted by a tab on the first version: its copy here too, unless written since (a late event: a newer ride)
+    if (key === 'ext:mtb:history' && ctxStorage?.get('history2') === seen2) ctxStorage?.remove('history2');
     dropHistory();
     if (panel?.classList.contains('open')) { syncSpeed(); plan(false); } // ("Mine" goes, and a route at its speed)
   });
