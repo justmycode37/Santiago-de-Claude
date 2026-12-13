@@ -30,10 +30,11 @@
 .mtb-panel { display: flex; flex-direction: column; }
 .mtb-body { display: contents; }
 .mtb-steps { order: 1; }
-/* the place sheet a Bike route came from waits under it (Back closes the route first, then the sheet) */
-body.mtb-over-sheet:has(.mtb-panel.open) :is(.kj.psheet, .ps-mapcard) { visibility: hidden; }
+/* the place sheet a Bike route came from (the journey sheet Ride down came from) waits under it (Back closes the route
+   first, then the sheet) */
+body.mtb-over-sheet:has(.mtb-panel.open) :is(.kj.psheet, .ps-mapcard, .kj.ksheet, .kj.sheet-foot) { visibility: hidden; }
 /* the map's credit stands above it, as above the app's own sheets (--mtb-panel-h: index.ts) */
-body:has(.mtb-panel.open):not(.journey-mode) > .map-foot { display: flex; bottom: calc(var(--mtb-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px)); }
+body:has(.mtb-panel.open):is(:not(.journey-mode), .mtb-over-sheet) > .map-foot { display: flex; bottom: calc(var(--mtb-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px)); }
 
 .mtb-head { display: flex; align-items: flex-start; gap: 8px; }
 .mtb-title { flex: 1; min-width: 0; padding-top: 4px; }

@@ -788,8 +788,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     if (where === 'card') { b.innerHTML = BIKE; b.append(mk('span', null, 'Bike route')); } else b.textContent = 'Bike route';
     b.addEventListener('click', () => {
       if (where === 'popup') { popup.place = null; platformPopup.remove(); }
+      routeTo({ title, ll: lngLat }); // (first: a journey's way by bike it replaces takes its card's look with it)
       document.body.classList.toggle('mtb-over-sheet', where === 'card' && !!layer); // (mtb.css; switched off: no route)
-      routeTo({ title, ll: lngLat });
     });
     return b;
   });
