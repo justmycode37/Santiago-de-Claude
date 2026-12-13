@@ -15689,6 +15689,148 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'mendrisio': {
+        'name': 'Mendrisio',
+        'origin': (8.97838, 45.86919),
+        'bbox': (45.8645, 8.9735, 45.8740, 8.9835),
+        'extent': (-110, -130, 145, 145),
+        # Cut off peripheral residential lanes far NW (Via Rime / Via Borromini alleys) and SE residential blocks
+        # beyond Via Stefano Franscini / Via Pollini.
+        'extent_cut': [
+            (-110, 45, -45, 145),
+            (-110, -130, -68, -22),
+            (60, -130, 145, 10),
+            (130, 10, 145, 92),
+        ],
+        # Mendrisio (TI): SBB/TILO Gotthard–Varese junction hub (8505305: side platform 1 W173912815, island platform
+        # 2/3 REL 8482450 and island platform 4/5 REL 8482451, all BehiG P 55) plus covered bus hub Mendrisio, Stazione
+        # (8575573: bays A W1225364253 and B W1225364252 flanking covered concourse W975285316). Two underpasses cross
+        # all five tracks: the South Underpass (W238181229 + W1018286866/868/869) with 39 m BehiG ramps (W611757087,
+        # W611757088) and 24-step stairs to P2/3 & P4/5, plus Canton TI AV-surveyed switchback wheelchair ramps & stairs
+        # on both the SE (Via Franscini / P1, OSM ramp:wheelchair=separate on W308796622) and SW (Via Flora Ruchat-
+        # Roncati / SUPSI) ends; and the North Underpass (W216087541) with stairs to all three platforms (29, 28, 23
+        # steps), sloping gently out through passage W1178313743 onto the sunken USI Campus plaza (W1178313742, -2.9 m)
+        # with 19-step stairs (W620116177, W1178313745) and lift N10946221711 up to Via Flora Ruchat-Roncati.
+        'uics': ['8505305', '8575573'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry, and Canton TI open AV (ms:SOSF retaining walls & tunnels):
+        #   -1  -4.1  South & North Underpasses (~324.4 m ASL):
+        #             - South UP P2/3 stairs W611757090 (24 steps = 4.08 m) and P4/5 stairs W611757089 (24 steps =
+        #               4.08 m) match -4.1 m to 0.02 m; BehiG ramps W611757087 (39.4 m) & W611757088 (39.1 m) run at
+        #               10.4-10.5 %; SW AV-surveyed hairpin ramp mid-turn (-54,-17) measures 326.40 m ASL in swissALTI3D
+        #               (-2.10 m = level -0.51, exact half-rise, 0.05 m agreement -> 8.7 % overall); SE AV-surveyed
+        #               hairpin ramp (31 m, OSM ramp:wheelchair=separate) runs at 13.2 %.
+        #             - North UP P4/5 stairs W611757081 (23 steps = 3.91 m, 0.19 m agreement) and P2/3 stairs W611757082
+        #               (28 steps = 4.76 m below 329.1 m P2/3 -> 324.34 m, 0.06 m from 324.4 m).
+        #             - The North UP climbs gently (~4.8 % over 25 m) toward its NW exit onto the open sunken USI Campus
+        #               plaza W1178313742 (measured 325.60 m ASL = -2.90 m in swissALTI3D, matching 19-step stairs
+        #               W620116177 & W1178313745 = 3.23 m to 0.13-0.23 m); represented on level -1 alongside the
+        #               underpasses so lift N10946221711 serves whole levels -1 <-> 0 and platform stairs stay 1 storey.
+        #    0   0.0  Platforms 1-5, Bus A/B, Via Stefano Franscini & Via Flora Ruchat-Roncati (~328.5 m ASL):
+        #             swissALTI3D reads 327.5-328.6 m on P1, 328.6-329.1 m on P2/3, 328.2-328.7 m on P4/5 (median
+        #             328.5 m), 328.4-328.8 m at the station building, 327.9-328.0 m at Bus A/B, and 328.3-328.7 m
+        #             along Via Flora Ruchat-Roncati.
+        #             Disagreements (>0.5 m): (1) OSM Bus A/B ways W1225364252/253 tag ele=310 vs 327.9 m swissALTI3D
+        #             (-17.9 m); (2) South UP SE stairs W308796622 tag step_count=14 (2.38 m) vs -4.1 m (-1.72 m, likely
+        #             one of two flights over 9.3 m run); (3) North UP P1 stairs W611765469 tag step_count=29 (4.93 m
+        #             below 328.6 m -> 323.67 m, 0.73 m deeper than 324.4 m); (4) USI Campus plaza W1178313742 sits at
+        #             325.6 m (-2.9 m), 1.2 m shallower than the track-crossing underpasses (-4.1 m).
+        'levels': {
+            -1: (-4.1, 'Underpasses & USI plaza'),
+            0: (0.0, 'Platforms, Bus & Forecourt'),
+        },
+        'level_height': 4.1,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Extend side platform 1 (W173912815) to match the rebuilt 2020 BehiG P 55 kerb endpoints (-67.4,-98.6)
+            # and (75.1,63.9) (OSM stops 14 m short SW and 36 m short NE, leaving Sector 1A 24 m off the polygon).
+            ['drop', 173912815],
+            ['way', [[-67.4, -98.6], 1846603377, 3213315337, 5791831807, 1846603408, [75.1, 63.9], [78.1, 61.2],
+                     5791831813, 3025589389, 5791831812, 3213315338, 5905047713, 5791831811, 5791831808, 5791831810,
+                     1846603407, 1846603385, 2461962988, 2461962982, 5791831809, [-65.0, -101.1], [-67.4, -98.6]],
+             {'area': 'yes', 'bench': 'yes', 'bin': 'yes', 'departures_board': 'realtime', 'level': '0', 'lit': 'yes',
+              'public_transport': 'platform', 'railway': 'platform', 'ref': '1', 'shelter': 'yes',
+              'surface': 'asphalt', 'tactile_paving': 'yes', 'train': 'yes', 'uic_ref': '8505305',
+              'wheelchair': 'yes'}],
+            # South Underpass (level -1 = -4.1 m): trunk W238181229 + west extension W1018286869/868/866; P2/3 & P4/5
+            # 39 m step-free ramps W611757087/088 (-1;0) and 24-step stairs W611757090/089 (-1;0); SE stairs W308796622.
+            ['tags', 'way', 238181229, {'level': '-1', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}] for w in (1018286869, 1018286868, 1018286866)],
+            ['tags', 'way', 611757087, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 611757088, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 611757089, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 611757090, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 308796622, {'level': '-1;0', 'incline': 'up'}],
+            # South Underpass SE wheelchair hairpin ramp (OSM W308796622 notes ramp:wheelchair=separate; Canton TI AV
+            # Mauer x=[-7.9,3.9] y=[-46.2,-32.4] surveys the U-turn corridor wrapping SW around W308796622; 31 m = 13.2 %).
+            ['way', [2460340233, [-0.5, -33.6], [-5.5, -34.5], [-6.3, -36.0], [4.7, -45.2], 3140706240],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            # South Underpass SW exit onto Via Flora Ruchat-Roncati (SUPSI): replace stubby 5.5 m W1018286867 with the
+            # Canton TI AV-surveyed 47 m switchback ramp (Mauer x=[-57.3,-39.3] y=[-20.8,-1.6], mid-turn -54,-17 measured
+            # 326.4 m = -2.1 m = level -0.51 in swissALTI3D -> 9.2 % / 8.3 %) and AV-surveyed stairs (wichtige_Treppe
+            # x=[-38.5,-28.6] y=[0.6,10.8]) up to N8243003385.
+            ['drop', 1018286867],
+            ['node', 'sw_ramp_turn', -54.0, -17.0],
+            ['way', [9392224593, [-41.0, -4.5], 'sw_ramp_turn'],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.51', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['sw_ramp_turn', [-52.0, -18.5], [-43.0, -6.5], 9392224592],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.51;0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9392224593, [-36.2, 2.5], [-30.7, 8.9], 8243003385],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'ramp': 'no',
+              'surface': 'concrete'}],
+            # North Underpass (W216087541), NW passage W1178313743, sunken USI Campus plaza W1178313742, stairs to P1/
+            # P2/3/P4/5 & Via Flora Ruchat-Roncati, and lift N10946221711 (-1;0).
+            ['tags', 'way', 216087541, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 611765469, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 611757082, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 611757081, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1178313743, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1178313742, {'area': 'yes', 'highway': 'pedestrian', 'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 620116177, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1178313745, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'node', 10946221711, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [10946221711, 10163803690],
+             {'highway': 'footway', 'level': '-1', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1178313744, {'level': '0', 'wheelchair': 'yes'}],
+            # Make pedestrianised Via Flora Ruchat-Roncati promenade (W886480654, W625401851, W216087521) walkable on L0.
+            *[['tags', 'way', w, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}]
+              for w in (886480654, 625401851, 216087521)],
+            # Bus hub 8575573 (Mendrisio, Stazione: Bays A & B): tag level=0 & wheelchair=yes and connect both ends of
+            # Bays A (W1225364253) and B (W1225364252) cleanly to covered bus concourse W975285316.
+            ['tags', 'way', 1225364253, {'level': '0', 'uic_ref': '8575573', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1225364252, {'level': '0', 'uic_ref': '8575573', 'wheelchair': 'yes'}],
+            ['way', [9393632378, 11363549156], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9393632378, 11363549154], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9391974642, 11363549155], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9391974642, 11363549153], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface walkways & plazas cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0'}] for w in (
+                308796623, 320666152, 320666153, 320666154, 320666155, 320666156, 320666157, 320667252,
+                377703611, 459453393, 459623870, 620116176, 642567175, 642567176, 642567177, 642567178,
+                642567179, 642567180, 975285316, 1120022099, 1120022100, 1120022101, 1120022102,
+                1216054932, 1216054933, 1346341538, 43457873,
+            )],
+            # Drop distant unpaved trail / 5-step campus garden stairs outside the interchange.
+            ['drop', 173061247], ['drop', 1178313746],
+        ],
+        'entrances': [
+            ['Via Stefano Franscini (station building)', 40.4, -11.8, 0],
+            ['Bus terminal (Bays A & B)', 60.9, 26.1, 0],
+            ['Via Stefano Franscini South (south underpass)', 15.1, -39.6, 0],
+            ['Via Flora Ruchat-Roncati (SUPSI / south underpass west)', -42.3, 1.1, 0],
+            ['Via Flora Ruchat-Roncati (north underpass & lift)', 16.6, 66.5, 0],
+            ['USI Campus plaza (north underpass west)', 7.7, 74.2, -1],
+        ],
+        'area_names': [
+            [-14, -21, -1, 'South underpass'],
+            [33, 34, -1, 'North underpass'],
+            [0, 88, -1, 'USI Campus plaza'],
+            [40, -5, 0, 'Station forecourt'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Misurazione ufficiale Cantone Ticino'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
