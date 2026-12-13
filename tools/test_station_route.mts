@@ -1818,6 +1818,14 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus A (Biasca, Stazione) → Bus B (Biasca, Stazione)', ['stop', 'bus', 'A'], ['stop', 'bus', 'B']],
     ['Entrance Via Dragone → platform 2', ['entrance', /Via Dragone/], ['stop', 'train', '2']],
   ]],
+  ['amriswil', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus A (Amriswil, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus C (Amriswil, Bahnhof) → platform 1', ['stop', 'bus', 'C'], ['stop', 'train', '1']],
+    ['Bus F (Amriswil, Bahnhof) → platform 2', ['stop', 'bus', 'F'], ['stop', 'train', '2']],
+    ['Entrance Nordstrasse (North underpass) → platform 1', ['entrance', /Nordstrasse/], ['stop', 'train', '1']],
+    ['Entrance Bahnhofplatz → Bus D (Amriswil, Bahnhof)', ['entrance', /Bahnhofplatz/], ['stop', 'bus', 'D']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
