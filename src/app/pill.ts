@@ -781,7 +781,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       : ours ? 'Something went wrong while looking for connections.' : 'No public transport connection found for this trip.';
     sheet.retry = why !== 'off' && !days;
     renderSheet();
-    if (restore && !sheet.retry) restored(false); // (with "Try again" a reload's journey stays wanted: it plans for it again, journey-nav.ts)
+    if (restore && !sheet.retry) restored(false, true); // (with "Try again" a reload's journey stays wanted: it plans for it again, journey-nav.ts)
   }
 }
 // The trip's day is not in the engine's timetable (a new one comes in December): which days it has, by its meta

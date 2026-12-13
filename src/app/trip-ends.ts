@@ -134,8 +134,9 @@ export function choose(r: SearchResult, field = searchState.field) {
   const taken = field === 'from' ? setStart(r, true) : showDestinationJourney(r);
   if (taken) rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
 }
-// A trip from the search history: both ends at once, planned once, leaving now
-export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney) {
+// A trip from the search history: both ends at once, planned once, leaving now; a shared journey (a link), or with
+// `saved` one of yours (journey-nav.ts openSaved()): its trip at its time, that journey picked
+export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney, saved?: boolean) {
   if (sameEnds(from, to)) { refuseSame('to'); return; }
   searchDone();
   clearPlacePins();
@@ -143,7 +144,7 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
   journey.query = { mode: 'dep', date: '', time: '' };
-  showDestinationJourney(to, !!shared, shared);
+  showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
   if (!shared) rememberTrip();
 }
 export function select(i: number) {

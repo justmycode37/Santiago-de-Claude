@@ -42,6 +42,7 @@ import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as mapControls from './app/map-controls.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
+import * as savedJourneys from './app/saved-journeys-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showToast } from './toast.ts';
@@ -90,6 +91,7 @@ journeyNav.start();
 searchPins.startLineSearch();
 mapControls.start();
 savedPlaces.start();
+savedJourneys.start();
 addonsPage.start();
 startExtensions(mapView.firstView);
 // The engine's client (the API's schema) once the first map view has drawn, unless a call has loaded it before

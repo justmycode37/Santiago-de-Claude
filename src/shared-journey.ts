@@ -119,7 +119,8 @@ function validEnd(end: JourneyDest | null): boolean {
     && (end.subtitle === undefined || typeof end.subtitle === 'string')
     && (end.kanteId === undefined || typeof end.kanteId === 'string');
 }
-function valid(s: SharedJourney): SharedJourney | null {
+/** A journey checked as a link's is (both ends, the mode, the time…), tidied; null when it is not right. */
+export function valid(s: SharedJourney): SharedJourney | null {
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
     || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
     || (s.description !== undefined && typeof s.description !== 'string')

@@ -129,6 +129,11 @@ export function journeyHeadline() {
   const lines = journey.steps.filter((st) => st.type === 'ride').map(st => lineLabel(st.s.line)).join(' → ');
   return `${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())} · ${lines || 'On foot'}`;
 }
+// What the journey on show is, line by line: the headline, then a line a ride (Share's text; a saved journey keeps it)
+export function journeyDescription() {
+  return [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
+    .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n');
+}
 // "Leaves 14:05 · Tomorrow": a shared journey before (or without) its connection
 export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
 // The link last made, for the journey it names: a second tap does not wait for the engine again (the link without
@@ -159,11 +164,7 @@ async function share() {
   if (!dest || !origin || (!conn && !journey.shared)) return;
   const title = `${journey.from} to ${dest.title}`;
   const shown = shownJourney();
-  const shared: SharedJourney = shown ? {
-    ...shown,
-    description: [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
-      .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
-  } : journey.shared!;
+  const shared: SharedJourney = shown ? { ...shown, description: journeyDescription() } : journey.shared!;
   const text = `${title}: ${shared.description || sharedWhen(shared)}`;
   const key = JSON.stringify(shareRecord(shared));
   const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);

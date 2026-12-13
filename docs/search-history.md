@@ -1,13 +1,13 @@
 # Search history, saved places and remembered options
 
-The app remembers what you search for, the places you save (Home, Work, starred), and a few choices you made last
-time, on the device only (localStorage).
+The app remembers what you search for, the places you save (Home, Work, starred), the journeys you save, and a few
+choices you made last time, on the device only (localStorage).
 Nothing is sent anywhere. Every read and write is guarded: with storage blocked or full, the search works as
 before and simply remembers nothing.
 
 ## What you see
 
-- **Empty search box**: first one row of your [saved places](#saved-places) (Home, Work, starred), then "Recent" (the last 4) and "Frequent" (up to 3 more, those used more than once lately),
+- **Empty search box**: first one row of your [saved places](#saved-places) (Home, Work, starred), your [saved journeys](#saved-journeys) (where to), then "Recent" (the last 4) and "Frequent" (up to 3 more, those used more than once lately),
   above the categories. A tap opens the entry again: a place becomes that end of the trip, a category puts its
   places on the map, a trip plans both ends at once, leaving now. × forgets one entry; "Clear" (tapped twice)
   forgets all of them.
@@ -77,6 +77,41 @@ as the search history keeps it (above; a spot picked on the map also has origin 
 history: the same engine id, else the same name close by): making a starred place Home moves it (Home made Work
 too; its toast says so), and Home cannot also be starred. Stored data is checked as the history's is; what is not right is left out.
 
+## Saved journeys
+
+The bookmark beside Share in a journey's action bar saves the journey on show (filled: saved; a tap again removes
+it; "Journey saved. Find it in the search."). Like the saved places they do not depend on "Remember searches", and
+neither "Clear search history", "Clear" in the search list nor "Reset all settings" touches them.
+
+- **Which journeys**: one with a ride; not a walk only (the same at any time), not one already gone (below). The same
+  rides between the same two ends (within about 10 m) are one journey: saved once.
+- **In the search**: nothing typed, in where to (not while setting Home or Work), "Saved journeys" above "Recent",
+  soonest departure first: "Bern → Zürich HB", then "Tomorrow · 14:05 – 15:10 · IC 8" (the times the journey's
+  headline showed). Three rows, then "Show all" (back to three once the search closes). × removes one (no undo, as
+  Recent's). The rows are drawn from what is kept alone: no engine, no network.
+- **Opening one** plans its trip again at its time, from its start, and picks the same rides, as a reload opens the
+  journey it had ([back.md](back.md)): with the trip's list under it (Back leads there; a trip of one journey
+  adds no entry for it), not as a shared journey. Only the very same rides are it (not another bus to the same
+  train), on later pages and after "Try again" too; cancelled, it opens and shows so. Back while it loads ends the
+  trip: an answer that comes later opens nothing. Not offered any more (the timetable changed): the trip's list,
+  with "That journey isn't offered any more. These are the journeys for the same trip." Engine down: the journey
+  sheet's own message and Try again (which looks for the same journey again); engine off or the day not in the
+  timetable: only the sheet's message.
+- **Gone by itself** 2 h after it arrives (`KEEP_AFTER_S`): there on the way, a delay included, and just after. Gone
+  ones are left out when read and dropped at the next change.
+- **At most 20** (`MAX_JOURNEYS`): a 21st is refused with a toast ("Remove one first").
+- **A start that was where you were** (or the map centre) is kept as the stop the journey boards first ("Bern": its
+  name, place and station), the walk to it dropped: opened later you are somewhere else, and the list says more.
+  Saved from two spots near the same stop, it is one journey.
+- **Not kept**: the routing settings it was planned with; opened, it is planned with the ones you have then.
+- **A tap on a filled bookmark** of a journey gone meanwhile (above) saves nothing again: the bookmark just goes.
+
+`saved-journeys-v1` holds `{ v: 1, items: [{ id, j, dep, arr, t }] }`: `j` is the journey as a shared link carries
+it (`SharedJourney` of `src/shared-journey.ts`: both ends, depart or arrive by, the time it was asked for, the
+rides, its description, checked by that module's `valid()`; no `options`), `dep` and `arr` when it leaves and
+arrives as shown (whole Unix seconds that make a date), `t` when it was saved. What is not right is left out, as
+for the saved places.
+
 ## Remembered options
 
 Settings already keep every journey preference (accessibility, walking speed, changes, transport types, map
@@ -98,6 +133,9 @@ be a surprise; it is under "Recent" instead).
 - `src/search-history.ts`: storage, validation, ranking. Does nothing as it loads; `settings.ts` hands it the
   switch (`rememberWhen`). Tests: `tools/test_search_history.mts` (in `npm test`).
 - `src/saved-places.ts`: saved places, their storage and rules. Tests: `tools/test_saved_places.mts` (in `npm test`).
+- `src/saved-journeys.ts`: saved journeys, their storage and rules. Tests: `tools/test_saved_journeys.mts` (in `npm test`).
+- `src/app/saved-journeys-ui.ts`: the bookmark and the rows. Its hooks elsewhere are one line each: `renderFoot()` in
+  `sheet-content.ts`, `renderEmptyQuery()` in `search-pins.ts`; a row opens with `openSaved()` in `journey-nav.ts`.
 - `src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
   Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` / `pickPrediction()` in
   `search-pins.ts`, `choose()`, the form's Enter and the field's blur in `trip-ends.ts`, `renderTypedHistory()` in

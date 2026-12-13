@@ -959,9 +959,10 @@
     .kj .jrow-act .badge { align-self: center; }
     /* The action bar: every button 44 px and as large as its hit area (no ::after reaching out), so the bar's gap is
        the gap between hit areas too */
-    .kj .actionbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; }
+    .kj .actionbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; } /* (a row that wraps: 8 px apart too) */
     .kj .actionbar .round-btn { width: 44px; height: 44px; }
     .kj .actionbar .round-btn::after { content: none; }
+    .kj .save-journey.on svg { fill: currentColor; } /* saved (saved-journeys-ui.ts) */
     #pricingSuggestions[hidden] { display: none; }
     /* the fare, in a line of its own under the buttons, at its end (a row of its own with a form, below, when Trip
        history is on): beside them it would squeeze the ticket button */
@@ -971,6 +972,9 @@
     .kj .actionbar .ticket-fare-class { display: none; } /* "· 2nd class": the standard fare; the row of its own says it (Trip history on) */
     .kj a.pill-btn { text-decoration: none; }
     .kj .pill-btn.ticket .tk-short { display: none; }
+    /* beside Save (saved-journeys-ui.ts), "Ticket" at any width: "Acquista il biglietto" would push Save to a row of its own */
+    .kj .actionbar:has(.save-journey) .pill-btn.ticket .tk-long { display: none; }
+    .kj .actionbar:has(.save-journey) .pill-btn.ticket .tk-short { display: inline; }
     /* A longer label (another app language) shortens the ticket button */
     .kj .pill-btn.ticket { min-width: 0; }
     .kj .pill-btn.ticket span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -982,6 +986,18 @@
     @media (max-width: 410px) {
       .kj .pill-btn.ticket .tk-long { display: none; }
       .kj .pill-btn.ticket .tk-short { display: inline; }
+    }
+    /* with the AR button and Save too: the ticket as its icon alone, or the bar would not fit in one row on a phone */
+    @media (max-width: 430px) {
+      .kj .actionbar:has(.ar-trip) .pill-btn.ticket { width: 44px; padding: 0; gap: 0; }
+      .kj .actionbar:has(.ar-trip) .pill-btn.ticket span { display: none; }
+    }
+    /* a small phone (360, 375 px), with Save beside Share: the ticket as its icon alone (a longer Start, "Partenza",
+       needs the room) */
+    @media (max-width: 383px) {
+      .kj .actionbar:has(.save-journey) .pill-btn.ticket { width: 44px; padding: 0; gap: 0; }
+      .kj .actionbar:has(.save-journey) .pill-btn.ticket span { display: none; }
+      .kj .actionbar:has(.ar-trip) .pill-btn.start { padding: 0 12px; } /* and AR too */
     }
     .kj .overview-btn { margin: 4px 8px 8px; }
     .kj .stepnav { display: flex; align-items: center; gap: 12px; min-height: 56px; }
@@ -2201,7 +2217,7 @@
       <div class="set-group set-gap">
         <button class="set-reset" id="settingsReset" type="button">Reset all settings</button>
       </div>
-      <p class="set-foot">Your saved places and search history stay.</p>
+      <p class="set-foot">Your saved places, journeys and search history stay.</p>
 
       <!-- Developer options: tools to test "Adjust to how I walk" with logged walks (walk-pace.js) -->
       <div class="set-group set-gap" id="devSwitch">

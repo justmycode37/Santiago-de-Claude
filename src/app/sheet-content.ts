@@ -29,6 +29,7 @@ import { SETTINGS } from '../settings.ts';
 import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { tripClosed, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
@@ -965,6 +966,7 @@ export function renderFoot() {
     ...SLOTS.render('journey.actions', (action) => action()), // the add-ons' buttons (the AR camera, one for the whole trip)
     ticket,
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
+    saveButton(), // (saved-journeys-ui.ts)
     pricing && !pricing.form ? pricing.row : null);
   jFoot.replaceChildren(bar, ...(pricing?.form ? [pricing.row, pricing.form] : []));
   ticketFoot = { conn: journey.conn, tracking, following, slots, bar, refresh: pricing?.refresh };
