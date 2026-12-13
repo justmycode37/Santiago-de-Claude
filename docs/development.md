@@ -414,7 +414,7 @@ with `stationFrame()`, never with `localFrame()`.
 - `EARLY_GEO`, `EARLY_STYLE`, `EARLY_PLATFORMS` and `scriptFailed` from the scripts in the `<head>` of `index.html` (the location and the
   map style, started before anything else has loaded; what to do when the page's script did not load), and
   `SOLID_READY` on `station3d-solid.html`;
-- `map` and `showDestinationJourney`, which the screen recordings in `demo/pitch-video/capture/` call.
+- `map` and `showDestinationJourney`, used by the [original pitch recording scripts](../archive/README.md#earlier-snapshots).
 
 `src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
 into `src/gen/`): the generated data's format, the libraries the pages load (all published with the site: see "Libraries

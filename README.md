@@ -74,5 +74,5 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
 
 - [`kante/`](kante/README.md) & [`deploy/`](deploy/README.md) — Rust journey planner and live-tracking engine ([live API docs](kante/docs/LIVE-API.md)) and server deployment setup.
 - [`docs/`](docs/places-data.md) — Detailed documentation for place and amenity datasets.
-- [`archive/`](archive/README.md) — Earlier versions, experiments (among them the frozen native iOS app), benchmarks, research notes and the pitch footage, kept for reference; not part of the build.
+- [`archive/`](archive/README.md) — Earlier experiments, benchmarks, research notes, the pitch film and slides, with links to older snapshots.
 - [`.github/workflows/pages.yml`](.github/workflows/pages.yml) — Builds the site, runs the type checks and tests on every pull request and push, and publishes it to GitHub Pages from `main`.
