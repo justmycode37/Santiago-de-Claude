@@ -26,6 +26,8 @@ export interface Prefs {
   climb: number;
   /** The hardest trails they ride. */
   max: Difficulty;
+  /** Down by bike only: no lift ridden down (Ride down, index.ts: riding down is what the journeys do already). */
+  noLiftDown?: boolean;
 }
 export interface Leg {
   kind: 'trail' | 'lift' | 'walk';
@@ -164,8 +166,8 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
 
 /** The routes to offer, easiest first: the quickest on S1 and easier, then up to S2, S3, S4, S5, each only when it
  *  is at least a minute quicker than the one before (else the easier one is as good). */
-export function mtbRouteOptions(area: MtbArea, from: LngLat, to: LngLat, kmh: number, climb: number): Route[] {
-  const out: Route[] = [], g = graph(area, from, to, { kmh, climb, max: 5 });
+export function mtbRouteOptions(area: MtbArea, from: LngLat, to: LngLat, kmh: number, climb: number, noLiftDown?: boolean): Route[] {
+  const out: Route[] = [], g = graph(area, from, to, { kmh, climb, max: 5, noLiftDown });
   for (const max of [1, 2, 3, 4, 5] as Difficulty[]) {
     const r = g && search(area, g, max);
     const last = out[out.length - 1];
@@ -213,7 +215,7 @@ function graph(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Graph | n
     if (!e) return;
     const l = lift(f), m = lengthM(l.c), down = [...l.c].reverse();
     out[e.a].push({ to: upTo[f], s: ride(l) + LIFT_WAIT_S, m, dz: 0, f, c: l.c });
-    if (RIDE_DOWN.has(l.k)) out[e.b].push({ to: downTo[f], s: ride(l) + LIFT_WAIT_S, m, dz: 0, f, c: down });
+    if (RIDE_DOWN.has(l.k) && !prefs.noLiftDown) out[e.b].push({ to: downTo[f], s: ride(l) + LIFT_WAIT_S, m, dz: 0, f, c: down });
     if (upTo[f] !== e.b) {
       out[upTo[f]].push({ to: e.b, s: 0, m: 0, dz: 0, f, c: [l.c[l.c.length - 1]] });
       for (const g of nextUp(f)) out[upTo[f]].push({ to: upTo[g], s: ride(lift(g)), m: lengthM(lift(g).c), dz: 0, f: g, c: lift(g).c, j: 1 });

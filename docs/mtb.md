@@ -34,6 +34,17 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   gravel, stops included), with a fourth, **Mine**, once your speed is measured (below). Then the steps, folded away
   under "n steps", each trail with its grade, its climb and its time. A journey started meanwhile, or the hikes', the
   places' or a ski route's card opened over it, closes it (and the ski route gives way to a bike route the same way).
+- **Ride down**: on a mountain, when the journeys to a place outside its bike areas start with a lift (a cable car,
+  a gondola, a funicular), a row above them (`journey.optionRows`) offers riding down to the stop where they leave the
+  lifts instead: the quickest way by bike (no lift ridden down; ending on a trail) plus 2 minutes to get going and
+  load the bike at the stop, then the journey from there that arrives first of those you are down for. It works as
+  the ski add-on's [Ski down](ski.md): planned once per list, not for "Arrive by"; tapped, the way down is the start of
+  the journey's timeline (`journey.ends`, its times in the header and the list: `journey.span`) and on the map, its
+  card over the journey sheet when tapped; with none found, "No way by bike right now" and why. Whether the
+  journey's vehicles take bikes is not checked.
+- **A journey's way by bike goes** with its trip (`journey.changed`), as the ski add-on's way on skis: the trip then
+  gets its own start back, at your own time, also when the add-on is switched off or a bike route, Ride here or
+  Start here is picked meanwhile.
 
 ## Your speed, measured (`src/extensions/mtb/track.ts`)
 
@@ -68,7 +79,8 @@ Dijkstra over a graph built per request, as the ski router:
   over your climbing rate combined (`hypot`), ridden up to 20 % on S0, 15 % S1, 12 % S2, 5 % S3, pushed steeper (and
   always on S4 and S5) at 0.9 m/s and 60 % of your climbing rate. Steady: 5 km at +8 % on gravel takes 44 min, 3 km
   of S2 at −12 % 12.5 min.
-- **Lifts** end to end, up only, except gondolas, cable cars, mixed lifts and funiculars, which also go down. Time:
+- **Lifts** end to end, up only, except gondolas, cable cars, mixed lifts and funiculars, which also go down (not on
+  Ride down's way: `noLiftDown`). Time:
   `aerialway:duration` where mapped, else the length at a typical line speed, plus 4 minutes' wait (loading
   the bike), none for a piece that goes on from another piece of the same lift.
 - **On foot**, pushing (0.9 m/s; uphill timed as pushing up a trail, from the trail points' heights, the start's and

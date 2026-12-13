@@ -12,12 +12,12 @@ import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
 import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin } from '../../app/state.ts';
 import { startJourney } from '../../app/pill.ts';
-import { connEnd, connStart, placeRow, queueSheet, refreshList, rideCancelled } from '../../app/sheet-content.ts';
-import { h, kBadge, kBtn, kIcon, chainIcon } from '../../app/sheet.ts';
-import { fmtTime, liveMs, stopName } from '../../app/journey-steps.ts';
+import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
+import { h, kBtn, kIcon } from '../../app/sheet.ts';
+import { fmtTime, stopName } from '../../app/journey-steps.ts';
 import { sameEnds, showDestinationJourney } from '../../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../../engine-journey.ts';
-import { AlertKind, ll, type StopCall } from '../../kante-api.ts';
+import { ll, type StopCall } from '../../kante-api.ts';
 import { nowMs } from '../../now.ts';
 import { userLngLat } from '../../app/location.ts';
 import { overDraped } from '../../app/terrain.ts';
@@ -28,6 +28,7 @@ import { section, switchRow } from '../settings-ui.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { JourneyEnd, JourneyTrip } from '../slots.ts';
+import { badges, firstIn, lastStop, quayKey, rideEnd, upMin } from '../journey-rows.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
@@ -711,8 +712,6 @@ const downOn = () => !!downTrip && journey.dest === downTrip.to && journey.origi
  *  down from (what the trip's history entry keeps). */
 const fromValley = (t: number, valley: End, own: JourneyOrigin) => showDestinationJourney(journey.dest!, true, undefined,
   { query: journey.query, origin: { ll: valley.ll, label: valley.title, query: { mode: 'dep', date: swissDate(t), time: swissHm(t) }, own } });
-/** To the next whole minute (an arrival with seconds is that minute's end). */
-const upMin = (t: number) => Math.ceil(t / 60_000) * 60_000;
 /** The way down picked, or its time, changed (another speed, another run, the lifts' status): the trip from the valley
  *  leaves when you are down by it, planned again. */
 function downInStep() {
@@ -724,21 +723,6 @@ function downInStep() {
   if (fromValley(t, downTrip.valley, downTrip.origin)) skiReq = journey.req;
 }
 
-/** Not cancelled (as planned, or by its trips' live data), and no change missed. */
-const sound = (c: Journey) => !rideCancelled(c)
-  && !(c.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION || a.kind === AlertKind.CANCELLED);
-/** Of these journeys (`ok`: of these only), the one that arrives first, by the live times, of those sound that leave at
- *  `at` or later (on foot all the way: leaving at `at`, at any time), and when it arrives, ms. */
-function firstIn(on: JourneyOptions, at: number, ok: (c: Journey) => boolean = () => true) {
-  const arr = (c: Journey) => (c === on.walk ? at + c.t1 - c.t0 : connEnd(c));
-  const c = [...on.list.filter((c) => c.t0 >= at), ...(on.walk ? [on.walk] : [])].filter((c) => sound(c) && ok(c)).sort((a, b) => arr(a) - arr(b))[0];
-  return c ? { c, arr: arr(c) } : null;
-}
-/** The journey's lines as badges ("on foot" for none). */
-function badges(c: Journey): (string | Node)[] {
-  const b = c.parts.flatMap((p) => (p.type === 'ride' ? [kBadge(p.line, null, chainIcon(p.line))] : []));
-  return b.length ? b : ['on foot'];
-}
 /** A row above the journeys (the list's "Already on board?" card's look, ski.css): the skier, what it offers, how. */
 function skiRow(cls: string, title: string, run: () => void, ...how: (string | Node)[]) {
   const name = h('b', null, title);
@@ -870,11 +854,6 @@ let thereFlight: There | null = null;
 /** Where the ski router walks to within REACH_M: a run's point or a lift's end. */
 const onSlopes = (a: SkiArea, ll: LL) =>
   [...a.lifts.flatMap((l) => [l.c[0], l.c[l.c.length - 1]]), ...a.pistes.flatMap((p) => p.c)].some((c) => distM(c, ll) <= REACH_M);
-/** The station a journey's last ride gets off at. */
-const lastStop = (c: Journey) => c.parts.flatMap((p) => (p.type === 'ride' ? [p.to] : [])).at(-1) ?? null;
-/** When a journey's last ride gets there (the live time), ms: where the trip to the station ends, the way on skis
- *  timed from its stop. */
-const rideEnd = (c: Journey) => liveMs(lastStop(c), 'arr') ?? connEnd(c);
 /** The trip Ski there set: to the stop at `pos` in place of the place `to`, from `origin` at the trip's time (`query`,
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
@@ -888,7 +867,6 @@ function skiFrom(area: SkiArea, from: LL, to: LL, kmh: number, w?: number[]) {
   const r = skiRouteOptions(area, from, to, kmh, w).at(-1);
   return r && r.legs.some((l) => l.kind === 'piste') ? r.s : null;
 }
-const quayKey = (q: { pos?: Parameters<typeof ll>[0] }) => ll(q.pos).join();
 /** The top stations and the journeys to them, worked out once a list (the row asks again at every drawing): off the
  *  drawing, a station at a time (a route in a large area takes tens of ms; the row answers null till done). */
 function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number) {

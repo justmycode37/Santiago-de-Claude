@@ -86,6 +86,10 @@ check(kinds(climb) === 'trail:Road' && Math.round(climb!.up) === 400 && near(cli
 check(kinds(mtbRoute(area({ s: 3000 }), V, S, DEFAULT_PREFS)) === 'trail:Road', 'a lift of 50 min: riding up is quicker');
 check(kinds(mtbRoute(area(), S, V, { ...DEFAULT_PREFS, max: 0 })) === 'trail:Road', 'a chair lift does not ride down');
 check(kinds(mtbRoute(area({ lift: 'gondola' }), S, V, { ...DEFAULT_PREFS, max: 0 })) === 'lift:Lift', 'a gondola does');
+check(kinds(mtbRoute(area({ lift: 'gondola' }), S, V, { ...DEFAULT_PREFS, max: 0, noLiftDown: true })) === 'trail:Road'
+  && kinds(mtbRouteOptions(area({ lift: 'gondola' }), S, V, 16, 600, true).at(-1)!) === 'trail:Flow'
+  && kinds(mtbRoute(area({ lift: 'gondola' }), V, S, { ...DEFAULT_PREFS, noLiftDown: true })) === 'lift:Lift',
+  'down by bike only (Ride down): not down the gondola, still up it');
 const slow = mtbRoute(area({ lift: 'none' }), V, S, { ...relaxed, max: 2 })!, quick = mtbRoute(area({ lift: 'none' }), V, S, { ...fast, max: 2 })!;
 check(slow.s > quick.s * 2, 'a slower rider takes longer');
 check(mtbRoute(area(), [9, 47], H, DEFAULT_PREFS) === null, 'a start far from the area: no route');
