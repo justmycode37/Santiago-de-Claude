@@ -1,0 +1,22 @@
+[
+{"kind":"clock","xy":[-43.0,30.25],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38860065"},
+{"kind":"clock","xy":[-19.38,49.52],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38859505"},
+{"kind":"clock","xy":[31.14,20.14],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38859347"},
+{"kind":"clock","xy":[17.81,-16.29],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38860281"},
+{"kind":"clock","xy":[23.91,-65.33],"mounting":"FS-Fahrleitungsjoch","level":null,"source":"SBB haltestelle-uhr","source_id":"38858931"},
+{"kind":"clock","xy":[91.63,-77.28],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38859945"},
+{"kind":"clock","xy":[80.58,-87.6],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859635"},
+{"kind":"clock","xy":[68.84,-97.76],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859641"},
+{"kind":"clock","xy":[6.16,-26.14],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859331"},
+{"kind":"clock","xy":[28.81,-5.49],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38859627"},
+{"kind":"clock","xy":[13.77,10.83],"mounting":"IB-Bruecke_Unterbau","level":null,"source":"SBB haltestelle-uhr","source_id":"38859339"},
+{"kind":"clock","xy":[70.52,-29.33],"mounting":"BA-Ausruestungsstaender Andere","level":null,"source":"SBB haltestelle-uhr","source_id":"38859950"},
+{"kind":"clock","xy":[-32.42,41.32],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38860061"},
+{"kind":"clock","xy":[-39.01,-27.82],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859335"},
+{"kind":"clock","xy":[22.83,10.88],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38860057"},
+{"kind":"ticket_machine","xy":[46.75,-25.95],"mounting":"AFA 460","level":null,"source":"SBB billetautomat","source_id":"BLS"},
+{"kind":"ticket_machine","xy":[17.44,15.68],"mounting":"AFA 470","level":null,"source":"SBB billetautomat","source_id":"BLS"},
+{"kind":"ticket_machine","xy":[15.76,13.5],"mounting":"AFA 470","level":null,"source":"SBB billetautomat","source_id":"BLS"},
+{"kind":"ticket_machine","xy":[15.2,13.02],"mounting":"AFA 470","level":null,"source":"SBB billetautomat","source_id":"BLS"},
+{"kind":"ticket_machine","xy":[53.03,-137.46],"mounting":"AFA 460","level":null,"source":"SBB billetautomat","source_id":"BLS"}
+]

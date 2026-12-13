@@ -1,0 +1,20 @@
+[
+{"ref":"1","xy":[-69.18,-4.97],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Candelabre <6m","hanging":false,"ref_from":"sbb","fid":"fid 35484085"},
+{"ref":"1","xy":[-23.22,6.99],"front":"B","back":"B","mounting":"FS-Mast 40","hanging":true,"ref_from":"sbb","fid":"fid 35465119"},
+{"ref":"1","xy":[8.82,6.22],"front":"B","back":"B","mounting":"FS-Mast 43","hanging":true,"ref_from":"sbb","fid":"fid 35465142"},
+{"ref":"1","xy":[88.97,34.13],"front":"C","back":"C","mounting":"FS-Mast ?","hanging":true,"ref_from":"sbb","fid":"fid 35465166"},
+{"ref":"2","xy":[-134.33,-37.38],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Mat combine","hanging":false,"ref_from":"sbb","fid":"fid 35465079"},
+{"ref":"2","xy":[-76.51,-22.74],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Mat combine","hanging":false,"ref_from":"sbb","fid":"fid 35465096"},
+{"ref":"2","xy":[-47.38,-15.6],"front":"B","back":"B","mounting":"FS-Mast 38","hanging":true,"ref_from":"sbb","fid":"fid 35465104"},
+{"ref":"2","xy":[10.6,-0.33],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35465126"},
+{"ref":"2","xy":[64.51,11.26],"front":"C","back":"C","mounting":"BA-Dach_BE Marquise quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35465159"},
+{"ref":"2","xy":[98.9,19.24],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Mat combine","hanging":false,"ref_from":"sbb","fid":"fid 35465181"},
+{"ref":"2","xy":[155.08,32.34],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Candelabre <6m","hanging":false,"ref_from":"sbb","fid":"fid 35465196"},
+{"ref":"3","xy":[-134.33,-37.38],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Mat combine","hanging":false,"ref_from":"sbb","fid":"fid 35465071"},
+{"ref":"3","xy":[-76.51,-22.74],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Mat combine","hanging":false,"ref_from":"sbb","fid":"fid 35465088"},
+{"ref":"3","xy":[-47.38,-15.6],"front":"B","back":"B","mounting":"FS-Mast 38","hanging":true,"ref_from":"sbb","fid":"fid 35465113"},
+{"ref":"3","xy":[11.16,-2.66],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35465148"},
+{"ref":"3","xy":[64.51,11.26],"front":"C","back":"C","mounting":"BA-Dach_BE Marquise quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35465135"},
+{"ref":"3","xy":[98.9,19.24],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Mat combine","hanging":false,"ref_from":"sbb","fid":"fid 35465174"},
+{"ref":"3","xy":[155.08,32.34],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Candelabre <6m","hanging":false,"ref_from":"sbb","fid":"fid 35465187"}
+]
