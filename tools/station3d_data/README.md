@@ -1242,3 +1242,60 @@ Made by `tools/station3d_sbb_layers.py wettingen` (2026-12-13): 9 sector signs, 
 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
 `tools/station3d_av.py wettingen` (Amtliche Vermessung Kanton Aargau): 12 measured underground walls (183 m), 9 floor
 fills (65 m²) and 1 canopy.
+
+## Locarno (`locarno/`)
+
+Made by `tools/station3d_sbb_layers.py locarno` (2026-12-13): 13 sector signs, 10 sector centres, 8 clocks, 4 ticket
+machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py locarno`
+(Misurazione ufficiale Cantone Ticino): 5 measured underground walls (80 m), 9 floor fills (73 m²) and 4 canopies.
+
+## Mendrisio (`mendrisio/`)
+
+Made by `tools/station3d_sbb_layers.py mendrisio` (2026-12-13): 20 sector signs, 20 sector centres, 5 clocks, 5 ticket
+machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py mendrisio`
+(Misurazione ufficiale Cantone Ticino): 9 measured underground walls (209 m), 9 floor fills (32 m²), 21 pillars and 8
+canopies.
+
+## Chiasso (`chiasso/`)
+
+Made by `tools/station3d_sbb_layers.py chiasso` (2026-12-13): 28 sector signs, 25 sector centres, 7 clocks, 3 ticket
+machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py chiasso`
+(Misurazione ufficiale Cantone Ticino): 4 canopies.
+
+## Martigny (`martigny/`)
+
+Made by `tools/station3d_sbb_layers.py martigny` (2026-12-13): 30 sector signs, 27 sector centres on tracks 1–3 and 50,
+6 clocks, 4 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py martigny` (Mensuration officielle Canton du Valais): 5 measured underground walls (147 m), 4 floor
+fills (10 m²) and 4 canopies.
+
+## Sierre/Siders (`sierre/`)
+
+Made by `tools/station3d_sbb_layers.py sierre` (2026-12-13): 18 sector signs, 10 sector centres on tracks 1–3, 4 clocks,
+2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py sierre` (Mensuration officielle Canton du Valais): 11 measured underground walls (205 m), 10 floor
+fills (110 m²), 2 pillars and 2 canopies.
+
+## Aigle (`aigle/`)
+
+Made by `tools/station3d_sbb_layers.py aigle` (2026-12-13): 18 sector signs, 10 sector centres on tracks 1–3, 4 clocks,
+2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton Vaud requires cantonal
+release on geodienste.ch).
+
+## Landquart (`landquart/`)
+
+Made by `tools/station3d_sbb_layers.py landquart` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton Graubünden does not publish under opendata.swiss
+free-use terms on geodienste.ch).
+
+## Buchs SG (`buchs-sg/`)
+
+Made by `tools/station3d_sbb_layers.py buchs-sg` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton St. Gallen AGB restricts redistribution without
+permission).
+
+## Gossau SG (`gossau-sg/`)
+
+Made by `tools/station3d_sbb_layers.py gossau-sg` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton St. Gallen AGB restricts redistribution without
+permission).
