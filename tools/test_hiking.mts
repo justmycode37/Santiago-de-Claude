@@ -113,6 +113,8 @@ test('thin keeps the ends and at most max points', () => {
   const t = thin(pts, 10);
   assert(t.length === 10 && t[0] === 0 && t[9] === 999, t.join());
   assert(thin([1, 2], 10).length === 2);
+  const flat: HikePoint[] = [[8, 47], [8.1, 47.1], [8.2, 47.2]];
+  assert(thinHike(flat, 1).length === 1 && thinHike(flat, 0).length === 0, 'thinHike to one point or none ends');
 });
 test('thinHike keeps the file’s heights when the picks land on points without one', () => {
   // 8,995 points, every 6th without a height from the first: thin's every-6th pick would keep none

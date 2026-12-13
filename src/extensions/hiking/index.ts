@@ -201,6 +201,9 @@ function button(cls: string, label: string, icon: string, text?: string): HTMLBu
 export function activate(ctx: ExtensionContext): void {
   const { signal, storage } = ctx;
   let mine = readMine(storage);
+  /** Imports that found no room on the device: kept here until the app closes, listed with the stored ones. */
+  let unsaved: Hike[] = [];
+  const isUnsaved = (id: string) => unsaved.some((u) => u.id === id);
   /** The hike whose card is open, or whose trail is kept on the map (a journey to its start). */
   let shown: Hike | null = null;
   // Questions to the API, two at a time at most: the list's (routes in view, by name) and the hike's (its line, its
@@ -390,8 +393,11 @@ export function activate(ctx: ExtensionContext): void {
     // added to the list as it is stored now, not as it was when the file was picked
     const saved = readMine(storage);
     if (JSON.stringify([h, ...saved]).length > KEEP_CHARS) { showToast('No room for more hikes on this device. Delete one of yours to import another.', 6000); return; }
-    mine = [h, ...saved];
-    if (!writeMine(storage, mine)) showToast('Not enough room on this device to keep it: it is here until you close the app.');
+    if (!writeMine(storage, [h, ...saved])) {
+      unsaved = [h, ...unsaved];
+      showToast('Not enough room on this device to keep it: it is here until you close the app.');
+    }
+    mine = [h, ...unsaved, ...saved].filter((m, i, all) => all.findIndex((o) => o.id === m.id) === i);
     drawMine();
     if (my === pick) openHike(h.id);
   });
@@ -494,7 +500,8 @@ export function activate(ctx: ExtensionContext): void {
     const flipped: Hike = { ...h, points: [...h.points].reverse(), stretch: h.stretch.split(' – ').reverse().join(' – ') };
     if (h.id.startsWith('g:')) {
       const next = mine.map((m) => (m.id === h.id ? flipped : m));
-      if (!writeMine(storage, next)) { showToast('Could not save that on this device.'); return; }
+      if (!isUnsaved(h.id) && !writeMine(storage, next.filter((m) => !isUnsaved(m.id)))) { showToast('Could not save that on this device.'); return; }
+      unsaved = unsaved.map((m) => (m.id === h.id ? flipped : m));
       mine = next;
       drawMine();
     }
@@ -509,7 +516,8 @@ export function activate(ctx: ExtensionContext): void {
     const h = shownCard;
     if (!h || !confirm(`Delete “${h.name}” from this device?`)) return;
     const next = mine.filter((m) => m.id !== h.id);
-    if (!writeMine(storage, next)) { showToast('Could not delete it on this device.'); return; }
+    if (!isUnsaved(h.id) && !writeMine(storage, next.filter((m) => !isUnsaved(m.id)))) { showToast('Could not delete it on this device.'); return; }
+    unsaved = unsaved.filter((m) => m.id !== h.id);
     mine = next;
     drawMine();
     cardLayer.close();

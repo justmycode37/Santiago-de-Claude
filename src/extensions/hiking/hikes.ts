@@ -130,6 +130,7 @@ export function thin<T>(pts: readonly T[], max: number): T[] {
  *  one: a pick that lands only on points without a height (every 6th missing, 6 points a step) drops none of the file's. */
 export function thinHike(pts: readonly HikePoint[], max: number): HikePoint[] {
   if (pts.length <= max) return pts.slice();
+  if (max <= 1) return pts.slice(0, Math.max(max, 0)); // (no step between one point: the walk for a height would not end)
   const step = (pts.length - 1) / (max - 1), reach = Math.ceil(step / 2);
   return Array.from({ length: max }, (_, i): HikePoint => {
     const j = Math.round(i * step);
