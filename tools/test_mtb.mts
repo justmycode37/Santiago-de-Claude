@@ -122,6 +122,20 @@ const nOn = nearestOn(road(), mid);
 check(!!nOn && near(nOn.m, 54, .05) && Math.abs(nOn.ll[0] - 8.1) < 1e-9 && Math.abs(nOn.ll[1] - 46.01) < 1e-6 && nearestOn(road(), [8.11, 46.01]) === null,
   `nearestOn: the point on the line, ${nOn && Math.round(nOn.m)} m; none over ${REACH_M} m`);
 
+console.log('walks pushed uphill');
+// A at the foot of a switchback road, B at its top 150 m up, 520 m east; a stub of track 8 m long halfway between
+// them and 75 m up. Timed flat, walking up to the stub, along it and on up (10 min) beat riding the road (18 min).
+const low: LngLat = [8.2, 46.2], high: LngLat = [8.2 + 520 * lonM, 46.2];
+const hill: MtbArea = {
+  n: 'Hill', b: [8.2, 46.2, 8.21, 46.21], lifts: [], places: [],
+  trails: [{ n: 'Switchback', k: 'track', c: [[...low, 1000], [8.2, 46.2 + 700 * dLat, 1075], [high[0], 46.2 + 700 * dLat, 1075], [...high, 1150]] },
+    { n: 'Stub', k: 'track', c: [[8.2 + 256 * lonM, 46.2, 1075], [8.2 + 264 * lonM, 46.2, 1075]] }],
+};
+const upHill = mtbRoute(hill, low, high, DEFAULT_PREFS);
+check(kinds(upHill) === 'trail:Switchback' && !!upHill && near(upHill.s, 1071, .02),
+  `up: ridden round, not pushed up 150 m by the stub (${kinds(upHill)}, ${upHill && Math.round(upHill.s / 60)} min)`);
+check(kinds(mtbRoute(hill, high, low, DEFAULT_PREFS)) === 'trail:Switchback', 'down: ridden too (walks down are on the flat)');
+
 console.log('one walk at a time, the same joins for every option');
 // F and G 500 m apart; a vertex of an S3 trail halfway (250 m from each: a stepping stone); an S2 trail round (1.7 km)
 // and a gravel road further round (3.2 km). Walking from vertex to vertex would be quicker than either.

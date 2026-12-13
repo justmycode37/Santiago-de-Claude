@@ -85,8 +85,12 @@ export function segmentSeconds(m: number, dz: number, d: Difficulty, prefs: Pref
     return m / Math.min(MAX_MS, Math.max(WALK_MS, v * f));
   }
   // hypot: flat it is distance over speed, steep it is the climbing rate
-  return g <= RIDE_MAX[d] ? Math.hypot(m / (v * F[d] * U[d]), g * m / (c * U[d])) : Math.hypot(m / WALK_MS, g * m / (.6 * c));
+  return g <= RIDE_MAX[d] ? Math.hypot(m / (v * F[d] * U[d]), g * m / (c * U[d])) : pushSeconds(m, g * m, prefs);
 }
+/** Seconds to push the bike `m` horizontal metres rising `dz` (none, or not a number: on the flat), at 60 % of the
+ *  climbing rate; steeper than 40 % counts as 40 %. */
+const pushSeconds = (m: number, dz: number, prefs: Prefs) =>
+  (dz > 0 ? Math.hypot(m / WALK_MS, Math.min(dz, .4 * m) / (.6 * prefs.climb / 3600)) : m / WALK_MS);
 
 /** Untagged: tracks, roads and cycleways S0, paths S1. */
 export const difficultyOf = (t: Trail): Difficulty => t.d ?? (t.k === 'path' ? 1 : 0);
@@ -228,8 +232,11 @@ function graph(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Graph | n
     out[a].push({ to: b, s: segmentSeconds(m, dz, d, prefs), m, dz, f, c: [A, B], d });
     if (!t.o) out[b].push({ to: a, s: segmentSeconds(m, -dz, d, prefs), m, dz: -dz, f, c: [B, A], d });
   };
+  // each trail vertex's height (smoothed), for the walks; lift ends have none
+  const hz: number[] = [];
   trailV.forEach((v, j) => {
     const z = zs[j];
+    v.forEach((p, i) => { hz[p] ??= z?.[i]; });
     if (z) for (let i = 1; i < v.length; i++) along(nl + j, v[i - 1], v[i], pts[v[i - 1]], pts[v[i]], z[i] - z[i - 1]);
   });
 
@@ -249,10 +256,11 @@ function graph(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Graph | n
       }
     }
   };
-  const walk = (to: number, m: number, a: LngLat, b: LngLat): Edge => ({ to, s: m / WALK_MS, m, dz: 0, f: -1, c: [a, b] });
+  // (pushed up by the heights at both ends, where both have one: else as on the flat)
+  const walk = (to: number, m: number, a: LngLat, b: LngLat, dz: number): Edge => ({ to, s: pushSeconds(m, dz, prefs), m, dz: 0, f: -1, c: [a, b] });
   for (let i = 0; i < n; i++) {
     within(pts[i], JOIN_M, (j, m) => {
-      if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push(walk(FOOT + j, m, pts[i], pts[j]));
+      if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push(walk(FOOT + j, m, pts[i], pts[j], hz[j] - hz[i]));
     });
   }
   // the start and the end: on foot to and from the vertices within REACH_M, and the nearest point of each trail taken
@@ -267,19 +275,29 @@ function graph(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Graph | n
     return [{ v, j, i, t: b.t, P, z: zp }];
   });
   const starts = snap(from), stops = snap(to);
+  // shortcut: the start's and the end's heights are the nearest trail point's (the data has no terrain between
+  // trails); good while they are picked near a trail, upgrade to a terrain model if walks off trails matter
+  const heightAt = (ll: LngLat, snaps: { P: LngLat; z: number }[]) => {
+    let d = Infinity, z = NaN;
+    const take = (m: number, h: number | undefined) => { if (h !== undefined && m < d) { d = m; z = h; } };
+    for (const s of snaps) take(distM(ll, s.P), s.z);
+    within(ll, REACH_M, (i, m) => take(m, hz[i]));
+    return z;
+  };
+  const zFrom = heightAt(from, starts), zTo = heightAt(to, stops);
   for (const s of starts) {
-    out[S].push(walk(s.v, distM(from, s.P), from, s.P));
+    out[S].push(walk(s.v, distM(from, s.P), from, s.P, s.z - zFrom));
     // both on one edge: from one to the other along it (not at one point: walking across the trail is not riding it)
     for (const e of stops) {
       if (e.j !== s.j || e.i !== s.i || distM(s.P, e.P) < 1) continue;
       if (s.t < e.t) along(nl + s.j, s.v, e.v, s.P, e.P, e.z - s.z); else along(nl + s.j, e.v, s.v, e.P, s.P, s.z - e.z);
     }
   }
-  for (const e of stops) out[e.v].push(walk(T, distM(e.P, to), e.P, to));
-  within(from, REACH_M, (i, m) => out[S].push(walk(FOOT + i, m, from, pts[i])));
-  within(to, REACH_M, (i, m) => out[i].push(walk(T, m, pts[i], to)));
+  for (const e of stops) out[e.v].push(walk(T, distM(e.P, to), e.P, to, zTo - e.z));
+  within(from, REACH_M, (i, m) => out[S].push(walk(FOOT + i, m, from, pts[i], hz[i] - zFrom)));
+  within(to, REACH_M, (i, m) => out[i].push(walk(T, m, pts[i], to, zTo - hz[i])));
   const direct = distM(from, to);
-  if (direct <= REACH_M) out[S].push(walk(T, direct, from, to));
+  if (direct <= REACH_M) out[S].push(walk(T, direct, from, to, zTo - zFrom));
   if (!out[S].length) return null;
   for (let i = 0; i < n; i++) out[FOOT + i] = out[i].filter((e) => e.f >= 0);
   return { out, S, T, nl, direct };
