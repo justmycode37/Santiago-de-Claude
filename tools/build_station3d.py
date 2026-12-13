@@ -24542,6 +24542,118 @@ STATIONS = {
         ],
         'credits': ['© swisstopo'],
     },
+    'niederbipp': {
+        'name': 'Niederbipp',
+        'origin': (7.69498, 47.27041),
+        'bbox': (47.2650, 7.6870, 47.2760, 7.7030),
+        'extent': (-72, -76, 68, 76),
+        # Station runs SW-NE (~35 deg): keep full 148 m SBB Island Platform 3/4 (-30..61, -54..70), full ASm
+        # Platform 11A/11B/12 (-60..19, -69..41), station buildings, central stairs-only pedestrian underpass,
+        # BOGG bus stop Niederbipp, Bahnhof (8576964 at -42.8,-29.0), Bahnhofstrasse NW and Schlüsselmattweg SE,
+        # while trimming peripheral residential corners NW and SE.
+        'extent_cut': [
+            (-72, 22, -26, 76),
+            (22, -76, 68, -28),
+        ],
+        # Niederbipp (SBB Jurasüdfuss + ASm Langenthal/Solothurn interchange, Canton BE — open AV):
+        # Two rail platforms under UIC 8500211: SBB island platform 3/4 (R10345820, 148 m BehiG P 30 on tracks 3 & 4,
+        # inner stair holes W750378898 & W750378899 and glass shelter W750378897; stairs-only access) and ASm
+        # metre-gauge platform 11A/11B/12 (R15536726, ref 11;12, wheelchair=yes, directly at grade with the station
+        # forecourt); plus companion bus stop Niederbipp, Bahnhof (8576964, unnumbered rail-replacement/BOGG stop on
+        # the west forecourt bus loop). Linked by the central stairs-only pedestrian underpass (W159814112, 25.1 m,
+        # confirmed by Canton BE AV Tunnel_Unterfuehrung_Galerie 85.5 m2) with four staircases (NW forecourt
+        # W637086402, Platform 3/4 twin stairs W637086400 & W637086401, and SE Schlüsselmattweg W637086404) and no
+        # lifts or ramps (accurately matching OSM wheelchair=no on R10345820 and wheelchair=limited on N3081128619).
+        'uics': ['8500211', '8576964'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and Canton BE cadastral
+        # survey (AV ms:SOSF surveyed Tunnel_Unterfuehrung_Galerie & wichtige_Treppe footprints; OSM has no step_count):
+        #   -1    -3.9  Central pedestrian underpass W159814112 (~464.7 m ASL; 3.6 m below track 3/4 P 30 railheads
+        #               at 468.3 m -> standard ~2.6 m SBB underpass clear headroom):
+        #               - Self-calibrating differential stair-run measurement between Platform 3/4 (468.60 m flat in
+        #                 swissALTI3D) and Schlüsselmattweg SE (466.75 m flat in swissALTI3D; measured ΔH = 1.85 m):
+        #                 Canton BE AV wichtige_Treppe horizontal runs measure 7.18 m (P3/4 NE, AV 138) & 7.09 m
+        #                 (P3/4 SW, AV 140; mean 7.14 m) vs 3.79 m (SE Schlüsselmattweg, AV 148; ΔL = 3.35 m),
+        #                 giving exact stair slope ΔH / ΔL = 1.85 / 3.35 = 0.552 (28.9 deg -> 468.60 - 7.14*0.552 =
+        #                 464.66 m ASL = -3.94 m below P3/4, and 466.75 - 3.79*0.552 = 464.66 m ASL!).
+        #               - Directly corroborated in open-air SE stairwell AV[148] by swissALTI3D 2 m DEM cells:
+        #                 lower-mid cell (15.0..16.5, -7.25..-8.00) reads 465.70 m (midway between 464.70 m floor and
+        #                 466.80 m top -> 465.75 m predicted, 0.05 m agreement!) and upper cell (17.25..18.75) reads
+        #                 466.10 m (67 % up -> 466.11 m predicted, 0.01 m agreement!).
+        #               - NW staircase AV[114] measures 6.38 m x 3.09 m from 468.50 m forecourt (0.32 m shallower at
+        #                 0.552, or 30.8 deg to 464.7 m).
+        #   -0.49 -1.9  Schlüsselmattweg SE (466.70-466.80 m ASL in swissALTI3D): 1.9 m below Platform 3/4 (468.6 m),
+        #               reached from the underpass by SE stairs W637086404 (-1 -> -0.49, 2.0 m rise).
+        #    0     0.0  SBB Platform 3/4, ASm Platform 11A/11B/12, Station building, Forecourt & Bus Niederbipp,
+        #               Bahnhof (8576964) (~468.5 m ASL median; OSM ele=468 on station, guidepost & bus stop):
+        #               swissALTI3D reads 468.60 m uniformly along Platform 3/4 (468.1 m east kerb edge), 468.50 m
+        #               at NW stairhead, 468.30 m at station forecourt, 468.00-468.10 m along ASm Platform 11/12
+        #               (-0.5/-0.6 m), and 468.20-468.40 m at Bahnhofstrasse & Bus 8576964.
+        #               Disagreement (>0.5 m): ASm Platform 11/12 sits 0.5-0.6 m below SBB Platform 3/4 (468.0 vs
+        #               468.6 m, separated by the forecourt and tracks; both share level 0).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms & Bahnhofstrasse'),
+        },
+        'level_height': 3.9,
+        'osm_edits': [
+            # Pin SBB Platform 3/4 (R10345820, stairs-only underpass access) & ASm Platform 11/12 (R15536726, step-free)
+            # cleanly on level 0 under 8500211. Clear wheelchair=no on R10345820 area itself so flat Platform 3 <-> 4
+            # island walks stay step-free while every access from the underpass remains stairs-only (non-step-free).
+            ['tags', 'relation', 10345820, {'level': '0', 'ref': '3;4', 'train': 'yes', 'uic_ref': '8500211', 'wheelchair': None}],
+            ['tags', 'relation', 15536726, {'level': '0', 'ref': '11;12', 'train': 'yes', 'uic_ref': '8500211', 'wheelchair': 'yes'}],
+            # Align NW underpass portal N6006706653 (0.5 m SE) inside Canton BE AV Tunnel_Unterfuehrung_Galerie
+            # boundary (-5.80, 7.48); keep underpass trunk W159814112 and Platform 3/4 stair stubs W1001383200 /
+            # W1001383201 flat on level -1 (clear erroneous incline=down on the flat tunnel stubs).
+            ['move', 6006706653, -5.8, 7.48],
+            ['tags', 'way', 159814112, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1001383200, {'incline': None, 'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1001383201, {'incline': None, 'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # Four underpass staircases: NW forecourt W637086402 (0 -> -1), Platform 3/4 NE W637086400 (0 -> -1),
+            # Platform 3/4 SW W637086401 (0 -> -1), and SE Schlüsselmattweg W637086404 (-1 -> -0.49).
+            ['tags', 'way', 637086402, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 637086400, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 637086401, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 637086404, {'incline': 'up', 'level': '-1;-0.49'}],
+            # Schlüsselmattweg SE (measured -1.9 m = level -0.49): drop the long service-road extensions beyond
+            # SE stairhead N1719145220 (19.64, -9.78) so the SE entrance lands cleanly at the stairhead with 0 dead ends.
+            ['drop', 159814113],
+            ['drop', 637086403],
+            # Bus stop Niederbipp, Bahnhof (8576964, ATLAS -42.8,-29.0 / OSM N292634418 -43.09,-28.98): add level-0
+            # bus platform strip and sidewalk link north to forecourt path N2688829761 (-43.68,-19.62) and west to
+            # Bahnhofstrasse N2688829756 (-59.54,-30.94).
+            ['node', 'bus-n', -43.1, -24.5],
+            ['node', 'bus-s', -43.1, -33.0],
+            ['way', ['bus-n', 292634418, 'bus-s'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Niederbipp, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8576964', 'wheelchair': 'yes'}],
+            ['way', [2688829761, 'bus-n'],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [292634418, 2688829756],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin level-0 station forecourt paths, Bahnhofstrasse, and service road cleanly on level 0.
+            ['tags', 'way', 159380358, {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (165886172, 928863847, 928863848, 928863849, 1537106267, 44383271)],
+            # Drop bus turnaround carriageway, parking aisles, driveways, and off-station residential streets.
+            *[['drop', w] for w in (263265782, 263265783, 507932679, 507932680, 507932681, 507932682, 44383266,
+                                    44383272, 263266322, 382759264, 376887908, 29074548, 29104103, 29104105,
+                                    376258997, 376259006, 376259043, 477308962, 477308963, 522658273, 554446460,
+                                    618974631, 618974632, 736704685, 997240685, 1029422731, 1456104729, 1456104759,
+                                    1456104760, 1456104761, 1459829932, 1459829933, 1459832469, 1537106263,
+                                    1537106264, 1537106265, 1537110316, 1554886053)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse / Station building (NW)', -16.2, 14.4, 0],
+            ['Bus Niederbipp, Bahnhof (west)', -43.1, -29.0, 0],
+            ['Bahnhofstrasse North', -16.2, 34.0, 0],
+            ['Schlüsselmattweg (SE underpass)', 19.6, -9.8, -0.49],
+        ],
+        'area_names': [
+            [4.0, 0.0, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
