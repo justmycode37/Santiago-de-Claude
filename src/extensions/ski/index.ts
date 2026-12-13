@@ -62,6 +62,7 @@ let routeFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 let dest: End | null = null, start: End | null = null;
 let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
 let ctxStorage: ExtensionContext['storage'] | null = null;
+let kmhPick: string | null = null; // the speed picked when storage would not keep it (blocked or full)
 let resizeObs: ResizeObserver | null = null;
 let history: History = {}, mineBtn: HTMLButtonElement | null = null, deletedNote: HTMLElement | null = null;
 const tracker: Tracker = { last: null };
@@ -94,9 +95,11 @@ function loadArea(id: string): Promise<SkiArea | null> {
   return loading.get(id)!;
 }
 
+const savedKmh = () => kmhPick ?? ctxStorage?.get('kmh');
+
 /** The speed picked: a number, or 'mine', the one measured (while there is one). */
 function kmh(): number {
-  const saved = ctxStorage?.get('kmh'), mine = saved === 'mine' && measuredKmh(history);
+  const saved = savedKmh(), mine = saved === 'mine' && measuredKmh(history);
   if (mine) return mine;
   const v = Number(saved);
   return v >= 5 && v <= 80 ? v : DEFAULT_PREFS.kmh;
@@ -375,14 +378,17 @@ function routeTo(end: End) {
   plan(true);
 }
 
-const fmtMin = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+function fmtMin(s: number) {
+  const m = Math.max(1, Math.round(s / 60)); // whole minutes first: 7170 s is 2 h 0 min, not 1 h 60 min
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
 
 let fitPending = false;
 /** No route there: the panel and the line of the last one go. */
 function fail(text: string) {
   showToast(text);
   if (panel?.classList.contains('open')) layer?.close();
-  else { dest = null; options = []; setRouteLine(); }
+  else { dest = null; options = []; setRouteLine(); document.body.classList.remove('ski-over-sheet'); }
 }
 
 async function plan(fit: boolean) {
@@ -405,7 +411,7 @@ async function plan(fit: boolean) {
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (!before || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
   setRouteLine();
-  render(info.n, !!userLngLat);
+  render(shortName(info.n), !!userLngLat);
   fit = fitPending;
   fitPending = false;
   if (fit) fitRoute();
@@ -543,7 +549,7 @@ function speedRow() {
     b.dataset.v = String(v);
     b.setAttribute('role', 'radio');
     b.addEventListener('click', () => {
-      ctxStorage?.set('kmh', String(v));
+      kmhPick = ctxStorage?.set('kmh', String(v)) ? null : String(v);
       syncSpeed();
       plan(false);
     });
@@ -567,7 +573,7 @@ function syncSpeed() {
     if (mineBtn.parentElement !== row) row.append(mineBtn); // (moving it again would take its focus)
   }
   const now = kmh();
-  const picked = ctxStorage?.get('kmh') === 'mine' && mine ? 'mine'
+  const picked = savedKmh() === 'mine' && mine ? 'mine'
     : String(SPEEDS.reduce((a, b) => (Math.abs(b[0] - now) < Math.abs(a[0] - now) ? b : a))[0]);
   for (const x of row.children as HTMLCollectionOf<HTMLElement>) {
     x.setAttribute('aria-checked', String(x.dataset.v === picked));
@@ -898,7 +904,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     if (where === 'card') { b.innerHTML = SKIER; b.append(mk('span', null, 'Ski route')); } else b.textContent = 'Ski route';
     b.addEventListener('click', () => {
       if (where === 'popup') { popup.place = null; platformPopup.remove(); }
-      document.body.classList.toggle('ski-over-sheet', where === 'card'); // (ski.css)
+      document.body.classList.toggle('ski-over-sheet', where === 'card' && !!layer); // (ski.css; switched off: no route)
       routeTo({ title, ll: lngLat });
     });
     return b;
@@ -947,6 +953,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     tracker.last = null;
     ctx.storage.remove('history');
     if (ctx.storage.get('kmh') === 'mine') ctx.storage.remove('kmh');
+    if (kmhPick === 'mine') kmhPick = null;
     if (document.activeElement === del) trackInput.focus(); // (the button goes)
     status.hidden = false;
     status.textContent = 'Ski history deleted.';
