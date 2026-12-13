@@ -391,14 +391,14 @@ async function plan(fit: boolean) {
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
   const named = areasFor(dest);
   const tapped = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
-  const got = await Promise.all(named.map((a) => loadArea(a.id)));
+  await Promise.all(named.map((a) => loadArea(a.id)));
   // closed (Back), switched off or asked again meanwhile; a journey's way by bike whose journey closed meanwhile goes,
   // with its start (the next way by bike is not from its stop)
   if (tripGone() || req !== planReq || !dest || !layer) return;
   if (!named.length) return fail('That place is not in a bike area.');
   // where boxes overlap (a hut in two areas, the start at the valley station of only one of them): those loaded, the
   // copy tapped first, then the nearest (areasAt, all loaded now); pickArea takes the first with a way there
-  const { near, lost } = loadedThere(named, got, areasAt(areas, loaded, dest.ll, MARGIN), tapped);
+  const { near, lost } = loadedThere(named, (a) => loaded.has(a.id), areasAt(areas, loaded, dest.ll, MARGIN), tapped);
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
   const sp = speed(), to = dest.ll, down = dest.down;
   const p = pickArea(near, lost, start, userLngLat, MARGIN,

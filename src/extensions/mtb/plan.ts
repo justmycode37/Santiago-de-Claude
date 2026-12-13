@@ -5,12 +5,12 @@ import { inBox, type LngLat } from '../ski/route.ts';
 export type End = { title: string; ll: LngLat; area?: string };
 type Box = [number, number, number, number];
 
-/** The areas a route is planned in, once those named (`named`, `got` their answers) have loaded: `near`, those loaded
- *  of the ones holding the end (`at`, best first), the one tapped first (also where its box misses the end); `lost`,
- *  those that failed to load. */
-export function loadedThere<A>(named: A[], got: unknown[], at: A[], tapped?: A): { near: A[]; lost: A[] } {
-  const near = [tapped, ...at.filter((a) => a !== tapped)].filter((a): a is A => !!a && !!got[named.indexOf(a)]);
-  return { near, lost: named.filter((_, i) => !got[i]) };
+/** The areas a route is planned in, once those named (`named`) have been asked for: `near`, those loaded (`has`, the
+ *  cache now: one loaded by a retry meanwhile counts) of the ones holding the end (`at`, best first), the one tapped
+ *  first (also where its box misses the end); `lost`, those not loaded. */
+export function loadedThere<A>(named: A[], has: (a: A) => boolean, at: A[], tapped?: A): { near: A[]; lost: A[] } {
+  const near = [tapped, ...at.filter((a) => a !== tapped)].filter((a): a is A => !!a && has(a));
+  return { near, lost: named.filter((a) => !has(a)) };
 }
 
 /** The areas of `near` pickArea tries, in turn: with a start picked, those holding it alone; else those holding your
