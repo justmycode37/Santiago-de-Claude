@@ -16866,6 +16866,515 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'martigny': {
+        'name': 'Martigny',
+        'origin': (7.07936, 46.10593),
+        'bbox': (46.1015, 7.0715, 46.1105, 7.0875),
+        'extent': (-250, -82, 295, 72),
+        # Trim peripheral residential blocks SW of Rue de la Maladière, SE east of Martigny, gare bus loop,
+        # and far NW/NE outside the railway platforms and underpass approaches.
+        'extent_cut': [
+            (-250, -82, -85, -32),
+            (85, -82, 295, -22),
+            (-250, 56, -155, 72),
+            (105, 58, 295, 72),
+        ],
+        # Martigny (SBB Simplon mainline + TMR Mont-Blanc Express & Saint-Bernard Express hub, Canton VS):
+        # Platform 1/40/50 (R13873408, BehiG P 55 on tracks 1 & 50, ~418 m + 153 m bay), island platform 2/3
+        # (R7636616, BehiG P 55 on tracks 2 & 3, ~441 m), TMR Martigny-Châtelard island platform 40/41 (R20036257,
+        # tagged ref=TMR1;2 in OSM), and the adjacent bus terminal Martigny, gare (8501292, W451328731 & bus loop).
+        # Linked by the central pedestrian underpass (W95068686, level -1, lift N11522983755, Plat 1 split ramp
+        # W531050644+W531050642 & stairs W531050645/W1081670350, Plat 2/3 25-step stairs W284998465 & 31.4 m ramp
+        # W284998463, grade-level north exit W285007467), the east underpass (W1205183822, Plat 1/50 41.5 m ramp
+        # W1205183824, Plat 2/3 29-step stairs W1081670345 & 45.0 m ramp W1205183826), and the west cross-track
+        # underpass (W301152481, 50.8 m ramp W1532329914 & stairs W531062020).
+        'uics': ['8501500', '8501292'],
+        'skip_edges': [
+            ['8501500', 15.0, -9.4, 'ATLAS edge 57 sits at track 50 buffer stop N1257140753 with no OSM platform, no SBB BehiG kerb, no AV Bahnsteig, and no scheduled departures'],
+            ['8501500', 15.7, -17.1, 'ATLAS edge 58 sits at siding 58 / yard 59 buffer stops (W148518450/W284998432) with no OSM platform, no SBB BehiG kerb, no AV Bahnsteig, and no scheduled departures'],
+        ],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and ramp geometry:
+        #    0   0.0  Platforms 1/40/50, 2/3, 40/41, station building & Place de la Gare (~467.4 m ASL at central
+        #             station): Plat 1 466.9-467.0 m (466.3-466.4 m east), Plat 2/3 467.5 m central (467.0 m east UP,
+        #             466.3 m far east), TMR 40/41 467.5 m, forecourt & Place de la Gare 467.0-467.2 m; bus terminal
+        #             Martigny, gare (8501292) lies gently lower at 465.3-465.9 m (~1.5 m over 40 m = 3.8 %, drawn
+        #             flat on level 0).
+        #   -1  -4.2  Underpasses (~463.2 m ASL):
+        #             - Central underpass (W95068686): Plat 2/3 stairs W284998465 count 25 steps (4.25 m below
+        #               467.50 m -> 463.25 m ASL); open north mouth N1103046110 (-29.6,+39.7) reads 463.20 m in
+        #               swissALTI3D (0.05 m agreement!), exiting at grade into the lower north terrain (463.7 m at
+        #               N2887034142, climbing gently at 6.1 % to 465.4 m northwest along W95068685 and 464.2-464.5 m
+        #               northeast along W285007468). Plat 2/3 ramp W284998463 (31.4 m) climbs 13.4 %; Plat 1 split
+        #               ramp W531050644 (13.9 m, -1 -> -0.60, 12.1 %) + W531050642 (20.7 m, -0.60 -> 0, 12.2 %) =
+        #               34.6 m total, step-free, flanked by lift N11522983755 (-1;0).
+        #             - East underpass (W1205183822): Plat 1/50 ramp W1205183824 (41.5 m, 10.1 %) and Plat 2/3 ramp
+        #               W1205183826 (45.0 m, 9.3 %) are step-free.
+        #             - Disagreements (>0.5 m): (1) East underpass Plat 2/3 stairs W1081670345 count 29 steps = 4.93 m
+        #               below 467.10 m -> 462.17 m ASL (0.73-1.03 m deeper than the -4.2 m / 463.20 m central underpass).
+        #               (2) West cross-track underpass (W301152481) open north mouth N3052515447 reads 465.90 m in
+        #               swissALTI3D (465.30 m at N9181017896, >2.1 m above 463.20 m due to retaining-wall DEM spill
+        #               and shallower north terrain; placed on level -1 with 50.8 m south ramp W1532329914 at 8.3 %).
+        'levels': {
+            -1: (-4.2, 'Underpasses & North Access'),
+            0: (0.0, 'Platforms & Place de la Gare'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # Pin rail platforms to level 0; rename TMR island platform R20036257 ref TMR1;2 -> 40;41 to match ATLAS.
+            ['tags', 'relation', 7636616, {'level': '0', 'uic_ref': '8501500', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 13873408, {'level': '0', 'uic_ref': '8501500', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 14390996, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 20036257, {'level': '0', 'ref': '40;41', 'uic_ref': '8501500', 'wheelchair': 'yes'}],
+            ['tags', 'way', 441213528, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 451328731, {'level': '0', 'uic_ref': '8501292', 'wheelchair': 'yes'}],
+            # Central underpass (level -1) & grade-level north approach (463.2-464.5 m ASL).
+            ['tags', 'way', 95068686, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1240264541, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'node', 11522983755, {'level': '-1;0', 'wheelchair': 'yes'}],
+            # Connect central lift N11522983755 on level 0 through the station hall to Platform 1 and Place de la Gare.
+            ['way', [[-32.2, -5.5], 11522983755, [-32.2, -18.5]],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            # Central underpass ramps & stairs (level -1 -> 0): split Plat 2/3 ramp W284998463 at the west edge of OSM
+            # platform hole w531050647 (-25.4,+14.5) so the underground lower 5.1 m (-1;-0.84) stays under the deck and
+            # the open ramp well (-0.84;0, 26.3 m, 13.4 %) matches the hole; Plat 1 split ramp uses mid-landing -0.60.
+            ['drop', 284998463],
+            ['node', 'c_p23_portal', -25.4, 14.5],
+            ['way', [2886972746, 'c_p23_portal'],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;-0.84', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['c_p23_portal', 2886972743],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.84;0', 'lit': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 284998465, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 531050644, {'level': '-1;-0.6', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 531050642, {'level': '-0.6;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1081670350, {'level': '-0.6;0', 'incline': 'up'}],
+            ['tags', 'way', 531050645, {'level': '-1;0', 'incline': 'up'}],
+            # Central underpass north exit stays on level -1 (463.2-465.4 m ASL lower valley floor).
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (285007467, 285007468, 95068685, 1490192340)],
+            # East underpass (level -1) and its step-free ramps & 29-step stairs: split Plat 1/50 ramp W1205183824 at
+            # the east rim of OSM hole w1205183825 (39.3,-2.1) and Plat 2/3 ramp W1205183826 at the west rim of OSM
+            # hole w1081670347 (72.5,15.1) so each underground leg stays beneath the platform slab and the open well
+            # matches the real platform cutout.
+            ['tags', 'way', 1205183822, {'level': '-1', 'wheelchair': 'yes'}],
+            ['drop', 1205183824],
+            ['node', 'e_p1_portal', 39.3, -2.1],
+            ['way', [11169393883, 'e_p1_portal'],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.6', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['e_p1_portal', 11169393885],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.6;0', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['drop', 1205183826],
+            ['node', 'e_p23_portal', 72.5, 15.1],
+            ['way', [9913768515, 'e_p23_portal'],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.62', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['e_p23_portal', 9913768516],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.62;0', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['tags', 'way', 1081670345, {'level': '-1;0', 'incline': 'up'}],
+            # West cross-track underpass (level -1): 50.8 m south ramp W1532329914 (0;-1) & south stairs W531062020 (-1;0);
+            # north exit stays on level -1 linking cleanly to the central underpass north approach via W1490192340.
+            ['tags', 'way', 301152481, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1532329914, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 531062020, {'level': '-1;0', 'incline': 'up'}],
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (1280011180, 531062022, 1020220018)],
+            # Drop peripheral north-side cycleway/sidewalk/dead-end stubs & 4-step detour W993734569 outside the station access loop.
+            *[['drop', w] for w in (993734569, 993734574, 1280011179, 443051982, 988497746, 988497745, 1020220019, 1065075954, 285007468)],
+            # Split W95068685 at N1276260745 (-56.0,+50.3) and W531062022 at N9181017913 (-134.0,+49.0) so the north
+            # access path forms a clean loop between the central and west underpasses with no dangling dead ends.
+            ['drop', 95068685],
+            ['way', [1276260745, 2887034142], {'highway': 'footway', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['drop', 531062022],
+            ['way', [9181017913, 9181017896], {'highway': 'footway', 'level': '-1', 'lit': 'yes', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['drop', 1020220018],
+            ['way', [9181017913, 9409612557], {'highway': 'footway', 'level': '-1', 'lit': 'yes', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Explicit level-0 concourse walkway across R14390996 tying W1020220013, TMR 40/41 (R20036257), Plat 1 (R13873408) & Place de la Gare (W441213528).
+            ['way', [9409612453, 2886972710, [-75.0, -6.5], 13424505905],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface level-0 walkways around the station forecourt and bus terminal Martigny, gare.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (870831478, 1328813870, 1328813871, 1328813872, 1328813873, 962584567, 962584568,
+                        1019091570, 1020220013, 1020220014, 1327633650, 1327633651, 962584561, 962584563)],
+            # Add bus loop south bay walkway tying the south ATLAS edges of Martigny, gare (8501292) to W451328731 & W1019091570.
+            ['way', [12282723828, [25.8, -70.2], [42.0, -64.7], 3271333464, [57.6, -57.1]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Martigny, gare',
+              'public_transport': 'platform', 'uic_ref': '8501292', 'wheelchair': 'yes'}],
+        ],
+        'entrances': [
+            ['Place de la Gare (station building)', -32, -19, 0],
+            ['Martigny, gare (Bus)', 41, -48, 0],
+            ['North underpass (Rue des Bonnes Luites)', -29, 48, -1],
+            ['West underpass (Rue de la Maladière)', -153, -17, 0],
+        ],
+        'area_names': [
+            [-31, 12, -1, 'Main underpass'],
+            [55, 6, -1, 'East underpass'],
+            [-25, -22, 0, 'Place de la Gare'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'sierre': {
+        'name': 'Sierre/Siders',
+        'origin': (7.53282, 46.29201),
+        'bbox': (46.2880, 7.5245, 46.2965, 7.5415),
+        'extent': (-195, -122, 208, 115),
+        # Trim peripheral NW/SE/N residential blocks while keeping the full SW-to-NE diagonal railway platforms
+        # (-189,-115 .. +203,+109), Place de la Gare (including Hôtel de Ville/gare 8594615), the covered Gare
+        # Routière (8501996), the east underpass, and the west Passerelle overpass.
+        'extent_cut': [
+            (-195, 25, -82, 115),
+            (60, -122, 208, -22),
+            (-20, 96, 105, 115),
+            (15, -122, 60, -76),
+        ],
+        # Sierre/Siders (SBB Simplon mainline hub, Canton VS): side platform 1 (W148258953, ~398 m, full BehiG P 55)
+        # and island platform 2/3 (R8905773, ~418 m, full BehiG P 55), directly linked to Place de la Gare bus stop
+        # 8579409 (bay A), the pedestrianized Place de la Gare square terminus Sierre, Hôtel de Ville/gare (8594615,
+        # bay A, 70 m flat walk from the station hall), and the south-side covered bus terminal Sierre/Siders, gare
+        # routière (8501996, bays A-H, W722719728). Connected across three levels:
+        #   - Central underpass (W639086162, level -1): Plat 1 24-step stairs (W639086161) & 60.7 m switchback ramp
+        #     (W639086163), Plat 2/3 26-step stairs (W357520992) & 37.6 m ramp (W357520991), and Gare Routière lift
+        #     (N12139840544) + stairs (W1311503498) + south portal.
+        #   - East underpass (W224544141, level -1): north stairs (W224544142), Plat 2/3 26-step stairs (W357520990),
+        #     and grade-level south exit (W58505224).
+        #   - West Passerelle overpass (W719912041, level +1): three step-free lifts (N6049522640 north/Plat 1,
+        #     N6049522641 Plat 2/3, N6774472603 Gare Routière) + four staircases (W639086165 north, W639086167
+        #     41-step Plat 2/3, W722208899 Gare Routière, W1261409307 Rue de la Monderèche).
+        # Sierre/Siders (funi) 8501590 lies 237 m west-northwest (+5.5 m uphill across city blocks) and stays outside.
+        'uics': ['8501509', '8579409', '8501996', '8594615'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and ramp geometry:
+        #   -1  -4.4  Central & east underpasses (~529.4 m ASL):
+        #             - Central UP Plat 1 north stairs W639086161 count 24 steps = 4.08 m below 533.60 m -> 529.52 m;
+        #               Plat 2/3 stairs W357520992 count 26 steps = 4.42 m below 533.80 m -> 529.38 m (0.14 m diff);
+        #               East UP Plat 2/3 stairs W357520990 count 26 steps = 4.42 m below 533.90 m -> 529.48 m (0.10 m
+        #               diff across all three SBB staircases!).
+        #             - Central UP ramps: Plat 1 switchback ramp W639086163 (60.7 m -> 7.2 %) and Plat 2/3 ramp
+        #               W357520991 (37.6 m -> 11.7 %) are step-free.
+        #             - Disagreements (>0.5 m): (1) Central UP open south portal N9823672614 (+9.7,-65.6) reads 528.10 m
+        #               in swissALTI3D (528.20 m at N11726537980), 1.3 m deeper than the 529.4 m platform-stairs floor
+        #               as the passage grades gently downhill beneath the Gare Routière slab. (2) East UP open south
+        #               mouth N725142564 (+72.8,+1.5) reads 526.40 m in swissALTI3D (526.20 m outside), 3.1 m lower
+        #               than the 529.48 m Plat 2/3 stairs base as the valley drops steeply southeast of the tracks.
+        #    0   0.0  Platforms 1 & 2/3, Place de la Gare & Gare Routière (~533.6 m ASL): Plat 1 533.1-533.8 m,
+        #             Plat 2/3 533.7-533.9 m, Place de la Gare & bus 8579409 533.2-533.3 m, Hôtel de Ville/gare
+        #             8594615 534.6 m (+1.0 m over 70 m flat square = 1.4 %); south Gare Routière (8501996) grades
+        #             eastward from 533.1 m at bays A/B to 531.4-531.9 m (C/D) and 530.1-531.1 m (E-H / lift
+        #             N12139840544), 3.5 % over 60 m, drawn flat on level 0.
+        #    1  +7.0  West Passerelle overpass (~540.6 m ASL): Plat 2/3 overpass stairs W639086167 count 41 steps =
+        #             6.97 m above 533.70 m -> 540.67 m ASL (standard Swiss 15 kV catenary clearance). Served by three
+        #             lifts (N6049522640, N6049522641, N6774472603, level 0;1).
+        'levels': {
+            -1: (-4.4, 'Underpasses'),
+            0: (0.0, 'Platforms, Place de la Gare & Gare Routière'),
+            1: (7.0, 'West Overpass (Passerelle)'),
+        },
+        'level_height': 4.4,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Pin rail platforms 1 & 2/3 to level 0; convert Gare Routière building W722719728 to a level-0 walkable
+            # covered concourse (with roof shell handled by AV canopy + pillars).
+            ['tags', 'way', 148258953, {'level': '0', 'uic_ref': '8501509', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8905773, {'level': '0', 'uic_ref': '8501509', 'wheelchair': 'yes'}],
+            ['tags', 'way', 722719728, {'area': 'yes', 'building': None, 'covered': 'yes', 'highway': 'pedestrian',
+                                        'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            # Fix mistagged railway=platform on Hôtel de Ville/gare bus shelter strips (8594615) & tie to sidewalk.
+            ['tags', 'way', 1199134432, {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A',
+                                         'railway': None, 'ref': 'A', 'uic_ref': '8594615', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1199134433, {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A',
+                                         'railway': None, 'ref': 'A', 'uic_ref': '8594615', 'wheelchair': 'yes'}],
+            ['tags', 'node', 11115942028, {'wheelchair': 'yes'}],
+            ['way', [9360884863, [-57.2, 78.5], [-60.7, 83.2]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Explicit level-0 bus platform strip for Sierre/Siders,Place de la gare (8579409, bay A) at (-59.5,-3.3).
+            ['node', 'bus-plg', -59.5, -3.3],
+            ['way', [[-55.5, -1.3], 'bus-plg', [-63.5, -5.3]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A',
+              'name': 'Sierre/Siders,Place de la gare', 'public_transport': 'platform',
+              'ref': 'A', 'uic_ref': '8579409', 'wheelchair': 'yes'}],
+            ['way', ['bus-plg', 9526790559],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Central underpass (level -1, -4.4 m): fix level-0 vestibule W224920345 (mistagged layer=-1/tunnel=yes),
+            # link vestibule directly onto Platform 1 (N2792935963) so transfers don't detour around the building,
+            # pin north stairs W639086161 (0;-1), 60.7 m switchback ramp W639086163 (-1;0), main tunnel W639086162
+            # (-1), Plat 2/3 stairs W357520992 (-1;0), and split Plat 2/3 ramp W357520991 at OSM hole w642654474 rim
+            # (-6.8,-8.3) so its 11.7 m underground leg (-1;-0.69) stays below the platform slab and the 25.9 m open
+            # ramp well (-0.69;0) matches w642654474 cleanly.
+            ['tags', 'way', 224920345, {'covered': 'yes', 'layer': None, 'level': '0', 'tunnel': None, 'wheelchair': 'yes'}],
+            ['way', [6022457674, 2792935963],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639086161, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 639086163, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639086162, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 357520992, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 357520991],
+            ['node', 'c_p23_portal', -6.8, -8.3],
+            ['way', [3627462045, 'c_p23_portal'],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;-0.69', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['c_p23_portal', 3627462046],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.69;0', 'lit': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Central underpass south connection to Gare Routière: lift N12139840544 (-1;0), lobby W1311503497 (-1),
+            # stairs W1311503498 (0;-1, real 2 m rise from 531.0 m east plaza; run extended 3.5 m west along the
+            # concourse to gr_st (-2.5,-56.4) -> N12139840541 (+3.2,-51.5) = 7.5 m so the drawn 4.4 m level-0->-1
+            # drop stays at a realistic 59 % stair slope), and grade-level south-east exit W1070437055 + W1022271171
+            # (-1). Drop disconnected cycleway stair stub W1022271172/1173 & W1262070592.
+            ['tags', 'node', 12139840544, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1311503497, {'level': '-1', 'wheelchair': 'yes'}],
+            ['drop', 1311503498],
+            ['node', 'gr_st', -2.5, -56.4],
+            ['way', ['gr_st', 12139840541],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'down', 'level': '0;-1', 'surface': 'concrete'}],
+            ['tags', 'way', 1070437055, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1022271171, {'level': '-1', 'wheelchair': 'yes'}],
+            ['drop', 1022271172],
+            ['drop', 1022271173],
+            ['drop', 1262070592],
+            # East underpass (level -1): tunnel W224544141 (-1), north stairs W224544142 (-1;0), Plat 2/3 26-step
+            # stairs W357520990 (-1;0), and grade-level south mouth W58505224 (-1).
+            ['tags', 'way', 224544141, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 224544142, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 357520990, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 58505224, {'level': '-1', 'wheelchair': 'yes'}],
+            # West Passerelle overpass (level +1, +7.0 m): deck W719912041, lift bridges W642654468 / W642654469 /
+            # W1012472979, three step-free lifts N6049522640 (north), N6049522641 (Plat 2/3), N6774472603 (Gare
+            # Routière), and four staircases (fixing inverted incline on W639086165 and inverted layer/incline on
+            # 41-step Plat 2/3 stairs W639086167). Drop dead-end ECCG school bridge W722208898.
+            ['tags', 'way', 719912041, {'level': '1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 642654468, {'level': '1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 642654469, {'level': '1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1012472979, {'level': '1', 'wheelchair': 'yes'}],
+            ['tags', 'node', 6049522640, {'level': '0;1', 'wheelchair': 'yes'}],
+            ['tags', 'node', 6049522641, {'level': '0;1', 'wheelchair': 'yes'}],
+            ['tags', 'node', 6774472603, {'level': '0;1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639086165, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 639086167, {'layer': None, 'level': '1;0', 'incline': 'down'}],
+            ['tags', 'way', 722208899, {'level': '1;0', 'incline': 'down'}],
+            ['tags', 'way', 1261409307, {'level': '0;1', 'incline': 'up'}],
+            ['drop', 722208898],
+            # Connect south Passerelle lift N6774472603 on level 0 into Gare Routière plaza W722719728, subdivide the
+            # central Gare Routière walkway W1311503499 along all eight bus bays A-H (8501996), and add explicit
+            # level-0 bus platform strips at the OSM/ATLAS bay positions so every bay A-H resolves on level 0.
+            ['drop', 1311503499],
+            ['node', 'gr_ab', -57.0, -80.5],
+            ['node', 'gr_cd', -34.0, -70.5],
+            ['node', 'gr_efg', -16.0, -63.0],
+            ['node', 'gr_gh', 3.5, -53.5],
+            ['way', [6774472603, 'gr_ab', 6774472602, 'gr_cd', 'gr_efg', 'gr_st', 12139840543, 12139840544, 'gr_gh'],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [6757044752, 6774472603],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[-62.0, -87.0], [-57.9, -87.3], 6779339157, 'gr_ab'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            ['way', [[-70.5, -80.0], [-69.5, -79.6], 6779339151, 'gr_ab'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'B', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'B', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            ['way', [[-35.0, -76.5], [-31.0, -75.2], 6779339156, 'gr_cd'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'C', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            ['way', [[-48.0, -69.0], [-47.2, -68.5], 6779339152, 'gr_cd'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'D', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'D', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            ['way', [[-15.5, -67.0], [-12.6, -66.3], 6779339155, 'gr_efg'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'E', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'E', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            ['way', [[-30.5, -60.0], [-29.5, -59.7], 6779339153, 'gr_efg'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'F', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'F', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            ['way', [[-20.0, -70.5], [-17.2, -69.6], 'gr_efg', 6779339150, 'gr_gh'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'G', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'G', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            ['way', [[-1.0, -46.0], [1.3, -45.3], 6779339154, 'gr_gh'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'H', 'name': 'Sierre/Siders, gare routière',
+              'public_transport': 'platform', 'ref': 'H', 'uic_ref': '8501996', 'wheelchair': 'yes'}],
+            # Pin surface level-0 walkways across Place de la Gare & Gare Routière; drop peripheral park/hillside
+            # steps and cycleways outside the station complex.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1260593885, 913662240, 1034127529, 1034127531, 1034127532, 1014626955,
+                        180470724, 1014626952, 1014626953, 1014626951, 1014626958, 1014626960, 100133204,
+                        42379501, 49265136, 1203474191, 1435266406, 58505475, 1014626942, 1014626941,
+                        642217470, 1022210523, 1022271170, 1022271169)],
+            *[['drop', w] for w in (1012472975, 1012472978, 1435525659, 1435525660, 1022271174,
+                                    1541414880, 1541414881, 1541414882, 1541414884, 1541414878, 1541414876,
+                                    180470725, 244420433, 441921499, 441921500, 441921501, 244301937,
+                                    1009971083, 1009971084, 1020284124, 1020284125, 1020284126,
+                                    1014626938, 119059343, 119059356, 1014626940, 1014626943, 1014626950,
+                                    1022210522, 1022271176, 1022271177, 1022271178, 499842045, 1014626939)],
+        ],
+        'entrances': [
+            ['Place de la Gare (station building)', -31, 13, 0],
+            ['Gare Routière (south bus hub)', -34, -70, 0],
+            ['Hôtel de Ville / Place de la Gare North', -51, 83, 0],
+            ['Rue de la Monderèche (west overpass)', -71, -112, 0],
+            ['East underpass (north stairs)', 45, 54, 0],
+            ['East underpass (south exit)', 79, -11, -1],
+            ['Main underpass (southeast exit)', 32, -59, -1],
+        ],
+        'area_names': [
+            [-14, -20, -1, 'Main underpass'],
+            [62, 22, -1, 'East underpass'],
+            [-30, -68, 0, 'Gare Routière'],
+            [-85, -60, 1, 'West overpass (Passerelle)'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'aigle': {
+        'name': 'Aigle',
+        'origin': (6.96398, 46.31637),
+        'bbox': (46.3120, 6.9565, 46.3210, 6.9715),
+        'extent': (-122, -170, 68, 286),
+        # Trim peripheral residential blocks NW/SW/NE/SE while keeping the full SBB platforms 1/11 (-117..+30,
+        # -98..+283) and 2/3 (-101..+41, -166..+211), the three TPC metre-gauge platforms 12/13, 14/15 & 16,
+        # Place de la Gare & bus hub Aigle, gare (8570600, bays A-F), and the main & north underpasses.
+        # Keeps the unrelated under-construction east hillside tunnel (x=+61..+116) outside the station model.
+        'extent_cut': [
+            (-122, -170, -72, -12),
+            (-122, 62, -98, 185),
+            (18, 86, 68, 286),
+            (-35, 195, 68, 286),
+            (46, -170, 68, -92),
+        ],
+        # Aigle (SBB Simplon mainline + TPC ASD/AL/AOMC metre-gauge regional hub, Canton VD — NO AV layer because
+        # Canton Vaud requires cantonal release on geodienste.ch):
+        #   - SBB + TPC Platform 1/11 (R18490916, ~375 m SBB BehiG P 55 + TPC bay 11)
+        #   - SBB Island Platform 2/3 (R18494229, ~370 m BehiG P 55 / P 35)
+        #   - TPC metre-gauge island platforms 12/13 (W46952164), 14/15 (W46952165) and shared rail/bus platform
+        #     16/B-F (W46952166), all linked at grade across the TPC head crossing (W1347847333 / W1202359353)
+        #   - Adjacent bus hub Aigle, gare (8570600, bays A-F along Place de la Gare & W46952166)
+        #   - Main pedestrian underpass (W42777402, level -1): east switchback ramp W33283398 (52.2 m) + split
+        #     11+7-step stairs W33283397/W41422640, Plat 1 split 7+16-step stairs W1348054836/W531495400, Plat 2/3
+        #     22-step stairs W285671852 & 34.0 m ramp W285671853, and west Chemin de Novassalles 17-step stairs
+        #     W46952562 & 40.5 m ramp W46952561.
+        'uics': ['8501400', '8570600'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and ramp geometry (no Canton VD AV used):
+        #    0   0.0  Platforms 1/11, 2/3, TPC 12-16, Place de la Gare & Bus A-F (~404.3 m ASL): Plat 1 403.8-404.6 m
+        #             (404.6 m at main stairhead), Plat 2/3 404.6-404.7 m, TPC 11-16 404.1-404.5 m, Place de la Gare
+        #             & Bus A-F 404.1-404.4 m, west Chemin de Novassalles 404.1 m (virtually flat across the complex).
+        #   -1  -3.8  Main pedestrian underpass (W42777402, ~400.5 m ASL):
+        #             - Plat 1 stairs W1348054836 (7 steps) + W531495400 (16 steps) = 23 steps = 3.91 m below
+        #               404.60 m -> 400.69 m ASL (0.19 m from 400.5 m).
+        #             - Plat 2/3 stairs W285671852 count 22 steps = 3.74 m below 404.70 m -> 400.96 m ASL (0.27 m
+        #               from Plat 1 stairs).
+        #             - East Place de la Gare stairs W33283397 (11 steps) + W41422640 (7 steps) = 18 steps = 3.06 m
+        #               below 404.20 m -> 401.14 m ASL (0.45 m from Plat 1 stairs); flanked by the 49.2 m split
+        #               switchback ramp W33283398 (7.7 %, step-free, mid-landing at -0.39).
+        #             - Plat 2/3 ramp W285671853 (34.0 m -> 11.2 %) and west Novassalles ramp W46952561 (40.5 m ->
+        #               9.4 %) are step-free.
+        #             - North Chemin Noir underpass west side N11930249002 reads 400.70 m (-3.6 m, 0.2 m agreement).
+        #             - Disagreements (>0.5 m): (1) West main underpass open mouth N599223273 (-44.3,+5.5) reads
+        #               401.60 m in swissALTI3D (+0.91 m above 400.69 m Plat 1 stairs floor, reflecting retaining-wall
+        #               DEM spill; west 17-step stairs W46952562 give 2.89 m below 404.10 m = 401.21 m, +0.52 m above
+        #               Plat 1 stairs).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platforms & Place de la Gare'),
+        },
+        'level_height': 3.8,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Pin rail & shared TPC/bus platforms to level 0; fix typo ref=N -> ref=B on bus platform W924421199.
+            ['tags', 'relation', 18490916, {'level': '0', 'uic_ref': '8501400', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 18494229, {'level': '0', 'uic_ref': '8501400', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8501400', 'wheelchair': 'yes'}]
+              for w in (46952164, 46952165)],
+            ['tags', 'way', 46952166, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 924421199, {'level': '0', 'local_ref': 'B', 'ref': 'B', 'uic_ref': '8570600', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8570600', 'wheelchair': 'yes'}]
+              for w in (924421195, 924421196, 924421197, 924421198)],
+            # Continuous level-0 walkway along the east bus kerb of W46952166 linking TPC/bus platform 16/B-F to bays B-F.
+            ['way', [11146644860, 8579527312, 8579527311, 8579583918, 8579583917, 8579527313, 8579527314,
+                     8579527315, 8579527316, 8579527309, 5152220880],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Add level-0 bus platform strip for Aigle, gare bay A (8570600, ATLAS +15.9,+30.7) on Place de la Gare
+            # tied to Place de la Gare crossing W1202359353 and living_street W32468275.
+            ['node', 'bus-a', 15.9, 30.7],
+            ['way', [[13.5, 36.5], 'bus-a', [18.5, 24.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A', 'name': 'Aigle, gare',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8570600', 'wheelchair': 'yes'}],
+            ['way', ['bus-a', 11146644861],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-a', 8909598678],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Main underpass (level -1, -3.8 m): tunnel W42777402 (-1).
+            ['tags', 'way', 42777402, {'level': '-1', 'wheelchair': 'yes'}],
+            # Platform 1 split stairs: short 1.3 m level -1 lobby stub from underpass trunk N5159339884 to stair foot
+            # p1_st_foot (-13.4,+17.0) (separates Plat 1 stair node from east stair node N378200120 3.6 m away so the
+            # underpass trunk is not treated as a stair landing), then lower 7-step tunnel leg (-1;-0.70, under deck)
+            # + upper 16-step open leg W531495400 (-0.70;0, matching OSM hole w531495401).
+            ['drop', 1348054836],
+            ['node', 'p1_st_foot', -13.4, 17.0],
+            ['way', [5159339884, 'p1_st_foot'],
+             {'highway': 'footway', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p1_st_foot', 12469495961],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;-0.7', 'lit': 'yes', 'ramp': 'no',
+              'step_count': '7', 'surface': 'asphalt', 'tactile_paving': 'yes', 'tunnel': 'yes'}],
+            ['tags', 'way', 531495400, {'level': '-0.7;0', 'incline': 'up'}],
+            # Platform 2/3 stairs W285671852 (22 steps, -1;0) and 34.0 m ramp W285671853 split at OSM hole
+            # w530614731 south rim (-27.8,+14.1) into 3.0 m underground leg (-1;-0.91) + 31.0 m open ramp (-0.91;0).
+            ['tags', 'way', 285671852, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 285671853],
+            ['node', 'p23_ramp_portal', -27.8, 14.1],
+            ['way', [2893316890, 'p23_ramp_portal'],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.91', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p23_ramp_portal', 2893316893],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.91;0', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            # East (Place de la Gare) switchback ramp W33283398 (split at mid-landing N378200099 / N743217363 at
+            # level -0.39 matching the 11+7-step split) and stairs W33283397 (-1;-0.39, shifting mid-landing node
+            # N378200099 1.7 m east to -6.0,+18.1 so the 11-step run is a realistic 3.8 m / 60 % instead of 2.1 m) +
+            # landing W59860087 (-0.39) + upper stairs W41422640 (-0.39;0).
+            ['move', 378200099, -6.0, 18.1],
+            ['drop', 33283398],
+            ['way', [378200120, 378200237, 378200225, 378200099],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.39', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['way', [378200099, 743217363],
+             {'highway': 'footway', 'level': '-0.39', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [743217363, 743217390, 743217392, 11146644863],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.39;0', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['tags', 'way', 33283397, {'level': '-1;-0.39', 'incline': 'up'}],
+            ['tags', 'way', 59860087, {'level': '-0.39', 'wheelchair': 'yes'}],
+            ['tags', 'way', 41422640, {'level': '-0.39;0', 'incline': 'up'}],
+            # West (Chemin de Novassalles) 17-step stairs W46952562 (-1;0) and 40.5 m ramp W46952561 (0;-1).
+            ['tags', 'way', 46952562, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 46952561, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            # Drop far-north Route de Lausanne bridge stairs, far-south Châtelard bridge road/paths, & east
+            # under-construction tunnel stubs so the model stays focused on the station interchange.
+            *[['drop', w] for w in (42777403, 963170332, 963170333, 1286210317, 1286210318, 1286210319,
+                                    674520097, 46951948, 1202359349, 1213015290, 1213015291, 1286183026,
+                                    47070914, 285694908, 46952623, 1340028277, 1340028278, 1340028279,
+                                    1340028280, 1340028281, 1340028283)],
+            # Pin level-0 Place de la Gare, TPC head crossing, and Chemin de Novassalles walkways.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1202359351, 1202359352, 1202359353, 1202359354, 1202359355, 1202359356, 1202359357,
+                        1347847332, 1347847333, 1347847331, 1202359350, 32468275, 56016814, 33283401,
+                        46963126, 47070915, 1257433548, 1286183032)],
+        ],
+        'entrances': [
+            ['Place de la Gare (station building)', 0, 34, 0],
+            ['Aigle, gare (Bus & TPC)', 26, 23, 0],
+            ['Chemin de Novassalles (west underpass)', -51, 3, 0],
+            ['Chemin de Novassalles (west ramp)', -62, 41, 0],
+        ],
+        'area_names': [
+            [-27, 11, -1, 'Main underpass'],
+            [8, 30, 0, 'Place de la Gare'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
