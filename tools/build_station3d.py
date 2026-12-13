@@ -18568,6 +18568,182 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'interlaken-west': {
+        'name': 'Interlaken West',
+        'origin': (7.85136, 46.68263),
+        'bbox': (46.6780, 7.8445, 46.6875, 7.8585),
+        'extent': (-72, -322, 66, 152),
+        # Keep the full 404-423 m rail platforms 1 & 2, the Aare Schiffskanal promenade & Interlaken West (See) ferry
+        # pier (-65..-19, -110..+75), Bus terminal Interlaken West, Bahnhof (bays A-H), Interlaken, Rugenparkstrasse
+        # (bays K-M), Main underpass, and Straubhaarunterführung while trimming peripheral east/west blocks.
+        'extent_cut': [
+            (46, -322, 66, -108),
+            (-72, -322, -58, -116),
+            (-72, 82, -26, 152),
+            (54, 138, 66, 152),
+        ],
+        # Interlaken West (BLS/SBB Lake Thun mainline hub, Canton BE open AV):
+        # Side platforms 1 (W75126599, ~404 m, SBB BehiG P 55) and 2 (W186016593, ~423 m, SBB BehiG P 55), directly
+        # linked to the bus hub Interlaken West, Bahnhof (8571310: bays A-G on the Bahnhofplatz islands + bay H on
+        # Bahnhofstrasse), Interlaken, Rugenparkstrasse (8579332: bays K, L, M south of the station building), and the
+        # BLS Lake Thun ferry pier Interlaken West (See) (8507169, pier W81817402 & Schiffskanal quay REL 9964545) on
+        # the lower canal level (-4.5 m). The main underpass (W490090396, level -1) opens directly at grade onto the
+        # Schiffskanal ferry promenade on the west side and connects to Platforms 1 & 2 via stairs and two lifts
+        # (N12157691814 on Plat 1, N12157691808 on Plat 2, both confirmed by Canton BE AV shaft footprints), plus stairs
+        # up to Bahnhofstrasse east; at the south end, Straubhaarunterführung (W83921539) passes beneath tracks 1 & 2.
+        'uics': ['8507493', '8571310', '8579332', '8507169'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry and Canton BE cadastral survey (AV ms:SOSF):
+        #   -2  -4.5  West underpass (W490090396 west half), Aare Schiffskanal promenade (REL 9964545), Interlaken
+        #             West (See) ferry pier (W81817402) & south Straubhaarunterführung (W83921539), ~559.3 m ASL:
+        #             - Main underpass open west portal N6743775397 (-23.3, +42.9) reads 559.50 m in swissALTI3D
+        #               (-4.3 m below 563.8 m platforms, 0.20 m agreement).
+        #             - Schiffskanal promenade reads 559.20-559.30 m (-4.5 to -4.6 m); covered ferry pier W81817402
+        #               (N548615996) reads 559.00-559.10 m (-4.7 to -4.8 m; ATLAS point -50.4,-53.6 lies over the canal
+        #               water at 557.60 m, 9 m west of the quay plaza).
+        #             - Platform 2 stairs W651114120 count 29 steps = 4.93 m below 563.90 m -> 558.97 m (0.33 m
+        #               agreement with 559.3 m; 9.5 m OSM / 15.2 m Canton BE AV wichtige_Treppe, 25.3 deg).
+        #             - North canal ramp W75126609 (56.5 m, motor_vehicle=no) climbs from 559.8 m to 563.1 m (5.8% DEM,
+        #               8.0% drawn at 4.5 m — step-free).
+        #             - Disagreement (>0.5 m): South Straubhaarunterführung (W83921539, y=-258) open east ramp foot
+        #               N6106406093 and open west stair foot N976776868 both read 558.70 m ASL (0.00 m portal
+        #               agreement; -4.9 m below 563.6 m south platforms, 0.60 m deeper than 559.3 m level -2; east ramp
+        #               W490090398 49.8 m grades 9.0% drawn vs 7.6% DEM).
+        #   -1  -2.9  East underpass vestibule (W490090396 east end, W718094036, BLS toilets N2754616756), ~560.9 m ASL:
+        #             - Independently corroborated by both OSM step counts and Canton BE AV wichtige_Treppe stair
+        #               lengths: Platform 1 stairs W651114119 count 18 steps = 3.06 m below 563.80 m -> 560.74 m
+        #               (0.16 m agreement; 5.1 m OSM / 5.0-5.3 m AV, 29.6 deg) and east Bahnhofstrasse stairs W77103908
+        #               count 16 steps = 2.72 m below 563.70 m -> 560.98 m (0.08 m agreement; 5.0 m OSM / 5.4 m AV,
+        #               30.1 deg). Connected to the west underpass (-4.5 m) by the 16.9 m sloping central underpass
+        #               segment N6106406096->N2043513231 (+1.6 m = 9.5% step-free ramp; ~3.1 m beneath track 1 rail).
+        #    0   0.0  Rail platforms 1 & 2, Bahnhofplatz, Bus A-H, Rugenparkstrasse K-M & Fabrikstrasse (~563.8 m ASL):
+        #             Platform 1 reads 563.60-563.90 m, Platform 2 reads 563.60-563.90 m (south pinch 563.0 m), station
+        #             building & building passage W150644757 read 563.70 m, Bus A-G 563.60 m, Bus H 563.40 m,
+        #             Rugenparkstrasse K-M 563.80-564.00 m, and Fabrikstrasse 562.90-563.50 m.
+        'levels': {
+            -2: (-4.5, 'West underpass & Ferry pier'),
+            -1: (-2.9, 'East underpass'),
+            0: (0.0, 'Platforms & Bus'),
+        },
+        'level_height': 2.9,
+        'stop_areas': [
+            ['8507169', 'Interlaken West (See)', -40.0, 20.0, 'OSM covered ferry pier W81817402 & ferry_terminal N548615996 (uic_ref=8507169) at north end of Schiffskanal quay'],
+        ],
+        'osm_edits': [
+            # Replace Platform 1 W75126599 with the same ring detached from three underground nodes (2043513231 &
+            # 6744005414 on the main underpass, 6744005410 on Straubhaarunterführung) so Platform 1 stays cleanly on
+            # level 0; preserve level-0 connections (N1635420923 building passage, N6717778791 near Plat 1 stairs).
+            ['drop', 75126599],
+            ['way', [6109389667, 3079821995, 2352375061, 2352375062, 2352375064, 6744005474, 6744005475, 6744005413,
+                     1765146429, [13.21, 37.57], [13.17, 37.23], 6717778823, 6717778791, 6717778822, 6717778807,
+                     1635420923, 1581030848, 1814971457, 6744005470, 3079821994, 2321984105, 6744031132, 2321984104,
+                     6744005471, 2191380403, [-30.56, -258.1], 6744005472, 6744005473, 6109389667],
+             {'area': 'yes', 'bench': 'yes', 'bin': 'yes', 'level': '0', 'lit': 'yes', 'public_transport': 'platform',
+              'railway': 'platform', 'ref': '1', 'shelter': 'yes', 'surface': 'paving_stones', 'tactile_paving': 'yes',
+              'train': 'yes', 'uic_ref': '8507493', 'wheelchair': 'yes'}],
+            ['tags', 'way', 186016593, {'level': '0', 'uic_ref': '8507493', 'wheelchair': 'yes'}],
+            # Direct level-0 forecourt access onto Platform 1 north of the station building (beside the east stairs &
+            # taxi rank) and level-0 building passage W150644757 (both ends 563.70 m in swissALTI3D).
+            ['tags', 'way', 150644757, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [907919223, [15.5, 42.5], 12157691814],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Main underpass (W490090396): split into west trunk on level -2 (-4.5 m, N6743775397->N6106406096),
+            # 16.9 m step-free sloping central segment (-2;-1, +1.6 m = 9.5%, N6106406096->N2043513231), and east
+            # vestibule on level -1 (-2.9 m, N2043513231->N6743775430 & W718094036), matching Plat 2 (29 steps, -2;0),
+            # Plat 1 (18 steps, -1;0), East Bahnhofstrasse (16 steps, -1;0), and the two AV-verified platform lifts
+            # (N12157691808 -2;0 on Plat 2, N12157691814 -1;0 on Plat 1).
+            ['drop', 490090396],
+            ['way', [6743775397, 10049647193, 6106406096],
+             {'highway': 'footway', 'layer': '-1', 'level': '-2', 'lit': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [6106406096, 2043513231],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-2;-1', 'lit': 'yes', 'ramp': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [2043513231, 6743775430],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 718094036, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 718094037, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 77103908, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 651114119, {'level': '-1;0', 'incline': 'up'}],
+            ['way', [6717778790, 6717778791],
+             {'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['tags', 'way', 651114120, {'level': '-2;0', 'incline': 'up'}],
+            ['tags', 'node', 12157691814, {'highway': 'elevator', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'node', 12157691808, {'highway': 'elevator', 'level': '-2;0', 'wheelchair': 'yes'}],
+            ['way', [2043513231, 12157691814],
+             {'highway': 'footway', 'level': '-1', 'lit': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [6106406096, 12157691808],
+             {'highway': 'footway', 'level': '-2', 'lit': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [12157691808, 6106406102],
+             {'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Aare Schiffskanal promenade (REL 9964545) & Interlaken West (See) ferry pier (W81817402) on level -2
+            # (-4.5 m, 559.0-559.5 m ASL), directly at grade with the west portal of the main underpass, with metal
+            # stairs W718094035, south stairs W77103923, and north 56.5 m step-free ramp W75126609 up to Fabrikstrasse.
+            # Add a quay platform edge along the Schiffskanal promenade beside ATLAS 8507169 (-50.4,-53.6) so the boat
+            # stop binds cleanly to level -2 (while stop_areas also includes the covered ferry pier W81817402).
+            ['tags', 'relation', 9964545, {'level': '-2', 'name': 'Schiffskanal promenade', 'wheelchair': 'yes'}],
+            ['tags', 'way', 81817402, {'boat': 'yes', 'level': '-2', 'name': 'Interlaken West (See)', 'uic_ref': '8507169', 'wheelchair': 'yes'}],
+            ['node', 'see-quay', -41.5, -53.5],
+            ['way', [[-42.2, -57.0], 'see-quay', [-40.6, -49.0]],
+             {'boat': 'yes', 'ferry': 'yes', 'level': '-2', 'name': 'Interlaken West (See)',
+              'public_transport': 'platform', 'uic_ref': '8507169', 'wheelchair': 'yes'}],
+            ['way', [10049664279, 'see-quay', 10049664280],
+             {'highway': 'footway', 'level': '-2', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1097554052, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1097554053, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1097554054, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 718094035, {'level': '-2;0', 'incline': 'up'}],
+            ['tags', 'way', 77103923, {'level': '-2;0', 'incline': 'up'}],
+            ['tags', 'way', 75126609, {'highway': 'footway', 'incline': 'up', 'level': '-2;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Bus hub Interlaken West, Bahnhof (8571310, bays A-H) on level 0: tag all eight OSM platforms with
+            # uic_ref=8571310, add the central spine walk along the shared nodes of contiguous islands A-G, connect
+            # the north end of bus island D/E to Bahnhofplatz, and connect bay H to Bahnhofstrasse.
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8571310', 'wheelchair': 'yes'}]
+              for w in (457977170, 457977172, 457426727, 457977171, 457977169, 457977173, 457977168, 230196918)],
+            ['way', [4540335738, 4540335734, 4540335733, 4540335735, 4540335732, 4540335736, 4540335737],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4540335737, 8954687062],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [2387268338, 6761286407],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus hub Interlaken, Rugenparkstrasse (8579332, bays K, L, M) on level 0: OSM W151877941/7942 still carry
+            # pre-relettering refs A & B at ATLAS K (+35.9,-75.7) and L (+24.4,-96.7); update to K & L with uic_ref and
+            # tie both to Rugenparkstrasse (W675544092).
+            ['tags', 'way', 151877941, {'level': '0', 'local_ref': 'K', 'ref': 'K', 'uic_ref': '8579332', 'wheelchair': 'yes'}],
+            ['tags', 'way', 151877942, {'level': '0', 'local_ref': 'L', 'ref': 'L', 'uic_ref': '8579332', 'wheelchair': 'yes'}],
+            ['way', [1647181561, 6761109099],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1647181564, 1648736517],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Straubhaarunterführung (W83921539, level -2) beneath south end of tracks 1 & 2, with east ramp W490090398
+            # and west stairs W83921535.
+            ['tags', 'way', 83921539, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 943956212, {'incline': None, 'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 718094033, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 718094032, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 490090398, {'level': '0;-2', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 83921535, {'level': '-2;0', 'incline': 'up'}],
+            # Pin surface level-0 approaches cleanly.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (164919954, 490090395, 967883455, 1170525280, 718094034, 718094028, 171952836, 117871881,
+                        1571011615, 226403870, 75126597, 247607173, 675544092, 457977164, 967910082, 967883451,
+                        967918980, 967918981, 967918982, 208944868, 208942851, 208942850, 968473228, 968473229,
+                        967918977, 967918978, 176440048)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (main hall)', 20, 36, 0],
+            ['Interlaken West, Bahnhof (Bus A–G)', 32, 76, 0],
+            ['Interlaken West (See) (ferry pier)', -40, 22, -2],
+            ['Fabrikstrasse (west side)', -15, 33, 0],
+            ['Rugenparkstrasse (Bus K–M)', 30, -68, 0],
+        ],
+        'area_names': [
+            [-12, 41, -2, 'West underpass'],
+            [13, 37, -1, 'East underpass'],
+            [-38, -258, -2, 'Straubhaarunterführung'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
