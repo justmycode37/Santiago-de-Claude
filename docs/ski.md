@@ -103,7 +103,8 @@ Dijkstra over a graph built per request (under 40 ms for the largest area):
 - **Lifts** are ridden end to end (no getting on or off halfway), up only, except gondolas, cable cars and funiculars,
   which also go down. Time: `aerialway:duration` where mapped, else the length at a typical line speed (chair 4 m/s,
   gondola 5.5, cable car 8, drag lifts 2.8), plus 2 minutes' wait (with Lift busyness on: the estimated wait, and
-  closed lifts left out).
+  closed lifts left out); none for a piece that goes on from another piece of the same lift (`j`), as from a station
+  on the way.
 - **On foot** (1 m/s): between vertices of different runs and lifts within 40 m (OpenStreetMap seldom joins a run to
   the lift station it ends at), and from the start and to the end, up to 300 m. One such walk at a time: a walk from a
   vertex leads to a copy of the next one with no walks of its own, so a route never hops on foot from vertex to vertex
@@ -128,6 +129,15 @@ the map first shows it. The build:
 - turns lifts drawn summit to valley, and one-way runs drawn uphill, the right way round by swisstopo's terrain
   heights at their ends (the profile service of api3.geo.admin.ch, cached in `~/.cache/osm-extracts/ski-heights.json`;
   `--no-heights` skips it, offline the build keeps what it has);
+- marks the pieces of a lift drawn as several ways end to end (same name and kind) when they carry the same ride time
+  (`aerialway:duration` is the whole lift's) or a piece is under 50 m with none: they share that time by length, and
+  each piece after the first is ridden on with no wait of its own (`"j": 1`). The pieces stay apart, so a station
+  between is still one to get on or off at; sections with times of their own and lifts meeting head to head are
+  separate lifts;
+- takes a run's name, number and difficulty from the downhill `route=piste` relations holding it where the way has
+  none and they all agree; `piste:difficulty=extreme` counts as freeride (never offered for easier runs);
+- writes a restaurant mapped both as a point and as its building once (the building: the point dropped when it is
+  inside or within 10 m of a building of the same name and kind);
 - groups runs and lifts within about 200 m of each other into one area, leaving out areas with no lift or under
   1 km of runs, and names each after the `landuse=winter_sports` outlines holding most of its runs and lifts (from a
   fifth; two names when both hold a quarter, "Corviglia / Corvatsch-Furtschellas"), else the nearest town or village.

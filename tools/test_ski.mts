@@ -60,6 +60,18 @@ console.log('lift waits (Lift busyness)');
 const up = skiRoute(area(), V, S, DEFAULT_PREFS)!;
 check(skiRoute(area(), V, S, { ...DEFAULT_PREFS, waits: [600] })!.s - up.s === 480, 'a 10 min wait instead of 2 adds 8 min');
 check(skiRoute(area(), V, S, { ...DEFAULT_PREFS, waits: [Infinity] }) === null, 'a closed lift is not ridden');
+// the lift drawn as two ways, the second going on from the first (tools/build_ski.py chain_lifts): one wait, one leg
+const halves = (j?: 1): SkiArea => ({ ...area(), lifts: [{ n: 'Lift', k: 'chair_lift', c: [V, [8, 46.009]] }, { n: 'Lift', k: 'chair_lift', c: [[8, 46.009], [8, 46.0178]], j }] });
+const two = skiRoute(halves(1), V, S, DEFAULT_PREFS)!;
+check(Math.abs(two.s - up.s) < 1 && kinds(two) === 'lift:Lift', `a lift in two pieces: one wait, one leg (${Math.round(two.s - up.s)} s, ${kinds(two)})`);
+check(Math.round(skiRoute(halves(), V, S, DEFAULT_PREFS)!.s - up.s) === 120, 'two lifts: a wait each');
+check(!!skiRoute(halves(1), [8, 46.009], S, DEFAULT_PREFS), 'on at the station between');
+const gondola = (j?: 1): SkiArea => ({ ...halves(j), lifts: halves(j).lifts.map((l) => ({ ...l, k: 'gondola' })) });
+const downOne = skiRoute(gondola(1), [8, 46.0178], [8, 46.009], { ...DEFAULT_PREFS, max: 'novice' })!;
+const downTwo = skiRoute(gondola(), [8, 46.0178], [8, 46.009], { ...DEFAULT_PREFS, max: 'novice' })!;
+check(Math.abs(downOne.s - downTwo.s) < 1, 'riding the top piece down: boarded at the top, a wait');
+const allDown = skiRoute(gondola(1), [8, 46.0178], V, { ...DEFAULT_PREFS, max: 'novice' })!;
+check(Math.abs(allDown.s - skiRoute(area('gondola'), [8, 46.0178], V, { ...DEFAULT_PREFS, max: 'novice' })!.s) < 1, 'riding both down: one wait');
 
 // Measuring the skier's speed (track.ts): fixes every second down a line, `ms` m/s, `side` m across it and back
 console.log('measuring the speed');

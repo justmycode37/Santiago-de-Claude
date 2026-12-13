@@ -53,7 +53,7 @@ export function matchLifts(ours: Lift[], theirs: RadarLift[]): number[] {
   const tw = theirs.map((t) => words(t.name));
   const pairs: { i: number; j: number; key: number[] }[] = [];
   ours.forEach((o, i) => {
-    if (!o.n) return;
+    if (!o.n || o.j) return;
     const ow = words(o.n), on = numbers(ow);
     tw.forEach((w, j) => {
       const tn = numbers(w);
@@ -67,6 +67,14 @@ export function matchLifts(ours: Lift[], theirs: RadarLift[]): number[] {
   pairs.sort((a, b) => b.key[0] - a.key[0] || b.key[1] - a.key[1] || b.key[2] - a.key[2]);
   const out = ours.map(() => -1), used = new Set<number>();
   for (const { i, j } of pairs) if (out[i] < 0 && !used.has(j)) { out[i] = j; used.add(j); }
+  // a piece that goes on from another of the same lift (j) is that lift
+  for (let again = true; again;) {
+    again = false;
+    ours.forEach((o, i) => {
+      const from = o.j && out[i] < 0 ? ours.findIndex((q) => q.n === o.n && q.k === o.k && q.c.at(-1)!.join() === o.c[0].join()) : -1;
+      if (from >= 0 && out[from] >= 0) { out[i] = out[from]; again = true; }
+    });
+  }
   return out;
 }
 

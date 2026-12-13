@@ -37,6 +37,10 @@ check(one('Matterhorn Glacier Ride I', '3S • Matterhorn Glacier Ride II') === 
 check(one('Bambino II', 'B • Bambino 02') === 0, 'Bambino II is Bambino 02');
 check(one('Bambino II', 'B • Bambino Ⅰ') === -1, 'Bambino II is not Bambino Ⅰ (U+2160)');
 check(one('Matterhorn Glacier Ride', '3S • Matterhorn Glacier Ride II') === 0, 'a number on one side only: still the same lift');
+// a lift drawn as three ways, each going on from the one before (j: tools/build_ski.py chain_lifts): all three are it
+const piece = (c: Lift['c'], j?: 1): Lift => ({ n: 'Furgg - Sandiger Boden', k: 'chair_lift', c, j });
+check(matchLifts([piece([[7.7, 46.02], [7.7, 46.03]], 1), piece([[7.7, 46.01], [7.7, 46.02]], 1), piece([[7.7, 46], [7.7, 46.01]])], theirs).join() === '2,2,2',
+  'a lift in pieces: every piece is that lift (closed: all closed)');
 // (Wildhaus: a platter and the magic carpet beside it share a name)
 check(matchLifts([lift('Skilift Oberdorf', 'platter')], [{ name: 'F • Zauberteppich Oberdorf', type: 'carpet', status: 'open' }])[0] === -1,
   'a platter is not the magic carpet of the same name');

@@ -4,14 +4,16 @@
 Reads the downhill pistes (lines: an area has no direction to ski it in) and the lifts that carry skiers, leaving out
 those OpenStreetMap marks disused, abandoned or closed, and the places to eat. Turns lifts drawn summit to valley,
 and one-way runs drawn uphill, the right way round by swisstopo's terrain heights (heights(), cached; --no-heights
-skips it). Groups pistes and lifts that lie within GAP_M of each other into ski areas, names each after the
-landuse=winter_sports areas holding most of it (both, when two each hold a quarter; else the nearest village), and
-writes:
+skips it). Marks lifts drawn as several ways (chain_lifts), takes runs' missing names from their route=piste relations
+and writes a restaurant mapped as a point and as its building once (Read.finish). Groups pistes and lifts that lie
+within GAP_M of each other into ski areas, names each after the landuse=winter_sports areas holding most of it (both,
+when two each hold a quarter; else the nearest village), and writes:
 
   ski/areas.json    [{"id", "n": name, "b": [w, s, e, n]}]                  what the add-on loads first
   ski/<id>.json     {"n", "b", "lifts": [...], "pistes": [...], "places": [...]}   one area, loaded when the map shows it
 
-  lift   {"n": name, "k": aerialway, "c": [[lon, lat], ...] valley to summit, "s": ride in seconds (aerialway:duration)}
+  lift   {"n": name, "k": aerialway, "c": [[lon, lat], ...] valley to summit, "s": ride in seconds (aerialway:duration),
+          "j": 1 if it goes on from a piece of the same lift (chain_lifts)}
   piste  {"n": name, "r": ref, "d": difficulty, "c": [[lon, lat], ...] downhill, "w": 1 if both ways (oneway=no,
           piste:type=connection)}
   place  {"n": name, "k": amenity, "c": [lon, lat]}
@@ -43,6 +45,8 @@ TOWNS = {'city', 'town', 'village'}
 GAP_M = 200          # pistes and lifts this close belong to one ski area (Groups)
 PLACE_M = 150        # a restaurant this close to a piste or lift is on the ski area
 MIN_LIFTS, MIN_PISTE_M = 1, 1000  # smaller groups (a sledge run by a rope tow) are left out
+STUB_M = 50          # a piece of a lift this short with no ride time of its own is part of the lift it goes on from
+SAME_M = 10          # a restaurant mapped as a point this close to its own building is that building (Read.finish)
 HEIGHTS = os.path.join(CACHE, 'ski-heights.json')  # swisstopo terrain heights of lift and run ends, by LV95 point
 PROFILE = 'https://api3.geo.admin.ch/rest/services/profile.json'
 
@@ -82,10 +86,19 @@ def rnd(lon, lat):
     return [round(lon, 5), round(lat, 5)]
 
 
+def difficulty(t):
+    """piste:difficulty, '' when the add-on does not know it; extreme (climbing gear) as freeride, the hardest it
+    knows, so no option for easier runs takes it."""
+    d = t.get('piste:difficulty')
+    d = 'freeride' if d == 'extreme' else d
+    return d if d in DIFFICULTY else ''
+
+
 class Read(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
         self.lifts, self.pistes, self.places, self.towns, self.resorts = [], [], [], [], []
+        self.piste_ids, self.routes, self.buildings = [], {}, []  # (for finish())
 
     def coords(self, w):
         try:
@@ -121,20 +134,43 @@ class Read(osmium.SimpleHandler):
             c = self.coords(w)
             if not c or len(c) < 2:
                 return
-            p = {'n': t.get('piste:name') or t.get('name', ''), 'r': t.get('piste:ref') or t.get('ref', ''), 'c': c}
-            d = t.get('piste:difficulty')
-            if d in DIFFICULTY:
-                p['d'] = d
+            p = {'n': t.get('piste:name') or t.get('name', ''), 'r': t.get('piste:ref') or t.get('ref', ''), 'c': c,
+                 'd': difficulty(t)}
             if 'downhill' not in types or t.get('oneway') == 'no' or t.get('piste:oneway') == 'no':
                 p['w'] = 1
             elif '-1' in (t.get('oneway'), t.get('piste:oneway')):  # drawn uphill
                 c.reverse()
-            self.pistes.append({k: v for k, v in p.items() if v != ''})
+            self.pistes.append(p)
+            self.piste_ids.append(w.id)
         elif t.get('amenity') in EAT and 'name' in t and closed:
             c = self.coords(w)
             if c:
-                self.places.append({'n': t['name'], 'k': t['amenity'],
-                                    'c': rnd(sum(x for x, _ in c) / len(c), sum(y for _, y in c) / len(c))})
+                self.buildings.append(({'n': t['name'], 'k': t['amenity'],
+                                        'c': rnd(sum(x for x, _ in c) / len(c), sum(y for _, y in c) / len(c))}, c))
+
+    def relation(self, r):
+        t = r.tags
+        if t.get('route') == 'piste' and 'downhill' in t.get('piste:type', '').split(';') and not dead(t):
+            v = (t.get('piste:name') or t.get('name', ''), t.get('piste:ref') or t.get('ref', ''), difficulty(t))
+            for m in r.members:
+                if m.type == 'w':
+                    self.routes.setdefault(m.ref, []).append(v)
+
+    def finish(self):
+        """After the last file: a run's name, number and difficulty from the downhill route=piste relations holding it,
+        where the way has none and they all agree; a restaurant mapped both as a point and as its building, once."""
+        for p, i in zip(self.pistes, self.piste_ids):
+            for j, k in enumerate('nrd'):
+                vals = {v[j] for v in self.routes.get(i, ())}
+                if not p[k] and len(vals) == 1:
+                    p[k] = vals.pop()
+        self.pistes = [{k: v for k, v in p.items() if v != ''} for p in self.pistes]
+        rings = {}
+        for b, ring in self.buildings:
+            rings.setdefault((b['n'], b['k']), []).append(ring)
+        self.places = [p for p in self.places if not any(
+            inside(p['c'], ring) or min(dist_m(p['c'], q) for q in ring) <= SAME_M for ring in rings.get((p['n'], p['k']), ()))]
+        self.places += [b for b, _ in self.buildings]
 
     def area(self, a):
         if a.tags.get('landuse') == 'winter_sports' and 'name' in a.tags:
@@ -275,15 +311,59 @@ def turn_round(lifts, pistes):
     return nl, nr
 
 
+def chain_lifts(lifts):
+    """A lift drawn as several ways end to end: same name and kind, each piece going on (not back) from where the one
+    before ends, with one ride time on every piece (each carries the whole lift's) or a piece under STUB_M with none.
+    Its pieces stay apart (a station between is still one to get on or off at); they share the time by length, and
+    those after the first are marked "j": no wait of their own at the router (riding on, not boarding). Pieces with
+    times of their own are sections with a station between and keep their waits (also with a stub between), as do
+    lifts meeting head to head. Returns how many are marked."""
+    def goes_on(a, b):
+        (ax, ay), (bx, by) = ((l['c'][-1][0] - l['c'][0][0], l['c'][-1][1] - l['c'][0][1]) for l in (a, b))
+        return (a is not b and a['c'][-1] == b['c'][0] and ax * bx * math.cos(math.radians(a['c'][0][1])) ** 2 + ay * by > 0
+                and (('s' in a and a.get('s') == b.get('s')) or any('s' not in x and length_m(x['c']) < STUB_M for x in (a, b))))
+    starts, after = {}, {}
+    for l in lifts:
+        starts.setdefault((l['n'], l['k'], *l['c'][0]), []).append(l)
+    for a in lifts:
+        taken = {id(b) for b in after.values()}
+        b = next((b for b in starts.get((a['n'], a['k'], *a['c'][-1]), ()) if id(b) not in taken and goes_on(a, b)), None)
+        if b:
+            after[id(a)] = b
+    def share(chain):
+        same = [l for l in chain if 's' in l]
+        total = sum(length_m(l['c']) for l in same)
+        for l in same:
+            l['s'] = max(1, round(l['s'] * length_m(l['c']) / total))
+    taken, n = {id(b) for b in after.values()}, 0
+    for l in (l for l in lifts if id(l) not in taken and id(l) in after):
+        chain = [l]
+        while id(l) in after:
+            l = after[id(l)]
+            t = next((x['s'] for x in chain if 's' in x), None)
+            if 's' in l and t is not None and l['s'] != t:  # a section of its own past a stub: boarded, with a wait
+                share(chain)
+                chain = [l]
+            else:
+                l['j'] = 1
+                chain.append(l)
+                n += 1
+        share(chain)
+    return n
+
+
 def main(argv):
     pbf = argv[argv.index('--pbf') + 1] if '--pbf' in argv else None
     r = Read()
     for f in extracts(pbf):
         print(f'reading {f}', file=sys.stderr)
         r.apply_file(f, locations=True)
+    r.finish()
     if '--no-heights' not in argv:
         nl, nr = turn_round(r.lifts, r.pistes)
         print(f'turned {nl} lifts and {nr} runs the right way round', file=sys.stderr)
+    n = chain_lifts(r.lifts)  # (once they go uphill: a piece drawn the wrong way round goes on too)
+    print(f'{n} pieces of lifts go on from the piece before', file=sys.stderr)
     feats = [('lifts', f) for f in r.lifts] + [('pistes', f) for f in r.pistes]
     g = Groups([f for _, f in feats])
     groups = {}
