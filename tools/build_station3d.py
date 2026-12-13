@@ -24364,6 +24364,184 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'worblaufen': {
+        'name': 'Worblaufen',
+        'origin': (7.45768, 46.97881),
+        'bbox': (46.9735, 7.4500, 46.9845, 7.4655),
+        'extent': (-95, -96, 114, 134),
+        # Keep all six RBS tracks across four platforms (P1 -30..-11/-48..47, P2/3 -21..19/-49..61, P4/5
+        # -12..55/-53..88, P6 -16..48/-92..45), the 118 m pedestrian underpass with Coop/RBS Reisebüro, all 3 lifts,
+        # north ramp to Alte Tiefenaustrasse, east bus hub Worblaufen, Bahnhof (8576983 bays A & B), and west bus hub
+        # Worblaufen, Bahnhofplatz (8589542 bays C & D), while trimming peripheral forest, ARA-Strasse apartments and
+        # north RBS depot / Lindenpark blocks.
+        'extent_cut': [
+            (-95, -96, -38, 38),
+            (32, -96, 114, -32),
+            (62, 34, 114, 134),
+            (-30, 102, 62, 134),
+        ],
+        # Worblaufen (RBS 6-track S-Bahn & RE hub, Canton BE — open AV):
+        # Four rail platforms under UIC 8508054: side platform 1 (W137976070), island platform 2/3 (R3997404, inner
+        # stair hole W300628846), island platform 4/5 (R3997405, inner stair hole W300628845), and side platform 6
+        # (R3997406, inner stair hole W300628843); plus RBS bus hubs Worblaufen, Bahnhof (8576983, bays A & B along
+        # lower Worblaufenstrasse east) and Worblaufen, Bahnhofplatz (8589542, bays C & D along Tiefenaustrasse /
+        # Bahnhofplatz west). Linked by the 118 m central pedestrian underpass (W766524048 + W766524044, confirmed by
+        # Canton BE AV Tunnel_Unterfuehrung_Galerie 779 m2) with:
+        #   - Platform 1: covered stairs W740513471 & lift W740513467 (-1;0) plus level-0 link to Bahnhofplatz;
+        #   - Platform 2/3: T-stairs (13-step W300628873 + 11-step W300628867 & W1239921394) plus level-0 step-free
+        #     north path W740513474 -> Alte Tiefenaustrasse -> 31.0 m north underpass ramp (W157381696 + W300628853);
+        #   - Platform 4/5: stairs W300628860 & lift W300628881 (-1;0);
+        #   - Platform 6: 29-step stairs W300628854 & lift N13174254133 (-1;0, temporary lift onto level-0 W766524042
+        #     and wheelchair=yes platform entry W300628855);
+        #   - East exit: covered gently sloping walkway W82237603 (516.0 -> 514.8 m) & W739625578 to Bus Bays B & A;
+        #   - West exit: open path W738183645 (516.3 -> 516.8 m) to Worblaufenstrasse & 22-step stairs W339306418 up to
+        #     Tiefenaustrasse / Bus Bay C (step-free to Bus C & D via Platform 1 lift / North ramp & Bahnhofplatz).
+        'uics': ['8508054', '8576983', '8589542'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step_count (0.17 m),
+        # and Canton BE cadastral survey (AV ms:SOSF):
+        #   -1  -4.2  Central pedestrian underpass W766524048 + W766524044 (~516.2 m ASL):
+        #             - Open west portal N824169324 (-59.72, 82.64) reads 516.30 m in swissALTI3D (-4.1 m below
+        #               520.4 m platforms; 0.10 m from 516.2 m).
+        #             - Open east portal walkway N6925266872 (50.89, 20.54) reads 516.00 m (-4.4 m; 0.20 m from
+        #               516.2 m; 0.30 m from west portal).
+        #             - Platform 2/3 stairs W300628873 (13 steps) + W300628867 (11 steps) = 24 steps = 4.08 m below
+        #               520.50 m -> 516.42 m ASL (0.12 m agreement with west portal; mid-landing at -0.46 = -1.93 m).
+        #             - West stairs W339306418 count 22 steps = 3.74 m below Bus C / Tiefenaustrasse (520.30 m) ->
+        #               516.56 m ASL (open stair foot N6911962786 reads 516.50 m; 0.06 m agreement!).
+        #             - North ramp W157381696 (5.44 m) + W300628853 (25.51 m, flanked by AV Mauer 26.5 m) = 30.95 m
+        #               climbing 4.0 m (-1 -> 0 = 12.9 % step-free).
+        #             - Disagreement (>0.5 m): Platform 6 stairs W300628854 count 29 steps = 4.93 m below 520.4 m ->
+        #               515.47 m ASL (0.73 m deeper than 516.2 m / 0.53 m below east portal 516.0 m, reflecting ~15 cm
+        #               risers along the 10.47 m run, AV wichtige_Treppe 10.4x2.9 m).
+        #    0   0.0  Platforms 1-6, Bahnhofplatz, Alte Tiefenaustrasse, Tiefenaustrasse & Bus C/D (~520.4 m ASL;
+        #             OSM ele=520 on guideposts & bus stops): platforms read 520.4-520.6 m (bridge decks over the
+        #             513.8 m Worblaufenstrasse road tunnel stripped by swissALTI3D), Bahnhofplatz & Alte Tiefenau-
+        #             strasse 520.1-520.5 m, Bus C 520.3 m, Bus D 519.9 m.
+        #             East lower valley (Worblaufenstrasse & Bus B / Bus A, untagged ground with terrain spots):
+        #             W82237603 slopes gently 516.0 -> 514.8 m (2.7 %), Bus B sits at 514.2 m (-6.2 m), zebra at
+        #             514.8 m (-5.6 m), and Bus A at 515.7 m (-4.7 m; all 2-7 % step-free outdoor walks).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 4.2,
+        'spots': [
+            [50.9, 20.5, -4.4, 'ground'],
+            [64.7, 0.6, -6.2, 'ground'],
+            [82.3, 0.6, -5.6, 'ground'],
+            [101.9, -21.7, -4.7, 'ground'],
+        ],
+        'osm_edits': [
+            # Pin all four RBS rail platforms on level 0 under UIC 8508054 (include train=yes alongside light_rail).
+            ['tags', 'way', 137976070, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8508054', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 3997404, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8508054', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 3997405, {'level': '0', 'ref': '4;5', 'train': 'yes', 'uic_ref': '8508054', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 3997406, {'level': '0', 'ref': '6', 'train': 'yes', 'uic_ref': '8508054', 'wheelchair': 'yes'}],
+            # Split west underpass W766524044 to add level -1 lift corridor into Platform 1 elevator W740513467
+            # (inside Canton BE AV Tunnel_Unterfuehrung_Galerie) and keep all underpass branches flat on level -1.
+            ['drop', 766524044],
+            ['node', 'up-lift1', -18.5, 54.4],
+            ['way', [7159089968, 9522661243, 7159089967, 'up-lift1', 7159089965, 7159089966, 824169324],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'paved',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['up-lift1', 6932988740],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'paved',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (766524048, 766524045, 766524046, 766524047, 1033617574, 300628856, 300628876)],
+            ['tags', 'way', 300628881, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 740513467, {'level': '-1;0', 'wheelchair': 'yes'}],
+            # Platform 6 temporary elevator N13174254133 (level -1;0) linked via W1433431509 (-1) and W1433431510 (0)
+            # onto level-0 east walkway W766524042 and wheelchair=yes Platform 6 entry W300628858 + W300628855.
+            ['tags', 'node', 13174254133, {'highway': 'elevator', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1433431509, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1433431510, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 300628855, {'incline': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 300628858, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 766524042, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1433431508, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 739639421, {'level': '0'}],
+            # Platform vertical stairs: P1 W740513471 (-1;0), P2/3 T-stairs W300628873 (13 steps, -1 -> -0.46) +
+            # W300628867 (11 steps, -0.46 -> 0) & W1239921394 (-0.46 -> 0), P4/5 W300628860 (-1;0), P6 W300628854 (-1;0).
+            ['tags', 'way', 740513471, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 300628873, {'incline': 'up', 'level': '-1;-0.46'}],
+            ['tags', 'way', 300628867, {'incline': 'up', 'level': '-0.46;0'}],
+            ['tags', 'way', 1239921394, {'incline': 'up', 'level': '-0.46;0'}],
+            ['tags', 'way', 300628860, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 300628854, {'incline': 'up', 'level': '-1;0'}],
+            # North underpass ramp to Alte Tiefenaustrasse: covered 5.4 m W157381696 (-1 -> -0.82) + open 25.5 m
+            # W300628853 (-0.82 -> 0, flanked by Canton BE AV Mauer) = 31.0 m at 13.6 % step-free.
+            ['tags', 'way', 157381696, {'incline': 'up', 'level': '-1;-0.82', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 300628853, {'incline': 'up', 'layer': None, 'level': '-0.82;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # West underpass exit (level -1, 516.3-516.8 m): keep W738183645 & W738183650 flat on -1, 22-step stairs
+            # W339306418 climbing -1 -> 0 up to Tiefenaustrasse west sidewalk W738183649 and Bus Bay C (8589542).
+            ['tags', 'way', 738183645, {'layer': None, 'level': '-1', 'name': 'Worblaufenstrasse', 'wheelchair': 'yes'}],
+            ['tags', 'way', 738183650, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 339306418, {'incline': 'up', 'level': '-1;0'}],
+            # Bus hub Worblaufen, Bahnhofplatz (8589542, level 0): Bay C on Tiefenaustrasse west sidewalk W738183649
+            # and Bay D on Bahnhofplatz west edge (N824172315 at -43.47, 70.54; ATLAS -49.6, 77.9), linked step-free
+            # to Bahnhofplatz N3920602176 and N6932988753.
+            ['node', 'bus-c-1', -62.9, 103.5],
+            ['node', 'bus-c-2', -63.4, 109.5],
+            ['way', ['bus-c-1', 'bus-c-2'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Worblaufen, Bahnhofplatz',
+              'public_transport': 'platform', 'ref': 'C', 'uic_ref': '8589542', 'wheelchair': 'yes'}],
+            ['way', [3464918115, 'bus-c-1', 'bus-c-2', 6911937884],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'name': 'Tiefenaustrasse', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['drop', 738183649],
+            ['node', 'bus-d-n', -47.0, 79.0],
+            ['way', ['bus-d-n', 824172315],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'D', 'name': 'Worblaufen, Bahnhofplatz',
+              'public_transport': 'platform', 'ref': 'D', 'uic_ref': '8589542', 'wheelchair': 'yes'}],
+            ['way', [3920602176, 'bus-d-n'],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [824172315, 6932988753],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # East bus hub Worblaufen, Bahnhof (8576983, Bays B & A along lower Worblaufenstrasse, untagged ground with
+            # swissALTI3D spots -4.4..-6.2 m): add north Worblaufenstrasse sidewalk (W1148621654 tags sidewalk=left)
+            # past Bay B (64.66, 0.63 / ATLAS 57.5,-1.7) and connect Bay A (101.93,-21.74 / ATLAS 100.8,-17.1) to W739625578.
+            ['tags', 'node', 6367957554, {'bus': 'yes', 'ref': 'B', 'uic_ref': '8576983', 'wheelchair': 'yes'}],
+            ['tags', 'node', 957492737, {'bus': 'yes', 'ref': 'A', 'uic_ref': '8576983', 'wheelchair': 'yes'}],
+            ['node', 'bus-b-w', 57.5, -1.7],
+            ['way', [280145345, 'bus-b-w', 6367957554, 6925231129],
+             {'footway': 'sidewalk', 'highway': 'footway', 'name': 'Worblaufenstrasse', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['way', [12161604022, 957492737, 12161604016],
+             {'footway': 'sidewalk', 'highway': 'footway', 'name': 'Worblaufenstrasse', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'name': 'Worblaufenstrasse', 'wheelchair': 'yes'}]
+              for w in (82237603, 739625578, 739629649, 739629650)],
+            # Pin level-0 Bahnhofplatz, Platform 1/2/3 walkways, Alte Tiefenaustrasse and Tiefenaustrasse zebra cleanly.
+            ['tags', 'way', 37012315, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1021982638, {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (740513466, 740513469, 740513470, 740513473, 740513474, 300628862, 27116563, 766524049,
+                        249190307, 1218606001, 1218606002)],
+            # Drop off-station ARA-Strasse valley stairs/paths, Tiefenaubrücke south extension, dead-end curb steps
+            # W738183646-648, far north Worblaufenstrasse sidewalk loop, Lindenpark paths & parking aisles.
+            *[['drop', w] for w in (738183646, 738183647, 738183648, 1218606003, 1218606004, 339878149, 300628847,
+                                    895254201, 339306146, 25840117, 739435653, 766551136, 33727359, 766551137,
+                                    82314463, 46717612, 82237604, 766542067, 33727358, 766542065, 766542064,
+                                    158442789, 38902881, 437418009, 249192027, 388876180, 739433436, 340142203,
+                                    340142204, 340142205, 340142206, 653516107, 363164985, 363164987, 363164990,
+                                    339877649, 700348585, 33095071, 610535572, 624479219, 230500492, 610637278,
+                                    435324669, 435324670)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Platform 1 lift', -23.7, 60.9, 0],
+            ['Alte Tiefenaustrasse (north ramp)', -2.7, 93.2, 0],
+            ['Tiefenaustrasse (Bus C & D)', -47.7, 122.1, 0],
+            ['Worblaufenstrasse East (Bus A & B)', 82.3, 0.6, -1.26],
+            ['Worblaufenstrasse West (underpass)', -90.0, 128.3, -1],
+        ],
+        'area_names': [
+            [15.0, 41.0, -1, 'Underpass'],
+            [-28.0, 74.0, 0, 'Bahnhofplatz'],
+        ],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
