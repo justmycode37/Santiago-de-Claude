@@ -24956,6 +24956,152 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
     },
+    'st-maurice': {
+        'name': 'St-Maurice',
+        'origin': (7.001730, 46.216160),
+        'bbox': (46.2107, 6.9937, 46.2217, 7.0097),
+        'extent': (-35, -238, 86, 228),
+        # Keep full platforms 1 (y=-199..+220), 2/3 (y=-230..+195), 4/6 (y=-76..+80), the underpass, Place de la
+        # Gare, and Bus stop St-Maurice VS, gare (8570650), while trimming town streets east/south-east/north-east
+        # and the cliffside west of the freight tracks.
+        'extent_cut': [
+            (46, -238, 86, -28),
+            (60, -28, 86, 24),
+            (48, 92, 86, 228),
+            (-35, -238, -22, -82),
+            (-35, 86, -15, 228),
+        ],
+        # St-Maurice (SBB Simplon / Tonkin junction hub, Canton VS — open AV):
+        # Side platform 1 (R12967737, 419.1 m BehiG P 55), island platform 2/3 (R12967869, 426.9 m / 355.6 m
+        # BehiG P 55), and island platform 4/6 (R12967870, 147.7 m / 148.4 m BehiG P 55), linked to PostAuto bus
+        # stop St-Maurice VS, gare (8570650, unnumbered stop on Place de la Gare at 51.6,2.2).
+        # One pedestrian underpass (W285541804, level -1) crosses all five tracks: exiting at grade east via
+        # W353390932 onto Avenue de la Gare (N8921520641, where BehiG exterior ramp W964502297 climbs 6.3 % back
+        # west along retaining wall W291723559 onto Place de la Gare & Platform 1), serving Platform 1 via twin
+        # dual-flight staircases W285541799 / W285541802, serving Platform 2/3 via dual-flight stairs W285541800
+        # & 33.7 m ramp W964516810 + W285541801, and serving Platform 4/6 via 34.2 m ramp W285541803.
+        'uics': ['8501403', '8570650'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and Canton VS AV surveyed
+        # stair/retaining-wall footprints (OSM has no step_count here):
+        #   -1  -3.5  Pedestrian underpass W285541804 & open east approach W353390932 (~418.4 m ASL; 3.15 m below
+        #             track rail heads at 421.55 m):
+        #             - Open east portal N2892027632 (36.3,62.7) reads 418.60 m in swissALTI3D (+0.20 m vs 418.4 m),
+        #               rising gently east along W353390932 (418.70 -> 418.80 -> 419.00 m at Avenue de la Gare
+        #               N8921520641, +0.60 m vs 418.4 m; Avenue de la Gare right outside reads 418.20-418.50 m).
+        #             - Canton VS AV wichtige_Treppe footprints (all three staircases are twin flights with a mid-
+        #               landing): P1 South W285541802 (4.04 + 3.35 = 7.39 m tread run), P1 North W285541799
+        #               (4.06 + 3.38 = 7.44 m), and P2/3 North W285541800 (4.07 + 2.67 = 6.74 m) yield 3.5 m at
+        #               25.2-27.4 deg.
+        #             - Both island BehiG ramps grade cleanly at 3.5 m rise: Platform 2/3 W964516810 (5.57 m) +
+        #               W285541801 (28.08 m, AV Mauer 28.14 m) = 33.65 m (10.4 %, step-free); Platform 4/6
+        #               W285541803 (34.19 m, AV Mauer 39.21 m) = 10.2 % (step-free).
+        #             - Exterior BehiG street ramp W964502297 climbs linearly in swissALTI3D along retaining wall
+        #               W291723559 from N8921520641 (419.00 m, level -1) through crosswalk N8921520629 (419.60 m,
+        #               fractional level -0.71) to N8921520651 (421.30 m, level 0, 10.2 % drawn / 7.1 % DEM) and
+        #               Platform 1 N8921520649 (421.70 m, level 0), providing step-free Platform 1 <-> underpass access.
+        #    0   0.0  Platforms 1, 2/3, 4/6, station building & Place de la Gare (~421.9 m ASL; OSM ele=422):
+        #             P1 421.4-421.8 m (421.8 m mid/south, 421.1 m N stairhead), P2/3 421.9-422.1 m, P4/6 421.9 m,
+        #             station building forecourt 421.2-421.4 m.
+        #             Disagreements (>0.5 m): (1) P1 north stairhead N2892027636 reads 421.10 m (-0.8 m below
+        #             421.9 m datum); (2) Place de la Gare & Bus stop 8570650 slope gently east/south to 420.7-
+        #             421.0 m (-0.9 to -1.2 m below 421.9 m platforms, 3.3 % over 25 m open forecourt); (3) East
+        #             underpass exit street N8921520641 reads 419.00 m (+0.6 m above 418.4 m level -1 datum).
+        'levels': {
+            -1: (-3.5, 'Underpass & Avenue de la Gare'),
+            0: (0.0, 'Platforms & Place de la Gare'),
+        },
+        'level_height': 3.5,
+        'osm_edits': [
+            # Pin rail platforms 1 (R12967737), 2/3 (R12967869), and 4/6 (R12967870) on level 0.
+            ['tags', 'relation', 12967737, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8501403', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 12967869, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8501403', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 12967870, {'level': '0', 'ref': '4;6', 'train': 'yes', 'uic_ref': '8501403', 'wheelchair': 'yes'}],
+            # Main underpass W285541804 & open east approach W353390932 (level -1): detach the three underground
+            # ramp/stair base nodes from OSM's level-0 inner platform hole rings (W964516807/811/812) so they never
+            # get pulled up to level 0.
+            ['node', 'p23_st_bot', 3.94, 66.53],
+            ['node', 'p23_rmp_bot', 3.54, 58.61],
+            ['node', 'p46_rmp_bot', -12.40, 62.18],
+            ['drop', 285541804],
+            ['way', [2892027632, 2892027633, 2892027634, 8921656520, 'p46_rmp_bot'],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 353390932, {'level': '-1', 'wheelchair': 'yes'}],
+            # Platform 1 underpass alcoves (clear erroneous incline=up) & dual staircases W285541799 / W285541802.
+            *[['tags', 'way', w, {'incline': None, 'indoor': 'yes', 'level': '-1', 'wheelchair': 'yes'}]
+              for w in (964505622, 964505623)],
+            *[['tags', 'way', w, {'incline': 'up', 'level': '-1;0'}] for w in (285541799, 285541802)],
+            # Platform 2/3 stairs (detached from hole W964516807) & continuous covered+open ramp (33.7 m, 10.4 %).
+            ['drop', 964516808], ['drop', 285541800],
+            ['way', [2892027634, 'p23_st_bot'],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p23_st_bot', 2892027637],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0'}],
+            ['drop', 964516810], ['drop', 285541801],
+            ['way', [2892027634, 'p23_rmp_bot'],
+             {'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'layer': '-1', 'level': '-1;-0.83',
+              'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p23_rmp_bot', 2892027630],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.83;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Platform 4/6 ramp (34.2 m, 10.2 %, detached from hole W964516812).
+            ['drop', 285541803],
+            ['way', ['p46_rmp_bot', 2892027629],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Exterior BehiG street ramp W964502297 climbing along retaining wall W291723559 from Avenue de la Gare
+            # (-1) via crosswalk N8921520629 (-0.71, 419.6 m) to station forecourt N8921520651 (0, 421.3 m) and onto
+            # Platform 1 (26.5,58.7).
+            ['drop', 964502297],
+            ['way', [8921520641, 8921520642, 8921520643, 8921520644, 8921520645, 8921520629],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.71', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8921520629, 8921520646, 8921520647, 8921520648, 8921520651],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.71;0', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8921520651, 8921520649, [26.5, 58.7]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Crosswalk W1259259910 + W1259259911 + W1259259909 (all flat on -0.71, 419.1-419.6 m) and Place de la
+            # Gare east sidewalk W1259259917 climbing at 10.1 % back to level 0 at zebra crossing N11707021354.
+            *[['tags', 'way', w, {'level': '-0.71', 'wheelchair': 'yes'}]
+              for w in (1259259910, 1259259911, 1259259909)],
+            ['drop', 1259259917],
+            ['way', [11707021363, 11707021362, 11707021361, 11707021360, 11707021359, 11707021358, 11707021357, 11707021354],
+             {'footway': 'sidewalk', 'highway': 'footway', 'incline': 'up', 'level': '-0.71;0',
+              'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Station forecourt W964502298, Place de la Gare crosswalks W1259259915/916, trimmed Place de la Gare
+            # W217128039 past Bus stop St-Maurice VS, gare (8570650), and open flat forecourt walkway south of station
+            # building R17814776 (y=2.0, verified flat 421.0-421.9 m in swissALTI3D, no barrier in AV) linking
+            # Platform 1 directly to the station entrance & Bus stop 8570650.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (964502298, 1259259915, 1259259916)],
+            ['drop', 217128039],
+            ['way', [942519265, 11707021352, 11707021353, 2264330567],
+             {'highway': 'residential', 'level': '0', 'name': 'Place de la Gare', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'forecourt_s', 40.0, 2.0],
+            ['way', [8921520638, [40.5, 15.0], 'forecourt_s', 11707021353],
+             {'highway': 'footway', 'level': '0', 'name': 'Place de la Gare', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[25.0, 2.0], 'forecourt_s'],
+             {'highway': 'footway', 'level': '0', 'name': 'Place de la Gare', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [11707021353, [51.6, 2.2], 983834923],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'St-Maurice VS, gare',
+              'public_transport': 'platform', 'uic_ref': '8570650', 'wheelchair': 'yes'}],
+            # Drop off-station town roadways, distant sidewalks, and unrelated long road tunnel W497699229.
+            *[['drop', w] for w in (218414292, 353390931, 66455807, 80831702, 1259259918, 1259259929,
+                                    1382478013, 1382478015, 1382478016, 1395413062, 80831699, 1259259913,
+                                    1259259914, 1259259912, 497699229, 217128043)],
+        ],
+        'entrances': [
+            ['Place de la Gare (station building)', 41.7, 28.2, 0],
+            ['Place de la Gare (Bus St-Maurice VS, gare)', 46.5, 3.3, 0],
+            ['Avenue de la Gare (east underpass)', 65.1, 70.5, -1],
+        ],
+        'area_names': [
+            [14.0, 63.5, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Mensuration officielle Canton du Valais / Amtliche Vermessung Kanton Wallis'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
