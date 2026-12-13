@@ -1818,6 +1818,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus A (Biasca, Stazione) → Bus B (Biasca, Stazione)', ['stop', 'bus', 'A'], ['stop', 'bus', 'B']],
     ['Entrance Via Dragone → platform 2', ['entrance', /Via Dragone/], ['stop', 'train', '2']],
   ]],
+  ['appenzell', [
+    ['Platform 2 → platform 3', ['stop', 'train', '2'], ['stop', 'train', '3']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Platform 3 → Bus (Appenzell, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', '', /Appenzell, Bahnhof/]],
+    ['Entrance Bahnhofgebäude → platform 4', ['entrance', /Bahnhofgebäude/], ['stop', 'train', '4']],
+    ['Entrance Bahnhofstrasse Süd → platform 2', ['entrance', /Bahnhofstrasse Süd/], ['stop', 'train', '2']],
+  ]],
+  ['wildegg', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus A (Wildegg, Bahnhofplatz)', ['stop', 'train', '2'], ['stop', 'bus', 'A', /Bahnhofplatz/]],
+    ['Platform 1 → Bus A (Wildegg, Bahnhof/Talstrasse)', ['stop', 'train', '1'], ['stop', 'bus', 'A', /Talstrasse/]],
+    ['Entrance Talstrasse (NW underpass) → platform 1', ['entrance', /NW underpass/], ['stop', 'train', '1']],
+  ]],
+  ['konolfingen', [
+    ['Platform 2 → platform 3', ['stop', 'train', '2'], ['stop', 'train', '3']],
+    ['Platform 2 → platform 6', ['stop', 'train', '2'], ['stop', 'train', '6']],
+    ['Platform 4 → platform 5', ['stop', 'train', '4'], ['stop', 'train', '5']],
+    ['Platform 5 → Bus (Konolfingen, Bahnhof)', ['stop', 'train', '5'], ['stop', 'bus', '', /Konolfingen, Bahnhof/]],
+    ['Entrance Emmentalstrasse (south underpass) → platform 2', ['entrance', /Emmentalstrasse/], ['stop', 'train', '2']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
