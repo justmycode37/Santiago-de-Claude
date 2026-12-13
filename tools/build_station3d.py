@@ -18904,6 +18904,126 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'basel-dreispitz': {
+        'name': 'Basel Dreispitz',
+        'origin': (7.60956, 47.53742),
+        'bbox': (47.5325, 7.6015, 47.5420, 7.6155),
+        'extent': (-132, -88, 84, 88),
+        # Keep both ~218 m S-Bahn cutting platforms 1 & 2 (-80,-82 .. +78,+83), Walkeweg bridge + lifts + 4 stairs,
+        # Walkeweg bus bays 36/37/47 (-58,-32 .. -35,-12), and Münchensteinerstrasse Tram 10/11 platforms (-114,-27 ..
+        # -72,+21), while trimming peripheral industrial/residential blocks.
+        'extent_cut': [
+            (-132, -88, -75, -45),
+            (-132, 35, -86, 88),
+            (45, 35, 84, 88),
+        ],
+        # Basel Dreispitz (Canton BS, straddling the BS/BL border — both open AV cantons on geodienste.ch):
+        # S-Bahn Basel S3/S31 halt in an open railway cutting (8500136, side platforms 1 W179580868 & 2 W179580869,
+        # ~218 m, BehiG P 55) beneath the Walkeweg bridge (W25309854, W684963891, W684963893), connected by two
+        # lifts (N3817231176 Plat 1 & N3817231185 Plat 2) and four 45-step staircases (W378316712/713/7705/7707),
+        # plus the adjacent tram & bus hub Basel, Dreispitz (8500096: BVB/BLT Tram 10/11/12 platforms W148908960 &
+        # W148909033 on Münchensteinerstrasse and Bus 36/37/47 bays W766709952 & W766709953 on Walkeweg — verified
+        # as the sole four Regelhaltestellen for hst_nr 96 in Canton BS data.bs.ch dataset 100065).
+        'uics': ['8500136', '8500096'],
+        'modes_from_osm': True,
+        'skip_edges': [
+            ['8500096', -198.4, 47.5, 'ATLAS auxiliary diversion edge (sloid 96:1:97/45) 200 m W on Dornacherstrasse: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+            ['8500096', -245.0, 67.4, 'ATLAS auxiliary edge (sloid 96:1:7) 250 m W on Dornacherstrasse: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+            ['8500096', -136.8, -49.7, 'ATLAS auxiliary construction edge (sloid 96:1:95) 145 m SW on Leimgrubenweg: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+            ['8500096', -157.8, -65.2, 'ATLAS auxiliary construction edge (sloid 96:1:94) 170 m SW on Leimgrubenweg: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+            ['8500096', -112.7, -59.7, 'ATLAS auxiliary diversion edge (sloid 96:1:44) 125 m SW on Leimgrubenweg: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+            ['8500096', -129.3, -60.8, 'ATLAS auxiliary edge (sloid 96:1:8) 140 m SW on Leimgrubenweg: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+            ['8500096', 14.3, -99.5, 'ATLAS auxiliary edge (sloid 96:1:10) 100 m S in a parking aisle off Brüglingerstrasse: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+            ['8500096', -6.8, -122.7, 'ATLAS auxiliary edge (sloid 96:1:11) 123 m S on Münchensteinerstrasse tram track: not in Canton BS 100065 Regelhaltestellen, no OSM stop/platform'],
+        ],
+        'stop_names': [
+            [-109.0, 13.3, 'Basel, Dreispitz (Tram 10/11, towards Basel SBB)', 'tram'],
+            [-83.4, -18.8, 'Basel, Dreispitz (Tram 10/11, towards Dornach / Aesch)', 'tram'],
+            [-55.6, -24.3, 'Basel, Dreispitz (Bus 36/37/47, towards Leimgrubenweg)', 'bus'],
+            [-37.6, -19.9, 'Basel, Dreispitz (Bus 36/37/47, towards St. Jakob)', 'bus'],
+        ],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts, ATLAS
+        # traffic-point-v2 heights, and Canton BS dataset 100065:
+        #   -1  -7.3  S-Bahn Platforms 1 & 2 (W179580868, W179580869) in the cutting (~277.0 m ASL):
+        #             - swissALTI3D reads 277.10-277.80 m along Platform 1 (median 277.30 m; lift foot 277.40 m) and
+        #               276.70-277.10 m along Platform 2 (median 277.00 m; lift foot 276.70 m); track bed directly
+        #               beneath Walkeweg bridge reads 276.70 m (+0.55 m BehiG P 55 = 277.25 m); ATLAS official
+        #               heights are 277.7 m (Plat 1) & 277.5 m (Plat 2).
+        #             - All four staircases from Walkeweg bridge (W378316712, W378316713, W378317705, W378317707)
+        #               count 45 steps = 7.65 m at 0.17 m/step below 284.35 m -> 276.70 m ASL (-0.30 m vs 277.0 m;
+        #               at SBB standard 16 cm riser, 45 * 0.16 = 7.20 m -> 277.15 m).
+        #             - Disagreements (>0.5 m): ATLAS platform heights (277.5-277.7 m) sit +0.5 to +0.7 m above
+        #               277.0 m (and +0.8 to +1.0 m above the 45-step 0.17 m/step projection 276.70 m), while
+        #               Platform 1/2 stair bottoms read 277.9-278.8 m in DEM due to bridge/stair-wall spill.
+        #    0   0.0  Walkeweg Bridge, Tram & Bus (~284.3 m ASL):
+        #             Walkeweg bridge abutments read 284.20-284.50 m (median 284.35 m), Walkeweg Bus bays W766709952/
+        #             9953 read 284.30 m (ATLAS 284.2-284.3 m), Münchensteinerstrasse Tram 10/11 platforms W148908960/
+        #             9033 read 283.90-284.00 m (ATLAS 283.7-284.1 m), Walkeweg east reads 284.00 m.
+        'levels': {
+            -1: (-7.3, 'S-Bahn Platforms 1 & 2'),
+            0: (0.0, 'Walkeweg Bridge, Tram & Bus'),
+        },
+        'level_height': 7.3,
+        'osm_edits': [
+            # Pin S-Bahn platforms 1 (W179580868) & 2 (W179580869) and cutting tracks cleanly to level -1.
+            ['tags', 'way', 179580868, {'level': '-1', 'ref': '1', 'train': 'yes', 'uic_ref': '8500136', 'wheelchair': 'yes'}],
+            ['tags', 'way', 179580869, {'level': '-1', 'ref': '2', 'train': 'yes', 'uic_ref': '8500136', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '-1'}] for w in (756591290, 756591291, 24435543, 125155625, 24435537, 125155620)],
+            # Pin both platform lifts cleanly to level -1;0 and their lower approaches to level -1.
+            ['tags', 'node', 3817231176, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'node', 3817231185, {'level': '-1;0', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (684963895, 378316812, 378316710, 378317704, 378317706, 642111555)],
+            # Pin all four 45-step bridge-to-platform staircases cleanly to level 0;-1 (OSM tagged level=-1 only).
+            *[['tags', 'way', w, {'level': '0;-1', 'incline': 'down'}]
+              for w in (378316712, 378316713, 378317705, 378317707)],
+            # Drop the dead-end NW Platform 1 stairs into the private mid-level commercial service deck (281.1 m,
+            # W1204713788 highway=service) which has no public pedestrian connection to street level.
+            *[['drop', w] for w in (1453336245, 1204713789, 1453336244, 1204713787, 1204713785)],
+            # Pin Walkeweg bridge sidewalks (W684963891, W684963893), bridge roadway (W25309854), and bridgehead
+            # walkways cleanly to level 0, split south Walkeweg sidewalk W378311275 at Bus eastbound bay W766709953
+            # (east end N6400736532, 0.9 m off sidewalk), and link east bridgehead sidewalks to Walkeweg / Duggingerhof.
+            *[['tags', 'way', w, {'level': '0', 'name': 'Walkeweg', 'wheelchair': 'yes'}]
+              for w in (684963891, 684963893, 684963892)],
+            ['drop', 378311275],
+            ['node', 'walkeweg-s-bus', -34.4, -21.8],
+            ['way', [3817137862, 'walkeweg-s-bus', 3817231173, 3817231170, 3817231169, 3817231165],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'name': 'Walkeweg', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (25309854, 148908820, 378316714, 378316715, 378316720, 378317708,
+                        378317703, 148908869, 1495740851, 321723132, 148908909, 1245333737)],
+            ['way', [3817270774, 273685591, 3817231188],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin Münchensteinerstrasse Tram 10/11/12 platforms (W148908960 northbound, W148909033 southbound) to
+            # level 0 with uic_ref=8500096 and connect W148908960 at both ends to the adjacent crossings.
+            ['tags', 'way', 148908960, {'level': '0', 'tram': 'yes', 'uic_ref': '8500096', 'wheelchair': 'yes'}],
+            ['tags', 'way', 148909033, {'level': '0', 'tram': 'yes', 'uic_ref': '8500096', 'wheelchair': 'yes'}],
+            ['way', [13328258816, 6169197253],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [11165332839, 11165332840],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin Walkeweg Bus 36/37/47 bays (W766709952 westbound, W766709953 eastbound; fix OSM uic_ref typo
+            # 8589096 -> 8500096) to level 0 and connect directly onto the adjacent Walkeweg sidewalks.
+            ['tags', 'way', 766709952, {'bus': 'yes', 'level': '0', 'uic_ref': '8500096', 'wheelchair': 'yes'}],
+            ['tags', 'way', 766709953, {'bus': 'yes', 'level': '0', 'uic_ref': '8500096', 'wheelchair': 'yes'}],
+            ['way', [3817137867, 7160628808],
+             {'highway': 'footway', 'level': '0', 'surface': 'paved', 'wheelchair': 'yes'}],
+            ['way', [6400736533, 3284890047],
+             {'highway': 'footway', 'level': '0', 'surface': 'paved', 'wheelchair': 'yes'}],
+            ['way', [3817137862, 7160628809],
+             {'highway': 'footway', 'level': '0', 'surface': 'paved', 'wheelchair': 'yes'}],
+            ['way', ['walkeweg-s-bus', 6400736532],
+             {'highway': 'footway', 'level': '0', 'surface': 'paved', 'wheelchair': 'yes'}],
+        ],
+        'entrances': [
+            ['Walkeweg Bridge (west, lifts & stairs)', -9.0, -6.2, 0],
+            ['Walkeweg (east, Duggingerhof)', 10.3, 13.4, 0],
+            ['Walkeweg / Bus 36, 37, 47', -61.5, -24.7, 0],
+            ['Münchensteinerstrasse (Tram 10/11)', -80.2, -24.8, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'data.bs.ch'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
