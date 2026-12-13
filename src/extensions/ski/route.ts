@@ -222,3 +222,24 @@ export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: nu
   }
   return out;
 }
+
+type Box = [number, number, number, number];
+export const inBox = (ll: LngLat, b: Box, m = 0) => ll[0] >= b[0] - m && ll[0] <= b[2] + m && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
+
+/** The ski areas whose boxes, widened by m (degrees), have a point, best first: the one whose runs and lifts are
+ *  nearest, of those loaded (boxes overlap: a smaller box can lie inside a neighbour's runs); then a box that has it
+ *  without the margin; then the smallest. */
+export function areasAt<A extends { id: string; b: Box }>(list: A[], loaded: Map<string, SkiArea>, ll: LngLat, m = 0): A[] {
+  const k = Math.cos(ll[1] * Math.PI / 180), near = new Map<A, number>();
+  for (const a of list) {
+    if (!inBox(ll, a.b, m)) continue;
+    const d = loaded.get(a.id);
+    let best = Infinity;
+    for (const w of d ? [...d.lifts, ...d.pistes] : []) {
+      for (const c of w.c) best = Math.min(best, ((c[0] - ll[0]) * k) ** 2 + (c[1] - ll[1]) ** 2);
+    }
+    near.set(a, best);
+  }
+  const size = (a: A) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]);
+  return [...near.keys()].sort((x, y) => near.get(x)! - near.get(y)! || +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y));
+}

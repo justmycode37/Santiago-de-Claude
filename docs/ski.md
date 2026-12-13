@@ -6,7 +6,10 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 - **The map**: runs in their colours (blue, red, black, yellow for ski routes and freeride), lifts as dark lines,
   restaurants, cafés and bars as orange dots, names from zoom 14.
 - **Arriving**: the first GPS fix inside a ski area says so, once per page. The toast and the cards name the area up to
-  the first "/" of its name ("4 Vallées – Verbier").
+  the first "/" of its name ("4 Vallées – Verbier"). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…): where
+  they do, a point belongs to the area whose lifts and runs are nearest (`areasAt`), for the toast (once the areas'
+  files have loaded), a place card's route and the speed measured. Each place of `ski/` (December 2026) is in its own
+  area (the smallest box put two of Engelberg's in Brunni, one of Gstaad's in Wispile).
 - **A route**: tap a restaurant (**Ski here**) or a lift (**Ski to this lift**), or **Ski route** on any place's card in
   a ski area (the map's place popups and the search's cards: the `place.actions` extension point). The route starts
   at your position when it is in that ski area, else at a place or a lift top picked with its **Start** button. A

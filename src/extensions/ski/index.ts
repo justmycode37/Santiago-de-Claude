@@ -18,7 +18,7 @@ import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import type { Fix } from '../../gps-filter.ts';
-import { DEFAULT_PREFS, DIFFICULTIES, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import { areasAt, DEFAULT_PREFS, DIFFICULTIES, inBox, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, isFresh, matchLifts, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
@@ -65,8 +65,8 @@ let ctxStorage: ExtensionContext['storage'] | null = null;
 let resizeObs: ResizeObserver | null = null;
 let history: History = {}, mineBtn: HTMLButtonElement | null = null, deletedNote: HTMLElement | null = null;
 const tracker: Tracker = { last: null };
-/** Areas asked for while tracking: each once a page (a failed one is not asked again at every fix). */
-const askedAreas = new Set<string>();
+/** Areas asked for at a GPS fix (ask): each once a page (a failed one is not asked again at every fix); `tried`, those answered. */
+const askedAreas = new Set<string>(), tried = new Set<string>();
 const welcomed = new Set<string>();
 let startToast = 0; // "Now tap a restaurant or a lift": gone once the route is there
 let maps: Record<string, AreaMaps> = {};
@@ -76,10 +76,8 @@ let mapDot: (() => void) | null = null; // the open map's dot, placed again at e
 const MAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
 const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
 
-const inBox = (ll: LL, b: AreaInfo['b'], m = 0) => ll[0] >= b[0] - m && ll[0] <= b[2] + m && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
-const size = (a: AreaInfo) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]);
-/** The ski area a point is in (the smallest box, where boxes overlap). */
-const areaAt = (ll: LL, m = 0) => areas.filter((a) => inBox(ll, a.b, m)).sort((x, y) => size(x) - size(y))[0] || null;
+/** The ski area a point is in: where boxes overlap, the one whose runs and lifts are nearest, of those loaded (areasAt). */
+const areaAt = (ll: LL, m = 0) => areasAt(areas, loaded, ll, m)[0] || null;
 const at = (file: string) => new URL(file, document.baseURI).href;
 /** An area's name up to its first "/": "4 Vallées – Verbier" of "4 Vallées – Verbier/La Tzoumaz/…" (for toasts and cards). */
 const shortName = (n: string) => n.split('/')[0].trim();
@@ -389,7 +387,14 @@ async function plan(fit: boolean) {
   if (!dest) return;
   const req = ++planReq;
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
-  const info = (dest.area && areas.find((a) => a.id === dest!.area)) || areaAt(dest.ll, MARGIN);
+  let info = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
+  if (!info) { // where boxes overlap, the area whose runs and lifts are nearest: each loaded first
+    const c = areasAt(areas, loaded, dest.ll, MARGIN);
+    const got = c.length > 1 ? await Promise.all(c.map((a) => loadArea(a.id))) : [];
+    if (req !== planReq || !dest || !layer) return;
+    if (got.includes(null)) return fail('The ski area could not be loaded. Check your connection.');
+    info = areaAt(dest.ll, MARGIN);
+  }
   if (!info) return fail('That place is not in a ski area.');
   const area = await loadArea(info.id);
   if (req !== planReq || !dest || !layer) return; // closed, switched off or asked again meanwhile
@@ -587,12 +592,9 @@ function readHistory(): History {
 function record(fix: Fix) {
   if (!tracking()) return;
   // (an area's box is its lines' extent: a skier at the edge of a run is up to SNAP_M outside it)
-  const a = areaAt(fix.ll, SNAP_M / 111_195), area = a && loaded.get(a.id);
-  if (!area) {
-    tracker.last = null;
-    if (a && !askedAreas.has(a.id)) { askedAreas.add(a.id); loadArea(a.id); }
-    return;
-  }
+  // (while one of the areas there is still loading, the nearest is not known yet)
+  const c = areasAt(areas, loaded, fix.ll, SNAP_M / 111_195), area = ask(c) && c[0] && loaded.get(c[0].id);
+  if (!area) { tracker.last = null; return; }
   const x = trackFix(tracker, area, fix);
   if (!x) return;
   // read again first: history deleted in another tab is not written back from this one's copy
@@ -652,13 +654,24 @@ function hidePanel() {
   setRouteLine();
 }
 
+/** Asks for each of these areas not loaded yet, once a page (a failed one is not asked again at every fix); whether
+ *  each has answered (loaded or failed: one fetched again as the map moves does not hold the toast or tracking up). */
+function ask(list: AreaInfo[]): boolean {
+  for (const a of list) {
+    if (loaded.has(a.id) || askedAreas.has(a.id)) continue;
+    askedAreas.add(a.id);
+    // (again at once: the GPS can stay quiet while you stand still)
+    loadArea(a.id).then(() => { tried.add(a.id); if (here) { welcome(here); position(here); } });
+  }
+  return list.every((a) => loaded.has(a.id) || tried.has(a.id));
+}
+
 // ---- entering a ski area ----
 
 function welcome(ll: LL) {
-  const a = areaAt(ll);
-  if (!a || welcomed.has(a.id)) return;
+  const c = areasAt(areas, loaded, ll), a = c[0];
+  if (!a || !ask(c) || welcomed.has(a.id)) return; // (once the areas there are loaded: the nearest one)
   welcomed.add(a.id);
-  loadArea(a.id);
   showToast(`${shortName(a.n)}: runs and lifts are on the map.`, 5000);
 }
 
@@ -666,18 +679,10 @@ function welcome(ll: LL) {
 
 function position(ll: LL) {
   here = ll;
-  // best first: the area whose lifts and runs are nearest; while one is still loading, a box that has you without
-  // the margin, then the smallest (else a neighbour's map is offered)
-  const k = Math.cos(ll[1] * Math.PI / 180), near = new Map<string, number>();
-  for (const a of areas) {
-    if (!inBox(ll, a.b, MARGIN)) continue;
-    const d = loaded.get(a.id);
-    if (!d && !askedAreas.has(a.id)) { askedAreas.add(a.id); loadArea(a.id).then((x) => x && here && position(here)); }
-    near.set(a.id, d ? Math.min(...[...d.lifts, ...d.pistes].flatMap((w) => w.c.map((c) => ((c[0] - ll[0]) * k) ** 2 + (c[1] - ll[1]) ** 2))) : Infinity);
-  }
-  const ids = areas.filter((a) => near.has(a.id))
-    .sort((x, y) => near.get(x.id)! - near.get(y.id)! || +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y)).map((a) => a.id);
-  mapAt = pickMap(maps, ids, ll);
+  // best first (areasAt; else a neighbour's map is offered)
+  const c = areasAt(areas, loaded, ll, MARGIN);
+  ask(c);
+  mapAt = pickMap(maps, c.map((a) => a.id), ll);
   if (mapAt && !mapBtn) {
     const b = mapBtn = mk('button', 'fab ski-map-btn');
     b.type = 'button';
