@@ -28,7 +28,8 @@ import { section, switchRow } from '../settings-ui.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { JourneyEnd, JourneyTrip } from '../slots.ts';
-import type { Layer } from '../../layers.ts';
+import { LAYERS, type Layer } from '../../layers.ts';
+import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
@@ -243,6 +244,7 @@ async function showAreasInView() {
   (map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(skiFC);
 }
 
+const UNDER_ROUTE = ['ski-pistes', 'ski-lifts'];
 const LAYER_IDS = ['ski-pistes', 'ski-lifts', 'ski-route-other', 'ski-route-halo', 'ski-route', 'ski-route-lift', 'ski-places', 'ski-route-end', 'ski-line-names', 'ski-place-names'];
 
 function layers(dark: boolean): maplibregl.LayerSpecification[] {
@@ -289,9 +291,11 @@ function ensure() {
     if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: skiFC });
     if (!map.getSource(ROUTE_SOURCE)) map.addSource(ROUTE_SOURCE, { type: 'geojson', data: routeFC });
     if (map.getLayer(LAYER_IDS[0])) return;
-    // over the map's draped layers (terrain.ts overDraped), under its names
+    // the runs and lifts under the journey's route (as the hikes' trail); the rest over the map's draped layers
+    // (terrain.ts overDraped), under its names
+    const route = map.getLayersOrder().find((id) => id.startsWith('route-'));
     const before = overDraped(...LAYER_IDS);
-    for (const l of layers(currentTheme() === 'dark')) map.addLayer(l, before);
+    for (const l of layers(currentTheme() === 'dark')) map.addLayer(l, UNDER_ROUTE.includes(l.id) && route ? route : before);
     dimSki();
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
@@ -596,6 +600,7 @@ function render(areaName: string, located: boolean) {
   }
   if (from && busyOn && !options.length) body.append(mk('p', 'ski-note', BUSY_NOTE));
   panel.classList.add('open');
+  gone = false;
   hideToast(startToast);
   layer?.open();
 }
@@ -1004,6 +1009,16 @@ function statsTable(): HTMLElement | null {
 }
 
 
+/** Another sheet has taken over (a journey, the hikes, the places): a ski route of its own (not a journey's) goes, and
+ *  its requests with it. `now`: its layer closes at once (those above it go: the search the journey replaces); else it
+ *  is under the new sheet, and its entry goes once it is on top again (layers.ts popupLayer). */
+let gone = false;
+function giveWay(now: boolean) {
+  if (!panel?.classList.contains('open') || dest?.trip) return;
+  hidePanel();
+  if (now) layer?.closed(); else gone = true;
+}
+
 function hidePanel() {
   panel?.classList.remove('open');
   document.body.classList.remove('ski-over-sheet');
@@ -1225,6 +1240,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     document.body.style.removeProperty('--ski-panel-h');
     viewReq++;
     planReq++;
+    gone = false;
     busyOn = false;
     forgetStatus();
     map.off('styledata', onStyle);
@@ -1293,6 +1309,13 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('journey.span', skiSpan);
   // another trip, or none: a journey's way on skis goes (there may be no journey again to say it: endJourney)
   ctx.contribute('journey.changed', () => { tripGone(); });
+  // a journey started (a place searched for): the ski route goes, as the hikes' sheet does (not from under a journey
+  // already on the stack: closing it would close that one above it)
+  ctx.contribute('journey.started', () => giveWay(!planLayer.isOpen()));
+  ctx.onDispose(LAYERS.onChange(() => {
+    const top = LAYERS.top();
+    if (gone && top === 'ski') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places') giveWay(false);
+  }));
   // the journey from the valley planned again from the way down's card, once there, has moved the map onto it
   // (fitJourney, a frame later): back to the way down
   ctx.contribute('journey.planned', ({ req }) => {
