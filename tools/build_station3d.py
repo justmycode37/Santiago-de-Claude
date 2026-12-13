@@ -17103,6 +17103,119 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'emmenbruecke': {
+        'name': 'Emmenbrücke',
+        'origin': (8.28201, 47.07113),
+        'bbox': (47.0660, 8.2750, 47.0760, 8.2895),
+        'extent': (-72, -252, 152, 72),
+        # Cut off peripheral residential blocks far SW beyond Bahnhofstrasse / Bay A, far NE beyond
+        # Schützenmattstrasse, and SE beyond Bahnhof Süd / Hochdorferstrasse.
+        'extent_cut': [
+            (-72, -252, -2, -55),
+            (-72, -55, -35, 5),
+            (52, 15, 152, 72),
+            (115, -252, 152, -116),
+        ],
+        # Emmenbrücke (LU): SBB Luzern–Olten/Seetal junction hub (8502021: side platform 1 W87342184 and island
+        # platform 2/3 R18354171, all BehiG P 55) with its unified three-part Passepartout bus interchange:
+        # Emmenbrücke, Bahnhof (8573028: bays G & H on Bahnhofstrasse), Emmenbrücke, Bahnhof Ost (8589989: bay J on
+        # Hochdorferstrasse), and Emmenbrücke, Bahnhof Süd (8595906: bays A-D around Bahnhofplatz W1091884835). The
+        # central underpass (W87230814) passes under all tracks with step-free 39.7-39.9 m BehiG ramps (W167300996 to
+        # P1/Bahnhofstrasse, W1339110195 + W1558129048 to P2/3) and stairs (W167300994/995 to P1, W637111639 to P2/3),
+        # ramping out NE (W87342229 -> W179311122 -> Hochdorferstrasse) toward Bay J (Bahnhof Ost).
+        'uics': ['8502021', '8573028', '8589989', '8595906'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and SBB BehiG ramp geometry
+        # (OSM has no step_count on the station stairs):
+        #   -1  -3.9  Central underpass W87230814 (~433.9 m ASL):
+        #             - NE open tunnel mouth (+45.8,-17.4) measures 433.90 m ASL in swissALTI3D (-3.90 m below the
+        #               437.8 m platforms median).
+        #             - SW BehiG ramp W167300996 (39.7 m) gives 9.8 %; P2/3 combined ramp W1339110195 (10.7 m) +
+        #               W1558129048 (29.2 m) = 39.9 m gives 9.8 %, and the open intermediate junction N12386908863
+        #               (+28.4,-19.2) measures 434.90 m ASL (-2.90 m, matching 10.7/39.9 x 3.9 = 1.05 m above
+        #               433.90 m to 0.05 m); W1339110195 is kept on level -1 so P2/3 ramp W1558129048 (29.2 m =
+        #               13.4 %) and stairs W637111639 (10.8 m) span whole levels -1 <-> 0 cleanly (1.0 m difference
+        #               at N12386908863).
+        #             - NE approach W87342229 (27.2 m) climbs from 433.90 m at the portal to 435.50 m (-2.30 m) at
+        #               N302394954 (+38.3,+3.2), after which path W179311122 rises gently back to 437.8 m (represented
+        #               as -1 -> 0 over W87342229 = 14.3 % so east-side paths sit cleanly on level 0; 1.6 m difference
+        #               at N302394954).
+        #    0   0.0  Platforms 1-3, Bahnhofstrasse (Bays G, H), Bahnhof Ost (Bay J) & Bahnhof Süd (Bays A-D):
+        #             swissALTI3D reads 437.6-438.2 m on P1 & P2/3 (median 437.8 m ASL), 437.9-438.0 m at Bus G/H,
+        #             and 436.6-437.0 m at Bus Ost J (-0.8 to -1.2 m).
+        #             Disagreements (>0.5 m): (1) Bahnhof Süd (Bays A-D) sits at 432.8-434.8 m (-3.0 to -5.0 m below
+        #             the platforms) down the gentle ~2.5 % slope of Bahnhofstrasse (437.9 -> 436.6 -> 434.9 ->
+        #             433.4-434.8 m), kept on level 0 as a continuous surface street walk; (2) N302394954 at the top
+        #             of NE underpass ramp W87342229 measures 435.5 m (-2.3 m), rising gently along W179311122 to
+        #             437.8 m; (3) Bus Ost J sits ~1.0 m below the platforms (OSM N534440383 tags ele=438 vs 436.6 m
+        #             swissALTI3D, +1.4 m).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms, Forecourt & Bus'),
+        },
+        'level_height': 3.9,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # SBB platforms 1 (W87342184) and 2/3 (R18354171) on level 0.
+            ['tags', 'way', 87342184, {'level': '0', 'train': 'yes', 'uic_ref': '8502021', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 18354171, {'level': '0', 'train': 'yes', 'uic_ref': '8502021', 'wheelchair': 'yes'}],
+            # Central underpass W87230814 & P2/3 branch W1339110195 (-1), SW ramp W167300996 (-1;0), SW split-flight
+            # stairs W167300994/998/995, P2/3 ramp W1558129048 (-1;0), P2/3 stairs W637111639 (-1;0), and NE ramp
+            # W87342229 (0;-1).
+            ['tags', 'way', 87230814, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 167300996, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 167300995, {'level': '0;-0.5', 'incline': 'down'}],
+            ['tags', 'way', 167300998, {'level': '-0.5'}],
+            ['tags', 'way', 167300994, {'level': '-0.5;-1', 'incline': 'down'}],
+            ['tags', 'way', 1339110195, {'incline': None, 'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1558129048, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 637111639, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 87342229, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            # Make designated shared foot/cycle paths walkable on level 0.
+            *[['tags', 'way', w, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}]
+              for w in (1058298009, 179311122, 27546914, 33291241, 1339101815)],
+            # Link NE path W33291241 (N9345893775) across 8 m driveway W1013009718 to Hochdorferstrasse (N310668184)
+            # for step-free access to Bus Ost J (8589989), and link Bahnhofstrasse W575023566 (N1015661572) along
+            # the continuous west sidewalk (25 m) to W1411186610 (N12966539009) for Bahnhof Süd (8595906), plus P1 SE
+            # exit N4239421314 to Bahnhofstrasse N4239421312 (11 m) across forecourt W424534725.
+            ['way', [9345893775, 310668184], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1015661572, 12966539009], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4239421312, 4239421314], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4239421314, 4239421308], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Connect Bay C (W779241624) along the Bahnhofplatz edge directly to Bay D / crosswalk N9346419427, and
+            # keep the 2.3 m flat sidewalk segment of W1296458250 (N13073037656 -> N9347038568) linking Hochdorferstrasse
+            # (Bus Ost J) via W1422532411 + W1339101815 directly to Bahnhof Süd without detouring through the underpass.
+            ['way', [7276082776, 9346419427], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [13073037656, 9347038568], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus hub 8595906 (Emmenbrücke, Bahnhof Süd: Bays A, B, C, D) on level 0.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8595906', 'wheelchair': 'yes'}]
+              for w in (1013064617, 779241625, 779241626, 779241624, 1411186606)],
+            # Pin surface walkways & streets cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}] for w in (
+                167300997, 642496067, 642496069, 642496070, 736483243, 575023566, 1564081160, 356571661,
+                25455062, 1421754558, 1421754559, 1422532411, 424534724, 1411186609, 1560114161, 1411186610,
+                1411186605, 1411186604, 1411186603, 1411186607, 1411186608, 1411187001, 1411187002,
+                779241622, 1091884835, 1013064613, 1013064614, 1013064615,
+            )],
+            # Drop off-station spiral bridge stairs W107022611, Seetalstrasse steps W424534723, and residential stubs.
+            *[['drop', w] for w in (
+                107022611, 1296458249, 1296458250, 33291179, 33291168, 424534723,
+                1453821970, 1453821971, 1453821972, 1560114162, 1560114163, 1560114164,
+                676854450, 1553207945, 1553207946, 1553207947, 1553207948, 99024281, 575023569, 1311938917, 32599900,
+            )],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (station building & Bus G/H)', 29.4, -71.7, 0],
+            ['Underpass North-East (Schützenmattstrasse)', 38.3, 3.2, 0],
+            ['Hochdorferstrasse (Bahnhof Ost Bay J)', 122.7, -31.6, 0],
+            ['Bahnhofplatz (Bahnhof Süd Bays A–D)', 65.4, -199.3, 0],
+        ],
+        'area_names': [
+            [32, -30, -1, 'Central underpass'],
+            [60, -210, 0, 'Bahnhofplatz (Bahnhof Süd)'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
