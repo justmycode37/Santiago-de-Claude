@@ -21633,6 +21633,149 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
     },
+    'konolfingen': {
+        'name': 'Konolfingen',
+        'origin': (7.62124, 46.88042),
+        'bbox': (46.8749, 7.6132, 46.8859, 7.6292),
+        'extent': (-145, -80, 115, 82),
+        # Konolfingen (SBB/BLS Emmental/Kiesental junction RE7/S2/S41/S42 hub, Canton BE — open AV):
+        # Side platform 2 (W176136314, tagged ref=1 in OSM; 250 m SBB BehiG P 55 on track 2), island platform 3/4
+        # (R10225617, 258 m SBB BehiG P 55 on tracks 3 & 4, with inner holes W739586133 & W1273868446), and island
+        # platform 5/6 (R10225618, 148 m SBB BehiG P 55 on tracks 5 & 6, with inner hole W739586134), plus Bernmobil
+        # bus stop Konolfingen, Bahnhof (8588253, W1481245614 directly on the north station forecourt).
+        # Note: Bus stop Konolfingen, Kreuzplatz (8506904, ~182 m SW across Kreuzplatz roundabout and municipal road
+        # underpass W1087060590 at 655.4 m ASL) sits outside the station transfer footprint and is intentionally omitted.
+        # Linked by the central pedestrian underpass (W739586125, Canton BE AV Tunnel_Unterfuehrung_Galerie 303 m2)
+        # opening at grade onto the lower south path W489126609 (Emmentalstrasse/Kreuzplatz side), with north 23-step
+        # stairs W606745348, north step-free elevator N12157691828, Platform 3/4 26-step stairs W1273868445 & NE ramp
+        # W606745358, and Platform 5/6 NE ramp W606745356.
+        'uics': ['8508202', '8588253'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and Canton BE cadastral survey (AV ms:SOSF):
+        #   -1  -4.5  Central pedestrian underpass W739586125 & south exit W489126609 (~659.0 m ASL):
+        #             - Open south portal N4814025446 (19.1, -13.4) reads 658.80 m in swissALTI3D (-4.70 m below 663.5 m
+        #               platforms; south path W489126609 reads 658.70 m mid and 658.10 m SW at (-24.2, -42.0), -0.9 m
+        #               downhill towards Kreuzplatz).
+        #             - Platform 3/4 stairs W1273868445 count 26 steps = 4.42 m (0.17 m/step) below 663.5 m -> 659.08 m
+        #               ASL (0.08 m diff; Canton BE AV wichtige_Treppe 10.54 m horizontal span).
+        #             - North forecourt stairs W606745348 count 23 steps = 3.91 m (4.14 m at 0.18 m/step) below 663.30 m
+        #               stairhead N5751840720 -> 659.16-659.39 m ASL (Canton BE AV wichtige_Treppe 7.65 m -> 29.3-30.5 deg;
+        #               north end sits ~0.2-0.4 m higher than south portal).
+        #             - Platform 5/6 ramp W606745356 (39.31 m; AV Mauer walls 26.35 m open + 12.4 m tunnel) grades 11.4 %.
+        #             - Platform 3/4 ramp W606745358 & inner hole W739586133 aligned at NE end from OSM (31.6, 24.6) to
+        #               Canton BE AV surveyed Mauer walls (37.68, 30.05) / (39.40, 27.41) -> 40.00 m, grading 11.2 %.
+        #    0   0.0  Platforms 2, 3/4 & 5/6, Station Building & Bus Konolfingen, Bahnhof (~663.5 m ASL):
+        #             Platform 2 reads 663.60-663.70 m, Platform 3/4 reads 662.90-663.60 m (663.6 m NE), Platform 5/6
+        #             reads 663.50-663.60 m, elevator top N12157691828 reads 663.60 m, north stairs top N5751840720
+        #             reads 663.30 m, north forecourt reads 663.10 m, Bus 8588253 reads 663.20 m (matching OSM ele=663).
+        #             Disagreements (>0.5 m): (1) North Bahnhofstrasse edge N11828777097 (-12.2, 53.7) reads 662.70 m
+        #             (-0.8 m below 663.5 m along the gentle north forecourt slope); (2) South path W489126609 SW end
+        #             (-24.2, -42.0) reads 658.10 m (-0.9 m below level -1 at 659.0 m as the road drops toward Kreuzplatz).
+        'levels': {
+            -1: (-4.5, 'Underpass & South Exit'),
+            0: (0.0, 'Platforms & Bus'),
+        },
+        'level_height': 4.5,
+        'extend_platforms': ['2'],
+        'osm_edits': [
+            # Pin SBB/BLS platforms cleanly to level 0 with uic_ref=8508202 (retag OSM Platform 2 W176136314 from ref=1
+            # to ref=2 to match ATLAS tracks 2-6, OSM stop_position N6465021979, and SBB BehiG P 55 track 2; extend
+            # W176136314 NE end by 14 m to match SBB BehiG track 2 & Canton BE AV Bahnsteig).
+            ['tags', 'way', 176136314, {'level': '0', 'ref': '2', 'uic_ref': '8508202', 'wheelchair': 'yes'}],
+            ['move', 1866974763, 79.1, 67.4],
+            ['move', 1866974759, 78.0, 69.2],
+            ['tags', 'relation', 10225617, {'level': '0', 'ref': '3;4', 'uic_ref': '8508202', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10225618, {'level': '0', 'ref': '5;6', 'uic_ref': '8508202', 'wheelchair': 'yes'}],
+            # Align Platform 3/4 inner hole W739586133 and ramp W606745358 to Canton BE AV surveyed Mauer walls
+            # (15.42, 15.96)/(16.95, 13.55) -> (37.68, 30.05)/(39.40, 27.41) so both hole and 40.0 m ramp match AV.
+            ['move', 5751841329, 38.54, 28.73],
+            ['move', 6924906878, 37.68, 30.05],
+            ['move', 6924906875, 39.40, 27.41],
+            ['move', 6924906877, 15.42, 15.96],
+            ['move', 6924906876, 16.95, 13.55],
+            # Split both island ramps at their Canton BE AV Tunnel_Unterfuehrung_Galerie / Mauer portals so the covered
+            # tunnel section (-1 -> -0.66/-0.67 beneath the platform) stays roofed and only the real 26.3 m open troughs
+            # cut wells into Platforms 3/4 & 5/6 (matching OSM inner holes W739586133 & W739586134).
+            ['drop', 606745358],
+            ['node', 'p34-portal', 16.25, 14.66],
+            ['way', [5751841330, 'p34-portal'],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;-0.66', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p34-portal', 5751841329],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.66;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['drop', 606745356],
+            ['node', 'p56-portal', 24.00, 2.55],
+            ['way', [5751841324, 'p56-portal'],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;-0.67', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p56-portal', 5751841323],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.67;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Explicit level-0 platform walkways flanking the Platform 3/4 stair & ramp wells and Platform 5/6 ramp well
+            # so walking routes run cleanly past both sides of each open pit.
+            ['node', 'p34-sw', -8.5, 1.6],
+            ['node', 'p34-mid', 9.5, 10.5],
+            ['node', 'p34-ne', 40.5, 30.2],
+            ['way', [11828777113, 'p34-sw', [-6.8, 2.8], [3.2, 9.7], 'p34-mid', [14.5, 16.9], [36.9, 31.2], 'p34-ne', 5751841329],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p34-sw', [-5.3, -1.2], [6.2, 5.2], 'p34-mid', [17.7, 12.6], [39.9, 26.7], 'p34-ne'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'p56-sw', 20.5, 0.3],
+            ['node', 'p56-ne', 48.5, 17.8],
+            ['way', ['p56-sw', [22.4, 4.9], [45.0, 19.0], 'p56-ne', 5751841323],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p56-sw', [25.6, 0.2], [47.8, 14.0], 'p56-ne'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Central underpass W739586125 (level -1, -4.5 m): insert junction node at (-3.5, 20.3) to connect the west
+            # AV tunnel branch to the OSM elevator N12157691828 (-10.7, 20.3), and keep open south path W489126609 at -1.
+            ['drop', 739586125],
+            ['node', 'up-lift-jct', -3.5, 20.3],
+            ['way', [4814025446, 5751841324, 5751841330, 'up-lift-jct', 4814025445],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes', 'width': '5'}],
+            ['way', ['up-lift-jct', 12157691828],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            ['tags', 'way', 489126609, {'level': '-1', 'wheelchair': 'yes'}],
+            # North elevator N12157691828 (-1;0) linked on level 0 directly to Platform 2 / covered walkway N11828777098
+            # (-10.1, 16.9) and north forecourt N5751840720 (-8.9, 28.7).
+            ['tags', 'node', 12157691828, {'highway': 'elevator', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [12157691828, 11828777098],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [12157691828, 5751840720],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Underpass vertical connectors: north stairs W606745348 (23 steps), Plat 3/4 stairs W1273868445 (26 steps).
+            ['tags', 'way', 606745348, {'incline': 'up', 'layer': None, 'level': '-1;0', 'ramp': 'no', 'ramp:wheelchair': 'no'}],
+            ['tags', 'way', 1273868445, {'incline': 'up', 'layer': None, 'level': '-1;0', 'ramp': 'no', 'ramp:wheelchair': 'no'}],
+            # Link station building doors N13518769152 (Burgdorfstrasse 6) & N13518769150 (Burgdorfstrasse 6a) cleanly
+            # onto the level-0 forecourt and covered Platform 2 walkway so swissBUILDINGS3D captures both buildings.
+            ['way', [11828777100, 13518769152],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [11828777098, 13518769150, 11828777099],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin Bus Konolfingen, Bahnhof (W1481245614, 8588253) and north forecourt walkways cleanly to level 0.
+            ['tags', 'way', 1481245614, {'level': '0', 'uic_ref': '8588253', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (739603050, 1273868443, 1492610323, 1467721616, 1093523659, 1467728471, 1273868444)],
+            # Drop disconnected/unrelated west steps W637077393 & W637077394, west footbridge W233341480 over
+            # Burgdorfstrasse road tunnel, and the Burgdorfstrasse cycle/road tunnel ways (non-pedestrian underpass).
+            *[['drop', w] for w in (637077393, 637077394, 233341480, 739603051, 739603840, 606745350, 606745352,
+                                    606745354, 1087060603, 1087060612, 1467721615)],
+        ],
+        'entrances': [
+            ['Bahnhofgebäude (main entrance)', -6.4, 32.3, 0],
+            ['Burgdorfstrasse 6a (Platform 2 / WC)', -15.3, 18.6, 0],
+            ['Bahnhofplatz (Bus Konolfingen, Bahnhof)', 6.6, 46.5, 0],
+            ['Emmentalstrasse (south underpass)', 19.1, -13.4, -1],
+            ['Kreuzplatz / Burgdorfstrasse Süd (south path)', -24.2, -42.0, -1],
+        ],
+        'area_names': [
+            [7, 4, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Bern'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
