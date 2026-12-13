@@ -20101,6 +20101,136 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'laufen': {
+        'name': 'Laufen',
+        'origin': (7.50250, 47.41844),
+        'bbox': (47.4140, 7.4960, 47.4235, 7.5090),
+        'extent': (-78, -280, 154, 326),
+        # Station runs NNE-SSW (~18 deg) with long staggered 403-421 m platforms (Plat 1/2 y=-42..+318, Plat 3/4
+        # y=-272..+134): trim empty diagonal quadrants outside the railway corridor, Bahnhofplatz bus terminal A-G,
+        # central underpass, and Breitenbachstrasse / Brislachstrasse east access.
+        'extent_cut': [
+            (-78, 175, -10, 326),
+            (-78, 225, 42, 326),
+            (-78, -120, -45, 95),
+            (68, -280, 154, 55),
+            (18, -280, 68, -120),
+            (85, 55, 154, 195),
+        ],
+        # Laufen (SBB Jura line IC51/IR56/S3/S31 hub, Canton BL — open AV):
+        # Side/bay Hausperron 1/2 (W177304956, 403 m, track 1 NE bay + track 2 BehiG P 35/P 55) and island Mittelperron
+        # 3/4 (R8714051, 421 m, SBB BehiG P 55 on tracks 3 & 4), plus PostAuto regional bus hub Laufen, Bahnhof
+        # (8572113: covered bays A-E under W626586885 + bays F & G on the south forecourt).
+        # Linked by the north pedestrian underpass (W626586884 + W1237567370, level -1) with west EMCH lift
+        # (N13891383275, -1;0) & twin curved stairs (W626586881/6882), Platform 1/2 stairs (W636758331) & curved open
+        # ramp (W1460284285 + W1460284284, with north mid-landing stairs W639321929), Platform 3/4 35.2 m BehiG ramp
+        # (W626586880), and east Breitenbachstrasse ramp (W626586878) & stairs (W626590672 + W1135374905).
+        'uics': ['8500113', '8572113'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and ramp geometry (no OSM
+        # step_count on station underpass stairs):
+        #   -1  -3.8  North pedestrian underpass W626586884 + W1237567370 (~351.8 m ASL; 3.35 m below track 2-4 rail
+        #             heads at ~355.15 m):
+        #             - Open east portal N5915423792 (50.2, 118.5) and adjacent open mouth (51.0, 118.2) directly read
+        #               351.80 m ASL in swissALTI3D (-3.80 m below 355.6 m platforms).
+        #             - Open curved Platform 1/2 ramp (W1460284285 + W1460284284) descends smoothly in swissALTI3D from
+        #               355.20 m (7.4,129.1) -> 353.80 m at mid-landing N6024406435 (13.6,138.5, level -0.5) -> 352.90 m
+        #               at open mouth N10584225627 (20.9,136.3): 2.30 m drop over 20.8 m = 11.1%; projecting 10.1 m to
+        #               underpass junction N5915423798 (19.5,126.8) yields 351.78 m ASL (0.02 m agreement with open east
+        #               portal 351.80 m!).
+        #             - Platform 3/4 ramp W626586880 (35.2 m) grades 10.8% at -3.8 m (step-free); east open ramp
+        #               W626586878 climbs 351.80 -> 352.50 m (N5915423791, -0.8, 9.0 m = 8.4%) -> 355.30 m (N5915423374,
+        #               level 0, 26.9 m = 11.3%).
+        #    0   0.0  Platforms 1/2 & 3/4, Station Building, Bus Terminal A-G & Bahnhofstrasse (~355.6 m ASL):
+        #             Platform 1/2 reads 355.0-355.7 m (355.6 m at building & mid-platform), Platform 3/4 reads
+        #             355.7-356.0 m (355.8 m median), Bus bays A-G read 355.1-355.3 m, Bahnhofstrasse & lift top read
+        #             355.1-355.2 m.
+        #             Disagreements (>0.5 m): (1) East Breitenbachstrasse (356.7-356.9 m, +1.1 to +1.3 m) and east
+        #             Brislachstrasse / stairheads (357.0-358.6 m, +1.4 to +3.0 m) sit uphill on the eastern slope,
+        #             kept on level 0 at the outer boundary; (2) Far north end of Platform 1/2 (115,283) reads 354.70 m
+        #             (-0.9 m gentle downgrade along the 403 m platform).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platforms & Bus Terminal'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # Platform 1/2 (W177304956, SBB Hausperron p_nr='1/2' with OSM platform_edge W1138356708 ref='1' &
+            # W1138356709 ref='2'): fix missing '1' in ref ('2' -> '1;2') and pin both rail platforms to level 0.
+            ['tags', 'way', 177304956, {'level': '0', 'ref': '1;2', 'uic_ref': '8500113', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8714051, {'level': '0', 'uic_ref': '8500113', 'wheelchair': 'yes'}],
+            # Pin PostAuto bus bays A-G (8572113) cleanly to level 0 with wheelchair=yes and connect them across the
+            # flat paved Bahnhofplatz concourse to Platform 1/2 and Bahnhofstrasse sidewalk W1135444370.
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8572113', 'wheelchair': 'yes'}]
+              for w in (768570024, 768570028, 768570027, 768570026, 768570025, 1004676353, 1004676354)],
+            ['node', 'p12-bus-a', 10.5, 70.0],
+            ['node', 'p12-bldg', 12.5, 96.0],
+            ['way', [10584225639, 7175316416, 7175316424, 7175316422, 7175316420, 7175316418, 9269587894, 9269587896],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [7175316415, 'p12-bus-a', 'p12-bldg'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [10584225638, 10611655011, 7175316415],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [7175316415, 7175316423, 7175316421, 7175316419, 7175316417, 6049026136, 9269587894],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [7175316416, 10584225638],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Underpass spine (W626586884, W1237567370, W1524027482) pinned to level -1.
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (626586884, 1237567370, 1524027482)],
+            # West EMCH lift (N13891383275, level -1;0): fix erroneous layer=-1 on upper street-level vestibule
+            # W1524027483 (links lift to Bahnhofstrasse/Portlandstrasse sidewalk W1347748606 on level 0).
+            ['tags', 'node', 13891383275, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1524027483, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            # West curved underpass stairs (W626586881, W626586882: -1 -> 0).
+            *[['tags', 'way', w, {'level': '-1;0', 'incline': 'up'}] for w in (626586881, 626586882)],
+            # Platform 1/2 open curved ramp (W1460284285 0 -> -0.4 11.6% + W1460284284 -0.4 -> -0.8 12.5% + covered
+            # throat W1237567371 -0.8 -> -1 13.6%, matching swissALTI3D 355.2 -> 353.8 -> 352.9 -> 351.8 m), stairs
+            # W636758331 (0 -> -0.8), and north mid-landing stairs W639321929 (0 -> -0.4).
+            ['tags', 'way', 636758331, {'level': '0;-0.8', 'incline': 'down'}],
+            ['tags', 'way', 1460284285, {'level': '0;-0.4', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1460284284, {'level': '-0.4;-0.8', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1237567371, {'level': '-0.8;-1', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639321929, {'level': '0;-0.4', 'incline': 'down'}],
+            # Platform 3/4 BehiG ramp (W626586880: 35.2 m, -1 -> 0, 10.8% step-free).
+            ['tags', 'way', 626586880, {'level': '-1;0', 'incline': 'up', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # East underpass ramp W626586878: split at stair branch N5915423791 (-0.8, 352.5 m) and level-0 crest
+            # N5915423374 (355.3 m); split east stairs W626590672 at branch N5915440537 (-0.3) for W1135374905.
+            ['drop', 626586878],
+            ['way', [5915423792, 5915423791],
+             {'bicycle': 'no', 'highway': 'footway', 'incline': 'up', 'level': '-1;-0.8', 'ramp': 'yes',
+              'surface': 'paved', 'wheelchair': 'yes'}],
+            ['way', [5915423791, 12553548792, 5915423790, 5915423374],
+             {'bicycle': 'no', 'highway': 'footway', 'incline': 'up', 'level': '-0.8;0', 'ramp': 'yes',
+              'surface': 'paved', 'wheelchair': 'yes'}],
+            ['way', [5915423374, 5915423373, 4782312129],
+             {'bicycle': 'no', 'highway': 'footway', 'level': '0', 'surface': 'paved', 'wheelchair': 'yes'}],
+            ['drop', 626590672],
+            ['way', [5915423791, 5915440537],
+             {'highway': 'steps', 'incline': 'up', 'level': '-0.8;-0.3'}],
+            ['way', [5915440537, 5915423788],
+             {'highway': 'steps', 'incline': 'up', 'level': '-0.3;0'}],
+            ['tags', 'way', 1135374905, {'level': '0;-0.3', 'incline': 'down'}],
+            # Pin surface sidewalks, crossings & platform walkways cleanly to level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (585512451, 636758329, 642586321, 642586323, 626586883, 795946550,
+                        1037398601, 1037398602, 1037398603, 1037398604, 1037398605, 1073901996, 1073901997,
+                        1135374904, 1135374915, 1135444366, 1135444367, 1135444368, 1135444369, 1135444370,
+                        1347748606, 1347748607, 1347748608, 1460284286, 1460284287, 1460284288)],
+            # Drop peripheral hillside stairs & under-track road tunnel W24238332 (not pedestrian).
+            *[['drop', w] for w in (405718301, 1138356706, 1358040057, 1358040059)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (Station building & Bus A-E)', 0.2, 80.8, 0],
+            ['Bahnhofstrasse (West underpass & lift)', -17.1, 123.6, 0],
+            ['Bahnhofplatz South (Bus F/G & Platform 1/2)', -9.9, 8.9, 0],
+            ['Breitenbachstrasse (East underpass ramp)', 42.4, 83.6, 0],
+        ],
+        'area_names': [
+            [10.0, 127.0, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
