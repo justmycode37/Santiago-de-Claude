@@ -188,8 +188,10 @@ def direction(t):
     overriding it, closing it: NOT_RIDDEN, or WORK_ONLY from vehicle or access)."""
     ow = next((ONEWAY[v] for v in (t.get('oneway:bicycle'), t.get('oneway')) if v in ONEWAY),
               1 if t.get('junction') == 'roundabout' else 0)
+    free = t.get('oneway:bicycle') == 'no'  # (a vehicle or access ban one way is then the oneway bikes are spared)
     def shut(d):
-        k = next((k for m in ('bicycle', 'vehicle', 'access') for k in (f'{m}:{d}', m) if k in t), None)
+        k = next((k for m in ('bicycle', 'vehicle', 'access') for k in (f'{m}:{d}', m)
+                  if k in t and not (free and m != 'bicycle' and k != m)), None)
         return bool(k) and {x.strip() for x in t[k].split(';')} <= NOT_RIDDEN | (set() if k.startswith('bicycle') else WORK_ONLY)
     on, back = ow != -1 and not shut('forward'), ow != 1 and not shut('backward')
     return 0 if on and back else 1 if on else -1 if back else None
@@ -596,14 +598,15 @@ def orient(lifts, at_station):
     flip = {}
     c = lambda l: l['c'][::-1] if flip[id(l)] else l['c']  # noqa: E731
 
-    def nxt(l, end):
-        """The piece going on from l's end (-1) or coming to its start (0), turned to, or None."""
+    def nxt(l, end, name):
+        """The piece going on from l's end (-1) or coming to its start (0), turned to, or None; not one named other than
+        the chain (`name`: its first name)."""
         p = c(l)[end]
         ab = by[p]
         if len(ab) != 2 or ab[0] is ab[1]:
             return None
         o = ab[0] if ab[1] is l else ab[1]
-        if id(o) in flip or o['k'] != l['k'] or (l['n'] and o['n'] and l['n'] != o['n']) or at_station(p):
+        if id(o) in flip or o['k'] != l['k'] or (name and o['n'] and name != o['n']) or at_station(p):
             return None
         flip[id(o)] = (o['c'][0] if end else o['c'][-1]) != p  # (going on: o starts at p; coming: o ends at p)
         a, b = (l, o) if end else (o, l)
@@ -616,11 +619,12 @@ def orient(lifts, at_station):
         if id(l) in flip:
             continue
         flip[id(l)] = False
-        chain = [l]
+        chain, name = [l], l['n']
         for end in (-1, 0):
             o = l
-            while (o := nxt(o, end)) is not None:
+            while (o := nxt(o, end, name)) is not None:
                 chain.append(o)
+                name = name or o['n']
         turn = 2 * sum(flip[id(o)] for o in chain) > len(chain)
         turned |= {id(o) for o in chain if flip[id(o)] != turn}
     return [dict(l, c=l['c'][::-1]) if id(l) in turned else l for l in lifts]
@@ -630,9 +634,10 @@ def join_lifts(lifts, at_station):
     """A lift drawn as several ways end to end (the same kind, the same name or one without, each going on from the
     one before, nothing else starting or ending there) as one, unless they meet at a station (`at_station(p)`): where
     they meet is a pylon or a funicular's passing loop, not somewhere to get on. Its ride time: the pieces' one time,
-    else their times added up. A funicular's passing loop (two ways of the lift between the same two points, neither a
-    station) as one of its tracks, also when each track is drawn in pieces (joined first, then the loop found on
-    the next pass). Returns the lifts and how many joins."""
+    else their times added up. Pieces named differently are not joined through one with no name. A funicular's passing
+    loop (two ways of the lift between the same two points, neither a station, or a way between two vertices of
+    another, one inside it) as one of its tracks, also when each track is drawn in pieces (joined first, then the loop
+    found on the next pass). Returns the lifts and how many joins."""
     lifts = orient(lifts, at_station)
     tracks, other, ends = {}, set(), Counter(l['c'][-1] for l in lifts)
     for l in lifts:
@@ -641,6 +646,16 @@ def join_lifts(lifts, at_station):
         if o is not l and (not o['n'] or not l['n'] or o['n'] == l['n']) and not at_station(l['c'][0]) and not at_station(l['c'][-1]):
             if ends[l['c'][0]] > ends[o['c'][0]]:  # (kept: the track drawn the way the line is, going on from it)
                 tracks[key], l = l, o
+            other.add(id(l))
+    on = {}
+    for l in lifts:
+        for p in l['c']:
+            on.setdefault(p, []).append(l)
+    for l in lifts:  # (a track from a piece's end or inner vertex back to an inner vertex of it: a loop too, Braunwaldbahn)
+        a, b = l['c'][0], l['c'][-1]
+        if id(l) not in other and a != b and not at_station(a) and not at_station(b) and any(
+                o is not l and id(o) not in other and o['k'] == l['k'] and (not o['n'] or not l['n'] or o['n'] == l['n'])
+                and b in o['c'] and {a, b} & set(o['c'][1:-1]) for o in on[a]):
             other.add(id(l))
     loops = len(other)
     lifts = [l for l in lifts if id(l) not in other]
@@ -657,12 +672,13 @@ def join_lifts(lifts, at_station):
     for l in [l for l in lifts if id(l) not in later] + lifts:  # (then from any piece: a ring of pieces has no first)
         if id(l) in seen:
             continue
-        parts = [l]
+        parts, name = [l], l['n']
         seen.add(id(l))
-        while id(parts[-1]) in after and id(after[id(parts[-1])]) not in seen:
-            parts.append(after[id(parts[-1])])
-            seen.add(id(parts[-1]))
-        lift = {'n': next((q['n'] for q in parts if q['n']), ''), 'k': l['k'], 'c': [p for q in parts for p in q['c'][:-1]] + [parts[-1]['c'][-1]]}
+        while id(parts[-1]) in after and id(b := after[id(parts[-1])]) not in seen and not (name and b['n'] and b['n'] != name):
+            parts.append(b)
+            seen.add(id(b))
+            name = name or b['n']
+        lift = {'n': name, 'k': l['k'], 'c': [p for q in parts for p in q['c'][:-1]] + [parts[-1]['c'][-1]]}
         ss = [q['s'] for q in parts if 's' in q]
         if ss:  # shortcut: one time on every piece is the whole lift's, else each its section's; equal sections' times are taken for the whole
             s = ss[0] if len(set(ss)) == 1 else sum(ss)

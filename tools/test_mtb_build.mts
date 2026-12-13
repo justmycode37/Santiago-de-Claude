@@ -8,7 +8,7 @@
 // the village nearest their lowest bottom station; places near the trails; lift pieces joined unless a station is
 // between; a lift with no bike tag kept only in a ski area or by a rated trail; inclined lifts out; bicycle, then
 // vehicle, then access, each per direction; bicycle:forward/backward, roundabouts, oneway:bicycle=no; a road split where it joins, only
-// its dangling pieces pruned; a closed line simplified; a passing loop ridden through (a piece drawn backwards too); agricultural, forestry, delivery
+// its dangling pieces pruned; a closed line simplified; a passing loop ridden through (a piece drawn backwards too, one rejoining at an inner vertex); lifts named differently not joined through an unnamed piece; oneway:bicycle=no over a vehicle ban one way; agricultural, forestry, delivery
 // and closed both ways not ridden; a route with no ref by its name; a trail by a lift's top measured to its segments. Skipped without Python and osmium (PYTHON picks the Python).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -128,6 +128,15 @@ towns = [('Main', (7.05, 46.04)), ('Side', (7.15, 46.04)), ('Out', (7.21, 46.04)
 part = lambda x, n, m: {'lifts': [{'n': n, 'k': 'gondola', 'c': [(x, 46.05), (x, 46.05 + m)]}], 'ways': []}
 split = build_mtb.finish([part(7.05, 'LA', .1), part(7.15, 'LB', .01), part(7.19, 'LC', .01), part(7.3, 'LD', .01)], lambda p: 1000, [], towns, big)
 assert build_mtb.dp([(8, 46), (8, 46), (8, 46)], 2) == [(8, 46), (8, 46)], 'a line of one point: its ends'
+g = lambda n, *c: {'n': n, 'k': 'funicular', 'c': list(c)}
+j, _ = build_mtb.join_lifts([g('Li', (8, 46), (8, 46.003)), g('Li', (8, 46.003), (8, 46.004), (8, 46.008)),
+                             g('Li', (8, 46.003), (8.0002, 46.0035), (8, 46.004))], lambda p: False)
+assert [l['c'] for l in j] == [[(8, 46), (8, 46.003), (8, 46.004), (8, 46.008)]], 'a passing loop rejoining a track at an inner vertex: ridden through'
+j, _ = build_mtb.join_lifts([dict(g('East', (8, 46), (8, 46.001)), k='gondola'), dict(g('', (8, 46.002), (8, 46.001)), k='gondola'),
+                             dict(g('West', (8, 46.002), (8, 46.003)), k='gondola')], lambda p: False)
+assert sorted(l['n'] for l in j) == ['East', 'West'], 'lifts named differently: not joined through a piece with no name'
+assert build_mtb.direction({'highway': 'path', 'oneway:bicycle': 'no', 'vehicle:backward': 'no'}) == 0, 'oneway:bicycle=no over vehicle:backward=no'
+assert build_mtb.direction({'oneway:bicycle': 'no', 'bicycle:backward': 'no'}) == 1, '... but not over bicycle:backward=no'
 print(json.dumps([built, [a['n'] for _, a in split]]))
 `;
 fs.writeFileSync(join(dir, "t.py"), SCRIPT);
