@@ -29,7 +29,7 @@ import { SETTINGS } from '../settings.ts';
 import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { saveButton } from './saved-journeys-ui.ts';
+import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { tripClosed, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
@@ -955,7 +955,7 @@ export function renderFoot() {
   const following = document.body.classList.contains('following');
   const slots = SLOTS.version;
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following
-    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return;
+    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
   const ticket = ticketLink();
   const pricing = fareRow(!!ticket);
   // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own

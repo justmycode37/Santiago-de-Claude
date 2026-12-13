@@ -465,10 +465,11 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   if (!body) return null;
   // "Less outside": the journeys that walk less to and from the stops and leave more time at changes are asked for too
   // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts). A shared journey
-  // (a link, a reload) is looked for as it was planned, without the second request, but its minutes outside are
-  // still counted, so the shelter data is loaded for it too.
+  // (a link, a reload, a saved one) is looked for as it was planned: at the sender's pace without the second request,
+  // with your settings with it (it may be one of its answers); the journey shown first is that one, and its minutes
+  // outside are counted, so the shelter data is loaded for it too.
   const lessOn = !!SETTINGS.prefs().lessOutside, less = !want && lessOn;
-  const closer: PlanBody | null = less ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
+  const closer: PlanBody | null = lessOn && !want?.options ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
     transferMarginS: body.options.transferMarginS + 120 } } : null;
   const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
     lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);

@@ -44,6 +44,26 @@ check(!add('ic|2', HOUR) && J.count(T0) === 3, 'saved again: still one');
 const moved = { ...trip('ic|2', HOUR), from: { ...BERN, title: 'Your location', lngLat: [7.43912, 46.94902] } };
 check(J.find(moved, T0) !== null, 'the same ends within a few metres, by another name: the same journey');
 
+const quay = { ...trip('ic|2', HOUR), from: { ...BERN, lngLat: [7.4395, 46.9485] } }; // another platform, some 60 m off
+check(J.find(quay, T0) !== null, 'a start at the same station, on another platform: the same journey');
+check(J.find({ ...quay, from: { ...quay.from, kanteId: undefined } }, T0) === null, 'that far off without the station: another journey');
+
+console.log('a clock set right by the engine\'s (fractions of a ms)');
+fresh();
+check(J.add(trip('ic|1', HOUR), S0 + HOUR, S0 + 2 * HOUR, T0 + 0.25) && J.count(T0) === 1, 'saved all the same');
+check(Number.isSafeInteger(J.list(T0)[0]?.t) && !J.list(T0)[0]?.id.includes('.'), 'kept in whole ms, its id too');
+
+console.log('a delay keeps it longer');
+{
+  const e = J.list(T0)[0];
+  const late = S0 + 2 * HOUR + 600;
+  check(J.extend(e.id, late, T0) && J.list(T0)[0].arr === late, 'arriving later: kept until a while after that');
+  check(J.extend(e.id, S0 + HOUR, T0) && J.list(T0)[0].arr === late, 'never earlier');
+  check(J.list(T0 + (2 * HOUR + 600 + J.KEEP_AFTER_S - 60) * 1000).length === 1, 'still there after the time it first arrived');
+}
+fresh();
+add('ic|1', 3 * HOUR); add('ic|2', HOUR); add('ic|3', 2 * HOUR, BASEL);
+
 console.log('removing');
 const e = J.find(trip('ic|1', 3 * HOUR), T0)!;
 check(J.remove(e.id, T0) && rides() === 'ic|2, ic|3', 'removed');

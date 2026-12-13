@@ -974,7 +974,7 @@
     .kj .pill-btn.ticket .tk-short { display: none; }
     /* beside Save (saved-journeys-ui.ts), "Ticket" at any width: "Acquista il biglietto" would push Save to a row of its own */
     .kj .actionbar:has(.save-journey) .pill-btn.ticket .tk-long { display: none; }
-    .kj .actionbar:has(.save-journey) .pill-btn.ticket .tk-short { display: inline; }
+    .kj .actionbar:has(.save-journey) .ticket .tk-short { display: inline; } /* (loses to the icon-only rules below) */
     /* A longer label (another app language) shortens the ticket button */
     .kj .pill-btn.ticket { min-width: 0; }
     .kj .pill-btn.ticket span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

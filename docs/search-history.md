@@ -84,7 +84,8 @@ it; "Journey saved. Find it in the search."). Like the saved places they do not 
 neither "Clear search history", "Clear" in the search list nor "Reset all settings" touches them.
 
 - **Which journeys**: one with a ride; not a walk only (the same at any time), not one already gone (below). The same
-  rides between the same two ends (within about 10 m) are one journey: saved once.
+  rides between the same two ends (within about 10 m; a start at a station: the same station, on any platform) are
+  one journey: saved once.
 - **In the search**: nothing typed, in where to (not while setting Home or Work), "Saved journeys" above "Recent",
   soonest departure first: "Bern → Zürich HB", then "Tomorrow · 14:05 – 15:10 · IC 8" (the times the journey's
   headline showed). Three rows, then "Show all" (back to three once the search closes). × removes one (no undo, as
@@ -96,21 +97,26 @@ neither "Clear search history", "Clear" in the search list nor "Reset all settin
   trip: an answer that comes later opens nothing. Not offered any more (the timetable changed): the trip's list,
   with "That journey isn't offered any more. These are the journeys for the same trip." Engine down: the journey
   sheet's own message and Try again (which looks for the same journey again); engine off or the day not in the
-  timetable: only the sheet's message.
+  timetable: only the sheet's message; no connection at all for the trip: only "No public transport connection
+  found". With "Less outside" on it is also looked for among the journeys that walk less ([less-outside.md](less-outside.md)).
 - **Gone by itself** 2 h after it arrives (`KEEP_AFTER_S`): there on the way, a delay included, and just after. Gone
-  ones are left out when read and dropped at the next change.
+  ones are left out when read and dropped at the next change. Late, it is kept until 2 h after it arrives now (while
+  it is on show, its bookmark moves `arr` later as live times come in).
 - **At most 20** (`MAX_JOURNEYS`): a 21st is refused with a toast ("Remove one first").
 - **A start that was where you were** (or the map centre) is kept as the stop the journey boards first ("Bern": its
   name, place and station), the walk to it dropped: opened later you are somewhere else, and the list says more.
-  Saved from two spots near the same stop, it is one journey.
-- **Not kept**: the routing settings it was planned with; opened, it is planned with the ones you have then.
-- **A tap on a filled bookmark** of a journey gone meanwhile (above) saves nothing again: the bookmark just goes.
+  Saved from two spots near the same stop, it is one journey. Departing, it is looked for from a minute before its
+  first ride is timetabled (not from when the walk started).
+- **Not kept**: the routing settings it was planned with; opened, it is planned with the ones you have then. Only a
+  shared journey found at its sender's pace alone keeps theirs (`options`), as a reload does.
+- **A tap on a filled bookmark** of a journey gone meanwhile (above) saves nothing again: the bookmark just goes, or
+  shows unfilled when the journey is still to arrive.
 
 `saved-journeys-v1` holds `{ v: 1, items: [{ id, j, dep, arr, t }] }`: `j` is the journey as a shared link carries
 it (`SharedJourney` of `src/shared-journey.ts`: both ends, depart or arrive by, the time it was asked for, the
-rides, its description, checked by that module's `valid()`; no `options`), `dep` and `arr` when it leaves and
-arrives as shown (whole Unix seconds that make a date), `t` when it was saved. What is not right is left out, as
-for the saved places.
+rides, its description, checked by that module's `valid()`; `options` only as above), `dep` and `arr` when it leaves and
+arrives as shown (whole Unix seconds that make a date; `arr` moved later by a delay seen since), `t` when it was
+saved. What is not right is left out, as for the saved places.
 
 ## Remembered options
 

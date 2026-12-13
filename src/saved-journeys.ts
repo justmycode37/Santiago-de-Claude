@@ -33,9 +33,11 @@ function clean(v: unknown): SavedJourney | null {
 /** What is kept: { v: 1, items: SavedJourney[] }. */
 const KEY = storedList('saved-journeys-v1', clean);
 
-// The same journey: the same rides between the same two ends (within some 10 m)
+// The same journey: the same rides between the same two ends (within some 10 m; a start at a station: the same station,
+// wherever on it, as a platform changed meanwhile or the station picked in the search moves it)
 const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
-const same = (a: SharedJourney, b: SharedJourney) => a.rides === b.rides && near(a.from.lngLat, b.from.lngLat) && near(a.to.lngLat, b.to.lngLat);
+const sameStart = (a: SharedJourney['from'], b: SharedJourney['from']) => (!!a.kanteId?.startsWith('st:') && a.kanteId === b.kanteId) || near(a.lngLat, b.lngLat);
+const same = (a: SharedJourney, b: SharedJourney) => a.rides === b.rides && sameStart(a.from, b.from) && near(a.to.lngLat, b.to.lngLat);
 
 /** Whether it arrived more than KEEP_AFTER_S ago (it goes by itself then). */
 export const gone = (e: Pick<SavedJourney, 'arr'>, now: number) => e.arr + KEEP_AFTER_S <= now / 1000;
@@ -59,10 +61,19 @@ export const count = (now = Date.now()) => list(now).length;
  *  it is not right or gone already, is saved already, MAX_JOURNEYS are, or it could not be kept. (Those gone are
  *  dropped meanwhile.) */
 export function add(j: SharedJourney, dep: number, arr: number, now = Date.now()): boolean {
+  now = Math.round(now); // (the page's clock set right by the engine's has fractions of a ms)
   const e = clean({ id: newId(now), j, dep, arr, t: now });
   const items = list(now);
   if (!e || gone(e, now) || items.some((x) => same(x.j, e.j)) || items.length >= MAX_JOURNEYS) return false;
   return KEY.set([...items, e]);
+}
+/** Keeps a saved journey until a while after `arr` (Unix seconds) when it arrives later now (a delay). Returns whether
+ *  that could be kept. */
+export function extend(id: string, arr: number, now = Date.now()): boolean {
+  const items = list(now);
+  const e = items.find((x) => x.id === id);
+  if (!e || !Number.isSafeInteger(arr) || arr <= e.arr) return true;
+  return KEY.set(items.map((x) => (x === e ? { ...x, arr } : x)));
 }
 /** Forgets one saved journey. Returns whether that could be kept. */
 export function remove(id: string, now = Date.now()): boolean {
@@ -71,4 +82,4 @@ export function remove(id: string, now = Date.now()): boolean {
   return left.length === items.length || KEY.set(left);
 }
 
-export const SAVED_JOURNEYS = { KEY, list, find, count, add, remove, gone };
+export const SAVED_JOURNEYS = { KEY, list, find, count, add, extend, remove, gone };

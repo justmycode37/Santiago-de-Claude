@@ -9,7 +9,7 @@ import { head, listRow } from './search-history-ui.ts';
 import { settingRole } from './saved-places-ui.ts';
 import { journeyDescription, shownJourney } from './journey-actions.ts';
 import { openSaved } from './journey-nav.ts';
-import { dayLabel, fmtTime, journeyEnd, journeyStart, stopName, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, journeyStart, planMs, stopName, type JourneyRideStep } from './journey-steps.ts';
 import { kBtn, kIcon } from './sheet.ts';
 import { journey, searchState } from './state.ts';
 import { showToast } from '../toast.ts';
@@ -26,23 +26,31 @@ const CANT = 'Could not change your saved journeys on this device.';
 // ---- The bookmark in the action bar ----
 let button: HTMLButtonElement | null = null;
 // The journey as it is kept, with its description and when it leaves and arrives as shown (Unix seconds). Not with
-// the settings it was planned with: opened, it is planned with yours, as a reload's journey is. A start that was where
+// the settings it was planned with: opened, it is planned with yours, as a reload's journey is (unless it was found
+// only at a link's sender's pace: theirs, as a reload keeps them, journey-nav.ts). A start that was where
 // you were (or the map centre: also as a shared link names it) is not kept: the station it boards at first is its
 // start, as a saved connection is from station to station, and the walk there is left out.
 function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
-  const at = first && (first.depLL || ll(first.s.from.quay?.pos));
-  const station = first && at && at.every(Number.isFinite) && (s.from.title === 'Your location' || s.from.title === 'Map centre');
+  const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos));
+  const station = first && ll0 && ll0.every(Number.isFinite) && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const id = first?.s.from.quay?.stationId;
   const dep = station ? first.t0! : journeyStart();
-  const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: at, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;
+  const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;
   // (the headline from the station, then)
   const description = journeyDescription().replace(/^\S+/, fmtTime(dep));
-  return { j: { ...s, from, description, options: undefined }, dep: Math.round(dep / 1000), arr: Math.round(journeyEnd() / 1000) };
+  // (from the station, departing: looked for from a minute before its train is timetabled, not from the walk's start,
+  // too early to reach it on a busy line; the engine counts 30 s to get onto the platform from a spot)
+  const planned = station && s.mode === 'dep' ? planMs(first.s.from, 'dep') : null;
+  const at = planned ? Math.floor(planned / 1000) - 60 : s.at;
+  return { j: { ...s, from, at, description, options: journey.sharedBySender ? s.options : undefined }, dep: Math.round(dep / 1000), arr: Math.round(journeyEnd() / 1000) };
 }
 function paint(b: HTMLButtonElement) {
-  const s = shownJourney();
-  const on = !!s && !!SAVED_JOURNEYS.find(toKeep(s).j, nowMs());
+  const s = shownJourney(), now = nowMs();
+  const keep = s && toKeep(s);
+  const e = keep && SAVED_JOURNEYS.find(keep.j, now);
+  if (e && keep.arr > e.arr) SAVED_JOURNEYS.extend(e.id, keep.arr, now); // (late: kept until a while after it arrives now)
+  const on = !!e;
   b.classList.toggle('on', on);
   b.setAttribute('aria-pressed', String(on));
 }
@@ -53,6 +61,8 @@ function toggle(b: HTMLButtonElement) {
   // (over for a while since the bar was drawn: nothing to save any more)
   if (SAVED_JOURNEYS.gone(keep, now)) { b.remove(); return; }
   const e = SAVED_JOURNEYS.find(keep.j, now);
+  // (filled, but gone from what is kept meanwhile: not saved again, the bookmark only says so)
+  if (!e && b.classList.contains('on')) { paint(b); return; }
   if (e) { if (!SAVED_JOURNEYS.remove(e.id, now)) showToast(CANT); }
   else if (SAVED_JOURNEYS.add(keep.j, keep.dep, keep.arr, now)) showToast('Journey saved. Find it in the search.');
   else showToast(SAVED_JOURNEYS.count(now) >= MAX_JOURNEYS ? `You can save up to ${MAX_JOURNEYS} journeys. Remove one first.` : CANT);
@@ -66,6 +76,10 @@ export function saveButton(): HTMLButtonElement | null {
   const b = kBtn('round-btn save-journey', 'Save journey', () => toggle(b), kIcon('bookmark', 18));
   paint(b);
   return (button = b);
+}
+/** The bar kept as it was (renderFoot()): the bookmark follows a delay learnt meanwhile all the same. */
+export function refreshSave() {
+  if (button?.isConnected) paint(button);
 }
 
 // ---- The list in the search ----
