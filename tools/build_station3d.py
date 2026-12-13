@@ -25417,6 +25417,95 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Mensuration officielle Canton de Fribourg'],
     },
+    'murten': {
+        'name': 'Murten/Morat',
+        'origin': (7.11536, 46.92521),
+        'bbox': (46.9197, 7.1074, 46.9307, 7.1234),
+        # Stop cleanly at x=92 to include all of Platform 1 (to 88.1), Platform 2/3 (to 80.9), Platform 4 (to 56.8),
+        # and NE approach W301332461 while excluding the external barriered road level crossing at x=96.5-101.8.
+        'extent': (-185, -120, 92, 85),
+        # SBB/TPF junction station in Canton Fribourg (Fribourg-Ins and Palézieux-Lyss lines): side platform 1 beside
+        # the station building, island platform 2/3, and side platform 4 along Alte Freiburgstrasse, joined by a central
+        # pedestrian underpass (W639342491) with both stairs and step-free BehiG ramps to every platform and a hairpin
+        # ramp plus short upper stairs (8 steps) to Bahnhofplatz; companion bus stop Murten/Morat, Bahnhof (8577891,
+        # bays A on Bahnhofplatz, B on Bahnhofstrasse north sidewalk, and C on Alte Freiburgstrasse beside platform 4).
+        'uics': ['8504128', '8577891'],
+        # Level 0 is the platforms and station building, about 448.3 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 13.12.2026) reads 447.7-448.4 on platform 1, 448.0-448.5 on platform 2/3,
+        # 448.1-448.6 on platform 4, 448.3 at the station building, 447.9-448.0 at Bahnhofplatz / Bus A / Bus B, and
+        # 448.6-448.7 at Bus C (Alte Freiburgstrasse); OSM ele=448 on guidepost and bus stops (-0.3 m vs datum).
+        #   -1  -4.2  the pedestrian underpass W639342491 (~444.1 m ASL), measured from three agreeing sources:
+        #             (a) Platform 4 stairs W639342492 tag step_count=25 from 448.40 m (= 4.20 m at 0.168 m/step ->
+        #             444.20 m), AND the open stair midpoint (36.6,6.1) reads 446.30 m DEM (-2.10 m at 50 % -> 444.20 m
+        #             bottom); the open P4 ramp W639342494 descends linearly 448.50 -> 446.80 -> 445.70 -> 444.90 m DEM
+        #             at underpass portal N827432081 (2 m cell includes retaining-wall edge).
+        #             (b) Platform 2/3 stairs W639342488 tag step_count=26 from 448.50 m (= 4.29 m at 0.165 m/step ->
+        #             444.21 m, -4.1 m below 448.3 m datum).
+        #             (c) All three BehiG ramps grade step-free: P4 W639342494 (40.7 m, 10.3 %), P2/3 W1214503235
+        #             (37.8 m, 11.1 %), and North hairpin W639342495 (20.2 m, 0;-0.5, 10.4 %) + W1305685533 (-0.5) +
+        #             W1217989703 (16.8 m, -0.5;-1, 12.5 %); north upper stairs W639342496 (8 steps, 0;-0.5) link
+        #             Bahnhofplatz (447.80 m) directly to the -0.5 mid-landing.
+        #             Disagreements (>0.5 m) on level 0: P1 SW apron under roof (-33.9,-9.2..0.1,12.7) reads 447.70 m
+        #             (-0.6 m vs 448.3 m datum); Bahnhofstrasse NE sidewalk at 3-step stair W639342500 reads 447.70 m
+        #             climbing +0.70 m to 448.40 m on P1 (3 steps = 0.51 m).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # OSM draws Platform 1 (W28100863) only as a line; convert W28100863 to a level-0 footway (preserving all
+            # 7 shared approach paths & north ramp top N6024546161) and add the surveyed swissTLM3D Platform 1 polygon
+            # (from tools/station3d_data/platform-outlines.geojson, 624 m2, 0.42 m median to SBB BehiG Track 1 kerb).
+            ['tags', 'way', 28100863, {'highway': 'footway', 'level': '0', 'public_transport': None,
+                                       'railway': None, 'wheelchair': 'yes'}],
+            ['way', [[88.05, 69.35], [56.26, 49.09], [37.23, 36.79], [12.1, 20.99], [-8.54, 7.67], [-33.92, -8.74],
+                     [-35.16, -6.72], [-24.69, 0.0], [-20.29, 2.82], [-21.36, 4.71], [26.64, 36.41], [25.67, 37.93],
+                     [39.74, 46.99], [41.27, 44.58], [82.81, 69.41], [86.81, 71.77], [88.05, 69.35]],
+             {'area': 'yes', 'level': '0', 'name': 'Murten/Morat', 'public_transport': 'platform',
+              'railway': 'platform', 'ref': '1', 'train': 'yes', 'uic_ref': '8504128', 'wheelchair': 'yes'}],
+            # Pin island platform 2/3 (W28100862) on level 0 with uic_ref=8504128; notch side platform 4 (W32017626)
+            # cleanly along its SE edge where the open ramp/stair cutting (W639342494 + W639342492, DEM 446.8-444.9 m)
+            # drops below level 0, keeping the entire Track-4 NW edge untouched and the 2.3 m Track-4 strip walkable.
+            ['tags', 'way', 28100862, {'level': '0', 'train': 'yes', 'uic_ref': '8504128', 'wheelchair': 'yes'}],
+            ['drop', 32017626],
+            ['way', [1958407224, 1958407219, 1958407221, 1958407225, 1958407230, 1958407233, 359125856, 6024546159,
+                     9859858237, [40.2, 11.1], [29.7, 4.3], [-2.5, -16.5], 9859858235, 9859858236, 359125854,
+                     1958407224],
+             {'area': 'yes', 'bench': 'yes', 'bin': 'yes', 'level': '0', 'lit': 'yes', 'name': 'Murten/Morat',
+              'public_transport': 'platform', 'railway': 'platform', 'ref': '4', 'shelter': 'no',
+              'tactile_paving': 'yes', 'train': 'yes', 'uic_ref': '8504128', 'wheelchair': 'yes'}],
+            # Mark underpass W639342491 and all ramps/mid-landing cleanly step-free.
+            ['tags', 'way', 639342491, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'ramp': 'yes', 'wheelchair': 'yes'}]
+              for w in (639342494, 1214503235, 639342495, 1217989703)],
+            ['tags', 'way', 1305685533, {'level': '-0.5', 'wheelchair': 'yes'}],
+            # Pin station hall indoor walk and platform access footways to level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1122857318, 1214504149, 1305685534, 1122857317, 1305685535, 1305685536,
+                        1214503236, 1214503237, 1177100798, 639342498, 1081246835, 1333774376,
+                        1075035131, 1081246834, 1333774377, 642559099, 639342489, 1087485327,
+                        1333776397, 1463770473, 1087485328, 1463741367, 1122856725, 1333774375)],
+            # Keep 3-step street stair W639342500 on level 0 (0.5 m street kerb transition to P1 NE).
+            ['tags', 'way', 639342500, {'level': '0'}],
+            # Platform 4 level-0 walkway along its clear 2.3 m Track-4 strip NW of the ramp/stairwell cutting
+            # (W639342494 + W639342492 hug the SE edge of W32017626, leaving the Track-4 side continuously walkable).
+            ['way', [9859858235, [-4.4, -17.0], [20.9, -0.65], [29.35, 4.95], [40.2, 11.6], 9859858237],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+        ],
+        'entrances': [
+            ['Bahnhofgebäude / Bahnhofplatz (main entrance)', -6.0, 21.8, 0],
+            ['Bahnhofstrasse (north underpass)', 5.6, 45.1, 0],
+            ['Bahnhofstrasse Ost (Platform 1)', 86.8, 68.1, 0],
+            ['Alte Freiburgstrasse (Platform 4)', -2.9, -22.9, 0],
+            ['Bahnhofstrasse West (Bus B)', -53.2, 15.3, 0],
+        ],
+        'area_names': [
+            [22.8, 14.9, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Mensuration officielle Canton de Fribourg'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
