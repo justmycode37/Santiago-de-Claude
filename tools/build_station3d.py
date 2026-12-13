@@ -23701,6 +23701,141 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'stein-am-rhein': {
+        'name': 'Stein am Rhein',
+        'origin': (8.85468, 47.65614),
+        'bbox': (47.6505, 8.8465, 47.6615, 8.8625),
+        'extent': (-98, -80, 108, 90),
+        # Trim peripheral residential blocks (Degerfelderweg/Chrüzerwis SW, Wagenhauserstrasse apartments NE) while
+        # keeping all of Platform 1/2 (-92.5,-53.9..66.4,84.2), Platform 3 (-21.4,-74.2..73.1,5.9), the 2017 rebuilt
+        # underpass with both ramps and stairs, the station building, Flurweg, and the Bushof (8573327).
+        'extent_cut': [
+            (-98, -80, 5, -45),
+            (-98, -45, -35, -5),
+            (48, 22, 108, 90),
+            (-20, 48, 48, 90),
+        ],
+        # Stein am Rhein (SBB Seelinie S1/S29 interchange, Canton SH — open AV):
+        # Platform 1/2 (W237728311, BehiG P 55: track 1 bay 93 m ending at buffer stop N5117381070 + track 2 through
+        # 135 m) and side Platform 3 (W237728310, 119 m BehiG P 55), plus PostAuto bus station Stein am Rhein, Bahnhof
+        # (8573327, three inline platforms W765183643/44/45 along Bahnhofstrasse; ATLAS has two unnumbered edges).
+        # Linked by the 2017 rebuilt pedestrian underpass (W8099759, Canton SH AV Tunnel_Unterfuehrung_Galerie 185 m2)
+        # with: NE 25-step Bahnhofstrasse stairs (W8099760; AV SOLI 12+13 steps), SE hairpin switchback ramp
+        # (W1030954111 + W639067970, 24.7 m + 24.7 m with mid-landing at -0.53 and 11-step shortcut stairs W639067971),
+        # SW 31-step Flurweg/Platform 3 stairs (W8099758; AV SOLI 12+12 steps to Platform 3 bridge landing + 4 steps to
+        # Flurweg), and the 42.1 m Platform 3 step-free ramp (W526182468 + W639067969) running underneath the bridge.
+        'uics': ['8506139', '8573327'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and Canton SH cadastral survey (AV ms:SOSF & ms:SOLI surveyed step treads and retaining walls):
+        #   -1  -4.3  Pedestrian underpass W8099759 & SE portal W1030954111 (~409.3 m ASL):
+        #             - Open SE ramp portal N9502977805 (40.2,-27.5) reads 409.30 m in swissALTI3D (-4.30 m below 413.6 m
+        #               platforms); lower hairpin ramp leg (24.7 m) climbs linearly in swissALTI3D 409.30 -> 409.50 ->
+        #               410.00 -> 410.20 -> 410.60 -> 411.10 -> 411.30 m at hairpin mid-landing N6022270877..N6022270878
+        #               (8.1 %, level -0.53 = -2.28 m); 11-step shortcut stairs W639067971 climb 1.87 m (0.17 m/step) vs
+        #               1.90 m DEM (411.30 -> 413.20 m, 0.03 m agreement); upper hairpin ramp leg (24.7 m) climbs
+        #               411.30 -> 413.50 m (8.9 % real / 9.3 % drawn, step-free).
+        #             - NE Bahnhofstrasse stairs W8099760 (OSM carries bogus step_count=1): Canton SH AV ms:SOLI surveys
+        #               two flights of 12 + 13 = 25 steps (7.47 m tread run) = 4.25 m at 0.17 m/step (0.05 m vs 4.30 m).
+        #             - SW Flurweg stairs W8099758 count 31 steps = 5.27 m below 414.30 m Flurweg top N60682911 ->
+        #               409.03 m ASL (0.27 m vs 409.30 m; Canton SH AV surveys 12+12 steps to Platform 3 bridge landing
+        #               + 4 steps up 0.7 m to Flurweg).
+        #             - Platform 3 ramp (W526182468 15.5 m covered + W639067969 26.6 m = 42.1 m, AV Mauer slot 37.2 m
+        #               from tunnel west wall to open top): grades 10.2 % (step-free); runs beneath the level-0 Platform 3
+        #               bridge (un-sharing OSM's accidental cross-level node N5117381068).
+        #    0   0.0  Platforms 1/2 & 3, Station Building, Bahnhofstrasse, Bushof & Flurweg (~413.6 m ASL):
+        #             Platform 1/2 reads 413.5-413.7 m (412.9-413.2 m at SE tip), Platform 3 reads 413.6 m along its
+        #             walkway (412.9-413.3 m at tips), Bahnhofstrasse & Bushof read 413.3-413.7 m (matching OSM ele=413),
+        #             and Platform 1/2 2-step curb stair W1006772675 drops 0.34 m (413.7 -> 413.3 m, 0.06 m diff).
+        #             Disagreements (>0.5 m): (1) Flurweg south of Platform 3 (N60682911, N733244756/758) reads
+        #             414.3-414.5 m (+0.7 to +0.9 m above 413.6 m; W1030972378 5 steps = 0.85 m vs 0.80 m DEM);
+        #             (2) Platform 1/2 SE tip (64.2,-53.9) and Platform 3 SE tip (73.1,-72.1) dip to 412.90 m (-0.7 m),
+        #             and Track 1 mid (-34.5,38.0) reads 413.00 m (-0.6 m); (3) Bahnhofstrasse far NE (104.8,68.3)
+        #             falls to 412.60 m (-1.0 m; outside extent_cut).
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Platforms & Bushof'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # Pin SBB platforms 1/2 (W237728311) & 3 (W237728310) on level 0 with uic_ref=8506139.
+            ['tags', 'way', 237728311, {'level': '0', 'uic_ref': '8506139', 'wheelchair': 'yes'}],
+            ['tags', 'way', 237728310, {'level': '0', 'uic_ref': '8506139', 'wheelchair': 'yes'}],
+            # Main underpass trunk W8099759 and SE portal stub W1030954111 on level -1.
+            ['tags', 'way', 8099759, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1030954111, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # Underpass stairs: NE W8099760 (replace bogus step_count=1 with 25 from Canton SH AV SOLI 12+13) and
+            # SW W8099758 (31 steps).
+            ['tags', 'way', 8099760, {'incline': 'up', 'layer': None, 'level': '-1;0', 'step_count': '25'}],
+            ['tags', 'way', 8099758, {'incline': 'up', 'layer': None, 'level': '-1;0'}],
+            # Split SE hairpin ramp W639067970 into lower leg (-1;-0.53, 24.7 m, 8.1 %), mid-landing (-0.53), and
+            # upper leg (-0.53;0, 24.7 m, 9.3 %); set 11-step shortcut stairs W639067971 to -0.53;0.
+            ['drop', 639067970],
+            ['way', [9502977805, 6022270877],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.53', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [6022270877, 6022270880, 6022270878],
+             {'highway': 'footway', 'level': '-0.53', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [6022270878, 8632100250, 6022270879],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.53;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639067971, {'incline': 'up', 'layer': None, 'level': '-0.53;0'}],
+            # Un-share cross-level node N5117381068 at Platform 3: rebuild continuous 42.1 m step-free ramp
+            # (W526182468 + W639067969, 10.2 %) passing underneath the level-0 Platform 3 stair-landing bridge
+            # (W526182466 + W1254552725).
+            ['drop', 526182468],
+            ['drop', 639067969],
+            ['drop', 526182466],
+            ['drop', 1254552725],
+            ['node', 'p3-ramp-mid', 12.3, -26.0],
+            ['way', [5117381069, 'p3-ramp-mid'],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;-0.63', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p3-ramp-mid', 6022270873],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.63;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [5117381076, 5117381068, 6022270874, 60682911],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            # Keep minor curb stairs W1030972378 (5 steps, 0.85 m Plat 3 <-> Flurweg) and W1006772675 (2 steps, 0.34 m
+            # Plat 1/2 <-> siding crossing) on level 0.
+            ['tags', 'way', 1030972378, {'incline': None, 'level': '0'}],
+            ['tags', 'way', 1006772675, {'incline': None, 'level': '0'}],
+            # Pin Bus platforms (Stein am Rhein, Bahnhof 8573327) on level 0 and link the continuous Bushof promenade
+            # and covered Bahnhofplatz concourse between Station Building, NE stairs, Hairpin Ramp top, and Bus bays.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8573327', 'wheelchair': 'yes'}]
+              for w in (765183643, 765183644, 765183645)],
+            *[['way', [a, b], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}]
+              for a, b in ((1039041978, 7146782523), (7146782522, 7146782525), (7146782524, 7146782527),
+                           (7146782526, 12679472361))],
+            ['node', 'conc-nw', 42.9, -7.4],
+            ['node', 'conc-mid', 37.2, -16.4],
+            ['node', 'conc-se', 43.1, -21.8],
+            ['way', [3146334309, 'conc-nw', 'conc-mid', 'conc-se', 6022270879],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', ['conc-se', 12679472364],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9288450339, 13450225470, 733244759],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [13450225470, 3146334309],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface walkways & streets cleanly to level 0, plus concourse ticket machine N11662427386.
+            ['tags', 'node', 11662427386, {'level': '0'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (642194217, 1006772672, 1006772673, 1006772674, 1006806288, 1030972375, 1030972376,
+                        1030972377, 1030972379, 1174037557, 309295425, 952386871, 7771392, 952386872, 1466476281,
+                        1544043000, 96058636, 973283434, 410617404, 972019902, 1226192437, 829909479)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (station building)', 31.9, 6.2, 0],
+            ['Bahnhofstrasse (NE underpass & Bushof)', 46.9, -9.8, 0],
+            ['Bushof (Bahnhofstrasse SE)', 77.9, -35.0, 0],
+            ['Flurweg (SW underpass)', 14.9, -31.7, 0],
+        ],
+        'area_names': [
+            [33, -26, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Schaffhausen'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
