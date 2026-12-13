@@ -23593,6 +23593,177 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'uznach': {
+        'name': 'Uznach',
+        'origin': (8.97982, 47.22425),
+        'bbox': (47.2190, 8.9710, 47.2295, 8.9885),
+        'extent': (-168, -68, 212, 76),
+        # Keep full platforms 1 (-74..206, -49..39), 2/3 (-160..103, -34..43) and 4 (-94..70, -38..15), Bus hub
+        # Uznach, Bahnhof (8574473, bays A, B, C + unnumbered stop on Eisenbahnstrasse), the central underpass with
+        # its north U-turn ramp, Platform 2/3 & 4 ramps, and south Escherstrasse access; cut peripheral blocks.
+        'extent_cut': [
+            (-168, -68, -74, -22),
+            (-168, 56, -78, 76),
+            (132, 22, 212, 76),
+            (126, -68, 212, -46),
+        ],
+        # Uznach (SBB / SOB Linth-Obersee regional rail interchange, Canton SG — no AV layer under Canton SG AGB):
+        # Side platform 1 (W242972805), island platform 2/3 (REL 13324412 with 3 inner holes: shelter W992511797,
+        # stair well W992511799, ramp well W992511800) and side platform 4 (W1254890324; BehiG P 55 on all 4 tracks
+        # 1-4), plus companion bus hub Uznach, Bahnhof (8574473: covered bays A W762831491 & B W150886026, bay C at
+        # east end of the bus island, and unnumbered bay on Eisenbahnstrasse). Linked by the central underpass
+        # (W7739013, 32.0 m):
+        #   - North exit: 6.1 m stairs W7739006 (-1 -> 0) and 51.4 m U-turn ramp W7739007 (-1 -> -0.45 hairpin
+        #     mid-landing -> 0, 7.4 % step-free) with 6.0 m east stairs W1560291405 (-0.45 -> 0) onto Platform 1.
+        #   - Island Platform 2/3: 40.2 m ramp W787966040 (9.5 % step-free, split at hole W992511800 edge) and
+        #     stairs W18114608 (split at hole W992511799 edge: 6.6 m tunnel stub + 6.9 m stairs).
+        #   - Platform 4: 56.8 m ramp W1190443212 (6.7 % step-free) directly from the open south underpass mouth, plus
+        #     4.0 m west steps W1568761704 down to Escherstrasse.
+        #   - South exit to Escherstrasse (-2.0 m = level -0.53): 4.0 m stairs W1560291410 to mid-landing (-0.84 =
+        #     -3.2 m), continuing via 16.8 m 7.1 % path W7739012 SE or 2.6 m stairs W7739005 W onto Escherstrasse.
+        'uics': ['8503116', '8574473'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and ramp/hole geometry
+        # (OSM has no step counts here; no Canton SG AV):
+        #   -1  -3.8  Central underpass (W7739013, ~406.3 m ASL):
+        #             - Open south underpass mouth N56405214 (69.55,-38.07) & Platform 4 ramp foot N11053498417
+        #               (69.19,-39.23) directly measure 406.30 m in swissALTI3D (-3.80 m below 410.10 m datum!).
+        #             - Every BehiG ramp matches -3.8 m cleanly: Platform 2/3 ramp W787966040 (40.2 m = 9.5 %),
+        #               Platform 4 ramp W1190443212 (56.8 m = 6.7 %), and North U-turn ramp W7739007 (29.1 m + 22.3 m
+        #               = 51.4 m = 7.4 %); Platform 2/3 stairs inside hole W992511799 (6.9 m run -> 28.8 deg).
+        #             - South exit mid-landing (67.44,-45.02 & 67.04,-46.38) directly reads 406.90 m (-3.2 m = -0.84)
+        #               in swissALTI3D, climbing via W7739012 (16.8 m, 7.1 %) and 2.6 m steps W7739005 onto
+        #               Escherstrasse at 408.10 m (-2.0 m = -0.53).
+        #    0   0.0  Platforms 1, 2/3 & 4, station building, Bahnhofplatz & Bus A/B/C (~410.1 m ASL; OSM ele=410):
+        #             swissALTI3D reads 410.1-410.5 m on Platform 1, 410.0-410.7 m on Platform 2/3, 409.6-409.9 m on
+        #             Platform 4, and 409.8-410.0 m across Bus A, B, C and the unnumbered Eisenbahnstrasse bay.
+        #             Disagreements (>0.5 m): (1) Far ends of Platform 1 east (411.1 m, +1.0 m) & Platform 2/3 west
+        #             (411.4 m, +1.3 m) rise gently along the line; (2) Platform 4 west end sits at 409.0 m (-1.1 m)
+        #             above Escherstrasse (408.1 m south rising west to 409.0 m, modelled explicitly via -0.53 /
+        #             -0.29); (3) Eisenbahnstrasse NW crossing (-27.2, 58.2) sits at 408.5 m (-1.6 m, climbing 4.8 %
+        #             along W1018544077 to 409.7 m); (4) OSM bus nodes N35678878 & N7128146833 carry stale ele=431
+        #             (+21 m above swissALTI3D 409.9 m!).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # Pin rail platforms 1 (W242972805), 2/3 (REL 13324412) & 4 (W1254890324) on level 0 under 8503116.
+            ['tags', 'way', 242972805, {'level': '0', 'uic_ref': '8503116', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 13324412, {'level': '0', 'uic_ref': '8503116', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1254890324, {'area': 'yes', 'level': '0', 'uic_ref': '8503116', 'wheelchair': 'yes'}],
+            # Bus terminal Uznach, Bahnhof (8574473): tag covered bays A (W762831491) & B (W150886026) on level 0,
+            # add bay C at (63.50, 30.95) linked to bay B & Eisenbahnstrasse sidewalk, add unnumbered bay at
+            # (-21.92, 50.85) linked to W1018544077 & Bahnhofplatz, and connect the bus island directly across the
+            # bus plaza to Bahnhofplatz W1266398164 and Eisenbahnstrasse sidewalk W1443251430.
+            ['tags', 'way', 762831491, {'level': '0', 'ref': 'A', 'uic_ref': '8574473', 'wheelchair': 'yes'}],
+            ['tags', 'way', 150886026, {'level': '0', 'ref': 'B', 'uic_ref': '8574473', 'wheelchair': 'yes'}],
+            ['node', 'bus-c', 63.5, 30.95],
+            ['way', [[59.5, 32.0], 'bus-c', [67.5, 29.8]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Uznach, Bahnhof',
+              'public_transport': 'platform', 'ref': 'C', 'uic_ref': '8574473', 'wheelchair': 'yes'}],
+            ['way', [1637506590, 'bus-c'], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-c', 13243528000], {'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [7128146831, 11763105825], {'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1637506591, [34.0, 46.5], 13243528001], {'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-unnum', -21.92, 50.85],
+            ['node', 'bus-unnum-jct', -21.0, 56.3],
+            ['way', [[-26.0, 52.0], 'bus-unnum', [-17.5, 49.6]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Uznach, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8574473', 'wheelchair': 'yes'}],
+            ['way', ['bus-unnum', 'bus-unnum-jct'], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['drop', 1018544077],
+            ['way', [13243528014, 'bus-unnum-jct', 9394576301],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9394576301, 13243528001], {'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Central underpass (W7739013, level -1, -3.8 m) + open south apron W1560291411.
+            ['tags', 'way', 7739013, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1560291411, {'level': '-1', 'wheelchair': 'yes'}],
+            # Island Platform 2/3 ramp (W787966040, 40.2 m, 9.5 % step-free) & stairs (W18114608, 13.5 m): split both
+            # at the edges of their OSM inner platform holes (W992511800 & W992511799) so the underground legs stay
+            # beneath the deck and only the open holes cut wells.
+            ['drop', 787966040],
+            ['node', 'p23-ramp-portal', 61.5, -18.8],
+            ['way', [7366890437, 'p23-ramp-portal'],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-0.67', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p23-ramp-portal', 187156781],
+             {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.67;-1', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['drop', 18114608],
+            ['node', 'p23-stair-foot', 80.5, -24.4],
+            ['way', [187156781, 'p23-stair-foot'],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p23-stair-foot', 9170039096],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'ramp': 'no',
+              'surface': 'sett', 'tactile_paving': 'yes'}],
+            # Platform 4 ramp (W1190443212, 56.8 m, 6.7 % step-free, outside Platform 4 south edge).
+            ['tags', 'way', 1190443212, {'incline': 'down', 'layer': None, 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # North underpass exit: split W7739007 into level -1 stub, 29.1 m lower ramp (-1 -> -0.45), hairpin
+            # mid-landing (-0.45, meeting 6.0 m east stairs W1560291405 -0.45;0), 22.3 m upper ramp (-0.45 -> 0),
+            # and level-0 Bahnhofplatz walkway to Bus A/B; tag direct 6.1 m north stairs W7739006 (-1;0).
+            ['drop', 7739007],
+            ['way', [56405212, 56405154],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'lit': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [56405154, 56405160],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.45', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [56405160, 56405199, 56405161],
+             {'highway': 'footway', 'level': '-0.45', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [56405161, 56405181, 56405178],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.45;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [56405178, 56405176, 11763105829, 7128146843, 7128146829, 7128146828, 7128146830],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 7739006, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 1560291405, {'incline': 'up', 'level': '-0.45;0'}],
+            # South exit to Escherstrasse (-0.53 = -2.0 m): 4.0 m stairs W1560291410 (-0.84;-1), mid-landing (-0.84 =
+            # -3.2 m), 2.6 m west stairs W7739005 (-0.84;-0.53) & 16.8 m SE path W7739012 (-0.84;-0.53, 7.1 %);
+            # Escherstrasse slopes gently west (-0.53 -> -0.29) to west Platform 4 steps W1568761704 (0;-0.29).
+            ['tags', 'way', 1560291410, {'incline': 'down', 'level': '-0.84;-1'}],
+            ['tags', 'way', 1096805570, {'level': '-0.84', 'wheelchair': 'yes'}],
+            ['tags', 'way', 7739005, {'incline': 'up', 'level': '-0.84;-0.53'}],
+            ['tags', 'way', 7739003, {'level': '-0.53', 'wheelchair': 'yes'}],
+            ['drop', 7739012],
+            ['way', [14195550204, 56405150],
+             {'highway': 'footway', 'level': '-0.84', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [56405150, 56405145],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.84;-0.53', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [56405145, 12501695143, 56405138],
+             {'highway': 'footway', 'level': '-0.53', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1568761704, {'incline': 'down', 'level': '0;-0.53'}],
+            ['tags', 'way', 1568761703, {'level': '-0.53', 'wheelchair': 'yes'}],
+            # Pin level-0 Bahnhofplatz, bus plaza & station approach walkways; drop unrelated residential alleys and
+            # Escherstrasse south-east extensions outside the hub.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1266398164, 1567948439, 1567948440, 1560291404, 1560291406, 7739011, 1560291407,
+                        1443251429, 1443251430, 1443251431, 1443251434, 1443251435, 1567948438, 1567948441,
+                        1567948442, 1443250289, 1567948423, 1567948436, 1567948437, 1567948424, 1567948425,
+                        1018544078)],
+            ['drop', 5458046],
+            ['way', [56405138, 56405173, [23.86, -39.88], [-50.83, -16.42], 14289605652],
+             {'highway': 'footway', 'level': '-0.53', 'name': 'Escherstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            *[['drop', w] for w in (5055036, 5056292, 5056293, 5056294, 5147783, 5458045, 5458047, 24570298,
+                                    150595170, 150886025, 992517136, 992517139, 992517140, 1106328199,
+                                    1351291508, 220533674, 1096805522, 1096805523, 1096805561, 1482226068,
+                                    1443251432, 1443251433, 1567948427, 1567948433, 1567948422, 1213527795,
+                                    220534163)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building & Bus A/B)', 61.6, 21.0, 0],
+            ['Bus C / Bahnhofstrasse', 63.5, 31.0, 0],
+            ['Eisenbahnstrasse West (Bus unnumbered)', -21.9, 50.9, 0],
+            ['Bahnhofstrasse East (Platform 1)', 117.5, -11.5, 0],
+            ['Escherstrasse South (underpass exit)', 81.9, -56.8, -0.53],
+        ],
+        'area_names': [
+            [74.2, -22.5, -1, 'Underpass'],
+            [50.0, 14.0, 0, 'Bahnhofplatz'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
