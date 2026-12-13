@@ -23952,6 +23952,136 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
     },
+    'muri-ag': {
+        'name': 'Muri AG',
+        'origin': (8.33989, 47.27679),
+        'bbox': (47.2713, 8.3318, 47.2823, 8.3478),
+        'extent': (-72, -94, 78, 98),
+        # Tracks run SE-NW (~127 deg): keep all of 220 m Island Platform 3/4 (-65,-87..71,92), 178 m Side Platform 1
+        # (-60,-78..46,61), Station Buildings, Bahnhofstrasse & Bus stop Muri AG, Bahnhof (8572744), the central
+        # underpass with ramps & stairs, and lower Eggstrasse east exit while trimming peripheral SW nursing home and
+        # NE agricultural plots.
+        'extent_cut': [
+            (-72, -94, -30, -35),
+            (25, 38, 78, 98),
+            (-15, 72, 25, 98),
+            (48, -10, 78, 38),
+        ],
+        # Muri AG (SBB Freiamt / Aargauische Südbahn S26/S42 station, Canton AG — open AV):
+        # Side Platform 1 (W1254890321, OSM 83 m extended along 178 m SBB BehiG P 55 kerb) and Island Platform 3/4
+        # (W82761768, 220 m SBB BehiG P 55 on tracks 3 & 4), plus PostAuto/A-Welle bus stop Muri AG, Bahnhof (8572744,
+        # two unnumbered stops along Bahnhofstrasse & bus platform W760890345).
+        # Linked by the central pedestrian underpass (W105644004, Canton AG AV Tunnel_Unterfuehrung_Galerie 161 m2)
+        # opening at grade onto lower Eggstrasse on the east side (W105644039 + sidewalk W1550766908), with Island
+        # Platform 3/4 39.2 m ramp (W82761747, AV Mauer 38.8 m trough) & stairs (W82761782, AV wichtige_Treppe 7.77 m),
+        # and West Platform 1 / Bahnhofstrasse 33.4 m hairpin ramp (W639341127, AV Mauer 14.6x5.4 m) & stairs
+        # (W82761790, AV wichtige_Treppe 5.28 m; OSM incline=down inverted, flipped to up).
+        'uics': ['8502215', '8572744'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and Canton AG cadastral
+        # survey (AV ms:SOSF):
+        #   -1  -3.8  Central pedestrian underpass W105644004 & open east Eggstrasse exit W105644039 / W1550766908
+        #             (~455.1 m ASL):
+        #             - Four consecutive open points along Eggstrasse and the open east tunnel approach W105644039
+        #               (N1216522691 at 12.1,25.3 -> 11.7,22.4 -> N14104945628 at 11.3,19.5 -> open portal at 8.8,17.5)
+        #               all read an identical 455.10 m in swissALTI3D (-3.80 m below 458.9 m platform datum; Eggstrasse
+        #               remains flat 454.90-455.50 m across the entire east approach).
+        #             - Platform 3/4 ramp W82761747 (39.18 m, AV Mauer trough 38.8 m) grades 9.7 % (step-free), and
+        #               Platform 3/4 stairs W82761782 (AV wichtige_Treppe 7.77 m tread run) climb 3.8 m at 26.1 deg.
+        #             - West Platform 1 / Bahnhofstrasse hairpin ramp W639341127 (33.37 m total / 30.6 m sloped, AV
+        #               Mauer hairpin trough 14.6x5.4 m) grades 11.4 % (step-free), and stairs W82761790 (7.02 m OSM,
+        #               AV wichtige_Treppe 5.28 m) climb 3.8 m cleanly.
+        #    0   0.0  Platforms 1 & 3/4, Station Buildings, Bahnhofstrasse & Bus stop 8572744 (~458.9 m ASL datum):
+        #             Platform 1 reads 458.5-458.9 m (458.9 m at underpass), Platform 3/4 reads 458.6-459.4 m (459.0 m
+        #             mid-SE, 459.3-459.4 m under central canopy W1550766905; matching OSM ele=459 on station node
+        #             N3080695752 & bus stop N738588170), and Bahnhofstrasse / bus platform W760890345 read 458.3-458.6 m.
+        #             Disagreements (>0.5 m): (1) Bus platform SE end W760890345 & ATLAS SE bus edge (-9.3,-48.3) read
+        #             458.30 m (-0.6 m below 458.9 m datum; -1.1 m vs 459.4 m central canopy reading on Platform 3/4);
+        #             (2) Nordklosterrain west crossing N30483093 reads 458.10 m (-0.8 m); (3) Parking path W82761833
+        #             NE end N1768074586 (19.6,37.3) drops to 453.80 m (-1.3 m below Eggstrasse 455.1 m, dropped).
+        'levels': {
+            -1: (-3.8, 'Underpass & Eggstrasse'),
+            0: (0.0, 'Platforms & Bahnhofstrasse'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # Extend Side Platform 1 (W1254890321, OSM 83 m) along SBB's surveyed 178 m BehiG P 55 kerb (u=-90.4..+84.9)
+            # and Canton AG AV Bahnsteig alignment while keeping all shared OSM nodes (N14104945509 etc.).
+            ['drop', 1254890321],
+            ['way', [[46.4, -78.2], 11665343238, 11665343239, [-59.5, 61.4], [-62.0, 59.5], 14104945508, 14104945507,
+                     14104945509, 14104945506, 2161025271, 12914945664, 2161025265, 2300492354, 2300492351,
+                     14104945505, [43.5, -80.4], [46.4, -78.2]],
+             {'area': 'yes', 'level': '0', 'operator': 'SBB', 'public_transport': 'platform', 'railway': 'platform',
+              'ref': '1', 'surface': 'asphalt', 'train': 'yes', 'uic_ref': '8502215', 'wheelchair': 'yes'}],
+            # Recreate Island Platform 3/4 (W82761768) with its exact 16 OSM outer nodes plus the Canton AG AV surveyed
+            # Mauer stair & ramp well cutout (AV#58 + AV#92) so walking edges never cross the central ramp/stair pit.
+            ['drop', 82761768],
+            ['way', [963459517, 14104945619, 6048827375, 6048827377, 963459582, 963459508, 14104945621, 963459492,
+                     6048827378, 14104945620, 14104945622, 6048827376, 963459463, 14104945623, 963459550, 963459517],
+             {'area': 'yes', 'bench': 'yes', 'bin': 'yes', 'departures_board': 'realtime', 'level': '0', 'lit': 'yes',
+              'operator': 'SBB', 'public_transport': 'platform', 'railway': 'platform', 'ref': '3;4', 'shelter': 'yes',
+              'surface': 'asphalt', 'tactile_paving': 'yes', 'train': 'yes', 'uic_ref': '8502215', 'wheelchair': 'yes'},
+             [[[-25.3, 40.4], [4.96, 0.44], [6.94, 1.92], [-23.4, 41.8], [-25.3, 40.4]]]],
+            # Main underpass W105644004 and open east Eggstrasse exit W105644039 on level -1 (455.1 m ASL); drop long
+            # clipped Eggstrasse road tails (W105611806, W171568634, W1550766908) and NE parking loop (W82761833,
+            # W105643890) so level -1 ends cleanly at the Eggstrasse entrance without dead ends.
+            ['tags', 'way', 105644004, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 105644039, {'level': '-1', 'name': 'Eggstrasse', 'wheelchair': 'yes'}],
+            *[['drop', w] for w in (105611806, 171568634, 1550766908, 82761833, 105643890)],
+            # Underpass stairs & ramps: Plat 3/4 ramp W82761747 (-1;0, 39.2 m, 9.7 %) & stairs W82761782 (-1;0);
+            # West Plat 1 hairpin ramp W639341127 (0;-1, 33.4 m, 11.4 %) & stairs W82761790 (flip inverted incline=down
+            # -> up, -1;0).
+            ['tags', 'way', 82761747, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 82761782, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 639341127, {'incline': 'down', 'layer': None, 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 82761790, {'incline': 'up', 'level': '-1;0'}],
+            # Explicit level-0 flanking walkways along both sides of Platform 3/4's central stair & ramp well.
+            ['way', [6048827375, [-11.9, 19.0], 6048827377],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6048827376, [-6.3, 23.1], 6048827378],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus stop Muri AG, Bahnhof (8572744, 2 unnumbered edges): pin bus platform W760890345 to level 0, split it
+            # at the SE bus bay (-13.1,-45.5), add a matching bus platform line at the NW bay (-35.0,-7.4), and link
+            # Bahnhofstrasse sidewalks and crossings between Platform 1, Station Buildings, and both bus stops.
+            ['drop', 760890345],
+            ['node', 'bus-se', -13.1, -45.5],
+            ['way', [7108559559, 'bus-se', 7108559558],
+             {'bus': 'yes', 'foot': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Muri Bahnhof',
+              'public_transport': 'platform', 'uic_name': 'Muri AG, Bahnhof', 'uic_ref': '8572744', 'wheelchair': 'yes'}],
+            ['node', 'bus-nw-n', -35.1, -6.1],
+            ['node', 'bus-nw-s', -34.8, -10.0],
+            ['way', [738588209, 'bus-nw-s'],
+             {'bus': 'yes', 'foot': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Muri Bahnhof',
+              'public_transport': 'platform', 'uic_name': 'Muri AG, Bahnhof', 'uic_ref': '8572744', 'wheelchair': 'yes'}],
+            ['way', ['bus-nw-s', 7108559559],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bhf-mid', -19.5, -26.8],
+            ['node', 'bhf-se', -6.0, -44.5],
+            ['node', 'bldg-door', -15.5, -18.5],
+            ['way', [738588209, 'bhf-mid', 'bhf-se', 738588170],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [963459410, [-27.0, -14.0], 'bhf-mid'],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bhf-mid', 'bldg-door', [-27.0, -14.0]],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-se', 'bhf-se'],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface walkways cleanly to level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (82761806, 642559425, 642559426, 1490465754, 1490465755, 1490465756,
+                        1552618406, 1552618407, 1552618408, 1552618409, 1552618410)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (main entrance & NW bus)', -35.1, -6.1, 0],
+            ['Bahnhofgebäude (Bahnhofstrasse 14)', -15.5, -18.5, 0],
+            ['Bahnhofstrasse (SE bus stop)', -13.1, -45.5, 0],
+            ['Eggstrasse (east underpass)', 12.1, 25.3, -1],
+        ],
+        'area_names': [
+            [-6, 6, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
