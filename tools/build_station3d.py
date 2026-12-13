@@ -12921,6 +12921,134 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'weinfelden': {
+        'name': 'Weinfelden',
+        'origin': (9.10472, 47.56664),
+        'bbox': (47.5620, 9.0960, 47.5715, 9.1140),
+        'extent': (-186, -118, 232, 98),
+        # Cut off peripheral residential & school blocks south-west of Schützenstrasse and north-east of
+        # Lagerstrasse / Pestalozzistrasse while keeping platforms 1, 3/4 and 5, both underpasses, Bahnhofplatz
+        # (bays A-E), East UP south exit (8573286 unnumbered) and Schützenstrasse / BBZ (8594773).
+        'extent_cut': [
+            (-186, -118, -32, -12),
+            (-32, -118, 52, -62),
+            (25, 45, 232, 98),
+            (142, 22, 232, 45),
+            (-186, 80, -70, 98),
+        ],
+        # Weinfelden (SBB / Thurbo Thurgau rail junction, Canton TG — open AV): three SBB platforms 1 (rel 10301906),
+        # 3/4 (rel 10301777) and 5 (way 26924097; all BehiG P 55; track 2 is a platformless through track), PostAuto
+        # bus hub Weinfelden, Bahnhof (8573286: sawtooth bays A-E on Bahnhofplatz plus unnumbered south-side bay on
+        # Schützenstrasse) and Weinfelden, BBZ (8594773, Schützenstrasse beside platform 5), linked by Personenunter-
+        # führung Ost (ways 96021409 + 96015608 + 26651374, lifts to 1 and Schützenstrasse, ramps to Bahnhofstrasse,
+        # 3/4 and 5/Schützenstrasse, stairs to 1, 3/4, 5 and Schützenstrasse) and Personenunterführung West (way
+        # 745962211, lift and stairs to 3/4, north U-turn switchback ramp & stairs to Bahnhofplatz/Bus E, and south
+        # ramp out to Schützenstrasse / platform 5).
+        'uics': ['8506105', '8573286', '8594773'],
+        # Level 0 is SBB platforms 1, 3/4 and 5, Bahnhofplatz, bus bays A-E and Schützenstrasse (~429.5 m ASL;
+        # swisstopo swissALTI3D, 13.12.2026: platform 1 429.1-429.9 m, platform 3/4 429.1-429.9 m, platform 5 spine
+        # 429.6-429.8 m, station building 429.7 m, Bahnhofplatz & bus bays A-E 429.1-429.3 m; Schützenstrasse & BBZ
+        # along the SW side of platform 5 sit ~1.3 m lower at 427.8-428.5 m, confirmed by embankment stairs 407313534
+        # 9 steps = 1.53 m, 638969939 10 steps = 1.70 m, and NW 587567667 15 steps = 2.55 m to 427.1 m).
+        #   -1  -3.7  Personenunterführung Ost (~425.9 m ASL) & Personenunterführung West (~425.2-425.8 m ASL):
+        #             - Personenunterführung Ost: open swissALTI3D reads 425.90 m at BOTH the north ramp foot
+        #               (node 5527548834, 126.3, -9.1) and the south lift pit (node 10262495402, 82.2, -65.4), and
+        #               platform 3/4 East stairs (way 26927320) count 23 steps = 3.91 m below 429.80 m -> 425.89 m
+        #               (0.01 m agreement!). Ramps: 3/4 (26927321, 34.6 m: 10.7 %), north (576274320, 28.8 m: 12.8 %
+        #               drawn / 11.5 % real to 429.2 m), south (26924599, 24.7 m: 15.0 % drawn / 9.3 % real to 428.2 m,
+        #               continuing up 745956469 13.7 m at 11.7 % onto platform 5).
+        #             - Personenunterführung West: north U-turn stairs (638969943) count 24 steps = 4.08 m below
+        #               429.30 m -> 425.22 m; north U-turn switchback ramp (587567674, 23.3 m + 23.1 m) has a
+        #               mid-landing confirmed by 13-step stairs (587567671, 2.21 m -> level -0.58, giving 9.2 % /
+        #               6.7 % legs); south ramp (745962211 leg 5612376535->5612376534, 23.6 m) exits onto
+        #               Schützenstrasse at 428.30 m (15.7 % drawn / 10.6 % real).
+        #             - Disagreements (>0.5 m): (1) platform 3/4 West stairs (587567673) count 29 steps = 4.93 m at
+        #               0.17 m/step (424.77 m, +1.1 m deeper than East UP 425.9 m and +0.85 m deeper than West UP
+        #               north stairs 24 steps = 4.08 m, indicating ~14 cm risers over its 14.0 m plan length);
+        #               (2) Schützenstrasse embankment stairs 638969940 count 17 steps (2.89 m) beside 638969939
+        #               (10 steps = 1.70 m) between the same 428.0 m street and 429.6 m platform 5 (+1.3 m).
+        'levels': {
+            -1: (-3.7, 'Underpasses'),
+            0: (0.0, 'Street level & Platforms'),
+        },
+        'level_height': 3.7,
+        'osm_edits': [
+            # Tag SBB platforms 1 (rel 10301906), 3/4 (rel 10301777) and 5 (way 26924097) on level 0.
+            ['tags', 'relation', 10301906, {'level': '0', 'uic_ref': '8506105'}],
+            ['tags', 'relation', 10301777, {'level': '0', 'uic_ref': '8506105'}],
+            ['tags', 'way', 26924097, {'area': 'yes', 'level': '0', 'uic_ref': '8506105'}],
+            # Bus terminal Weinfelden, Bahnhof (8573286): add ref=A-E matching local_ref on sawtooth bays A-E and
+            # connect their SW ends directly to the Bahnhofplatz promenade (way 804677442).
+            *[['tags', 'way', w, {'level': '0', 'ref': r, 'uic_ref': '8573286', 'wheelchair': 'yes'}]
+              for w, r in ((763903014, 'A'), (763903015, 'B'), (763903016, 'C'), (763903018, 'D'), (763903017, 'E'))],
+            ['way', [8887132787, 7136724020, 7136724022, 7136724026, 7136724023, 7526670772],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'asphalt'}],
+            ['way', [7136724018, 5527608354], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [7136724017, 7938026391], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Personenunterführung Ost: tag north ramp 576274320 (-1;0, 28.8 m), platform 3/4 ramp 26927321, south
+            # ramp 26924599 and level -1 connector 912502343 explicitly; split way 1233912799 at elevator 11450607279
+            # (level -1;0) so the lift joins East underpass (-1) to Bahnhofplatz / platform 1 (0).
+            ['tags', 'way', 912502343, {'level': '-1'}],
+            ['tags', 'way', 576274320, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 26927321, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 26924599, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 26924594, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 26924595, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 26924596, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 26924597, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'node', 11450607279, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['drop', 1233912799],
+            ['way', [11450607275, 11450607279], {'highway': 'footway', 'layer': '-1', 'level': '-1', 'tunnel': 'yes'}],
+            ['way', [11450607279, 12052923661, 11450607278], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['tags', 'way', 1122052250, {'level': '0'}],
+            ['tags', 'way', 1122052249, {'level': '0'}],
+            # Personenunterführung West: split 745962211 at node 5612376535 (-31.1, -0.2) into level -1 underpass
+            # tunnel and 23.6 m south exit ramp (-1;0) up to 5612376534 (-51.2, 12.3); split north U-turn switchback
+            # ramp 587567674 at its -0.58 mid-landing (confirmed by 13-step stairs 587567671); tag West stairs
+            # (587567673, 638969943) explicitly between -1 and 0.
+            ['drop', 745962211],
+            ['way', [5612376536, 5612376532, 5612376535],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'tunnel': 'yes'}],
+            ['way', [5612376535, 5612376534],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 587567673, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 638969943, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 587567674],
+            ['way', [5612376539, 5612376538],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-0.58', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5612376538, 6981283618, 5612376537],
+             {'covered': 'yes', 'highway': 'footway', 'level': '-0.58', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5612376537, 5612376536],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '-0.58;-1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 587567671, {'level': '-0.58;0', 'incline': 'up'}],
+            # Keep short Schützenstrasse <-> platform 5 embankment stairs & sidewalks on level 0 (their ~1.3 m terrain
+            # step stays inside street level so East South lift 10262495402, both south ramps, BBZ and Schützenstrasse
+            # stay unified without steep-slope bumps), and link West UP south ramp exit to Schützenstrasse sidewalk.
+            *[['tags', 'way', w, {'level': '0', 'incline': None}]
+              for w in (407313534, 638969939, 638969940, 745956468, 587567667, 587577581)],
+            *[['tags', 'way', w, {'level': '0'}]
+              for w in (1511510940, 1511510938, 1511510939, 638969938, 407313543, 27184030, 201390188,
+                        1023669298, 96021408, 745956469, 1071665261, 587577594, 961233332, 583331305,
+                        964502971, 952657482, 587577591)],
+            ['way', [13814740034, 13814740033], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Drop unrelated private/building entrance stairs east of the station building and far-east street tails.
+            *[['drop', w] for w in (912499893, 912499898, 912499900, 952655392, 968747957, 1473163618, 968747956, 960691378)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', 98, -27, 0],
+            ['Bahnhofplatz West (Bus E & West underpass)', -9, 39, 0],
+            ['Bahnhofstrasse East (East underpass ramp)', 129, 20, 0],
+            ['Schützenstrasse East (East underpass & south bus)', 82, -85, 0],
+            ['Schützenstrasse / BBZ', 22, -33, 0],
+            ['Schützenstrasse West (West underpass ramp)', -51, 12, 0],
+        ],
+        'area_names': [
+            [98, -42, -1, 'East underpass'],
+            [-22, 16, -1, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
