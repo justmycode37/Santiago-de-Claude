@@ -19737,6 +19737,126 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'glarus': {
+        'name': 'Glarus',
+        'origin': (9.071765, 47.039880),
+        'bbox': (47.0384, 9.0695, 47.0413, 9.0740),
+        'extent': (-66, -88, 44, 88),
+        # Keep both full 168 m P 55 platforms, station building, Schweizerhofstrasse forecourt, all three bus bays of
+        # Glarus, Bahnhof (8573902), main underpass with all three stair + ramp accesses, and east trackside access,
+        # while trimming Migros roof NW, Volksgarten park SW, and east yard buildings SE.
+        'extent_cut': [
+            (-66, 52, -32, 88),
+            (-66, -88, -32, -45),
+            (28, -88, 44, 20),
+        ],
+        # Glarus (SBB S25/S6 cantonal capital hub, Canton GL open AV):
+        # Side platform 1 (W168541620, 168.6 m BehiG P 55) along the historic station building (W509423729) and
+        # platform 2 (W168248932, 167.6 m BehiG P 55), directly linked to bus hub Glarus, Bahnhof (8573902: three
+        # parallel unnumbered bays south of the station building along Im Volksgarten). The Main Underpass
+        # (W1084454246, level -1) connects Platform 1, Platform 2, and the east Zaun / Linth side via three pairs of
+        # double-flight stairs (W543789559, W543789551, W1084454248) and three step-free ramps (Plat 1 ramp W543789558,
+        # Plat 2 ramp W543789552, and the 53.8 m east hairpin ramp W1084454247).
+        'uics': ['8503230', '8573902'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), ramp geometry and Canton GL
+        # cadastral survey (AV ms:SOSF):
+        #   -1  -4.5  Main underpass (W1084454246 & stubs W1495046680-682), ~467.8 m ASL:
+        #             - Open east portal N9937542655 (9.1,26.5), east stair foot N13698391072 (9.0,27.1), and east ramp
+        #               foot N13698391073 (9.3,25.9) all read a flat 467.80 m in swissALTI3D (-4.50 m below 472.30 m),
+        #               with a monotonic DEM profile along the open 53.8 m east hairpin ramp W1084454247 (472.30 ->
+        #               470.80 -> 469.80 -> 469.20 -> 468.30 -> 467.80 m = 8.4% step-free).
+        #             - All three stair pairs have identical Canton GL AV wichtige_Treppe double flights (3.9+3.8=7.7 m
+        #               on Plat 1, 3.8+3.6=7.4 m on Plat 2, 3.9+3.6=7.5 m east -> 30.3-31.3 deg on flights).
+        #             - OSM ends Plat 1 ramp W543789558 (22.6 m) and Plat 2 ramp W543789552 (23.8 m) halfway up; Canton
+        #               GL AV retaining-wall troughs (Mauer) measure both troughs extending south to (-3.4,-20.6) on
+        #               Plat 1 (41.9 m = 10.7% step-free) and (6.0,-18.1) on Plat 2 (41.8 m = 10.8% step-free).
+        #    0   0.0  Platforms 1 & 2, station building, Bahnhofplatz & Bus hub (~472.3 m ASL, OSM ele=472):
+        #             Platforms 1 & 2 read a flat 472.20-472.40 m along their full 168 m length, station building reads
+        #             472.40 m, east ramp top reads 472.30 m, east footway reads 472.40 m, front forecourt reads
+        #             472.00 m, and Bus bay 1 reads 471.90 m.
+        #             Disagreement (>0.5 m): Bus bays 2 & 3 (471.70-471.80 m, -0.5 to -0.6 m), north forecourt & Im
+        #             Volksgarten (471.70 m, -0.6 m), and Schweizerhofstrasse (471.40 m, -0.9 m) sit slightly lower
+        #             along the gentle town-side forecourt grade; east stair top (5.4,40.0) reads 471.60 m (-0.7 m,
+        #             retaining-wall DEM edge spill beside 472.30 m east ramp top).
+        'levels': {
+            -1: (-4.5, 'Main underpass'),
+            0: (0.0, 'Platforms, Bahnhofplatz & Bus'),
+        },
+        'level_height': 4.5,
+        'osm_edits': [
+            # Rail platforms 1 & 2 on level 0 (both BehiG P 55).
+            ['tags', 'way', 168541620, {'level': '0', 'uic_ref': '8503230', 'wheelchair': 'yes'}],
+            ['tags', 'way', 168248932, {'level': '0', 'uic_ref': '8503230', 'wheelchair': 'yes'}],
+            # Align Plat 1 ramp W543789558 (N5256730102) & Plat 2 ramp W543789552 (N5256730095) top mouths to the
+            # Canton GL AV surveyed retaining-wall troughs (-3.4,-20.6 inside Plat 1 = 41.9 m / 10.7%; 6.0,-18.1 inside
+            # Plat 2 = 41.8 m / 10.8%), drop superseded Plat 2 stub W1225152406, and tag all underpass ramps & stairs.
+            ['move', 5256730102, -3.4, -20.6],
+            ['move', 5256730095, 6.0, -18.1],
+            ['drop', 1225152406],
+            ['tags', 'way', 543789558, {'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 543789552, {'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1084454247, {'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 543789559, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 543789551, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 1084454248, {'incline': 'down', 'level': '0;-1'}],
+            # Bus hub Glarus, Bahnhof (8573902: three parallel unnumbered bays south of station building on level 0):
+            # tag north bay W167459065 and add middle (-17.4,-42.8) and south (-16.7,-50.6) platform edges along bus
+            # lanes W167459100 & W167459104 with clean level-0 step-free crosswalks.
+            ['tags', 'way', 167459065, {'bus': 'yes', 'level': '0', 'name': 'Glarus, Bahnhof', 'uic_ref': '8573902', 'wheelchair': 'yes'}],
+            ['node', 'bus-mid', -17.4, -42.8],
+            ['way', [[-10.0, -44.2], 'bus-mid', [-24.0, -41.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Glarus, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8573902', 'wheelchair': 'yes'}],
+            ['node', 'bus-south', -16.7, -50.6],
+            ['way', [[-9.0, -52.2], 'bus-south', [-22.5, -49.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Glarus, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8573902', 'wheelchair': 'yes'}],
+            ['way', [984734069, 'bus-mid', 'bus-south'],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1788539935, 984734069],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [35844294, [-24.0, -41.5]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[-10.0, -44.2], [-9.0, -52.2]],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Link station building main entrance N7578742808 (-29.7,-15.6) cleanly to the forecourt walkway
+            # (replacing the short 1.8 m plinth step W639082960 with a level-0 approach so the main entrance sits on
+            # the station building facade and matches swissBUILDINGS3D EGID 2389152).
+            ['way', [11816256795, 11816256793, 7578742808],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [11816256793, 1799081478],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface level-0 walkways cleanly and drop the tiny 0.5-1.8 m station-facade doorway plinth steps
+            # (W639082954-961) & dead-end facade stubs plus peripheral non-station paths.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (543789548, 543789549, 543789550, 543903042, 619428685, 1083802812, 1225152407, 1225152408,
+                        1225152388, 1225152405, 1272488782, 1272488783, 1272488784, 1272488787, 1272488790,
+                        5087815, 543789561, 167459103, 1083802810, 1272461724, 1272461730)],
+            *[['drop', w] for w in (639082954, 639082955, 639082957, 639082958, 639082959, 639082960, 639082961,
+                                    1272488785, 1272488786, 1272488788, 1272488789, 642520909, 665368735,
+                                    619802248, 168543024, 910524608, 5087824)],
+        ],
+        'stop_names': [
+            [-21.0, -29.0, 'Glarus, Bahnhof (north bay)', 'bus'],
+            [-25.0, -40.5, 'Glarus, Bahnhof (middle bay)', 'bus'],
+            [-16.0, -56.0, 'Glarus, Bahnhof (south bay)', 'bus'],
+        ],
+        'entrances': [
+            ['Station building / Bahnhofplatz (west)', -29.7, -15.6, 0],
+            ['Bus terminal (Im Volksgarten)', -29.2, -36.2, 0],
+            ['Schweizerhofstrasse (town centre)', -62.4, 9.8, 0],
+            ['Bahnhofstrasse North / Migros', -42.1, 35.9, 0],
+            ['Zaun / Linth (east underpass)', 23.6, 44.9, 0],
+        ],
+        'area_names': [
+            [-5.0, 23.0, -1, 'Main underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
