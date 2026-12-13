@@ -28,7 +28,7 @@ import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.t
 import type { ExtensionContext } from '../api.ts';
 import type { JourneyEnd, JourneyTrip } from '../slots.ts';
 import { badges, firstIn, lastStop, quayKey, rideEnd, skiSeason, upMin } from '../journey-rows.ts';
-import { downAt, valleyStop } from '../ski/route.ts';
+import { askedAt, downAt, valleyStop } from '../ski/route.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
@@ -709,7 +709,7 @@ function planDown({ origin, dest, query, options: o }: JourneyTrip) {
 }
 
 /** With the ski add-on on too, no bike row in ski season (the journey's Swiss date: the ski rows' then). */
-const offSeason = (q: JourneyTrip['query']) => !!ctxIsOn?.('ski') && skiSeason(downAt(q, nowMs(), 0));
+const offSeason = (q: JourneyTrip['query']) => !!ctxIsOn?.('ski') && skiSeason(askedAt(q, nowMs()));
 
 /** The row: down to the valley by bike, then the journey from there that arrives first of those you are down for. */
 function downRow(trip: JourneyTrip): HTMLElement | null {

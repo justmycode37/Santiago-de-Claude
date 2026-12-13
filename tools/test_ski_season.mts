@@ -18,12 +18,23 @@ fake('../src/app/sheet.ts', { chainIcon: nothing, kBadge: nothing });
 fake('../src/app/journey-steps.ts', { liveMs: nothing });
 // (by its URL: the type checks of tools/ do not follow it into the page's modules)
 const { skiSeason }: { skiSeason(ms: number): boolean } = await import(new URL('../src/extensions/journey-rows.ts', import.meta.url).href);
+const { askedAt }: { askedAt(q: { date: string; time: string }, now: number): number } = await import(new URL('../src/extensions/ski/route.ts', import.meta.url).href);
+const { fromSwiss }: { fromSwiss(date: string, time: string): number } = await import(new URL('../src/swiss-time.ts', import.meta.url).href);
 
 check(!skiSeason(Date.parse('2026-11-30T12:00:00Z')) && skiSeason(Date.parse('2026-12-01T12:00:00Z')), '30 November: bikes; 1 December: skis');
 check(skiSeason(Date.parse('2026-04-30T12:00:00Z')) && !skiSeason(Date.parse('2026-05-01T12:00:00Z')), '30 April: skis; 1 May: bikes');
 check(skiSeason(Date.parse('2027-01-15T12:00:00Z')) && !skiSeason(Date.parse('2026-08-15T12:00:00Z')), 'January: skis; August: bikes');
 check(skiSeason(Date.parse('2026-11-30T23:30:00Z')), '23:30 UTC on 30 November is already 1 December in Zurich: skis');
 check(!skiSeason(Date.parse('2026-04-30T22:30:00Z')), '22:30 UTC on 30 April is already 1 May in Zurich (summer time): bikes');
+
+// the rows' season: of the time asked (askedAt()), not rounded up to the next minute; one that has passed counts as now
+const seasonOf = (q: { date: string; time: string }, now: number) => skiSeason(askedAt(q, now));
+const late = fromSwiss('2026-04-30', '23:59') + 30_000; // (23:59:30 on 30 April, Swiss time)
+check(seasonOf({ date: '', time: '' }, late), 'now at 23:59:30 on 30 April: skis (not the next minute, 1 May)');
+check(seasonOf({ date: '2026-04-30', time: '23:59' }, fromSwiss('2026-04-30', '10:00')), '23:59 on 30 April asked: skis');
+check(!seasonOf({ date: '2026-11-30', time: '23:59' }, fromSwiss('2026-11-30', '10:00')) && !seasonOf({ date: '', time: '' }, fromSwiss('2026-11-30', '23:59') + 30_000), '23:59 on 30 November, asked or now: bikes');
+check(seasonOf({ date: '2026-12-01', time: '08:00' }, fromSwiss('2026-11-30', '10:00')), 'a later day asked (1 December): its season, skis');
+check(!seasonOf({ date: '2026-04-01', time: '08:00' }, fromSwiss('2026-05-02', '10:00')), 'a day asked that has passed: now\'s season, bikes');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

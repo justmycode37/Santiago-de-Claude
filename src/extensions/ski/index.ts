@@ -32,7 +32,7 @@ import { badges, firstIn, lastStop, quayKey, rideEnd, skiSeason, upMin } from '.
 import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
-import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import { areasAt, askedAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
@@ -766,7 +766,7 @@ function planDown({ origin, dest, query, options: o }: JourneyTrip) {
 }
 
 /** With the bike add-on on too, no ski row outside ski season (the journey's Swiss date: the bike rows' then). */
-const offSeason = (q: JourneyTrip['query']) => !!ctxIsOn?.('mtb') && !skiSeason(downAt(q, nowMs(), 0));
+const offSeason = (q: JourneyTrip['query']) => !!ctxIsOn?.('mtb') && !skiSeason(askedAt(q, nowMs()));
 
 /** The row: down to the valley on skis, then the journey from there that arrives first of those you are down for. */
 function downRow(trip: JourneyTrip): HTMLElement | null {
