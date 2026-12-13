@@ -2001,6 +2001,30 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 3 → Bus (Niederbipp, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', '', /^Niederbipp, Bahnhof$/]],
     ['Entrance Schlüsselmattweg (SE underpass) → platform 12 (ASm)', ['entrance', /Schlüsselmattweg/], ['stop', 'train', '12']],
   ]],
+  ['romont', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 6', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 3 → platform 4', ['stop', 'train', '3'], ['stop', 'train', '4']],
+    ['Platform 2 → Bus A (Romont FR, gare)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Platform 6 → Bus B (Romont FR, gare)', ['stop', 'train', '6'], ['stop', 'bus', 'B']],
+    ['Entrance Chemin Sous-Gare (NW underpass) → platform 1', ['entrance', /Chemin Sous-Gare/], ['stop', 'train', '1']],
+  ]],
+  ['stein-saeckingen', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 2 → platform 5', ['stop', 'train', '2'], ['stop', 'train', '5']],
+    ['Platform 3 → Bus A (Stein-Säckingen, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'A']],
+    ['Platform 4 → Bus C (Stein-Säckingen, Bahnhof)', ['stop', 'train', '4'], ['stop', 'bus', 'C']],
+    ['Entrance Südausgang (underpass south) → platform 1', ['entrance', /Südausgang/], ['stop', 'train', '1']],
+    ['Entrance Bahnhofweg (north tunnel) → platform 3', ['entrance', /Bahnhofweg/], ['stop', 'train', '3']],
+  ]],
+  ['st-maurice', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 6', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 3 → platform 4', ['stop', 'train', '3'], ['stop', 'train', '4']],
+    ['Platform 1 → Bus (St-Maurice VS, gare)', ['stop', 'train', '1'], ['stop', 'bus', '', /St-Maurice VS, gare/]],
+    ['Platform 4 → Bus (St-Maurice VS, gare)', ['stop', 'train', '4'], ['stop', 'bus', '', /St-Maurice VS, gare/]],
+    ['Entrance Avenue de la Gare (east underpass) → platform 1', ['entrance', /Avenue de la Gare/], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
