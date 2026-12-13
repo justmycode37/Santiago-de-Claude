@@ -1640,6 +1640,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Tram 15/17 F (gare/Etoile) → platform 1', ['stop', 'tram', 'F'], ['stop', 'train', '1']],
     ['Bus H (gare/Etoile) → Tram 17 B (Lancy-Pont-Rouge, gare)', ['stop', 'bus', 'H'], ['stop', 'tram', 'B']],
   ]],
+  ['grenchen-sued', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus A (Grenchen Süd, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Bus B (Grenchen Süd, Bahnhof) → platform 3', ['stop', 'bus', 'B'], ['stop', 'train', '3']],
+    ['Bus C (Grenchen Süd, Bahnhof) → Bus D (Grenchen Süd, Bahnhof)', ['stop', 'bus', 'C'], ['stop', 'bus', 'D']],
+    ['Entrance Riedernstrasse (south underpass) → Bus A', ['entrance', /Riedernstrasse/], ['stop', 'bus', 'A']],
+  ]],
+  ['grenchen-nord', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus (Grenchen Nord, Bahnhof south side)', ['stop', 'train', '2'], ['stop', 'bus', '', /south side/]],
+    ['Bus (Grenchen Nord, Bahnhof north side) → platform 3', ['stop', 'bus', '', /north side/], ['stop', 'train', '3']],
+    ['Entrance Simplonstrasse (west underpass ramp) → Bus (south side)', ['entrance', /Simplonstrasse \(west underpass ramp\)/], ['stop', 'bus', '', /south side/]],
+    ['Entrance Simplonstrasse North → platform 1', ['entrance', /Simplonstrasse North/], ['stop', 'train', '1']],
+  ]],
+  ['lyss', [
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 2 → Bus A (Lyss, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Bus D (Lyss, Bahnhof) → platform 4', ['stop', 'bus', 'D'], ['stop', 'train', '4']],
+    ['Platform 3 → Bus (Lyss, Bahnhof Ost towards south-west)', ['stop', 'train', '3'], ['stop', 'bus', '', /Bahnhof Ost \(towards south-west\)/]],
+    ['Bus (Lyss, Bahnhof station front) → Bus (Lyss, Bahnhof Ost towards north-east)', ['stop', 'bus', '', /^Lyss, Bahnhof$/], ['stop', 'bus', '', /Bahnhof Ost \(towards north-east\)/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
