@@ -363,6 +363,17 @@ if (fs.existsSync('mtb/areas.json')) {
   const boxes = [...all].map(([id, d]) => ({ id, b: d.b }));
   const astray = [...all].flatMap(([id, d]) => d.places.filter((p) => !areasAt(boxes, all, p.c, REACH_M / 111_195).some((a) => a.id === id)).map((p) => `${p.n} (${id})`));
   check(!astray.length, `every place in its own area's box${astray.length ? ': not ' + astray.slice(0, 5).join(', ') : ''}`);
+  const unreached = [...all].flatMap(([id, d]) => d.places.filter((p) => !nearestOn(d, p.c)).map((p) => `${p.n} (${id})`));
+  check(!unreached.length, `every place where a route can end${unreached.length ? ': not ' + unreached.slice(0, 5).join(', ') : ''}`);
+  // a trail passing within JOIN_M of a lift end has a vertex that close (the router joins lift ends to vertices only)
+  const seg = (p: LngLat, a: number[], b: number[]) => {
+    const kx = Math.cos(p[1] * Math.PI / 180) * 111_195, ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * 111_195;
+    const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * 111_195, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1e-18)));
+    return Math.hypot(ax + t * dx, ay + t * dy);
+  };
+  const apart = [...all].flatMap(([id, d]) => d.lifts.flatMap((l) => [l.c[0], l.c[l.c.length - 1]].flatMap((e) => d.trails
+    .filter((t) => t.c.some((q, i) => i && seg(e, t.c[i - 1], q) < JOIN_M - 1) && !t.c.some((q) => distM(q, e) <= JOIN_M)).map(() => `${l.n} (${id})`))));
+  check(!apart.length, `every lift end joined to the trails passing it${apart.length ? ': not ' + apart.slice(0, 5).join(', ') : ''}`);
 } else console.log('(no mtb/areas.json: the real areas are not checked)');
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -16,7 +16,7 @@ A bike area is the lifts that carry bikes near each other and everything rideabl
   paths with no bike tag are left out: whether they can be ridden, and may be, is not in the data; so are ways
   `bicycle` (else `vehicle`, else `access`) closes to bikes (no, private, dismount, use_sidepath). Roads leading
   nowhere (an end touching no other kept way, not near a lift) are pruned (prune()), then every way is simplified
-  (simplify(), keeping the vertices it shares with another).
+  (simplify(), keeping the vertices it shares with another), and given a vertex where it passes a lift end (by_lifts()).
 - areas with under MIN_RIDE_M of trails rated S1 or harder or with an `mtb:type` are left out (town funiculars and
   sightseeing cable cars). Each is named as ski's after the winter sports areas holding most of its lifts, else
   after the town or village nearest its lowest bottom station.
@@ -72,7 +72,8 @@ LIFT_END_M = 100     # a road ending this close to a lift end leads somewhere
 MIN_RIDE_M = 3000    # of trails rated S1 or harder or with mtb:type, for an area
 MIN_SEATS = 8        # an untagged cable car with fewer is a farm ropeway
 TOL_M = {'path': 2, 'footway': 2, 'bridleway': 2}  # simplify() tolerance; 5 m on the rest
-PLACE_M = 150        # a place this close to a kept vertex is in the area
+PLACE_M = 150        # a place this close to a trail or a lift end is in the area
+PLACE_STEP_M = 25    # (the trails as points this far apart, for that)
 SAME_M = 10          # a place mapped as a point this close to its own building is that building
 STUB_M = 50          # (chain_lifts)
 STATION_M = 30       # a lift's pieces meeting this close to a station node meet at the station (join_lifts)
@@ -80,6 +81,8 @@ TRAIL_M = 300        # a lift no tag says carries bikes counts with a rated or r
 CLIMB_M = 150        # ... and climbing this much (Luzern's Gütschbahn 90 m, Rothrist's boat lift 10; Gurten 260)
 NOT_RIDDEN = {'no', 'private', 'dismount', 'use_sidepath'}  # bicycle, else vehicle, else access
 WORK_ONLY = {'agricultural', 'forestry', 'delivery'}  # vehicle or access: not for riding either
+ONEWAY = {'yes': 1, '1': 1, 'true': 1, '-1': -1, 'no': 0}
+JOIN_M = 40          # the router (route.ts) joins a lift end to trail vertices this close: one is made there (by_lifts)
 OUTSIDE_SHARE = .005  # heights(): points the service has no height for (beyond its coverage) tolerated, of those asked
 MAX_BYTES = 15_000_000
 MAX_AREA_BYTES = 300_000  # a merge by winter sports area making a bigger file is not made
@@ -171,7 +174,7 @@ def classify(t, routed):
     k = next((k for k in ('bicycle', 'vehicle', 'access') if k in t), None)
     said = {v.strip() for v in t[k].split(';')} if k else set()
     if (said and said <= NOT_RIDDEN | (set() if k == 'bicycle' else WORK_ONLY)) or h in NEVER or t.get('area') == 'yes' \
-            or {t.get('bicycle:forward'), t.get('bicycle:backward')} <= {'no', 'dismount'}:  # (closed both ways)
+            or direction(t) is None:  # (closed both ways)
         return None
     if scale(t.get('mtb:scale')) is not None:
         return 'rated'
@@ -183,13 +186,13 @@ def classify(t, routed):
 
 
 def direction(t):
-    """For a bike: 1 one way as drawn, -1 one way against it, 0 both ways."""
-    ob, ow = t.get('oneway:bicycle'), t.get('oneway')
-    shut = ('no', 'dismount')
-    for v in (ob, 'yes' if t.get('bicycle:backward') in shut else '-1' if t.get('bicycle:forward') in shut else None, ow):
-        if v in ('yes', '1', 'true', '-1', 'no'):
-            return {'no': 0, '-1': -1}.get(v, 1)
-    return 1 if t.get('junction') == 'roundabout' else 0
+    """For a bike: 1 one way as drawn, -1 one way against it, 0 both ways, None neither (each way on its own: the
+    oneway, oneway:bicycle overriding it, and bicycle:forward / bicycle:backward)."""
+    ow = next((ONEWAY[v] for v in (t.get('oneway:bicycle'), t.get('oneway')) if v in ONEWAY),
+              1 if t.get('junction') == 'roundabout' else 0)
+    shut = lambda v: bool(v) and {x.strip() for x in v.split(';')} <= NOT_RIDDEN  # noqa: E731
+    on, back = ow != -1 and not shut(t.get('bicycle:forward')), ow != 1 and not shut(t.get('bicycle:backward'))
+    return 0 if on and back else 1 if on else -1 if back else None
 
 
 def coords(w):
@@ -265,7 +268,7 @@ def read(files):
                 if c and len(c) >= 2:
                     lift = {'n': t.get('name', ''), 'k': kind, 'c': c}
                     s = duration_s(t.get('aerialway:duration'))
-                    if s and s <= 3600:  # longer is a typo (or seconds given as minutes)
+                    if s and 0 < s <= 3600:  # longer is a typo (or seconds given as minutes); negative too
                         lift['s'] = s
                     if u:
                         lift['u'] = 1
@@ -341,7 +344,7 @@ def lift_points(a):
 
 
 def group(lifts, ways, resorts=()):
-    """The bike areas: [{"lifts", "ways", "near"}], lifts merged within MERGE_M, and clusters with most of their lifts
+    """The bike areas: [{"lifts", "ways"}], lifts merged within MERGE_M, and clusters with most of their lifts
     in one winter sports area merged too (Lenzerheide's Rothorn and Scalottas) unless that makes a file over
     MAX_AREA_BYTES; the ways within R_M of them, pruned and simplified; those with under MIN_RIDE_M of singletrail
     left out."""
@@ -388,7 +391,27 @@ def group(lifts, ways, resorts=()):
                     parts.remove(p)
                     best = a
             out.append(best)
-    return [a for a in out if a]
+    return [by_lifts(a) for a in out if a]
+
+
+def by_lifts(a):
+    """A way passing within JOIN_M of a lift end with no vertex that close gets one at its nearest point there: the
+    router joins lift ends to trail vertices only (a simplified way can pass close between two far vertices)."""
+    ends = [l['c'][i] for l in a['lifts'] for i in (0, -1)]
+    dy = JOIN_M / 111_195
+    dx = dy / math.cos(math.radians(48))
+    ways = []
+    for w in a['ways']:
+        c = w['c']
+        x0, x1, y0, y1 = min(p[0] for p in c) - dx, max(p[0] for p in c) + dx, min(p[1] for p in c) - dy, max(p[1] for p in c) + dy
+        for e in ends:
+            if not (x0 <= e[0] <= x1 and y0 <= e[1] <= y1) or any(dist_m(e, p) <= JOIN_M for p in c):
+                continue
+            i, p = min(((i, rnd(*foot(e, c[i - 1], c[i]))) for i in range(1, len(c))), key=lambda x: dist_m(e, x[1]))
+            if dist_m(e, p) <= JOIN_M:
+                c = c[:i] + [p] + c[i:]  # (a copy: a way can be in two areas)
+        ways.append(w if c is w['c'] else dict(w, c=c))
+    return dict(a, ways=ways)
 
 
 def trim(a):
@@ -397,7 +420,7 @@ def trim(a):
         return None
     ends = [l['c'][i] for l in a['lifts'] for i in (0, -1)]
     kept = prune(a['ways'], ends)
-    return {'lifts': a['lifts'], 'ways': simplify(kept), 'near': [p for f in a['lifts'] + kept for p in f['c']]}  # (near: for the places)
+    return {'lifts': a['lifts'], 'ways': simplify(kept)}
 
 
 def approx_bytes(a):
@@ -543,13 +566,17 @@ def heights(points):
     return have, n
 
 
+def foot(p, a, b):
+    """The point of the segment a-b nearest p."""
+    k = math.cos(math.radians(p[1])) ** 2
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    f = min(1, max(0, ((p[0] - a[0]) * dx * k + (p[1] - a[1]) * dy) / (dx * dx * k + dy * dy or 1e-18)))
+    return a[0] + f * dx, a[1] + f * dy
+
+
 def seg_m(p, a, b):
     """Metres from p to the segment a-b."""
-    kx, ky = math.cos(math.radians(p[1])) * 111_195, 111_195
-    ax, ay, bx, by = (a[0] - p[0]) * kx, (a[1] - p[1]) * ky, (b[0] - p[0]) * kx, (b[1] - p[1]) * ky
-    dx, dy = bx - ax, by - ay
-    f = min(1, max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy or 1e-18)))
-    return math.hypot(ax + f * dx, ay + f * dy)
+    return dist_m(p, foot(p, a, b))
 
 
 def onward(a, b):
@@ -563,7 +590,8 @@ def join_lifts(lifts, at_station):
     one before, nothing else starting or ending there) as one, unless they meet at a station (`at_station(p)`): where
     they meet is a pylon or a funicular's passing loop, not somewhere to get on. Its ride time: the pieces' one time,
     else their times added up. A funicular's passing loop (two ways of the lift between the same two points, neither a
-    station) as one of its tracks. Returns the lifts and how many joins."""
+    station) as one of its tracks, also when each track is drawn in pieces (joined first, then the loop found on
+    the next pass). Returns the lifts and how many joins."""
     tracks, other, ends = {}, set(), Counter(l['c'][-1] for l in lifts)
     for l in lifts:
         key = (l['k'], frozenset((l['c'][0], l['c'][-1])))
@@ -599,7 +627,11 @@ def join_lifts(lifts, at_station):
         if all('u' in q for q in parts):  # (a tag on one piece says the lift carries bikes)
             lift['u'] = 1
         out.append(lift)
-    return out, len(lifts) - len(out) + loops
+    n = len(lifts) - len(out) + loops
+    if n:  # (again, till nothing joins: a loop's tracks in pieces are a loop only once their pieces are joined)
+        out, more = join_lifts(out, at_station)
+        n += more
+    return out, n
 
 
 def turn_lifts(lifts, at):
@@ -720,7 +752,8 @@ def finish(areas, at, places, towns, resorts=()):
         s = holding(lift_points(a), resorts)
         if s and s[0][0] >= .2:
             name = f'{s[0][1]} / {s[1][1]}' if len(s) > 1 and s[1][0] >= .25 else s[0][1]
-        near = Near([(p, 0) for p in a['near']], PLACE_M)
+        # (by the trails, every PLACE_STEP_M along them, and the lift ends: where a route can start or end, route.ts nearestOn)
+        near = Near([(p, 0) for p in [l['c'][i] for l in ls for i in (0, -1)] + [p for t in trails for p in dense(t['c'], PLACE_STEP_M)]], PLACE_M)
         here = [p for p in places if box[0] - .01 < p['c'][0] < box[2] + .01 and box[1] - .01 < p['c'][1] < box[3] + .01 and near.hits(p['c'])]
         named = [l for l in a['lifts'] if l['n']]
         longest = max(named, key=lambda l: length_m(l['c']))['n'] if named else ''
