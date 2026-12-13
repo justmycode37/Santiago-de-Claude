@@ -1387,6 +1387,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus D (Arth-Goldau, Bahnhof) → platform 6', ['stop', 'bus', 'D'], ['stop', 'train', '6']],
     ['Entrance North exit (Centralstrasse) → Bus B (Arth-Goldau, Bahnhof)', ['entrance', /North exit/], ['stop', 'bus', 'B']],
   ]],
+  ['liestal', [
+    ['Platform 1 (SBB) → platform 5 (WB line 19)', ['stop', 'train', '1'], ['stop', 'tram', '5']],
+    ['Platform 40 (SBB) → platform 3 (SBB)', ['stop', 'train', '40'], ['stop', 'train', '3']],
+    ['Bus A (Bahnhof) → platform 4 (SBB)', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus M (Bahnhof) → platform 2 (SBB)', ['stop', 'bus', 'M'], ['stop', 'train', '2']],
+    ['Bus Bahnhof Süd → platform 1 (SBB)', ['stop', 'bus', '', /Bahnhof Süd/], ['stop', 'train', '1']],
+  ]],
+  ['muttenz', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus A (Bahnhof) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus D (Bahnhof) → platform 4', ['stop', 'bus', 'D'], ['stop', 'train', '4']],
+    ['Entrance Bahnhofplatz East → bus B (Bahnhof)', ['entrance', /Bahnhofplatz East/], ['stop', 'bus', 'B']],
+  ]],
+  ['pratteln', [
+    ['Platform 1 → platform 7', ['stop', 'train', '1'], ['stop', 'train', '7']],
+    ['Platform 2 → platform 5', ['stop', 'train', '2'], ['stop', 'train', '5']],
+    ['Bus A (Bahnhof Nord) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus C (Bahnhof Süd) → platform 5', ['stop', 'bus', 'C'], ['stop', 'train', '5']],
+    ['Tram 14 E (Bahnhofstrasse) → platform 2', ['stop', 'tram', 'E'], ['stop', 'train', '2']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
