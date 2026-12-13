@@ -8,6 +8,7 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   dashed (S3 and S5, S2 and S4 are told apart by the dash, not only the colour; white for black in dark mode). Roads
   and tracks without a grade, there for getting about, thinner and grey. Lifts as dark lines. Places from zoom 12:
   restaurants, cafés, bars and mountain huts orange, bike shops, rental and repair stations teal. Names from zoom 14.
+  A journey's line is drawn over the trails, roads and lifts.
 - **Arriving**: the first GPS fix inside a bike area says so, once per page ("…: bike trails and lifts are
   on the map."). Area boxes overlap: a point belongs to the area whose lifts and trails are nearest (`areasAt`), as
   in the ski add-on.

@@ -141,6 +141,7 @@ async function showAreasInView() {
   (map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(mtbFC);
 }
 
+const UNDER_ROUTE = ['mtb-roads', 'mtb-trails', 'mtb-trails-hard', 'mtb-lifts'];
 const LAYER_IDS = ['mtb-roads', 'mtb-trails', 'mtb-trails-hard', 'mtb-lifts', 'mtb-route-other', 'mtb-route-halo', 'mtb-route', 'mtb-route-lift', 'mtb-places', 'mtb-route-end', 'mtb-line-names', 'mtb-place-names'];
 
 function layers(dark: boolean): maplibregl.LayerSpecification[] {
@@ -195,9 +196,11 @@ function ensure() {
     if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: mtbFC });
     if (!map.getSource(ROUTE_SOURCE)) map.addSource(ROUTE_SOURCE, { type: 'geojson', data: routeFC });
     if (map.getLayer(LAYER_IDS[0])) return;
-    // over the map's draped layers (terrain.ts overDraped), under its names
+    // the trails, roads and lifts under the journey's route (as the hikes' trail); the rest over the map's draped
+    // layers (terrain.ts overDraped), under its names
+    const route = map.getLayersOrder().find((id) => id.startsWith('route-'));
     const before = overDraped(...LAYER_IDS);
-    for (const l of layers(currentTheme() === 'dark')) map.addLayer(l, before);
+    for (const l of layers(currentTheme() === 'dark')) map.addLayer(l, UNDER_ROUTE.includes(l.id) && route ? route : before);
     dim();
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
