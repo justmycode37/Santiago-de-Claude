@@ -20767,6 +20767,180 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'andermatt': {
+        'name': 'Andermatt',
+        'origin': (8.59313, 46.63695),
+        'bbox': (46.6320, 8.5865, 46.6420, 8.6005),
+        'extent': (-98, -56, 198, 114),
+        # Keep both full MGB platforms 4/5 (-83..56, -33..27) & 6 (-94..57, -50..12), Bahnhofplatz & Bus A (8507915)
+        # on level -1 (-25..65, 45..105), Bahnhofstrasse & Bus Bahnhof (8573140), Gotthardstrasse & Bus Tourist Info
+        # (8594474), and the underground passage, escalator, stairs & Talstation Gütsch-Express gondola (8531050,
+        # 162..196, 84..111), while trimming peripheral NW/SE/SW corners.
+        'extent_cut': [
+            (-98, 70, -28, 114),
+            (152, -56, 198, 55),
+            (-98, -56, -50, -52),
+            (25, -56, 152, -28),
+        ],
+        # Andermatt (MGB Matterhorn Gotthard Bahn mountain rail hub, bus stops & Gütsch-Express gondola valley station,
+        # Canton UR open AV):
+        # Metre-gauge platforms 4/5 (W219957220) and 6 (W828154194) sit on the upper village terrace (level 0,
+        # ~1435.7 m ASL) beside the historic station building (W87278913), Bahnhofstrasse, Bus Andermatt, Bahnhof
+        # (8573140, shelter W646478931), Bus Andermatt, Tourist Info (8594474, Gotthardstrasse), and Talstation
+        # Gütsch-Express (8531050, W480973263 / N5309159212). Two interconnected underground levels serve the complex:
+        # - Level -1 (-3.2 m, ~1432.5 m ASL): the historic Bahnhofsunterführung (W1536857919 + W646478932, 21-step
+        #   south stairs W1098842525 & 20-step Plat 4/5 stairs W1556795464) opening flat at grade onto lower
+        #   Bahnhofplatz & Bus Andermatt, Bahnhofplatz (8507915, bay A) and the two Andermatt Reuss sliding doors
+        #   (N7764115704 & N7764115705).
+        # - Level -2 (-5.3 m, ~1430.4 m ASL): the 2018 Andermatt Reuss / Gütsch-Express underground passage
+        #   (W554703571 + W554703567) with BehiG ramps to Platform 4/5 (52.2 m, 10.2 %) & Platform 6 (44.0 m, 12.0 %),
+        #   a 47.7 m gentle 4.4 % tunnel ramp (W1257731495) up to Bahnhofplatz (-1), the south Bahnhofstrasse access
+        #   (31-step stairs W1257731494, up escalator W1257731493, and lift N14157509181 -2;0), and the east tunnel
+        #   under Gotthardstrasse rising via a 23 m ski escalator (W1257731492) & stairs (W1257731490) directly to
+        #   Talstation Gütsch-Express (8531050; also reachable step-free at grade via Gotthardstrasse & Rütistrasse).
+        'uics': ['8505165', '8507915', '8573140', '8594474', '8531050'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry, and Canton UR AV (ms:SOSF):
+        #   -1    -5.3  New 2018 underground passage (W554703571 + W554703567), ~1430.4 m ASL:
+        #               - South exit stairs W1257731494 count 31 steps = 5.27 m below stairhead (1435.60 m) ->
+        #                 1430.33 m ASL (0.03 m from -5.3 m / 1430.4 m; parallel escalator W1257731493 8.0 m = 33.5 deg).
+        #               - Both platform ramps grade cleanly as BehiG step-free slopes: Plat 4/5 (W646478935 21.2 m +
+        #                 W1111183232 31.0 m = 52.2 m -> 10.2 %), Plat 6 (W828154193 44.0 m -> 12.0 % drawn / 11.1 % DEM);
+        #                 north ramp W1257731495 (47.7 m to Bahnhofplatz -0.6 = -3.18 m) grades 4.4 %; Gütsch-Express east
+        #                 escalator W1257731492 (23.0 m) & stairs W1257731490 (22.9 m) grade 13.0 deg (14.6 deg DEM).
+        #   -0.6  -3.2  Bahnhofplatz, Bus Bay A (8507915), Andermatt Reuss doors & old Bahnhofsunterführung
+        #               (W1536857919 + W646478932), ~1432.5 m ASL (0.6 * -5.3 = -3.18 m, as Dietikon/Horgen/Dietlikon):
+        #               Three independent measurements agree within 0.27 m:
+        #               - SwissALTI3D across Bahnhofplatz reads a flat 1432.3-1432.8 m (Bus A 1432.5 m, Old Underpass
+        #                 north portal 1432.8 m, Reuss sliding doors N7764115704/05 1432.7 m).
+        #               - Old Underpass Plat 4/5 stairs W1556795464 count 20 steps = 3.40 m below 1435.9 m -> 1432.50 m
+        #                 (0.02 m diff; Canton UR AV wichtige_Treppe measures 4.8x1.9 m run to (6.2,5.4) -> 31.6 deg).
+        #               - Old Underpass south stairs W1098842525 count 21 steps = 3.57 m below 1435.8 m -> 1432.23 m
+        #                 (0.29 m diff; 6.3 m flight -> 26.9 deg).
+        #    0     0.0  MGB Platforms 4/5 & 6, Station building, Bahnhofstrasse, Bus Bahnhof (8573140), Bus Tourist
+        #               Info (8594474), and Talstation Gütsch-Express (8531050) (~1435.7 m ASL, OSM ele=1436):
+        #               Platforms 4/5 & 6 read 1435.3-1435.9 m, Bahnhofstrasse & Bus 8573140 read 1435.5-1435.6 m,
+        #               Gotthardstrasse & Bus 8594474 read 1435.6-1435.7 m, South Passage exit reads 1435.6 m.
+        #               Disagreement (>0.5 m): Talstation Gütsch-Express plaza & station (157,82 to 175,95) sit slightly
+        #               higher at 1436.3-1436.7 m (+0.6 to +1.0 m above 1435.7 m, connected by 0.9 % Rütistrasse grade).
+        'levels': {
+            -1: (-5.3, 'Underground passage (Reuss / Gütsch)'),
+            0: (0.0, 'Platforms, Bahnhofstrasse & Gütsch-Express'),
+        },
+        'level_height': 5.3,
+        'spots': [
+            [-14.5, 63.0, -3.2, 'ground'],
+            [26.4, 86.6, -3.2, 'ground'],
+            [47.8, 95.4, -3.2, 'ground'],
+        ],
+        'osm_edits': [
+            # Pin MGB narrow-gauge platforms 4/5 (W219957220) & 6 (W828154194) on level 0.
+            ['tags', 'way', 219957220, {'level': '0', 'ref': '4;5', 'train': 'yes', 'uic_ref': '8505165', 'wheelchair': 'yes'}],
+            ['tags', 'way', 828154194, {'level': '0', 'ref': '6', 'train': 'yes', 'uic_ref': '8505165', 'wheelchair': 'yes'}],
+            # Old Bahnhofsunterführung (level -0.6 = -3.18 m, exiting flat onto Bahnhofplatz at 1432.5 m ASL):
+            # - Pin trunk W1536857919 & north tunnel W646478932 (OSM mistagged level=-1;0) cleanly to level -0.6.
+            # - Align Plat 4/5 20-step stairs W1556795464 top to Canton UR AV surveyed stairhead (6.2,5.4) with short
+            #   level -0.6 side-arm stub to (11.1,7.3) (5.2 m run = 31.6 deg instead of OSM's 2.9 m 48 deg stub).
+            # - Pin south 21-step stairs W1098842525 (-0.6;0) and link south stairhead N10061160239 cleanly eastward
+            #   to Platform 6 edge (27.0,-3.5) without folding back over the stairs.
+            ['tags', 'way', 1536857919, {'indoor': 'yes', 'level': '-0.6', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 646478932, {'indoor': 'yes', 'level': '-0.6', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1098842525, {'incline': 'up', 'layer': None, 'level': '-0.6;0'}],
+            ['drop', 1556795464],
+            ['drop', 1556795463],
+            ['node', 'old-p45-bot', 11.1, 7.3],
+            ['node', 'old-p45-top', 6.2, 5.4],
+            ['way', [14159690322, 'old-p45-bot'],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-0.6', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['old-p45-bot', 'old-p45-top'],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-0.6;0', 'lit': 'yes',
+              'step_count': '20', 'surface': 'concrete'}],
+            ['way', [10061160239, [26.5, -2.5]],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bahnhofplatz & Bus Andermatt, Bahnhofplatz (8507915, bay A) on level -0.6 (-3.18 m, ~1432.5 m ASL):
+            # drop linear curb ways W1422723563/64 (fractional-level platform polygons would truncate to level 0 in
+            # areas) and route Bahnhofplatz footways cleanly past ATLAS Bay A (-14.5,63.0) to east sliding-door plaza
+            # N6171526976, dropping west depot road W830044969 so zero dead ends remain off level 0.
+            ['drop', 1422723563],
+            ['drop', 1422723564],
+            ['drop', 645485091],
+            ['drop', 830044969],
+            ['way', [674976764, 13074896118, 7764115702, 610687812, 6171526976],
+             {'highway': 'living_street', 'name': 'Bahnhofplatz', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [473051879, [-14.5, 63.0], 674976764],
+             {'highway': 'footway', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'wheelchair': 'yes'}]
+              for w in (556579798, 831611584, 831611585)],
+            *[['tags', 'way', w, {'indoor': 'yes', 'level': '-0.6', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (831611586, 659166939)],
+            # New 2018 Andermatt Reuss / Gütsch-Express underground passage (level -1 = -5.3 m, ~1430.4 m ASL):
+            # - Main trunks W554703571, W554703567, stub W1257731491 & lift stub W1557675270 on level -1.
+            # - Merge two-part Plat 4/5 ramp W646478935 + W1111183232 into one continuous 52.2 m BehiG ramp (-1 -> 0,
+            #   10.2 %); pin Plat 6 44.0 m BehiG ramp W828154193 (-1 -> 0, 12.1 %) & north 47.7 m tunnel ramp
+            #   W1257731495 (-0.6 -> -1, 4.4 %) up to Andermatt Reuss doors / Bahnhofplatz (-0.6).
+            *[['tags', 'way', w, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (554703571, 554703567, 1257731491, 1557675270)],
+            ['drop', 646478935],
+            ['drop', 1111183232],
+            ['way', [7731331019, 10167570811, 7731331018],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 828154193, {'incline': 'up', 'layer': None, 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1257731495, {'incline': 'down', 'layer': None, 'level': '-0.6;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # South passage access to Bahnhofstrasse (level 0): 31-step stairs W1257731494 (-1 -> 0), up escalator
+            # W1257731493 (-1 -> 0, conveying=forward), lift N14157509181 (-1;0), and level-0 covered arcade
+            # W646478911 + lift lobby link W1557675271 (OSM mistagged layer=-1/tunnel=yes under overhanging roof
+            # W828154191; both connect level-0 lift door, level-0 lockers N12194417372, and level-0 lobby W554703568).
+            ['tags', 'way', 1257731494, {'incline': 'up', 'layer': None, 'level': '-1;0'}],
+            ['tags', 'way', 1257731493, {'conveying': 'forward', 'incline': 'up', 'layer': None, 'level': '-1;0'}],
+            ['tags', 'node', 14157509181, {'highway': 'elevator', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1557675271, {'indoor': 'yes', 'layer': None, 'level': '0', 'tunnel': None, 'wheelchair': 'yes'}],
+            ['tags', 'way', 646478911, {'covered': 'yes', 'layer': None, 'level': '0', 'tunnel': None, 'wheelchair': 'yes'}],
+            # Underground toilets N10763463344 & ticket machine N7731331014 on level -1, MGB-Reisezentrum N7734070833 on -0.6.
+            ['tags', 'node', 10763463344, {'level': '-1'}],
+            ['tags', 'node', 7731331014, {'level': '-1'}],
+            ['tags', 'node', 7734070833, {'level': '-0.6'}],
+            # Gütsch-Express east access (-1 -> 0): parallel stairs W1257731490 (22.9 m) and up escalator W1257731492
+            # (23.0 m; OSM drew nodes top->bottom while tagging incline=up & conveying=forward, reversed to bottom->top),
+            # plus Talstation Gütsch-Express approach W554703467 passing ATLAS stop 8531050 (171.2,91.7) to N5309159212.
+            ['tags', 'way', 1257731490, {'incline': 'up', 'level': '-1;0'}],
+            ['drop', 1257731492],
+            ['way', [11693325641, 5353086323],
+             {'conveying': 'forward', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'tunnel': 'yes'}],
+            ['drop', 554703467],
+            ['way', [5353086220, [171.2, 91.7], 5309159212],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Gotthardstrasse sidewalk (OSM W35164919 tags sidewalk=both, surface=asphalt; highway=primary is skipped
+            # by WALK_HIGHWAYS) linking Bahnhofstrasse N24870517 both north to Rütistrasse N473085625 (step-free surface
+            # route to Talstation Gütsch-Express 8531050) and south to Bus Andermatt, Tourist Info (8594474, ATLAS
+            # 140.6,2.2 / OSM N24870520), plus Bus Andermatt, Bahnhof (8573140, ATLAS 90.2,-3.3 beside shelter W646478931).
+            ['way', [24870517, 473085877, 24870515, 473085625],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [24870517, 473085769, [139.0, 2.2], 24870518, 24870520],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5967244069, [90.2, -3.3]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface level-0 streets, walkways, and Rütistrasse cleanly; drop private/peripheral spurs.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (26824359, 1098842526, 356366054, 321698413, 321552220, 828154192, 828154195,
+                        646478910, 554703568, 554703570, 1257731489, 39493436)],
+            *[['drop', w] for w in (631950061, 631950058, 302189145, 645485090, 24574521)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (south passage / lift)', 111.9, 18.0, 0],
+            ['Bahnhofstrasse (historic station building)', 24.6, -5.3, 0],
+            ['Bahnhofplatz / Andermatt Reuss (west bus)', -14.0, 47.0, -0.6],
+            ['Andermatt Reuss (east doors)', 52.6, 89.2, -0.6],
+            ['Talstation Gütsch-Express (gondola)', 175.1, 95.0, 0],
+        ],
+        'area_names': [
+            [92.0, 45.0, -1, 'Underground passage'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
