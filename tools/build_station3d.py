@@ -20947,6 +20947,165 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
     },
+    'giubiasco': {
+        'name': 'Giubiasco',
+        'origin': (9.00367, 46.17412),
+        'bbox': (46.1700, 8.9985, 46.1775, 9.0085),
+        'extent': (-188, -192, 168, 148),
+        # Trim peripheral residential blocks NW beyond Via Moderna / Via Industrie, SE beyond Viale Stazione / Via
+        # Camoghè, and the SW Via al Ticino road tunnel (-5.9 m road underpass unrelated to station access).
+        'extent_cut': [
+            (-188, 25, -45, 148),
+            (-188, -50, -90, 25),
+            (-45, 50, 15, 148),
+            (-70, -192, 168, -110),
+            (15, -110, 168, -42),
+            (92, -42, 168, 20),
+        ],
+        # Giubiasco (TI, Bellinzona): SBB/TILO Gotthard–Ceneri–Locarno junction hub (8505214: side platform 1
+        # W414835485, 219 m BehiG P 55; island platform 2/3 R7596917, 343 m BehiG P 55; island platform 4/5 R7596918,
+        # 335 m BehiG P 55) plus three unnumbered bus stops of Giubiasco, Stazione (8582990: SW forecourt bay
+        # W1225423092, central Viale Stazione bay W1225423093, and NE Via Linoleum bay along W36514489). Connected by
+        # the central underpass W140679713 (level -1) with 32.6-32.8 m BehiG ramps & 9.5 m stairs to both islands,
+        # NW Via Moderna 27.9 m ramp W140679719 & 10.6 m stairs W526818701, and SE Viale Stazione covered passage
+        # W1188914731 + two-leg 25.3 m BehiG ramp (W140679706 + W1188928514) & 5.1 m stairs W636022944 under canopy
+        # W322820613 (Tetto clienti). Note: Canton TI AV (geodienste.ch ms:SOSF) publishes 0 objects within ±300 m of
+        # Giubiasco station (nearest SOSF features lie >500 m away across the municipal boundary).
+        'uics': ['8505214', '8582990'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and ramp/stair geometry
+        # (no OSM step_count on station stairs; platform & SE cutouts lie beneath canopies W744374309/310 & W322820613):
+        #   -1  -3.7  Central underpass W140679713 & SE passage W1188914731 (~226.4 m ASL):
+        #             - Open NW underpass mouth N1540727748 (-16.6, 16.5) reads 226.40 m ASL in swissALTI3D; NW ramp
+        #               W140679719 (27.9 m) descends linearly from 229.30 m (d=4.6 m) -> 228.70 -> 228.40 -> 228.00 ->
+        #               227.70 -> 227.40 -> 226.40 m (d=25.3-27.9 m; 10.0-12.4 % DEM, 13.3 % vs level-0 datum), and
+        #               open NW stairs W526818701 (10.6 m) climb linearly 226.40 -> 226.90 -> 227.40 -> 228.20 ->
+        #               229.20 m (0.00 m agreement on 226.40 m floor!).
+        #             - Island 2/3 ramp W414835480 (32.6 m) and Island 4/5 ramp W414835477 (32.8 m) both climb at
+        #               11.3 % (matching SBB's ~12 % LDis/BehiG ramp design); their stairs W414835476 (9.5 m) and
+        #               W526818708 (9.5 m) run at 21.2-21.4 deg (~22 steps).
+        #             - SE Viale Stazione exit: W140679706 + W1188928514 (extending W140679706 2.2 m back to
+        #               N5122267569 along the underpass corner = 19.9 m + 7.6 m = 27.4 m two-leg ramp with 90-deg
+        #               intermediate landing at N5122267571; level -1 -> -0.28 -> 0: 13.5 % vs level-0 datum, 11.7 %
+        #               vs Viale Stazione 229.6 m DEM), alongside SE stairs W636022944 running straight along the
+        #               canopy axis from N5122267569 to the SE canopy edge on W744374313 (14.1,-30.9) (9.3 m =
+        #               21.7 deg, matching the other three 9.5-10.6 m staircases and SBB's intermediate landing).
+        #    0   0.0  Platforms 1-5, station building, Viale Stazione, Via Moderna & Bus stops (~230.1 m ASL):
+        #             swissALTI3D reads 230.3 m on P1, 230.0-230.1 m on P2/3, 230.0-230.3 m on P4/5 (median 230.1 m),
+        #             230.0 m at the station building, 229.5-229.7 m along Viale Stazione & Bus bays 1-3, and
+        #             229.1-229.3 m along Via Moderna.
+        #             Disagreements (>0.5 m): (1) Via Moderna NW approaches read 229.1-229.3 m (-0.8 to -1.0 m below
+        #             230.1 m platform datum); (2) SW bus stop (-25.3,-82.5) reads 229.5 m (-0.6 m below 230.1 m),
+        #             and OSM bus stop tags ele=232 (+2.3 to +2.5 m above DEM); (3) OSM W140679706 stops its
+        #             level=-1;0 tag at intermediate corner N5122267571 (17.7 m -> 20.9 % alone) while continuing
+        #             7.6 m through W1188928514 under canopy W322820613 (27.4 m combined -> 13.5 % / 11.7 % DEM).
+        'levels': {
+            -1: (-3.7, 'Underpass'),
+            0: (0.0, 'Platforms, Forecourt & Bus'),
+        },
+        'level_height': 3.7,
+        'osm_edits': [
+            # Tag all three rail platforms cleanly on level 0 with uic_ref=8505214 and wheelchair=yes.
+            ['tags', 'way', 414835485, {'level': '0', 'uic_ref': '8505214', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 7596917, {'level': '0', 'uic_ref': '8505214', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 7596918, {'level': '0', 'uic_ref': '8505214', 'wheelchair': 'yes'}],
+            # Central underpass W140679713 on level -1 with wheelchair=yes; split SE corner W1188914731 at
+            # N5122267569 (7.89,-23.95) so SE stairs W636022944 run 9.3 m straight (21.7 deg) to the SE canopy edge
+            # (14.1,-30.9) on W744374313 and SE two-leg ramp runs 19.9 m (-1 -> -0.28) + 7.6 m (-0.28 -> 0) = 27.4 m.
+            ['tags', 'way', 140679713, {'level': '-1', 'wheelchair': 'yes'}],
+            ['drop', 1188914731], ['drop', 636022944], ['drop', 140679706], ['drop', 744374313],
+            ['node', 'se_stair_top', 14.1, -30.9],
+            ['way', [1540727745, 5122267572, 5122267569],
+             {'bicycle': 'no', 'highway': 'footway', 'level': '-1', 'smoothness': 'excellent', 'surface': 'asphalt',
+              'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            ['way', [5122267569, 'se_stair_top'],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0',
+              'ramp': 'separate', 'ramp:wheelchair': 'separate', 'surface': 'asphalt'}],
+            ['way', [6966815028, 6966815027, 6966815026, 'se_stair_top', 6966815025],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5122267569, 5122267570, 5122267571],
+             {'bicycle': 'no', 'highway': 'footway', 'incline': 'up', 'level': '-1;-0.28', 'smoothness': 'excellent',
+              'surface': 'asphalt', 'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1188928514, {'level': '-0.28;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            # Split Island 2/3 ramp W414835480 (32.6 m) at OSM hole W526818705 NE rim (-6.42,-11.25) and Island 4/5
+            # ramp W414835477 (32.8 m) at OSM hole W526818707 NE rim (-16.54,-0.28) so each covered lower leg stays
+            # below the platform slab and the open ramp well aligns cleanly with the platform cutout (both 11.3 %).
+            ['drop', 414835480],
+            ['node', 'p23_portal', -6.42, -11.25],
+            ['way', [4159733209, 'p23_portal'],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.67', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p23_portal', 4159733206],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.67;0', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['drop', 414835477],
+            ['node', 'p45_portal', -16.54, -0.28],
+            ['way', [4159733211, 'p45_portal'],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.66', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p45_portal', 4159733208],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.66;0', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            # Fix inverted level=0;-1 -> -1;0 on stairs whose node order runs bottom (-1) -> top (0).
+            ['tags', 'way', 414835476, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 526818708, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 526818701, {'level': '-1;0', 'incline': 'up'}],
+            # NW Via Moderna ramp W140679719 (27.9 m, 0 -> -1) & stairs connector W526818699.
+            ['tags', 'way', 140679719, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 526818699, {'level': '0', 'wheelchair': 'yes'}],
+            # Pin surface forecourt & street walkways cleanly on level 0; clear oneway on Via Moderna for pedestrians.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (325063794, 1225423094, 1188917124, 1188917121, 1188917122, 1188917123,
+                        36072800, 1513091100, 140679682, 1513091097, 1513091101, 1513091102)],
+            ['tags', 'way', 140679678, {'level': '0', 'oneway': None, 'wheelchair': 'yes'}],
+            ['tags', 'way', 140679679, {'level': '0', 'oneway': None, 'wheelchair': 'yes'}],
+            # Bus stop 8582990 (Giubiasco, Stazione — 3 unnumbered bays):
+            #   1. SW forecourt bay W1225423092 (-25.3,-82.5): tag level=0/uic_ref and connect to Platform 1 path
+            #      W1188917124 (N10848435496) and Viale Stazione (N11881216560 & N10848435487).
+            #   2. Central Viale Stazione bay W1225423093 (37.9,-18.3): tag level=0/uic_ref (already linked via
+            #      W1225423094 to zebra crossing N11039634485); also tie its NE end to N11881216561 on Viale Stazione.
+            #   3. NE Via Linoleum bay (79.6,13.7): add walkable level-0 sidewalk along Via Linoleum from Viale
+            #      Stazione junction N421425851 (52.8,-11.5) to the bay platform at (79.6,13.7).
+            ['tags', 'way', 1225423092, {'level': '0', 'uic_ref': '8582990', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1225423093, {'level': '0', 'uic_ref': '8582990', 'wheelchair': 'yes'}],
+            ['way', [10848435496, 11364098045, 11881216560],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [11364098044, 10848435487],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1540727121, 11881216561],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus_ne_mid', 79.6, 13.7],
+            ['way', [421425851, [69.8, 10.1], 'bus_ne_mid'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Via Linoleum',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[74.0, 9.0], 'bus_ne_mid', [85.0, 18.4]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Giubiasco, Stazione',
+              'public_transport': 'platform', 'uic_ref': '8582990', 'wheelchair': 'yes'}],
+            # Link station building Viale Stazione 30 front entrance (2.3,-43.4) to Viale Stazione & forecourt walkway.
+            ['node', 'st_bldg_door', 2.3, -43.4],
+            ['way', [10848435489, 'st_bldg_door', 6966815026],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Drop Via al Ticino road tunnel (W31729109) & peripheral residential/service spurs outside the interchange.
+            *[['drop', w] for w in (31729109, 363024541, 140679683, 217885781, 217885782, 454696034,
+                                    34748746, 34832455, 102326270)],
+        ],
+        'stop_names': [
+            [-25.3, -82.5, 'Giubiasco, Stazione (south-west bay)', 'bus'],
+            [37.9, -18.3, 'Giubiasco, Stazione (Viale Stazione)', 'bus'],
+            [79.6, 13.7, 'Giubiasco, Stazione (Via Linoleum)', 'bus'],
+        ],
+        'entrances': [
+            ['Viale Stazione (underpass canopy)', 28.0, -19.3, 0],
+            ['Viale Stazione (station building)', 2.3, -43.4, 0],
+            ['Viale Stazione (south-west bus bay & Platform 1)', -17.0, -81.4, 0],
+            ['Via Moderna (north-west underpass)', -39.0, 4.5, 0],
+            ['Via Linoleum (north-east bus bay)', 52.8, -11.5, 0],
+        ],
+        'area_names': [
+            [-3.0, 1.0, -1, 'Central underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
