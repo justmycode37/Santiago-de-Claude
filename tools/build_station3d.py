@@ -20231,6 +20231,136 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'moehlin': {
+        'name': 'Möhlin',
+        'origin': (7.83353, 47.56189),
+        'bbox': (47.5580, 7.8265, 47.5660, 7.8405),
+        'extent': (-190, -76, 222, 102),
+        # Station runs WSW-ENE (~21 deg): keep the full 318 m island platform 2/3 (-181,-68 .. +120,+51), Dienstperron
+        # platform 1 (-55,-32 .. +75,+19), covered bus terminal Möhlin, Bahnhof (bays A-C), central underpass, lower
+        # Hintere Dammstrasse, sloping Dammstrasse, and east underpass W183204004 + 94.7 m east ramp W183204002, while
+        # trimming empty NW fields and far SE residential plots.
+        'extent_cut': [
+            (-190, 22, -45, 102),
+            (-45, 58, 95, 102),
+            (40, -76, 222, -37),
+            (125, -37, 222, 8),
+            (160, 8, 222, 35),
+        ],
+        # Möhlin (SBB Bözberg S1/IR36/RE36 station, Canton AG — open AV):
+        # Island platform 2/3 (W183204018, 318 m, SBB BehiG P 55 on tracks 2 & 3) and track 1 Dienstperron (SBB perron
+        # p_nr='1', 129 m, surveyed as Bahnsteig in Canton AG AV [-55.2,-31.5..75.1,19.2], matching ATLAS edge '1' at
+        # 63.1,15.5), plus PostAuto bus terminal Möhlin, Bahnhof (8572313: covered bays A, B, C along Bahnhofplatz).
+        # Linked by the central underpass (W639335261, level -1) with open 35.1 m south ramp (W639335258), south stairs
+        # (W639335259), 40.1 m Platform 2/3 ramp (W639335260), and Platform 2/3 stairs (W639335262), plus the east
+        # underpass (W183204004, level -1) and 94.7 m east ramp (W183204002) onto Platform 2/3, and south embankment
+        # stairs (W128635095, W639335257) + gentle 3.5% sloping Dammstrasse (W183208292) to lower Hintere Dammstrasse.
+        'uics': ['8500302', '8572313'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), Canton AG AV surveyed
+        # footprints, and ramp/stair geometry (no OSM step_count on station stairs):
+        #   -1  -3.4  Central underpass (W639335261), east underpass (W183204004) & lower Hintere Dammstrasse
+        #             (~304.2 m ASL; 3.4-3.8 m below track 1/2 beds at 307.4-308.0 m):
+        #             - Open south ramp W639335258 (35.1 m) descends linearly in swissALTI3D across d=0..27 m from
+        #               308.10 m (N6024496273) -> 307.50 (6 m) -> 306.80 (12 m) -> 306.10 (18 m) -> 305.30 (24 m) ->
+        #               305.00 m (27 m): 3.10 m drop over 27.0 m = 11.48% slope; projecting to the AV tunnel portal edge
+        #               (d=32.0 m) yields 304.42 m ASL and to tunnel axis N6024496274 (d=35.1 m) yields 304.06 m ASL
+        #               (midpoint 304.24 m ASL, 0.04 m from 304.2 m).
+        #             - Canton AG AV south staircase (wichtige_Treppe, 5.66 m horizontal run) gives 3.4 m / 5.66 m =
+        #               31.0 deg (open stairwell mid reads 306.0 m in DEM); Platform 2/3 ramp W639335260 (40.1 m) grades
+        #               8.5% (step-free) and south ramp W639335258 (35.1 m) grades 9.7% drawn / 11.5% DEM (step-free).
+        #             - Lower Hintere Dammstrasse reads 303.90 m ASL across both stair feet (-17.4,-52.1 & 69.9,-17.1;
+        #               0.30 m agreement with 304.2 m), rising gently to 304.60-304.70 m at the east Dammstrasse junction.
+        #             - East underpass W183204004 open north (203.7,90.1) & south (210.8,69.5) portals both read an
+        #               identical 304.70 m ASL (+0.50 m vs 304.2 m; open north approach 200.6,96.9 reads 304.00 m,
+        #               -0.20 m; 94.7 m east ramp W183204002 grades 3.6%).
+        #    0   0.0  Platforms 2/3 & 1, Station Building, Bahnhofplatz Bus Terminal (A-C) & upper Dammstrasse
+        #             (~307.6 m ASL): Platform 2/3 reads 307.4-307.5 m uniformly along 318 m, Track 1 / AV Bahnsteig
+        #             reads 307.4-307.9 m, Bus bays A-C read 307.7-307.8 m, upper Dammstrasse reads 307.4-307.5 m,
+        #             south ramp & stair tops read 308.0-308.1 m (0.4-0.5 m above 307.6 m).
+        #             Disagreements (>0.5 m): (1) East underpass Dammstrasse south approach (211.3,62.5) reads 305.00 m
+        #             (+0.80 m above 304.2 m level -1 / +1.10 m above 303.90 m Hintere Dammstrasse); (2) South ramp
+        #             top N6024496273 reads 308.10 m (+0.60 m above Platform 2/3 at 307.50 m, within 0.50 m of 307.6 m
+        #             level-0 datum).
+        'levels': {
+            -1: (-3.4, 'Underpasses & Hintere Dammstrasse'),
+            0: (0.0, 'Platforms & Bus Terminal'),
+        },
+        'level_height': 3.4,
+        'osm_edits': [
+            # Pin Island Platform 2/3 (W183204018) to level 0 with uic_ref=8500302.
+            ['tags', 'way', 183204018, {'level': '0', 'uic_ref': '8500302', 'wheelchair': 'yes'}],
+            # Add Platform 1 (SBB perron p_nr='1' Dienstperron, 129 m, ATLAS edge '1' at 63.1,15.5) from Canton AG
+            # cadastral survey (AV Einzelobjekte Art Bahnsteig) and connect at grade to south stairs, Bus A & Dammstr.
+            ['way', [[-55.2, -29.5], [-34.9, -21.9], [-0.1, -8.8], [19.6, -1.4], [30.5, 2.7], [48.4, 9.5],
+                     [74.2, 19.2], [75.1, 16.8], [55.2, 9.4], [52.0, 8.1], [38.7, 3.1], [29.8, -0.2], [29.6, 0.3],
+                     [25.2, -1.4], [25.4, -1.9], [14.7, -5.9], [14.6, -5.5], [8.8, -7.6], [0.0, -11.0],
+                     [-39.8, -25.9], [-54.5, -31.5], [-55.2, -29.5]],
+             {'area': 'yes', 'level': '0', 'public_transport': 'platform', 'railway': 'platform', 'ref': '1',
+              'uic_ref': '8500302', 'wheelchair': 'yes'}],
+            ['node', 'p1-w', 16.0, -5.5],
+            ['node', 'p1-e', 58.7, 11.5],
+            ['node', 'st-bldg-door', 21.0, -12.5],
+            ['way', [6024496275, 'p1-w'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6024496272, 'p1-e'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [7766339526, 6024496275, 'st-bldg-door', 7766338036],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [7766339526, 6048818355],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin PostAuto bus bays A, B, C (8572313) cleanly to level 0 with wheelchair=yes, and link the continuous
+            # covered bus terminal promenade between bays A, B, C, the south stairs, and the south underpass ramp.
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8572313', 'wheelchair': 'yes'}]
+              for w in (831863400, 831863395, 831863394)],
+            ['way', [7766339526, 7766339511, 7766339512, 7766339525],
+             {'highway': 'footway', 'covered': 'yes', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Fix erroneous layer=-1 on ground-level under-canopy walkways W642558084 & W642558087 (307.6-308.1 m ASL).
+            ['tags', 'way', 642558084, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 642558087, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            # Fix erroneous highway=steps on flat Platform 2/3 connector W642558086 at ramp top (307.4-307.5 m flat).
+            ['tags', 'way', 642558086,
+             {'highway': 'footway', 'incline': None, 'level': '0', 'ramp': None, 'wheelchair': 'yes'}],
+            ['tags', 'way', 642558085, {'level': '0', 'wheelchair': 'yes'}],
+            # Central underpass W639335261 (level -1, -3.4 m) + ramps W639335258 (35.1 m) & W639335260 (40.1 m) +
+            # stairs W639335259 & W639335262.
+            ['tags', 'way', 639335261, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639335258, {'level': '0;-1', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639335260, {'level': '0;-1', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639335259, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 639335262, {'level': '0;-1', 'incline': 'down'}],
+            # East underpass W183204004 & approaches (level -1, 304.7 m open portals) + 94.7 m east ramp W183204002.
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (183204004, 183204003, 33042264, 1464424452, 593164034, 625248788, 45442763, 593164026)],
+            ['tags', 'way', 183204002, {'level': '-1;0', 'incline': 'up', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # South embankment stairs from Bahnhofplatz / Dammstrasse (0) down to Hintere Dammstrasse (-1).
+            ['tags', 'way', 128635095, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 639335257, {'level': '-1;0', 'incline': 'up'}],
+            # Split Dammstrasse W183208292 at east stair top N6024496272 (307.4 m, level 0): west stretch stays flat
+            # on level 0; east 96.4 m stretch slopes gently downhill at 3.5% (307.4 -> 304.7 m) to Hintere Dammstrasse
+            # / east underpass (level -1).
+            ['drop', 183208292],
+            ['way', [6024496272, 7766338015, 7766338036],
+             {'highway': 'residential', 'level': '0', 'name': 'Dammstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [578070290, 578070300, 1423673676, 6024496272],
+             {'highway': 'residential', 'incline': 'up', 'level': '-1;0', 'name': 'Dammstrasse',
+              'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Drop private house footbridge W123806213 & approach W123806208 leading into Hintere Dammstrasse 11.
+            ['drop', 123806213],
+            ['drop', 123806208],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (Bus A-C & underpass)', -25.5, -33.4, 0],
+            ['Bahnhofplatz (Station building & stairs)', 21.0, -12.5, 0],
+            ['Hintere Dammstrasse (South stairs)', -17.4, -52.1, -1],
+            ['Dammstrasse (East underpass)', 211.3, 62.5, -1],
+        ],
+        'area_names': [
+            [2.0, -7.0, -1, 'Underpass'],
+            [207.8, 79.6, -1, 'East underpass & Hintere Dammstrasse'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
