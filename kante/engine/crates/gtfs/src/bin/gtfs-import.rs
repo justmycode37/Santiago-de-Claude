@@ -415,7 +415,7 @@ fn dump_sample(tt: &Timetable, n: usize, path: &Path) -> Result<()> {
             tt.str(trip.headsign),
             tt.str(trip.short_name),
             tt.str(trip.sjyid),
-            trip.flags,
+            trip.flags & TRIP_FREQUENCY,
             trip.headway_s,
             dates.join(",")
         )?;

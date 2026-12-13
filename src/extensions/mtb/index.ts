@@ -16,7 +16,7 @@ import { h, kBtn, kIcon } from '../../app/sheet.ts';
 import { fmtTime, lineLabel, stopName } from '../../app/journey-steps.ts';
 import { userLngLat } from '../../app/location.ts';
 import { sameEnds, showDestinationJourney } from '../../app/trip-ends.ts';
-import { KanteJourney, type Journey, type JourneyOptions } from '../../engine-journey.ts';
+import { KanteJourney, lineOf, type Journey, type JourneyOptions } from '../../engine-journey.ts';
 import { Bikes, ll, type StopCall } from '../../kante-api.ts';
 import { nowMs } from '../../now.ts';
 import { overDraped } from '../../app/terrain.ts';
@@ -778,11 +778,11 @@ function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
 }
 /** The journey's rides the timetable marks as taking bikes only with a reservation, or none (each trip as a whole;
  *  most say nothing, and nothing is said of those). */
-const bikeNotes = (c: Journey) => c.parts.flatMap((p) => {
-  if (p.type !== 'ride') return [];
-  const b = Math.max(...p.legs.map((l) => l.bikes)), line = lineLabel(p.line);
-  return b === Bikes.NONE ? [`${line}: takes no bikes`] : b === Bikes.RESERVATION ? [`${line}: bike reservation needed`] : [];
-});
+const bikeNotes = (c: Journey) => [...new Set(c.parts.flatMap((p) => (p.type !== 'ride' ? [] : p.legs.flatMap((l) => {
+  // each leg under its own line: a ride you stay seated on can go on as another line, which may take bikes otherwise
+  const line = lineLabel(lineOf(l.line, l.headsign));
+  return l.bikes === Bikes.NONE ? [`${line}: takes no bikes`] : l.bikes === Bikes.RESERVATION ? [`${line}: bike reservation needed`] : [];
+}))))];
 /** A row of the journey's timeline by bike: the time it takes, the bike on its rail (mtb.css), what it says. */
 function tlBike(t: string, ...main: Node[]) {
   const ic = h('span', 'mtb-ic');

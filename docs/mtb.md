@@ -56,7 +56,8 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
 - **Bikes on board**: both rows skip journeys with a ride the timetable marks as taking no bikes (no row when none is
   left), and say "bike reservation needed" when a ride takes them only with one; the way by bike in the timeline
   names such rides too. The marks (HRDF codes, `hints` in the timetable's trips.txt) are for a whole trip, and many
-  buses and lifts carry none either way: no guarantee. Tapped, the list shows all the trip's journeys.
+  buses and lifts carry none either way: no guarantee. A timetable built before the engine read them has none at
+  all, until it is built again. Tapped, the list shows all the trip's journeys.
 - **A journey's way by bike goes** with its trip (`journey.changed`), as the ski add-on's way on skis: the trip then
   gets its own ends back, planned again to the place (Ride there) or from your own start (Ride down) at your own
   time, also when the add-on is switched off or a bike route, Ride here or Start here is picked meanwhile.
