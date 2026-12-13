@@ -423,6 +423,63 @@ test('snap is monotonic along a route, also where floors overlap in plan', () =>
 });
 
 // ======================================================================
+test('Zürich HB: the SZU island has three ShopVille accesses and two west lifts', () => {
+  const m = loadModel('zurich.js', 'zurich');
+  vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', 'index.js'), 'utf8'));
+  vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', 'zurich.solid.js'), 'utf8'));
+  eq(window.STATION3D_INDEX['8503088'], 'zurich');
+  const solid = window.STATION3D_SOLID!.zurich;
+  const { nodes, edges } = m.graph;
+  const szu = m.stops.filter(s => s.uic === '8503088');
+  eq(szu.map(s => s.ref).sort(), ['21', '22']);
+  const floor = szu[0].level;
+  assert(szu.every(s => s.level === floor && !s.closed));
+  const shop = m.levels.find(l => l.name === 'ShopVille')!.id;
+  const z = SR.z(m, floor);
+  assert(z < SR.z(m, shop) && z > SR.z(m, m.stops.find(s => s.ref === '43')!.level));
+  const depth = solid.trackBedDepths![floor];
+  near(depth - 0.15, 0.55, 0.001);
+  for (const s of szu) {
+    assert(solid.labels.some(l => l.kind === 'platform' && l.text === s.ref && l.z === z));
+    const track = m.tracks.find(t => t.level === floor && t.ref === s.ref)!;
+    assert(solid.tracks.some(t => Math.abs(t.z - (z - depth)) < 0.001 && JSON.stringify(t.line) === JSON.stringify(track.line)));
+  }
+  const accesses = edges.filter(e => (nodes[e.a][2] === floor && nodes[e.b][2] === shop) ||
+    (nodes[e.a][2] === shop && nodes[e.b][2] === floor));
+  eq(accesses.filter(e => e.kind === 'elevator').length, 2);
+  for (const name of ['Sihl', 'Mitte', 'Limmat']) {
+    const bank = accesses.filter(e => e.name === 'Aufgang ' + name);
+    for (const level of [floor, shop]) assert(solid.labels.some(l => l.text === 'Aufgang ' + name && l.z === SR.z(m, level)));
+    const stairs = bank.filter(e => e.kind === 'stairs');
+    eq(stairs.length, 1, name);
+    const escalators = bank.filter(e => e.kind === 'escalator');
+    assert(escalators.every(e => e.oneway && !e.closed));
+    eq(escalators.map(e => nodes[e.a][2]).sort(), (name === 'Mitte' ? [floor] : [floor, shop]).sort(), name);
+    for (const e of bank) for (const end of [e.a, e.b]) {
+      assert(edges.some(w => w.kind === 'walk' && (w.a === end || w.b === end)), name + ' has a disconnected landing');
+    }
+    const { a, b } = stairs[0];
+    const climb = (date: string) => SR.route(m, { node: a }, { node: b }, { noEscalators: true, date })!;
+    if (name === 'Sihl' && m.built < '2026-12-23') assert(!climb('2026-12-22').edges.includes(edges.indexOf(stairs[0])));
+    assert(climb('2026-12-23').edges.includes(edges.indexOf(stairs[0])), name);
+  }
+});
+
+test('Zürich HB: both SZU tracks connect to every SBB track in both directions', () => {
+  const m = loadModel('zurich.js', 'zurich');
+  const sbb = m.stops.filter(s => s.uic === '8503000' && s.mode === 'train');
+  assert(sbb.length > 0);
+  for (const ref of ['21', '22']) for (const stop of sbb) {
+    const from = { stop: { uic: '8503088', ref } }, to = { stop: { uic: stop.uic, ref: stop.ref } };
+    for (const [a, b] of [[from, to], [to, from]]) for (const stepFree of [false, true]) {
+      const r = SR.route(m, a, b, { stepFree, date: '2026-12-13' });
+      checkShape(m, r, a.stop.ref + ' → ' + b.stop.ref);
+      assert(!r.relaxed && !r.incomplete);
+      if (stepFree) assert(usesKind(r, 'elevator') && !usesKind(r, 'stairs') && !usesKind(r, 'escalator'));
+    }
+  }
+});
+
 // Real models: the same checks for each, and sample routes printed in full. A sample endpoint is
 // ['stop', mode or null, ref, name pattern or null] or ['entrance', name pattern].
 type SampleEnd = [kind: 'stop', mode: string | null, ref: string, name?: RegExp] | [kind: 'entrance', name: RegExp];
