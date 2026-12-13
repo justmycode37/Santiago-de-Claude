@@ -59,7 +59,7 @@ function toggle(b: HTMLButtonElement) {
   if (!s) return;
   const keep = toKeep(s);
   // (over for a while since the bar was drawn: nothing to save any more)
-  if (SAVED_JOURNEYS.gone(keep, now)) { b.remove(); return; }
+  if (SAVED_JOURNEYS.gone(keep, now)) { b.remove(); showToast('This journey is over, so it can’t be saved any more.'); return; }
   const e = SAVED_JOURNEYS.find(keep.j, now);
   // (filled, but gone from what is kept meanwhile: not saved again, the bookmark only says so)
   if (!e && b.classList.contains('on')) { paint(b); return; }

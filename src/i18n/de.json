@@ -2584,6 +2584,7 @@
 "Remove from saved journeys": "Aus gespeicherten Verbindungen entfernen",
 "Journey saved. Find it in the search.": "Verbindung gespeichert. Sie finden sie in der Suche.",
 "You can save up to {1} journeys. Remove one first.": "Es können bis zu {1} Verbindungen gespeichert werden. Zuerst eine entfernen.",
+"This journey is over, so it can’t be saved any more.": "Diese Verbindung ist vorbei und kann nicht mehr gespeichert werden.",
 "Could not change your saved journeys on this device.": "Gespeicherte Verbindungen konnten auf diesem Gerät nicht geändert werden.",
 "Saved journeys": "Gespeicherte Verbindungen",
 "Show fewer": "Weniger anzeigen"

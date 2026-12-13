@@ -155,6 +155,7 @@ export function readSharedJourney(hash: string): SharedJourney | null {
 export function sharedQuery(s: SharedJourney, shiftMin = 0): JourneyQuery {
   // The time picker reads Swiss wall time. Round outwards to keep this connection inside the search.
   const at = s.mode === 'arr' ? s.at + shiftMin * 60 : s.at - shiftMin * 60;
-  const { date, time } = swissParts((s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000);
-  return { mode: s.mode, date, time };
+  const ms = (s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000;
+  const { date, time } = swissParts(ms);
+  return { mode: s.mode, date, time, at: ms };
 }

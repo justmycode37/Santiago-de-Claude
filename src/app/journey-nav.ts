@@ -182,7 +182,9 @@ export function restored(found: boolean, quiet = false) {
   if (found) {
     // (only what Back has not closed meanwhile)
     if (want.follow && followLayer.isOpen()) startFollowing();
-    else if (want.saved) { if (optionCount() > 1) tripOpened(); } // as a journey opened from the trip's list: Back leads to it
+    // as a journey opened from the trip's list: Back leads to it (not over a layer opened meanwhile, the time picker:
+    // Back would close the journey under it)
+    else if (want.saved) { if (optionCount() > 1 && LAYERS.top() === 'plan') tripOpened(); }
     else if (!tripLayer.isOpen() && !followLayer.isOpen()) showOptions();
     return;
   }
@@ -199,8 +201,8 @@ export function openSaved(s: SharedJourney) {
   // its rides by their key, as a '#r=' link has them: only the very same rides are it (sameRides()), not another bus
   // to the same train, also on "Try again" and on the next pages
   const d = { ...s, rides: ridesKey(s.rides), core: undefined };
-  wanted = { d, follow: false, saved: true };
-  chooseTrip(s.from, s.to, d, true);
+  wanted = { d, follow: false, saved: true }; // (before: planning it reads it)
+  if (!chooseTrip(s.from, s.to, d, true)) wanted = null; // refused (both ends the same place): nothing pending
 }
 
 // A shared journey's link: '#s=<id>' (the engine keeps it: asked for, and opened when it comes, unless the trip has

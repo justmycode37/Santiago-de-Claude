@@ -38,8 +38,19 @@ assert.deepEqual({ walkSpeed: back.walkSpeed, transferMarginS: back.transferMarg
 assert.equal(sharedFromRecord(kept(record)).options, undefined, 'no options: none');
 assert.equal(sharedFromRecord(kept(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
 // A slower walk to the first stop leaves earlier (arriving by: a slower last walk gets there later): looked for from then
-assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49' });
-assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30' });
+assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49', at: Date.UTC(2026, 11, 2, 22, 49) });
+assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30', at: Date.UTC(2026, 11, 2, 23, 30) });
+// The second 02:45 of the autumn night (CET, after the clocks went back) stays the second: the moment goes with the
+// wall time, and is taken only while date and time still read as it (the time picker sets them without it)
+const { fromSwiss } = await import(new URL('../src/swiss-time.ts', import.meta.url).href);
+const second = Date.UTC(2026, 9, 25, 1, 45);
+for (const mode of ['dep', 'arr']) {
+  const q = sharedQuery({ ...full, mode, at: second / 1000 });
+  assert.deepEqual([q.date, q.time], ['2026-10-25', '02:45']);
+  assert.equal(fromSwiss(q.date, q.time, q.at), second, mode);
+  assert.equal(fromSwiss(q.date, q.time), second - 3600e3, 'without it: the first 02:45');
+  assert.equal(fromSwiss(q.date, '02:50', q.at), Date.UTC(2026, 9, 25, 0, 50), 'another time: read from the wall clock');
+}
 assert.equal(sharedFromRecord(null), null);
 assert.equal(sharedFromRecord(kept({ ...record, mode: 0 })), null, 'no time mode');
 assert.equal(sharedFromRecord(kept({ ...record, to: { title: 'x', pos: { latE7: 950_000_000, lonE7: 2_000_000_000 } } })), null);
@@ -70,8 +81,8 @@ assert.match(url.href, /\d$/, 'the link ends in a digit, which chat apps keep in
 const opened = readSharedJourney(url.hash);
 assert.deepEqual(plain(opened), plain(trip));
 assert.equal(sharedJourneyUrl(url.href, opened), url.href);
-assert.deepEqual(sharedQuery(opened), { mode: 'dep', date: '2026-12-02', time: '23:59' });
-assert.deepEqual(sharedQuery({ ...opened, mode: 'arr' }), { mode: 'arr', date: '2026-12-03', time: '00:00' });
+assert.deepEqual(sharedQuery(opened), { mode: 'dep', date: '2026-12-02', time: '23:59', at: Date.UTC(2026, 11, 2, 22, 59) });
+assert.deepEqual(sharedQuery({ ...opened, mode: 'arr' }), { mode: 'arr', date: '2026-12-03', time: '00:00', at: Date.UTC(2026, 11, 2, 23, 0) });
 const walkOpened = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, mode: 'arr', rides: '' })).hash);
 assert.equal(walkOpened.rides, '');
 assert.equal(walkOpened.mode, 'arr');

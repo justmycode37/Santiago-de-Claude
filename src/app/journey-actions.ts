@@ -154,9 +154,9 @@ export function shownJourney(): SharedJourney | null {
   return {
     from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
-    // the settings it was planned with (opened from a link and found only at the sender's pace: theirs), for the
-    // receiver to find it again
-    options: (journey.sharedBySender && journey.shared?.options) || journey.options?.request.body.options || KanteJourney.options(),
+    // the settings it was planned with (opened from a link, or saved or reloaded from one, and found only at the
+    // sender's pace: theirs), for the receiver to find it again
+    options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(),
   };
 }
 async function share() {

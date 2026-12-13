@@ -50,8 +50,8 @@ export function list(now = Date.now()): SavedJourney[] {
   }
   return out.sort((a, b) => a.dep - b.dep || a.t - b.t).slice(0, MAX_JOURNEYS);
 }
-let seq = 0;
-const newId = (now: number) => `${now.toString(36)}${(seq++ % 1296).toString(36).padStart(2, '0')}`;
+// (random, as two tabs can save in the same ms; getRandomValues, as randomUUID needs https)
+const newId = () => [...crypto.getRandomValues(new Uint32Array(2))].map((n) => n.toString(36)).join('');
 
 /** The saved entry of a journey; null when it is not saved. */
 export const find = (j: SharedJourney, now = Date.now()): SavedJourney | null => list(now).find((e) => same(e.j, j)) ?? null;
@@ -62,7 +62,7 @@ export const count = (now = Date.now()) => list(now).length;
  *  dropped meanwhile.) */
 export function add(j: SharedJourney, dep: number, arr: number, now = Date.now()): boolean {
   now = Math.round(now); // (the page's clock set right by the engine's has fractions of a ms)
-  const e = clean({ id: newId(now), j, dep, arr, t: now });
+  const e = clean({ id: newId(), j, dep, arr, t: now });
   const items = list(now);
   if (!e || gone(e, now) || items.some((x) => same(x.j, e.j)) || items.length >= MAX_JOURNEYS) return false;
   return KEY.set([...items, e]);

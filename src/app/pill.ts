@@ -580,7 +580,9 @@ export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing(); // (a vehicle of the journey before)
   const sh = journey.shared;
   if (sh && !makesRides(ridesOf(conn), sh.rides) && !(sh.core && makesRides(ridesOf(conn), sh.core))) journey.shared = null;
-  if (!journey.shared) journey.sharedBySender = false;
+  // (a reload's or a saved journey is not shown as shared: the one found at the sender's pace is still timed for them)
+  const theirs = journey.options?.shared;
+  if (!journey.shared && !(theirs && ridesOf(theirs) === ridesOf(conn))) journey.sharedBySender = null;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
   rowTimesInto(conn, journey.steps); // the walks' times its row of the list has (routing.ts rowSteps()): the two agree
@@ -659,7 +661,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.dest = r;
   journey.shared = (!restore && shared) || null;
   if (!restore) restoreDropped(); // another trip: a reload's journey still to be opened is given up
-  journey.sharedBySender = false;
+  journey.sharedBySender = null;
   journey.conn = null;
   journey.steps = [];
   journey.options = null;
@@ -731,7 +733,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         }
         const found = again?.shared;
         if (!again || !found) continue;
-        journey.sharedBySender = !!routing;
+        journey.sharedBySender = (routing && shared.options) || null;
         if (!routing) {
           opts = again;
           // the time picker says what was asked: confirmed unchanged, it finds this journey again

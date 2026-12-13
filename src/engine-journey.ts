@@ -419,19 +419,21 @@ const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
 export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j)
   .map((l) => `${l.tripId}|${l.serviceDate}|${l.from?.seq}|${l.to?.seq}`).join(' ');
 
-// fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time })
+// fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time }),
+// with `at` the moment they were read from (JourneyQuery)
+type TimeQuery = KanteTimeQuery & { at?: number };
 // A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle
-function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
   routing?: RoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
-  const { mode, date, time } = query || {};
+  const { mode, date, time, at } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
     const now = swissParts(nowMs());
-    const t = fromSwiss(date || now.date, time || now.time);
+    const t = fromSwiss(date || now.date, time || now.time, at);
     if (!Number.isFinite(t)) return null;
     body.time = Math.floor(t / 1000);
     if (mode === 'arr') body.arriveBy = true;
@@ -459,7 +461,7 @@ export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as K
 export interface SharedRides { rides: string; core?: string }
 // want: a shared connection to look for (findShared()), with the routing settings to plan with (else the traveller's):
 // it is the one shown first when the engine offers it, as `shared`
-async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
   want?: SharedRides & { options?: RoutingOptions }): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;

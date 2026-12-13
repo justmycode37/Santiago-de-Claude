@@ -100,8 +100,9 @@ neither "Clear search history", "Clear" in the search list nor "Reset all settin
   timetable: only the sheet's message; no connection at all for the trip: only "No public transport connection
   found". With "Less outside" on it is also looked for among the journeys that walk less ([less-outside.md](less-outside.md)).
 - **Gone by itself** 2 h after it arrives (`KEEP_AFTER_S`): there on the way, a delay included, and just after. Gone
-  ones are left out when read and dropped at the next change. Late, it is kept until 2 h after it arrives now (while
-  it is on show, its bookmark moves `arr` later as live times come in).
+  ones are left out when read and dropped at the next change. Late, it is kept until 2 h after it arrives now, but
+  only while that journey is on show: its bookmark moves `arr` later as live times come in. A delay learnt with the
+  journey closed keeps nothing longer.
 - **At most 20** (`MAX_JOURNEYS`): a 21st is refused with a toast ("Remove one first").
 - **A start that was where you were** (or the map centre) is kept as the stop the journey boards first ("Bern": its
   name, place and station), the walk to it dropped: opened later you are somewhere else, and the list says more.
@@ -109,8 +110,8 @@ neither "Clear search history", "Clear" in the search list nor "Reset all settin
   first ride is timetabled (not from when the walk started).
 - **Not kept**: the routing settings it was planned with; opened, it is planned with the ones you have then. Only a
   shared journey found at its sender's pace alone keeps theirs (`options`), as a reload does.
-- **A tap on a filled bookmark** of a journey gone meanwhile (above) saves nothing again: the bookmark just goes, or
-  shows unfilled when the journey is still to arrive.
+- **A tap on the bookmark** of a journey over for more than 2 h since the bar was drawn saves nothing: the bookmark
+  goes, with a toast saying so. A filled one whose entry is gone meanwhile (removed in another tab) shows unfilled.
 
 `saved-journeys-v1` holds `{ v: 1, items: [{ id, j, dep, arr, t }] }`: `j` is the journey as a shared link carries
 it (`SharedJourney` of `src/shared-journey.ts`: both ends, depart or arrive by, the time it was asked for, the

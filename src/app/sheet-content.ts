@@ -901,6 +901,8 @@ function buildBody() {
       shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
       journey.conn && journey.sharedBySender ? h('span', null, "Timed with the sender's settings: your walks and changes may take longer.") : null));
   }
+  // (reopened, a saved or reloaded one: not shown as shared, still timed for the sender)
+  else if (journey.conn && journey.sharedBySender) frag.append(h('p', 'foot-note', "Timed with the sender's settings: your walks and changes may take longer."));
   if (!journey.conn) {
     if (shared) {
       // (in a row of their own: side by side, 8 px apart)

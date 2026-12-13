@@ -2521,6 +2521,7 @@
 "Remove from saved journeys": "Retirer des trajets enregistrés",
 "Journey saved. Find it in the search.": "Trajet enregistré. Retrouvez-le dans la recherche.",
 "You can save up to {1} journeys. Remove one first.": "Vous pouvez enregistrer jusqu’à {1} trajets. Supprimez-en un d’abord.",
+"This journey is over, so it can’t be saved any more.": "Ce trajet est terminé et ne peut plus être enregistré.",
 "Could not change your saved journeys on this device.": "Vos trajets enregistrés n’ont pas pu être modifiés sur cet appareil.",
 "Saved journeys": "Trajets enregistrés",
 "Show fewer": "Afficher moins"

@@ -41,7 +41,7 @@ check(!J.find(trip('ic|3', 2 * HOUR), T0), 'the same rides to another place are 
 
 console.log('one journey, one entry');
 check(!add('ic|2', HOUR) && J.count(T0) === 3, 'saved again: still one');
-const moved = { ...trip('ic|2', HOUR), from: { ...BERN, title: 'Your location', lngLat: [7.43912, 46.94902] } };
+const moved = { ...trip('ic|2', HOUR), from: { ...BERN, title: 'Your location', lngLat: [7.43912, 46.94902], kanteId: undefined } };
 check(J.find(moved, T0) !== null, 'the same ends within a few metres, by another name: the same journey');
 
 const quay = { ...trip('ic|2', HOUR), from: { ...BERN, lngLat: [7.4395, 46.9485] } }; // another platform, some 60 m off
@@ -60,6 +60,17 @@ console.log('a delay keeps it longer');
   check(J.extend(e.id, late, T0) && J.list(T0)[0].arr === late, 'arriving later: kept until a while after that');
   check(J.extend(e.id, S0 + HOUR, T0) && J.list(T0)[0].arr === late, 'never earlier');
   check(J.list(T0 + (2 * HOUR + 600 + J.KEEP_AFTER_S - 60) * 1000).length === 1, 'still there after the time it first arrived');
+}
+
+console.log('two tabs saving in the same ms');
+{
+  fresh();
+  // (each a fresh module, as a tab just opened)
+  const tab = (n: number) => import(new URL(`../src/saved-journeys.ts?tab${n}`, import.meta.url).href);
+  (await tab(1)).add(trip('ic|1', HOUR), S0 + HOUR, S0 + 2 * HOUR, T0);
+  (await tab(2)).add(trip('ic|2', 2 * HOUR), S0 + 2 * HOUR, S0 + 3 * HOUR, T0);
+  const ids = J.list(T0).map((e: { id: string }) => e.id);
+  check(ids.length === 2 && ids[0] !== ids[1], `both kept, by other ids: ${ids.join(', ')}`);
 }
 fresh();
 add('ic|1', 3 * HOUR); add('ic|2', HOUR); add('ic|3', 2 * HOUR, BASEL);

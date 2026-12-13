@@ -1,8 +1,8 @@
 // Tests for a reload's journey while its trip is planned again (src/app/journey-nav.ts): what the trip and follow
 // layers' reopen() leaves wanted, restoring() ("Try again" after an engine failure), restoreDropped() and
 // restored(), and a saved journey opened (openSaved()). journey-nav.ts is imported as it is, with the parts of the
-// page it imports stubbed; the Back stack (src/layers.ts) is a tiny fake that keeps each kind's reopen and an open
-// flag. Offline; exit code 1 on any failure.
+// page it imports stubbed; the Back stack (src/layers.ts) is a tiny fake that keeps each kind's reopen, an open
+// flag and when it opened (top()). Offline; exit code 1 on any failure.
 //
 //   node --experimental-test-module-mocks tools/test_journey_restore.mts
 import { mock } from 'node:test';
@@ -19,11 +19,15 @@ const marker = { remove: nothing };
 
 const toasts: string[] = [];
 let shown: object | null = null; // the journey on show (shownJourney())
-interface FakeLayer { open: boolean; reopen?: (p: { d?: unknown }) => boolean }
+interface FakeLayer { open: boolean; at: number; opens: number; reopen?: (p: { d?: unknown }) => boolean }
 const layers: Record<string, FakeLayer> = {};
-fake('../src/layers.ts', { LAYERS: { kind: (name: string, spec: { reopen?: (p: { d?: unknown }) => boolean }) => {
-  const l: FakeLayer = layers[name] = { open: false, reopen: spec.reopen };
-  return { open: () => { l.open = true; }, closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open };
+let seq = 0;
+// (opened on top, or kept where it is when open already)
+const openLayer = (name: string) => { const l = layers[name] ??= { open: false, at: 0, opens: 0 }; l.opens++; if (!l.open) l.at = ++seq; l.open = true; };
+const top = () => Object.keys(layers).filter((k) => layers[k].open).sort((a, b) => layers[b].at - layers[a].at)[0] ?? null;
+fake('../src/layers.ts', { LAYERS: { top, kind: (name: string, spec: { reopen?: (p: { d?: unknown }) => boolean }) => {
+  const l: FakeLayer = layers[name] = { open: false, at: 0, opens: 0, reopen: spec.reopen };
+  return { open: () => openLayer(name), closed: () => { l.open = false; }, close: () => { l.open = false; }, isOpen: () => l.open };
 } } });
 fake('../src/toast.ts', { showToast: (m: string) => toasts.push(m) });
 fake('../src/engine.ts', { KANTE: {} });
@@ -31,10 +35,14 @@ fake('../src/engine-journey.ts', { ridesOf: () => '' });
 fake('../src/app/map.ts', { map: {} });
 fake('../src/app/search.ts', { destMarker: marker, startMarker: marker });
 fake('../src/app/location.ts', { userLngLat: null, whenLocated: () => Promise.resolve() });
-fake('../src/app/trip-ends.ts', { chooseTrip: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, showDestinationJourney: nothing });
+// (planning the trip opens its plan layer, as startJourney() does; false: refused)
+let taken = true;
+fake('../src/app/trip-ends.ts', { chooseTrip: () => { if (taken) openLayer('plan'); return taken; }, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, showDestinationJourney: nothing });
 fake('../src/app/routing.ts', { endJourney: nothing });
-fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => shown, startFollowing: nothing });
-fake('../src/app/sheet-content.ts', { chosenOnboard: () => null, optionCount: () => 2, showOptions: nothing, showPicked: nothing });
+const calls = { showOptions: 0, startFollowing: 0 };
+let options = 2; // (optionCount())
+fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => shown, startFollowing: () => { calls.startFollowing++; } });
+fake('../src/app/sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => { calls.showOptions++; }, showPicked: nothing });
 fake('../src/app/state.ts', { journey: { options: null }, searchState: {} });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
@@ -82,19 +90,37 @@ const saved = { from: { title: 'Bern', lngLat: [7.44, 46.95] }, to: { title: 'Th
 layers.trip.open = true;
 nav.openSaved(saved);
 check(!layers.trip.open && !!nav.restoring() && nav.restoring()!.rides !== 'ic|1', 'openSaved() closes the journey on show, wants the rides by their key');
-nav.planClosed(); // Back while it loads (endJourney())
-nav.restored(true);
-check(nav.restoring() === undefined && !layers.trip.open, 'Back while it loads: the late answer opens nothing');
-nav.openSaved(saved);
-shown = saved;
 (globalThis as { location?: object }).location = { href: 'https://example.ch/' }; // (its entry's link)
+nav.planClosed(); // Back while it loads (endJourney())
+shown = saved; // (what tripOpened() would open)
+const tripOpens = layers.trip.opens;
 nav.restored(true);
-shown = null;
+check(nav.restoring() === undefined && !layers.trip.open && layers.trip.opens === tripOpens && !layers.plan.open
+  && calls.showOptions === 0 && calls.startFollowing === 0, 'Back while it loads: the late answer opens nothing');
+nav.openSaved(saved);
+nav.restored(true);
 check(layers.trip.open && toasts.length === 1, 'found among several: opened over the trip list');
+layers.trip.open = false;
+options = 1;
+nav.openSaved(saved);
+nav.restored(true);
+options = 2;
+check(!layers.trip.open && toasts.length === 1, 'found, the only journey: no entry for it (Back closes the trip)');
+nav.openSaved(saved);
+openLayer('time'); // the time picker opened while it loads
+nav.restored(true);
+check(!layers.trip.open && top() === 'time', 'a layer opened while it loads: the late answer puts nothing above it');
+layers.time.open = false;
+shown = null;
 layers.trip.open = false;
 nav.openSaved(saved);
 nav.restored(false);
 check(toasts.length === 2 && !layers.trip.open, 'not offered any more: the list, with the toast');
+taken = false; // both ends the same place
+nav.openSaved(saved);
+taken = true;
+nav.restored(false);
+check(nav.restoring() === undefined && toasts.length === 2, 'refused: nothing pending, no toast later');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
