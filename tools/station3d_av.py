@@ -21,9 +21,10 @@ Usage:
   python tools/station3d_av.py bern --refetch    # fetch again
 
 Data: geodienste.ch, WFS of the AV (layer ms:SOSF, LV95), cached as tools/station3d_data/<key>/av_objects.geojson in
-the model's local metres. Terms (geodienste.ch, ZH, BE, BS, GE, ZG, AG): "Freie Nutzung. Quellenangabe ist
-Pflicht": the canton is credited in the companion's attribution. Vaud (Lausanne) and Luzern do not publish it there;
-St. Gallen (Rapperswil SG) publishes under cantonal AGB restricting redistribution without permission.
+the model's local metres. Terms (geodienste.ch, 18 open-data cantons: AG, AI, AR, BE, BL, BS, FR, GE, GL, SH, SO, SZ,
+TG, TI, UR, VS, ZG, ZH): "Freie Nutzung" / "Freie Nutzung. Quellenangabe ist Pflicht": the canton is credited in the
+companion's attribution. VD, LU, NE, JU, NW and OW require cantonal release ("Freigabe erforderlich"); SG and GR do not
+publish under opendata.swiss free-use terms on geodienste.ch.
 Fair use: at most 10 requests a minute (the tool waits 7 s between pages).
 
 tools/station3d_solid.py reads the cached file too, so a full rebuild of the companion keeps the layer.
@@ -61,9 +62,26 @@ CANTON = {'zurich': 'ZH', 'bern': 'BE', 'wankdorf': 'BE', 'europaplatz': 'BE', '
           'oberglatt': 'ZH', 'affoltern-albis': 'ZH', 'bassersdorf': 'ZH', 'pfaeffikon': 'ZH', 'dietlikon': 'ZH',
           'duebendorf': 'ZH', 'meilen': 'ZH', 'staefa': 'ZH',
           'kloten': 'ZH', 'richterswil': 'ZH', 'maennedorf': 'ZH', 'naenikon': 'ZH', 'ruemlang': 'ZH', 'uetikon': 'ZH', 'birmensdorf': 'ZH', 'kilchberg': 'ZH', 'herrliberg': 'ZH', 'erlenbach': 'ZH', 'oberwinterthur': 'ZH', 'bonstetten': 'ZH', 'dielsdorf': 'ZH', 'fehraltorf': 'ZH', 'rueschlikon': 'ZH', 'andelfingen': 'ZH', 'buchs-daellikon': 'ZH', 'winterthur-seen': 'ZH', 'horgen-oberdorf': 'ZH', 'hedingen': 'ZH', 'urdorf': 'ZH', 'illnau': 'ZH', 'opfikon': 'ZH', 'eglisau': 'ZH', 'niederhasli': 'ZH', 'uerikon': 'ZH', 'urdorf-weihermatt': 'ZH', 'elgg': 'ZH', 'marthalen': 'ZH', 'rafz': 'ZH', 'zollikon': 'ZH', 'huentwangen-wil': 'ZH', 'kuesnacht-goldbach': 'ZH', 'henggart': 'ZH', 'niederglatt': 'ZH', 'otelfingen': 'ZH', 'seuzach': 'ZH', 'knonau': 'ZH', 'steinmaur': 'ZH', 'winkel-am-zuerichsee': 'ZH', 'winterthur-wallrueti': 'ZH', 'glattfelden': 'ZH', 'winterthur-hegi': 'ZH', 'samstagern': 'ZH', 'feldbach': 'ZH', 'au-zh': 'ZH', 'sennhof-kyburg': 'ZH', 'wiesendangen': 'ZH', 'niederweningen-dorf': 'ZH', 'rikon': 'ZH', 'dachsen': 'ZH', 'burghalden': 'ZH', 'kemptthal': 'ZH', 'aathal': 'ZH', 'otelfingen-golfpark': 'ZH', 'winterthur-toess': 'ZH', 'raeterschen': 'ZH', 'raemismuehle-zell': 'ZH', 'stammheim': 'ZH', 'schottikon': 'ZH', 'tann-duernten': 'ZH', 'reutlingen': 'ZH', 'langwiesen': 'ZH', 'saland': 'ZH', 'grueenfeld': 'ZH', 'adliswil': 'ZH', 'langnau-gattikon': 'ZH', 'sood-oberleimbach': 'ZH', 'wildpark-hoefli': 'ZH', 'sihlau': 'ZH', 'biel': 'BE', 'zug': 'ZG', 'baden': 'AG', 'thun': 'BE'}
-CREDIT = {'ZH': 'Amtliche Vermessung Kanton Zürich', 'BE': 'Amtliche Vermessung Kanton Bern',
-          'BS': 'Amtliche Vermessung Kanton Basel-Stadt', 'GE': 'Mensuration officielle Canton de Genève',
-          'ZG': 'Amtliche Vermessung Kanton Zug', 'AG': 'Amtliche Vermessung Kanton Aargau'}
+CREDIT = {
+    'AG': 'Amtliche Vermessung Kanton Aargau',
+    'AI': 'Amtliche Vermessung Kanton Appenzell Innerrhoden',
+    'AR': 'Amtliche Vermessung Kanton Appenzell Ausserrhoden',
+    'BE': 'Amtliche Vermessung Kanton Bern',
+    'BL': 'Amtliche Vermessung Kanton Basel-Landschaft',
+    'BS': 'Amtliche Vermessung Kanton Basel-Stadt',
+    'FR': 'Mensuration officielle Canton de Fribourg',
+    'GE': 'Mensuration officielle Canton de Genève',
+    'GL': 'Amtliche Vermessung Kanton Glarus',
+    'SH': 'Amtliche Vermessung Kanton Schaffhausen',
+    'SO': 'Amtliche Vermessung Kanton Solothurn',
+    'SZ': 'Amtliche Vermessung Kanton Schwyz',
+    'TG': 'Amtliche Vermessung Kanton Thurgau',
+    'TI': 'Misurazione ufficiale Cantone Ticino',
+    'UR': 'Amtliche Vermessung Kanton Uri',
+    'VS': 'Mensuration officielle Canton du Valais / Amtliche Vermessung Kanton Wallis',
+    'ZG': 'Amtliche Vermessung Kanton Zug',
+    'ZH': 'Amtliche Vermessung Kanton Zürich',
+}
 MARGIN = 60          # m round the model's extent
 BAND = 1.5           # m: a measured outline this near a floor's edge is its wall (further out: a shop, a plant room
                      #   may lie between, and the floor's edge stays as it is)
