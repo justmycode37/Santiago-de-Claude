@@ -1717,6 +1717,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 3 → Bus E (Schwyz, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'E']],
     ['Entrance Milchstrasse (north underpass west) → platform 2', ['entrance', /Milchstrasse/], ['stop', 'train', '2']],
   ]],
+  ['cham', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 3 → Bus A (Cham, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'A']],
+    ['Bus B (Cham, Bahnhof) → platform 2', ['stop', 'bus', 'B'], ['stop', 'train', '2']],
+    ['Bus D (Cham, Bahnhof) → platform 3', ['stop', 'bus', 'D'], ['stop', 'train', '3']],
+    ['Entrance Villette Park (south underpass) → Bus C (Cham, Bahnhof)', ['entrance', /Villette Park/], ['stop', 'bus', 'C']],
+  ]],
+  ['glarus', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → Bus (Glarus, Bahnhof north bay)', ['stop', 'train', '1'], ['stop', 'bus', '', /north bay/]],
+    ['Platform 2 → Bus (Glarus, Bahnhof middle bay)', ['stop', 'train', '2'], ['stop', 'bus', '', /middle bay/]],
+    ['Bus (Glarus, Bahnhof south bay) → platform 2', ['stop', 'bus', '', /south bay/], ['stop', 'train', '2']],
+    ['Entrance Zaun / Linth (east underpass) → Bus (Glarus, Bahnhof north bay)', ['entrance', /Zaun \/ Linth/], ['stop', 'bus', '', /north bay/]],
+  ]],
+  ['lachen-sz', [
+    ['Platform 2 → Bus A (Lachen SZ, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Platform 3 → Bus B (Lachen SZ, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'B']],
+    ['Bus A (Lachen SZ, Bahnhof) → Bus B (Lachen SZ, Bahnhof)', ['stop', 'bus', 'A'], ['stop', 'bus', 'B']],
+    ['Entrance Bahnweg (south underpass) → platform 2', ['entrance', /Bahnweg/], ['stop', 'train', '2']],
+    ['Entrance Auhofstrasse South (west underpass) → Bus A', ['entrance', /Auhofstrasse South/], ['stop', 'bus', 'A']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
