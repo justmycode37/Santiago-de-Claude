@@ -725,7 +725,7 @@
     body.pin-armed #map canvas { cursor: crosshair; }
     /* Long press (or right click) on the map: start or end the trip there */
     .pf-pop.pin-menu .maplibregl-popup-content { width: auto; padding: 5px; border-radius: 16px; }
-    .pin-menu-body { display: flex; gap: 8px; }
+    .pin-menu-body { display: grid; grid-template-columns: auto auto; gap: 0 8px; } /* an add-on's two more below core's (map.press) */
     .pin-menu-body button { display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 12px 0 9px; border: 0; border-radius: 11px; background: none; color: var(--bar-text); font: inherit; font-size: 14.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
     .pin-menu-body button:active { background: var(--pressed); }
     .pin-menu-body svg { width: 14px; height: 18px; overflow: visible; }
@@ -2671,6 +2671,9 @@
           <div class="addon-prefs" data-addon-prefs="ski">
             <div class="set-group" data-ext-slot="settings.ski"></div>
             <div class="ext-slot" data-ext-slot="settings.ski-track"></div>
+          </div>
+          <div class="addon-prefs" data-addon-prefs="mtb">
+            <div class="ext-slot" data-ext-slot="settings.mtb-track"></div>
           </div>
           <div class="addon-prefs" data-addon-prefs="events">
             <div class="set-group" id="eventLayerGroup"></div>

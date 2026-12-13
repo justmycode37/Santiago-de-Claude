@@ -157,9 +157,11 @@ let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long 
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
   if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging')) return;
-  // an add-on's buttons instead (a ski area's: Start here · Ski here), else the trip's two ends, in Switzerland
-  const items = SLOTS.render('map.press', (fn) => fn(lngLat))[0]
-    || (inSwitzerland(lngLat) ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : null);
+  // the add-ons' buttons instead (a ski area's: Start here · Ski here; a bike area's: Ride from here · Ride here; both
+  // where their areas overlap), else the trip's two ends, in Switzerland
+  const extra = SLOTS.render('map.press', (fn) => fn(lngLat)).flat();
+  const items = extra.length ? extra
+    : inSwitzerland(lngLat) ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : null;
   if (!items) return;
   pinMenuAt = Date.now();
   pinMenuQuiet = pinMenuAt + 700;
