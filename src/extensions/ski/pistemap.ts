@@ -26,6 +26,8 @@ export function mapPixel(m: PisteMap, ll: LngLat): [number, number] {
     let r = c;
     for (let i = c + 1; i < N; i++) if (Math.abs(a[i][c]) > Math.abs(a[r][c])) r = i;
     [a[c], a[r]] = [a[r], a[c]];
+    // points in a line, or one twice: no fit, NaN (round-off leaves ~1e-18 there, not 0; real maps' least is ~1e-4)
+    if (!(Math.abs(a[c][c]) > 1e-10)) return [NaN, NaN];
     for (let i = 0; i < N; i++) if (i !== c) {
       const f = a[i][c] / a[c][c];
       for (let j = c; j < N + 2; j++) a[i][j] -= f * a[c][j];

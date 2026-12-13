@@ -158,6 +158,9 @@ const half = mapPixel(bent, [8.01, 46.005]);
 check(near(half, affine([8.01, 46.005]), 40) && half[0] > affine([8.01, 46.005])[0], `between them: a part of the bend (${Math.round(half[0] - affine([8.01, 46.005])[0])} of 40 px)`);
 check(onMap(bent, [8, 46.005]) !== null && onMap(bent, [8.2, 46.005]) === null && onMap(bent, [8, 46.02]) === null,
   'over 1.5 km from all its points (also between them): no position');
+const line: PisteMap = { ...flat, p: [0, 1, 2, 3, 4].map((i) => [8 + i * .005, 46 + i * .003, 100 + i * 200, 100 + i * 150]) };
+check(mapPixel(line, [8.01, 46.01]).every(Number.isNaN) && onMap(line, [8.01, 46.006]) === null,
+  `control points in a line: no fit, no position (${mapPixel(line, [8.01, 46.01])})`);
 // which map, where area boxes overlap: `moved` is `flat` drawn 0.01° further east; `l` has only a link
 const moved: PisteMap = { ...flat, p: flat.p.map(([lon, ...q]) => [lon + .01, ...q] as [number, number, number, number]) };
 const pick = (ids: string[], ll: LngLat) => { const r = pickMap({ x: flat, z: [{ url: 'l' }, moved], l: { url: 'l' } }, ids, ll); return r && r.id + (r.m === moved ? ':moved' : ''); };
