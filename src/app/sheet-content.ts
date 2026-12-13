@@ -379,10 +379,10 @@ function optionRow(conn: Journey, now: number) {
   return row;
 }
 function walkCard(conn: Journey) {
-  const m = conn.walkM;
+  const m = conn.walkM, span = spanOf(conn, connStart(conn), connEnd(conn)); // (as its duration: the way on skis in)
   return kBtn('walkcard', null, () => openOption(conn),
     h('span', 'walkcard-big', h('b', null, kDur(connSecs(conn))), h('span', null, m ? fmtDist(m) : '')),
-    h('span', 'walkcard-sub', `${fmtTime(conn.t0)} – ${fmtTime(conn.t1)}`),
+    h('span', 'walkcard-sub', `${fmtTime(span.t0)} – ${fmtTime(span.t1)}`),
     h('span', 'walkcard-cta', 'Walking directions', kIcon('right', 16)));
 }
 // ---- "Already on board?": at the top of the journeys, the journey from the vehicle you are on ----
