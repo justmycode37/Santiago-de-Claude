@@ -12996,6 +12996,202 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'spiez': {
+        'name': 'Spiez',
+        'origin': (7.67962, 46.68651),
+        'bbox': (46.6815, 7.6720, 46.6915, 7.6880),
+        'extent': (-198, -176, 160, 198),
+        # Cut off steep lakeside hillside NE of Seestrasse / Kronenplatz (610 m) and steep residential hillside SW of
+        # Obere Bahnhofstrasse (Kornmattgasse 640 m, Bühlstutz, Höheweg 655 m).
+        'extent_cut': [
+            (55, 42, 160, 198),
+            (105, -25, 160, 42),
+            (130, -85, 160, -25),
+            (-25, 130, 55, 198),
+            (-80, 168, -25, 198),
+            (-198, -176, -55, -35),
+            (-55, -176, 35, -135),
+            (-198, -35, -90, 55),
+        ],
+        # Spiez (BE): BLS Bernese Oberland junction with side platform 1 (W99034974) and island platforms 2/3
+        # (rel 9068328) and 4/5 (rel 9068329; all BehiG P 55/P 35), bus hub Spiez, Bahnhof (8576333, bays A-E along
+        # the south-east bus terminal and Bahnhofplatz), linked by the main underpass (W331868367) with stairs and
+        # 39-40 m ramps to every platform, a north-west branch tunnel (W482893023/W426059863) out onto the lower
+        # Bahnhofplatz terrace (W482809640, with a 59 m step-free ramp W482809636 up to Bahnhofstrasse), 14-step
+        # Seestrasse stairs (W651573028), a switchback stairwell up the hillside to Obere Bahnhofstrasse, and the
+        # south-east footbridge (W32795706) with double-flight stairs down to all platforms and up to Obere
+        # Bahnhofstrasse.
+        'uics': ['8507483', '8576333'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # Swiss Wanderweg guideposts, ramp lengths and Canton BE cadastral survey (AV ms:SOSF):
+        #   -1  -4.5  Main underpass & lower Bahnhofplatz (~623.7 m ASL): open swissALTI3D across the entire lower
+        #             plaza W482809640 reads a flat 623.6-623.7 m (-4.5 m below 628.2 m), including both tunnel mouths
+        #             (W482889143 at 6.8,78.3 = 623.7 m; W482809637 stair foot = 623.7 m; ramp foot = 623.7 m).
+        #             Corroborated to 0.32 m by the Seestrasse entrance (swissALTI3D 621.0 m at W651573029 mouth
+        #             41.1,38.7, guidepost N12488321743 ele=620 m, plus 14-step stairs W651573028 = +2.38 m ->
+        #             623.38 m). Platform ramps grade 11.3 % (W337527514/515: 40.0 m / 39.9 m) and 11.5 % (Plat 1
+        #             hairpin W482893024: 39.2 m); lower-plaza ramp W482809636 climbs 4.5 m over 59 m (7.6 %,
+        #             step-free) to Bahnhofstrasse.
+        #    0   0.0  Platforms 1-5, station building, Bahnhofplatz & Bus A-E (~628.2 m ASL): swissALTI3D reads
+        #             628.1-628.4 m along platforms 1, 2/3 and 4/5 (median 628.3 m), 627.9-628.2 m across station
+        #             building entrances, Bahnhofplatz (guidepost N3389580824 ele=628 m) and Bus bays A-E, and
+        #             627.9-628.3 m along Bahnhofstrasse from (-67,145) to (118,-80). Intermediate terrace W482809642
+        #             sits at 626.9-627.0 m (-0.9 m below Bahnhofstrasse 627.8 m = level -0.20).
+        #    1  +6.1  South-east footbridge W32795706 (~634.3 m ASL): swissALTI3D reads 634.3 m at the SW deck end
+        #             (52.9,-135.9); all three platform double-flight staircases span 12.3-12.5 m horizontal run
+        #             (~26 deg for 6.1 m).
+        #    2 +10.8  Obere Bahnhofstrasse South at footbridge (~639.0 m ASL): swissALTI3D reads 639.0 m at
+        #             (46.8,-140.6) and (50.2,-137.9) behind retaining wall W173908936 (twin double-flight stairs
+        #             climb +4.7 m over 10.7-12.5 m horizontal run from footbridge deck 634.3 m). Note >0.5 m
+        #             disagreement with OSM guidepost N3389580822 (ele=634 m, shared nominal station elevation, vs
+        #             638.4-639.0 m terrain across the entire road here). Further NW at the main underpass SW exit
+        #             (-43.2,-31.7), Obere Bahnhofstrasse sits at 632.6 m (+4.4 m = level 0.72), reached via the
+        #             covered two-flight switchback stairwell inside AV Unterstand x=[-41.8,-30.0], y=[-37.7,-25.3]
+        #             (confirmed by two AV wichtige_Treppe polygons; Obere Bahnhofstrasse climbs smoothly 632.6 ->
+        #             639.0 m over 139 m = 4.6 %).
+        'levels': {
+            -1: (-4.5, 'Main underpass & lower plaza'),
+            0: (0.0, 'Platforms, Bahnhofplatz & Bus'),
+            1: (6.1, 'South footbridge'),
+            2: (10.8, 'Obere Bahnhofstrasse South'),
+        },
+        'level_height': 4.5,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Platforms 1, 2/3, 4/5 on level 0.
+            ['tags', 'way', 99034974, {'level': '0', 'uic_ref': '8507483', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 9068328, {'level': '0', 'uic_ref': '8507483', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 9068329, {'level': '0', 'uic_ref': '8507483', 'wheelchair': 'yes'}],
+            # Main underpass NW branch (W482893023, W426059863, W482889143, W482889144) on level -1, and connect NW
+            # tunnel mouth N4756673151 (-29.7, 107.0) onto lower plaza W482809640 at N4756673152 (-23.0, 108.4).
+            ['tags', 'way', 482893023, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 426059863, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 482889143, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 482889144, {'layer': '-1', 'level': '-1', 'wheelchair': 'yes'}],
+            ['way', [4756673151, 4756673152], {'highway': 'footway', 'level': '-1', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Underpass stairs & ramps up to platforms 1, 2/3, 4/5 and Bahnhofplatz (-1;0).
+            ['tags', 'way', 482794059, {'level': '0;-1'}],
+            ['tags', 'way', 482794060, {'level': '0;-1'}],
+            ['tags', 'way', 32523352, {'level': '0;-1'}],
+            ['tags', 'way', 32795546, {'level': '0;-1'}],
+            ['tags', 'way', 337527514, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 337527515, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 482893024, {'level': '-1;0', 'wheelchair': 'yes'}],
+            # Detach upper Bahnhofplatz strip W482812968 (level 0) from retaining-wall fence nodes shared with the
+            # lower plaza (level -1) and Seestrasse mouth (level -1.6).
+            ['node', 'bp-n1', -0.7, 87.1],
+            ['node', 'bp-n2', 6.8, 78.3],
+            ['node', 'bp-n3', 19.8, 63.5],
+            ['node', 'bp-n4', 41.1, 38.7],
+            ['node', 'bp-w1', 3.4, 75.2],
+            ['drop', 482812968],
+            ['way', [4756042089, 4756042090, 4756042091, 9841695849, 4756707868, 'bp-w1', 9841695850,
+                     4756001755, 'bp-n1', 'bp-n2', 'bp-n3', 4756001777, 'bp-n4', 4756001775, 4756042089],
+             {'area': 'yes', 'highway': 'pedestrian', 'level': '0', 'lit': 'yes'}],
+            # Detach lower plaza W482809640 (623.7 m = level -1) from retaining-wall nodes shared with terrace W482809642.
+            ['node', 'lp-w1', -0.7, 87.1],
+            ['node', 'lp-w2', -0.3, 87.4],
+            ['node', 'lp-w3', 0.8, 88.6],
+            ['node', 'lp-w4', -4.4, 93.8],
+            ['node', 'lp-w5', -4.7, 93.5],
+            ['node', 'lp-w6', -15.8, 104.6],
+            ['node', 'lp-w7', -17.5, 102.9],
+            ['node', 'lp-w8', -18.0, 102.4],
+            ['drop', 482809640],
+            ['way', [4756001747, 13043335345, 4756013714, 4756013713, 4756013712, 4756013711, 4756013710,
+                     4756013709, 13043335346, 4756013708, 4756013707, 4756001763, 4756001769, 4756001770,
+                     4756673146, 'lp-w1', 'lp-w2', 'lp-w3', 'lp-w4', 'lp-w5', 'lp-w6', 'lp-w7', 'lp-w8',
+                     4756001744, 4756001745, 4756001746, 4756001747],
+             {'area': 'yes', 'highway': 'pedestrian', 'layer': '-1', 'level': '-1', 'name': 'Lower Bahnhofplatz', 'surface': 'paving_stones'}],
+            # Intermediate terrace W482809642 sits at 626.9-627.0 m (-0.9 m below Bahnhofstrasse 627.8 m = level -0.20):
+            # upper short steps W482809638/9 descend 0 -> -0.20; lower flights W482809637 & W482889145 descend -0.20 -> -1.
+            ['tags', 'way', 482809642, {'level': '-0.20'}],
+            ['tags', 'way', 482809638, {'level': '0;-0.20', 'incline': 'down'}],
+            ['tags', 'way', 482809639, {'level': '0;-0.20', 'incline': 'down'}],
+            ['tags', 'way', 482809637, {'level': '-0.20;-1', 'incline': 'down'}],
+            ['tags', 'way', 482889145, {'level': '-0.20;-1', 'incline': 'down'}],
+            *[['tags', 'way', w, {'level': '-0.20'}] for w in (1419422478, 1419422479, 1419422480, 1553023959)],
+            ['tags', 'way', 1553023960, {'level': '0'}],
+            ['tags', 'way', 1419422477, {'level': '-1'}],
+            ['tags', 'way', 1419422481, {'level': '-1'}],
+            # Split lower-plaza ramp W482809636 at N13043335351 (-23.1, 110.6, 623.7 m): flat on lower plaza (-1) SE,
+            # climbing 59 m at 7.6 % (-1;0, step-free) NW up to Bahnhofstrasse N9841695836 (-67.1, 145.4, 627.9 m).
+            ['drop', 482809636],
+            ['way', [9841695836, 370669011, 12527881711, 12527881712, 13043335338, 13043335345, 13043335351],
+             {'bicycle': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [13043335351, 13043335339, 13043335340, 13043335347],
+             {'bicycle': 'yes', 'highway': 'footway', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Seestrasse exit (14 steps W651573028 from Seestrasse 621.0 m = level -1.60 up to underpass -1).
+            ['tags', 'way', 651573028, {'level': '-1.60;-1'}],
+            ['tags', 'way', 651573029, {'level': '-1.60'}],
+            ['tags', 'way', 482794681, {'level': '-1.60'}],
+            # SW underpass switchback stairwell up to Obere Bahnhofstrasse (632.6 m = +4.4 m = level +0.72):
+            # full parallel flights inside AV Unterstand pavilion (6.9 m -1->0 + U-turn 0 + 9.1 m 0->0.72).
+            ['drop', 331868367], ['drop', 482794061], ['drop', 482897078], ['drop', 482897080], ['drop', 702301827],
+            ['way', [6109745017, 4755869426, 4755869428, 365740248, 369565546, 4755869432],
+             {'bicycle': 'no', 'highway': 'footway', 'layer': '-1', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [4755869432, 7395485650, 7395485651, 4755869430],
+             {'bicycle': 'no', 'covered': 'yes', 'foot': 'yes', 'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'ramp': 'no'}],
+            ['way', [4755869430, 4756740546],
+             {'bicycle': 'no', 'covered': 'yes', 'foot': 'yes', 'highway': 'footway', 'level': '0'}],
+            ['way', [4756740546, 7395485652, 7395485653, 4756740547],
+             {'bicycle': 'no', 'covered': 'yes', 'foot': 'yes', 'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '0;0.72', 'ramp': 'no'}],
+            ['way', [4756740547, 7395471377, 7395471379],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0.72'}],
+            ['tags', 'way', 791083773, {'level': '0.72'}],
+            # Obere Bahnhofstrasse: keep only the connecting corridor from SW underpass (N7395471380, 632.6 m = 0.72)
+            # climbing smoothly (139 m, 4.6 %, step-free) to SE footbridge SW exit (N3445400520, 639.0 m = level 2).
+            ['drop', 331868368], ['drop', 1579786686],
+            ['way', [7395471380, 365738593, 7395485734, 7395485698, 4796293412, 7395485681, 3379257680, 3445400520],
+             {'highway': 'residential', 'incline': 'up', 'level': '0.72;2', 'name': 'Obere Bahnhofstrasse', 'wheelchair': 'yes'}],
+            # SE footbridge (W32795706) at level 1 (+6.1 m = 634.3 m), drop dead-end NE overhang W1553023963,
+            # double-flight stairs down to platforms 1, 2/3, 4/5 (1 -> 0.58 -> 0) and up to Obere Bahnhofstrasse South
+            # (level 2 = +10.8 m = 639.0 m: 1 -> 1.5 -> 2).
+            ['drop', 1553023963],
+            ['tags', 'way', 32795706, {'level': '1'}],
+            *[['tags', 'way', w, {'level': '1;0.58', 'incline': 'down'}] for w in (482896767, 482896765, 482896762)],
+            *[['tags', 'way', w, {'level': '0.58'}] for w in (32795866, 482896763, 482896760)],
+            *[['tags', 'way', w, {'level': '0.58;0', 'incline': 'down'}] for w in (482896766, 482896764, 482896761)],
+            *[['tags', 'way', w, {'level': '1;1.5', 'incline': 'up'}] for w in (482896755, 482896757)],
+            *[['tags', 'way', w, {'level': '1.5'}] for w in (482896759, 482896758)],
+            *[['tags', 'way', w, {'level': '1.5;2', 'incline': 'up'}] for w in (482896754, 482896756)],
+            ['tags', 'way', 702301825, {'level': '2'}],
+            ['tags', 'way', 702301826, {'level': '2'}],
+            # Station building level-0 links between Bahnhofplatz (Bus E / sidewalk W1072700558) and Platform 1.
+            ['way', [9841467741, 9841467742], {'covered': 'yes', 'highway': 'footway', 'indoor': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [9841695847, [46.6, 18.1], 9841467741], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4755869427, 9841467741], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus terminal Spiez, Bahnhof (8576333): add curb platform way for Bus A along Platform 1 (N12563346276 ->
+            # N983973699), link NW crossing W1357547055 to Bahnhofstrasse sidewalk, and add SE crossing across bays A-D
+            # (also serving the unnumbered arrival/departure bay at 73.3, -37.1) to Bahnhofstrasse sidewalk.
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8576333'}] for w in (670720058, 670720059, 1357547054)],
+            ['way', [12563346276, [63.5, -39.0], 983973699],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Spiez Bahnhof', 'public_transport': 'platform',
+              'ref': 'A', 'shelter': 'yes', 'uic_ref': '8576333', 'wheelchair': 'yes'}],
+            ['way', [12563346275, 14129603280], {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [983973699, 6281019870, [73.3, -37.1], 1119318713, 4221743955, 14129603282],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0'}] for w in (1357547055, 1072700558, 1072700556, 702301824)],
+            # Drop peripheral hillside / lower-Seestrasse streets outside the station complex.
+            *[['drop', w] for w in (1553023958, 32913985, 24250869, 215393929, 1553023955, 1553023956, 32522691,
+                                    1553023957, 1357547057, 146589130, 146589133, 173883832, 32795647, 330565288,
+                                    330565545, 32913214)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', 35, 15, 0],
+            ['Bus terminal (Bays A–D)', 72, -30, 0],
+            ['Bahnhofstrasse (lower plaza / P+R)', 7, 80, -1],
+            ['Seestrasse (underpass north-east)', 47, 44, -1.6],
+            ['Obere Bahnhofstrasse (west underpass)', -42, -31, 0.72],
+            ['Obere Bahnhofstrasse (south footbridge)', 50, -138, 2],
+            ['Bahnhofstrasse South (footbridge)', 120, -76, 0],
+        ],
+        'area_names': [
+            [8, 10, -1, 'Main underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
