@@ -12434,6 +12434,136 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'bellinzona': {
+        'name': 'Bellinzona',
+        'origin': (9.03013, 46.19563),
+        'bbox': (46.1900, 9.0220, 46.2015, 9.0385),
+        'extent': (-210, -218, 205, 242),
+        # Cut off Daro hillside streets/stairs east of Via Pedemonte (Via Asilo, Carrale Boné, Salita alla Chiesa,
+        # private residential lifts) and steep lower-town slopes NW/SW far from the station & bus hub.
+        'extent_cut': [
+            (20, -218, 205, -43),
+            (40, -43, 205, -25),
+            (105, -25, 205, 110),
+            (130, 110, 205, 170),
+            (-210, 25, -45, 242),
+            (-210, -50, -168, 25),
+            (-115, -218, 40, -135),
+        ],
+        # Bellinzona (TI): Gotthard mainline hub with side platform 1 (way 217518077), island platforms 2/3 (rel
+        # 10286411) and 4/6 (rel 10286412; BehiG P 55 on tracks 1-4 & 6), upper Piazzale della Stazione (way
+        # 1074960321) and sloping bus hub Bellinzona, Stazione (8579936: bays A & B on the lower terrace beside the
+        # south pedestrian tunnel/lift, bays C & D on the mid Piazzale / Viale Stazione). Three crossings span the
+        # tracks: the south underpass (ways 453278700/453278702 with hall escalators 1227575423/5424, stairs, ramps
+        # 453278697 & 453281374, and lifts 6967225401 & 11383764935), the middle Passerella footbridge (way 76111853,
+        # stairs only to all platforms and Via Pedemonte), and the new north footbridge (way 1195573364, with lifts
+        # 11096731769/768/767 and stairs 1195563635/636/637 to all three platforms).
+        'uics': ['8505213', '8579936'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m) and
+        # ramp geometry:
+        #   -1  -4.5  South underpass and lower Bus A/B terminal (~236.3 m ASL): platform 2/3 stairs W453281375 (27
+        #             steps = 4.59 m below 241.2 m -> 236.6 m) and platform 4/6 stairs W453278701 (28 steps = 4.76 m
+        #             below 241.0 m -> 236.2 m) match the lower Bus A/B terrace (235.7-237.3 m, 237.0 m at tunnel mouth
+        #             W1227591269); platform 1 south ramp W453278697 (29.1 m, 15.5 %) and platform 2/3 ramp W453281374
+        #             (36.1 m, 12.5 %) stay step-free. Disagreement (>0.5 m): platform 1 hall stairs W637116502 carry
+        #             step_count=21 (3.57 m below 240.7 m -> 237.1 m), 1.0-1.2 m shallower than platform 2/3 & 4/6
+        #             stairs (consistent with the lower station-hall lobby and ~13.2 m hall escalators W1227575423/4).
+        #    0   0.0  SBB platforms 1-6 and upper Piazzale della Stazione (~240.8 m ASL): platforms 240.4-241.2 m
+        #             (median 240.9 m), upper Piazzale W1074960321 240.0-240.7 m, south terrace W1120019724 241.0 m,
+        #             Via Pedemonte east at Passerella stairs 241.0 m.
+        #    1  +5.6  Mid Passerella & North Footbridge (~246.4 m ASL): Passerella stairs W453278703 & W453278704
+        #             both have 33 steps (5.61 m above 241.0-241.1 m -> 246.6-246.7 m), and the east Daro landing
+        #             (terrain 246.0 m + 3-step curb W76111866 from 245.9 m -> 246.4 m) agrees within 0.2 m; North
+        #             Footbridge stairs W1195563635-7 (17.1-17.4 m) and lifts 11096731767-9 serve the same deck level.
+        'levels': {
+            -1: (-4.5, 'Underpass & Bus A/B'),
+            0: (0.0, 'Platforms & Piazzale'),
+            1: (5.6, 'Footbridges'),
+        },
+        'level_height': 4.5,
+        'osm_edits': [
+            # Station hall lift N6967225401 (-94.7,-68.5, level 0;-1) sits inside station building W744426075 with only
+            # its level -1 underpass way mapped: link it on level 0 to covered station hall passage N6967179358 (11.3 m)
+            # and Platform 1 edge N4500214939 (12.1 m).
+            ['way', [6967225401, 6967179358], {'covered': 'yes', 'highway': 'footway', 'indoor': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [6967225401, 4500214939], {'covered': 'yes', 'highway': 'footway', 'indoor': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            # Upper Piazzale W1074960321 (terrain 240.0-240.7 m = level 0): detach its north corner N9859288756 from
+            # sloping ramp W453278699 so W453278699 climbs evenly (26.3 m, 6.5 %, step-free) from Viale Stazione (-0.38)
+            # to Upper Piazzale (0). Main hall door 3 steps W637116500 climb 0 -> 0.11 (+0.5 m).
+            ['node', 'upiazz-n', -107.3, -45.5],
+            ['drop', 1074960321],
+            ['way', [9859288761, 9859288742, 9859288766, 'upiazz-n', 4500506554, 6967225402, 4500214940,
+                     2178875383, 9859272704, 9859288762, 9859288764, 9859288761],
+             {'area': 'yes', 'highway': 'pedestrian', 'level': '0', 'lit': 'yes', 'surface': 'sett'}],
+            *[['tags', 'way', w, {'level': '0'}] for w in (453297245, 453297246, 1120019723, 1227738486)],
+            ['tags', 'way', 637116500, {'level': '0;0.11', 'incline': 'down'}],
+            # Sloping Viale Stazione & Piazzale terrace from swissALTI3D (rel 240.8 m, scale -4.5 m/level):
+            # W453278699 (-0.38->0, 6.5 %), W37699182 (0->-0.33), W246307786 (-0.42->-0.33), W140607322 (-0.62->-0.42),
+            # Bus C W1074960304 (fix loc_ref->local_ref, -0.42->-0.60), Bus D W1074960317 (-0.67->-0.78), and the three
+            # Piazzale stairways (W1074960323 4 steps -0.40->0, W1074960313 8 steps -0.60->0, W1074960322 12 steps -0.69->0).
+            ['tags', 'way', 453278699, {'level': '-0.38;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 37699182, {'level': '-0.33;0', 'incline': 'down'}],
+            ['tags', 'way', 246307786, {'level': '-0.42;-0.33', 'incline': 'up'}],
+            ['tags', 'way', 140607322, {'level': '-0.62;-0.42', 'incline': 'up'}],
+            ['tags', 'way', 1074960309, {'level': '-0.68;-0.62', 'incline': 'up'}],
+            ['tags', 'way', 1236039307, {'level': '-0.82;-0.68', 'incline': 'down'}],
+            # Bus C (W1074960304, 238.9->238.1 m, mid 238.5 m = -0.51) and Bus D (W1074960317, 237.8->237.3 m, mid
+            # 237.55 m = -0.72) sit on sloping Viale Stazione: keep the OSM platform ways sloped so no floating level-0
+            # slab is emitted, and carry both stops on flat footways at their measured mid-bay heights.
+            ['tags', 'way', 1074960304, {'local_ref': 'C', 'level': '-0.60;-0.42', 'incline': 'down'}],
+            ['way', [9859272695, 9859272696], {'covered': 'yes', 'highway': 'footway', 'level': '-0.51', 'surface': 'sett', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1074960319, {'level': '-0.62;-0.51', 'incline': 'up'}],
+            ['tags', 'way', 1074960314, {'level': '-0.56;-0.51', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1074960313, {'level': '-0.56;0', 'incline': 'up'}],
+            ['tags', 'way', 1074960322, {'level': '-0.69;0', 'incline': 'up'}],
+            ['tags', 'way', 1074960323, {'level': '-0.40;0', 'incline': 'up'}],
+            ['way', [9859288765, 9859272695], {'highway': 'footway', 'level': '-0.51;-0.40', 'incline': 'down', 'surface': 'sett', 'wheelchair': 'yes'}],
+            ['way', [9859288763, 9859288741], {'highway': 'footway', 'level': '-0.69;-0.56', 'incline': 'up', 'surface': 'sett', 'wheelchair': 'yes'}],
+            ['drop', 1074960305],
+            ['way', [9859288747, 1261933592], {'highway': 'footway', 'level': '-0.72;-0.62', 'incline': 'up', 'surface': 'sett', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1074960318, {'level': '-0.72'}],
+            ['tags', 'way', 1074960317, {'level': '-0.78;-0.67', 'incline': 'down'}],
+            ['way', [9859288745, 9859288746], {'covered': 'yes', 'highway': 'footway', 'level': '-0.72', 'surface': 'sett', 'wheelchair': 'yes'}],
+            # South tunnel & lift N11383765263 (-140.2,-123.0) to lower Bus A/B terminal: pin tunnel stub W1227591270,
+            # mistagged W1227591271 (2.5 m, tagged level=-1;0 in OSM), exit path W1227591269, and Bus A/B polygons to
+            # level -1; link Bus A/B NE tip up W1227738487 (12.2 m, 11.5 %, step-free) to Piazzale (-0.69). Extend
+            # the 19-step stair W1120019726 (drawn 4.3 m stubby in OSM) 4 m back along terrace W1120019724 to a realistic
+            # 8.3 m flight (28 deg, no steep-connector distortion) and link the terrace to lift N11383765263 on level 0.
+            ['tags', 'way', 1227591270, {'level': '-1'}],
+            ['tags', 'way', 1227591271, {'level': '-1'}],
+            ['tags', 'way', 1227591269, {'level': '-1'}],
+            ['tags', 'way', 1245190723, {'level': '-1'}],
+            ['tags', 'way', 1225368654, {'level': '-1'}],
+            ['tags', 'way', 1225368652, {'level': '-1'}],
+            ['tags', 'way', 1227738487, {'level': '-1;-0.69', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['node', 'sterrace-top', -132.5, -115.7],
+            ['drop', 1120019724],
+            ['way', [6966884506, 11836798650, 10243824348, 10243824349, 'sterrace-top'],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['drop', 1120019726],
+            ['way', ['sterrace-top', 10243824350, 10243824355],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'down', 'level': '0;-1', 'ramp': 'no',
+              'step_count': '19', 'surface': 'asphalt', 'tactile_paving': 'yes'}],
+            ['way', ['sterrace-top', 11383765263], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Drop off-station hillside/lower-town connectors (including Passerella east 3-step curb W76111866 which
+            # was mistagged level=1;0 in OSM and only led onto hillside path W1068908534) and tiny parking curbs.
+            *[['drop', w] for w in (76111866, 1068908534, 140607331, 35210109, 1557669396, 1557669397,
+                                    1195544691, 1195544692, 1195544693, 1195544695, 1195544697)],
+        ],
+        'entrances': [
+            ['Piazzale della Stazione (station hall)', -88, -51, 0],
+            ['Viale Stazione (Bus C/D)', -146, -75, -0.62],
+            ['Bus terminal (Bays A/B)', -162, -130, -1],
+            ['Via Pedemonte (Passerella east)', 33, -33, 0],
+            ['Via Henri Guisan (North footbridge)', 20, 62, 0],
+        ],
+        'area_names': [
+            [-76, -77, -1, 'South underpass'],
+            [-112, -68, 0, 'Piazzale della Stazione'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
