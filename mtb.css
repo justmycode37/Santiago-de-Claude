@@ -1,15 +1,17 @@
-/* The mountain biking add-on (src/extensions/mtb/): the route card, the second button of its map cards, the lift card's note, the journey list's Ride down and its way by bike in the journey's timeline. */
+/* The mountain biking add-on (src/extensions/mtb/): the route card, the second button of its map cards, the lift card's note, the journey list's Ride down and Ride there and their way by bike in the journey's timeline. */
 .pl-go.mtb-alt { background: var(--row-bg); color: var(--bar-text); }
 .pl-go.mtb-alt:active { background: var(--pressed); }
 
-/* Ride down, above the journeys (the list's "Already on board?" card's look): the bike as big as its icons */
-.kj .mtb-down .ob-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Ride down and Ride there, above the journeys (the list's "Already on board?" card's look): the bike as big as its icons */
+.kj :is(.mtb-down, .mtb-there) .ob-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* the way by bike in the journey's timeline (journey.ends): a walk's row, a solid rail and the bike for its dots */
 .kj .tl-rail.mtb::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--ink-2); }
 .kj .tl-rail.mtb .mtb-ic { position: absolute; z-index: 2; left: -3px; top: 5px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--surface); color: var(--ink); }
 .kj .tl-rail.mtb svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .kj .tl-mtb .mtb-legs { margin-bottom: 6px; }
+/* the stop the journey ends at, the way by bike after it: a stop on the way (the from ring), not the trip's end */
+.kj .tl-place.to:has(+ .tl-mtb) .od-pin { border-radius: 50%; transform: none; border: 4px solid var(--ink); background: var(--surface); box-shadow: none; }
 
 /* the route: a card floating over the bottom of the map */
 .mtb-panel {

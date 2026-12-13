@@ -7,7 +7,7 @@
 //   node tools/test_mtb.mts
 import fs from 'node:fs';
 import {
-  areasAt, mtbRoute, mtbRouteOptions, nearestOn, segmentSeconds, profile, distM, DEFAULT_PREFS, PRESETS, REACH_M, JOIN_M,
+  areasAt, bikeStations, mtbRoute, mtbRouteOptions, nearestOn, segmentSeconds, profile, distM, DEFAULT_PREFS, PRESETS, REACH_M, JOIN_M,
   type MtbArea, type LngLat, type Trail, type Prefs, type Difficulty,
 } from '../src/extensions/mtb/route.ts';
 import { pickArea } from '../src/extensions/mtb/plan.ts';
@@ -90,6 +90,11 @@ check(kinds(mtbRoute(area({ lift: 'gondola' }), S, V, { ...DEFAULT_PREFS, max: 0
   && kinds(mtbRouteOptions(area({ lift: 'gondola' }), S, V, 16, 600, true).at(-1)!) === 'trail:Flow'
   && kinds(mtbRoute(area({ lift: 'gondola' }), V, S, { ...DEFAULT_PREFS, noLiftDown: true })) === 'lift:Lift',
   'down by bike only (Ride down): not down the gondola, still up it');
+const T1: LngLat = [8.01, 46.01], T2: LngLat = [8.01 + 60 * lonM, 46.01], T3: LngLat = [8.02, 46.01], T4: LngLat = [8.03, 46.01];
+const stations = bikeStations({ ...area(), lifts: [{ k: 'gondola', c: [V, T1] }, { k: 'cable_car', c: [V, T2] }, { k: 'funicular', c: [V, T3], u: 1 },
+  { k: 'chair_lift', c: [V, T4] }, { k: 'gondola', c: [T1, S], j: 1 }] });
+check(JSON.stringify(stations) === JSON.stringify([T1, S]),
+  'Ride there: the tops of the gondolas, cable cars and funiculars sure to carry bikes, a mid station too; not a chair lift, one not confirmed, a top within 100 m again');
 const slow = mtbRoute(area({ lift: 'none' }), V, S, { ...relaxed, max: 2 })!, quick = mtbRoute(area({ lift: 'none' }), V, S, { ...fast, max: 2 })!;
 check(slow.s > quick.s * 2, 'a slower rider takes longer');
 check(mtbRoute(area(), [9, 47], H, DEFAULT_PREFS) === null, 'a start far from the area: no route');

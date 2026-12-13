@@ -42,9 +42,18 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   the journey's timeline (`journey.ends`, its times in the header and the list: `journey.span`) and on the map, its
   card over the journey sheet when tapped; with none found, "No way by bike right now" and why. Whether the
   journey's vehicles take bikes is not checked.
+- **Ride there**: to a place near a bike area's graded or signposted trails or lifts from outside the areas there, a
+  row offers the journeys to the top station of a lift the timetable runs (a cable car, a gondola, a funicular; mid
+  stations too) that is tagged to carry bikes (not one "not confirmed"), then riding on, when that arrives at least a
+  minute before the trip's own journeys. It works as the ski add-on's [Ski there](ski.md): not when those end with
+  5 minutes' walk or less, the 3 stations quickest to the place by the way the bike card then offers (with a trail
+  in it) planned to once per list, a journey counting when its last ride gets off within 300 m of the station, 2
+  minutes to get going; not for "Arrive by", not to a stop, nor while a trip's Ride down row is worked out or drawn.
+  Tapped, the trip goes to that stop and the way by bike is the end of the journey's timeline, its arrival counted
+  as the row's.
 - **A journey's way by bike goes** with its trip (`journey.changed`), as the ski add-on's way on skis: the trip then
-  gets its own start back, at your own time, also when the add-on is switched off or a bike route, Ride here or
-  Start here is picked meanwhile.
+  gets its own ends back, planned again to the place (Ride there) or from your own start (Ride down) at your own
+  time, also when the add-on is switched off or a bike route, Ride here or Start here is picked meanwhile.
 
 ## Your speed, measured (`src/extensions/mtb/track.ts`)
 

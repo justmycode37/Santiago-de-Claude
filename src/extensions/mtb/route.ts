@@ -386,6 +386,20 @@ function search(area: MtbArea, g: Graph, max: Difficulty): Route | null {
   return { s: best[T], m: sum('m'), up: sum('up'), down: sum('down'), legs: merged, hardest };
 }
 
+/** Top stations this close are one (two lifts that meet there): the journeys to either get off at the same stop. */
+const STATION_M = 100;
+/** Where to leave the journeys to a place in a bike area (Ride there, index.ts): the top stations of the lifts the
+ *  timetable runs (those that also ride down: cable cars, gondolas, funiculars; a lift drawn in pieces, each piece's
+ *  top too) that carry bikes for sure (not `u`), a station once. */
+export function bikeStations(area: MtbArea): LngLat[] {
+  const out: LngLat[] = [];
+  for (const l of area.lifts) {
+    const top = l.c[l.c.length - 1];
+    if (RIDE_DOWN.has(l.k) && !l.u && l.c.length > 1 && !out.some((x) => distM(x, top) < STATION_M)) out.push(top);
+  }
+  return out;
+}
+
 type Box = [number, number, number, number];
 /** In box b widened by m, in degrees of latitude (metres / 111 195): east and west, as many metres. */
 export const inBox = (ll: LngLat, b: Box, m = 0) => {
