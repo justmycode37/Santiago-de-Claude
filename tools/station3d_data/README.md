@@ -1299,3 +1299,21 @@ permission).
 Made by `tools/station3d_sbb_layers.py gossau-sg` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
 platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton St. Gallen AGB restricts redistribution without
 permission).
+
+## La Chaux-de-Fonds (`la-chaux-de-fonds/`)
+
+Made by `tools/station3d_sbb_layers.py la-chaux-de-fonds` (2026-12-13): 22 sector signs, 18 sector centres, 2 clocks,
+3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton Neuchâtel requires
+cantonal release on geodienste.ch).
+
+## Delémont (`delemont/`)
+
+Made by `tools/station3d_sbb_layers.py delemont` (2026-12-13): 18 sector signs, 16 sector centres, 8 clocks, 3 ticket
+machines and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton Jura requires cantonal release
+on geodienste.ch).
+
+## Emmenbrücke (`emmenbruecke/`)
+
+Made by `tools/station3d_sbb_layers.py emmenbruecke` (2026-12-13): 10 sector signs, 7 sector centres, 3 clocks, 1 ticket
+machine and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton Luzern requires cantonal
+release on geodienste.ch).
