@@ -1591,3 +1591,56 @@ tracks 1–5 (`platform_edges.geojson`). No cadastral survey (Canton VD requires
 
 Made by `tools/station3d_sbb_layers.py palezieux` (2026-12-13): 3 clocks, 2 ticket machines and BehiG platform kerbs on
 tracks 1–3 and 11 (`platform_edges.geojson`). No cadastral survey (Canton VD requires cantonal release).
+
+## Davos Platz (`davos-platz/`)
+
+RhB private station (0 SBB open-data layers). No cadastral survey (Canton GR does not publish under opendata.swiss free
+terms).
+
+## St. Gallen St. Fiden (`st-gallen-st-fiden/`)
+
+Made by `tools/station3d_sbb_layers.py st-gallen-st-fiden` (2026-12-13): 12 sector signs, 9 sector centres on tracks 1,
+3 and 4, 4 clocks, 1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton SG
+AGB restricts redistribution).
+
+## St. Moritz (`st-moritz/`)
+
+RhB private station (0 SBB open-data layers). No cadastral survey (Canton GR does not publish under opendata.swiss free
+terms).
+
+## Wattwil (`wattwil/`)
+
+Made by `tools/station3d_sbb_layers.py wattwil` (2026-12-13): SOB station (0 SBB sector signs, clocks or ticket
+machines) with BehiG platform kerbs on tracks 1–5 (`platform_edges.geojson`). No cadastral survey (Canton SG AGB
+restricts redistribution).
+
+## Uznach (`uznach/`)
+
+Made by `tools/station3d_sbb_layers.py uznach` (2026-12-13): 22 sector signs, 18 sector centres on tracks 1–4, 9 clocks,
+1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton SG AGB restricts
+redistribution).
+
+## St. Margrethen SG (`st-margrethen/`)
+
+Made by `tools/station3d_sbb_layers.py st-margrethen` (2026-12-13): 23 sector signs, 11 sector centres on tracks 1–3, 7
+clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton SG AGB
+restricts redistribution).
+
+## Stein am Rhein (`stein-am-rhein/`)
+
+Made by `tools/station3d_sbb_layers.py stein-am-rhein` (2026-12-13): 5 clocks, 1 ticket machine and BehiG platform kerbs
+on tracks 1–3 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py stein-am-rhein` (Amtliche
+Vermessung Kanton Schaffhausen): 5 measured underground walls (19 m), 5 floor fills (18 m²) and 1 canopy.
+
+## Frick (`frick/`)
+
+Made by `tools/station3d_sbb_layers.py frick` (2026-12-13): 15 sector signs, 11 sector centres on tracks 1–3, 7 clocks,
+1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
+frick` (Amtliche Vermessung Kanton Aargau): 3 measured underground walls (35 m), 2 floor fills (8 m²) and 1 canopy.
+
+## Muri AG (`muri-ag/`)
+
+Made by `tools/station3d_sbb_layers.py muri-ag` (2026-12-13): 12 sector signs, 10 sector centres on tracks 3–4, 2 clocks,
+1 ticket machine and BehiG platform kerbs on tracks 1, 3 and 4 (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py muri-ag` (Amtliche Vermessung Kanton Aargau): 4 measured underground walls (72 m), 3 floor fills
+(18 m²) and 1 canopy.
