@@ -33,7 +33,7 @@ import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, bikeStations, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
-import { pickArea } from './plan.ts';
+import { loadedThere, pickArea } from './plan.ts';
 import { addStretch, deleteHistory, hold, measuredClimb, measuredKmh, readHistory, SNAP_M, tally, trackFix, writeHistory, type History, type Kept, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
@@ -391,18 +391,17 @@ async function plan(fit: boolean) {
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
   const named = areasFor(dest);
   const tapped = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
-  const got = await Promise.all(named.map((a) => loadArea(a.id)));
+  await Promise.all(named.map((a) => loadArea(a.id)));
   // closed (Back), switched off or asked again meanwhile; a journey's way by bike whose journey closed meanwhile goes,
   // with its start (the next way by bike is not from its stop)
   if (tripGone() || req !== planReq || !dest || !layer) return;
   if (!named.length) return fail('That place is not in a bike area.');
   // where boxes overlap (a hut in two areas, the start at the valley station of only one of them): those loaded, the
   // copy tapped first, then the nearest (areasAt, all loaded now); pickArea takes the first with a way there
-  const near = areasAt(areas, loaded, dest.ll, MARGIN).filter((a) => loaded.has(a.id)).sort((a, b) => +(b === tapped) - +(a === tapped));
-  if (tapped && loaded.has(tapped.id) && !near.includes(tapped)) near.unshift(tapped);
+  const { near, lost } = loadedThere(named, (a) => loaded.has(a.id), areasAt(areas, loaded, dest.ll, MARGIN), tapped);
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
   const sp = speed(), to = dest.ll, down = dest.down;
-  const p = pickArea(near, named.filter((_, i) => !got[i]), start, userLngLat, MARGIN,
+  const p = pickArea(near, lost, start, userLngLat, MARGIN,
     (a, f) => mtbRouteOptions(loaded.get(a.id)!, f, to, sp.kmh, sp.climb, down));
   if (!p) return fail('The bike area could not be loaded. Check your connection.');
   ({ from, options } = p);

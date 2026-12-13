@@ -33,6 +33,7 @@ import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, askedAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import { loadedThere, pickArea, startOn } from '../mtb/plan.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
@@ -96,6 +97,11 @@ const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 
 /** The ski area a point is in: where boxes overlap, the one whose runs and lifts are nearest, of those loaded (areasAt). */
 const areaAt = (ll: LL, m = 0) => areasAt(areas, loaded, ll, m)[0] || null;
+/** The areas a route to `end` is planned in (plan()): those holding it, the one tapped first. */
+function areasFor(end: End): AreaInfo[] {
+  const list = areasAt(areas, loaded, end.ll, MARGIN), tapped = end.area ? areas.find((a) => a.id === end.area) : undefined;
+  return tapped && !list.includes(tapped) ? [tapped, ...list] : list;
+}
 const at = (file: string) => new URL(file, document.baseURI).href;
 /** An area's name up to its first "/": "4 Vallées – Verbier" of "4 Vallées – Verbier/La Tzoumaz/…" (for toasts and cards). */
 const shortName = (n: string) => n.split('/')[0].trim();
@@ -389,23 +395,18 @@ function button(text: string, primary: boolean, fn: () => void) {
   b.addEventListener('click', () => { closeCard(); fn(); });
   return b;
 }
-// a trip from outside the area (a start picked in the valley, or you at home): the journey there, then Ski there after it
-const fromOutside = (b: SkiArea['b']) => {
-  const from = searchState.tripStart?.lngLat || start?.ll || userLngLat;
-  return !!from && !inBox(from, b, MARGIN);
-};
-// the card's primary button: on skis only when plan() has a start on these slopes (one picked here, not a journey's:
-// routeTo drops that; else you here, with no trip from outside), else the journey there
-const canSki = (b: SkiArea['b']) => (!dest?.trip && !!start && inBox(start.ll, b, MARGIN))
-  || (!fromOutside(b) && !!userLngLat && inBox(userLngLat, b, MARGIN));
-const goButton = (a: SkiArea, text: string, end: End) => canSki(a.b)
+// a route asked now from the areas there (boxes overlap), as plan() has it (the start picked, not a journey's: routeTo
+// drops that): from outside them (a start picked in the valley, or you at home), the journey there, then Ski there
+// after it; the card's primary button on skis only from a start in them
+const startHere = (list: AreaInfo[]) => startOn(list, dest?.trip ? null : start?.ll ?? null, searchState.tripStart?.lngLat ?? null, userLngLat, MARGIN);
+const goButton = (text: string, end: End) => startHere(areasFor(end)).on
   ? button(text, true, () => routeTo(end))
   : button('Go there', true, () => showDestinationJourney({ title: end.title, lngLat: end.ll }));
 function placeCard(id: string, a: SkiArea, i: number) {
   const p = a.places[i];
   const end: End = { title: p.n, ll: p.c, area: id };
   showCard(p.c, p.n, `${p.k === 'restaurant' ? 'Restaurant' : p.k === 'cafe' ? 'Café' : p.k === 'bar' || p.k === 'pub' ? 'Bar' : 'Snack bar'} · ${shortName(a.n)}`,
-    [goButton(a, 'Ski here', end), button('Start here', false, () => startAt(end))]);
+    [goButton('Ski here', end), button('Start here', false, () => startAt(end))]);
 }
 function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
   const l = a.lifts[i];
@@ -414,7 +415,7 @@ function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
   const bottom = l.c[0], top = l.c[l.c.length - 1];
   showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${shortName(a.n)}`, [
     ...(busyOn ? [busyLine(id, a, i)] : []),
-    goButton(a, 'Ski to this lift', { title: name, ll: bottom, area: id }),
+    goButton('Ski to this lift', { title: name, ll: bottom, area: id }),
     button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
   ]);
 }
@@ -433,12 +434,10 @@ function routeTo(end: End) {
   if (!layer) return;
   if (dest?.trip) dropTrip(); // (as startAt())
   dest = end;
-  askedOver = LAYERS.top();
+  if (gone) { gone = false; layer.out(); } // (under the sheet it gave way to: on top again, and that one gives way)
+  layer.open(); // at once: Back while the area is still loading closes it (hidePanel), and the route does not come later
   plan(true);
 }
-/** The top layer as the route was asked for: it was there first, and does not make the route, still loading, give way
- *  (the place card it came from). */
-let askedOver: string | null = null;
 
 function fmtMin(s: number) {
   const m = Math.max(1, Math.round(s / 60)); // whole minutes first: 7170 s is 2 h 0 min, not 1 h 60 min
@@ -452,7 +451,8 @@ let noWay = '';
 function fail(text: string) {
   if (dest?.trip) { noWay = text; options = []; setRouteLine(); return; }
   showToast(text);
-  if (panel?.classList.contains('open')) layer?.close();
+  if (LAYERS.top() === 'ski') layer?.close();
+  else if (layer?.isOpen()) { hidePanel(); gone = true; } // (a screen opened over it meanwhile stays: its entry goes after)
   else { dest = null; options = []; setRouteLine(); document.body.classList.remove('ski-over-sheet'); }
 }
 
@@ -460,35 +460,38 @@ async function plan(fit: boolean) {
   if (!dest) return;
   const req = ++planReq;
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
-  let info = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
-  if (!info) { // where boxes overlap, the area whose runs and lifts are nearest: each loaded first
-    const c = areasAt(areas, loaded, dest.ll, MARGIN);
-    const got = c.length > 1 ? await Promise.all(c.map((a) => loadArea(a.id))) : [];
-    if (req !== planReq || !dest || !layer) return;
-    if (got.includes(null)) return fail('The ski area could not be loaded. Check your connection.');
-    info = areaAt(dest.ll, MARGIN);
-  }
-  if (!info) return fail('That place is not in a ski area.');
-  const area = await loadArea(info.id);
+  const named = areasFor(dest);
+  const tapped = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
+  await Promise.all(named.map((a) => loadArea(a.id)));
   // closed, switched off or asked again meanwhile; a journey's way on skis whose journey closed meanwhile goes, with
   // its start (the next way on skis is not from its station)
   const stale = () => tripGone() || req !== planReq || !dest || !layer;
   if (stale()) return;
-  if (!area) return fail('The ski area could not be loaded. Check your connection.');
-  // (a slow LiftRadar does not hold the route up long: without its answer, only the waits are estimated)
-  const status = busyOn ? await Promise.race([liftStatus(info.id, area), new Promise<null>((r) => setTimeout(r, 3000, null))]) : null;
+  if (!named.length) return fail('That place is not in a ski area.');
+  // where boxes overlap (a hut in two areas, the start at a lift top of only one of them): those loaded, the copy
+  // tapped first, then the nearest (areasAt, all loaded now); pickArea takes the first with a way there
+  const { near, lost } = loadedThere(named, (a) => loaded.has(a.id), areasAt(areas, loaded, dest.ll, MARGIN), tapped);
+  // (a slow LiftRadar does not hold the route up long: without its answer, only the waits are estimated; of the areas
+  // pickArea can start in, those holding the start, else you, at once)
+  const status = new Map<string, Status | null>(), begin = start?.ll ?? userLngLat;
+  if (busyOn) await Promise.race([Promise.all(near.filter((a) => !!begin && inBox(begin, a.b, MARGIN)).map((a) => liftStatus(a.id, loaded.get(a.id)!).then((s) => status.set(a.id, s)))),
+    new Promise((r) => setTimeout(r, 3000))]);
   if (stale()) return;
-  const you = userLngLat && inBox(userLngLat, info.b, MARGIN) ? userLngLat : null;
-  from = start && inBox(start.ll, info.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
-  options = from ? skiRouteOptions(area, from.ll, dest.ll, kmh(), busyOn ? waits(area, status) : undefined, dest.skisDown) : [];
+  const k = kmh(), to = dest.ll, down = dest.skisDown;
+  const p = pickArea(near, lost, start, userLngLat, MARGIN, (a, f) => {
+    const area = loaded.get(a.id)!;
+    return skiRouteOptions(area, f, to, k, busyOn ? waits(area, status.get(a.id) ?? null) : undefined, down);
+  });
+  if (!p) return fail('The ski area could not be loaded. Check your connection.');
+  ({ from, options } = p);
   // the same kind of route as before (a new speed), else the quickest
   noWay = options.length ? '' : !from ? 'No start for it on the slopes.' : `No runs${busyOn ? ' or open lifts' : ''} lead there from ${from.title}.`;
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (!before || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
   setRouteLine();
   // (a journey's way on skis: in its timeline, the card when that is tapped)
-  if (!dest.trip || panel?.classList.contains('open')) render(shortName(info.n), !!userLngLat);
+  if (!dest.trip || panel?.classList.contains('open')) render(shortName(p.area.n), !!userLngLat);
   downInStep();
   fit = fitPending;
   fitPending = false;
@@ -1049,15 +1052,12 @@ function statsTable(): HTMLElement | null {
 
 /** Another sheet has taken over (a journey, the hikes, the places, a bike route): a ski route of its own (not a journey's) goes, and
  *  its requests with it. `now`: its layer closes at once (those above it go: the search the journey replaces); else it
- *  is under the new sheet, and its entry goes once it is on top again (layers.ts popupLayer). `top`: the sheet on
- *  top now (none: a journey started). */
+ *  is under the new sheet, and its entry goes once it is on top again (layers.ts popupLayer). */
 let gone = false;
-function giveWay(now: boolean, top?: string) {
-  if (ownTrip || dest?.trip) return;
-  // a route still loading goes too (else it would come over the newer sheet), unless that sheet was there already
-  if (!panel?.classList.contains('open')) { if (dest && top !== askedOver) hidePanel(); return; }
+function giveWay(now: boolean) {
+  if (gone || ownTrip || !layer?.isOpen() || dest?.trip) return;
   hidePanel();
-  if (now) layer?.closed(); else gone = true;
+  if (now) layer.closed(); else gone = true;
 }
 
 function hidePanel() {
@@ -1337,7 +1337,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('map.press', (ll) => {
     const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
     if (!a || !d || !onSlopes(d, ll)) return null;
-    if (fromOutside(a.b)) return []; // core's buttons: its To here plans the journey there
+    if (startHere(areasAt(areas, loaded, ll, MARGIN)).outside) return []; // core's buttons: its To here plans the journey there
     const end: End = { title: 'Dropped pin', ll, area: a.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ski here', pin: 'to', run: () => routeTo(end) }];
   });
@@ -1352,7 +1352,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('journey.started', () => giveWay(!planLayer.isOpen()));
   ctx.onDispose(LAYERS.onChange(() => {
     const top = LAYERS.top();
-    if (gone && top === 'ski') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places' || top === 'mtb') giveWay(false, top);
+    if (gone && top === 'ski') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places' || top === 'mtb') giveWay(false);
   }));
   // the journey from the valley planned again from the way down's card, once there, has moved the map onto it
   // (fitJourney, a frame later): back to the way down
