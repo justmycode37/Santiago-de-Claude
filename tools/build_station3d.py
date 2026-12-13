@@ -24697,6 +24697,139 @@ STATIONS = {
         ],
         'credits': ['© swisstopo'],
     },
+    'romont': {
+        'name': 'Romont FR',
+        'origin': (6.911932, 46.693812),
+        'bbox': (46.6883, 6.9039, 46.6993, 6.9199),
+        'extent': (-145, -135, 165, 188),
+        # Trim the steep eastern hillside above Avenue de la Gare (W1263479166 climbing +5.2 m to 714.1 m,
+        # Avenue Gérard-Clerc at 10 %), peripheral residential plots SE of bus Bay B, and empty NW/N fields.
+        'extent_cut': [
+            (54, -135, 165, -35),
+            (82, -35, 165, 18),
+            (110, 18, 165, 85),
+            (38, -135, 165, -90),
+            (-145, 50, -25, 188),
+            (-25, 95, 50, 188),
+        ],
+        # Romont FR (SBB Lausanne-Fribourg mainline / TPF Bulle junction, Canton FR — open AV):
+        # Side platform 1 (W230505088, 316.8 m BehiG P 55), island platform 2/3 (R9059165, 305.1 m / 237.8 m
+        # BehiG P 55), and island platform 4/6 (R9059166, 147.8 m / 100.3 m BehiG P 55), linked to TPF/Frimobil
+        # bus hub Romont FR, gare (8570465, bay A at the bus station forecourt and bay B on Avenue de la Gare
+        # platform W938716363). One central pedestrian underpass (W508090212, Canton FR AV
+        # Tunnel_Unterfuehrung_Galerie 222 m2) crosses all five tracks: exiting at grade NW onto lower Chemin
+        # Sous-Gare (W508090211), serving Platform 4/6 via stairs W508090209 & 37.6 m ramp W508090207+W508090205,
+        # serving Platform 2/3 via 25-step stairs W508090210 & 34.9 m ramp W508090208+W508090206, and climbing SE
+        # under Platform 1 into the open U-turn ramp W1203151628 (between parallel AV Mauer walls) with branch
+        # stairs W1203151631 onto Platform 1 and W1203449081 onto the forecourt.
+        'uics': ['8504023', '8570465'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step_count=25
+        # (0.17 m/step), and Canton FR AV surveyed stair/retaining-wall footprints:
+        #   -1  -4.4  Main underpass under tracks 2-6 (W508090212 NW half) & Chemin Sous-Gare exit (~703.2 m ASL):
+        #             - Open NW portal N4974666040 (-8.8,24.9) reads 702.90 m in swissALTI3D (-4.70 m below 707.6 m
+        #               platforms; 0.30 m below 703.2 m), W508090211 mid reads 702.80 m, and Chemin Sous-Gare
+        #               N1931016441 (-19.1,36.9) reads 702.70 m (-4.90 m; 0.50 m below 703.2 m).
+        #             - Platform 2/3 stairs W508090210 carry OSM step_count=25 = 4.25 m below 707.70 m stairhead
+        #               N4974666039 -> 703.45 m ASL (+0.25 m above 703.2 m; Canton FR AV wichtige_Treppe 7.71 m run
+        #               -> 28.9 deg); Platform 4/6 stairs W508090209 are flanked by twin 9.43 m AV Mauer walls.
+        #             - Island ramps grade cleanly across covered throat + open trough: Platform 2/3 W508090208
+        #               (5.05 m) + W508090206 (29.85 m) = 34.90 m (12.6 %, step-free); Platform 4/6 W508090207
+        #               (17.14 m) + W508090205 (20.50 m) = 37.64 m (11.7 %, step-free).
+        #             - SE sloping ramp out of the underpass: climbs gently from N4974666034 (level -1, 703.2 m)
+        #               under Track 1 & Platform 1 to SE portal N4974666041 (22.3 m -> -0.53 = 705.27 m, 9.3 %),
+        #               then directly measured in swissALTI3D along open trough W1203151628: N11153445916 (-0.45 =
+        #               705.60 m, 10.7 %; corroborated by 3.80 m AV wichtige_Treppe W1203151631 = 2.1 m below
+        #               707.70 m Platform 1 -> 705.60 m!), N11153445908 (-0.23 = 706.60 m, 10.5 %), and curving
+        #               up to N11153445913 (level 0, 708.10 m, 7.2 % to datum / 10.6 % to 708.1 m), with branch
+        #               stairs W1203449081 climbing from 707.10 m to 708.20 m.
+        #    0   0.0  Platforms 1, 2/3, 4/6, station forecourt & bus hub 8570465 (~707.6 m ASL; OSM ele=707):
+        #             P1 707.1-707.9 m, P2/3 707.3-707.8 m (707.7 m at access heads), P4/6 707.6-707.7 m, station
+        #             forecourt & Bus Bay A 707.5-708.1 m.
+        #             Disagreements (>0.5 m): (1) P1 & P2/3 far NE ends (90,90 & 75,70) drop to 706.90 m (-0.7 m);
+        #             (2) Bus Bay B / Avenue de la Gare east sidewalk climbs gently SE to 708.40 m (+0.8 m at Bay B,
+        #             709.00 m / +1.4 m at south tip of platform W938716363); (3) Chemin Sous-Gare NW of the exit
+        #             drops to 702.40 m (-0.8 m below level -1 datum 703.2 m).
+        'levels': {
+            -1: (-4.4, 'Underpass & Chemin Sous-Gare'),
+            0: (0.0, 'Platforms, Forecourt & Bus'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # Pin SBB/TPF rail platforms 1 (W230505088), 2/3 (R9059165), and 4/6 (R9059166) on level 0.
+            ['tags', 'way', 230505088, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8504023', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 9059165, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8504023', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 9059166, {'level': '0', 'ref': '4;6', 'train': 'yes', 'uic_ref': '8504023', 'wheelchair': 'yes'}],
+            # Main underpass W508090212: split at Platform 2/3 junction N4974666034 into flat level -1 NW tunnel
+            # (tracks 2-6 -> NW portal N4974666040) and SE sloping tunnel ramp (22.3 m, -1 -> -0.53 = 9.3 %); keep
+            # open NW exit W508090211 & Chemin Sous-Gare W193448227 on level -1.
+            ['drop', 508090212],
+            ['way', [4974666034, 4974666035, 4974666040],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [4974666034, 4974666041],
+             {'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'layer': '-1', 'level': '-1;-0.53',
+              'lit': 'yes', 'ramp': 'yes', 'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 508090211, {'layer': None, 'level': '-1', 'wheelchair': 'yes'}],
+            # Drop rural Chemin Sous-Gare road W193448227 beyond NW underpass entrance N1931016441 so level -1
+            # stays cleanly bounded to the underpass and open NW portal approach.
+            ['drop', 193448227],
+            # Open SE U-turn ramp W1203151628: split at the two measured stair junctions N11153445916 (-0.45, 705.6 m)
+            # and N11153445908 (-0.23, 706.6 m) so all three segments match swissALTI3D at 7.2-10.7 % (step-free).
+            ['drop', 1203151628],
+            ['way', [4974666041, 11153445916],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.53;-0.45', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [11153445916, 11153445908],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.45;-0.23', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [11153445908, 11153445909, 11155690352, 11153445910, 11155690353, 11153445911, 11153445912, 11153445913],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.23;0', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # SE branch stairs onto Platform 1 (W1203151631: 3.80 m AV run, -0.45 -> 0) and forecourt (W1203449081:
+            # 2.22 m run, -0.23 -> 0).
+            ['tags', 'way', 1203151630, {'level': '-0.45', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1203151631, {'incline': 'up', 'level': '-0.45;0'}],
+            ['tags', 'way', 1203449080, {'level': '-0.23', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1203449081, {'incline': 'up', 'level': '-0.23;0'}],
+            ['tags', 'way', 1203449082, {'level': '0', 'wheelchair': 'yes'}],
+            # Platform 2/3 & 4/6 stairs and continuous covered+open ramps (-1 -> 0).
+            ['tags', 'way', 508090210, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 508090208, {'incline': 'up', 'level': '-1;-0.86', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 508090206, {'incline': 'up', 'level': '-0.86;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 508090209, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 508090207, {'incline': 'up', 'level': '-1;-0.55', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 508090205, {'incline': 'up', 'level': '-0.55;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Companion bus hub Romont FR, gare (8570465, bays A & B): add explicit level-0 platform strip for Bay A
+            # along forecourt footway W938716358, tag Bay B platform W938716363 and link both ends to Avenue de la Gare
+            # east sidewalk W1578787326; clear stale unnumbered bus_stop tags on N983848787.
+            ['tags', 'node', 983848787, {'highway': None, 'public_transport': None}],
+            ['way', [8696191319, 8696191317, 8696189894, 8696189896],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Romont FR, gare',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8570465', 'wheelchair': 'yes'}],
+            ['tags', 'way', 938716363, {'bus': 'yes', 'level': '0', 'name': 'Romont FR, gare',
+                                        'ref': 'B', 'uic_ref': '8570465', 'wheelchair': 'yes'}],
+            ['way', [8696191523, 14374351612], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8696191524, 14374351608], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface level-0 forecourt & street walkways cleanly.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1203151625, 1203151626, 1203151633, 1205485011, 1205485012, 1205485013, 1205485014,
+                        938716358, 938716359, 1578787326, 1578787333, 1367403773, 1582410056, 992414982,
+                        1582410084, 1263479167)],
+            # Drop steep hillside stairs & roads climbing east toward town (outside station footprint).
+            *[['drop', w] for w in (1263479166, 1263479168, 992414978, 992414980, 1421341901, 120704258, 1582410083)],
+        ],
+        'entrances': [
+            ['Place de la Gare (station building)', 11.7, -38.9, 0],
+            ['Avenue de la Gare (Bus A / forecourt)', 26.5, -46.2, 0],
+            ['Avenue de la Gare (Bus B)', 44.5, -47.6, 0],
+            ['Chemin Sous-Gare (NW underpass)', -19.1, 36.9, -1],
+        ],
+        'area_names': [
+            [6.0, 9.0, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Mensuration officielle Canton de Fribourg'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
