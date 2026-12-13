@@ -13,11 +13,11 @@ import { journey, popup, sameOrigin, searchState, type JourneyDest, type Journey
 import { startJourney } from '../../app/pill.ts';
 import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
 import { h, kBtn, kIcon } from '../../app/sheet.ts';
-import { fmtTime, stopName } from '../../app/journey-steps.ts';
+import { fmtTime, lineLabel, stopName } from '../../app/journey-steps.ts';
 import { userLngLat } from '../../app/location.ts';
 import { sameEnds, showDestinationJourney } from '../../app/trip-ends.ts';
-import { KanteJourney, type Journey, type JourneyOptions } from '../../engine-journey.ts';
-import { ll, type StopCall } from '../../kante-api.ts';
+import { KanteJourney, lineOf, type Journey, type JourneyOptions } from '../../engine-journey.ts';
+import { Bikes, ll, type StopCall } from '../../kante-api.ts';
 import { nowMs } from '../../now.ts';
 import { overDraped } from '../../app/terrain.ts';
 import { currentTheme } from '../../theme.ts';
@@ -33,7 +33,7 @@ import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, bikeStations, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
-import { loadedThere, pickArea } from './plan.ts';
+import { bikeReservation, bikesOk, loadedThere, pickArea } from './plan.ts';
 import { addStretch, deleteHistory, hold, measuredClimb, measuredKmh, readHistory, SNAP_M, tally, trackFix, writeHistory, type History, type Kept, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
@@ -677,6 +677,8 @@ function bikeRow(cls: string, title: string, run: () => void, ...how: (string | 
   ic.innerHTML = BIKE;
   return h('div', `obcard ${cls}`, kBtn('ob-ask', null, run, ic, h('span', 'ob-text', name, h('small', null, ...how)), kIcon('right', 16, 'ob-go')));
 }
+/** A row's word on a journey with a ride that takes bikes only with a reservation. */
+const reserve = (c: Journey) => (bikeReservation(c) ? ' · bike reservation needed' : '');
 
 /** The way down and the journeys on from the valley, worked out once a list (the row asks again at every drawing). */
 function planDown({ origin, dest, query, options: o }: JourneyTrip) {
@@ -720,11 +722,11 @@ function downRow(trip: JourneyTrip): HTMLElement | null {
   const d = downs.get(o);
   if (!d?.on) return null;
   // shortcut: once the last of them has left, no row until the trip is planned again; planned again here if that bites
-  const first = firstIn(d.on, downAt(query, nowMs(), d.s));
+  const first = firstIn(d.on, downAt(query, nowMs(), d.s), bikesOk);
   if (!first) { downShown.delete(o); return null; }
   downShown.add(o);
   return bikeRow('mtb-down', `Ride down to ${d.valley.title}`, () => rideDown(o, origin, d),
-    `About ${fmtMin(d.ride)} by bike, then `, ...badges(first.c), ` · arrive ${fmtTime(upMin(first.arr))}`);
+    `About ${fmtMin(d.ride)} by bike, then `, ...badges(first.c), ` · arrive ${fmtTime(upMin(first.arr))}`, reserve(first.c));
 }
 
 /** Ride down tapped: the trip's journeys from the valley stop when you are down there, the way down at the start of
@@ -765,16 +767,25 @@ function bikeSpan(c: Journey) {
 /** The way by bike of the journey on show, in its timeline (journey.ends): before it, from where you leave (Ride
  *  down), or after it, to the place (Ride there), at the times bikeStart() and bikeEnd() say; tapped, its card. None
  *  found: why, in its place. */
-function bikeEnds({ at, time }: JourneyEnd): HTMLElement[] | null {
+function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
   if (!dest?.trip?.() || at !== (dest.down ? 'start' : 'end')) return null;
   const r = options[chosen];
   if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay))] : null;
   const title = `${dest.down ? 'Ride down' : 'Ride'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
-  const block = tlBike(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way by bike`, openCard, name, h('span', 'walk-meta', kind)), legList(r));
+  const notes = bikeNotes(conn).join(' · ');
+  const block = tlBike(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way by bike`, openCard, name, h('span', 'walk-meta', kind)),
+    ...(notes ? [h('span', 'walk-meta', notes)] : []), legList(r));
   return dest.down ? [placeRow(bikeStart(time, r), downTrip!.origin.label, 'from'), block]
     : [block, placeRow(bikeEnd(time, r), dest.title, 'to')];
 }
+/** The journey's rides the timetable marks as taking bikes only with a reservation, or none (each trip as a whole;
+ *  most say nothing, and nothing is said of those). */
+const bikeNotes = (c: Journey) => [...new Set(c.parts.flatMap((p) => (p.type !== 'ride' ? [] : p.legs.flatMap((l) => {
+  // each leg under its own line: a ride you stay seated on can go on as another line, which may take bikes otherwise
+  const line = lineLabel(lineOf(l.line, l.headsign));
+  return l.bikes === Bikes.NONE ? [`${line}: takes no bikes`] : l.bikes === Bikes.RESERVATION ? [`${line}: bike reservation needed`] : [];
+}))))];
 /** A row of the journey's timeline by bike: the time it takes, the bike on its rail (mtb.css), what it says. */
 function tlBike(t: string, ...main: Node[]) {
   const ic = h('span', 'mtb-ic');
@@ -827,7 +838,7 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
   // the journeys go there
   if (!c.length || c.some((a) => inBox(origin.ll, a.b, MARGIN)) || dest.kanteId?.startsWith('st:') || dest.own) { theres.set(o, null); return; }
   // the journeys there end at most a short walk away (a village by the lifts, a top station's restaurant): there already
-  const direct = firstIn(o, at), last = direct?.c.parts.at(-1);
+  const direct = firstIn(o, at, bikesOk), last = direct?.c.parts.at(-1);
   if (direct && (last?.type === 'walk' ? last.durationS : 0) <= THERE_WALK_S) { theres.set(o, null); return; }
   const sp = speed();
   const t: There = { tops: [] };
@@ -899,16 +910,16 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
     // a journey that rides to the station: its last ride gets off at a stop timed from (within REACH_M of it),
     // the first there by each stop, with the time by bike from that stop
     for (const [k, f] of x.on && x.from ? x.from : []) {
-      const got = firstIn(x.on!, at, (c) => { const q = lastStop(c)?.quay; return !!q && quayKey(q) === k; });
+      const got = firstIn(x.on!, at, (c) => { const q = lastStop(c)?.quay; return !!q && quayKey(q) === k && bikesOk(c); });
       const arr = got && rideEnd(got.c) + f.s * 1000;
       if (got && arr && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr };
     }
   }
-  const direct = firstIn(o, at);
+  const direct = firstIn(o, at, bikesOk);
   if (!best || (direct && direct.arr - best.arr < 60_000)) return null;
   const stop = lastStop(best.c)!, area = best.area;
   return bikeRow('mtb-there', `Ride there from ${stopName(stop)}`, () => rideThere(o, area, dest, stop),
-    ...badges(best.c), `, then about ${fmtMin(best.ride)} by bike · arrive ${fmtTime(upMin(best.arr))}`);
+    ...badges(best.c), `, then about ${fmtMin(best.ride)} by bike · arrive ${fmtTime(upMin(best.arr))}`, reserve(best.c));
 }
 
 /** Ride there tapped: the trip to the stop's platform instead (not to its station: a journey to another platform walks

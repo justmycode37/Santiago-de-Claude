@@ -473,6 +473,22 @@ struct TripRow {
     headsign: Span,
     short: Span,
     sjyid: Span,
+    /// `BIKES_*` from `hints`, 0 for none.
+    bikes: u8,
+}
+
+/// Bikes on a trip by its HRDF codes (`hints`, space-separated): the worst wins (none, then reservation, then allowed).
+fn bikes(hints: &[u8]) -> u8 {
+    hints
+        .split(u8::is_ascii_whitespace)
+        .map(|c| match c {
+            b"VN" | b"VI" => BIKES_NONE,
+            b"VR" | b"VS" => BIKES_RESERVATION,
+            b"VB" | b"VK" => BIKES_ALLOWED,
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 fn parse_trips(
@@ -487,6 +503,7 @@ fn parse_trips(
     let h = Header::parse("trips.txt", buf, b',')?;
     let (c_route, c_service, c_id) = (h.col("route_id")?, h.col("service_id")?, h.col("trip_id")?);
     let (c_head, c_short, c_orig) = (h.opt("trip_headsign"), h.opt("trip_short_name"), h.opt("original_trip_id"));
+    let c_hints = h.opt("hints");
     let need = c_route.max(c_service).max(c_id);
     let body = &buf[h.body..];
     let parts: Vec<(Vec<TripRow>, [u64; 4])> = csv::split_lines(body, rayon::current_num_threads() * 4)
@@ -525,7 +542,7 @@ fn parse_trips(
                     continue;
                 };
                 let span = |c: Option<usize>| c.and_then(|c| fields.get(c)).map(|f| Span::new(*f, base)).unwrap_or_default();
-                rows.push(TripRow { route, service, id: Span::new(fields[c_id], base), headsign: span(c_head), short: span(c_short), sjyid: span(c_orig) });
+                rows.push(TripRow { route, service, id: Span::new(fields[c_id], base), headsign: span(c_head), short: span(c_short), sjyid: span(c_orig), bikes: c_hints.and_then(|c| fields.get(c)).map_or(0, |f| bikes(f.raw(chunk))) });
             }
             (rows, n)
         })
@@ -1097,7 +1114,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                     short_name: pool.intern(tr.short),
                     gtfs_id,
                     sjyid: pool.intern(tr.sjyid),
-                    flags: if inst.freq { TRIP_FREQUENCY } else { 0 },
+                    flags: if inst.freq { TRIP_FREQUENCY } else { 0 } | tr.bikes << TRIP_BIKES_SHIFT,
                     headway_s: inst.headway,
                     pad: 0,
                 });

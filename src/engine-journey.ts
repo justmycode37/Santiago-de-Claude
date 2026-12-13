@@ -188,7 +188,7 @@ type AppMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 const APP_MODE: Partial<Record<Mode, AppMode>> = { [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram', [Mode.BOAT]: 'boat',
   [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable' };
 const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
-function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
+export function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
   line = line || {};
   const mode = (line.mode != null && APP_MODE[line.mode]) || 'bus';
   const name = line.name || '';

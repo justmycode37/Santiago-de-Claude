@@ -185,6 +185,13 @@ pub const FLAG_DROPOFF_ON_REQUEST: u8 = 8;
 /// Trip materialised from a `frequencies.txt` template (cableways etc.):
 /// times are representative, the service runs every `headway_s`.
 pub const TRIP_FREQUENCY: u8 = 1;
+/// What the timetable (HRDF codes on the whole trip) says about bikes: `(flags & TRIP_BIKES) >> TRIP_BIKES_SHIFT`, one
+/// of the `BIKES_*` below, numbered as `Bikes` in the API; 0 where it says nothing.
+pub const TRIP_BIKES_SHIFT: u8 = 1;
+pub const TRIP_BIKES: u8 = 3 << TRIP_BIKES_SHIFT;
+pub const BIKES_ALLOWED: u8 = 1;
+pub const BIKES_RESERVATION: u8 = 2;
+pub const BIKES_NONE: u8 = 3;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
