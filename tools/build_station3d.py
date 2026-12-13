@@ -15207,6 +15207,164 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'kreuzlingen': {
+        'name': 'Kreuzlingen',
+        'origin': (9.16853, 47.65284),
+        'bbox': (47.6480, 9.1600, 47.6575, 9.1770),
+        'extent': (-136, -104, 166, 94),
+        # Trim peripheral residential/clinic blocks north-east, north-west and south-west of the station & bus hub
+        # while keeping both platforms (-126..+129), both underpasses (West & East), the south Alleestrasse ramp
+        # loop, and the full Bahnhofplatz bus hub (bays A-D + unnumbered Bahnhofstrasse bay).
+        'extent_cut': [
+            (-136, -104, 30, -48),
+            (-45, 52, 42, 94),
+            (85, 58, 166, 94),
+            (-136, 70, -102, 94),
+            (132, -104, 166, -86),
+        ],
+        # Kreuzlingen (SBB / Thurbo Bodensee border rail hub, Canton TG — open AV): side platform 1 (W66531128) and
+        # island platform 2/3 (R10304059; all BehiG P 55), plus the adjacent PAG/Stadtbus terminal Kreuzlingen, Bahnhof
+        # (8573376: bays A-D under the Bahnhofplatz canopy + unnumbered westbound bay on Bahnhofstrasse). Linked by
+        # two step-free underpasses: East underpass (W301713347/348/354) with stairs & long step-free ramps to
+        # platform 1 (45.4 m), platform 2/3 (41.0 m), Alleestrasse south (35.1 m) and north cycle/footway (54.5 m),
+        # and West underpass (W909416931) with step-free ramps to platform 2/3 (32.5 m), platform 1 / Bahnhofstrasse
+        # south (50.0 m) and Döbeliweg north.
+        'uics': ['8506131', '8573376'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry and Canton TG cadastral survey (AV ms:SOSF):
+        #    0   0.0  Platforms 1 & 2/3, station building, Bahnhofplatz & Bus bays A-D (~403.6 m ASL): swissALTI3D
+        #             reads 403.0-403.8 m across platforms 1 & 2/3, 403.4 m at station building front, 403.2-403.6 m
+        #             across Bus bays A-D and Bahnhofstrasse, 403.9 m at East UP north ramp top, 404.0 m at
+        #             Alleestrasse south ramp top.
+        #   -1  -4.3  East underpass (W301713347/348/354) & West underpass (W909416931, ~399.3 m ASL):
+        #             - East UP open north mouth N5564084174 (+64.7,+0.3) reads 399.30 m in swissALTI3D (-4.30 m
+        #               below 403.6 m), with open north ramp W911518715 rising smoothly 399.30 -> 403.90 m over
+        #               50.8 m (9.0 %, vs OSM's erroneous incline=-3%).
+        #             - East UP step-counted stairs corroborate 399.3 m: Platform 1 stairs W581547393 (27 steps =
+        #               4.59 m below 403.70 m -> 399.11 m, 0.19 m diff) and Platform 2/3 stairs W581547405 (24 steps
+        #               = 4.08 m below 403.70 m -> 399.62 m, 0.32 m diff). Disagreement (>0.5 m): 27-step vs 24-step
+        #               stairs differ by 0.51 m at 0.17 m/step, straddling open north mouth 399.30 m.
+        #             - East UP south ramp W581547404 descends 404.00 m -> 402.40 m (N8941048661, level -0.40) ->
+        #               400.30 m (N3058055481) into tunnel W301713347 (35.1 m, 12.2 % overall; 9.9 % / 14.6 % split).
+        #             - West UP open south mouth N8476402529 (-100.9,+20.1) reads 399.50 m in swissALTI3D (0.20 m
+        #               from East UP!), approached smoothly via W747500153 (403.4 -> 401.5 m at N8476402535 = level
+        #               -0.49, 6.7 %) + W960092810 (401.5 -> 399.5 m, 11.7 %); north ramp climbs from tunnel (-1) to
+        #               402.20 m at N8476402525 (level -0.33, 11.3 %) and onto W912457017 (4.2 %).
+        #             - All three platform ramps are step-free at -4.3 m: East Plat 1 (W581547402, 45.4 m, 9.5 %),
+        #               East Plat 2/3 (W301713349, 41.0 m, 10.5 %), and West Plat 2/3 (W66619999, 32.5 m, 13.2 %).
+        'levels': {
+            -1: (-4.3, 'Underpasses'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 4.3,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Rail platforms 1 (W66531128) & 2/3 (R10304059) on level 0; fix mistagged layer=-1 on level-0 Platform 1
+            # walkway W799600527.
+            ['tags', 'way', 66531128, {'level': '0', 'uic_ref': '8506131', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10304059, {'level': '0', 'uic_ref': '8506131', 'wheelchair': 'yes'}],
+            ['tags', 'way', 799600527, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            # Bus hub Kreuzlingen, Bahnhof (8573376): OSM maps bays A-D as nodes along W106939507 without platform ways;
+            # replace W106939507 with a continuous sidewalk passing through bay nodes A-D, add level-0 platform strips
+            # for A-D, and bridge the Bahnhofstrasse north sidewalk gap (N6994416214 -> N8401832410) past the
+            # unnumbered westbound bay at (+91.5,-63.0).
+            ['drop', 106939507],
+            ['node', 'bus-a', 95.4, -44.6],
+            ['node', 'bus-b', 111.7, -49.3],
+            ['node', 'bus-c', 127.2, -54.3],
+            ['node', 'bus-d', 140.4, -58.9],
+            ['way', [6995383107, 8288376453, 'bus-a', 'bus-b', 'bus-c', 'bus-d', 10274332516, 1391744173],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[90.5, -43.1], 'bus-a', [100.3, -46.1]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A', 'name': 'Kreuzlingen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8573376', 'wheelchair': 'yes'}],
+            ['way', [[106.8, -47.8], 'bus-b', [116.6, -50.8]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'B', 'name': 'Kreuzlingen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'B', 'uic_ref': '8573376', 'wheelchair': 'yes'}],
+            ['way', [[122.3, -52.7], 'bus-c', [132.1, -55.9]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Kreuzlingen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'C', 'uic_ref': '8573376', 'wheelchair': 'yes'}],
+            ['way', [[135.6, -57.3], 'bus-d', [145.2, -60.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'D', 'name': 'Kreuzlingen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'D', 'uic_ref': '8573376', 'wheelchair': 'yes'}],
+            ['node', 'bus-u', 91.5, -63.0],
+            ['way', [6994416214, 'bus-u', 8401832410],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # East underpass (level -1, -4.3 m): tunnels W301713347/348/354, platform ramps W581547402 & W301713349,
+            # platform stairs W581547393 (27 steps), W581547398 & W581547405 (24 steps), south stairs W301713346,
+            # north ramp W911518715 (54.5 m, 7.9 %), and south ramp W581547404 split at N8941048661 (-0.40) where
+            # park stairs W966417790 meet.
+            *[['tags', 'way', w, {'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (301713347, 301713348, 301713354)],
+            ['tags', 'way', 581547402, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            # Split East Plat 2/3 ramp W301713349 at the R10304059 multipolygon hole edge (+60.5,-14.8) into the
+            # 32.3 m ramp (13.3 %, matching the 32.5 m West ramp) + 8.7 m covered level -1 tunnel stub under the
+            # solid deck between the ramp and stair wells.
+            ['drop', 301713349],
+            ['node', 'p23-eramp-bot', 60.5, -14.8],
+            ['way', [3058055488, 'p23-eramp-bot'],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['way', ['p23-eramp-bot', 3058055492],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 581547393, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 581547398, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 581547405, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 301713346, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 911518715, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['drop', 581547404],
+            ['way', [8460273467, 14010898694, 14010898695, 8467285188, 14010898696, 8467285190, 14010898697,
+                     14010898698, 8467285191, 14010898699, 8941048661],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-0.4', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8941048661, 14010898700, 8467285189, 3058055481],
+             {'highway': 'footway', 'incline': 'down', 'level': '-0.4;-1', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [3058055481, 3058055495],
+             {'highway': 'footway', 'level': '-1', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 966417790, {'level': '0;-0.4', 'incline': 'down'}],
+            # West underpass (level -1, -4.3 m): split W909416931 at tunnel junction N8476402532 into flat tunnel
+            # south half (-1) and gently climbing north half (-1;-0.33, 11.3 %, matching 402.2 m at N8476402525),
+            # continuing up W912457017 (-0.33;0, 4.2 %); tag Platform 2/3 ramp W66619999 (0;-1, 13.2 %) and tunnel
+            # stub W912457018 (-1); grade south approach W747500153 (0;-0.49, 6.7 %) + W960092810 (-0.49;-1, 11.7 %)
+            # and Platform 1 west ramp W995999329 (0;-0.49, 8.9 %) + W136213748 (-0.49).
+            ['drop', 909416931],
+            ['way', [8476402529, 8476402530, 8476402531, 8476402532],
+             {'bicycle': 'no', 'highway': 'footway', 'layer': '-1', 'level': '-1', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [8476402532, 8476402525],
+             {'bicycle': 'no', 'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;-0.33',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 912457017, {'level': '0;-0.33', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 66619999, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 912457018, {'incline': None, 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 747500153, {'level': '0;-0.49', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 960092810, {'level': '-0.49;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 995999329, {'level': '0;-0.49', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 136213748, {'level': '-0.49', 'wheelchair': 'yes'}],
+            # Pin key level-0 station & bus sidewalks; drop private building steps W639307489, dangling indoor way
+            # W1123453918, tiny wood footbridge W26577990/W385768627 outside the station north exit, unrelated north
+            # steps W1427081944, and unrelated south steps W1091886567.
+            *[['tags', 'way', w, {'level': '0'}]
+              for w in (747500152, 747681492, 747681493, 960092811, 891767914, 904695867, 904695869, 712009618,
+                        1307897350, 99801226, 712009619, 983675782, 911299135, 966417789)],
+            *[['drop', w] for w in (639307489, 1123453918, 1123453919, 26577990, 385768627, 1091886567, 1427081944)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', 55, -49, 0],
+            ['Bus terminal (Bays A–D)', 112, -49, 0],
+            ['Bahnhofstrasse South (East underpass)', 68, -69, 0],
+            ['Schoderbach / North (East underpass)', 52, 49, 0],
+            ['Bahnhofstrasse West (West underpass)', -99, 2, 0],
+            ['Döbeliweg North (West underpass)', -68, 87, 0],
+        ],
+        'area_names': [
+            [73, -38, -1, 'East underpass'],
+            [-96, 35, -1, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
