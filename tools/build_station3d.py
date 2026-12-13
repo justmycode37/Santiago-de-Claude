@@ -12564,6 +12564,107 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'yverdon': {
+        'name': 'Yverdon-les-Bains',
+        'origin': (6.64055, 46.78169),
+        'bbox': (46.7765, 6.6330, 46.7870, 6.6495),
+        'extent': (-205, -135, 225, 115),
+        # Cut off old-town squares & canal bridges south of Rue de la Gare (Place de la Forge, Place Bel-Air, Promenade
+        # Auguste-Fallet), Thièle canal paths far west, and industrial/residential blocks north of the tracks beyond
+        # the west underpass approach.
+        'extent_cut': [
+            (-205, -135, -100, -45),
+            (60, -135, 225, -80),
+            (-205, -135, 225, -112),
+            (-90, 65, 225, 115),
+            (10, 35, 225, 65),
+            (120, -15, 225, 35),
+        ],
+        # Yverdon-les-Bains (VD): Jura-foot SBB mainline hub and TRAVYS metre-gauge terminus on the flat Thièle lake
+        # plain. Side platform 1 (way 34223522), island platform 2/3 (rel 17457339; BehiG P 55 on tracks 1-3, with
+        # split track-3 sector stops 3AB & 3D), TRAVYS island platform 13/14 (way 34223526) west of the station
+        # building, and Place de la Gare bus hub Yverdon-les-Bains, gare (8504774: island bays A-D west of the square,
+        # bays E & R on the south side of Place de la Gare). Three underpasses link the platforms: the west underpass
+        # (way 349874449, with switchback ramp 1223474012/1223474010, 9-step shortcut 636776530, and covered platform
+        # 2/3 ramp 1087762766), the central underpass (way 636760876, stairs only: 21 steps from the station hall and
+        # twin 24-step flights 35029160/508167110 to platform 2/3), and the east underpass (way 33827503, with south
+        # switchback ramp 636776525 + 8-step shortcut 636776526, and covered platform 2/3 ramp 508167109 + 24-step
+        # stairs 636776520). OSM maps no lift; step-free access to every platform uses the east and west ramps.
+        'uics': ['8504200', '8504774'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m) and
+        # ramp lengths:
+        #    0   0.0  Street level, platforms and Place de la Gare (~434.2 m ASL): platform 1 434.0-434.5 m (median
+        #             434.3 m), platform 2/3 434.4-434.9 m (median 434.8 m), TRAVYS 13/14 434.3 m, Place de la Gare &
+        #             Bus A-D 433.5-433.7 m, Bus E/R 433.3-433.4 m, north approach to west underpass 433.8 m.
+        #   -1  -4.0  West, central and east underpasses (~430.2-430.7 m ASL): three independent 24-step flights up to
+        #             platform 2/3 (central W35029160 & W508167110, east W636776520) all give 4.08 m below 434.8 m
+        #             (-> 430.7 m); central hall stairs W636760875 (21 steps = 3.57 m below 434.5 m -> 430.9 m) agree
+        #             within 0.2 m; west north shortcut W636776530 (9 steps = 1.53 m below 433.8 m -> 432.3 m) matches
+        #             the -0.5 mid-landing. All four underpass ramps are 30.6-34.8 m (11.5-13.1 %, step-free).
+        #             Disagreements (>0.5 m): OSM tags incline=6% on east Plat 2/3 ramp W508167109 (2.09 m over 34.8 m,
+        #             2.0 m shallower than adjacent 24-step stair W636776520) and incline=5% on south ramp W636776525
+        #             (1.64 m over 32.7 m, 2.4 m shallower — too shallow for railway clearance; 24-step depth taken);
+        #             east south 8-step shortcut W636776526 (1.36 m) is 0.64 m shallower than the -0.5 ramp midpoint.
+        'levels': {
+            -1: (-4.0, 'Underpasses'),
+            0: (0.0, 'Platforms & Place de la Gare'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # Platform 2/3 (rel 17457339) is tagged wheelchair=no in OSM despite step-free ramps on both east and west
+            # underpasses and SBB BehiG P 55 kerbs. Bus A (W1096185196) is a closed polygon missing area=yes.
+            ['tags', 'relation', 17457339, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 34223522, {'level': '0'}],
+            ['tags', 'way', 34223526, {'level': '0'}],
+            ['tags', 'way', 1096185196, {'area': 'yes', 'level': '0', 'uic_ref': '8504774'}],
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8504774'}] for w in (1096185195, 1096185194, 1096185200)],
+            # East underpass (W33827503) and its north platform 2/3 ramp (W508167109, 34.8 m = 11.5 %) & 24-step stairs
+            # (W636776520). Split south hairpin ramp W636776525 (32.7 m) at mid-landing N6004349574 (where 8-step
+            # shortcut W636776526 arrives) and detach its lower leg from perimeter node N10038579006 (shared with
+            # level-0 Platform 1 & Place de la Gare, which would otherwise create a cliff 1.6 m before the tunnel).
+            ['tags', 'way', 33827503, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 508167109, {'incline': 'up', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 636776520, {'incline': 'down', 'level': '-1;0'}],
+            ['node', 'eup-s-bot', 60.0, -29.8],
+            ['drop', 636776525],
+            ['way', [6004349570, 10038579007, 6004349571, 6004349574],
+             {'highway': 'footway', 'incline': 'down', 'level': '-0.5;0', 'wheelchair': 'yes'}],
+            ['way', [6004349574, 6004349572, 'eup-s-bot', 387500394],
+             {'highway': 'footway', 'incline': 'down', 'level': '-1;-0.5', 'wheelchair': 'yes'}],
+            ['tags', 'way', 636776526, {'incline': 'down', 'level': '-0.5;0'}],
+            # Central underpass (W636760876), hall 21-step stairs (W636760875) & twin Plat 2/3 24-step stairs.
+            ['tags', 'way', 636760876, {'level': '-1'}],
+            ['tags', 'way', 636760875, {'incline': 'down', 'level': '-1;0'}],
+            ['tags', 'way', 35029160, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 508167110, {'incline': 'up', 'level': '-1;0'}],
+            # West underpass (W349874449), fix 1.4 m tunnel mouth W1341457151 mistagged level=-1;0 to -1, and mark
+            # covered platform 2/3 ramp W1087762766 (30.6 m = 13.1 %) & north ramp W1223474010/12 step-free.
+            ['tags', 'way', 349874449, {'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1341457151, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1087762766, {'incline': 'up', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1223474010, {'incline': 'down', 'level': '-1;-0.5', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1223474012, {'incline': 'down', 'level': '-0.5;0', 'wheelchair': 'yes'}],
+            # Drop underground parking service ramps (W1095709867, W1095709871) under Place de la Gare and far-west
+            # canal footbridge steps W701102946 (-199, 16).
+            ['drop', 1095709867],
+            ['drop', 1095709871],
+            ['drop', 701102946],
+        ],
+        'entrances': [
+            ['Place de la Gare (station building)', 20, -30, 0],
+            ['Place de la Gare (Bus A–D)', -52, -38, 0],
+            ['Rue de la Gare (Bus E/R)', 22, -88, 0],
+            ['Avenue de Grandson / West underpass (north)', -135, 86, 0],
+            ['TRAVYS (platforms 13/14)', -85, 8, 0],
+        ],
+        'area_names': [
+            [12, -2, -1, 'Central underpass'],
+            [63, -20, -1, 'East underpass'],
+            [-138, 74, -1, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
