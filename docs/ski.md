@@ -36,6 +36,15 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   down for (planned once per list of journeys, not for "Arrive by"). Tapped, the trip starts at that stop at that
   time, and the way down shows on its card over the journey sheet; another run or speed picked there plans the trip
   from the stop again, for when you are down by it.
+- **Ski there**: to a place on the slopes from outside its area, a row offers the journeys to the top station of a
+  lift the timetable runs (a cable car, a gondola, a funicular; mid stations too), then skiing on, when that arrives at
+  least a minute before the trip's own journeys (they may end with a long walk across the slopes). Not worked out when
+  those end with 5 minutes' walk or less (a village by the lifts: there already). Of the stations not closed (Lift
+  busyness), the 3 quickest to the place by the way the ski card then offers, with a run in it, are planned to once per
+  list (one list at a time; where areas overlap, each loaded first); a journey counts when not cancelled (live data
+  too) and its last ride gets off within 300 m of the station; 2 minutes to put skis on. Not for "Arrive by", not to
+  a stop, nor while a trip's Ski down row is worked out or drawn (one row a trip). Tapped, the trip goes to that stop, and the way on skis from it
+  shows on its card over the journey sheet.
 - **The piste map**: in an area that has one in `ski/maps.json`, a round map button (**Piste map**) under the locate button opens
   the lift company's own piste map over the whole screen (dragged and pinched, or arrow keys and + / −), with a dot
   where you are, moving with each fix. Back, Escape and its ✕ close it. Where area boxes overlap, it is the map that

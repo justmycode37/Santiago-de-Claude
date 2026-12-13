@@ -2,12 +2,12 @@
 // skier takes, one-way runs, lifts that ride down, and a route in every ski area of ski/ (tools/build_ski.py); and
 // for measuring the skier's speed (track.ts): a run counted under its colour, lifts, coarse fixes and jumps not; and
 // the piste maps' pixel for a position (src/extensions/ski/pistemap.ts, ski/maps.json); and Ski down's valley stop and
-// when the skier is down there.
+// when the skier is down there; and Ski there's top stations, and the times on skis from many starts at once.
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_ski.mts
 import fs from 'node:fs';
-import { areasAt, skiRoute, skiRouteOptions, distM, downAt, valleyStop, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { areasAt, skiRoute, skiRouteOptions, skiStations, skiTimes, distM, downAt, valleyStop, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
@@ -214,6 +214,19 @@ check(hm(downAt({ date: '', time: '' }, fromSwiss('2026-12-13', '11:00') + 20_00
 check(hm(downAt({ date: '', time: '' }, fromSwiss('2026-12-13', '23:50'), 900)) === '2026-12-14 00:05', 'past midnight: the next day');
 check(hm(downAt({ date: '2026-12-14', time: '09:00' }, fromSwiss('2026-12-13', '23:50'), 600)) === '2026-12-14 09:10', 'a later time asked: from then');
 check(hm(downAt({ date: '', time: '08:00' }, fromSwiss('2026-12-13', '11:00'), 600)) === '2026-12-13 11:10', 'a time asked that has passed: from now');
+
+console.log('Ski there');
+const starts: LngLat[] = [S, V, H, [8, 46.009], [9, 47]];
+const one = starts.map((f) => skiRoute(area('gondola'), f, H, DEFAULT_PREFS)?.s ?? Infinity);
+const many = skiTimes(area('gondola'), starts, H, DEFAULT_PREFS);
+check(many.every((s, i) => s === one[i] || Math.abs(s - one[i]) < 1e-6), `many starts at once: each as skiRoute finds it (${many.map(Math.round)})`);
+// the gondola's top T; a cable car up beside it (its top 33 m from T: the same station); a chair lift (not in the
+// timetable); a gondola to halfway up, beside the black run
+const tops: SkiArea = { ...area('gondola'), lifts: [...area('gondola').lifts, { k: 'cable_car', c: [[7.9996, 46], [7.9996, 46.0179]] },
+  { k: 'chair_lift', c: [[8.012, 46], east(.02)] }, { k: 'gondola', c: [V, [8, 46.009]] }] };
+const st = skiStations(tops, H, DEFAULT_PREFS);
+check(st.map((x) => x.ll.join()).join(' ') === '8,46.0178 8,46.009', `to the hut: the gondola's top, then halfway up; a station once, no chair lift (${st.map((x) => x.ll.join()).join(' ')})`);
+check(Math.abs(st[0].s - skiRoute(tops, st[0].ll, H, DEFAULT_PREFS)!.s) < 1e-6, 'with the time on skis from there');
 
 console.log('the piste maps');
 // a map that is a plain affine picture of the ground, then the same with one point drawn 40 px off

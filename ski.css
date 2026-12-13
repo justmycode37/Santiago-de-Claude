@@ -1,9 +1,9 @@
-/* The ski add-on (src/extensions/ski/): the route card, the second button of its map cards, the journey list's Ski down, and the area's piste map. */
+/* The ski add-on (src/extensions/ski/): the route card, the second button of its map cards, the journey list's Ski down and Ski there, and the area's piste map. */
 .pl-go.ski-alt { background: var(--row-bg); color: var(--bar-text); }
 .pl-go.ski-alt:active { background: var(--pressed); }
 
-/* Ski down, above the journeys (the list's "Already on board?" card's look): the skier as big as its icons */
-.kj .ski-down .ob-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Ski down and Ski there, above the journeys (the list's "Already on board?" card's look): the skier as big as its icons */
+.kj :is(.ski-down, .ski-there) .ob-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* the route: a card floating over the bottom of the map */
 .ski-panel {

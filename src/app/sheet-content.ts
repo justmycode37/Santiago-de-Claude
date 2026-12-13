@@ -1,7 +1,7 @@
 // ---- The journey sheet's content: its header, the steps and the footer with the action bar. Add-ons put buttons into
 //      it through the extension points (src/extensions/slots.ts): a step's views ('journey.stepViews', the 3D view),
 //      the action bar ('journey.actions', AR), the fare row ('journey.fare', the fare optimizer) and rows above the
-//      journeys of the list ('journey.optionRows', Ski down). ----
+//      journeys of the list ('journey.optionRows', Ski down and Ski there). ----
 
 import { KANTE } from '../engine.ts';
 import { boardingStrip } from './boarding-strip.ts';
@@ -292,7 +292,7 @@ export const connEnd = (c: Journey) => endOf(stepsOf(c), c);
 const connSecs = (c: Journey) => Math.max(0, connEnd(c) - connStart(c)) / 1000;
 
 // A ride of the journey is cancelled: as planned, or by the trip's live data (the journey shown polls it)
-const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
+export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
 function optionRow(conn: Journey, now: number) {
   const rides = conn.parts.filter(isRide), first = rides[0];
   const steps = stepsOf(conn), t0 = startOf(steps, conn), t1 = Math.max(endOf(steps, conn), t0 + 60000);
@@ -456,7 +456,7 @@ function listBody() {
     b.disabled = !!journey.more;
     return b;
   };
-  // the add-ons' other ways to start the trip (the ski add-on's "Ski down"), above the journeys
+  // the add-ons' other ways to make the trip (the ski add-on's "Ski down", "Ski there"), above the journeys
   if (journey.origin && journey.dest) {
     const trip = { origin: journey.origin, dest: journey.dest, query: journey.query, options: o };
     frag.append(...SLOTS.render('journey.optionRows', (row) => row(trip)));

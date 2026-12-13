@@ -73,7 +73,7 @@ export interface SlotMap {
   'journey.actions': () => HTMLElement | null;
   /** The fare row of the journey's footer, in place of core's quote (the first that answers counts). */
   'journey.fare': (args: FareRowArgs) => FareRow | null;
-  /** Rows above the journeys of the list (public transport tab): another way to start the trip ("Ski down"). Called
+  /** Rows above the journeys of the list (public transport tab): another way to make the trip ("Ski down", "Ski there"). Called
    *  at every drawing of the list, the clock's included: an add-on answers from what it has (null until it is ready). */
   'journey.optionRows': (trip: JourneyTrip) => HTMLElement | null;
   /** Called when a journey's walks are being worked out. */

@@ -74,9 +74,9 @@ export const takes = (p: Piste, max: Difficulty) =>
 
 interface Edge { to: number; s: number; m: number; f: number; c: LngLat[] }
 
-/** The quickest route from `from` to `to` in `area`, or null when either is not near a run or a lift, or the runs
- *  the skier takes do not lead there. */
-export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs): Route | null {
+/** The area's runs and lifts as a graph for these prefs, the end `to` (vertex n + 1) joined to it; the start (n) is
+ *  joined by the caller (within()). */
+function graph(area: SkiArea, to: LngLat, prefs: Prefs) {
   const pts: LngLat[] = [];
   const ids = new Map<string, number>();
   const out: Edge[][] = [];
@@ -137,16 +137,15 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
       if (j !== i && (owner[i] !== owner[j] || owner[i] === -2)) out[i].push({ to: FOOT + j, s: m / WALK_MS, m, f: -1, c: [pts[i], pts[j]] });
     });
   }
-  // the start (n) and the end (n + 1)
+  // the start (n: its walks are the caller's) and the end (n + 1)
   out.push([], []);
-  within(from, REACH_M, (i, m) => out[S].push({ to: i, s: m / WALK_MS, m, f: -1, c: [from, pts[i]] }));
   within(to, REACH_M, (i, m) => out[i].push({ to: T, s: m / WALK_MS, m, f: -1, c: [pts[i], to] }));
-  const direct = distM(from, to);
-  if (direct <= REACH_M) out[S].push({ to: T, s: direct / WALK_MS, m: direct, f: -1, c: [from, to] });
-  if (!out[S].length) return null;
   for (let i = 0; i < n; i++) out.push(out[i].filter((e) => e.f >= 0 || e.to === T));
+  return { pts, out, nl, S, T, within };
+}
 
-  // Dijkstra, with a binary heap of [seconds, vertex]
+/** Dijkstra from `src` (until `stop`, if given), with a binary heap of [seconds, vertex]. */
+function dijkstra(out: Edge[][], src: number, stop = -1) {
   const best = new Float64Array(out.length).fill(Infinity);
   const via: (Edge & { from: number })[] = new Array(out.length);
   const heap: [number, number][] = [];
@@ -173,17 +172,29 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
     }
     return top;
   };
-  best[S] = 0;
-  push([0, S]);
+  best[src] = 0;
+  push([0, src]);
   while (heap.length) {
     const [s, v] = pop();
     if (s > best[v]) continue;
-    if (v === T) break;
+    if (v === stop) break;
     for (const e of out[v]) {
       const t = s + e.s;
       if (t < best[e.to]) { best[e.to] = t; via[e.to] = { ...e, from: v }; push([t, e.to]); }
     }
   }
+  return { best, via };
+}
+
+/** The quickest route from `from` to `to` in `area`, or null when either is not near a run or a lift, or the runs
+ *  the skier takes do not lead there. */
+export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs): Route | null {
+  const { pts, out, nl, S, T, within } = graph(area, to, prefs);
+  within(from, REACH_M, (i, m) => out[S].push({ to: i, s: m / WALK_MS, m, f: -1, c: [from, pts[i]] }));
+  const direct = distM(from, to);
+  if (direct <= REACH_M) out[S].push({ to: T, s: direct / WALK_MS, m: direct, f: -1, c: [from, to] });
+  if (!out[S].length) return null;
+  const { best, via } = dijkstra(out, S, T);
   if (best[T] === Infinity) return null;
 
   // the edges back from the end, then joined into legs: one a run, a lift or a walk
@@ -231,6 +242,21 @@ export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: nu
   return out;
 }
 
+/** The quickest time from each of `froms` to `to`, s (Infinity: no way), as skiRoute() finds it: one search back from
+ *  the end for them all (a skiRoute() for each of an area's top stations is too slow for a drawing of the list). */
+export function skiTimes(area: SkiArea, froms: LngLat[], to: LngLat, prefs: Prefs): number[] {
+  const { out, T, within } = graph(area, to, prefs);
+  const back: Edge[][] = out.map(() => []);
+  out.forEach((es, v) => { for (const e of es) back[e.to].push({ ...e, to: v }); });
+  const { best } = dijkstra(back, T);
+  return froms.map((from) => {
+    const direct = distM(from, to);
+    let s = direct <= REACH_M ? direct / WALK_MS : Infinity;
+    within(from, REACH_M, (i, m) => { s = Math.min(s, m / WALK_MS + best[i]); });
+    return s;
+  });
+}
+
 type Box = [number, number, number, number];
 /** In box b widened by m, in degrees of latitude (metres / 111 195): east and west, as many metres. */
 export const inBox = (ll: LngLat, b: Box, m = 0) => {
@@ -256,7 +282,8 @@ export function areasAt<A extends { id: string; b: Box }>(list: A[], loaded: Map
   return [...near.keys()].sort((x, y) => near.get(x)! - near.get(y)! || +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y));
 }
 
-// ---- Skiing down, then on by public transport (index.ts, the journey list's "Ski down") ----
+// ---- Skiing down, then on by public transport; by it to a lift's top, then skiing there (index.ts, the journey list's
+//      "Ski down" and "Ski there") ----
 
 /** A journey as valleyStop() reads it (engine-journey.ts Journey: not imported, it needs the page). */
 type Rides = { parts: ({ type: 'walk' } | { type: 'ride'; line: { category: string }; to: StopCall })[] };
@@ -274,6 +301,20 @@ export function valleyStop(o: { best: Rides; list: Rides[] }): StopCall | null {
     if (down) return down;
   }
   return null;
+}
+
+/** Top stations this close are one (two lifts that meet there): the journeys to either get off at the same stop. */
+const STATION_M = 100;
+/** Where to leave the journeys to a place on the slopes (Ski there, index.ts): the top stations of the lifts the
+ *  timetable runs (those that also ride down: cable cars, gondolas, funiculars; a lift drawn in pieces, each piece's
+ *  top too, its mid stations; not one closed), the `n` quickest to `to` on skis, a station once. */
+export function skiStations(area: SkiArea, to: LngLat, prefs: Prefs, n = 3): { ll: LngLat; s: number }[] {
+  const tops = area.lifts.filter((l, f) => RIDE_DOWN.has(l.k) && l.c.length > 1 && prefs.waits?.[f] !== Infinity).map((l) => l.c[l.c.length - 1]);
+  const s = skiTimes(area, tops, to, prefs), out: { ll: LngLat; s: number }[] = [];
+  for (const i of tops.map((_, i) => i).sort((a, b) => s[a] - s[b])) {
+    if (out.length < n && s[i] < Infinity && !out.some((x) => distM(x.ll, tops[i]) < STATION_M)) out.push({ ll: tops[i], s: s[i] });
+  }
+  return out;
 }
 
 /** When the skier is down, ms: `s` seconds after the time asked (now, or a later one; a Swiss date and time as the time
