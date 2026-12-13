@@ -1543,3 +1543,51 @@ Made by `tools/station3d_sbb_layers.py konolfingen` (2026-12-13): 25 sector sign
 clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
 `tools/station3d_av.py konolfingen` (Amtliche Vermessung Kanton Bern): 6 measured underground walls (56 m), 7 floor
 fills (31 m²) and 5 canopies.
+
+## Frutigen (`frutigen/`)
+
+Made by `tools/station3d_sbb_layers.py frutigen` (2026-12-13): 5 placed clocks, 1 ticket machine and BehiG platform
+kerbs on tracks 1–3 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py frutigen` (Amtliche
+Vermessung Kanton Bern): 4 measured underground walls (142 m), 4 floor fills (41 m²) and 1 canopy.
+
+## Zweisimmen (`zweisimmen/`)
+
+Made by `tools/station3d_sbb_layers.py zweisimmen` (2026-12-13): 5 clocks, 1 ticket machine and BehiG platform kerbs on
+tracks 3–8 and 12 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py zweisimmen` (Amtliche
+Vermessung Kanton Bern): 2 measured underground walls (128 m), 2 floor fills (88 m²) and 1 canopy.
+
+## Belp (`belp/`)
+
+Made by `tools/station3d_sbb_layers.py belp` (2026-12-13): 5 clocks, 3 ticket machines and BehiG platform kerbs on
+tracks 1–3 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py belp` (Amtliche Vermessung Kanton
+Bern): 9 measured underground walls (137 m), 10 floor fills (30 m²) and 1 canopy.
+
+## Amriswil (`amriswil/`)
+
+Made by `tools/station3d_sbb_layers.py amriswil` (2026-12-13): 12 sector signs, 8 sector centres on tracks 1–2, 7
+clocks, 1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py amriswil` (Amtliche Vermessung Kanton Thurgau): 5 measured underground walls (48 m), 2 floor fills
+(7 m²) and 2 canopies.
+
+## Arbon (`arbon/`)
+
+Made by `tools/station3d_sbb_layers.py arbon` (2026-12-13): 2 clocks, 1 ticket machine and BehiG platform kerb on track
+1 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py arbon` (Amtliche Vermessung Kanton
+Thurgau): 10 measured underground walls (119 m) and 3 floor fills (51 m²).
+
+## Gelterkinden (`gelterkinden/`)
+
+Made by `tools/station3d_sbb_layers.py gelterkinden` (2026-12-13): 13 sector signs, 12 sector centres on tracks 2–4, 3
+clocks, 1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` and
+`platform_outlines.geojson` by `tools/station3d_av.py gelterkinden` (Amtliche Vermessung Kanton Basel-Landschaft): 3
+measured underground walls (63 m), 3 floor fills (13 m²), 1 canopy and surveyed `Bahnsteig` outline for platform 2.
+
+## Payerne (`payerne/`)
+
+Made by `tools/station3d_sbb_layers.py payerne` (2026-12-13): 6 clocks, 1 ticket machine and BehiG platform kerbs on
+tracks 1–5 (`platform_edges.geojson`). No cadastral survey (Canton VD requires cantonal release).
+
+## Palézieux (`palezieux/`)
+
+Made by `tools/station3d_sbb_layers.py palezieux` (2026-12-13): 3 clocks, 2 ticket machines and BehiG platform kerbs on
+tracks 1–3 and 11 (`platform_edges.geojson`). No cadastral survey (Canton VD requires cantonal release).
