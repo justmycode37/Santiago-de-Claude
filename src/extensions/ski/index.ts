@@ -1144,6 +1144,7 @@ function openMap(a: AreaInfo, m: PisteMap) {
   };
   const fingers = new Map<number, { x: number; y: number }>();
   view.addEventListener('pointerdown', (e) => {
+    if (e.button) return; // (a right click's menu takes the pointer without a pointerup)
     view.setPointerCapture(e.pointerId);
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
@@ -1165,12 +1166,14 @@ function openMap(a: AreaInfo, m: PisteMap) {
   const lift = (e: PointerEvent) => { fingers.delete(e.pointerId); };
   view.addEventListener('pointerup', lift);
   view.addEventListener('pointercancel', lift);
+  view.addEventListener('lostpointercapture', lift);
   view.addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = view.getBoundingClientRect();
-    zoom(Math.exp(-e.deltaY / 300), e.clientX - r.left, e.clientY - r.top);
+    zoom(Math.exp(-e.deltaY * (e.deltaMode ? 40 : 1) / 300), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   view.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // (the browser's back and zoom)
     const move = ({ ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] } as Record<string, number[]>)[e.key];
     if (move) { tx += move[0]; ty += move[1]; apply(); } else if (e.key === '+' || e.key === '=' || e.key === '-') {
       zoom(e.key === '-' ? .8 : 1.25, view.clientWidth / 2, view.clientHeight / 2);
@@ -1182,6 +1185,7 @@ function openMap(a: AreaInfo, m: PisteMap) {
   dialog.addEventListener('close', () => {
     removeEventListener('resize', onResize);
     dialog.remove();
+    if (mapDialog !== dialog) return; // (the 'close' event comes later: another map may be open by then)
     mapDialog = null;
     mapDot = null;
     mapLayer?.closed();
