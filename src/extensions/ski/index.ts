@@ -1050,7 +1050,7 @@ function statsTable(): HTMLElement | null {
 }
 
 
-/** Another sheet has taken over (a journey, the hikes, the places): a ski route of its own (not a journey's) goes, and
+/** Another sheet has taken over (a journey, the hikes, the places, a bike route): a ski route of its own (not a journey's) goes, and
  *  its requests with it. `now`: its layer closes at once (those above it go: the search the journey replaces); else it
  *  is under the new sheet, and its entry goes once it is on top again (layers.ts popupLayer). */
 let gone = false;
@@ -1352,7 +1352,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('journey.started', () => giveWay(!planLayer.isOpen()));
   ctx.onDispose(LAYERS.onChange(() => {
     const top = LAYERS.top();
-    if (gone && top === 'ski') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places') giveWay(false);
+    if (gone && top === 'ski') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places' || top === 'mtb') giveWay(false);
   }));
   // the journey from the valley planned again from the way down's card, once there, has moved the map onto it
   // (fitJourney, a frame later): back to the way down

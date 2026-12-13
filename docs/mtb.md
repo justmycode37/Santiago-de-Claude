@@ -31,7 +31,8 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   the map, the area fades to a quarter. Then the speed, three choices kept on the device (`ext:mtb:kmh`,
   `ext:mtb:climb`): Relaxed 12 km/h and 400 m an hour up, Steady 16 and 600, Fast 22 and 900 (on the flat on easy
   gravel, stops included), with a fourth, **Mine**, once your speed is measured (below). Then the steps, folded away
-  under "n steps", each trail with its grade, its climb and its time.
+  under "n steps", each trail with its grade, its climb and its time. A journey started meanwhile, or the hikes', the
+  places' or a ski route's card opened over it, closes it (and the ski route gives way to a bike route the same way).
 
 ## Your speed, measured (`src/extensions/mtb/track.ts`)
 

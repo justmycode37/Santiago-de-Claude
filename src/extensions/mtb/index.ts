@@ -17,6 +17,7 @@ import { section, switchRow } from '../settings-ui.ts';
 import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
+import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, DEFAULT_PREFS, DIFFICULTIES, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
 import { pickArea } from './plan.ts';
@@ -508,6 +509,7 @@ function render(areaName: string, located: boolean, note?: string) {
   }
   const opening = !panel.classList.contains('open');
   panel.classList.add('open');
+  gone = false;
   hideToast(startToast);
   layer?.open();
   if ((opening && onTop()) || (hadFocus && !body.contains(document.activeElement))) close.focus({ preventScroll: true });
@@ -659,6 +661,17 @@ function statsTable(): HTMLElement | null {
   return table;
 }
 
+/** Another sheet has taken over (a journey, the hikes, the places, a ski route): the bike route goes, and its requests
+ *  with it (still loading too: its layer is open from routeTo()). `now`: its layer closes at once (those above it go:
+ *  the search the journey replaces); else it is under the new sheet, and its entry goes once it is on top again
+ *  (layers.ts popupLayer). */
+let gone = false;
+function giveWay(now: boolean) {
+  if (gone || !layer?.isOpen()) return;
+  hidePanel();
+  if (now) layer.closed(); else gone = true;
+}
+
 function hidePanel() {
   const was = !!panel?.classList.contains('open'), focus = document.activeElement;
   panel?.classList.remove('open');
@@ -743,6 +756,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     if (padBefore) map.setPadding(padBefore);
     trigger = padBefore = null;
     cands = [];
+    gone = false;
     closeCard();
     panel?.remove();
     panel = panelBody = mineBtn = null;
@@ -791,6 +805,13 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     const end: End = { title: 'Dropped pin', ll, area: best.id };
     return [{ label: 'Ride from here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
   });
+  // a journey started (a place searched for): the bike route goes, as the hikes' sheet does (not from under a journey
+  // already on the stack: closing it would close that one above it)
+  ctx.contribute('journey.started', () => giveWay(!planLayer.isOpen()));
+  ctx.onDispose(LAYERS.onChange(() => {
+    const top = LAYERS.top();
+    if (gone && top === 'mtb') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places' || top === 'ski') giveWay(false);
+  }));
   ctx.contribute('position', (fix) => { // (called at once with the last fix)
     here = fix.ll;
     ask(areasAt(areas, loaded, fix.ll, MARGIN));
