@@ -29,6 +29,14 @@ check(m[3] === 3, `Matterhorn Glacier Ride II (${m[3]})`);
 check(m[4] === -1, `Furi - Trockener Steg: none (${m[4]})`);
 check(m[5] === -1, `no name: none (${m[5]})`);
 check(matchLifts([lift('Matterhorn-Express', 'gondola')], theirs)[0] === 0, 'the proper name alone: the Matterhorn-Express');
+// a number on both sides that differs is another lift, even when the rest of the name is the same
+const one = (n: string, t: string, k = 'gondola') => matchLifts([lift(n, k)], [{ name: t, type: 'gondola', status: 'open' }])[0];
+check(one('Plateau Rosa 3', 'X4 • Plateau Rosa 1') === -1, 'Plateau Rosa 3 is not Plateau Rosa 1');
+check(one('Plateau Rosa 3', 'X4 • Plateau Rosa 3') === 0, 'Plateau Rosa 3 is Plateau Rosa 3');
+check(one('Matterhorn Glacier Ride I', '3S • Matterhorn Glacier Ride II') === -1, 'Glacier Ride I is not Glacier Ride II');
+check(one('Bambino II', 'B • Bambino 02') === 0, 'Bambino II is Bambino 02');
+check(one('Bambino II', 'B • Bambino Ⅰ') === -1, 'Bambino II is not Bambino Ⅰ (U+2160)');
+check(one('Matterhorn Glacier Ride', '3S • Matterhorn Glacier Ride II') === 0, 'a number on one side only: still the same lift');
 // (Wildhaus: a platter and the magic carpet beside it share a name)
 check(matchLifts([lift('Skilift Oberdorf', 'platter')], [{ name: 'F • Zauberteppich Oberdorf', type: 'carpet', status: 'open' }])[0] === -1,
   'a platter is not the magic carpet of the same name');

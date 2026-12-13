@@ -40,9 +40,13 @@ const CLASS: Record<string, string> = {
  *  (Matterhorn-Express)' share 2 of 2 + 4 words (.67), 'Furi - Trockener Steg' and 'Zermatt - Furi' 1 of 3 + 2 (.4). */
 const MIN_DICE = .6;
 
-const words = (name: string) => new Set(name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+/** Roman numbers as lift names use them (Stand-Xpress I and II); 'v' and 'x' stay words. */
+const ROMAN: Record<string, string> = { i: '1', ii: '2', iii: '3', iv: '4' };
+const words = (name: string) => new Set(name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/^[^•]{1,5}•/, '') // their ref: 'P1 •', '3S •'
-  .split(/[^a-z0-9]+/).filter((w) => w && !GENERIC.has(w)));
+  .split(/[^a-z0-9]+/).filter((w) => w && !GENERIC.has(w)).map((w) => /^\d+$/.test(w) ? String(+w) : ROMAN[w] ?? w));
+/** A name's numbers ('Plateau Rosa 3': '3'): two names that both have them and differ are two lifts. */
+const numbers = (ws: Set<string>) => [...ws].filter((w) => /^\d+$/.test(w)).sort().join();
 
 /** For each of our lifts, the index in `theirs` of the same lift, or -1. */
 export function matchLifts(ours: Lift[], theirs: RadarLift[]): number[] {
@@ -50,8 +54,10 @@ export function matchLifts(ours: Lift[], theirs: RadarLift[]): number[] {
   const pairs: { i: number; j: number; key: number[] }[] = [];
   ours.forEach((o, i) => {
     if (!o.n) return;
-    const ow = words(o.n);
+    const ow = words(o.n), on = numbers(ow);
     tw.forEach((w, j) => {
+      const tn = numbers(w);
+      if (on && tn && on !== tn) return;
       const both = [...ow].filter((x) => w.has(x)).length, dice = 2 * both / (ow.size + w.size);
       // all of the shorter name first (their parenthesised proper names do not count against them), then the kind
       const kind = +!!KINDS[theirs[j].type]?.includes(o.k), a = CLASS[o.k], b = CLASS[theirs[j].type];
