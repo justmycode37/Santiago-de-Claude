@@ -157,10 +157,13 @@ let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long 
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
   if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging')) return;
-  // an add-on's buttons instead (a ski area's: Start here · Ski here), else the trip's two ends, in Switzerland
-  const items = SLOTS.render('map.press', (fn) => fn(lngLat))[0]
-    || (inSwitzerland(lngLat) ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : null);
-  if (!items) return;
+  // the trip's two ends, in Switzerland, when no add-on answers or one leaves them to core ([]), then the add-ons'
+  // buttons below (a ski area's: Start here · Ski here; a bike area's: Ride from here · Ride here; both where they overlap)
+  const said = SLOTS.render('map.press', (fn) => fn(lngLat)), extra = said.flat();
+  const core = inSwitzerland(lngLat) && (!extra.length || said.some((x) => !x.length))
+    ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : [];
+  const items = [...core, ...extra];
+  if (!items.length) return;
   pinMenuAt = Date.now();
   pinMenuQuiet = pinMenuAt + 700;
   armPin(null);
