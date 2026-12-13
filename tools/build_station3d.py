@@ -15831,6 +15831,98 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Misurazione ufficiale Cantone Ticino'],
     },
+    'chiasso': {
+        'name': 'Chiasso',
+        'origin': (9.03154, 45.83191),
+        'bbox': (45.8260, 9.0245, 45.8375, 9.0400),
+        'extent': (-305, -160, 292, 170),
+        # Cut off the SW hillside & freight yards beyond Platform 4/5/6 (Via Favre, Scala del Paradiso) and NE town
+        # streets beyond Piazza della Stazione / Via Giuseppe Motta (Corso San Gottardo, Vicolo dei Folla, Confine).
+        'extent_cut': [
+            (-305, -160, -100, 10),
+            (-100, -160, 50, -65),
+            (50, -160, 150, -110),
+            (-180, 125, 292, 170),
+            (-80, 95, 292, 125),
+            (35, 65, 292, 95),
+            (95, 22, 292, 65),
+            (150, -15, 292, 22),
+        ],
+        # Chiasso (TI): SBB/TILO/Trenord Swiss–Italian border hub (8505307: 565 m side platform 1/11 W77800014 and
+        # 489 m island platform 4/5/6 REL 8475058, all rebuilt BehiG P 55) plus Piazza della Stazione bus hub Chiasso,
+        # Stazione (8587122: island bus bays A W1244208744, B W1244208743, C W1088349913, D W1088349912 connected via
+        # W1088349911 & W316776839 directly to the main entrance N3363339252). The main station hall (W636875439) links
+        # Piazza della Stazione straight onto Platform 1/11, while the central underpass (W316776843) connects the hall
+        # via indoor stairs W80330938 and lift N12157691836 (indoor corridor W1347087482) to Island Platform 4/5/6 via
+        # the 39.7 m BehiG ramp (W1006121110) and 12.5 m NW stairs (W316776838).
+        'uics': ['8505307', '8587122'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and ramp/clearance geometry
+        # (OSM has no step_count on W80330938 or W316776838 and all platform cutouts are covered by roofs in LiDAR):
+        #   -1  -4.0  Central underpass W316776843 (~233.0 m ASL): the 39.7 m SBB BehiG ramp W1006121110 up to
+        #             Platform 4/5/6 gives 4.0 m at standard 10.1 % grade, matching the measured under-track floor of
+        #             parallel Via Luigi Favre underpass W23063098 just 120 m NW (south mouth 232.90 m ASL = -4.10 m
+        #             below 237.0 m platforms; 0.10 m agreement). Hall stairs W80330938 span 18.6 m (12.1 deg); NW
+        #             platform stairs W316776838 span 12.5 m (17.7 deg); lift N12157691836 serves -1 <-> 0.
+        #    0   0.0  Platforms 1/11 & 4/5/6, station hall, Piazza della Stazione & Bus A-D (~237.0 m ASL):
+        #             swissALTI3D reads 236.8-237.4 m along P1/11 and 236.7-237.1 m along P4/5/6 (median 237.0 m),
+        #             236.9 m at the hall platform door, sloping gently through the hall to 235.8 m at the Piazza main
+        #             entrance and 235.0-235.6 m across Bus Bays A-D (-1.5 m below the platforms).
+        #             Disagreements (>0.5 m): (1) OSM Bus A-D stop_position nodes N11331814075-78 tag ele=270 vs
+        #             235.0-235.6 m swissALTI3D (+34.4 to +35.0 m); (2) Piazza della Stazione / Bus A-D sit ~1.5 m
+        #             below the platforms (within level 0 via the gently sloping hall & forecourt).
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platforms, Hall & Bus'),
+        },
+        'level_height': 4.0,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Fix Platform 1/11 ref separator (1/11 -> 1;11) and Platform 4/5/6 outdated OSM ref (4;5;7 -> 4;5;6 per
+            # ATLAS platforms.js, SBB BehiG kerbs 4/5/6, and OSM stop_position N7792071017 local_ref=6).
+            ['tags', 'way', 77800014, {'level': '0', 'ref': '1;11', 'uic_ref': '8505307', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8475058, {'level': '0', 'ref': '4;5;6', 'uic_ref': '8505307', 'wheelchair': 'yes'}],
+            # Central underpass W316776843 (-1), 39.7 m BehiG ramp W1006121110 (-1;0, 10.1 %), NW stairs W316776838
+            # (retagged footway -> steps, 12.5 m = 17.7 deg, -1;0), and indoor hall stairs W80330938 (-1;0, 18.6 m).
+            ['tags', 'way', 316776843, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1006121110, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 316776838, {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0',
+                                        'ramp': 'no'}],
+            ['tags', 'way', 80330938, {'level': '-1;0', 'incline': 'up'}],
+            # Split indoor lift corridor W1347087482 cleanly at elevator N12157691836 (-17.0, 54.2): underpass stub
+            # N937542463 -> N12157691836 on level -1, hall corridor N12157691836 -> N12460929118 on level 0.
+            ['tags', 'node', 12157691836, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['drop', 1347087482],
+            ['way', [937542463, 12460929114, 12157691836],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            ['way', [12157691836, 12460929119, 12460929118],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            # Bus hub 8587122 (Chiasso, Stazione: Bays A, B, C, D): add bus=yes, uic_ref=8587122, level=0, wheelchair.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8587122', 'wheelchair': 'yes'}]
+              for w in (1244208744, 1244208743, 1088349913, 1088349912)],
+            # Pin station hall, Piazza della Stazione bus walkways and forecourt streets cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (636875439, 594299557, 319698146, 316776839, 1088349911,
+                        303159034, 321684920, 942926302, 1235790971, 1235790972,
+                        1235790973, 1235790974, 1052739765, 1052740756)],
+            # Drop off-station town stairs/tunnels & disconnected west sidewalk stubs outside the interchange.
+            *[['drop', w] for w in (549725396, 252698928, 23063098, 319699836, 594299563, 1332511320, 1332511321,
+                                    1457983872, 320652129, 319698147, 594299555, 1457983871, 319699830)],
+        ],
+        'entrances': [
+            ['Piazza della Stazione (main hall)', 5.7, 48.5, 0],
+            ['Bus terminal (Bays A & C)', 8.1, 57.9, 0],
+            ['Bus terminal (Bays B & D)', 23.1, 49.1, 0],
+            ['Via Giuseppe Motta West', -49.5, 78.8, 0],
+            ['Via Giuseppe Motta East', 79.6, 10.9, 0],
+        ],
+        'area_names': [
+            [-26, 30, -1, 'Central underpass'],
+            [-2, 37, 0, 'Main hall'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
