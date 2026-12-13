@@ -3,16 +3,42 @@
 import { inBox, type LngLat } from '../ski/route.ts';
 
 export type End = { title: string; ll: LngLat; area?: string };
+type Box = [number, number, number, number];
+
+/** The areas a route is planned in, once those named (`named`, `got` their answers) have loaded: `near`, those loaded
+ *  of the ones holding the end (`at`, best first), the one tapped first (also where its box misses the end); `lost`,
+ *  those that failed to load. */
+export function loadedThere<A>(named: A[], got: unknown[], at: A[], tapped?: A): { near: A[]; lost: A[] } {
+  const near = [tapped, ...at.filter((a) => a !== tapped)].filter((a): a is A => !!a && !!got[named.indexOf(a)]);
+  return { near, lost: named.filter((_, i) => !got[i]) };
+}
+
+/** The areas of `near` pickArea tries, in turn: with a start picked, those holding it alone; else those holding your
+ *  position first. */
+export function triedIn<A extends { b: Box }>(near: A[], start: End | null, you: LngLat | null, m: number): A[] {
+  const begin = start?.ll ?? you;
+  const holds = (a: A) => !!begin && inBox(begin, a.b, m);
+  return start ? near.filter(holds) : [...near.filter(holds), ...near.filter((a) => !holds(a))];
+}
+
+/** For a card's button and a long press to agree with pickArea: where a route asked now starts (the start picked,
+ *  else a trip's start picked in the search, else you) is `outside` the areas there (`list`, any holding it counts):
+ *  the journey there; on the slopes (`on`) only from a start picked in them, or you in them with no trip from outside. */
+export function startOn(list: { b: Box }[], start: LngLat | null, tripStart: LngLat | null, you: LngLat | null, m: number) {
+  const held = (p: LngLat | null) => !!p && list.some((a) => inBox(p, a.b, m));
+  const from = start ?? tripStart ?? you, outside = !!from && !held(from);
+  return { outside, on: !outside && held(start ?? you) };
+}
 
 /** Of the areas loaded at the end (`near`, best first), the first with a way there, those holding the start (else
  *  your position) before the others. A start picked is the start: only the areas holding it are tried, never your
  *  position in its place. → null when there is no way there and an area that failed to load (`lost`) holds the
  *  start, or none loaded: the connection is to blame, not the trails. */
-export function pickArea<A extends { b: [number, number, number, number] }, R>(near: A[], lost: A[], start: End | null,
+export function pickArea<A extends { b: Box }, R>(near: A[], lost: A[], start: End | null,
   you: LngLat | null, m: number, route: (a: A, from: LngLat) => R[]): { area: A; from: End | null; options: R[] } | null {
   const begin = start?.ll ?? you;
   const holds = (a: A) => !!begin && inBox(begin, a.b, m);
-  const tries = start ? near.filter(holds) : [...near.filter(holds), ...near.filter((a) => !holds(a))];
+  const tries = triedIn(near, start, you, m);
   let best = { area: tries[0] ?? near[0], from: start, options: [] as R[] };
   for (const a of tries) {
     const f = start ?? (you && inBox(you, a.b, m) ? { title: 'your position', ll: you } : null);

@@ -8,7 +8,7 @@
 //   node tools/test_ski.mts
 import fs from 'node:fs';
 import { areasAt, skiRoute, skiRouteOptions, skiStations, skiTimes, distM, downAt, valleyStop, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
-import { pickArea } from '../src/extensions/mtb/plan.ts';
+import { loadedThere, pickArea, startOn, triedIn } from '../src/extensions/mtb/plan.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
@@ -286,6 +286,33 @@ console.log('which area a route is planned in, and from where (pickArea), where 
   check(pick([B, A], [], inB, V) === 'B the lift top none' && pick([A], [B], inB, V) === null,
     'a start picked in B with no way there: none from it, not from your position in A (or the connection, if B failed)');
   check(pick([A], [B], null, V) === 'A your position way', 'B failed to load: the way in A still found');
+  // plan()'s areas (loadedThere): `named` (areasFor: the copy tapped first), their answers, areasAt's after loading
+  const there = (named: typeof A[], got: unknown[], at: typeof A[], tapped: typeof A) => {
+    const t = loadedThere(named, got, at, tapped);
+    return `${t.near.map((a) => a.id)}/${t.lost.map((a) => a.id)}`;
+  };
+  check(there([A, B], [1, 1], [B], A) === 'A,B/' && there([A, B], [1, 1], [B, A], A) === 'A,B/',
+    'all loaded: each tried, the copy tapped first (also where areasAt does not list it), not it alone');
+  check(there([A, B], [1, null], [B, A], A) === 'A/B' && there([A, B], [null, 1], [B], A) === 'B/A', 'one failed to load: lost, not tried');
+  const plan = (got: unknown[], start: LngLat | null, you: LngLat | null) => {
+    const t = loadedThere([B, A], got, [B, A], B);
+    return pick(t.near, t.lost, start, you);
+  };
+  check(plan([null, 1], null, V) === 'A your position way' && plan([null, 1], inB, V) === null,
+    'B tapped, but failed to load: the way in A still found; from a start in B, the connection to blame');
+  check(plan([1, 1], S, inB) === 'A the lift top way', 'B tapped, a start picked in A: from it, in A');
+  const ids = (l: typeof A[]) => l.map((a) => a.id).join();
+  check(ids(triedIn([B, A], { title: 'the lift top', ll: S }, inB, m)) === 'A' && ids(triedIn([A, B], null, inB, m)) === 'B,A',
+    'the areas tried (their lifts\' status asked for): with a start picked, those holding it alone; else yours first');
+  // the card's button and the long press (startOn), as pickArea: the start picked, else a trip's start, else you
+  const on = (list: typeof A[], start: LngLat | null, trip: LngLat | null, you: LngLat | null) => {
+    const o = startOn(list, start, trip, you, m);
+    return o.outside ? 'outside' : o.on ? 'on' : '-';
+  };
+  check(on([B], S, inB, inB) === 'outside', 'the hut in B, a start picked in A, a trip\'s start and you in B: from the start, none on skis');
+  check(on([A], S, [9, 47], null) === 'on', 'a start picked in A, a trip\'s start far off: on skis, from the start');
+  check(on([A], null, [9, 47], V) === 'outside' && on([A], null, null, V) === 'on' && on([A], null, V, null) === '-',
+    'no start picked: a trip\'s start far off, the journey; you there, on skis; a trip\'s start there and no position, neither');
 }
 
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places

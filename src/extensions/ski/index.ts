@@ -33,7 +33,7 @@ import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
-import { pickArea } from '../mtb/plan.ts';
+import { loadedThere, pickArea, startOn, triedIn } from '../mtb/plan.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
@@ -395,17 +395,11 @@ function button(text: string, primary: boolean, fn: () => void) {
   b.addEventListener('click', () => { closeCard(); fn(); });
   return b;
 }
-// a trip from outside the areas there (a start picked in the valley, or you at home): the journey there, then Ski there
-// after it. Of the areas a place is in (boxes overlap), any holding the start counts, as pickArea tries them
-const fromOutside = (list: AreaInfo[]) => {
-  const from = searchState.tripStart?.lngLat || start?.ll || userLngLat;
-  return !!from && !list.some((a) => inBox(from, a.b, MARGIN));
-};
-// the card's primary button: on skis only when plan() has a start in an area there (pickArea: one picked here, not a
-// journey's: routeTo drops that; else you, with no trip from outside), else the journey there
-const canSki = (list: AreaInfo[]) => (!dest?.trip && !!start && list.some((a) => inBox(start!.ll, a.b, MARGIN)))
-  || (!fromOutside(list) && !!userLngLat && list.some((a) => inBox(userLngLat!, a.b, MARGIN)));
-const goButton = (text: string, end: End) => canSki(areasFor(end))
+// a route asked now from the areas there (boxes overlap), as plan() has it (the start picked, not a journey's: routeTo
+// drops that): from outside them (a start picked in the valley, or you at home), the journey there, then Ski there
+// after it; the card's primary button on skis only from a start in them
+const startHere = (list: AreaInfo[]) => startOn(list, dest?.trip ? null : start?.ll ?? null, searchState.tripStart?.lngLat ?? null, userLngLat, MARGIN);
+const goButton = (text: string, end: End) => startHere(areasFor(end)).on
   ? button(text, true, () => routeTo(end))
   : button('Go there', true, () => showDestinationJourney({ title: end.title, lngLat: end.ll }));
 function placeCard(id: string, a: SkiArea, i: number) {
@@ -477,17 +471,16 @@ async function plan(fit: boolean) {
   if (!named.length) return fail('That place is not in a ski area.');
   // where boxes overlap (a hut in two areas, the start at a lift top of only one of them): those loaded, the copy
   // tapped first, then the nearest (areasAt, all loaded now); pickArea takes the first with a way there
-  const near = areasAt(areas, loaded, dest.ll, MARGIN).filter((a) => loaded.has(a.id)).sort((a, b) => +(b === tapped) - +(a === tapped));
-  if (tapped && loaded.has(tapped.id) && !near.includes(tapped)) near.unshift(tapped);
-  // (a slow LiftRadar does not hold the route up long: without its answer, only the waits are estimated; all the
-  // areas' at once)
+  const { near, lost } = loadedThere(named, got, areasAt(areas, loaded, dest.ll, MARGIN), tapped);
+  // (a slow LiftRadar does not hold the route up long: without its answer, only the waits are estimated; the areas'
+  // pickArea tries at once)
   const status = new Map<string, Status | null>();
-  if (busyOn) await Promise.race([Promise.all(near.map((a) => liftStatus(a.id, loaded.get(a.id)!).then((s) => status.set(a.id, s)))),
+  if (busyOn) await Promise.race([Promise.all(triedIn(near, start, userLngLat, MARGIN).map((a) => liftStatus(a.id, loaded.get(a.id)!).then((s) => status.set(a.id, s)))),
     new Promise((r) => setTimeout(r, 3000))]);
   if (stale()) return;
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
   const k = kmh(), to = dest.ll, down = dest.skisDown;
-  const p = pickArea(near, named.filter((_, i) => !got[i]), start, userLngLat, MARGIN, (a, f) => {
+  const p = pickArea(near, lost, start, userLngLat, MARGIN, (a, f) => {
     const area = loaded.get(a.id)!;
     return skiRouteOptions(area, f, to, k, busyOn ? waits(area, status.get(a.id) ?? null) : undefined, down);
   });
@@ -1342,7 +1335,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('map.press', (ll) => {
     const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
     if (!a || !d || !onSlopes(d, ll)) return null;
-    if (fromOutside(areasAt(areas, loaded, ll, MARGIN))) return []; // core's buttons: its To here plans the journey there
+    if (startHere(areasAt(areas, loaded, ll, MARGIN)).outside) return []; // core's buttons: its To here plans the journey there
     const end: End = { title: 'Dropped pin', ll, area: a.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ski here', pin: 'to', run: () => routeTo(end) }];
   });

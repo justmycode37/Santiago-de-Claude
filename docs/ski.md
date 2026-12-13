@@ -18,8 +18,8 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   at a place, a lift top or a spot picked with a **Start** button (only an area holding it is tried, never your
   position in its place; closing the card forgets it), else at your position when it is in that ski area; where area
   boxes overlap, an area that holds both ends and has a way there comes first, and one that failed to load only
-  matters when none has a way there (`pickArea`, shared with the bike add-on). With no such start (you or the trip's
-  start outside the areas there), a restaurant's or a lift's card says **Go there** instead: the journey there. A
+  matters when none has a way there (`pickArea`, shared with the bike add-on). With no such start (a Start picked outside the areas there,
+  else you or the trip's start outside them; the long press goes by the same start), a restaurant's or a lift's card says **Go there** instead: the journey there. A
   card that opens partly off the screen moves the map once to bring it in, after any camera move under way and never
   while the map follows you or a vehicle (all the map's cards: `platforms.ts`; a card that grows later is not measured again).
 - **The options**, as a card over the bottom of the map: the quickest way on blue runs only, then with red, with
