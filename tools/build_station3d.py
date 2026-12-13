@@ -21906,6 +21906,150 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Bern'],
     },
+    'zweisimmen': {
+        'name': 'Zweisimmen',
+        'origin': (7.37497, 46.55306),
+        'bbox': (46.5475, 7.3675, 46.5590, 7.3825),
+        'extent': (-42, -116, 70, 160),
+        # Keep all three rail platforms — MOB 3/4 (-22..-13, -69..33), MOB/GoldenPass 5/6 (-11..17, -105..152), and
+        # GoldenPass/BLS 7/8/12 (4..37, -109..152) — plus the station building, Bahnhofplatz, Allmendstrasse & Bus
+        # Zweisimmen, Bahnhof (8577031), the 80 m underpass, and Schulstrasse & Bus Zweisimmen, Bahnhof Ost (8504334),
+        # while trimming peripheral NW/NE/SE/SW corners and leaving out the peripheral Rinderberg stops (8504335 &
+        # 8530678 lie 176-225 m south along Lenkstrasse across a secondary road & parking lot with no underpass link
+        # or mapped valley-station entrance).
+        'extent_cut': [
+            (-42, 82, -12, 160),
+            (40, 56, 70, 160),
+            (42, -116, 70, -12),
+            (-42, -116, -24, 18),
+        ],
+        # Zweisimmen (BLS standard-gauge + MOB metre-gauge GoldenPass Express gauge-changing hub, Canton BE open AV):
+        # Three rail platforms serve tracks 3-8 and 12 (8507290): MOB metre-gauge 3/4 (W1462441537, 90.6/100.1 m P 35),
+        # MOB/dual-gauge 5/6 (W154217573, 134.0 m P 35 / 247.2 m P 55), and dual-gauge/BLS 7/8/12 (R9044426, missing
+        # ref in OSM, 245.9 m P 55 / 122.6 m P 35 / 252.6 m P 55), directly linked on level 0 to station building
+        # W154217593, Bahnhofplatz W466430469, and Allmendstrasse bus stop Zweisimmen, Bahnhof (8577031). The 80 m
+        # pedestrian underpass (W23945283, confirmed by Canton BE AV Tunnel_Unterfuehrung_Galerie 80.0x6.7 m from
+        # x=-30.0 to x=50.1) connects:
+        #   - West side (Station building / Platforms 3/4 & 5/6 / Bahnhofstrasse): symmetrical T-stairs W466430471
+        #     (12 steps, -1 -> -0.5) splitting at mid-landing N4612277415 into W466430472 (12 steps to station arcade /
+        #     Platform 3/4) & W655225380 (12 steps to Platform 5/6; total 24 steps), plus the 29.1 m curved covered
+        #     ramp inside the west tunnel bend & station building wing (-1 -> 0, 14.1 % step-free) emerging at
+        #     arcade junction N12132018456 (-28.74, 40.05) and Bahnhofstrasse exit N259651784 (-28.76, 44.84).
+        #   - Island Platform 7/8/12: 24-step U-stairs W200985396 (-1 -> 0) and 37.0 m U-ramp W959781380 + W200985398
+        #     (-1 -> 0, 11.1 % step-free), landing on the level-0 cross-platform walkway W400545218 across the central
+        #     recess of R9044426.
+        #   - East side (Schulstrasse & Bus Zweisimmen, Bahnhof Ost 8504334, 940.5 m = -1.5 m = level -0.37): 30.0 m
+        #     covered hairpin ramp W466430475 + W1428408647 (-1 -> -0.37, 8.7 % step-free).
+        'uics': ['8507290', '8504334', '8577031'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step_count (0.17 m),
+        # ramp geometry and Canton BE cadastral survey (AV ms:SOSF):
+        #   -1    -4.1  Pedestrian underpass W23945283 (-12.08,27.08 to 51.38,30.87), ~937.9 m ASL:
+        #               - Two independent OSM stairways agree to 0.00 m: West T-stairs W466430471 + W466430472 /
+        #                 W655225380 count 12 + 12 = 24 steps = 4.08 m (mid-landing N4612277415 at -0.5 = -2.05 m;
+        #                 AV wichtige_Treppe flights measure 3.5 m + 3.0-3.3 m = 6.5-6.8 m net run, 31-32 deg) and
+        #                 Platform 7/8/12 U-stairs W200985396 count 24 steps = 4.08 m (AV wichtige_Treppe flights
+        #                 measure 3.8 + 3.6 = 7.4 m net run, 29.0 deg -> 937.92 m ASL below 942.0 m platforms).
+        #               - All three ramps grade cleanly at 4.1 m depth: Platform 7/8/12 U-ramp W959781380+W200985398
+        #                 (37.0 m = 11.1 %), West curved tunnel/wing ramp (29.1 m = 14.1 %), and East Schulstrasse
+        #                 covered hairpin ramp W466430475+W1428408647 (30.0 m for 2.6 m rise to 940.5 m = 8.7 %).
+        #   -0.37 -1.5  Schulstrasse & Bus Zweisimmen, Bahnhof Ost (8504334, ~940.5 m ASL): swissALTI3D reads 940.40 m
+        #               at east ramp top N4029996969 and Schulstrasse N2348125938 (37 m north), 940.60 m at y=20, and
+        #               940.70-940.80 m at Bus Bahnhof Ost (59.8, 11.4).
+        #    0     0.0  Platforms 3/4, 5/6, 7/8/12, Station building, Bahnhofplatz, Bahnhofstrasse & Allmendstrasse /
+        #               Bus Zweisimmen, Bahnhof (8577031) (~942.0 m ASL median; OSM ele=942 on station N2752093541 &
+        #               ele=941 on guideposts): central platforms read 941.6-942.2 m, station arcade & Bahnhofplatz
+        #               941.8-942.1 m, Allmendstrasse & Bus 8577031 941.9-942.1 m.
+        #               Disagreements (>0.5 m) on level 0: Platform 3/4 far south (-18,-60) dips gently to 941.40 m
+        #               (-0.6 m), while north end of Platform 7/8/12 (28,130) rises gently to 942.50 m (+0.5 m);
+        #               west tunnel bend DEM (-28.7, 28.5) reads 942.80 m (+0.8 m over building roof/embankment).
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 4.1,
+        'spots': [
+            [60.0, 20.0, -1.5, 'ground'],
+        ],
+        'osm_edits': [
+            # Pin all three rail platforms on level 0 and supply missing ref='7;8;12' on R9044426.
+            ['tags', 'way', 1462441537, {'area': 'yes', 'level': '0', 'ref': '3;4', 'train': 'yes', 'uic_ref': '8507290', 'wheelchair': 'yes'}],
+            ['tags', 'way', 154217573, {'level': '0', 'ref': '5;6', 'train': 'yes', 'uic_ref': '8507290', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 9044426, {'level': '0', 'ref': '7;8;12', 'train': 'yes', 'uic_ref': '8507290', 'wheelchair': 'yes'}],
+            # Split main underpass W23945283 at west stairs junction N4612277416 (-12.08, 27.08) and west arcade exit
+            # N12132018456 (-28.74, 40.05): flat level -1 tunnel east to N259567216 (63.6 m), 29.1 m curved step-free
+            # west ramp (-1 -> 0, 14.1 %) up through the west tunnel bend & station building wing, and flat level-0
+            # wing exit N12132018456 -> N259651784 to Bahnhofstrasse.
+            ['drop', 23945283],
+            ['way', [259567216, 2109383235, 2109383234, 4612277416],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [4612277416, 10178561425, 10178561424, 10178561423, 259567237, 12132018456],
+             {'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'level': '-1;0', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [12132018456, 259651784],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # West T-stairs (12 + 12 = 24 steps): lower flight W466430471 (-1 -> -0.5) & twin upper flights
+            # W466430472 (west arcade) and W655225380 (Platform 5/6) (-0.5 -> 0).
+            ['tags', 'way', 466430471, {'incline': 'up', 'level': '-1;-0.5', 'step_count': '12'}],
+            ['tags', 'way', 466430472, {'incline': 'up', 'level': '-0.5;0', 'step_count': '12'}],
+            ['tags', 'way', 655225380, {'incline': 'up', 'level': '-0.5;0', 'step_count': '12'}],
+            # Connect station building arcade W1310597993 to platform concourse W1462441538 (1.7 m across the open
+            # paving-stones hall where OSM omitted the shared node) and Platform 3/4 stairhead N13414439673 -> N13414439679.
+            ['way', [13414439675, 13414439680],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [13414439673, 13414439679],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Island Platform 7/8/12 accesses: 24-step U-stairs W200985396 (-1 -> 0) and combined 37.0 m step-free
+            # U-ramp (W959781380 + W200985398, -1 -> 0, 11.1 %), plus level-0 cross-platform walkway W400545218.
+            ['tags', 'way', 200985396, {'incline': 'up', 'layer': None, 'level': '-1;0', 'step_count': '24'}],
+            ['drop', 959781380],
+            ['drop', 200985398],
+            ['way', [2109383234, 2109383240, 10178561422, 10178561427, 2109383241, 10178561421, 10178561426, 2109383236],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 400545218, {'level': '0', 'wheelchair': 'yes'}],
+            # East Schulstrasse access (940.7 m at Bus Bahnhof Ost = -1.3 m; raw spot -1.5 m snaps via SNAP_LEVEL to
+            # -0.31 = -1.27 m = 940.73 m ASL, untagged so tie_stops binds 8504334 at its true height): merge covered
+            # hairpin ramp W466430475 + W1428408647 (30.0 m, omitting collinear node 13132038375 on the 16.8 m north
+            # leg, -1 -> -0.37 -> -0.31, 9.4 % step-free), trim Schulstrasse cleanly between Bus Bahnhof Ost
+            # (62.62, 11.79) and East Underpass entrance N2348125938 (59.42, 37.06).
+            ['drop', 466430475],
+            ['drop', 1428408647],
+            ['way', [259567216, 4612277424, 4612277423, 4029996969],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;-0.37', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 466430476, {'wheelchair': 'yes'}],
+            ['drop', 23945329],
+            ['way', [13414511406, 13414511405, 13414511404, 6095988529, 2348125938],
+             {'highway': 'footway', 'name': 'Schulstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus Zweisimmen, Bahnhof (8577031) on Allmendstrasse (level 0): clear stale 2009 DIDOK tags on N983973609
+            # (48 m south of current 2026 ATLAS position 2.4, 125.2 beside Allmendstrasse N259105926) so 8577031
+            # binds cleanly at its actual stop position, and link Bahnhofplatz W466430469 directly north to Allmendstrasse.
+            ['tags', 'node', 983973609, {'highway': None, 'public_transport': None, 'uic_ref': None}],
+            ['way', [4612277408, [-2.0, 77.6], 259105917],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [4612277409, 259105914],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Pin level-0 station plaza, Bahnhofstrasse & Allmendstrasse cleanly; drop yard/service stubs outside access.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (466430469, 466430470, 466430473, 1310597993, 1462441538, 23945198, 1518647707, 1518647708, 23945043)],
+            *[['drop', w] for w in (1112528304, 24282681, 1462441545, 1462441546, 24318034, 23945324, 23945500,
+                                    400471234, 23945505, 290973372, 290973380, 23906134)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Station building (west)', -12.0, 56.0, 0],
+            ['Bahnhofstrasse (west underpass ramp)', -33.2, 47.8, 0],
+            ['Allmendstrasse (north / Bus Bahnhof)', -5.7, 79.2, 0],
+            ['Schulstrasse (east underpass / Bus Bahnhof Ost)', 59.4, 37.1, -0.31],
+        ],
+        'area_names': [
+            [10.0, 29.0, -1, 'Underpass'],
+            [-11.0, 60.0, 0, 'Bahnhofplatz'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
