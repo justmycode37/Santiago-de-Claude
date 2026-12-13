@@ -329,8 +329,11 @@ export const LAYERS = {
   },
   /** The top layer, if any (its kind). */
   top: (): string | null => (stack.length ? stack[stack.length - 1].k : null),
-  /** Called whenever the history has caught up with the layers. */
-  onChange: (fn: () => void) => { listeners.push(fn); },
+  /** Called whenever the history has caught up with the layers. Returns what stops it (an add-on switched off). */
+  onChange: (fn: () => void) => {
+    listeners.push(fn);
+    return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
+  },
   /** Reads the address, opens what it asks for (or what this tab's entry had open before a reload), and from then
    *  on follows Back and Forward. */
   start() {
