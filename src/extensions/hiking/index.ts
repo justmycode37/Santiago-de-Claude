@@ -640,8 +640,7 @@ export function activate(ctx: ExtensionContext): void {
 
 
   /** The "Hikes" chip of the empty search: the sheet, on the hike whose trail is still on the map if there is one. */
-  function openHikes() {
-    const kept = shown;
+  function openHikes(kept = shown) {
     openSheet();
     listLayer.open({ h: 'hikes' });
     if (kept) { showCard(kept); cardLayer.open(cardPart(kept.id)); }
@@ -654,9 +653,11 @@ export function activate(ctx: ExtensionContext): void {
     enter: () => {
       // the sheet is the category: the search's own trace of it goes (one Back closes the sheet)
       exitCategory();
-      // a journey on screen ends, as for any category (its sheet and this one are never shown together)
+      // a journey on screen ends, as for any category (its sheet and this one are never shown together); its end
+      // drops the kept trail, so the hike is taken first
+      const kept = shown;
       if (journey.dest) endJourney(true);
-      openHikes();
+      openHikes(kept);
     },
   };
   ctx.contribute('search.categories', category);
@@ -666,6 +667,8 @@ export function activate(ctx: ExtensionContext): void {
     if (!h || isOpen() || !d) return;
     if (Math.abs(d.lngLat[0] - h.points[0][0]) > 1e-6 || Math.abs(d.lngLat[1] - h.points[0][1]) > 1e-6) { shown = null; drawTrail(null); }
   });
+  // the journey to its start has ended (Back, its ✕, another sheet): so has the trail's day
+  ctx.contribute('journey.ended', () => { if (!isOpen()) { shown = null; drawTrail(null); } });
 
   // --- the map's part
   ensureLayers();

@@ -484,6 +484,7 @@ export function endJourney(keepPlan?: boolean) {
   searchState.results = [];
   searchState.last = null;
   updateWhenChip();
+  if (had) SLOTS.render('journey.ended', (fn) => fn()); // (the add-ons that keep something for it: the hike's trail)
   if (keepPlan !== true) {
     searchState.tripStart = null;
     startMarker.remove();

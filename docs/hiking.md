@@ -21,7 +21,8 @@ Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the
   **Reverse** walks it the other way; **Delete** removes an imported hike.
 - Back closes the card, then the sheet. `#hikes` and `#hike/<id>` are their addresses (reload, links); a link while
   the add-on is off offers it in Settings › Add-ons. Opening Hikes again while a trail is kept opens its card (and
-  ends a journey on screen); closing the sheet takes the trail off the map, and so does planning a journey elsewhere.
+  ends a journey on screen); closing the sheet takes the trail off the map, and so do
+  ending that journey and planning one elsewhere.
 
 ## Data
 
