@@ -74,7 +74,8 @@ pub struct App {
     pub shutdown: tokio::sync::watch::Sender<bool>,
     /// Vehicle lists being computed at once (requests and streams wait their turn).
     pub heavy: Arc<tokio::sync::Semaphore>,
-    /// Due boards being built at once (apart from `heavy`, so the camera's boards do not wait behind vehicle lists).
+    /// Due and departure boards, and trip matches (each a departures scan), being built at once (apart from `heavy`, so
+    /// the camera's boards do not wait behind vehicle lists).
     pub due_slots: Arc<tokio::sync::Semaphore>,
     /// Plans, walks and reaches being computed at once.
     pub plan_slots: Arc<tokio::sync::Semaphore>,
@@ -95,11 +96,27 @@ pub struct App {
     pub shapes: Option<kante_shapes::Shapes>,
     /// The last stop searches' answers ([`App::reach`]).
     pub reaches: parking_lot::Mutex<ReachCache>,
+    /// How many walk edges have a slope (GetMeta), counted when first asked: counting reads every edge's slope.
+    pub sloped_edges: std::sync::OnceLock<usize>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
 fn per_core() -> Arc<tokio::sync::Semaphore> {
     Arc::new(tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(4, |n| n.get())))
+}
+
+/// The plans, walks and reaches computed at once: one per core, or `KANTE_PLAN_SLOTS`. Each plan holds the cache pages
+/// it reads, so under a small memory limit fewer at once keep the engine from being killed (FOOTPRINT.md: 8 plans at
+/// once need about 1.5 GB; under 1 GB, 2 slots).
+fn plan_slots() -> Arc<tokio::sync::Semaphore> {
+    match std::env::var("KANTE_PLAN_SLOTS").ok().map(|v| (v.trim().parse::<usize>(), v)) {
+        Some((Ok(n), _)) if n > 0 => Arc::new(tokio::sync::Semaphore::new(n)),
+        Some((_, v)) => {
+            eprintln!("KANTE_PLAN_SLOTS={v:?} is not a number above 0; one per core");
+            per_core()
+        }
+        None => per_core(),
+    }
 }
 
 pub struct Endpoint {
@@ -272,6 +289,11 @@ pub fn lonlat(p: &LatLon) -> [f64; 2] {
     [round7(p.lon_deg()), round7(p.lat_deg())]
 }
 
+/// Where a client's coordinate may be (false for NaN too).
+fn in_area(lat: f64, lon: f64) -> bool {
+    (40.0..=52.0).contains(&lat) && (0.0..=20.0).contains(&lon)
+}
+
 fn round7(v: f64) -> f64 {
     (v * 1e7).round() / 1e7
 }
@@ -280,7 +302,7 @@ fn round7(v: f64) -> f64 {
 /// the step-free walk wherever it costs at most ~35 % + 40 s more.
 fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
     let n = normal.off.len().saturating_sub(1);
-    let mut out = Footpaths { off: Vec::with_capacity(n + 1), ..Default::default() };
+    let mut out = Footpaths { off: Vec::with_capacity(n + 1).into(), ..Default::default() };
     let t = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
     for s in 0..n as u32 {
         out.off.push(out.to.len() as u32);
@@ -304,7 +326,7 @@ fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
 
 /// The slopes in `slopes.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which `g` is
 /// (none when there are none, or they are stale: walks then timed as if flat).
-pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<Vec<EdgeSlope>> {
+pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<kante_core::flat::Arr<EdgeSlope>> {
     m.id_of(manifest::SLOPES)?;
     let s = io::load::<Slopes>(&built.join(manifest::SLOPES), SLOPES_SCHEMA).ok()?;
     (s.edges.len() == g.edges.len()).then_some(s.edges)
@@ -331,9 +353,19 @@ fn usable(m: &Manifest, built: &Path, file: &str, what_instead: &str) -> bool {
     }
 }
 
+/// Both at once, or one after the other when the memory each takes is logged (`KANTE_MEM`, [`kante_core::mem`]).
+fn join2<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B) {
+    if kante_core::mem::report() {
+        let x = a();
+        (x, b())
+    } else {
+        rayon::join(a, b)
+    }
+}
+
 fn timed<T>(what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let t = Instant::now();
-    let r = f().with_context(|| what.to_string())?;
+    let r = kante_core::mem::step(what, f).with_context(|| what.to_string())?;
     eprintln!("  {what}: {:.2}s", t.elapsed().as_secs_f32());
     Ok(r)
 }
@@ -363,12 +395,13 @@ impl App {
         let attrs_ok = usable(&m, &built, manifest::WALKATTR, "sidewalks drawn apart, road sizes and opening hours unknown");
         let doors_ok = usable(&m, &built, manifest::DOORS, "no doors");
         let shapes_ok = usable(&m, &built, manifest::SHAPES, "vehicles move in straight lines");
+        let walkindex_ok = usable(&m, &built, manifest::WALKINDEX, "the walk index made at start");
 
         // The big caches are independent: load them side by side.
-        let (tt, (walk_parts, search)) = rayon::join(
+        let (tt, (walk_parts, search)) = join2(
             || timed("timetable", || io::load::<Timetable>(&built.join(manifest::TIMETABLE), TIMETABLE_SCHEMA)),
             || {
-                rayon::join(
+                join2(
                     || {
                         // `walkgraph.bin`, or a regional one a dev tool wrote (nothing built from it is used then)
                         let graph_path = [manifest::WALKGRAPH, "walkgraph-bern.bin"].iter().map(|f| built.join(f)).find(|p| p.exists());
@@ -432,7 +465,17 @@ impl App {
                 None => {}
             }
             let t = Instant::now();
-            let r = WalkRouter::new(Arc::new(g));
+            // the index `kante build` keeps (walkindex.bin, read in place) when it is of this graph, its slopes and
+            // attributes; else made here (and held in memory)
+            let g = Arc::new(g);
+            let kept = walkindex_ok
+                .then(|| io::load::<kante_walk::WalkIndex>(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA).ok())
+                .flatten()
+                .and_then(|ix| kante_core::mem::step("walk index (walkindex.bin)", || WalkRouter::with_index(g.clone(), ix)));
+            let r = match kept {
+                Some(r) => r,
+                None => kante_core::mem::step("walk index (made at start)", || WalkRouter::new(g)),
+            };
             let st = r.index_stats();
             eprintln!("  walk index: {:.2}s ({} junctions with turns or crossings, {} search states, {} MB)", t.elapsed().as_secs_f32(), st.junctions, st.search_states, st.net_bytes / 1_000_000);
             r
@@ -444,10 +487,10 @@ impl App {
         // stops by index): the manifest says they belong to the graph and timetable loaded.
         let doors_path = built.join(manifest::DOORS);
         let doors = match (&walk, doors_ok) {
-            (Some(_), true) => match timed("doors", || io::load::<Doors>(&doors_path, DOORS_SCHEMA)) {
-                Ok(d) => {
+            // the doors and their index, as `kante build` keeps them (read in place)
+            (Some(_), true) => match timed("doors", || io::load::<kante_link::doors::DoorIndex>(&doors_path, DOORS_SCHEMA)) {
+                Ok(ix) => {
                     let t = Instant::now();
-                    let ix = kante_link::doors::DoorIndex::new(d);
                     let m = ix.breakdown_mb();
                     eprintln!(
                         "  door index: {} buildings, {} doors, {} MB (outlines {:.0}, doors {:.0}, ways out {:.0}, addresses {:.0}, grid {:.0}), {:.2}s",
@@ -493,13 +536,13 @@ impl App {
         if let (Some(w), Some(l)) = (walk.as_mut(), stop_links.as_ref()) {
             let t = Instant::now();
             let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
-            w.set_stops(&edges);
+            kante_core::mem::step("islands", || w.set_stops(&edges));
             eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
         }
         // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
         // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
         // for a whole station and every walker, sometimes more than this walk and sometimes less.
-        let fp_few = merge_few(&fp_normal, &fp_step_free);
+        let fp_few = kante_core::mem::step("footpaths for few changes", || merge_few(&fp_normal, &fp_step_free));
 
         // the ways vehicles take; only those made for this timetable
         let shapes_path = built.join(manifest::SHAPES);
@@ -511,7 +554,7 @@ impl App {
         } else {
             match timed("shapes", || io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA)) {
                 Ok(mut sh) if sh.pattern_shape.len() == tt.patterns.len() => {
-                    sh.measure();
+                    kante_core::mem::step("shapes measured", || sh.measure());
                     Some(sh)
                 }
                 Ok(_) => {
@@ -526,19 +569,24 @@ impl App {
         };
 
         let t = Instant::now();
-        let router = Router::new(tt.clone());
+        let router = kante_core::mem::step("router", || Router::new(tt.clone()));
         if let Some(sh) = &shapes {
-            let (boxes, of) = sh.hop_boxes(&tt);
-            router.set_shape_boxes(sh.pattern_boxes(), kante_raptor::HopBoxes { boxes, of });
+            kante_core::mem::step("router: shape boxes", || {
+                let (boxes, of) = sh.hop_boxes(&tt);
+                router.set_shape_boxes(sh.pattern_boxes(), kante_raptor::HopBoxes { boxes, of });
+            });
         }
         let today = kante_core::time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)).0;
-        router.warm_up(today);
+        kante_core::mem::step("router: today's trips", || router.warm_up(today));
         // The footpath sets are final here: derive the router's data from them now.
-        for fp in [&fp_normal, &fp_step_free, &fp_few] {
-            router.prepare_footpaths(fp);
-        }
+        kante_core::mem::step("router: footpaths prepared", || {
+            for fp in [&fp_normal, &fp_step_free, &fp_few] {
+                router.prepare_footpaths(fp);
+            }
+        });
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
+        let maps_heap = kante_core::mem::heap();
         let stop_grid = PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0);
         let station_ids = tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
         let stop_ids = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
@@ -549,6 +597,9 @@ impl App {
             }
         }
         let station_norm = tt.stations.iter().map(|s| text::normalize(&s.name)).collect();
+        if kante_core::mem::report() {
+            eprintln!("  mem: stop grid and id maps: +{:.1} MB heap; {}", (kante_core::mem::heap() - maps_heap) as f64 / 1e6, kante_core::mem::line());
+        }
 
         eprintln!(
             "ready in {:.2}s: {} stations, {} boarding points, {} trips, {} footpaths, walking {}, search {}",
@@ -582,7 +633,7 @@ impl App {
             shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
             due_slots: per_core(),
-            plan_slots: per_core(),
+            plan_slots: plan_slots(),
             streams: Default::default(),
             profiles: Default::default(),
             occupancy: Default::default(),
@@ -592,6 +643,7 @@ impl App {
             doors,
             shapes,
             reaches: Default::default(),
+            sloped_edges: Default::default(),
         })
     }
 
@@ -619,7 +671,7 @@ impl App {
             shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
             due_slots: per_core(),
-            plan_slots: per_core(),
+            plan_slots: plan_slots(),
             streams: Default::default(),
             profiles: Default::default(),
             occupancy: Default::default(),
@@ -629,6 +681,7 @@ impl App {
             doors: None,
             shapes: None,
             reaches: Default::default(),
+            sloped_edges: Default::default(),
             tt,
         }
     }
@@ -777,10 +830,10 @@ impl App {
             }
             if id.starts_with("addr:") || id.starts_with("poi:") {
                 if let Some(hit) = self.search.as_ref().and_then(|s| s.resolve(id)) {
-                    // Trust the client's coordinate if it sent one (ids are only
+                    // Trust the client's coordinate if it sent one in the supported area (ids are only
                     // stable within one index build), else the index.
                     let pos = match (r.lat, r.lon) {
-                        (Some(lat), Some(lon)) => LatLon::from_deg(lat, lon),
+                        (Some(lat), Some(lon)) if in_area(lat, lon) => LatLon::from_deg(lat, lon),
                         _ => hit.pos,
                     };
                     return Ok(Endpoint { place: self.hit_place(&hit, None), pos, station: None });
@@ -797,7 +850,7 @@ impl App {
     /// A point as a journey's end, named by what is there (`reverse`) unless `name` says, and how far that is from
     /// the point in metres (none when nothing is known there).
     pub fn pinned(&self, lat: f64, lon: f64, name: Option<String>) -> Result<(Endpoint, Option<u32>), String> {
-        if !(40.0..=52.0).contains(&lat) || !(0.0..=20.0).contains(&lon) {
+        if !in_area(lat, lon) {
             return Err("coordinate outside the supported area".into());
         }
         let pos = LatLon::from_deg(lat, lon);
@@ -1028,6 +1081,29 @@ mod tests {
         Arc::new(Reach { stops: vec![(n, 60)], end: End::default(), via: FxHashMap::default() })
     }
     const NONE: &[u32] = &[];
+
+    #[test]
+    fn an_address_s_point_from_the_client_is_used_only_within_the_supported_area() {
+        // ENG-4: a huge, NaN or out-of-area coordinate sent with an addr: id became LatLon::NONE or a point abroad
+        let tt = kante_core::Timetable { feed_version: "test-feed".into(), ..Default::default() };
+        let mut raw = kante_search::RawData::default();
+        let house = LatLon::from_deg(46.94818, 7.44850);
+        raw.add_addr("Kramgasse", "49", "3011", "Bern", house);
+        let ix = kante_search::build_from_raw(&tt, &raw);
+        let id = ix.reverse(house).expect("the house").id;
+        let mut app = App::bare(tt);
+        app.search = Some(ix);
+        let at = |lat: f64, lon: f64| app.resolve(&model::PlaceRef { id: Some(id.clone()), lat: Some(lat), lon: Some(lon), ..Default::default() }).unwrap().pos;
+        // a point the client sent within the area: its own (ids are only stable within one index build)
+        assert_eq!(at(46.95, 7.44), LatLon::from_deg(46.95, 7.44));
+        // anything else: the index's
+        for (lat, lon) in [(f64::NAN, 7.44), (46.95, f64::INFINITY), (1e300, 1e300), (-214.7, 7.44), (46.95, 25.0), (0.0, 0.0)] {
+            assert_eq!(at(lat, lon), house, "{lat},{lon}");
+        }
+        // and over gRPC, where a coordinate is i32 in 10^-7 degrees
+        let far: model::PlaceRef = crate::pb::PlaceRef { id: Some(id.clone()), pos: Some(crate::pb::Coord { lat_e7: i32::MAX, lon_e7: i32::MIN }), ..Default::default() }.into();
+        assert_eq!(app.resolve(&far).unwrap().pos, house);
+    }
 
     #[test]
     fn a_stop_search_asked_again_is_given_as_it_was() {

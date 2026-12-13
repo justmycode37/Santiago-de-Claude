@@ -140,7 +140,6 @@ impl Builder {
                 n_stops: stops.len() as u16,
                 trips_off: tt.trips.len() as u32,
                 n_trips: trips.len() as u32,
-                times_off: tt.times.len() as u64,
             });
             for (i, &s) in stops.iter().enumerate() {
                 by_stop[s as usize].push((p as PatternIdx, i as u16));
@@ -153,11 +152,14 @@ impl Builder {
                 tt.strings.push(format!("trip{}", t.id));
                 tt.strings.push(format!("ch:1:sjyid:{}", t.id / 2));
                 let n = tt.strings.len() as u32;
-                tt.trips.push(Trip { pattern: p as PatternIdx, service: t.service, headsign: 0, short_name: 0, gtfs_id: n - 2, sjyid: n - 1, flags: 0, headway_s: 0 });
+                tt.trips.push(Trip { pattern: p as PatternIdx, service: t.service, headsign: 0, short_name: 0, gtfs_id: n - 2, sjyid: n - 1, flags: 0, headway_s: 0, pad: 0 });
                 tt.times.extend(&t.times);
             }
         }
         let tt = &mut self.tt;
+        // (the trips' times, one after the other, as set_times takes them)
+        let all = std::mem::take(&mut tt.times).to_vec();
+        tt.set_times(&all);
         tt.stop_pattern_off.push(0);
         for l in by_stop {
             tt.stop_patterns.extend(l);
@@ -175,7 +177,7 @@ impl Builder {
 pub fn footpaths(n_stops: usize, list: &[(StopIdx, StopIdx, u16, u16)]) -> Footpaths {
     let mut l = list.to_vec();
     l.sort();
-    let mut fp = Footpaths { off: vec![0; n_stops + 1], ..Default::default() };
+    let mut fp = Footpaths { off: vec![0; n_stops + 1].into(), ..Default::default() };
     for &(from, to, v, f) in &l {
         fp.off[from as usize + 1] += 1;
         fp.to.push(to);

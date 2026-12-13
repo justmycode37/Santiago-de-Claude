@@ -7,7 +7,7 @@
 // ('search.categories', src/extensions/slots.ts): such a category shows what the add-on has (`enter`), not places.
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
-import { showToast, toast } from '../toast.ts';
+import { hideToast, showToast } from '../toast.ts';
 import { KIND, inputs, list, type SearchIcon, type SearchResult } from './search.ts';
 import { NEAR_PHRASE, fold, searchOrigin, searchPlaces, searchPlacesOnline } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, onTap } from './search-pins.ts';
@@ -23,6 +23,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
 import { openNearestBoard } from './platforms.ts';
 import { userLngLat } from './location.ts';
+import { mk } from '../dom.ts';
 import { nowMs } from '../now.ts';
 import { swissParts } from '../swiss-time.ts';
 
@@ -62,11 +63,13 @@ const categoryByKey = (k: string) => CORE_CATEGORIES.find((c) => c.key === k)!;
 function categoriesForYou(): SearchCategory[] {
   const h = swissParts(nowMs()).hour; // the time of day in Switzerland
   const order = h >= 5 && h < 10 ? ['cafes', 'bakeries', 'supermarkets', 'restaurants', 'pharmacies', 'parks', 'hotels', 'museums']
-    : h < 15 ? ['restaurants', 'cafes', 'supermarkets', 'museums', 'parks', 'pharmacies', 'hotels', 'bars']
-    : h < 21 ? ['restaurants', 'supermarkets', 'bars', 'cafes', 'hotels', 'pharmacies', 'gyms', 'museums']
+    : h >= 10 && h < 15 ? ['restaurants', 'cafes', 'supermarkets', 'museums', 'parks', 'pharmacies', 'hotels', 'bars']
+    : h >= 15 && h < 21 ? ['restaurants', 'supermarkets', 'bars', 'cafes', 'hotels', 'pharmacies', 'gyms', 'museums']
     : ['bars', 'restaurants', 'hotels', 'atms', 'pharmacies', 'supermarkets', 'cafes', 'parks'];
   const newcomer = SETTINGS.prefs().newcomer ? allCategories().filter((c) => c.newcomer) : [];
-  return [...newcomer, ...order.map(categoryByKey)];
+  // an add-on's own category for everyone (Hikes) comes first of the rest: nothing else shows it
+  const addons = SLOTS.list('search.categories').filter((c) => !c.newcomer);
+  return [...newcomer, ...addons, ...order.map(categoryByKey)];
 }
 // What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist")
 export function categoryForText(text: string): SearchCategory | null {
@@ -154,13 +157,13 @@ export function categoryRow(c: SearchCategory) {
   icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${c.icon.svg}</svg>`;
   const text = document.createElement('div');
   text.className = 'text';
-  const span = (txt: string) => { const sp = document.createElement('span'); sp.textContent = txt; return sp; };
   const t = document.createElement('div');
   t.className = 'title';
-  t.append(span(c.label));
+  // (a kind of place, not a name: in spans, which App language translates; see subtitleNodes)
+  t.append(mk('span', null, c.label));
   const s = document.createElement('div');
   s.className = 'subtitle';
-  s.append(span(c.subtitle || 'The best ones in this area'));
+  s.append(mk('span', null, c.subtitle || 'The best ones in this area'));
   text.append(t, s);
   li.append(icon, text);
   onTap(li, () => enterCategory(c));
@@ -211,11 +214,14 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const id = ++categoryReq;
   const view = map.getBounds();
   const bbox: PlaceBbox | undefined = areaOnly ? [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()] : undefined;
-  showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000);
+  // our "Finding…" goes when done, never a newer load's or a message shown since
+  const finding = showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000);
+  const hideFinding = () => hideToast(finding);
   const placesReq = loadPlaces(bbox); // our own places: needed only when nothing is found online
   const [online, mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaceSheet()]);
   if (!online || !online.results.length) await placesReq;
-  if (id !== categoryReq || searchState.category !== c || !mod) { if (mod) toast.classList.remove('show'); return; }
+  if (id !== categoryReq || searchState.category !== c) { hideFinding(); return; }
+  if (!mod) return; // (loadPlaceSheet() has said why)
   const from = searchOrigin();
   // the 30 nearest: their details come in one request, so the best of them can be told apart (nearest first; a place
   // without a name, which only the engine lists, a little farther; and the 30 nearest with a name wherever they are
@@ -237,7 +243,7 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   };
   // First the places as found, then again once OpenStreetMap's details (photos, hours, how well known) are in
   let places = rank();
-  toast.classList.remove('show');
+  hideFinding();
   if (!places.length) {
     showToast(!online && navigator.onLine === false
       ? 'No connection. Places load once you’re online.'

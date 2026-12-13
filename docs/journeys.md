@@ -63,8 +63,9 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 ## What the engine looks for
 
 - **Changes.** A change takes the walk between the two platforms or stop edges, on the engine's walking network at
-  the traveller's pace, and the *Extra change time* of Settings on top (0 unless the traveller sets it). The
-  timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
+  the traveller's pace, and the *Extra change time* of Settings on top (0 unless the traveller sets it; at least a
+  minute for a traveller who walks slower than Normal, step-free or in a wheelchair: their walks take longer than
+  planned more often, and with none the engine offered changes with "0 s to spare"). The timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
   town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
   the one that arrives first, where one change less is worth three minutes (`pick()` in `src/engine-journey.ts`).
@@ -161,9 +162,14 @@ with a missed change is dropped while a sound one is left. A ride the trip's liv
 the same way, on the shown journey's row and in its sheet. In practice the engine plans around a cancelled trip (it skips every stop of it), so plans have
 none; the handling waits for one that is cancelled after it was planned.
 
-**Which walk times a change.** The row of the journey the sheet shows times its changes as the sheet does: a walk
-redrawn by a station's 3D model takes the model's time, which may differ from the engine's. Every other row times
-them by the engine's walks. A station model's walk has no step counts, so a walk drawn by one shows none.
+**Which walk times a row.** A walk redrawn by a station's 3D model takes the model's time, which may differ a lot
+from the engine's (step-free and slow: a 5 min walk can be a 10 min way to a lift). Every row of the list is timed
+as its journey opened is, so the two never disagree on when to leave, how long the walks are, the time to spare at
+a change or when you arrive: the row of the journey on show by the sheet's own steps, every other row by steps of
+its own whose walks through a station model are routed the same way in the background (`rowSteps()` in
+`src/app/routing.ts`; the row changes a few frames after the list is drawn, as the sheet does). The same walk asked
+for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
+with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
 **What is not said.** "On request" stops: the Swiss timetable the engine reads marks none, so it shows only once a
 feed does. "Leave by … early": the engine plans the walk to the first stop to arrive about 30 s before the ride, so
@@ -343,7 +349,11 @@ Get off at Stop" once you are there, on a tinted background so it stands out.
 
 A ride in the journey sheet (its line and where it goes, marked "Follow") and a ride in the bar at the top under way
 follow that ride's vehicle on the map; a second tap, "Stop" on the card at the top, or dragging the map stops it (a
-pinch or the wheel only zooms). A ride you stay seated on follows the trip that runs now. The live layer
+pinch or the wheel only zooms). A ride you stay seated on follows the trip that runs now. The bar's taps
+(`src/app/bar-targets.ts`) are stretches of at least 44 px: a change too short for one goes half to each ride beside
+it (only a long walk or wait is a target of its own, showing that step), and when the bar is too narrow for every
+ride (many rides on a small phone) neighbouring rides share a stretch, which follows the one being followed (to stop
+it) or else the first of them not over yet. The bar never draws past its own end: its parts shrink alike instead. The live layer
 (`live-vehicles.ts`, `vehFocus()`) draws the vehicle with a ring and moves it on every frame; the camera reads where
 it is drawn every frame and eases a little ahead of it a few times a second, so the map glides along without moving
 on every frame (each camera move runs the map's `moveend` handlers). Where the live layer does not have it, the card

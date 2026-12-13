@@ -10,8 +10,9 @@ import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
+import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -25,11 +26,12 @@ import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen,
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, startJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
-import { endJourney, refineJourney } from './routing.ts';
+import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
-import { outside, type OutsideWait } from '../outside.ts';
+import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
 import { setFollowing } from './trip-ends.ts';
@@ -307,31 +309,46 @@ function stepNav(): HTMLDivElement {
 //      its vehicles, times and first boarding point; walking all the way, when that is near enough, on a tab of
 //      its own. The one shown first is drawn on the map; a tap on a row opens that journey. ----
 export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
-export const connStart = (c: Journey) => c.t0;
-export const connEnd = (c: Journey) => c.t1;
+// "Less outside": a journey's minutes outside. Until the shelter data has come (a plan waits 4 s for it at most)
+// every stop counts as open; once it is in, the sheet is drawn again with the stops' roofs (outside() works them out
+// again then). When it could not be loaded, it is asked again only a minute later, and the sheet is not drawn again
+// for that (each drawing would ask anew)
+let shelterAsked = false;
+function outside(conn: Journey) {
+  if (!shelterKnown() && !shelterAsked) {
+    shelterAsked = true;
+    loadShelter().then(() => {
+      if (!shelterKnown()) { setTimeout(() => { shelterAsked = false; }, 60000); return; }
+      shelterAsked = false;
+      if (journey.conn) queueSheet(true);
+    });
+  }
+  return outsideOf(conn);
+}
+// A row is timed by its journey's steps, their walks through a station model routed as the sheet routes them
+// (routing.ts rowSteps()), so that a journey's row and its sheet say the same
+const stepsOf = (c: Journey) => rowSteps(c, (journey.dest && journey.dest.title) || '');
+export const connStart = (c: Journey) => startOf(stepsOf(c), c);
+export const connEnd = (c: Journey) => endOf(stepsOf(c), c);
 const connSecs = (c: Journey) => Math.max(0, connEnd(c) - connStart(c)) / 1000;
 
 // A ride of the journey is cancelled: as planned, or by the trip's live data (the journey shown polls it)
 const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
 function optionRow(conn: Journey, now: number) {
   const rides = conn.parts.filter(isRide), first = rides[0];
-  const t0 = connStart(conn), t1 = Math.max(connEnd(conn), t0 + 60000);
+  const steps = stepsOf(conn), t0 = startOf(steps, conn), t1 = Math.max(endOf(steps, conn), t0 + 60000);
   // line 1: every vehicle's badge, with the walks between them, and how long it all takes
   const chain = h('span', 'chain'); // (read as part of the row: "Walk 4 min, Tram 7, S44")
-  let walkS = 0, over = false;
   const long = KanteJourney.longWalks(conn); // a walk longer than the maximum walk of Settings stands out
   const add = (node: HTMLElement) => { if (chain.childNodes.length) chain.append(...chainSep()); chain.append(node); };
-  const addWalk = () => {
-    const m = Math.round(walkS / 60);
-    if (m > 3) add(chainWalk(m, 'chain-walk' + (over ? ' over' : '')));
-    walkS = 0; over = false;
-  };
-  conn.parts.forEach((s) => {
-    if (s.type === 'walk') { walkS += KanteJourney.walkSecs(s); over = over || long.has(s.kind); return; }
-    addWalk();
-    add(kBadge(s.line, null, chainIcon(s.line)));
+  // (each walk's minutes as its step has them, as the sheet's own chain does: legChain())
+  steps.forEach((st) => {
+    if (st.type === 'ride') add(kBadge(st.s.line, null, chainIcon(st.s.line)));
+    else if ((st.type === 'walk' || st.type === 'change') && walkMinOf(st) > 3) {
+      const over = (st.engineWalks || []).some((w) => long.has(w.kind));
+      add(chainWalk(walkMinOf(st), 'chain-walk' + (over ? ' over' : '')));
+    }
   });
-  addWalk();
   // line 2: the two times, and between them the rides to scale (a ring where you change)
   const bar = h('span', 'tbar', h('i', 'tbar-base'));
   bar.setAttribute('aria-hidden', 'true');
@@ -360,7 +377,8 @@ function optionRow(conn: Journey, now: number) {
   });
   bar.append(h('i', 'tbar-end a'), h('i', 'tbar-end b'));
   // line 3: where it leaves from, in how long, and the changes (with the time there is for the tightest)
-  const walkFirst = !isRide(conn.parts[0]);
+  // (from when its first walk starts, as the sheet's firstAction() counts)
+  const walkFirst = !!steps[0] && steps[0].type === 'walk';
   const secs = ((walkFirst || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000;
   const aboard = isOnboard(conn), gone = !aboard && secs < -45;
   const text = aboard ? 'On board' : gone ? `Left ${kDur(-secs)} ago` : secs < 60 ? (walkFirst ? 'Leave now' : 'Leaves now')
@@ -369,7 +387,7 @@ function optionRow(conn: Journey, now: number) {
   const forecast = first && hasForecast(first.from, 'dep');
   // what else the row says: a cancelled ride (in place of the countdown), a tight or missed change (beside the time
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
-  const shownSpares = conn === journey.conn ? journey.steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf) : null;
+  const shownSpares = steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf);
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
@@ -383,7 +401,7 @@ function optionRow(conn: Journey, now: number) {
     : text ? h('span', 'jrow-act ' + (gone ? 'gone' : !forecast ? 'plain' : late > 0 ? 'late' : 'ok'), text, gone ? null : kDelay(late)) : null;
   const row = kBtn('jrow' + (gone || (notes.cancelled && !aboard) ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openOption(conn),
     h('span', 'jrow-l1', chain, h('b', 'jrow-dur', kDur((t1 - t0) / 1000))),
-    h('span', 'jrow-l2', h('b', 'jrow-time', fmtTime(conn.t0)), kSaid(' to '), bar, h('b', 'jrow-time end', fmtTime(conn.t1))),
+    h('span', 'jrow-l2', h('b', 'jrow-time', fmtTime(t0)), kSaid(' to '), bar, h('b', 'jrow-time end', fmtTime(endOf(steps, conn)))),
     h('span', 'jrow-l3', h('span', 'jrow-plat', first ? kPlat(quayOf({ s: first }, 'dep')) : null),
       h('span', 'jrow-mid', act,
         h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => (typeof t === 'string' ? h('span', null, t) : t))))),
@@ -557,11 +575,27 @@ async function loadMoreJourneys(dir: JourneyMoreDir) {
   if (!o || journey.more) return;
   journey.more = dir;
   renderBody();
+  const had = new Set(o.list.map((c) => c.id));
+  let failed = false;
   try { await KanteJourney.more(o, dir); }
-  catch (e) { showToast(`${cap(dir)} journeys could not be loaded.`); }
+  catch (e) { failed = true; showToast(`${cap(dir)} journeys could not be loaded.`); }
+  // none later, and the last one listed is on the timetable's last day: it ends there, and the list says so (the
+  // button did nothing before)
+  const ends = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) ? await timetableEnd(o.list[o.list.length - 1]) : null;
   if (o !== journey.options) return; // another trip has been planned meanwhile
   journey.more = null;
+  if (ends) {
+    o.later = false;
+    if (o.request) o.request.later = null;
+    showToast(`No later journeys: the timetable ends on ${ends}.`);
+  }
   if (journey.list) renderBody();
+}
+/** The timetable's last day, written out, when this journey leaves on it or after it (else null). */
+async function timetableEnd(last: Journey | undefined) {
+  const meta = last ? await KANTE.ready().catch(() => null) : null;
+  if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
+  return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
 }
 // The countdowns in the rows ("Leaves in 6 min") move on with the clock
 export function refreshList() {
@@ -857,7 +891,7 @@ function standCard(st: JourneyRideStep, i: number) {
     compass.setAttribute('role', 'img');
     compass.setAttribute('aria-label', `Leaves towards the ${compassWord(bearing)}`);
   }
-  const nextEl = next ? h('b', null, slashBreaks(next)) : null;
+  const nextEl = next ? h('b', 'stop-name', slashBreaks(next)) : null;
   if (nextEl) nextEl.translate = false;
   const info = h('span', 'stand-info',
     side ? h('span', 'stand-side', side) : null,
@@ -1022,17 +1056,19 @@ function buildBody() {
       shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
       journey.conn && journey.sharedBySender ? h('span', null, "Timed with the sender's settings: your walks and changes may take longer.") : null));
   }
+  // (reopened, a saved or reloaded one: not shown as shared, still timed for the sender)
+  else if (journey.conn && journey.sharedBySender) frag.append(h('p', 'foot-note', "Timed with the sender's settings: your walks and changes may take longer."));
   if (!journey.conn) {
     if (shared) {
-      if (journey.options) frag.append(kBtn('pill-btn', null, () => {
+      // (in a row of their own: side by side, 8 px apart)
+      frag.append(h('div', 'shared-acts', journey.options ? kBtn('pill-btn', null, () => {
         const opts = journey.options;
         if (!opts) return;
         journey.shared = null;
         journey.list = optionCount() > 1;
         journey.tab = opts.best === opts.walk ? 'walk' : 'pt';
         showOption(opts.best);
-      }, 'See available routes'));
-      frag.append(kBtn('pill-btn', null, shareJourney, kIcon('share', 18), 'Share journey'));
+      }, 'See available routes') : null, kBtn('pill-btn', null, shareJourney, kIcon('share', 18), 'Share journey')));
       return frag;
     }
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));
@@ -1102,7 +1138,7 @@ export function renderFoot() {
   const following = document.body.classList.contains('following');
   const slots = SLOTS.version;
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following
-    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return;
+    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
   const ticket = ticketLink();
   const pricing = fareRow(!!ticket);
   // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own
@@ -1115,6 +1151,7 @@ export function renderFoot() {
     ...SLOTS.render('journey.actions', (action) => action()), // the add-ons' buttons (the AR camera, one for the whole trip)
     ticket,
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
+    saveButton(), // (saved-journeys-ui.ts)
     pricing && !pricing.form ? pricing.row : null);
   // the focus on a button of the bar drawn afresh (Start or Stop pressed, by a keyboard or TalkBack): on the new
   // bar's first (Stop for Start, Start for Stop), else on the button in its place, not lost to the page

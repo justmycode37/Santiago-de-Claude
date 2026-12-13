@@ -82,20 +82,24 @@ function updateAccuracy() {
 // before it has come: startJourney() in pill.ts)
 let waiting: (() => void)[] = [];
 let failed = false, waitedOut = false; // location refused or failed; a wait for the first fix ran out
+let outside = false; // the last fix was outside Switzerland (said once, not with every fix)
+/** The newest fix was outside Switzerland (where you are, userLngLat, is then the last place inside it, or none). */
+export const isOutside = () => outside;
 const located = () => { const w = waiting; waiting = []; w.forEach((fn) => fn()); };
-/** Resolves with the first fix of this visit (at once when there is one, or location has failed), when location
- *  fails, or after `ms`. */
+/** Resolves with the first fix of this visit (at once when there is one, or location has failed or is outside
+ *  Switzerland), when location fails or is outside Switzerland, or after `ms`. */
 export function whenLocated(ms: number): Promise<void> {
-  if (userLngLat || failed) return Promise.resolve();
+  if (userLngLat || failed || outside) return Promise.resolve(); // (outside Switzerland: no usable location to wait for)
   return new Promise((ok) => { waiting.push(ok); setTimeout(() => { if (!userLngLat) waitedOut = true; ok(); }, ms); });
 }
 /** The first fix of this visit may still come: location asked for, and neither a fix nor a failure yet, nor has a
  *  wait for it run out (whenLocated()): worth waiting for, once. */
-export const fixComing = () => !userLngLat && !failed && !waitedOut && !!window.EARLY_GEO?.started;
+export const fixComing = () => !userLngLat && !failed && !outside && !waitedOut && !!window.EARLY_GEO?.started;
 
 let lastSavedAt = 0;
 let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
 let lastRealPos: PositionFix | null = null; // the newest fix from the phone itself, to come back to after a simulated walk
+let newestAt = 0; // when the newest fix taken was taken, inside Switzerland or out (raw: only those inside)
 export function onPosition(pos: PositionFix) {
   const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
   // (a fix without a place or an accuracy says nothing)
@@ -108,14 +112,19 @@ export function onPosition(pos: PositionFix) {
     lastRealPos = pos;
     if (simulating) return; // or the next fix would take you straight back
   }
-  if (!inSwitzerland(lngLat)) {
-    showToast('You are outside Switzerland');
-    return;
-  }
-  // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one
+  // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one (also before
+  // it is told inside or outside Switzerland: an old fix says nothing about where you are now)
   const now = Date.now();
   const takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
-  if (raw && takenAt < raw.t) return;
+  if (takenAt < newestAt) return;
+  newestAt = takenAt;
+  if (!inSwitzerland(lngLat)) {
+    if (!outside) showToast('You are outside Switzerland');
+    outside = true;
+    located(); // no usable location: those waiting go on without it (as when location fails)
+    return;
+  }
+  outside = false;
   const acc = pos.coords.accuracy || 0;
   const hd = pos.coords.heading, v = pos.coords.speed;
   raw = { ll: lngLat, acc, t: takenAt, speed: v != null && Number.isFinite(v) ? v : null,
@@ -154,8 +163,9 @@ export function onPosition(pos: PositionFix) {
 
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
-// What to do when the browser (or Android, for the app) does not let the page have the location
-const blockedText = () => (inApp()
+/** What to do when the browser (or Android, for the app) does not let the page have the location: where to allow it,
+ *  on this device (Safari's settings only on an iPhone or iPad; elsewhere the browser's own site settings). */
+export const blockedText = () => (inApp()
   ? 'Location is off for this app. Allow it in Android’s settings (Permissions › Location), then try again.'
   : isIos()
     ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
@@ -216,7 +226,7 @@ export function start() {
     restore: () => {
       simulating = false;
       if (!lastRealPos) return; // no real position: you stay where the walk ended
-      lastFixAt = 0;
+      lastFixAt = newestAt = 0;
       raw = taken = null;
       onPosition(lastRealPos);
     },

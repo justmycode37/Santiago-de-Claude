@@ -43,6 +43,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
 | `stations3d/<key>.js` (the hand-made station models) | `station-ghosts-<hash>/<key>.json` as well: the parts of each the tilted map's glass stations are drawn with, a small file a station (`src/station-ghost-parts.ts`, [map-terrain.md](map-terrain.md)) |
+| `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/` | copied as they are |
 | `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-layout.ts`); the packs stay, for a page of the deploy before |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |

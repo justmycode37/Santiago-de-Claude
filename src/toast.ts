@@ -11,7 +11,9 @@ emptyWhenHidden.observe(toast, { attributes: true, attributeFilter: ['class'] })
 /** A button in the toast (as Android's snackbars have): "Settings" after something is off for the app. */
 export interface ToastAction { label: string; run: () => void }
 const hide = () => toast.classList.remove('show');
-export function showToast(text: string, ms = 4000, action?: ToastAction | null) {
+let toastId = 0;
+/** Shows `text` for `ms`; returns its id, for hideToast(). */
+export function showToast(text: string, ms = 4000, action?: ToastAction | null): number {
   toast.textContent = text;
   toast.classList.toggle('has-act', !!action);
   if (action) {
@@ -35,6 +37,12 @@ export function showToast(text: string, ms = 4000, action?: ToastAction | null) 
   toastTimer = setTimeout(hide, ms);
   // (the toast itself is no live region: the page's translation would have it read twice; its button is said too)
   announce(action ? `${text} ${action.label}: a button in the message at the bottom.` : text);
+  return ++toastId;
+}
+/** Hides the message showToast() gave this id, unless another has been shown since (its text may be translated: an
+ *  id, not the text, tells it apart). */
+export function hideToast(id: number) {
+  if (id === toastId) toast.classList.remove('show');
 }
 
 // ---- Android's page for this app (its permissions): the Android app's AppBridge plugin; null in a browser, or in an

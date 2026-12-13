@@ -51,6 +51,7 @@ import { openRecent } from './app/search-history-ui.ts';
 import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyCopy from './app/journey-copy.ts';
 import { sharedIn, withoutShare } from './shared-place.ts';
+import * as savedJourneys from './app/saved-journeys-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showToast } from './toast.ts';
@@ -104,6 +105,7 @@ searchPins.startLineSearch();
 mapControls.start();
 savedPlaces.start();
 recentShortcuts.start();
+savedJourneys.start();
 addonsPage.start();
 startExtensions(mapView.firstView);
 // The engine's client (the API's schema) once the first map view has drawn, unless a call has loaded it before

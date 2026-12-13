@@ -1,7 +1,8 @@
 // The pages of journeys as the app asks for them (KanteJourney.plans() and more() in src/engine-journey.ts, as
 // they are), with the engine stubbed: a journey the engine adds to the first page (the one that arrives first,
 // kante/engine/crates/server/src/plan.rs, page()) and returns again on the earlier page is shown once, and the
-// earlier page adds what it has. Offline; exit code 1 on any failure.
+// earlier page adds what it has. With "Less outside" on, a saved or reloaded journey is also looked for among the
+// second request's answers. Offline; exit code 1 on any failure.
 //
 //   node --experimental-test-module-mocks tools/test_pages.mts
 import { mock } from 'node:test';
@@ -36,10 +37,18 @@ let pages: Record<string, object> = {
   [`e:${Z.dep - 60}`]: page([X, Y], `e:${X.dep - 60}`, `l:${Y.dep + 60}`),
 };
 const asked: string[] = [];
-fake('engine.ts', { KANTE: { plan: async (body: { page?: string }) => { asked.push(body.page || 'first'); return pages[body.page || 'first']; }, failure: () => 'down', available: () => true } });
-fake('settings.ts', { SETTINGS: { prefs: () => ({ walkKmh: 4.7, extraChangeMin: 0, maxWalkMin: 20, modes: [] }), transportations: () => [] } });
+// (the second request of "Less outside", with a walk of at most 8 minutes: its own page)
+fake('engine.ts', { KANTE: { plan: async (body: { page?: string; options: { maxWalkMin: number } }) => {
+  const key = body.options.maxWalkMin === 8 ? 'closer' : body.page || 'first';
+  asked.push(key);
+  return pages[key];
+}, failure: () => 'down', available: () => true } });
+let lessOutside = false;
+fake('settings.ts', { SETTINGS: { prefs: () => ({ walkKmh: 4.7, extraChangeMin: 0, maxWalkMin: 20, modes: [], lessOutside }), transportations: () => [] } });
+// (what is over each stop is the page's: none here, so nothing outside counts)
+fake('outside.ts', { loadShelter: async () => {}, outside: () => ({ cost: 0 }), pickLessOutside: (_: unknown, best: unknown) => best });
 
-const { KanteJourney } = await import(new URL('engine-journey.ts', SRC).href);
+const { KanteJourney, ridesOf } = await import(new URL('engine-journey.ts', SRC).href);
 const o = await KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null);
 const ids = (list: { id: string }[]) => list.map((j) => j.id);
 console.log('first page');
@@ -65,6 +74,18 @@ await KanteJourney.more(o2, 'earlier');
 const rows = o2.list.map((j: { dep: number; arr: number }) => `${j.dep - D}-${j.arr - D}`);
 check(JSON.stringify(ids(o2.list)) === JSON.stringify([X2.id, Y.id, Z.id, Z2.id]), `the delayed one replaces it, shown once: ${rows}`);
 check(!o2.list.some((j: { id: string }) => j.id === X.id), 'the one before the delay is gone');
+
+console.log('"Less outside": a saved journey found among the second request\'s answers');
+lessOutside = true;
+const W = journey(D + 600, D + 3.6 * 3600, 1); // one more change margin: not among the quickest
+pages = { first: page([X, Z], '', ''), closer: page([W], '', '') };
+asked.length = 0;
+const o3 = await KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, { rides: ridesOf(W) });
+check(asked.includes('closer') && o3.shared?.id === W.id, `asked for too, and found: ${asked}`);
+asked.length = 0;
+await KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, { rides: ridesOf(W), options: { maxWalkMin: 20 } });
+check(!asked.includes('closer'), `at a link's sender's pace: not asked (${asked})`);
+lessOutside = false;
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

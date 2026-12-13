@@ -359,6 +359,25 @@ function bodyAt(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicle
   const b = bodyPlace(v, f, lenM, prev, backM);
   return b && stretch(b.h, b.c - b.half, b.c + b.half, b.next, b.behind);
 }
+/** `run` one call at a time (the map's vehicles: src/app/live-vehicles.ts). A call for another request `id` while one
+ *  is on its way runs as soon as that one ends, if it is still `wanted` then (the latest such call only); one for the
+ *  same request (a poll's next tick) is skipped. */
+export function oneAtATime<T>(run: (arg: T, id: number) => Promise<void>, wanted: (id: number) => boolean) {
+  let busy = false, busyId = 0, next: [T, number] | null = null;
+  const call = async (arg: T, id: number): Promise<void> => {
+    if (busy) { if (id !== busyId) next = [arg, id]; return; }
+    busy = true;
+    busyId = id;
+    try { await run(arg, id); } finally {
+      busy = false;
+      const n = next;
+      next = null;
+      if (n && wanted(n[1])) void call(n[0], n[1]); // (also after a call that threw)
+    }
+  };
+  return call;
+}
+
 // The quay and line identify a surveyed stop bar. Both adjacent hops use that same cab reference.
 type TramMark = (quay: LngLat, name: string) => LngLat | null;
 export function tramStopMark(marks: PlatformData['tramMarks'], ll: LngLat, line: string): LngLat | null {

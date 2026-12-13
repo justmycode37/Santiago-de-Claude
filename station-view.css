@@ -43,14 +43,15 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-you.unsure::before { background: #7d8aa3; }
 .stv-you.off::before { background: transparent; border-color: var(--stv-sub); box-shadow: none; } /* (a ring in the grey of the text: seen on the light card too) */
 
-/* the floors: only the route's (and ⌂), with the indoor position's probability as a bar */
-.stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 2px;
-  padding: 4px; border-radius: 16px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); max-height: calc(100% - var(--stv-sheet-h, 300px) - 30px - var(--stv-safe-t)); overflow-y: auto; }
+/* the floors: only the route's (and ⌂), with the indoor position's probability as a bar; the rail ends 30px above the sheet,
+   clear of the grip's hit area */
+.stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 8px;
+  padding: 4px; border-radius: 16px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); max-height: calc(100% - var(--stv-sheet-h, 300px) - 40px - var(--stv-safe-t)); overflow-y: auto; }
 /* wider than the sheet with a column either side (a phone held sideways, a tablet): the sheet, at most 580 px in the
    middle, is never under the column, so it may run down the whole screen (it kept 3 of Zürich HB's 5 floors) */
 @media (min-width: 740px) { .stv-floors { max-height: calc(100% - 20px - var(--stv-safe-t) - var(--stv-safe-b)); } }
-.stv-floor { position: relative; min-width: calc(44px * max(1, var(--tz, 1) * 0.8)); min-height: 44px; padding: 0 12px !important; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
-.stv-floor.used::after { content: ""; position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--stv-route); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.stv-floor { position: relative; flex: none; min-width: calc(44px * max(1, var(--tz, 1) * 0.8)); min-height: 44px; padding: 0 12px !important; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
+.stv-floor.used::after { content: ""; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--stv-route); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
 .stv-floor.on { background: var(--stv-text) !important; color: var(--stv-card) !important; }
 .stv-floor.here { box-shadow: inset 0 0 0 2px var(--stv-you); }
 .stv-pb { position: absolute; left: 4px; bottom: 6px; width: 4px; height: calc(var(--p, 0) * 28px); border-radius: 2px; background: var(--stv-you); }
@@ -70,10 +71,10 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-bottom.dragging { transition: none; }
 .stv-bottom[data-snap="peek"] { max-height: min(calc(100% - 60px - var(--stv-safe-t)), max(36vh, 220px)); }
 .stv-bottom[data-snap="full"] { max-height: min(calc(100% - 60px - var(--stv-safe-t)), max(86vh, 260px)); }
-.stv-grip { flex: none; display: grid !important; place-items: center; height: 22px; width: 100%; cursor: grab !important; touch-action: none; }
+.stv-grip { position: relative; flex: none; display: grid !important; place-items: center; height: 28px; width: 100%; cursor: grab !important; touch-action: none; }
+/* the grip's hit area reaches up over the view's edge (44px in all): the one handle of a card that scrolls */
+.stv-grip::before { content: ""; position: absolute; left: 0; right: 0; top: -16px; bottom: 0; }
 .stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-sub); } /* (the hairline's grey was 1.2:1: hardly seen) */
-.stv-grip { position: relative; }
-.stv-grip::after { content: ""; position: absolute; inset: -11px 0; } /* a finger's height (44 px) to tap or drag, the look as small */
 .stv-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; touch-action: pan-y; }
 .stv-bottom[data-snap="peek"] .stv-sheet-body { overflow-y: auto; }
 /* peek: the step and its buttons first (never cut off), then the coach to board in a line; not the train you leave */
@@ -134,7 +135,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-end { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .stv-bar-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 @media (max-width: 480px) { .stv-bar, .stv-end, .stv-bar-sub { gap: 6px; } .stv-bar-sub { margin-top: 6px; } }
-.stv-btn { min-height: 44px; min-width: 44px; padding: 0 14px !important; border-radius: 20px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
+.stv-btn { min-height: 44px; min-width: 44px; padding: 0 14px !important; border-radius: 22px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
 .stv-btn.stv-icon { padding: 0 !important; display: grid; place-items: center; }
 .stv-btn.stv-primary { background: var(--stv-text) !important; color: var(--stv-card) !important; border-color: var(--stv-text) !important; }
 .stv-btn:disabled { opacity: .4; cursor: default; }
@@ -157,7 +158,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
   font-size: 14px !important; font-weight: 650 !important; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
 .stv-tile:active { filter: brightness(.92); }
 .stv-plat .stv-tile { min-width: 48px; padding: 0 6px !important; text-align: center; font-size: 17px !important; font-weight: 800 !important; font-variant-numeric: tabular-nums; }
-.stv-list { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--stv-hair); }
+.stv-list { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--stv-hair); display: flex; flex-direction: column; gap: 4px; }
 .stv-li { display: flex !important; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px !important; border-radius: 10px !important; text-align: left; font-size: 14px !important; }
 .stv-li .stv-kind { width: 28px; height: 28px; border-radius: 8px; }
 .stv-li .stv-dir { width: 14px; height: 14px; }
@@ -172,8 +173,8 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-berth { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--stv-sub); }
 .stv-berth span { flex: 1; }
 .stv-berth-b { position: relative; min-height: 32px !important; font-size: 13px !important; }
-/* the small buttons of the train's card: a finger's height to tap, the look as small */
-.stv-berth-b::before, .stv-seg-b::before { content: ""; position: absolute; inset: -6px 0; }
+/* a finger's height to tap, the look as small */
+.stv-berth-b::before { content: ""; position: absolute; inset: -6px 0; }
 .stv-vehicle + .stv-vehicle { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--stv-hair); }
 .stv-vehicle.alight .stv-k-train { background: #eef1f4; color: #4b5866; }
 .stv-vehicle.alight .stv-car.on, :root[data-theme="dark"] .stv-vehicle.alight .stv-car.on { background: #3ddc84; color: #0b2a17; box-shadow: inset 0 0 0 2px #0b2a17; }
@@ -184,7 +185,9 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-train-name b { font-size: 15px; line-height: 19px; }
 .stv-train-name small { font-size: 12px; color: var(--stv-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stv-seg { flex: none; display: flex; padding: 2px; border-radius: 12px; background: var(--stv-pressed); }
-.stv-seg-b { position: relative; min-width: 44px; min-height: 32px; padding: 0 8px !important; border-radius: 10px !important; font-size: 13px !important; font-weight: 700 !important; color: var(--stv-sub) !important; }
+.stv-seg-b { position: relative; min-width: 44px; min-height: 40px; padding: 0 8px !important; border-radius: 10px !important; font-size: 13px !important; font-weight: 700 !important; color: var(--stv-sub) !important; }
+/* the track's padding taps the class it is next to: 44px in all */
+.stv-seg-b::before { content: ""; position: absolute; left: 0; right: 0; top: -2px; bottom: -2px; }
 .stv-seg-b.on { background: var(--stv-card) !important; color: var(--stv-text) !important; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
 .stv-cars { display: flex; gap: 3px; margin: 10px 0 2px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
 .stv-car-w { flex: 1 0 26px; max-width: 46px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; }

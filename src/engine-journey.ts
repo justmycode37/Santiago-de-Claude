@@ -159,6 +159,8 @@ const K = KANTE;
 // The app's transport types (settings.ts) → the engine's modes
 const ENGINE_MODES: Record<TransportMode, Mode[]> = { train: [Mode.RAIL, Mode.RACK], tram: [Mode.TRAM, Mode.METRO], bus: [Mode.BUS, Mode.ON_DEMAND, Mode.OTHER],
   ship: [Mode.BOAT], cableway: [Mode.CABLEWAY, Mode.FUNICULAR, Mode.LIFT] };
+/** Walking slower than this, or step-free, the engine is asked for CAREFUL_MARGIN_S in hand at every change. */
+const NORMAL_KMH = 4.7, CAREFUL_MARGIN_S = 60;
 /** The traveller's settings as routing options. */
 function options(): RoutingOptions {
   const p = SETTINGS.prefs();
@@ -169,7 +171,9 @@ function options(): RoutingOptions {
     wheelchair: !!p.wheelchair,
     hills: p.avoidHills ? Hills.AVOID : p.ignoreHills ? Hills.IGNORE : Hills.NORMAL,
     flatterChanges: p.flatterChanges,
-    transferMarginS: p.extraChangeMin * 60,
+    // a minute in hand at every change for whom a walk takes longer than planned (slower, step-free: a lift to wait
+    // for): without it the engine offers changes that only just fit, "0 s to spare" (known bugs)
+    transferMarginS: Math.max(p.extraChangeMin * 60, p.stepFree || p.wheelchair || p.walkKmh < NORMAL_KMH ? CAREFUL_MARGIN_S : 0),
     maxWalkMin: p.maxWalkMin,
   };
   const modes = SETTINGS.transportations();
@@ -415,19 +419,21 @@ const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
 export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j)
   .map((l) => `${l.tripId}|${l.serviceDate}|${l.from?.seq}|${l.to?.seq}`).join(' ');
 
-// fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time })
+// fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time }),
+// with `at` the moment they were read from (JourneyQuery)
+type TimeQuery = KanteTimeQuery & { at?: number };
 // A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle
-function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
   routing?: RoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
-  const { mode, date, time } = query || {};
+  const { mode, date, time, at } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
     const now = swissParts(nowMs());
-    const t = fromSwiss(date || now.date, time || now.time);
+    const t = fromSwiss(date || now.date, time || now.time, at);
     if (!Number.isFinite(t)) return null;
     body.time = Math.floor(t / 1000);
     if (mode === 'arr') body.arriveBy = true;
@@ -455,17 +461,20 @@ export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as K
 export interface SharedRides { rides: string; core?: string }
 // want: a shared connection to look for (findShared()), with the routing settings to plan with (else the traveller's):
 // it is the one shown first when the engine offers it, as `shared`
-async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
   want?: SharedRides & { options?: RoutingOptions }): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;
   // "Less outside": the journeys that walk less to and from the stops and leave more time at changes are asked for too
-  // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts)
-  const less = !want && SETTINGS.prefs().lessOutside;
-  const closer: PlanBody | null = less ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
+  // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts). A shared journey
+  // (a link, a reload, a saved one) is looked for as it was planned: at the sender's pace without the second request,
+  // with your settings with it (it may be one of its answers); the journey shown first is that one, and its minutes
+  // outside are counted, so the shelter data is loaded for it too.
+  const lessOn = !!SETTINGS.prefs().lessOutside, less = !want && lessOn;
+  const closer: PlanBody | null = lessOn && !want?.options ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
     transferMarginS: body.options.transferMarginS + 120 } } : null;
   const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
-    less ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
+    lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
   if (!answer) return null;
   let res = answer;
   if (extra && extra.journeys.length) {

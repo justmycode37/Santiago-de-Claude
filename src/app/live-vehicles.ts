@@ -9,20 +9,19 @@ import { Station3D, stationRouter } from '../station3d.ts';
 import { cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
 import { map } from './map.ts';
-import { PLATFORMS, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
+import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
 import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
 import { h, kBadge, kBtn } from './sheet.ts';
 import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
-import { KANTE_LIVE, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
+import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
-import { WALK_PACE } from '../walk-pace.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
@@ -61,7 +60,7 @@ const BODY_MIN_ZOOM = 15; // from here a vehicle is drawn as its body
 const VEH_PILL_ZOOM = 16; // from here the vehicle shows its line number too
 const DEST_MIN_ZOOM = 17; // …and where it goes
 const VEH_MAX = 300; // enough for a city centre, light enough for a phone (the nearest the view's middle)
-let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehStreamAbort: AbortController | null = null, vehPollTimer: number | null = null, vehBusy = false, vehReq = 0;
+let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehStreamAbort: AbortController | null = null, vehPollTimer: number | null = null, vehReq = 0;
 let vehRaf = 0;
 // What is shown of each vehicle, frame by frame
 const layout = new VehicleLayout<LiveVehicle>();
@@ -392,13 +391,14 @@ async function vehStream(bbox: BBox, id: number) {
     await new Promise((done) => setTimeout(done, Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_MS * 2 ** Math.min(fails - 1, 5))));
   }
 }
-async function vehFetch(bbox: BBox, id: number) {
-  if (vehBusy || document.hidden) return;
-  vehBusy = true;
+// a new box's first fetch while the old box's is on its way: made as soon as that one ends, not 15 s later
+const vehFetchOne = oneAtATime(async (bbox: BBox, id: number) => {
   const gen = vehPollGen;
   const data = await KANTE!.vehicles(bbox).catch(() => null);
-  vehBusy = false;
   if (data && id === vehReq && gen === vehPollGen) vehSet(data);
+}, (id) => id === vehReq && vehPollTimer != null && !document.hidden);
+function vehFetch(bbox: BBox, id: number) {
+  if (!document.hidden) vehFetchOne(bbox, id);
 }
 /** An empty line, for a vehicle the engine sent without one. */
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
@@ -888,14 +888,15 @@ function headsignImage(text: string, dark: boolean, make = true) {
   return out;
 }
 
-/** The vehicle drawn under a tap at point p (screen pixels), or null. */
 /** Whether a tap at p is on a vehicle (its card opens): the stops' taps leave it to that (platforms.ts). */
 export const vehicleUnder = (p: Pt) => vehList.length > 0 && vehicleAt(p) != null;
-function vehicleAt(p: Pt): number | null {
-  let best: number | null = null, bestD = 10;
+/** The vehicle drawn under a tap at point p (screen pixels), within 16 px of its outline (as the platform dots'), or
+ *  null; d: how far the tap is from its middle line (to weigh it against a dot: platforms.ts). */
+function vehicleAt(p: Pt): { i: number; d: number } | null {
+  let best: { i: number; d: number } | null = null, bestOut = 16;
   for (const hit of vehHits) for (const [a, b, half] of hit.cars) {
-    const d = segDist(p.x, p.y, a.x, a.y, b.x, b.y) - half;
-    if (d < bestD) { bestD = d; best = hit.i; }
+    const d = segDist(p.x, p.y, a.x, a.y, b.x, b.y);
+    if (d - half < bestOut) { bestOut = d - half; best = { i: hit.i, d }; }
   }
   return best;
 }
@@ -939,14 +940,16 @@ export function splitPlatform(p: string | null | undefined): PlatformParts {
 export function start() {
   platformsReady.then(() => { boardingPointsReady = true; });
   KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(platformDetail.tramMarks, ll, line));
-  map.on('click', (e) => {
-    if (WALK_PACE.drawing()) return; // the taps draw a path (developer options)
-    if (!vehList.length) return;
-    const i = vehicleAt(e.point);
-    const v = i == null ? null : vehList[i];
+  // a tap on the map: the vehicle under it, unless a platform dot or a place is nearer (platforms.ts)
+  addMapTap((p) => {
+    if (!vehList.length) return null;
+    const hit = vehicleAt(p);
+    const v = hit && vehList[hit.i];
     const s: KanteShownVehicle<LiveVehicle> | undefined = v ? layout.shown.get(vehKey(v)) : undefined;
     const at = s ? s.ll : v && v.from ? ll(v.from) : null;
-    if (!v || !at) return;
+    return v && at ? { d: hit!.d, open: () => openVehicle(v, at) } : null;
+  });
+  function openVehicle(v: LiveVehicle, at: LngLat) {
     const now = vehNow(), old = Date.now() - vehAt > VEH_DIM_MS;
     // "Left its last stop … (measured)" only when under way after a measured departure from that stop
     const measured = !old && KANTE_LIVE.vehicleLeftMeasured(v);
@@ -963,7 +966,7 @@ export function start() {
     popup.req++; // (a stop's card still on its way does not come over this one)
     platformPopup.remove();
     vehPopup.setLngLat(at).setDOMContent(body).addTo(map);
-  });
+  }
   map.on('moveend', vehUpdate);
   map.on('moveend', linesForView);
   map.on('moveend', () => { if (vehList.length) badgesLater(); });

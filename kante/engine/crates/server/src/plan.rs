@@ -476,15 +476,16 @@ impl App {
         }
 
         // Slack on walks that lead to a departure, and alerts.
-        let live_dep = |r: &model::RideLeg| r.from.dep.unwrap_or(0) + r.from.dep_delay_s.unwrap_or(0) as i64;
-        let live_arr = |r: &model::RideLeg| r.to.arr.unwrap_or(0) + r.to.arr_delay_s.unwrap_or(0) as i64;
+        // (a time a ride leg has not got is none, never the 1970 epoch)
+        let live_dep = |r: &model::RideLeg| r.from.dep.map(|t| t + r.from.dep_delay_s.unwrap_or(0) as i64);
+        let live_arr = |r: &model::RideLeg| r.to.arr.map(|t| t + r.to.arr_delay_s.unwrap_or(0) as i64);
         for i in 0..legs.len() {
             let next_dep = match legs.get(i + 1) {
-                Some(JLeg::Ride(r)) => Some(live_dep(r)),
+                Some(JLeg::Ride(r)) => live_dep(r),
                 _ => None,
             };
             let prev_arr = match i.checked_sub(1).and_then(|p| legs.get(p)) {
-                Some(JLeg::Ride(r)) => Some(live_arr(r)),
+                Some(JLeg::Ride(r)) => live_arr(r),
                 _ => None,
             };
             if let (Some(nd), Some(&(_, a, b))) = (next_dep, changes.iter().find(|c| c.0 == i)) {
@@ -566,12 +567,12 @@ impl App {
         let dep = match legs.first() {
             Some(JLeg::Walk(w)) => w.dep,
             Some(JLeg::Ride(r)) if r.onboard => ux(j.dep),
-            Some(JLeg::Ride(r)) => live_dep(r),
+            Some(JLeg::Ride(r)) => live_dep(r).unwrap_or(ux(j.dep)),
             None => ux(j.dep),
         };
         let arr = match legs.last() {
             Some(JLeg::Walk(w)) => w.arr,
-            Some(JLeg::Ride(r)) => live_arr(r),
+            Some(JLeg::Ride(r)) => live_arr(r).unwrap_or(ux(j.arr)),
             None => ux(j.arr),
         };
         model::Journey { id: format!("{dep}-{arr}-{key:x}"), dep, arr, duration_s: arr - dep, transfers: j.transfers, walk_s, walk_m, legs, alerts }
@@ -835,7 +836,8 @@ impl App {
             let tl = live.and_then(|l| l.trip(tdate, trip));
             let arr_live = |p: usize| time::to_unix(tdate, tt.arr(trip, p)) + tl.map(|l| l.arr_delay_at(p) as i64).unwrap_or(0);
             let next = match ob.next_seq {
-                Some(s) if (s as usize) < n => s as usize,
+                // (stop 0 has no arrival to ride to: an id there or past the end is as if not sent)
+                Some(s) if (1..n).contains(&(s as usize)) => s as usize,
                 _ => (1..n).find(|&p| arr_live(p) >= t).ok_or("that trip has already finished")?,
             };
             let (qdate, qsecs) = time::from_unix(t.min(arr_live(next)));

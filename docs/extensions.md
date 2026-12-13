@@ -11,6 +11,7 @@ off there without a reload, and removed again. Each is a module of its own under
 | Community events | `events/` | event cards on the map, the event page (`#event/…`), "Language courses" in the search, Settings › Events for you; its data (`bern-events.js` & co., ~600 kB) | — |
 | Places on the map | `places/` | toilets, water, help… as map icons ([places-data.md](places-data.md#on-the-map)) | — |
 | Fare optimizer | `fares/` | Trip history, the fare form in a journey, the fare suggestions | — |
+| Hiking | `hiking/` | "Hikes" in the search: Swiss hiking routes and GPX hikes, a hike's trail, figures and journey to its start ([hiking.md](hiking.md)) | — |
 
 ## How it works
 
@@ -32,14 +33,16 @@ src/extensions/
   it: `scripts/build.mts` stops if anything of `src/extensions/<id>/` but `manifest.ts` is in what a page loads as it
   starts. An add-on's code may import core modules freely.
 - **Extension points** (`SlotMap` in `slots.ts`): `journey.stepViews`, `journey.actions`, `journey.fare`,
-  `journey.planned`, `platform.views`, `position`, `map.overlays`, `search.categories`, `settings.parts`. Core draws
-  whatever is in them and draws again when an add-on comes or goes (`SLOTS.onChange`). An item that throws is left
-  out (`SLOTS.render`), so one add-on cannot break the part of the page that draws it. Two are events, called with
-  each new value (`SLOTS.emit`): `journey.planned` and `position`. An add-on that starts later (they start after the
-  first map view) gets the last value at once when it contributes, so it does not miss the journey planned or the GPS
-  fix that came before it; a journey's `req` tells it whether that journey is still the one shown. So switching
-  3D stations on during a journey gets that journey's stations ready in the background, as planning it would have.
-  The journey's value is forgotten when it ends (`SLOTS.forget`).
+  `journey.planned`, `journey.started`, `journey.ended`, `platform.views`, `position`, `map.overlays`,
+  `search.categories`, `settings.parts`. Core draws whatever is in them and draws again when an add-on comes or goes
+  (`SLOTS.onChange`). An item that throws is left out (`SLOTS.render`), so one add-on cannot break the part of the
+  page that draws it. Two are events, called with each new value (`SLOTS.emit`): `journey.planned` and `position`. An
+  add-on that starts later (they start after the first map view) gets the last value at once when it contributes, so
+  it does not miss the journey planned or the GPS fix that came before it; a journey's `req` tells it whether that
+  journey is still the one shown. So switching 3D stations on during a journey gets that journey's stations ready in
+  the background, as planning it would have. The journey's value is forgotten when it ends (`SLOTS.forget`), and
+  `journey.ended`'s items are called. `journey.started`'s items are called with the destination as each plan begins,
+  whether or not it is then found.
 - **Switching off undoes everything.** `ctx.contribute`, `ctx.listen` and `ctx.onDispose` register what the add-on
   added; off runs it all in reverse order, aborts `ctx.signal`, and anything registered after that (an `activate()`
   still awaiting something) is undone at once. An add-on that throws in `activate()` is undone the same way and shows

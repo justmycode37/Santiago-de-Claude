@@ -35,7 +35,9 @@ time and outside.
 
 With it on, `KanteJourney.plans()` asks the engine twice: as always, and once more with a maximum walk of 8 minutes and
 two more minutes at each change, for the journeys that ride closer to the door and keep their changes. The answers are
-merged. A journey is left out of the list as beaten by another only when that one also keeps you outside no longer.
+merged. A journey opened again with your settings (a reload, a saved journey, a link) is looked for among both answers;
+at a link's sender's pace there is only the first request. A journey is left out of the list as beaten by another only
+when that one also keeps you outside no longer.
 
 ## Where it shows
 
@@ -51,7 +53,9 @@ merged. A journey is left out of the list as beaten by another only when that on
 What is over each Swiss boarding point, from OpenStreetMap, loaded the first time the switch is on (137 kB, 49 kB
 gzipped: the boarding points are packed by stop into one text, see `tools/build_shelter.py`; `shelterOf()` in
 `src/outside.ts` reads it; the site has it as `shelter-<hash>.js`, named by its content, so a page reads only its own
-build's). Built in two steps:
+build's). A plan waits for it up to 4 s, a journey opened from a link or a reload as well. Until it has come every
+stop counts as open; `outside()` keeps each journey's answer only until it comes, so the list and the sheet are
+worked out again with it then. Built in two steps:
 
 ```bash
 cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir> > shelter.csv

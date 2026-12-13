@@ -24,7 +24,7 @@ struct Gb {
 
 impl Gb {
     fn new() -> Gb {
-        Gb { g: WalkGraph { names: vec![String::new()], ..Default::default() } }
+        Gb { g: WalkGraph { names: [""].into_iter().collect(), ..Default::default() } }
     }
     fn node(&mut self, x: f32, y: f32) -> u32 {
         self.g.nodes.push(pt(x, y));
@@ -58,8 +58,8 @@ impl Gb {
                 cur[v as usize] += 1;
             }
         }
-        self.g.adj_off = off;
-        self.g.adj = adj;
+        self.g.adj_off = off.into();
+        self.g.adj = adj.into();
         self.g
     }
 }

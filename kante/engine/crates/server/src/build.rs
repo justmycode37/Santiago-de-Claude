@@ -58,13 +58,6 @@ fn timed<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     Ok(r)
 }
 
-/// What terrain model is at `path` (file name, size, modification time), if any: what `Slopes::source` says.
-fn dem_id(path: &Path) -> Option<String> {
-    let m = std::fs::metadata(path).ok()?;
-    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    Some(format!("{} {} {}", path.file_name()?.to_string_lossy(), m.len(), t))
-}
-
 fn parse_bbox(s: &str) -> Result<BBox> {
     let v: Vec<f64> = s.split(',').map(|x| x.trim().parse::<f64>()).collect::<Result<_, _>>().context("--walk-bbox")?;
     if v.len() != 4 {
@@ -121,7 +114,9 @@ impl Build<'_> {
     fn run(&mut self, name: &str, f: impl FnOnce(&Manifest) -> Result<()>) -> Result<()> {
         let s = step(name);
         let inputs = self.m.inputs_now(s, &*self.outside);
+        kante_core::mem::reset_peak();
         timed(name, || f(&self.m))?;
+        eprintln!("   memory: heap peak {:.0} MB in this step; {}", kante_core::mem::mb(kante_core::mem::heap_peak()), kante_core::mem::line());
         self.m.record(s, inputs).context("built/manifest.json")
     }
 }
@@ -198,6 +193,8 @@ pub fn run(args: &Args) -> Result<()> {
     let doors_path = built.join(manifest::DOORS);
     let slopes_path = built.join(manifest::SLOPES);
     let dem_path = data.join(manifest::DEM);
+    let dem_url_path = data.join(manifest::DEM_URL);
+    let terrain_path = data.join(manifest::TERRAIN);
     let pbfs = extracts(&data, true);
     let names = |v: &[PathBuf]| v.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ");
 
@@ -296,7 +293,7 @@ pub fn run(args: &Args) -> Result<()> {
             if st.register_doors < 1_000_000 && !without_register {
                 bail!("only {} doors from the building address register {}, fewer than a million: not building (--without-register builds without it)", st.register_doors, reg_path.display());
             }
-            io::save(&doors_path, DOORS_SCHEMA, &doors)
+            io::save(&doors_path, DOORS_SCHEMA, &kante_link::doors::DoorIndex::new(doors))
         })?;
     }
     // the slopes of the graph's edges, from the terrain model; without it, none (a slopes.bin left from one is
@@ -310,16 +307,61 @@ pub fn run(args: &Args) -> Result<()> {
                 }
                 Ok(())
             };
-            let Some(id) = dem_id(&dem_path) else {
-                return flat(format!("no terrain model at {} (scripts/fetch-data.sh --elevation)", dem_path.display()));
+            use kante_elevation::{dem::Dem, store};
+            // the heights kept, the model as a file, the model's URL: each optional, and one that cannot be read is
+            // said, not a reason to stop the build
+            let old: Option<store::Store> = terrain_path.exists().then(|| io::load(&terrain_path, store::TERRAIN_SCHEMA)).transpose().unwrap_or_else(|e| {
+                eprintln!("   warning: {e:#}: the heights kept are not used");
+                None
+            });
+            let local = dem_path.exists().then(|| Dem::open(&dem_path)).transpose().unwrap_or_else(|e| {
+                eprintln!("   warning: the terrain model {} cannot be read ({e:#})", dem_path.display());
+                None
+            });
+            let url = std::fs::read_to_string(&dem_url_path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            let open_url = |url: &Option<String>| -> Option<Dem> {
+                let u = url.as_deref()?;
+                eprintln!("   reading the terrain model at {u}");
+                Dem::open_url(u).map_err(|e| eprintln!("   warning: the terrain model at {u} cannot be read ({e:#})")).ok()
             };
-            // an input that is optional: one that cannot be read is said, not a reason to stop the build
-            let dem = match kante_elevation::dem::Dem::open(&dem_path) {
-                Ok(d) => d,
-                Err(e) => return flat(format!("the terrain model {} cannot be read ({e:#})", dem_path.display())),
+            let mut remote = None;
+            let grid = match local.as_ref().map(|d| d.grid).or(old.as_ref().map(|o| o.grid)) {
+                Some(g) => g,
+                None => match open_url(&url) {
+                    Some(d) => remote.insert(d).grid,
+                    None => return flat(format!("no terrain model at {} and no heights kept of one (scripts/fetch-data.sh --elevation)", dem_path.display())),
+                },
             };
             let graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
-            let (edges, st) = kante_elevation::build(&graph, &dem);
+            let keys = store::needed(&graph, &grid);
+            let mut made = store::make(&keys, old.as_ref(), local.as_ref().or(remote.as_ref()))?;
+            // pixels a new map reads beside those kept: from the model at its URL
+            if made.missing > 0 && local.is_none() && remote.is_none() {
+                if let Some(d) = open_url(&url) {
+                    made = store::make(&keys, old.as_ref(), Some(remote.insert(d)))?;
+                }
+            }
+            eprintln!(
+                "   the walks read {} heights of the terrain model: {} kept, {} read from {} of its tiles, {} missing",
+                keys.len(),
+                made.kept,
+                made.read,
+                made.tiles,
+                made.missing
+            );
+            if let Some(dem) = local.as_ref().or(remote.as_ref()).filter(|d| d.failed_tiles() > 0) {
+                return flat(format!("{} tiles of the terrain model cannot be read", dem.failed_tiles()));
+            }
+            if made.missing * 2 > keys.len() {
+                return flat(format!("{} of the {} heights the walks read are missing", made.missing, keys.len()));
+            }
+            if made.changed {
+                // (the store read is mapped: let go before it is replaced)
+                drop(old);
+                io::save(&terrain_path, store::TERRAIN_SCHEMA, &made.store)?;
+            }
+            let id = made.store.source.clone();
+            let (edges, st) = kante_elevation::build(&graph, &made.store);
             eprintln!(
                 "   {} edges on the ground, {} bridges and tunnels ({} with no end on the ground), {} flights of stairs; {} nodes outside the terrain model, {} segments steeper than {:.0} %",
                 st.ground,
@@ -330,13 +372,21 @@ pub fn run(args: &Args) -> Result<()> {
                 st.clamped,
                 kante_elevation::MAX_GRADE * 100.0
             );
-            if dem.failed_tiles() > 0 {
-                return flat(format!("{} tiles of the terrain model {} cannot be read", dem.failed_tiles(), dem_path.display()));
-            }
             if st.no_height * 2 > graph.nodes.len() {
                 return flat(format!("the terrain model {} has no height for {} of {} nodes", dem_path.display(), st.no_height, graph.nodes.len()));
             }
-            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes { graph: graph_fingerprint(&graph), source: id, edges })
+            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes { graph: graph_fingerprint(&graph), source: id, edges: edges.into() })
+        })?;
+    }
+
+    // what the walk router derives from the graph, its attributes and slopes: read in place by the server
+    if b.wanted("walkindex") {
+        b.run("walkindex", |m| {
+            let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
+            graph.slopes = crate::state::load_slopes(m, &built, &graph).unwrap_or_default();
+            graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
+            let ix = kante_walk::WalkRouter::index(&graph);
+            io::save(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA, &ix)
         })?;
     }
 

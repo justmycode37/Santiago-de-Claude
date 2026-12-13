@@ -48,16 +48,21 @@ fn at(t: u32) -> Result<Moment, Status> {
 }
 
 /// A journey asked for on a day the timetable has (by its Swiss date, so 23:30 on its last day is one, and so is the
-/// night after it, which its last day's trips still run into): else OUT_OF_RANGE, naming the days it has, for the app
-/// to say so rather than "no connection".
+/// night after it, until NIGHT_AFTER_S, which its last day's trips still run into): else OUT_OF_RANGE, naming the days
+/// it has, for the app to say so rather than "no connection". (The whole day after the last was let in: a journey asked
+/// for at noon of it found nothing, and the app said "no connection".)
 fn in_timetable(tt: &kante_core::Timetable, t: Moment) -> Result<(), Status> {
-    let day = t.service_time().0;
-    if day < tt.start_date || day > tt.end_date() + 1 {
+    let (day, secs) = t.service_time();
+    if day < tt.start_date || day > tt.end_date() + 1 || (day == tt.end_date() + 1 && secs >= NIGHT_AFTER_S) {
         let (from, to, day) = (time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), time::fmt_date(day));
         return Err(Status::out_of_range(format!("no timetable for {day}: it runs from {from} to {to}")));
     }
     Ok(())
 }
+
+/// How far into the day after the timetable's last day its trips are still asked for: the night's buses and trains of
+/// the last day run until about four in the morning.
+const NIGHT_AFTER_S: i32 = 6 * 3600;
 
 fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
     t.map(at).transpose()
@@ -262,7 +267,7 @@ impl Engine for Service {
             None => (None, None),
         };
         let p = api::DepParams { station, quay, time: at_opt(r.time)?, limit: count(r.limit), top_up: count(r.top_up) };
-        api::departures_of(&self.app, p).map(|d| Response::new(d.into())).map_err(refused)
+        api::departures_of(self.app.clone(), p).await.map(|d| Response::new(d.into())).map_err(refused)
     }
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
@@ -323,7 +328,7 @@ impl Engine for Service {
     async fn r#match(&self, r: Request<pb::MatchRequest>) -> Result<Response<pb::MatchResponse>, Status> {
         let r = r.into_inner();
         let p = api::MatchParams { from: r.from, dep: at(r.dep)?, to: r.to, arr: at_opt(r.arr)?, line: r.line, number: r.number };
-        api::match_of(&self.app, p).map(|m| Response::new(m.into())).map_err(refused)
+        api::match_of(self.app.clone(), p).await.map(|m| Response::new(m.into())).map_err(refused)
     }
 
     async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
@@ -362,7 +367,7 @@ mod tests {
             start_date: today - 1,
             n_days: 3,
             service_words: 1,
-            strings: vec![String::new()],
+            strings: [""].into_iter().collect(),
             stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
             stops: vec![Stop {
                 gtfs_id: "q".into(),
@@ -376,7 +381,7 @@ mod tests {
                 access: QuayAccess::Unknown,
                 modes: 0,
             }],
-            stop_pattern_off: vec![0, 0],
+            stop_pattern_off: vec![0, 0].into(),
             ..Timetable::default()
         };
         edit(&mut tt);
@@ -440,6 +445,37 @@ mod tests {
         assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "departures-top-up"));
     }
 
+    /// Departures and matches scan departures, which can build a day's index: they wait for a board slot, off the
+    /// request threads, as due boards do, and are answered once one is free.
+    #[tokio::test]
+    async fn boards_and_matches_wait_for_a_free_slot() {
+        use pb::departures_request::At;
+        use std::time::Duration;
+        let s = svc();
+        let slots = s.app.due_slots.clone();
+        let all = slots.clone().acquire_many_owned(slots.available_permits() as u32).await.unwrap();
+        let dep = || Request::new(pb::DeparturesRequest { at: Some(At::Station("st".into())), ..Default::default() });
+        let matched = || Request::new(pb::MatchRequest { from: "st:st".into(), dep: now_unix() as u32, ..Default::default() });
+        let wait = Duration::from_millis(100);
+        assert!(tokio::time::timeout(wait, s.departures(dep())).await.is_err(), "answered without a slot");
+        assert!(tokio::time::timeout(wait, s.r#match(matched())).await.is_err(), "answered without a slot");
+        // a request that names no known place is refused at once, without waiting for a slot
+        let bad = |at: Option<At>| Request::new(pb::DeparturesRequest { at, ..Default::default() });
+        for at in [Some(At::Station("nope".into())), Some(At::Quay("nope".into())), None] {
+            let r = tokio::time::timeout(wait, s.departures(bad(at.clone()))).await.expect("waited for a slot");
+            assert_eq!(r.err().map(|e| e.code()), Some(tonic::Code::InvalidArgument), "{at:?}");
+        }
+        let r = tokio::time::timeout(wait, s.r#match(Request::new(pb::MatchRequest { from: "nope".into(), dep: now_unix() as u32, ..Default::default() }))).await;
+        assert_eq!(r.expect("waited for a slot").err().map(|e| e.code()), Some(tonic::Code::InvalidArgument));
+        drop(all);
+        assert!(s.departures(dep()).await.is_ok());
+        assert!(s.r#match(matched()).await.is_ok());
+        // shutting down (the slots closed): "try again", as the other heavy calls say
+        slots.close();
+        assert_eq!(s.departures(dep()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
+        assert_eq!(s.r#match(matched()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
+    }
+
     #[tokio::test]
     async fn no_call_takes_a_time_out_of_range() {
         let s = svc();
@@ -480,9 +516,9 @@ mod tests {
     async fn an_onboard_plan_needs_a_date_in_range_on_which_its_trip_runs() {
         // the trip `t1`, running today only (its pattern is never looked at: no plan gets that far)
         let s = svc_of(|tt| {
-            tt.strings.push("t1".into());
-            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0 }];
-            tt.service_bits = vec![0b010];
+            tt.strings.push("t1");
+            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into();
+            tt.service_bits = vec![0b010].into();
         });
         let today: Date = time::from_unix(now_unix()).0;
         let (day, ymd) = (time::fmt_date(today), time::fmt_date(today).replace('-', ""));
@@ -512,6 +548,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_onboard_plan_never_rides_from_the_first_stop_which_has_no_arrival() {
+        // the trip `t1`, today at 10:00 from `q` (Bern), 10:10 at `b` and 10:20 at `c`
+        let s = svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 46.97)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1");
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
+            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into();
+            tt.set_times(&[600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            tt.service_bits = vec![0b010].into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let at = Moment::try_from(time::to_unix(today, 9 * 3600)).unwrap();
+        // the stop asked for next is `q`, `b`, or none: each a ride on to `c`, there at 10:20
+        for next_seq in [Some(0), Some(1), None] {
+            let onboard = crate::model::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq };
+            let to = crate::model::PlaceRef { id: Some("st:c".into()), ..Default::default() };
+            let req = crate::model::PlanRequest { from: None, to, time: Some(at), arrive_by: false, onboard: Some(onboard), options: Default::default(), page: None };
+            let r = s.app.plan(&req).unwrap();
+            assert!(!r.journeys.is_empty(), "{next_seq:?}");
+            for j in &r.journeys {
+                assert_eq!(j.arr, time::to_unix(today, 620 * 60), "{next_seq:?}");
+                assert!(j.duration_s >= 0, "{next_seq:?}");
+                for l in &j.legs {
+                    if let crate::model::Leg::Ride(r) = l {
+                        assert!(r.from.seq >= 1 && r.from.arr.is_some() && r.to.arr.is_some(), "{next_seq:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_journey_on_a_day_without_timetable_is_out_of_range() {
         let s = svc();
         // (the timetable runs from yesterday to tomorrow)
@@ -526,8 +602,10 @@ mod tests {
             // late on its last day, and early on its first, it has
             assert!(out(s.plan(plan_req(at(today + 1, 22 * 3600 + 1800), arrive_by, None)).await).is_none());
             assert!(out(s.plan(plan_req(at(today - 1, 3600), arrive_by, None)).await).is_none());
-            // and the night after its last day, which its last day's trips run into
+            // and the night after its last day, which its last day's trips run into, but not the day after it
             assert!(out(s.plan(plan_req(at(today + 2, 1800), arrive_by, None)).await).is_none());
+            let e = out(s.plan(plan_req(at(today + 2, 12 * 3600), arrive_by, None)).await).expect("the day after its last day");
+            assert!(e.contains(&last), "{e}");
         }
         // a further page is not refused for its day
         let page = format!("l:{}", time::to_unix(today + 5, 3600));

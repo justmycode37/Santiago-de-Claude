@@ -304,7 +304,11 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
     const rename = of(setBtn('Rename', () => renameInPlace(e!, b, small, rename)));
     acts.append(rename);
   }
-  if (e) acts.append(of(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); })));
+  if (e) acts.append(of(setBtn('Remove', () => {
+    if (!window.confirm('Remove this saved place?')) return; // (no way back but searching it again)
+    status(SAVED_PLACES.remove(e.id));
+    changed();
+  })));
   row.append(acts);
   return row;
 }

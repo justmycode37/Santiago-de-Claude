@@ -681,17 +681,17 @@ mod tests {
         }
         let csr = Csr::new(nodes.len(), &edges);
         let mut g = WalkGraph {
-            node_flags: vec![0; nodes.len()],
-            nodes: pos,
-            adj_off: csr.off,
-            adj: csr.adj,
+            node_flags: vec![0; nodes.len()].into(),
+            nodes: pos.into(),
+            adj_off: csr.off.into(),
+            adj: csr.adj.into(),
             edge_way: (0..edges.len() as i64).map(|i| 100 + i).collect(),
-            edges,
-            geom,
-            names: vec![String::new(), "Teststrasse".into()],
+            edges: edges.into(),
+            geom: geom.into(),
+            names: ["", "Teststrasse"].into_iter().collect(),
             ..Default::default()
         };
-        g.attrs = WalkAttrs { graph: 0, edge: es.iter().map(|e| e.5).collect(), node: vec![0; nodes.len()], hours: vec![], edge_hours: vec![], kerb: vec![] };
+        g.attrs = WalkAttrs { graph: 0, edge: es.iter().map(|e| e.5).collect(), node: vec![0; nodes.len()].into(), hours: vec![], edge_hours: vec![], kerb: Default::default() };
         g
     }
 

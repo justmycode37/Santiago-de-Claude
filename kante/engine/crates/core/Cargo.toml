@@ -8,5 +8,7 @@ anyhow.workspace = true
 serde.workspace = true
 rustc-hash.workspace = true
 bincode.workspace = true
+# the caches read in place (flat.rs, io.rs)
+memmap2 = "0.9"
 chrono.workspace = true
 chrono-tz.workspace = true

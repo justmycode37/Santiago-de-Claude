@@ -10,6 +10,7 @@ import { StationRoute as SR } from '../src/station-route.ts';
 import { doorsOf, pickCoach, planCoach, planNearestDoor } from '../src/coach-plan.ts';
 import { FILLER, layoutAtStop, layoutTrain } from '../src/train-layout.ts';
 import { Code } from '@connectrpc/connect';
+import { mock } from 'node:test';
 import type { Station3DTrain, TrainEngine } from '../src/train-formation.ts';
 import { fromService, type FormationAnswer } from './formation-answer.mts';
 
@@ -146,6 +147,8 @@ const coachAt = (i: number, stops: [number, string][], n: number) => ({
 });
 const A1: FormationAnswer = { formations: [{ formationVehicles: Array.from({ length: 8 }, (_, i) => coachAt(i, [[ZH, sZ.join('')], [BERN, sB.join('')]], 8)) }] };
 const A2: FormationAnswer = { formations: [{ formationVehicles: Array.from({ length: 8 }, (_, i) => coachAt(i, [[BERN, sB8.join('')], [8500010, sBs1.join('')]], 8)) }] };
+/** Past the time a chain not planned yet is kept (coach-plan.ts RETRY_MS). */
+const RETRY = 3100;
 const engine2: TrainEngine = { base: 'data:', formation: async (_evu, _date, train) => fromService(train === '4001' ? A2 : A1) };
 const r1 = (): Station3DTrain => ({
   id: 'zb', mode: 'train', role: 'board', through: true, number: '3001', operator: 'SBB', category: 'IC', line: 'IC1', headsign: 'Bern', date: '2026-11-24', dep: null,
@@ -178,6 +181,61 @@ await test('planCoach: trains in a row are chosen together, door to door at the 
   const alone = s1.board!.seconds! + SRr.seconds + s2.alight!.seconds!;
   assert(together <= alone + 1, `together ${Math.round(together)} s, one at a time ${Math.round(alone)} s`);
   console.log(`        together: ${p1.coachId} → ${p2.coachId}, ${Math.round(together)} s; one at a time: ${s1.coachId} → ${s2.coachId}, ${Math.round(alone)} s (${Math.round(ms)} ms)`);
+});
+await test('planCoach: trains in a row: a change that breaks your access settings loses to one that keeps them', async () => {
+  const c2 = { ...ctx, engine: engine2 };
+  const p1 = (await planCoach({ ...r1(), chain: [r1(), r2()] }, c2))!;
+  const fast = p1.alight!.seconds!;
+  // every change walk as short as the one chosen has to take the stairs (route.relaxed)
+  const stairs = Object.create(SR) as typeof SR;
+  stairs.route = (m, a, b, p) => {
+    const r = SR.route(m, a, b, p);
+    return r && a?.stop?.ref === '7' && b?.stop?.ref === '8' && r.seconds <= fast + 0.5 ? { ...r, relaxed: ['stepFree' as const] } : r;
+  };
+  const cs = { ...c2, router: () => stairs };
+  const chain = [{ ...r1(), id: 'zb-s' }, { ...r2(), id: 'bb-s' }];
+  const q1 = (await planCoach({ ...chain[0], chain }, cs))!, q2 = (await planCoach({ ...chain[1], chain }, cs))!;
+  assert(q1.alight!.seconds != null && q1.alight!.seconds === q2.board!.seconds, 'one walk at the change');
+  assert(q1.alight!.seconds! > fast + 0.5 && q1.alight!.seconds! < 3600, `a change without the stairs, its own seconds (${Math.round(q1.alight!.seconds!)} s, the stairs ${Math.round(fast)} s)`);
+});
+await test('planCoach: trains in a row where one never has a formation: each chosen on its own, once', async () => {
+  const chain = [{ ...r1(), id: 'zb-o', number: '3005' }, { ...r2(), id: 'bb-o', operator: 'Nowhere Rail' }];
+  const c2 = { ...ctx, engine: engine2 };
+  const first = planCoach({ ...chain[0], chain }, c2), p = await first;
+  assert(p && p.coachId, 'the first on its own');
+  assert(planCoach({ ...chain[0], chain }, c2) === first, 'kept, not planned again at every opening');
+});
+await test('planCoach: trains in a row whose formation failed are planned together once it comes', async () => {
+  let fail = true, asked = 0;
+  const flaky: TrainEngine = { base: 'data:', formation: async (_evu, _date, train) => { if (train === '4003') asked++; if (fail && train === '4003') throw new Error('network'); return fromService(train === '4003' ? A2 : A1); } };
+  const c3 = { ...ctx, engine: flaky };
+  const chain = [{ ...r1(), id: 'zb-f', number: '3003' }, { ...r2(), id: 'bb-f', number: '4003' }];
+  // the view asks for the nearest door of the second, from the door of the coach you arrive in (board.via)
+  const nearest = () => planNearestDoor({ ...chain[1], chain, board: { ...chain[1].board, via: { ...chain[0], role: 'alight' } } }, c3, [], null);
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const a1 = await planCoach({ ...chain[0], chain }, c3), a2 = await planCoach({ ...chain[1], chain }, c3);
+    assert(a1 && a1.coachId && !a2, 'each on its own while the second has no formation');
+    mock.timers.tick(100);   // the train shown (loadTrain) comes in a moment later
+    await nearest();
+    assert(asked <= 2, `the failing formation asked ${asked} times in one opening`);
+    mock.timers.tick(RETRY);   // the next opening, still failing: only the nearest door asked for
+    await nearest();
+    fail = false;
+    mock.timers.tick(RETRY);   // the next: the formation is in
+    const b1 = (await planCoach({ ...chain[0], role: 'alight', chain }, c3))!, b2 = (await planCoach({ ...chain[1], chain }, c3))!;
+    assert(b1.alight!.seconds != null && b1.alight!.seconds === b2.board!.seconds, `planned together now: ${JSON.stringify([b1.alight, b2.board])}`);
+  } finally { mock.timers.reset(); }
+});
+await test('planCoach: trains in a row where one failed and another never has a formation: not tried again', async () => {
+  let asked = 0;
+  const down: TrainEngine = { base: 'data:', formation: async () => { asked++; throw new Error('network'); } };
+  const chain = [{ ...r1(), id: 'zb-n', number: '3007' }, { ...r2(), id: 'bb-n', operator: 'Nowhere Rail' }];
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    for (let i = 0; i < 3; i++) { await planCoach({ ...chain[1], chain }, { ...ctx, engine: down }); mock.timers.tick(RETRY); }
+    eq(asked, 1, 'the failing formation asked');
+  } finally { mock.timers.reset(); }
 });
 
 // ---------------------------------------------------------------- trams and buses

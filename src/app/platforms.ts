@@ -16,6 +16,7 @@ import { placeView, popup } from './state.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
+import { nowMs } from '../now.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
@@ -25,7 +26,6 @@ import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
 import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
-import { nowMs } from '../now.ts';
 
 /** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
 interface PlatformDotProps { id: string; i: number; ref: string }
@@ -342,8 +342,9 @@ export async function openPlatform(f: PlatformTap) {
   let shown = new Map<string, { li: HTMLElement; sig: string }>();
   const keyOf = (d: BoardDeparture) => (d.tripId ? `${d.tripId} ${d.serviceDate} ${d.seq}` : `${d.time} ${JSON.stringify(d.shown)} ${d.headsign || d.towards || ''}`);
   // true: the board has changed (its card may be taller or shorter now)
-  const draw = (all: BoardDeparture[]): boolean => {
-    last = all;
+  const draw = (board: BoardDeparture[]): boolean => {
+    last = board;
+    const all = board.filter((d) => d.time >= nowMs()); // (one that has left goes, while the card stays open too)
     const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
     const pool = here.length ? here : all, rows = pool.slice(0, limit);
     const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
@@ -500,10 +501,10 @@ export async function openPlatform(f: PlatformTap) {
   };
   load();
   // Asked again every 30 s while the card is open and the page shown (departures leave, delays change), at once when
-  // the page is shown again or the phone is back online. Quietly: the rows stay as they are until the answer, and stay
-  // should it fail (with no connection, the card says since when they are). Not while the card shows no departures
-  // (loading, or why they could not be loaded: Try again, and coming online, load it).
-  // (a card made taller or shorter by it is fitted again, kept on the screen unless you have moved the map since)
+  // the page is shown again or the phone is back online; what has left goes every 5 s in between. Quietly: the rows
+  // stay as they are until the answer, and stay should it fail (with no connection, the card says since when they are).
+  // Not while the card shows no departures (loading, or why they could not be loaded: Try again, and coming online,
+  // load it). (a card made taller or shorter by it is fitted again, kept on the screen unless you have moved the map since)
   const refresh = async () => {
     if (req !== popup.req || !platformPopup.isOpen()) { stop(); return; }
     if (document.hidden || !drawn) return;
@@ -524,8 +525,13 @@ export async function openPlatform(f: PlatformTap) {
     keepOnScreen(false);
   };
   const onShow = () => { if (!document.hidden) void refresh(); };
-  const timer = window.setInterval(refresh, 30000);
+  const tick = window.setInterval(() => {
+    if (req !== popup.req || !platformPopup.isOpen()) { stop(); return; }
+    if (!document.hidden && drawn && draw(last)) { platformPopup.setLngLat(edge.ll); keepOnScreen(false); }
+  }, 5000);
+  const timer = window.setInterval(refresh, REFRESH_MS);
   const stop = () => {
+    clearInterval(tick);
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onShow);
     removeEventListener('online', onShow);
@@ -534,6 +540,7 @@ export async function openPlatform(f: PlatformTap) {
   addEventListener('online', onShow);
   platformPopup.once('close', stop);
 }
+const REFRESH_MS = 30000;
 // ---- "Departures" among the categories of the empty search (categories.ts): the board of the stop nearest to you, or
 //      to the map's centre without a position, as a tap on its dot opens it. A way to a board without the map (whose
 //      dots a screen reader cannot reach), and without zooming in until the dots show. ----
@@ -686,7 +693,6 @@ function followFromBoard(d: BoardDeparture) {
 }
 /** What runs from a stop, for the stops to switch to. */
 const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
-
 // Why a call to the Kante engine failed: off (the page has none), down (it cannot be reached), or null for anything else
 export const engineFailure = (e: unknown): 'off' | 'down' | null => {
   const why = KANTE ? KANTE.failure(e) : 'off';
@@ -696,27 +702,49 @@ export const engineFailure = (e: unknown): 'off' | 'down' | null => {
 // from it; the map, search, events and places do not need it.
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
 
+/** What else on the map a tap can open, weighed against the dots and icons by how near it is: the live vehicles
+ *  (live-vehicles.ts). Given the tap's point, the nearest one it would open (d: px from its middle, or its middle
+ *  line), or null. */
+export type MapTap = { d: number; open: () => void };
+const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
+export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => { mapTaps.push(fn); };
+// Two dots (or icons) about as near to a tap as each other: it is not clear which one was meant
+const TAP_R = 16, UNSURE_PX = 8, SAME_PX = 2;
+
 export function start() {
   map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
-  // Forgiving tap: the nearest dot or place icon within ~16 px, so small dots are easy to hit on a phone
+  // One handler for every tap on the map, so what is nearest the finger opens: the platform dots and what the add-ons
+  // draw that can be tapped (the places' icons) within ~16 px, so small dots are easy to hit on a phone, and the live
+  // vehicles (within 16 px of their outline). Where two dots are about as near as each other (a big station, as the
+  // dots first show), the map zooms in on them instead of guessing: they move apart and the next tap is clear.
   map.on('click', (e) => {
     if (WALK_PACE.drawing()) return; // the taps draw a path (developer options)
     if (pinTap(e.lngLat.toArray())) return; // placing a pin, or closing the "From here / To here" menu
-    const r = 16;
-    // the platform dots, and what the add-ons draw that can be tapped (the places' icons)
+    const r = TAP_R;
     const overlays = SLOTS.list('map.overlays');
     const layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));
-    const hits = layers.length
+    const found = layers.length
       ? map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers }) : [];
+    const hits = found.map((f) => ({ f, d: map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point) }))
+      .sort((a, b) => a.d - b.d);
+    const other = mapTaps.map((fn) => fn(e.point)).filter((t): t is MapTap => !!t).sort((a, b) => a.d - b.d)[0];
+    if (other && (!hits.length || other.d < hits[0].d)) { other.open(); return; }
     if (!hits.length) {
       const stop = vehicleUnder(e.point) ? null : baseStopAt(e.point, r);
       if (stop) { void openBaseStop(stop); return; }
       if (!under) closeBoard(); // (a board hidden under a vehicle followed from it stays, for Back to bring it back)
       return;
     }
-    const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point);
-    const hit = hits.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+    const hit = hits[0].f;
+    // the next one that is somewhere else (the same dot from two tiles, or two at one spot, cannot be told apart)
+    const at = map.project((hit.geometry as GeoJSON.Point).coordinates as LngLat);
+    const next = hits.find((x) => x.d - hits[0].d < UNSURE_PX && map.project((x.f.geometry as GeoJSON.Point).coordinates as LngLat).dist(at) > SAME_PX);
+    if (next && map.getZoom() < map.getMaxZoom() - 1) {
+      if (!under) closeBoard();
+      map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 });
+      return;
+    }
     if (hit.layer.id === 'platform-dot') openPlatform(hit as PlatformDotFeature);
     else overlays.find((o) => (o.tapLayers || []).includes(hit.layer.id))?.onTap?.(hit);
   });

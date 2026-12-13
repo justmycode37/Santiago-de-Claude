@@ -11,9 +11,11 @@
 #   while the running engine does not have the next year joined, fetched every night until it does.
 # - The search's place directories go with that run (fetch-data.sh decides by their age): the directory of localities
 #   and postcodes when over a week old, swissNAMES3D when over a month old and swisstopo names a new edition (yearly).
-# - The terrain model (swisstopo swissALTIRegio, 10 GB: the hills walks climb): fetched once when it is missing (a
-#   download cut short goes on the next day), and a release is built with it whenever the running engine has no
-#   slopes while the model is there (the first night after it was added, or after a deploy that could not read it).
+# - The terrain model (swisstopo swissALTIRegio: the hills walks climb): not downloaded (10 GB), but named by its URL
+#   (raw/dem/URL) when that is missing; kante build reads the tiles the walks need there and keeps the heights they
+#   read (raw/dem/terrain.bin, some 400 MB). A release is built with it whenever the running engine has no slopes
+#   while the model is named (the first night after it was, or after a deploy that could not read it). The 10 GB file
+#   of before goes once the heights are kept and the running engine has slopes.
 # - Wikidata's photos and logos for the search index (an optional input): on Mondays, before the timetable, the items
 #   not fetched yet and those a month old, so that Monday's release is built with them.
 # - Learned travel and dwell times (kante/engine/crates/server/src/profiles.rs): rebuilt on Mondays from
@@ -33,8 +35,9 @@ now=0
 dow=$(date +%u)   # 1 = Monday … 7 = Sunday
 repo=$ROOT/repo
 
+# (exported: fetch-data.sh reads some of them too, e.g. KANTE_GTFS_AHEAD_DAYS, KANTE_DEM_RESERVE)
 # shellcheck disable=SC1091
-[[ -f $ROOT/config.env ]] && . "$ROOT/config.env"
+if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
 PORT=${KANTE_PORT:-8080}
 failed=0  # a release failed this run
 started=$(date +%s)
@@ -69,7 +72,7 @@ fi
 # Compared with the timetable of the release that is running, not with the last download, so a
 # failed download or build is tried again the next day (and the year change is not missed).
 running=$(cat "$ROOT/current/DATASET" 2>/dev/null || true)
-want=$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-data.sh"); echo "timetable-$(timetable_year)-gtfs2020")
+want=${KANTE_GTFS_DATASET:-$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-data.sh"); echo "timetable-$(timetable_year)-gtfs2020")}
 # The running engine's timetable ends within the days fetch-data.sh joins the next year ahead (the next year is not
 # joined yet: not published, or a download or build that failed): tried again every night, not only on Mondays and
 # Thursdays, so one failure in the last days before the timetable change does not leave trips after it unplannable.
@@ -106,30 +109,35 @@ fi
 # --- terrain model (an optional input, so never a reason to stop, and after the timetable, which is not: without it
 # walks are timed as if flat)
 dem=$ROOT/raw/dem/swissaltiregio.tif
+url=$ROOT/raw/dem/URL
 sloped() { engine_meta | meta_field sloped_edges | grep . || echo unknown; }
-if grep -q -- '--elevation' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
-  # one the build could not read was removed: fetched again after a week (the marker's time), not every night
-  if [[ ! -s $dem ]] && ! [[ -n $(find "$dem.rejected" -mtime -7 2>/dev/null) ]]; then
-    rm -f "$dem.rejected"
-    log "fetching the terrain model (10 GB)"
-    # curl's own deadline (the script cleans up after it); `timeout` only as a backstop
-    KANTE_RAW=$ROOT/raw KANTE_DEM_MAX_TIME=5400 timeout 5700 "$repo/kante/scripts/fetch-data.sh" --elevation || log "terrain model download failed; trying again tomorrow"
+if grep -q -- 'dem/URL' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
+  # one the build could not read was dropped: named again after a week (the marker's time), not every night
+  if [[ ! -s $url ]] && ! [[ -n $(find "$url.rejected" -mtime -7 2>/dev/null) ]]; then
+    rm -f "$url.rejected"
+    log "naming the terrain model's URL"
+    KANTE_RAW=$ROOT/raw timeout 300 "$repo/kante/scripts/fetch-data.sh" --elevation || log "the terrain model does not answer; trying again tomorrow"
   fi
-  # the model is there and the running engine has no slopes: a release with it, unless a release failed tonight (a
+  # the model is named and the running engine has no slopes: a release with it, unless a release failed tonight (a
   # release that failed is not tried again right after)
-  if [[ -s $dem && $(sloped) == 0 ]] && (( ! failed )); then
+  if [[ -s $url || -s $dem ]] && [[ $(sloped) == 0 ]] && (( ! failed )); then
     log "the running engine has no slopes: building a release with the terrain model"
     if release; then
       # running, and still no slopes: the build could not read it (`kante build` says why in the deploy log).
-      # Removed (10 GB), so that it is not built with again every night, and a marker left so that it is fetched
-      # again in a week, not tomorrow
-      if [[ -s $dem && $(sloped) == 0 ]]; then
-        log "the engine built with the terrain model has no slopes: removing $dem, fetching it again in a week"
-        rm -f "$dem" && touch "$dem.rejected" || true
+      # Dropped, so that it is not built with again every night, and a marker left so that it is named again in a
+      # week, not tomorrow
+      if [[ $(sloped) == 0 ]]; then
+        log "the engine built with the terrain model has no slopes: dropping it, naming it again in a week"
+        rm -f "$url" "$dem" && touch "$url.rejected" || true
       fi
     else
       log "the release with the terrain model failed; the running engine is untouched"
     fi
+  fi
+  # the heights the walks read are kept and the running engine has slopes: the model's file is not needed any more
+  if [[ -e $dem && -s $ROOT/raw/dem/terrain.bin && -s $url ]] && [[ $(sloped) =~ ^[1-9] ]]; then
+    log "the heights the walks read are kept (raw/dem/terrain.bin): removing $dem (10 GB)"
+    rm -f "$dem" "$dem.part" "$dem.part.etag" "$dem.rejected"
   fi
 fi
 

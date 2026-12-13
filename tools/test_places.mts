@@ -11,8 +11,17 @@ const SRC = new URL('../src/', import.meta.url);
 
 // ---- opening hours ----
 const { openState, weekLines, parseOpeningHours } = await import(new URL('opening-hours.ts', SRC).href);
-const at = (iso: string) => new Date(iso); // local time: the device's clock, as in the page
+const at = (iso: string) => new Date(iso + 'Z'); // the Swiss wall clock in its UTC fields, as swissWallDate() gives it
 console.log('opening hours (OpenStreetMap)');
+{
+  // a phone in New York: Swiss 02:30 on 14 March 2027 is in New York's own DST gap that night, and must stay 02:30
+  const { swissWallDate, fromSwiss } = await import(new URL('swiss-time.ts', SRC).href);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; // (deleting TZ again does not bring the zone back)
+  process.env.TZ = 'America/New_York';
+  const w = swissWallDate(fromSwiss('2027-03-14', '02:30'));
+  check(openState('Mo-Su 03:00-23:00', w)?.text === 'Closed · Opens 03:00', `in another zone's DST gap: the Swiss wall clock (${openState('Mo-Su 03:00-23:00', w)?.text})`);
+  process.env.TZ = zone;
+}
 const shop = 'Mo-Fr 08:00-18:30; Sa 09:00-16:00; Su off';
 check(openState(shop, at('2026-11-25T10:00'))?.text === 'Open · Closes 18:30', 'Wednesday 10:00: open until 18:30');
 check(openState(shop, at('2026-11-25T19:00'))?.text === 'Closed · Opens tomorrow 08:00', 'Wednesday 19:00: opens tomorrow');
@@ -75,8 +84,17 @@ const rules = 'Mo-Fr 11:00-14:00, Sa 17:00-00:30, Mo-Fr 17:00-23:00; Su off';
 check(weekLines(rules)[0] === 'Monday: 11:00–14:00, 17:00–23:00' && weekLines(rules)[5] === 'Saturday: 17:00–00:30', 'rules after a comma add to their days');
 check(weekLines('Tu-Fr 11:30-14:00, 18:00-23:00; Sa, Su 18:00-23:00')[6] === 'Sunday: 18:00–23:00', 'spaces after commas');
 check(openState('Sa 09:00-16:00', at('2026-11-28T17:00'))?.text === 'Closed · Opens Sat 09:00', 'open one day a week, after closing: opens in a week');
-check(openState('Sa,PH -1 day 08:00-17:00', at('2026-11-25T10:00')) === null && openState('Mo-Fr 16:00+', at('2026-11-25T10:00')) === null
-  && openState('Mo-Fr 08:00-12:99', at('2026-11-25T10:00')) === null && openState('Su[1] 10:00-16:00', at('2026-11-25T10:00')) === null, 'the day before a holiday, open ends, bad minutes, the first Sunday: null');
+check(openState('PH +2 days 08:00-17:00', at('2026-11-25T10:00')) === null && openState('Mo-Fr 16:00+', at('2026-11-25T10:00')) === null
+  && openState('Mo-Fr 08:00-12:99', at('2026-11-25T10:00')) === null && openState('Su[1] 10:00-16:00', at('2026-11-25T10:00')) === null, 'two days after a holiday, open ends, bad minutes, the first Sunday: null');
+const eve = 'Mo-Fr 08:00-18:30; Sa,PH -1 day 07:30-17:00; Su,PH off';
+check(weekLines(eve).length === 9 && weekLines(eve)[5] === 'Saturday: 07:30–17:00' && weekLines(eve)[7] === 'Public holidays: Closed'
+  && weekLines(eve)[8] === 'Day before a public holiday: 07:30–17:00', 'the day before a holiday: its own line, not the hours as mapped');
+check(openState(eve, at('2026-12-24T10:00'))?.text === 'Open · Closes 17:00' && openState(eve, at('2026-12-23T10:00'))?.text === 'Open · Closes 18:30',
+  'Christmas Eve: the hours of the day before a holiday; the day before it: the week');
+check(openState(eve, at('2026-07-31T18:00'))?.text === 'Closed · Opens Mon 08:00', '31 July: closed at 17:00, 1 August closed, then Monday');
+check(openState(eve, at('2026-04-02T10:00')) === null, 'before Good Friday (a holiday in some cantons): not said');
+check(todayLine(weekLines(eve), at('2026-12-24T10:00')) === 8 && todayLine(weekLines(eve), at('2026-12-25T10:00')) === 7
+  && todayLine(weekLines(eve), at('2026-04-02T10:00')) === -1 && todayLine(weekLines(eve), at('2026-12-23T10:00')) === 2, "today's line around a holiday");
 check(openState('sunrise-sunset', at('2026-11-25T10:00')) === null, 'sunrise: null');
 check(parseOpeningHours('') === null, 'empty: null');
 check(weekLines(shop)[0] === 'Monday: 08:00–18:30' && weekLines(shop)[6] === 'Sunday: Closed', 'the week written out');
@@ -293,6 +311,14 @@ check(JSON.stringify(splitOpenNow('pharmacie ouvert')) === '["pharmacie",true]',
 check(JSON.stringify(splitOpenNow('Open Air Kino')) === '["Open Air Kino",false]', 'a name with "Open" in it is left alone');
 check(JSON.stringify(openFirst([{ openNow: false, n: 1 }, { openNow: null, n: 2 }, { openNow: true, n: 3 }]).map((r: { n: number }) => r.n)) === '[3,2]',
   'open first, then unknown; closed left out');
+
+{
+  const { fmtDist } = await import(new URL('util.ts', SRC).href);
+  const shown = [3, 994, 995, 999, 999.9, 1000, 1049, 1051].map(fmtDist).join(', ');
+  check(shown === '10 m, 990 m, 1.0 km, 1.0 km, 1.0 km, 1.0 km, 1.0 km, 1.1 km', `fmtDist at the unit's edge: ${shown}`);
+  const card = [945, 949, 950, 951, 1049, 1051, 9949, 9950, 12400].map(PlaceSearch.formatDistance).join(', ');
+  check(card === '950 m, 950 m, 1.0 km, 1.0 km, 1.0 km, 1.1 km, 9.9 km, 10 km, 12 km', `a place's distance at the unit's edge: ${card}`);
+}
 
 console.log(`
 ${passed} passed, ${failed} failed`);

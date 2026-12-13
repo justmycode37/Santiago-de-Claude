@@ -166,17 +166,19 @@ export function startHere() {
   setField('from', '');
   startMarker.remove();
 }
-// A trip from the search history: both ends at once, planned once, leaving now
-export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney) {
-  if (sameEnds(from, to)) { refuseSame('to'); return; }
+// A trip from the search history: both ends at once, planned once, leaving now; a shared journey (a link), or with
+// `saved` one of yours (journey-nav.ts openSaved()): its trip at its time, that journey picked. false: not taken.
+export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney, saved?: boolean): boolean {
+  if (sameEnds(from, to)) { refuseSame('to'); return false; }
   searchDone();
   clearPlacePins();
   searchState.tripStart = from;
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
   journey.query = { mode: 'dep', date: '', time: '' };
-  showDestinationJourney(to, !!shared, shared);
+  const taken = showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
   if (!shared) rememberTrip();
+  return taken;
 }
 export function select(i: number) {
   const r = searchState.results[i];
@@ -294,8 +296,10 @@ export function start() {
       clearTimeout(searchState.debounce);
       typeAheadOff();
       clearPlacePins();
-      if (settingRole()) { /* Home or Work being set: only the text goes, the trip on show stays */ }
-      else if (f === 'to' && journey.dest) endJourney(true); // the card stays open for another destination
+      // Home or Work being set, or the destination of a trip on show: only the text goes, the trip stays until
+      // another place is picked (leaving the field brings its name back). The sheet's ✕ ends a trip, not this one
+      // beside the field and the swap button.
+      if (settingRole() || (f === 'to' && journey.dest)) { /* the text only */ }
       else if (f === 'from' && searchState.tripStart) setStart(null);
       setField(f, '');
       render();
@@ -326,7 +330,13 @@ export function start() {
     else if (pickTypedHistory()) return; // a search of yours it matches, the row on top (search-history-ui.ts)
     else if (to && first && isPlaceResult(first) && places >= 2) showPlacesOnMap();
     else if (!to && !setting && searchState.placeCategory && places >= 2) showPlacesOnMap();
-    else if (to && first && isPlaceResult(first)) { closeSearch(); loadPlaceSheet().then((mod) => { if (mod) mod.showPlace(first); }); }
+    else if (to && first && isPlaceResult(first)) {
+      clearTimeout(searchState.debounce); // (a search still to come would be taken for another pick)
+      typeAheadOff();
+      const id = ++searchState.reqId; // (another pick while the sheet loads wins, as in search-pins.ts pick())
+      closeSearch();
+      loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(first); });
+    }
     else if (first) select(0);
   });
   // ↱ with a place's card open plans the way there, as the card's Directions button does: the place is what you

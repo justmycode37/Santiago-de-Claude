@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { coachesFor, evuOf, loadTrain, parseFormation, parseTripFormation, sectorList } from '../src/train-formation.ts';
+import { coachesFor, evuOf, loadTrain, parseFormation, parseTripFormation, publishedFrom, sectorList } from '../src/train-formation.ts';
 import { fromService, type FormationAnswer } from './formation-answer.mts';
 import type { RideEnd, Station3DTrain, TrainCoach, TrainEngine, TripFormationStop } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
@@ -333,6 +333,25 @@ test('layoutTrain: a platform without sectors in the model', () => {
   test("crowd: the engine has no forecast for this train (TPF's): the station board", () => {
     // (the same train from the same stop at the same time: the board's answer is kept, not asked for again)
     eq([c.crowd, c.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
+  });
+}
+
+{
+  // The service says a coach order is published three hours before the train starts its trip, but writes
+  // that time as when the trip starts plus three hours (a R 16 leaving Chur 13:08: "16:08"). (known bugs P4)
+  const dep = Date.parse('2026-12-11T13:08:00+01:00') / 1000;
+  const at = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : null);
+  test('coach order not published yet: "from" three hours before, not after, the train starts', () => {
+    eq(at(publishedFrom('2026-12-11T16:08:00+0100', dep)), '10:08');
+  });
+  test('coach order not published yet: a time before the train leaves stays as it is', () => {
+    eq(publishedFrom('2026-12-11T10:08:00+0100', dep), '2026-12-11T10:08:00+0100');
+  });
+  test('coach order not published yet: a time that fits neither way, or is no time, is not shown', () => {
+    eq([publishedFrom('2026-12-11T23:00:00+0100', dep), publishedFrom(null, dep), publishedFrom('nonsense', dep)], [null, null, null]);
+  });
+  test('coach order not published yet: without the departure, as the service says', () => {
+    eq(publishedFrom('2026-12-11T16:08:00+0100', null), '2026-12-11T16:08:00+0100');
   });
 }
 

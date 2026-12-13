@@ -30,8 +30,8 @@ impl UnderWay {
     pub fn build(tt: &Timetable, idx: &DayIndex) -> Self {
         let span = |t: TripIdx| {
             let times = tt.trip_times(t);
-            let b0 = (times[1].max(0) / BUCKET) as usize;
-            let b1 = (times[times.len() - 2].max(0) / BUCKET) as usize;
+            let b0 = (times.get(1).max(0) / BUCKET) as usize;
+            let b1 = (times.get(times.len() - 2).max(0) / BUCKET) as usize;
             (b0, b1.max(b0))
         };
         let mut nb = 0;
@@ -146,7 +146,7 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
                 }
                 let times = tt.trip_times(trip);
                 // A trip sits in every bucket it overlaps; take it once.
-                if b > b_lo && (times[1].max(0) / BUCKET) as usize != b {
+                if b > b_lo && (times.get(1).max(0) / BUCKET) as usize != b {
                     continue;
                 }
                 let lv = live.and_then(|l| l.trip(tdate, trip));
@@ -154,8 +154,8 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
                     continue;
                 }
                 let n = times.len() / 2;
-                let arr = |i: usize| times[2 * i] + lv.map_or(0, |l| l.arr_delay_at(i));
-                let dep = |i: usize| times[2 * i + 1] + lv.map_or(0, |l| l.dep_delay_at(i));
+                let arr = |i: usize| times.get(2 * i) + lv.map_or(0, |l| l.arr_delay_at(i));
+                let dep = |i: usize| times.get(2 * i + 1) + lv.map_or(0, |l| l.dep_delay_at(i));
                 // First position the vehicle has not left yet.
                 // (the server's physical times may bring it into its terminus up to END_SLACK later: still under way)
                 let Some(i) = (0..n).find(|&i| t < dep(i)).or_else(|| (n > 1 && t < arr(n - 1) + END_SLACK).then_some(n - 1)) else { continue };

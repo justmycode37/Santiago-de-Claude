@@ -71,8 +71,9 @@ const SERVICE_WORKER = 'src/sw/sw.ts';
 /**
  * MapLibre, the version installed (package.json), published with the site: its files as they are in a folder named by
  * their content (maplibre-<hash>/, LIBRARIES), fetched on the site's own connection instead of a second one to
- * a CDN. The modules import 'maplibre-gl'; esbuild leaves that as an import of MAPLIBRE_URL (a stand-in: unpkg's
- * address of the same file), which each file of the bundle then names by its own way to the folder (localMapLibre()),
+ * a CDN. The modules import 'maplibre-gl'; esbuild leaves that as an import of MAPLIBRE_URL#<the folder> (a stand-in:
+ * unpkg's address of the same file; the folder in it, so a file's hash changes with it), which each file of the bundle
+ * then names by its own way to the folder (localMapLibre()),
  * so the page needs no import map for it (Safari has import maps only from 16.4). The pages name unpkg's addresses
  * too (index.html: the preloads and the stylesheet), checked against the installed version and written as the folder.
  */
@@ -150,7 +151,15 @@ const NAMED_DIRS: { dir: string; define: string; from: () => string[]; make: () 
   // the station layouts, a file a station (src/station-layout.ts); the packs they come from are also published as
   // they are (stations3d/layouts/), for a page of a deploy before
   { dir: 'stations3d/layouts', define: '__STATION_LAYOUTS__', from: layoutPackFiles, make: stationLayoutFiles },
+  // the app's own German, French and Italian (src/translate.ts), a file a language
+  { dir: 'i18n', define: '__I18N__', from: i18nFiles,
+    make: () => new Map(i18nFiles().map((f) => [path.basename(f), JSON.stringify(JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8')))])) },
 ];
+/** src/i18n/<lang>.json, the app's own translations (src/translate.ts). */
+function i18nFiles(): string[] {
+  const dir = path.join(ROOT, 'src/i18n');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[a-z]{2}\.json$/.test(f)).sort().map((f) => `src/i18n/${f}`) : [];
+}
 
 const web = (file: string) => file.split(path.sep).join('/');
 
@@ -186,11 +195,12 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(release: boolean, built: Built, workers: { lines: string; ghosts: string; platforms: string; ppocr: string }, data: Record<string, string>, maplibreDir: string, addons: Set<string>): Made[] {
+export function bundle(release: boolean, built: Built, workers: { lines: string; ghosts: string; platforms: string; ppocr: string }, data: Record<string, string>, maplibreDir: string, addons: Set<string>): Made[] {
   const result = buildSync({
     ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
-    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __CHECK_STYLES__: JSON.stringify(!release), __LINES_WORKER__: JSON.stringify(workers.lines), __GHOST_WORKER__: JSON.stringify(workers.ghosts),
+    // MapLibre's stand-in names its folder too, so that is in the content esbuild names the files by
+    external: [...EXTERNAL, maplibreStandIn(maplibreDir)], alias: { ...ALIAS, 'maplibre-gl': maplibreStandIn(maplibreDir) }, metafile: true, write: false, define: { __CHECK_STYLES__: JSON.stringify(!release), __LINES_WORKER__: JSON.stringify(workers.lines), __GHOST_WORKER__: JSON.stringify(workers.ghosts),
       __PLATFORMS_WORKER__: JSON.stringify(workers.platforms), __PPOCR_WORKER__: JSON.stringify(workers.ppocr), ...data },
   });
   const meta = result.metafile.outputs;
@@ -223,18 +233,22 @@ function bundle(release: boolean, built: Built, workers: { lines: string; ghosts
   return outputs(result.outputFiles).map((m) => (m.file.endsWith('.js') ? { file: m.file, content: localMapLibre(m.file, m.content, maplibreDir) } : m));
 }
 
+/** What the bundle's files import MapLibre by before localMapLibre(): MAPLIBRE_URL with the folder `dir`. */
+const maplibreStandIn = (dir: string) => `${MAPLIBRE_URL}#${dir}`;
+
 /**
- * A file of the bundle with its imports of MapLibre (MAPLIBRE_URL) naming the published folder instead, the way from
+ * A file of the bundle with its imports of MapLibre (maplibreStandIn()) naming the published folder instead, the way from
  * where the file is (./maplibre-<hash>/… from main-<hash>.js, ../maplibre-<hash>/… from chunks/). The address is
  * shorter: spaces after it keep every column of the line where it was, so the source maps stay right.
  */
 function localMapLibre(file: string, content: string | Uint8Array, dir: string): string | Uint8Array {
   const text = typeof content === 'string' ? content : Buffer.from(content).toString('utf8');
-  if (!text.includes(MAPLIBRE_URL)) return content;
+  const standIn = maplibreStandIn(dir);
+  if (!text.includes(standIn)) return content;
   let local = path.posix.relative(path.posix.dirname(file), `${dir}/maplibre-gl.mjs`);
   if (!local.startsWith('.')) local = './' + local;
-  if (local.length > MAPLIBRE_URL.length) throw new Error(`${file}: MapLibre's address ${local} is longer than ${MAPLIBRE_URL}`);
-  return Buffer.from(text.split(`"${MAPLIBRE_URL}"`).join(`"${local}"${' '.repeat(MAPLIBRE_URL.length - local.length)}`), 'utf8');
+  if (local.length > standIn.length) throw new Error(`${file}: MapLibre's address ${local} is longer than ${standIn}`);
+  return Buffer.from(text.split(`"${standIn}"`).join(`"${local}"${' '.repeat(standIn.length - local.length)}`), 'utf8');
 }
 
 /** The libraries' folders as made last (by their files' times): `npm run dev` reads the 25 MB again only when they change. */
@@ -329,16 +343,16 @@ function classicScript(release: boolean, source: string, name?: string, define: 
  * A plain script as a file of dist/ with its source map: named by its content (src/translate.ts →
  * translate-<hash>.js; a page and the scripts and workers it loads are of one build) unless `name` says otherwise.
  */
-function scriptFile(release: boolean, source: string, name = '[name]-[hash]'): { file: string; made: Made[] } {
-  const result = classicScript(release, source, name);
+function scriptFile(release: boolean, source: string, name = '[name]-[hash]', define: Record<string, string> = {}): { file: string; made: Made[] } {
+  const result = classicScript(release, source, name, define);
   const [file] = Object.keys(result.metafile!.outputs).filter((f) => f.endsWith('.js'));
   return { file: served(path.join(ROOT, file)), made: outputs(result.outputFiles!) };
 }
 
-/** The scripts of SCRIPTS: dist/<name>-<hash>.js */
-function classicScripts(release: boolean, built: Built): Made[] {
+/** The scripts of SCRIPTS: dist/<name>-<hash>.js (knowing the names of NAMED_DATA and NAMED_DIRS: `define`) */
+function classicScripts(release: boolean, built: Built, define: Record<string, string>): Made[] {
   return SCRIPTS.flatMap((source) => {
-    const { file, made } = scriptFile(release, source);
+    const { file, made } = scriptFile(release, source, undefined, define);
     built.set(source, { file, imports: [] });
     return made;
   });
@@ -560,7 +574,7 @@ function makeScripts(release: boolean): Made[] {
   const scripts = bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file, ppocr: ppocr.file }, define, dirs.maplibre, addons);
   library(LIBRARIES.find((l) => l.name === 'three')!);
   const made = [...scripts, ...libs, ...data.made,
-    ...lines.made, ...ghosts.made, ...platforms.made, ...ppocr.made, ...classicScripts(release, built), ...sw.made,
+    ...lines.made, ...ghosts.made, ...platforms.made, ...ppocr.made, ...classicScripts(release, built, data.define), ...sw.made,
     // the pages in the repository root, and the demo page
     ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }, dirs))];
   checkNoCdn(made);

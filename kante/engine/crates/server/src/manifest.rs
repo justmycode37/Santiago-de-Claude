@@ -36,6 +36,8 @@ pub const EXTRACT: &str = "osm-extract.bin";
 pub const WALKATTR: &str = "walkattr.bin";
 pub const DOORS: &str = "doors.bin";
 pub const SLOPES: &str = "slopes.bin";
+/// What the walk router derives from the graph, its attributes and slopes (kante_walk::WalkIndex), read in place.
+pub const WALKINDEX: &str = "walkindex.bin";
 pub const LINKS: &str = "links.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
@@ -50,6 +52,11 @@ pub const LI_PBF: &str = "raw/osm/liechtenstein-latest.osm.pbf";
 pub const BORDER: &str = "raw/osm/border";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
+/// The terrain model's URL (optional): the build reads the tiles it needs there in ranges, instead of the 10 GB file.
+pub const DEM_URL: &str = "raw/dem/URL";
+/// The heights of the terrain model the walks read (kante_elevation::store), kept by the build itself: neither an
+/// input (the elevation step writes it) nor a cache (it outlives releases).
+pub const TERRAIN: &str = "raw/dem/terrain.bin";
 /// swisstopo's directory of localities and postcodes, and swissNAMES3D: the search's (optional, as the register is).
 pub const LOCALITIES: &str = "raw/localities/plz.csv.zip";
 pub const NAMES: &str = "raw/names/swissnames3d.csv.zip";
@@ -102,7 +109,12 @@ pub const STEPS: &[Step] = &[
         inputs: &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(LI_PBF), Raw(BORDER), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)],
         outputs: &[(DOORS, DOORS_SCHEMA)],
     },
-    Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },
+    Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM), Raw(DEM_URL)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },
+    Step {
+        name: "walkindex",
+        inputs: &[Cache(WALKGRAPH), Cache(WALKATTR), Cache(SLOPES)],
+        outputs: &[(WALKINDEX, kante_walk::WALKINDEX_SCHEMA)],
+    },
     Step {
         name: "links",
         inputs: &[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)],

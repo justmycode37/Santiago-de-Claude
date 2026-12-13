@@ -97,3 +97,39 @@ this was written (November 2026): journeys of more than seven rides were never f
 missed for the two minutes added to every change, a place whose bus does not run for sixteen hours, or whose nearest
 stops nothing calls at out of season, had no journey at all, and a walk a minute over the longest was never taken,
 whatever it saved (the first bus at five instead of home at midnight).
+
+## Same answers
+
+`same.py` asks two engines (two builds on the same data) every request of a fixed set and reports every answer that
+differs, exactly, with each method's latency: for a change that must not change any answer (how the engine stores its
+data). `same-requests.jsonl` is the set for the data built in December 2026 (timetable to 12 December), all on
+Thursday 10 December 2026 with every time explicit: Search (373: the search-eval suites), Reverse (300), Plan (396:
+sample trips, station to station, station to address, pin to station; three profiles, a third arriving by, some
+with hills; 96 earlier and later pages), PlanWalk (300, 100 m – 3 km), Reach (200), Departures (200: stations and
+quays), Due (100), GetTrip (150), Vehicles (50), Identify (50), Match (50) and GetMeta. GetFormation is not in it: it
+asks SBB's formation service (a key, and only for today and the next days).
+
+```bash
+# the set (only for new data): samples, then the requests that need ids from answers made from one engine's answers
+kante/engine/target/release/compare sample <data dir> 1500 7 > /tmp/samples.json
+uv run --with protobuf python -I kante/tools/compare/same_requests.py --samples /tmp/samples.json \
+  --engine http://127.0.0.1:8211 --seed 1 --out kante/tools/compare/same-requests.jsonl
+# A against B: diffs.jsonl (both answers and every path that differs), summary.json; exits 1 on any difference
+uv run --with protobuf python -I kante/tools/compare/same.py --a http://127.0.0.1:8211 --b http://127.0.0.1:8212 \
+  --requests kante/tools/compare/same-requests.jsonl --out /tmp/same [--repeat 3] [--only Plan,GetTrip] [--ignore-build]
+# one engine's latency
+uv run --with protobuf python -I kante/tools/compare/same.py --a http://127.0.0.1:8211 \
+  --requests kante/tools/compare/same-requests.jsonl --out /tmp/lat --only-latency --repeat 3
+```
+
+Latency is from sending a request to the last byte of its answer, asked one at a time (`--threads 1`, the default)
+on a kept-alive connection; with `--repeat K` the median of K, and an engine whose K answers are not all the same is
+counted as `unstable` (unstable.jsonl). Left out of the comparison, and nothing else (two instances of one binary
+on one data dir, `--no-ignore`, give 0 other differences in 2 170 requests, and 0 unstable with `--repeat 3`):
+
+- `Plan.tookMs`: the search's own run time.
+- with `--ignore-build` only, `GetMeta.commit` and `GetMeta.release`: the commit the binary was built from and the
+  name of its folder, which differ between two builds by design.
+
+A request left to "now" is not run-to-run noise but a request that must not be in the set: GetTrip without `t` gives
+the vehicle's position now (`position.t`), PlanWalk without `time` the walk's `dep` and `arr` now.
