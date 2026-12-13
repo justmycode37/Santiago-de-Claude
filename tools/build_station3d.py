@@ -22974,6 +22974,125 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'davos-platz': {
+        'name': 'Davos Platz',
+        'origin': (9.821207, 46.791693),
+        'bbox': (46.7875, 9.8145, 46.7955, 9.8275),
+        'extent': (-92, -128, 90, 86),
+        # Keep full RhB platforms 1 (-83..+38, -98..+70) and 2/3 (-85..+36, -122..+49), station building,
+        # Bahnhofplatz & Bus stops (8575116), Jakobshornbahntunnel & Jakobshorn cable car valley station (8509090),
+        # and the NE underpass loop (W218872187 + ramp W852447888); trim the uphill Silvrettaplatz / Promenade lift
+        # tower NW of Talstrasse (W679504937 level=-4, W688343006 fixme stairs) and empty SE apartment blocks.
+        'extent_cut': [
+            (-92, 46, -12, 86),
+            (22, -128, 90, -24),
+            (-92, -128, -56, -40),
+        ],
+        # Davos Platz (RhB metre-gauge hub + Davos Platz, Bahnhof bus stops + Jakobshorn cable car valley station,
+        # Canton GR — no AV layer under Canton GR licensing, no SBB open-data layers for RhB):
+        # RhB side platform 1 (R11687214, inner hairpin-ramp cutout W852782941) and island platform 2/3 (R9903915,
+        # inner ramp/stair cutouts W712452962 & W712452963), companion bus stop Davos Platz, Bahnhof (8575116: two
+        # unnumbered bays along Talstrasse / Bahnhofplatz W852447899 & W852447900 + N4617931682), and Jakobshorn
+        # cable car valley station Davos Platz (Jakobshorn) (8509090, N321799647) directly connected at grade from the
+        # east mouth of the Jakobshornbahntunnel.
+        # Connected by the Jakobshornbahntunnel (W467128427 + W758944850, polygon W852636738, level -1):
+        # - Platform 1 / Bahnhofplatz: 49.9 m covered hairpin ramp W759681447 (7.6 %, step-free) and split two-flight
+        #   stairs via level -0.5 landing W852447895 (W759808879 13 steps + W852447896 9 steps to west forecourt /
+        #   W852447897 11 steps to Platform 1).
+        # - Platform 2/3: 22-step covered stairs W712453718 and 20.4 m covered ramp W712453717 (18.6 % as drawn in OSM
+        #   inside cutout W712452962; step-free without stairs, flagged too steep for wheelchair > 16 %).
+        # - East / NE loop: 87.8 m covered tunnel W758944850 exits at grade (1536.3-1536.6 m) directly to Jakobshorn
+        #   cable car valley station (8509090) and continues north (W911168098 + W110598072) through the NE track
+        #   underpass W218872187 and 26.7 m step-free ramp W852447888 back up to Talstrasse (level 0).
+        'uics': ['8509073', '8575116', '8509090'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and OSM step counts (0.17 m):
+        #    0   0.0  Platforms 1 & 2/3, station building, Bahnhofplatz & Bus 8575116 (~1540.3 m ASL): swissALTI3D
+        #             reads 1540.0-1540.6 m along platforms 1 & 2/3 (1540.5-1540.6 m around the underpass stairheads
+        #             and ramp tops, 1540.1 m on tracks 1 & 3), 1540.7 m at the station building door, and
+        #             1540.0-1540.4 m across the Bahnhofplatz bus bays (8575116).
+        #   -1  -3.8  Jakobshornbahntunnel, NE tunnel & Jakobshorn cable car valley station forecourt (~1536.5 m ASL):
+        #             - Open Jakobshornbahntunnel east mouth N3248865717 reads 1536.30 m (-4.0 m, 0.20 m diff),
+        #               forecourt N7997722576 reads 1536.60 m (-3.7 m, 0.10 m diff), Jakobshorn west wall reads 1536.30 m.
+        #             - Open NE track underpass mouths read 1536.30 m (east N321805713) & 1536.50 m (west N321805712),
+        #               NE ramp foot N2280815404 reads 1536.70 m (rising smoothly via 1537.60 m mid to 1539.00 m top:
+        #               8.6 % real / 14.2 % drawn to level 0, step-free).
+        #             - All three underpass staircases agree tightly with -3.8 m (1536.5 m): Plat 2/3 W712453718
+        #               (22 steps = 3.74 m below 1540.60 m -> 1536.86 m, 0.36 m diff), west stairs W759808879+W852447896
+        #               (13+9 = 22 steps = 3.74 m below 1540.50 m -> 1536.76 m, 0.26 m diff), north stairs W759808879+
+        #               W852447897 (13+11 = 24 steps = 4.08 m below 1540.60 m -> 1536.52 m, 0.02 m diff); mid-landing
+        #               -0.5 (-1.90 m) matches 13 steps up (1536.5 + 2.21 = 1538.71 m) & 9/11 steps down (1538.73-1538.97 m)
+        #               within 0.31 m.
+        #             - Disagreements (>0.5 m): (1) Talstrasse NE drops to 1539.00 m (-1.30 m) at NE ramp top N2280815396
+        #               (1539.60 m at N2134212935); (2) east path W110598072 dips slightly to 1535.30-1535.80 m (-0.7 to
+        #               -1.2 m below level -1); (3) Jakobshorn valley station slopes east toward Landwasser valley
+        #               (1535.80 m door, 1535.10 m OSM station N321799647, 1532.90 m ATLAS point).
+        'levels': {
+            -1: (-3.8, 'Jakobshornbahntunnel & Cable Car'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # Tag RhB platforms 1 & 2/3 on level 0 with uic_ref=8509073.
+            ['tags', 'relation', 11687214, {'level': '0', 'uic_ref': '8509073', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 9903915, {'level': '0', 'uic_ref': '8509073', 'wheelchair': 'yes'}],
+            # Bus stop Davos Platz, Bahnhof (8575116): pin both OSM bus platforms W852447899 & W852447900 to level 0
+            # with uic_ref=8575116, and link Talstrasse north bus bay near ATLAS (-6.6, 45.0) cleanly on level 0.
+            ['tags', 'way', 852447899, {'highway': 'platform', 'level': '0', 'uic_ref': '8575116', 'wheelchair': 'yes'}],
+            ['tags', 'way', 852447900, {'highway': 'platform', 'level': '0', 'uic_ref': '8575116', 'wheelchair': 'yes'}],
+            # Jakobshornbahntunnel (level -1): add missing level=-1 on Plat 2/3 ramp vestibule W712452964, fix node-
+            # order level=-1;-0.5 on 13-step stairs W759808879 (nodes go bottom -> mid-landing with incline=up), and
+            # split Plat 1 hairpin ramp W759681447 at cutout W852782941's edge (-33.80,-34.80) so the 8.7 m underground
+            # leg (-1 -> -0.83) passes cleanly under the Platform 1 deck while the hairpin climbs -0.83 -> 0 inside
+            # the cutout at uniform 7.6 % slope.
+            ['tags', 'way', 712452964, {'level': '-1'}],
+            ['tags', 'way', 759808879, {'incline': 'up', 'level': '-1;-0.5'}],
+            ['drop', 759681447],
+            ['node', 'p1-ramp-portal', -33.80, -34.80],
+            ['way', [7953734212, 'p1-ramp-portal'],
+             {'bicycle': 'dismount', 'foot': 'yes', 'highway': 'footway', 'incline': 'up', 'indoor': 'yes',
+              'layer': '-1', 'level': '-1;-0.83', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p1-ramp-portal', 7096474358, 7096474357, 7096474356],
+             {'bicycle': 'dismount', 'covered': 'yes', 'foot': 'yes', 'highway': 'footway', 'incline': 'up',
+              'layer': '-1', 'level': '-0.83;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Jakobshorn cable car valley station (8509090, N321799647 at 69.52,-0.90, 5.4 m from ATLAS 74.92,-1.44):
+            # connect W857867785 on level -1 directly to a level -1 boarding platform strip at N321799647.
+            ['drop', 857867785],
+            ['node', 'jakobshorn-entry', 65.50, 1.97],
+            ['way', [7997722576, 'jakobshorn-entry'],
+             {'highway': 'footway', 'level': '-1', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['jakobshorn-entry', 321799647],
+             {'aerialway': 'station', 'level': '-1', 'name': 'Davos Platz (Jakobshorn)',
+              'public_transport': 'platform', 'uic_ref': '8509090', 'wheelchair': 'yes'}],
+            ['tags', 'node', 321799647, {'level': '-1'}],
+            # Expose Jakobshornbahntunnel corridor polygon W852636738 (-1), mid-landing W852447895 (-0.5), and
+            # station building level-0 rooms (corridor W852782934, Kundencenter W852782932, toilets W852782936-38,
+            # k kiosk W853184690) by clearing building:part=yes and setting explicit level tags.
+            ['tags', 'way', 852636738, {'building:part': None, 'indoor': 'corridor', 'level': '-1'}],
+            ['tags', 'way', 852447895, {'building:part': None, 'indoor': 'area', 'level': '-0.5'}],
+            ['tags', 'way', 852782934, {'building:part': None, 'indoor': 'corridor', 'level': '0'}],
+            ['tags', 'way', 852782932, {'building:part': None, 'indoor': 'room', 'level': '0', 'name': 'Kundencenter'}],
+            ['tags', 'way', 852782936, {'building:part': None, 'indoor': 'room', 'level': '0'}],
+            ['tags', 'way', 852782937, {'building:part': None, 'indoor': 'room', 'level': '0'}],
+            ['tags', 'way', 852782938, {'building:part': None, 'indoor': 'room', 'level': '0'}],
+            ['tags', 'way', 853184690, {'building:part': None, 'indoor': 'room', 'level': '0'}],
+            # Pin level-0 forecourt, Talstrasse sidewalks & platform walkways cleanly.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (759808878, 1418291758, 1418291759, 1418291760, 1435277261, 29263401,
+                        467128429, 1000584502, 759681446, 852447889, 852447890, 852447891, 852447892, 852447893)],
+            # Drop uphill Silvrettaplatz / Promenade cliff-lift tower ways (level=-4 / fixme spiral stairs) & Rathausstutz spur.
+            *[['drop', w] for w in (679504937, 679504938, 688343006, 1435277260, 1435277262, 24454875)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Talstrasse (station building)', -25.6, 26.3, 0],
+            ['Bahnhofplatz West (Bus & ramp)', -41.8, -18.0, 0],
+            ['Talstrasse North (NE underpass)', 20.2, 60.3, 0],
+            ['Jakobshornbahn Valley Station (8509090)', 56.8, 8.1, -1],
+        ],
+        'area_names': [
+            [-20, -34, -1, 'Jakobshornbahntunnel'],
+        ],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
