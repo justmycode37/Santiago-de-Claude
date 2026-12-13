@@ -10,6 +10,7 @@ import type { MapGroupKey } from '../map-layers.ts';
 import type { Theme } from '../theme.ts';
 import type { TicketFare } from '../pricing-history.ts';
 import type { Fix } from '../gps-filter.ts';
+import type { JourneyDest } from '../app/state.ts';
 
 /** A platform or stop as its popup on the map shows it (platforms.ts). */
 export interface PlatformViewArgs {
@@ -62,6 +63,9 @@ export interface SlotMap {
   'journey.fare': (args: FareRowArgs) => FareRow | null;
   /** Called when a journey's walks are being worked out. */
   'journey.planned': (info: JourneyPlanned) => void;
+  /** Called when a journey to `dest` is planned (pill.ts startJourney()), before it is found or fails: a new
+   *  destination, or the same one again (another time, another start). */
+  'journey.started': (dest: JourneyDest) => void;
   /** Called when the journey ends (routing.ts endJourney()). */
   'journey.ended': () => void;
   /** Buttons in a platform's popup on the map ("3D view"). */

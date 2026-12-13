@@ -23,6 +23,7 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
+import { SLOTS } from '../extensions/slots.ts';
 import { setPlanOpen, topUiBottom } from './trip-ends.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -659,6 +660,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   stopFollowing();
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
   journey.dest = r;
+  SLOTS.render('journey.started', (fn) => fn(r)); // (the add-ons that keep something for one destination: the hike's trail)
   journey.shared = (!restore && shared) || null;
   if (!restore) restoreDropped(); // another trip: a reload's journey still to be opened is given up
   journey.sharedBySender = null;
