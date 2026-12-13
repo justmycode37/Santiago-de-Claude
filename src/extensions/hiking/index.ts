@@ -9,6 +9,7 @@ import { map } from '../../app/map.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
 import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
+import { planLayer } from '../../app/journey-nav.ts';
 import { journey } from '../../app/state.ts';
 import { exitCategory, type SearchCategory } from '../../app/categories.ts';
 import { showToast } from '../../toast.ts';
@@ -661,11 +662,16 @@ export function activate(ctx: ExtensionContext): void {
     },
   };
   ctx.contribute('search.categories', category);
-  // a journey to somewhere other than the kept hike's start (as it is chosen: its planning may yet fail): its trail
+  // a journey started with the sheet open (a place picked in the search): the sheet and its trail go, as the places'
+  // sheet does (never shown with the journey's). Before the journey's own layer opens, so it goes in their place.
+  // A journey to somewhere other than the kept hike's start (as it is chosen: its planning may yet fail): its trail
   // has had its day
   ctx.contribute('journey.started', (d) => {
+    // (not under a journey already on the stack: a history entry from before this restores it over the sheet, and
+    // closing the sheet's layers would close the journey's above them)
+    if (isOpen()) { if (!planLayer.isOpen()) { hideSheet(); cardLayer.closed(); listLayer.closed(); } return; }
     const h = shown;
-    if (!h || isOpen()) return;
+    if (!h) return;
     if (Math.abs(d.lngLat[0] - h.points[0][0]) > 1e-6 || Math.abs(d.lngLat[1] - h.points[0][1]) > 1e-6) { shown = null; drawTrail(null); }
   });
   // the journey to its start has ended (Back, its ✕, another sheet): so has the trail's day
