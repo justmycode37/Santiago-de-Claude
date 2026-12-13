@@ -11,7 +11,10 @@ import {
   type MtbArea, type LngLat, type Trail, type Prefs, type Difficulty,
 } from '../src/extensions/mtb/route.ts';
 import { pickArea } from '../src/extensions/mtb/plan.ts';
-import { trackFix, addStretch, tally, measuredKmh, measuredClimb, sanitize, migrateHistory, MAX_DAYS, type History, type Kind, type Tracker } from '../src/extensions/mtb/track.ts';
+import {
+  trackFix, addStretch, tally, measuredKmh, measuredClimb, sanitize, migrateHistory, readHistory, hold, writeHistory, deleteHistory, MAX_DAYS,
+  type History, type Kind, type Kept, type Tracker, type Stretch,
+} from '../src/extensions/mtb/track.ts';
 import { nextDay } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
 
@@ -269,6 +272,27 @@ check(!!gt && Math.abs(ft.s - gt.s - 32) <= 2, `a gap of 31 s is not measured ($
 check(Math.round(rideOn(fixes([8.2, 46.045], [8.2, 46.005], 5, { speed: 5.5 })).down2.top) === 20, "the top speed: the phone's where it fits");
 
 console.log('what is kept');
+// two tabs on one storage: B holds a stretch, A deletes the history, B saves before its storage event comes
+{
+  const store = new Map<string, string>();
+  let full = false;
+  const st = { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string) => !full && !!store.set(k, v), remove: (k: string) => void store.delete(k) };
+  const ride: Stretch = { k: 'down', d: 2, s: 10, m: 50, dz: -5, top: 20 };
+  const tabA: Kept = { seen2: null, unsaved: [] }, tabB: Kept = { seen2: null, unsaved: [] };
+  hold(st, tabA, '2026-12-11', ride);
+  writeHistory(st, tabA);
+  readHistory(st, tabB);
+  hold(st, tabB, '2026-12-12', ride);
+  deleteHistory(st);
+  writeHistory(st, tabB);
+  check(!store.has('history2') && !keys(readHistory(st, { seen2: null, unsaved: [] })), 'deleted in another tab: riding held before it not written back');
+  full = true;
+  hold(st, tabB, '2026-12-13', ride);
+  writeHistory(st, tabB);
+  full = false;
+  writeHistory(st, tabB);
+  check(keys(readHistory(st, tabA)) === '2026-12-13', 'riding after the deletion kept, and written once there is room');
+}
 const bad = migrateHistory({
   '2026-12-12': { down2: { s: 10, m: 50, dz: -5, top: 20 }, up3: { s: 10, m: 50, dz: 5, top: 9 }, up4: { s: 10, m: 50, dz: 5, top: 5 },
     down6: { s: 1, m: 1, dz: 0, top: 1 }, flat1: { s: 0, m: 1, dz: 0, top: 1 }, bogus: { s: 1, m: 1, dz: 0, top: 1 },

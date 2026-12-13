@@ -168,6 +168,46 @@ export const sanitize = (raw: unknown): History => read(raw, (k) => (/^((down|fl
 export const migrateHistory = (raw: unknown): History =>
   read(raw, (k, t) => (/^((down|flat)[0-5]|up[0-3])(:-?\d+)?$/.test(k) ? k.split(':')[0] + ':' + bin(t.dz / t.m) : null));
 
+/** The add-on's storage (ExtensionContext.storage). */
+type Store = { get(key: string): string | null; set(key: string, value: string): boolean; remove(key: string): void };
+/** A tab's side of the history: `history2` as it last read or wrote it, the stretches counted and not written yet
+ *  (written at most every 30 s, not at every fix), and `deleted` as it was when the first of them was counted. */
+export interface Kept { seen2: string | null; unsaved: [string, Stretch][]; deleted?: string | null }
+
+/** The history (`history2`); none yet, the first version's (`history`) as kept now, written as history2 at the next
+ *  save. */
+export function readHistory(s: Store, k: Kept): History {
+  try {
+    const kept = (k.seen2 = s.get('history2'));
+    return kept != null ? sanitize(JSON.parse(kept)) : migrateHistory(JSON.parse(s.get('history') || '{}'));
+  } catch { return {}; }
+}
+
+/** Holds a stretch counted till the next save. */
+export function hold(s: Store, k: Kept, day: string, x: Stretch): void {
+  if (!k.unsaved.length) k.deleted = s.get('deleted');
+  k.unsaved.push([day, x]);
+}
+
+/** Writes the stretches not written yet onto the history as stored (deleted in another tab: not written back from
+ *  this one's copy), and reads it back. Not written (storage full or blocked): kept, and tried again at the next save. */
+export function writeHistory(s: Store, k: Kept): History {
+  // (deleted in another tab since the first was counted: they go too, though its storage event is not here yet)
+  if (k.unsaved.length && s.get('deleted') !== k.deleted) k.unsaved = [];
+  const h = readHistory(s, k);
+  for (const [day, x] of k.unsaved) addStretch(h, day, x);
+  const json = k.unsaved.length ? JSON.stringify(h) : '';
+  if (json && s.set('history2', json)) { k.unsaved = []; k.seen2 = json; }
+  return h;
+}
+
+/** Deletes the history, and marks when (`deleted`: other tabs drop what they counted before, at their next save). */
+export function deleteHistory(s: Store): void {
+  s.remove('history2');
+  s.remove('history'); // (else read again as the first version's)
+  s.set('deleted', String(Date.now()));
+}
+
 /** The sums of the given days (all by default), by kind and difficulty ("down2"); with `grades`, by grade too. */
 export function tally(h: History, days = Object.keys(h), grades = false): Record<string, Tally> {
   const out: Record<string, Tally> = {};

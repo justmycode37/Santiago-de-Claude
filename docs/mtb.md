@@ -68,7 +68,8 @@ trail, a climb faster than 1,800 m an hour (a lift over a zigzag), and a climb s
 
 Only sums are kept, per Swiss day, kind and grade (`ext:mtb:history2`: seconds, metres, height, top km/h; the first
 version's `ext:mtb:history` is read once into it), the last 100 days, on the device, written at most every 30 s and as
-the page closes. **Delete my bike history** under the switch removes them. The settings show the average and
+the page closes. **Delete my bike history** under the switch removes them (and marks when, `ext:mtb:deleted`: other
+tabs drop what they counted before it, not written back). The settings show the average and
 top speed downhill by grade, and the climbing rate and metres climbed, for the last day ridden and all days. After
 10 minutes riding down or on the flat, the speed row offers **Mine**: the speed on the flat that gives the measured
 time at the router's pace (`measuredKmh`), and the climbing rate the same way from 10 minutes of climbing
@@ -119,13 +120,14 @@ them**, not a cluster of trails:
   way of a `route=mtb` relation, paths with `mtb:type` or a `bicycle` yes tag, and tracks and small roads for getting
   about. Hiking paths with no bike tag are left out: whether they can be ridden is not in the data. Roads with a dead
   end are pruned (they would be three quarters of the data), and lines simplified (5 m on roads, 2 m on paths).
-- **At least** one bike lift and 3 km of trails rated S1 or harder, an untagged lift counting only in a ski area or
-  with a rated or route trail within 300 m of its top and a climb of 150 m: town funiculars, boat lifts and
+- **At least** one bike lift and 3 km of trails rated S1 or harder or with `mtb:type`, an untagged lift counting only
+  in a ski area or with a rated or route trail within 300 m of its top and a climb of 150 m: town funiculars, boat lifts and
   sightseeing cable cars are left out (a town's paths are often rated). Named as the ski areas are, after the
   `landuse=winter_sports` outline holding most of its lifts, else the town or village nearest its lowest lift station. Lifts within one outline are one area while its file stays under
   300 KB (Verbier–Nendaz and Veysonnaz–La Tzoumaz, Arosa and Lenzerheide are kept apart); a part named so takes the town nearest
   most of its lift stations, or a name from `NAMES` in the build where that town is a neighbour's.
-- **Places** within 150 m of a trail: restaurants, cafés, bars, mountain huts, bike shops, rental and repair stations.
+- **Places** within 150 m of a trail or a lift end: restaurants, cafés, bars, mountain huts, bike shops, rental and
+  repair stations.
 - **Heights** of every vertex from swisstopo's terrain (the profile service of api3.geo.admin.ch, cached in
   `~/.cache/osm-extracts/mtb-heights.json`; `--no-heights` writes 0, for tests only).
 
