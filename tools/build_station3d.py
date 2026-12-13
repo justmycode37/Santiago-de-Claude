@@ -22050,6 +22050,143 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'belp': {
+        'name': 'Belp',
+        'origin': (7.49852, 46.88888),
+        'bbox': (46.8835, 7.4905, 46.8945, 7.5065),
+        'extent': (-78, -166, 86, 132),
+        # Keep full 223 m Platform 1 (-25..63, -130..81), full 251 m Island Platform 2/3 (-42..54, -139..94), all
+        # three underpasses (Main, North & South), Bahnhofplatz & Belpbergstrasse Bus hub Belp, Bahnhof (8571632:
+        # bays A, E, F & 2 unnumbered stops), Eichenweg & Hohlestrasse west accesses, and Güterstrasse east access,
+        # while trimming peripheral residential blocks, north level crossing & distant Belp Steinbach tracks.
+        'extent_cut': [
+            (-78, -166, -15, -30),
+            (-78, -30, -45, 35),
+            (62, -125, 86, 40),
+            (48, 82, 86, 132),
+            (-15, 112, 48, 132),
+            (-78, 128, -40, 132),
+        ],
+        # Belp (BLS Gürbetal S-Bahn & Bernmobil/Libero bus hub, Canton BE open AV):
+        # Side platform 1 (W413733852, 223.1 m BehiG P 55) along station buildings W190883870 & W314646160 and island
+        # platform 2/3 (R8646833, 251.2 m / 240.6 m BehiG P 55), linked directly to bus hub Belp, Bahnhof (8571632:
+        # bay A & unnumbered stops on Bahnhofplatz/Belpbergstrasse west, plus bays F & E along the gently sloping
+        # Belpbergstrasse east). Three pedestrian underpasses cross under all three tracks (all confirmed by Canton
+        # BE AV Tunnel_Unterfuehrung_Galerie polygons):
+        #   - Main underpass (W413733846, 30.5 m, AV 39.5x9.7 m): links East Platform 1 / Bahnhofplatz (lift
+        #     N13957065028 -1;0 and 7.7 m stairs W413733845), Island Platform 2/3 (26-step stairs W413733848 and
+        #     35.8 m concrete ramp W413733847, 12.3 % step-free), and West Eichenweg (20.1 m switchback stairs
+        #     W413733850, AV 8.2x6.5 m).
+        #   - North underpass (W256331521, 17.2 m, AV 14.5x6.4 m): stairs-only links to Belpbergstrasse/Bahnhofplatz
+        #     east (W256331520 & W413733844), Island Platform 2/3 north tip (W413733843), and Hohlestrasse west
+        #     (W256331522).
+        #   - South underpass (W413733841, 16.7 m, AV 15.5x8.9 m): stairs-only links to Island Platform 2/3 south tip
+        #     (W413733840), East Güterstrasse (W622826015), and West Eichenweg (W413733842).
+        'uics': ['8507076', '8571632'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step_count (0.17 m),
+        # ramp geometry and Canton BE cadastral survey (AV ms:SOSF):
+        #   -1  -4.4  Main, North & South pedestrian underpasses (~518.8 m ASL):
+        #             - Main underpass Island Platform 2/3 stairs W413733848 count 26 steps = 4.42 m below 523.20 m
+        #               stairhead N4149991128 -> 518.78 m ASL (0.02 m from -4.4 m / 518.8 m; AV wichtige_Treppe
+        #               measures 8.2x2.5 m stepped run -> 28.2 deg).
+        #             - Platform 2/3 concrete ramp W413733847 (35.84 m, enclosed by AV Mauer 27.9x3.0 m) grades
+        #               12.3 % at 4.4 m rise (step-free).
+        #             - Corroborated by Canton BE AV wichtige_Treppe stair lengths across all three underpasses:
+        #               Main east 6.8 m (~33 deg), Main west twin-flight 8.2x6.5 m (~5.2 m climb to 524.0 m Eichenweg,
+        #               ~27 deg), North east/island 5.6-7.0 m (3.8 m below 522.6 m -> 518.8 m) & west twin-flight
+        #               4.5+4.5=9.0 m (5.5 m below 524.3 m -> 518.8 m, 0.0 m agreement), South island 7.2 m & east/west
+        #               11.3-11.4 m.
+        #    0   0.0  Platforms 1 & 2/3, station buildings, Bahnhofplatz & West/South approaches (~523.2 m ASL median;
+        #             OSM ele=523 on station node N3081154347, buildings W190883870/W314646160 & Bus A N3206933772):
+        #             Platform 2/3 reads a flat 523.20-523.30 m along its central/south length (522.6 m north tip),
+        #             Platform 1 reads 522.50-523.30 m, East stairhead & lift read 523.10-523.20 m, Bus A reads
+        #             522.70-523.10 m, unnumbered Bahnhofplatz stops read 522.30-522.50 m.
+        #             Sloping Belpbergstrasse east (untagged ground with terrain spots): falls smoothly at ~4.1 %
+        #             from Bahnhofplatz / Belpbergstrasse junction (-1.1, 85.0: 521.60 m, -1.6 m; 2.8, 91.9: 521.30 m,
+        #             -1.9 m near Bus Bay F 521.20 m) down to Bus Bay E (36.3, 62.3 & 38.5, 71.9: 519.70 m, -3.5 m).
+        #             Disagreements (>0.5 m) on level 0: (1) Platform 1 south (55,-120) reads 522.50 m (-0.7 m) and
+        #             Bahnhofplatz unnumbered stops read 522.30-522.50 m (-0.7 to -0.9 m); (2) West Eichenweg &
+        #             Hohlestrasse rise gently on the west hillside to 523.90-524.50 m (+0.7 to +1.3 m above 523.2 m);
+        #             kept on level 0 as all west accesses are stairs-only.
+        'levels': {
+            -1: (-4.4, 'Underpasses'),
+            0: (0.0, 'Platforms, Bahnhofplatz & Bus'),
+        },
+        'level_height': 4.4,
+        'spots': [
+            [-1.1, 85.0, -1.6, 'ground'],
+            [2.8, 91.9, -1.9, 'ground'],
+            [36.3, 62.3, -3.5, 'ground'],
+            [38.5, 71.9, -3.5, 'ground'],
+        ],
+        'osm_edits': [
+            # Pin BLS rail platforms 1 (W413733852) & 2/3 (R8646833) on level 0.
+            ['tags', 'way', 413733852, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8507076', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8646833, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8507076', 'wheelchair': 'yes'}],
+            # Main underpass (level -1): trunk W413733846, lift stub W413733851, lift N13957065028 (-1;0),
+            # Platform 2/3 26-step stairs W413733848 & 35.8 m step-free ramp W413733847, East stairs W413733845,
+            # and West switchback stairs W413733850.
+            ['tags', 'way', 413733846, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 413733851, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'node', 13957065028, {'highway': 'elevator', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 413733845, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 413733848, {'incline': 'up', 'level': '-1;0', 'step_count': '26'}],
+            ['tags', 'way', 413733847, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 413733850, {'incline': 'up', 'level': '-1;0'}],
+            # North underpass (level -1): trunk W256331521 and all four staircases (-1 <-> 0).
+            ['tags', 'way', 256331521, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 256331520, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 413733844, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 413733843, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 256331522, {'incline': 'up', 'level': '-1;0'}],
+            # South underpass (level -1): trunk W413733841 and all three staircases (clear layer=-1/tunnel=yes on
+            # W622826015 so east stairs climb cleanly -1 -> 0).
+            ['tags', 'way', 413733841, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 413733840, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 413733842, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 622826015, {'incline': 'up', 'layer': None, 'level': '-1;0', 'tunnel': None}],
+            # Bus hub Belp, Bahnhof (8571632): pin Bay A node N7114397680 on level 0 and tie to Bahnhofplatz sidewalk
+            # N4187602263 (3.6 m); add Belpbergstrasse south sidewalk (OSM W310659599 tags sidewalk=both) past Bus
+            # Bay E (36.3, 62.3) and leave the downhill Belpbergstrasse / Bahnhofplatz-north ways untagged on level
+            # so they slope smoothly via least-squares from level 0 to (-10.9, 94.6: -1.2 m), Bay F (-2.0 m) & Bay E (-3.5 m).
+            ['tags', 'node', 7114397680, {'bus': 'yes', 'level': '0', 'ref': 'A', 'uic_ref': '8571632', 'wheelchair': 'yes'}],
+            ['way', [7114397680, 4187602263],
+             {'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['node', 'bus-e', 36.3, 62.3],
+            ['way', [13110630123, 'bus-e', 12861300864],
+             {'footway': 'sidewalk', 'highway': 'footway', 'name': 'Belpbergstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'wheelchair': 'yes'}]
+              for w in (28409579, 686624596, 1389357175, 1389357176, 1426232877, 1426232878,
+                        310659599, 1389357177, 1426232879, 1426232880, 1426232881)],
+            # Pin level-0 station walkways, Platform 1 arcade, Bahnhofplatz west, Eichenweg, Hohlestrasse & South
+            # approaches cleanly on level 0; drop unrelated parking aisles, service driveways & east park paths.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (622826012, 667781939, 667781940, 667781941, 418328214, 418328133, 622823695, 28409584,
+                        418328217, 256331518, 622823689, 686624595, 722776233, 661584796,
+                        622830028, 249759835, 175194391,
+                        256331523, 1389357171, 1389357172, 667782843, 667782844)],
+            *[['drop', w] for w in (310659616, 667781929, 418328156, 418328143, 28436992, 413083675, 413083677,
+                                    413083678, 413083679, 413083680, 413083685, 249759836, 750609790, 964679410,
+                                    1365799961, 1365799962, 1365799963, 1365799964, 28437202, 28409580, 28409595,
+                                    28409585, 28409593, 28409583, 249759833, 294934627, 1298073395, 1298073396,
+                                    667910859, 667910860, 667910861, 1524557998, 1561984762, 1389357173, 28242076)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building & Bus A)', 14.9, 16.3, 0],
+            ['Belpbergstrasse (Bus F & E)', -10.9, 94.1, 0],
+            ['Eichenweg (west main underpass)', -19.0, 6.0, 0],
+            ['Hohlestrasse (north-west underpass)', -69.9, 125.1, 0],
+            ['Güterstrasse (south-east underpass)', 76.2, -156.2, 0],
+        ],
+        'area_names': [
+            [-5.0, 8.0, -1, 'Main underpass'],
+            [-43.6, 102.9, -1, 'North underpass'],
+            [53.6, -146.2, -1, 'South underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
