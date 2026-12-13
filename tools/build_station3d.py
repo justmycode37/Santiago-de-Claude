@@ -16495,6 +16495,377 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'locarno': {
+        'name': 'Locarno',
+        'origin': (8.80253, 46.17241),
+        'bbox': (46.1695, 8.7980, 46.1760, 8.8105),
+        'extent': (-185, -48, 172, 50),
+        # Cut off the steep hillside stairs to Via Santo Stefano in the NE (W556868792, 40 steps up to 211.5 m),
+        # the cobble hillside stairs dropping toward the lakeside in the SE (W1076281372/373, W1288345996), and
+        # residential slopes north of Via Stazione / Via San Gottardo.
+        'extent_cut': [
+            (147, 41, 172, 50),
+            (20, -48, 172, -32),
+            (-185, 36, -135, 50),
+            (155, -32, 172, -25),
+        ],
+        # Locarno (TI, Muralto): SBB/TILO Gotthard–Ceneri terminus (8505400: side platform 1 REL 14330581 and island
+        # platform 2/3 W238368698, all BehiG P 55) directly integrated with the underground Centovalli narrow-gauge
+        # terminus Locarno FART (8505470: underground platform 11/21 W279457136 at level -2), plus forecourt bus hub
+        # Locarno, Stazione (8578881: bays A and S) and adjacent Piazza Stazione bus hub (8594370: bays B and C).
+        # Locarno Funicolare (8530670, 258 m SW across Via Stazione bridge, wheelchair=no) is outside the interchange.
+        # Four step-free lifts (N9868656527 on P1, N9868656528 on P2/3, N9869878360 at NE FART, N12157691823 at West
+        # FART beside Bus S), the West FART escalator (W279457132), the East Underpass stairs (W1076128857+8860 on P1,
+        # W1076128859+W1512013644 on P2/3) and the NE stair+sloping tunnel (W1076281381+383) link surface and FART.
+        'uics': ['8505400', '8505470', '8578881', '8594370'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m) and
+        # open stairwell/escalator trench profiles (Canton TI open AV provides measured underground walls & canopies):
+        #   -2  -7.3  Locarno FART & East Underpass (~197.8 m ASL, 4.8 m above Lake Maggiore 193.0 m):
+        #             - Platform 1 east stairs W1076128857 (6.2 m) + W1076128860 (10.1 m) = 16.3 m total; OSM carries
+        #               step_count=43/42 duplicated across the open/tunnel split -> 43 * 0.17 = 7.31 m (24.1 deg);
+        #               swissALTI3D open trench drops 2.90 m over 6.0 m (0.483 m/m) -> 7.15-7.87 m over 14.8-16.3 m.
+        #             - Platform 2/3 east stairs W1076128859 (5.7 m) + W1512013644 (11.8 m) = 17.5 m total; OSM carries
+        #               step_count=43 duplicated across the split -> 7.31 m (22.6 deg); swissALTI3D open trench drops
+        #               2.40 m over ~5.5 m (0.44 m/m) -> 6.8-7.7 m.
+        #             - West FART escalator W279457132 (16.0 m under glass roof W1076526703): swissALTI3D open trench
+        #               drops 3.80 m over 7.0 m (205.10 -> 201.30 m, 0.543 m/m = 28.5 deg) -> 7.33-7.60 m over a
+        #               13.5-14.0 m active escalator run (0.3 m agreement with 43 steps).
+        #             - NE entrance: stairs W1076281381 (step_count=25 = 4.25 m, open trench drops 2.4 m to 202.7 m at
+        #               portal) descend to level -1.16 (-4.23 m), then 20.8 m tunnel W1076281383 slopes at 14.7 % down
+        #               to lift N9869878360 and FART platform level -2 (-7.3 m).
+        #    0   0.0  SBB platforms 1-3, station forecourt, Piazza Stazione & Bus A/B/C/S (~205.1 m ASL):
+        #             swissALTI3D reads 204.9-205.5 m on P1 (median 205.1 m), 205.2-205.5 m on P2/3, 205.0-205.4 m on
+        #             Bus A/S, FART west/NE lift tops and north footway, dropping 0.8 m via 4 steps W1214509865 (0.68 m)
+        #             and gently along Piazza Stazione to Bus B/C (203.8-204.1 m).
+        #             Disagreements (>0.5 m): (1) OSM node N354739910 (Locarno FART, level=-2) tags ele=205 (surface
+        #             height, +7.2 m above FART platforms); (2) OSM Bus B/C nodes tag ele=205 vs 203.8-204.1 m (+0.9-1.2 m);
+        #             (3) summing duplicated OSM step_count=43+42/43+43 on east stairs would give 14.45-14.62 m (+7.1-7.3 m);
+        #             (4) platforms.js tags SBB track 3 with level -2 (picked up from FART below) vs real surface level 0.
+        'levels': {
+            -2: (-7.3, 'Locarno FART & underpass'),
+            0: (0.0, 'Platforms, Piazza Stazione & Bus'),
+        },
+        'level_height': 3.65,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Tag SBB Platform 2/3 & FART Platform 11/21 cleanly; drop overlapping disconnected FART platform lines.
+            ['tags', 'way', 238368698, {'level': '0', 'uic_ref': '8505400', 'wheelchair': 'yes'}],
+            ['tags', 'way', 279457136, {'level': '-2', 'uic_ref': '8505470', 'wheelchair': 'yes'}],
+            ['drop', 1516058685], ['drop', 1516058686],
+            # Merge Platform 1 east stairs W1076128857 (0;-1, 43 steps) + W1076128860 (-1;-2, 42 steps) into one
+            # continuous 16.3 m 43-step flight 0 -> -2 (duplicated step_count across portal split).
+            ['drop', 1076128857], ['drop', 1076128860],
+            ['way', [9868656523, 9868656526, 13817511070],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'down', 'level': '0;-2', 'lit': 'yes', 'ramp': 'no',
+              'step_count': '43', 'surface': 'paving_stones', 'tactile_paving': 'yes'}],
+            # Merge Platform 2/3 east stairs W1076128859 (0;-1, 43 steps) + W1512013644 (-1;-2, 43 steps) into one
+            # continuous 17.5 m 43-step flight 0 -> -2, linking top cleanly to N9871971794 on P2/3 and omitting
+            # spurious surface-ring intersection node N13817511071 inside the tunnel.
+            ['drop', 1076128859], ['drop', 1512013644],
+            ['way', [9871971794, 9868656530], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9868656530, 9868656529, 13817511067],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'down', 'level': '0;-2', 'lit': 'yes', 'ramp': 'no',
+              'step_count': '43', 'surface': 'concrete', 'tactile_paving': 'yes'}],
+            # West FART escalator W279457132 (16.0 m): runs directly from FART tunnel (-2) to surface subway_entrance
+            # N9874553125 (level 0); fix OSM mistag level=-1;-2 -> -2;0.
+            ['tags', 'way', 279457132, {'level': '-2;0', 'layer': '-2;0'}],
+            # West FART lift N12157691823 (-34.2, 21.9, level=-2;0): add wheelchair=yes and connect its surface landing
+            # directly across the 4.5 m forecourt to W1120017638 / Bus S (N12089325188 at -32.2, 25.9).
+            ['tags', 'node', 12157691823, {'wheelchair': 'yes'}],
+            ['way', [12157691823, 12089325188],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # NE FART stairs W1076281381 (25 steps = 4.25 m, extended 1.2 m back along W1076281380 within the 7.4 m
+            # retaining wall to 7.0 m = 31.1 deg) down to -1.16 (-4.23 m), then 20.8 m tunnel W1076281383 sloping
+            # -1.16 -> -2 (14.7 %) to lift N9869878360 and flat 4.9 m link at -2 to FART platform N9869878361.
+            ['node', 'ne_stair_top', 146.5, 37.8],
+            ['drop', 1076281380], ['drop', 1076281381], ['drop', 1076281383],
+            ['way', [9869878353, 'ne_stair_top'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['ne_stair_top', 9869878355],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'down', 'level': '0;-1.16', 'ramp': 'no',
+              'step_count': '25', 'surface': 'asphalt', 'tactile_paving': 'no'}],
+            ['way', [9869878355, 9869878360],
+             {'highway': 'footway', 'incline': 'down', 'layer': '-2', 'level': '-1.16;-2', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [9869878360, 9869878361],
+             {'highway': 'footway', 'layer': '-2', 'level': '-2', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            # Bus hub 8578881 (Locarno, Stazione: Bays A and S) and 8594370 (Locarno, Piazza Stazione: Bays B and C):
+            # add uic_ref=8578881 to Bay A platform lines, add a short Bay S platform line on W1120017638 at
+            # N10243816540 (-37.7, 25.7), and connect disconnected Bus Bay B (W1225225522) at both ends.
+            ['tags', 'way', 1225231817, {'level': '0', 'uic_ref': '8578881', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1384462203, {'level': '0', 'uic_ref': '8578881', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1225225522, {'level': '0', 'uic_ref': '8594370', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1225225523, {'level': '0', 'uic_ref': '8594370', 'wheelchair': 'yes'}],
+            ['way', [11362294759, 3579889912],
+             {'highway': 'footway', 'level': '0', 'surface': 'sett', 'wheelchair': 'yes'}],
+            ['way', [11362294760, 10604177800],
+             {'highway': 'footway', 'level': '0', 'surface': 'sett', 'wheelchair': 'yes'}],
+            # Pin surface walkways and station-building hall + 4-step south porch W1214509865 cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0'}] for w in (
+                359235347, 642579727, 854571243, 1006805317, 1006805318, 1076128855, 1076780410,
+                1119916517, 1120016777, 1120017638, 1137607719, 1137607720, 1137607721, 1214507783,
+                1214509863, 1214509864, 1214509865, 1214515048, 1214515049, 1214520841, 1214520847,
+                1214531285, 1214531286, 1214531287, 1225225524, 1227518982, 1250343514, 1250343515,
+                1250343516, 1300317476, 1422600824, 923507432, 37078706, 56298332, 238368649,
+                1365884788, 352238316,
+            )],
+            # Drop off-station hillside/service steps & dead-end residential stubs.
+            *[['drop', w] for w in (556868792, 556868793, 1076281371, 1076281372, 1076281373,
+                                    1288345996, 1288345997, 1433873805, 1433873806, 1433873809)],
+        ],
+        'entrances': [
+            ['Piazza Stazione (main hall)', -92.1, -20.1, 0],
+            ['Bus Stazione (Bay A)', -114.6, 27.6, 0],
+            ['FART escalator & Bus S', -62.6, 23.6, 0],
+            ['Piazza Stazione (Bays B & C)', -159.4, 1.2, 0],
+            ['Via San Gottardo (NE lift & stairs)', 141.1, 36.9, 0],
+            ['Via Scazziga Vittore (east)', 122.9, -22.7, 0],
+        ],
+        'area_names': [
+            [125, -10, -2, 'East underpass'],
+            [60, 15, -2, 'Locarno FART'],
+            [-25, 21, -2, 'FART west passage'],
+            [142.5, 10.1, -2, 'FART north-east passage'],
+            [-91.5, -12.5, 0, 'Station hall'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'mendrisio': {
+        'name': 'Mendrisio',
+        'origin': (8.97838, 45.86919),
+        'bbox': (45.8645, 8.9735, 45.8740, 8.9835),
+        'extent': (-110, -130, 145, 145),
+        # Cut off peripheral residential lanes far NW (Via Rime / Via Borromini alleys) and SE residential blocks
+        # beyond Via Stefano Franscini / Via Pollini.
+        'extent_cut': [
+            (-110, 45, -45, 145),
+            (-110, -130, -68, -22),
+            (60, -130, 145, 10),
+            (130, 10, 145, 92),
+        ],
+        # Mendrisio (TI): SBB/TILO Gotthard–Varese junction hub (8505305: side platform 1 W173912815, island platform
+        # 2/3 REL 8482450 and island platform 4/5 REL 8482451, all BehiG P 55) plus covered bus hub Mendrisio, Stazione
+        # (8575573: bays A W1225364253 and B W1225364252 flanking covered concourse W975285316). Two underpasses cross
+        # all five tracks: the South Underpass (W238181229 + W1018286866/868/869) with 39 m BehiG ramps (W611757087,
+        # W611757088) and 24-step stairs to P2/3 & P4/5, plus Canton TI AV-surveyed switchback wheelchair ramps & stairs
+        # on both the SE (Via Franscini / P1, OSM ramp:wheelchair=separate on W308796622) and SW (Via Flora Ruchat-
+        # Roncati / SUPSI) ends; and the North Underpass (W216087541) with stairs to all three platforms (29, 28, 23
+        # steps), sloping gently out through passage W1178313743 onto the sunken USI Campus plaza (W1178313742, -2.9 m)
+        # with 19-step stairs (W620116177, W1178313745) and lift N10946221711 up to Via Flora Ruchat-Roncati.
+        'uics': ['8505305', '8575573'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry, and Canton TI open AV (ms:SOSF retaining walls & tunnels):
+        #   -1  -4.1  South & North Underpasses (~324.4 m ASL):
+        #             - South UP P2/3 stairs W611757090 (24 steps = 4.08 m) and P4/5 stairs W611757089 (24 steps =
+        #               4.08 m) match -4.1 m to 0.02 m; BehiG ramps W611757087 (39.4 m) & W611757088 (39.1 m) run at
+        #               10.4-10.5 %; SW AV-surveyed hairpin ramp mid-turn (-54,-17) measures 326.40 m ASL in swissALTI3D
+        #               (-2.10 m = level -0.51, exact half-rise, 0.05 m agreement -> 8.7 % overall); SE AV-surveyed
+        #               hairpin ramp (31 m, OSM ramp:wheelchair=separate) runs at 13.2 %.
+        #             - North UP P4/5 stairs W611757081 (23 steps = 3.91 m, 0.19 m agreement) and P2/3 stairs W611757082
+        #               (28 steps = 4.76 m below 329.1 m P2/3 -> 324.34 m, 0.06 m from 324.4 m).
+        #             - The North UP climbs gently (~4.8 % over 25 m) toward its NW exit onto the open sunken USI Campus
+        #               plaza W1178313742 (measured 325.60 m ASL = -2.90 m in swissALTI3D, matching 19-step stairs
+        #               W620116177 & W1178313745 = 3.23 m to 0.13-0.23 m); represented on level -1 alongside the
+        #               underpasses so lift N10946221711 serves whole levels -1 <-> 0 and platform stairs stay 1 storey.
+        #    0   0.0  Platforms 1-5, Bus A/B, Via Stefano Franscini & Via Flora Ruchat-Roncati (~328.5 m ASL):
+        #             swissALTI3D reads 327.5-328.6 m on P1, 328.6-329.1 m on P2/3, 328.2-328.7 m on P4/5 (median
+        #             328.5 m), 328.4-328.8 m at the station building, 327.9-328.0 m at Bus A/B, and 328.3-328.7 m
+        #             along Via Flora Ruchat-Roncati.
+        #             Disagreements (>0.5 m): (1) OSM Bus A/B ways W1225364252/253 tag ele=310 vs 327.9 m swissALTI3D
+        #             (-17.9 m); (2) South UP SE stairs W308796622 tag step_count=14 (2.38 m) vs -4.1 m (-1.72 m, likely
+        #             one of two flights over 9.3 m run); (3) North UP P1 stairs W611765469 tag step_count=29 (4.93 m
+        #             below 328.6 m -> 323.67 m, 0.73 m deeper than 324.4 m); (4) USI Campus plaza W1178313742 sits at
+        #             325.6 m (-2.9 m), 1.2 m shallower than the track-crossing underpasses (-4.1 m).
+        'levels': {
+            -1: (-4.1, 'Underpasses & USI plaza'),
+            0: (0.0, 'Platforms, Bus & Forecourt'),
+        },
+        'level_height': 4.1,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Extend side platform 1 (W173912815) to match the rebuilt 2020 BehiG P 55 kerb endpoints (-67.4,-98.6)
+            # and (75.1,63.9) (OSM stops 14 m short SW and 36 m short NE, leaving Sector 1A 24 m off the polygon).
+            ['drop', 173912815],
+            ['way', [[-67.4, -98.6], 1846603377, 3213315337, 5791831807, 1846603408, [75.1, 63.9], [78.1, 61.2],
+                     5791831813, 3025589389, 5791831812, 3213315338, 5905047713, 5791831811, 5791831808, 5791831810,
+                     1846603407, 1846603385, 2461962988, 2461962982, 5791831809, [-65.0, -101.1], [-67.4, -98.6]],
+             {'area': 'yes', 'bench': 'yes', 'bin': 'yes', 'departures_board': 'realtime', 'level': '0', 'lit': 'yes',
+              'public_transport': 'platform', 'railway': 'platform', 'ref': '1', 'shelter': 'yes',
+              'surface': 'asphalt', 'tactile_paving': 'yes', 'train': 'yes', 'uic_ref': '8505305',
+              'wheelchair': 'yes'}],
+            # South Underpass (level -1 = -4.1 m): trunk W238181229 + west extension W1018286869/868/866; P2/3 & P4/5
+            # 39 m step-free ramps W611757087/088 (-1;0) and 24-step stairs W611757090/089 (-1;0); SE stairs W308796622.
+            ['tags', 'way', 238181229, {'level': '-1', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}] for w in (1018286869, 1018286868, 1018286866)],
+            ['tags', 'way', 611757087, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 611757088, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 611757089, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 611757090, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 308796622, {'level': '-1;0', 'incline': 'up'}],
+            # South Underpass SE wheelchair hairpin ramp (OSM W308796622 notes ramp:wheelchair=separate; Canton TI AV
+            # Mauer x=[-7.9,3.9] y=[-46.2,-32.4] surveys the U-turn corridor wrapping SW around W308796622; 31 m = 13.2 %).
+            ['way', [2460340233, [-0.5, -33.6], [-5.5, -34.5], [-6.3, -36.0], [4.7, -45.2], 3140706240],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            # South Underpass SW exit onto Via Flora Ruchat-Roncati (SUPSI): replace stubby 5.5 m W1018286867 with the
+            # Canton TI AV-surveyed 47 m switchback ramp (Mauer x=[-57.3,-39.3] y=[-20.8,-1.6], mid-turn -54,-17 measured
+            # 326.4 m = -2.1 m = level -0.51 in swissALTI3D -> 9.2 % / 8.3 %) and AV-surveyed stairs (wichtige_Treppe
+            # x=[-38.5,-28.6] y=[0.6,10.8]) up to N8243003385.
+            ['drop', 1018286867],
+            ['node', 'sw_ramp_turn', -54.0, -17.0],
+            ['way', [9392224593, [-41.0, -4.5], 'sw_ramp_turn'],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.51', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['sw_ramp_turn', [-52.0, -18.5], [-43.0, -6.5], 9392224592],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.51;0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9392224593, [-36.2, 2.5], [-30.7, 8.9], 8243003385],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'ramp': 'no',
+              'surface': 'concrete'}],
+            # North Underpass (W216087541), NW passage W1178313743, sunken USI Campus plaza W1178313742, stairs to P1/
+            # P2/3/P4/5 & Via Flora Ruchat-Roncati, and lift N10946221711 (-1;0).
+            ['tags', 'way', 216087541, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 611765469, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 611757082, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 611757081, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1178313743, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1178313742, {'area': 'yes', 'highway': 'pedestrian', 'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 620116177, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1178313745, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'node', 10946221711, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [10946221711, 10163803690],
+             {'highway': 'footway', 'level': '-1', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1178313744, {'level': '0', 'wheelchair': 'yes'}],
+            # Make pedestrianised Via Flora Ruchat-Roncati promenade (W886480654, W625401851, W216087521) walkable on L0.
+            *[['tags', 'way', w, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}]
+              for w in (886480654, 625401851, 216087521)],
+            # Bus hub 8575573 (Mendrisio, Stazione: Bays A & B): tag level=0 & wheelchair=yes and connect both ends of
+            # Bays A (W1225364253) and B (W1225364252) cleanly to covered bus concourse W975285316.
+            ['tags', 'way', 1225364253, {'level': '0', 'uic_ref': '8575573', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1225364252, {'level': '0', 'uic_ref': '8575573', 'wheelchair': 'yes'}],
+            ['way', [9393632378, 11363549156], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9393632378, 11363549154], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9391974642, 11363549155], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9391974642, 11363549153], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface walkways & plazas cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0'}] for w in (
+                308796623, 320666152, 320666153, 320666154, 320666155, 320666156, 320666157, 320667252,
+                377703611, 459453393, 459623870, 620116176, 642567175, 642567176, 642567177, 642567178,
+                642567179, 642567180, 975285316, 1120022099, 1120022100, 1120022101, 1120022102,
+                1216054932, 1216054933, 1346341538, 43457873,
+            )],
+            # Drop distant unpaved trail / 5-step campus garden stairs outside the interchange.
+            ['drop', 173061247], ['drop', 1178313746],
+        ],
+        'entrances': [
+            ['Via Stefano Franscini (station building)', 40.4, -11.8, 0],
+            ['Bus terminal (Bays A & B)', 60.9, 26.1, 0],
+            ['Via Stefano Franscini South (south underpass)', 15.1, -39.6, 0],
+            ['Via Flora Ruchat-Roncati (SUPSI / south underpass west)', -42.3, 1.1, 0],
+            ['Via Flora Ruchat-Roncati (north underpass & lift)', 16.6, 66.5, 0],
+            ['USI Campus plaza (north underpass west)', 7.7, 74.2, -1],
+        ],
+        'area_names': [
+            [-14, -21, -1, 'South underpass'],
+            [33, 34, -1, 'North underpass'],
+            [0, 88, -1, 'USI Campus plaza'],
+            [40, -5, 0, 'Station forecourt'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Misurazione ufficiale Cantone Ticino'],
+    },
+    'chiasso': {
+        'name': 'Chiasso',
+        'origin': (9.03154, 45.83191),
+        'bbox': (45.8260, 9.0245, 45.8375, 9.0400),
+        'extent': (-305, -160, 292, 170),
+        # Cut off the SW hillside & freight yards beyond Platform 4/5/6 (Via Favre, Scala del Paradiso) and NE town
+        # streets beyond Piazza della Stazione / Via Giuseppe Motta (Corso San Gottardo, Vicolo dei Folla, Confine).
+        'extent_cut': [
+            (-305, -160, -100, 10),
+            (-100, -160, 50, -65),
+            (50, -160, 150, -110),
+            (-180, 125, 292, 170),
+            (-80, 95, 292, 125),
+            (35, 65, 292, 95),
+            (95, 22, 292, 65),
+            (150, -15, 292, 22),
+        ],
+        # Chiasso (TI): SBB/TILO/Trenord Swiss–Italian border hub (8505307: 565 m side platform 1/11 W77800014 and
+        # 489 m island platform 4/5/6 REL 8475058, all rebuilt BehiG P 55) plus Piazza della Stazione bus hub Chiasso,
+        # Stazione (8587122: island bus bays A W1244208744, B W1244208743, C W1088349913, D W1088349912 connected via
+        # W1088349911 & W316776839 directly to the main entrance N3363339252). The main station hall (W636875439) links
+        # Piazza della Stazione straight onto Platform 1/11, while the central underpass (W316776843) connects the hall
+        # via indoor stairs W80330938 and lift N12157691836 (indoor corridor W1347087482) to Island Platform 4/5/6 via
+        # the 39.7 m BehiG ramp (W1006121110) and 12.5 m NW stairs (W316776838).
+        'uics': ['8505307', '8587122'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and ramp/clearance geometry
+        # (OSM has no step_count on W80330938 or W316776838 and all platform cutouts are covered by roofs in LiDAR):
+        #   -1  -4.0  Central underpass W316776843 (~233.0 m ASL): the 39.7 m SBB BehiG ramp W1006121110 up to
+        #             Platform 4/5/6 gives 4.0 m at standard 10.1 % grade, matching the measured under-track floor of
+        #             parallel Via Luigi Favre underpass W23063098 just 120 m NW (south mouth 232.90 m ASL = -4.10 m
+        #             below 237.0 m platforms; 0.10 m agreement). Hall stairs W80330938 span 18.6 m (12.1 deg); NW
+        #             platform stairs W316776838 span 12.5 m (17.7 deg); lift N12157691836 serves -1 <-> 0.
+        #    0   0.0  Platforms 1/11 & 4/5/6, station hall, Piazza della Stazione & Bus A-D (~237.0 m ASL):
+        #             swissALTI3D reads 236.8-237.4 m along P1/11 and 236.7-237.1 m along P4/5/6 (median 237.0 m),
+        #             236.9 m at the hall platform door, sloping gently through the hall to 235.8 m at the Piazza main
+        #             entrance and 235.0-235.6 m across Bus Bays A-D (-1.5 m below the platforms).
+        #             Disagreements (>0.5 m): (1) OSM Bus A-D stop_position nodes N11331814075-78 tag ele=270 vs
+        #             235.0-235.6 m swissALTI3D (+34.4 to +35.0 m); (2) Piazza della Stazione / Bus A-D sit ~1.5 m
+        #             below the platforms (within level 0 via the gently sloping hall & forecourt).
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platforms, Hall & Bus'),
+        },
+        'level_height': 4.0,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Fix Platform 1/11 ref separator (1/11 -> 1;11) and Platform 4/5/6 outdated OSM ref (4;5;7 -> 4;5;6 per
+            # ATLAS platforms.js, SBB BehiG kerbs 4/5/6, and OSM stop_position N7792071017 local_ref=6).
+            ['tags', 'way', 77800014, {'level': '0', 'ref': '1;11', 'uic_ref': '8505307', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8475058, {'level': '0', 'ref': '4;5;6', 'uic_ref': '8505307', 'wheelchair': 'yes'}],
+            # Central underpass W316776843 (-1), 39.7 m BehiG ramp W1006121110 (-1;0, 10.1 %), NW stairs W316776838
+            # (retagged footway -> steps, 12.5 m = 17.7 deg, -1;0), and indoor hall stairs W80330938 (-1;0, 18.6 m).
+            ['tags', 'way', 316776843, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1006121110, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 316776838, {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0',
+                                        'ramp': 'no'}],
+            ['tags', 'way', 80330938, {'level': '-1;0', 'incline': 'up'}],
+            # Split indoor lift corridor W1347087482 cleanly at elevator N12157691836 (-17.0, 54.2): underpass stub
+            # N937542463 -> N12157691836 on level -1, hall corridor N12157691836 -> N12460929118 on level 0.
+            ['tags', 'node', 12157691836, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['drop', 1347087482],
+            ['way', [937542463, 12460929114, 12157691836],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            ['way', [12157691836, 12460929119, 12460929118],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            # Bus hub 8587122 (Chiasso, Stazione: Bays A, B, C, D): add bus=yes, uic_ref=8587122, level=0, wheelchair.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8587122', 'wheelchair': 'yes'}]
+              for w in (1244208744, 1244208743, 1088349913, 1088349912)],
+            # Pin station hall, Piazza della Stazione bus walkways and forecourt streets cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (636875439, 594299557, 319698146, 316776839, 1088349911,
+                        303159034, 321684920, 942926302, 1235790971, 1235790972,
+                        1235790973, 1235790974, 1052739765, 1052740756)],
+            # Drop off-station town stairs/tunnels & disconnected west sidewalk stubs outside the interchange.
+            *[['drop', w] for w in (549725396, 252698928, 23063098, 319699836, 594299563, 1332511320, 1332511321,
+                                    1457983872, 320652129, 319698147, 594299555, 1457983871, 319699830)],
+        ],
+        'entrances': [
+            ['Piazza della Stazione (main hall)', 5.7, 48.5, 0],
+            ['Bus terminal (Bays A & C)', 8.1, 57.9, 0],
+            ['Bus terminal (Bays B & D)', 23.1, 49.1, 0],
+            ['Via Giuseppe Motta West', -49.5, 78.8, 0],
+            ['Via Giuseppe Motta East', 79.6, 10.9, 0],
+        ],
+        'area_names': [
+            [-26, 30, -1, 'Central underpass'],
+            [-2, 37, 0, 'Main hall'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
