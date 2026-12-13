@@ -508,7 +508,8 @@ function tripGone() {
 function dropTrip() {
   const t = thereTrip, d = downTrip;
   thereTrip = downTrip = null; // (the way is no journey's now: closing its card does not keep it)
-  if (panel?.classList.contains('open')) layer?.close(); else hidePanel();
+  // (closed from the top only: under another layer, e.g. Settings as the add-on is switched off, it alone goes)
+  if (panel?.classList.contains('open') && LAYERS.top() === 'ski') layer?.close(); else { hidePanel(); layer?.out(); }
   // (after what planned the trip again: this may be in the middle of its startJourney())
   queueMicrotask(() => {
     ownTrip = true; // (its journey.started is not another sheet: a ski route picked meanwhile, still loading, stays)
