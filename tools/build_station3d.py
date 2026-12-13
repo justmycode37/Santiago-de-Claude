@@ -18204,6 +18204,117 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'grenchen-sued': {
+        'name': 'Grenchen Süd',
+        'origin': (7.39977, 47.18896),
+        'bbox': (47.1835, 7.3915, 47.1945, 7.4080),
+        'extent': (-210, -70, 182, 92),
+        # Cut off peripheral residential blocks SW/SE/NW/NE outside the platforms, Bahnhofstrasse bus terminal (bays
+        # A-D), and the Riedernstrasse south underpass access.
+        'extent_cut': [
+            (-210, 16, -124, 92),
+            (-48, 52, 182, 92),
+            (-48, -70, 182, -32),
+            (40, -32, 182, -6),
+        ],
+        # Grenchen Süd (SBB Jurasüdfuss IC5 hub, Canton SO, open AV): side platform 1 (W140049148, 387 m BehiG P 55)
+        # and island platform 2/3 (R14034317, 330 m / 203 m BehiG P 55), directly linked to the BGU/BSGU bus hub
+        # Grenchen Süd, Bahnhof (8577914: bays A-D along Bahnhofstrasse, W1273538458 / W1276572002 / W1315662496 /
+        # W1316736497). A central underpass (W636894910 / W1315662490 / W1221160337 / W636894914) links Bahnhofstrasse
+        # & Platform 1 (stairs W1221160414 & lift N11188217419), Platform 2/3 (24-step stairs W636894909 & 35.2 m
+        # BehiG ramp W636894907), and south Riedernstrasse (13-step stairs W1221160336 & 41.7 m hairpin ramp W636894912).
+        'uics': ['8500202', '8577914'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and ramp geometry:
+        #   -1  -3.9  Central underpass (~436.7 m ASL):
+        #             - Platform 2/3 stairs W636894909 count 24 steps = 4.08 m below P2/3 (440.70 m) -> 436.62 m ASL
+        #               (0.08 m from 436.7 m).
+        #             - South Riedernstrasse stairs W1221160336 count 13 steps = 2.21 m below Riedernstrasse (439.00 m
+        #               at N6005195255) -> 436.79 m ASL (0.09 m from 436.7 m; 0.17 m from P2/3 stairs!).
+        #             - Open south underpass mouth N6005195253 (-91.0,-38.7) reads 436.90 m in swissALTI3D (0.20 m from
+        #               436.7 m), and the hairpin ramp turnaround N6005195251/252 reads 438.00 m (halfway between
+        #               439.00 m Riedernstrasse and 436.90 m mouth; 5.0 % real / 9.4 % drawn over 41.7 m).
+        #             - Platform 2/3 BehiG ramp W636894907 spans 35.2 m (11.1 % for 3.9 m, step-free).
+        #    0   0.0  Platforms 1 & 2/3, Bahnhofstrasse & Bus A-D (~440.6 m ASL at the underpass): swissALTI3D reads
+        #             440.6-440.8 m on P1 west/building (440.0-440.1 m east), 440.70 m uniformly along P2/3, 440.2-440.5 m
+        #             at Bahnhofstrasse / north stair top / lift, and 440.0-440.7 m across Bus bays A-D.
+        #             Disagreements (>0.5 m): (1) South Riedernstrasse (N6005195255 / N6005195254 / N6005195250,
+        #             guidepost N1809108130 ele=439 / swissALTI3D 439.10 m) sits at 439.00 m ASL, 1.6 m below the
+        #             440.6 m platforms (corroborated by 13 vs 24 steps = 1.87 m), kept on level 0 as the south street
+        #             level (drawn south ramp slope 9.4 % vs 5.0 % real); (2) Bahnhofstrasse north terrace step
+        #             W1221160412 (7 steps = 1.19 m vs swissALTI3D 440.7->440.3 m = 0.40 m, +0.79 m; parallel 23.9 m
+        #             ramp W1221160409 climbs 440.2->441.1 m = 0.90 m / 3.8 %) is kept on level 0.
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms, Bahnhofstrasse & Bus'),
+        },
+        'level_height': 3.9,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Pin SBB platforms 1 (W140049148) & 2/3 (R14034317) and BGU/BSGU bus platforms A-D (8577914) on level 0.
+            ['tags', 'way', 140049148, {'level': '0', 'train': 'yes', 'uic_ref': '8500202', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 14034317, {'level': '0', 'train': 'yes', 'uic_ref': '8500202', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'ref': r, 'uic_ref': '8577914', 'wheelchair': 'yes'}]
+              for w, r in ((1273538458, 'A'), (1276572002, 'B'), (1315662496, 'C'), (1316736497, 'D'))],
+            # Fix mistagged level=-1 on Platform 1 ground-level covered colonnade & links (pass OVER the underpass
+            # with zero shared nodes, connecting level-0 W642529847 / W1276572012 / W1276572013 / W1315662492).
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (636894916, 636894908, 1315662485, 1315662487, 1315662488, 1315662489, 1315662491,
+                        642529847, 1207477762, 1276572012, 1276572013, 1315662492, 1273538413, 1273538414, 1273538415)],
+            # Central underpass (level -1, -3.9 m): tunnel trunk W1315662490 / W636894910 / W1221160337 / W636894914,
+            # lift tunnel W1207477761 (-1) and lift N11188217419 (-1;0), north stairs W1221160414 (0;-1, mistagged
+            # level=-1 in OSM), P2/3 24-step stairs W636894909 (0;-1), south 13-step stairs W1221160336 (0;-1), and
+            # south 41.7 m hairpin ramp W636894912 (0;-1).
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (1315662490, 636894910, 1221160337, 636894914, 1207477761)],
+            ['tags', 'node', 11188217419, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1221160414, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 636894909, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 1221160336, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 636894912, {'level': '0;-1', 'incline': 'down', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Platform 2/3 east BehiG ramp W636894907 (35.2 m, 11.1 %, mistagged highway=steps + ramp=yes in OSM):
+            # replace with a split step-free footway ramp at OSM hole W1051454990 west rim (-85.45,-29.03) so the
+            # 27.0 m open ramp (0 -> -0.77) matches hole W1051454990 and the 8.1 m covered leg (-0.77 -> -1) passes
+            # cleanly under the Platform 2/3 slab.
+            ['drop', 636894907],
+            ['node', 'p23_ramp_portal', -85.45, -29.03],
+            ['way', [6005195245, 'p23_ramp_portal'],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-0.77', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', ['p23_ramp_portal', 6005195246],
+             {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.77;-1', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'paving_stones', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # North Bahnhofstrasse terrace ramp W1221160409 (23.9 m, 3.8 %, mistagged highway=steps + ramp:wheelchair=yes)
+            # and parallel 7-step stair W1221160412 kept on level 0; remove stray copy-pasted step_count=7 on sidewalks.
+            ['tags', 'way', 1221160409, {'highway': 'footway', 'incline': None, 'level': '0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1221160412, {'level': '0'}],
+            *[['tags', 'way', w, {'level': '0', 'step_count': None, 'wheelchair': 'yes'}]
+              for w in (1221160410, 1221160411, 1221160413, 1276572220, 1222358626, 1276571983)],
+            # Pin Bahnhofstrasse bus-terminal & Riedernstrasse surface walkways cleanly on level 0; make shared
+            # non-segregated Bahnhofstrasse crossings W1382110545 / W1382110546 walkable so Bus C & D link directly.
+            ['tags', 'way', 1382110545, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1382110546, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1221160257, 1221160258, 1222358619, 1222358628, 1273538450, 1276571999, 1276572000,
+                        1276572004, 1276572005, 1276572221, 1283725477, 1283725478, 1298821949, 1298822486,
+                        1315662483, 1315662484, 1316736496, 1382110551, 1382110552, 1388930026, 1332071287,
+                        1221160334, 1221160335, 1221636467, 1221636468, 1285294453, 1285339180, 1285294471,
+                        48491251, 1220644271, 1221636448)],
+            # Drop off-station parking/retail/industrial paths outside the station interchange.
+            *[['drop', w] for w in (1221636447, 1316736495, 1510914534, 1221160391, 1221160393)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (station building & lift)', -102.3, -2.2, 0],
+            ['Bus terminal (Bays A & B)', -89.5, 13.8, 0],
+            ['Bahnhofstrasse East (Bays C & D)', -63.2, 9.6, 0],
+            ['Riedernstrasse (south underpass)', -85.4, -39.6, 0],
+        ],
+        'area_names': [
+            [-95, -24, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
