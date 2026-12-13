@@ -1383,3 +1383,53 @@ Solothurn): 6 measured underground walls (124 m), 1 floor fill (13 m²) and 3 ca
 Made by `tools/station3d_sbb_layers.py lyss` (2026-12-13): 24 sector signs, 21 sector centres on tracks 1–5, 4 clocks,
 3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
 lyss` (Amtliche Vermessung Kanton Bern): 7 measured underground walls (128 m), 7 floor fills (36 m²) and 3 canopies.
+
+## Interlaken West (`interlaken-west/`)
+
+Made by `tools/station3d_sbb_layers.py interlaken-west` (2026-12-13): 6 clocks, 4 ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py interlaken-west` (Amtliche Vermessung
+Kanton Bern): 10 measured underground walls (132 m), 8 floor fills (67 m²) and 6 canopies.
+
+## Lauterbrunnen (`lauterbrunnen/`)
+
+Made by `tools/station3d_sbb_layers.py lauterbrunnen` (2026-12-13): BOB/WAB private station (0 SBB sector signs, clocks,
+ticket machines or BehiG kerbs). `av_objects.geojson` by `tools/station3d_av.py lauterbrunnen` (Amtliche Vermessung
+Kanton Bern): 16 measured underground walls (86 m), 11 floor fills (70 m²) and 1 canopy.
+
+## Ostermundigen (`ostermundigen/`)
+
+Made by `tools/station3d_sbb_layers.py ostermundigen` (2026-12-13): BehiG platform kerbs (`platform_edges.geojson`).
+`av_objects.geojson` by `tools/station3d_av.py ostermundigen` (Amtliche Vermessung Kanton Bern): 10 measured underground
+walls (176 m), 9 floor fills (35 m²) and 2 canopies.
+
+## Wohlen AG (`wohlen-ag/`)
+
+Made by `tools/station3d_sbb_layers.py wohlen-ag` (2026-12-13): 11 sector signs, 10 sector centres on tracks 2–3, 6
+clocks, 3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py wohlen-ag` (Amtliche Vermessung Kanton Aargau): 7 measured underground walls (102 m), 8 floor
+fills (38 m²) and 6 canopies.
+
+## Turgi (`turgi/`)
+
+Made by `tools/station3d_sbb_layers.py turgi` (2026-12-13): 11 sector signs, 9 sector centres on tracks 2–4, 7 clocks,
+3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
+turgi` (Amtliche Vermessung Kanton Aargau): 10 measured underground walls (214 m), 12 floor fills (72 m²) and 3 canopies.
+
+## Basel Dreispitz (`basel-dreispitz/`)
+
+Made by `tools/station3d_sbb_layers.py basel-dreispitz` (2026-12-13): 2 clocks, 1 ticket machine and BehiG platform kerbs
+(`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py basel-dreispitz` (Amtliche Vermessung Kanton
+Basel-Stadt / Basel-Landschaft): 3 pillars and 2 canopies.
+
+## Altdorf UR (`altdorf-ur/`)
+
+Made by `tools/station3d_sbb_layers.py altdorf-ur` (2026-12-13): 16 sector signs, 15 sector centres on tracks 1 and 4,
+5 clocks, 3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py altdorf-ur` (Amtliche Vermessung Kanton Uri): 5 measured underground walls (98 m), 6 floor fills
+(23 m²), 3 pillars and 3 canopies.
+
+## Schwyz (`schwyz/`)
+
+Made by `tools/station3d_sbb_layers.py schwyz` (2026-12-13): 18 sector signs, 16 sector centres on tracks 2–3, 7 clocks,
+2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
+schwyz` (Amtliche Vermessung Kanton Schwyz): 7 measured underground walls (126 m), 3 floor fills (18 m²) and 2 canopies.
