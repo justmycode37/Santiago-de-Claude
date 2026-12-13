@@ -10,7 +10,8 @@
 /** [lon, lat] */
 export type LngLat = [number, number];
 export type Difficulty = 'novice' | 'easy' | 'intermediate' | 'advanced' | 'expert' | 'freeride';
-export interface Lift { n?: string; k: string; c: LngLat[]; s?: number }
+/** `j`: it goes on from a piece of the same lift drawn apart (tools/build_ski.py chain_lifts): ridden on, no wait. */
+export interface Lift { n?: string; k: string; c: LngLat[]; s?: number; j?: 1 }
 export interface Piste { n?: string; r?: string; d?: Difficulty; c: LngLat[]; w?: 1 }
 export interface Place { n: string; k: string; c: LngLat }
 /** One file of ski/ (tools/build_ski.py). */
@@ -84,15 +85,17 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
   const nl = area.lifts.length;
   const owner: number[] = [];
   const own = (i: number, f: number) => { if (owner[i] === undefined) owner[i] = f; else if (owner[i] !== f) owner[i] = -2; };
+  // riding down, the wait is where a piece another goes on from is boarded: at its top only when none goes on from it
+  const goneOn = new Set(area.lifts.filter((l) => l.j).map((l) => [l.n, l.k, l.c[0]].join()));
   area.lifts.forEach((l, f) => {
     const wait = prefs.waits?.[f] ?? LIFT_WAIT_S;
     if (l.c.length < 2 || wait === Infinity) return;
     const a = vertex(l.c[0]), b = vertex(l.c[l.c.length - 1]);
     own(a, f); own(b, f);
     const m = lengthM(l.c);
-    const s = (l.s || m / (LIFT_MS[l.k] || 4)) + wait;
-    out[a].push({ to: b, s, m, f, c: l.c });
-    if (RIDE_DOWN.has(l.k)) out[b].push({ to: a, s, m, f, c: [...l.c].reverse() });
+    const ride = l.s || m / (LIFT_MS[l.k] || 4);
+    out[a].push({ to: b, s: ride + (l.j ? 0 : wait), m, f, c: l.c });
+    if (RIDE_DOWN.has(l.k)) out[b].push({ to: a, s: ride + (goneOn.has([l.n, l.k, l.c.at(-1)].join()) ? 0 : wait), m, f, c: [...l.c].reverse() });
   });
   area.pistes.forEach((p, j) => {
     if (!takes(p, prefs.max)) return;
@@ -199,11 +202,11 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
       legs.push({ kind: 'piste', name: p.n || p.r || '', what: p.d, m: e.m, s: e.s, c: [...e.c] });
     }
   }
-  // a run's name on two runs in a row (a run cut into ways) is one run
+  // a run's or a lift's name on two in a row (one cut into ways) is one
   const merged: Leg[] = [];
   for (const l of legs) {
     const prev = merged[merged.length - 1];
-    if (prev && l.kind === 'piste' && prev.kind === 'piste' && l.name && l.name === prev.name && l.what === prev.what) {
+    if (prev && l.kind !== 'walk' && l.kind === prev.kind && l.name && l.name === prev.name && l.what === prev.what) {
       prev.m += l.m; prev.s += l.s; prev.c.push(...l.c.slice(1));
     } else merged.push(l);
   }
