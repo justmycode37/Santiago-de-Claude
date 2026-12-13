@@ -6,7 +6,7 @@
 //      (track.ts), offered as their speed ("Mine"). Made from the ski add-on, without its lift busyness and piste maps. ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
-import { popup } from '../../app/state.ts';
+import { popup, searchState } from '../../app/state.ts';
 import { userLngLat } from '../../app/location.ts';
 import { overDraped } from '../../app/terrain.ts';
 import { currentTheme } from '../../theme.ts';
@@ -280,6 +280,12 @@ function button(text: string, primary: boolean, fn: () => void) {
   b.addEventListener('click', () => { closeCard(); fn(); });
   return b;
 }
+// a trip from outside the areas there (a start picked in the valley, or you at home): the journey there. Of the areas
+// a place is in (boxes overlap), any holding the start counts, as pickArea tries them
+const fromOutside = (list: AreaInfo[]) => {
+  const from = searchState.tripStart?.lngLat || start?.ll || userLngLat;
+  return !!from && !list.some((a) => inBox(from, a.b, MARGIN));
+};
 function placeCard(id: string, a: MtbArea, i: number) {
   const p = a.places[i];
   const end: End = { title: p.n, ll: p.c, area: id };
@@ -758,17 +764,18 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return b;
   });
-  // a long press near trails or lifts: the way there by bike, under the trip's From here / To here (a valley station
-  // is often a train station). Near: a point the route walks to within REACH_M (a trail's, a lift's end).
+  // a long press near trails or lifts: the way there by bike, in place of the trip's From here / To here (one menu,
+  // not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a town), core's.
   ctx.contribute('map.press', (ll) => {
     // along a graded or signposted trail (not only at its vertices), or a lift's end, in any area there (boxes
     // overlap: the nearest such); near roads alone (a town's station) none
     let best: { id: string; m: number } | null = null;
-    for (const a of areasAt(areas, loaded, ll, MARGIN)) {
+    const list = areasAt(areas, loaded, ll, MARGIN);
+    for (const a of list) {
       const d = loaded.get(a.id), n = d && nearestOn({ ...d, trails: d.trails.filter((t) => t.d !== undefined || t.r) }, ll);
       if (n && (!best || n.m < best.m)) best = { id: a.id, m: n.m };
     }
-    if (!best) return null;
+    if (!best || fromOutside(list)) return null; // (from outside: core's menu, its To here plans the journey there)
     const end: End = { title: 'Dropped pin', ll, area: best.id };
     return [{ label: 'Ride from here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
   });
