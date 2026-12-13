@@ -259,9 +259,10 @@ def one_pass(key, model, solid):
         return seen
 
     # every node of every stop (a platform's walkway, not only its middle) and every entrance
-    ends = sorted({s['node'] for s in model['stops'] if s.get('node') is not None}
-                  | {n for s in model['stops'] for n in (s.get('nodes') or [])}
-                  | {en['node'] for en in model['entrances']})
+    # Keep this a set. The signature tests membership for every reachable node from every end.
+    ends = ({s['node'] for s in model['stops'] if s.get('node') is not None}
+            | {n for s in model['stops'] for n in (s.get('nodes') or [])}
+            | {en['node'] for en in model['entrances']})
 
     def signature(es):
         out = {}

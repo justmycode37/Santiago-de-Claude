@@ -8,16 +8,18 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 - **Arriving**: the first GPS fix inside a ski area says so, once per page. The toast and the cards name the area up to
   the first "/" of its name ("4 Vallées – Verbier"). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…): where
   they do, a point belongs to the area whose lifts and runs are nearest (`areasAt`), for the toast (once the areas'
-  files have loaded), a place card's route and the speed measured. Each place of `ski/` (December 2026) is in its own
+  files have loaded) and the speed measured; a route tries the area tapped first, then the others there (below). Each place of `ski/` (December 2026) is in its own
   area (the smallest box put two of Engelberg's in Brunni, one of Gstaad's in Wispile).
 - **A route**: tap a restaurant (**Ski here**) or a lift (**Ski to this lift**), or **Ski route** on any place's card in
   a ski area (the map's place popups and the search's cards: the `place.actions` extension point), or a long press
   (right click) within 300 m of a point of a run or a lift's end: its menu says **Start here** · **Ski here** in place of core's From
   here · To here (the `map.press` extension point; farther away, in a village, core's; and core's too when the trip
   starts outside that area: a start picked elsewhere, or you elsewhere, so that To here plans the journey there; where a ski area and a bike area overlap, the menu can hold both an add-on's buttons and core's). The route starts
-  at your position when it is in that ski area, else at a place or a lift top picked with its **Start** button. With no
-  such start (you or the trip's start outside the area), a restaurant's or a lift's card says **Go there** instead: the
-  journey there. A
+  at a place, a lift top or a spot picked with a **Start** button (only an area holding it is tried, never your
+  position in its place; closing the card forgets it), else at your position when it is in that ski area; where area
+  boxes overlap, an area that holds both ends and has a way there comes first, and one that failed to load only
+  matters when none has a way there (`pickArea`, shared with the bike add-on). With no such start (a Start picked outside the areas there,
+  else you or the trip's start outside them; the long press goes by the same start), a restaurant's or a lift's card says **Go there** instead: the journey there. A
   card that opens partly off the screen moves the map once to bring it in, after any camera move under way and never
   while the map follows you or a vehicle (all the map's cards: `platforms.ts`; a card that grows later is not measured again).
 - **The options**, as a card over the bottom of the map: the quickest way on blue runs only, then with red, with
@@ -63,6 +65,8 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   and the 2 minutes, to the whole minute (as the row counts it). The way is on the map with the journey; tapped, it opens its card over the journey sheet (another run or speed there: the timeline follows); none
   found: as Ski down's. The header and the list's rows end at that arrival too. The row's arrival is counted the same
   way, from when the journey's last ride gets to the stop.
+- **With the bike add-on on too**, Ski down and Ski there are offered only in ski season, December to April, by the
+  Swiss date of the journey's departure (the bike rows from May to November: [mtb.md](mtb.md)).
 - **A journey's way on skis goes** with its trip (the `journey.changed` extension point): the trip closed, another
   place, or the trip planned again any other way than as it was (Ski there: another start or time, "Arrive by"; from
   you again, wherever you are now, it stays; Ski down: another start or time). The trip then gets its own ends back,

@@ -49,8 +49,7 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   when those end with 5 minutes' walk or less, the 3 stations quickest to the place by the way the bike card then
   offers (with a trail in it) planned to once per list, a journey counting when its last ride gets off within 300 m
   of the station, 2 minutes to get going; not for "Arrive by", not to a stop, nor while a trip's Ride down row is worked out or drawn
-  (one bike row a trip; with the ski add-on on too, where ski and bike areas overlap, a trip can also show its ski
-  row). Worked out for the list on show only: another list meanwhile drops it, the next worked out at once. Tapped,
+  (one bike row a trip). Worked out for the list on show only: another list meanwhile drops it, the next worked out at once. Tapped,
   the trip goes to that stop's platform (a journey to another of the station's platforms walks to it) and the way by
   bike from there is the end of the journey's timeline, its arrival counted as the row's.
 - **Bikes on board**: both rows skip journeys with a ride the timetable marks as taking no bikes (no row when none is
@@ -58,6 +57,8 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   names such rides too. The marks (HRDF codes, `hints` in the timetable's trips.txt) are for a whole trip, and many
   buses and lifts carry none either way: no guarantee. A timetable built before the engine read them has none at
   all, until it is built again. Tapped, the list shows all the trip's journeys.
+- **With the ski add-on on too**, Ride down and Ride there are offered only from May to November, by the Swiss date of
+  the journey's departure (the ski rows in ski season, December to April: [ski.md](ski.md)).
 - **A journey's way by bike goes** with its trip (`journey.changed`), as the ski add-on's way on skis: the trip then
   gets its own ends back, planned again to the place (Ride there) or from your own start (Ride down) at your own
   time, also when the add-on is switched off or a bike route, Ride here or Start here is picked meanwhile.

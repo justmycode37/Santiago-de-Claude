@@ -38,7 +38,7 @@ interface StationSolidSlopeConnector {
 interface StationSolidElevator { kind: 'elevator'; xy: XY; zs: number[] }
 type StationSolidConnector = StationSolidSlopeConnector | StationSolidElevator;
 
-/** `z`: the height of the track bed (1.1 m under its level's floor; a tram track lies in the floor). */
+/** `z`: the height of the track bed (normally 1.1 m below the platform, flush for trams). */
 interface StationSolidTrack { z: number; line: XY[]; kind?: StationTrack['kind'] }
 interface StationSolidLabel {
   kind: 'platform' | 'place' | 'sector' | 'entrance' | 'room';
@@ -74,6 +74,8 @@ interface StationSolid {
   pins: StationSolidPin[];
   connectors: StationSolidConnector[];
   tracks: StationSolidTrack[];
+  /** Platform-to-track-bed distance in metres, by floor. */
+  trackBedDepths?: Record<number, number>;
   labels: StationSolidLabel[];
   shell: StationShell[];
   /** Where the canton publishes the cadastral survey openly. */

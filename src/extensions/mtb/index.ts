@@ -27,13 +27,13 @@ import { section, switchRow } from '../settings-ui.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { JourneyEnd, JourneyTrip } from '../slots.ts';
-import { badges, firstIn, lastStop, quayKey, rideEnd, upMin } from '../journey-rows.ts';
-import { downAt, valleyStop } from '../ski/route.ts';
+import { badges, firstIn, lastStop, quayKey, rideEnd, skiSeason, upMin } from '../journey-rows.ts';
+import { askedAt, downAt, valleyStop } from '../ski/route.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, bikeStations, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
-import { bikeReservation, bikesOk, pickArea } from './plan.ts';
+import { bikeReservation, bikesOk, loadedThere, pickArea } from './plan.ts';
 import { addStretch, deleteHistory, hold, measuredClimb, measuredKmh, readHistory, SNAP_M, tally, trackFix, writeHistory, type History, type Kept, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
@@ -75,7 +75,7 @@ let options: Route[] = [], chosen = 0, from: End | null = null;
 let routeFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 let dest: End | null = null, start: End | null = null;
 let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
-let ctxStorage: ExtensionContext['storage'] | null = null;
+let ctxStorage: ExtensionContext['storage'] | null = null, ctxIsOn: ExtensionContext['isOn'] | null = null;
 let pick: { kmh: string; climb: string } | null = null; // the speed picked when storage would not keep it (blocked or full)
 let resizeObs: ResizeObserver | null = null;
 let history: History = {}, mineBtn: HTMLButtonElement | null = null, deletedNote: HTMLElement | null = null;
@@ -391,18 +391,17 @@ async function plan(fit: boolean) {
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
   const named = areasFor(dest);
   const tapped = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
-  const got = await Promise.all(named.map((a) => loadArea(a.id)));
+  await Promise.all(named.map((a) => loadArea(a.id)));
   // closed (Back), switched off or asked again meanwhile; a journey's way by bike whose journey closed meanwhile goes,
   // with its start (the next way by bike is not from its stop)
   if (tripGone() || req !== planReq || !dest || !layer) return;
   if (!named.length) return fail('That place is not in a bike area.');
   // where boxes overlap (a hut in two areas, the start at the valley station of only one of them): those loaded, the
   // copy tapped first, then the nearest (areasAt, all loaded now); pickArea takes the first with a way there
-  const near = areasAt(areas, loaded, dest.ll, MARGIN).filter((a) => loaded.has(a.id)).sort((a, b) => +(b === tapped) - +(a === tapped));
-  if (tapped && loaded.has(tapped.id) && !near.includes(tapped)) near.unshift(tapped);
+  const { near, lost } = loadedThere(named, (a) => loaded.has(a.id), areasAt(areas, loaded, dest.ll, MARGIN), tapped);
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
   const sp = speed(), to = dest.ll, down = dest.down;
-  const p = pickArea(near, named.filter((_, i) => !got[i]), start, userLngLat, MARGIN,
+  const p = pickArea(near, lost, start, userLngLat, MARGIN,
     (a, f) => mtbRouteOptions(loaded.get(a.id)!, f, to, sp.kmh, sp.climb, down));
   if (!p) return fail('The bike area could not be loaded. Check your connection.');
   ({ from, options } = p);
@@ -710,9 +709,13 @@ function planDown({ origin, dest, query, options: o }: JourneyTrip) {
   });
 }
 
+/** With the ski add-on on too, no bike row in ski season (the journey's Swiss date: the ski rows' then). */
+const offSeason = (q: JourneyTrip['query']) => !!ctxIsOn?.('ski') && skiSeason(askedAt(q, nowMs()));
+
 /** The row: down to the valley by bike, then the journey from there that arrives first of those you are down for. */
 function downRow(trip: JourneyTrip): HTMLElement | null {
   const { origin, query, options: o } = trip;
+  if (offSeason(query)) return null;
   // shortcut: not for "Arrive by" (that would plan back from the valley's arrival), until it is asked for
   if (query.mode === 'arr') return null;
   if (!downs.has(o)) planDown(trip);
@@ -892,6 +895,7 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
  *  (a lift that goes there already wins). */
 function thereRow(trip: JourneyTrip): HTMLElement | null {
   const { dest, query, options: o } = trip;
+  if (offSeason(query)) return null;
   // one row a trip: from a mountain to another area's trails, starting with the lifts down, it is Ride down's (asked
   // first) while it is worked out or drawn. Shortcut: not for "Arrive by", as Ride down
   const d = downs.get(o);
@@ -1062,6 +1066,7 @@ function welcome(ll: LL) {
 
 export async function activate(ctx: ExtensionContext): Promise<void> {
   ctxStorage = ctx.storage;
+  ctxIsOn = ctx.isOn;
   signal = ctx.signal;
   history = readHistory(ctx.storage, kept);
   layer = ctx.layer('mtb', { close: hidePanel });

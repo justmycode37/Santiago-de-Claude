@@ -317,9 +317,12 @@ export function skiStations(area: SkiArea, to: LngLat, prefs: Prefs, n = 3): { l
   return out;
 }
 
-/** When the skier is down, ms: `s` seconds after the time asked (now, or a later one; a Swiss date and time as the time
- *  picker writes them, empty for now), to the next whole minute (the timetable's). */
-export function downAt(q: { date: string; time: string }, now: number, s: number): number {
+/** The time asked, ms: now, or a later one (a Swiss date and time as the time picker writes them, empty for now). */
+export function askedAt(q: { date: string; time: string }, now: number): number {
   const p = swissParts(now), asked = q.date || q.time ? fromSwiss(q.date || p.date, q.time || p.time) : now;
-  return Math.ceil((Math.max(now, Number.isFinite(asked) ? asked : now) + s * 1000) / 60_000) * 60_000;
+  return Math.max(now, Number.isFinite(asked) ? asked : now);
 }
+/** When the skier is down, ms: `s` seconds after the time asked (askedAt()), to the next whole minute (the
+ *  timetable's). */
+export const downAt = (q: { date: string; time: string }, now: number, s: number): number =>
+  Math.ceil((askedAt(q, now) + s * 1000) / 60_000) * 60_000;

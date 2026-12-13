@@ -67,4 +67,6 @@ export interface ExtensionContext {
   listen<T extends EventTarget>(target: T, type: string, fn: (e: Event) => void, options?: AddEventListenerOptions): void;
   /** This add-on's own keys in localStorage ("ext:<id>:<key>"); kept when it is switched off or removed. */
   readonly storage: { get(key: string): string | null; set(key: string, value: string): boolean; remove(key: string): void };
+  /** Whether another add-on (its id) is on and running now. */
+  isOn(id: string): boolean;
 }

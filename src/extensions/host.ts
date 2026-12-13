@@ -138,6 +138,7 @@ export function createHost(deps: HostDeps) {
         set: (k, v) => textKey(key(k)).set(v),
         remove: (k) => { textKey(key(k)).remove(); },
       },
+      isOn: (id) => status.get(id) === 'on',
     };
   }
 

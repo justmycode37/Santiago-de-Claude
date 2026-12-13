@@ -423,6 +423,63 @@ test('snap is monotonic along a route, also where floors overlap in plan', () =>
 });
 
 // ======================================================================
+test('Zürich HB: the SZU island has three ShopVille accesses and two west lifts', () => {
+  const m = loadModel('zurich.js', 'zurich');
+  vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', 'index.js'), 'utf8'));
+  vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', 'zurich.solid.js'), 'utf8'));
+  eq(window.STATION3D_INDEX['8503088'], 'zurich');
+  const solid = window.STATION3D_SOLID!.zurich;
+  const { nodes, edges } = m.graph;
+  const szu = m.stops.filter(s => s.uic === '8503088');
+  eq(szu.map(s => s.ref).sort(), ['21', '22']);
+  const floor = szu[0].level;
+  assert(szu.every(s => s.level === floor && !s.closed));
+  const shop = m.levels.find(l => l.name === 'ShopVille')!.id;
+  const z = SR.z(m, floor);
+  assert(z < SR.z(m, shop) && z > SR.z(m, m.stops.find(s => s.ref === '43')!.level));
+  const depth = solid.trackBedDepths![floor];
+  near(depth - 0.15, 0.55, 0.001);
+  for (const s of szu) {
+    assert(solid.labels.some(l => l.kind === 'platform' && l.text === s.ref && l.z === z));
+    const track = m.tracks.find(t => t.level === floor && t.ref === s.ref)!;
+    assert(solid.tracks.some(t => Math.abs(t.z - (z - depth)) < 0.001 && JSON.stringify(t.line) === JSON.stringify(track.line)));
+  }
+  const accesses = edges.filter(e => (nodes[e.a][2] === floor && nodes[e.b][2] === shop) ||
+    (nodes[e.a][2] === shop && nodes[e.b][2] === floor));
+  eq(accesses.filter(e => e.kind === 'elevator').length, 2);
+  for (const name of ['Sihl', 'Mitte', 'Limmat']) {
+    const bank = accesses.filter(e => e.name === 'Aufgang ' + name);
+    for (const level of [floor, shop]) assert(solid.labels.some(l => l.text === 'Aufgang ' + name && l.z === SR.z(m, level)));
+    const stairs = bank.filter(e => e.kind === 'stairs');
+    eq(stairs.length, 1, name);
+    const escalators = bank.filter(e => e.kind === 'escalator');
+    assert(escalators.every(e => e.oneway && !e.closed));
+    eq(escalators.map(e => nodes[e.a][2]).sort(), (name === 'Mitte' ? [floor] : [floor, shop]).sort(), name);
+    for (const e of bank) for (const end of [e.a, e.b]) {
+      assert(edges.some(w => w.kind === 'walk' && (w.a === end || w.b === end)), name + ' has a disconnected landing');
+    }
+    const { a, b } = stairs[0];
+    const climb = (date: string) => SR.route(m, { node: a }, { node: b }, { noEscalators: true, date })!;
+    if (name === 'Sihl' && m.built < '2026-12-23') assert(!climb('2026-12-22').edges.includes(edges.indexOf(stairs[0])));
+    assert(climb('2026-12-23').edges.includes(edges.indexOf(stairs[0])), name);
+  }
+});
+
+test('Zürich HB: both SZU tracks connect to every SBB track in both directions', () => {
+  const m = loadModel('zurich.js', 'zurich');
+  const sbb = m.stops.filter(s => s.uic === '8503000' && s.mode === 'train');
+  assert(sbb.length > 0);
+  for (const ref of ['21', '22']) for (const stop of sbb) {
+    const from = { stop: { uic: '8503088', ref } }, to = { stop: { uic: stop.uic, ref: stop.ref } };
+    for (const [a, b] of [[from, to], [to, from]]) for (const stepFree of [false, true]) {
+      const r = SR.route(m, a, b, { stepFree, date: '2026-12-13' });
+      checkShape(m, r, a.stop.ref + ' → ' + b.stop.ref);
+      assert(!r.relaxed && !r.incomplete);
+      if (stepFree) assert(usesKind(r, 'elevator') && !usesKind(r, 'stairs') && !usesKind(r, 'escalator'));
+    }
+  }
+});
+
 // Real models: the same checks for each, and sample routes printed in full. A sample endpoint is
 // ['stop', mode or null, ref, name pattern or null] or ['entrance', name pattern].
 type SampleEnd = [kind: 'stop', mode: string | null, ref: string, name?: RegExp] | [kind: 'entrance', name: RegExp];
@@ -1407,6 +1464,153 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus A (Bahnhof Nord) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
     ['Bus C (Bahnhof Süd) → platform 5', ['stop', 'bus', 'C'], ['stop', 'train', '5']],
     ['Tram 14 E (Bahnhofstrasse) → platform 2', ['stop', 'tram', 'E'], ['stop', 'train', '2']],
+  ]],
+  ['rotkreuz', [
+    ['Platform 1 → platform 6', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 2 → platform 5', ['stop', 'train', '2'], ['stop', 'train', '5']],
+    ['Bus A (Bahnhof Nord) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus C (Bahnhof Süd) → platform 6', ['stop', 'bus', 'C'], ['stop', 'train', '6']],
+    ['Entrance Suurstoffi (East Passerelle north) → Bus D (Bahnhof Süd)', ['entrance', /Suurstoffi/], ['stop', 'bus', 'D']],
+  ]],
+  ['baar', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → platform 1', ['stop', 'train', '2'], ['stop', 'train', '1']],
+    ['Bus A (Baar, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus E (Baar, Bahnhof) → platform 3', ['stop', 'bus', 'E'], ['stop', 'train', '3']],
+    ['Entrance Bahnhof-Park (underpass north-west) → Bus C', ['entrance', /Bahnhof-Park/], ['stop', 'bus', 'C']],
+  ]],
+  ['sursee', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → platform 1', ['stop', 'train', '2'], ['stop', 'train', '1']],
+    ['Bus A (Sursee, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus C (Sursee, Bahnhof) → platform 3', ['stop', 'bus', 'C'], ['stop', 'train', '3']],
+    ['Entrance Pilatusstrasse North (NW underpass) → Bus F', ['entrance', /Pilatusstrasse North/], ['stop', 'bus', 'F']],
+  ]],
+  ['romanshorn', [
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 3 → platform 4', ['stop', 'train', '3'], ['stop', 'train', '4']],
+    ['Bus A (Romanshorn, Bahnhof) → platform 5', ['stop', 'bus', 'A'], ['stop', 'train', '5']],
+    ['Platform 2 → Romanshorn (See)', ['stop', 'train', '2'], ['stop', 'boat', '', /\(See\)/]],
+    ['Platform 4 → Romanshorn Autoquai', ['stop', 'train', '4'], ['stop', 'boat', '', /Autoquai/]],
+  ]],
+  ['kreuzlingen', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Bus A (Kreuzlingen, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus D (Kreuzlingen, Bahnhof) → platform 3', ['stop', 'bus', 'D'], ['stop', 'train', '3']],
+    ['Bus Bahnhofstrasse (Kreuzlingen, Bahnhof) → platform 2', ['stop', 'bus', '', /Kreuzlingen, Bahnhof/], ['stop', 'train', '2']],
+    ['Entrance Schoderbach / North → Bus B (Kreuzlingen, Bahnhof)', ['entrance', /Schoderbach/], ['stop', 'bus', 'B']],
+  ]],
+  ['rorschach', [
+    ['Platform 1 (RHB/SBB) → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus Bahnhofplatz → platform 3', ['stop', 'bus', '', /Bahnhofplatz/], ['stop', 'train', '3']],
+    ['Platform 4 → Bus A (Hauptbahnhof Süd)', ['stop', 'train', '4'], ['stop', 'bus', 'A']],
+    ['Bus B (Hauptbahnhof Süd) → platform 1 (RHB/SBB)', ['stop', 'bus', 'B'], ['stop', 'train', '1']],
+  ]],
+  ['zofingen', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 40 → platform 2', ['stop', 'train', '40'], ['stop', 'train', '2']],
+    ['Bus A (Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus (Bahnhofplatz) → platform 3', ['stop', 'bus', '', /Bahnhofplatz/], ['stop', 'train', '3']],
+    ['Bus (Bahnhofunterführung) → platform 1', ['stop', 'bus', '', /Bahnhofunterführung/], ['stop', 'train', '1']],
+  ]],
+  ['langenthal', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → ASm platform 5', ['stop', 'train', '2'], ['stop', 'train', '5']],
+    ['Platform 14 → ASm platform 4', ['stop', 'train', '14'], ['stop', 'train', '4']],
+    ['Bus A (Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Entrance North plaza → platform 13', ['entrance', /North plaza/], ['stop', 'train', '13']],
+  ]],
+  ['wettingen', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 4 → platform 5', ['stop', 'train', '4'], ['stop', 'train', '5']],
+    ['Bus A (Bahnhofplatz) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus C (Bahnhofplatz) → platform 5', ['stop', 'bus', 'C'], ['stop', 'train', '5']],
+    ['Bus (Wettingen Bahnhof) → platform 3', ['stop', 'bus', '', /Wettingen, Bahnhof \(towards north-west\)/], ['stop', 'train', '3']],
+  ]],
+  ['locarno', [
+    ['Platform 1 (SBB) → platform 11 (Locarno FART)', ['stop', 'train', '1'], ['stop', 'train', '11']],
+    ['Platform 3 (SBB) → platform 21 (Locarno FART)', ['stop', 'train', '3'], ['stop', 'train', '21']],
+    ['Bus A (Locarno, Stazione) → platform 11 (Locarno FART)', ['stop', 'bus', 'A'], ['stop', 'train', '11']],
+    ['Bus C (Locarno, Piazza Stazione) → platform 2 (SBB)', ['stop', 'bus', 'C'], ['stop', 'train', '2']],
+    ['Entrance Via San Gottardo (NE lift & stairs) → Bus S', ['entrance', /Via San Gottardo/], ['stop', 'bus', 'S']],
+  ]],
+  ['mendrisio', [
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus A (Mendrisio, Stazione) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus B (Mendrisio, Stazione) → platform 5', ['stop', 'bus', 'B'], ['stop', 'train', '5']],
+    ['Entrance USI Campus plaza (north underpass west) → Bus A', ['entrance', /USI Campus plaza/], ['stop', 'bus', 'A']],
+  ]],
+  ['chiasso', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 11 → platform 6', ['stop', 'train', '11'], ['stop', 'train', '6']],
+    ['Bus A (Chiasso, Stazione) → platform 5', ['stop', 'bus', 'A'], ['stop', 'train', '5']],
+    ['Bus D (Chiasso, Stazione) → platform 4', ['stop', 'bus', 'D'], ['stop', 'train', '4']],
+    ['Entrance Via Giuseppe Motta East → Bus C', ['entrance', /Via Giuseppe Motta East/], ['stop', 'bus', 'C']],
+  ]],
+  ['martigny', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 40 (TMR MC) → platform 2', ['stop', 'train', '40'], ['stop', 'train', '2']],
+    ['Platform 41 (TMR MC) → platform 50 (TMR MO)', ['stop', 'train', '41'], ['stop', 'train', '50']],
+    ['Bus (Martigny, gare) → platform 2', ['stop', 'bus', '', /Martigny, gare/], ['stop', 'train', '2']],
+    ['Entrance North underpass → platform 50 (TMR MO)', ['entrance', /North underpass/], ['stop', 'train', '50']],
+  ]],
+  ['sierre', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus B (Sierre/Siders, gare routière)', ['stop', 'train', '2'], ['stop', 'bus', 'B']],
+    ['Bus H (Sierre/Siders, gare routière) → platform 1', ['stop', 'bus', 'H'], ['stop', 'train', '1']],
+    ['Bus A (Place de la gare) → Bus A (Hôtel de Ville/gare)', ['stop', 'bus', 'A', /Place de la gare/], ['stop', 'bus', 'A', /Hôtel de Ville/]],
+    ['Entrance Rue de la Monderèche → platform 3', ['entrance', /Monderèche/], ['stop', 'train', '3']],
+  ]],
+  ['aigle', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → platform 13 (TPC)', ['stop', 'train', '2'], ['stop', 'train', '13']],
+    ['Platform 11 (TPC) → platform 16 (TPC)', ['stop', 'train', '11'], ['stop', 'train', '16']],
+    ['Bus A (Aigle, gare) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Entrance Chemin de Novassalles (west underpass) → Bus F (Aigle, gare)', ['entrance', /Novassalles \(west underpass/], ['stop', 'bus', 'F']],
+  ]],
+  ['landquart', [
+    ['Platform 2 (SBB) → platform 6 (RhB)', ['stop', 'train', '2'], ['stop', 'train', '6']],
+    ['Platform 4 (SBB) → platform 8 (RhB)', ['stop', 'train', '4'], ['stop', 'train', '8']],
+    ['Bus A (Landquart, Bahnhof) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus D (Landquart, Bahnhof) → platform 5 (RhB)', ['stop', 'bus', 'D'], ['stop', 'train', '5']],
+    ['Platform 2 (SBB) → Bus (Landquart, Outlet Nord)', ['stop', 'train', '2'], ['stop', 'bus', '', /Outlet Nord/]],
+  ]],
+  ['buchs-sg', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → platform 3', ['stop', 'train', '2'], ['stop', 'train', '3']],
+    ['Bus A (Buchs SG, Bahnhof) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus H (Buchs SG, Bahnhof) → platform 2', ['stop', 'bus', 'H'], ['stop', 'train', '2']],
+    ['Bus (Buchs SG, Bahnhof Nord) → platform 3', ['stop', 'bus', '', /Bahnhof Nord/], ['stop', 'train', '3']],
+  ]],
+  ['gossau-sg', [
+    ['Platform 1 (SBB) → platform 4 (SBB)', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 3 (SBB) → AB platform 11', ['stop', 'train', '3'], ['stop', 'train', '11']],
+    ['Platform 1 (SBB) → AB platform 12', ['stop', 'train', '1'], ['stop', 'train', '12']],
+    ['Bus E (Gossau SG, Bahnhof) → platform 3', ['stop', 'bus', 'E'], ['stop', 'train', '3']],
+    ['Bus (Gossau SG, Bahnhof) → AB platform 11', ['stop', 'bus', '', /Gossau SG, Bahnhof/], ['stop', 'train', '11']],
+  ]],
+  ['la-chaux-de-fonds', [
+    ['Platform 1 (CJ) → platform 6 (SBB)', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 2 (TRN) → platform 4 (SBB)', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus A (La Chaux-de-Fonds, gare) → platform 5', ['stop', 'bus', 'A'], ['stop', 'train', '5']],
+    ['Bus J (Av. L-Robert) → platform 3', ['stop', 'bus', 'J'], ['stop', 'train', '3']],
+    ['Entrance Rue du Commerce (south lift) → Bus E', ['entrance', /Rue du Commerce/], ['stop', 'bus', 'E']],
+  ]],
+  ['delemont', [
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus A (Delémont, gare) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus Z (Delémont, gare) → Bus (Delémont, gare CFF sud)', ['stop', 'bus', 'Z'], ['stop', 'bus', '', /gare CFF sud/]],
+    ['Bus (Delémont, gare CFF sud) → platform 2', ['stop', 'bus', '', /gare CFF sud/], ['stop', 'train', '2']],
+  ]],
+  ['emmenbruecke', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus G (Emmenbrücke, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'G']],
+    ['Bus H (Emmenbrücke, Bahnhof) → Bus J (Bahnhof Ost)', ['stop', 'bus', 'H'], ['stop', 'bus', 'J']],
+    ['Bus A (Bahnhof Süd) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus D (Bahnhof Süd) → Bus J (Bahnhof Ost)', ['stop', 'bus', 'D'], ['stop', 'bus', 'J']],
   ]],
 ];
 for (const [key, samples] of MODELS) {
