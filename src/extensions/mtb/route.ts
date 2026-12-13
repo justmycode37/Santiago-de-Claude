@@ -120,7 +120,9 @@ export function profile(t: Trail): number[] {
   });
 }
 
-interface Edge { to: number; s: number; m: number; dz: number; f: number; c: LngLat[] }
+/** `d`: the trail's difficulty (none: a lift or a walk), so one graph serves every option. */
+interface Edge { to: number; s: number; m: number; dz: number; f: number; c: LngLat[]; d?: Difficulty }
+interface Graph { out: Edge[][]; S: number; T: number; nl: number; direct: number }
 
 /** How far `p` is from the line `c` (m), how far along it (m), and the edge (i - 1 to i) and the share of it there. */
 export function beside(c: readonly (readonly number[])[], p: LngLat): { d: number; along: number; i: number; t: number } {
@@ -151,6 +153,25 @@ export function nearestOn(area: MtbArea, ll: LngLat): { m: number; ll: LngLat } 
 /** The quickest route from `from` to `to` in `area`, or null when either is not near a trail or a lift, or the
  *  trails the rider takes do not lead there. */
 export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Route | null {
+  const g = graph(area, from, to, prefs);
+  return g && search(area, g, prefs.max);
+}
+
+/** The routes to offer, easiest first: the quickest on S1 and easier, then up to S2, S3, S4, S5, each only when it
+ *  is at least a minute quicker than the one before (else the easier one is as good). */
+export function mtbRouteOptions(area: MtbArea, from: LngLat, to: LngLat, kmh: number, climb: number): Route[] {
+  const out: Route[] = [], g = graph(area, from, to, { kmh, climb, max: 5 });
+  for (const max of [1, 2, 3, 4, 5] as Difficulty[]) {
+    const r = g && search(area, g, max);
+    const last = out[out.length - 1];
+    // (each harder and a minute quicker than the one before: else the easier one is as good)
+    if (r && (!last || (r.s < last.s - 60 && r.hardest > last.hardest))) out.push(r);
+  }
+  return out;
+}
+
+/** The graph for a route, with every trail (each option takes those up to its difficulty). */
+function graph(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Graph | null {
   const pts: LngLat[] = [];
   const ids = new Map<string, number>();
   const key = (p: readonly number[]) => p[0] + ',' + p[1];
@@ -197,11 +218,11 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
     }
   });
   // the trails taken: a to b along trail f, rising dz, and back unless one way
-  const zs = area.trails.map((t) => (difficultyOf(t) <= prefs.max ? profile(t) : null));
+  const zs = area.trails.map(profile);
   const along = (f: number, a: number, b: number, A: LngLat, B: LngLat, dz: number) => {
     const t = area.trails[f - nl], d = difficultyOf(t), m = distM(A, B);
-    out[a].push({ to: b, s: segmentSeconds(m, dz, d, prefs), m, dz, f, c: [A, B] });
-    if (!t.o) out[b].push({ to: a, s: segmentSeconds(m, -dz, d, prefs), m, dz: -dz, f, c: [B, A] });
+    out[a].push({ to: b, s: segmentSeconds(m, dz, d, prefs), m, dz, f, c: [A, B], d });
+    if (!t.o) out[b].push({ to: a, s: segmentSeconds(m, -dz, d, prefs), m, dz: -dz, f, c: [B, A], d });
   };
   trailV.forEach((v, j) => {
     const z = zs[j];
@@ -233,8 +254,9 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
   // the start and the end: on foot to and from the vertices within REACH_M, and the nearest point of each trail taken
   // there, a vertex splitting its edge (a long road's vertices can be far apart)
   const snap = (ll: LngLat) => area.trails.flatMap((t, j) => {
-    const z = zs[j], b = z && beside(t.c, ll);
-    if (!z || !b || b.d > REACH_M || b.t <= 0 || b.t >= 1) return []; // (at a vertex: walked to as one)
+    const z = zs[j], b = beside(t.c, ll), len = distM(t.c[b.i - 1], t.c[b.i]);
+    // (within 1 m of a vertex: walked to as one)
+    if (b.d > REACH_M || b.t * len < 1 || (1 - b.t) * len < 1) return [];
     const v = extra(), i = b.i, a = trailV[j][i - 1], c = trailV[j][i], P = pointAt(t.c, i, b.t), zp = z[i - 1] + (z[i] - z[i - 1]) * b.t;
     along(nl + j, a, v, pts[a], P, zp - z[i - 1]);
     along(nl + j, v, c, P, pts[c], z[i] - zp);
@@ -243,9 +265,9 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
   const starts = snap(from), stops = snap(to);
   for (const s of starts) {
     out[S].push(walk(s.v, distM(from, s.P), from, s.P));
-    // both on one edge: from one to the other along it
+    // both on one edge: from one to the other along it (not at one point: walking across the trail is not riding it)
     for (const e of stops) {
-      if (e.j !== s.j || e.i !== s.i) continue;
+      if (e.j !== s.j || e.i !== s.i || distM(s.P, e.P) < 1) continue;
       if (s.t < e.t) along(nl + s.j, s.v, e.v, s.P, e.P, e.z - s.z); else along(nl + s.j, e.v, s.v, e.P, s.P, s.z - e.z);
     }
   }
@@ -256,6 +278,12 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
   if (direct <= REACH_M) out[S].push(walk(T, direct, from, to));
   if (!out[S].length) return null;
   for (let i = 0; i < n; i++) out[FOOT + i] = out[i].filter((e) => e.f >= 0);
+  return { out, S, T, nl, direct };
+}
+
+/** The quickest route in `g` on trails up to `max`. */
+function search(area: MtbArea, g: Graph, max: Difficulty): Route | null {
+  const { out, S, T, nl, direct } = g;
 
   // Dijkstra, with a binary heap of [seconds, vertex]
   const best = new Float64Array(out.length).fill(Infinity);
@@ -291,6 +319,7 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
     if (s > best[v]) continue;
     if (v === T) break;
     for (const e of out[v]) {
+      if (e.d !== undefined && e.d > max) continue;
       const t = s + e.s;
       if (t < best[e.to]) { best[e.to] = t; via[e.to] = { ...e, from: v }; push([t, e.to]); }
     }
@@ -329,19 +358,6 @@ export function mtbRoute(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs):
   // (riding nothing: only a walk of REACH_M at most is a route)
   if (direct > REACH_M && !merged.some((l) => l.kind !== 'walk' && l.m > 0)) return null;
   return { s: best[T], m: sum('m'), up: sum('up'), down: sum('down'), legs: merged, hardest };
-}
-
-/** The routes to offer, easiest first: the quickest on S1 and easier, then up to S2, S3, S4, S5, each only when it
- *  is at least a minute quicker than the one before (else the easier one is as good). */
-export function mtbRouteOptions(area: MtbArea, from: LngLat, to: LngLat, kmh: number, climb: number): Route[] {
-  const out: Route[] = [];
-  for (const max of [1, 2, 3, 4, 5] as Difficulty[]) {
-    const r = mtbRoute(area, from, to, { kmh, climb, max });
-    const last = out[out.length - 1];
-    // (each harder and a minute quicker than the one before: else the easier one is as good)
-    if (r && (!last || (r.s < last.s - 60 && r.hardest > last.hardest))) out.push(r);
-  }
-  return out;
 }
 
 type Box = [number, number, number, number];

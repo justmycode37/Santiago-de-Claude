@@ -15,10 +15,10 @@ import { hideToast, showToast } from '../../toast.ts';
 import { section, switchRow } from '../settings-ui.ts';
 import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
-import type { Layer } from '../../layers.ts';
+import { LAYERS, type Layer } from '../../layers.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, DEFAULT_PREFS, DIFFICULTIES, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
-import { addStretch, measuredClimb, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
+import { addStretch, measuredClimb, measuredKmh, migrateHistory, sanitize, SNAP_M, tally, trackFix, type History, type Stretch, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
 /** A route's end; `area`, the bike area it was tapped in (area boxes overlap). */
@@ -67,9 +67,9 @@ const welcomed = new Set<string>();
 let startToast = 0; // "Now tap a restaurant or a lift": gone once the route is there
 let here: LL | null = null;
 let signal: AbortSignal | null = null; // the activation's (ctx.signal)
-/** The area the panel shows (for planning again at the first fix in it), what opened the panel (focus goes back to
- *  it), and the map's padding before a route was fitted (a place sheet's, put back when the route closes). */
-let shownArea: AreaInfo | null = null, trigger: Element | null = null, padBefore: maplibregl.PaddingOptions | null = null;
+/** The areas the destination is in (planned again at the first fix in any of them), what opened the panel (focus
+ *  goes back to it), and the map's padding before a route was fitted (a place sheet's, put back when it closes). */
+let cands: AreaInfo[] = [], trigger: Element | null = null, padBefore: maplibregl.PaddingOptions | null = null;
 
 /** The bike area a point is in: where boxes overlap, the one whose trails and lifts are nearest, of those loaded (areasAt). */
 const areaAt = (ll: LL, m = 0) => areasAt(areas, loaded, ll, m)[0] || null;
@@ -326,21 +326,29 @@ let fitPending = false;
 /** No route there: the panel and the line of the last one go. */
 function fail(text: string) {
   showToast(text);
-  if (layer?.isOpen()) layer.close(); else hidePanel();
+  if (!layer?.isOpen()) hidePanel();
+  else if (onTop()) layer.close();
+  else { options = []; setRouteLine(); render('', false, text); } // (a screen opened over it meanwhile stays: the error waits on the card)
 }
+/** The route's layer is the top one (a late answer does not close or take the focus from a screen opened over it). */
+const onTop = () => !!layer && LAYERS.top() === layer.kind;
 
 async function plan(fit: boolean) {
   if (!dest) return;
   const req = ++planReq;
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
-  const named = dest.area ? areas.filter((a) => a.id === dest!.area) : areasAt(areas, loaded, dest.ll, MARGIN);
+  const named = areasAt(areas, loaded, dest.ll, MARGIN);
+  const tapped = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
+  if (tapped && !named.includes(tapped)) named.unshift(tapped);
   const got = await Promise.all(named.map((a) => loadArea(a.id)));
   if (req !== planReq || !dest || !layer) return; // closed (Back), switched off or asked again meanwhile
   if (!named.length) return fail('That place is not in a bike area.');
   if (got.includes(null)) return fail('The bike area could not be loaded. Check your connection.');
-  // where boxes overlap: the nearest first (areasAt, all loaded now), before them those that hold the start too, and
-  // of those the first with a way there (a hut in two areas, the start at the valley station of only one of them)
-  const near = dest.area ? named : areasAt(areas, loaded, dest.ll, MARGIN);
+  // where boxes overlap (a hut in two areas, the start at the valley station of only one of them): the copy tapped
+  // first, then the nearest (areasAt, all loaded now); before them those that hold the start too; of those the first
+  // with a way there
+  const near = areasAt(areas, loaded, dest.ll, MARGIN).sort((a, b) => +(b === tapped) - +(a === tapped));
+  if (tapped && !near.includes(tapped)) near.unshift(tapped);
   const begin = start?.ll ?? userLngLat;
   const holds = (a: AreaInfo) => !!begin && inBox(begin, a.b, MARGIN);
   const tries = [...near.filter(holds), ...near.filter((a) => !holds(a))];
@@ -356,20 +364,18 @@ async function plan(fit: boolean) {
     if (a === tries[0] || o.length) { info = a; from = f; options = o; }
     if (o.length) break;
   }
-  shownArea = info;
+  cands = near;
   // the same kind of route as before (a new speed), else the quickest (S0 is a kind too: not `!before`)
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (before === undefined || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
   setRouteLine();
   render(shortName(info.n), !!userLngLat);
-  fit = fitPending;
-  fitPending = false;
-  if (fit) fitRoute();
+  if (fitPending && fitRoute()) fitPending = false; // (no route yet, the first fix's: it fits then)
 }
 
 /** The map on the routes: below the search card (--top-ui, trip-ends.ts), left of the buttons, above the panel. */
-function fitRoute() {
-  if (!options.length) return;
+function fitRoute(): boolean {
+  if (!options.length) return false;
   const c = options.flatMap((r) => r.legs.flatMap((l) => l.c));
   const b: [number, number, number, number] = [Math.min(...c.map((x) => x[0])), Math.min(...c.map((x) => x[1])), Math.max(...c.map((x) => x[0])), Math.max(...c.map((x) => x[1]))];
   const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 70) + 16;
@@ -380,6 +386,7 @@ function fitRoute() {
   const bottom = (panel ? panel.offsetHeight + (parseFloat(getComputedStyle(panel).bottom) || 0) : 0) + 64; // (it may still be sliding in; the end's name under it)
   const k = Math.min(1, Math.max(0, innerHeight - 80) / (top + bottom));
   map.fitBounds(b, { padding: { top: top * k, left: 40, right: 72, bottom: bottom * k }, maxZoom: 16, duration: 700 });
+  return true;
 }
 
 function choose(o: number) {
@@ -404,7 +411,7 @@ function radioKeys(group: HTMLElement, pickAt: (i: number) => void) {
 
 /** The panel: where to, the options (one picked), the one picked in numbers, the speed, and the steps folded away
  *  (mtb.css orders them). */
-function render(areaName: string, located: boolean) {
+function render(areaName: string, located: boolean, note?: string) {
   if (!panel) {
     panel = mk('section', 'mtb-panel');
     panel.setAttribute('role', 'dialog');
@@ -419,6 +426,7 @@ function render(areaName: string, located: boolean) {
   syncSpeed();
   const body = panelBody!;
   const wasOpen = !!body.querySelector('details[open]');
+  const hadFocus = body.contains(document.activeElement); // (made again below: the focus goes to its new Close)
   body.replaceChildren();
   const head = mk('div', 'mtb-head');
   const title = mk('div', 'mtb-title');
@@ -434,10 +442,10 @@ function render(areaName: string, located: boolean) {
   head.append(title, close);
   body.append(head);
 
-  if (!from || !options.length) {
-    body.append(mk('p', 'mtb-note', !from
+  if (note || !from || !options.length) {
+    body.append(mk('p', 'mtb-note', note ?? (!from
       ? (located ? `You are not in ${areaName}. Tap a lift or a place there and choose Start, or hold a spot near its trails.` : `Turn on your location, or tap a lift or a place and choose Start, or hold a spot near a trail.`)
-      : `No way there by bike from ${from.title}.`));
+      : `No way there by bike from ${from.title}.`)));
   } else {
     const list = mk('div', 'mtb-options');
     list.setAttribute('role', 'radiogroup');
@@ -472,7 +480,7 @@ function render(areaName: string, located: boolean) {
     const shown = r.legs.filter((l) => l.kind !== 'walk' || l.m >= 100);
     const summary = mk('summary', null, `${shown.length} step${shown.length === 1 ? '' : 's'}`);
     // the panel is taller or shorter once it has toggled (not 'toggle': setting `open` again below fires that too)
-    summary.addEventListener('click', () => requestAnimationFrame(fitRoute));
+    summary.addEventListener('click', () => requestAnimationFrame(() => fitRoute()));
     steps.append(summary);
     const ol = mk('ol');
     for (const l of shown) {
@@ -493,7 +501,7 @@ function render(areaName: string, located: boolean) {
   panel.classList.add('open');
   hideToast(startToast);
   layer?.open();
-  if (opening) close.focus({ preventScroll: true });
+  if ((opening && onTop()) || (hadFocus && !body.contains(document.activeElement))) close.focus({ preventScroll: true });
 }
 
 /** The rider's speed, kept for next time (made once: changing it keeps its focus), and "Mine" once enough of their
@@ -548,8 +556,29 @@ function syncSpeed() {
 
 const tracking = () => ctxStorage?.get('track') === '1';
 
+/** The history (`ext:mtb:history2`); none yet, the first version's (`ext:mtb:history`) as kept now, written as
+ *  history2 at the next save. */
 function readHistory(): History {
-  try { return sanitize(JSON.parse(ctxStorage?.get('history') || '{}')); } catch { return {}; }
+  try {
+    const kept = ctxStorage?.get('history2');
+    return kept != null ? sanitize(JSON.parse(kept)) : migrateHistory(JSON.parse(ctxStorage?.get('history') || '{}'));
+  } catch { return {}; }
+}
+
+/** Stretches counted and not written yet: written at most every 30 s (and as the page goes or the add-on is switched
+ *  off), not at every fix. */
+let unsaved: [string, Stretch][] = [], saveTimer = 0;
+/** Writes the stretches not written yet onto the history as stored (deleted in another tab: not written back from
+ *  this one's copy), and reads it back. */
+function saveHistory() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  if (!ctxStorage) return;
+  const h = readHistory();
+  for (const [day, x] of unsaved) addStretch(h, day, x);
+  if (unsaved.length) ctxStorage.set('history2', JSON.stringify(h));
+  unsaved = [];
+  history = h;
 }
 
 function record(fix: Fix) {
@@ -560,10 +589,10 @@ function record(fix: Fix) {
   if (!area) { tracker.last = null; return; }
   const x = trackFix(tracker, area, fix);
   if (!x) return;
-  // read again first: history deleted in another tab is not written back from this one's copy
-  history = readHistory();
-  addStretch(history, swissDate(fix.t), x);
-  ctxStorage?.set('history', JSON.stringify(history));
+  const day = swissDate(fix.t);
+  addStretch(history, day, x); // (at once here, for Mine)
+  unsaved.push([day, x]);
+  saveTimer ||= window.setTimeout(saveHistory, 30_000);
   if (deletedNote) deletedNote.hidden = true;
   if (panel?.classList.contains('open')) syncSpeed(); // ("Mine" comes once there is enough)
 }
@@ -616,7 +645,8 @@ function hidePanel() {
   panel?.classList.remove('open');
   // (focus taken elsewhere meanwhile, the search: left there)
   if (was && (!focus || focus === document.body || panel!.contains(focus))) (trigger instanceof HTMLElement && trigger.isConnected ? trigger : map.getCanvas()).focus({ preventScroll: true });
-  trigger = shownArea = null;
+  trigger = null;
+  cands = [];
   if (padBefore) map.easeTo({ padding: padBefore, duration: 300 });
   padBefore = null;
   document.body.classList.remove('mtb-over-sheet');
@@ -633,7 +663,8 @@ function ask(list: AreaInfo[]): boolean {
     if (loaded.has(a.id) || askedAreas.has(a.id)) continue;
     askedAreas.add(a.id);
     // (again at once: the GPS can stay quiet while you stand still)
-    loadArea(a.id).then(() => { tried.add(a.id); if (here) welcome(here); });
+    const sig = signal;
+    loadArea(a.id).then(() => { if (sig?.aborted) return; tried.add(a.id); if (here) welcome(here); });
   }
   return list.every((a) => loaded.has(a.id) || tried.has(a.id));
 }
@@ -660,8 +691,11 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   // a new search shows its sheet again, over the one the route came from
   const onFocus = (e: FocusEvent) => { if (e.target instanceof HTMLInputElement && !panel?.contains(e.target)) document.body.classList.remove('mtb-over-sheet'); };
   document.addEventListener('focusin', onFocus);
+  addEventListener('pagehide', saveHistory);
   ctx.onDispose(() => {
     document.removeEventListener('focusin', onFocus);
+    removeEventListener('pagehide', saveHistory);
+    saveHistory();
     document.body.classList.remove('mtb-over-sheet');
     resizeObs?.disconnect();
     document.body.style.removeProperty('--mtb-panel-h');
@@ -677,7 +711,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     tried.clear();
     signal = null;
     if (padBefore) map.setPadding(padBefore);
-    trigger = shownArea = padBefore = null;
+    trigger = padBefore = null;
+    cands = [];
     closeCard();
     panel?.remove();
     panel = panelBody = mineBtn = null;
@@ -714,11 +749,15 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   // a long press near trails or lifts: the way there by bike, in place of the trip's From here / To here (one menu,
   // not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a village), core's menu.
   ctx.contribute('map.press', (ll) => {
-    const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
-    // along a graded or signposted trail (not only at its vertices), or a lift's end; near roads alone (a town's
-    // station) the trip's menu stays
-    if (!a || !d || !nearestOn({ ...d, trails: d.trails.filter((t) => t.d !== undefined || t.r) }, ll)) return null;
-    const end: End = { title: 'Dropped pin', ll, area: a.id };
+    // along a graded or signposted trail (not only at its vertices), or a lift's end, in any area there (boxes
+    // overlap: the nearest such); near roads alone (a town's station) the trip's menu stays
+    let best: { id: string; m: number } | null = null;
+    for (const a of areasAt(areas, loaded, ll, MARGIN)) {
+      const d = loaded.get(a.id), n = d && nearestOn({ ...d, trails: d.trails.filter((t) => t.d !== undefined || t.r) }, ll);
+      if (n && (!best || n.m < best.m)) best = { id: a.id, m: n.m };
+    }
+    if (!best) return null;
+    const end: End = { title: 'Dropped pin', ll, area: best.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
   });
   ctx.contribute('position', (fix) => { // (called at once with the last fix)
@@ -728,8 +767,9 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     record(fix);
     // the panel opened before any fix ("Turn on your location"): planned again at the first one in its area. After
     // the listeners location.ts sets where you are (userLngLat), and only from a fix it takes
-    if (panel?.classList.contains('open') && !from && shownArea) queueMicrotask(() => {
-      if (!from && shownArea && userLngLat && inBox(userLngLat, shownArea.b, MARGIN)) plan(false);
+    if (panel?.classList.contains('open') && !from && cands.length) queueMicrotask(() => {
+      const you = userLngLat;
+      if (!from && you && cands.some((a) => inBox(you, a.b, MARGIN))) plan(false);
     });
   });
 
@@ -755,8 +795,10 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   del.addEventListener('click', () => {
     if (!window.confirm('Delete the riding speeds measured on this device?')) return;
     history = {};
+    unsaved = [];
     tracker.last = null;
-    ctx.storage.remove('history');
+    ctx.storage.remove('history2');
+    ctx.storage.remove('history'); // (else read again as the first version's)
     if (ctx.storage.get('kmh') === 'mine') ctx.storage.remove('kmh');
     if (pick?.kmh === 'mine') pick = null;
     if (document.activeElement === del) trackInput.focus(); // (the button goes)
@@ -770,7 +812,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   part.append(status);
   ctx.onDispose(() => { deletedNote = null; });
   function renderStats() {
-    history = readHistory(); // (changed in another tab)
+    saveHistory(); // (and read again: changed in another tab)
     if (Object.keys(history).length && status.textContent === 'Bike history deleted.') status.hidden = true; // kept again since
     trackInput.checked = tracking();
     del.hidden = !Object.keys(history).length;

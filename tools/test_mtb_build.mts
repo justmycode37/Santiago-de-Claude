@@ -8,7 +8,8 @@
 // the village nearest their lowest bottom station; places near the trails; lift pieces joined unless a station is
 // between; a lift with no bike tag kept only in a ski area or by a rated trail; inclined lifts out; bicycle, then
 // vehicle, then access; bicycle:forward/backward, roundabouts, oneway:bicycle=no; a road split where it joins, only
-// its dangling pieces pruned; a closed line simplified. Skipped without Python and osmium (PYTHON picks the Python).
+// its dangling pieces pruned; a closed line simplified; a passing loop ridden through; agricultural, forestry, delivery
+// and closed both ways not ridden; a route with no ref by its name; a trail by a lift's top measured to its segments. Skipped without Python and osmium (PYTHON picks the Python).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -55,6 +56,16 @@ way([(8.0185, 46.0), (8.0185, 46.01)], highway='path', name='Bike both', oneway=
 way([(8.033, 46.008), (8.0303, 46.0103), (8.0345, 46.0145), (8.037, 46.018)], highway='track', name='Link')  # lift to trail
 way([(8.0345, 46.0145), (8.0345, 46.024)], highway='path', name='T2', mtb_scale='1')
 way([(8.024, 46.019), (8.025, 46.019), (8.026, 46.019), (8.026, 46.021), (8.024, 46.021), (8.024, 46.019)], highway='path', name='Ring', mtb_scale='1')
+way([(8.022, 46.0), (8.022, 46.003)], railway='funicular', name='Lp', bicycle='yes')  # a passing loop half way
+way([(8.022, 46.003), (8.0222, 46.0035), (8.022, 46.004)], railway='funicular', name='Lp', bicycle='yes')
+way([(8.022, 46.003), (8.0218, 46.0035), (8.022, 46.004)], railway='funicular', name='Lp', bicycle='yes')
+way([(8.022, 46.004), (8.022, 46.008)], railway='funicular', name='Lp', bicycle='yes')
+way([(8.025, 46.0), (8.025, 46.01)], highway='track', name='Agri', access='agricultural;forestry', mtb_scale='1')
+way([(8.026, 46.0), (8.026, 46.01)], highway='track', name='Delivery', vehicle='delivery', mtb_scale='1')
+way([(8.027, 46.0), (8.027, 46.01)], highway='path', name='Both no', bicycle_forward='no', bicycle_backward='dismount', mtb_scale='1')
+r2 = way([(8.028, 46.0), (8.028, 46.01)], highway='path', name='Named route')
+r3 = way([(8.029, 46.0), (8.029, 46.01)], highway='path', name='Plain route')
+rels += [(402, [r2], {'route': 'mtb', 'name': 'Panorama'}), (403, [r3], {'route': 'mtb'})]
 way([(8.0, 46.0), (8.0, 46.01), (8.00001, 46.02), (8.0, 46.03)], highway='path', name='Flow', mtb_scale='1;2')
 way([(8.001, 46.0), (8.001, 46.001)], highway='path', name='Steep', mtb_scale='6')
 way([(8.002, 46.0), (8.002, 46.01)], highway='path', name='Hike')
@@ -68,7 +79,7 @@ way([(8.004, 46.005), (8.004, 46.015)], highway='path', name='Down', mtb_scale='
 way([(8.0, 46.03), (8.0, 46.036)], highway='path', name='Edge', mtb_scale='1')
 way([(8.002, 46.036), (8.002, 46.037)], highway='path', name='Abroad', mtb_scale='1')
 way([(9.0, 46.0), (9.0, 46.01)], aerialway='gondola', name='Solo', bicycle='yes')
-way([(9.0, 46.0), (9.0, 46.02), (9.0, 46.032)], highway='path', name='Far', mtb_scale='2')
+way([(9.0, 46.0), (9.0, 46.032)], highway='path', name='Far', mtb_scale='2')  # (Bikelift's top 150 m off its middle)
 way([(10.0, 46.0), (10.0, 46.01)], aerialway='gondola', name='Tiny', bicycle='yes')
 way([(10.0, 46.0), (10.0, 46.009)], highway='path', name='Short', mtb_scale='2')
 rels += [(400, [r1], {'route': 'mtb', 'ref': '644'}), (401, [r1], {'route': 'mtb', 'ref': '1'})]
@@ -94,6 +105,7 @@ big = [('Big', [7.0, 46.0, 7.2, 46.2], [[(7.0, 46.0), (7.2, 46.0), (7.2, 46.2), 
 towns = [('Main', (7.05, 46.04)), ('Side', (7.15, 46.04)), ('Out', (7.21, 46.04))]
 part = lambda x, n, m: {'lifts': [{'n': n, 'k': 'gondola', 'c': [(x, 46.05), (x, 46.05 + m)]}], 'ways': [], 'near': []}
 split = build_mtb.finish([part(7.05, 'LA', .1), part(7.15, 'LB', .01), part(7.19, 'LC', .01), part(7.3, 'LD', .01)], lambda p: 1000, [], towns, big)
+assert build_mtb.dp([(8, 46), (8, 46), (8, 46)], 2) == [(8, 46), (8, 46)], 'a line of one point: its ends'
 print(json.dumps([built, [a['n'] for _, a in split]]))
 `;
 fs.writeFileSync(join(dir, "t.py"), SCRIPT);
@@ -111,16 +123,19 @@ assert.deepEqual(split.sort(), ["Big", "Out", "Out · LC", "Side"],
   "a winter sports area kept as several: the one with the most lift keeps its name, the others take their town's, also after their longest lift when it is taken");
 const a = out[1][1];
 const bare = (f: Feat) => { const g: Partial<Feat> = { ...f }; delete g.c; return g; };
-assert.deepEqual(a.lifts.filter((l) => l.n !== "Fn").map(bare).sort((x, y) => x.n!.localeCompare(y.n!)),
+assert.deepEqual(a.lifts.filter((l) => l.n !== "Fn" && l.n !== "Lp").map(bare).sort((x, y) => x.n!.localeCompare(y.n!)),
   [{ n: "Cy", k: "chair_lift" }, { n: "Far2", k: "gondola" }, { n: "Fu", k: "funicular", u: 1 }, { n: "G", k: "gondola", u: 1 }],
   "cabins with no bike tag count (u), a chair lift only tagged; bicycle=no, a farm cable car and a T-bar do not; lifts 1.5 km apart in one ski area: one area");
 assert.deepEqual(a.lifts.filter((l) => l.n === "Fn").map((l) => [l.c, l.s, l.j]), [[[[8.02, 46], [8.02, 46.003], [8.02, 46.006]], 120, undefined], [[[8.02, 46.006], [8.02, 46.009]], 60, 1]],
   "pieces of a lift meeting at no station: one lift; at a station: ridden on (j), the time shared");
 assert.deepEqual(a.lifts.find((l) => l.n === "G")!.c, [[8, 46], [8, 46.02]], "a lift drawn summit to valley: turned");
 const trail = (n: string) => a.trails.find((t) => t.n === n);
-assert.deepEqual(a.trails.map((t) => t.n).sort(), ["Access no", "Bike both", "Bikes ok", "Both", "Down", "Edge", "Flow", "Fwd no", "Link", "One way",
-  "Ring", "Round", "Routed", "Steep", "T2", "To lift"],
-  "no hiking path, bicycle=no, vehicle=no, use_sidepath, a road leading nowhere or a trail with no heights; access=no with bicycle=yes and a road ending at a lift kept");
+assert.deepEqual(a.trails.map((t) => t.n).sort(), ["Access no", "Bike both", "Bikes ok", "Both", "Down", "Edge", "Flow", "Fwd no", "Link", "Named route",
+  "One way", "Plain route", "Ring", "Round", "Routed", "Steep", "T2", "To lift"],
+  "no hiking path, bicycle=no, vehicle=no, use_sidepath, access=agricultural;forestry, vehicle=delivery, no bike either way, a road leading nowhere " +
+  "or a trail with no heights; access=no with bicycle=yes and a road ending at a lift kept");
+assert.deepEqual([trail("Named route")!.r, trail("Plain route")!.r], ["Panorama", "MTB"], "a route=mtb with no ref: its name, else MTB");
+assert.deepEqual(a.lifts.filter((l) => l.n === "Lp").map((l) => l.c.length), [5], "a funicular's passing loop: one track, ridden through");
 assert.deepEqual(trail("Link")!.c, [[8.0303, 46.0103, 1103], [8.0345, 46.0145, 1145]], "a road's dangling ends pruned, the piece joining a lift and a trail kept");
 assert.deepEqual(trail("Ring")!.c.map((p) => p.slice(0, 2)), [[8.024, 46.019], [8.026, 46.019], [8.026, 46.021], [8.024, 46.021], [8.024, 46.019]],
   "a closed line simplified to its corners, not to a point");

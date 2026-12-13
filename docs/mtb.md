@@ -41,8 +41,9 @@ flat. Left out, besides the ski add-on's filters (fixes coarser than 25 m, jumps
 trail, a climb faster than 1,800 m an hour (a lift over a zigzag), and a climb steeper than its grade is ridden
 (pushing: so nothing is kept for climbs on S4 and S5).
 
-Only sums are kept, per Swiss day, kind and grade (`ext:mtb:history`: seconds, metres, height, top km/h), the last
-100 days, on the device. **Delete my bike history** under the switch removes them. The settings show the average and
+Only sums are kept, per Swiss day, kind and grade (`ext:mtb:history2`: seconds, metres, height, top km/h; the first
+version's `ext:mtb:history` is read once into it), the last 100 days, on the device, written at most every 30 s and as
+the page closes. **Delete my bike history** under the switch removes them. The settings show the average and
 top speed downhill by grade, and the climbing rate and metres climbed, for the last day ridden and all days. After
 10 minutes riding down or on the flat, the speed row offers **Mine**: the speed on the flat that gives the measured
 time at the router's pace (`measuredKmh`), and the climbing rate the same way from 10 minutes of climbing
@@ -68,8 +69,8 @@ Dijkstra over a graph built per request, as the ski router:
 - **On foot**, pushing (0.9 m/s): between trails and lifts within 40 m, and from the start and to the end, up to
   300 m, one walk at a time.
 
-`tools/test_mtb.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 317 of 376 places
-reached from the valley station of their area's longest lift, the slowest route 35 ms; no option walks further than
+`tools/test_mtb.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 319 of 374 places
+reached from the valley station of their area's longest lift, the slowest route 33 ms; no option walks further than
 that or is as hard as another).
 
 ## The data (`mtb/`)
@@ -101,13 +102,13 @@ them**, not a cluster of trails:
 - **Heights** of every vertex from swisstopo's terrain (the profile service of api3.geo.admin.ch, cached in
   `~/.cache/osm-extracts/mtb-heights.json`; `--no-heights` writes 0, for tests only).
 
-127 areas and 7.9 MB in December 2026 (median 50 KB, the largest, 4 Vallées, 262 KB); km of trails by grade, summed
-per area: S0 544, S1 919, S2 836, S3 318, S4 71, S5 21, and 7,000 of roads, tracks and paths without one. The files
+126 areas and 7.9 MB in December 2026 (median 50 KB, the largest, 4 Vallées, 262 KB); km of trails by grade, summed
+per area: S0 530, S1 912, S2 835, S3 319, S4 71, S5 22, and 7,000 of roads, tracks and paths without one. The files
 are served as they are, not kept for offline use by the service worker.
 
 ## How accurate it is (December 2026)
 
 In the Swiss data, 10,373 km of ways carry `mtb:scale`, and of 832 cable cars, gondolas, chair and mixed lifts in
-use, 301 have a bike tag (250 yes, 51 no): of the 418 lifts in `mtb/`, 132 are
+use, 301 have a bike tag (250 yes, 51 no): of the 397 lifts in `mtb/`, 126 are
 untagged and say "check with the operator". The router's times are the model's above; they were not compared with
 measured rides.

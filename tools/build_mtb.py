@@ -79,6 +79,8 @@ STATION_M = 30       # a lift's pieces meeting this close to a station node meet
 TRAIL_M = 300        # a lift no tag says carries bikes counts with a rated or route trail this close to its top
 CLIMB_M = 150        # ... and climbing this much (Luzern's Gütschbahn 90 m, Rothrist's boat lift 10; Gurten 260)
 NOT_RIDDEN = {'no', 'private', 'dismount', 'use_sidepath'}  # bicycle, else vehicle, else access
+WORK_ONLY = {'agricultural', 'forestry', 'delivery'}  # vehicle or access: not for riding either
+OUTSIDE_SHARE = .005  # heights(): points the service has no height for (beyond its coverage) tolerated, of those asked
 MAX_BYTES = 15_000_000
 MAX_AREA_BYTES = 300_000  # a merge by winter sports area making a bigger file is not made
 MAX_REQUESTS = 400   # heights(): a first build needs about 250
@@ -166,7 +168,10 @@ def scale(v):
 def classify(t, routed):
     """Why a way is ridden ('rated', 'route', 'bike', 'road'), or None: not one for bikes."""
     h, b = t.get('highway'), t.get('bicycle')
-    if next((t[k] for k in ('bicycle', 'vehicle', 'access') if k in t), None) in NOT_RIDDEN or h in NEVER or t.get('area') == 'yes':
+    k = next((k for k in ('bicycle', 'vehicle', 'access') if k in t), None)
+    said = {v.strip() for v in t[k].split(';')} if k else set()
+    if (said and said <= NOT_RIDDEN | (set() if k == 'bicycle' else WORK_ONLY)) or h in NEVER or t.get('area') == 'yes' \
+            or {t.get('bicycle:forward'), t.get('bicycle:backward')} <= {'no', 'dismount'}:  # (closed both ways)
         return None
     if scale(t.get('mtb:scale')) is not None:
         return 'rated'
@@ -180,7 +185,8 @@ def classify(t, routed):
 def direction(t):
     """For a bike: 1 one way as drawn, -1 one way against it, 0 both ways."""
     ob, ow = t.get('oneway:bicycle'), t.get('oneway')
-    for v in (ob, 'yes' if t.get('bicycle:backward') == 'no' else '-1' if t.get('bicycle:forward') == 'no' else None, ow):
+    shut = ('no', 'dismount')
+    for v in (ob, 'yes' if t.get('bicycle:backward') in shut else '-1' if t.get('bicycle:forward') in shut else None, ow):
         if v in ('yes', '1', 'true', '-1', 'no'):
             return {'no': 0, '-1': -1}.get(v, 1)
     return 1 if t.get('junction') == 'roundabout' else 0
@@ -267,7 +273,7 @@ def read(files):
             elif o.is_relation() and t.get('route') == 'mtb':
                 for m in o.members:
                     if m.type == 'w':
-                        routes.setdefault(m.ref, []).append(t.get('ref', ''))
+                        routes.setdefault(m.ref, []).append(t.get('ref') or t.get('name') or 'MTB')
     near = Near([(p, 0) for l in lifts for p in dense(l['c'])], R_M)
     cells = {(gx + dx, gy + dy) for gx, gy in near.grid for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
     ways, places, buildings, towns = [], [], [], []
@@ -295,7 +301,7 @@ def read(files):
                     c.reverse()
                 # (a downhill trail is ridden down, unless a tag says both ways or which way)
                 down = t.get('mtb:type') == 'downhill' and ow == 0 and 'no' not in (t.get('oneway'), t.get('oneway:bicycle'))
-                w = {'n': t.get('name', ''), 'r': min(filter(None, routes.get(o.id, ())), key=lambda r: (len(r), r), default=''),
+                w = {'n': t.get('name', ''), 'r': min(routes.get(o.id, ()), key=lambda r: (r == 'MTB', len(r), r), default=''),
                      'd': scale(t.get('mtb:scale')), 'k': t['highway'], 'c': c, 'cls': cls, 'mt': 'mtb:type' in t, 'down': down}
                 if ow or down:
                     w['o'] = 1
@@ -440,6 +446,8 @@ def dp(c, tol):
         return c
     if c[0] == c[-1]:  # a closed line: its two halves, split at its point farthest from the start
         i = max(range(len(c)), key=lambda i: dist_m(c[0], c[i]))
+        if i == 0:  # (all one point)
+            return [c[0], c[-1]]
         return dp(c[:i + 1], tol) + dp(c[i:], tol)[1:]
     kx, ky = math.cos(math.radians(c[0][1])) * 111_195, 111_195
     keep = [False] * len(c)
@@ -511,7 +519,9 @@ def heights(points):
             n += 1
             with urllib.request.urlopen(req, timeout=90) as res:
                 for row in json.load(res):
-                    have[f"{row['easting']:.1f},{row['northing']:.1f}"] = row['alts'].get('DTM2') or row['alts'].get('COMB')
+                    v = (row.get('alts') or {}).get('DTM2') or (row.get('alts') or {}).get('COMB')
+                    if isinstance(v, (int, float)) and v > 0:  # (none, or 0: no height there; not kept, asked again)
+                        have[f"{row['easting']:.1f},{row['northing']:.1f}"] = v
             done = min(len(want), i + 1000)
             if n % 20 == 0:
                 print(f'terrain heights: {done} of {len(want)}', file=sys.stderr)
@@ -524,9 +534,22 @@ def heights(points):
             json.dump(have, f)
         os.replace(HEIGHTS + '.tmp', HEIGHTS)
     missing = len(set(want) - have.keys())
-    if err or missing:
+    # beyond swisstopo's coverage (the extract reaches a little over the border) a point has no height: a few are
+    # left to their neighbours' (with_z), many mean the service answered wrong
+    if err or missing > OUTSIDE_SHARE * len(points):
         sys.exit(f'terrain heights: {err or "incomplete"}; {missing} points without, nothing written')
+    if missing:
+        print(f'terrain heights: {missing} points beyond the coverage', file=sys.stderr)
     return have, n
+
+
+def seg_m(p, a, b):
+    """Metres from p to the segment a-b."""
+    kx, ky = math.cos(math.radians(p[1])) * 111_195, 111_195
+    ax, ay, bx, by = (a[0] - p[0]) * kx, (a[1] - p[1]) * ky, (b[0] - p[0]) * kx, (b[1] - p[1]) * ky
+    dx, dy = bx - ax, by - ay
+    f = min(1, max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy or 1e-18)))
+    return math.hypot(ax + f * dx, ay + f * dy)
 
 
 def onward(a, b):
@@ -539,7 +562,18 @@ def join_lifts(lifts, at_station):
     """A lift drawn as several ways end to end (the same kind, the same name or one without, each going on from the
     one before, nothing else starting or ending there) as one, unless they meet at a station (`at_station(p)`): where
     they meet is a pylon or a funicular's passing loop, not somewhere to get on. Its ride time: the pieces' one time,
-    else their times added up. Returns the lifts and how many joins."""
+    else their times added up. A funicular's passing loop (two ways of the lift between the same two points, neither a
+    station) as one of its tracks. Returns the lifts and how many joins."""
+    tracks, other, ends = {}, set(), Counter(l['c'][-1] for l in lifts)
+    for l in lifts:
+        key = (l['k'], frozenset((l['c'][0], l['c'][-1])))
+        o = tracks.setdefault(key, l)
+        if o is not l and (not o['n'] or not l['n'] or o['n'] == l['n']) and not at_station(l['c'][0]) and not at_station(l['c'][-1]):
+            if ends[l['c'][0]] > ends[o['c'][0]]:  # (kept: the track drawn the way the line is, going on from it)
+                tracks[key], l = l, o
+            other.add(id(l))
+    loops = len(other)
+    lifts = [l for l in lifts if id(l) not in other]
     starts, ends = Counter(l['c'][0] for l in lifts), Counter(l['c'][-1] for l in lifts)
     first = {l['c'][0]: l for l in lifts}
     after = {}
@@ -565,7 +599,7 @@ def join_lifts(lifts, at_station):
         if all('u' in q for q in parts):  # (a tag on one piece says the lift carries bikes)
             lift['u'] = 1
         out.append(lift)
-    return out, len(lifts) - len(out)
+    return out, len(lifts) - len(out) + loops
 
 
 def turn_lifts(lifts, at):
@@ -583,11 +617,21 @@ def bike_lifts(r, at):
     bike lift; a town's paths are often rated)."""
     lifts, n = join_lifts(r.lifts, r.at_station)
     turn_lifts(lifts, at)
-    trails = Near([(p, 0) for w in r.ways if w['cls'] in ('rated', 'route') for p in w['c']], TRAIL_M)
+    cy = TRAIL_M / 111_195
+    cx, segs = cy / math.cos(math.radians(48)), {}  # (a segment under each cell its box touches)
+    for w in r.ways:
+        if w['cls'] in ('rated', 'route'):
+            for a, b in zip(w['c'], w['c'][1:]):
+                for gx in range(int(min(a[0], b[0]) // cx), int(max(a[0], b[0]) // cx) + 1):
+                    for gy in range(int(min(a[1], b[1]) // cy), int(max(a[1], b[1]) // cy) + 1):
+                        segs.setdefault((gx, gy), []).append((a, b))
+    by_trail = lambda p: any(seg_m(p, a, b) <= TRAIL_M for dx in (-1, 0, 1) for dy in (-1, 0, 1)  # noqa: E731
+                             for a, b in segs.get((int(p[0] // cx) + dx, int(p[1] // cy) + dy), ()))
     ski = lambda p: any(b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3] and any(inside(p, x) for x in rings)  # noqa: E731
                         for _, b, rings in r.resorts)
-    climbs = lambda l: (at(l['c'][-1]) or 0) - (at(l['c'][0]) or 0) >= CLIMB_M  # noqa: E731
-    kept = [l for l in lifts if 'u' not in l or ski(l['c'][0]) or ski(l['c'][-1]) or (trails.hits(l['c'][-1]) and climbs(l))]
+    climbs = lambda l, a, b: a is not None and b is not None and b - a >= CLIMB_M  # noqa: E731 — (unknown: no)
+    kept = [l for l in lifts if 'u' not in l or ski(l['c'][0]) or ski(l['c'][-1])
+            or (by_trail(l['c'][-1]) and climbs(l, at(l['c'][0]), at(l['c'][-1])))]
     chain_lifts(kept)
     print(f'{n} lift pieces joined, {len(lifts) - len(kept)} lifts with no bike tag left out', file=sys.stderr)
     return kept
@@ -707,6 +751,9 @@ def finish(areas, at, places, towns, resorts=()):
 
 
 def main(argv):
+    new, old = OUT + '.new', OUT + '.old'
+    if not os.path.exists(OUT) and os.path.exists(old):  # (a swap that failed half way: the files there were, back)
+        os.replace(old, OUT)
     pbf = argv[argv.index('--pbf') + 1] if '--pbf' in argv else None
     r = read(extracts(pbf))
     print(f'{len(r.lifts)} bike lifts ({sum("u" in l for l in r.lifts)} not tagged), {len(r.ways)} ways near them, '
@@ -733,7 +780,6 @@ def main(argv):
     if not out or bare or sum(sizes) > MAX_BYTES or sizes[-1] > MAX_AREA_BYTES:
         sys.exit(f'{sum(sizes) / 1e6:.1f} MB, largest {sizes[-1] / 1e3:.0f} KB, {len(bare)} areas with no trails: nothing written')
     # (written beside, then swapped in: a build that fails leaves the files there were)
-    new, old = OUT + '.new', OUT + '.old'
     shutil.rmtree(new, ignore_errors=True)
     os.makedirs(new)
     for aid, s in files.items():
@@ -745,7 +791,12 @@ def main(argv):
     shutil.rmtree(old, ignore_errors=True)
     if os.path.exists(OUT):
         os.replace(OUT, old)
-    os.replace(new, OUT)
+    try:
+        os.replace(new, OUT)
+    except OSError:
+        if os.path.exists(old):
+            os.replace(old, OUT)
+        raise
     shutil.rmtree(old, ignore_errors=True)
     print(f'written to {OUT}', file=sys.stderr)
 
