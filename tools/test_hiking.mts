@@ -1,5 +1,5 @@
 // Tests for the hiking add-on's arithmetic (src/extensions/hiking/hikes.ts). Run: node tools/test_hiking.mts
-import { climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, parseGpx, routeSign, splitTitle, thin, toLv95 } from '../src/extensions/hiking/hikes.ts';
+import { climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, ownHeights, parseGpx, routeSign, splitTitle, thin, thinHike, toLv95, type HikePoint } from '../src/extensions/hiking/hikes.ts';
 
 let passed = 0, failed = 0;
 function test(name: string, fn: () => void) {
@@ -113,6 +113,21 @@ test('thin keeps the ends and at most max points', () => {
   const t = thin(pts, 10);
   assert(t.length === 10 && t[0] === 0 && t[9] === 999, t.join());
   assert(thin([1, 2], 10).length === 2);
+});
+test('thinHike keeps the file’s heights when the picks land on points without one', () => {
+  // 8,995 points, every 6th without a height from the first: thin's every-6th pick would keep none
+  const pts = Array.from({ length: 8995 }, (_, i): HikePoint => i % 6 ? [8, 47 + i / 1e5, 500 + i / 10] : [8, 47 + i / 1e5]);
+  const t = thinHike(pts, 1500);
+  assert(t.length === 1500 && t[0][1] === pts[0][1] && t[1499][1] === pts[8994][1], 'ends kept');
+  assert(t.every((p) => p[2] != null && Math.abs(p[2] - (500 + (p[1] - 47) * 1e4)) < 1), 'every pick has a height from beside it');
+  const flat: HikePoint[] = Array.from({ length: 3000 }, (_, i) => [8, 47 + i / 1e5]);
+  assert(thinHike(flat, 1500).every((p) => p.length === 2), 'none made up');
+});
+test('ownHeights picks among the heights there are, not among the gaps', () => {
+  // 1,496 points, every 5th after the first without a height: thin's every-5th pick would keep one
+  const pts = Array.from({ length: 1496 }, (_, i): HikePoint => i && i % 5 === 0 ? [8, 47] : [8, 47, 500 + i]);
+  const hs = ownHeights(pts);
+  assert(hs.length === 300 && hs.every(Number.isFinite), `${hs.filter(Number.isFinite).length} of ${hs.length}`);
 });
 test('joinParts turns parts round and puts them on the right end', () => {
   const line = joinParts([[[0, 0], [1, 0]], [[2, 0], [1, 0]], [[-1, 0], [0, 0]]]);

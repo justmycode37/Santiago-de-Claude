@@ -15,7 +15,7 @@ import { showToast } from '../../toast.ts';
 import { cumKm, type LngLat } from '../../geo.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
-import { climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, parseGpx, routeSign, splitTitle, thin, toLv95, type HikePoint } from './hikes.ts';
+import { climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, ownHeights, parseGpx, routeSign, splitTitle, thin, thinHike, toLv95, type HikePoint } from './hikes.ts';
 
 const API = 'https://api3.geo.admin.ch/rest/services';
 const ROUTES = 'ch.astra.wanderland';
@@ -377,18 +377,23 @@ export function activate(ctx: ExtensionContext): void {
     file.value = '';
     if (!f) return;
     if (f.size > 50e6) { showToast('That file is too big for a hike.'); return; }
-    const my = pick; // (a hike picked while the file is read is not replaced by it)
+    // (its own turn, taken now: only the latest import opens, and a hike picked while the file is read is not replaced)
+    const my = ++pick;
     let gpx: ReturnType<typeof parseGpx> = null;
     try { gpx = parseGpx(decodeGpx(new Uint8Array(await f.arrayBuffer()))); } catch { /* unreadable: as no track */ }
+    // switched off while the file was read: the storage and the sheet are a newer activation's now
+    if (signal.aborted) return;
     if (!gpx) { showToast('No track found in that file.'); return; }
     const { name, stretch } = splitTitle(gpx.name || f.name.replace(/\.gpx$/i, ''));
-    const kept = thin(gpx.points, KEEP_POINTS).map(([lng, lat, ele]): HikePoint => ele == null ? [round(lng, 6), round(lat, 6)] : [round(lng, 6), round(lat, 6), round(ele, 1)]);
+    const kept = thinHike(gpx.points, KEEP_POINTS).map(([lng, lat, ele]): HikePoint => ele == null ? [round(lng, 6), round(lat, 6)] : [round(lng, 6), round(lat, 6), round(ele, 1)]);
     const h: Hike = { id: 'g:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'Hike', stretch, points: kept };
-    if (JSON.stringify([h, ...mine]).length > KEEP_CHARS) { showToast('No room for more hikes on this device. Delete one of yours to import another.', 6000); return; }
-    mine = [h, ...mine];
+    // added to the list as it is stored now, not as it was when the file was picked
+    const saved = readMine(storage);
+    if (JSON.stringify([h, ...saved]).length > KEEP_CHARS) { showToast('No room for more hikes on this device. Delete one of yours to import another.', 6000); return; }
+    mine = [h, ...saved];
     if (!writeMine(storage, mine)) showToast('Not enough room on this device to keep it: it is here until you close the app.');
     drawMine();
-    if (my === pick && !signal.aborted) openHike(h.id);
+    if (my === pick) openHike(h.id);
   });
 
   // --- a hike's card
@@ -448,11 +453,10 @@ export function activate(ctx: ExtensionContext): void {
   };
   async function loadHeights(h: Hike) {
     heightsAre = 'loading';
-    const own = h.points.map((p) => p[2] ?? NaN);
-    // the file's own heights, evened out to ~300 like the profile's
-    if (own.filter(Number.isFinite).length > own.length * .8) return setHeights(h, thin(own, 300));
-    // (no profile, or one without heights, as outside Switzerland: the file's own, however few, every one of them)
-    const fileHeights = () => thin(own.filter(Number.isFinite), 300);
+    // the file's own heights, evened out to ~300 like the profile's; also when there is no profile, or one without
+    // heights, as outside Switzerland (however few)
+    const fileHeights = () => ownHeights(h.points);
+    if (h.points.filter((p) => p[2] != null).length > h.points.length * .8) return setHeights(h, fileHeights());
     drawStats(h);
     const q = hikeAsk.fresh();
     try {

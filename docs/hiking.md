@@ -42,7 +42,8 @@ own reckoning, so it can differ from a signpost's.
 ## Kept on the device
 
 Imported hikes are in `ext:hiking:hikes` (the add-on's storage): `[{ id, name, stretch, points: [lng, lat, ele?][] }]`,
-each thinned to at most 1,500 points, and together at most 2 million characters (about 40 hikes: the device's storage
+each thinned to at most 1,500 points (a kept point without a height takes the nearest one's within half a step, so
+thinning never drops a file's heights), and together at most 2 million characters (about 40 hikes: the device's storage
 is the whole app's); an import past that is refused until you delete one. Nothing is sent anywhere but the heights'
 request for a file without them: their names are marked `translate="no"`, so App language never sends them to its
 translator, and the journey to an imported hike's start is called "Start of hike", without its name. A kept hike that is not whole is left out on its own.

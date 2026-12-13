@@ -126,6 +126,23 @@ export function thin<T>(pts: readonly T[], max: number): T[] {
   return out;
 }
 
+/** A hike's points thinned as `thin` does, each keeping the height of the nearest point within half a step that has
+ *  one: a pick that lands only on points without a height (every 6th missing, 6 points a step) drops none of the file's. */
+export function thinHike(pts: readonly HikePoint[], max: number): HikePoint[] {
+  if (pts.length <= max) return pts.slice();
+  const step = (pts.length - 1) / (max - 1), reach = Math.ceil(step / 2);
+  return Array.from({ length: max }, (_, i): HikePoint => {
+    const j = Math.round(i * step);
+    let ele: number | undefined;
+    for (let d = 0; d <= reach && ele == null; d++) ele = pts[j - d]?.[2] ?? pts[j + d]?.[2];
+    return ele == null ? [pts[j][0], pts[j][1]] : [pts[j][0], pts[j][1], ele];
+  });
+}
+
+/** A hike's own heights, those it has, evened out to at most `max` (filtered first, so a pick never lands only on gaps). */
+export const ownHeights = (pts: readonly HikePoint[], max = 300): number[] =>
+  thin(pts.map((p) => p[2] ?? NaN).filter(Number.isFinite), max);
+
 /** The parts of a route (a MultiLineString) as one line, in any order they come: from the first, the part with an end
  *  nearest to either end of the line so far is joined on there, turned round where needed. */
 export function joinParts(parts: readonly (readonly LngLat[])[]): LngLat[] {
