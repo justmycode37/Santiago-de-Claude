@@ -57,6 +57,19 @@ test('GPX names: self-closing links and metadata, spaced end tags, CDATA with "<
   assert(n('<metadata><x:name-en>Wrong</x:name-en><name>Right</name></metadata>') === 'Right');
   assert(parseGpx(`<g:gpx version="1.0"><g:wpt lat="47" lon="8"><g:name>Parking</g:name></g:wpt><g:trk><g:trkseg>${P2}</g:trkseg></g:trk></g:gpx>`)!.name === '');
 });
+test('GPX: points written inside CDATA (a description’s HTML, a pasted track) are not the hike’s', () => {
+  const g = parseGpx(`<gpx><metadata><desc><![CDATA[<trkpt lat="10" lon="10"/>]]></desc></metadata><trk><name><![CDATA[Real]]></name>
+    <trkseg><trkpt lat="47" lon="8"><desc><![CDATA[<p>see <trkpt lat="40" lon="2"></trkpt></p>]]></desc></trkpt><trkpt lat="47.01" lon="8.01"/></trkseg></trk>
+    <extensions><![CDATA[<trkpt lat="45" lon="5"/><trkpt lat="45.1" lon="5.1"/>`)!;
+  assert(g.name === 'Real' && g.points.length === 2 && g.points[0][1] === 47 && g.points[1][1] === 47.01, JSON.stringify(g));
+});
+test('GPX: a big file of many comments and CDATA sections is read in one pass', () => {
+  const pts = Array.from({ length: 4000 }, (_, i) => `<!-- c ${i} --><trkpt lat="47.${i}" lon="8"><desc><![CDATA[d]]></desc></trkpt>`).join('');
+  const t0 = performance.now();
+  const g = parseGpx('<gpx><trk><trkseg>' + pts + '<!-- x -->'.repeat(60000) + '</trkseg></trk></gpx>')!;
+  assert(g.points.length === 4000, String(g.points.length));
+  assert(performance.now() - t0 < 1000, `${Math.round(performance.now() - t0)} ms`);
+});
 test('decodeGpx: UTF-16 with its mark, ISO-8859-1 as declared, UTF-8 otherwise', () => {
   const s = '<gpx><trk><name>Grüebli</name></trk></gpx>';
   const le = new Uint8Array(2 + s.length * 2); le[0] = 0xff; le[1] = 0xfe;
@@ -107,7 +120,7 @@ test('climb ignores jitter under 3 m', () => {
   assert(JSON.stringify(climb([500, 501, 500, 501, 500])) === '{"up":0,"down":0}');
   assert(JSON.stringify(climb([500, 600, 550, NaN, 700])) === '{"up":250,"down":50}');
 });
-test('hiking time: flat, steep, and Swiss sign rounding', () => {
+test('hiking time (DIN 33466): flat, steep, rounded to 5 min', () => {
   assert(hikeMinutes(8, 0, 0) === 120, String(hikeMinutes(8, 0, 0)));
   // 4 km (60 min) with 600 m up (120 min): 120 + 30
   assert(hikeMinutes(4, 600, 0) === 150, String(hikeMinutes(4, 600, 0)));

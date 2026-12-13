@@ -31,9 +31,11 @@ export function decodeGpx(bytes: Uint8Array): string {
 /** Without XML comments (`<!-- <trkpt …/> -->` is no point): in one pass, an unclosed comment ending the file. A
  *  CDATA section is kept whole, so a description's HTML with "<!--" in it is not a comment. */
 function stripComments(s: string): string {
-  let out = '', i = 0;
+  let out = '', i = 0, a = -2, c = -2;
   for (;;) {
-    const a = s.indexOf('<!--', i), c = s.indexOf('<![CDATA[', i);
+    // each looked for again only once passed (-1: none left), so a file of many comments is still one pass
+    if (a !== -1 && a < i) a = s.indexOf('<!--', i);
+    if (c !== -1 && c < i) c = s.indexOf('<![CDATA[', i);
     if (c >= 0 && (a < 0 || c < a)) {
       const e = s.indexOf(']]>', c + 9);
       if (e < 0) return out + s.slice(i);
@@ -55,10 +57,12 @@ export function parseGpx(text: string): { name: string; points: HikePoint[] } | 
   // the tags read here is dropped (<gpx:trkpt> is a <trkpt>). A point's content stops at the next point's tag, so a
   // file with points left open is still read in one pass, never to its end each.
   const xml = stripComments(text).replace(/<(\/?)[\w.-]+:(gpx|metadata|wpt|trk|trkseg|trkpt|rte|rtept|name|ele|author|link|extensions|copyright)(?=[\s/>])/g, '<$1$2');
+  // the points never from inside a CDATA section (a description's HTML or a pasted GPX); an unclosed one ends the file
+  const bare = xml.replace(/<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, '');
   const read = (kind: 'trkpt' | 'rtept') => {
     const out: HikePoint[] = [];
     const re = new RegExp(`<${kind}\\b([^<>]*?)(?:/>|>((?:[^<]|<(?!/?${kind}\\b))*)</${kind}\\s*>)`, 'g');
-    for (const m of xml.matchAll(re)) {
+    for (const m of bare.matchAll(re)) {
       const lat = attr(m[1], 'lat'), lon = attr(m[1], 'lon');
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
       if (lat === 0 && lon === 0) continue; // a device's "no fix yet", not a place
@@ -157,8 +161,8 @@ export function climb(heights: readonly number[], noise = 3): { up: number; down
   return { up: Math.round(up), down: Math.round(down) };
 }
 
-/** Walking time in minutes, the way Swiss trail signs reckon it (DIN 33466): 4 km/h on the flat, 300 m an hour up,
- *  500 m an hour down; the longer of the flat and the climbing time and half the shorter. */
+/** Walking time in minutes, a DIN 33466 estimate (not the Swiss trail signs' own reckoning): 4 km/h on the flat,
+ *  300 m an hour up, 500 m an hour down; the longer of the flat and the climbing time and half the shorter. */
 export function hikeMinutes(km: number, up: number, down: number): number {
   const flat = km / 4 * 60, steep = (up / 300 + down / 500) * 60;
   return Math.round(Math.max(flat, steep) + Math.min(flat, steep) / 2);
