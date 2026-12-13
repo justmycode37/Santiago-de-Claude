@@ -1324,6 +1324,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus F (Morges, gare) → platform 4', ['stop', 'bus', 'F'], ['stop', 'train', '4']],
     ['Bus Z (Place de la Gare) → platform 1', ['stop', 'bus', 'Z'], ['stop', 'train', '1']],
   ]],
+  ['frauenfeld', [
+    ['Platform 1 (SBB) → platform 3 (SBB)', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 11 (FWB) → platform 2 (SBB)', ['stop', 'train', '11'], ['stop', 'train', '2']],
+    ['Platform 12 (FWB) → platform 3 (SBB)', ['stop', 'train', '12'], ['stop', 'train', '3']],
+    ['Bus A (Bahnhof) → platform 2 (SBB)', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Entrance Kurzdorf / Murg → bus E (Bahnhof)', ['entrance', /Kurzdorf/], ['stop', 'bus', 'E']],
+  ]],
+  ['wil-sg', [
+    ['Platform 1 (SBB) → platform 6 (SBB)', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 11 (FWB) → platform 3 (SBB)', ['stop', 'train', '11'], ['stop', 'train', '3']],
+    ['Platform 12 (FWB) → platform 5 (SBB)', ['stop', 'train', '12'], ['stop', 'train', '5']],
+    ['Bus A (Bahnhof) → platform 4 (SBB)', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus A (Bahnhof Süd) → bus N (Bahnhof)', ['stop', 'bus', 'A', /Bahnhof Süd/], ['stop', 'bus', 'N']],
+  ]],
+  ['weinfelden', [
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 3 → platform 5', ['stop', 'train', '3'], ['stop', 'train', '5']],
+    ['Bus A (Bahnhof) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Bus E (Bahnhof) → platform 3', ['stop', 'bus', 'E'], ['stop', 'train', '3']],
+    ['Bus BBZ (Schützenstrasse) → platform 1', ['stop', 'bus', 'BBZ'], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
