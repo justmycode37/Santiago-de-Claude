@@ -592,6 +592,7 @@ mod tests {
             bearing: None,
             other_ways: Vec::new(),
             change_stops: Vec::new(),
+            bikes: 0,
         })
     }
     fn journey(arr: i64, transfers: u8, legs: Vec<model::Leg>) -> model::Journey {

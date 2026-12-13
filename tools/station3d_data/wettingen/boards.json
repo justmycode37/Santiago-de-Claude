@@ -1,0 +1,11 @@
+[
+{"ref":"3","xy":[-28.22,20.83],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35480214"},
+{"ref":"3","xy":[45.46,-41.45],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 164585255"},
+{"ref":"3","xy":[103.39,-93.96],"front":"A","back":"A","mounting":"FS-Mast 54a","hanging":true,"ref_from":"sbb","fid":"fid 35480139"},
+{"ref":"4","xy":[-28.22,20.83],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35480206"},
+{"ref":"4","xy":[43.39,-43.77],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 164585254"},
+{"ref":"4","xy":[103.39,-93.96],"front":"A","back":"A","mounting":"FS-Mast 54a","hanging":true,"ref_from":"sbb","fid":"fid 35480132"},
+{"ref":"5","xy":[-37.16,10.6],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35480198"},
+{"ref":"5","xy":[36.52,-51.68],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach Gleis 5","hanging":true,"ref_from":"sbb","fid":"fid 164585237"},
+{"ref":"5","xy":[89.38,-100.34],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 35480123"}
+]

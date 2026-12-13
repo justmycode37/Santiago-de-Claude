@@ -8,6 +8,7 @@ import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { mk, nameEl } from '../dom.ts';
 import { popup } from './state.ts';
+import { SLOTS } from '../extensions/slots.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 import { boxAround } from '../geo.ts';
 import { rowsOfTile, tileFileName } from '../map-places-file.ts';
@@ -146,6 +147,8 @@ export function featuresOf(key: string): GeoJSON.Feature<GeoJSON.Point, PlaceDot
 const WHEELCHAIR = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
 const ACCESS = { customers: 'Customers only', private: 'Private', permit: 'Permit needed', key: 'Key needed', permissive: 'Open to the public',
   wheelchair: 'Wheelchair users only', unsure: 'May be closed or locked' };
+// an add-on came or went: a place's popup that is open would keep its old buttons, so it closes
+SLOTS.onChange('place.actions', () => { if (popup.place && platformPopup.isOpen()) { popup.req++; popup.place = null; platformPopup.remove(); } });
 export function openPlace(i: number) {
   const row = PLACES && PLACES.items[i];
   if (!row) return;
@@ -218,6 +221,7 @@ export function openPlace(i: number) {
     platformPopup.remove();
     showDestinationJourney({ title: name || label, lngLat: [lon, lat] });
   });
-  body.append(go, mk('p', 'pl-src', 'Source: ' + PLACES!.sources[x.s || 0]));
+  const more = SLOTS.render('place.actions', (fn) => fn({ title: name || label, lngLat: [lon, lat], where: 'popup' }));
+  body.append(go, ...more, mk('p', 'pl-src', 'Source: ' + PLACES!.sources[x.s || 0]));
   platformPopup.setLngLat([lon, lat]).setDOMContent(body).addTo(map);
 }

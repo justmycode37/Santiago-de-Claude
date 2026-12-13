@@ -1,0 +1,17 @@
+[
+{"kind":"clock","xy":[39.88,-17.68],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38856737"},
+{"kind":"clock","xy":[15.96,1.3],"mounting":"BA-Dach_BE Perrondach 2 SBB","level":null,"source":"SBB haltestelle-uhr","source_id":"38849201"},
+{"kind":"clock","xy":[149.69,-9.82],"mounting":"BA-Dach_BE Perrondach 2 SBB","level":null,"source":"SBB haltestelle-uhr","source_id":"38856751"},
+{"kind":"clock","xy":[39.22,-27.08],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"263256713"},
+{"kind":"clock","xy":[2.74,-30.9],"mounting":"BA-Dach_BE Uberdachung Zugang","level":null,"source":"SBB haltestelle-uhr","source_id":"38856729"},
+{"kind":"clock","xy":[-35.65,-10.84],"mounting":"BA-Dach_BE Perrondach 5","level":null,"source":"SBB haltestelle-uhr","source_id":"38859196"},
+{"kind":"clock","xy":[82.56,-8.07],"mounting":"BA-Dach_BE Perrondach 2 SBB","level":null,"source":"SBB haltestelle-uhr","source_id":"38849187"},
+{"kind":"clock","xy":[52.15,8.04],"mounting":"BA-Dach_BE Perrondach 3 EBT","level":null,"source":"SBB haltestelle-uhr","source_id":"38849192"},
+{"kind":"clock","xy":[-28.23,0.57],"mounting":"BA-Dach_BE Perrondach 2 SBB","level":null,"source":"SBB haltestelle-uhr","source_id":"38859191"},
+{"kind":"clock","xy":[17.5,14.93],"mounting":"BA-Dach_BE Perrondach 3 EBT","level":null,"source":"SBB haltestelle-uhr","source_id":"38849197"},
+{"kind":"clock","xy":[10.61,-28.28],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"263256708"},
+{"kind":"ticket_machine","xy":[-42.33,-47.79],"mounting":"BLS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[22.72,-29.73],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"08005255"},
+{"kind":"ticket_machine","xy":[25.89,-29.98],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"08005257"},
+{"kind":"ticket_machine","xy":[-24.59,-19.63],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"08005256"}
+]

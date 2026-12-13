@@ -9,19 +9,22 @@
 // journey is on show the address is its link ('#r=…', src/shared-journey.ts), and a shared link ('#s=', '#r=',
 // '#journey=') opens as the plan layer.
 import { LAYERS } from '../layers.ts';
-import { readSharedJourney, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, type SharedJourney } from '../shared-journey.ts';
+import { readSharedJourney, ridesKey, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { ridesOf } from '../engine-journey.ts';
 import { showToast } from '../toast.ts';
+import { nowMs } from '../now.ts';
+import { journeyEnd } from './journey-steps.ts';
 import { map } from './map.ts';
 import { destMarker, startMarker } from './search.ts';
 import { userLngLat, whenLocated } from './location.ts';
 import { chooseTrip, setField, setFollowing, setPlanOpen, showDestinationJourney } from './trip-ends.ts';
 import { endJourney } from './routing.ts';
 import { overview, shownJourney, startFollowing } from './journey-actions.ts';
-import { chosenOnboard, showOptions, showPicked } from './sheet-content.ts';
-import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
+import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
+import { copyGone, copyLoaded, reopening } from './journey-copy.ts';
 
 /** What a plan's history entry keeps: enough to plan the same trip again. */
 interface PlanData {
@@ -50,8 +53,9 @@ const dataOf = (s: SharedJourney): JourneyData => ({ ...s, description: undefine
 
 /** The shared link the trip on show was opened from ('' none). */
 let link = '';
-/** What a reload asked for, done once the trip has been planned again: open this journey, follow it. */
-let wanted: { d: JourneyData; follow: boolean } | null = null;
+/** What a reload asked for, done once the trip has been planned again: open this journey, follow it. (`saved`: a
+ *  saved journey opened from the search, not a reload: openSaved().) */
+let wanted: { d: JourneyData; follow: boolean; saved?: boolean } | null = null;
 
 export const planLayer = LAYERS.kind('plan', { close: () => endJourney(), reopen: (p) => reopenPlan((p.d || {}) as PlanData) });
 export const tripLayer = LAYERS.kind('trip', { within: ['plan'], close: () => showOptions(), reopen: (p) => reopenJourney(p.d as JourneyData, false) });
@@ -60,7 +64,7 @@ export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () =
 
 // The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
 function planPart() {
-  const d: PlanData = { to: journey.dest!, from: searchState.tripStart, origin: journey.origin, query: { ...journey.query } };
+  const d: PlanData = { ...ownEnds(journey.dest!, journey.origin), from: searchState.tripStart, query: { ...journey.query } };
   if (journey.shared) Object.assign(d, { shared: journey.shared, link });
   const shown = !journey.list && shownJourney();
   return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };
@@ -83,6 +87,7 @@ export function planOpened() {
 export function planClosed() {
   wanted = null;
   link = '';
+  copyGone(); // (the copy kept of its journey: journey-copy.ts)
   planLayer.closed();
 }
 /** A journey of the list opened (a row tapped). */
@@ -106,6 +111,7 @@ export function followOpened() {
 /** Another journey is on show (renderJourney()): the step picked before is gone, and the entries name this one. */
 export function journeyShown() {
   stepLayer.closed();
+  copyLoaded(); // (a trip opened again has come: its copy is for it no longer, journey-copy.ts)
   if (!planLayer.isOpen() || !journey.dest) return;
   planLayer.open(planPart());
   const p = journeyPart();
@@ -127,6 +133,7 @@ function reopenPlan(d: PlanData) {
 function replan(d: PlanData) {
   const to = d.to!;
   link = d.shared ? d.link || '' : '';
+  reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;
   setField('from', d.from ? d.from.title : '');
   if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);
@@ -164,7 +171,7 @@ function reopenJourney(d: JourneyData | undefined, follow: boolean) {
 }
 /** The journey a reload is still to open (its trip could not be planned yet: "Try again" asks for it again), unless
  * Back has left it meanwhile */
-export const restoring = (): SharedJourney | undefined => (tripLayer.isOpen() || followLayer.isOpen() ? wanted?.d : undefined);
+export const restoring = (): SharedJourney | undefined => (wanted?.saved || tripLayer.isOpen() || followLayer.isOpen() ? wanted?.d : undefined);
 /** Another trip is planned, not the reload's: what the reload wanted is given up, with its entries (as restored(false)). */
 export function restoreDropped() {
   if (!wanted) return;
@@ -172,20 +179,40 @@ export function restoreDropped() {
   tripLayer.closed();
   followLayer.closed();
 }
-/** The trip a reload asked for has been planned (startJourney()): `found` whether its journey was among it. */
-export function restored(found: boolean) {
+/** A followed trip that ended longer ago than this is opened again, but not followed. */
+const ENDED_MS = 30 * 60_000;
+/** The trip a reload asked for has been planned (startJourney()): `found` whether its journey was among it. `quiet`:
+ *  the sheet already says why not (the engine is off, the day not in its timetable). */
+export function restored(found: boolean, quiet = false) {
   const want = wanted;
   wanted = null;
   if (!want) return;
   if (found) {
     // (only what Back has not closed meanwhile)
-    if (want.follow && followLayer.isOpen()) startFollowing();
+    // (a trip that ended a while ago is not followed again: the app reopened hours later)
+    if (want.follow && followLayer.isOpen() && nowMs() > journeyEnd() + ENDED_MS) followLayer.closed();
+    else if (want.follow && followLayer.isOpen()) startFollowing();
+    // as a journey opened from the trip's list: Back leads to it (not over a layer opened meanwhile, the time picker:
+    // Back would close the journey under it)
+    else if (want.saved) { if (optionCount() > 1 && LAYERS.top() === 'plan') tripOpened(); }
     else if (!tripLayer.isOpen() && !followLayer.isOpen()) showOptions();
     return;
   }
   tripLayer.closed();
   followLayer.closed();
-  showToast('That journey isn’t offered any more. These are the journeys for the same trip.', 6000);
+  if (!quiet) showToast('That journey isn’t offered any more. These are the journeys for the same trip.', 6000);
+}
+/** A saved journey (saved-journeys-ui.ts): opened as a reload opens the journey it had, its trip planned again at its
+ *  time and the same rides picked (not as a shared one: it is yours). Not offered any more: the trip's journeys. */
+export function openSaved(s: SharedJourney) {
+  link = '';
+  tripLayer.closed(); // (the journey and step of the trip on show before)
+  stepLayer.closed();
+  // its rides by their key, as a '#r=' link has them: only the very same rides are it (sameRides()), not another bus
+  // to the same train, also on "Try again" and on the next pages
+  const d = { ...s, rides: ridesKey(s.rides), core: undefined };
+  wanted = { d, follow: false, saved: true }; // (before: planning it reads it)
+  if (!chooseTrip(s.from, s.to, d, true)) wanted = null; // refused (both ends the same place): nothing pending
 }
 
 // A shared journey's link: '#s=<id>' (the engine keeps it: asked for, and opened when it comes, unless the trip has

@@ -1,0 +1,22 @@
+[
+{"ref":"1","xy":[-95.27,-133.88],"front":"D","back":"D","mounting":"FS-Mast 204","hanging":true,"ref_from":"sbb","fid":"fid 35476540"},
+{"ref":"1","xy":[-57.5,-68.89],"front":"C","back":"C","mounting":"BA-Dach_BE Hausperrondach","hanging":true,"ref_from":"sbb","fid":"fid 35477806"},
+{"ref":"1","xy":[-25.04,-11.25],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 1","hanging":true,"ref_from":"sbb","fid":"fid 35477874"},
+{"ref":"1","xy":[8.13,52.03],"front":"A","back":"A","mounting":"FS-Mast 87","hanging":true,"ref_from":"sbb","fid":"fid 35478718"},
+{"ref":"2","xy":[-83.16,-140.52],"front":"D","back":"D","mounting":"FS-Mast 203","hanging":true,"ref_from":"sbb","fid":"fid 35476548"},
+{"ref":"2","xy":[-49.83,-75.1],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 35477814"},
+{"ref":"2","xy":[-17.45,-16.59],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35477842"},
+{"ref":"2","xy":[20.45,44.94],"front":"A","back":"A","mounting":"FS-Mast 86","hanging":true,"ref_from":"sbb","fid":"fid 35478710"},
+{"ref":"3","xy":[-83.16,-140.52],"front":"D","back":"D","mounting":"FS-Mast 203","hanging":true,"ref_from":"sbb","fid":"fid 35476558"},
+{"ref":"3","xy":[-45.31,-77.32],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 35477824"},
+{"ref":"3","xy":[-12.72,-19.15],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35477849"},
+{"ref":"3","xy":[20.45,44.94],"front":"A","back":"A","mounting":"FS-Mast 86","hanging":true,"ref_from":"sbb","fid":"fid 35478702"},
+{"ref":"4","xy":[-70.66,-147.39],"front":"D","back":"D","mounting":"FS-Mast 202","hanging":true,"ref_from":"sbb","fid":"fid 35476567"},
+{"ref":"4","xy":[-36.89,-81.85],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron 3","hanging":true,"ref_from":"sbb","fid":"fid 35483030"},
+{"ref":"4","xy":[-4.46,-23.6],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 3","hanging":true,"ref_from":"sbb","fid":"fid 35477857"},
+{"ref":"4","xy":[32.49,37.86],"front":"A","back":"A","mounting":"FS-Mast 85","hanging":true,"ref_from":"sbb","fid":"fid 35478693"},
+{"ref":"5","xy":[-70.66,-147.39],"front":"D","back":"D","mounting":"FS-Mast 202","hanging":true,"ref_from":"sbb","fid":"fid 35476576"},
+{"ref":"5","xy":[-32.86,-84.07],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron 3","hanging":true,"ref_from":"sbb","fid":"fid 35477832"},
+{"ref":"5","xy":[-0.77,-25.9],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 3","hanging":true,"ref_from":"sbb","fid":"fid 35477865"},
+{"ref":"5","xy":[32.49,37.86],"front":"A","back":"A","mounting":"FS-Mast 85","hanging":true,"ref_from":"sbb","fid":"fid 35483110"}
+]

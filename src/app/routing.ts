@@ -5,7 +5,7 @@
 // before the engine routed walks (footWalk()): its line and directions, never a time (the engine's stays). With
 // "walks-abroad" it stays the straight line with the engine's time. Rides are drawn along the way the engine sends
 // with each of them (its shapes, kante/engine/crates/shapes); a ride it sends without one is drawn through its stops.
-import { map } from './map.ts';
+import { dropPadding, map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { userLngLat } from './location.ts';
 import { destMarker, startMarker } from './search.ts';
@@ -19,6 +19,7 @@ import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
+import { cancelSheetDrag, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
@@ -33,6 +34,7 @@ import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-notes.ts';
 import { named } from '../names.ts';
+import { cancelReminders } from './trip-reminders.ts';
 
 // ---------------------------------------------------------------- walks
 
@@ -449,14 +451,17 @@ export function endJourney(keepPlan?: boolean) {
   forgetStationWalks();
   SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
   document.body.classList.remove('journey-mode');
+  cancelSheetDrag();
+  sheetOverSearch(false); // (the card back, should the sheet have covered it)
   setFollowing(false);
+  cancelReminders(); // (the bell's, and your stops': trip-reminders.ts)
   clearInterval(journey.progressTimer);
   clearInterval(journey.liveTimer);
   journey.conn = null;
   journey.dest = null;
   journey.origin = null; // the next trip's map centre is read again (planOrigin())
   journey.shared = null;
-  journey.sharedBySender = false;
+  journey.sharedBySender = null;
   journey.options = null;
   journey.list = false;
   journey.more = null;
@@ -469,6 +474,7 @@ export function endJourney(keepPlan?: boolean) {
   sheet.headKey = '';
   jHead.replaceChildren();
   jBody.replaceChildren();
+  jBody.style.paddingBottom = '';
   jFoot.replaceChildren();
   sheet.y = window.innerHeight;
   nowMarker.remove();
@@ -476,6 +482,7 @@ export function endJourney(keepPlan?: boolean) {
   closeTimeSheet();
   setRoute([]);
   journey.steps = [];
+  SLOTS.render('journey.changed', (fn) => fn()); // (what an add-on drew for the trip goes: the way on skis)
   placeUserDot(); // back to plain GPS
   destMarker.remove();
   clearPlacePins();
@@ -483,8 +490,10 @@ export function endJourney(keepPlan?: boolean) {
   pinMenu.remove();
   setField('to', '');
   searchState.results = [];
+  searchState.partial = false;
   searchState.last = null;
   updateWhenChip();
+  if (had) SLOTS.render('journey.ended', (fn) => fn()); // (the add-ons that keep something for it: the hike's trail)
   if (keepPlan !== true) {
     searchState.tripStart = null;
     startMarker.remove();
@@ -494,6 +503,7 @@ export function endJourney(keepPlan?: boolean) {
     searchState.field = 'to';
   }
   render();
+  dropPadding(); // (the journey's fits left room for the sheet on the map)
   if (keepPlan === true) return;
   blurSearch();
   setPlanOpen(false);

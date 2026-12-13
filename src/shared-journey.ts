@@ -29,6 +29,12 @@ export interface SharedJourney {
 //      is the link people pass on: https://kante.omniroute.app/s/Ab3dE6fG9h. Without the engine at share time the
 //      link is '#r=' (below), and the first links, '#journey=' + JSON, still open. ----
 export const shareId = (hash: string) => /^#s=([0-9A-Za-z]{10})$/.exec(hash)?.[1] || null;
+/** The page a shared link is made from: the page itself (`href`), or, when config.js names the address the app is
+ *  published at (`appUrl`: a copy no one else can open, an app package serving it at https://localhost), that one. */
+export function linkPage(href: string, appUrl?: unknown): string {
+  if (typeof appUrl !== 'string' || !/^https?:\/\//i.test(appUrl)) return href;
+  try { return new URL(appUrl).href; } catch { return href; }
+}
 /** The link for a journey the engine keeps as `id`: its /s/ page when that leads to this app (`app`, which the engine
  *  names), else this page itself (a development copy, which the engine's page would not reach). */
 export function shortShareUrl(page: string, app: string, engine: string, id: string): string {
@@ -119,7 +125,8 @@ function validEnd(end: JourneyDest | null): boolean {
     && (end.subtitle === undefined || typeof end.subtitle === 'string')
     && (end.kanteId === undefined || typeof end.kanteId === 'string');
 }
-function valid(s: SharedJourney): SharedJourney | null {
+/** A journey checked as a link's is (both ends, the mode, the time…), tidied; null when it is not right. */
+export function valid(s: SharedJourney): SharedJourney | null {
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
     || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
     || (s.description !== undefined && typeof s.description !== 'string')
@@ -154,6 +161,7 @@ export function readSharedJourney(hash: string): SharedJourney | null {
 export function sharedQuery(s: SharedJourney, shiftMin = 0): JourneyQuery {
   // The time picker reads Swiss wall time. Round outwards to keep this connection inside the search.
   const at = s.mode === 'arr' ? s.at + shiftMin * 60 : s.at - shiftMin * 60;
-  const { date, time } = swissParts((s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000);
-  return { mode: s.mode, date, time };
+  const ms = (s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000;
+  const { date, time } = swissParts(ms);
+  return { mode: s.mode, date, time, at: ms };
 }

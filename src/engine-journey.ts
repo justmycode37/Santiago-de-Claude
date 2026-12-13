@@ -189,7 +189,7 @@ type AppMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 const APP_MODE: Partial<Record<Mode, AppMode>> = { [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram', [Mode.BOAT]: 'boat',
   [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable' };
 const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
-function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
+export function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
   line = line || {};
   const mode = (line.mode != null && APP_MODE[line.mode]) || 'bus';
   const name = line.name || '';
@@ -420,19 +420,21 @@ const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
 export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j)
   .map((l) => `${l.tripId}|${l.serviceDate}|${l.from?.seq}|${l.to?.seq}`).join(' ');
 
-// fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time })
+// fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time }),
+// with `at` the moment they were read from (JourneyQuery)
+type TimeQuery = KanteTimeQuery & { at?: number };
 // A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle
-function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
   routing?: RoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
-  const { mode, date, time } = query || {};
+  const { mode, date, time, at } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
     const now = swissParts(nowMs());
-    const t = fromSwiss(date || now.date, time || now.time);
+    const t = fromSwiss(date || now.date, time || now.time, at);
     if (!Number.isFinite(t)) return null;
     body.time = Math.floor(t / 1000);
     if (mode === 'arr') body.arriveBy = true;
@@ -460,16 +462,17 @@ export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as K
 export interface SharedRides { rides: string; core?: string }
 // want: a shared connection to look for (findShared()), with the routing settings to plan with (else the traveller's):
 // it is the one shown first when the engine offers it, as `shared`
-async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
   want?: SharedRides & { options?: RoutingOptions }): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;
   // "Less outside": the journeys that walk less to and from the stops and leave more time at changes are asked for too
   // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts). A shared journey
-  // (a link, a reload) is looked for as it was planned, without the second request, but its minutes outside are
-  // still counted, so the shelter data is loaded for it too.
+  // (a link, a reload, a saved one) is looked for as it was planned: at the sender's pace without the second request,
+  // with your settings with it (it may be one of its answers); the journey shown first is that one, and its minutes
+  // outside are counted, so the shelter data is loaded for it too.
   const lessOn = !!SETTINGS.prefs().lessOutside, less = !want && lessOn;
-  const closer: PlanBody | null = less ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
+  const closer: PlanBody | null = lessOn && !want?.options ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
     transferMarginS: body.options.transferMarginS + 120 } } : null;
   const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
     lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);

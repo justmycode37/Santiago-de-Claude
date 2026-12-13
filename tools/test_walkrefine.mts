@@ -168,7 +168,7 @@ const fake = (file: string, exports: Record<string, unknown>) => mock.module(new
   (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {};
 const marker = { remove: nothing };
-fake('map.ts', { map: { flyTo: nothing } });
+fake('map.ts', { map: { flyTo: nothing }, dropPadding: nothing });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { userLngLat: null });
 fake('search.ts', { destMarker: marker, startMarker: marker });
@@ -181,7 +181,8 @@ fake('sprites.ts', { INK: '#000' });
 fake('tracking.ts', { nowMarker: marker, placeUserDot: nothing, vehMarker: marker, journeyProgress: () => null, stopKms: () => null, tripLive: () => true });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, platformOf: (s: FakeStop) => (s.quay && s.quay.label) || '–', vehUpdate: nothing,
   levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => 'Platform', splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
-fake('sheet-content.ts', { queueSheet: nothing, renderSheet: nothing, refreshList: () => { page.listDrawn++; } });
+fake('sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing, refreshList: () => { page.listDrawn++; } });
+fake('sheet.ts', { cancelSheetDrag: nothing, sheetOverSearch: nothing });
 fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
@@ -205,7 +206,7 @@ const fetchStub = async (url: string) => {
   const answer = m && page.foot ? page.foot([+m[1], +m[2]], [+m[3], +m[4]]) : null;
   return answer ? { ok: true, json: async () => answer } : { ok: false };
 };
-Object.assign(globalThis, { requestAnimationFrame: (f: () => void) => f(), document: { hidden: false }, fetch: fetchStub });
+Object.assign(globalThis, { requestAnimationFrame: (f: () => void) => f(), document: { hidden: false, body: { classList: { contains: () => false } } }, fetch: fetchStub });
 // (a specifier TypeScript does not follow: the app's modules are checked with the app, not with the tools)
 const load = (file: string) => import(new URL(file, APP).href);
 const R: AppRouting = await load('routing.ts');

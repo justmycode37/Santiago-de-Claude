@@ -13,7 +13,7 @@ import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
-import { setTheme } from './theme.ts';
+import { followSystem, onThemeChange, setTheme, themeChoice } from './theme.ts';
 import { LAYERS } from './layers.ts';
 import { resetKeys } from './store.ts';
 import {
@@ -65,8 +65,10 @@ layerMore.addEventListener('click', () => {
   layerBox.hidden = !layerBox.hidden;
   layerMore.setAttribute('aria-expanded', String(!layerBox.hidden));
 });
-// Dark mode: the app follows the system until this is used (setTheme is the page's own, in src/app)
-const darkSwitch = document.getElementById('setDark') as HTMLInputElement;
+// Dark mode: like your device (the system's setting, followed as it changes: src/app/map-view.ts), off or on
+// (setTheme is the page's own, in src/app)
+const darkChoice = document.getElementById('setDark') as HTMLSelectElement;
+const darkShown = () => { darkChoice.value = themeChoice() ?? 'system'; };
 const accessChoice = document.getElementById('accessChoice') as HTMLSelectElement;
 const hillChoice = document.getElementById('hillChoice') as HTMLSelectElement;
 for (const g of GROUPS) {
@@ -82,7 +84,8 @@ for (const g of GROUPS) {
   text.className = 'set-text';
   const b = document.createElement('b');
   b.id = 'setLayer-' + g.key;
-  b.textContent = g.label;
+  // (the events' switch sits under the add-on's own name, "Community events": it says what it switches)
+  b.textContent = g.key === 'events' ? 'Events on the map' : g.label;
   text.append(b);
   if (g.note) {
     const small = document.createElement('small');
@@ -186,7 +189,7 @@ function renderSearchHistory() {
   if (n && searchHistoryStatus.textContent === 'Search history cleared.') searchHistoryStatus.hidden = true; // kept again since
 }
 searchHistoryClear.addEventListener('click', () => {
-  if (!window.confirm('Clear your recent and frequent searches on this device? Your saved places stay.')) return;
+  if (!window.confirm('Clear your recent and frequent searches on this device? Your saved places and journeys stay.')) return;
   const cleared = SEARCH_HISTORY.clear();
   searchHistoryStatus.hidden = false;
   searchHistoryStatus.textContent = cleared ? 'Search history cleared.' : 'Could not clear the search history.';
@@ -194,7 +197,7 @@ searchHistoryClear.addEventListener('click', () => {
 });
 
 pricingClearPaused.addEventListener('click', () => {
-  if (!window.confirm('Clear all confirmed trips saved in this browser?')) return;
+  if (!window.confirm('Clear all confirmed trips saved on this device?')) return;
   const cleared = PRICING_HISTORY.clear();
   const status = document.getElementById('fareClearStatus')!;
   status.hidden = false;
@@ -248,7 +251,7 @@ function render() {
   const hiddenShown = shown.filter((k) => state.mapHidden.includes(k));
   layerAll.textContent = hiddenShown.length ? 'Show all' : 'Hide all';
   layerCount.textContent = `${shown.length - hiddenShown.length} of ${shown.length}`;
-  darkSwitch.checked = document.documentElement.dataset.theme === 'dark';
+  darkShown();
   const speed = nearestPreset(state.walkKmh);
   if (!dragging) drawSlider(speed, true);
   slider.setAttribute('aria-valuenow', String(speed));
@@ -287,18 +290,27 @@ function pull() {
 }
 SETTINGS_KEY.onChange((elsewhere) => { if (elsewhere) pull(); });
 
-// The browser bar takes the settings page's colour while it is open, and the map's again when it closes
+// The browser bar takes the settings page's colour while it is open, and the map's again when it closes. Any new
+// theme (chosen here, the device's while it is followed, another tab's) comes through here: setTheme() has just put
+// the map's colour in the bar, which is the one to give back on closing.
 function themeChanged() {
-  themeBefore = themeMeta.getAttribute('content')!;
-  themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
-  darkSwitch.checked = document.documentElement.dataset.theme === 'dark';
+  if (isOpen) {
+    themeBefore = themeMeta.getAttribute('content')!;
+    themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
+  }
+  darkShown();
 }
+onThemeChange(themeChanged);
 // A change worked out from the settings (a list, a step) takes over first what another tab changed, if that tab's
 // storage event has not come yet: otherwise a list switched here would switch back what was switched there. (What
 // was clicked is read before: taking over draws the switches again.)
 page.addEventListener('change', (e) => {
   const t = e.target as HTMLInputElement;
-  if (t === darkSwitch) { setTheme(t.checked ? 'dark' : 'light', true); themeChanged(); }
+  if (e.target === darkChoice) {
+    const v = darkChoice.value;
+    if (v === 'dark' || v === 'light') setTheme(v, true);
+    else followSystem();
+  }
   else if (e.target === accessChoice) {
     const choice = accessChoice.value;
     update({ wheelchair: choice === 'wheelchair', stepFree: choice === 'stepFree',
@@ -340,14 +352,13 @@ page.addEventListener('click', (e) => {
     return update({ mapHidden: LAYER_KEYS.filter((k) => others.includes(k) || (!anyHidden && available.has(k))) });
   }
   if ((e.target as HTMLElement).closest('#settingsReset')) {
-    if (!window.confirm('Reset all settings? Your saved places and search history stay.')) return;
+    if (!window.confirm('Reset all settings? Your saved places, journeys and search history stay.')) return;
     if (PRICING_HISTORY.profile().hasHalfFare) PRICING_HISTORY.setHalfFare(false); // (as stored: the fare suggestions can set it too)
     // the developer options go off, so their dummy trips go with them (your own trips stay)
     if (PRICING_HISTORY.hasDummy()) PRICING_HISTORY.setDummy(false);
     // the theme follows the system again, and the time sheet opens on Departure (time-picker.ts)
     resetKeys();
-    setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false);
-    themeChanged();
+    followSystem();
     update({ ...DEFAULTS });
     PRICING_HISTORY.keepingChanged(); // (Trip history off)
   }
@@ -359,15 +370,24 @@ function show() {
   isOpen = true;
   journeyBefore = journeySnapshot();
   render();
-  // (the walking-speed notice stays usable: it can show on top of this page)
-  madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== page && el.id !== 'paceNote' && el.tagName !== 'SCRIPT' && !el.inert);
+  // (the walking-speed notice stays usable: it can show on top of this page; what a screen reader is told, #srSay and
+  // the toast, is still said: inert would silence them)
+  madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== page && el.id !== 'paceNote' && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
   madeInert.forEach((el) => { el.inert = true; });
+  // (opened from code over the 3D view, which has made this page inert behind it: this page is the one to use now;
+  // the 3D view is hidden under it meanwhile, index.html, and back as Settings closes)
+  page.inert = false;
   themeBefore = themeMeta.getAttribute('content')!;
   themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
   page.scrollTop = 0;
   layerBox.hidden = true;
   layerMore.setAttribute('aria-expanded', 'false');
   reveal();
+  if (window.ResizeObserver) {
+    topRO?.disconnect();
+    const top = page.querySelector<HTMLElement>('.set-top');
+    if (top) { topRO = new ResizeObserver(syncScrollPad); topRO.observe(top); }
+  }
   page.classList.add('open');
   page.setAttribute('aria-hidden', 'false');
   closeBtn.focus({ preventScroll: true });
@@ -375,6 +395,9 @@ function show() {
 
 function hide() {
   isOpen = false;
+  topRO?.disconnect();
+  topRO = null;
+  page.style.scrollPaddingTop = '';
   page.classList.remove('open');
   page.setAttribute('aria-hidden', 'true');
   madeInert.forEach((el) => { el.inert = false; });
@@ -421,7 +444,16 @@ if (window.APP_LANG) {
   window.APP_LANG.picker.onClose = () => languageLayer.closed();
 }
 
+let topRO: ResizeObserver | null = null;
+function syncScrollPad() {
+  const top = page.querySelector<HTMLElement>('.set-top');
+  if (!top) return;
+  const h = Math.ceil(top.getBoundingClientRect().bottom - page.getBoundingClientRect().top + 8);
+  if (h > 0) page.style.scrollPaddingTop = `${h}px`;
+}
+
 function reveal() {
+  syncScrollPad();
   const el = scrollTo && document.getElementById(scrollTo);
   scrollTo = '';
   if (el) el.scrollIntoView({ block: 'start' });

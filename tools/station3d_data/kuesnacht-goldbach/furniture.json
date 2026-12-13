@@ -1,0 +1,5 @@
+[
+{"kind":"clock","xy":[-27.65,46.12],"mounting":"FS-Mast 35","level":null,"source":"SBB haltestelle-uhr","source_id":"38853629"},
+{"kind":"clock","xy":[-11.55,3.65],"mounting":"FS-Mast 38","level":null,"source":"SBB haltestelle-uhr","source_id":"38853632"},
+{"kind":"ticket_machine","xy":[-12.74,5.83],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"03141254"}
+]

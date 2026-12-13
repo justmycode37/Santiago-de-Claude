@@ -3,7 +3,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Mode } from '../src/kante-api.ts';
 import { SharedJourneySchema } from '../src/gen/kante/v1/engine_pb.js';
 
-const { makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
+const { linkPage, makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
   await import(new URL('../src/shared-journey.ts', import.meta.url).href);
 const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40)); // 23:59:40 in Zurich (the times below are Swiss, in any zone)
 const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
@@ -24,6 +24,12 @@ assert.equal(shortShareUrl('https://justmycode37.github.io/Santiago-de-Claude/?x
   'https://kante.omniroute.app', 'Ab3dE6fG9h'), 'https://kante.omniroute.app/s/Ab3dE6fG9h');
 assert.equal(shortShareUrl('http://localhost:8000/?kante=http://127.0.0.1:8080', 'https://justmycode37.github.io/Santiago-de-Claude/',
   'http://127.0.0.1:8080', 'Ab3dE6fG9h'), 'http://localhost:8000/?kante=http://127.0.0.1:8080#s=Ab3dE6fG9h', 'a copy the engine\'s page does not lead to points at itself');
+// A packaged app (https://localhost) shares as the published app (config.js appUrl), whose link the engine's page leads to
+const PAGES = 'https://justmycode37.github.io/Santiago-de-Claude/';
+assert.equal(shortShareUrl(linkPage('https://localhost/', PAGES), PAGES, 'https://kante.omniroute.app', 'Ab3dE6fG9h'), 'https://kante.omniroute.app/s/Ab3dE6fG9h');
+assert.equal(linkPage('http://localhost:8000/?dev', undefined), 'http://localhost:8000/?dev', 'no appUrl: the page itself');
+for (const bad of ['', 'javascript:alert(1)', 'not a url', 42]) assert.equal(linkPage('https://localhost/', bad), 'https://localhost/', `appUrl ${bad}`);
+assert.ok(sharedJourneyUrl(linkPage('https://localhost/', PAGES), full).startsWith(PAGES + '#'), 'a link without the engine starts with the published app too');
 assert.equal(shareId('#s=Ab3dE6fG9h'), 'Ab3dE6fG9h');
 for (const h of ['#s=', '#s=Ab3dE6fG9', '#s=Ab3dE6fG9h1', '#s=Ab3dE6fG9/', '#r=Ab3dE6fG9h']) assert.equal(shareId(h), null, h);
 // What is sent is what comes back: nothing is lost, nothing else goes
@@ -38,8 +44,19 @@ assert.deepEqual({ walkSpeed: back.walkSpeed, transferMarginS: back.transferMarg
 assert.equal(sharedFromRecord(kept(record)).options, undefined, 'no options: none');
 assert.equal(sharedFromRecord(kept(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
 // A slower walk to the first stop leaves earlier (arriving by: a slower last walk gets there later): looked for from then
-assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49' });
-assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30' });
+assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49', at: Date.UTC(2026, 11, 2, 22, 49) });
+assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30', at: Date.UTC(2026, 11, 2, 23, 30) });
+// The second 02:45 of the autumn night (CET, after the clocks went back) stays the second: the moment goes with the
+// wall time, and is taken only while date and time still read as it (the time picker sets them without it)
+const { fromSwiss } = await import(new URL('../src/swiss-time.ts', import.meta.url).href);
+const second = Date.UTC(2026, 9, 25, 1, 45);
+for (const mode of ['dep', 'arr']) {
+  const q = sharedQuery({ ...full, mode, at: second / 1000 });
+  assert.deepEqual([q.date, q.time], ['2026-10-25', '02:45']);
+  assert.equal(fromSwiss(q.date, q.time, q.at), second, mode);
+  assert.equal(fromSwiss(q.date, q.time), second - 3600e3, 'without it: the first 02:45');
+  assert.equal(fromSwiss(q.date, '02:50', q.at), Date.UTC(2026, 9, 25, 0, 50), 'another time: read from the wall clock');
+}
 assert.equal(sharedFromRecord(null), null);
 assert.equal(sharedFromRecord(kept({ ...record, mode: 0 })), null, 'no time mode');
 assert.equal(sharedFromRecord(kept({ ...record, to: { title: 'x', pos: { latE7: 950_000_000, lonE7: 2_000_000_000 } } })), null);
@@ -70,8 +87,8 @@ assert.match(url.href, /\d$/, 'the link ends in a digit, which chat apps keep in
 const opened = readSharedJourney(url.hash);
 assert.deepEqual(plain(opened), plain(trip));
 assert.equal(sharedJourneyUrl(url.href, opened), url.href);
-assert.deepEqual(sharedQuery(opened), { mode: 'dep', date: '2026-12-02', time: '23:59' });
-assert.deepEqual(sharedQuery({ ...opened, mode: 'arr' }), { mode: 'arr', date: '2026-12-03', time: '00:00' });
+assert.deepEqual(sharedQuery(opened), { mode: 'dep', date: '2026-12-02', time: '23:59', at: Date.UTC(2026, 11, 2, 22, 59) });
+assert.deepEqual(sharedQuery({ ...opened, mode: 'arr' }), { mode: 'arr', date: '2026-12-03', time: '00:00', at: Date.UTC(2026, 11, 2, 23, 0) });
 const walkOpened = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, mode: 'arr', rides: '' })).hash);
 assert.equal(walkOpened.rides, '');
 assert.equal(walkOpened.mode, 'arr');

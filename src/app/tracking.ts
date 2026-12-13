@@ -466,7 +466,8 @@ function trackOnce() {
   // near some part of the trip is not off it, also while a jump there is not believed yet
   const near = Math.min(s.d, free ? free.d : Infinity);
   const onRoute = !!(tracking.track && tracking.track.onRoute) || near <= tol;
-  if (searchState.tripStart && !onRoute) { tracking.track = null; return; }
+  // (a start reached first some other way, Ski down's valley stop, too: you are on the slopes)
+  if ((searchState.tripStart || journey.origin?.query) && !onRoute) { tracking.track = null; return; }
   // Off the route: two fixes in a row beyond the tolerance, so one stray fix doesn't count; on coarse GPS three, the
   // first of them OFF_POOR_MS old at least (a coarse fix strays further, and for longer). Back on it: one fix near it,
   // on coarse GPS two in a row (a coarse fix that happens to fall near the route says little).
@@ -534,6 +535,7 @@ export function progressTime() {
 // Map markers: the vehicle of the ride under way, and (without GPS) where the timetable says you are
 const nowEl = document.createElement('div');
 nowEl.className = 'route-now';
+nowEl.setAttribute('aria-hidden', 'true'); // (the sheet says where you are on the trip)
 
 export const nowMarker = new maplibregl.Marker({ element: nowEl });
 const vehEl = document.createElement('div');
@@ -565,6 +567,8 @@ function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
 // The ride's vehicle as shown: glided along the ride's line (km) towards where the live data puts it, about 20 times
 // a second between the page's updates (KANTE_LIVE.glide: never backwards, catching up at up to twice its pace)
 let vehShown: { st: JourneyRideStep; path: LngLat[]; km: number; at: number } | null = null;
+/** The ride under way's marker shows this ride's vehicle (vehicle-follow.ts then needs no marker of its own). */
+export const vehMarkerShows = (ride: JourneyRide) => !!vehMarker._map && !!vehShown && vehShown.st.s === ride;
 let vehAnim = 0, vehAnimAt = 0;
 function shownKm(st: JourneyRideStep, km: number, now: number) {
   const s = vehShown && vehShown.st === st && vehShown.path === st.path ? vehShown : null;

@@ -1,0 +1,8 @@
+[
+{"kind":"clock","xy":[25.92,8.96],"mounting":"BA-Dach_BE Kundencenterdach","level":null,"source":"SBB haltestelle-uhr","source_id":"38849394"},
+{"kind":"clock","xy":[-22.39,60.08],"mounting":"BA-Dach_BE PD auf Perron 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38849389"},
+{"kind":"clock","xy":[-32.59,56.35],"mounting":"BA-Dach_BE PD auf Zwi. Perron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38849385"},
+{"kind":"clock","xy":[22.93,-24.11],"mounting":"BA-Dach_BE PD auf Perron 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38849404"},
+{"kind":"clock","xy":[10.55,-29.11],"mounting":"BA-Dach_BE PD auf Zwi. Perron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38849399"},
+{"kind":"ticket_machine","xy":[21.12,-0.45],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03312253"}
+]

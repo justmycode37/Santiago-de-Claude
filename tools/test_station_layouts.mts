@@ -44,7 +44,8 @@ for (const uic of expected) {
   }
   for (const track of solid.tracks) assert(track.line.length >= 2 && track.line.flat().every(Number.isFinite), uic);
 }
-for (const uic of new Set(reviewed.features.map(f => f.properties.uic))) {
+// (a station with a detailed model has no layout: its reviewed outlines are not used)
+for (const uic of new Set(reviewed.features.map(f => f.properties.uic).filter(uic => !win.STATION3D_INDEX[uic]))) {
   const features = reviewed.features.filter(f => f.properties.uic === uic);
   const pack = JSON.parse(await readFile(new URL('stations3d/layouts/' + uic.slice(0, 5) + '.json', root), 'utf8'));
   const indices: number[] = pack.stations[uic].officialSlabs;

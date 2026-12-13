@@ -37,7 +37,7 @@ const nothing = () => {};
 const marker = { remove: nothing, setLngLat: nothing, _map: null };
 const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
 let follow = nothing;
-fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing }, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing } });
+fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing }, dropPadding: nothing, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing } });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} } });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
@@ -49,7 +49,7 @@ fake('sprites.ts', { INK: '#000' });
 /** The engine's last answer for the bus's trip (live-engine.ts rideTrip()), as a test sets it; null: none. */
 let busTrip: { liveInfo: Partial<LiveInfo> } | null = null;
 fake('live-engine.ts', { rideTrip: (_s: unknown, _n: number, anyState?: boolean) => (busTrip && (anyState || busTrip.liveInfo.state !== LiveState.TIMETABLE) ? busTrip : null) });
-fake('sheet.ts', { MODE_NAME: {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
+fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
@@ -63,7 +63,7 @@ fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the
 /** Which way the GPS fixes say you go (heading.ts walkCourse()), as each test sets it; null: they do not say. */
 let course: number | null = null;
 fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => course });
-fake('../toast.ts', { showToast: nothing });
+fake('../toast.ts', { showToast: nothing, appSettingsAction: () => null });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: (leftS: number, walkS: number) => ({ text: `${Math.round(leftS - walkS)} s spare`, level: leftS < walkS ? 'late' : 'ok' }),
   liveInfoOf: (x: { liveInfo?: LiveInfo } | null) => (x && x.liveInfo) || null, advance: () => null, rideKm: () => null,

@@ -391,6 +391,7 @@ impl App {
             bearing,
             other_ways: Vec::new(),
             change_stops: Vec::new(),
+            bikes: (t.flags & TRIP_BIKES) >> TRIP_BIKES_SHIFT,
         }
     }
 

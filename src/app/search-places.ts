@@ -4,7 +4,8 @@
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer, type TripField } from './search.ts';
-import { render } from './search-pins.ts';
+import { filled, render } from './search-pins.ts';
+import { onStreet, withPlace } from './search-fill.ts';
 import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
@@ -129,6 +130,13 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   if (cats.length && !cats.some((i) => whole(idx.cat[i]) || whole(idx.group[i]))
     // (the names are folded already; a word of the name is in it too, which rules out most of them cheaply)
     && idx.names.some((name) => name && plain.every((w) => name.includes(w)) && plain.every((w) => name.split(/[^a-z0-9]+/).includes(w)))) cats = [];
+  // A kind named by exactly the words typed ("parking": Parking) leaves out the kinds of it the map shows only close
+  // up (rank 5: bike parking, EV parking, disabled parking, so many and so near that no car park was listed), unless
+  // their own words are typed ("bike parking"). "charging" (EV charging), "recycling", "toilet": no larger kind, all kept.
+  const typed = (label: string[]) => label.every((w) => tokens.includes(w));
+  if (cats.some((i) => PLACES!.cats[i][2] < 5 && idx.cat[i].length === new Set(tokens).size && typed(idx.cat[i]))) {
+    cats = cats.filter((i) => PLACES!.cats[i][2] < 5 || typed(idx.cat[i]));
+  }
   const catSet = new Set(cats);
   // "closest toilet" is asked by someone who needs one now: not the ones for customers, with a key or a permit,
   // or that may be locked. "customer toilet" still lists those for customers.
@@ -173,12 +181,16 @@ function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
   answer.catch(() => { if (answers.get(key)?.answer === answer) answers.delete(key); });
   return answer;
 }
+/** What is asked for `text` typed in `field`: a house number after a street ↖ filled from an address, with that
+ *  address's town (search-fill.ts withPlace()); the engine ahead of the pause and the kept answers ask the same. */
+const remoteFor = (text: string, field: TripField) => (filled.field === field && onStreet(text, filled.street)
+  ? withPlace(remoteOf(text), filled.street, filled.place) : remoteOf(text));
 /** An answer kept for this request (on its way, or in). */
 const isKept = (key: string) => { const k = answers.get(key); return !!k && Date.now() - k.at < ANSWER_MS; };
 /** The answers for this text are kept (swisstopo's, and the engine's while it is up): searching it again asks
  *  nothing, so it need not wait for a pause in typing (trip-ends.ts). */
-export function searchKept(text: string) {
-  const remote = remoteOf(text);
+export function searchKept(text: string, field = searchState.field) {
+  const remote = remoteFor(text, field);
   return (swisstopoInEngine() || isKept(swisstopoUrl(remote))) && (!KANTE.available() || kanteAsks(remote).every(isKept));
 }
 /** The engine's search has what swisstopo's has (its index read the building address register, the directory of
@@ -325,7 +337,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     const serves = fold(dish) === fold(what) ? '' : dish;
     const open = openState(info.openingHours);
     // its photo, else its brand's logo (the engine's pictures from Wikidata; for an engine without them: fillPhotos())
-    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
+    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), prominence: p.prominence, photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
       category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '), openNow: open ? open.open : null, openText: open ? open.text : '',
       subtitle: [what, serves, dist, ...where.map(named)].filter(Boolean).join(' · ') }; // (where: marked names, as in places.ts)
   })];
@@ -364,13 +376,26 @@ export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<Plac
 
 const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => distM(a, b) < m;
 
+// A kind of place is listed nearest first; a well-known one (the engine's prominence over FAME_FROM) counts as nearer,
+// each FAME_HALF points halving its distance: "zoo" lists Zoo Zürich (86, 2.8 km) before an aviary (72, 1.7 km), and
+// "museum" the Landesmuseum first. The pharmacies, supermarkets' branches and toilets the engine knows are under it
+// or near it, so their nearest still lead (measured in Zürich: pharmacies 38–47, zoos 33–88, museums 64–95).
+const FAME_FROM = 50, FAME_HALF = 15;
+const fameKey = (r: SearchResult, prominence: number | undefined) => nearKey(r) * 2 ** (-Math.max(0, (prominence ?? 0) - FAME_FROM) / FAME_HALF);
+
+// A stop, or a place to take or leave a bike or a car (the engine's, our own and Photon's words for them): not the
+// place it is named after ("Kunsthaus", "Landesmuseum")
+const GET_THERE = /\b(bike|bicycle|velo|parking|car park|charging|car sharing|car rental|taxi|fuel|petrol)/;
+const getThere = (r: SearchResult) => r.kind === 'station' || GET_THERE.test(fold(r.category || ''));
+
 // The same thing from two sources: the same name at the same spot, or the same address
 const sameAs = (a: SearchResult, b: SearchResult) => (fold(a.title) === fold(b.title) && nearM(a.lngLat, b.lngLat, 200))
   || (a.kind === 'address' && b.kind === 'address' && nearM(a.lngLat, b.lngLat, 30));
 
 // One list from the sources: the engine's search (Kante), our own places (map-places.js), places online
 // (places.ts), swisstopo. The engine's list leads, ranked as it ranks it, except for a kind of place ("pharmacy",
-// "toilet"), where the nearest of that kind lead; what another source has as well is left out of the others.
+// "toilet"), where the nearest of that kind lead, a well-known one counting as nearer (fameKey()); what another
+// source has as well is left out of the others.
 export function combineResults(text: string, swiss: SearchResult[] | null, online: PlaceSearchAnswer | null, local: PlaceMatches,
   kante: SearchResult[] | null = null): SearchResult[] {
   // A kind of place guessed from the start of its word ("Chur" → Churches; meant for "restau" while typing) was not
@@ -385,10 +410,17 @@ export function combineResults(text: string, swiss: SearchResult[] | null, onlin
   if (kindAsked) {
     // the places of that kind from all sources, nearest first; then the rest. A place found online (Photon) that
     // the engine has too keeps the engine's row, which has its cuisine, icon and photo.
-    const kept = rest.filter((r) => !(r.source && kante.some((k) => sameAs(k, r))));
-    const fresh = kante.filter((k) => !kept.some((r) => sameAs(k, r)));
+    // (not when one of the two is a way to get somewhere and the other is not: a bike rental station named
+    // "Landesmuseum" beside the museum is not the museum, and took its row. The kinds' words are not compared as
+    // such: the sources word them differently, "Place of worship" and "Church", "Parking" and "Car park")
+    const same = (k: SearchResult, r: SearchResult) => sameAs(k, r) && getThere(k) === getThere(r);
+    const kept = rest.filter((r) => !(r.source && kante.some((k) => same(k, r))));
+    const fresh = kante.filter((k) => !kept.some((r) => same(k, r)));
     const isPlace = (r: SearchResult) => isPlaceResult(r) && r.distance != null;
-    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)].sort((a, b) => nearKey(a) - nearKey(b));
+    // (a row of another source that the engine has too counts as well known as the engine's)
+    const fame = new Map(kept.map((r) => [r, r.prominence ?? kante.find((k) => same(k, r))?.prominence]));
+    const key = (r: SearchResult) => fameKey(r, fame.has(r) ? fame.get(r) : r.prominence);
+    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)].sort((a, b) => key(a) - key(b));
     return [...near, ...kept.filter((r) => r.origin !== 'place'), ...fresh.filter((k) => !isPlace(k))];
   }
   return [...kante, ...rest.filter((r) => !kante.some((k) => sameAs(k, r)))];
@@ -442,11 +474,26 @@ function timeOnline<T>(source: keyof typeof onlineMs, req: Promise<T>, id: numbe
   return req;
 }
 
+// No connection: the same text is searched again as soon as there is one, while it is still in the field being typed in
+let whenOnline: (() => void) | null = null;
+function searchWhenOnline(field: typeof searchState.field, text: string) {
+  if (whenOnline) removeEventListener('online', whenOnline);
+  whenOnline = () => {
+    whenOnline = null;
+    const input = inputs[field];
+    if (field === searchState.field && document.activeElement === input && input.value.trim() === text) void search(text);
+  };
+  addEventListener('online', whenOnline, { once: true });
+}
+
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   aheadDone();
   searchState.last = { field, text };
-  const remoteText = remoteOf(text);
+  // (a house number after a street ↖ filled from an address: looked for in that address's town; forgotten once the
+  // box no longer starts with that street)
+  if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
+  const remoteText = remoteFor(text, field);
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;
   // places online: OpenStreetMap (free)
@@ -497,12 +544,18 @@ export async function search(text: string) {
       // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
       searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
     }
+    // (our own places found, but neither stops nor addresses: the list says why they are missing; set with the results,
+    // also when the list is not drawn now: they are drawn as they are when the field is focused again)
+    searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
     // a list closed meanwhile (Back, Escape, a tap on the map: the field lost the focus; another app came to the front;
     // the field went back to the place it stands for) is not opened again. The results still update, so Enter and
     // the field focused again have them.
     if (!draw || document.activeElement !== input || !document.hasFocus()) return;
     // (our own places still on their way: not "No results" yet)
-    render(!final || !placesReady ? 'Searching…' : swiss || online || kante ? 'No results' : 'Search unavailable');
+    // (offline, an empty answer is no answer: a source may give none rather than fail)
+    const answered = !!(swiss || online || kante), offline = navigator.onLine === false && !searchState.results.length;
+    render(!final || !placesReady ? 'Searching…' : offline ? 'No connection. The search works again once you’re online.' : answered ? 'No results' : 'Search unavailable');
+    if (final && (offline || (searchState.partial && navigator.onLine === false))) searchWhenOnline(field, text);
     listFor = { field, text, full: true };
   };
   const allIn = () => onlineDone && swissDone;
@@ -599,10 +652,10 @@ export function typeAhead(text: string, field: TripField) {
   }
   // a text whose answers are all kept (back to it by Backspace): search() lists the whole list after a short pause
   // (trip-ends.ts), not the engine's rows before it
-  if (searchKept(text)) return;
+  if (searchKept(text, field)) return;
   if (!KANTE.available() || aheadBusy) return; // (asked when the answer on its way is back)
   // (at once: a kept answer, which asks nothing; or nothing listed, while that leaves an ask for the pause)
-  const now = kanteAsks(remoteOf(text)).every(isKept) || (!fitting && aheadAsks < AHEAD_ASKS - 1);
+  const now = kanteAsks(remoteFor(text, field)).every(isKept) || (!fitting && aheadAsks < AHEAD_ASKS - 1);
   aheadTimer = setTimeout(askAhead, now ? 0 : aheadPause);
 }
 /** search() has run: the next keys may ask the engine again. */
@@ -610,6 +663,7 @@ const aheadDone = () => { aheadAsks = 0; };
 /** The field cleared, a text too short to search, or a row picked: the next text typed starts afresh (no request
  *  of this one to come, none counted, no list it narrows). */
 export function typeAheadOff() {
+  filled.field = null; // (and a street ↖ filled is no longer one being typed on: its town goes too)
   clearTimeout(aheadTimer);
   aheadText = '';
   aheadAsks = 0;
@@ -617,15 +671,16 @@ export function typeAheadOff() {
 }
 async function askAhead() {
   const text = aheadText, field = aheadField;
-  if (!current(field, text) || listedFull(field, text) || searchKept(text)) return;
-  const known = kanteAsks(remoteOf(text)).every(isKept);
+  if (!current(field, text) || listedFull(field, text) || searchKept(text, field)) return;
+  const remote = remoteFor(text, field);
+  const known = kanteAsks(remote).every(isKept);
   if (!known && aheadAsks >= AHEAD_ASKS) return; // search() asks it after its pause
   if (!known) aheadAsks++;
   aheadBusy = true;
-  const rows = await searchKante(remoteOf(text), true).catch(() => null);
+  const rows = await searchKante(remote, true).catch(() => null);
   // (a slow engine: searchKante() gives up after 1.5 s, the request runs on until its own timeout; one at a time
   // means until it has settled)
-  await Promise.allSettled(kanteAsks(remoteOf(text)).map((k) => answers.get(k)?.answer));
+  await Promise.allSettled(kanteAsks(remote).map((k) => answers.get(k)?.answer));
   aheadBusy = false;
   // typed on meanwhile: the newer text, after what is left of its pause
   if (aheadText !== text || aheadField !== field) {
@@ -638,6 +693,7 @@ async function askAhead() {
   searchState.placeCategory = null;
   searchState.results = nudgeNearYou(text, rows, false, gpsOn() ? userLngLat : null);
   searchState.expanded = false;
+  searchState.partial = false;
   listFor = { field, text, full: false };
   render();
 }

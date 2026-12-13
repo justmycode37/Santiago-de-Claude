@@ -44,6 +44,7 @@ const L = LAYERS.kind('time', { close: closeTimeSheet, reopen: (p) => …, withi
 L.open({ d, h });   // as it opens (again later: its entry is rewritten with what it shows now)
 L.close();          // its close button: it and everything above close, the history goes back
 L.closed();         // it closed by itself (shared code path): the history follows
+L.out();            // it gave way under layers that stay open: only its entry goes (open() puts it on top again)
 ```
 
 - `close` closes the layer on the screen and must not touch the history.
@@ -53,7 +54,7 @@ L.closed();         // it closed by itself (shared code path): the history follo
 
 `popupLayer(popup, kind)` makes a maplibre popup a layer. `LAYERS.readAddress(rank, url => [...])` says which layers a link asks for.
 
-For add-ons, `ctx.layer(kind, spec)` and `ctx.readAddress(rank, read)` do the same, and both are undone when the add-on is switched off ([extensions.md](extensions.md)). Add-ons start after the page does. Until `settle()`, a reload's layers and a link that belong to an add-on wait for it. A link to an add-on that is off opens Settings › Add-ons and offers to get it (`onUnclaimed`).
+For add-ons, `ctx.layer(kind, spec)` and `ctx.readAddress(rank, read)` do the same, and both are undone when the add-on is switched off ([extensions.md](extensions.md)): only its own layers go, and Settings over them stays. Add-ons start after the page does. Until `settle()`, a reload's layers and a link that belong to an add-on wait for it. A link to an add-on that is off opens Settings › Add-ons and offers to get it (`onUnclaimed`).
 
 The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#journey=`, `?kante`, `?dev`, `?intro`, `?ar…` and the manifest's `start_url`.
 
@@ -67,7 +68,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 - the open or followed journey, found among the new journeys by its rides, the same way a shared link finds its journey
 - a place card in its list, on Forward (a reload brings back neither: the list's results are not kept)
 
-When the journey isn't offered any more, the trip's list opens with a note. A trip planned from *Your location* waits up to 5 s for a fix.
+When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix.
 
 **Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
 

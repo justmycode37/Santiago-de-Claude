@@ -1,6 +1,7 @@
 // ---- Map controls: "Show my location"; the simulated clock's chip on the map and its controls in developer mode ----
-import { map } from './map.ts';
-import { blockedText, isOutside, onPosition, userLngLat } from './location.ts';
+import { map, setTwoFingerTurn } from './map.ts';
+import { SETTINGS } from '../settings.ts';
+import { isOutside, onPosition, recoverWatch, sayBlocked, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { showToast } from '../toast.ts';
@@ -29,12 +30,13 @@ async function locate() {
   if (asking) return;
   if (!window.isSecureContext) { showToast('Open this page over HTTPS to use your location.', 6000); return; }
   if (!('geolocation' in navigator)) { showToast('This browser does not support location.', 6000); return; }
-  if (await blocked()) { showToast(blockedText(), 8000); return; }
+  if (await blocked()) { sayBlocked(); return; }
   setAsking(true);
   // (the first visit's introduction may have held the live updates back: they start now)
   if (window.EARLY_GEO && window.EARLY_GEO.start && !window.EARLY_GEO.started) window.EARLY_GEO.start();
   navigator.geolocation.getCurrentPosition((p) => {
     setAsking(false);
+    recoverWatch(); // if an earlier PERMISSION_DENIED killed the live watch, start watching again
     onPosition(p);
     // (outside Switzerland there is nothing to show: onPosition() says so only on the way out, a tap asks now)
     if (isOutside()) showToast('You are outside Switzerland');
@@ -42,7 +44,8 @@ async function locate() {
   }, (e) => {
     setAsking(false);
     if (userLngLat && !isOutside()) { centreOn(userLngLat); return; } // a fix came in meanwhile
-    showToast(e.code === 1 ? blockedText() : e.code === 3 ? 'Your location could not be found in time. Try again in a moment.' : 'Your location could not be found.', 8000);
+    if (e.code === 1) { sayBlocked(); return; }
+    showToast(e.code === 3 ? 'Your location could not be found in time. Try again in a moment.' : 'Your location could not be found.', 8000);
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
 }
 
@@ -77,6 +80,9 @@ function showDevClock() {
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
+  // Settings › "Turn the map with two fingers" (map.ts)
+  setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn);
+  SETTINGS.onChange((patch) => { if ('twoFingerTurn' in patch) setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn); });
   locateBtn.addEventListener('click', () => { void locate(); });
   map.on('movestart', (e) => { if (e.originalEvent) locateBtn.classList.remove('on'); });
   document.addEventListener('click', (e) => { if ((e.target as Element).closest?.('.clock-chip')) CLOCK.stop(); }); // (the place sheet's copy comes later)

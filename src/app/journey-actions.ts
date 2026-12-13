@@ -3,7 +3,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
-import { refreshRouteHighlight } from './journey-map.ts';
+import { jBody, jFoot, jHandle, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
@@ -14,26 +14,48 @@ import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
+import { linkPage, shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
+import { focusOn } from '../announce.ts';
 import type { StopCall } from '../kante-api.ts';
+
+// Keeps the highlighted walking direction visible in jBody above #jFoot while stepping through directions (also at mid,
+// where the bottom of #journey sits under #jFoot and extra bottom padding lets the last steps scroll into view).
+function scrollActiveStep() {
+  const row = jBody.querySelector<HTMLElement>('.steps .step.active');
+  if (!row) return;
+  const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
+  const footTop = jFoot.offsetHeight ? jFoot.getBoundingClientRect().top : window.innerHeight;
+  const b = sc.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const visH = Math.min(sc.clientHeight, footTop - b.top);
+  if (visH < 48) return;
+  if (sc === jBody) jBody.style.paddingBottom = sheetDetent === 'full' ? '' : `${Math.max(0, Math.ceil(jBody.clientHeight - visH))}px`;
+  const relTop = r.top - b.top, relBot = r.bottom - b.top;
+  const topInset = sc === journeyEl ? 34 : 8;
+  if (relTop < topInset) sc.scrollTop += relTop - topInset;
+  else if (relBot > visH - 8) sc.scrollTop += relBot - (visH - 8);
+}
 
 // The whole journey again
 
 export function overview() {
+  const wasStep = journey.step;
   stepLayer.closed();
   pauseFollowCam();
   stopFollowing();
   sheet.focus = null;
+  jBody.style.paddingBottom = '';
   journey.overview = true;
   refreshRouteHighlight();
   fitJourney();
   renderSheet();
+  focusOn(jBody.querySelector<HTMLElement>(`[data-step="${wasStep}"]`)
+    || jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b'), journeyEl);
 }
 // One walking direction on the map, close up
 export function focusDir(i: number, k: number) {
@@ -52,6 +74,7 @@ export function focusDir(i: number, k: number) {
   else if (cs.length) map.flyTo({ center: cs[Math.floor((cs.length - 1) / 2)], zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');
   renderSheet();
+  scrollActiveStep();
 }
 // A boarding point close up
 export function showQuay(i: number) {
@@ -68,6 +91,9 @@ export function showQuay(i: number) {
   if (r.depLL) map.flyTo({ center: r.depLL, zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');
   renderSheet();
+  focusOn(sheetDetent === 'low'
+    ? (jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b') || jHandle)
+    : jBody.querySelector<HTMLElement>('.overview-btn'), journeyEl);
 }
 // Start (and "Back to where you are"): the sheet steps aside and the map follows you on the trip, turned the way you
 // face (follow-cam.ts); until there is a GPS fix it shows the step you are on. The tap is the one iPhones need to
@@ -129,6 +155,11 @@ export function journeyHeadline() {
   const lines = journey.steps.filter((st) => st.type === 'ride').map(st => lineLabel(st.s.line)).join(' → ');
   return `${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())} · ${lines || 'On foot'}`;
 }
+// What the journey on show is, line by line: the headline, then a line a ride (Share's text; a saved journey keeps it)
+export function journeyDescription() {
+  return [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
+    .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n');
+}
 // "Leaves 14:05 · Tomorrow": a shared journey before (or without) its connection
 export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
 // The link last made, for the journey it names: a second tap does not wait for the engine again (the link without
@@ -149,9 +180,9 @@ export function shownJourney(): SharedJourney | null {
   return {
     from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
-    // the settings it was planned with (opened from a link and found only at the sender's pace: theirs), for the
-    // receiver to find it again
-    options: (journey.sharedBySender && journey.shared?.options) || journey.options?.request.body.options || KanteJourney.options(),
+    // the settings it was planned with (opened from a link, or saved or reloaded from one, and found only at the
+    // sender's pace: theirs), for the receiver to find it again
+    options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(),
   };
 }
 async function share() {
@@ -159,28 +190,48 @@ async function share() {
   if (!dest || !origin || (!conn && !journey.shared)) return;
   const title = `${journey.from} to ${dest.title}`;
   const shown = shownJourney();
-  const shared: SharedJourney = shown ? {
-    ...shown,
-    description: [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
-      .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
-  } : journey.shared!;
+  const shared: SharedJourney = shown ? { ...shown, description: journeyDescription() } : journey.shared!;
   const text = `${title}: ${shared.description || sharedWhen(shared)}`;
   const key = JSON.stringify(shareRecord(shared));
   const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
   lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
+  // (the link is made: from here on a tap may share again; a browser whose share sheet never answers kept Share dead)
+  sharing = false;
   try {
     if (navigator.share) await navigator.share({ title, text, url });
-    else { await navigator.clipboard.writeText(`${text}\n${url}`); showToast('Journey copied'); }
+    else { await copyText(`${text}\n${url}`); showToast('Journey copied'); }
   } catch (e) {
     const name = (e as Error).name;
-    if (name === 'AbortError') return;
+    // (the sheet closed; or tapped again while it is open: the browser answers that one InvalidStateError)
+    if (name === 'AbortError' || name === 'InvalidStateError') return;
     // Waiting for the engine can outlast what the tap allows (Safari): the link is ready for the next tap
     showToast(name === 'NotAllowedError' ? 'Link ready: tap Share again' : 'Couldn\'t share the journey');
   }
 }
-// The short link (the engine keeps the journey whole), else, without the engine, the journey in the link itself
+// The clipboard, else (no Clipboard API: a page not served over HTTPS) the old way, a selected text and 'copy'
+async function copyText(text: string) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const was = document.activeElement as HTMLElement | null;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.readOnly = true; // (no keyboard)
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  was?.focus({ preventScroll: true });
+  if (!ok) throw Object.assign(new Error('Copy refused'), { name: 'NotAllowedError' });
+}
+// The page links are made from: this one, or the address config.js says the app is published at (shared-journey.ts)
+const page = () => linkPage(location.href, window.APP_CONFIG && window.APP_CONFIG.appUrl);
+// The short link (the engine keeps the journey whole), else, without the engine, the journey in the link itself. A
+// link to the published page (config.js appUrl) is opened with the hosted engine: a journey kept by another engine
+// (one config.js or ?kante= chose) would not be found there, so then the journey goes in the link itself.
 async function shareUrl(shared: SharedJourney) {
-  try {
+  const config = window.APP_CONFIG;
+  const elsewhere = page() !== location.href && (KANTE.fromLink || typeof (config && config.kanteUrl) === 'string');
+  if (!elsewhere) try {
     const record = shareRecord(shared);
     // an engine from before the settings went along takes the journey without them
     const { id, app } = await KANTE.shareSave(record).catch((e) => {
@@ -188,9 +239,9 @@ async function shareUrl(shared: SharedJourney) {
       return KANTE.shareSave({ ...record, options: undefined });
     });
     // an engine the link chose (?kante=, one on this machine) is not where the /s/ page leads people
-    if (/^[0-9A-Za-z]{10}$/.test(id) && typeof app === 'string') return shortShareUrl(location.href, KANTE.fromLink ? '' : app, KANTE.base, id);
+    if (/^[0-9A-Za-z]{10}$/.test(id) && typeof app === 'string') return shortShareUrl(page(), KANTE.fromLink ? '' : app, KANTE.base, id);
   } catch { /* off, down or refused */ }
-  return sharedJourneyUrl(location.href, shared);
+  return sharedJourneyUrl(page(), shared);
 }
 
 // ---- The fare of the journey on show. The fare service is transport.opendata.ch's (POST /v1/fare): it prices a
@@ -302,6 +353,7 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     // no fare known: the ticket button is enough
     summary.replaceChildren(...(ticketAmount(amount) ? [
       h('span', 'ticket-fare-price', ticketMoney(amount)),
+      h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', reduced ? 'Half Fare' : 'Full fare', h('span', 'ticket-fare-class', ' · 2nd class')),
     ] : []));
     summary.title = ticketAmount(amount) ? 'Standard second-class fare' : '';

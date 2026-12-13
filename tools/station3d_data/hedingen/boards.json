@@ -1,0 +1,12 @@
+[
+{"ref":"1","xy":[-65.54,89.22],"front":"A","back":"A","mounting":"FS-Mast 37","hanging":true,"ref_from":"sbb","fid":"fid 35472158"},
+{"ref":"1","xy":[-28.36,43.88],"front":"A","back":"A","mounting":"FS-Mast 39","hanging":true,"ref_from":"sbb","fid":"fid 35472174"},
+{"ref":"1","xy":[8.27,1.6],"front":"B","back":"B","mounting":"BA-Dach_BE PD vor AG","hanging":true,"ref_from":"sbb","fid":"fid 35472189"},
+{"ref":"1","xy":[51.85,-53.49],"front":"B","back":"B","mounting":"BA-Dach_BE PD vor AG","hanging":true,"ref_from":"sbb","fid":"fid 35472223"},
+{"ref":"1","xy":[78.53,-86.64],"front":"C","back":"C","mounting":"FS-Mast 54","hanging":true,"ref_from":"sbb","fid":"fid 35472240"},
+{"ref":"2","xy":[-75.3,81.21],"front":"A","back":"A","mounting":"FS-Mast 38","hanging":true,"ref_from":"sbb","fid":"fid 35472167"},
+{"ref":"2","xy":[-38.47,35.75],"front":"A","back":"A","mounting":"FS-Mast 40","hanging":true,"ref_from":"sbb","fid":"fid 35472182"},
+{"ref":"2","xy":[-3.15,-7.58],"front":"B","back":"B","mounting":"BA-Dach_BE PD Aussenperron","hanging":true,"ref_from":"sbb","fid":"fid 35472198"},
+{"ref":"2","xy":[41.63,-62.04],"front":"B","back":"B","mounting":"BA-Dach_BE PD Aussenperron","hanging":true,"ref_from":"sbb","fid":"fid 35472232"},
+{"ref":"2","xy":[68.0,-94.47],"front":"C","back":"C","mounting":"FS-Mast 55","hanging":true,"ref_from":"sbb","fid":"fid 35472246"}
+]

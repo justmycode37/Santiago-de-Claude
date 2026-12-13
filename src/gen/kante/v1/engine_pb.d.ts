@@ -2922,6 +2922,13 @@ export declare type RideLeg = Message<"kante.v1.RideLeg"> & {
    * @generated from field: repeated kante.v1.ChangeStop change_stops = 21;
    */
   changeStops: ChangeStop[];
+
+  /**
+   * Bikes on it, as the timetable marks the whole trip.
+   *
+   * @generated from field: kante.v1.Bikes bikes = 22;
+   */
+  bikes: Bikes;
 };
 
 /**
@@ -4771,6 +4778,42 @@ export enum AlertKind {
  * Describes the enum kante.v1.AlertKind.
  */
 export declare const AlertKindSchema: GenEnum<AlertKind>;
+
+/**
+ * @generated from enum kante.v1.Bikes
+ */
+export enum Bikes {
+  /**
+   * The timetable says nothing.
+   *
+   * @generated from enum value: BIKES_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: BIKES_ALLOWED = 1;
+   */
+  ALLOWED = 1,
+
+  /**
+   * Only with a bike reservation.
+   *
+   * @generated from enum value: BIKES_RESERVATION = 2;
+   */
+  RESERVATION = 2,
+
+  /**
+   * No bikes taken.
+   *
+   * @generated from enum value: BIKES_NONE = 3;
+   */
+  NONE = 3,
+}
+
+/**
+ * Describes the enum kante.v1.Bikes.
+ */
+export declare const BikesSchema: GenEnum<Bikes>;
 
 /**
  * @generated from enum kante.v1.WalkKind

@@ -1,0 +1,8 @@
+[
+{"ref":"3","xy":[-86.46,17.08],"front":"A","back":"A","mounting":"BA-Dach_BE PD Verlangerung 1","hanging":true,"ref_from":"sbb","fid":"fid 35461612"},
+{"ref":"3","xy":[-10.6,2.43],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35466614"},
+{"ref":"3","xy":[68.88,-17.79],"front":"C","back":"C","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35461642"},
+{"ref":"4","xy":[-85.83,19.79],"front":"A","back":"A","mounting":"BA-Dach_BE PD Verlangerung 1","hanging":true,"ref_from":"sbb","fid":"fid 35461617"},
+{"ref":"4","xy":[-10.6,2.43],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35461626"},
+{"ref":"4","xy":[69.63,-15.12],"front":"C","back":"C","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35461634"}
+]

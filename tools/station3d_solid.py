@@ -193,6 +193,13 @@ def main():
 
     # ---------------------------------------------------------------- walls
     osm = json.load(open(os.path.join(B.CACHE_DIR, f'{key}.osm.json'), encoding='utf-8'))['elements']
+    # Match the model's renumbering of underground floors (notably Museumstrasse and Löwenstrasse).
+    renames = cfg.get('level_map', {})
+    if renames:
+        for e in osm:
+            tags = e.get('tags', {})
+            if 'level' in tags:
+                tags['level'] = B.rename_levels(tags, renames)
     lon0, lat0 = cfg['origin']
     kx = 111320 * math.cos(math.radians(lat0))
     to_xy = lambda g: ((g['lon'] - lon0) * kx, (g['lat'] - lat0) * 110540)
@@ -334,13 +341,24 @@ def main():
         conns.append(item)
 
     # ---------------------------------------------------------------- tracks, labels
-    tracks = [{'z': round(z_of(t['level']) - (0.0 if t.get('kind') == 'tram' else 1.1), 2), 'line': rnd(t['line']),
-               **({'kind': t['kind']} if t.get('kind') else {})} for t in m['tracks'] if t['level'] in walk]
+    # Rail heads are drawn 15 cm above the bed. Keep the schematic bed depth where heights are unknown.
+    depths = {l: h + 0.15 for l, h in cfg.get('platform_heights', {}).items()}
+    tracks = [{'z': round(z_of(t['level']) - (0.0 if t.get('kind') == 'tram' else depths.get(t['level'], 1.1)), 2),
+               'line': rnd(t['line']), **({'kind': t['kind']} if t.get('kind') else {})}
+              for t in m['tracks'] if t['level'] in walk]
     labels = []
     seen = set()
     for a in m['areas']:
         if a['kind'] == 'platform' and a.get('refs'):
-            P = Polygon(a['ring']).representative_point()
+            # Where the centre of an island is occupied, label each edge at its boarding point.
+            if all(ref in cfg.get('label_edges', []) for ref in a['refs']):
+                stops = [s for s in m['stops'] if s['level'] == a['level'] and s['ref'] in a['refs']]
+                if len(stops) == len(a['refs']):
+                    for s in stops:
+                        labels.append({'kind': 'platform', 'text': s['ref'], 'x': s['xy'][0], 'y': s['xy'][1],
+                                       'z': round(z_of(s['level']), 2)})
+                    continue
+            P = Polygon(a['ring'], a.get('holes')).representative_point()
             txt = ' / '.join(a['refs'])
             if (txt, a['level']) in seen:
                 continue
@@ -352,6 +370,15 @@ def main():
             seen.add((a['name'], a['level']))
             P = Polygon(a['ring']).representative_point()
             labels.append({'kind': 'place', 'text': a['name'], 'x': round(P.x, 1), 'y': round(P.y, 1), 'z': round(z_of(a['level']), 2)})
+    # Mark the named access points at both ends, including when viewing just the platform floor.
+    for edge in m['graph']['edges']:
+        if edge['kind'] != 'stairs' or edge.get('name') not in cfg.get('access_labels', []):
+            continue
+        for i in (edge['a'], edge['b']):
+            x, y, level = m['graph']['nodes'][i]
+            if (edge['name'], level) not in seen:
+                seen.add((edge['name'], level))
+                labels.append({'kind': 'place', 'text': edge['name'], 'x': x, 'y': y, 'z': round(z_of(level), 2)})
     for s in m.get('sectors', []):
         lv = next((st['level'] for st in m['stops'] if st.get('ref') == s['ref']), 0)
         labels.append({'kind': 'sector', 'text': s['name'], 'ref': s['ref'], 'x': s['xy'][0], 'y': s['xy'][1], 'z': round(z_of(lv), 2)})
@@ -366,6 +393,8 @@ def main():
            'levels': [{'id': l['id'], 'z': l['z'], 'name': l.get('name', '')} for l in levels],
            'slabs': slabs, 'walls': walls, 'rooms': rooms, 'pins': pins, 'connectors': conns, 'tracks': tracks, 'labels': labels,
            'shell': m.get('shell', [])}
+    if depths:
+        out['trackBedDepths'] = {l: round(d, 2) for l, d in depths.items()}
     # the cadastral survey's measured walls, pillars and canopies, where tools/station3d_av.py has fetched them
     import station3d_av as AV
     objs = AV.load_cached(key)

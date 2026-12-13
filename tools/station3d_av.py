@@ -16,15 +16,24 @@ fetches them round a station and turns them into a layer of its continuous 3D co
 
 Usage:
   python tools/station3d_av.py zurich            # fetch (cached) and merge into stations3d/zurich.solid.js
+  python tools/station3d_av.py altstetten --platforms   # before the build: the survey's platforms (below)
   python tools/station3d_av.py all               # every station of a canton that publishes the survey openly
   python tools/station3d_av.py bern --refetch    # fetch again
 
 Data: geodienste.ch, WFS of the AV (layer ms:SOSF, LV95), cached as tools/station3d_data/<key>/av_objects.geojson in
-the model's local metres. Terms (geodienste.ch, 24 Nov 2026, ZH, BE, BS, GE): "Freie Nutzung. Quellenangabe ist
-Pflicht": the canton is credited in the companion's attribution. Vaud (Lausanne) and Luzern do not publish it there.
+the model's local metres. Terms (geodienste.ch, 18 open-data cantons: AG, AI, AR, BE, BL, BS, FR, GE, GL, SH, SO, SZ,
+TG, TI, UR, VS, ZG, ZH): "Freie Nutzung" / "Freie Nutzung. Quellenangabe ist Pflicht": the canton is credited in the
+companion's attribution. VD, LU, NE, JU, NW and OW require cantonal release ("Freigabe erforderlich"); SG and GR do not
+publish under opendata.swiss free-use terms on geodienste.ch.
 Fair use: at most 10 requests a minute (the tool waits 7 s between pages).
 
 tools/station3d_solid.py reads the cached file too, so a full rebuild of the companion keeps the layer.
+
+--platforms writes tools/station3d_data/<key>/platform_outlines.geojson for the builder (build_station3d.py), for a
+station whose island platforms OpenStreetMap has no outline for: the survey's platforms (Art "Bahnsteig") inside the
+station's extent (STATIONS, not the model: it runs before the build), each named by the SBB kerb lines that run
+along it (platform_edges.geojson of tools/station3d_sbb_layers.py: a kerb with at least 70 % of its points within
+1.5 m of the outline's edge belongs to it). An outline no kerb runs along gets no ref and is left out by the builder.
 """
 import json
 import math
@@ -43,9 +52,36 @@ DATA_DIR = os.path.join(ROOT, 'tools', 'station3d_data')
 WFS = 'https://geodienste.ch/db/av_0/deu'
 # the canton of each station (whose survey and terms apply), and its credit
 CANTON = {'zurich': 'ZH', 'bern': 'BE', 'wankdorf': 'BE', 'europaplatz': 'BE', 'bruennen': 'BE', 'buempliz-nord': 'BE',
-          'basel': 'BS', 'geneve': 'GE'}
-CREDIT = {'ZH': 'Amtliche Vermessung Kanton Zürich', 'BE': 'Amtliche Vermessung Kanton Bern',
-          'BS': 'Amtliche Vermessung Kanton Basel-Stadt', 'GE': 'Mensuration officielle Canton de Genève'}
+          'basel': 'BS', 'geneve': 'GE', 'winterthur': 'ZH', 'oerlikon': 'ZH', 'zollikofen': 'BE',
+          'stadelhofen': 'ZH', 'hardbruecke': 'ZH', 'enge': 'ZH',
+          'wiedikon': 'ZH', 'wipkingen': 'ZH', 'tiefenbrunnen': 'ZH',
+          'stettbach': 'ZH', 'altstetten': 'ZH', 'flughafen': 'ZH', 'wollishofen': 'ZH', 'selnau': 'ZH', 'affoltern': 'ZH',
+          'seebach': 'ZH', 'leimbach': 'ZH', 'saalsporthalle': 'ZH', 'brunau': 'ZH',
+          'wetzikon': 'ZH', 'uster': 'ZH', 'dietikon': 'ZH', 'waedenswil': 'ZH', 'thalwil': 'ZH', 'effretikon': 'ZH',
+          'buelach': 'ZH', 'wallisellen': 'ZH', 'rueti': 'ZH', 'schwerzenbach': 'ZH', 'horgen': 'ZH',
+          'oberglatt': 'ZH', 'affoltern-albis': 'ZH', 'bassersdorf': 'ZH', 'pfaeffikon': 'ZH', 'dietlikon': 'ZH',
+          'duebendorf': 'ZH', 'meilen': 'ZH', 'staefa': 'ZH',
+          'kloten': 'ZH', 'richterswil': 'ZH', 'maennedorf': 'ZH', 'naenikon': 'ZH', 'ruemlang': 'ZH', 'uetikon': 'ZH', 'birmensdorf': 'ZH', 'kilchberg': 'ZH', 'herrliberg': 'ZH', 'erlenbach': 'ZH', 'oberwinterthur': 'ZH', 'bonstetten': 'ZH', 'dielsdorf': 'ZH', 'fehraltorf': 'ZH', 'rueschlikon': 'ZH', 'andelfingen': 'ZH', 'buchs-daellikon': 'ZH', 'winterthur-seen': 'ZH', 'horgen-oberdorf': 'ZH', 'hedingen': 'ZH', 'urdorf': 'ZH', 'illnau': 'ZH', 'opfikon': 'ZH', 'eglisau': 'ZH', 'niederhasli': 'ZH', 'uerikon': 'ZH', 'urdorf-weihermatt': 'ZH', 'elgg': 'ZH', 'marthalen': 'ZH', 'rafz': 'ZH', 'zollikon': 'ZH', 'huentwangen-wil': 'ZH', 'kuesnacht-goldbach': 'ZH', 'henggart': 'ZH', 'niederglatt': 'ZH', 'otelfingen': 'ZH', 'seuzach': 'ZH', 'knonau': 'ZH', 'steinmaur': 'ZH', 'winkel-am-zuerichsee': 'ZH', 'winterthur-wallrueti': 'ZH', 'glattfelden': 'ZH', 'winterthur-hegi': 'ZH', 'samstagern': 'ZH', 'feldbach': 'ZH', 'au-zh': 'ZH', 'sennhof-kyburg': 'ZH', 'wiesendangen': 'ZH', 'niederweningen-dorf': 'ZH', 'rikon': 'ZH', 'dachsen': 'ZH', 'burghalden': 'ZH', 'kemptthal': 'ZH', 'aathal': 'ZH', 'otelfingen-golfpark': 'ZH', 'winterthur-toess': 'ZH', 'raeterschen': 'ZH', 'raemismuehle-zell': 'ZH', 'stammheim': 'ZH', 'schottikon': 'ZH', 'tann-duernten': 'ZH', 'reutlingen': 'ZH', 'langwiesen': 'ZH', 'saland': 'ZH', 'grueenfeld': 'ZH', 'adliswil': 'ZH', 'langnau-gattikon': 'ZH', 'sood-oberleimbach': 'ZH', 'wildpark-hoefli': 'ZH', 'sihlau': 'ZH', 'biel': 'BE', 'zug': 'ZG', 'baden': 'AG', 'thun': 'BE', 'pfaeffikon-sz': 'SZ', 'bellinzona': 'TI', 'solothurn': 'SO', 'frauenfeld': 'TG', 'weinfelden': 'TG', 'spiez': 'BE', 'burgdorf': 'BE', 'interlaken-ost': 'BE', 'arth-goldau': 'SZ', 'liestal': 'BL', 'muttenz': 'BL', 'pratteln': 'BL', 'rotkreuz': 'ZG', 'baar': 'ZG', 'romanshorn': 'TG', 'kreuzlingen': 'TG', 'zofingen': 'AG', 'langenthal': 'BE', 'wettingen': 'AG', 'locarno': 'TI', 'mendrisio': 'TI', 'chiasso': 'TI', 'martigny': 'VS', 'sierre': 'VS', 'aarau': 'AG', 'brugg': 'AG', 'lenzburg': 'AG', 'olten': 'SO', 'fribourg': 'FR', 'lugano': 'TI', 'schaffhausen': 'SH', 'visp': 'VS', 'basel-bad': 'BS', 'rheinfelden': 'AG', 'dornach-arlesheim': 'SO', 'lancy-pont-rouge': 'GE', 'grenchen-sued': 'SO', 'grenchen-nord': 'SO', 'lyss': 'BE', 'interlaken-west': 'BE', 'lauterbrunnen': 'BE', 'ostermundigen': 'BE', 'wohlen-ag': 'AG', 'turgi': 'AG', 'basel-dreispitz': 'BS', 'altdorf-ur': 'UR', 'schwyz': 'SZ', 'cham': 'ZG', 'glarus': 'GL', 'lachen-sz': 'SZ', 'sissach': 'BL', 'laufen': 'BL', 'moehlin': 'AG', 'muensingen': 'BE', 'herzogenbuchsee': 'BE', 'aarburg-oftringen': 'AG'}
+CREDIT = {
+    'AG': 'Amtliche Vermessung Kanton Aargau',
+    'AI': 'Amtliche Vermessung Kanton Appenzell Innerrhoden',
+    'AR': 'Amtliche Vermessung Kanton Appenzell Ausserrhoden',
+    'BE': 'Amtliche Vermessung Kanton Bern',
+    'BL': 'Amtliche Vermessung Kanton Basel-Landschaft',
+    'BS': 'Amtliche Vermessung Kanton Basel-Stadt',
+    'FR': 'Mensuration officielle Canton de Fribourg',
+    'GE': 'Mensuration officielle Canton de Genève',
+    'GL': 'Amtliche Vermessung Kanton Glarus',
+    'SH': 'Amtliche Vermessung Kanton Schaffhausen',
+    'SO': 'Amtliche Vermessung Kanton Solothurn',
+    'SZ': 'Amtliche Vermessung Kanton Schwyz',
+    'TG': 'Amtliche Vermessung Kanton Thurgau',
+    'TI': 'Misurazione ufficiale Cantone Ticino',
+    'UR': 'Amtliche Vermessung Kanton Uri',
+    'VS': 'Mensuration officielle Canton du Valais / Amtliche Vermessung Kanton Wallis',
+    'ZG': 'Amtliche Vermessung Kanton Zug',
+    'ZH': 'Amtliche Vermessung Kanton Zürich',
+}
 MARGIN = 60          # m round the model's extent
 BAND = 1.5           # m: a measured outline this near a floor's edge is its wall (further out: a shop, a plant room
                      #   may lie between, and the floor's edge stays as it is)
@@ -282,10 +318,67 @@ def merge(key, refetch=False):
           f'{len(a["pillars"])} pillars, {len(a["canopies"])} canopies')
 
 
+PLATFORM_KERB = 1.5     # m: a kerb point this near the edge of a survey platform lies along it
+PLATFORM_SHARE = 0.7    # of a kerb's points, so near for the kerb to belong to the platform
+
+
+def platforms(key):
+    """tools/station3d_data/<key>/platform_outlines.geojson: the survey's platforms, named by SBB's kerb lines."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build_station3d as B
+    from pyproj import Transformer
+    from shapely.geometry import Point
+    cfg = B.STATIONS[key]
+    lng0, lat0 = cfg['origin']
+    kx = 111320 * math.cos(math.radians(lat0))
+    local = lambda lng, lat: ((lng - lng0) * kx, (lat - lat0) * 110540)
+    to_ll = lambda x, y: (lng0 + x / kx, lat0 + y / 110540)
+    x0, y0, x1, y1 = cfg['extent']
+    fwd = Transformer.from_crs('EPSG:4326', 'EPSG:2056', always_xy=True)
+    back = Transformer.from_crs('EPSG:2056', 'EPSG:4326', always_xy=True)
+    (e0, n0), (e1, n1) = fwd.transform(*to_ll(x0, y0)), fwd.transform(*to_ll(x1, y1))
+    q = {'SERVICE': 'WFS', 'VERSION': '2.0.0', 'REQUEST': 'GetFeature', 'TYPENAMES': 'ms:SOSF', 'OUTPUTFORMAT': 'geojson',
+         'BBOX': f'{e0:.0f},{n0:.0f},{e1:.0f},{n1:.0f},urn:ogc:def:crs:EPSG::2056', 'COUNT': 1000}
+    req = urllib.request.Request(WFS + '?' + urllib.parse.urlencode(q), headers={'User-Agent': 'station3d-av (open-data build tool)'})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        fc = json.load(r)
+    kerbs_path = os.path.join(DATA_DIR, key, 'platform_edges.geojson')
+    if not os.path.exists(kerbs_path):
+        raise SystemExit(f'{key}: {kerbs_path} is missing: run tools/station3d_sbb_layers.py {key} first')
+    kerbs = {f['properties']['ref']: [local(*c) for c in f['geometry']['coordinates']]
+             for f in json.load(open(kerbs_path, encoding='utf-8'))['features']}
+    out = []
+    for f in fc.get('features') or []:
+        p, g = f.get('properties') or {}, f.get('geometry') or {}
+        if p.get('Art') != 'Bahnsteig' or p.get('Gueltigkeit') not in (None, 'gueltig') or g.get('type') != 'Polygon':
+            continue
+        ring = [back.transform(e, n) for e, n in g['coordinates'][0]]
+        poly = Polygon([local(*c) for c in ring]).buffer(0)
+        refs = sorted((r for r, pts in kerbs.items()
+                       if sum(poly.exterior.distance(Point(q)) <= PLATFORM_KERB for q in pts) >= PLATFORM_SHARE * len(pts)),
+                      key=lambda r: (len(r), r))
+        out.append({'type': 'Feature', 'properties': {'ref': ';'.join(refs) or None, 'art': 'Bahnsteig',
+                                                      'area_m2': round(poly.area), 'quality': p.get('Qualitaet')},
+                    'geometry': {'type': 'Polygon', 'coordinates': [[[round(a, 7), round(b, 7)] for a, b in ring]]}})
+        print(f'  {key}: survey platform of {poly.area:.0f} m2 → tracks {", ".join(refs) or "(none: no kerb runs along it)"}')
+    path = os.path.join(DATA_DIR, key, 'platform_outlines.geojson')
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump({'type': 'FeatureCollection', 'name': f'{cfg["name"]}: platforms of the cadastral survey',
+                   'attribution': [CREDIT[CANTON[key]]],
+                   'note': f'Amtliche Vermessung (Einzelobjekte, Art Bahnsteig, layer SOSF) via geodienste.ch, '
+                           f'{time.strftime("%Y-%m-%d")}; ref from the SBB kerb lines (platform_edges.geojson) along each',
+                   'features': out}, fh, ensure_ascii=False, separators=(',', ':'))
+    print(f'{key}: {len(out)} survey platforms → {path}')
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     if not args:
         raise SystemExit(__doc__)
+    if '--platforms' in sys.argv:
+        for k in args:
+            platforms(k)
+        return
     keys = sorted(CANTON) if args[0] == 'all' else args
     refetch, fetched = '--refetch' in sys.argv, False
     for k in keys:

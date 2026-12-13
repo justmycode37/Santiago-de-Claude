@@ -1,5 +1,5 @@
 // The extras of the tilted map (terrain.ts loads them, before the first tilt): the layer that draws the glass
-// stations, the stations, the road tunnels' icons, the journey's walk at its floors' heights, and its rides through
+// stations, the buildings in 3D (buildings.ts), the stations, the road tunnels' icons, the journey's walk at its floors' heights, and its rides through
 // tunnels at their depth (docs/map-terrain.md).
 
 import * as maplibregl from 'maplibre-gl';
@@ -16,6 +16,7 @@ import { journeyRailParts, lineColor } from './journey-steps.ts';
 import { tunnelLine } from '../tunnel-depth.ts';
 import { TILTED } from './vehicle-3d.ts';
 import * as stationGhost from './station-ghost.ts';
+import * as buildings from './buildings.ts';
 import { metresPerPixel } from '../geo.ts';
 
 // ---------- Where road tunnels begin and end: a tunnel icon (docs/map-terrain.md) ----------
@@ -81,9 +82,12 @@ function ensure() {
     const id = iconId();
     if (!map.hasImage(id)) map.addImage(id, icon(id === 'tunnel-dark'), { pixelRatio: 2 });
     if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: portals });
-    // over the map's draped layers and the glass stations (terrain.ts overDraped), under the names
+    // over the map's draped layers, the buildings in 3D and the glass stations (terrain.ts overDraped), under the
+    // names. All three are left out of where it goes: the other two put themselves just over the draped layers, and
+    // one left in would be the place for the others, each moving another on every 'styledata' (a frame each, never
+    // idle)
     const order = map.getLayersOrder();
-    const before = overDraped(LAYER, GHOST_LAYER);
+    const before = overDraped(LAYER, GHOST_LAYER, buildings.LAYER);
     if (!map.getLayer(LAYER)) {
       map.addLayer({
         id: LAYER, type: 'symbol', source: SOURCE, minzoom: ICON_ZOOM,
@@ -387,6 +391,7 @@ function startRideDepth() {
 
 export function start() {
   ghostLayer.start();
+  buildings.start();
   stationGhost.start();
   startTunnelIcons();
   startWalkDepth();

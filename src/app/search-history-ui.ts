@@ -3,12 +3,11 @@
 //      search-history.ts. search-pins.ts render() calls the two render functions; choosing a result, a category or
 //      a trip calls the remember functions. ----
 import { KIND, inputs, isPlaceResult, list, type SearchIcon, type SearchKind, type SearchOrigin, type SearchResult, type TripField } from './search.ts';
-import { loadPlaceSheet, onTap, render } from './search-pins.ts';
-import { blurSearch, choose, chooseTrip } from './trip-ends.ts';
+import { fillButton, fillSubtitle, loadPlaceSheet, onTap, render } from './search-pins.ts';
+import { blurSearch, choose, chooseTrip, startHere } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
 import { notSaved } from '../saved-places.ts';
-import { subtitleNodes } from '../dom.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
 import { clear, frequent, isOn, list as historyList, matching, recent, record, remove, samePlace, type HistoryEntry, type HistoryFilter, type HistoryPlace } from '../search-history.ts';
 
@@ -88,7 +87,21 @@ function iconOf(e: HistoryEntry): SearchIcon {
 }
 /** Words of the app's own (not a name): in a span of their own, so the page's translation reaches them. */
 const words = (s: string) => { const span = document.createElement('span'); span.textContent = s; return span; };
-function row(e: HistoryEntry, field: TripField, icon = iconOf(e)) {
+/** typed: drawn while typing, where a place's row also has ↖ to put its name in the box (search-pins.ts). */
+function row(e: HistoryEntry, field: TripField, icon = iconOf(e), typed = false) {
+  const title = e.k === 'p' ? [e.p.title] : e.k === 'j' ? [`${e.from.title} → ${e.to.title}`] : [words(e.label)];
+  let sub: (Node | string)[];
+  if (e.k === 'p') {
+    const tmp = document.createElement('div');
+    fillSubtitle(tmp, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin });
+    sub = [...tmp.childNodes];
+  } else sub = [words(e.k === 'j' ? 'Trip' : 'Category')];
+  // ↖ at the row's right edge, where it is on every other row (search-pins.ts); × beside it
+  return listRow(icon, title, sub, () => open(e, field), () => { remove(e.id); render(); }, 'Remove from history',
+    typed && e.k === 'p' ? fillButton(e.p.title, e.p.kind, e.p.sub) : null);
+}
+/** A row of the list with × beside it: one of your searches, or a saved journey (saved-journeys-ui.ts). */
+export function listRow(icon: SearchIcon, title: (Node | string)[], sub: (Node | string)[], open: () => void, onDel: () => void, delLabel: string, extra?: HTMLElement | null) {
   const li = document.createElement('li');
   li.className = 'hist';
   li.setAttribute('role', 'none');
@@ -106,24 +119,24 @@ function row(e: HistoryEntry, field: TripField, icon = iconOf(e)) {
   t.className = 'title';
   const s = document.createElement('div');
   s.className = 'subtitle';
-  if (e.k === 'p') { t.textContent = e.p.title; s.append(...subtitleNodes(e.p.sub, e.p.kind)); }
-  else if (e.k === 'j') { t.textContent = `${e.from.title} → ${e.to.title}`; s.append(words('Trip')); }
-  else { t.append(words(e.label)); s.append(words('Category')); }
+  t.append(...title);
+  s.append(...sub);
   text.append(t, s);
   main.append(ic, text);
-  onTap(main, () => open(e, field));
+  onTap(main, open);
   // beside the row, not in it: a tap on it must not also open the entry
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'hist-del';
-  del.setAttribute('aria-label', 'Remove from history');
+  del.setAttribute('aria-label', delLabel);
   del.tabIndex = -1; // as the rows: worked from the search box (focus on it would close the list)
   del.innerHTML = X_SVG;
-  onTap(del, () => { remove(e.id); render(); });
-  li.append(main, del);
+  onTap(del, onDel);
+  if (extra) li.append(main, del, extra);
+  else li.append(main, del);
   return li;
 }
-function head(title: string, withClear: boolean) {
+export function head(title: string, withClear: boolean) {
   const li = document.createElement('li');
   li.className = 'hist-head';
   li.append(words(title));
@@ -187,7 +200,7 @@ export function renderTypedHistory(): boolean {
     list.appendChild(s.li);
   }
   for (const e of typedEntries(field)) {
-    const li = row(e, field, CLOCK_ICON);
+    const li = row(e, field, CLOCK_ICON, true);
     typedTop ||= { open: () => open(e, field), field, li };
     list.appendChild(li);
   }
@@ -197,5 +210,16 @@ export function renderTypedHistory(): boolean {
 export function pickTypedHistory(): boolean {
   if (!typedTop || !typedTop.li.isConnected || !list.classList.contains('open') || typedTop.field !== searchState.field) return false;
   typedTop.open();
+  return true;
+}
+
+// ---- A recent place or trip on the Android app's icon (recent-shortcuts.ts): the trip there again, from where you
+//      are, as the Home shortcut plans it (not the place's card a row in "Recent" opens: the shortcut says where to). ----
+/** Opens the entry with this id; false when it is no longer kept (removed, cleared, or the history switched off). */
+export function openRecent(id: string): boolean {
+  const e = isOn() ? historyList().find((x) => x.id === id) : undefined;
+  if (!e || (e.k !== 'p' && e.k !== 'j')) return false;
+  if (e.k === 'p') { startHere(); choose(asResult(e.p), 'to'); }
+  else chooseTrip(asResult(e.from), asResult(e.to));
   return true;
 }

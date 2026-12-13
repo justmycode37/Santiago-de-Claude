@@ -74,12 +74,12 @@ fn feed() -> Vec<(&'static str, String)> {
     let trips = "route_id,service_id,trip_id,trip_headsign,trip_short_name,direction_id,block_id,original_trip_id,hints\r\n".to_string()
         + &q(&[
             &["R1", "WK", "t1", "Gamma", "101", "0", "", "ch:1:sjyid:1:101", ""],
-            &["R1", "WK", "t2", "Gamma", "102", "0", "", "ch:1:sjyid:1:102", ""],
-            &["R1", "WK", "t3", "Gamma", "103", "0", "", "ch:1:sjyid:1:103", ""],
+            &["R1", "WK", "t2", "Gamma", "102", "0", "", "ch:1:sjyid:1:102", "2 NF VB VR"],
+            &["R1", "WK", "t3", "Gamma", "103", "0", "", "ch:1:sjyid:1:103", "VB VN VR"],
             &["R1", "SA", "t4", "Gamma \"Nord\"", "", "0", "", "ch:1:sjyid:1:101", ""],
-            &["R2", "X1", "t5", "Beta", "", "0", "", "", ""],
-            &["R3", "WK", "t6", "Lone", "", "0", "", "", ""],
-            &["R1", "WK", "t7", "Alpha", "107", "1", "", "", ""],
+            &["R2", "X1", "t5", "Beta", "", "0", "", "", "VK"],
+            &["R3", "WK", "t6", "Lone", "", "0", "", "", "VS"],
+            &["R1", "WK", "t7", "Alpha", "107", "1", "", "", "VT"],
             &["R9", "WK", "t8", "", "", "", "", "", ""],
             &["R1", "ZZ", "t9", "", "", "", "", "", ""],
             &["R1", "WK", "t10", "", "", "", "", "", ""],
@@ -303,6 +303,10 @@ fn imports_synthetic_feed() {
     assert_eq!(tt.trip_gtfs_id(freq[1]), "t6@08:05:00");
     assert!(freq.windows(2).all(|w| w[1] == w[0] + 1 && tt.trips[w[0] as usize].pattern == tt.trips[w[1] as usize].pattern));
     assert_eq!(tt.trips[t1 as usize].flags, 0);
+    // bikes, from `hints`: the worst code on the trip wins; VT (bike transport info) alone says nothing
+    let bikes = |t: u32| (tt.trips[t as usize].flags & TRIP_BIKES) >> TRIP_BIKES_SHIFT;
+    assert_eq!([t1, t2, t3, t5, trip("t7"), freq[0]].map(bikes), [0, BIKES_RESERVATION, BIKES_NONE, BIKES_ALLOWED, 0, BIKES_RESERVATION]);
+    assert_eq!(tt.trips[freq[0] as usize].flags & TRIP_FREQUENCY, TRIP_FREQUENCY);
     assert_eq!(tt.trips[t1 as usize].headway_s, 0);
 
     // ---- transfers
@@ -403,6 +407,6 @@ fn clear_errors() {
     verify(&tt).unwrap();
     assert_eq!((tt.start_date, tt.end_date()), (parse_date("20251201").unwrap(), parse_date("20260131").unwrap()));
     assert!(tt.continuations.is_empty() && tt.official_transfers.is_empty());
-    assert!(tt.trips.iter().all(|t| t.flags == 0));
+    assert!(tt.trips.iter().all(|t| t.flags & TRIP_FREQUENCY == 0));
     let _ = std::fs::remove_dir_all(&dir);
 }

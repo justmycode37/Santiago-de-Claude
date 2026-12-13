@@ -27,6 +27,14 @@ check(order(got) === 'Coop Bern, Coop Zürich, Coop Wankdorf, Coop Genève', `fr
 check(got.every((x, i) => Math.abs(list.indexOf(x) - i) <= 1), 'no result moves more than one place');
 const exact = [r('Zürich HB', ZURICH), r('Zürich HB Sihlquai', near(0.2))];
 check(order(nudgeNearYou('zürich hb', exact, false, BERN)) === 'Zürich HB, Zürich HB Sihlquai', 'an exact name keeps its place');
+// "Bellevue" typed in Zürich: the village of that name by Geneva, first in the engine's list, gives way to the stop
+// "Zürich, Bellevue" a km away; "Bern" typed in Zürich stays Bern (nothing near is named Bern)
+const inZurich = (km: number): LngLat => [ZURICH[0], ZURICH[1] + km / 111.2];
+const bellevue = [r('Bellevue', GENEVA), r('Zürich, Bellevue', inZurich(1.1)), r('Bellevue', inZurich(1))];
+check(order(nudgeNearYou('Bellevue', bellevue, false, ZURICH)) === 'Zürich, Bellevue, Bellevue, Bellevue' && nudgeNearYou('Bellevue', bellevue, false, ZURICH)[1] === bellevue[0],
+  'an exact name far away gives way to the same name much nearer');
+const bern = [r('Bern', BERN), r('Bernstrasse', inZurich(0.5)), r('Bern Wankdorf', near(3))];
+check(order(nudgeNearYou('Bern', bern, false, ZURICH)) === 'Bern, Bernstrasse, Bern Wankdorf', `"Bern" in Zürich stays Bern: ${order(nudgeNearYou('Bern', bern, false, ZURICH))}`);
 const far3 = [r('A', GENEVA), r('B', ZURICH), r('C', near(1))];
 check(order(nudgeNearYou('x', far3, false, BERN)) === 'A, C, B', `two far ones and a near one: ${order(nudgeNearYou('x', far3, false, BERN))}`);
 

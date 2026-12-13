@@ -74,6 +74,7 @@ function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orie
   if (L) L.open();
   opening = onClose || null;
   const mine = generation;
+  if (!hooks.opener && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) hooks.opener = document.activeElement;
   pending.add(camera);
   // then: as soon as the screen is up (open() builds it before it waits for the camera), not once the camera plays
   const go = () => platformsReady.then(() => {
@@ -471,6 +472,8 @@ function arOpen() {
   // Scan's "your ride leaves from this side" and the one stop tag it shows: the ride AR guides you to now (none on board
   // or on the last walk)
   hooks.route = () => (arNow && arNow.kind === 'board' ? scanRouteOf(arNow.ride) : null);
+  // Capture opener before body.ar-open hides #jFoot (which blurs the AR button asynchronously)
+  hooks.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   // the camera gets the whole screen: the journey sheet and its bar step aside until AR closes (CSS: body.ar-open)
   document.body.classList.add('ar-open');
   const done = () => { document.body.classList.remove('ar-open'); if (arSession === mine) arSession++; releaseReaderLater(); };
@@ -487,18 +490,20 @@ function arOpen() {
 }
 
 function arLayer(mine: number) {
-  const root = document.querySelector<HTMLElement>('[aria-label="Scan for stops"]');
+  const root = document.querySelector<HTMLElement>('.sv');
   const video = root && root.querySelector('video');
   if (!root || !video || root.classList.contains('ar-mode')) return;
   root.classList.add('ar-mode');
   root.setAttribute('aria-label', 'AR camera');
+  root.querySelector('.sv-btn')?.setAttribute('aria-label', 'Close AR camera');
   const layer = h('div', 'ar-layer');
   const boxes = h('div', 'ar-boxes');
   const arrow = h('div', 'ar-arrow', kIcon('arrow', 64));
   const infoMain = h('b', null, ''), infoSub = h('span', null, '');
   const info = h('div', 'ar-info', infoMain, infoSub);
   info.setAttribute('role', 'status');
-  layer.append(boxes, arrow, info);
+  const dock = h('div', 'ar-dock', info);
+  layer.append(boxes, arrow, dock);
   root.append(layer);
 
   // compass: where the camera looks (src/compass.ts, as Scan has it)
@@ -594,7 +599,7 @@ function arLayer(mine: number) {
   if (developerMode()) {
     dbgText = h('div', null, '');
     const panel = h('div', 'ar-dbg', dbgText);
-    layer.append(panel);
+    dock.prepend(panel);
     if (AR_DEBUG) {
       const save = saveBtn = h('button', null, 'Save last 10 s');
       save.addEventListener('click', () => saveCapture());
