@@ -12798,6 +12798,129 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'wil-sg': {
+        'name': 'Wil SG',
+        'origin': (9.04080, 47.46233),
+        'bbox': (47.4580, 9.0320, 47.4670, 9.0500),
+        'extent': (-205, -128, 224, 106),
+        # Cut off peripheral town blocks north-west of Weststrasse, north-east past Obere Bahnhofstrasse, south-west
+        # residential streets past Sägereiweg, and south-east beyond Bahnhof Süd bay B.
+        'extent_cut': [
+            (-205, 70, -78, 106),
+            (-205, -128, -126, -48),
+            (-126, -128, 46, -80),
+            (122, 42, 224, 106),
+            (126, -128, 224, -62),
+        ],
+        # Wil SG (SBB / Thurbo + AB Frauenfeld-Wil-Bahn hub, Canton SG — no AV layer under SG AGB): four SBB platforms
+        # 1 (rel 5761359), 2/3 (rel 5761362), 4/5 (rel 5761360) and 6 (rel 5761361; all BehiG P 55), north-forecourt
+        # FWB narrow-gauge platforms 11 (rel 5761461) and 12 (way 1204945047), bus terminal Wil SG, Bahnhof (8573602,
+        # bays A-H, K, L, N) and Wil SG, Bahnhof Süd (8578826, bays A & B), linked by Unterführung Ost (area 387091039,
+        # lifts to 1, 4/5 and 6, ramps to 1 east, 2/3 and Ausgang Südquartier, stairs to 1, 2/3, 4/5, 6 and upper
+        # Bahnhofplatz / Stadtsaal) and Unterführung West (area 387106105, lifts to 1, 4/5 and 6, ramps to 2/3 and
+        # FWB 11/12, stairs to 1, 2/3, 4/5, 6, Bahnhofplatz West, FWB and Südquartier).
+        'uics': ['8506206', '8573602', '8578826'],
+        # Level 0 is SBB platforms 1-6, FWB platforms 11/12, Bahnhofplatz and Südquartier (~571.3 m ASL; swisstopo
+        # swissALTI3D, 13.12.2026: platforms 1, 2/3, 4/5, 6 571.0-571.5 m; FWB 11/12 570.9-571.6 m; station building
+        # 571.5 m; bus bays A-F, H, K, L, N 571.1-571.8 m; north-east Bahnhofplatz slopes up to Bus G 572.3 m, east
+        # stairhead 572.5 m (+1.2 m) and Stadtsaal stairhead 573.2 m (+1.9 m); Südquartier / Bahnhof Süd lies slightly
+        # lower at 570.3-570.7 m, -0.6 to -1.0 m below the platforms).
+        #   -1  -4.1  Unterführung Ost (~567.2-567.7 m ASL) and Unterführung West (~566.5-567.1 m ASL):
+        #             - Unterführung Ost (6 step-counted staircases + 2 open swissALTI3D ramp portals): station hall
+        #               44807588 (24 steps = 4.08 m -> 567.42 m), plat 1 387091063 (24 steps -> 567.42 m), plat 4/5
+        #               387091075 (26 steps = 4.42 m -> 566.88 m), plat 6 387091061 (24 steps -> 567.22 m), east exit
+        #               387097513 (28 steps = 4.76 m below 572.50 m -> 567.74 m), Stadtsaal exit 387097514 (32 steps =
+        #               5.44 m below 573.20 m -> 567.76 m). Open east ramp (387091080) drops 571.00 -> 568.60 m over
+        #               16.8 m (14.3 %) plus 13.4 m inside 35404156 = 30.2 m total (13.6 % for -4.1 m); open south ramp
+        #               (35404157) drops 570.70 -> 568.50 m over 18.2 m (12.1 %) plus 7.8 m inside 35404156 = 26.0 m
+        #               total (15.8 % drawn / 13.5 % real to 570.7 m -> 567.55 m).
+        #             - Disagreement (>0.5 m): Unterführung West platform staircases 387134879, 387114938 and 387114926
+        #               each count 28 steps = 4.76 m (566.34-566.64 m, ~0.6 m deeper than Unterführung Ost at -4.1 m),
+        #               while West FWB stairs (1294814368/370: 25 steps = 4.25 m -> 567.15 m), West Südquartier stairs
+        #               (37517167: 26 steps = 4.42 m -> 566.58 m) and West north stairs (387115632: 27 steps = 4.59 m)
+        #               sit closer to -4.1..-4.5 m; -4.1 m matches Unterführung Ost and keeps all 5 ramps step-free
+        #               (Ost 2/3 34.1 m = 12.0 %, Ost E 30.2 m = 13.6 %, Ost S 26.0 m = 15.8 %, West 2/3 28.0 m =
+        #               14.6 %, West FWB 29.5 m = 13.9 %).
+        'levels': {
+            -1: (-4.1, 'Underpasses'),
+            0: (0.0, 'Street level & Platforms'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # Tag SBB platforms 1-6 and FWB platforms 11 & 12 (way 1204945047 lacks ref=12 in OSM) on level 0.
+            *[['tags', 'relation', r, {'level': '0', 'uic_ref': '8506206'}]
+              for r in (5761359, 5761360, 5761361, 5761362, 5761461)],
+            ['tags', 'way', 1204945047, {'area': 'yes', 'level': '0', 'ref': '12', 'uic_ref': '8506206', 'wheelchair': 'yes'}],
+            # Bus terminal Wil SG, Bahnhof (8573602): add ref=A-H matching local_ref on bays A-H and clear wheelchair=no
+            # on platform nodes G/H (7128789651/52) which otherwise conflicts with accessible sidewalk platforms.
+            *[['tags', 'way', w, {'level': '0', 'ref': r, 'uic_ref': '8573602', 'wheelchair': 'yes'}]
+              for w, r in ((171512516, 'A'), (171512518, 'B'), (171512515, 'C'), (171512514, 'D'),
+                           (171512513, 'E'), (171512517, 'F'), (762923993, 'G'), (762923986, 'H'))],
+            ['tags', 'node', 7128789651, {'wheelchair': 'yes'}],
+            ['tags', 'node', 7128789652, {'wheelchair': 'yes'}],
+            # Unterführung Ost (35404156): split out the covered lower legs of the east ramp (30.2 m continuous 0;-1
+            # ramp at 13.6 %) and south ramp (26.0 m continuous -1;0 ramp at 15.8 % / 13.5 % real), using intermediate
+            # coordinates rather than the level -1 polygon boundary vertices (3904328188, 415315957) so slope
+            # interpolation spans the full ramp length cleanly.
+            *[['drop', w] for w in (35404156, 387091080, 35404157)],
+            ['way', [3904328175, 3904328185, [82.3, 2.4], [74.2, 2.2], 415315956],
+             {'bicycle': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [415315956, 10005945876, 3904324154, 10005945881, 10005945874, 4454672262, 10005945875, 3904324120],
+             {'bicycle': 'yes', 'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'tunnel': 'yes'}],
+            ['way', [3904324120, [63.4, -54.0], 12090194451, 2447430219],
+             {'bicycle': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Add a level-0 Hubstrasse south sidewalk vertex at Bahnhof Süd bay B (109.8, -120.2) where way 304633005
+            # otherwise spans straight from (86.8, -119.5) to (144.4, -121.3) outside extent_cut.
+            ['node', 'bus-sued-b', 109.8, -120.2],
+            ['way', [4718379943, 'bus-sued-b'], {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'asphalt'}],
+            # Unterführung Ost T-shaped platform 2/3 stairs: 5-step wings 1092557405 (-1;-0.80) and 1092557403
+            # (-0.80;-1) meet at 10005945878, then 1092557401 climbs -0.80;0 onto platform 2/3.
+            ['tags', 'way', 1092557405, {'level': '-1;-0.80', 'incline': 'up'}],
+            ['tags', 'way', 1092557403, {'level': '-0.80;-1', 'incline': 'down'}],
+            ['tags', 'way', 1092557401, {'level': '-0.80;0', 'incline': 'up'}],
+            # East stairs top landing 387097519 carries layer=-1, tunnel=yes without level=0; pin at level 0.
+            ['tags', 'way', 387097519, {'level': '0'}],
+            # Restrict East Gleis 1 lift 3904328218 to public levels -1;0 (OSM lists non-public -2), and connect
+            # East Gleis 6 lift 11174626122 (66.6, -47.9) to Unterführung Ost (3904324120) on -1 and platform 6 on 0.
+            ['tags', 'node', 3904328218, {'level': '-1;0'}],
+            ['way', [3904324120, 11174626122], {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'tunnel': 'yes'}],
+            ['way', [11174626122, [57.5, -45.2], 4454672257], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Unterführung West: redraw level-0 lift approach 387115633 without the two erroneously shared level -1
+            # polygon vertices (7769543735, 7769543736), tag FWB north staircases 1294814368 (0;-1) & 1294814370
+            # (-1;0) explicitly, keep level-0 approach 387134901 flat on level 0, and mark platform ramps wheelchair=yes.
+            ['drop', 387115633],
+            ['way', [2048105932, 5267796096, 3904464664, 12091634492, 4454672585],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['tags', 'way', 1294814368, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 1294814370, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 387134901, {'level': '0', 'incline': None}],
+            ['tags', 'way', 387091066, {'wheelchair': 'yes'}],
+            ['tags', 'way', 387114935, {'wheelchair': 'yes'}],
+            ['tags', 'way', 387134877, {'wheelchair': 'yes'}],
+            # Keep 4-step FWB kerb way 387134884 (carries ramp:wheelchair=yes on level 0) walkable flat; drop unrelated
+            # Stadtsaal elevator/side passage, off-station stub 302709389, and non-station named doors (Eggä 12, Stadtsaal).
+            ['tags', 'way', 387134884, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            *[['drop', w] for w in (1050803927, 1302506300, 1302506301, 1302506298, 302709389)],
+            ['tags', 'node', 9656318583, {'highway': None}],
+            ['tags', 'node', 431418759, {'entrance': None}],
+            ['tags', 'node', 12063199796, {'entrance': None}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', 72, 26, 0],
+            ['Bahnhofplatz East (Bus A-H)', 55, 48, 0],
+            ['Bahnhofplatz West (Bus L & West underpass)', -46, 27, 0],
+            ['Weststrasse / FWB (Bus N)', -34, 78, 0],
+            ['Stadtsaal / Obere Bahnhofstrasse (NE underpass)', 94, 96, 0],
+            ['Ausgang Südquartier Ost (Bahnhof Süd)', 61, -72, 0],
+            ['Ausgang Südquartier West', -52, -45, 0],
+        ],
+        'area_names': [
+            [70, -10, -1, 'East underpass'],
+            [-48, 17, -1, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
