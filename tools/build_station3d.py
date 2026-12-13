@@ -24830,6 +24830,132 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Mensuration officielle Canton de Fribourg'],
     },
+    'stein-saeckingen': {
+        'name': 'Stein-Säckingen',
+        'origin': (7.948696, 47.541482),
+        'bbox': (47.5360, 7.9407, 47.5470, 7.9567),
+        'extent': (-175, -96, 190, 92),
+        # Trim the steep southern hillside above the railway (Rütistrasse climbing +9 m with 53-step stairs),
+        # far north-west hillside beyond Bahnhofweg, and peripheral south-east industrial/yard blocks.
+        'extent_cut': [
+            (-175, -96, -50, -25),
+            (-50, -96, 20, -45),
+            (-175, -25, -105, 5),
+            (-45, 55, 10, 92),
+            (55, 35, 190, 92),
+            (105, -25, 190, 35),
+        ],
+        # Stein-Säckingen (SBB Fricktal / Bözberg / Hochrhein junction, Canton AG — open AV):
+        # Side house platform 1 (W1271027344, 90 m, low kerb wheelchair=limited), island platform 2/3 (W90690919,
+        # 382 m, BehiG P 55 on track 2 & 378 m on track 3), and island platform 4/5 (W90691848, 380 m, BehiG P 55
+        # on track 5 & 374 m on track 4), linked to PostAuto/TNW bus terminal Stein-Säckingen, Bahnhof (8572748:
+        # sawtooth bays A W668429083, B W668429081, C W668429079 along the covered Max Vogt arcade).
+        # One central pedestrian underpass (W374737923 + W1443036005, Canton AG AV Tunnel_Unterfuehrung_Galerie
+        # 428 m2) crosses all five tracks on level -1: exiting open at grade south (N724971638), serving island
+        # platforms 2/3 & 4/5 via 26-step stairs W186908327 / W186908328 and 60.7 m BehiG ramps W186908330 /
+        # W186908329, rising into the Max Vogt station building via stairs W88720368 and the 33.9 m covered
+        # semicircular spiral ramp W1271027347 + W184573956, and descending north through the 65.5 m tunnel
+        # W668429095 onto lower Rhine-terrace Bahnhofweg (level -2).
+        'uics': ['8500320', '8572748'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step_count=26
+        # (0.17 m/step), and Canton AG AV surveyed stair/tunnel/drum footprints:
+        #   -2 -12.3  Lower Bahnhofweg at the open north portal of tunnel W668429095 (~298.9 m ASL):
+        #             swissALTI3D reads 298.90 m directly at N724971725 (30.5,82.1) and 298.7-299.0 m along
+        #             Bahnhofweg (matching OSM ele=300 on nearby N455941). Tunnel W668429095 (65.5 m) descends
+        #             8.1 m from level -1 (307.0 m) to level -2 (298.9 m) at 12.4 % (step-free).
+        #   -1  -4.2  Central pedestrian underpass W374737923 + W1443036005 (~307.0 m ASL):
+        #             - Platform 2/3 stairs W186908327 carry OSM step_count=26 = 4.42 m below 311.50 m stairhead
+        #               N1976583622 -> 307.08 m ASL (0.08 m from 307.0 m).
+        #             - Open south portal N724971638 (-22.2,-33.3) reads 307.40 m in swissALTI3D (+0.40 m vs
+        #               307.0 m; south hillside path W85273488 climbs steeply southwest to 320.0 m).
+        #             - Station building stairs W88720368 (AV wichtige_Treppe 6.28 m horizontal run) climb 4.1 m
+        #               to 311.10 m at 33 deg; covered spiral ramp W1271027347 (10.09 m, -1 -> -0.70, 12.5 %) +
+        #               W184573956 (23.81 m around AV concrete drum Mauer, -0.70 -> 0, 12.3 %) = 33.90 m total
+        #               (12.4 %, step-free); island ramps W186908330 (60.8 m) & W186908329 (60.7 m) grade 6.9 %.
+        #    0   0.0  Platforms 1, 2/3, 4/5, Max Vogt Station Building, Forecourt & Bus Bays A-C (~311.2 m ASL;
+        #             OSM ele=311): P2/3 & P4/5 read 311.2-311.6 m (311.5 m at all stair/ramp heads), P1 reads
+        #             310.7-311.2 m, station forecourt reads 310.9-311.1 m, Bus bays A-C read 310.7-310.8 m
+        #             (all within 0.5 m of 311.2 m datum; no surface disagreement > 0.5 m inside the station).
+        'levels': {
+            -2: (-12.3, 'Bahnhofweg (North Tunnel)'),
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms, Forecourt & Bus'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # Pin rail platforms 1 (W1271027344), 2/3 (W90690919), and 4/5 (W90691848) cleanly on level 0; add the
+            # open ramp-slot inner hole to Platform 4/5 (exact OSM outer ring) so platform walks route cleanly along
+            # both sides of the 37.6 m ramp well without crossing it.
+            ['tags', 'way', 1271027344, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8500320'}],
+            ['tags', 'way', 90690919, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8500320', 'wheelchair': 'yes'}],
+            ['drop', 90691848],
+            ['way', [1052518137, 1052518195, 2616482410, 1937171289, 2623593767, 1052518145, 1052518161, 1052518138,
+                     1052518163, 1780612078, 1052518165, 1052518170, 2623593769, 2616482411, 1052518168, 1052518137],
+             {'area': 'yes', 'level': '0', 'name': 'Stein-Säckingen', 'public_transport': 'platform',
+              'railway': 'platform', 'ref': '4;5', 'train': 'yes', 'uic_ref': '8500320', 'wheelchair': 'yes'},
+             [[[-62.2, 19.2], [-29.5, 3.6], [-31.1, 0.2], [-63.8, 15.8], [-62.2, 19.2]]]],
+            # Pin island platform cross-connectors (stair & ramp heads) on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (255941170, 255941171, 256725092, 256725094)],
+            # Central underpass (level -1, -4.2 m): W374737923, W1443036005, W1271027343.
+            *[['tags', 'way', w, {'indoor': 'yes', 'layer': '-1', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (374737923, 1443036005, 1271027343)],
+            # Island platform stairs (0 -> -1) and 60.7 m BehiG ramps (0 -> -1, 6.9 %): split each ramp at the
+            # -0.62 (-2.60 m headroom) portal so the lower 23.1 m underground throat stays beneath the solid
+            # platform deck (keeping Track 2 & Track 5 platform zones open) and the upper 37.6 m forms the open well.
+            *[['tags', 'way', w, {'incline': 'down', 'level': '0;-1'}] for w in (186908327, 186908328)],
+            ['drop', 186908330],
+            ['node', 'p23_portal', -24.34, 15.06],
+            ['way', [1976583628, 'p23_portal'],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-0.62',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', ['p23_portal', 1976583624],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'layer': '-1', 'level': '-0.62;-1',
+              'ramp': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['drop', 186908329],
+            ['node', 'p45_portal', -30.65, 2.03],
+            ['way', [1976583626, 'p45_portal'],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-0.62',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', ['p45_portal', 1976583619],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'layer': '-1', 'level': '-0.62;-1',
+              'ramp': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # Station building stairs W88720368 (-1 -> 0) and 33.9 m covered spiral ramp W1271027347 (-1 -> -0.70)
+            # + W184573956 (-0.70 -> 0, 12.4 % step-free).
+            ['tags', 'way', 88720368, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 1271027347, {'incline': 'up', 'layer': '-1', 'level': '-1;-0.7', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 184573956, {'incline': 'up', 'layer': None, 'level': '-0.7;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Ground-floor Max Vogt building passages (311.1 m ASL = level 0; clear OSM layer=-1 meant for upper-floor
+            # overhang) connecting stairhead, spiral ramp top, forecourt, and Platform 1.
+            *[['tags', 'way', w, {'covered': 'yes', 'layer': None, 'level': '0', 'tunnel': None, 'wheelchair': 'yes'}]
+              for w in (1271027342, 1280041305, 1271027346, 1271027345)],
+            # North sloping pedestrian/cycle tunnel W668429095 (65.5 m, -1 -> -2 = 12.4 % step-free) and open
+            # Bahnhofweg portal stub W1341014389 (-2); drop distant Bahnhofweg arms & steep south hillside trail.
+            ['tags', 'way', 668429095, {'incline': 'down', 'indoor': 'yes', 'layer': '-1', 'level': '-1;-2',
+                                        'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1341014389, {'level': '-2', 'wheelchair': 'yes'}],
+            *[['drop', w] for w in (85273488, 107160623, 261474395, 87915922)],
+            # Bus terminal Stein-Säckingen, Bahnhof (8572748, sawtooth bays A, B, C) and covered arcade walkways.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'local_ref': None, 'ref': r, 'uic_ref': '8572748', 'wheelchair': 'yes'}]
+              for w, r in ((668429083, 'A'), (668429081, 'B'), (668429079, 'C'))],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1271027348, 668429087, 1280041299, 668429085, 668429084, 1280041300, 1280041301, 1280041302,
+                        839685883, 177888215, 839685877, 839685878)],
+            # Drop downhill west living_street W90686742 & off-station hillside stairs.
+            *[['drop', w] for w in (90686742, 1271027351, 1271027352, 1392015469, 95083716, 1270862120)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (station building)', 8.1, 28.9, 0],
+            ['Bus terminal (Bahnhof A-C)', 47.5, 13.5, 0],
+            ['Südausgang (underpass south)', -22.2, -33.3, -1],
+            ['Bahnhofweg (north tunnel)', 30.5, 82.1, -2],
+        ],
+        'area_names': [
+            [-6.0, 0.0, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
