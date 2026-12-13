@@ -20947,6 +20947,419 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'Amtliche Vermessung Kanton Aargau'],
     },
+    'muensingen': {
+        'name': 'Münsingen',
+        'origin': (7.55916, 46.87373),
+        'bbox': (46.8682, 7.5512, 46.8792, 7.5672),
+        'extent': (-62, -225, 92, 240),
+        # Cut off peripheral residential/hillside areas north-east, north-west and south-west outside Platforms 1 & 2/3,
+        # the South & North underpasses, Dorfmatt (8506906), and the Bahnhofplatz / Belpbergstrasse bus terminal (8571620).
+        'extent_cut': [
+            (-5, 125, 92, 240),
+            (32, 55, 92, 240),
+            (-62, 55, -45, 240),
+            (-62, -225, -35, -70),
+            (65, -70, 92, 55),
+        ],
+        # Münsingen (SBB/BLS Bern–Thun mainline hub, Canton BE, open AV): side platform 1 (W158228405, 301.7 m BehiG P 30)
+        # and island platform 2/3 (R8494738, 326.7 m / 326.9 m BehiG P 30), linked to Bernmobil/Libero bus hub Münsingen,
+        # Bahnhof (8571620: sawtooth bays A-E along Bahnhofplatz, rail-replacement bay F south on Belpbergstrasse, plus 3
+        # unnumbered roadside stops) and west-side bus stop Münsingen, Dorfmatt (8506906, W1480141436). Two underpasses
+        # cross under all three tracks:
+        #   - South underpass (W28881307 + W613257994 + W1377601118 + W1377579214 + W1377579216, level -1): links Bahnhof
+        #     east (20-step stairs W613257996 & 43.2 m covered ramp W32349905), island Platform 2/3 (24-step stairs
+        #     W613258006 & 34.3 m covered ramp W613258005), and Velostation Dorfmatt / Dorfmatt bus stop west (lift
+        #     N12755239152, 10.2 m stairs W1377579213, 46.7 m south footway ramp W28881306, and 45.1 m north foot+cycle
+        #     ramp part of W1377597476).
+        #   - North underpass (W28920029, level -1): links Bahnhofplatz east (ramp W28920030 with 18-step branch stairs
+        #     W613258008 to Platform 1), island Platform 2/3 (22-step stairs W613258009), and Dorfmattweg west (27.8 m
+        #     ramp W28920031 with 5.4 m branch stairs W1377591196).
+        'uics': ['8507006', '8571620', '8506906'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m/step),
+        # and ramp geometry:
+        #   -1 -3.75  South & North underpasses and Velostation Dorfmatt sunken court (~527.15 m ASL):
+        #             - South underpass open west portal N12755455291 (-17.8,-22.6) reads 526.90 m in swissALTI3D
+        #               (0.25 m diff), west elevator bottom N12755239152 (-31.0,-21.8) reads 526.80 m (0.35 m diff),
+        #               and west stairs bottom N12755239149 reads 526.60 m (4.10 m below 530.70 m stairhead
+        #               N12755239150; 0.55 m below 527.15 m).
+        #             - Step-count agreement: South P2/3 stairs W613258006 count 24 steps = 4.08 m below 530.90 m ->
+        #               526.82 m ASL (0.33 m diff); South P1 stairs W613257996 count 20 steps = 3.40 m below 530.90 m
+        #               -> 527.50 m ASL (0.35 m diff, consistent with gentle westward fall to 527.30 m at N317465426
+        #               and 526.90 m at N12755455291); North P2/3 stairs W613258009 count 22 steps = 3.74 m below
+        #               531.00 m -> 527.26 m ASL (0.11 m diff). Mean across all 6 independent depth sources = 3.73 m.
+        #             - All BehiG/pedestrian ramps grade cleanly at 3.75 m rise: East covered ramp W32349905 (43.2 m =
+        #               8.7 %), P2/3 covered ramp W613258005 (34.3 m = 10.9 %), Dorfmatt south ramp W28881306 (46.7 m =
+        #               8.0 %), Dorfmatt north ramp segment of W1377597476 (45.1 m = 8.3 %), North underpass west ramp
+        #               W28920031 (27.8 m = 13.5 %), and North underpass east ramp segment of W28920030 (20.5 m to stair
+        #               junction N5803111522 at -0.87 = 15.9 %, 3.2 m to portal N317908023 at -1 = 15.4 %).
+        #             - Disagreements (>0.5 m) on level -1: (1) South west stairs bottom N12755239149 reads 526.60 m in
+        #               swissALTI3D (-0.55 m below 527.15 m); (2) North underpass east portal N317908023 reads 528.00 m
+        #               in swissALTI3D (+0.85 m above 527.15 m), while east stairs W613258008 (18 steps = 3.06 m ->
+        #               527.94 m) branch partway up the east ramp at N5803111522 (528.30 m DEM, modelled at fractional
+        #               level -0.87 = -3.26 m, 0.30 m from 18 steps) and west stairs W1377591196 branch partway up west
+        #               ramp W28920031 at N12755428152 (528.50 m DEM, modelled at fractional level -0.73 = -2.74 m).
+        #    0   0.0  Platforms 1, 2/3, Bahnhofplatz, Bus Terminal & Dorfmatt (~530.9 m ASL median): swissALTI3D reads
+        #             530.90-531.00 m along central P1 & P2/3 (matching OSM ele=531 on station node N3081154413, train
+        #             station W149812741, and guideposts N2994341669 / N2994341670), 530.80 m on Bahnhofplatz & Dorfmatt
+        #             bus stop, and 530.40-530.60 m along Bus bays A-E.
+        #             Disagreements (>0.5 m) on level 0: gentle southward valley grade drops P2/3 south (-150 m: 530.20 m,
+        #             -0.7 m; far south -205 m: 530.10 m, -0.8 m), Bahnhofplatz east curb (62.4,-121.6: 530.10 m, -0.8 m),
+        #             Bus Bay F south (76.1,-210.0: 530.00 m, -0.9 m), and Dorfmattweg west ramp top N9986817588
+        #             (530.10 m, -0.8 m).
+        'levels': {
+            -1: (-3.75, 'Underpasses & Velostation'),
+            0: (0.0, 'Platforms, Bahnhofplatz & Dorfmatt'),
+        },
+        'level_height': 3.75,
+        'osm_edits': [
+            # Pin SBB rail platforms 1 (W158228405) & 2/3 (R8494738) on level 0.
+            ['tags', 'way', 158228405, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8507006', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8494738, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8507006', 'wheelchair': 'yes'}],
+            # South underpass (level -1): main tunnel W28881307, east stair stub W613257994, west sunken court
+            # W1377601118, and Velostation Dorfmatt branches W1377579214 & W1377579216.
+            *[['tags', 'way', w, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (28881307, 613257994, 1377579214, 1377579216)],
+            ['tags', 'way', 1377601118, {'level': '-1', 'wheelchair': 'yes'}],
+            # South underpass stairs (-1 -> 0): East P1 W613257996 (20 steps), Island P2/3 W613258006 (24 steps),
+            # and West Dorfmatt W1377579213 (10.2 m).
+            *[['tags', 'way', w, {'layer': None, 'level': '-1;0', 'incline': 'up'}]
+              for w in (613257996, 613258006, 1377579213)],
+            # South underpass BehiG ramps: East covered W32349905 (43.2 m, -1 -> 0), Island P2/3 W613258005 (34.3 m,
+            # -1 -> 0), and West south footway W28881306 (46.7 m, 0 -> -1).
+            *[['tags', 'way', w, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}]
+              for w in (32349905, 613258005)],
+            ['tags', 'way', 28881306, {'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Split segregated foot+cycle ramp W1377597476 at N12755446664 (flat 530.5-530.6 m apron from N12755446661
+            # to N12755446664, then 45.1 m ramp down to N12755455291 at level -1). Drop bicycle-only ramp W1377597054.
+            ['drop', 1377597476],
+            ['drop', 1377597054],
+            ['way', [12755446661, 12755446662, 12755446664],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [12755446664, 12755446665, 12755446666, 12755446667, 12755446668, 12755455291],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # North underpass: tunnel W28920029 flat on level -1 + island P2/3 stairs W613258009 (22 steps, -1 -> 0).
+            ['tags', 'way', 28920029, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 613258009, {'layer': None, 'level': '-1;0', 'incline': 'up'}],
+            # Split North underpass east ramp W28920030 at flat apron N1704578070 (0) and stair junction N5803111522
+            # (-0.87, matching 18-step stairs W613258008 = 3.06 m & swissALTI3D 528.3 m).
+            ['drop', 28920030],
+            ['way', [317908022, 1704578070],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1704578070, 5803111522],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-0.87', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5803111522, 317908023],
+             {'highway': 'footway', 'incline': 'down', 'level': '-0.87;-1', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 613258008, {'layer': None, 'level': '-0.87;0', 'incline': 'up'}],
+            # Split North underpass west ramp W28920031 at stair junction N12755428152 (-0.73, matching swissALTI3D
+            # 528.5 m and 5.4 m branch stairs W1377591196 via landing W1377591197).
+            ['drop', 28920031],
+            ['way', [317908024, 12755428152],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.73', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [12755428152, 9986817586, 9986817587, 9986817588],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.73;0', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1377591197, {'level': '-0.73', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1377591196, {'level': '-0.73;0', 'incline': 'up'}],
+            ['tags', 'way', 1377597477, {'level': '0', 'wheelchair': 'yes'}],
+            # Station building passage W1524767015 (tie N13897658855 to Platform 1) & W737332605 (clear access=permit,
+            # foot=yes is explicit in OSM for the main Bahnhofplatz forecourt path).
+            ['tags', 'way', 737332605, {'access': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 613257992, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1524767015, {'covered': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1524767014, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 158228359, {'level': '0', 'wheelchair': 'yes'}],
+            # Dorfmatt bus stop (8506906): pin platform W1480141436 and surface approaches on level 0.
+            ['tags', 'way', 1480141436, {'bus': 'yes', 'level': '0', 'uic_ref': '8506906', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1480141437, 1377579215, 1377590380, 295677934, 295677935, 1458112434, 1090532027, 1467482738,
+                        939299112, 613269744, 642556389, 642556390)],
+            # Bahnhofplatz bus terminal (8571620): pin sawtooth bays A-E (W223891276, 223891275, 223891280, 223891279,
+            # 223891278), arrival bay N13585958513, and south rail-replacement bay F (N14382178815) on level 0; add the
+            # west bus promenade and Bahnhofplatz/Belpbergstrasse sidewalks (all tagged sidewalk=both on tertiary ways
+            # W295677926..W613269737) so all bays and unnumbered stops connect cleanly without inferred links.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'local_ref': None, 'ref': r, 'uic_ref': '8571620', 'wheelchair': 'yes'}]
+              for w, r in ((223891276, 'A'), (223891275, 'B'), (223891280, 'C'), (223891279, 'D'), (223891278, 'E'))],
+            ['tags', 'node', 13585958513, {'bus': 'yes', 'level': '0', 'uic_ref': '8571620', 'wheelchair': 'yes'}],
+            ['tags', 'node', 14382178815, {'bus': 'yes', 'level': '0', 'local_ref': None, 'ref': 'F', 'uic_ref': '8571620', 'wheelchair': 'yes'}],
+            ['way', [13897623022, 13585958513, 6184021338, 2327413523, 2327413518, 2327413543, 2327413532, 2327413516],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [317908022, 317464772, 10668955, 364146995, 3938555091, 8593157538, 8687901448, 317465565,
+                     283128172, 8504492166, 6184021340, 2327413526, 2327413515, 2327413544, 2327413537, 2327413525,
+                     223322568, 14382178815, 8593126109],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhofplatz', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            *[['way', [a, b], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}]
+              for a, b in ((2327413520, 6184021340), (2327413534, 2327413526), (2327413514, 2327413515),
+                           (2327413530, 2327413544), (2327413517, 2327413525), (13897623022, 283128172))],
+            # Drop unrelated hillside steps, parking aisles, and north Sägegasse road-level steps outside station access.
+            *[['drop', w] for w in (887786900, 415757596, 415814488, 1309970576, 1309970577, 252545206, 1441682966,
+                                    1441682967, 1538965858, 223375027, 470056223, 925961068)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building & east ramp)', 29.0, -10.9, 0],
+            ['Bahnhofplatz (bus terminal A–E)', 42.4, -92.1, 0],
+            ['Dorfmatt (west elevator & bus stop)', -24.7, -35.5, 0],
+            ['Bahnhofplatz Nord (north underpass east)', 36.6, 30.3, 0],
+            ['Dorfmattweg Nord (north underpass west)', -45.1, 38.5, 0],
+        ],
+        'area_names': [
+            [4, -18, -1, 'South underpass'],
+            [-6, 35, -1, 'North underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'herzogenbuchsee': {
+        'name': 'Herzogenbuchsee',
+        'origin': (7.70073, 47.18780),
+        'bbox': (47.1823, 7.6927, 47.1933, 7.7087),
+        'extent': (-62, -188, 138, 158),
+        # Cut off peripheral residential blocks and unrelated streets/parking north-west, south-west and south-east
+        # outside Platforms 1 & 2/3, the rebuilt underpass with its 3 lifts & 3 ramps, and Bus hub Bahnhof (A–G).
+        'extent_cut': [
+            (-62, -188, -44, 42),
+            (-62, 86, -24, 158),
+            (46, -188, 138, -22),
+            (130, 26, 138, 92),
+            (68, 118, 138, 158),
+        ],
+        # Herzogenbuchsee (SBB Olten–Bern mainline hub, Canton BE, open AV): side platform 1 (W159535378, 320.0 m
+        # BehiG P 55) and island platform 2/3 (R10983146, track 2: 320.0 m BehiG P 55; outer track 3), linked directly
+        # to the ASM Auto / Libero bus hub Herzogenbuchsee, Bahnhof (8576917: bays A & G on Lagerstrasse north of the
+        # station building, B on Lagerstrasse south, C/D/E along Bahnhofstrasse, and F on Bitziusstrasse). The rebuilt
+        # full-width station underpass (W1339542424 + branches W1339542411..W1339542423, level -1) links East
+        # (Lagerstrasse / Platform 1: 27-step stairs W1312827893, lift N12390676285, and 55.5 m helical BehiG ramp
+        # W1339542415 + W1339542416), Island Platform 2/3 (36-step stairs W637104879, lift N12390676281, and 59.5 m
+        # straight BehiG ramp W1339542410 + W1339542412), and West (Güterstrasse: 27-step stairs W1339542422, lift
+        # N12390676297, and 53.4 m helical BehiG ramp W1339542421 + W1339542418).
+        'uics': ['8508008', '8576917'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m/step),
+        # and BehiG ramp geometry:
+        #   -1  -5.1  Main station underpass W1339542424 & branches (~459.6 m ASL):
+        #             - East stairs W1312827893 count 27 steps = 4.59 m below 464.20 m east stairhead N85327557 ->
+        #               459.61 m ASL (0.01 m from 459.6 m / -5.1 m below 464.7 m platform median).
+        #             - West stairs W1339542422 count 27 steps = 4.59 m below 464.20 m west stairhead N12390979804 ->
+        #               459.61 m ASL (0.01 m from 459.6 m; both east & west street plazas lie 0.5 m below the BehiG
+        #               P 55 platforms at 464.7 m).
+        #             - All three BehiG pedestrian ramps grade cleanly at 5.1 m rise: East helical ramp (55.5 m =
+        #               9.2 %), West helical ramp (53.4 m = 9.6 %), and Island P2/3 straight ramp W1339542410 +
+        #               W1339542412 (27.4 + 32.1 = 59.5 m = 8.6 %). Nearby Lorrainestrasse railway underpass W49972373
+        #               (maxheight 3.6 m, 150 m south) sits at 460.0–460.1 m ASL (~5.0 m below the tracks).
+        #             - Disagreement (>0.5 m) on level -1: Platform 2/3 stairs W637104879 carry OSM step_count=36
+        #               (36 * 0.17 = 6.12 m below 464.70 m -> 458.58 m ASL, -1.03 m deeper than the symmetrical 27-step
+        #               east & west stairs at 459.61 m; W637104879 spans only 13.7 m plan length vs 16.5 m east /
+        #               14.4 m west, consistent with ~0.14 m risers or a pre-rebuild step count).
+        #    0   0.0  Platforms 1 & 2/3, Lagerstrasse, Bahnhofstrasse & Bus Bays A–G (~464.7 m ASL median): swissALTI3D
+        #             reads 464.60–464.90 m along P1 & P2/3, 464.50 m at guidepost N7698727607 (OSM ele=464 on station
+        #             building W159535375 & guidepost), and 464.30–465.10 m across Bus bays B–G.
+        #             Disagreements (>0.5 m) on level 0: P1 far south (-32,-165) reads 465.30 m (+0.6 m); Bus Bay A
+        #             (45.4,64.1) reads 464.10 m (-0.6 m); West elevator N12390676297 reads 463.90 m (-0.8 m) and west
+        #             ramp top N12390676299 reads 463.50 m (-1.2 m, gentle westward slope along Güterstrasse).
+        'levels': {
+            -1: (-5.1, 'Underpass'),
+            0: (0.0, 'Platforms, Lagerstrasse & Bus'),
+        },
+        'level_height': 5.1,
+        'osm_edits': [
+            # Pin SBB rail platforms 1 (W159535378) & 2/3 (R10983146) on level 0.
+            ['tags', 'way', 159535378, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8508008', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10983146, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8508008', 'wheelchair': 'yes'}],
+            # Main underpass and level -1 branch tunnels.
+            *[['tags', 'way', w, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}]
+              for w in (1339542424, 1339542411, 1339542413, 1339542414, 1339542417, 1339542419, 1339542420, 1339542423)],
+            # Three lifts (normalize OSM "0, -1" comma syntax to "0;-1" and tie East lift N12390676285 on level 0
+            # directly to Platform 1 N14143120235 and Lagerstrasse sidewalk under canopy W1554613493).
+            *[['tags', 'node', n, {'level': '0;-1', 'wheelchair': 'yes'}]
+              for n in (12390676281, 12390676285, 12390676297)],
+            ['node', 'bus_a_sw', 44.0, 64.1],
+            ['node', 'bus_g_sw', 44.8, 71.9],
+            ['way', [14143120235, 12390676285, 'bus_a_sw'],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            # Three staircases: East W1312827893 (27 steps, -1 -> 0), P2/3 W637104879 (36 steps, 0 -> -1), and West
+            # W1339542422 (27 steps, -1 -> 0).
+            *[['tags', 'way', w, {'layer': None, 'level': '-1;0', 'incline': 'up'}]
+              for w in (1312827893, 1339542422)],
+            ['tags', 'way', 637104879, {'layer': None, 'level': '0;-1', 'incline': 'down'}],
+            # Un-share self-intersecting helical ramp nodes N12390676292 (East W1339542415 + W1339542416, 55.5 m) and
+            # N12390676294 (West W1339542421 + W1339542418, 53.4 m) so each spiral descends cleanly 0 -> -1 without a
+            # vertical shortcut at the crossover point.
+            ['drop', 1339542415],
+            ['drop', 1339542416],
+            ['node', 'east_ramp_top', 37.75, 54.84],
+            ['way', [12390676288, 'east_ramp_top', 12390676289, 12390676290, 12390676291, 12390676292, 12390676293],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['drop', 1339542421],
+            ['drop', 1339542418],
+            ['node', 'west_ramp_top', -46.54, 62.40],
+            ['way', [12390676299, 'west_ramp_top', 12390676300, 12390979801, 12390979802, 12390676294, 12390676295],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            # Island Platform 2/3 BehiG ramp: continuous 8.6 % descent across open ramp W1339542410 (27.4 m, 0 -> -0.46)
+            # and covered tunnel ramp W1339542412 (32.1 m, -0.46 -> -1).
+            ['tags', 'way', 1339542410, {'incline': 'down', 'level': '0;-0.46', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1339542412, {'incline': 'down', 'layer': None, 'level': '-0.46;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Split Lagerstrasse sidewalk W1433717858 through bus_a_sw & bus_g_sw so ATLAS Bays A (45.4,64.1) & G
+            # (44.6,71.9) snap cleanly; clear stale OSM local_ref=A on N11736539158 (31.2,1.8, pre-rebuild position) and
+            # pin OSM bus platforms B, C, D, E, F cleanly on level 0.
+            ['drop', 1433717858],
+            ['way', [85327557, 12390676288, 'bus_a_sw', 'bus_g_sw', 13176511127, 9515660514],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'node', 11736539158, {'local_ref': None, 'public_transport': None, 'highway': None}],
+            *[['tags', 'node', n, {'bus': 'yes', 'level': '0', 'local_ref': None, 'ref': r, 'uic_ref': '8576917', 'wheelchair': 'yes'}]
+              for n, r in ((11736539157, 'B'), (11736539153, 'C'), (11736539155, 'D'), (11736539156, 'E'), (11736539154, 'F'))],
+            # W1483436213 is a 0.6 m curb ramp tagged step_count=0: normalize to level-0 footway; pin W637104874
+            # (minor embankment steps) and surface walkways/streets cleanly on level 0.
+            ['tags', 'way', 1483436213, {'highway': 'footway', 'incline': None, 'level': '0', 'step_count': None, 'wheelchair': 'yes'}],
+            ['tags', 'way', 637104874, {'level': '0'}],
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1033707662, 1033707663, 1033708088, 1033707850, 1033707851, 1177680957, 1482259045, 1482259046,
+                        1450744462, 1450744463, 642556754, 1339542425, 1482259040, 1482259043, 1554613496, 49971996,
+                        120932054, 1435021440, 1433717859, 1263186853, 1466260509, 1466260511, 8871321, 1293472614,
+                        1293472613, 10255778, 98641967, 23998546)],
+            # Drop unrelated south Lorrainestrasse road tunnel (y~-143, no station access) & private/service stubs.
+            *[['drop', w] for w in (49972373, 49972375, 204961767, 10255790, 10351629, 10351630, 10255780, 330941069,
+                                    330941070, 330941071, 330941072, 330941073, 798784711, 1483436214)],
+        ],
+        'entrances': [
+            ['Lagerstrasse (east entrance & Bus A/G)', 40.2, 49.8, 0],
+            ['Bahnhofstrasse (Bus B–E)', 55.9, 20.0, 0],
+            ['Bitziusstrasse (Bus F)', 116.3, 102.5, 0],
+            ['Güterstrasse (west underpass entrance)', -47.9, 62.7, 0],
+        ],
+        'area_names': [
+            [6, 56, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'aarburg-oftringen': {
+        'name': 'Aarburg-Oftringen',
+        'origin': (7.90808, 47.32054),
+        'bbox': (47.3150, 7.9001, 47.3260, 7.9161),
+        'extent': (-92, -108, 82, 108),
+        # Cut off peripheral residential streets, steep hillside steps (W714013823/W1134033675), and parking aisles
+        # outside Platforms 1 & 2/3, the Bahnhofstrasse bus loop (8572683), the sloping underpass, and East ramp/stairs.
+        'extent_cut': [
+            (-92, -108, -36, -54),
+            (-92, -54, -46, 22),
+            (22, -108, 82, -104),
+            (58, 35, 82, 108),
+            (-92, 68, -86, 108),
+        ],
+        # Aarburg-Oftringen (SBB Olten–Luzern/Bern junction hub, Canton AG, open AV): hillside 3-level station with
+        # side platform 1 (W195005899, 169.3 m BehiG P 55) and island platform 2/3 (W157748042, 219.9 m BehiG P 55)
+        # on level 0 (+1.9 m above Bahnhofstrasse), BOGG/A-Welle bus stop Aarburg-Oftringen, Bahnhof (8572683, dual
+        # shelter platforms W776296821 & W776296822) on level -1 along Bahnhofstrasse, and the sloping station
+        # underpass (W225856197) entering at grade from Bahnhofstrasse (level -1) and descending under Tracks 1–2 to
+        # level -2 (-4.7 m) beneath Platform 2/3 and Track 3. Platform 1 links to Bahnhofstrasse via 9-step building
+        # stairs W637088637, NW ramp W1571387504 (18.1 m), and SE ramp W641885172 + W370257282 (40.3 m), plus 13-step
+        # stairs W637088646 partway down the underpass; Platform 2/3 links to level -2 via 30-step stairs W637088642
+        # and 36.4 m ramp W637088641; East (Steinbillenstrasse) links to level -2 via 26-step stairs W1235236487 and
+        # 40.6 m ramp W641885174.
+        'uics': ['8502000', '8572683'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m/step),
+        # and ramp geometry:
+        #   -2  -4.7  Deep underpass beneath Platform 2/3 & Track 3 (W225856197 east half, ~407.5 m ASL):
+        #             - Island Platform 2/3 stairs W637088642 count 30 steps = 5.10 m below 412.50 m stairhead
+        #               N6006721749 -> 407.40 m ASL (0.10 m from 407.5 m / -4.7 m below 412.2 m median).
+        #             - East stairs W1235236487 count 26 steps = 4.42 m below 412.00 m stairhead N11466165062 ->
+        #               407.58 m ASL (0.08 m from 407.5 m; 0.18 m between both independent stair counts).
+        #             - Underpass ramps grade cleanly at 4.7 m rise: Platform 2/3 W637088641 (36.4 m = 12.9 %) and
+        #               East W641885174 (40.6 m = 11.6 %; steeper than 6 % modern BehiG max, explaining OSM station
+        #               node wheelchair=no, while all three rail kerbs are raised BehiG P 55).
+        #   -1  -1.9  Bahnhofstrasse, Bus Loop (8572683) & Underpass West Portal (~410.3 m ASL):
+        #             - swissALTI3D reads 410.10–410.30 m across Bus platforms W776296821 & W776296822 and ATLAS stop
+        #               point (410.20 m), 410.40–410.50 m along plaza W1574814223, 410.60 m at west portal N2346686591,
+        #               and 410.30 m at Bahnhofstrasse SE ramp base N2081059137.
+        #             - Station building stairs W637088637 count 9 steps = 1.53 m (DEM 410.40 -> 412.10 m = 1.70 m,
+        #               0.17 m diff); NW Platform 1 ramp W1571387504 spans 18.1 m (10.5 %; DEM 410.70 -> 412.30 m);
+        #               SE ramp W641885172 spans 40.3 m (4.7 %; DEM 410.30 -> 411.90 m).
+        #             - Sloping underpass W225856197 west half descends from N2346686591 (level -1, 410.60 m) at
+        #               6.9 % over 5.7 m to N6006721754 (fractional level -1.14 = -2.29 m, 409.91 m ASL, where 13-step
+        #               stairs W637088646 = 2.21 m climb to 412.10 m terrace N6006721753, 0.08 m diff) and then at
+        #               8.3 % over 29.2 m down to N6006721748 (level -2, 407.5 m ASL).
+        #    0   0.0  Platforms 1 & 2/3, Station Building Terrace & East Approach (~412.2 m ASL median): swissALTI3D
+        #             reads 412.20–412.40 m along all of Platform 1, 411.90–412.50 m along all of Platform 2/3,
+        #             412.10–412.20 m on the station building terrace (matching OSM ele=412 on station node
+        #             N3081128586), and 411.90–412.20 m on the East paths.
+        #             Disagreement (>0.5 m): Bahnhofstrasse southwest footway end N2081059123 (-29.4,-50.0) drops to
+        #             409.60 m (-0.7 m below -1 median 410.3 m) along the downhill street grade.
+        'levels': {
+            -2: (-4.7, 'Underpass'),
+            -1: (-1.9, 'Bahnhofstrasse & Bus'),
+            0: (0.0, 'Platforms & East Approach'),
+        },
+        'level_height': 2.8,
+        'osm_edits': [
+            # Pin SBB rail platforms 1 (W195005899) & 2/3 (W157748042) on level 0.
+            ['tags', 'way', 195005899, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8502000', 'wheelchair': 'yes'}],
+            ['tags', 'way', 157748042, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8502000', 'wheelchair': 'yes'}],
+            # Split sloping underpass W225856197: west portal N2346686591 (-1) -> 13-step landing N6006721754 (-1.14,
+            # 6.9 %) -> Platform 2/3 junction N6006721748 (-2, 8.3 %) -> East portal N2346686600 (-2, flat).
+            ['drop', 225856197],
+            ['way', [2346686591, 6006721754],
+             {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-1;-1.14', 'ramp': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [6006721754, 6006721748],
+             {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-1.14;-2', 'ramp': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [6006721748, 2346686600],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-2', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            # Underpass staircases & ramps: P1/building terrace 13-step W637088646 (0 -> -1.14), P2/3 30-step
+            # W637088642 & 36.4 m ramp W637088641 (0 -> -2), East 26-step W1235236487 & 40.6 m ramp W641885174 (0 -> -2).
+            ['tags', 'way', 637088646, {'layer': None, 'level': '0;-1.14', 'incline': 'down'}],
+            ['tags', 'way', 637088642, {'layer': None, 'level': '0;-2', 'incline': 'down'}],
+            ['tags', 'way', 637088641, {'incline': 'down', 'level': '0;-2', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1235236487, {'layer': None, 'level': '0;-2', 'incline': 'down'}],
+            ['tags', 'way', 641885174, {'incline': 'down', 'layer': None, 'level': '0;-2', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Bahnhofstrasse (-1) <-> Platform 1 & Station Building Terrace (0): 9-step building stairs W637088637
+            # (-1 -> 0; drop 0.6 m door stub W637088638), NW ramp W1571387504 (18.1 m, -1 -> 0), and split W641885172
+            # at N3739708251 into SE ramp (-1 -> 0, 40.3 m) + flat level-0 terrace (N3739708251 -> N6006721753).
+            ['tags', 'way', 637088637, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 637088638],
+            ['tags', 'way', 1571387504, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['drop', 641885172],
+            ['way', [2081059137, 6044096907, 3739708251],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [3739708251, 6006721745, 6006721753],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus stop Aarburg-Oftringen, Bahnhof (8572683): pin both bus-loop platforms W776296821 & W776296822 and
+            # Bahnhofstrasse walkways on level -1, tying both platforms to the adjacent sidewalks and Bahnhofstrasse
+            # sidewalk (primary W435435239 / W682611530 tagged sidewalk:both=yes) south-east to the SE ramp base.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '-1', 'uic_ref': '8572683', 'wheelchair': 'yes'}]
+              for w in (776296821, 776296822)],
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (225856194, 1574814220, 642088134, 1574814223, 1574814222)],
+            ['way', [6006721744, 7243122787, 7243122789, 2081059137],
+             {'highway': 'footway', 'level': '-1', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [14342762439, 7243122786],
+             {'highway': 'footway', 'level': '-1', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [14342762438, 7243122788],
+             {'highway': 'footway', 'level': '-1', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [2346686589, 2081059123, 7243122789],
+             {'highway': 'footway', 'level': '-1', 'name': 'Bahnhofstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin level-0 Platform 1, Platform 2/3 & East approach walkways cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (370257282, 642088129, 642088130, 642088131, 642088132, 1235236486, 1590270130, 1235236489,
+                        1363871976, 1363871974, 1363871975, 641885173, 370257291, 952420814, 1363871973, 1304161461,
+                        225856168, 225856169)],
+            # Drop unrelated hillside steps, parking-lot shortcuts, dead-end stubs, and peripheral street branches.
+            *[['drop', w] for w in (1577997372, 1574814218, 1553423184, 714013823, 1574756644, 714013822, 714013824,
+                                    1134033675, 1134033674, 1134033670, 1585601569, 1573161785, 1304161462,
+                                    1304161463, 1553394832, 1574170018, 1574169911, 51731377, 1573161784,
+                                    196731197, 225856140, 714013879)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse & Bus (west underpass portal)', -16.3, -29.7, -1],
+            ['Bahnhofgebäude (Platform 1 terrace)', -1.0, -39.4, 0],
+            ['Steinbillenstrasse (east ramp & stairs)', 3.2, 39.5, 0],
+            ['Bahnhofstrasse Süd (Platform 1 south ramp)', 11.1, -81.0, -1],
+        ],
+        'area_names': [
+            [18, 0, -2, 'Underpass'],
+            [-14, -36, -1, 'Bahnhofstrasse & Bus'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
