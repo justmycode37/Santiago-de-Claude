@@ -15,9 +15,11 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   (right click) within 300 m of a point of a run or a lift's end: its menu says **Start here** · **Ski here** in place of core's From
   here · To here (the `map.press` extension point; farther away, in a village, core's; and core's too when the trip
   starts outside that area: a start picked elsewhere, or you elsewhere, so that To here plans the journey there; where a ski area and a bike area overlap, the menu can hold both an add-on's buttons and core's). The route starts
-  at your position when it is in that ski area, else at a place or a lift top picked with its **Start** button. With no
-  such start (you or the trip's start outside the area), a restaurant's or a lift's card says **Go there** instead: the
-  journey there. A
+  at a place, a lift top or a spot picked with a **Start** button (only an area holding it is tried, never your
+  position in its place; closing the card forgets it), else at your position when it is in that ski area; where area
+  boxes overlap, an area that holds both ends and has a way there comes first, and one that failed to load only
+  matters when none has a way there (`pickArea`, shared with the bike add-on). With no such start (you or the trip's
+  start outside the areas there), a restaurant's or a lift's card says **Go there** instead: the journey there. A
   card that opens partly off the screen moves the map once to bring it in, after any camera move under way and never
   while the map follows you or a vehicle (all the map's cards: `platforms.ts`; a card that grows later is not measured again).
 - **The options**, as a card over the bottom of the map: the quickest way on blue runs only, then with red, with

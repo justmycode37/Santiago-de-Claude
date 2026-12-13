@@ -1,5 +1,6 @@
-// Which bike area a route is planned in, and from where (index.ts's plan()); apart from the page, to be tested.
-import { inBox, type LngLat } from './route.ts';
+// Which bike area a route is planned in, and from where (index.ts's plan(), and the ski add-on's); apart from the page,
+// to be tested. (inBox: the ski router's, the same as ours: ski/index.ts does not load the bike router for it.)
+import { inBox, type LngLat } from '../ski/route.ts';
 
 export type End = { title: string; ll: LngLat; area?: string };
 

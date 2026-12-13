@@ -8,6 +8,7 @@
 //   node tools/test_ski.mts
 import fs from 'node:fs';
 import { areasAt, skiRoute, skiRouteOptions, skiStations, skiTimes, distM, downAt, valleyStop, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { pickArea } from '../src/extensions/mtb/plan.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
@@ -268,6 +269,24 @@ check(at([], [8.0105, 46.005], .001) === 'big,small', 'neither loaded: a box tha
 check(at([], [9, 47]) === '', 'in no box: none');
 // 0.001° of latitude is 111 m; east of big's box by 0.0012° of longitude is 93 m at 46°: in its margin
 check(at([], [8.0312, 46.005], .001) === 'big', 'the margin is as many metres east and west as north and south');
+
+console.log('which area a route is planned in, and from where (pickArea), where boxes overlap');
+{
+  // A: the test area; B overlaps it east (its one drag lift far off), and holds the hut H, which A's margin holds too.
+  // S, A's lift top, is in A only; inB in B only
+  const A = { id: 'A', n: 'A', b: area().b, d: area() };
+  const B = { id: 'B', n: 'B', b: [8.005, 46, 8.03, 46.02] as [number, number, number, number],
+    d: { ...area(), b: [8.005, 46, 8.03, 46.02], places: [], pistes: [], lifts: [{ k: 'drag_lift', c: [[8.025, 46.005], [8.026, 46.01]] }] } as SkiArea };
+  const inB: LngLat = [8.025, 46.012], m = REACH_M / 111_195;
+  const pick = (near: typeof A[], lost: typeof A[], start: LngLat | null, you: LngLat | null) => {
+    const p = pickArea(near, lost, start && { title: 'the lift top', ll: start }, you, m, (a, f) => skiRouteOptions(a.d, f, H, 25));
+    return p && `${p.area.id} ${p.from?.title ?? '-'} ${p.options.length ? 'way' : 'none'}`;
+  };
+  check(pick([B, A], [], S, inB) === 'A the lift top way', 'a start picked in A, B nearer the hut, you in B: from the start, in A');
+  check(pick([B, A], [], inB, V) === 'B the lift top none' && pick([A], [B], inB, V) === null,
+    'a start picked in B with no way there: none from it, not from your position in A (or the connection, if B failed)');
+  check(pick([A], [B], null, V) === 'A your position way', 'B failed to load: the way in A still found');
+}
 
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('ski/areas.json')) {
