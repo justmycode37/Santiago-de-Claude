@@ -354,7 +354,7 @@ async function plan(fit: boolean) {
     (a, f) => mtbRouteOptions(loaded.get(a.id)!, f, to, sp.kmh, sp.climb));
   if (!p) return fail('The bike area could not be loaded. Check your connection.');
   ({ from, options } = p);
-  cands = near;
+  cands = named; // (a first fix in one that failed to load plans again: fetched again there)
   // the same kind of route as before (a new speed), else the quickest (S0 is a kind too: not `!before`)
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (before === undefined || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
@@ -435,7 +435,7 @@ function render(areaName: string, located: boolean, note?: string) {
   if (note || !from || !options.length) {
     body.append(mk('p', 'mtb-note', note ?? (!from
       ? (located ? `You are not in ${areaName}. Tap a lift or a place there and choose Start, or hold a spot near its trails.` : `Turn on your location, or tap a lift or a place and choose Start, or hold a spot near a trail.`)
-      : `No way there by bike from ${from.title}.`)));
+      : `No way there by bike from ${from.title}.${from === start ? ' Close this to ride from where you are.' : ''}`)));
   } else {
     const list = mk('div', 'mtb-options');
     list.setAttribute('role', 'radiogroup');
@@ -570,10 +570,11 @@ function saveHistory() {
   history = h;
 }
 
-/** Forgets the history in this tab, and what it has not written yet. */
+/** Forgets the history in this tab, what it has not written yet, and "Mine" picked when storage would not keep it. */
 function dropHistory() {
   history = {};
   unsaved = [];
+  if (pick?.kmh === 'mine') pick = null;
   tracker.last = null;
 }
 
@@ -691,14 +692,16 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   // deleted in another tab: what this one has not written yet goes too (else written back at its next save)
   ctx.listen(window, 'storage', (e) => {
     const { key, newValue } = e as StorageEvent;
-    if (key !== 'ext:mtb:history2' || newValue !== null) return;
+    // (the first version's key alone, or all storage cleared: key null)
+    if (newValue !== null || (key !== null && !key.startsWith('ext:mtb:history'))) return;
     dropHistory();
-    if (panel?.classList.contains('open')) syncSpeed(); // ("Mine" goes)
+    if (panel?.classList.contains('open')) { syncSpeed(); plan(false); } // ("Mine" goes, and a route at its speed)
   });
   ctx.onDispose(() => {
     document.removeEventListener('focusin', onFocus);
     removeEventListener('pagehide', saveHistory);
     saveHistory();
+    unsaved = []; // not written (storage full): not kept while switched off, where a deletion elsewhere goes unseen
     document.body.classList.remove('mtb-over-sheet');
     resizeObs?.disconnect();
     document.body.style.removeProperty('--mtb-panel-h');
@@ -801,7 +804,6 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     ctx.storage.remove('history2');
     ctx.storage.remove('history'); // (else read again as the first version's)
     if (ctx.storage.get('kmh') === 'mine') ctx.storage.remove('kmh');
-    if (pick?.kmh === 'mine') pick = null;
     if (document.activeElement === del) trackInput.focus(); // (the button goes)
     status.hidden = false;
     status.textContent = 'Bike history deleted.';
