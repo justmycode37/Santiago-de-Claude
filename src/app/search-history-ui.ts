@@ -89,6 +89,12 @@ function iconOf(e: HistoryEntry): SearchIcon {
 /** Words of the app's own (not a name): in a span of their own, so the page's translation reaches them. */
 const words = (s: string) => { const span = document.createElement('span'); span.textContent = s; return span; };
 function row(e: HistoryEntry, field: TripField, icon = iconOf(e)) {
+  const title = e.k === 'p' ? [e.p.title] : e.k === 'j' ? [`${e.from.title} → ${e.to.title}`] : [words(e.label)];
+  const sub = e.k === 'p' ? subtitleNodes(e.p.sub, e.p.kind) : [words(e.k === 'j' ? 'Trip' : 'Category')];
+  return listRow(icon, title, sub, () => open(e, field), () => { remove(e.id); render(); }, 'Remove from history');
+}
+/** A row of the list with × beside it: one of your searches, or a saved journey (saved-journeys-ui.ts). */
+export function listRow(icon: SearchIcon, title: (Node | string)[], sub: (Node | string)[], open: () => void, onDel: () => void, delLabel: string) {
   const li = document.createElement('li');
   li.className = 'hist';
   li.setAttribute('role', 'none');
@@ -106,24 +112,23 @@ function row(e: HistoryEntry, field: TripField, icon = iconOf(e)) {
   t.className = 'title';
   const s = document.createElement('div');
   s.className = 'subtitle';
-  if (e.k === 'p') { t.textContent = e.p.title; s.append(...subtitleNodes(e.p.sub, e.p.kind)); }
-  else if (e.k === 'j') { t.textContent = `${e.from.title} → ${e.to.title}`; s.append(words('Trip')); }
-  else { t.append(words(e.label)); s.append(words('Category')); }
+  t.append(...title);
+  s.append(...sub);
   text.append(t, s);
   main.append(ic, text);
-  onTap(main, () => open(e, field));
+  onTap(main, open);
   // beside the row, not in it: a tap on it must not also open the entry
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'hist-del';
-  del.setAttribute('aria-label', 'Remove from history');
+  del.setAttribute('aria-label', delLabel);
   del.tabIndex = -1; // as the rows: worked from the search box (focus on it would close the list)
   del.innerHTML = X_SVG;
-  onTap(del, () => { remove(e.id); render(); });
+  onTap(del, onDel);
   li.append(main, del);
   return li;
 }
-function head(title: string, withClear: boolean) {
+export function head(title: string, withClear: boolean) {
   const li = document.createElement('li');
   li.className = 'hist-head';
   li.append(words(title));

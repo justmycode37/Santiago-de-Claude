@@ -186,7 +186,7 @@ function renderSearchHistory() {
   if (n && searchHistoryStatus.textContent === 'Search history cleared.') searchHistoryStatus.hidden = true; // kept again since
 }
 searchHistoryClear.addEventListener('click', () => {
-  if (!window.confirm('Clear your recent and frequent searches on this device? Your saved places stay.')) return;
+  if (!window.confirm('Clear your recent and frequent searches on this device? Your saved places and journeys stay.')) return;
   const cleared = SEARCH_HISTORY.clear();
   searchHistoryStatus.hidden = false;
   searchHistoryStatus.textContent = cleared ? 'Search history cleared.' : 'Could not clear the search history.';
@@ -340,7 +340,7 @@ page.addEventListener('click', (e) => {
     return update({ mapHidden: LAYER_KEYS.filter((k) => others.includes(k) || (!anyHidden && available.has(k))) });
   }
   if ((e.target as HTMLElement).closest('#settingsReset')) {
-    if (!window.confirm('Reset all settings? Your saved places and search history stay.')) return;
+    if (!window.confirm('Reset all settings? Your saved places, journeys and search history stay.')) return;
     if (PRICING_HISTORY.profile().hasHalfFare) PRICING_HISTORY.setHalfFare(false); // (as stored: the fare suggestions can set it too)
     // the developer options go off, so their dummy trips go with them (your own trips stay)
     if (PRICING_HISTORY.hasDummy()) PRICING_HISTORY.setDummy(false);

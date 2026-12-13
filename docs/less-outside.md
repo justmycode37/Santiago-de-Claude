@@ -35,7 +35,9 @@ time and outside.
 
 With it on, `KanteJourney.plans()` asks the engine twice: as always, and once more with a maximum walk of 8 minutes and
 two more minutes at each change, for the journeys that ride closer to the door and keep their changes. The answers are
-merged. A journey is left out of the list as beaten by another only when that one also keeps you outside no longer.
+merged. A journey opened again with your settings (a reload, a saved journey, a link) is looked for among both answers;
+at a link's sender's pace there is only the first request. A journey is left out of the list as beaten by another only
+when that one also keeps you outside no longer.
 
 ## Where it shows
 

@@ -29,6 +29,7 @@ import { SETTINGS } from '../settings.ts';
 import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { tripClosed, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
@@ -900,6 +901,8 @@ function buildBody() {
       shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
       journey.conn && journey.sharedBySender ? h('span', null, "Timed with the sender's settings: your walks and changes may take longer.") : null));
   }
+  // (reopened, a saved or reloaded one: not shown as shared, still timed for the sender)
+  else if (journey.conn && journey.sharedBySender) frag.append(h('p', 'foot-note', "Timed with the sender's settings: your walks and changes may take longer."));
   if (!journey.conn) {
     if (shared) {
       // (in a row of their own: side by side, 8 px apart)
@@ -954,7 +957,7 @@ export function renderFoot() {
   const following = document.body.classList.contains('following');
   const slots = SLOTS.version;
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following
-    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return;
+    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
   const ticket = ticketLink();
   const pricing = fareRow(!!ticket);
   // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own
@@ -965,6 +968,7 @@ export function renderFoot() {
     ...SLOTS.render('journey.actions', (action) => action()), // the add-ons' buttons (the AR camera, one for the whole trip)
     ticket,
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
+    saveButton(), // (saved-journeys-ui.ts)
     pricing && !pricing.form ? pricing.row : null);
   jFoot.replaceChildren(bar, ...(pricing?.form ? [pricing.row, pricing.form] : []));
   ticketFoot = { conn: journey.conn, tracking, following, slots, bar, refresh: pricing?.refresh };
