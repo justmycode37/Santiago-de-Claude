@@ -180,7 +180,7 @@ def map_pixel(p, ll):
     for c in range(N):  # Gauss-Jordan, pivoting: the diagonal starts as zeros
         r = max(range(c, N), key=lambda i: abs(a[i][c]))
         a[c], a[r] = a[r], a[c]
-        if not a[c][c]:  # points in a line, or one twice: no fit (mapPixel gives NaN)
+        if not abs(a[c][c]) > 1e-10:  # points in a line, or one twice: no fit, as mapPixel (round-off leaves ~1e-18, not 0)
             return math.nan, math.nan
         for i in range(N):
             if i != c:
@@ -201,6 +201,8 @@ def on_map(m, ll):
 
 def cmd_fit(a):
     ar, d = area(a.area), json.load(open(a.points, encoding='utf8'))
+    if isinstance(d, dict) and a.area not in d and 'p' not in d and 'url' not in d:  # the catalog, without the area
+        sys.exit(f'{a.area}: no entry in {a.points}')
     m = d.get(a.area, d) if isinstance(d, dict) else {'p': d}
     if isinstance(m, list) and m and isinstance(m[0], dict):  # an area's panels: --panel picks one
         m = m[a.panel]
@@ -225,7 +227,7 @@ def cmd_fit(a):
                 ('' if 0 <= x <= w and 0 <= y <= m['h'] else ' OFF THE PICTURE')
         print(f"{i:3}  [{lon}, {lat}, {x}, {y}]  left out: {e:.0f} px, {100 * e / w:.1f} %{flags}")
     med = sorted(miss)[len(p) >> 1]  # as tools/test_ski.mts takes it
-    ok = med <= .05 * w and len(p) >= 8
+    ok = med <= .05 * w and len(p) >= 8 and all(map(math.isfinite, miss))  # NaN: points in a line, no fit
     for l in ar['lifts']:  # a painted lift is straight: how far its middle lands off the line between its ends
         q = [on_map(m, c) for c in l['c']]
         if len(q) > 2 and q[0] and q[-1] and all(q):
