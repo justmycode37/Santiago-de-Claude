@@ -19197,6 +19197,107 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'schwyz': {
+        'name': 'Schwyz',
+        'origin': (8.63222, 47.02580),
+        'bbox': (47.0205, 8.6260, 47.0315, 8.6390),
+        'extent': (-95, -252, 36, 222),
+        # Cut off peripheral residential streets and A4 motorway approaches west/east outside the platforms (1, 2/3),
+        # Bahnhofplatz bus terminal (A/B, C, D, E), Central underpass, and North underpass (Milchstrasse / Kirchweg).
+        'extent_cut': [
+            (-95, -252, -62, 168),
+            (-95, 198, -78, 222),
+            (22, -252, 36, 45),
+            (26, 95, 36, 222),
+            (-20, 165, 36, 222),
+        ],
+        # Schwyz (SBB Gotthard station in Seewen SZ, Canton SZ, open AV): side platform 1 (W121668245) and island
+        # platform 2/3 (R13451078, 417 m / 411 m BehiG P 55), directly joined to the AAGS bus hub Schwyz, Bahnhof
+        # (8505094: bays A/B, C, D, E on Bahnhofplatz square W1339425723). The central underpass (W478575304, level -1)
+        # links Platform 1 & Bahnhofplatz (L-stairs W478575305 + W1003672966 and 39.5 m helical BehiG ramp W478581104 +
+        # W478575306) to Platform 2/3 (stairs W478575308 & 34.2 m BehiG ramp W478575307); the north underpass
+        # (W121668248, level -1) opens at grade to Milchstrasse in the west and climbs via 10.5 m stairs (W1346899658 +
+        # W1466504106) to Platform 2/3 north and via two 21.2-21.3 m ramps (W1466504124 + W1003681900 and W1003681902 +
+        # W1003681901) to Bahnhofstrasse and Kirchweg/Alte Gasse.
+        'uics': ['8505006', '8505094'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and ramp/stair geometry:
+        #   -1  -3.3  Central underpass W478575304, North underpass W121668248 & Milchstrasse west portal (~451.8 m ASL):
+        #             - North underpass open west portal (-90.7,185.5) reads 451.80 m in swissALTI3D (adjacent
+        #               Milchstrasse paths 451.70-452.10 m); open east portal (-51.2,208.4) reads 452.20 m (0.40 m diff).
+        #             - Central BehiG ramps grade cleanly at 3.3 m rise: Platform 2/3 W478575307 (34.2 m = 9.6 %) and
+        #               East spiral W478581104 + W478575306 (14.4 + 25.1 = 39.5 m = 8.4 %); Central stairs span 11.3 m
+        #               (East W478575305 + W1003672966, 29.2 %) and 11.5 m (P2/3 W478575308, 28.7 %).
+        #             - North underpass ramps climb from 452.2-452.9 m to 455.4 m along 21.2 m (W1466504124 +
+        #               W1003681900, 15.6 %) and 21.3 m (W1003681902 + W1003681901, 15.5 %); north stairs span 10.5 m.
+        #    0   0.0  Platforms 1-3, Bahnhofplatz & Bus Bays A/B-E (~455.1 m ASL median): swissALTI3D reads 454.9-455.4 m
+        #             on Platform 1 & east plaza, 454.7-455.0 m along all 417 m of Platform 2/3 (455.6 m at far north
+        #             edge -50,175, +0.5 m), 455.2-455.3 m across Bus bays A/B-E, and 455.30 m at guidepost N5617187940
+        #             (OSM ele=455 on station node N3074774950 & guidepost). No >0.5 m surface disagreements.
+        'levels': {
+            -1: (-3.3, 'Underpasses & Milchstrasse'),
+            0: (0.0, 'Platforms, Bahnhofplatz & Bus'),
+        },
+        'level_height': 3.3,
+        'osm_edits': [
+            # Pin SBB rail platforms 1 (W121668245) & 2/3 (R13451078) on level 0.
+            ['tags', 'way', 121668245, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8505006', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 13451078, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8505006', 'wheelchair': 'yes'}],
+            # Central underpass W478575304 (-1), P2/3 stairs W478575308 & BehiG ramp W478575307 (-1 -> 0).
+            ['tags', 'way', 478575304, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 478575308, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 478575307, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Central east stairs W478575305 (6.4 m, -1 -> -0.43) + W1003672966 (4.9 m, -0.43 -> 0) and helical ramp
+            # W478581104 (14.4 m, -1 -> -0.64) + W478575306 (25.1 m, -0.64 -> 0); clear mistagged layer=-1 on ground
+            # concourse ways W478581103 & W642221680 and link directly north under roof W1003661296 to bus square.
+            ['tags', 'way', 478575305, {'incline': 'up', 'layer': None, 'level': '-1;-0.43'}],
+            ['tags', 'way', 1003672966, {'incline': 'up', 'level': '-0.43;0'}],
+            ['tags', 'way', 478581104, {'incline': 'up', 'layer': None, 'level': '-1;-0.64', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 478575306, {'incline': 'up', 'level': '-0.64;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 478581103, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 642221680, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [6046634792, 1361325586],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # North underpass W121668248 (-1, opening at grade to Milchstrasse west W1466504125 / W1209509324),
+            # P2/3 stairs W1346899658 (3.4 m, -1 -> -0.68) + W1466504106 (7.1 m, -0.68 -> 0) + flat level-0 walkway
+            # W594475052 (swissALTI3D 454.90 m throughout), and two ramps to Bahnhofstrasse / Kirchweg:
+            # W1466504124 + W1003681900 (1.9 + 19.3 = 21.2 m) and W1003681902 + W1003681901 (1.5 + 19.8 = 21.3 m).
+            ['tags', 'way', 121668248, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1466504125, {'level': '-1', 'wheelchair': 'yes'}],
+            *[['drop', w] for w in (71079896, 1003658192, 1016165508, 1209509324)],
+            ['tags', 'way', 1346899658, {'incline': 'up', 'layer': None, 'level': '-1;-0.68'}],
+            ['tags', 'way', 1466504106, {'incline': 'up', 'level': '-0.68;0'}],
+            ['tags', 'way', 594475052, {'incline': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1466504124, {'incline': 'up', 'layer': None, 'level': '-1;-0.91', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1003681900, {'incline': 'up', 'level': '-0.91;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1003681902, {'incline': 'up', 'level': '-1;-0.93', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1003681901, {'incline': 'up', 'level': '-0.93;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Bus hub Schwyz, Bahnhof (8505094): ATLAS combines OSM bays A (W154996513) & B (W154996516) as ref "A/B"
+            # (key_of -> "AB"); pin bus square W1339425723 and all 5 bay kerbs on level 0, tying their east ends along
+            # the station-front walkway spine so every bay connects cleanly without inferred links.
+            ['tags', 'way', 1339425723, {'level': '0', 'name': 'Bahnhofplatz', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'local_ref': None, 'ref': r, 'uic_ref': '8505094', 'wheelchair': 'yes'}]
+              for w, r in ((154996513, 'AB'), (154996516, 'AB'), (154996517, 'C'), (154996518, 'D'),
+                           (154996521, 'E'))],
+            ['way', [1361325586, 1674442253, 1674442260, 1674442274, 1674442287, 1674442295, 1674442301],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface sidewalks & crossings cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1003661297, 1030786965, 1030786966, 1123222309, 1123222310, 1123222311, 1123222312,
+                        1123222313, 1123222314, 1123222316, 1123222318, 121668247, 121668249, 1209509325)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station concourse & bus terminal)', 0.8, 79.9, 0],
+            ['Bahnhofstrasse (east exit)', 8.6, 82.0, 0],
+            ['Milchstrasse (north underpass west)', -92.9, 183.1, -1],
+            ['Kirchweg (north underpass east)', -37.5, 193.6, 0],
+        ],
+        'area_names': [
+            [-12, 70, -1, 'Central underpass'],
+            [-70, 198, -1, 'North underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
