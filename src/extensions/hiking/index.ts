@@ -661,10 +661,11 @@ export function activate(ctx: ExtensionContext): void {
     },
   };
   ctx.contribute('search.categories', category);
-  // a journey planned somewhere other than the kept hike's start: its trail has had its day
-  ctx.contribute('journey.planned', () => {
-    const d = journey.dest, h = shown;
-    if (!h || isOpen() || !d) return;
+  // a journey to somewhere other than the kept hike's start (as it is chosen: its planning may yet fail): its trail
+  // has had its day
+  ctx.contribute('journey.started', (d) => {
+    const h = shown;
+    if (!h || isOpen()) return;
     if (Math.abs(d.lngLat[0] - h.points[0][0]) > 1e-6 || Math.abs(d.lngLat[1] - h.points[0][1]) > 1e-6) { shown = null; drawTrail(null); }
   });
   // the journey to its start has ended (Back, its ✕, another sheet): so has the trail's day
