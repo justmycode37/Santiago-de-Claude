@@ -24213,6 +24213,157 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'oensingen': {
+        'name': 'Oensingen',
+        'origin': (7.70983, 47.28505),
+        'bbox': (47.2795, 7.7015, 47.2905, 7.7185),
+        'extent': (-102, -162, 230, 122),
+        # Station runs SW-NE (~41 deg): keep full 420 m SBB Island Platform 3/4 (-93..223, -155..115), SBB side
+        # Platform 1 (-28..96, -40..66), OeBB Platform 5 (-8..18, 22..79), ASm Island Platform 7/8 (-69..-32, -66..0),
+        # Bus Oensingen, Bahnhof (8572372) on the north forecourt and Bus Oensingen, Bahnhof Süd (8590435) on the
+        # lower south side, while trimming peripheral residential/industrial quadrants NW and SE.
+        'extent_cut': [
+            (-102, 55, -40, 122),
+            (-40, 88, 45, 122),
+            (105, -162, 230, -20),
+            (30, -162, 105, -90),
+        ],
+        # Oensingen (SBB Jurasüdfuss IC5 + OeBB Balsthal + ASm Niederbipp/Solothurn interchange, Canton SO — open AV):
+        # Four rail platforms under UIC 8500212: SBB side platform 1 (W190994369), 420 m SBB island platform 3/4
+        # (R10225419, BehiG P 55 on tracks 3 & 4, with inner stair hole W739577492, ramp hole W739577491 and glass
+        # shelter W929577471), OeBB standard-gauge platform 5 (W190994365) on the north side, and ASm metre-gauge
+        # island platform 7/8 (R13428234) on the west side; plus PostAuto companion bus stops Oensingen, Bahnhof
+        # (8572372, north forecourt) and Oensingen, Bahnhof Süd (8590435, lower south Grabenackerstrasse loop).
+        # Linked by the central pedestrian underpass (W190107911, Canton SO AV Tunnel_Unterfuehrung_Galerie 148 m2)
+        # with north 22-step stairs W190107910 & 42.2 m hairpin ramp W308282971, Platform 3/4 24-step stairs
+        # W308282969 & 44.3 m ramp (W1001368729 + W308282968), and an open south exit ramp W23176505 (plus short side
+        # steps W636878552) rising to lower Grabenackerstrasse & Bus Bahnhof Süd.
+        'uics': ['8500212', '8572372', '8590435'],
+        'skip_edges': [
+            ['8500212', -30.7, -30.6,
+             'duplicate ATLAS ref 5 edge 63 m SW over yard sidings 45/46 with no platform; OeBB platform 5 '
+             '(W190994365, stop_position N250601623) sits at (4.7, 52.3)'],
+        ],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step_count (0.17 m),
+        # and Canton SO cadastral survey (AV ms:SOSF):
+        #   -1    -3.7  Central underpass W190107911 (~458.8 m ASL): three independent measurements agree within 0.14 m:
+        #               - North stairs W190107910 count 22 steps = 3.74 m below north stairhead N3135783747 (462.50 m)
+        #                 -> 458.76 m ASL (AV wichtige_Treppe 5.3x3.5 m).
+        #               - Platform 3/4 stairs W308282969 count 24 steps = 4.08 m below stairhead N3135783744 (462.90 m)
+        #                 -> 458.82 m ASL (0.06 m agreement; AV wichtige_Treppe 10.8x3.5 m).
+        #               - Open south ramp trough W23176505 (between AV Mauer walls 15.9 m / 13.1 m) reads 458.90 m at
+        #                 W636878552 steps mid (46.42,-7.95) and climbs linearly 459.10 m (47.5,-7.5) -> 460.10 m
+        #                 (57.53,-15.07) over 12.6 m (8.5 %, projecting to 458.86 m at portal 45.5,-5.32).
+        #               - Corroborated by both BehiG ramps: north hairpin ramp W308282971 (42.15 m = 8.8 %) and
+        #                 Platform 3/4 ramp W1001368729 + W308282968 (14.05 + 30.25 = 44.30 m = 8.4 %).
+        #   -0.59 -2.2  South forecourt, Grabenackerstrasse & Bus Oensingen, Bahnhof Süd (8590435, ~460.3 m ASL):
+        #               swissALTI3D reads 460.20 m at N6005086258, 460.30 m at Grabenackerstrasse N2007151629 and
+        #               ATLAS Bus Süd (65.2,-7.4), 460.40 m at OSM shelter N2687375014, 460.50 m at N2687375012.
+        #               South ramp W23176505 climbs 1.5 m over 18.3 m (-1 -> -0.59 = 8.2 %, step-free); short side
+        #               steps W636878552 (AV wichtige_Treppe 1.8x1.3 m) climb -1 -> -0.68 (460.0 m) onto W636878553.
+        #    0     0.0  Platforms 1, 3/4, 5 & 7/8, station building, Bahnhof forecourt & Bus Oensingen, Bahnhof
+        #               (8572372) (~462.5 m ASL median; OSM ele=462 on station N3081128623 & guideposts):
+        #               swissALTI3D reads 462.10-462.50 m on Platform 1, 462.10-463.00 m along BehiG Track 3 kerb of
+        #               Platform 3/4 (462.9 m at stair & ramp heads), 461.90-462.00 m on OeBB Platform 5 (-0.5/-0.6 m),
+        #               462.20-462.60 m on ASm Platform 7/8, and 462.40-462.50 m at forecourt & Bus 8572372.
+        #               Disagreements (>0.5 m): OeBB Platform 5 north reads 461.90 m (-0.6 m below 462.5 m median);
+        #               OSM tags erroneous ele=470 on bus stop nodes N983967811 / N7232600940 / N2687375014 (+7.6 to
+        #               +9.6 m above swissALTI3D 462.4 / 460.4 m — ignored in favour of swissALTI3D).
+        'levels': {
+            -1: (-3.7, 'Underpass'),
+            0: (0.0, 'Platforms & Bahnhof'),
+        },
+        'level_height': 3.7,
+        'osm_edits': [
+            # Pin all four rail platforms cleanly to level 0 under 8500212.
+            ['tags', 'way', 190994369, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8500212', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10225419, {'level': '0', 'ref': '3;4', 'train': 'yes', 'uic_ref': '8500212', 'wheelchair': 'yes'}],
+            ['tags', 'way', 190994365, {'level': '0', 'ref': '5', 'train': 'yes', 'uic_ref': '8500212', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 13428234, {'level': '0', 'ref': '7;8', 'train': 'yes', 'uic_ref': '8500212', 'wheelchair': 'yes'}],
+            # Central underpass W190107911 & Platform 3/4 stair stub W1001368730 flat on level -1 (-3.7 m);
+            # align north stair/ramp foot N250601628 (0.4 m) to exact Canton SO AV wichtige_Treppe / Tunnel boundary
+            # (26.40, 16.13); north 22-step stairs W190107910, 42.2 m north hairpin ramp W308282971 (8.8 %),
+            # Platform 3/4 24-step stairs W308282969, and split Platform 3/4 44.3 m ramp (14.05 m covered
+            # W1001368729 -1 -> -0.68 + 30.25 m open W308282968 -0.68 -> 0 matching inner hole W739577491 and AV).
+            ['move', 250601628, 26.4, 16.13],
+            ['tags', 'way', 190107911, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1001368730, {'incline': None, 'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 190107910, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 308282971, {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 308282969, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 1001368729, {'incline': 'up', 'indoor': 'yes', 'level': '-1;-0.68', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 308282968, {'incline': 'up', 'level': '-0.68;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Connect Platform 1 (W190994369, no shared OSM highway nodes) and station building entrance N10695543368
+            # across the covered concourse under roof W883768861 to north stair/ramp top N3135783747 and Bahnhof street.
+            ['node', 'p1-conc', 18.0, 16.5],
+            ['node', 'p1-join', 21.0, 11.5],
+            ['way', [3135783747, 'p1-conc', 'p1-join'],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [298472797, [2.0, 19.5], 10695543368, [12.5, 16.5], 'p1-conc'],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', [7232600938, 10695543368],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # South underpass exit (W23176505) aligned to Canton SO AV Tunnel_Unterfuehrung_Galerie south portal
+            # (44.70,-4.40, 0.5 m NW of OSM N2007151630) and split at N6005086258 (south plaza -0.59 = -2.2 m,
+            # 460.3 m): 19.3 m step-free ramp (-1 -> -0.59, 7.8 %) between AV Mauer walls, short side steps
+            # W636878552 (-1 -> -0.59) + flat path W636878553 (-0.59), and direct level -0.59 plaza link to Bus
+            # Oensingen, Bahnhof Süd (8590435) and Grabenackerstrasse.
+            ['move', 2007151630, 44.7, -4.4],
+            ['drop', 23176505],
+            ['drop', 636878552],
+            ['way', [2007151630, 2687331692, 3135783743, 250601636, 6005086258],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.59', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [6005086258, 2007151629],
+             {'highway': 'footway', 'level': '-0.59', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [2007151630, 6005086256],
+             {'handrail': 'no', 'highway': 'steps', 'incline': 'up', 'level': '-1;-0.59', 'ramp': 'no',
+              'surface': 'concrete', 'tactile_paving': 'yes'}],
+            ['tags', 'way', 636878553, {'level': '-0.59', 'wheelchair': 'yes'}],
+            ['node', 'bus-s-1', 62.5, -11.5],
+            ['node', 'bus-s-mid', 62.5, -7.4],
+            ['node', 'bus-s-2', 62.5, -3.5],
+            ['way', ['bus-s-1', 'bus-s-mid', 'bus-s-2'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '-0.59', 'name': 'Oensingen, Bahnhof Süd',
+              'public_transport': 'platform', 'uic_ref': '8590435', 'wheelchair': 'yes'}],
+            ['way', [6005086258, [61.2, -13.8], 'bus-s-1'],
+             {'highway': 'footway', 'level': '-0.59', 'name': 'Grabenackerstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-s-1', 2687375012],
+             {'highway': 'footway', 'level': '-0.59', 'name': 'Grabenackerstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 676247369, {'level': '-0.59', 'wheelchair': 'yes'}],
+            # North Bus Oensingen, Bahnhof (8572372) on Bahnhof forecourt (level 0): explicit bus platform strip
+            # beside ATLAS (25.9, 39.0) & OSM N983967811 (30.36, 44.11) linked directly to Bahnhof street and forecourt.
+            ['node', 'bus-n-1', 23.0, 38.0],
+            ['node', 'bus-n-mid', 26.8, 41.8],
+            ['node', 'bus-n-2', 30.4, 44.1],
+            ['way', ['bus-n-1', 'bus-n-mid', 'bus-n-2'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Oensingen, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8572372', 'wheelchair': 'yes'}],
+            ['way', [582753036, 'bus-n-1'],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhof', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['way', ['bus-n-2', 7232600940],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhof', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Pin level-0 station forecourt, Bahnhof street (bidirectional for pedestrians), OeBB/ASm approaches.
+            *[['tags', 'way', w, {'level': '0', 'oneway': None, 'wheelchair': 'yes'}]
+              for w in (308282970, 929577469, 775225580, 791529222, 121997719, 191001950, 460366778, 308254502, 308254503)],
+            # Drop off-station parking aisles, bus turning-loop carriageway, south yard crossing, and peripheral roads.
+            *[['drop', w] for w in (263115820, 776227213, 297159397, 297169194, 929577466, 929577467, 27199302,
+                                    48894376, 48894383, 48894405, 569989287, 263258521, 308282967, 263107717,
+                                    27199351, 27199275, 27199337, 27199369, 124907212, 793558224, 812901181,
+                                    27199196, 27199278, 27199086, 27199227, 27199217, 27199174, 191001952,
+                                    952312463, 964061924, 1099927499, 1349618542)],
+        ],
+        'entrances': [
+            ['Bahnhof / Station building (north)', 9.9, 31.8, 0],
+            ['Bus Oensingen, Bahnhof (Bahnhofplatz)', 26.4, 48.7, 0],
+            ['Bahnhof West (ASm Platform 7/8)', -26.3, 18.0, 0],
+            ['Grabenackerstrasse / Bus Bahnhof Süd', 61.2, -22.1, -0.59],
+        ],
+        'area_names': [
+            [35.0, 6.0, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
