@@ -1839,6 +1839,30 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 5 → Bus (Konolfingen, Bahnhof)', ['stop', 'train', '5'], ['stop', 'bus', '', /Konolfingen, Bahnhof/]],
     ['Entrance Emmentalstrasse (south underpass) → platform 2', ['entrance', /Emmentalstrasse/], ['stop', 'train', '2']],
   ]],
+  ['amriswil', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus A (Amriswil, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus C (Amriswil, Bahnhof) → platform 1', ['stop', 'bus', 'C'], ['stop', 'train', '1']],
+    ['Bus F (Amriswil, Bahnhof) → platform 2', ['stop', 'bus', 'F'], ['stop', 'train', '2']],
+    ['Entrance Nordstrasse (North underpass) → platform 1', ['entrance', /Nordstrasse/], ['stop', 'train', '1']],
+    ['Entrance Bahnhofplatz → Bus D (Amriswil, Bahnhof)', ['entrance', /Bahnhofplatz/], ['stop', 'bus', 'D']],
+  ]],
+  ['arbon', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → Bus A (Arbon, Bahnhof)', ['stop', 'train', '1'], ['stop', 'bus', 'A']],
+    ['Bus F (Arbon, Bahnhof) → platform 2', ['stop', 'bus', 'F'], ['stop', 'train', '2']],
+    ['Platform 1 → Bus (Arbon, Bahnhof Ost towards south)', ['stop', 'train', '1'], ['stop', 'bus', '', /towards south/]],
+    ['Platform 2 → Bus (Arbon, Bahnhof Ost north side)', ['stop', 'train', '2'], ['stop', 'bus', '', /north side/]],
+    ['Bus C (Arbon, Bahnhof) → Bus (Arbon, Bahnhof Ost north side)', ['stop', 'bus', 'C'], ['stop', 'bus', '', /north side/]],
+  ]],
+  ['gelterkinden', [
+    ['Platform 2 → platform 3', ['stop', 'train', '2'], ['stop', 'train', '3']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus A (Gelterkinden, Bahnhof) → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Bus F (Gelterkinden, Bahnhof) → platform 4', ['stop', 'bus', 'F'], ['stop', 'train', '4']],
+    ['Bus (unnumbered bay) → platform 2', ['stop', 'bus', '', /^Gelterkinden, Bahnhof$/], ['stop', 'train', '2']],
+    ['Entrance Eiweg (North underpass) → Bus C (Gelterkinden, Bahnhof)', ['entrance', /Eiweg/], ['stop', 'bus', 'C']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
