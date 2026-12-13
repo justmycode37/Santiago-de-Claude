@@ -387,11 +387,23 @@ function button(text: string, primary: boolean, fn: () => void) {
   b.addEventListener('click', () => { closeCard(); fn(); });
   return b;
 }
+// a trip from outside the area (a start picked in the valley, or you at home): the journey there, then Ski there after it
+const fromOutside = (b: SkiArea['b']) => {
+  const from = searchState.tripStart?.lngLat || start?.ll || userLngLat;
+  return !!from && !inBox(from, b, MARGIN);
+};
+// the card's primary button: on skis only when plan() has a start on these slopes (one picked here, not a journey's:
+// routeTo drops that; else you here, with no trip from outside), else the journey there
+const canSki = (b: SkiArea['b']) => (!dest?.trip && !!start && inBox(start.ll, b, MARGIN))
+  || (!fromOutside(b) && !!userLngLat && inBox(userLngLat, b, MARGIN));
+const goButton = (a: SkiArea, text: string, end: End) => canSki(a.b)
+  ? button(text, true, () => routeTo(end))
+  : button('Go there', true, () => showDestinationJourney({ title: end.title, lngLat: end.ll }));
 function placeCard(id: string, a: SkiArea, i: number) {
   const p = a.places[i];
   const end: End = { title: p.n, ll: p.c, area: id };
   showCard(p.c, p.n, `${p.k === 'restaurant' ? 'Restaurant' : p.k === 'cafe' ? 'Café' : p.k === 'bar' || p.k === 'pub' ? 'Bar' : 'Snack bar'} · ${shortName(a.n)}`,
-    [button('Ski here', true, () => routeTo(end)), button('Start here', false, () => startAt(end))]);
+    [goButton(a, 'Ski here', end), button('Start here', false, () => startAt(end))]);
 }
 function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
   const l = a.lifts[i];
@@ -400,7 +412,7 @@ function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
   const bottom = l.c[0], top = l.c[l.c.length - 1];
   showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${shortName(a.n)}`, [
     ...(busyOn ? [busyLine(id, a, i)] : []),
-    button('Ski to this lift', true, () => routeTo({ title: name, ll: bottom, area: id })),
+    goButton(a, 'Ski to this lift', { title: name, ll: bottom, area: id }),
     button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
   ]);
 }
@@ -1325,10 +1337,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('map.press', (ll) => {
     const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
     if (!a || !d || !onSlopes(d, ll)) return null;
-    // a trip from outside the area (a start picked in the valley, or you at home) gets core's menu: its To here plans
-    // the journey there, the way on skis after it (Ski there)
-    const from = searchState.tripStart?.lngLat || start?.ll || userLngLat;
-    if (from && !inBox(from, a.b, MARGIN)) return null;
+    if (fromOutside(a.b)) return null; // core's menu: its To here plans the journey there
     const end: End = { title: 'Dropped pin', ll, area: a.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ski here', pin: 'to', run: () => routeTo(end) }];
   });
