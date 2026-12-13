@@ -108,7 +108,8 @@ export interface SlotMap {
   'map.overlays': MapOverlay;
   /** Buttons on a place's card, after Directions ("Ski route", "Bike route"). */
   'place.actions': (args: PlaceActionArgs) => HTMLElement | null;
-  /** The buttons of a long press's menu in place of "From here" / "To here" (all that answer, together). */
+  /** The buttons of a long press's menu in place of "From here" / "To here" (all that answer, together): [] = show
+   *  core's From here / To here as well (an add-on leaving the trip's ends to core), null = nothing here. */
   'map.press': (lngLat: LngLat) => MapPressItem[] | null;
   /** More chips for the empty search ("Language courses"). */
   'search.categories': SearchCategory;
