@@ -26,7 +26,8 @@ const CONTACTED: Record<string, string> = {
   'photon.komoot.io': 'place search and pin labels, until the engine lists search-tags / reverse-poi',
   'api.openstreetmap.org': "a place's details, until the engine lists search-tags",
   'www.wikidata.org': "a place's picture, until the engine lists search-pictures",
-  'api3.geo.admin.ch': 'swisstopo search, until the engine lists search-names / search-register',
+  'api3.geo.admin.ch': 'swisstopo search, until the engine lists search-names / search-register; the hiking add-on\'s routes and height profiles',
+  'wmts.geo.admin.ch': 'the hiking add-on: the map of signed hiking routes (also the satellite view, through the map style)',
   'transport.opendata.ch': 'fares, and formations the engine has none of',
 };
 
