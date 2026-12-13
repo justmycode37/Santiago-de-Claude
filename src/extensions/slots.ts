@@ -62,6 +62,8 @@ export interface SlotMap {
   'journey.fare': (args: FareRowArgs) => FareRow | null;
   /** Called when a journey's walks are being worked out. */
   'journey.planned': (info: JourneyPlanned) => void;
+  /** Called when the journey ends (routing.ts endJourney()). */
+  'journey.ended': () => void;
   /** Buttons in a platform's popup on the map ("3D view"). */
   'platform.views': (args: PlatformViewArgs) => HTMLElement | null;
   /** Called with every GPS fix, as location.ts hands it on (onFix()). */
