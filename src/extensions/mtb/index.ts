@@ -1,0 +1,737 @@
+// ---- The mountain biking add-on (docs/mtb.md): a bike area's trails, the lifts that carry bikes and its places on
+//      the map once the map shows it, and the ways by bike to a place, a lift or any spot in it (route.ts): the
+//      quickest on S1 trails only, up to S2, S3…, each on the map, one picked in a small panel, with the rider's
+//      speed and climbing rate. The data is mtb/ (tools/build_mtb.py): a list of the areas, then each area's own file
+//      as the map comes to it. Switched on in its settings, it also measures how fast the rider rides and climbs
+//      (track.ts), offered as their speed ("Mine"). Made from the ski add-on, without its lift busyness and piste maps. ----
+import { map } from '../../app/map.ts';
+import { addMapTap, platformPopup } from '../../app/platforms.ts';
+import { popup } from '../../app/state.ts';
+import { userLngLat } from '../../app/location.ts';
+import { overDraped } from '../../app/terrain.ts';
+import { currentTheme } from '../../theme.ts';
+import { mk } from '../../dom.ts';
+import { hideToast, showToast } from '../../toast.ts';
+import { section, switchRow } from '../settings-ui.ts';
+import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
+import type { ExtensionContext } from '../api.ts';
+import type { Layer } from '../../layers.ts';
+import type { Fix } from '../../gps-filter.ts';
+import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, mtbRouteOptions, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
+import { addStretch, measuredClimb, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
+
+type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
+/** A route's end; `area`, the bike area it was tapped in (area boxes overlap). */
+type End = { title: string; ll: LL; area?: string };
+type Speed = { kmh: number; climb: number };
+
+const SOURCE = 'mtb', ROUTE_SOURCE = 'mtb-route';
+const MIN_ZOOM = 10;
+/** A point this close outside an area's box still belongs to it (a hut just off the last trail). */
+const MARGIN = REACH_M / 111_195;
+const LIFT_NAMES: Record<string, string> = {
+  chair_lift: 'Chair lift', gondola: 'Gondola', cable_car: 'Cable car', mixed_lift: 'Gondola', funicular: 'Funicular',
+};
+const PLACE_NAMES: Record<string, string> = {
+  restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Snack bar', bar: 'Bar', pub: 'Bar', alpine_hut: 'Mountain hut',
+  bicycle: 'Bike shop', bicycle_rental: 'Bike rental', bicycle_repair_station: 'Repair station',
+};
+/** Places for the bike, not for the rider: drawn in a colour of their own. */
+const BIKE_PLACES = ['bicycle', 'bicycle_rental', 'bicycle_repair_station'];
+const BIKE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M15 16a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M5.5 16l4-7.5h6l3 7.5M9.5 8.5L12 16H5.5M12 16l3.5-7.5"/></svg>';
+const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
+
+/** A trail's colour by its S-grade (`d`, -1: not rated: muted). S3 and S5 are both black (white in dark mode): S4 and
+ *  S5 are dashed besides (the hard-layer), so the colour is never the only difference. */
+const trailColor = (dark: boolean): maplibregl.ExpressionSpecification => ['match', ['get', 'd'],
+  0, '#1f8a3a', 1, '#2a6fdb', 2, '#d8312b', [3, 5], dark ? '#eeeeee' : '#111111', 4, dark ? '#c99bf5' : '#6b21a8',
+  dark ? '#7a7a80' : '#9a9aa0'];
+
+let areas: AreaInfo[] = [];
+const loaded = new Map<string, MtbArea>();
+const loading = new Map<string, Promise<MtbArea | null>>();
+let shownIds = '', viewReq = 0, planReq = 0;
+let mtbFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let options: Route[] = [], chosen = 0, from: End | null = null;
+let routeFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let dest: End | null = null, start: End | null = null;
+let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
+let ctxStorage: ExtensionContext['storage'] | null = null;
+let pick: { kmh: string; climb: string } | null = null; // the speed picked when storage would not keep it (blocked or full)
+let resizeObs: ResizeObserver | null = null;
+let history: History = {}, mineBtn: HTMLButtonElement | null = null, deletedNote: HTMLElement | null = null;
+const tracker: Tracker = { last: null };
+/** Areas asked for at a GPS fix (ask): each once a page (a failed one is not asked again at every fix); `tried`, those answered. */
+const askedAreas = new Set<string>(), tried = new Set<string>();
+const welcomed = new Set<string>();
+let startToast = 0; // "Now tap a restaurant or a lift": gone once the route is there
+let here: LL | null = null;
+
+/** The bike area a point is in: where boxes overlap, the one whose trails and lifts are nearest, of those loaded (areasAt). */
+const areaAt = (ll: LL, m = 0) => areasAt(areas, loaded, ll, m)[0] || null;
+const at = (file: string) => new URL(file, document.baseURI).href;
+/** An area's name up to its first "/" (for toasts and cards). */
+const shortName = (n: string) => n.split('/')[0].trim();
+/** A trail leg's S-grade (route.ts writes it as `what`), else null. */
+const gradeOf = (l: Leg): Difficulty | null => (l.kind === 'trail' && /^[0-5]$/.test(l.what ?? '') ? Number(l.what) as Difficulty : null);
+
+function loadArea(id: string): Promise<MtbArea | null> {
+  if (loaded.has(id)) return Promise.resolve(loaded.get(id)!);
+  if (!loading.has(id)) {
+    loading.set(id, fetch(at(`mtb/${id}.json`), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null))
+      .then((a: MtbArea | null) => { if (a) loaded.set(id, a); return a; }, () => null)
+      .finally(() => loading.delete(id)));
+  }
+  return loading.get(id)!;
+}
+
+const saved = () => pick ?? { kmh: ctxStorage?.get('kmh') ?? '', climb: ctxStorage?.get('climb') ?? '' };
+
+/** The speed measured (track.ts): the climbing rate from the speed on the flat while too little climbing is measured. */
+function mine(): Speed | null {
+  const kmh = measuredKmh(history);
+  return kmh ? { kmh, climb: measuredClimb(history, kmh) ?? Math.round(kmh * 37.5 / 50) * 50 } : null;
+}
+
+/** The speed picked: a preset's, or 'mine', the one measured (while there is one). */
+function speed(): Speed {
+  const s = saved(), m = s.kmh === 'mine' && mine();
+  if (m) return m;
+  const kmh = Number(s.kmh), climb = Number(s.climb);
+  return { kmh: kmh >= 5 && kmh <= 50 ? kmh : DEFAULT_PREFS.kmh, climb: climb >= 100 && climb <= 2000 ? climb : DEFAULT_PREFS.climb };
+}
+
+// ---- the map: the trails, lifts and places of the areas in view, and the route ----
+
+function featuresOf(id: string, a: MtbArea): GeoJSON.Feature[] {
+  return [
+    ...a.trails.map((t): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'p', d: t.d ?? -1, n: t.n || t.r || '' }, geometry: { type: 'LineString', coordinates: t.c } })),
+    ...a.lifts.map((l, i): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'l', a: id, i, n: l.n || '' }, geometry: { type: 'LineString', coordinates: l.c } })),
+    ...a.places.map((p, i): GeoJSON.Feature => ({ type: 'Feature', properties: { t: 'h', a: id, i, n: p.n, b: BIKE_PLACES.includes(p.k) }, geometry: { type: 'Point', coordinates: p.c } })),
+  ];
+}
+
+async function showAreasInView() {
+  const req = ++viewReq; // a load still on its way for an earlier view is dropped
+  if (map.getZoom() < MIN_ZOOM - .5) return;
+  const v = map.getBounds();
+  const box: AreaInfo['b'] = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()];
+  const ids = areas.filter((a) => a.b[0] < box[2] && a.b[2] > box[0] && a.b[1] < box[3] && a.b[3] > box[1]).map((a) => a.id);
+  await Promise.all(ids.map(loadArea));
+  if (req !== viewReq) return;
+  const have = ids.filter((id) => loaded.has(id));
+  if (have.join() === shownIds) return;
+  shownIds = have.join();
+  mtbFC = { type: 'FeatureCollection', features: have.flatMap((id) => featuresOf(id, loaded.get(id)!)) };
+  (map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(mtbFC);
+}
+
+const LAYER_IDS = ['mtb-roads', 'mtb-trails', 'mtb-trails-hard', 'mtb-lifts', 'mtb-route-other', 'mtb-route-halo', 'mtb-route', 'mtb-route-lift', 'mtb-places', 'mtb-route-end', 'mtb-line-names', 'mtb-place-names'];
+
+function layers(dark: boolean): maplibregl.LayerSpecification[] {
+  const ink = dark ? '#d1d1d6' : '#2c2c2e', halo = dark ? '#1c1c1e' : '#ffffff';
+  const names = { 'text-font': ['Frutiger Neue Regular'], 'text-size': 11 };
+  const trail = (from: number, to: number) => ['all', ['==', ['get', 't'], 'p'], ['>=', ['get', 'd'], from], ['<=', ['get', 'd'], to]];
+  const width = ['interpolate', ['linear'], ['zoom'], 10, 1.2, 15, 4];
+  return [
+    // roads and tracks not rated, for getting about: thinner and muted, under the trails
+    { id: 'mtb-roads', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: trail(-1, -1),
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': trailColor(dark), 'line-opacity': .8, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .6, 15, 2] } },
+    { id: 'mtb-trails', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: trail(0, 3),
+      layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': trailColor(dark), 'line-width': width } },
+    // S4 and S5 dashed: told from S2 and S3 without their colour
+    { id: 'mtb-trails-hard', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: trail(4, 5),
+      layout: { 'line-join': 'round' }, paint: { 'line-color': trailColor(dark), 'line-dasharray': [2, 1.2], 'line-width': width } },
+    { id: 'mtb-lifts', type: 'line', source: SOURCE, minzoom: MIN_ZOOM, filter: ['==', ['get', 't'], 'l'],
+      paint: { 'line-color': ink, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .8, 15, 2] } },
+    // the options not picked: grey, under the one picked (a tap on one picks it); the area fades under them (dim)
+    { id: 'mtb-route-other', type: 'line', source: ROUTE_SOURCE, filter: ['!', ['get', 'sel']], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': dark ? '#8e8e93' : '#9a9aa0', 'line-opacity': .8, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 15, 8] } },
+    // the one picked: a casing as the app's journeys have (journey-map.ts), its lifts dashed
+    { id: 'mtb-route-halo', type: 'line', source: ROUTE_SOURCE, filter: ['get', 'sel'], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': dark ? '#0B0D10' : '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5.5, 15, 10] } },
+    { id: 'mtb-route', type: 'line', source: ROUTE_SOURCE, filter: ['all', ['get', 'sel'], ['!=', ['get', 'kind'], 'lift']], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['match', ['get', 'kind'], 'walk', '#8e8e93', trailColor(dark)],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 15, 5] } },
+    { id: 'mtb-route-lift', type: 'line', source: ROUTE_SOURCE, filter: ['all', ['get', 'sel'], ['==', ['get', 'kind'], 'lift']],
+      paint: { 'line-color': ink, 'line-dasharray': [1.5, 1], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 15, 5] } },
+    // places to eat orange, places for the bike teal
+    { id: 'mtb-places', type: 'circle', source: SOURCE, minzoom: 12, filter: ['==', ['get', 't'], 'h'],
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 7], 'circle-color': ['case', ['get', 'b'], '#0f8b8d', '#FF7241'],
+        'circle-stroke-color': halo, 'circle-stroke-width': 2 } },
+    // where the route ends, in the colour of the app's destination pin (.pin-art.to), not faded with the area
+    { id: 'mtb-route-end', type: 'circle', source: ROUTE_SOURCE, filter: ['==', ['get', 'kind'], 'end'],
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 8], 'circle-color': dark ? '#F2F3F5' : '#14161A',
+        'circle-stroke-color': halo, 'circle-stroke-width': 2.5 } },
+    { id: 'mtb-line-names', type: 'symbol', source: SOURCE, minzoom: 14, filter: ['!=', ['get', 't'], 'h'],
+      layout: { ...names, 'symbol-placement': 'line', 'text-field': ['get', 'n'] },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.4 } },
+    { id: 'mtb-place-names', type: 'symbol', source: SOURCE, minzoom: 14, filter: ['==', ['get', 't'], 'h'],
+      layout: { ...names, 'text-field': ['get', 'n'], 'text-anchor': 'top', 'text-offset': [0, .9], 'text-optional': true },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.4 } },
+  ] as maplibregl.LayerSpecification[];
+}
+
+/** The sources and layers, on every style the map gets (a new theme or view comes without them). */
+function ensure() {
+  try {
+    if (!map.getSource('route')) return; // the app's style is not there yet
+    if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: mtbFC });
+    if (!map.getSource(ROUTE_SOURCE)) map.addSource(ROUTE_SOURCE, { type: 'geojson', data: routeFC });
+    if (map.getLayer(LAYER_IDS[0])) return;
+    // over the map's draped layers (terrain.ts overDraped), under its names
+    const before = overDraped(...LAYER_IDS);
+    for (const l of layers(currentTheme() === 'dark')) map.addLayer(l, before);
+    dim();
+  } catch { /* the style is still on its way: its 'styledata' comes */ }
+}
+
+/** While routes are on the map, the area's trails, lifts, places and names fade (MapLibre's own transition). */
+const DIM = [['mtb-roads', ['line-opacity'], .8], ['mtb-trails', ['line-opacity'], 1], ['mtb-trails-hard', ['line-opacity'], 1],
+  ['mtb-lifts', ['line-opacity'], 1], ['mtb-places', ['circle-opacity', 'circle-stroke-opacity'], 1],
+  ['mtb-line-names', ['text-opacity'], 1], ['mtb-place-names', ['text-opacity'], 1]] as const;
+function dim() {
+  const k = routeFC.features.length ? .25 : 1;
+  for (const [id, props, o] of DIM) if (map.getLayer(id)) for (const p of props) map.setPaintProperty(id, p, k * o);
+}
+
+function removeFromMap() {
+  for (const id of [...LAYER_IDS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SOURCE, ROUTE_SOURCE]) if (map.getSource(id)) map.removeSource(id);
+}
+
+function setRouteLine() {
+  routeFC = { type: 'FeatureCollection', features: options.flatMap((r, o) => r.legs.map((l): GeoJSON.Feature => ({
+    type: 'Feature', properties: { sel: o === chosen, kind: l.kind, d: gradeOf(l) ?? -1 },
+    geometry: { type: 'LineString', coordinates: l.c },
+  }))) };
+  if (options.length && dest) routeFC.features.push({ type: 'Feature', properties: { kind: 'end', sel: false }, geometry: { type: 'Point', coordinates: dest.ll } });
+  (map.getSource(ROUTE_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(routeFC);
+  dim();
+}
+
+// ---- taps: a place or a lift opens its card ----
+
+/** Distance in px from `p` to the line `c` on the screen. */
+function pxToLine(p: maplibregl.Point, c: LL[]): number {
+  let best = Infinity;
+  for (let i = 1; i < c.length; i++) {
+    const a = map.project(c[i - 1]), b = map.project(c[i]);
+    const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
+    best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+  }
+  return best;
+}
+
+function tap(p: maplibregl.Point) {
+  let best: { d: number; open: () => void } | null = null;
+  // a route option not picked, on the map: picks it, where it is nearer than the one picked (they share stretches)
+  const toLegs = (r: Route) => Math.min(...r.legs.map((l) => pxToLine(p, l.c)));
+  const picked = options[chosen] ? toLegs(options[chosen]) : Infinity;
+  options.forEach((r, o) => {
+    if (o === chosen) return;
+    const d = toLegs(r) + 2;
+    if (d <= 12 && d < picked && (!best || d < best.d)) best = { d, open: () => choose(o) };
+  });
+  const layersShown = ['mtb-places', 'mtb-lifts'].filter((id) => map.getLayer(id));
+  if (!layersShown.length) return best;
+  const r = 16;
+  const found = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: layersShown });
+  for (const f of found) {
+    const a = loaded.get(f.properties.a as string);
+    if (!a) continue;
+    const i = f.properties.i as number, id = f.properties.a as string;
+    // a lift's line is drawn over everything near it: a place on it wins when as near
+    const d = f.properties.t === 'h' ? map.project(a.places[i].c).dist(p) : pxToLine(p, a.lifts[i].c) + 4;
+    if (d > r || (best && best.d <= d)) continue;
+    best = { d, open: f.properties.t === 'h' ? () => placeCard(id, a, i) : () => liftCard(id, a, i, map.unproject(p).toArray() as LL) };
+  }
+  return best;
+}
+
+function showCard(ll: LL, title: string, sub: string, items: HTMLElement[]) {
+  const body = mk('div', 'pl-body');
+  const head = mk('div', 'pf-head');
+  const name = mk('div', 'pf-name');
+  const b = mk('b', null, title);
+  b.translate = false; // a name, as written
+  name.append(b, mk('small', null, sub));
+  head.append(name);
+  body.append(head, ...items);
+  card = body;
+  popup.req++;
+  popup.place = null;
+  platformPopup.setLngLat(ll).setDOMContent(body).addTo(map);
+}
+const closeCard = () => { if (card && platformPopup.getElement()?.contains(card)) platformPopup.remove(); card = null; };
+function button(text: string, primary: boolean, fn: () => void) {
+  const b = mk('button', primary ? 'pl-go' : 'pl-go mtb-alt', text);
+  b.type = 'button';
+  b.addEventListener('click', () => { closeCard(); fn(); });
+  return b;
+}
+function placeCard(id: string, a: MtbArea, i: number) {
+  const p = a.places[i];
+  const end: End = { title: p.n, ll: p.c, area: id };
+  showCard(p.c, p.n, `${PLACE_NAMES[p.k] || 'Place'} · ${shortName(a.n)}`,
+    [button('Ride here', true, () => routeTo(end)), button('Start here', false, () => startAt(end))]);
+}
+function liftCard(id: string, a: MtbArea, i: number, tapped: LL) {
+  const l = a.lifts[i];
+  const kind = LIFT_NAMES[l.k] || 'Lift';
+  const name = l.n || kind;
+  const bottom = l.c[0], top = l.c[l.c.length - 1];
+  showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${shortName(a.n)}`, [
+    // (no bike tag in OpenStreetMap: a gondola or cable car taken to carry bikes, tools/build_mtb.py)
+    ...(l.u ? [mk('p', 'mtb-unsure', 'Bikes: check with the operator')] : []),
+    button('Ride to this lift', true, () => routeTo({ title: name, ll: bottom, area: id })),
+    button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
+  ]);
+}
+
+// ---- the route and its panel ----
+
+function startAt(end: End) {
+  if (!layer) return; // switched off: a card's button left behind
+  start = end;
+  if (dest) plan(true);
+  else startToast = showToast(`Start: ${end.title}. Now tap a place or a lift, or hold a spot near a trail.`, 8000);
+}
+
+function routeTo(end: End) {
+  if (!layer) return;
+  dest = end;
+  plan(true);
+}
+
+function fmtMin(s: number) {
+  const m = Math.max(1, Math.round(s / 60)); // whole minutes first: 7170 s is 2 h 0 min, not 1 h 60 min
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+const fmtKm = (m: number) => (m < 950 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1)} km`);
+
+let fitPending = false;
+/** No route there: the panel and the line of the last one go. */
+function fail(text: string) {
+  showToast(text);
+  if (panel?.classList.contains('open')) layer?.close();
+  else { dest = null; options = []; setRouteLine(); document.body.classList.remove('mtb-over-sheet'); }
+}
+
+async function plan(fit: boolean) {
+  if (!dest) return;
+  const req = ++planReq;
+  fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
+  let info = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
+  if (!info) { // where boxes overlap, the area whose trails and lifts are nearest: each loaded first
+    const c = areasAt(areas, loaded, dest.ll, MARGIN);
+    const got = c.length > 1 ? await Promise.all(c.map((a) => loadArea(a.id))) : [];
+    if (req !== planReq || !dest || !layer) return;
+    if (got.includes(null)) return fail('The bike area could not be loaded. Check your connection.');
+    info = areaAt(dest.ll, MARGIN);
+  }
+  if (!info) return fail('That place is not in a bike area.');
+  const area = await loadArea(info.id);
+  if (req !== planReq || !dest || !layer) return; // closed, switched off or asked again meanwhile
+  if (!area) return fail('The bike area could not be loaded. Check your connection.');
+  const you = userLngLat && inBox(userLngLat, info.b, MARGIN) ? userLngLat : null;
+  from = start && inBox(start.ll, info.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
+  const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
+  const sp = speed();
+  options = from ? mtbRouteOptions(area, from.ll, dest.ll, sp.kmh, sp.climb) : [];
+  // the same kind of route as before (a new speed), else the quickest (S0 is a kind too: not `!before`)
+  chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
+  if (before === undefined || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
+  setRouteLine();
+  render(shortName(info.n), !!userLngLat);
+  fit = fitPending;
+  fitPending = false;
+  if (fit) fitRoute();
+}
+
+/** The map on the routes: below the search card (--top-ui, trip-ends.ts), left of the buttons, above the panel. */
+function fitRoute() {
+  if (!options.length) return;
+  const c = options.flatMap((r) => r.legs.flatMap((l) => l.c));
+  const b: [number, number, number, number] = [Math.min(...c.map((x) => x[0])), Math.min(...c.map((x) => x[1])), Math.max(...c.map((x) => x[0])), Math.max(...c.map((x) => x[1]))];
+  const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 70) + 16;
+  // MapLibre adds the map's own padding, the place sheet's (easeTo in place-sheet.ts): that sheet waits under the panel
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+  // below: the panel, the map's credit above it (mtb.css) and the end's label; at least 80 px of map are left between
+  const bottom = (panel ? panel.offsetHeight + (parseFloat(getComputedStyle(panel).bottom) || 0) : 0) + 64; // (it may still be sliding in; the end's name under it)
+  const k = Math.min(1, Math.max(0, innerHeight - 80) / (top + bottom));
+  map.fitBounds(b, { padding: { top: top * k, left: 40, right: 72, bottom: bottom * k }, maxZoom: 16, duration: 700 });
+}
+
+function choose(o: number) {
+  const refocus = !!document.activeElement?.closest('.mtb-options'); // (the list is made again)
+  chosen = o;
+  setRouteLine();
+  render('', false);
+  if (refocus) panelBody?.querySelector<HTMLElement>('.mtb-option[aria-checked="true"]')?.focus();
+}
+
+/** A radio group's arrow keys, and only its checked one in the tab order. */
+function radioKeys(group: HTMLElement, pickAt: (i: number) => void) {
+  group.addEventListener('keydown', (e) => {
+    const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const n = group.children.length;
+    const i = [...group.children].findIndex((x) => x.getAttribute('aria-checked') === 'true');
+    pickAt((i + step + n) % n);
+  });
+}
+
+/** The panel: where to, the options (one picked), the one picked in numbers, the speed, and the steps folded away
+ *  (mtb.css orders them). */
+function render(areaName: string, located: boolean) {
+  if (!panel) {
+    panel = mk('section', 'mtb-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Bike route');
+    panelBody = mk('div', 'mtb-body');
+    panel.append(panelBody, speedRow());
+    document.body.append(panel);
+    // the map's credit (body > .map-foot) stands above the panel (mtb.css)
+    const p = panel;
+    (resizeObs = new ResizeObserver(() => document.body.style.setProperty('--mtb-panel-h', p.offsetHeight + 'px'))).observe(p);
+  }
+  syncSpeed();
+  const body = panelBody!;
+  const wasOpen = !!body.querySelector('details[open]');
+  body.replaceChildren();
+  const head = mk('div', 'mtb-head');
+  const title = mk('div', 'mtb-title');
+  const name = mk('h2', null, dest!.title);
+  name.translate = false;
+  title.append(name);
+  if (from) title.append(mk('small', null, `from ${from.title}`));
+  const close = mk('button', 'mtb-close');
+  close.type = 'button';
+  close.innerHTML = CLOSE_ICON;
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', () => layer?.close());
+  head.append(title, close);
+  body.append(head);
+
+  if (!from || !options.length) {
+    body.append(mk('p', 'mtb-note', !from
+      ? (located ? `You are not in ${areaName}. Tap a lift or a place there and choose Start, or hold a spot near its trails.` : `Turn on your location, or tap a lift or a place and choose Start, or hold a spot near a trail.`)
+      : `No way there by bike from ${from.title}.`));
+  } else {
+    const list = mk('div', 'mtb-options');
+    list.setAttribute('role', 'radiogroup');
+    list.setAttribute('aria-label', 'Routes');
+    options.forEach((r, o) => {
+      const b = mk('button', 'mtb-option');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(o === chosen));
+      b.tabIndex = o === chosen ? 0 : -1;
+      const lifts = r.legs.filter((l) => l.kind === 'lift').length;
+      const trails = r.legs.some((l) => l.kind === 'trail');
+      const kind = trails ? `Up to S${r.hardest}` : lifts ? 'By lift' : 'On foot';
+      b.append(mk('span', `mtb-dot ${trails ? `s${r.hardest}` : lifts ? 'lift' : 'walk'}`), mk('b', null, fmtMin(r.s)),
+        mk('small', null, `${kind}${lifts && trails ? ` · ${lifts} lift${lifts > 1 ? 's' : ''}` : ''}`));
+      b.addEventListener('click', () => choose(o));
+      list.append(b);
+    });
+    radioKeys(list, choose);
+    body.append(list);
+
+    // the one picked in numbers: how far, how much up and down, the hardest trail and the lifts
+    const r = options[chosen];
+    const lifts = r.legs.filter((l) => l.kind === 'lift').length;
+    body.append(mk('p', 'mtb-sum', [fmtKm(r.m), `${Math.round(r.up)} m up`, `${Math.round(r.down)} m down`,
+      ...(r.legs.some((l) => l.kind === 'trail') ? [`hardest S${r.hardest}`] : []),
+      ...(lifts ? [`${lifts} lift${lifts > 1 ? 's' : ''}`] : [])].join(' · ')));
+
+    // its steps, folded away: lifts and trails (short walks between them left out)
+    const steps = mk('details', 'mtb-steps');
+    steps.open = wasOpen;
+    const shown = r.legs.filter((l) => l.kind !== 'walk' || l.m >= 100);
+    const summary = mk('summary', null, `${shown.length} step${shown.length === 1 ? '' : 's'}`);
+    // the panel is taller or shorter once it has toggled (not 'toggle': setting `open` again below fires that too)
+    summary.addEventListener('click', () => requestAnimationFrame(fitRoute));
+    steps.append(summary);
+    const ol = mk('ol');
+    for (const l of shown) {
+      const li = mk('li');
+      const d = gradeOf(l);
+      const what = l.kind === 'lift' ? LIFT_NAMES[l.what || ''] || 'Lift' : l.kind === 'walk' ? 'On foot' : d !== null ? `S${d} trail` : 'Trail';
+      const label = mk('span', 'mtb-step', l.name || what);
+      label.translate = !l.name;
+      li.append(mk('span', `mtb-dot ${l.kind === 'trail' ? (d !== null ? `s${d}` : 'unknown') : l.kind}`), label,
+        mk('small', null, l.kind === 'trail' && l.up >= 10 ? `↑${Math.round(l.up)} m · ${fmtMin(l.s)}` : fmtMin(l.s)));
+      li.title = what;
+      ol.append(li);
+    }
+    steps.append(ol);
+    body.append(steps);
+  }
+  panel.classList.add('open');
+  hideToast(startToast);
+  layer?.open();
+}
+
+/** The rider's speed, kept for next time (made once: changing it keeps its focus), and "Mine" once enough of their
+ *  riding is measured. */
+function speedRow() {
+  const row = mk('div', 't-seg mtb-speed'); // the app's segmented control (index.html)
+  row.setAttribute('role', 'radiogroup');
+  row.setAttribute('aria-label', 'Your speed');
+  for (const p of [...PRESETS, null]) {
+    const b = mk('button', null, p ? p.name : 'Mine');
+    b.type = 'button';
+    b.dataset.v = p ? String(p.kmh) : 'mine';
+    b.setAttribute('role', 'radio');
+    if (p) b.setAttribute('aria-label', b.title = `${p.name}, ${p.kmh} km/h on the flat, ${p.climb} m an hour up`);
+    b.addEventListener('click', () => {
+      const v = { kmh: p ? String(p.kmh) : 'mine', climb: p ? String(p.climb) : '' };
+      const kept = ctxStorage?.set('kmh', v.kmh) && (p ? ctxStorage.set('climb', v.climb) : (ctxStorage.remove('climb'), true));
+      pick = kept ? null : v;
+      syncSpeed();
+      plan(false);
+    });
+    row.append(b);
+    if (!p) mineBtn = b;
+  }
+  radioKeys(row, (i) => { const b = row.children[i] as HTMLElement; b.click(); b.focus(); });
+  return row;
+}
+
+/** The speed row as saved: "Mine" in it only while there is a measured speed (out of the row, not hidden, so the
+ *  arrow keys skip it), and the one picked. */
+function syncSpeed() {
+  const row = mineBtn?.parentElement || panel?.querySelector('.mtb-speed');
+  if (!row || !mineBtn) return;
+  const m = mine();
+  if (!m) mineBtn.remove();
+  else {
+    mineBtn.textContent = 'Mine'; // (the numbers would not fit at 320 px)
+    mineBtn.setAttribute('aria-label', mineBtn.title = `Mine, ${m.kmh} km/h on the flat, ${m.climb} m an hour up, measured`);
+    if (mineBtn.parentElement !== row) row.append(mineBtn); // (moving it again would take its focus)
+  }
+  const now = speed().kmh;
+  const picked = saved().kmh === 'mine' && m ? 'mine'
+    : String(PRESETS.reduce((a, b) => (Math.abs(b.kmh - now) < Math.abs(a.kmh - now) ? b : a)).kmh);
+  for (const x of row.children as HTMLCollectionOf<HTMLElement>) {
+    x.setAttribute('aria-checked', String(x.dataset.v === picked));
+    x.classList.toggle('active', x.dataset.v === picked); // (.t-seg's look)
+    x.tabIndex = x.dataset.v === picked ? 0 : -1;
+  }
+}
+
+// ---- measuring the rider's speed (track.ts): only while switched on, kept on the device ----
+
+const tracking = () => ctxStorage?.get('track') === '1';
+
+function readHistory(): History {
+  try { return sanitize(JSON.parse(ctxStorage?.get('history') || '{}')); } catch { return {}; }
+}
+
+function record(fix: Fix) {
+  if (!tracking()) return;
+  // (an area's box is its lines' extent: a rider at the edge of a trail is up to SNAP_M outside it)
+  // (while one of the areas there is still loading, the nearest is not known yet)
+  const c = areasAt(areas, loaded, fix.ll, SNAP_M / 111_195), area = ask(c) && c[0] && loaded.get(c[0].id);
+  if (!area) { tracker.last = null; return; }
+  const x = trackFix(tracker, area, fix);
+  if (!x) return;
+  // read again first: history deleted in another tab is not written back from this one's copy
+  history = readHistory();
+  addStretch(history, swissDate(fix.t), x);
+  ctxStorage?.set('history', JSON.stringify(history));
+  if (deletedNote) deletedNote.hidden = true;
+  if (panel?.classList.contains('open')) syncSpeed(); // ("Mine" comes once there is enough)
+}
+
+/** The climbing tallies (`up0`…`up3`) as one. */
+function climbing(t: Record<string, Tally>): Tally | undefined {
+  const up = Object.entries(t).filter(([k]) => k.startsWith('up')).map(([, x]) => x);
+  return up.length ? up.reduce((a, x) => ({ s: a.s + x.s, m: a.m + x.m, dz: a.dz + x.dz, top: Math.max(a.top, x.top) })) : undefined;
+}
+
+/** What was measured: descending average and top speed by S-grade, and the climbing rate, on the last day ridden and
+ *  on all. */
+function statsTable(): HTMLElement | null {
+  const days = Object.keys(history).sort();
+  if (!days.length) return null;
+  const last = days[days.length - 1];
+  const all = tally(history), day = tally(history, [last]);
+  const table = mk('table', 'mtb-stats');
+  table.append(mk('caption', null, 'Average and top speed downhill, and climbing'));
+  const head = mk('tr');
+  head.append(mk('td'), mk('th', null, swissDayLabel(fromSwiss(last, '12:00'), Date.now())), mk('th', null, 'All days'));
+  for (const th of head.querySelectorAll('th')) th.scope = 'col';
+  table.append(head);
+  const row = (dot: string, name: string, cell: (t?: Tally) => HTMLElement, a: Tally | undefined, b: Tally | undefined) => {
+    const tr = mk('tr');
+    const th = mk('th');
+    th.scope = 'row';
+    th.append(mk('span', `mtb-dot ${dot}`), name);
+    tr.append(th, cell(b), cell(a));
+    table.append(tr);
+  };
+  const down = (t?: Tally) => {
+    const td = mk('td', null, t ? `${Math.round(t.m / t.s * 3.6)} km/h` : '–');
+    if (t) td.append(mk('small', null, `top ${Math.round(t.top)}`));
+    return td;
+  };
+  const up = (t?: Tally) => {
+    const td = mk('td', null, t ? `${Math.round(t.dz / t.s * 3600)} m/h` : '–');
+    if (t) td.append(mk('small', null, `${Math.round(t.dz)} m up`));
+    return td;
+  };
+  for (const d of DIFFICULTIES) if (all[`down${d}`]) row(`s${d}`, `S${d}`, down, all[`down${d}`], day[`down${d}`]);
+  const c = climbing(all);
+  if (c) row('climb', 'Climbing', up, c, climbing(day));
+  return table;
+}
+
+function hidePanel() {
+  panel?.classList.remove('open');
+  document.body.classList.remove('mtb-over-sheet');
+  planReq++;
+  dest = start = from = null; // the next route starts where you are again
+  options = [];
+  setRouteLine();
+}
+
+/** Asks for each of these areas not loaded yet, once a page (a failed one is not asked again at every fix); whether
+ *  each has answered (loaded or failed: one fetched again as the map moves does not hold the toast or tracking up). */
+function ask(list: AreaInfo[]): boolean {
+  for (const a of list) {
+    if (loaded.has(a.id) || askedAreas.has(a.id)) continue;
+    askedAreas.add(a.id);
+    // (again at once: the GPS can stay quiet while you stand still)
+    loadArea(a.id).then(() => { tried.add(a.id); if (here) welcome(here); });
+  }
+  return list.every((a) => loaded.has(a.id) || tried.has(a.id));
+}
+
+// ---- entering a bike area ----
+
+function welcome(ll: LL) {
+  const c = areasAt(areas, loaded, ll), a = c[0];
+  if (!a || !ask(c) || welcomed.has(a.id)) return; // (once the areas there are loaded: the nearest one)
+  welcomed.add(a.id);
+  showToast(`${shortName(a.n)}: bike trails and lifts are on the map.`, 5000);
+}
+
+export async function activate(ctx: ExtensionContext): Promise<void> {
+  ctxStorage = ctx.storage;
+  history = readHistory();
+  layer = ctx.layer('mtb', { close: hidePanel });
+  const onStyle = () => ensure();
+  const onMove = () => { showAreasInView(); };
+  map.on('styledata', onStyle);
+  map.on('moveend', onMove);
+  const removeTap = addMapTap(tap);
+  // a new search shows its sheet again, over the one the route came from
+  const onFocus = (e: FocusEvent) => { if (e.target instanceof HTMLInputElement && !panel?.contains(e.target)) document.body.classList.remove('mtb-over-sheet'); };
+  document.addEventListener('focusin', onFocus);
+  ctx.onDispose(() => {
+    document.removeEventListener('focusin', onFocus);
+    document.body.classList.remove('mtb-over-sheet');
+    resizeObs?.disconnect();
+    document.body.style.removeProperty('--mtb-panel-h');
+    viewReq++;
+    planReq++;
+    map.off('styledata', onStyle);
+    map.off('moveend', onMove);
+    removeTap();
+    closeCard();
+    panel?.remove();
+    panel = panelBody = mineBtn = null;
+    tracker.last = null;
+    layer = null;
+    dest = start = from = null;
+    options = [];
+    here = null;
+    removeFromMap();
+    routeFC = mtbFC = { type: 'FeatureCollection', features: [] };
+    shownIds = '';
+  });
+  ensure();
+
+  const res = await fetch(at('mtb/areas.json'), { cache: 'no-cache', signal: ctx.signal });
+  if (!res.ok) throw new Error(`mtb/areas.json: HTTP ${res.status}`);
+  areas = await res.json();
+  if (ctx.signal.aborted) return;
+  showAreasInView();
+
+  // a place's card in a bike area: the way there by bike
+  ctx.contribute('place.actions', ({ title, lngLat, where }) => {
+    if (!areaAt(lngLat, MARGIN)) return null;
+    const b = mk('button', where === 'popup' ? 'pl-go mtb-alt' : 'ps-action');
+    b.type = 'button';
+    if (where === 'card') { b.innerHTML = BIKE; b.append(mk('span', null, 'Bike route')); } else b.textContent = 'Bike route';
+    b.addEventListener('click', () => {
+      if (where === 'popup') { popup.place = null; platformPopup.remove(); }
+      document.body.classList.toggle('mtb-over-sheet', where === 'card' && !!layer); // (mtb.css; switched off: no route)
+      routeTo({ title, ll: lngLat });
+    });
+    return b;
+  });
+  // a long press near trails or lifts: the way there by bike, in place of the trip's From here / To here (one menu,
+  // not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a village), core's menu.
+  ctx.contribute('map.press', (ll) => {
+    const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
+    const near = (c: LL | number[]) => distM([c[0], c[1]], ll) <= REACH_M;
+    if (!a || !d || !(d.lifts.some((l) => near(l.c[0]) || near(l.c[l.c.length - 1])) || d.trails.some((t) => t.c.some(near)))) return null;
+    const end: End = { title: 'Dropped pin', ll, area: a.id };
+    return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
+  });
+  ctx.contribute('position', (fix) => { here = fix.ll; ask(areasAt(areas, loaded, fix.ll, MARGIN)); welcome(fix.ll); record(fix); }); // (called at once with the last fix)
+
+  // Settings › Add-ons › Mountain biking: measuring your speed (off until switched on), what it measured, deleting it
+  const trackRow = switchRow({ id: 'mtbTrack', title: 'Track my riding speed',
+    note: 'In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.',
+    icon: { path: 'M4 17a8 8 0 1 1 16 0M12 17l4-5', color: 'var(--navy)' } });
+  const trackInput = trackRow.querySelector('input')!;
+  const status = (deletedNote = mk('p', 'set-foot'));
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+  trackInput.addEventListener('change', () => {
+    tracker.last = null;
+    if (!trackInput.checked) { ctx.storage.remove('track'); return; }
+    const ok = ctx.storage.set('track', '1');
+    trackInput.checked = ok;
+    status.hidden = ok;
+    if (!ok) status.textContent = 'Could not save the setting: this browser keeps nothing for the page.';
+  });
+  const del = mk('button', 'set-reset set-line', 'Delete my bike history');
+  del.type = 'button';
+  const stats = mk('div');
+  del.addEventListener('click', () => {
+    if (!window.confirm('Delete the riding speeds measured on this device?')) return;
+    history = {};
+    tracker.last = null;
+    ctx.storage.remove('history');
+    if (ctx.storage.get('kmh') === 'mine') ctx.storage.remove('kmh');
+    if (pick?.kmh === 'mine') pick = null;
+    if (document.activeElement === del) trackInput.focus(); // (the button goes)
+    status.hidden = false;
+    status.textContent = 'Bike history deleted.';
+    renderStats();
+    if (panel?.classList.contains('open')) plan(false); // not at the speed deleted
+  });
+  const part = section({ title: 'Your riding', rows: [trackRow, del], notes: ['Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.'] });
+  part.querySelector('.set-group')!.after(stats); // what was measured, then the note
+  part.append(status);
+  ctx.onDispose(() => { deletedNote = null; });
+  function renderStats() {
+    history = readHistory(); // (changed in another tab)
+    if (Object.keys(history).length && status.textContent === 'Bike history deleted.') status.hidden = true; // kept again since
+    trackInput.checked = tracking();
+    del.hidden = !Object.keys(history).length;
+    const table = statsTable(), m = mine();
+    stats.replaceChildren(...(table ? [table] : []),
+      ...(m ? [mk('p', 'set-foot', `Your pace: ${m.kmh} km/h on the flat, ${m.climb} m an hour up. Pick “Mine” under a bike route to use it.`)] : []));
+  }
+  ctx.contribute('settings.parts', { where: 'mtb-track', element: part, render: renderStats });
+}

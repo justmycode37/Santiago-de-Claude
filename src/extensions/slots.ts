@@ -44,10 +44,17 @@ export interface MapOverlay {
   onTap?: (feature: maplibregl.MapGeoJSONFeature) => void;
   update: () => void;
 }
+/** A place whose card is open: the map's place popup ('popup', app/map-places.ts) or the search's card ('card',
+ *  app/place-sheet.ts). */
+export interface PlaceActionArgs { title: string; lngLat: LngLat; where: 'popup' | 'card' }
+/** A button of the menu a long press (or right click) on the map opens (app/pins.ts): its label, the pin drawn beside
+ *  it, and what it does (the menu closes first). */
+export interface MapPressItem { label: string; pin: 'from' | 'to'; run: () => void }
 /** A part of the Settings page: `where` names its place (a slot in index.html, data-ext-slot="settings.<where>"). */
 export interface SettingsPart {
-  /** Locations on the Add-ons page for fare preferences, station display, custom sections and developer tools. */
-  where: 'tickets' | 'map' | 'sections' | 'dev';
+  /** Locations on the Add-ons page for fare preferences, station display, custom sections, developer tools and the
+   *  bike add-on's speed tracking. */
+  where: 'tickets' | 'map' | 'sections' | 'dev' | 'mtb-track';
   element: HTMLElement;
   /** Called whenever the page draws its switches again (a change, opening it). */
   render?: () => void;
@@ -67,6 +74,10 @@ export interface SlotMap {
   /** Called with every GPS fix, as location.ts hands it on (onFix()). */
   'position': (fix: Fix) => void;
   'map.overlays': MapOverlay;
+  /** Buttons on a place's card, after Directions ("Bike route"). */
+  'place.actions': (args: PlaceActionArgs) => HTMLElement | null;
+  /** The buttons of a long press's menu in place of "From here" / "To here" (the first that answers counts). */
+  'map.press': (lngLat: LngLat) => MapPressItem[] | null;
   /** More chips for the empty search ("Language courses"). */
   'search.categories': SearchCategory;
   'settings.parts': SettingsPart;
