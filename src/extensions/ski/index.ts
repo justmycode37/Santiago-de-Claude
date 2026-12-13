@@ -190,6 +190,8 @@ function busyLine(id: string, a: SkiArea, i: number) {
   liftStatus(id, a).then((s) => {
     const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date());
     const text = open === false ? 'Closed'
+      // a piece that goes on from the one below (j): its wait was at the bottom, as the router counts it
+      : a.lifts[i].j ? [open ? 'Open' : '', 'no second wait: it goes on from the piece below'].filter(Boolean).join(' · ')
       // (open, outside the usual hours: infosnow knows better than the estimate)
       : [open ? 'Open' : '', wait ? `about ${wait} min wait (estimate)` : open ? '' : 'outside the usual opening hours'].filter(Boolean).join(' · ');
     line.textContent = text[0].toUpperCase() + text.slice(1);
