@@ -1703,6 +1703,20 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus 36/37/47 (towards St. Jakob) → platform 1', ['stop', 'bus', '', /St\. Jakob/], ['stop', 'train', '1']],
     ['Bus 36/37/47 (towards Leimgrubenweg) → platform 2', ['stop', 'bus', '', /Leimgrubenweg/], ['stop', 'train', '2']],
   ]],
+  ['altdorf-ur', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 4 → Bus A (Altdorf UR, Bahnhof Ost)', ['stop', 'train', '4'], ['stop', 'bus', 'A']],
+    ['Platform 5 → Bus F (Altdorf UR, Bahnhof Ost)', ['stop', 'train', '5'], ['stop', 'bus', 'F']],
+    ['Bus C (Bahnhof Ost) → Bus X (Bahnhof West)', ['stop', 'bus', 'C'], ['stop', 'bus', 'X']],
+  ]],
+  ['schwyz', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus A/B (Schwyz, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A/B']],
+    ['Platform 3 → Bus E (Schwyz, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'E']],
+    ['Entrance Milchstrasse (north underpass west) → platform 2', ['entrance', /Milchstrasse/], ['stop', 'train', '2']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
