@@ -22,7 +22,7 @@ import { bearingDeg } from '../../geo.ts';
 import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
 import { pictureTime } from '../../pictime.ts';
 import { developerMode } from '../../dom.ts';
-import { named, namedIn } from '../../names.ts';
+import { named } from '../../names.ts';
 import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../app/tracking.ts';
 import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
 import type { OcrRuntime } from '../../ppocr.ts';
@@ -687,7 +687,7 @@ function arLayer(mine: number) {
     if (!ses) { if (boxes.childNodes.length) boxes.replaceChildren(); return; }
     boxes.replaceChildren(...ses.labels(now).filter((l) => l.kind === 'green' || l.kind === 'red' || !!l.text).map((l) => {
       const [x, y, w, hh] = toScreen(l.box);
-      const el = h('div', 'ar-box' + (l.kind === 'green' ? ' ok' : l.kind === 'red' ? ' no' : ' faint'), l.text ? h('span', null, namedIn(l.text, [phase && phase.kind === 'board' ? phase.to : null])) : null); // (your ride's destination, in the label)
+      const el = h('div', 'ar-box' + (l.kind === 'green' ? ' ok' : l.kind === 'red' ? ' no' : ' faint'), l.text ? h('span', null, l.text) : null);
       el.style.cssText += `left:${x}px;top:${y}px;width:${w}px;height:${hh}px`;
       return el;
     }));
@@ -718,7 +718,7 @@ function arLayer(mine: number) {
     } else arrow.style.display = 'none';
     const where = !to ? '' : dist == null ? to.label : dist <= 8 ? `You're at ${to.label}` : `${to.label} · ${dist} m`;
     if (!ph) say('No journey', 'Plan a journey to use the AR camera.');
-    else if (ph.kind === 'board') say(ses ? namedIn(ses.banner(now).text, [ph.to]) : `${ph.line} → ${named(ph.to)}`, where);
+    else if (ph.kind === 'board') say(ses ? ses.banner(now).text : `${ph.line} → ${named(ph.to)}`, where);
     else if (ph.kind === 'ride') { const [a, b] = rideText(ph.ride, nowMs()); say(a, b); }
     else if (ph.kind === 'walk') say(`Walk to ${ph.label}`, dist == null ? 'Turn on location for the way' : where);
     else say("You're there", ph.label);

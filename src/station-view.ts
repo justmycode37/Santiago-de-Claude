@@ -934,7 +934,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     const item = el('span', 'stv-car-w', el('span', cls, ...kids), el('small', 'stv-car-sec', sec !== lastSec ? sec : ''));
     item.setAttribute('role', 'listitem');
     const said = c ? [coachName(c), c.number ? 'coach ' + c.number : '', c.closed ? 'closed' : '', c.declassed && !c.closed ? 'open to all classes today' : '',
-      c.wheelchair ? 'wheelchair spaces' : '', c.bike ? 'bikes' : '', c.family ? 'family zone' : '', c.goesTo ? 'goes to ' + c.goesTo : '',
+      c.wheelchair ? 'wheelchair spaces' : '', c.bike ? 'bikes' : '', c.family ? 'family zone' : '', c.goesTo ? 'goes to ' + named(c.goesTo) : '',
       c.sectors.length ? 'sector ' + c.sectors.join(' and ') : '', on ? (board ? 'get on here' : 'you arrive in this coach') : '']
       : ['Coach', sec ? 'sector ' + sec : ''];
     item.setAttribute('aria-label', said.filter(Boolean).join(', '));

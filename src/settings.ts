@@ -427,7 +427,7 @@ function reveal() {
   if (el) el.scrollIntoView({ block: 'start' });
 }
 
-// anchor: id of a heading on the page to open it at (optional); sub: one of its own pages ('addons', 'language')
+// anchor: id of a heading on the page to open it at (optional); sub: one of its own pages ('addons', 'language', 'privacy')
 function open(anchor?: string, sub?: string) {
   scrollTo = anchor || '';
   if (isOpen) reveal();

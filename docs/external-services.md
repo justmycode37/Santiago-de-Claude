@@ -23,7 +23,8 @@ only data names (the map style's, Scan's photos) are listed in the table below b
 
 Users are told what each of these hosts receives in Settings → Privacy (`index.html`, `#privacyPage`). The same test
 fails when a contacted host is not named there: a new service, or a request that carries more than before, changes
-that page too. Text for Google Translate never includes a name the code marks (`named()` in `src/names.ts`,
+that page too. Its German, French and Italian are the app's own (`src/i18n/`; `tools/test_i18n.mts` fails when a
+sentence of the page has none), so change them with the English. Text for Google Translate never includes a name the code marks (`named()` in `src/names.ts`,
 `nameEl()` in `src/dom.ts`); a new sentence with a place, stop, street or address in it marks it the same way.
 
 ## Runtime, browser

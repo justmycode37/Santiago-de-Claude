@@ -86,7 +86,8 @@ const SKIP = 'script, style, noscript, template, svg, canvas, textarea, code, [t
 // Names as written on the signs: search results, stops on the timeline and in departures, lines, platforms, where a
 // ride goes, the next stop, and the sectors of the coach order (Google made "Brigg" "Brick", "Bern" "Berne", sector A "UN")
 const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name > b, .pf-to, .pf-dot, .tl-name, '
-  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ride-head, .stop-name, .coach-cell > small';
+  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ride-head, .stop-name, .coach-cell > small, '
+  + '.sx-pin, .sx-landmark'; // (the 3D station's shops and buildings)
 const NAME_LABELS = '.place-pin'; // its aria-label is a place name and address
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
 const worth = (s: string) => s.length < 4500 && /\p{L}/u.test(s);

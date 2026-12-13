@@ -192,7 +192,7 @@ export function openPlace(i: number) {
     rows.append(li);
   };
   const link = (href: string, text: string) => {
-    const a = mk('a', null, text);
+    const a = nameEl('a', null, text); // (a phone number, a website's host)
     a.href = href;
     if (/^https?:/.test(href)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
     return a;

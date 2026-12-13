@@ -72,7 +72,8 @@ for (const host of [...Object.keys(CONTACTED), ...NAMED]) {
 }
 // Settings → Privacy tells the user of every host contacted (and of the satellite pictures' host, which only the map
 // style names); unpkg.com is not one: the build rewrites it to the site
-const privacy = (fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/<div class="lang-page" id="privacyPage"[\s\S]*?<\/section>/) || [''])[0];
+const privacy = (fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/<div class="lang-page" id="privacyPage"[\s\S]*?(?=<div class="lang-page"|<\/section>)/) || [''])[0]
+  .replace(/<!--[\s\S]*?-->/g, ''); // (to the next page; a comment tells the user nothing)
 for (const host of [...Object.keys(CONTACTED).filter((h) => h !== 'unpkg.com'), 'wmts.geo.admin.ch']) {
   if (privacy.includes(host)) continue;
   failed++;

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mask } from '../src/names.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0, failed = 0;
@@ -52,6 +53,16 @@ test('the words of the test round and of the Swiss transport companies', () => {
 });
 test('distances stay as written: no "{1} m" to translate ("620 mois")', () => {
   for (const l of LANGS) for (const en of ['{1} m', '{1} km', '{1} min']) assert(!dicts[l][en] || dicts[l][en] === en, `${l} ${en} → ${dicts[l][en]}`);
+});
+// Settings → Privacy says what is sent to whom: its wording is the app's own in every language, never Google's
+test('every text of Settings → Privacy has its own translation', () => {
+  const page = (fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/<div class="lang-page" id="privacyPage"[\s\S]*?(?=<div class="lang-page"|<\/section>)/) || [''])[0];
+  // its text nodes as translate.ts sees them: without what is marked translate="no", trimmed, the numbers masked
+  const texts = page.replace(/<!--[\s\S]*?-->|<(\w+)[^>]*translate="no"[^>]*>[\s\S]*?<\/\1>/g, '<x>').split(/<[^>]*>/)
+    .map((t) => mask(t.trim()).masked).filter((t) => /\p{L}/u.test(t));
+  assert(texts.length > 30, 'the page was not found in index.html');
+  const bad = LANGS.flatMap((l) => texts.filter((t) => !dicts[l][t]).map((t) => `${l}: ${t}`));
+  assert(!bad.length, `${bad.length} without: ${bad.slice(0, 4).join('; ')}`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
