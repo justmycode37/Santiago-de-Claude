@@ -63,6 +63,12 @@ test('GPX: points written inside CDATA (a description’s HTML, a pasted track) 
     <extensions><![CDATA[<trkpt lat="45" lon="5"/><trkpt lat="45.1" lon="5.1"/>`)!;
   assert(g.name === 'Real' && g.points.length === 2 && g.points[0][1] === 47 && g.points[1][1] === 47.01, JSON.stringify(g));
 });
+test('GPX: CDATA is text: a pasted track’s name in a description is not the hike’s; a height in parts is whole', () => {
+  const g = parseGpx(`<gpx><metadata><desc><![CDATA[<trk><name>Old hike</name>]]></desc></metadata><trk><name>Real</name>
+    <trkseg><trkpt lat="47" lon="8"><ele>5<![CDATA[00]]></ele></trkpt><trkpt lat="47.01" lon="8.01"/></trkseg></trk></gpx>`)!;
+  assert(g.name === 'Real' && g.points[0][2] === 500, JSON.stringify(g));
+  assert(parseGpx(`<gpx><metadata><desc><![CDATA[<trk><name>Old hike</name>]]></desc></metadata><trk><trkseg>${P2}</trkseg></trk></gpx>`)!.name === '');
+});
 test('GPX: a big file of many comments and CDATA sections is read in one pass', () => {
   const pts = Array.from({ length: 4000 }, (_, i) => `<!-- c ${i} --><trkpt lat="47.${i}" lon="8"><desc><![CDATA[d]]></desc></trkpt>`).join('');
   const t0 = performance.now();

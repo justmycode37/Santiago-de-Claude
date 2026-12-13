@@ -56,13 +56,14 @@ export function parseGpx(text: string): { name: string; points: HikePoint[] } | 
   // (by pattern, not DOMParser: the same code runs in the tests; GPX is flat enough for that). A namespace prefix on
   // the tags read here is dropped (<gpx:trkpt> is a <trkpt>). A point's content stops at the next point's tag, so a
   // file with points left open is still read in one pass, never to its end each.
-  const xml = stripComments(text).replace(/<(\/?)[\w.-]+:(gpx|metadata|wpt|trk|trkseg|trkpt|rte|rtept|name|ele|author|link|extensions|copyright)(?=[\s/>])/g, '<$1$2');
-  // the points never from inside a CDATA section (a description's HTML or a pasted GPX); an unclosed one ends the file
-  const bare = xml.replace(/<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, '');
+  // each CDATA section as the plain text it is, escaped, so no tag pattern below reads inside it (a description's HTML or
+  // a pasted GPX has no points nor names of the hike's); an unclosed one runs to the end of the file
+  const xml = stripComments(text).replace(/<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)/g, (_, t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'))
+    .replace(/<(\/?)[\w.-]+:(gpx|metadata|wpt|trk|trkseg|trkpt|rte|rtept|name|ele|author|link|extensions|copyright)(?=[\s/>])/g, '<$1$2');
   const read = (kind: 'trkpt' | 'rtept') => {
     const out: HikePoint[] = [];
     const re = new RegExp(`<${kind}\\b([^<>]*?)(?:/>|>((?:[^<]|<(?!/?${kind}\\b))*)</${kind}\\s*>)`, 'g');
-    for (const m of bare.matchAll(re)) {
+    for (const m of xml.matchAll(re)) {
       const lat = attr(m[1], 'lat'), lon = attr(m[1], 'lon');
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
       if (lat === 0 && lon === 0) continue; // a device's "no fix yet", not a place
@@ -83,9 +84,7 @@ export function parseGpx(text: string): { name: string; points: HikePoint[] } | 
     const end = Math.min(i + 20000, ...stops.map((t) => { const j = xml.indexOf(t, i + 1); return j < 0 ? xml.length : j; }));
     const raw = xml.slice(i, end).replace(/<(author|link|extensions|copyright)(?=[\s/>])(?:[^<>]*\/>|[\s\S]*?<\/\1\s*>)/g, '')
       .match(/<name(?=[\s/>])[^<>]*>([\s\S]*?)<\/name\s*>/)?.[1];
-    if (raw == null) return '';
-    // text and CDATA sections, each as written ("A ]]>" is two sections)
-    return raw.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/).map((p, k) => k % 2 ? p.slice(9, -3) : unescapeXml(p)).join('').trim();
+    return raw == null ? '' : unescapeXml(raw).trim();
   };
   // stops by prefix, so "</metadata >" stops too; a <metadata/> with nothing in it stops at what follows it
   const own = kind === 'trk' ? nameIn('trk', ['<trkseg', '<trkpt', '</trk']) : nameIn('rte', ['<rtept', '</rte']);
