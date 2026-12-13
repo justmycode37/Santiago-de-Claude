@@ -16495,6 +16495,123 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'landquart': {
+        'name': 'Landquart',
+        'origin': (9.55425, 46.96657),
+        'bbox': (46.9615, 9.5465, 46.9725, 9.5625),
+        'extent': (-86, -226, 76, 202),
+        # Cut off the Fashion Outlet retail mall south of Outlet Nord, the RhB depot/workshop yard SE of platform 5/6,
+        # and NE residential apartments north of the bus loop.
+        'extent_cut': [
+            (-86, -226, -32, -145),
+            (56, -226, 76, 20),
+            (56, 165, 76, 202),
+        ],
+        # Landquart (SBB standard-gauge + RhB metre-gauge interchange hub, Canton GR — no AV layer under Canton GR
+        # licensing): SBB platforms 4 (rel 10488310) and 2/3 (rel 10488311; BehiG P 55 on tracks 2, 3, 4), RhB island
+        # platform 5/6 (rel 10488309) and bay/side platform 8 (way 244528778), PostAuto bus terminal Landquart,
+        # Bahnhof (8574569, bays A-D along Bahnhofstrasse east of the station building), and Landquart, Outlet Nord
+        # (8502470, directly reached via the south underpass pedestrian promenade W47251034 along the west terrace).
+        # Served by the North Underpass (W244467273: stairs & 34.0-44.6 m step-free ramps to platforms 4, 2/3, 5/6,
+        # station building / platform 8, exiting at grade onto the west terrace at N9178231457) and the South Underpass
+        # (W47245776: 31-32-step stairs & 42.2-43.0 m step-free ramps to platforms 4, 2/3, 5/6, exiting west at
+        # N601852002 with a 5-step stair W639316948 and 28.9 m wheelchair bypass ramp W639316949 onto the west terrace).
+        'uics': ['8509002', '8574569', '8502470'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m) and
+        # ramp geometry (no Canton GR AV):
+        #    0   0.0  Platforms 2-8, station building, Bahnhofplatz & Bus A-D (~523.9 m ASL): swissALTI3D reads
+        #             523.8-524.0 m along SBB platforms 4 & 2/3, 523.9-524.0 m on RhB platform 5/6, 523.6-523.9 m on
+        #             RhB platform 8, 523.8 m at the station building door, and 523.6-523.8 m across Bahnhofplatz and
+        #             Bus bays A-D.
+        #   -1  -4.6  North & South underpasses and west Fashion Outlet terrace (~519.3 m ASL):
+        #             - North underpass open west mouth N9178231457 reads 519.40 m (-4.5 m, 0.10 m diff), continuing
+        #               flat onto the west terrace W759015994 & Outlet Nord 8502470 (519.50-519.70 m, 0.20-0.40 m diff).
+        #             - South underpass open west mouth N601852002 reads 518.90 m (-5.0 m, 0.40 m diff), separated from
+        #               the west terrace at N6024366545 (519.80 m) by 0.90 m — matching 5-step stair W639316948
+        #               (5 x 0.17 = 0.85 m, 0.05 m agreement) with 28.9 m wheelchair bypass ramp W639316949 (3.1 %)
+        #               right beside it; kept on level -1 so the bypass remains step-free on the west terrace slab.
+        #             - All 7 platform ramps are step-free at -4.6 m: North ramps 44.6 m (10.3 %), 44.0 m (10.5 %),
+        #               40.9 m (11.2 %), 34.0 m (13.5 %); South ramps 42.5 m (10.8 %), 42.2 m (10.9 %), 43.0 m (10.7 %).
+        #             - Disagreements (>0.5 m): South underpass platform staircases W639316946 (Plat 2/3, 31 steps =
+        #               5.27 m below 523.90 m -> 518.63 m, 0.67 m below -4.6 m / 0.27 m below open south mouth 518.90 m)
+        #               and W639316945 (Plat 5/6, 32 steps = 5.44 m -> 518.46 m, 0.84 m below -4.6 m / 0.44 m below
+        #               open south mouth 518.90 m).
+        'levels': {
+            -1: (-4.6, 'Underpasses & Fashion Outlet'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # Tag SBB platforms 4 & 2/3 and RhB platforms 5/6 & 8 on level 0.
+            *[['tags', 'relation', r, {'level': '0', 'uic_ref': '8509002', 'wheelchair': 'yes'}]
+              for r in (10488309, 10488310, 10488311)],
+            ['tags', 'way', 244528778, {'level': '0', 'uic_ref': '8509002', 'wheelchair': 'yes'}],
+            # Bus terminal Landquart, Bahnhof (8574569): add ref=A-D matching local_ref and link kerbside bays A & B
+            # (W890082924/23) across the 1.0-1.4 m sidewalk gap to Bahnhofstrasse sidewalk W835358370.
+            *[['tags', 'way', w, {'level': '0', 'ref': r, 'uic_ref': '8574569', 'wheelchair': 'yes'}]
+              for w, r in ((890082924, 'A'), (890082923, 'B'), (890082925, 'C'), (890082926, 'D'))],
+            ['way', [8880142235, 8273520232], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8273520231, 8880142240], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8880142236, 8273520230], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8273520229, 8273520232], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Link the north ends of the east & west bus-terminal sidewalks across the motor_vehicle=no bus bay mouth.
+            ['way', [1808096094, 12516150306], {'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus stop Landquart, Outlet Nord (8502470) at (-74.45, -134.86) on west terrace level -1, directly on
+            # Alpenblick sidewalk W1181781253 at the south end of underpass promenade W47251034.
+            ['drop', 1181781253],
+            ['way', [[-74.45, -134.86], 602103091],
+             {'bus': 'yes', 'highway': 'platform', 'level': '-1', 'name': 'Landquart, Outlet Nord',
+              'public_transport': 'platform', 'uic_ref': '8502470', 'wheelchair': 'yes'}],
+            # Fix inverted incline=up -> incline=down and split the 6 island-platform ramps at the exact tunnel portals
+            # where OSM's platform inner cutouts (W759015996/97/6000/6001/6004/6005) end (~72-75 % down, ~3.4 m below
+            # platform deck), so the upper open cut (0 -> -0.72..-0.75) cuts a real well while the lower ~11 m covered
+            # tunnel leg (-0.72..-0.75 -> -1) passes cleanly beneath the solid platform deck at uniform 10.3-11.2 % slope.
+            *[['drop', w] for w in (639316934, 639316943, 639316935, 639316942, 1452018373, 639316944)],
+            ['node', 'p4-n-portal', -46.17, 63.07],
+            ['way', [6024366526, 'p4-n-portal'], {'highway': 'footway', 'incline': 'down', 'level': '0;-0.73', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p4-n-portal', 13316883560], {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.73;-1', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['node', 'p4-s-portal', -28.59, -66.52],
+            ['way', [6024366539, 'p4-s-portal'], {'highway': 'footway', 'incline': 'down', 'level': '0;-0.72', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p4-s-portal', 13316908145], {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.72;-1', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['node', 'p23-n-portal', -29.85, 65.57],
+            ['way', [6024366527, 'p23-n-portal'], {'highway': 'footway', 'incline': 'down', 'level': '0;-0.75', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p23-n-portal', 13316883557], {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.75;-1', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['node', 'p23-s-portal', -12.1, -64.92],
+            ['way', [6024366537, 'p23-s-portal'], {'highway': 'footway', 'incline': 'down', 'level': '0;-0.74', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', ['p23-s-portal', 13316908141], {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.74;-1', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['node', 'p56-n-portal', 15.21, 72.49],
+            ['way', [6024366528, 'p56-n-portal'], {'highway': 'footway', 'incline': 'down', 'level': '0;-0.74', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['p56-n-portal', 13316883554], {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.74;-1', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['node', 'p56-s-portal', 33.15, -58.39],
+            ['way', [6024366541, 'p56-s-portal'], {'highway': 'footway', 'incline': 'down', 'level': '0;-0.73', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', ['p56-s-portal', 13316908138], {'highway': 'footway', 'incline': 'down', 'indoor': 'yes', 'level': '-0.73;-1', 'ramp': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639316939, {'incline': 'down', 'level': '0;-1', 'wheelchair': 'yes'}],
+            # West Fashion Outlet terrace & underpass approaches on level -1 (519.4-519.8 m ASL); keep 5-step south
+            # mouth stair W639316948 (real drop 0.90 m west->east) on level -1 alongside step-free bypass W639316949.
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (993463968, 759015994, 47245775, 639316949, 639316950, 47251034, 45741417)],
+            ['tags', 'way', 639316948, {'incline': 'down', 'level': '-1'}],
+            # Pin east Bahnhofplatz, bus terminal & platform walkways on level 0.
+            *[['tags', 'way', w, {'level': '0'}]
+              for w in (244606669, 639316940, 1497924211, 1497924214, 1497924215, 1517695848, 1146605761,
+                        1146648245, 169639631, 835358370, 1352703350, 1352703351, 1352703352, 1352703353,
+                        1352703354, 1352703355, 1352703356, 1352703357, 1416886397, 1416886398,
+                        966221739, 966221740, 966221741, 966221742, 966221743, 966221744)],
+            # Drop parking-aisle crossings west of the west promenade & northern service tracks beyond the platforms.
+            *[['drop', w] for w in (993458459, 993458460, 993458462, 993458463, 1084301409)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', 44, 88, 0],
+            ['Bahnhofstrasse (Bus A-D)', 45, 100, 0],
+            ['Fashion Outlet North (west underpass)', -60, 74, -1],
+            ['Fashion Outlet South (Outlet Nord)', -60, -84, -1],
+        ],
+        'area_names': [
+            [-10, 80, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
