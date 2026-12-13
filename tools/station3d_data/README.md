@@ -1065,4 +1065,53 @@ SBB tracks 4–7 (0 moved onto their OSM platform by the builder; no SBB signs o
 machines, and `platform_edges.geojson` (a check of OSM's outlines of MGB platforms 1 and 2/3 and SBB platforms 4/5 and
 6/7, way 281369783 and relations 7634648, 7634647 and 7634646: the BehiG kerbs — P 42 on MGB 1–3 and P 55 on SBB 4–7 —
 lie 0.05–0.27 m from them, median, at most 0.6 m, with 0 m extending past the OSM platform ends). No cadastral survey:
-Canton Valais is not an open AV canton in `tools/station3d_av.py`.
+Canton Valais WFS can be layered in a follow-up where coverage exists.
+
+## Brig (`brig/`)
+
+Made by `tools/station3d_sbb_layers.py brig` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey: Canton Valais WFS `ms:SOSF` returned 0 objects for Brig.
+
+## Pfäffikon SZ (`pfaeffikon-sz/`)
+
+Made by `tools/station3d_sbb_layers.py pfaeffikon-sz` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py pfaeffikon-sz` (Amtliche
+Vermessung Kanton Schwyz): 8 measured underground walls (68 m), 4 floor fills (44 m²) and 5 canopies.
+
+## Ziegelbrücke (`ziegelbruecke/`)
+
+Made by `tools/station3d_sbb_layers.py ziegelbruecke` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). No cadastral survey: the station lies on the north bank of the Linthkanal in
+Schänis (Canton SG), where cantonal AGB restricts redistribution without permission.
+
+## Nyon (`nyon/`)
+
+Made by `tools/station3d_sbb_layers.py nyon` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton Vaud requires cantonal release on geodienste.ch).
+
+## Bellinzona (`bellinzona/`)
+
+Made by `tools/station3d_sbb_layers.py bellinzona` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py bellinzona` (Misurazione
+ufficiale Cantone Ticino): 11 measured underground walls (109 m), 6 floor fills (55 m²) and 11 canopies.
+
+## Yverdon-les-Bains (`yverdon/`)
+
+Made by `tools/station3d_sbb_layers.py yverdon` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton Vaud requires cantonal release on geodienste.ch).
+
+## Solothurn (`solothurn/`)
+
+Made by `tools/station3d_sbb_layers.py solothurn` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py solothurn` (Amtliche Vermessung
+Kanton Solothurn): 16 measured underground walls (408 m), 15 floor fills (175 m²) and 14 canopies.
+
+## Montreux (`montreux/`)
+
+Made by `tools/station3d_sbb_layers.py montreux` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton Vaud requires cantonal release on geodienste.ch).
+
+## Morges (`morges/`)
+
+Made by `tools/station3d_sbb_layers.py morges` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton Vaud requires cantonal release on geodienste.ch).
