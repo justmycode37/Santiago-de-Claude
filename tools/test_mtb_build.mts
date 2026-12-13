@@ -7,8 +7,8 @@
 // singletrail left out; lifts mostly in one winter sports area merged into one area named after it, else named after
 // the village nearest their lowest bottom station; places near the trails; lift pieces joined unless a station is
 // between; a lift with no bike tag kept only in a ski area or by a rated trail; inclined lifts out; bicycle, then
-// vehicle, then access; bicycle:forward/backward, roundabouts, oneway:bicycle=no; a road split where it joins, only
-// its dangling pieces pruned; a closed line simplified; a passing loop ridden through; agricultural, forestry, delivery
+// vehicle, then access, each per direction; bicycle:forward/backward, roundabouts, oneway:bicycle=no; a road split where it joins, only
+// its dangling pieces pruned; a closed line simplified; a passing loop ridden through (a piece drawn backwards too); agricultural, forestry, delivery
 // and closed both ways not ridden; a route with no ref by its name; a trail by a lift's top measured to its segments. Skipped without Python and osmium (PYTHON picks the Python).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -65,6 +65,17 @@ for x in (8.0232, 8.0228):  # a passing loop, each track in two ways
     way([(x, 46.0035), (8.023, 46.004)], railway='funicular', name='Lq', bicycle='yes')
 way([(8.023, 46.0), (8.023, 46.003)], railway='funicular', name='Lq', bicycle='yes')
 way([(8.023, 46.004), (8.023, 46.008)], railway='funicular', name='Lq', bicycle='yes')
+way([(8.021, 46.0), (8.021, 46.003)], railway='funicular', name='Lr', bicycle='yes')  # a passing loop, one piece drawn backwards
+way([(8.021, 46.003), (8.0212, 46.0035)], railway='funicular', name='Lr', bicycle='yes')
+way([(8.021, 46.004), (8.0212, 46.0035)], railway='funicular', name='Lr', bicycle='yes')
+way([(8.021, 46.003), (8.0208, 46.0035)], railway='funicular', name='Lr', bicycle='yes')
+way([(8.0208, 46.0035), (8.021, 46.004)], railway='funicular', name='Lr', bicycle='yes')
+way([(8.021, 46.004), (8.021, 46.008)], railway='funicular', name='Lr', bicycle='yes')
+way([(8.031, 46.0), (8.031, 46.005)], aerialway='gondola', name='Slow', bicycle='yes', aerialway_duration='35')  # 75 min joined
+way([(8.031, 46.005), (8.031, 46.01)], aerialway='gondola', name='Slow', bicycle='yes', aerialway_duration='40')
+way([(8.039, 46.0), (8.039, 46.008)], highway='track', name='Fwd yes', bicycle='no', bicycle_forward='yes', mtb_scale='1')
+way([(8.0393, 46.0), (8.0393, 46.008)], highway='path', name='Veh back', vehicle_backward='private', mtb_scale='1')
+way([(8.0396, 46.0), (8.0396, 46.008)], highway='path', name='Bike veh', bicycle='yes', vehicle_backward='private', mtb_scale='1')
 way([(8.024, 46.0), (8.024, 46.005), (8.024, 46.01)], aerialway='gondola', name='Neg', bicycle='yes', aerialway_duration='-5')
 way([(8.0236, 46.009), (8.0236, 46.011)], highway='path', name='Pass', mtb_scale='1')  # 31 m from Neg's top, its vertices farther
 poi(8.0245, 46.005, amenity='restaurant', name='Mid lift')  # by Neg's middle, far from its ends and the trails
@@ -134,30 +145,34 @@ assert.deepEqual(split.sort(), ["Big", "Out", "Out · LC", "Side"],
   "a winter sports area kept as several: the one with the most lift keeps its name, the others take their town's, also after their longest lift when it is taken");
 const a = out[1][1];
 const bare = (f: Feat) => { const g: Partial<Feat> = { ...f }; delete g.c; return g; };
-assert.deepEqual(a.lifts.filter((l) => !["Fn", "Lp", "Lq"].includes(l.n!)).map(bare).sort((x, y) => x.n!.localeCompare(y.n!)),
-  [{ n: "Cy", k: "chair_lift" }, { n: "Far2", k: "gondola" }, { n: "Fu", k: "funicular", u: 1 }, { n: "G", k: "gondola", u: 1 }, { n: "Neg", k: "gondola" }],
-  "cabins with no bike tag count (u), a chair lift only tagged; bicycle=no, a farm cable car and a T-bar do not; lifts 1.5 km apart in one ski area: one area; a negative ride time dropped");
+assert.deepEqual(a.lifts.filter((l) => !["Fn", "Lp", "Lq", "Lr"].includes(l.n!)).map(bare).sort((x, y) => x.n!.localeCompare(y.n!)),
+  [{ n: "Cy", k: "chair_lift" }, { n: "Far2", k: "gondola" }, { n: "Fu", k: "funicular", u: 1 }, { n: "G", k: "gondola", u: 1 }, { n: "Neg", k: "gondola" }, { n: "Slow", k: "gondola" }],
+  "cabins with no bike tag count (u), a chair lift only tagged; bicycle=no, a farm cable car and a T-bar do not; lifts 1.5 km apart in one ski area: one area; a negative ride time dropped, " +
+  "as is one over an hour once joined");
 assert.deepEqual(a.lifts.filter((l) => l.n === "Fn").map((l) => [l.c, l.s, l.j]), [[[[8.02, 46], [8.02, 46.003], [8.02, 46.006]], 120, undefined], [[[8.02, 46.006], [8.02, 46.009]], 60, 1]],
   "pieces of a lift meeting at no station: one lift; at a station: ridden on (j), the time shared");
 assert.deepEqual(a.lifts.find((l) => l.n === "G")!.c, [[8, 46], [8, 46.02]], "a lift drawn summit to valley: turned");
 const trail = (n: string) => a.trails.find((t) => t.n === n);
-assert.deepEqual(a.trails.map((t) => t.n).sort(), ["Access no", "Back private", "Bike both", "Bikes ok", "Both", "Down", "Edge", "Flow", "Fwd no", "Fwd sidepath",
-  "Link", "Named route", "One way", "Pass", "Plain route", "Ring", "Round", "Routed", "Steep", "T2", "To lift"],
+assert.deepEqual(a.trails.map((t) => t.n).sort(), ["Access no", "Back private", "Bike both", "Bike veh", "Bikes ok", "Both", "Down", "Edge", "Flow", "Fwd no", "Fwd sidepath",
+  "Fwd yes", "Link", "Named route", "One way", "Pass", "Plain route", "Ring", "Round", "Routed", "Steep", "T2", "To lift", "Veh back"],
   "no hiking path, bicycle=no, vehicle=no, use_sidepath, access=agricultural;forestry, vehicle=delivery, no bike either way (oneway=yes with " +
   "bicycle:forward=no too), a road leading nowhere " +
   "or a trail with no heights; access=no with bicycle=yes and a road ending at a lift kept");
 assert.deepEqual([trail("Named route")!.r, trail("Plain route")!.r], ["Panorama", "MTB"], "a route=mtb with no ref: its name, else MTB");
 assert.deepEqual(a.lifts.filter((l) => l.n === "Lp").map((l) => l.c.length), [5], "a funicular's passing loop: one track, ridden through");
 assert.deepEqual(a.lifts.filter((l) => l.n === "Lq").map((l) => l.c.length), [5], "a passing loop with each track in two ways: one track, ridden through");
+assert.deepEqual(a.lifts.filter((l) => l.n === "Lr").map((l) => [l.c[0], l.c.length]), [[[8.021, 46], 5]],
+  "a passing loop with a piece of a track drawn backwards: one track, ridden through");
 assert.deepEqual(trail("Pass")!.c, [[8.0236, 46.009, 1090], [8.0236, 46.01, 1100], [8.0236, 46.011, 1110]],
   "a trail passing a lift end within 40 m, its vertices farther: a vertex there");
 assert.deepEqual(trail("Link")!.c, [[8.0303, 46.0103, 1103], [8.0345, 46.0145, 1145]], "a road's dangling ends pruned, the piece joining a lift and a trail kept");
 assert.deepEqual(trail("Ring")!.c.map((p) => p.slice(0, 2)), [[8.024, 46.019], [8.026, 46.019], [8.026, 46.021], [8.024, 46.021], [8.024, 46.019]],
   "a closed line simplified to its corners, not to a point");
-assert.deepEqual(["Fwd no", "Round", "Both", "Bike both", "Fwd sidepath", "Back private"].map((n) => [trail(n)!.o, trail(n)!.c[0][1]]),
-  [[1, 46.01], [1, 46], [undefined, 46], [undefined, 46], [1, 46.008], [1, 46]],
+assert.deepEqual(["Fwd no", "Round", "Both", "Bike both", "Fwd sidepath", "Back private", "Fwd yes", "Veh back", "Bike veh"].map((n) => [trail(n)!.o, trail(n)!.c[0][1]]),
+  [[1, 46.01], [1, 46], [undefined, 46], [undefined, 46], [1, 46.008], [1, 46], [1, 46], [1, 46], [undefined, 46]],
   "bicycle:forward=no and =use_sidepath: one way, turned; bicycle:backward=private one way; a roundabout one way; a downhill trail with oneway=no " +
-  "and oneway=yes with oneway:bicycle=no both ways");
+  "and oneway=yes with oneway:bicycle=no both ways; bicycle=no with bicycle:forward=yes and vehicle:backward=private one way; " +
+  "bicycle=yes over vehicle:backward=private both ways");
 assert.deepEqual(bare(trail("Flow")!), { n: "Flow", d: 2, k: "path" }, "mtb:scale 1;2: S2");
 assert.deepEqual(trail("Flow")!.c, [[8, 46, 1000], [8, 46.01, 1100], [8, 46.02, 1200], [8, 46.03, 1300]],
   "simplified, the shared vertex kept, the point by G's top on it (not its own vertex 1 m off) added back; z in whole metres");

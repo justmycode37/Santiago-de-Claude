@@ -171,10 +171,7 @@ def scale(v):
 def classify(t, routed):
     """Why a way is ridden ('rated', 'route', 'bike', 'road'), or None: not one for bikes."""
     h, b = t.get('highway'), t.get('bicycle')
-    k = next((k for k in ('bicycle', 'vehicle', 'access') if k in t), None)
-    said = {v.strip() for v in t[k].split(';')} if k else set()
-    if (said and said <= NOT_RIDDEN | (set() if k == 'bicycle' else WORK_ONLY)) or h in NEVER or t.get('area') == 'yes' \
-            or direction(t) is None:  # (closed both ways)
+    if h in NEVER or t.get('area') == 'yes' or direction(t) is None:  # (closed both ways)
         return None
     if scale(t.get('mtb:scale')) is not None:
         return 'rated'
@@ -187,11 +184,14 @@ def classify(t, routed):
 
 def direction(t):
     """For a bike: 1 one way as drawn, -1 one way against it, 0 both ways, None neither (each way on its own: the
-    oneway, oneway:bicycle overriding it, and bicycle:forward / bicycle:backward)."""
+    oneway, oneway:bicycle overriding it, and the first of bicycle, vehicle, access, each :forward / :backward
+    overriding it, closing it: NOT_RIDDEN, or WORK_ONLY from vehicle or access)."""
     ow = next((ONEWAY[v] for v in (t.get('oneway:bicycle'), t.get('oneway')) if v in ONEWAY),
               1 if t.get('junction') == 'roundabout' else 0)
-    shut = lambda v: bool(v) and {x.strip() for x in v.split(';')} <= NOT_RIDDEN  # noqa: E731
-    on, back = ow != -1 and not shut(t.get('bicycle:forward')), ow != 1 and not shut(t.get('bicycle:backward'))
+    def shut(d):
+        k = next((k for m in ('bicycle', 'vehicle', 'access') for k in (f'{m}:{d}', m) if k in t), None)
+        return bool(k) and {x.strip() for x in t[k].split(';')} <= NOT_RIDDEN | (set() if k.startswith('bicycle') else WORK_ONLY)
+    on, back = ow != -1 and not shut('forward'), ow != 1 and not shut('backward')
     return 0 if on and back else 1 if on else -1 if back else None
 
 
@@ -585,6 +585,47 @@ def onward(a, b):
     return a is not b and a['c'][-1] == b['c'][0] and ax * bx * math.cos(math.radians(a['c'][0][1])) ** 2 + ay * by > 0
 
 
+def orient(lifts, at_station):
+    """Pieces of one lift (the same kind, the same name or one without) meeting at a point no other lift touches, not
+    a station, one drawn against the other: turned to go on from each other, a chain of them the way most of its
+    pieces are drawn (a passing loop's track with a piece drawn backwards; join_lifts)."""
+    by = {}
+    for l in lifts:
+        for p in (l['c'][0], l['c'][-1]):
+            by.setdefault(p, []).append(l)
+    flip = {}
+    c = lambda l: l['c'][::-1] if flip[id(l)] else l['c']  # noqa: E731
+
+    def nxt(l, end):
+        """The piece going on from l's end (-1) or coming to its start (0), turned to, or None."""
+        p = c(l)[end]
+        ab = by[p]
+        if len(ab) != 2 or ab[0] is ab[1]:
+            return None
+        o = ab[0] if ab[1] is l else ab[1]
+        if id(o) in flip or o['k'] != l['k'] or (l['n'] and o['n'] and l['n'] != o['n']) or at_station(p):
+            return None
+        flip[id(o)] = (o['c'][0] if end else o['c'][-1]) != p  # (going on: o starts at p; coming: o ends at p)
+        a, b = (l, o) if end else (o, l)
+        if onward({'c': c(a)}, {'c': c(b)}):
+            return o
+        del flip[id(o)]
+        return None
+    turned = set()
+    for l in lifts:
+        if id(l) in flip:
+            continue
+        flip[id(l)] = False
+        chain = [l]
+        for end in (-1, 0):
+            o = l
+            while (o := nxt(o, end)) is not None:
+                chain.append(o)
+        turn = 2 * sum(flip[id(o)] for o in chain) > len(chain)
+        turned |= {id(o) for o in chain if flip[id(o)] != turn}
+    return [dict(l, c=l['c'][::-1]) if id(l) in turned else l for l in lifts]
+
+
 def join_lifts(lifts, at_station):
     """A lift drawn as several ways end to end (the same kind, the same name or one without, each going on from the
     one before, nothing else starting or ending there) as one, unless they meet at a station (`at_station(p)`): where
@@ -592,6 +633,7 @@ def join_lifts(lifts, at_station):
     else their times added up. A funicular's passing loop (two ways of the lift between the same two points, neither a
     station) as one of its tracks, also when each track is drawn in pieces (joined first, then the loop found on
     the next pass). Returns the lifts and how many joins."""
+    lifts = orient(lifts, at_station)
     tracks, other, ends = {}, set(), Counter(l['c'][-1] for l in lifts)
     for l in lifts:
         key = (l['k'], frozenset((l['c'][0], l['c'][-1])))
@@ -623,7 +665,9 @@ def join_lifts(lifts, at_station):
         lift = {'n': next((q['n'] for q in parts if q['n']), ''), 'k': l['k'], 'c': [p for q in parts for p in q['c'][:-1]] + [parts[-1]['c'][-1]]}
         ss = [q['s'] for q in parts if 's' in q]
         if ss:  # shortcut: one time on every piece is the whole lift's, else each its section's; equal sections' times are taken for the whole
-            lift['s'] = ss[0] if len(set(ss)) == 1 else sum(ss)
+            s = ss[0] if len(set(ss)) == 1 else sum(ss)
+            if s <= 3600:  # (as one way's: longer is a typo; none, the router takes the line's speed)
+                lift['s'] = s
         if all('u' in q for q in parts):  # (a tag on one piece says the lift carries bikes)
             lift['u'] = 1
         out.append(lift)
