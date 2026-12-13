@@ -13435,6 +13435,158 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'sion': {
+        'name': 'Sion',
+        'origin': (7.35867, 46.22720),
+        'bbox': (46.2230, 7.3510, 46.2315, 7.3670),
+        'extent': (-208, -148, 242, 120),
+        # Cut off the unrelated Energypolis / HEVS campus building SE of Platform 2/3 (levels -1..5), the Place du
+        # Midi / Avenue de France roundabout underpass NE of Place de la Gare, and peripheral residential blocks.
+        'extent_cut': [
+            (150, -148, 242, -10),
+            (15, 88, 242, 120),
+            (-208, 60, -105, 120),
+            (-208, -148, -95, -55),
+            (135, -148, 242, -88),
+        ],
+        # Sion (SBB Simplon mainline hub, Canton VS): side platform 1 (way 236858112, ~301 m, BehiG P 55/P 30/P 20)
+        # and island platform 2/3 (rel 7842869, ~441 m, full BehiG P 55), directly connected to the Place de la Gare
+        # PostAuto terminal Sion, poste/gare (8501994, bays A-J under roof 34977372), Sion, Gare Bus Sédunois (8583270,
+        # bays K, L & unnumbered along Avenue de France), and the south-side bus stops Sion, gare/Industrie (8511475)
+        # and Sion, gare sud (8506243). Linked by the central pedestrian underpass (way 282340973) with north escalator
+        # (937260170), Platform 1 lift (12157691825), Platform 2/3 25-step stairs (282342605) & 36.7 m ramp (282342607),
+        # and south stairs (282342610) & 38.7 m ramp (282342608), plus the Rue de la Blancherie west road underpass
+        # (ways 245089378/380 & 937260171) with stairs (245089377) up to Platform 2/3.
+        # Note on AV: geodienste.ch WFS ms:SOSF returns 0 objects for Sion (VS), so AV is not used.
+        'uics': ['8501506', '8501994', '8583270', '8511475', '8506243'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m) and
+        # ramp geometry:
+        #    0   0.0  Platforms 1 & 2/3, Place de la Gare & bus hubs (~491.1 m ASL): platform 1 490.3-491.1 m (491.1 m
+        #             at main hall/lift), platform 2/3 490.6-491.2 m (491.1 m at main stairs/ramp, 491.2 m at west
+        #             stairs), Place de la Gare & PostAuto bays A-J 490.8-491.6 m, Bus Sédunois K/L 491.8-492.0 m.
+        #             South of the tracks, terrain slopes gently down from 490.5 m at the south stairs top (47.1,-28.7)
+        #             to 488.6 m at the south ramp top (0.8,-33.2) and 487.6-487.8 m along Rue de l'Industrie and Bus
+        #             gare/Industrie & gare sud (~3.3 m over ~90 m = 3.7 %, drawn flat on level 0).
+        #   -1  -4.2  Main pedestrian underpass (way 282340973, ~486.9 m ASL) & Rue de la Blancherie underpass:
+        #             - Platform 2/3 stairs 282342605 count 25 steps (4.25 m below 491.1 m -> 486.85 m, 0.05 m diff);
+        #               36.7 m ramp 282342607 climbs at 11.4 % (step-free).
+        #             - North escalator 937260170 (10.9 m) matches a 4.2 m rise (30 deg slope + landings), flanked by
+        #               Platform 1 lift 12157691825 (level -1;0).
+        #             - South ramp 282342608 (38.7 m) climbs 10.9 % drawn (4.4 % real to 488.6 m, step-free).
+        #             - Disagreements (>0.5 m): (1) Rue de la Blancherie vehicle underpass mouths measure 485.5-485.8 m
+        #               in swissALTI3D (-5.5 m below platforms, 1.3 m deeper than the -4.2 m pedestrian underpass to
+        #               clear 4 m road traffic; placed on level -1 with gentle 5-8 % approach slopes). (2) Blancherie
+        #               east tunnel stairs 274506705 (10.9 m) carry OSM step_count=50 (8.5 m at 0.17 m/step vs 3.7 m
+        #               local terrain rise 485.5 -> 489.2 m, >2.9 m disagreement; step_count cleared).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms & Place de la Gare'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # Detach Platform 1 (236858112) from Rue de la Blancherie underground tunnel nodes 8684279996 & 8684279995
+            # so the road tunnel sidewalks stay underground on level -1; pin platforms 1 and 2/3 to level 0.
+            ['drop', 236858112],
+            ['node', 'p1_bl_w', -82.4, -8.4],
+            ['node', 'p1_bl_e', -72.4, -5.5],
+            ['way', [2448219236, 2862624043, 2862624050, 2862624052, 'p1_bl_w', 'p1_bl_e', 2523374445, 8684201275,
+                     2862624056, 2862668751, 8788373372, 4191717940, 8788373378, 8788373379, 8788373377, 2862624059,
+                     8684360214, 2862668755, 2862624058, 2862624061, 2448219229, 8788373375, 6870847069, 8788373374,
+                     2448219235, 2656241552, 2448219236],
+             {'area': 'yes', 'bench': 'yes', 'bin': 'yes', 'level': '0', 'lit': 'yes', 'public_transport': 'platform',
+              'railway': 'platform', 'ref': '1', 'shelter': 'yes', 'tactile_paving': 'yes', 'uic_ref': '8501506'}],
+            ['tags', 'relation', 7842869, {'level': '0', 'uic_ref': '8501506'}],
+            ['tags', 'way', 1133895244, {'level': '0'}],
+            # Main underpass north end: split W1364007208 at lift 12157691825 (level -1;0) into level 0 (Platform 1 ->
+            # lift) and level -1 (lift -> main underpass); tag escalator 937260170 as 0;-1 (incline=down from Place de
+            # la Gare to underpass) and clear stale incline=up on flat forecourt path 321121438 (491.0 -> 490.8 m).
+            ['drop', 1364007208],
+            ['tags', 'node', 12157691825, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [12630184924, 12157691825], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [12157691825, 8684279991], {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 937260170, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 321121438, {'level': '0', 'incline': None}],
+            ['tags', 'way', 980958750, {'level': '0'}],
+            ['tags', 'way', 642215986, {'level': '0'}],
+            ['tags', 'way', 282342607, {'wheelchair': 'yes'}],
+            ['tags', 'way', 282342608, {'wheelchair': 'yes'}],
+            # Rue de la Blancherie west road underpass (level -1 under tracks, climbing gently on open sidewalks to
+            # level 0 north and south); clear OSM overcount step_count=50 on east tunnel stairs 274506705 and drop
+            # dead-end mistagged level=1 stair stub 1133895243.
+            ['tags', 'way', 245089378, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 245089380, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 937260171, {'level': '-1'}],
+            ['tags', 'way', 937260176, {'level': '-1'}],
+            ['tags', 'way', 937260161, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 274506705, {'level': '-1;0', 'incline': 'up', 'step_count': None}],
+            ['tags', 'way', 937260174, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 704450293, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 937260175, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 282343540, {'level': '-1'}],
+            ['tags', 'way', 937260172, {'level': '-1'}],
+            *[['tags', 'way', w, {'level': '-1'}] for w in (1557252948, 1557252949, 1557252950, 1557252951, 317586065)],
+            ['tags', 'way', 317586066, {'level': '-1'}],
+            ['tags', 'way', 317586068, {'level': '-1;-0.64', 'incline': 'up', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '-0.64'}]
+              for w in (1444117310, 1557252952, 317696842, 322505563, 322505564, 322505565)],
+            ['tags', 'way', 321121440, {'sidewalk': 'separate'}],
+            ['tags', 'way', 317586070, {'level': '-0.35;-0.64', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 317586069, {'level': '0;-0.35', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 317696843, {'level': '-0.64;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 322505562, {'level': '-0.64;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1444117309, {'level': '0;-0.64', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1133895242, {'level': '-0.64'}],
+            # Split Blancherie SW sidewalk 363748044 at N10178307060 (-85.2,-75.1, 35.2 m -> 11.9 % step-free) and
+            # NW trackside path 224264606 at N9032222856 (-156.7,-21.6, 75.2 m -> 5.6 % step-free) so both reach
+            # level 0 cleanly inside the extent.
+            ['drop', 363748044],
+            ['way', [3238701818, 3238701817, 3238701816, 3238701815, 3238701833, 10178307060],
+             {'footway': 'sidewalk', 'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [10178307060, 8684423452, 3238701813, 3238701812, 3238701836],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['drop', 224264606],
+            ['way', [3786393553, 9032222856],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9032222856, 2330834320],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['drop', 1133895243],
+            # PostAuto boarding walkway through bays A-J under roof 34977372 on Place de la Gare plaza (level 0),
+            # tying bays A-J directly into Place de la Gare and Bus Sédunois K.
+            ['way', [12965950583, 12964421851, 12964410295, 12964410296, 12964410297, 12964410298,
+                     12964410299, 12964410300, 12964450502, 12964450503, 12964450504, 3208607875, 3249145203],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'lit': 'yes', 'name': 'Sion, poste/gare',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [3208607875, [-21.8, 86.2]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Keep south 1 m parking curb stairs 885196746 on level 0 (step-free detour goes around via W1534014270/271).
+            ['tags', 'way', 885196746, {'level': '0'}],
+            # Drop Energypolis / HEVS campus stairs, elevated walkway, indoor corridors & lifts SE of Platform 2/3,
+            # and unrelated Place du Midi / Avenue de France roundabout underpass ways near the north extent edge.
+            ['tags', 'node', 8681221713, {'highway': None}],
+            ['tags', 'node', 8681221715, {'highway': None}],
+            *[['drop', w] for w in (874637078, 874637080, 874637081, 936922517, 936922524, 936922527, 936922528,
+                                    936922529, 936922530, 936922531, 936922532, 936922533, 936926447,
+                                    274506690, 274506691, 274506693, 274506694, 274506695, 274506696, 274506697,
+                                    274506698, 274506700, 274506701, 274506703, 274506704, 474649221, 687841369,
+                                    738571759, 984801367, 984801368, 1016872346, 1016872347)],
+            # Clear stray layer=-1 on surface Place de la Gare living_street ways & Avenue de France north sidewalk.
+            *[['tags', 'way', w, {'layer': None, 'level': '0'}] for w in (937270202, 937270203, 937270204, 976970887, 1112502118)],
+        ],
+        'entrances': [
+            ['Place de la Gare (main hall)', 28, 29, 0],
+            ['Place de la Gare (PostAuto)', -13, 55, 0],
+            ['Avenue de France (Bus Sédunois)', -22, 87, 0],
+            ['Gare Sud (Rue de l\'Industrie)', 32, -34, 0],
+            ['Rue de la Blancherie (west)', -92, 27, 0],
+        ],
+        'area_names': [
+            [33, 0, -1, 'Main underpass'],
+            [0, 52, 0, 'Place de la Gare'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
