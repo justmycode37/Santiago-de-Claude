@@ -1187,3 +1187,58 @@ floor fills (15 m²) and 2 canopies.
 Made by `tools/station3d_sbb_layers.py pratteln` (2026-12-13): 5 clocks, 2 ticket machines and BehiG platform kerbs
 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py pratteln` (Amtliche Vermessung Kanton
 Basel-Landschaft): 3 measured underground walls (91 m), 1 floor fill (28 m²) and 6 canopies.
+
+## Rotkreuz (`rotkreuz/`)
+
+Made by `tools/station3d_sbb_layers.py rotkreuz` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py rotkreuz` (Amtliche Vermessung
+Kanton Zug): 16 measured underground walls (258 m), 14 floor fills (109 m²) and 14 canopies.
+
+## Baar (`baar/`)
+
+Made by `tools/station3d_sbb_layers.py baar` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py baar` (Amtliche Vermessung Kanton Zug):
+8 measured underground walls (123 m), 5 floor fills (100 m²), 10 pillars and 7 canopies.
+
+## Sursee (`sursee/`)
+
+Made by `tools/station3d_sbb_layers.py sursee` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton Luzern requires cantonal release on geodienste.ch).
+
+## Romanshorn (`romanshorn/`)
+
+Made by `tools/station3d_sbb_layers.py romanshorn` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py romanshorn` (Amtliche
+Vermessung Kanton Thurgau): 6 measured underground walls (44 m), 5 floor fills (10 m²) and 1 canopy.
+
+## Kreuzlingen (`kreuzlingen/`)
+
+Made by `tools/station3d_sbb_layers.py kreuzlingen` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py kreuzlingen` (Amtliche
+Vermessung Kanton Thurgau): 8 measured underground walls (89 m), 9 floor fills (36 m²) and 5 canopies.
+
+## Rorschach (`rorschach/`)
+
+Made by `tools/station3d_sbb_layers.py rorschach` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton St. Gallen AGB restricts redistribution without
+permission).
+
+## Zofingen (`zofingen/`)
+
+Made by `tools/station3d_sbb_layers.py zofingen` (2026-12-13): 19 sector signs, 18 sector centres on tracks 1–3, 5 clocks
+and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py zofingen` (Amtliche
+Vermessung Kanton Aargau): 18 measured underground walls (399 m), 13 floor fills (112 m²) and 4 canopies.
+
+## Langenthal (`langenthal/`)
+
+Made by `tools/station3d_sbb_layers.py langenthal` (2026-12-13): 16 sector signs, 13 sector centres on tracks 2, 3 and 14,
+9 clocks, 3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py langenthal` (Amtliche Vermessung Kanton Bern): 16 measured underground walls (245 m), 16 floor
+fills (94 m²) and 3 canopies.
+
+## Wettingen (`wettingen/`)
+
+Made by `tools/station3d_sbb_layers.py wettingen` (2026-12-13): 9 sector signs, 9 sector centres on tracks 3–5, 5 clocks,
+2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py wettingen` (Amtliche Vermessung Kanton Aargau): 12 measured underground walls (183 m), 9 floor
+fills (65 m²) and 1 canopy.
