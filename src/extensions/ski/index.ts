@@ -849,8 +849,6 @@ const THERE_WALK_S = 5 * 60;
  *  Ski there for that list. */
 type There = { area: string; tops: { ll: LL; on?: JourneyOptions | null; from?: Map<string, { s: number; ski: number }> }[]; done?: boolean };
 let theres = new WeakMap<JourneyOptions, There | null>();
-/** The list whose journeys to the top stations are on their way: one list at a time. */
-let thereFlight: There | null = null;
 /** Where the ski router walks to within REACH_M: a run's point or a lift's end. */
 const onSlopes = (a: SkiArea, ll: LL) =>
   [...a.lifts.flatMap((l) => [l.c[0], l.c[l.c.length - 1]]), ...a.pistes.flatMap((p) => p.c)].some((c) => distM(c, ll) <= REACH_M);
@@ -871,20 +869,26 @@ function skiFrom(area: SkiArea, from: LL, to: LL, kmh: number, w?: number[]) {
  *  drawing, a station at a time (a route in a large area takes tens of ms; the row answers null till done). */
 function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number) {
   // where areas overlap, the one whose runs and lifts are nearest: each loaded first (failed: not asked again for this list)
-  const c = areasAt(areas, loaded, dest.lngLat, MARGIN), missing = c.filter((a) => !loaded.has(a.id));
-  if (missing.length) { Promise.all(missing.map((a) => loadArea(a.id))).then((got) => { if (got.includes(null)) theres.set(o, null); }); return; }
+  const c = areasAt(areas, loaded, dest.lngLat, MARGIN), missing = c.filter((a) => !loaded.has(a.id)), m = theres;
+  if (missing.length) { Promise.all(missing.map((a) => loadArea(a.id))).then((got) => { if (got.includes(null)) m.set(o, null); }); return; }
   const info = c[0], area = info && loaded.get(info.id);
-  // from in the area: the ski router's; to a stop: the journeys go there
-  if (!info || !area || inBox(origin.ll, info.b, MARGIN) || dest.kanteId?.startsWith('st:')) { theres.set(o, null); return; }
+  // from in the area: the ski router's; to a stop (or a lift's top in place of a place: the trip Ski there set), the
+  // journeys go there
+  if (!info || !area || inBox(origin.ll, info.b, MARGIN) || dest.kanteId?.startsWith('st:') || dest.own) { theres.set(o, null); return; }
   // the journeys there end at most a short walk away (a village by the lifts, a top station's restaurant): there already
   const direct = firstIn(o, at), last = direct?.c.parts.at(-1);
   if (direct && (last?.type === 'walk' ? last.durationS : 0) <= THERE_WALK_S) { theres.set(o, null); return; }
-  if (thereFlight) return; // (another list's on their way: asked again at a drawing after)
   const w = busyOn ? waits(area, known.get(info.id) ?? null) : undefined;
   const prefs = { kmh: kmh(), max: 'freeride' as const, waits: w };
-  const t: There = thereFlight = { area: info.id, tops: [] };
+  const t: There = { area: info.id, tops: [] };
   theres.set(o, t);
-  const gone = () => thereFlight !== t; // (switched off meanwhile)
+  // another list on show meanwhile (the next one's worked out at once), or switched off: dropped, and worked out again
+  // if that list comes back
+  const gone = () => {
+    if (m === theres && journey.options === o) return false;
+    if (m.get(o) === t) m.delete(o);
+    return true;
+  };
   const pause = () => new Promise((r) => setTimeout(r));
   (async () => {
     await pause();
@@ -897,7 +901,7 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
       await pause();
     }
     if (gone()) return;
-    if (!tops.length) { thereFlight = null; theres.set(o, null); return; }
+    if (!tops.length) { m.set(o, null); return; }
     t.tops = tops.sort((a, b) => a.s - b.s).map((x) => ({ ll: x.ll }));
     // the way on skis timed again from each stop the journeys get off at, where the ski card starts it (a platform
     // can be 100 m from the lift's top: another way, or only a walk; two platforms: two ways)
@@ -917,10 +921,9 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
     };
     await Promise.all(t.tops.map((x) => KanteJourney.plans(origin.ll, { lngLat: x.ll }, query).catch(() => null).then((on) => fromStops(x, on))));
     if (gone()) return;
-    thereFlight = null;
     t.done = true;
     if (layer && journey.options === o) refreshList(); // (another trip meanwhile: nothing to draw)
-  })().catch(() => { if (!gone()) { thereFlight = null; theres.set(o, null); } });
+  })().catch(() => { if (!gone()) m.set(o, null); });
 }
 
 /** The row: to a lift's top station, then on skis, when that arrives a minute or more before the journeys there do
@@ -953,12 +956,13 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
     ...badges(best.c), `, then about ${fmtMin(best.ski)} on skis · arrive ${fmtTime(upMin(best.arr))}`);
 }
 
-/** Ski there tapped: the trip to the station instead, at the time asked, and the way on skis from there at the end of
- *  the journey's timeline and on the map. */
+/** Ski there tapped: the trip to the stop's platform instead (not to its station: a journey to another platform walks
+ *  to this one, where the way on skis starts), at the time asked, and the way on skis from there at the end of the
+ *  journey's timeline and on the map. */
 function skiThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
-  const pos = ll(stop.quay!.pos), id = stop.quay!.stationId;
-  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, kanteId: id.startsWith('st:') ? id : undefined, own: to })) return;
+  const pos = ll(stop.quay!.pos);
+  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
   thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query) };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
@@ -1284,7 +1288,6 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     downShown = new WeakSet();
     downTrip = thereTrip = null;
     theres = new WeakMap();
-    thereFlight = null;
   });
   ensure();
 
