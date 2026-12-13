@@ -19857,6 +19857,137 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'lachen-sz': {
+        'name': 'Lachen SZ',
+        'origin': (8.852660, 47.189870),
+        'bbox': (47.1888, 8.8490, 47.1912, 8.8562),
+        'extent': (-212, -74, 162, 66),
+        # Keep the full 319 m island platform 2/3, station building & Bus A/B, main underpass with all north/platform/
+        # south ramps & stairs, Bahnweg south access, and west Auhofstrasse underpass, while trimming residential blocks
+        # NW, NE, and south of Gartenstrasse.
+        'extent_cut': [
+            (-212, 10, -52, 66),
+            (-135, -74, 162, -22),
+            (66, -22, 162, 10),
+            (72, 48, 162, 66),
+        ],
+        # Lachen SZ (SBB S2/S25/IR35 Lake Zürich mainline hub, Canton SZ open AV):
+        # Single 319 m island platform 2/3 (W122713193, BehiG P 55, sectors A-C) linked to the station building
+        # (W548293079) and PostAuto bus hub Lachen SZ, Bahnhof (8574478: Bay A W150496950 under the station canopy,
+        # Bay B W150320792 opposite across Bahnhofplatz). The Main Underpass (W42771376, level -1) connects Island
+        # Platform 2/3 (stairs W639316928 + 30.8 m ramp W639316929), South Bahnweg (stairs W45542747+W1518293344 +
+        # 33.4 m ramp W45542746+W1518293343), and North Bahnhofplatz / Bus A-B (stairs W89740188, 38.2 m NE ramp
+        # W85524284, and 32.3 m NW hairpin ramp W639316930+W1244177620 with mid-landing stairs W639316931). At the west
+        # end of Platform 2/3, a 21.6 m ramp (W122713196) and stairs (W430075112+W122713198) descend to the
+        # Auhofstrasse underpass (W430075113).
+        'uics': ['8503220', '8574478'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), ramp geometry and Canton SZ
+        # cadastral survey (AV ms:SOSF):
+        #   -1  -3.8  Main underpass (W42771376) & West Auhofstrasse underpass (W430075113), ~413.0 m ASL:
+        #             - Main underpass open south portal N534815776 (26.6,-3.8) reads 413.00 m in swissALTI3D (-3.80 m
+        #               below 416.80 m Platform 2/3).
+        #             - Corroborated by all four step-free ramps and Canton SZ AV wichtige_Treppe stair footprints:
+        #               Plat 2/3 ramp W639316929 (30.8 m = 12.3%), South Bahnweg ramp W45542746+W1518293343 (33.4 m =
+        #               11.4% drawn / 9.6% DEM), NE Bahnhofplatz ramp W85524284 (38.2 m = 9.9% drawn / 6.0% DEM), NW
+        #               hairpin ramp W639316930+W1244177620 (32.3 m = 11.8% drawn / 8.0% DEM); Plat 2/3 AV stairs 7.1 m
+        #               (28.2 deg), South AV stairs 6.6 m (25.9 deg DEM), NW mid-landing AV stairs 3.0 m (half-drop).
+        #             - Disagreement (>0.5 m): West Auhofstrasse underpass (W430075113) reads 412.20 m at its south
+        #               portal and 411.40-412.10 m at its north portal (0.80-1.60 m deeper than Main Underpass 413.0 m,
+        #               modelled on shared level -1).
+        #    0   0.0  Island Platform 2/3, Bahnweg, Station building & Bus A-B (~416.8 m ASL, OSM ele=417):
+        #             Island Platform 2/3 reads a flat 416.60-416.90 m along its full 319 m length.
+        #             Disagreement (>0.5 m): South Bahnweg reads 416.00-416.20 m (-0.60 to -0.80 m), and North
+        #             Bahnhofplatz / Bus A & B sit 1.00-1.70 m lower than the rail embankment (Station building 415.6 m,
+        #             Bus A 415.4 m, NE ramp top 415.3 m, Bus B & Bahnhofplatz 415.1 m); all share level 0.
+        'levels': {
+            -1: (-3.8, 'Underpasses'),
+            0: (0.0, 'Platform 2/3, Bahnhofplatz & Bus'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # Island Platform 2/3 on level 0 (319 m BehiG P 55).
+            ['tags', 'way', 122713193, {'level': '0', 'train': 'yes', 'uic_ref': '8503220', 'wheelchair': 'yes'}],
+            # Main underpass (level -1 = 413.0 m): Plat 2/3 stairs & ramp, merged South Bahnweg ramp & stairs, North
+            # stairs, NE ramp, and merged 32.3 m NW hairpin ramp with mid-landing stairs W639316931.
+            ['tags', 'way', 42771376, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1544036268, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639316928, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 639316929, {'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['drop', 45542746],
+            ['drop', 1518293343],
+            ['way', [580663943, 13857507370, 534815776],
+             {'highway': 'footway', 'incline': 'down', 'layer': '-1', 'level': '0;-1', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['drop', 45542747],
+            ['drop', 1518293344],
+            ['way', [534815776, 13857507371, 580663947],
+             {'highway': 'steps', 'incline': 'up', 'layer': '-1', 'level': '-1;0', 'lit': 'yes',
+              'surface': 'concrete', 'tunnel': 'yes'}],
+            ['tags', 'way', 89740188, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 85524284, {'incline': 'down', 'layer': None, 'level': '0;-1', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['drop', 639316930],
+            ['drop', 1244177620],
+            ['way', [6024366517, 6024366518, 6024366519, 14045858687],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639316931, {'incline': 'down', 'level': '0;-0.53'}],
+            # Bus hub Lachen SZ, Bahnhof (8574478, bays A & B) on level 0: tag missing local_ref/uic_ref on OSM
+            # platforms W150496950 (Bay A) & W150320792 (Bay B) and link both cleanly to Bahnhofplatz walkways.
+            ['tags', 'way', 150496950, {'bus': 'yes', 'level': '0', 'local_ref': 'A', 'ref': 'A', 'uic_ref': '8574478', 'wheelchair': 'yes'}],
+            ['tags', 'way', 150320792, {'bus': 'yes', 'level': '0', 'local_ref': 'B', 'ref': 'B', 'uic_ref': '8574478', 'wheelchair': 'yes'}],
+            ['way', [1634069854, 6024366517],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1634069854, 534815775],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1634069851, 14087428805],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1634069851, 1632463231],
+             {'crossing': 'unmarked', 'footway': 'crossing', 'highway': 'footway', 'level': '0',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1632463231, 11746611306],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # South Bahnweg shared foot/cycleway (W39521236 & W42771397) walkable on level 0.
+            ['tags', 'way', 39521236, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 42771397, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            # West Auhofstrasse underpass (level -1): merge stairs W122713198 + W430075112 (-1;0) up to west platform
+            # approach W122713196 (level 0), and pin underpass sidewalk W430075113/5105/5110 + north/south stairs.
+            ['tags', 'way', 122713196, {'highway': 'footway', 'level': '0', 'ramp': None, 'wheelchair': 'yes'}],
+            ['drop', 122713198],
+            ['drop', 430075112],
+            ['way', [1370474833, 4293380314, 1370474835],
+             {'foot': 'yes', 'highway': 'steps', 'incline': 'up', 'layer': '-1', 'level': '-1;0', 'lit': 'yes'}],
+            ['tags', 'way', 430075113, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 430075105, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 430075110, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 122713203, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 86636460, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 122713200, {'incline': 'up', 'level': '-1;0'}],
+            ['tags', 'way', 430075104, {'incline': 'up', 'level': '-1;0'}],
+            # Pin surface level-0 walkways cleanly and drop duplicate vehicle lanes in Auhofstrasse tunnel.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (42771377, 1244191912, 1544043104, 1544046082, 1548819697, 642592293, 642592294,
+                        45542745, 45542748, 34956909, 694455449, 1126170481, 1126170482, 122713201, 42771398)],
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}]
+              for w in (1544043105, 1544046081)],
+            *[['drop', w] for w in (53748117, 430075102, 430075108, 122713202, 122713204, 736953842,
+                                    1518293352, 1518293351, 1518293353, 1518265254, 757512965, 757512966, 757512968)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Bus A & B (north)', 15.5, 40.9, 0],
+            ['Bahnhofplatz East (NE ramp)', 40.3, 51.7, 0],
+            ['Bahnweg (south underpass)', 33.2, -5.6, 0],
+            ['Auhofstrasse North (west underpass)', -191.1, -20.5, 0],
+            ['Auhofstrasse North portal (west underpass)', -205.2, -17.4, -1],
+            ['Auhofstrasse South (west underpass)', -178.7, -53.6, 0],
+        ],
+        'area_names': [
+            [23.0, 12.0, -1, 'Main underpass'],
+            [-188.0, -45.0, -1, 'Auhofstrasse underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
