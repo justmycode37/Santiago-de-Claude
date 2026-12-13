@@ -18568,6 +18568,114 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'lancy-pont-rouge': {
+        'name': 'Lancy-Pont-Rouge',
+        'origin': (6.12489, 46.18595),
+        'bbox': (46.1820, 6.1180, 46.1905, 6.1320),
+        'extent': (-95, -190, 295, 295),
+        # Cut off peripheral residential blocks SW of Place de Pont-Rouge and La Praille freight yards SE of Esplanade.
+        'extent_cut': [
+            (-95, -190, -28, -5),
+            (65, -190, 295, 70),
+        ],
+        # Lancy-Pont-Rouge (GE): the sole elevated CEVA / Léman Express station (8516155, tracks 1 & 2 on island
+        # platform R7822135 spanning the Pont-Rouge viaduct W547725432 over Route de Chancy and Passage sous-voies de
+        # Pont-Rouge), linked to Place de Pont-Rouge (west), Esplanade de Pont-Rouge (east), and the two TPG tram/bus
+        # interchanges: Lancy-Pont-Rouge, gare (8589098: tram 17 terminus bays A/B/P and bus 21/40/42 bays C/D on Rampe
+        # du Pont-Rouge) and Lancy-Pont-Rouge, gare/Etoile (8592679: tram 15/17 bays F/G and bus 21/40/42/43/80 bays
+        # H/I/J/K/Z along Route des Jeunes & Carrefour de l'Étoile, directly connected by the flat pedestrian Esplanade).
+        'uics': ['8516155', '8589098', '8592679'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step count, ATLAS, and
+        # Canton GE cadastral survey (AV via geodienste.ch):
+        #    0   0.0  Esplanade, Place & Tram/Bus (~378.8 m ASL):
+        #             - Passage sous-voies W754072344 (west 380.0 m, east 380.8 m; adjacent Place de Pont-Rouge
+        #               378.7-379.6 m, Esplanade de Pont-Rouge 378.6-379.8 m), central-north tunnel W749868592
+        #               (378.6-379.0 m), north tunnel W1332697955 (378.5-378.7 m), Route de Chancy beneath viaduct
+        #               (378.2 m), Tram 17 bays A/B/P (379.0-380.1 m), and Gare/Étoile bays F-K, Z (378.4-379.7 m).
+        #    1  +6.4  Elevated island platform 1/2 (~385.2 m ASL):
+        #             - swissALTI3D reads 384.7-385.2 m along the central/north embankment & deck (y=+40..+185, median
+        #               385.0 m ASL; ATLAS official height 385.0 m).
+        #             - Central-north staircase W547725437 counts 39 steps = 6.63 m at 0.17 m/step -> 385.43 m ASL
+        #               (+0.23 m vs +6.4 m / 385.2 m).
+        #             - South BehiG ramp W547727813 (9.7 m) + W749868595 (38.1 m) = 47.8 m -> 13.4 % at +6.4 m
+        #               (actual rise from Passage sous-voies ~379.5 m to y=+30 platform ~384.7 m is ~5.2 m = 10.9 %);
+        #               plus central step-free lift N12157691806 (+20.2,+114.8, 0;1) directly under the open viaduct.
+        #             - Disagreements (>0.5 m): (1) South half of the island platform (y=-160..-40) slopes gently down
+        #               at ~1 % track grade to 383.0-383.3 m in swissALTI3D (-1.9 to -2.2 m below +6.4 m); (2) Bus bays
+        #               D (382.7 m, +3.9 m) and C (386.0 m, +7.2 m) of 8589098 climb up the gentle sidewalk of Rampe du
+        #               Pont-Rouge, kept on level 0 as a continuous surface street walk.
+        'levels': {
+            0: (0.0, 'Esplanade, Place & Tram/Bus'),
+            1: (6.4, 'Platforms 1/2'),
+        },
+        'level_height': 6.4,
+        # Canton GE SITG TPG_ARRETS (13.12.2026): at 8592679 (Gare/Étoile) bays H, I, J, K, Z serve buses (21/40/42/43/80)
+        # while only F and G serve trams (15/17, W642067381 & W642067380); at 8589098 (gare) bays A, B, P serve tram 17
+        # (W651694973 & W651694974) while C and D serve buses (21/40/42).
+        'modes': {'8592679': 'bus'},
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Elevated island platform R7822135 (tracks 1 & 2, BehiG P 55) and adjacent rail corridor tracks on level 1.
+            ['tags', 'relation', 7822135, {'level': '1', 'ref': '1;2', 'train': 'yes', 'uic_ref': '8516155', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '1'}] for w in (
+                547727815, 547727816, 75889034, 302763134, 735388012, 735388013, 75889047, 302763133, 302941188,
+                75889022, 76028777, 76032304, 302018051, 302018103, 302018954, 302032741, 302032742,
+            )],
+            # Central lift N12157691806 (+20.2,+114.8, OSM layer=0;1) sits under the open viaduct (AV Bruecke_Passerelle
+            # y=+67..+196) between W1290051135 (N11961111966, 10.3 m S) and W679486116 (N5292140896, 22.3 m N): tag
+            # level 0;1 and link its ground entrance along the paved under-viaduct arcade.
+            ['tags', 'node', 12157691806, {'level': '0;1', 'wheelchair': 'yes'}],
+            ['way', [11961111966, 12157691806, 5292140896],
+             {'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # South BehiG ramp W547727813 (9.7 m) + W749868595 (38.1 m) = 47.8 m rising from Passage sous-voies (0) to
+            # platform (1) via intermediate split N7012008235 at level 0.20 (9.7/47.8).
+            ['tags', 'way', 547727813, {'level': '0;0.2', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 749868595, {'level': '0.2;1', 'incline': 'up', 'wheelchair': 'yes'}],
+            # Central-south stairs W547725434 (12.3 m) and central-north 39-step stairs W547725437 (10.8 m): 0 -> 1.
+            ['tags', 'way', 547725434, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 547725437, {'level': '0;1', 'incline': 'up'}],
+            # North L-shaped stairs (AV wichtige_Treppe y=[+178.5,+190.6] x=[+23.7,+29.5]): W547725440 descends from the
+            # platform over Pont-Rouge bridge (N12329392640, level 1; OSM incline=up is inverted) north to mid-landing
+            # N5292140902 (level 0.4), where W1332697957 descends west under track 2 to N12329392638 (level 0).
+            ['tags', 'way', 547725440, {'level': '1;0.4', 'incline': 'down'}],
+            ['tags', 'way', 1332697957, {'level': '0.4;0', 'incline': 'down'}],
+            # Pin under-viaduct & tunnel passages (OSM layer=-1, tunnel=yes) cleanly at ground level 0 (378.5-379.8 m).
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}] for w in (
+                754072344, 749478954, 749868592, 679486116, 1332697955, 1332697954, 1332697956, 1332697958,
+                1290051135, 1290051136, 761952265, 761952266, 764370442, 749868593, 753706654, 915628622,
+                1273101425, 1487568924, 679486121, 679486120, 342120230, 1290051145,
+            )],
+            # Tram 17 terminus (8589098: bays A, B, P) & Bus 21/40/42 (bays C, D) on Route de Chancy / Rampe du Pont-Rouge.
+            ['tags', 'way', 651694973, {'level': '0', 'ref': 'A', 'tram': 'yes', 'uic_ref': '8589098', 'wheelchair': 'yes'}],
+            ['tags', 'way', 651694974, {'level': '0', 'ref': 'B', 'local_ref': 'P', 'tram': 'yes', 'uic_ref': '8589098', 'wheelchair': 'yes'}],
+            # Link west Tram 17 platform W651694973 south end (N6110784649) across the track crossing to W679486121.
+            ['way', [6110784649, 430035979], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 679486127, {'bus': 'yes', 'level': '0', 'ref': 'D', 'uic_ref': '8589098', 'wheelchair': 'yes'}],
+            ['tags', 'way', 679486129, {'bus': 'yes', 'level': '0', 'ref': 'C', 'uic_ref': '8589098', 'wheelchair': 'yes'}],
+            # Gare/Étoile (8592679): tram 15/17 bays F & G; bus bays H & I.
+            ['tags', 'way', 642067381, {'level': '0', 'ref': 'F', 'tram': 'yes', 'uic_ref': '8592679', 'wheelchair': 'yes'}],
+            ['tags', 'way', 642067380, {'level': '0', 'ref': 'G', 'tram': 'yes', 'uic_ref': '8592679', 'wheelchair': 'yes'}],
+            ['tags', 'way', 679486103, {'bus': 'yes', 'level': '0', 'ref': 'H', 'uic_ref': '8592679', 'wheelchair': 'yes'}],
+            ['tags', 'way', 679486101, {'bus': 'yes', 'level': '0', 'ref': 'I', 'uic_ref': '8592679', 'wheelchair': 'yes'}],
+            # Drop unrelated P+R Étoile parking lift tag and off-station residential/courtyard steps on level 0.
+            ['tags', 'node', 2256138198, {'highway': None}],
+            *[['drop', w] for w in (1095471062, 1273133986, 1332651368, 1581401678)],
+        ],
+        'entrances': [
+            ['Place de Pont-Rouge (west concourse & lift)', 8.0, 106.2, 0],
+            ['Esplanade de Pont-Rouge (east passage)', 55.8, 86.5, 0],
+            ['Route de Chancy (north stairs & Tram 17)', 6.4, 181.8, 0],
+            ['Carrefour de l’Étoile (Tram 15/17 & Bus)', 219.1, 159.2, 0],
+        ],
+        'area_names': [
+            [-20, 80, 0, 'Place de Pont-Rouge'],
+            [140, 110, 0, 'Esplanade de Pont-Rouge'],
+            [35, 152, 0, 'Central-north underpass'],
+            [35, 194, 0, 'North underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
