@@ -22620,6 +22620,143 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'palezieux': {
+        'name': 'Palézieux',
+        'origin': (6.83761, 46.54229),
+        'bbox': (46.5370, 6.8295, 46.5475, 6.8455),
+        'extent': (-62, -145, 138, 205),
+        # Trim empty agricultural fields & peripheral residential fringes while keeping all 300 m of SBB Platform 1,
+        # 290 m of SBB Island Platform 2/3, TPF metre-gauge Platform 11/12 (tracks 11 & 12), the central underpass
+        # with all stairs & ramps, station building & Rue de la Gare, and all three bays of Palézieux, gare (8570440).
+        'extent_cut': [
+            (72, -145, 138, 55),
+            (-62, 115, 25, 205),
+        ],
+        # Palézieux (SBB Lausanne-Fribourg / Broye mainline + TPF Bulle-Châtel-St-Denis metre-gauge interchange,
+        # Canton VD — NO AV layer because Canton Vaud requires cantonal release on geodienste.ch):
+        #   - Side Platform 1 (W230505089, 297 m SBB BehiG P 30) along station building W230233299 & canopy W753382440
+        #   - Island Platform 2/3 (R10380885, 286/290 m SBB BehiG P 55, inner holes W753382444 stairs & W753382445
+        #     ramp under canopy W753382441; carries two ATLAS '3' stop positions along the 290 m kerb)
+        #   - TPF metre-gauge Island Platform 11/12 (W277017343, 56 m BehiG P 25 on track 11 + track 12) at grade SW
+        #     of Platform 1 via zebra crossing W1194972985 & footway W1027698781
+        #   - Bus hub Palézieux, gare (8570440): two bus platforms W753051952 & W1529558858 beside TPF 11/12 plus
+        #     Rue de la Gare east-side stop at (21.4, 16.6)
+        #   - Central pedestrian underpass (W753382442 + W1529567970, level -1, no elevator in OSM) with 24-step stairs
+        #     (W639318808) & 27.3 m ramp (W639318807) to Island 2/3, 23-step stairs (W639318810) to Platform 1 / station
+        #     forecourt, and a 38.4 m hairpin switchback ramp (25.5 m lower leg of W753382442 + mid-landing W1027698776
+        #     at -0.34 + 12.9 m upper leg W639318806, plus 3.7 m shortcut stairs W639318809) inside the Platform 1 notch.
+        'uics': ['8504014', '8570440'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and OSM step counts (0.17 m):
+        #   -1  -4.0  Central pedestrian underpass W753382442 / W1529567970 (~665.0 m ASL):
+        #             Both underpass openings lie underneath platform canopies W753382440 & W753382441 (height=4 m), so
+        #             swissALTI3D interpolates flat ground (668.6-669.2 m) across both slots; depth comes from two
+        #             independent OSM step counts that agree within 0.17 m:
+        #             - Island Platform 2/3 stairs W639318808: 24 steps = 4.08 m below 669.00 m -> 664.92 m ASL.
+        #             - Platform 1 / forecourt stairs W639318810: 23 steps = 3.91 m below 669.30 m -> 665.39 m ASL.
+        #             - Platform 1 hairpin switchback ramp: 25.52 m lower leg of W753382442 (split at Platform 1 notch
+        #               edge (4.80,26.22) into 12.76 m covered tunnel -1;-0.67 + 12.76 m open trough -0.67;-0.34) ->
+        #               mid-landing W1027698776 (-0.34, -1.36 m) -> 12.85 m upper leg W639318806 (-0.34;0) = 38.37 m
+        #               total at 10.4 % (step-free!), with 3.71 m shortcut stairs W639318809 (-0.34;0, 20.1 deg).
+        #             - Island Platform 2/3 ramp W639318807 (27.28 m, split at OSM inner hole W753382445 SW rim
+        #               (2.15,55.15) into 3.96 m tunnel -1;-0.85 + 23.32 m open trough -0.85;0): 14.7 % (step-free;
+        #               warned >8 % for wheelchair).
+        #    0   0.0  Platforms 1, 2/3, TPF 11/12, Station Building, Rue de la Gare & Bus Palézieux, gare (~669.0 m):
+        #             Plat 1 668.90-669.20 m near station (climbs gently to 669.70 m at NE 4-step stairs W639318813 and
+        #             670.40-670.60 m at far NE tip y=+150 m), Plat 2/3 668.60-669.00 m, TPF 11/12 668.70-668.90 m,
+        #             Bus platforms & Rue de la Gare 668.90-669.30 m.
+        #             Disagreements (>0.5 m): Platform 1 rises gently NE along the mainline grade to 669.70 m at y=+86 m
+        #             (+0.7 m) and 670.60 m at y=+150 m (+1.6 m; drawn flat on level 0). No >0.5 m disagreement on
+        #             underpass depth (4.08 vs 3.91 m = 0.17 m).
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platforms & Rue de la Gare'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # Pin SBB platforms 1 & 2/3 (clear stale OSM wheelchair=no on R10380885 since 27.3 m asphalt ramp W639318807
+            # is step-free at 14.7 %), add missing ref='11;12' & uic_ref=8504014 on TPF platform W277017343, and pin
+            # bus platforms W753051952 & W1529558858 to level 0 with uic_ref=8570440.
+            ['tags', 'way', 230505089, {'level': '0', 'uic_ref': '8504014', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10380885, {'level': '0', 'uic_ref': '8504014', 'wheelchair': 'yes'}],
+            ['tags', 'way', 277017343, {'level': '0', 'ref': '11;12', 'uic_ref': '8504014', 'wheelchair': 'yes'}],
+            ['tags', 'way', 753051952, {'level': '0', 'uic_ref': '8570440', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1529558858, {'level': '0', 'uic_ref': '8570440', 'wheelchair': 'yes'}],
+            # Underpass trunk: split W753382442 into the flat cross-track tunnel N13941836510 -> N6024381569 (14.19 m,
+            # level -1) and the 25.52 m Platform 1 switchback ramp lower leg (split at Platform 1 notch rim (4.80,26.22)
+            # into 12.76 m tunnel -1;-0.67 + 12.76 m open ramp -0.67;-0.34, 10.4 % step-free).
+            ['drop', 753382442],
+            ['way', [13941836510, 6024381569],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['node', 'p1-ramp-portal', 4.80, 26.22],
+            ['way', [6024381569, 'p1-ramp-portal'],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;-0.67', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p1-ramp-portal', 6024381570],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.67;-0.34', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Hairpin mid-landing W1027698776 (-0.34, -1.36 m), upper 12.85 m ramp leg W639318806 (-0.34;0, 10.6 %),
+            # and 3.71 m shortcut stairs W639318809 (-0.34;0) up onto Platform 1.
+            ['tags', 'way', 1027698776, {'layer': None, 'level': '-0.34', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639318806, {'incline': 'up', 'layer': None, 'level': '-0.34;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639318809, {'incline': 'up', 'level': '-0.34;0', 'ramp': 'no', 'ramp:wheelchair': 'no'}],
+            # Underpass west branch W1529567970 (-1), Platform 2/3 24-step stairs W639318808 (-1;0), and Platform 2/3
+            # 27.28 m ramp W639318807 split at OSM inner hole W753382445 SW rim (2.15,55.15) into 3.96 m tunnel +
+            # 23.32 m open trough (14.7 % step-free).
+            ['tags', 'way', 1529567970, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639318808, {'incline': 'up', 'layer': None, 'level': '-1;0', 'ramp': 'no', 'ramp:wheelchair': 'no'}],
+            ['drop', 639318807],
+            ['node', 'p23-portal', 2.15, 55.15],
+            ['way', [6024381568, 'p23-portal'],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;-0.85', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p23-portal', 6024381573],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.85;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Platform 1 east stairs: keep short 3.08 m tunnel lobby W1027698777 flat at level -1 and climb -1;0 on the
+            # 23-step flight W639318810 (3.91 m vs 4.0 m).
+            ['tags', 'way', 1027698777, {'incline': None, 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639318810, {'incline': 'up', 'layer': None, 'level': '-1;0', 'ramp': 'no', 'ramp:wheelchair': 'no'}],
+            # Explicit level-0 platform flanking walkways past Platform 2/3 stair hole W753382444 and ramp hole
+            # W753382445 so walking routes stay cleanly clear of both wells.
+            ['node', 'p23-mid', -2.0, 47.0],
+            ['node', 'p23-ne', 14.3, 78.6],
+            ['way', [6024381574, [-9.7, 35.7], [-7.1, 41.4], 'p23-mid', [-0.1, 56.2], [10.5, 76.5], 'p23-ne', 6024381573],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6024381574, [-5.0, 34.0], [-2.3, 40.3], 'p23-mid', [4.7, 54.4], [15.6, 75.1], 'p23-ne'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin forecourt, TPF 11/12, bus crossings and Platform 1 NE 4-step curb steps W639318813 to level 0; add
+            # Rue de la Gare sidewalk along W35016848 linking forecourt W753382443, east-side bus stop (21.4, 16.6),
+            # south crossing N6343196015 and NE sidewalk W1351817121.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (753382443, 1027698774, 1027698775, 1027698778, 727419318, 1194972985,
+                        1027698781, 1227112815, 1529558859, 639318812, 1351817121, 1362031956, 1362031957)],
+            ['tags', 'way', 639318813, {'incline': None, 'level': '0'}],
+            ['node', 'bus-rue-gare', 20.5, 16.6],
+            ['way', [12506981924, 410724661, 'bus-rue-gare', 6343196016, 6343196015],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'name': 'Rue de la Gare',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Drop unrelated NE road bridge sidewalks W1351817106 & W1351817108 (Route de Bossonnens, 200 m NE).
+            ['drop', 1351817106],
+            ['drop', 1351817108],
+        ],
+        'stop_names': [
+            [4.0, -13.7, 'Palézieux, gare (east bay)', 'bus'],
+            [21.4, 16.6, 'Palézieux, gare (Rue de la Gare)', 'bus'],
+            [-7.5, -24.0, 'Palézieux, gare (west bay)', 'bus'],
+        ],
+        'entrances': [
+            ['Bâtiment de la gare (main entrance)', 15.8, 30.8, 0],
+            ['Rue de la Gare (Bus Palézieux, gare)', 22.4, 28.3, 0],
+            ['Gare TPF / Place des Bus (south)', 4.3, -1.3, 0],
+            ['Rue de la Gare Nord (Platform 1 NE)', 39.2, 85.5, 0],
+        ],
+        'area_names': [
+            [3, 41, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
