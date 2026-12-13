@@ -6,7 +6,7 @@
 //
 //   node tools/test_ski.mts
 import fs from 'node:fs';
-import { skiRoute, skiRouteOptions, distM, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { areasAt, skiRoute, skiRouteOptions, distM, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { nextDay } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
@@ -170,6 +170,20 @@ check(pick(['x', 'l'], [7.95, 46.005]) === 'x' && pick(['x'], [9, 47]) === 'x' &
 check(pick(['l', 'x'], [9, 47]) === 'l' && pick(['l', 'x'], [8, 46.005]) === 'x' && pick(['y'], [8, 46.005]) === null, 'a link only: when no picture has you');
 check(pick(['y', 'l'], [9, 47]) === null && pick(['y', 'x'], [8, 46.005]) === 'x', 'the best-ranked area has none: not a neighbour\'s, unless its picture has you');
 
+console.log('the area a point is in, where boxes overlap');
+// `big`'s box has `small`'s inside it; P is in both, on a run of big's, 1.5 km from small's lift
+const P: LngLat = [8.005, 46.005];
+const big = { id: 'big', b: [7.99, 46, 8.03, 46.03] as [number, number, number, number] };
+const small = { id: 'small', b: [8, 46, 8.01, 46.01] as [number, number, number, number] };
+const at = (loaded: [string, SkiArea][], ll = P, m = 0) => areasAt([big, small], new Map(loaded), ll, m).map((a) => a.id).join();
+const bigData: SkiArea = { ...area(), b: big.b, pistes: [{ d: 'easy', c: [[8.005, 46.006], [8.005, 46.004]] }], lifts: [] };
+const smallData: SkiArea = { ...area(), b: small.b, pistes: [], lifts: [{ k: 'drag_lift', c: [[8.009, 46.018], [8.0095, 46.019]] }] };
+check(at([['big', bigData], ['small', smallData]]) === 'big,small', 'both loaded: the one whose runs and lifts are nearest');
+check(at([]) === 'small,big', 'neither loaded: the smaller box');
+check(at([['small', smallData]]) === 'small,big', 'only one loaded: it comes first');
+check(at([], [8.0105, 46.005], .001) === 'big,small', 'neither loaded: a box that has it without the margin first');
+check(at([], [9, 47]) === '', 'in no box: none');
+
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('ski/areas.json')) {
   console.log('the ski areas of ski/');
@@ -195,6 +209,11 @@ if (fs.existsSync('ski/areas.json')) {
   check(!longWalks, `${longWalks} walks longer than ${2 * REACH_M + JOIN_M} m in the options`);
   check(!twins, `${twins} options as hard as another`);
   check(ms < 1500, `the slowest route took ${Math.round(ms)} ms`);
+  // each area's places are in it (boxes overlap: Engelberg's in Brunni's, Gstaad's in Wispile's)
+  const all = new Map(areas.map((a) => [a.id, JSON.parse(fs.readFileSync(`ski/${a.id}.json`, 'utf8')) as SkiArea]));
+  const boxes = [...all].map(([id, d]) => ({ id, b: d.b }));
+  const astray = [...all].flatMap(([id, d]) => d.places.filter((p) => areasAt(boxes, all, p.c, REACH_M / 111_195)[0]?.id !== id).map((p) => `${p.n} (${id})`));
+  check(!astray.length, `every place in its own area${astray.length ? ': not ' + astray.slice(0, 5).join(', ') : ''}`);
 
   // ski/maps.json: an area of the list, an https address and no other keys; a map with a dot: enough points on the
   // picture, each a vertex of a lift or a run, or a place, of the area (or of one sharing the picture), and each point where
