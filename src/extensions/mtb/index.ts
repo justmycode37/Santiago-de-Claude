@@ -359,6 +359,7 @@ function routeTo(end: End) {
   // what opened it gets the focus back when it closes (a button of a card gone by then: the map)
   if (!panel?.classList.contains('open')) trigger = document.activeElement;
   dest = end;
+  if (gone) { gone = false; layer.out(); } // (under the sheet it gave way to: on top again, and that one gives way)
   layer.open(); // at once: Back while the area is still loading closes it (hidePanel), and the route does not come later
   plan(true);
 }

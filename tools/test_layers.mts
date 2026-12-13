@@ -1,10 +1,12 @@
 // Tests for Back (src/layer-rule.ts): the history entries the layers over the map get, that a close button leaves
 // the history as Back does, Forward, reloads and links, and the addresses of the entries. The browser's history is
-// played by a list of entries. Offline; exit code 1 on any failure.
+// played by a list of entries. And src/layers.ts's stack, not started (no history). Offline; exit code 1 on any
+// failure.
 //
 //   node tools/test_layers.mts
 import { addressOf, arrive, isMark, planHistory, sharedDepth } from '../src/layer-rule.ts';
 import type { HistoryMark, LayerEntry } from '../src/layer-rule.ts';
+import { LAYERS } from '../src/layers.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -195,6 +197,27 @@ console.log('mixed sequences keep the history right');
     }
   }
   check(bad === 0, `the screen and the history agree after every step (${steps} steps, ${bad} runs went wrong)`);
+}
+
+console.log('the stack (src/layers.ts, not started: no history)');
+{
+  const shut: string[] = [];
+  const L = (k: string) => LAYERS.kind(k, { close: () => { shut.push(k); } });
+  const ski = L('t-ski'), mtb = L('t-mtb'), settings = L('t-settings');
+  const order = () => ['t-ski', 't-mtb', 't-settings'].filter((k) => LAYERS.of(k).isOpen()).join(' ') + ' top ' + LAYERS.top();
+  // a route gone under another (it gave way) asked for again: on top, so the other gives way in turn
+  ski.open(); mtb.open();
+  ski.out(); ski.open();
+  check(LAYERS.top() === 't-ski' && mtb.isOpen() && shut.length === 0, `out() then open(): on top, the one over it still open (${order()})`);
+  mtb.out(); ski.close();
+  // an add-on switched off under Settings: only its own layer goes
+  mtb.open(); settings.open();
+  LAYERS.drop('t-mtb');
+  check(!mtb.isOpen() && LAYERS.top() === 't-settings' && shut.join() === 't-ski,t-mtb', `drop(): Settings above it stays open (${order()}; closed: ${shut})`);
+  settings.close();
+  const p = run((q) => { act(q, () => q.open('mtb')); act(q, () => q.open('settings')); });
+  act(p, () => p.stack.splice(0, 1));
+  check(p.history() === 'map | settings' && p.consistent() && p.pushesAfterBack === 0, `and the history: ${p.history()}`);
 }
 
 console.log('marks and addresses');

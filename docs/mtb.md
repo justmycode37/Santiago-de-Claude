@@ -33,7 +33,8 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   `ext:mtb:climb`): Relaxed 12 km/h and 400 m an hour up, Steady 16 and 600, Fast 22 and 900 (on the flat on easy
   gravel, stops included), with a fourth, **Mine**, once your speed is measured (below). Then the steps, folded away
   under "n steps", each trail with its grade, its climb and its time. A journey started meanwhile, or the hikes', the
-  places' or a ski route's card opened over it, closes it (and the ski route gives way to a bike route the same way).
+  places' or a ski route's card opened over it, closes it (and the ski route gives way to a bike route the same way,
+  also while it is still loading). One asked for again comes back on top, and the other gives way in turn.
 - **Ride down**: on a mountain, when the journeys to a place outside its bike areas start with a lift (a cable car,
   a gondola, a funicular), a row above them (`journey.optionRows`) offers riding down to the stop where they leave the
   lifts instead: the quickest way by bike (no lift ridden down; ending on a trail) plus 2 minutes to get going and

@@ -433,8 +433,12 @@ function routeTo(end: End) {
   if (!layer) return;
   if (dest?.trip) dropTrip(); // (as startAt())
   dest = end;
+  askedOver = LAYERS.top();
   plan(true);
 }
+/** The top layer as the route was asked for: it was there first, and does not make the route, still loading, give way
+ *  (the place card it came from). */
+let askedOver: string | null = null;
 
 function fmtMin(s: number) {
   const m = Math.max(1, Math.round(s / 60)); // whole minutes first: 7170 s is 2 h 0 min, not 1 h 60 min
@@ -507,10 +511,14 @@ function dropTrip() {
   if (panel?.classList.contains('open')) layer?.close(); else hidePanel();
   // (after what planned the trip again: this may be in the middle of its startJourney())
   queueMicrotask(() => {
-    if (t && journey.dest?.lngLat === t.pos) showDestinationJourney(t.to, true);
-    else if (d && journey.dest && journey.origin?.ll === d.valley.ll) { journey.origin = d.origin; startJourney(journey.dest, true); }
+    ownTrip = true; // (its journey.started is not another sheet: a ski route picked meanwhile, still loading, stays)
+    try {
+      if (t && journey.dest?.lngLat === t.pos) showDestinationJourney(t.to, true);
+      else if (d && journey.dest && journey.origin?.ll === d.valley.ll) { journey.origin = d.origin; startJourney(journey.dest, true); }
+    } finally { ownTrip = false; }
   });
 }
+let ownTrip = false;
 
 /** The map on the routes: below the search card (--top-ui, trip-ends.ts), left of the buttons, above the panel. */
 function fitRoute() {
@@ -614,7 +622,7 @@ function render(areaName: string, located: boolean) {
   }
   if (from && busyOn && !options.length) body.append(mk('p', 'ski-note', BUSY_NOTE));
   panel.classList.add('open');
-  gone = false;
+  if (gone) { gone = false; layer?.out(); } // (under the sheet it gave way to: on top again, and that one gives way)
   hideToast(startToast);
   layer?.open();
 }
@@ -1035,10 +1043,13 @@ function statsTable(): HTMLElement | null {
 
 /** Another sheet has taken over (a journey, the hikes, the places, a bike route): a ski route of its own (not a journey's) goes, and
  *  its requests with it. `now`: its layer closes at once (those above it go: the search the journey replaces); else it
- *  is under the new sheet, and its entry goes once it is on top again (layers.ts popupLayer). */
+ *  is under the new sheet, and its entry goes once it is on top again (layers.ts popupLayer). `top`: the sheet on
+ *  top now (none: a journey started). */
 let gone = false;
-function giveWay(now: boolean) {
-  if (!panel?.classList.contains('open') || dest?.trip) return;
+function giveWay(now: boolean, top?: string) {
+  if (ownTrip || dest?.trip) return;
+  // a route still loading goes too (else it would come over the newer sheet), unless that sheet was there already
+  if (!panel?.classList.contains('open')) { if (dest && top !== askedOver) hidePanel(); return; }
   hidePanel();
   if (now) layer?.closed(); else gone = true;
 }
@@ -1334,7 +1345,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('journey.started', () => giveWay(!planLayer.isOpen()));
   ctx.onDispose(LAYERS.onChange(() => {
     const top = LAYERS.top();
-    if (gone && top === 'ski') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places' || top === 'mtb') giveWay(false);
+    if (gone && top === 'ski') { gone = false; layer?.closed(); } else if (top === 'hikes' || top === 'places' || top === 'mtb') giveWay(false, top);
   }));
   // the journey from the valley planned again from the way down's card, once there, has moved the map onto it
   // (fitJourney, a frame later): back to the way down

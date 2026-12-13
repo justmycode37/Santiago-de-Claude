@@ -44,6 +44,7 @@ const L = LAYERS.kind('time', { close: closeTimeSheet, reopen: (p) => …, withi
 L.open({ d, h });   // as it opens (again later: its entry is rewritten with what it shows now)
 L.close();          // its close button: it and everything above close, the history goes back
 L.closed();         // it closed by itself (shared code path): the history follows
+L.out();            // it gave way under layers that stay open: only its entry goes (open() puts it on top again)
 ```
 
 - `close` closes the layer on the screen and must not touch the history.
@@ -53,7 +54,7 @@ L.closed();         // it closed by itself (shared code path): the history follo
 
 `popupLayer(popup, kind)` makes a maplibre popup a layer. `LAYERS.readAddress(rank, url => [...])` says which layers a link asks for.
 
-For add-ons, `ctx.layer(kind, spec)` and `ctx.readAddress(rank, read)` do the same, and both are undone when the add-on is switched off ([extensions.md](extensions.md)). Add-ons start after the page does. Until `settle()`, a reload's layers and a link that belong to an add-on wait for it. A link to an add-on that is off opens Settings › Add-ons and offers to get it (`onUnclaimed`).
+For add-ons, `ctx.layer(kind, spec)` and `ctx.readAddress(rank, read)` do the same, and both are undone when the add-on is switched off ([extensions.md](extensions.md)): only its own layers go, and Settings over them stays. Add-ons start after the page does. Until `settle()`, a reload's layers and a link that belong to an add-on wait for it. A link to an add-on that is off opens Settings › Add-ons and offers to get it (`onUnclaimed`).
 
 The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#journey=`, `?kante`, `?dev`, `?intro`, `?ar…` and the manifest's `start_url`.
 
