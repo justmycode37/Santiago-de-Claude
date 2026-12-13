@@ -12437,6 +12437,127 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'pfaeffikon-sz': {
+        'name': 'Pfäffikon SZ',
+        'origin': (8.77923, 47.20321),
+        'bbox': (47.1995, 8.7720, 47.2070, 8.7875),
+        'extent': (-232, -60, 222, 44),
+        # Cut off peripheral residential lanes south of Bahnhofstrasse (east of x=85 and west of x=-115).
+        'extent_cut': [(105, -60, 222, -28)],
+        # Pfäffikon SZ (SBB/SOB junction at the Seedamm): island platforms 2/3 (way 97249187) and 5/6 (way 97249158)
+        # and north side platform 7 (way 97249199; BehiG P 55 on main sections with P 25/P 35 ends), plus the bus
+        # terminal Pfäffikon SZ, Bahnhof (8573800, bays A-H along the south forecourt and Bahnhofstrasse), linked by
+        # the main pedestrian underpass (way 25098528) with stairs (24-25 steps) and ramps up to platforms 2/3, 5/6
+        # and 7 / Kanalweg, south stairs inside the station building, and a U-turn switchback ramp plus 9-step stairs
+        # on the south forecourt.
+        'uics': ['8503209', '8573800'],
+        # Level 0 is the platforms and Bahnhofplatz/bus forecourt (~412.3 m ASL; swisstopo swissALTI3D, 13.12.2026:
+        # platforms 2/3 412.3-412.5 m, 5/6 412.4-412.5 m, 7 412.1-412.4 m, station forecourt 412.0-412.5 m, bus bays
+        # A-H 411.5-411.8 m, Bahnhofstrasse 411.8-412.0 m; Kanalweg north of platform 7 lies slightly lower at
+        # 411.1-411.5 m = -0.8 m = level -0.20).
+        #   -1  -4.1  main underpass (way 25098528, ~408.2 m ASL):
+        #             - Open north mouth (-66.8, +23.1) reads 408.60 m in swissALTI3D (3.7 m below 412.3 m, 3.9 m
+        #               below platforms 2/3 & 5/6 at 412.5 m).
+        #             - Three island staircases: platform 2/3 (way 639317230, 24 steps = 4.08 m -> 408.42 m), platform
+        #               5/6 (way 639317232, 25 steps = 4.25 m -> 408.25 m), platform 7 (way 639317234, 25 steps total
+        #               = 4.25 m -> 407.95 m, passing through the Kanalweg mid-landing at 411.30 m = level -0.20).
+        #             - Island ramps: platform 2/3 (way 639317231, 31.5 m: 13.0 %), platform 5/6 (way 639317233,
+        #               31.9 m: 12.9 %), platform 7 lower leg to Kanalweg (way 639317235, 29.2 m: 11.2 %) + upper leg
+        #               onto platform 7 (way 680685894, 9.6 m: 8.5 %); all step-free.
+        #             - South U-turn switchback ramp (way 296905622 4.6 m + way 296905623): open swissALTI3D measures
+        #               409.4 m at portal (-64.6, -24.7) -> 410.5-410.6 m at mid-landing (-51.0, -28.0 = level -0.41,
+        #               13.1 % over 18.3 m) -> 411.7 m (-63.9, -27.3) -> 412.0 m at street (-64.3, -33.3, 9.0 % over
+        #               18.9 m); mid-landing 9-step stairs (way 995022110, 1.53 m) agree to 0.13 m (410.6 + 1.53 =
+        #               412.13 m vs 412.00 m terrain).
+        #             - Canton SZ cadastral survey (AV, Art wichtige_Treppe & Tunnel_Unterfuehrung_Galerie) confirms
+        #               the underpass ends at y=-25.8 and a staircase occupies x=[-72.6,-69.2], y=[-30.5,-24.8] along
+        #               the south 9.3 m leg of way 25098528.
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # Disable multipolygon relations 13347714 (5;6) and 13347728 (2;3) whose inner rings erroneously reference
+            # the platform canopy roofs (ways 120009896 and 120009894), so the solid outer platform polygons (ways
+            # 97249158 and 97249187) are used directly; fix mistagged platform_edge 1289317724 (south side of 5;6: ref=5).
+            ['tags', 'relation', 13347714, {'railway': None, 'public_transport': None}],
+            ['tags', 'relation', 13347728, {'railway': None, 'public_transport': None}],
+            ['tags', 'way', 97249158, {'area': 'yes', 'level': '0', 'uic_ref': '8503209'}],
+            ['tags', 'way', 97249187, {'area': 'yes', 'level': '0', 'uic_ref': '8503209', 'wheelchair': 'yes'}],
+            ['tags', 'way', 97249199, {'level': '0', 'uic_ref': '8503209'}],
+            ['tags', 'way', 1289317724, {'ref': '5'}],
+            # Drop unused/non-ATLAS side platform 1 (way 995036846, absent from ATLAS, SBB BehiG and sektortafel, no
+            # mapped pedestrian access).
+            ['drop', 995036846],
+            # Split main underpass 25098528 at node 3007146713 (-69.3, -24.5): level -1 tunnel under the tracks, and
+            # 9.3 m south exit stairs (-1;0) inside the station building (confirmed by AV Art wichtige_Treppe at
+            # x=[-72.6,-69.2], y=[-30.5,-24.8]).
+            ['drop', 25098528],
+            ['way', [6024369256, 6024369253, 6024369250, 3007146713],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': '24/7', 'surface': 'asphalt', 'tunnel': 'yes'}],
+            ['way', [3007146713, 1033535606],
+             {'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'covered': 'yes', 'lit': 'yes', 'ramp': 'no', 'surface': 'paving_stones'}],
+            # Platform 2/3 & 5/6 stairs and ramps (-1;0).
+            ['tags', 'way', 639317230, {'level': '-1;0'}],
+            ['tags', 'way', 639317231, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639317232, {'level': '-1;0'}],
+            ['tags', 'way', 639317233, {'level': '-1;0', 'wheelchair': 'yes'}],
+            # Platform 7 / Kanalweg north exit: Kanalweg lies at 411.1-411.5 m (-0.8 m = level -0.20). Split north
+            # stairs 639317234 at Kanalweg junction 6024369257 (-76.6, +23.6, 411.30 m; confirmed as two separate
+            # flights by Canton SZ AV wichtige_Treppe): lower flight (-1;-0.20) + upper flight (-0.20;0). North ramp
+            # 639317235 climbs -1;-0.20 (29.2 m, 11.2 %) to Kanalweg and 680685894 climbs -0.20;0 (9.6 m, 8.5 %) onto
+            # platform 7.
+            ['drop', 639317234],
+            ['way', [6024369256, 6024369257],
+             {'highway': 'steps', 'incline': 'up', 'level': '-1;-0.20', 'handrail': 'yes', 'lit': 'yes', 'ramp': 'no', 'step_count': '19'}],
+            ['way', [6024369257, 6024369258],
+             {'highway': 'steps', 'incline': 'up', 'level': '-0.20;0', 'handrail': 'yes', 'lit': 'yes', 'ramp': 'no', 'step_count': '6'}],
+            ['tags', 'way', 639317235, {'level': '-1;-0.20', 'wheelchair': 'yes'}],
+            ['tags', 'way', 680685894, {'level': '-0.20;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '-0.20'}] for w in (639317236, 639317237, 25068604, 41685208)],
+            # South U-turn switchback ramp (296905622 + 296905623): lower leg (-1;-0.41, 18.3 m, 13.1 %) -> mid-landing
+            # at 410.6 m (-0.41, where 9-step stairs 995022110 climb -0.41;0 to the bus forecourt) -> upper leg
+            # (-0.41;0, 18.9 m, 9.0 %) -> flat street sidewalk (level 0). Clear stray incline=up on flat forecourt path
+            # 296905664 (412.0 m at all nodes).
+            ['drop', 296905622],
+            ['drop', 296905623],
+            ['way', [3007146713, 3007146714, 3007146715],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;-0.41', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [3007146715, 3007146716],
+             {'highway': 'footway', 'level': '-0.41', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [3007146716, 3007146717, 7464753808],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.41;0', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [7464753808, 9188328628, 1033535625],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 995022111, {'level': '-0.41', 'incline': None}],
+            ['tags', 'way', 995022110, {'level': '-0.41;0'}],
+            ['tags', 'way', 296905664, {'level': '0', 'incline': None}],
+            # Bus terminal Pfäffikon SZ, Bahnhof (8573800): tag bus platforms A-G with uic_ref=8573800 and level=0,
+            # link bus bay A (10290411661) 3.3 m to bus sidewalk 995027721 (9188369662), and extend the north
+            # Bahnhofstrasse sidewalk 24 m east from 9188369665 (+47.5, -41.3) past bus bay H (+70.0, -39.4).
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8573800', 'wheelchair': 'yes'}]
+              for w in (1125290462, 995027722, 995027723, 995027724, 995027725, 995027726, 995027727)],
+            ['way', [9188369662, 10290411661], {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'surface': 'asphalt'}],
+            ['node', 'bus-h', 70.0, -38.5],
+            ['way', [9188369665, [59.0, -39.5], 'bus-h', 271382359],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Bahnhofstrasse', 'surface': 'asphalt'}],
+            # Drop unrelated hillside permissive stairs south of Bahnhofstrasse (1136919709-715) and private yard stub.
+            *[['drop', w] for w in (1136919709, 1136919710, 1136919711, 1136919712, 1136919713, 1136919714, 1136919715, 1155282675)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (station building & underpass)', -69, -35, 0],
+            ['Bus terminal (forecourt)', -51, -34, 0],
+            ['Bahnhofstrasse East (Bus G/H)', 48, -41, 0],
+            ['Kanalweg (north ramp)', -37, 24, -0.20],
+            ['Kanalweg (north stairs)', -76, 27, -0.20],
+        ],
+        'area_names': [
+            [-68, 0, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
