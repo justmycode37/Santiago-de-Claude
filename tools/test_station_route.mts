@@ -1929,6 +1929,30 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Entrance Altfeld / Stadler (Passerelle North stairs) → platform 2', ['entrance', /Stadler/], ['stop', 'train', '2']],
     ['Entrance Altfeld / Grenzstrasse (Passerelle North ramp) → Bus A', ['entrance', /Grenzstrasse/], ['stop', 'bus', 'A']],
   ]],
+  ['davos-platz', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus (Davos Platz, Bahnhof west side)', ['stop', 'train', '2'], ['stop', 'bus', '', /west side/]],
+    ['Platform 1 → Bus (Davos Platz, Bahnhof east side)', ['stop', 'train', '1'], ['stop', 'bus', '', /east side/]],
+    ['Platform 1 → Davos Platz (Jakobshorn) cable car', ['stop', 'train', '1'], ['stop', 'cable', '', /Jakobshorn/]],
+    ['Platform 3 → Davos Platz (Jakobshorn) cable car', ['stop', 'train', '3'], ['stop', 'cable', '', /Jakobshorn/]],
+  ]],
+  ['st-gallen-st-fiden', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 1 → Bus (Bhf. Süd towards north-east)', ['stop', 'train', '1'], ['stop', 'bus', '', /towards north-east/]],
+    ['Platform 3 → Bus (Bhf. Süd south side)', ['stop', 'train', '3'], ['stop', 'bus', '', /south side/]],
+    ['Platform 3 → Bus A (St. Gallen, Bachstrasse)', ['stop', 'train', '3'], ['stop', 'bus', 'A']],
+    ['Platform 1 → Bus C (St. Gallen, Bachstrasse)', ['stop', 'train', '1'], ['stop', 'bus', 'C']],
+  ]],
+  ['st-moritz', [
+    ['Platform 1 → platform 6', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Platform 2 → platform 7', ['stop', 'train', '2'], ['stop', 'train', '7']],
+    ['Platform 1 → Bus A (St. Moritz, Bahnhof)', ['stop', 'train', '1'], ['stop', 'bus', 'A']],
+    ['Platform 3 → Bus F (St. Moritz, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'F']],
+    ['Via Grevas / Lake St. Moritz → platform 1', ['entrance', /Via Grevas/], ['stop', 'train', '1']],
+    ['Via Grevas / Lake St. Moritz → Bus C', ['entrance', /Via Grevas/], ['stop', 'bus', 'C']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
