@@ -133,6 +133,7 @@ function hidePanel() {
   placeView.covered = 0;
   placeView.side = false;
   current = null;
+  cardExtra = null;
   listState = null;
   setSelected(null);
 }
@@ -224,6 +225,16 @@ let req = 0; // bumped for every list or card: answers for an older one are drop
 let listState: { list: PlaceList; scroll: number } | null = null;
 let current: SearchResult | null = null; // the place whose card is open
 let pinEls: HTMLElement[] = [];
+// the add-ons' buttons on the open card (renderCard): swapped for new ones when an add-on comes or goes
+let cardExtra: { at: Text; nodes: HTMLElement[]; draw: () => HTMLElement[] } | null = null;
+SLOTS.onChange('place.actions', () => {
+  if (!cardExtra) return;
+  if (!cardExtra.at.isConnected) { cardExtra = null; return; } // that card is gone
+  const nodes = cardExtra.draw();
+  cardExtra.nodes.forEach((n) => n.remove());
+  cardExtra.at.after(...nodes);
+  cardExtra.nodes = nodes;
+});
 
 // What a list shows of the places given: not a name found far away too ("Pizza" in Kloten) when there are enough
 // near (within 30 km); for "open now", the open ones first, then those of unknown hours
@@ -267,6 +278,7 @@ function renderList(restore: boolean) {
   req++;
   placeLayer.closed();
   current = null;
+  cardExtra = null;
   setSelected(null);
   sheetEl.classList.remove('card');
   backBtn.hidden = true;
@@ -415,7 +427,10 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   action('Start here', ICON.start, false, () => choose(dest, 'from'));
   const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
   if (save) actions.append(save);
-  actions.append(...SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' })));
+  const at = document.createTextNode(''); // where the add-ons' buttons go: drawn again when an add-on comes or goes
+  const draw = () => SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' }));
+  cardExtra = { at, nodes: draw(), draw };
+  actions.append(at, ...cardExtra.nodes);
   if (d && d.phone) action('Call', ICON.phone, false, 'tel:' + d.phone.replace(/[^\d+]/g, ''));
   if (d && d.website) action('Website', ICON.web, false, d.website);
   parts.push(actions);
