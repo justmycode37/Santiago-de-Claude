@@ -19961,6 +19961,146 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo', 'data.bs.ch'],
     },
+    'sissach': {
+        'name': 'Sissach',
+        'origin': (7.81216, 47.46257),
+        'bbox': (47.4585, 7.8055, 47.4665, 7.8190),
+        'extent': (-188, -64, 134, 88),
+        # Station runs WNW-ESE (~21 deg): trim peripheral residential/commercial blocks far NE and far SW while keeping
+        # both 319 m platforms (1 & 3/4), the central underpass & NE/SW ramps, Bahnhofstrasse & bus terminal A-G, and
+        # Felsenstrasse & bus bay H.
+        'extent_cut': [
+            (-188, -64, -115, -12),
+            (-115, -64, -82, -34),
+            (62, 34, 134, 88),
+            (-42, 62, 134, 88),
+        ],
+        # Sissach (SBB Hauenstein junction IR27/IR37/S3/S9 hub, Canton BL — open AV):
+        # Side platform 1 (W181098464, 319 m, SBB BehiG P 55) and island/outer platform 3/4 (R15552301, 319 m / 129 m
+        # bay track 4, SBB BehiG P 55), plus BLT regional bus terminal Sissach, Bahnhof (8578259: bays A-F mapped on
+        # Bahnhofplatz, bay G along the east Platform 1 canopy, and bay H on south Felsenstrasse).
+        # Linked by the 2007 central pedestrian underpass (W32701155, Canton BL AV Tunnel_Unterfuehrung_Galerie 593 m2)
+        # with north building stairs (W1058207571 + W637151003), the 40.8 m AV-surveyed NE Platform 1 / Bahnhofplatz
+        # wheelchair ramp ([-27.1, 27.2] -> [16.3, 11.4] beneath glass canopy W1058207574; referenced by OSM stairs
+        # ramp:wheelchair=separate), Platform 3/4 stairs (W637150999), and the covered SW switchback ramp (W1144042812
+        # 23.3 m + flat mid-landing -0.5 + W637151000 21.5 m) with south mid-landing stairs (W637151001) to Felsenstrasse.
+        'uics': ['8500026', '8578259'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), Canton BL cadastral survey
+        # (AV ms:SOSF surveyed Tunnel_Unterfuehrung_Galerie & wichtige_Treppe footprints), and ramp/stair geometry (all
+        # underpass portals & ramps are roofed over in DEM at 376.1-377.6 m with no OSM step_count):
+        #   -1  -4.2  Central underpass W32701155 (~372.5 m ASL; 3.65 m below track 1-3 rail heads at ~376.15 m,
+        #             matching standard 2.6-2.7 m SBB underpass clear headroom):
+        #             - Canton BL AV Platform 3/4 staircase (wichtige_Treppe, 7.77 m x 2.43 m) yields 4.22 m at
+        #               28.5 deg (4.05-4.49 m across 27.5-30 deg standard SBB stair pitch -> 372.2-372.6 m ASL).
+        #             - Canton BL AV NE Platform 1 / Bahnhofplatz ramp (Tunnel_Unterfuehrung_Galerie arm 40.78 m wall-
+        #               to-wall from [-23.0,22.6] to [15.3,8.6], 43.4 m centerline) yields 4.08 m at 10.0% (9.7% drawn).
+        #             - SW switchback ramp (W1144042812 23.3 m lower leg 9.0% + flat U-turn mid-landing -0.5 at -2.1 m
+        #               + W637151000 21.5 m upper leg 9.8% = 44.8 m sloped run) + South mid-landing staircase (W637151001,
+        #               AV wichtige_Treppe 5.76 m x 7.97 m climbing 3.0 m from ~374.6 m mid-landing to 377.6 m
+        #               Felsenstrasse = 27.5 deg, matching Plat 3/4 stair pitch within 1.0 deg).
+        #             - North Bahnhofstrasse staircase (W1058207571 + W637151003, AV wichtige_Treppe 4.14 m upper +
+        #               5.66 m lower with mid-landing = 9.87 m) climbs ~3.5 m from 372.5 m to 376.0 m Bahnhofstrasse.
+        #    0   0.0  Platforms 1 & 3/4, Bahnhofplatz Bus Terminal (A-G) & Felsenstrasse (~376.7 m ASL):
+        #             Platform 1 reads 376.5-376.8 m (median 376.65 m), Platform 3/4 reads 376.7-376.8 m (median 376.8 m),
+        #             track beds at underpass read 375.8-376.0 m, Bus A-E read 376.0-376.2 m, Bus F/G read 376.5-376.7 m,
+        #             Bahnhofstrasse reads 376.0-376.1 m.
+        #             Disagreements (>0.5 m): (1) Bahnhofstrasse & Bus A-E sit 0.5-0.7 m below the 376.7 m platforms
+        #             (separated west of building 10 by the 0.6 m AV retaining-wall kerb steps); (2) South Felsenstrasse
+        #             & Bus H sit at 377.3-377.7 m (+0.6 to +1.0 m above 376.7 m, linked step-free at 2.0% via W32701153).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms & Bus Terminal'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # Pin SBB platforms 1 (W181098464) & 3/4 (R15552301) cleanly to level 0 with uic_ref=8500026.
+            ['tags', 'way', 181098464, {'level': '0', 'uic_ref': '8500026', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 15552301, {'level': '0', 'uic_ref': '8500026', 'wheelchair': 'yes'}],
+            # Pin covered bus bays A-F (8578259) to level 0 with wheelchair=yes; add explicit bus bay G along the east
+            # Platform 1 canopy (ATLAS G at 55.7,-4.4, brg 289) linking W1424119194 & W1424119200, and connect Bus A
+            # south end directly onto the Bahnhofplatz / Platform 1 walkway.
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8578259', 'wheelchair': 'yes'}]
+              for w in (843818830, 843818829, 843818827, 843818819, 843818828, 1058207583)],
+            ['node', 'bus-g-w', 45.0, -2.5],
+            ['node', 'bus-g-e', 65.0, -8.5],
+            ['way', ['bus-g-w', 'bus-g-e'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'G', 'name': 'Sissach Bahnhof',
+              'public_transport': 'platform', 'ref': 'G', 'uic_ref': '8578259', 'wheelchair': 'yes'}],
+            ['way', [13116140201, 'bus-g-w'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-g-e', 13116140202],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [7871444576, 13089131833],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # South Bahnhofstrasse sidewalk (primary road W1144042811/W843818826 has sidewalk=both) connecting
+            # Platform 1 west (W1315662835), north underpass entrance (W31714506), and Bahnhofplatz / Bus A (W1132752950).
+            ['way', [6046571277, 354838251, 6568169446, 294931410],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'name': 'Bahnhofstrasse',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Main underpass (level -1, -4.2 m): W32701155, W637151002, W1144042813.
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}] for w in (32701155, 637151002, 1144042813)],
+            # North underpass stairs through station building 10 (W1058207571 upper 0;-0.5, W637151003 lower -0.5;-1).
+            ['tags', 'way', 1058207571, {'level': '0;-0.5', 'incline': 'down'}],
+            ['tags', 'way', 637151003, {'level': '-0.5;-1', 'incline': 'down'}],
+            ['tags', 'way', 1058207572, {'level': '0', 'wheelchair': 'yes'}],
+            # NE Platform 1 / Bahnhofplatz wheelchair ramp from Canton BL AV Tunnel_Unterfuehrung_Galerie
+            # ([-27.1, 27.2] -> [16.3, 11.4] / [-23.0, 22.6] -> [15.3, 8.6], 40.8 m wall-to-wall / 43.4 m centerline,
+            # 9.7% step-free) connecting underpass N6007157282 (-1) to Platform 1 / Bahnhofplatz N10562159255 (0).
+            ['node', 'ne-ramp-bot', -25.0, 24.9],
+            ['node', 'ne-ramp-top', 15.8, 10.0],
+            ['way', [6007157282, 'ne-ramp-bot'],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'concrete',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['ne-ramp-bot', 'ne-ramp-top'],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', ['ne-ramp-top', 10562159255],
+             {'highway': 'footway', 'level': '0', 'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # Platform 3/4 stairs (W637150999: 0 -> -1).
+            ['tags', 'way', 637150999, {'level': '0;-1', 'incline': 'down'}],
+            # SW covered switchback ramp under W219682508: lower leg W1144042812 (23.3 m, -1 -> -0.5, 9.0%) + flat
+            # U-turn mid-landing at -0.5 (6007157277 -> 6007157279 -> 6007157278) + upper leg of W637151000 (21.5 m,
+            # -0.5 -> 0, 9.8% onto Platform 3/4 edge N13089131842) + flat level-0 platform segment to N13089131845.
+            ['drop', 1144042812],
+            ['drop', 637151000],
+            ['way', [6007157276, 6007157277],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-1;-0.5', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [6007157277, 6007157279, 6007157278],
+             {'covered': 'yes', 'highway': 'footway', 'level': '-0.5', 'lit': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [6007157278, 13089131842],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'up', 'level': '-0.5;0', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [13089131842, 13089131845],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # South mid-landing stairs W637151001 (-0.5 -> 0, AV wichtige_Treppe 5.76 m x 7.97 m) up to Felsenstrasse.
+            ['tags', 'way', 637151001, {'level': '-0.5;0', 'incline': 'up', 'ramp': 'no', 'ramp:wheelchair': 'no'}],
+            # Split Felsenstrasse W224174653 at Bus H NW-bound stop (-77.5,-19.9) so both ATLAS H edges snap cleanly.
+            ['drop', 224174653],
+            ['node', 'felsen-bus-h', -78.5, -22.5],
+            ['way', [247636043, 247636044, 6568174559, 'felsen-bus-h', 367958642],
+             {'highway': 'residential', 'level': '0', 'lit': 'yes', 'name': 'Felsenstrasse',
+              'sidewalk': 'right', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface walkways & Felsenstrasse Bus H access cleanly to level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (31714506, 32701153, 32701154, 699451493, 1058207568, 1132752950, 1144042810,
+                        1149178123, 1149178124, 1149855314, 1149855315, 1149855316, 1315662835,
+                        1424119194, 1424119195, 1424119196, 1424119197, 1424119199, 1424119200,
+                        1424119201, 154336845, 48775355)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (Station building & underpass)', -25.4, 39.3, 0],
+            ['Bahnhofplatz (Bus terminal A-G)', 43.5, 4.6, 0],
+            ['Bahnhofstrasse West (Platform 1)', -49.3, 30.9, 0],
+            ['Felsenstrasse (South underpass & Bus H)', -54.4, -23.9, 0],
+        ],
+        'area_names': [
+            [-33.5, 15.5, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
