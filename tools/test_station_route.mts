@@ -1781,6 +1781,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 2 → Bus (Aarburg-Oftringen, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', '', /Aarburg-Oftringen, Bahnhof/]],
     ['Entrance Steinbillenstrasse (east) → platform 2', ['entrance', /Steinbillenstrasse/], ['stop', 'train', '2']],
   ]],
+  ['erstfeld', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → Bus A (Erstfeld, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Platform 4 → Bus B (Erstfeld, Bahnhof)', ['stop', 'train', '4'], ['stop', 'bus', 'B']],
+    ['Entrance Gotthardstrasse / Station breezeway → platform 2', ['entrance', /Station breezeway/], ['stop', 'train', '2']],
+  ]],
+  ['goeschenen', [
+    ['Platform 1 (SBB) → platform 2 (SBB)', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 3 (SBB) → platform 11 (MGB)', ['stop', 'train', '3'], ['stop', 'train', '11']],
+    ['Platform 1 (SBB) → platform 12 (MGB)', ['stop', 'train', '1'], ['stop', 'train', '12']],
+    ['Platform 11 (MGB) → Bus A (Göschenen, Bahnhof)', ['stop', 'train', '11'], ['stop', 'bus', 'A']],
+    ['Platform 2 (SBB) → Bus B (Göschenen, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'B']],
+  ]],
+  ['andermatt', [
+    ['Platform 4 (MGB) → platform 6 (MGB)', ['stop', 'train', '4'], ['stop', 'train', '6']],
+    ['Platform 5 (MGB) → Gondelbahn Gütsch (8531050)', ['stop', 'train', '5'], ['stop', 'cable', '', /Gondelbahn Gütsch/]],
+    ['Platform 6 (MGB) → Bus A (Andermatt, Bahnhofplatz)', ['stop', 'train', '6'], ['stop', 'bus', 'A']],
+    ['Platform 4 (MGB) → Bus (Andermatt, Bahnhof)', ['stop', 'train', '4'], ['stop', 'bus', '', /^Andermatt, Bahnhof$/]],
+    ['Gondelbahn Gütsch → Bus (Andermatt, Tourist Info)', ['stop', 'cable', '', /Gondelbahn Gütsch/], ['stop', 'bus', '', /Tourist Info/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
