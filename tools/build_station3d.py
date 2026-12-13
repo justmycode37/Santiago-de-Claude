@@ -17782,6 +17782,356 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'la-chaux-de-fonds': {
+        'name': 'La Chaux-de-Fonds',
+        'origin': (6.82599, 47.09863),
+        'bbox': (47.0940, 6.8190, 47.1030, 6.8330),
+        'extent': (-195, -120, 120, 95),
+        # Cut off peripheral residential blocks far NW beyond Av. Léopold-Robert, SW beyond Bus A & P5/6, and SE
+        # hillside apartments south of Rue du Commerce & east of Platform 5/6.
+        'extent_cut': [
+            (-195, 76, 30, 95),
+            (-195, -120, -145, 36),
+            (-145, -120, -118, -25),
+            (-65, -120, 120, -84),
+            (0, -84, 120, -35),
+            (45, -35, 120, 15),
+            (85, 15, 120, 35),
+        ],
+        # La Chaux-de-Fonds (NE): SBB standard-gauge (tracks 3-6, BehiG P 55) and CJ/TRN-cmn metre-gauge (tracks 1-2,
+        # <=P20) hub on a raised terrace (8504314: island platforms 1/2 R9379555, 3/4 R9379557, 5/6 R9379556), above
+        # street-level Place de la Gare, station hall (W49325158), covered bus terminal La Chaux-de-Fonds, gare
+        # (8504764: bays A-E W875858185-189), and Avenue Léopold-Robert bus stop La Chaux-de-F,gare/Av.L-Robert
+        # (8510897: bays J, K). The main underpass (W138417094) runs straight from the station hall on level 0 beneath
+        # all six tracks with three 31.7-35.5 m step-free ramps (W1228698951, W1203966907, W1203966906) and two stairs
+        # (W675252250, W675252247) up to platforms 1/2, 3/4, 5/6, ending at the south cliffside lift tower (W202280543,
+        # elevator N2122534520) climbing directly from level 0 to Rue du Commerce on level 2.
+        'uics': ['8504314', '8504764', '8510897'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step count (0.17 m),
+        # and ramp geometry:
+        #    0   0.0  Place de la Gare, Hall, Bus & Underpass (~991.0 m ASL underpass datum; swissALTI3D reads
+        #             991.2-991.6 m across Place de la Gare & station hall [median 991.4 m = +0.4 m], 991.7-991.8 m at
+        #             Bus Bays A-E [+0.7-0.8 m], and 991.1-991.6 m on Avenue Léopold-Robert at Bus Bays J/K).
+        #    1  +3.5  Platforms 1/2, 3/4 & 5/6 (swissALTI3D 994.2-994.7 m, median 994.5 m ASL; P1/2 metre-gauge <=P20
+        #             at 994.2-994.5 m, P3/4 & P5/6 SBB P 55 at 994.6-994.7 m):
+        #             - All three BehiG ramps match +3.5 m at standard ~10-11 % grade: P1/2 W1228698951 (31.7 m =
+        #               11.0 %; 10.4 % to 994.3 m), P3/4 W1203966907 (34.8 m = 10.1 %), P5/6 W1203966906 (35.5 m =
+        #               9.9 %); stairs W675252250 (12.0 m, 16.3 deg) and W675252247 (11.3 m, 17.2 deg).
+        #             - Disagreements (>0.5 m): (1) P5/6 stairs W675252247 tag step_count=24 -> 4.08 m at 0.17 m/step
+        #               (+0.58 m deeper than 3.5 m, or 14.6 cm/step); (2) Bus Bays A-E (991.7-991.8 m) sit 0.7-0.8 m
+        #               above the 991.0 m underpass datum (gentle forecourt grade); (3) OSM bus stop nodes N310030244
+        #               & N8152002081 tag ele=990 vs 991.7-991.8 m swissALTI3D (-1.7 to -1.8 m).
+        #    2 +16.6  Rue du Commerce (south cliffside lift tower W202280543): swissALTI3D reads 1007.6 m ASL at the
+        #             main upper entrance N12731824621 (+13.1 m above platforms, +16.6 m above the 991.0 m underpass)
+        #             and 1007.3-1007.4 m across Rue du Commerce; served by elevator N2122534520 (0 <-> 2).
+        'levels': {
+            0: (0.0, 'Place de la Gare, Hall, Bus & Underpass'),
+            1: (3.5, 'Platforms'),
+            2: (16.6, 'Rue du Commerce'),
+        },
+        'level_height': 3.5,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Three raised island platforms on level 1 (P1/2 CJ/TRN metre-gauge, P3/4 & P5/6 SBB standard-gauge).
+            *[['tags', 'relation', r, {'level': '1', 'train': 'yes', 'uic_ref': '8504314', 'wheelchair': 'yes'}]
+              for r in (9379555, 9379557, 9379556)],
+            # CJ metre-gauge track 1 W155125203 carries layer=1 for a distant bridge east of the station; pin on L1.
+            ['tags', 'way', 155125203, {'layer': None, 'level': '1'}],
+            # Main underpass W138417094, station hall corridor W1118666122, building passages, and forecourt on L0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}] for w in (
+                138417094, 1118666122, 1121092824, 1121092823, 1375084842,
+                1118666123, 1118666124, 1118666125, 741313368, 1121092831,
+                1121092832, 1121092833, 1121092834, 1121092835, 1121092836,
+                1121092837, 1121092838, 1121092839, 1121092840, 1121092841,
+                588856670, 588856671, 588856672, 781129568, 874415295, 875858190,
+                1121092825, 1121092826, 1121092827, 1121092828, 1121092829, 1121092830, 1125221457,
+                948847695, 991701547, 991701550, 1000589779,
+            )],
+            # Three BehiG ramps (1 -> 0) and two stairs (0 -> 1) between underpass and raised platforms.
+            *[['tags', 'way', w, {'level': '1;0', 'incline': 'down', 'wheelchair': 'yes'}]
+              for w in (1228698951, 1203966907, 1203966906)],
+            ['tags', 'way', 675252250, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 675252247, {'level': '0;1', 'incline': 'up'}],
+            # Bus terminal 8504764 (La Chaux-de-Fonds, gare: bays A-E) on level 0.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8504764', 'wheelchair': 'yes'}]
+              for w in (875858185, 875858186, 875858187, 875858188, 875858189)],
+            # Avenue Léopold-Robert bus stop 8510897 (Bays J & K): link Bay J along the central pedestrian esplanade
+            # W1000589779 from zebra crossing N9236007926, and place a node at Bay K on SE sidewalk W948847695.
+            ['way', [9236007926, [-176.3, 52.3]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8783765042, [-149.0, 52.3]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # South cliffside lift tower W202280543 (0 <-> 2) and Rue du Commerce upper entrance on level 2.
+            ['tags', 'node', 2122534520, {'level': '0;2', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '2', 'wheelchair': 'yes'}]
+              for w in (202280545, 1424924308)],
+            # Drop dead-end 5.1 m folded stairwell stub W1199248850 inside W202280543 and off-station city streets.
+            *[['drop', w] for w in (
+                1199248850, 556506853, 1131114948, 1173273585, 1379872206, 1050734205, 1131114974,
+                24521014, 1219241794, 29144110, 1375084851, 1424924309,
+                1501287253, 1000589780, 1000589783, 991701548, 991701549, 36274987, 1154975182, 1375084841,
+            )],
+        ],
+        'entrances': [
+            ['Place de la Gare (main hall)', -77.4, 7.6, 0],
+            ['Bus terminal (Bays A–E)', -108.0, 15.0, 0],
+            ['Avenue Léopold-Robert (Bays J & K)', -149.0, 52.3, 0],
+            ['Rue du Commerce (south lift)', -9.1, -78.9, 2],
+        ],
+        'area_names': [
+            [-40, -40, 0, 'Main underpass'],
+            [-69, -2, 0, 'Station hall'],
+            [-170, 50, 0, 'Avenue Léopold-Robert'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'delemont': {
+        'name': 'Delémont',
+        'origin': (7.34992, 47.36179),
+        'bbox': (47.3570, 7.3420, 47.3665, 7.3580),
+        'extent': (-220, -140, 238, 90),
+        # Cut off peripheral town blocks north of Place de la Gare, west beyond West Overpass, and industrial/
+        # residential areas south of Rue Emile-Boéchat (including separate stop Delémont, Voirnet).
+        'extent_cut': [
+            (-220, 62, 150, 90),
+            (-220, 15, -145, 62),
+            (-220, -140, -142, -116),
+            (-125, -140, 72, -104),
+            (72, -140, 115, -102),
+            (115, -140, 238, -20),
+        ],
+        # Delémont (JU): SBB Jura hub (8500109: side platform 1 W238254481, island platform 2/3 R8789984, and island
+        # platform 4/5 R8789985, all BehiG P 55) with the Place de la Gare bus terminal Delémont, gare (8571965:
+        # covered sawtooth bays A-E W631546301-297, curb bays F-J W923029219/244/248/240/234, K, Z & 3 unnumbered
+        # bays) on the north side and Delémont, gare CFF sud (8582587) on Rue Emile-Boéchat south of the tracks. The
+        # central underpass (W402980887) connects Place de la Gare & P1 via split-flight stairs (10+9 steps) and lift
+        # N9761648055, serves P2/3 & P4/5 via 33 m BehiG ramps (W631940399, W631940398) and stairs (W402980883,
+        # W631940397), and exits south into an open cutting (W263496954/W1062555146) with lift N9761340348 and stairs
+        # W86822207 up to Rue Emile-Boéchat & Bus gare CFF sud. At the west end, the pedestrian overpass (W238254478)
+        # also links Place de la Gare to Rue Emile-Boéchat via 32-step north and 30+7-step south stairs.
+        'uics': ['8500109', '8571965', '8582587'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and ramp geometry:
+        #   -1  -3.7  Central underpass & south cutting (~409.6 m ASL):
+        #             - South open cutting (W263496954, W1062555146, W1062555147, W1062555151/152) measures a uniform
+        #               409.60-409.70 m ASL in swissALTI3D (-3.70 to -3.60 m below the 413.30 m platforms).
+        #             - P2/3 stairs W402980883 count 23 steps (3.91 m, 0.21 m agreement); north split stairs
+        #               W1062592903 (10) + W1062592904/906 (9) = 19 steps (3.23 m, 0.47 m agreement); BehiG ramps
+        #               W631940399 (33.0 m) & W631940398 (33.3 m) run at 11.2 % & 11.1 %.
+        #             - Disagreement (>0.5 m): South stairs W86822207 (18.1 m long) tag step_count=14 (2.38 m) vs
+        #               4.40 m measured terrain rise from 409.70 m cutting to 414.10 m Rue Emile-Boéchat (-2.02 m;
+        #               swissALTI3D reads 411.30 m & 412.70 m along the ramp/stair slope).
+        #    0   0.0  Platforms 1-5, Station hall, Bus terminal (8571965) & Rue Emile-Boéchat / gare CFF sud (8582587):
+        #             swissALTI3D reads 413.3-413.4 m on P1/P2-3/P4-5 & station hall doors (median 413.3 m ASL),
+        #             413.0-413.3 m across Bus Bays A-K & Z, and 413.7-414.1 m along Rue Emile-Boéchat & gare CFF sud.
+        #    1  +5.5  West pedestrian overpass W238254478 (~418.8 m ASL): north stairs W632193170 count 32 steps
+        #             (5.44 m above 413.5 m = 418.94 m ASL); south stairs W632193168 count 30 steps above 414.8 m
+        #             minus 7-step deck jog W1077395128 = 418.71 m ASL (0.23 m agreement).
+        'levels': {
+            -1: (-3.7, 'Underpass'),
+            0: (0.0, 'Platforms, Forecourt & Bus'),
+            1: (5.5, 'West overpass'),
+        },
+        'level_height': 3.7,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Extend side platform 1 (W238254481) eastwards by 21 m to match SBB BehiG P 55 kerb endpoint (+161.9,+57.7).
+            ['drop', 238254481],
+            ['way', [1288858407, 12442389302, 2460966206, 12442375277, 12442375278, 2460966208, 12442375276,
+                     12442375274, 2460966192, 2460966193, 12442375275, 2460966194, 12442375279, 2460966195,
+                     2460966196, 9761648053, 2460966197, [161.9, 57.7], [161.3, 60.3], 5963782953, 2765365442,
+                     5963782932, 5967112862, 2460966211, 9761648064, 9761648049, 9761648058, 9761648052,
+                     5963782933, 9734593315, 2460966200, 1288858278, 5963782923, 5963782925, 1288858407],
+             {'area': 'yes', 'level': '0', 'name': 'Delémont', 'public_transport': 'platform',
+              'railway': 'platform', 'ref': '1', 'shelter': 'yes', 'train': 'yes', 'uic_ref': '8500109',
+              'wheelchair': 'yes'}],
+            *[['tags', 'relation', r, {'level': '0', 'train': 'yes', 'uic_ref': '8500109', 'wheelchair': 'yes'}]
+              for r in (8789984, 8789985)],
+            # Station hall walkthrough connecting Place de la Gare (N298019448) through OSM building entrances
+            # N9734593305 (+5.3,+37.3) -> N9734593315 (+8.4,+28.0) directly onto Platform 1.
+            ['way', [298019448, 9734593305, 9734593315],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Central underpass trunk, branches, toilets stub, lift corridors, and south open cutting on level -1.
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}] for w in (
+                402980887, 402980885, 402980886, 1062592901, 1062592902,
+                263496954, 1062555146, 1062555147, 1062576814,
+                1062555149, 1062555150, 1062555151, 1062555152,
+            )],
+            # Underpass ramps & stairs to P2/3 and P4/5.
+            ['tags', 'way', 631940399, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 631940398, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 402980883, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 631940397, {'level': '-1;0', 'incline': 'up'}],
+            # North underpass split-flight stairs (10 + 9 steps via mid-landing W1062592905) and lift N9761648055.
+            ['tags', 'way', 1062592903, {'level': '-1;-0.5', 'incline': 'up'}],
+            ['tags', 'way', 1062592905, {'level': '-0.5'}],
+            ['tags', 'way', 1062592904, {'level': '-0.5;0', 'incline': 'up'}],
+            ['tags', 'way', 1062592906, {'level': '-0.5;0', 'incline': 'up'}],
+            ['tags', 'node', 9761648055, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1062592900, {'level': '0', 'wheelchair': 'yes'}],
+            # South underpass lift N9761340348 and stairs W86822207.
+            ['tags', 'node', 9761340348, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 86822207, {'level': '0;-1', 'incline': 'down'}],
+            # West pedestrian overpass W238254478 on level +1.
+            *[['tags', 'way', w, {'level': '1'}] for w in (238254478, 1077395127, 1077395128)],
+            ['tags', 'way', 632193170, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 632193168, {'level': '0;1', 'incline': 'up'}],
+            # Bus hub 8571965 (Delémont, gare): Bays A-E (covered sawtooth) and F-J (south curb).
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8571965', 'wheelchair': 'yes'}]
+              for w in (631546301, 631546300, 631546299, 631546298, 631546297,
+                        923029219, 923029244, 923029248, 923029240, 923029234)],
+            # Connect covered bus bays A-E (south & north ends) and south-curb bays F-J to Place de la Gare.
+            ['way', [5963876472, 5963876459], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5963876470, 5963876457], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5963876468, 5963876455], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5963876466, 5963876453], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5963876464, 8195791270], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5963876471, 5963876460], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5963876463, 5963876452], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6318193055, 8625219377], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6318193056, 5963876461], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6318193057, 8195791270], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [6318193058, 298019499], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [8568477570, 11534075401], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface walkways & plazas cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}] for w in (
+                27163027, 27163029, 37116570, 843810070, 930183029, 881195365, 881195364, 881195363,
+                881195362, 881195361, 257888356, 1241377355, 843810069, 1077408305, 238131541,
+                1062592899, 238125118, 238125120, 1077408304, 1077408302,
+                1062576815, 1062555148, 1062555153, 1062555154, 1062555155, 1062555156, 60684539, 238254477,
+                1422286018, 1422286019, 1422286020, 1422286021, 1422286022, 1422286023, 1422286024, 1422286025,
+            )],
+            # Drop off-station Voirnet bus platforms and distant sidewalks outside the station interchange.
+            *[['drop', w] for w in (930183020, 930183021, 930183025, 1432237368, 1432237370, 1240593766, 1062537213)],
+        ],
+        'entrances': [
+            ['Place de la Gare (station building)', 5.3, 37.3, 0],
+            ['Bus terminal (Bays A–E)', -66.0, 42.0, 0],
+            ['Place de la Gare East (underpass & lift)', 45.5, 47.2, 0],
+            ['Place de la Poste (Bays J & K)', -108.0, 18.0, 0],
+            ['Rue Emile-Boéchat (south underpass & Bus sud)', 83.0, -91.1, 0],
+        ],
+        'area_names': [
+            [62, -18, -1, 'Central underpass'],
+            [-155, -50, 1, 'West overpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
+    'emmenbruecke': {
+        'name': 'Emmenbrücke',
+        'origin': (8.28201, 47.07113),
+        'bbox': (47.0660, 8.2750, 47.0760, 8.2895),
+        'extent': (-72, -252, 152, 72),
+        # Cut off peripheral residential blocks far SW beyond Bahnhofstrasse / Bay A, far NE beyond
+        # Schützenmattstrasse, and SE beyond Bahnhof Süd / Hochdorferstrasse.
+        'extent_cut': [
+            (-72, -252, -2, -55),
+            (-72, -55, -35, 5),
+            (52, 15, 152, 72),
+            (115, -252, 152, -116),
+        ],
+        # Emmenbrücke (LU): SBB Luzern–Olten/Seetal junction hub (8502021: side platform 1 W87342184 and island
+        # platform 2/3 R18354171, all BehiG P 55) with its unified three-part Passepartout bus interchange:
+        # Emmenbrücke, Bahnhof (8573028: bays G & H on Bahnhofstrasse), Emmenbrücke, Bahnhof Ost (8589989: bay J on
+        # Hochdorferstrasse), and Emmenbrücke, Bahnhof Süd (8595906: bays A-D around Bahnhofplatz W1091884835). The
+        # central underpass (W87230814) passes under all tracks with step-free 39.7-39.9 m BehiG ramps (W167300996 to
+        # P1/Bahnhofstrasse, W1339110195 + W1558129048 to P2/3) and stairs (W167300994/995 to P1, W637111639 to P2/3),
+        # ramping out NE (W87342229 -> W179311122 -> Hochdorferstrasse) toward Bay J (Bahnhof Ost).
+        'uics': ['8502021', '8573028', '8589989', '8595906'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and SBB BehiG ramp geometry
+        # (OSM has no step_count on the station stairs):
+        #   -1  -3.9  Central underpass W87230814 (~433.9 m ASL):
+        #             - NE open tunnel mouth (+45.8,-17.4) measures 433.90 m ASL in swissALTI3D (-3.90 m below the
+        #               437.8 m platforms median).
+        #             - SW BehiG ramp W167300996 (39.7 m) gives 9.8 %; P2/3 combined ramp W1339110195 (10.7 m) +
+        #               W1558129048 (29.2 m) = 39.9 m gives 9.8 %, and the open intermediate junction N12386908863
+        #               (+28.4,-19.2) measures 434.90 m ASL (-2.90 m, matching 10.7/39.9 x 3.9 = 1.05 m above
+        #               433.90 m to 0.05 m); W1339110195 is kept on level -1 so P2/3 ramp W1558129048 (29.2 m =
+        #               13.4 %) and stairs W637111639 (10.8 m) span whole levels -1 <-> 0 cleanly (1.0 m difference
+        #               at N12386908863).
+        #             - NE approach W87342229 (27.2 m) climbs from 433.90 m at the portal to 435.50 m (-2.30 m) at
+        #               N302394954 (+38.3,+3.2), after which path W179311122 rises gently back to 437.8 m (represented
+        #               as -1 -> 0 over W87342229 = 14.3 % so east-side paths sit cleanly on level 0; 1.6 m difference
+        #               at N302394954).
+        #    0   0.0  Platforms 1-3, Bahnhofstrasse (Bays G, H), Bahnhof Ost (Bay J) & Bahnhof Süd (Bays A-D):
+        #             swissALTI3D reads 437.6-438.2 m on P1 & P2/3 (median 437.8 m ASL), 437.9-438.0 m at Bus G/H,
+        #             and 436.6-437.0 m at Bus Ost J (-0.8 to -1.2 m).
+        #             Disagreements (>0.5 m): (1) Bahnhof Süd (Bays A-D) sits at 432.8-434.8 m (-3.0 to -5.0 m below
+        #             the platforms) down the gentle ~2.5 % slope of Bahnhofstrasse (437.9 -> 436.6 -> 434.9 ->
+        #             433.4-434.8 m), kept on level 0 as a continuous surface street walk; (2) N302394954 at the top
+        #             of NE underpass ramp W87342229 measures 435.5 m (-2.3 m), rising gently along W179311122 to
+        #             437.8 m; (3) Bus Ost J sits ~1.0 m below the platforms (OSM N534440383 tags ele=438 vs 436.6 m
+        #             swissALTI3D, +1.4 m).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms, Forecourt & Bus'),
+        },
+        'level_height': 3.9,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # SBB platforms 1 (W87342184) and 2/3 (R18354171) on level 0.
+            ['tags', 'way', 87342184, {'level': '0', 'train': 'yes', 'uic_ref': '8502021', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 18354171, {'level': '0', 'train': 'yes', 'uic_ref': '8502021', 'wheelchair': 'yes'}],
+            # Central underpass W87230814 & P2/3 branch W1339110195 (-1), SW ramp W167300996 (-1;0), SW split-flight
+            # stairs W167300994/998/995, P2/3 ramp W1558129048 (-1;0), P2/3 stairs W637111639 (-1;0), and NE ramp
+            # W87342229 (0;-1).
+            ['tags', 'way', 87230814, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 167300996, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 167300995, {'level': '0;-0.5', 'incline': 'down'}],
+            ['tags', 'way', 167300998, {'level': '-0.5'}],
+            ['tags', 'way', 167300994, {'level': '-0.5;-1', 'incline': 'down'}],
+            ['tags', 'way', 1339110195, {'incline': None, 'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1558129048, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 637111639, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 87342229, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            # Make designated shared foot/cycle paths walkable on level 0.
+            *[['tags', 'way', w, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}]
+              for w in (1058298009, 179311122, 27546914, 33291241, 1339101815)],
+            # Link NE path W33291241 (N9345893775) across 8 m driveway W1013009718 to Hochdorferstrasse (N310668184)
+            # for step-free access to Bus Ost J (8589989), and link Bahnhofstrasse W575023566 (N1015661572) along
+            # the continuous west sidewalk (25 m) to W1411186610 (N12966539009) for Bahnhof Süd (8595906), plus P1 SE
+            # exit N4239421314 to Bahnhofstrasse N4239421312 (11 m) across forecourt W424534725.
+            ['way', [9345893775, 310668184], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1015661572, 12966539009], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4239421312, 4239421314], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4239421314, 4239421308], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Connect Bay C (W779241624) along the Bahnhofplatz edge directly to Bay D / crosswalk N9346419427, and
+            # keep the 2.3 m flat sidewalk segment of W1296458250 (N13073037656 -> N9347038568) linking Hochdorferstrasse
+            # (Bus Ost J) via W1422532411 + W1339101815 directly to Bahnhof Süd without detouring through the underpass.
+            ['way', [7276082776, 9346419427], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [13073037656, 9347038568], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus hub 8595906 (Emmenbrücke, Bahnhof Süd: Bays A, B, C, D) on level 0.
+            *[['tags', 'way', w, {'bus': 'yes', 'level': '0', 'uic_ref': '8595906', 'wheelchair': 'yes'}]
+              for w in (1013064617, 779241625, 779241626, 779241624, 1411186606)],
+            # Pin surface walkways & streets cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}] for w in (
+                167300997, 642496067, 642496069, 642496070, 736483243, 575023566, 1564081160, 356571661,
+                25455062, 1421754558, 1421754559, 1422532411, 424534724, 1411186609, 1560114161, 1411186610,
+                1411186605, 1411186604, 1411186603, 1411186607, 1411186608, 1411187001, 1411187002,
+                779241622, 1091884835, 1013064613, 1013064614, 1013064615,
+            )],
+            # Drop off-station spiral bridge stairs W107022611, Seetalstrasse steps W424534723, and residential stubs.
+            *[['drop', w] for w in (
+                107022611, 1296458249, 1296458250, 33291179, 33291168, 424534723,
+                1453821970, 1453821971, 1453821972, 1560114162, 1560114163, 1560114164,
+                676854450, 1553207945, 1553207946, 1553207947, 1553207948, 99024281, 575023569, 1311938917, 32599900,
+            )],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (station building & Bus G/H)', 29.4, -71.7, 0],
+            ['Underpass North-East (Schützenmattstrasse)', 38.3, 3.2, 0],
+            ['Hochdorferstrasse (Bahnhof Ost Bay J)', 122.7, -31.6, 0],
+            ['Bahnhofplatz (Bahnhof Süd Bays A–D)', 65.4, -199.3, 0],
+        ],
+        'area_names': [
+            [32, -30, -1, 'Central underpass'],
+            [60, -210, 0, 'Bahnhofplatz (Bahnhof Süd)'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
