@@ -135,6 +135,9 @@ check(ladder.map((o) => o.hardest).join() === '0,2', `the road, then the S2 loop
 check(kinds(mtbRoute(stones, F, G, { ...DEFAULT_PREFS, max: 3 })) === 'trail:Loop', 'S3 allowed: still the loop, not 500 m on foot');
 const spurOnly = mtbRoute({ ...stones, trails: [stones.trails[2]] }, F, G, { ...DEFAULT_PREFS, max: 3 });
 check(!!spurOnly && spurOnly.legs.some((l) => l.kind === 'trail' && l.m > 0), 'the ends over 300 m apart: never on foot only (here out along the spur and back)');
+// a point drawn twice halfway (a trail of no length): not a way back from on foot, which would hide the road
+const dot: MtbArea = { ...stones, trails: [stones.trails[0], { n: 'Dot', k: 'track', c: [[8, 46.10225, 1000], [8, 46.10225, 1000]] }] };
+check(kinds(mtbRoute(dot, F, G, DEFAULT_PREFS)) === 'trail:Round', `a trail of one point drawn twice halfway: still the road round (${kinds(mtbRoute(dot, F, G, DEFAULT_PREFS))})`);
 
 console.log('a lift in two pieces');
 const M: LngLat = [8, 46.009], top: LngLat = [8, 46.0178];
@@ -145,6 +148,12 @@ check(near(sOf(pieces(1), V, top), 240 + ride1 + ride2, .001), 'up from the bott
 check(near(sOf(pieces(1), M, top), 240 + ride2, .001) && near(sOf(pieces(), M, top), 240 + ride2, .001), 'boarding at the middle station: a wait');
 check(near(sOf(pieces(1), top, V), 240 + ride1 + ride2, .001) && near(sOf(pieces(1), M, V), 240 + ride1, .001), 'and down: one wait from the top, a wait boarding in the middle');
 check(near(sOf(pieces(), V, top), 480 + ride1 + ride2, .001), 'two lifts: a wait each');
+const unnamed = (j?: 1): MtbArea => ({ ...area(), lifts: pieces(j).lifts.map((l) => ({ ...l, n: undefined })) });
+const liftLegs = (a: MtbArea, x: LngLat, y: LngLat) => mtbRoute(a, x, y, at0)?.legs.filter((l) => l.kind === 'lift').length;
+check(liftLegs(unnamed(1), V, top) === 1 && liftLegs(unnamed(1), top, V) === 1 && liftLegs(unnamed(), V, top) === 2,
+  'pieces with no name, ridden through: one lift, up and down; boarded twice: two');
+const looped = mtbRoute({ ...area(), lifts: [{ n: 'Lift', k: 'gondola', c: [V, [8, 46.0178]], s: -1000 }] }, V, S, at0);
+check(!!looped && near(looped.s, 240 + distM(V, [8, 46.0178]) / 5.5 + 22 / .9, .02), 'a lift time below 0 in the data: the line speed, no endless loop');
 
 // Measuring the rider's speed (track.ts): trails straight down a meridian, a vertex every 111 m; fixes every second
 // along a line at `ms` m/s

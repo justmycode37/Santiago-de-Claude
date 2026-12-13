@@ -120,8 +120,9 @@ export function profile(t: Trail): number[] {
   });
 }
 
-/** `d`: the trail's difficulty (none: a lift or a walk), so one graph serves every option. */
-interface Edge { to: number; s: number; m: number; dz: number; f: number; c: LngLat[]; d?: Difficulty }
+/** `d`: the trail's difficulty (none: a lift or a walk), so one graph serves every option; `j`: on through the next
+ *  piece of a lift, no new boarding. */
+interface Edge { to: number; s: number; m: number; dz: number; f: number; c: LngLat[]; d?: Difficulty; j?: 1 }
 interface Graph { out: Edge[][]; S: number; T: number; nl: number; direct: number }
 
 /** How far `p` is from the line `c` (m), how far along it (m), and the edge (i - 1 to i) and the share of it there. */
@@ -202,7 +203,8 @@ function graph(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Graph | n
     ? area.lifts.flatMap((g, i) => (ends[i] && i !== f && same(g, lift(f)) && key(g.c.at(-1)!) === key(lift(f).c[0]) ? [i] : [])) : []);
   const upTo: number[] = [], downTo: number[] = [];
   ends.forEach((e, f) => { if (e) { upTo[f] = nextUp(f).length ? extra() : e.b; downTo[f] = nextDown(f).length ? extra() : e.a; } });
-  const ride = (l: Lift) => l.s || lengthM(l.c) / (LIFT_MS[l.k] || 4);
+  // (a time that is not a positive number, from bad data, would be a loop that is quicker each time round)
+  const ride = (l: Lift) => (l.s && l.s > 0 && Number.isFinite(l.s) ? l.s : lengthM(l.c) / (LIFT_MS[l.k] || 4));
   ends.forEach((e, f) => {
     if (!e) return;
     const l = lift(f), m = lengthM(l.c), down = [...l.c].reverse();
@@ -210,17 +212,19 @@ function graph(area: MtbArea, from: LngLat, to: LngLat, prefs: Prefs): Graph | n
     if (RIDE_DOWN.has(l.k)) out[e.b].push({ to: downTo[f], s: ride(l) + LIFT_WAIT_S, m, dz: 0, f, c: down });
     if (upTo[f] !== e.b) {
       out[upTo[f]].push({ to: e.b, s: 0, m: 0, dz: 0, f, c: [l.c[l.c.length - 1]] });
-      for (const g of nextUp(f)) out[upTo[f]].push({ to: upTo[g], s: ride(lift(g)), m: lengthM(lift(g).c), dz: 0, f: g, c: lift(g).c });
+      for (const g of nextUp(f)) out[upTo[f]].push({ to: upTo[g], s: ride(lift(g)), m: lengthM(lift(g).c), dz: 0, f: g, c: lift(g).c, j: 1 });
     }
     if (downTo[f] !== e.a) {
       out[downTo[f]].push({ to: e.a, s: 0, m: 0, dz: 0, f, c: [l.c[0]] });
-      for (const g of nextDown(f)) out[downTo[f]].push({ to: downTo[g], s: ride(lift(g)), m: lengthM(lift(g).c), dz: 0, f: g, c: [...lift(g).c].reverse() });
+      for (const g of nextDown(f)) out[downTo[f]].push({ to: downTo[g], s: ride(lift(g)), m: lengthM(lift(g).c), dz: 0, f: g, c: [...lift(g).c].reverse(), j: 1 });
     }
   });
   // the trails taken: a to b along trail f, rising dz, and back unless one way
   const zs = area.trails.map(profile);
   const along = (f: number, a: number, b: number, A: LngLat, B: LngLat, dz: number) => {
     const t = area.trails[f - nl], d = difficultyOf(t), m = distM(A, B);
+    // (a vertex drawn twice: no edge, or riding nothing would take the walker back on foot)
+    if (a === b || !(m > 0)) return;
     out[a].push({ to: b, s: segmentSeconds(m, dz, d, prefs), m, dz, f, c: [A, B], d });
     if (!t.o) out[b].push({ to: a, s: segmentSeconds(m, -dz, d, prefs), m, dz: -dz, f, c: [B, A], d });
   };
@@ -333,7 +337,9 @@ function search(area: MtbArea, g: Graph, max: Difficulty): Route | null {
   let lastF = NaN, hardest: Difficulty = 0;
   for (const e of edges) {
     const leg = legs[legs.length - 1], up = Math.max(0, e.dz), down = Math.max(0, -e.dz);
-    if (leg && e.f === lastF) {
+    // (on through the next piece of a lift: the same ride)
+    if (leg && (e.f === lastF || e.j)) {
+      lastF = e.f;
       leg.m += e.m; leg.s += e.s; leg.up += up; leg.down += down; leg.c.push(...e.c.slice(1));
       continue;
     }
