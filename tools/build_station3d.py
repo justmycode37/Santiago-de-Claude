@@ -20547,6 +20547,116 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'erstfeld': {
+        'name': 'Erstfeld',
+        'origin': (8.65114, 46.81932),
+        'bbox': (46.8140, 8.6440, 46.8250, 8.6580),
+        'extent': (-130, -234, 160, 260),
+        # Keep the full 317 m side platform 1 (-124..26, -28..255), full 414 m island platform 2/4 (-78..153, -227..122),
+        # station buildings (Gotthardstrasse 93/95), Bus terminal Erstfeld, Bahnhof (8577386, bays A & B), pedestrian
+        # underpass & ramp, and Schlossbergstrasse sidewalk underpass, while trimming peripheral depot & residential corners.
+        'extent_cut': [
+            (-130, -234, -20, -40),
+            (-130, -40, -68, 80),
+            (32, 35, 160, 260),
+            (-15, 165, 32, 260),
+            (-48, 222, -15, 260),
+        ],
+        # Erstfeld (SBB Gotthard base tunnel north portal rail hub, Canton UR open AV):
+        # Side platform 1 (R10218513, 316.8 m BehiG P 30) along station buildings W110431134 & W199647752 and island
+        # platform 2/4 (R10218514, 412.8 m / 413.9 m BehiG P 55), directly linked via the station breezeway W490072664
+        # to AAGU bus hub Erstfeld, Bahnhof (8577386: bays A & B along station-side bay platform W828484351 on
+        # Gotthardstrasse). The pedestrian underpass (W280071377 + curved under-track leg of W1070812097, level -1)
+        # links Platform 1 (two-flight stairs W280071371 & lift N2842461951) to Island Platform 2/4 via a 41.7 m
+        # BehiG concrete ramp (open trough W280071373 26.5 m + covered north curve W1070812097 15.2 m). North of the
+        # station building, Schlossbergstrasse sidewalk underpass (W1498878068) passes under Platform 1 / Track 1.
+        'uics': ['8505114', '8577386'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), Canton UR AV surveyed stair
+        # & tunnel geometry (ms:SOSF), and BehiG ramp geometry (no OSM step_count on W280071371):
+        #   -1  -3.9  Pedestrian underpass (W280071377 + W1070812097 under Tracks 1/2) & Schlossbergstrasse sidewalk
+        #             underpass (W1498878068), ~468.3 m ASL:
+        #             - Canton UR AV wichtige_Treppe on W280071371 measures 2.40 m wide with two stepped flights
+        #               (2.71 m lower + 4.15 m upper = 6.86 m net stepped run, plus 1.59 m mid-landing); at standard
+        #               SBB 29.5-30 deg pitch (17 cm rise / 29-30 cm tread, ~23 steps) this drops 3.89-4.02 m
+        #               (468.2 m ASL below 472.1 m Platform 1 stairhead; 9.9 m OSM line grades 21.5 deg).
+        #             - Corroborated 35 m north by Schlossbergstrasse underpass (W99202608 maxheight=2.7 m /
+        #               W1498878068) under the same track embankment: swissALTI3D reads 468.00 m at open west sidewalk
+        #               portal (-107.9,147.7) and 468.60 m at east sidewalk portal (-76.2,163.8) -> 468.30 m mid
+        #               (-3.90 m below 472.2 m platform median; 0.30 m spread).
+        #             - Platform 2/4 ramp (26.5 m open trough W280071373 confirmed by 26.5 m AV Mauer + 15.2 m curved
+        #               covered leg to Track 2 crossing = 41.7 m) grades 9.4 % at 3.9 m rise (step-free BehiG; 10.3 %
+        #               from 472.6 m Plat 2/4 north deck).
+        #    0   0.0  Platforms 1 & 2/4, station buildings & Bus Bays A-B (~472.2 m ASL, OSM station/guidepost ele=472):
+        #             Platform 1 central reads 471.8-472.2 m (P 30); station buildings read 471.9-472.1 m; Platform 2/4
+        #             reads 471.9-472.6 m central/north (P 55); Bus A reads 471.70 m.
+        #             Disagreements (>0.5 m): (1) Platform 1 far north (-120,245) falls gently to 471.30 m (-0.9 m)
+        #             and dips in DEM at (-80,165) (470.30 m, spill above Schlossbergstrasse portal); (2) Platform 2/4
+        #             far south (100,-155 to 145,-220) climbs gently along the Gotthard grade to 472.90 m (+0.7 m);
+        #             (3) Bus B (-41.9,128.2) & Gotthardstrasse crosswalk (-46.9,139.3) read 471.40 m (-0.8 m) and
+        #             east sidewalk (-38.9,143.9) reads 471.00 m (-1.2 m); all share level 0.
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms & Bus'),
+        },
+        'level_height': 3.9,
+        'osm_edits': [
+            # Pin SBB rail platforms 1 (R10218513, P 30 flat asphalt access) & 2/4 (R10218514, P 55) on level 0.
+            ['tags', 'relation', 10218513, {'level': '0', 'train': 'yes', 'uic_ref': '8505114', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10218514, {'level': '0', 'train': 'yes', 'uic_ref': '8505114', 'wheelchair': 'yes'}],
+            # Pedestrian underpass (level -1) & Platform 2/4 BehiG ramp: OSM tags both W280071373 (26.5 m open trough)
+            # and W1070812097 (28.6 m covered bend + under-track tunnel) as level=0;-1. Tracks 1 & 2 cross only the
+            # straight NE leg N9826707771 (-73.65,120.41) -> N2842461948 (-61.77,126.66), so merge the open trough +
+            # covered curve (41.7 m, 9.4 %) into one continuous ramp (0 -> -1) and put the under-track tunnel on -1.
+            ['drop', 280071373],
+            ['drop', 1070812097],
+            # Detach mid-ramp coordinate [-68.19, 106.47] from platform-hole node N9826707769 so solve_levels does not
+            # pin the submerged tunnel portal to level 0 (true grade 3.9 m / 41.7 m = 9.4 % step-free).
+            ['way', [2842461946, [-68.19, 106.47], 9826707770, 9826707771],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [9826707771, 2842461948],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'lit': 'yes',
+              'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 280071377, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 280071371, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'node', 2842461951, {'highway': 'elevator', 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'node', 9811195765, {'level': '0'}],
+            # Bus hub Erstfeld, Bahnhof (8577386): split station-side bus platform W828484351 (-43.64,130.25 ->
+            # -28.84,102.84) cleanly into Bay B (north half, ATLAS -41.9,128.2) and Bay A (south half, ATLAS
+            # -33.5,117.2), and link both ends along the forecourt sidewalk to station breezeway N10761127055 (5.4 m)
+            # and south crosswalk N11449213861 (9.6 m).
+            ['drop', 828484351],
+            ['node', 'bus-mid', -37.2, 118.3],
+            ['way', [7734125751, 'bus-mid'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'B', 'name': 'Erstfeld, Bahnhof',
+              'public_transport': 'platform', 'ref': 'B', 'surface': 'asphalt', 'uic_ref': '8577386', 'wheelchair': 'yes'}],
+            ['way', ['bus-mid', 7734125750],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A', 'name': 'Erstfeld, Bahnhof',
+              'public_transport': 'platform', 'ref': 'A', 'surface': 'asphalt', 'uic_ref': '8577386', 'wheelchair': 'yes'}],
+            ['way', [10761127055, 7734125751, 'bus-mid', 7734125750, 11449213861],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface level-0 walkways around Platform 1, breezeway, Gotthardstrasse & bike shed; drop the tiny
+            # 3.1 m side plinth steps W1233779144 (0.2 m DEM diff, bike-shed spur) & peripheral Schlossbergstrasse road
+            # tunnel W1498878066-68 (municipal road underpass north of station with no platform access).
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (490072664, 779920461, 779920462, 779920463, 779920464, 1157181083, 1157181089, 1157181090,
+                        1157181091, 1157181093, 1233790699, 1422499573, 1422499571, 696569299, 1443068697, 1443068699)],
+            *[['drop', w] for w in (1233779142, 1233779143, 1233779144, 1233779145, 1233779146,
+                                    1498878066, 1498878067, 1498878068, 99202608, 637077041, 637077043, 1514039014)],
+        ],
+        'entrances': [
+            ['Gotthardstrasse / Station breezeway', -46.9, 139.4, 0],
+            ['Bus terminal (Erstfeld, Bahnhof)', -37.2, 118.3, 0],
+            ['Gotthardstrasse North (Schlossbergstrasse)', -57.7, 168.1, 0],
+            ['Gotthardstrasse South (Schmiedgasse)', -21.8, 117.7, 0],
+        ],
+        'area_names': [
+            [-66.0, 125.0, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
