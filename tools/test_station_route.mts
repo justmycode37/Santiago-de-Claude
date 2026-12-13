@@ -1887,6 +1887,24 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 2 → Bus F (Belp, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'F']],
     ['Entrance Eichenweg (west main underpass) → Bus A', ['entrance', /Eichenweg/], ['stop', 'bus', 'A']],
   ]],
+  ['payerne', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → platform 5', ['stop', 'train', '2'], ['stop', 'train', '5']],
+    ['Platform 4 → Bus NE (Payerne, gare)', ['stop', 'train', '4'], ['stop', 'bus', '', /towards north-east/]],
+    ['Platform 2 → Bus SW (Payerne, gare)', ['stop', 'train', '2'], ['stop', 'bus', '', /towards south-west/]],
+    ['Entrance Rue du Favez (underpass SE) → platform 1', ['entrance', /Rue du Favez/], ['stop', 'train', '1']],
+  ]],
+  ['palezieux', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → platform 11 (TPF)', ['stop', 'train', '2'], ['stop', 'train', '11']],
+    ['Platform 3 → platform 12 (TPF)', ['stop', 'train', '3'], ['stop', 'train', '12']],
+    ['Platform 2 → Bus (east bay)', ['stop', 'train', '2'], ['stop', 'bus', '', /east bay/]],
+    ['Platform 3 → Bus (west bay)', ['stop', 'train', '3'], ['stop', 'bus', '', /west bay/]],
+    ['Platform 2 → Bus (Rue de la Gare)', ['stop', 'train', '2'], ['stop', 'bus', '', /Rue de la Gare/]],
+    ['Entrance Gare TPF → platform 3', ['entrance', /Gare TPF/], ['stop', 'train', '3']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
