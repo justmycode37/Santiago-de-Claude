@@ -13,6 +13,7 @@ off there without a reload, and removed again. Each is a module of its own under
 | Fare optimizer | `fares/` | Trip history, the fare form in a journey, the fare suggestions | — |
 | Hiking | `hiking/` | "Hikes" in the search: Swiss hiking routes and GPX hikes, a hike's trail, figures and journey to its start ([hiking.md](hiking.md)) | — |
 | Ski areas | `ski/` | runs, lifts and restaurants of Swiss ski areas on the map, the quickest way on skis, Ski route on place cards, your measured speed (opt-in); its data `ski/` ([ski.md](ski.md)) | — |
+| Mountain biking | `mtb/` | trails by difficulty (S0–S5), bike lifts and places of Swiss bike areas on the map, the quickest way by bike, Bike route on place cards, your measured speed (opt-in); its data `mtb/` ([mtb.md](mtb.md)) | — |
 
 ## How it works
 

@@ -9,6 +9,7 @@ import { manifest as places } from './places/manifest.ts';
 import { manifest as fares } from './fares/manifest.ts';
 import { manifest as hiking } from './hiking/manifest.ts';
 import { manifest as ski } from './ski/manifest.ts';
+import { manifest as mtb } from './mtb/manifest.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
@@ -18,7 +19,7 @@ import { askedFor, startWhen } from './start-time.ts';
 
 // The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
 // src/extensions/ with its manifest.ts and index.ts (docs/extensions.md), and one line here.
-const CATALOG: readonly ExtensionManifest[] = [station3d, ar, events, places, fares, hiking, ski];
+const CATALOG: readonly ExtensionManifest[] = [station3d, ar, events, places, fares, hiking, ski, mtb];
 
 const at = (file: string) => new URL(file, document.baseURI).href;
 

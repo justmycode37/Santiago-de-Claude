@@ -44,6 +44,9 @@ export interface Layer {
   close(): void;
   /** It has closed by itself: the layers above close, and the history goes back to before it. */
   closed(): void;
+  /** It has gone by itself from under layers that stay open (it gave way to them): only its entry goes, they move
+   *  down. open() after it puts it on top again. */
+  out(): void;
   isOpen(): boolean;
 }
 /** What an address asks for: the layers a reader found in it (bottom first). */
@@ -263,6 +266,13 @@ function handle(kind: string): Layer {
       stack.push(...staying);
       schedule();
     },
+    out() {
+      const i = index();
+      if (i < 0) return;
+      parked.delete(stack[i].id);
+      stack.splice(i, 1);
+      schedule();
+    },
     isOpen: () => index() >= 0,
   };
 }
@@ -288,9 +298,12 @@ export const LAYERS = {
   },
   /** The handle of a kind made elsewhere (to close it from here). */
   of: (kind: string): Layer => handle(kind),
-  /** An add-on's kind going away (switched off): it closes, and stops being one. */
+  /** An add-on's kind going away (switched off): it closes, and stops being one. Only its own layer goes: Settings
+   *  over it (switching it off there), or another add-on's, stays. */
   drop(kind: string) {
-    handle(kind).close();
+    const e = stack.find((s) => s.k === kind), shown = !!e && !parked.has(e.id); // (a parked one never opened)
+    handle(kind).out();
+    if (shown) try { kinds.get(kind)?.close(); } catch (err) { console.warn(err); }
     kinds.delete(kind);
   },
   /** `read` says which layers an address asks for (a link, an address typed in); `rank` puts them in order, bottom

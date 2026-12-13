@@ -14,7 +14,7 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   a ski area (the map's place popups and the search's cards: the `place.actions` extension point), or a long press
   (right click) within 300 m of a point of a run or a lift's end: its menu says **Start here** · **Ski here** in place of core's From
   here · To here (the `map.press` extension point; farther away, in a village, core's; and core's too when the trip
-  starts outside that area: a start picked elsewhere, or you elsewhere, so that To here plans the journey there). The route starts
+  starts outside that area: a start picked elsewhere, or you elsewhere, so that To here plans the journey there; where a ski area and a bike area overlap, the menu can hold both an add-on's buttons and core's). The route starts
   at your position when it is in that ski area, else at a place or a lift top picked with its **Start** button. With no
   such start (you or the trip's start outside the area), a restaurant's or a lift's card says **Go there** instead: the
   journey there. A
@@ -53,13 +53,14 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   least a minute before the trip's own journeys (they may end with a long walk across the slopes). Not worked out when
   those end with 5 minutes' walk or less (a village by the lifts: there already). Of the stations not closed (Lift
   busyness), the 3 quickest to the place by the way the ski card then offers, with a run in it, are planned to once per
-  list (one list at a time; where areas overlap, each loaded first); a journey counts when not cancelled (live data
-  too) and its last ride gets off within 300 m of the station; 2 minutes to put skis on. Not for "Arrive by", not to
-  a stop, nor while a trip's Ski down row is worked out or drawn (one row a trip). Tapped, the trip goes to that
-  stop, and the way on skis from it (the quickest the card offers) is the end of the journey's timeline: "Ski to …"
-  with its time, the kind of runs and the lifts and runs one by one, then the place, arriving at the journey's arrival
-  plus the time on skis and the 2 minutes, to the whole minute (as the row counts it). The way is on the map with the
-  journey; tapped, it opens its card over the journey sheet (another run or speed there: the timeline follows); none
+  list (the list on show only: another list meanwhile drops it, the next worked out at once; where areas overlap,
+  each loaded first); a journey counts when not cancelled (live data too) and its last ride gets off within 300 m of
+  the station; 2 minutes to put skis on. Not for "Arrive by", not to a stop, nor while a trip's Ski down row is
+  worked out or drawn (one ski row a trip; the bike add-on's rows are its own: [mtb.md](mtb.md)). Tapped, the trip
+  goes to that stop's platform (a journey to another of the station's platforms walks to it), and the way on skis
+  from it (the quickest the card offers) is the end of the journey's timeline: "Ski to …" with its time, the kind of
+  runs and the lifts and runs one by one, then the place, arriving at the journey's arrival plus the time on skis
+  and the 2 minutes, to the whole minute (as the row counts it). The way is on the map with the journey; tapped, it opens its card over the journey sheet (another run or speed there: the timeline follows); none
   found: as Ski down's. The header and the list's rows end at that arrival too. The row's arrival is counted the same
   way, from when the journey's last ride gets to the stop.
 - **A journey's way on skis goes** with its trip (the `journey.changed` extension point): the trip closed, another
