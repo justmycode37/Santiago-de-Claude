@@ -18,7 +18,7 @@ import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import type { Fix } from '../../gps-filter.ts';
-import { areasAt, DEFAULT_PREFS, DIFFICULTIES, inBox, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
@@ -391,7 +391,7 @@ function startAt(end: End) {
   if (!layer) return; // switched off: a card's button left behind
   start = end;
   if (dest) plan(true);
-  else startToast = showToast(`Start: ${end.title}. Now tap a restaurant or a lift.`, 8000);
+  else startToast = showToast(`Start: ${end.title}. Now tap a restaurant or a lift, or hold a spot on the slopes.`, 8000);
 }
 
 function routeTo(end: End) {
@@ -514,7 +514,7 @@ function render(areaName: string, located: boolean) {
 
   if (!from || !options.length) {
     body.append(mk('p', 'ski-note', !from
-      ? (located ? `You are not in ${areaName}. Tap a lift or a restaurant there and choose Start.` : `Turn on your location, or tap a lift or a restaurant and choose Start.`)
+      ? (located ? `You are not in ${areaName}. Tap a lift or a restaurant there and choose Start, or hold a spot on its slopes.` : `Turn on your location, or tap a lift or a restaurant and choose Start, or hold a spot on the slopes.`)
       : `No way there on skis from ${from.title}.`));
   } else {
     const list = mk('div', 'ski-options');
@@ -938,6 +938,15 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
       routeTo({ title, ll: lngLat });
     });
     return b;
+  });
+  // a long press near runs or lifts: the way there on skis, in place of the trip's From here / To here (one menu, not
+  // two). Near: a point the route walks to within REACH_M (a run's, a lift's end); farther (a village), core's menu.
+  ctx.contribute('map.press', (ll) => {
+    const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
+    const pts = d ? [...d.lifts.flatMap((l) => [l.c[0], l.c[l.c.length - 1]]), ...d.pistes.flatMap((p) => p.c)] : [];
+    if (!a || !pts.some((c) => distM(c, ll) <= REACH_M)) return null;
+    const end: End = { title: 'Dropped pin', ll, area: a.id };
+    return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ski here', pin: 'to', run: () => routeTo(end) }];
   });
   ctx.contribute('position', (fix) => { welcome(fix.ll); record(fix); position(fix.ll); }); // (called at once with the last fix)
 

@@ -18,6 +18,7 @@ import { renderSheet } from './sheet-content.ts';
 import { journey, searchState } from './state.ts';
 import { PlaceSearch } from '../places.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
+import { SLOTS } from '../extensions/slots.ts';
 const PIN_WORD = { from: 'start', to: 'destination' };
 const pinHint = document.getElementById('pinHint')!;
 let armedPin: TripField | null = null; // the pin that the next tap on the map places
@@ -152,7 +153,11 @@ let pinMenuAt = 0;     // when it last opened (Android sends both a long press a
 let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long press, not a tap to close it
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
-  if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging') || !inSwitzerland(lngLat)) return;
+  if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging')) return;
+  // an add-on's buttons instead (a ski area's: Start here · Ski here), else the trip's two ends, in Switzerland
+  const items = SLOTS.render('map.press', (fn) => fn(lngLat))[0]
+    || (inSwitzerland(lngLat) ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : null);
+  if (!items) return;
   pinMenuAt = Date.now();
   pinMenuQuiet = pinMenuAt + 700;
   armPin(null);
@@ -160,12 +165,12 @@ function openPinMenu(lngLat: LngLat) {
   platformPopup.remove();
   const body = document.createElement('div');
   body.className = 'pin-menu-body';
-  for (const [f, label] of [['from', 'From here'], ['to', 'To here']] as const) {
+  for (const { label, pin, run } of items) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.innerHTML = PIN_ART(f);
+    b.innerHTML = PIN_ART(pin);
     b.append(label);
-    b.addEventListener('click', () => { pinMenu.remove(); dropPin(f, lngLat); });
+    b.addEventListener('click', () => { pinMenu.remove(); run(); });
     body.append(b);
   }
   pinMenu.setLngLat(lngLat).setDOMContent(body).addTo(map);
@@ -191,6 +196,8 @@ export function pinTap(lngLat: LngLat) {
 }
 
 export function start() {
+  // an add-on came or went: its buttons in an open menu would do nothing, core's would be wrong where it answers
+  SLOTS.onChange('map.press', () => pinMenu.remove());
   document.getElementById('pinHintCancel')!.addEventListener('click', () => armPin(null));
   for (const f of FIELDS) {
     const tok = toks[f];

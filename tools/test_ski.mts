@@ -234,6 +234,8 @@ check(at([]) === 'small,big', 'neither loaded: the smaller box');
 check(at([['small', smallData]]) === 'small,big', 'only one loaded: it comes first');
 check(at([], [8.0105, 46.005], .001) === 'big,small', 'neither loaded: a box that has it without the margin first');
 check(at([], [9, 47]) === '', 'in no box: none');
+// 0.001° of latitude is 111 m; east of big's box by 0.0012° of longitude is 93 m at 46°: in its margin
+check(at([], [8.0312, 46.005], .001) === 'big', 'the margin is as many metres east and west as north and south');
 
 // Every area of ski/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('ski/areas.json')) {

@@ -227,7 +227,11 @@ export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: nu
 }
 
 type Box = [number, number, number, number];
-export const inBox = (ll: LngLat, b: Box, m = 0) => ll[0] >= b[0] - m && ll[0] <= b[2] + m && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
+/** In box b widened by m, in degrees of latitude (metres / 111 195): east and west, as many metres. */
+export const inBox = (ll: LngLat, b: Box, m = 0) => {
+  const mx = m / Math.cos(ll[1] * Math.PI / 180);
+  return ll[0] >= b[0] - mx && ll[0] <= b[2] + mx && ll[1] >= b[1] - m && ll[1] <= b[3] + m;
+};
 
 /** The ski areas whose boxes, widened by m (degrees), have a point, best first: the one whose runs and lifts are
  *  nearest, of those loaded (boxes overlap: a smaller box can lie inside a neighbour's runs); then a box that has it
