@@ -16,7 +16,7 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   a bike area (`place.actions`), or a long press (right click) within 300 m of a graded or signposted trail (anywhere
   along it) or a lift's end: its menu says **Ride from here** · **Ride here** in place of core's From here · To here
   (`map.press`; near roads only, as in a town, core's; and core's too when the trip starts outside every bike area
-  there, so that To here plans the journey there). The route starts at a place, a lift top or a spot picked
+  there, so that To here plans the journey there; where a bike area and a ski area overlap, the menu can hold both an add-on's buttons and core's). The route starts at a place, a lift top or a spot picked
   with a **Start** button (only an area holding it is tried, never your position in its place; closing the card
   forgets it), else at your position when it is in that area; where area boxes overlap, an area that holds both
   ends and has a way there comes first, and one that failed to load only matters when none has a way there. With no

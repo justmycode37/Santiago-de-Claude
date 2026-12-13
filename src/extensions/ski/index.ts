@@ -359,8 +359,9 @@ function tap(p: maplibregl.Point) {
     const a = loaded.get(f.properties.a as string);
     if (!a) continue;
     const i = f.properties.i as number, id = f.properties.a as string;
-    // a lift's line is drawn over everything near it: a restaurant on it wins when as near
-    const d = f.properties.t === 'h' ? map.project(a.places[i].c).dist(p) : pxToLine(p, a.lifts[i].c) + 4;
+    // a lift's line is drawn over everything near it: a restaurant on it wins when as near; its route open, its lift card
+    // first: the other add-on may draw the same lift
+    const d = f.properties.t === 'h' ? map.project(a.places[i].c).dist(p) : pxToLine(p, a.lifts[i].c) + (panel?.classList.contains('open') ? 3.5 : 4);
     if (d > r || (best && best.d <= d)) continue;
     best = { d, open: f.properties.t === 'h' ? () => placeCard(id, a, i) : () => liftCard(id, a, i, map.unproject(p).toArray() as LL) };
   }
@@ -1315,7 +1316,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('map.press', (ll) => {
     const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
     if (!a || !d || !onSlopes(d, ll)) return null;
-    if (fromOutside(a.b)) return null; // core's menu: its To here plans the journey there
+    if (fromOutside(a.b)) return []; // core's buttons: its To here plans the journey there
     const end: End = { title: 'Dropped pin', ll, area: a.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ski here', pin: 'to', run: () => routeTo(end) }];
   });
