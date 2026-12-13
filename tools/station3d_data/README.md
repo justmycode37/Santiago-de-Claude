@@ -1339,3 +1339,47 @@ on geodienste.ch).
 Made by `tools/station3d_sbb_layers.py emmenbruecke` (2026-12-13): 10 sector signs, 7 sector centres, 3 clocks, 1 ticket
 machine and BehiG platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton Luzern requires cantonal
 release on geodienste.ch).
+
+## Basel Bad Bf (`basel-bad/`)
+
+Made by `tools/station3d_sbb_layers.py basel-bad` (2026-12-13): DB-operated station (0 SBB sector signs, clocks, ticket
+machines or BehiG kerbs). `av_objects.geojson` by `tools/station3d_av.py basel-bad` (Amtliche Vermessung Kanton
+Basel-Stadt): 11 measured underground walls (75 m), 13 floor fills (50 m²), 4 pillars and 25 canopies.
+
+## Rheinfelden (`rheinfelden/`)
+
+Made by `tools/station3d_sbb_layers.py rheinfelden` (2026-12-13): 8 sector signs, 6 sector centres on tracks 3–4, 6
+clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py rheinfelden` (Amtliche Vermessung Kanton Aargau): 11 measured underground walls (89 m), 6 floor
+fills (25 m²) and 1 canopy.
+
+## Dornach-Arlesheim (`dornach-arlesheim/`)
+
+Made by `tools/station3d_sbb_layers.py dornach-arlesheim` (2026-12-13): 5 clocks, 3 ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py dornach-arlesheim` (Amtliche Vermessung
+Kanton Solothurn / Basel-Landschaft): 7 measured underground walls (71 m), 2 floor fills (23 m²) and 4 canopies.
+
+## Lancy-Pont-Rouge (`lancy-pont-rouge/`)
+
+Made by `tools/station3d_sbb_layers.py lancy-pont-rouge` (2026-12-13): 12 sector signs, 10 sector centres on tracks 1–2,
+5 clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py lancy-pont-rouge` (Mensuration officielle Canton de Genève): 2 pillars and 14 canopies.
+
+## Grenchen Süd (`grenchen-sued/`)
+
+Made by `tools/station3d_sbb_layers.py grenchen-sued` (2026-12-13): 9 sector signs, 9 sector centres on tracks 1–3, 4
+clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py grenchen-sued` (Amtliche Vermessung Kanton Solothurn): 4 measured underground walls (58 m), 2
+floor fills (5 m²) and 6 canopies.
+
+## Grenchen Nord (`grenchen-nord/`)
+
+Made by `tools/station3d_sbb_layers.py grenchen-nord` (2026-12-13): 3 clocks, 1 ticket machine and BehiG platform kerbs
+(`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py grenchen-nord` (Amtliche Vermessung Kanton
+Solothurn): 6 measured underground walls (124 m), 1 floor fill (13 m²) and 3 canopies.
+
+## Lyss (`lyss/`)
+
+Made by `tools/station3d_sbb_layers.py lyss` (2026-12-13): 24 sector signs, 21 sector centres on tracks 1–5, 4 clocks,
+3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py
+lyss` (Amtliche Vermessung Kanton Bern): 7 measured underground walls (128 m), 7 floor fills (36 m²) and 3 canopies.
