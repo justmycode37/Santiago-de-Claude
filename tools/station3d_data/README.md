@@ -51,7 +51,23 @@ Known problems that matter here:
   level the model does not have leaves the piece out rather than putting it on 0), else puts a piece on the level of
   the train platforms (0 at most stations) when it lies on one of them, else on the level of the nearest walkable area within 15 m, else leaves it out. A level that
   came from SBB's section name (`"level_from": "sbb_section"`, Zürich HB) is only a hint, see below.
+
 ## Zürich HB (`zurich/`)
+
+`zurich_szu_edits()` in `tools/build_station3d.py` supplies the rebuilt SZU island and replaces the earlier
+platform and access ways in the December 2026 OSM extract. The sources are SZU's approval drawings
+[10.1 Perronhalle](https://www.szu.ch/de/api/download-1043/),
+[10.2 ShopVille](https://www.szu.ch/de/api/download-1046/) and
+[10.3 Möblierung](https://www.szu.ch/de/api/download-1044/). Coordinates use PDF points from the top left of
+sheet 10.1 at 1:200. The two west lifts and the straight track section anchor the drawing to the station.
+Track 21 extends past Limmat. Track 22 ends earlier. The walking surface excludes the service rooms and
+the structures under the Sihl and Mitte stairs.
+
+The platform is level −3, between the passages and Museumstrasse. The model uses one elevation
+(about 396.4 m, 55 cm above the rail heads) along the island. Position, flight widths and which side of
+each escalator pair runs up are approximate. The [SZU project description](https://www.szu.ch/de/unsere-zukunftsformel/bahnhof-hb-szu/)
+gives the escalator directions at each access. The [opening notice](https://www.szu.ch/de/api/download-2162/)
+keeps only the fixed Sihl stairs closed through 22 December 2026. Both escalators there are available.
 
 `boards.json`, `sectors.json` and `furniture.json` are made by `tools/station3d_sbb_layers.py zurich` straight from
 data.sbb.ch (`sektortafel`, `haltestelle-uhr`, `billetautomat`), for the stop ids and extent in `STATIONS`:
@@ -62,14 +78,14 @@ data.sbb.ch (`sektortafel`, `haltestelle-uhr`, `billetautomat`), for the stop id
 - data.sbb.ch has no sector signs for Löwenstrasse (31-34) and Museumstrasse (41-44), and no platform-edge lines any
   more (`perronkante` was withdrawn), so Zürich has no `spans.json` and no `platform_edges.geojson`.
 - Clocks and ticket machines are all those inside the model's extent. Where SBB files one under the section
-  "Zurich HB Lowenstrasse" or "Zurich HB Museumstrasse" (`sbb_sections` in `STATIONS`), the script writes −4 or −3
+  "Zurich HB Lowenstrasse" or "Zurich HB Museumstrasse" (`sbb_sections` in `STATIONS`), the script writes −5 or −4
   with `"level_from": "sbb_section"`. These sections are operating areas, not floors: SBB files many street-level
   clocks under them, among them clocks hung from the hall roofs (`BA-Dach_BE Langshalle`, `Alte Haupthalle`) and from
   catenary masts (`FS-Mast`). So the builder keeps a section's level only for a piece within 15 m of a walkable area
   on that floor and not hung from a roof or mast (`BA-Dach…`, `FS-…`: it goes on the highest floor walkable within
   15 m). The rest are placed like any other furniture. With the 2026-11-21 data the model has 8 clocks and 7 ticket
-  machines on −4 and 17 clocks and 3 ticket machines on −3; 42 of the section-filed pieces went to street level. The Museumstrasse clocks
-  without a mounting (`montage_an` empty) stay on −3: nothing in the data says where they hang, and they lie over
+  machines on −5 and 17 clocks and 3 ticket machines on −4; 42 of the section-filed pieces went to street level. The Museumstrasse clocks
+  without a mounting (`montage_an` empty) stay on −4: nothing in the data says where they hang, and they lie over
   that floor's platforms.
 
 ## Basel SBB (`basel/`) and Luzern (`luzern/`)
@@ -1187,3 +1203,58 @@ floor fills (15 m²) and 2 canopies.
 Made by `tools/station3d_sbb_layers.py pratteln` (2026-12-13): 5 clocks, 2 ticket machines and BehiG platform kerbs
 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py pratteln` (Amtliche Vermessung Kanton
 Basel-Landschaft): 3 measured underground walls (91 m), 1 floor fill (28 m²) and 6 canopies.
+
+## Rotkreuz (`rotkreuz/`)
+
+Made by `tools/station3d_sbb_layers.py rotkreuz` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py rotkreuz` (Amtliche Vermessung
+Kanton Zug): 16 measured underground walls (258 m), 14 floor fills (109 m²) and 14 canopies.
+
+## Baar (`baar/`)
+
+Made by `tools/station3d_sbb_layers.py baar` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py baar` (Amtliche Vermessung Kanton Zug):
+8 measured underground walls (123 m), 5 floor fills (100 m²), 10 pillars and 7 canopies.
+
+## Sursee (`sursee/`)
+
+Made by `tools/station3d_sbb_layers.py sursee` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG platform
+kerbs (`platform_edges.geojson`). No cadastral survey (Canton Luzern requires cantonal release on geodienste.ch).
+
+## Romanshorn (`romanshorn/`)
+
+Made by `tools/station3d_sbb_layers.py romanshorn` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py romanshorn` (Amtliche
+Vermessung Kanton Thurgau): 6 measured underground walls (44 m), 5 floor fills (10 m²) and 1 canopy.
+
+## Kreuzlingen (`kreuzlingen/`)
+
+Made by `tools/station3d_sbb_layers.py kreuzlingen` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py kreuzlingen` (Amtliche
+Vermessung Kanton Thurgau): 8 measured underground walls (89 m), 9 floor fills (36 m²) and 5 canopies.
+
+## Rorschach (`rorschach/`)
+
+Made by `tools/station3d_sbb_layers.py rorschach` (2026-12-13): SBB sector signs, clocks, ticket machines and BehiG
+platform kerbs (`platform_edges.geojson`). No cadastral survey (Canton St. Gallen AGB restricts redistribution without
+permission).
+
+## Zofingen (`zofingen/`)
+
+Made by `tools/station3d_sbb_layers.py zofingen` (2026-12-13): 19 sector signs, 18 sector centres on tracks 1–3, 5 clocks
+and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py zofingen` (Amtliche
+Vermessung Kanton Aargau): 18 measured underground walls (399 m), 13 floor fills (112 m²) and 4 canopies.
+
+## Langenthal (`langenthal/`)
+
+Made by `tools/station3d_sbb_layers.py langenthal` (2026-12-13): 16 sector signs, 13 sector centres on tracks 2, 3 and 14,
+9 clocks, 3 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py langenthal` (Amtliche Vermessung Kanton Bern): 16 measured underground walls (245 m), 16 floor
+fills (94 m²) and 3 canopies.
+
+## Wettingen (`wettingen/`)
+
+Made by `tools/station3d_sbb_layers.py wettingen` (2026-12-13): 9 sector signs, 9 sector centres on tracks 3–5, 5 clocks,
+2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py wettingen` (Amtliche Vermessung Kanton Aargau): 12 measured underground walls (183 m), 9 floor
+fills (65 m²) and 1 canopy.

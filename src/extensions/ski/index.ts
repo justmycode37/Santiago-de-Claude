@@ -28,11 +28,11 @@ import { section, switchRow } from '../settings-ui.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { JourneyEnd, JourneyTrip } from '../slots.ts';
-import { badges, firstIn, lastStop, quayKey, rideEnd, upMin } from '../journey-rows.ts';
+import { badges, firstIn, lastStop, quayKey, rideEnd, skiSeason, upMin } from '../journey-rows.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
-import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import { areasAt, askedAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { loadedThere, pickArea, startOn } from '../mtb/plan.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
@@ -79,7 +79,7 @@ let options: Route[] = [], chosen = 0, from: End | null = null;
 let routeFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 let dest: End | null = null, start: End | null = null;
 let panel: HTMLElement | null = null, panelBody: HTMLElement | null = null, layer: Layer | null = null, card: HTMLElement | null = null;
-let ctxStorage: ExtensionContext['storage'] | null = null;
+let ctxStorage: ExtensionContext['storage'] | null = null, ctxIsOn: ExtensionContext['isOn'] | null = null;
 let kmhPick: string | null = null; // the speed picked when storage would not keep it (blocked or full)
 let resizeObs: ResizeObserver | null = null;
 let history: History = {}, mineBtn: HTMLButtonElement | null = null, deletedNote: HTMLElement | null = null;
@@ -768,9 +768,13 @@ function planDown({ origin, dest, query, options: o }: JourneyTrip) {
   });
 }
 
+/** With the bike add-on on too, no ski row outside ski season (the journey's Swiss date: the bike rows' then). */
+const offSeason = (q: JourneyTrip['query']) => !!ctxIsOn?.('mtb') && !skiSeason(askedAt(q, nowMs()));
+
 /** The row: down to the valley on skis, then the journey from there that arrives first of those you are down for. */
 function downRow(trip: JourneyTrip): HTMLElement | null {
   const { origin, query, options: o } = trip;
+  if (offSeason(query)) return null;
   // shortcut: not for "Arrive by" (that would plan back from the valley's arrival), until it is asked for
   if (query.mode === 'arr') return null;
   if (!downs.has(o)) planDown(trip);
@@ -943,6 +947,7 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
  *  (a lift that goes there already wins). */
 function thereRow(trip: JourneyTrip): HTMLElement | null {
   const { dest, query, options: o } = trip;
+  if (offSeason(query)) return null;
   // one row a trip: from a mountain to another area's slopes, starting with the lifts down, it is Ski down's (asked
   // first) while it is worked out or drawn. Shortcut: not for "Arrive by", as Ski down
   const d = downs.get(o);
@@ -1256,6 +1261,7 @@ function openMap(a: AreaInfo, m: PisteMap) {
 
 export async function activate(ctx: ExtensionContext): Promise<void> {
   ctxStorage = ctx.storage;
+  ctxIsOn = ctx.isOn;
   history = readHistory();
   layer = ctx.layer('ski', { close: hidePanel });
   // the piste map is a layer of the Back stack (src/layers.ts): Back closes it, as its button does

@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,730 layouts. Of these, 1,432 have mapped platform outlines, 241 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,631 layouts. Of these, 1,338 have mapped platform outlines, 236 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -32,7 +32,7 @@ Use fresh cache paths when updating inputs. The generated database in `stations3
   ramps as slopes; a landing where a stair ends on no floor of the model (a street bridge, a pavement);
 - walls where OpenStreetMap has them (doorways left open), kerbs at the edges of indoor floors, railings round the
   wells, named rooms as low opaque blocks (their height is schematic: they mark the shop without hiding the way), and
-  **pins for shops and services** (209 at Zürich HB, all of ShopVille and the passages);
+  **pins for shops and services** (210 at Zürich HB, all of ShopVille and the passages);
 - tracks with their beds, platform numbers, sector letters, the names of the halls and passages, entrances;
 - **round the way**: tickets, toilets, information, meeting points and lockers within 35 m of it are named on it, and
   the buildings within 130 m are drawn as faint footprints, the named ones (Sihlpost, KKL, the main hall) as quiet
@@ -167,7 +167,8 @@ of `stations3d/index.js`).
 
 | Model | Stop ids | Floors | Since |
 | --- | --- | --- | --- |
-| Zürich HB, Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz Nord, Basel SBB, Luzern, Lausanne, Genève | see `stations3d/index.js` | | November 2026 |
+| Zürich HB (`zurich`) | 8503000 SBB, 8503088 SZU, surrounding trams and buses | ShopVille (−1), passages (−2), SZU tracks 21/22 (−3), Museumstrasse (−4), Löwenstrasse (−5) | November 2026, SZU added December 2026 |
+| Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz Nord, Basel SBB, Luzern, Lausanne, Genève | see `stations3d/index.js` | | November 2026 |
 | Winterthur (`winterthur`) | 8506000 trains, 8506899 Bushof, 8588552 Museumstrasse/HB | two underpasses (−1), platforms and streets (0), car park over the platforms (1–3) | December 2026 |
 | Zürich Oerlikon (`oerlikon`) | 8503006 trains, 8580449 trams and buses (Bahnhof), 8591062 buses (Bahnhof Nord) | west underpass and east passage (−1), platforms and streets (0); the streets dip 5–7 m under the railway in the north-east | December 2026 |
 | Olten (`olten`) | 8500218 trains, 8572352 buses (Bahnhof) | north and south underpasses (−1), platforms and streets (0) | December 2026 |
@@ -314,6 +315,15 @@ of `stations3d/index.js`).
 | Liestal (`liestal`) | 8500023 trains (SBB 1–4, 40), 8572212 trams & buses (BLT Waldenburgerbahn 5 + bays A–H, J–M), 8503662 buses (Bahnhof Süd) | west and east underpasses (−1, −4.9 m = ~322.2 m: two 29-step staircases = 4.93 m agree within 0.03 m of excavated swissALTI3D 322.20 m at West UP ramp foot and Velostation floor; West NE hairpin mid-landing −0.5 agrees to 0.25 m; 9 ramps 8.3–15.1 %, East NE 27.1 m ramp flagged non-step-free at 18 %) and rebuilt SBB 1–4/40, WB 5, Bahnhofplatz bays A–M and Bahnhof Süd (0, ~327.1 m); Canton BL AV (`tools/station3d_av.py liestal`) supplies 23 measured walls (318 m), 36 floor fills (181 m²) and 2 canopies; step-free everywhere via ramps and station building passage | December 2026 |
 | Muttenz (`muttenz`) | 8500020 trains (SBB 1–4), 8578193 buses (Muttenz, Bahnhof, A–D) | main underpass (−1, −4.5 m = ~276.5 m: open platform 2/3 ramp terrain 277.3 → 280.9 m at 8.26 % projects to 276.64 m, agreeing within 0.30 m with 28-step south stairs = 276.34 m; 3 ramps 8.1–15.3 % plus south RECO LIFT) and platforms 1–4 plus bus bays A–D (0, ~281.0 m); Canton BL AV (`tools/station3d_av.py muttenz`) supplies 5 measured walls (37 m), 5 floor fills (15 m²) and 2 canopies; step-free everywhere via ramps and RECO LIFT | December 2026 |
 | Pratteln (`pratteln`) | 8500021 trains (SBB 1, 2, 4, 5, 7), 8594994 buses (Bahnhof Nord, A–B), 8578351 buses (Bahnhof Süd, C–D), 8517414 trams & buses (Bahnhofstrasse: Tram 14 E–F + bus G–H) | main underpass (−1, −4.0 m = ~285.9 m: two 24-step platform staircases = 286.02 m, 22-step south stairs = 286.16 m and 11-step south U-turn mid-landing −0.5 = 287.93 m all agree within 0.14 m; 4 ramps 9.4–12.3 %) and platforms 1–7, Bahnhof Nord/Süd A–D and Bahnhofstrasse E–H (0, ~289.8 m); Canton BL AV (`tools/station3d_av.py pratteln`) supplies 3 measured walls (91 m), 1 floor fill (28 m²) and 6 canopies; step-free everywhere via ramps | December 2026 |
+| Rotkreuz (`rotkreuz`) | 8502202 trains (SBB 1–3, 5–6), 8588626 buses (Bahnhof Nord, A–B), 8573081 buses (Bahnhof Süd, C–D) | main and west underpasses (−1, −4.0 m = ~425.4 m: both 24-step island staircases = 4.08 m, 22-step platform 1 stairs = 3.74 m and west underpass open south portal 425.70 m in swissALTI3D agree within 0.3 m; platform ramps 11.3–11.4 % and covered Dorfplatz ramp 10.5 % drawn / 8.9 % real; north stairs 16 steps = +0.78 m reflect gentle northward rise), platforms 1–6 & bus hubs A–D (0, ~429.4 m) and East Passerelle (+1, +7.2 m = ~436.6 m: both 42-step island staircases = 7.14 m, four lifts serving Suurstoffi, islands and Dorfmatt); Canton ZG AV (`tools/station3d_av.py rotkreuz`) supplies 16 measured walls (258 m), 14 floor fills (109 m²) and 14 canopies; step-free everywhere via lifts and ramps | December 2026 |
+| Baar (`baar`) | 8502206 trains (SBB 1–3), 8502798 buses (Baar, Bahnhof, A–E + forecourt) | main underpass & open NW Bahnhof-Park square (−1, −4.4 m = ~439.6 m: open swissALTI3D 439.5–439.7 m corroborated within 0.09–0.26 m by 27-step platform 2/3 stairs and 22-step Bahnhofplatz stairs; two ramps 10.9–11.2 % plus station-building lift) and platforms 1–3, Bahnhofplatz & bus terminal A–E (0, ~444.0 m); Canton ZG AV (`tools/station3d_av.py baar`) supplies 8 measured walls (123 m), 5 floor fills (100 m²), 10 pillars and 7 canopies; step-free everywhere via ramps and lift | December 2026 |
+| Sursee (`sursee`) | 8502007 trains (SBB 1–3), 8502998 buses (Sursee, Bahnhof, A–F) | NW underpass & underground Velostation tunnel (−2, −4.8 m = ~499.8 m: open SW and NE ramp troughs in swissALTI3D extrapolate to 499.72 m and 499.59 m, 0.13 m agreement; ramps 9.9–11.2 %), main underpass (−1, −3.5 m = ~501.1 m: both open mouths 501.10–501.20 m, NE hairpin mid-landing −0.63 at 502.40 m, ramps 8.5–10.3 %) and platforms 1–3, Bahnhofplatz & bus bays A–F (0, ~504.6 m); built without AV (Canton LU requires cantonal release); step-free everywhere via ramps | December 2026 |
+| Romanshorn (`romanshorn`) | 8506121 trains (SBB 1–5), 8587195 buses (Romanshorn, Bahnhof, A–C), 8506112 boats (Romanshorn (See)), 8506346 boats (Romanshorn Autoquai) | main Personenunterführung (−1, −3.8 m = ~394.7 m: open east mouth 394.60 m in swissALTI3D, south ramp 8.3 % over 45.9 m and 21-step + 3-step east stairs agree within 0.17–0.28 m; west U-turn mid-landing −0.50 matches 12-step stairs to 0.14 m; west pit reads +0.70 m higher) and platforms 1–5, central concourse, bus bays A–C and Lake Constance SBS ferry piers (0, ~398.5 m; wooden boardwalk ~0.9 m lower kept on 0); Canton TG AV (`tools/station3d_av.py romanshorn`) supplies 6 measured walls (44 m), 5 floor fills (10 m²) and 1 canopy; step-free everywhere via ramps | December 2026 |
+| Kreuzlingen (`kreuzlingen`) | 8506131 trains (SBB 1–3), 8573376 buses (Kreuzlingen, Bahnhof, A–D + Bahnhofstrasse) | east and west underpasses (−1, −4.3 m = ~399.3 m: open east UP north mouth 399.30 m and west UP south mouth 399.50 m in swissALTI3D, corroborated within 0.19–0.32 m by 27-step platform 1 stairs and 24-step platform 2/3 stairs; north ramp 9.0 %, platform 2/3 ramp 13.3 %) and platforms 1–3 plus bus bays A–D (0, ~403.6 m); Canton TG AV (`tools/station3d_av.py kreuzlingen`) supplies 8 measured walls (89 m), 9 floor fills (36 m²) and 5 canopies; step-free everywhere via ramps | December 2026 |
+| Rorschach (`rorschach`) | 8506311 trains (SBB/AB RHB 1–5), 8577228 buses (Bahnhofplatz), 8591810 buses (Hauptbahnhof Süd, A–B) | main underpass (−1, −3.8 m = ~395.8 m: all three 23-step platform stairs = 395.69 m and 18-step lakeside stairs = 395.64 m agree within 0.05 m; open north mouth 396.10 m; ramps 10.7–15.0 %), platforms 1–5 & Bahnhofplatz (0, ~399.6 m), and Passerelle skybridge & Promenadenstrasse / Hauptbahnhof Süd bays A–B (+1, +19.8 m = ~419.4 m, linked directly from −1 by the 23.6 m panoramic glass lift and helical stair tower); built without AV (Canton SG AGB restricts redistribution); step-free everywhere via ramps and lift | December 2026 |
+| Zofingen (`zofingen`) | 8502001 trains (SBB 1–3, 40), 8572745 buses (Bahnhof, A–L), 8505231 buses (Bahnhofplatz), 8507243 buses (Bahnhofunterführung) | main underpass (−2, −5.0 m = ~426.8 m: two 30-step staircases = 5.10 m agree within 0.10 m; platform 2/3 ramp 13.1 % plus lift; steep 18.4 % Velostation ramp flagged `wheelchair=no`), north/south/Henzmannstrasse underpasses & underground bus stop `8507243` (−1, −3.8 m = ~428.0 m: open swissALTI3D mouths 427.9–428.3 m; footbridge at −0.5 = 429.9 m) and platforms 1–3/40, Bahnhofplatz & bus bays A–L (0, ~431.8 m); Canton AG AV (`tools/station3d_av.py zofingen`) supplies 18 measured walls (399 m), 13 floor fills (112 m²) and 4 canopies; step-free everywhere via ramps and lift | December 2026 |
+| Langenthal (`langenthal`) | 8508100 trains (SBB/BLS 1–3, 12–14 & ASm 4–5), 8576937 buses (Langenthal, Bahnhof, A–H) | four levels from east Aarwangenstrasse underpass (−3, −6.5 m = ~465.8 m: open swissALTI3D 465.7–466.0 m, 48.5 m hairpin tunnel ramp 13.3–13.6 %), rebuilt main underpass (−2, −5.2 m = ~467.1 m: 32-step platform 2/3 stairs corroborated to 0.23 m by 43.4 m 12.0 % ramp, ASm ramp 11.1 %, north ramp 5.2 % and two lifts) and west underpass (−1, −4.0 m = ~468.3 m: 25-step and 23-step stairs agree within 0.24 m) up to SBB/BLS/ASm platforms & bus bays A–H (0, ~472.3 m); Canton BE AV (`tools/station3d_av.py langenthal`) supplies 16 measured walls (245 m), 16 floor fills (94 m²) and 3 canopies; step-free everywhere via lifts and ramps | December 2026 |
+| Wettingen (`wettingen`) | 8503505 trains (SBB 1, 3–5), 8507590 buses (Bahnhofplatz, A–D), 8590304 buses (Bahnhof, north & south) | Alberich-Zwyssigstrasse & Schwimmbadstrasse underpasses (−2, −4.8 m = ~383.7 m: open SW trough 383.6–383.8 m in swissALTI3D, NE approach 4.4–5.9 %), central pedestrian underpass (−1, −3.6 m = ~384.9 m: open SW ramp profile projects smoothly at 5.9 % to 384.9 m; NE hairpin ramp 7.5 %, platform 5 ramp 10.0 %, platform 3/4 lift; Schwimmbadstrasse bus stops at −0.5 = 386.7 m) and platforms 1, 3/4, 5 plus Bahnhofplatz A–D (0, ~388.5 m; disused siding platform 2 skipped); Canton AG AV (`tools/station3d_av.py wettingen`) supplies 12 measured walls (183 m), 9 floor fills (65 m²) and 1 canopy; step-free everywhere via ramps and lift | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.
@@ -926,14 +936,23 @@ and the processor 4×; `--press` taps as a finger does (the click 100 ms after t
 needs a perf harness outside the repo: playwright-core (`PW`), Chrome for Testing (`CHROME`) and recordings of the
 external requests (three.js, the base map) to replay (`REPLAY_DIR`).
 
-## What the data does not have yet (Zürich HB)
+## Zürich HB
 
-- **Walls below ground**: OpenStreetMap has none (its 35 indoor walls are on level 0), and the shops of ShopVille and
-  the passages are points, not outlines. So underground the view shows floors, kerbs and pins, not walls; edges of
-  floors the builder made from paths (their outline is a guess) get no kerb at all. Nothing is invented.
-- **Real heights of each floor** come from step counts and track heights in OpenStreetMap (see the level table in
-  `tools/build_station3d.py`); room heights are schematic (2.6 m).
-- **SZU (tracks 21/22)** is left out while it is closed for its rebuild (until 13 December 2026); OSM has no platform.
+The S4 and S10 share the rebuilt SZU island at tracks 21 and 22. Sihl, Mitte and Limmat connect it to
+ShopVille, with two lifts at the west end for step-free routes. The fixed stairs at Sihl reopen on
+23 December 2026 in the routing graph. Both escalators remain available during the closure, per the
+[SZU opening notice](https://www.szu.ch/de/api/download-2162/).
+
+The island and its access points follow [SZU's approval drawings](../tools/station3d_data/README.md#zürich-hb-zurich).
+Their alignment with the adjoining passages is approximate. The model uses a single height for the island
+and places the rail heads 55 cm below it.
+
+### Limits of the model
+
+- OpenStreetMap places the indoor walls on level 0 and marks shops in the passages and ShopVille with points.
+  The underground view uses pins for those shops. Floors inferred from paths have no kerbs.
+- Heights outside SZU come from step counts and track heights in OpenStreetMap (see the level table in
+  `tools/build_station3d.py`). Room heights are schematic (2.6 m).
 
 SBB's own indoor plans (the Journey Maps tiles behind the SBB app) are for SBB applications only. More detail has to
 come from better OpenStreetMap mapping; SBB's official station plan can be linked. See

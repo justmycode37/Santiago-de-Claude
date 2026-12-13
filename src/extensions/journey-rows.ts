@@ -5,6 +5,7 @@ import { chainIcon, kBadge } from '../app/sheet.ts';
 import { liveMs } from '../app/journey-steps.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
 import { AlertKind, ll } from '../kante-api.ts';
+import { swissParts } from '../swiss-time.ts';
 
 /** To the next whole minute (an arrival with seconds is that minute's end). */
 export const upMin = (t: number) => Math.ceil(t / 60_000) * 60_000;
@@ -30,3 +31,6 @@ export const lastStop = (c: Journey) => c.parts.flatMap((p) => (p.type === 'ride
 export const rideEnd = (c: Journey) => liveMs(lastStop(c), 'arr') ?? connEnd(c);
 /** A stop's platform as a key (its position). */
 export const quayKey = (q: { pos?: Parameters<typeof ll>[0] }) => ll(q.pos).join();
+/** Whether `ms` is in ski season, December to April, by its Swiss date: with both add-ons on, the ski rows are offered
+ *  only then and the bike rows only outside it (May to November). */
+export const skiSeason = (ms: number) => { const m = swissParts(ms).month; return m === 12 || m <= 4; };

@@ -65,6 +65,8 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   and the 2 minutes, to the whole minute (as the row counts it). The way is on the map with the journey; tapped, it opens its card over the journey sheet (another run or speed there: the timeline follows); none
   found: as Ski down's. The header and the list's rows end at that arrival too. The row's arrival is counted the same
   way, from when the journey's last ride gets to the stop.
+- **With the bike add-on on too**, Ski down and Ski there are offered only in ski season, December to April, by the
+  Swiss date of the journey's departure (the bike rows from May to November: [mtb.md](mtb.md)).
 - **A journey's way on skis goes** with its trip (the `journey.changed` extension point): the trip closed, another
   place, or the trip planned again any other way than as it was (Ski there: another start or time, "Arrive by"; from
   you again, wherever you are now, it stays; Ski down: another start or time). The trip then gets its own ends back,
