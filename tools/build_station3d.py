@@ -18793,6 +18793,117 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'turgi': {
+        'name': 'Turgi',
+        'origin': (8.25376, 47.49167),
+        'bbox': (47.4875, 8.2470, 47.4960, 8.2605),
+        'extent': (-158, -88, 158, 108),
+        # Keep all three ~318 m SBB platforms (1, 2/3, 4: -152,-81 .. +151,+84), west underpass with ramps & stairs,
+        # east underpass, station building (Avec), Bus Turgi, Bahnhof (8503877), and Bahnhofstrasse/Weichlenstrasse
+        # approaches while trimming surrounding residential blocks.
+        'extent_cut': [
+            (-158, -88, -75, -20),
+            (85, 45, 158, 108),
+            (-158, 88, -80, 108),
+        ],
+        # Turgi (Canton AG): SBB junction of Baden–Brugg (710) and Turgi–Koblenz (702) lines:
+        # side platform 1 (R13393754, ~318 m, BehiG P 55), island platform 2/3 (R13393753, ~318 m, BehiG P 55),
+        # side platform 4 (R13393752, ~317 m, BehiG P 55), plus adjacent bus stop Turgi, Bahnhof (8503877, W693351600,
+        # covered bay directly along the north edge of Platform 1 under the shared canopy W114709392).
+        'uics': ['8503503', '8503877'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts, ramp
+        # geometry, and Canton AG AV:
+        #   -1  -4.2  West & east underpasses (W100961126, W220694085) (~338.1 m ASL):
+        #             - West underpass: all three platform staircases (W221323427 Plat 1, W221323430 Plat 2/3,
+        #               W221323428 Plat 4) count 26 steps = 4.42 m below 342.40 m -> 337.98 m ASL (-0.12 m vs 338.1 m).
+        #             - North Bahnhofstrasse stairs W221323426 count 23 steps = 3.91 m below 341.80 m -> 337.89 m ASL
+        #               (open stair foot N9216239913 reads 338.30 m in swissALTI3D, +0.20 m), and far-north stairs
+        #               W221323425 count 22 steps = 3.74 m below 341.90 m -> 338.16 m ASL (+0.06 m).
+        #             - South Weichlenstrasse open ramp W28732869 (22.7 m open 341.40->339.40 m = 8.8%, plus 13.7 m
+        #               portal leg to N2303575316 = 36.4 m total) extrapolates at 8.8% to 338.20 m ASL (+0.10 m;
+        #               drawn 11.5%). All three platform ramps are step-free: W221323434 Plat 1 (34.2 m, 12.3%),
+        #               W221323437 Plat 2/3 (33.5 m, 12.5%), W221323423 Plat 4 (33.3 m, 12.6%).
+        #             - North-east stepped exit W221323429 (first 17.9 m N2303575300->N2358090097; swissALTI3D rises
+        #               338.70->341.90 m over open 13.5 m = 23.7%, extrapolating to 338.06 m ASL at d=0, -0.04 m;
+        #               surveyed as wichtige_Treppe in Canton AG AV).
+        #             - Disagreement (>0.5 m): East underpass W220694085 staircases W220694086/4084/4083 all count
+        #               28 steps = 4.76 m below 342.35 m -> 337.59 m ASL (-0.51 m deeper than west underpass 338.1 m).
+        #    0   0.0  Platforms & Bus Stop (~342.3 m ASL):
+        #             Plat 1 (341.6-342.4 m, 342.3-342.4 m at underpasses), Plat 2/3 (342.3-342.4 m), Plat 4
+        #             (342.2-342.4 m at underpasses, 341.5 m far east), Bus Turgi, Bahnhof (342.1-342.3 m),
+        #             station building Avec (342.5 m), Bahnhofstrasse north (341.8-341.9 m).
+        'levels': {
+            -1: (-4.2, 'Underpasses'),
+            0: (0.0, 'Platforms & Bus'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # Pin SBB platforms 1 (R13393754), 2/3 (R13393753), 4 (R13393752) cleanly to level 0 with uic_ref=8503503.
+            ['tags', 'relation', 13393754, {'level': '0', 'uic_ref': '8503503', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 13393753, {'level': '0', 'uic_ref': '8503503', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 13393752, {'level': '0', 'uic_ref': '8503503', 'wheelchair': 'yes'}],
+            # Pin covered bus bay Turgi, Bahnhof (W693351600, 8503877) along Platform 1 north edge to level 0 and
+            # connect its east end directly onto Platform 1 (0.3 m gap to N9216239916) and its west end along the
+            # paved Bahnhofareal forecourt to Bahnhofstrasse (N14102514433) and the Avec / Platform 1 west entrance.
+            ['tags', 'way', 693351600, {'level': '0', 'uic_ref': '8503877', 'wheelchair': 'yes'}],
+            ['drop', 693351601],
+            ['way', [6509190334, 9216239916],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [14102514433, 9216520217, 4524014960, 9216429316, 6509190335],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9216429316, 2303575323],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Connect east Platform 1 footway W100968372 (N14102514445, 3.0 m from east stair top N2297865758) cleanly
+            # onto Platform 1 so the east forecourt & Bahnhofstrasse sidewalk link directly at grade.
+            ['way', [2297865758, 14102514445],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # West underpass W100961126 (level -1, -4.2 m): split off the 13.7 m south portal ramp segment
+            # (N315569787 -> N2303575316) and combine it with south open ramp W28732869 (22.7 m) into one continuous
+            # 36.4 m step-free ramp (11.5%) from Weichlenstrasse (N315569785) to N2303575316.
+            ['drop', 100961126],
+            ['drop', 28732869],
+            ['way', [315569785, 315569787, 2303575316],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [2303575316, 2303575326, 2303575340, 2303575319, 2303575300],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # West underpass level -1 connector stubs (clear erroneous incline=up on W998149831/2/3):
+            *[['tags', 'way', w, {'level': '-1', 'incline': None, 'wheelchair': 'yes'}]
+              for w in (998149825, 998149831, 998149832, 998149833, 998213347, 998213348, 998213349)],
+            # West underpass step-free platform ramps (34.2 m Plat 1, 33.5 m Plat 2/3, 33.3 m Plat 4: 12.3-12.6%):
+            *[['tags', 'way', w, {'level': '-1;0', 'incline': 'up', 'ramp': 'yes', 'wheelchair': 'yes'}]
+              for w in (221323434, 221323437, 221323423)],
+            # West underpass stairs (26 steps on Plat 1/2-3/4, 23 steps Bahnhofstrasse south, 22 steps north):
+            *[['tags', 'way', w, {'level': '-1;0', 'incline': 'up'}]
+              for w in (221323427, 221323430, 221323428, 221323426, 221323425)],
+            # North-east exit W221323429: first 17.9 m (N2303575300 -> N2358090097) climbs at 23.7% in swissALTI3D and
+            # is surveyed as wichtige_Treppe in Canton AG AV (non-step-free); remaining 9.1 m is flat level-0 walk.
+            ['drop', 221323429],
+            ['way', [2303575300, 2358090097],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'ramp': 'no', 'surface': 'asphalt'}],
+            ['way', [2358090097, 11910506984],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # East underpass W220694085 (level -1) & its three 28-step platform stairs (W220694083/4084/4086):
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}] for w in (220694085, 998149826, 998149827)],
+            *[['tags', 'way', w, {'level': '-1;0', 'incline': 'up'}] for w in (220694083, 220694084, 220694086)],
+            # Pin surface platform approaches & walkways cleanly to level 0 (clear erroneous incline=up on W998149828/29/30).
+            *[['tags', 'way', w, {'level': '0', 'incline': None, 'wheelchair': 'yes'}]
+              for w in (998149828, 998149829, 998149830, 642112113, 642112114, 642112115, 642112116, 642112117,
+                        998149843, 998149844, 998149845, 100968372, 1550493156, 1550493157, 1550493158,
+                        221323606, 694512881)],
+        ],
+        'entrances': [
+            ['Bahnhofareal (Avec & Bus)', -45.4, 49.4, 0],
+            ['Bahnhofstrasse (north underpass)', -26.2, 70.6, 0],
+            ['Bahnhofstrasse / Poststrasse (north-east)', -4.3, 78.6, 0],
+            ['Weichlenstrasse (south ramp)', -80.5, -17.6, 0],
+        ],
+        'area_names': [
+            [-55, 35, -1, 'West underpass'],
+            [40, -19, -1, 'East underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
