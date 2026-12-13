@@ -33,14 +33,17 @@ src/extensions/
   it: `scripts/build.mts` stops if anything of `src/extensions/<id>/` but `manifest.ts` is in what a page loads as it
   starts. An add-on's code may import core modules freely.
 - **Extension points** (`SlotMap` in `slots.ts`): `journey.stepViews`, `journey.actions`, `journey.fare`,
-  `journey.optionRows`, `journey.planned`, `platform.views`, `position`, `map.overlays`, `place.actions`, `map.press`, `search.categories`, `settings.parts`. Core draws
+  `journey.optionRows`, `journey.ends` (rows before or after the journey's timeline: the way on skis to or from it),
+  `journey.span` (when a journey really starts or ends, for the times, duration and "Leave in" shown: the same way),
+  `journey.changed` (a trip planned or ended), `journey.planned`, `platform.views`, `position`, `map.overlays`, `place.actions`, `map.press`, `search.categories`, `settings.parts`. Core draws
   whatever is in them and draws again when an add-on comes or goes (`SLOTS.onChange`). An item that throws is left
   out (`SLOTS.render`), so one add-on cannot break the part of the page that draws it. Two are events, called with
   each new value (`SLOTS.emit`): `journey.planned` and `position`. An add-on that starts later (they start after the
   first map view) gets the last value at once when it contributes, so it does not miss the journey planned or the GPS
   fix that came before it; a journey's `req` tells it whether that journey is still the one shown. So switching
   3D stations on during a journey gets that journey's stations ready in the background, as planning it would have.
-  The journey's value is forgotten when it ends (`SLOTS.forget`).
+  The journey's value is forgotten when it ends (`SLOTS.forget`). `journey.changed` is called as a trip is planned
+  or ends, through `SLOTS.render` (not an event): no value, and nothing for an add-on that starts later.
 - **Switching off undoes everything.** `ctx.contribute`, `ctx.listen` and `ctx.onDispose` register what the add-on
   added; off runs it all in reverse order, aborts `ctx.signal`, and anything registered after that (an `activate()`
   still awaiting something) is undone at once. An add-on that throws in `activate()` is undone the same way and shows

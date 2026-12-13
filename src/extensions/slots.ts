@@ -10,7 +10,7 @@ import type { MapGroupKey } from '../map-layers.ts';
 import type { Theme } from '../theme.ts';
 import type { TicketFare } from '../pricing-history.ts';
 import type { Fix } from '../gps-filter.ts';
-import type { JourneyOptions } from '../engine-journey.ts';
+import type { Journey, JourneyOptions } from '../engine-journey.ts';
 import type { JourneyDest, JourneyOrigin } from '../app/state.ts';
 import type { JourneyQuery } from '../app/time-picker.ts';
 
@@ -30,6 +30,9 @@ export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promis
 /** The trip whose journeys the list shows (sheet-content.ts listBody()): the plan's start and end, its time, and the
  *  journeys on offer (one object for as long as the list is that plan's). */
 export interface JourneyTrip { origin: JourneyOrigin; dest: JourneyDest; query: JourneyQuery; options: JourneyOptions }
+/** An end of the journey on show (sheet-content.ts buildBody()): its start or its end, and when it leaves or arrives
+ *  there, ms. */
+export interface JourneyEnd { conn: Journey; at: 'start' | 'end'; time: number }
 /** A fare row in place of core's (the fares add-on): `form` goes below the action bar, `row` beside or above it. */
 export interface FareRow { row: HTMLElement; form?: HTMLElement; refresh?: () => void }
 
@@ -76,6 +79,18 @@ export interface SlotMap {
   /** Rows above the journeys of the list (public transport tab): another way to make the trip ("Ski down", "Ski there"). Called
    *  at every drawing of the list, the clock's included: an add-on answers from what it has (null until it is ready). */
   'journey.optionRows': (trip: JourneyTrip) => HTMLElement | null;
+  /** Rows of the journey's timeline before its first row or after its last ('ol.tl' items, core's classes): a way to
+   *  or from the journey's ends that the journey itself does not ride (the way on skis: Ski down, Ski there). Called
+   *  at every drawing of the journey; drawn again when an add-on asks (queueSheet()). */
+  'journey.ends': (end: JourneyEnd) => HTMLElement[] | null;
+  /** When a journey really starts or ends for you, ms, where the trip goes on past its first or last stop in a way
+   *  it does not ride (Ski down: leaving where you ski from; Ski there: at the place): the times, duration and "Leave
+   *  in" the sheet and the list's rows show (the first that answers counts). Asked for each journey of the list. Only
+   *  shown: tracking and the live times go by the journey's own. */
+  'journey.span': (conn: Journey) => { start?: number; end?: number } | null;
+  /** Called when a trip is planned (another destination, start or time: startJourney) and when it ends (endJourney):
+   *  journey.dest and journey.origin say which trip then (null: none). */
+  'journey.changed': () => void;
   /** Called when a journey's walks are being worked out. */
   'journey.planned': (info: JourneyPlanned) => void;
   /** Buttons in a platform's popup on the map ("3D view"). */

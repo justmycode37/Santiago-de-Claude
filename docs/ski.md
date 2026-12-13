@@ -33,9 +33,18 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   gondola, a funicular), a row above them (the `journey.optionRows` extension point) offers skiing down to the stop
   where they leave the lifts instead: the quickest way on skis (no lift ridden down; ending on a run) plus 5 minutes to
   take them off, then the journey from there not cancelled that arrives first, by the live times, of those you are
-  down for (planned once per list of journeys, not for "Arrive by"). Tapped, the trip starts at that stop at that
-  time, and the way down shows on its card over the journey sheet; another run or speed picked there plans the trip
-  from the stop again, for when you are down by it.
+  down for (planned once per list of journeys, not for "Arrive by"); the row says the time on skis, the arrival to
+  the next whole minute. Tapped, the trip's journeys are planned from that stop for when you are down (the start in
+  the search and the time chip stay yours: `JourneyOrigin.query`; "Already on board?" is not offered, and you are not
+  "off the route" before you have been on it), and the way down is the start of the journey's timeline (the
+  `journey.ends` extension point): where you leave from, at the journey's departure less the time on skis and the
+  5 minutes, then "Ski down to …" with its time on skis, the kind of runs and the lifts and runs one by one, then the
+  journey from the stop. The journey's header (its times, how long, "Leave in …", yours: on foot) and the list's rows
+  count from that time too (the `journey.span` extension point); the pill under way and a shared journey's text keep
+  the journey's own. The way down is on the map with the journey. Tapped, that part opens its card over the
+  journey sheet; another run or speed picked there plans the journeys from the stop again, for when you are down by
+  it. Closing the card keeps the way down. With no way down found (say a lift has closed since), the timeline says
+  "No way on skis right now" and why, in its place.
 - **Ski there**: to a place on the slopes from outside its area, a row offers the journeys to the top station of a
   lift the timetable runs (a cable car, a gondola, a funicular; mid stations too), then skiing on, when that arrives at
   least a minute before the trip's own journeys (they may end with a long walk across the slopes). Not worked out when
@@ -43,8 +52,19 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   busyness), the 3 quickest to the place by the way the ski card then offers, with a run in it, are planned to once per
   list (one list at a time; where areas overlap, each loaded first); a journey counts when not cancelled (live data
   too) and its last ride gets off within 300 m of the station; 2 minutes to put skis on. Not for "Arrive by", not to
-  a stop, nor while a trip's Ski down row is worked out or drawn (one row a trip). Tapped, the trip goes to that stop, and the way on skis from it
-  shows on its card over the journey sheet.
+  a stop, nor while a trip's Ski down row is worked out or drawn (one row a trip). Tapped, the trip goes to that
+  stop, and the way on skis from it (the quickest the card offers) is the end of the journey's timeline: "Ski to …"
+  with its time, the kind of runs and the lifts and runs one by one, then the place, arriving at the journey's arrival
+  plus the time on skis and the 2 minutes, to the whole minute (as the row counts it). The way is on the map with the
+  journey; tapped, it opens its card over the journey sheet (another run or speed there: the timeline follows); none
+  found: as Ski down's. The header and the list's rows end at that arrival too. The row's arrival is counted the same
+  way, from when the journey's last ride gets to the stop.
+- **A journey's way on skis goes** with its trip (the `journey.changed` extension point): the trip closed, another
+  place, or the trip planned again any other way than as it was (Ski there: another start or time, "Arrive by"; from
+  you again, wherever you are now, it stays; Ski down: another start or time). The trip then gets its own ends back,
+  planned again to the place (Ski there) or from your own start (Ski down) at your own time: also when the way goes
+  for another reason, the add-on switched off, or a ski route, Ski here or Start here picked meanwhile (the trip
+  first, then that).
 - **The piste map**: in an area that has one in `ski/maps.json`, a round map button (**Piste map**) under the locate button opens
   the lift company's own piste map over the whole screen (dragged and pinched, or arrow keys and + / −), with a dot
   where you are, moving with each fix. Back, Escape and its ✕ close it. Where area boxes overlap, it is the map that

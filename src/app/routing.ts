@@ -475,6 +475,7 @@ export function endJourney(keepPlan?: boolean) {
   closeTimeSheet();
   setRoute([]);
   journey.steps = [];
+  SLOTS.render('journey.changed', (fn) => fn()); // (what an add-on drew for the trip goes: the way on skis)
   placeUserDot(); // back to plain GPS
   destMarker.remove();
   clearPlacePins();

@@ -1,9 +1,17 @@
-/* The ski add-on (src/extensions/ski/): the route card, the second button of its map cards, the journey list's Ski down and Ski there, and the area's piste map. */
+/* The ski add-on (src/extensions/ski/): the route card, the second button of its map cards, the journey list's Ski down and Ski there and their way on skis in the journey's timeline, and the area's piste map. */
 .pl-go.ski-alt { background: var(--row-bg); color: var(--bar-text); }
 .pl-go.ski-alt:active { background: var(--pressed); }
 
 /* Ski down and Ski there, above the journeys (the list's "Already on board?" card's look): the skier as big as its icons */
 .kj :is(.ski-down, .ski-there) .ob-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the way on skis in the journey's timeline (journey.ends): a walk's row, a solid rail and the skier for its dots */
+.kj .tl-rail.ski::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--ink-2); }
+.kj .tl-rail.ski .ski-ic { position: absolute; z-index: 2; left: -3px; top: 5px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--surface); color: var(--ink); }
+.kj .tl-rail.ski svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kj .tl-ski .ski-legs { margin-bottom: 6px; }
+/* the stop the journey ends at, the way on skis after it: a stop on the way (the from ring), not the trip's end */
+.kj .tl-place.to:has(+ .tl-ski) .od-pin { border-radius: 50%; transform: none; border: 4px solid var(--ink); background: var(--surface); box-shadow: none; }
 
 /* the route: a card floating over the bottom of the map */
 .ski-panel {
@@ -84,15 +92,15 @@ body:has(.ski-panel.open):is(:not(.journey-mode), .ski-over-sheet) > .map-foot {
 .ski-option small { grid-column: 1 / -1; font-size: 12px; line-height: 1.3; color: var(--bar-secondary); }
 .ski-option[aria-checked="true"] { border-color: var(--user-blue); background: color-mix(in srgb, var(--user-blue) 10%, transparent); }
 
-/* its steps, folded away */
+/* its steps, folded away (and the journey's way on skis: .ski-legs there too) */
 .ski-steps summary { display: flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--accent-ink); cursor: pointer; list-style: none; }
 .ski-steps summary::-webkit-details-marker { display: none; }
 .ski-steps summary::after { content: "›"; margin-left: 6px; transition: transform .2s ease; }
 .ski-steps[open] summary::after { transform: rotate(90deg); }
-.ski-steps ol { margin: 0 0 4px; padding: 0; list-style: none; }
-.ski-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+.ski-legs { margin: 0 0 4px; padding: 0; list-style: none; }
+.ski-legs li { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
 .ski-step { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ski-steps li small { color: var(--bar-secondary); font-size: 13px; white-space: nowrap; }
+.ski-legs li small { color: var(--bar-secondary); font-size: 13px; white-space: nowrap; }
 
 .ski-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #7a7a80; }
 .ski-dot.novice, .ski-dot.easy { background: #2a6fdb; }
