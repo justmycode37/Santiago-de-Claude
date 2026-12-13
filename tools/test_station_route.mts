@@ -1661,6 +1661,27 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 3 → Bus (Lyss, Bahnhof Ost towards south-west)', ['stop', 'train', '3'], ['stop', 'bus', '', /Bahnhof Ost \(towards south-west\)/]],
     ['Bus (Lyss, Bahnhof station front) → Bus (Lyss, Bahnhof Ost towards north-east)', ['stop', 'bus', '', /^Lyss, Bahnhof$/], ['stop', 'bus', '', /Bahnhof Ost \(towards north-east\)/]],
   ]],
+  ['interlaken-west', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 2 → Interlaken West (See) (ferry pier)', ['stop', 'train', '2'], ['stop', 'boat', '', /Interlaken West \(See\)/]],
+    ['Bus A (Interlaken West, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus H (Interlaken West, Bahnhof) → Interlaken West (See)', ['stop', 'bus', 'H'], ['stop', 'boat', '', /Interlaken West \(See\)/]],
+    ['Bus K (Interlaken, Rugenparkstrasse) → platform 1', ['stop', 'bus', 'K'], ['stop', 'train', '1']],
+  ]],
+  ['lauterbrunnen', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → BLM Seilbahn 1 (Grütschalp)', ['stop', 'train', '2'], ['stop', 'cable', '1']],
+    ['Platform 4 → Bus (Lauterbrunnen, Bahnhof, towards south)', ['stop', 'train', '4'], ['stop', 'bus', '', /towards south/]],
+    ['Platform 1 → Coach terminal CAR', ['stop', 'train', '1'], ['stop', 'bus', 'CAR']],
+    ['BLM Seilbahn 1 → Bus (Lauterbrunnen, Bahnhof, towards north)', ['stop', 'cable', '1'], ['stop', 'bus', '', /towards north/]],
+  ]],
+  ['ostermundigen', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → Bus B (Bernstrasse West)', ['stop', 'train', '1'], ['stop', 'bus', 'B']],
+    ['Bus A (Ostermundigen, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus D (Ostermundigen, Bahnhof) → platform 3', ['stop', 'bus', 'D'], ['stop', 'train', '3']],
+    ['Bus (Ostermundigen, Bahnhof) → platform 1', ['stop', 'bus', '', /Ostermundigen, Bahnhof/], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
