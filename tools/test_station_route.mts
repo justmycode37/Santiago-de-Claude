@@ -1661,6 +1661,62 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 3 → Bus (Lyss, Bahnhof Ost towards south-west)', ['stop', 'train', '3'], ['stop', 'bus', '', /Bahnhof Ost \(towards south-west\)/]],
     ['Bus (Lyss, Bahnhof station front) → Bus (Lyss, Bahnhof Ost towards north-east)', ['stop', 'bus', '', /^Lyss, Bahnhof$/], ['stop', 'bus', '', /Bahnhof Ost \(towards north-east\)/]],
   ]],
+  ['interlaken-west', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 2 → Interlaken West (See) (ferry pier)', ['stop', 'train', '2'], ['stop', 'boat', '', /Interlaken West \(See\)/]],
+    ['Bus A (Interlaken West, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus H (Interlaken West, Bahnhof) → Interlaken West (See)', ['stop', 'bus', 'H'], ['stop', 'boat', '', /Interlaken West \(See\)/]],
+    ['Bus K (Interlaken, Rugenparkstrasse) → platform 1', ['stop', 'bus', 'K'], ['stop', 'train', '1']],
+  ]],
+  ['lauterbrunnen', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → BLM Seilbahn 1 (Grütschalp)', ['stop', 'train', '2'], ['stop', 'cable', '1']],
+    ['Platform 4 → Bus (Lauterbrunnen, Bahnhof, towards south)', ['stop', 'train', '4'], ['stop', 'bus', '', /towards south/]],
+    ['Platform 1 → Coach terminal CAR', ['stop', 'train', '1'], ['stop', 'bus', 'CAR']],
+    ['BLM Seilbahn 1 → Bus (Lauterbrunnen, Bahnhof, towards north)', ['stop', 'cable', '1'], ['stop', 'bus', '', /towards north/]],
+  ]],
+  ['ostermundigen', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → Bus B (Bernstrasse West)', ['stop', 'train', '1'], ['stop', 'bus', 'B']],
+    ['Bus A (Ostermundigen, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus D (Ostermundigen, Bahnhof) → platform 3', ['stop', 'bus', 'D'], ['stop', 'train', '3']],
+    ['Bus (Ostermundigen, Bahnhof) → platform 1', ['stop', 'bus', '', /Ostermundigen, Bahnhof/], ['stop', 'train', '1']],
+  ]],
+  ['wohlen-ag', [
+    ['Platform 2 (SBB) → platform 11 (AVA)', ['stop', 'train', '2'], ['stop', 'train', '11']],
+    ['Platform 3 (SBB) → platform 12 (AVA)', ['stop', 'train', '3'], ['stop', 'train', '12']],
+    ['Platform 2 (SBB) → Bus A (Wohlen AG, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A']],
+    ['Platform 3 (SBB) → Bus L (Wohlen AG, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'L']],
+    ['Bus (Bahnhofplatz, unnumbered) → platform 3', ['stop', 'bus', '', /Wohlen AG, Bahnhof/], ['stop', 'train', '3']],
+  ]],
+  ['turgi', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus (Turgi, Bahnhof) → platform 3', ['stop', 'bus', '', /Turgi, Bahnhof/], ['stop', 'train', '3']],
+    ['Bus (Turgi, Bahnhof) → platform 4', ['stop', 'bus', '', /Turgi, Bahnhof/], ['stop', 'train', '4']],
+    ['Entrance Weichlenstrasse (south ramp) → platform 1', ['entrance', /Weichlenstrasse/], ['stop', 'train', '1']],
+  ]],
+  ['basel-dreispitz', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → Tram 10/11 (towards Basel SBB)', ['stop', 'train', '1'], ['stop', 'tram', '', /towards Basel SBB/]],
+    ['Platform 2 → Tram 10/11 (towards Dornach / Aesch)', ['stop', 'train', '2'], ['stop', 'tram', '', /Dornach/]],
+    ['Bus 36/37/47 (towards St. Jakob) → platform 1', ['stop', 'bus', '', /St\. Jakob/], ['stop', 'train', '1']],
+    ['Bus 36/37/47 (towards Leimgrubenweg) → platform 2', ['stop', 'bus', '', /Leimgrubenweg/], ['stop', 'train', '2']],
+  ]],
+  ['altdorf-ur', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 1 → platform 5', ['stop', 'train', '1'], ['stop', 'train', '5']],
+    ['Platform 4 → Bus A (Altdorf UR, Bahnhof Ost)', ['stop', 'train', '4'], ['stop', 'bus', 'A']],
+    ['Platform 5 → Bus F (Altdorf UR, Bahnhof Ost)', ['stop', 'train', '5'], ['stop', 'bus', 'F']],
+    ['Bus C (Bahnhof Ost) → Bus X (Bahnhof West)', ['stop', 'bus', 'C'], ['stop', 'bus', 'X']],
+  ]],
+  ['schwyz', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Platform 2 → Bus A/B (Schwyz, Bahnhof)', ['stop', 'train', '2'], ['stop', 'bus', 'A/B']],
+    ['Platform 3 → Bus E (Schwyz, Bahnhof)', ['stop', 'train', '3'], ['stop', 'bus', 'E']],
+    ['Entrance Milchstrasse (north underpass west) → platform 2', ['entrance', /Milchstrasse/], ['stop', 'train', '2']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
