@@ -76,7 +76,7 @@ export interface SlotMap {
   'map.overlays': MapOverlay;
   /** Buttons on a place's card, after Directions ("Bike route"). */
   'place.actions': (args: PlaceActionArgs) => HTMLElement | null;
-  /** The buttons of a long press's menu in place of "From here" / "To here" (the first that answers counts). */
+  /** More buttons in a long press's menu, after "From here" / "To here" ("Ride here"). */
   'map.press': (lngLat: LngLat) => MapPressItem[] | null;
   /** More chips for the empty search ("Language courses"). */
   'search.categories': SearchCategory;

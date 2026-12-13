@@ -10,6 +10,7 @@ import {
   areasAt, mtbRoute, mtbRouteOptions, nearestOn, segmentSeconds, profile, distM, DEFAULT_PREFS, PRESETS, REACH_M, JOIN_M,
   type MtbArea, type LngLat, type Trail, type Prefs, type Difficulty,
 } from '../src/extensions/mtb/route.ts';
+import { pickArea } from '../src/extensions/mtb/plan.ts';
 import { trackFix, addStretch, tally, measuredKmh, measuredClimb, sanitize, migrateHistory, MAX_DAYS, type History, type Kind, type Tracker } from '../src/extensions/mtb/track.ts';
 import { nextDay } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
@@ -313,6 +314,26 @@ check(at([]) === 'small,big' && at([], [9, 47]) === '', 'neither loaded: the sma
 const longLine: MtbArea = { ...bigData, trails: [{ k: 'track', c: [[8.005, 45.99, 0], [8.005, 46.02, 0]] }] };
 const liftNear: MtbArea = { ...smallData, lifts: [{ k: 'gondola', c: [[8.005, 46.0068], [8.006, 46.008]] }] };
 check(at([['big', longLine], ['small', liftNear]]) === 'big,small', 'nearest by the lines, not their vertices');
+
+console.log('which area a route is planned in, and from where');
+{
+  // A (west) and B (east) overlap around the end; a way there only from inside A
+  const A = { id: 'A', b: [8, 46, 8.02, 46.02] as [number, number, number, number] };
+  const B = { id: 'B', b: [8.01, 46, 8.03, 46.02] as [number, number, number, number] };
+  const inA: LngLat = [8.002, 46.01], inB: LngLat = [8.028, 46.01], away: LngLat = [9, 47];
+  const route = (a: { id: string }, f: LngLat) => (a.id === 'A' && f[0] < 8.01 ? [`${a.id} from ${f[0]}`] : []);
+  const pick = (near: typeof A[], lost: typeof A[], start: LngLat | null, you: LngLat | null) => {
+    const p = pickArea(near, lost, start && { title: 'the lift top', ll: start }, you, 0, route);
+    return p && `${p.area.id} ${p.from?.title ?? '-'} ${p.options.length}`;
+  };
+  check(pick([A], [B], null, inA) === 'A your position 1', 'an overlapping area that failed to load does not hide a way in one that loaded');
+  check(pick([A], [B], null, inB) === null && pick([], [A, B], null, inA) === null,
+    'no way there and the failed area holds you, or none loaded: the connection');
+  check(pick([A, B], [], inA, inB) === 'A the lift top 1', 'a start picked in A, you in B: from the start');
+  check(pick([B], [], inA, inB) === 'B the lift top 0' && pick([B], [A], inA, inB) === null,
+    'a start in an area not at the end: no way from it, never your position (or the connection, if that area failed)');
+  check(pick([A, B], [], away, inA) === 'A the lift top 0', 'a start in no area there: still that start, not your position');
+}
 
 // Every area of mtb/: from the valley station of its longest lift, to each of up to 3 of its places
 if (fs.existsSync('mtb/areas.json')) {

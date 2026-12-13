@@ -154,10 +154,12 @@ let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long 
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
   if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging')) return;
-  // an add-on's buttons instead (a bike area's: Start here · Ride here), else the trip's two ends, in Switzerland
-  const items = SLOTS.render('map.press', (fn) => fn(lngLat))[0]
-    || (inSwitzerland(lngLat) ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : null);
-  if (!items) return;
+  // the trip's two ends, in Switzerland, then the add-ons' buttons (a bike area's: Ride from here · Ride here)
+  const items = [
+    ...(inSwitzerland(lngLat) ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : []),
+    ...SLOTS.render('map.press', (fn) => fn(lngLat)).flat(),
+  ];
+  if (!items.length) return;
   pinMenuAt = Date.now();
   pinMenuQuiet = pinMenuAt + 700;
   armPin(null);
@@ -196,7 +198,7 @@ export function pinTap(lngLat: LngLat) {
 }
 
 export function start() {
-  // an add-on came or went: its buttons in an open menu would do nothing, core's would be wrong where it answers
+  // an add-on came or went: its buttons in an open menu would do nothing, or it has buttons the menu lacks
   SLOTS.onChange('map.press', () => pinMenu.remove());
   document.getElementById('pinHintCancel')!.addEventListener('click', () => armPin(null));
   for (const f of FIELDS) {

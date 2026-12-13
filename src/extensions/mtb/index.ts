@@ -18,6 +18,7 @@ import type { ExtensionContext } from '../api.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, DEFAULT_PREFS, DIFFICULTIES, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
+import { pickArea } from './plan.ts';
 import { addStretch, measuredClimb, measuredKmh, migrateHistory, sanitize, SNAP_M, tally, trackFix, type History, type Stretch, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
@@ -343,33 +344,22 @@ async function plan(fit: boolean) {
   const got = await Promise.all(named.map((a) => loadArea(a.id)));
   if (req !== planReq || !dest || !layer) return; // closed (Back), switched off or asked again meanwhile
   if (!named.length) return fail('That place is not in a bike area.');
-  if (got.includes(null)) return fail('The bike area could not be loaded. Check your connection.');
-  // where boxes overlap (a hut in two areas, the start at the valley station of only one of them): the copy tapped
-  // first, then the nearest (areasAt, all loaded now); before them those that hold the start too; of those the first
-  // with a way there
-  const near = areasAt(areas, loaded, dest.ll, MARGIN).sort((a, b) => +(b === tapped) - +(a === tapped));
-  if (tapped && !near.includes(tapped)) near.unshift(tapped);
-  const begin = start?.ll ?? userLngLat;
-  const holds = (a: AreaInfo) => !!begin && inBox(begin, a.b, MARGIN);
-  const tries = [...near.filter(holds), ...near.filter((a) => !holds(a))];
+  // where boxes overlap (a hut in two areas, the start at the valley station of only one of them): those loaded, the
+  // copy tapped first, then the nearest (areasAt, all loaded now); pickArea takes the first with a way there
+  const near = areasAt(areas, loaded, dest.ll, MARGIN).filter((a) => loaded.has(a.id)).sort((a, b) => +(b === tapped) - +(a === tapped));
+  if (tapped && loaded.has(tapped.id) && !near.includes(tapped)) near.unshift(tapped);
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
-  const sp = speed();
-  let info = tries[0];
-  options = [];
-  from = null;
-  for (const a of tries) {
-    const you = userLngLat && inBox(userLngLat, a.b, MARGIN) ? userLngLat : null;
-    const f: End | null = start && inBox(start.ll, a.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
-    const o = f ? mtbRouteOptions(loaded.get(a.id)!, f.ll, dest.ll, sp.kmh, sp.climb) : [];
-    if (a === tries[0] || o.length) { info = a; from = f; options = o; }
-    if (o.length) break;
-  }
+  const sp = speed(), to = dest.ll;
+  const p = pickArea(near, named.filter((_, i) => !got[i]), start, userLngLat, MARGIN,
+    (a, f) => mtbRouteOptions(loaded.get(a.id)!, f, to, sp.kmh, sp.climb));
+  if (!p) return fail('The bike area could not be loaded. Check your connection.');
+  ({ from, options } = p);
   cands = near;
   // the same kind of route as before (a new speed), else the quickest (S0 is a kind too: not `!before`)
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (before === undefined || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
   setRouteLine();
-  render(shortName(info.n), !!userLngLat);
+  render(shortName(p.area.n), !!userLngLat);
   if (fitPending && fitRoute()) fitPending = false; // (no route yet, the first fix's: it fits then)
 }
 
@@ -759,11 +749,11 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     });
     return b;
   });
-  // a long press near trails or lifts: the way there by bike, in place of the trip's From here / To here (one menu,
-  // not two). Near: a point the route walks to within REACH_M (a trail's, a lift's end); farther (a village), core's menu.
+  // a long press near trails or lifts: the way there by bike, under the trip's From here / To here (a valley station
+  // is often a train station). Near: a point the route walks to within REACH_M (a trail's, a lift's end).
   ctx.contribute('map.press', (ll) => {
     // along a graded or signposted trail (not only at its vertices), or a lift's end, in any area there (boxes
-    // overlap: the nearest such); near roads alone (a town's station) the trip's menu stays
+    // overlap: the nearest such); near roads alone (a town's station) none
     let best: { id: string; m: number } | null = null;
     for (const a of areasAt(areas, loaded, ll, MARGIN)) {
       const d = loaded.get(a.id), n = d && nearestOn({ ...d, trails: d.trails.filter((t) => t.d !== undefined || t.r) }, ll);
@@ -771,7 +761,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     }
     if (!best) return null;
     const end: End = { title: 'Dropped pin', ll, area: best.id };
-    return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
+    return [{ label: 'Ride from here', pin: 'from', run: () => startAt(end) }, { label: 'Ride here', pin: 'to', run: () => routeTo(end) }];
   });
   ctx.contribute('position', (fix) => { // (called at once with the last fix)
     here = fix.ll;
