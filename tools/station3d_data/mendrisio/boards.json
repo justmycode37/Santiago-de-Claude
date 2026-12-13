@@ -1,0 +1,22 @@
+[
+{"ref":"1","xy":[-55.0,-88.83],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 273021817"},
+{"ref":"1","xy":[-10.01,-34.56],"front":"C","back":"C","mounting":"BA-Dach_BE Pensilina 1sud","hanging":true,"ref_from":"sbb","fid":"fid 273021814"},
+{"ref":"1","xy":[36.46,17.16],"front":"B","back":"B","mounting":"BA-Dach_BE Pensiina FV, PL 01","hanging":true,"ref_from":"sbb","fid":"fid 273021640"},
+{"ref":"1","xy":[68.14,52.56],"front":"A","back":"A","mounting":"BA-Kandelaber","hanging":false,"ref_from":"sbb","fid":"fid 273021631"},
+{"ref":"2","xy":[-64.33,-78.77],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134065717"},
+{"ref":"2","xy":[-18.35,-27.32],"front":"C","back":"C","mounting":"BA-Dach_BE Pensilina 2, PL 02","hanging":true,"ref_from":"sbb","fid":"fid 134065637"},
+{"ref":"2","xy":[28.55,26.17],"front":"B","back":"B","mounting":"BA-Dach_BE Pensilina 2, PL 02","hanging":true,"ref_from":"sbb","fid":"fid 134065503"},
+{"ref":"2","xy":[71.97,76.78],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134065548"},
+{"ref":"3","xy":[-64.33,-78.77],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134065925"},
+{"ref":"3","xy":[-20.0,-25.87],"front":"C","back":"C","mounting":"BA-Dach_BE Pensilina 2, PL 02","hanging":true,"ref_from":"sbb","fid":"fid 134065668"},
+{"ref":"3","xy":[26.9,27.59],"front":"B","back":"B","mounting":"BA-Dach_BE Pensilina 2, PL 02","hanging":true,"ref_from":"sbb","fid":"fid 134065508"},
+{"ref":"3","xy":[71.97,76.78],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134065591"},
+{"ref":"4","xy":[-74.38,-70.14],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134065939"},
+{"ref":"4","xy":[-28.49,-18.5],"front":"C","back":"C","mounting":"BA-Dach_BE Pensilina 3, PL 03","hanging":true,"ref_from":"sbb","fid":"fid 134065950"},
+{"ref":"4","xy":[18.36,34.97],"front":"B","back":"B","mounting":"BA-Dach_BE Pensilina 3, PL 03","hanging":true,"ref_from":"sbb","fid":"fid 134065982"},
+{"ref":"4","xy":[61.52,86.01],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134066108"},
+{"ref":"5","xy":[-74.38,-70.14],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134065942"},
+{"ref":"5","xy":[-30.47,-16.79],"front":"C","back":"C","mounting":"BA-Dach_BE Pensilina 3, PL 03","hanging":true,"ref_from":"sbb","fid":"fid 134065979"},
+{"ref":"5","xy":[16.36,36.69],"front":"B","back":"B","mounting":"BA-Dach_BE Pensilina 3, PL 03","hanging":true,"ref_from":"sbb","fid":"fid 134066039"},
+{"ref":"5","xy":[61.52,86.01],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 134066190"}
+]
