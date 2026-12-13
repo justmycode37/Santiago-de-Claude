@@ -18676,6 +18676,123 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'wohlen-ag': {
+        'name': 'Wohlen AG',
+        'origin': (8.27040, 47.34812),
+        'bbox': (47.3435, 8.2630, 47.3535, 8.2775),
+        'extent': (-152, -124, 84, 194),
+        # Trim surrounding residential blocks SW of Untere Farnbühlstrasse and NE of Bahnhofstrasse while keeping
+        # SBB Platform 2/3 (-93,+69 .. +72,-114), AVA platforms 11/12 (-15,-17 .. +42,+48), station building,
+        # central & NW underpasses, and the covered Bushof bays A-L (-136,+86 .. -74,+185).
+        'extent_cut': [
+            (-152, -124, -45, -25),
+            (20, 62, 84, 194),
+        ],
+        # Wohlen AG (Canton AG): SBB standard-gauge island platform 2/3 (W95383706, ~242 m, BehiG P 55) +
+        # AVA Bremgarten-Dietikon-Bahn metre-gauge terminus platforms 11 (R17590259) & 12 (W206094942) +
+        # adjacent covered bus terminal Wohlen AG, Bahnhof (8502889, bays A-I, K, L + unnumbered Bahnhofplatz stop).
+        'uics': ['8502213', '8502889'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step count, and ramp
+        # geometry:
+        #   -1  -4.1  Central underpass (W94942652) & NW Bushof underpass (W651567041) (~419.3 m ASL):
+        #             - Central Platform 2/3 staircase W95383717 counts 27 steps = 4.59 m below Plat 2/3 (423.90 m)
+        #               -> 419.31 m ASL (0.01 m vs 419.3 m).
+        #             - NW Bushof underpass open lift N11835286733 reads 419.40 m ASL (+0.10 m) and adjacent open
+        #               stair foot N6109702982 reads 418.80 m ASL (-0.50 m).
+        #             - SW open ramp W638252386 (38.1 m; open trench t=0.2..0.9 reads 420.00->423.40 m, 12.7% slope)
+        #               extrapolates to 419.03 m ASL (-0.27 m); at -4.1 m, Plat 2/3 ramp W95383698 (38.4 m) is 10.7%,
+        #               SW ramp W638252386 (38.1 m) is 10.8%, and NW Bushof ramp W651567040+W984071670 (56.0 m; open
+        #               trench 423.90->421.40 m over 24.3 m = 10.3%) is 7.3%.
+        #             - Disagreements (>0.5 m): (1) NE ramp W1274655690 (21.7 m open + 4.7 m portal to NE stair foot
+        #               N6015567335 = 26.4 m, 15.5% drawn) reads 423.00->420.50 m across its open 20.9 m (12.0%),
+        #               implying ~419.9 m at N6015567335 (+0.6 m above 419.3 m; extrapolating its 14.9% middle slope
+        #               gives 419.35 m); (2) SW Untere Farnbühlstrasse street top N6015567334 sits at 424.6-425.5 m
+        #               (+1.2 to +2.1 m above the 423.4 m level-0 datum) and Plat 2/3 sits at 423.9 m (+0.5 m above
+        #               423.4 m, +0.8 m above AVA 11/12 & Bus A-L at 423.0-423.1 m).
+        #    0   0.0  Platforms, Forecourt & Bus Terminal (~423.4 m ASL):
+        #             SBB Plat 2/3 423.7-423.9 m, station forecourt 423.4-423.6 m, AVA 11/12 422.8-423.2 m,
+        #             Bus terminal bays A-L 422.9-423.1 m.
+        'levels': {
+            -1: (-4.1, 'Underpasses'),
+            0: (0.0, 'Platforms & Bus Terminal'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # Pin SBB Platform 2/3 (W95383706) and AVA Platforms 11 (R17590259) & 12 (W206094942) cleanly to level 0
+            # with uic_ref=8502213.
+            ['tags', 'way', 95383706, {'level': '0', 'uic_ref': '8502213', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 17590259, {'level': '0', 'ref': '11', 'train': 'yes', 'uic_ref': '8502213', 'wheelchair': 'yes'}],
+            ['tags', 'way', 206094942, {'level': '0', 'ref': '12', 'train': 'yes', 'uic_ref': '8502213', 'wheelchair': 'yes'}],
+            # Link AVA Platform 12 NW end (N2160938452) around the terminus buffer stops of tracks 11/12 (2.7 m level
+            # concourse) to AVA Platform 11 NW end (N1106075223) and Bahnhofplatz.
+            ['way', [1106075223, 2160938452],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Drop disused railway platform tags / stale Q1 2021 provisional bus stop (W781771243 & nodes) so stops
+            # snap to the permanent Bushof and Bahnhofplatz; keep disused Plat 1 (W206094938) as level-0 forecourt.
+            ['drop', 781771243],
+            ['tags', 'way', 206094938, {'disused:railway': None, 'public_transport': None, 'ref': None, 'highway': 'pedestrian', 'area': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 206094944, {'disused:railway': None, 'public_transport': None, 'ref': None, 'highway': 'pedestrian', 'area': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            # Pin Bus terminal Wohlen AG, Bahnhof (8502889) platforms A-L to level 0 with uic_ref=8502889.
+            *[['tags', 'way', w, {'level': '0', 'uic_ref': '8502889', 'wheelchair': 'yes'}]
+              for w in (1025339327, 1025339328, 1025339329, 1025339330, 1025339331, 1025339332,
+                        1025339333, 1025339334, 1025339335, 1025339336, 1025339337)],
+            # Central underpass W94942652 (level -1, -4.1 m): split off the 4.7 m NE ramp entry leg
+            # (N11835266810 -> N6015567335) and merge it with NE ramp W1274655690 (21.7 + 4.7 = 26.4 m, 15.5%) so the
+            # ramp runs continuously from Bahnhofplatz to the underpass floor at N6015567335.
+            ['drop', 94942652],
+            ['drop', 1274655690],
+            ['way', [11835266811, 1106075225, 6598929103, 2160905438, 6598929104, 6598929105, 1106075312, 11835266810, 6015567335],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['way', [6015567335, 1106075346, 6015567331, 6015567333],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # Central underpass stairs & step-free ramps (all -1 -> 0):
+            ['tags', 'way', 95383717, {'level': '-1;0', 'incline': 'up', 'ramp': None, 'ramp:wheelchair': None}],
+            ['tags', 'way', 95383698, {'level': '-1;0', 'incline': 'up', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 638252388, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 638252386, {'level': '-1;0', 'incline': 'up', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 638252387, {'level': '-1;0', 'incline': 'up'}],
+            # NW Bushof underpass (W651567041, level -1, -4.1 m): clear expired 2019-2021 temporary:access tags;
+            # combine 36.5 m W651567040 + 19.5 m W984071670 into one continuous 56.0 m step-free ramp (7.3%) from
+            # Platform 2/3 NW end (N6109702980) to NW underpass (N6109702981); fix W1274653399 so it ends at Lift
+            # N11835286733 on level 0 (instead of stair bottom N6109702982 on level -1) and link Lift N11835286733
+            # to W651567041 on level -1.
+            ['drop', 651567040],
+            ['drop', 984071670],
+            ['way', [6109702980, 9099001729, 6109702981],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['drop', 651567041],
+            ['way', [6109702981, 6109702982, 11835286733],
+             {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 651567042, {'level': '-1;0', 'incline': 'up', 'temporary:access': None}],
+            ['tags', 'node', 11835286733, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['drop', 1274653399],
+            ['way', [11835266809, 11835286733],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Drop dead-end underground parking stairs W1025328370/W1025328373, underground parking room W767836449,
+            # underground parking vehicle driveway ramp W94942656, and tiny 0.2 m level-0 kerb steps W1124787964 /
+            # off-station steps W1411437687.
+            *[['drop', w] for w in (1025328370, 1025328373, 767836449, 94942656, 1124787964, 1411437687)],
+            ['tags', 'way', 1496246816, {'level': '0', 'incline': None, 'wheelchair': 'yes'}],
+            # Pin surface walkways cleanly to level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (95383707, 95383712, 95383714, 641917776, 641917778, 641917779, 651567043, 666605693,
+                        782464899, 1174835011, 1274655691, 1448448344, 1448448346, 1496246815, 1124787963,
+                        1025339338, 1025339339, 1025339340, 1025339341, 1025339342, 1025339343, 1025339344,
+                        1025339345, 1025339346, 1025339347, 1025339348, 767836442, 907461812, 984068387)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', -21.0, 36.0, 0],
+            ['Bushof (bays A–L & NW lift)', -100.0, 112.0, 0],
+            ['AVA Bahnhof (tracks 11/12)', -11.3, 32.9, 0],
+            ['Untere Farnbühlstrasse (SW underpass)', -63.9, -9.0, 0],
+        ],
+        'area_names': [
+            [-28, -4, -1, 'Central underpass'],
+            [-120, 115, -1, 'Bushof underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
