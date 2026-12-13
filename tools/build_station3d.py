@@ -19613,6 +19613,130 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'cham': {
+        'name': 'Cham',
+        'origin': (8.457637, 47.178143),
+        'bbox': (47.1760, 8.4545, 47.1802, 8.4610),
+        'extent': (-130, -58, 112, 54),
+        # Keep both full rail platforms (149 m Plat 1 & 209 m Plat 2/3), Bus terminal Cham, Bahnhof (A-D), the
+        # central underpass with north spiral ramp & Villette Park south exit, and the west underpass while trimming
+        # peripheral residential blocks NW and Villette forest SE.
+        'extent_cut': [
+            (-130, 22, -45, 54),
+            (48, -58, 112, -14),
+            (-80, -58, -10, -45),
+        ],
+        # Cham (SBB Zug-Luzern S1/RE hub, Canton ZG open AV):
+        # Side platform 1 (W1485451763, 149 m BehiG P 30 HT) along the station building (W136022619) and island
+        # platform 2/3 (W136022621, 209 m BehiG P 55), directly linked to ZVB bus hub Cham, Bahnhof (8577581: bays
+        # A & B on island R20047241, bay C W699945529, bay D W129876259). (Cham, Bahnhofstrasse 8593411 lies 196 m NW
+        # uphill at 422 m ASL across residential blocks and is peripheral.) Two underpasses cross beneath the tracks:
+        # the Main Underpass (W53796571) linking Bahnhofplatz (22-step stairs W136022605 + 28.4 m circular spiral ramp
+        # W759994488, confirmed by Canton ZG AV Tunnel_Unterfuehrung_Galerie), Platform 2/3 (28-step stairs W136022604
+        # + 40.5 m step-free ramp W136022608), and Villette Park south exit (17.4 m sloping ramp to N254454672); plus
+        # the West Underpass (W136022610) linking Bahnhofstrasse (double staircase W136022611) to Platform 2/3 west
+        # (stairs W136022607).
+        'uics': ['8502203', '8577581'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry and Canton ZG cadastral survey (AV ms:SOSF):
+        #   -1  -4.2  Underpasses (Main underpass W53796571/W217429845 & West underpass W136022610), ~414.0 m ASL:
+        #             Three independent measurements agree within 0.36 m:
+        #             - Main underpass Plat 2/3 stairs W136022604 count 28 steps = 4.76 m below Plat 2/3 (418.50 m) ->
+        #               413.74 m ASL (-0.26 m from 414.0 m; AV wichtige_Treppe 7.8 m).
+        #             - Main underpass Bahnhofplatz stairs W136022605 count 22 steps = 3.74 m below north stair top
+        #               (417.80 m) -> 414.06 m ASL (+0.06 m from 414.0 m; two AV flights 3.0 + 2.9 = 5.9 m).
+        #             - West underpass open south portal N1492756682 (-102.5,-49.3) reads 414.10 m in swissALTI3D
+        #               (+0.10 m from 414.0 m; open stairs W136022607 climb 4.30 m to 418.40 m Plat 2/3 west).
+        #             Ramps: Plat 2/3 ramp W136022608 (40.5 m) grades 10.4% (step-free); north circular spiral ramp
+        #             W759994488 (28.4 m, verified in Canton ZG AV) grades 14.8% drawn (13.4% true DEM drop 417.8->414.0,
+        #             step-free); south exit ramp N1492756701->N254454672 (17.4 m) climbs +2.0 m (11.5%, step-free)
+        #             to Villette Park (-2.2 m / ~416.0 m ASL, spot-heighted outdoor exit: portal 416.10 m, guidepost
+        #             N679112889 415.80 m / OSM ele=416, park paths 415.60-416.30 m).
+        #    0   0.0  Platforms 1 & 2/3, Bahnhofplatz & Bus A-D (~418.2 m ASL, OSM station/bus ele=418):
+        #             Station building reads 418.20 m, Island Platform 2/3 (P 55) reads a flat 418.40-418.50 m,
+        #             north stairs/spiral ramp tops read 417.80 m, Platform 1 (P 30 HT) reads 417.50-417.80 m, Bus D
+        #             reads 417.70 m, Bus B/C read 417.40 m, Bus A reads 417.10 m.
+        #             Disagreement (>0.5 m): Island Platform 2/3 (418.50 m, P 55) sits 0.70-1.00 m above side
+        #             Platform 1 (417.50-417.80 m, P 30 HT) and Bus A sits at 417.10 m (-1.10 m below 418.2 m) along
+        #             the gentle Bahnhofplatz grade; all share level 0.
+        'levels': {
+            -1: (-4.2, 'Underpasses'),
+            0: (0.0, 'Platforms, Bahnhofplatz & Bus'),
+        },
+        'level_height': 4.2,
+        'spots': [
+            [24.2, -11.9, -2.2, 'ground'],
+            [26.5, -17.5, -2.2, 'ground'],
+        ],
+        'osm_edits': [
+            # Rail platforms on level 0 (Plat 1 is flat asphalt at grade; OSM wheelchair=no reflects BehiG P 30 HT
+            # boarding step height, so use wheelchair=limited to keep flat access routable step-free).
+            ['tags', 'way', 136022621, {'level': '0', 'uic_ref': '8502203', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1485451763, {'level': '0', 'uic_ref': '8502203', 'wheelchair': 'limited'}],
+            # Direct level-0 covered concourse walkway between Platform 1 (17.5,18.7) and north sidewalk N9703481656
+            # (13.9,31.4) through the 7 m open breezeway between stairs W136022605 (AV x<=13.5) and east building
+            # W133331975 (west wall x=16.0..20.8).
+            ['way', [[17.5, 18.7], [15.0, 25.0], 9703481656],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Main underpass (level -1 = 414.0 m): split W53796571 at N1492756701 into flat tunnel trunk (-1) and
+            # 17.4 m sloping south exit ramp up to Villette Park (N254454672, -2.2 m spot height = 416.0 m ASL).
+            ['drop', 53796571],
+            ['way', [1492756701, 2266966029, 1492756715],
+             {'foot': 'yes', 'highway': 'path', 'layer': '-1', 'level': '-1', 'lit': 'yes', 'surface': 'concrete',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [1492756701, 254454672],
+             {'foot': 'yes', 'highway': 'path', 'incline': 'up', 'lit': 'yes',
+              'ramp': 'yes', 'surface': 'concrete', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 217429845, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 759994488, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 136022604, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 136022605, {'incline': 'down', 'level': '0;-1'}],
+            ['tags', 'way', 136022608, {'incline': 'up', 'level': '-1;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Villette Park south exit landing (-2.2 m spot height, 415.8-416.1 m ASL) from portal N254454672 toward
+            # guidepost N679112889; drop long peripheral Villette park trails so no dead ends extend off level 0.
+            ['way', [254454672, [26.5, -17.5]],
+             {'highway': 'footway', 'surface': 'fine_gravel', 'wheelchair': 'yes'}],
+            *[['drop', w] for w in (53796567, 23495944, 23495940, 880273069, 880258284, 53796565, 53796566, 880258286,
+                                    880273080, 880273079, 880273068, 880273073, 880273074)],
+            # West underpass (level -1 = 414.0 m): tunnel W136022610, Plat 2/3 west stairs W136022607, and split
+            # double-sided north stairs W136022611 at N1492756688 (east & west flights confirmed by Canton ZG AV).
+            ['tags', 'way', 136022610, {'level': '-1'}],
+            ['tags', 'way', 136022607, {'incline': 'up', 'level': '-1;0'}],
+            ['drop', 136022611],
+            ['way', [1492756691, 1492756688],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'down', 'level': '0;-1', 'ramp': 'no',
+              'surface': 'asphalt', 'tactile_paving': 'yes'}],
+            ['way', [1492756688, 1492756685],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'ramp': 'no',
+              'surface': 'asphalt', 'tactile_paving': 'yes'}],
+            # Bus hub Cham, Bahnhof (8577581, bays A-D) on level 0.
+            ['tags', 'relation', 20047241, {'level': '0', 'ref': 'A;B', 'uic_ref': '8577581', 'wheelchair': 'yes'}],
+            ['tags', 'way', 129876260, {'level': '0', 'uic_ref': '8577581', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1464183659, {'level': '0', 'uic_ref': '8577581', 'wheelchair': 'yes'}],
+            ['tags', 'way', 699945529, {'level': '0', 'uic_ref': '8577581', 'wheelchair': 'yes'}],
+            ['tags', 'way', 129876259, {'level': '0', 'uic_ref': '8577581', 'wheelchair': 'yes'}],
+            # Pin surface level-0 walkways cleanly.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (759994484, 759994487, 759994489, 759994490, 136022612, 1437016452, 1437016453, 1437016454,
+                        1355762787, 1363951009, 1363951121, 1363951694, 1499442200, 217429841, 217429843, 217429844,
+                        217429849, 136022606, 136022609, 1056034054, 642484997, 642484998, 642484999, 642485000,
+                        642485001, 642485002)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Main underpass (north)', 13.9, 31.4, 0],
+            ['Bus terminal (Bays A–D)', -44.2, -7.6, 0],
+            ['Bahnhofstrasse West (west underpass)', -97.0, -31.2, 0],
+            ['Villette Park (south underpass)', 26.5, -17.5, -0.53],
+            ['Poststrasse / P+Rail East', 50.2, 44.6, 0],
+        ],
+        'area_names': [
+            [18.0, 4.4, -1, 'Main underpass'],
+            [-105.0, -42.5, -1, 'West underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
