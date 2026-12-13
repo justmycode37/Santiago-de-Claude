@@ -18,8 +18,9 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   there, so that To here plans the journey there). The route starts at a place, a lift top or a spot picked
   with a **Start** button (only an area holding it is tried, never your position in its place; closing the card
   forgets it), else at your position when it is in that area; where area boxes overlap, an area that holds both
-  ends and has a way there comes first, and one that failed to load only matters when none has a way there. Opened before your location is known, the card plans again at the first fix
-  in the area. A lift
+  ends and has a way there comes first, and one that failed to load only matters when none has a way there. With no
+  such start (you or the trip's start outside the areas there), a place's or a lift's card says **Go there** instead:
+  the journey there. Opened before your location is known, the card plans again at the first fix in the area. A lift
   with no bike tag in OpenStreetMap (a gondola, cable car or funicular the build takes to carry bikes, `"u": 1`) says
   "Bikes: check with the operator" on its card.
 - **The options**, as a card over the bottom of the map: the quickest way on S1 trails only, then up to S2, S3, S4,

@@ -8,6 +8,7 @@ import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
 import { popup, searchState } from '../../app/state.ts';
 import { userLngLat } from '../../app/location.ts';
+import { showDestinationJourney } from '../../app/trip-ends.ts';
 import { overDraped } from '../../app/terrain.ts';
 import { currentTheme } from '../../theme.ts';
 import { mk } from '../../dom.ts';
@@ -75,6 +76,11 @@ let cands: AreaInfo[] = [], trigger: Element | null = null, padBefore: maplibreg
 /** The bike area a point is in: where boxes overlap, the one whose trails and lifts are nearest, of those loaded (areasAt). */
 const areaAt = (ll: LL, m = 0) => areasAt(areas, loaded, ll, m)[0] || null;
 const at = (file: string) => new URL(file, document.baseURI).href;
+/** The areas a route to `end` is planned in (plan()): those holding it, the one tapped first. */
+function areasFor(end: End): AreaInfo[] {
+  const list = areasAt(areas, loaded, end.ll, MARGIN), tapped = end.area ? areas.find((a) => a.id === end.area) : undefined;
+  return tapped && !list.includes(tapped) ? [tapped, ...list] : list;
+}
 /** An area's name up to its first "/" (for toasts and cards). */
 const shortName = (n: string) => n.split('/')[0].trim();
 /** A trail leg's S-grade (route.ts writes it as `what`), else null. */
@@ -286,11 +292,18 @@ const fromOutside = (list: AreaInfo[]) => {
   const from = searchState.tripStart?.lngLat || start?.ll || userLngLat;
   return !!from && !list.some((a) => inBox(from, a.b, MARGIN));
 };
+// the card's primary button: by bike only when plan() has a start in an area there (pickArea: one picked, else you,
+// with no trip from outside), else the journey there
+const canRide = (list: AreaInfo[]) => (!!start && list.some((a) => inBox(start!.ll, a.b, MARGIN)))
+  || (!fromOutside(list) && !!userLngLat && list.some((a) => inBox(userLngLat!, a.b, MARGIN)));
+const goButton = (text: string, end: End) => canRide(areasFor(end))
+  ? button(text, true, () => routeTo(end))
+  : button('Go there', true, () => showDestinationJourney({ title: end.title, lngLat: end.ll }));
 function placeCard(id: string, a: MtbArea, i: number) {
   const p = a.places[i];
   const end: End = { title: p.n, ll: p.c, area: id };
   showCard(p.c, p.n, `${PLACE_NAMES[p.k] || 'Place'} · ${shortName(a.n)}`,
-    [button('Ride here', true, () => routeTo(end)), button('Start here', false, () => startAt(end))]);
+    [goButton('Ride here', end), button('Start here', false, () => startAt(end))]);
 }
 function liftCard(id: string, a: MtbArea, i: number, tapped: LL) {
   const l = a.lifts[i];
@@ -300,7 +313,7 @@ function liftCard(id: string, a: MtbArea, i: number, tapped: LL) {
   showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${shortName(a.n)}`, [
     // (no bike tag in OpenStreetMap: a gondola or cable car taken to carry bikes, tools/build_mtb.py)
     ...(l.u ? [mk('p', 'mtb-unsure', 'Bikes: check with the operator')] : []),
-    button('Ride to this lift', true, () => routeTo({ title: name, ll: bottom, area: id })),
+    goButton('Ride to this lift', { title: name, ll: bottom, area: id }),
     button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
   ]);
 }
@@ -345,9 +358,8 @@ async function plan(fit: boolean) {
   if (!dest) return;
   const req = ++planReq;
   fitPending ||= fit; // (a plan asked again meanwhile still fits the map)
-  const named = areasAt(areas, loaded, dest.ll, MARGIN);
+  const named = areasFor(dest);
   const tapped = dest.area ? areas.find((a) => a.id === dest!.area) : undefined;
-  if (tapped && !named.includes(tapped)) named.unshift(tapped);
   const got = await Promise.all(named.map((a) => loadArea(a.id)));
   if (req !== planReq || !dest || !layer) return; // closed (Back), switched off or asked again meanwhile
   if (!named.length) return fail('That place is not in a bike area.');
