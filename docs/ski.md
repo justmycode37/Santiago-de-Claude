@@ -13,7 +13,8 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 - **A route**: tap a restaurant (**Ski here**) or a lift (**Ski to this lift**), or **Ski route** on any place's card in
   a ski area (the map's place popups and the search's cards: the `place.actions` extension point), or a long press
   (right click) within 300 m of a point of a run or a lift's end: its menu says **Start here** · **Ski here** in place of core's From
-  here · To here (the `map.press` extension point; farther away, in a village, core's). The route starts
+  here · To here (the `map.press` extension point; farther away, in a village, core's; and core's too when the trip
+  starts outside that area: a start picked elsewhere, or you elsewhere, so that To here plans the journey there). The route starts
   at your position when it is in that ski area, else at a place or a lift top picked with its **Start** button. A
   card that opens partly off the screen moves the map once to bring it in, after any camera move under way and never
   while the map follows you or a vehicle (all the map's cards: `platforms.ts`; a card that grows later is not measured again).

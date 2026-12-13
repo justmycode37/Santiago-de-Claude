@@ -1279,6 +1279,10 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   ctx.contribute('map.press', (ll) => {
     const a = areaAt(ll, MARGIN), d = a && loaded.get(a.id);
     if (!a || !d || !onSlopes(d, ll)) return null;
+    // a trip from outside the area (a start picked in the valley, or you at home) gets core's menu: its To here plans
+    // the journey there, the way on skis after it (Ski there)
+    const from = searchState.tripStart?.lngLat || start?.ll || userLngLat;
+    if (from && !inBox(from, a.b, MARGIN)) return null;
     const end: End = { title: 'Dropped pin', ll, area: a.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ski here', pin: 'to', run: () => routeTo(end) }];
   });
