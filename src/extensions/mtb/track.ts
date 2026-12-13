@@ -190,14 +190,17 @@ function solve(time: (x: number) => number, s: number, lo: number, hi: number, s
 
 /** The router's kmh (route.ts Prefs.kmh, 6–40) that gives the time measured descending and on the level, or null before
  *  ENOUGH_S of it. Measured on the move, so a little quick. The level's rises take the climbing rate too: the one
- *  measured with the speed found (else the presets' ratio, 37.5 m/h for 1 km/h), found again with it. */
+ *  measured with the speed found, found again with it (else the presets' ratio, 37.5 m/h for 1 km/h, at each speed
+ *  tried). */
 export function measuredKmh(h: History): number | null {
   const segs = segments(h, ['down', 'flat']), s = segs.reduce((a, t) => a + t.s, 0);
   if (s < ENOUGH_S) return null;
+  const time = (kmh: number, climb: number) => segs.reduce((a, t) => a + segmentSeconds(t.m, t.dz, t.d, { kmh, climb, max: 5 }), 0);
   let kmh = DEFAULT_PREFS.kmh;
+  if (measuredClimb(h, kmh) === null) return solve((v) => time(v, v * 37.5), s, 6, 40, 1);
   for (let i = 0; i < 3; i++) {
-    const climb = measuredClimb(h, kmh) ?? kmh * 37.5;
-    kmh = solve((v) => segs.reduce((a, t) => a + segmentSeconds(t.m, t.dz, t.d, { kmh: v, climb, max: 5 }), 0), s, 6, 40, 1);
+    const climb = measuredClimb(h, kmh)!;
+    kmh = solve((v) => time(v, climb), s, 6, 40, 1);
   }
   return kmh;
 }

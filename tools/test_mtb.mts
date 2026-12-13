@@ -275,6 +275,10 @@ for (const P of [{ kmh: 20, climb: 750, max: 5 }, { kmh: 32, climb: 600, max: 5 
   const [k, c] = roundTrip(P, mixed);
   check(k === P.kmh && c === P.climb, `${P.kmh} km/h and ${P.climb} m/h back, past the top speed and the walking floor, level rises too (${k}, ${c})`);
 }
+for (const P of [{ kmh: 24, climb: 900, max: 5 }, { kmh: 12, climb: 450, max: 5 }] as Prefs[]) {
+  const k = measuredKmh(measure(P, [['flat', 0, 5000, 149], ['flat', 1, 2000, 50], ['flat', 2, 1000, 20]]));
+  check(k === P.kmh, `only gentle rises, no climbs: ${P.kmh} km/h back at the presets' climbing rate (${k})`);
+}
 const twoSlopes = measuredKmh(measure({ ...DEFAULT_PREFS, max: 5 }, [['down', 2, 1000, -40], ['down', 2, 1000, -300], ['down', 2, 1000, -40], ['down', 2, 1000, -300]]));
 check(twoSlopes === 16, `S2 at −4 % and −30 % at Steady: 16 back, not the mean slope's (${twoSlopes})`);
 const v1 = { '2026-12-12': { down2: { s: 700, m: 3000, dz: -300, top: 20 }, 'flat0:0': { s: 60, m: 300, dz: 1.5, top: 20 }, flat4: { s: 700, m: 1000, dz: 20, top: 9 } } };

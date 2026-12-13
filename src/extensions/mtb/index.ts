@@ -569,16 +569,22 @@ function readHistory(): History {
  *  off), not at every fix. */
 let unsaved: [string, Stretch][] = [], saveTimer = 0;
 /** Writes the stretches not written yet onto the history as stored (deleted in another tab: not written back from
- *  this one's copy), and reads it back. */
+ *  this one's copy), and reads it back. Not written (storage full or blocked): kept, and tried again at the next save. */
 function saveHistory() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   if (!ctxStorage) return;
   const h = readHistory();
   for (const [day, x] of unsaved) addStretch(h, day, x);
-  if (unsaved.length) ctxStorage.set('history2', JSON.stringify(h));
-  unsaved = [];
+  if (!unsaved.length || ctxStorage.set('history2', JSON.stringify(h))) unsaved = [];
   history = h;
+}
+
+/** Forgets the history in this tab, and what it has not written yet. */
+function dropHistory() {
+  history = {};
+  unsaved = [];
+  tracker.last = null;
 }
 
 function record(fix: Fix) {
@@ -692,6 +698,13 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   const onFocus = (e: FocusEvent) => { if (e.target instanceof HTMLInputElement && !panel?.contains(e.target)) document.body.classList.remove('mtb-over-sheet'); };
   document.addEventListener('focusin', onFocus);
   addEventListener('pagehide', saveHistory);
+  // deleted in another tab: what this one has not written yet goes too (else written back at its next save)
+  ctx.listen(window, 'storage', (e) => {
+    const { key, newValue } = e as StorageEvent;
+    if (key !== 'ext:mtb:history2' || newValue !== null) return;
+    dropHistory();
+    if (panel?.classList.contains('open')) syncSpeed(); // ("Mine" goes)
+  });
   ctx.onDispose(() => {
     document.removeEventListener('focusin', onFocus);
     removeEventListener('pagehide', saveHistory);
@@ -794,9 +807,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   const stats = mk('div');
   del.addEventListener('click', () => {
     if (!window.confirm('Delete the riding speeds measured on this device?')) return;
-    history = {};
-    unsaved = [];
-    tracker.last = null;
+    dropHistory();
     ctx.storage.remove('history2');
     ctx.storage.remove('history'); // (else read again as the first version's)
     if (ctx.storage.get('kmh') === 'mine') ctx.storage.remove('kmh');
