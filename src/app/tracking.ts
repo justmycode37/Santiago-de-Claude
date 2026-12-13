@@ -13,7 +13,7 @@ import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
 import { developerMode } from '../dom.ts';
 import { bearingDeg, cumKm, distKm, lengthKm, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
-import { journey, searchState, tracking } from './state.ts';
+import { journey, tracking } from './state.ts';
 import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -465,7 +465,7 @@ function trackOnce() {
   // near some part of the trip is not off it, also while a jump there is not believed yet
   const near = Math.min(s.d, free ? free.d : Infinity);
   const onRoute = !!(tracking.track && tracking.track.onRoute) || near <= tol;
-  if (searchState.tripStart && !onRoute) { tracking.track = null; return; }
+  if (!journey.origin?.you && !onRoute) { tracking.track = null; return; }
   // Off the route: two fixes in a row beyond the tolerance, so one stray fix doesn't count; on coarse GPS three, the
   // first of them OFF_POOR_MS old at least (a coarse fix strays further, and for longer). Back on it: one fix near it,
   // on coarse GPS two in a row (a coarse fix that happens to fall near the route says little).

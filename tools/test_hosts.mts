@@ -29,6 +29,7 @@ const CONTACTED: Record<string, string> = {
   'api3.geo.admin.ch': 'swisstopo search, until the engine lists search-names / search-register; the hiking add-on\'s routes and height profiles',
   'wmts.geo.admin.ch': 'the hiking add-on: the map of signed hiking routes (also the satellite view, through the map style)',
   'transport.opendata.ch': 'fares, and formations the engine has none of',
+  'liftradar.eu': 'ski lifts open or closed (infosnow), with the ski add-on\'s Lift busyness switch on',
 };
 
 /** Hosts named only as links the user may open, credits, licences or XML namespaces: never fetched by the app. */

@@ -226,6 +226,18 @@ export function platformLayers(): maplibregl.LayerSpecification[] {
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
 // (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
 popupLayer(platformPopup, 'popup');
+// A card that opens partly off the screen or under the search card (--top-ui, trip-ends.ts): the map moves it in, once
+// (after a camera move still under way, e.g. Scan's flyTo to the stop; never while the map follows you or a vehicle)
+platformPopup.on('open', () => requestAnimationFrame(function fit() {
+  if (!platformPopup.isOpen() || document.body.matches('.following, .vehicle-following')) return;
+  if (map.isMoving()) { map.once('moveend', fit); return; }
+  const r = platformPopup.getElement()?.getBoundingClientRect();
+  if (!r) return;
+  const m = 8, top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + m;
+  const dx = r.left < m ? r.left - m : r.right > innerWidth - m ? Math.min(r.right - innerWidth + m, r.left - m) : 0;
+  const dy = r.top < top ? r.top - top : r.bottom > innerHeight - m ? Math.min(r.bottom - innerHeight + m, r.top - top) : 0;
+  if (dx || dy) map.panBy([dx, dy]);
+}));
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
   const st = PLATFORMS.get(String(f.properties.id));
@@ -326,7 +338,11 @@ export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnava
  *  line), or null. */
 export type MapTap = { d: number; open: () => void };
 const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
-export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => { mapTaps.push(fn); };
+/** Returns its remover (an add-on's, switched off). */
+export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => {
+  mapTaps.push(fn);
+  return () => { const i = mapTaps.indexOf(fn); if (i >= 0) mapTaps.splice(i, 1); };
+};
 // Two dots (or icons) about as near to a tap as each other: it is not clear which one was meant
 const TAP_R = 16, UNSURE_PX = 8, SAME_PX = 2;
 
