@@ -21106,6 +21106,140 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'biasca': {
+        'name': 'Biasca',
+        'origin': (8.97480, 46.35058),
+        'bbox': (46.3465, 8.9715, 46.3545, 8.9780),
+        'extent': (-98, -225, 60, 392),
+        # Trim eastern rail freight yards, far-north workshop/bridge area beyond Platform 1, and residential blocks
+        # west of Via Bellinzona / Via Dragone.
+        'extent_cut': [
+            (-98, -225, -46, 75),
+            (-98, 228, -94, 392),
+            (-15, 198, 60, 392),
+            (10, 40, 60, 198),
+            (38, -95, 60, 40),
+        ],
+        # Biasca (TI): SBB/TILO Gotthard axis hub (8505209: side platform 1 W215584756, 351 m SBB Dienstperron,
+        # z_schienenfrei=ja; island platform 2/3 W215584758, 420 m BehiG P 55) plus PostAuto/Autolinee Bleniesi bus
+        # hub Biasca, Stazione (8575221: Bay A with two ATLAS edges along forecourt & W1569764114, Bay B along Via
+        # Bellinzona at N984708528). Connected by the central pedestrian underpass W411733004 (level -1) with a 34.3 m
+        # BehiG ramp W411733001 and 11.2 m stairs W411733002 on Island 2/3, and the covered west hairpin ramp + stairs
+        # W636895733 under the Pensilina atrio canopy between station buildings W215596452 and W215582909 (verified
+        # in swisstopo Landeskarte 1:10,000, SWISSIMAGE, and 1 m swissALTI3D grid).
+        'uics': ['8505209', '8575221'],
+        # Heights from swisstopo terrain (swissALTI3D 1 m grid via api3.geo.admin.ch, 13.12.2026), swisstopo LK10,
+        # and ramp/track-clearance geometry (no OSM step_count on station stairs; Island 2/3 cutout under canopy):
+        #   -1  -3.7  Central underpass W411733004 (~289.4 m ASL; 3.2 m below Tracks 1 & 2 railheads measured at
+        #             292.60 m ASL, matching Platform 2/3 293.2 m - 0.55 m P 55 = 292.65 m):
+        #             - West covered atrium hairpin (measured in 1 m swissALTI3D & drawn in swisstopo LK10):
+        #               flat level-0 north passage (y=136..138: 292.8-293.1 m) connects forecourt directly onto Plat 1;
+        #               upper hairpin ramp descends linearly W from Plat 1 N9985705829 (292.9 m) -> N6005201820
+        #               (292.3 m) -> (-46,132: 292.0 m) -> (-48,132: 291.7 m) -> SW turn N6005201819 (291.40 m =
+        #               -1.70 m = level -0.46; 13.4 m -> 12.7 % vs datum / 11.2 % DEM), met by 5.5 m stairs W636895733
+        #               (292.8 -> 291.4 m); lower hairpin leg loops E along y=134..136 descending 291.40 -> 291.00 ->
+        #               290.50 m at west portal N4133499453 (-2.60 m = level -0.70; 15.1 m -> 5.9 %), then descends
+        #               inside portal 8.1 m (13.7 %) under Track 1 to underpass floor 289.4 m (-3.7 m = level -1).
+        #             - Island 2/3 ramp W411733001 (34.3 m) climbs 3.7 m at 10.8 %; stairs W411733002 (11.2 m) climb
+        #               at 18.3 deg (~22 steps + landing).
+        #    0   0.0  Platforms 1 & 2/3, station forecourt, Via Bellinzona & Bus Bays A-B (~293.1 m ASL):
+        #             swissALTI3D reads 293.1-293.2 m along Plat 2/3 (dipping to 292.5 m at far south tip y=-200),
+        #             292.6-293.3 m along Plat 1, 292.7-293.0 m at the station forecourt & Bus Bay A, and 292.3-292.4 m
+        #             at Bus Bay B / zebra crossing.
+        #             Disagreements (>0.5 m): (1) Bus Bay B (-65.8,100.2) reads 292.3 m (-0.8 m below 293.1 m datum;
+        #             OSM bus node N984708528 tags ele=293, +0.7 m above DEM); (2) Plat 2/3 far south tip (y=-200)
+        #             reads 292.5 m (-0.6 m below datum); (3) Via Dragone drops to 291.0 m west of Via Bellinzona.
+        'levels': {
+            -1: (-3.7, 'Underpass'),
+            0: (0.0, 'Platforms, Forecourt & Bus'),
+        },
+        'level_height': 3.7,
+        'osm_edits': [
+            # Pin rail platforms 1 & 2/3 cleanly to level 0 with uic_ref=8505209 and wheelchair=yes.
+            ['tags', 'way', 215584756, {'level': '0', 'uic_ref': '8505209', 'wheelchair': 'yes'}],
+            ['tags', 'way', 215584758, {'level': '0', 'uic_ref': '8505209', 'wheelchair': 'yes'}],
+            # Island 2/3 ramp W411733001 (34.3 m, 10.8 %) & stairs W411733002 (11.2 m) climbing -1 -> 0.
+            ['tags', 'way', 411733001, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 411733002, {'level': '-1;0', 'incline': 'up'}],
+            # Replace conflated west atrium paths (W636895732, W1090178867, W411733004) with the swisstopo LK10 +
+            # swissALTI3D surveyed layout:
+            #   - Flat level-0 north passage under canopy from forecourt N6005201818 straight onto Platform 1 (-41.0,138.5)
+            #   - West stairs W636895733 (5.5 m, 0 -> -0.46) to hairpin mid-landing N6005201819 (291.4 m)
+            #   - Upper hairpin ramp (13.4 m, 0 -> -0.46, 12.7 %) from Plat 1 N9985705829 via N6005201820 to N6005201819
+            #   - Lower hairpin ramp (15.1 m, -0.46 -> -0.70, 5.9 %) looping E to west portal N4133499453 (290.5 m)
+            #   - Covered portal descent (8.1 m, -0.70 -> -1, 13.7 %) into level -1 underpass trunk to N4133499455.
+            ['drop', 636895732], ['drop', 1090178867], ['drop', 411733004],
+            ['tags', 'way', 636895731, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 636895733, {'level': '0;-0.46', 'incline': 'down'}],
+            ['node', 'p1_atrium_n', -40.5, 138.0],
+            ['node', 'up_floor_w', -36.5, 138.7],
+            ['way', [6005201818, [-48.0, 136.8], 'p1_atrium_n'],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9985705829, 6005201820, 6005201819],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-0.46', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['way', [6005201819, [-55.5, 131.5], [-54.5, 133.5], 4133499453],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '-0.46;-0.70', 'surface': 'asphalt',
+              'wheelchair': 'yes'}],
+            ['way', [4133499453, 'up_floor_w'],
+             {'highway': 'footway', 'incline': 'down', 'layer': '-1', 'level': '-0.70;-1', 'surface': 'asphalt',
+              'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['up_floor_w', 4133499455],
+             {'highway': 'footway', 'layer': '-1', 'level': '-1', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            # Station forecourt walkway & bus bays (8575221 Biasca, Stazione):
+            #   - Extend Bus Bay A platform W1569764114 south along the yellow zigzag bay (-62.0,148.0) covering both
+            #     ATLAS A edges (-70.4,182.0 & -64.3,154.4) and link directly to forecourt N4133499451 and through the
+            #     flat covered gap between W1504913186 & W215596452 (y=170) straight onto Platform 1 (-49.5,171.0).
+            #   - Add east-side Via Bellinzona sidewalk south from zebra crossing N9527680555 to Bus Bay B platform
+            #     (-62.0,100.0) and south level-0 Platform 1 access past building W215582909 (-30.0,90.0).
+            ['drop', 1569764114],
+            ['node', 'bus_a_s', -62.5, 149.0],
+            ['node', 'st_bldg_7', -58.0, 154.0],
+            ['node', 'bus_a_mid', -65.0, 169.1],
+            ['node', 'p1_gap_n', -49.5, 171.0],
+            ['way', [14299873868, 'bus_a_mid', 'bus_a_s'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A', 'name': 'Biasca, Stazione',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8575221', 'wheelchair': 'yes'}],
+            ['way', ['bus_a_s', 'st_bldg_7', 'bus_a_mid'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus_a_s', 4133499451, 9527680555],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus_a_mid', [-58.5, 170.0], 'p1_gap_n'],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus_b_mid', -61.5, 100.2],
+            ['way', [9527680555, [-58.0, 118.0], 'bus_b_mid'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Via Bellinzona',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [[-62.5, 106.0], 'bus_b_mid', [-60.5, 93.0]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'B', 'name': 'Biasca, Stazione',
+              'public_transport': 'platform', 'ref': 'B', 'uic_ref': '8575221', 'wheelchair': 'yes'}],
+            ['way', ['bus_b_mid', [-49.3, 87.4], [-31.0, 90.0]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin zebra crossing ways & Via Dragone cleanly on level 0; link west end of zebra crossing N9527680554
+            # to Via Dragone N2569888773 along Via Bellinzona west sidewalk, and clear oneway on Via Dragone.
+            ['tags', 'way', 1034230293, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1100865496, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 180316248, {'level': '0', 'oneway': None, 'wheelchair': 'yes'}],
+            ['way', [9527680554, 2569888773],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Via Bellinzona',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Drop disconnected tiny stair stubs & unrelated peripheral service roads outside the passenger interchange.
+            *[['drop', w] for w in (636895735, 636895736, 636895738, 636895739, 636895740, 636895741,
+                                    992314125, 250562823, 249401215, 976863780, 1291687720, 1291687721, 317171767)],
+        ],
+        'entrances': [
+            ['Via Bellinzona (atrium & underpass)', -58.9, 134.2, 0],
+            ['Station building (Via Bellinzona 7 / Bus A)', -58.0, 154.0, 0],
+            ['Via Bellinzona South (Bus B)', -61.5, 100.2, 0],
+            ['Via Dragone (west crossing)', -72.1, 128.4, 0],
+        ],
+        'area_names': [
+            [-33.0, 139.5, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo', 'Misurazione ufficiale Cantone Ticino'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
