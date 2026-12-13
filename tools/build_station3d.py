@@ -18920,6 +18920,180 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'ostermundigen': {
+        'name': 'Ostermundigen',
+        'origin': (7.48172, 46.95671),
+        'bbox': (46.9520, 7.4750, 46.9615, 7.4885),
+        'extent': (-86, -154, 114, 142),
+        # Keep SBB/BLS rail platforms 1 (y=-58..+132) & 2/3 (y=-119..+122), the Bernstrasse underpass & Bus B
+        # (-80..-63, -146..-137) on the SW side, Bus A (+96,-50), Bus D (+75,-33), and the unnumbered Bahnhofstrasse
+        # bus stop (+89,-90) on the SE side, plus Breiteweg west stairs and the east provisional step-free ramp to
+        # Island Platform 2/3, while trimming peripheral residential blocks.
+        'extent_cut': [
+            (-86, 18, -40, 142),
+            (38, 66, 114, 142),
+            (-36, -154, 114, -108),
+            (-86, -86, -60, 18),
+        ],
+        # Ostermundigen (SBB/BLS Bern S-Bahn hub undergoing the 2025-2031 Bahnhofsumbau Ostermundigen, Canton BE
+        # open AV):
+        # Tracks 1, 2 & 3 (8507002) sit on a raised railway embankment (~558.2 m ASL): side platform 1 (W316307961,
+        # 191 m, SBB BehiG P 55) and island platform 2/3 (R8131691, 240 m; note SBB BehiG P 55 track 2 kerb runs
+        # 49 m further north to y=+172 during the 2025-2026 provisional Bahnhofsumbau layout while OSM/AV still show
+        # the pre-rebuild island to y=+122). The surrounding streets (Breiteweg west, Bernstrasse south underpass
+        # W1454092028, Poststrasse & Bahnhofstrasse east) and all four bus bays of Ostermundigen, Bahnhof (8577003:
+        # bays A, B, D & unnumbered) sit ~4.7 m lower (~553.5 m ASL). Platform 1 is reached step-free from Bernstrasse
+        # west via the 71 m approach ramp W1441681743 (6.6 %) and via the 29-step Breiteweg stairs W189804010; Island
+        # Platform 2/3 is reached from Platform 1 via the station underpass W206560563 (-3.6 m, stairs
+        # W206560559/560/564) and step-free from Poststrasse east via the Q1 2026 provisional ramp W1464598419
+        # (Provisorischer Zugang Mittelperron, 53 m, 8.8 %) while the new underpass (W1583823049) is under construction.
+        'uics': ['8507002', '8577003'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry and Canton BE cadastral survey (AV ms:SOSF):
+        #   -2  -4.7  Street level (Breiteweg, Bernstrasse underpass W1454092028, Poststrasse, Bahnhofstrasse & all
+        #             four Bus 8577003 bays A, B, D & unnumbered), ~553.5 m ASL:
+        #             - Breiteweg stairs W189804010 count 29 steps = 4.93 m, corroborated to 0.13 m by swissALTI3D
+        #               (bottom N2234647639 553.00 m -> top N7160690691 557.80 m = 4.80 m; 8.9 m OSM / 8.6 m AV,
+        #               27.8 deg).
+        #             - Bernstrasse underpass open east portal N13335475397 reads 553.00 m (-5.2 m below 558.2 m);
+        #               east Bus A reads 553.60 m, Bus unnumbered 553.70 m, Bus D 552.90 m (-4.5 to -5.3 m).
+        #             - West approach ramp W1441681743 climbs from 554.20 m to 558.20 m (69.5 m -> 6.8% drawn,
+        #               5.8% DEM); east provisional ramp W1464598419 climbs from 552.50 m to 558.30 m (53.2 m ->
+        #               8.8% drawn, 10.9% DEM).
+        #             - Disagreements (>0.5 m): (1) West Bernstrasse climbs gently uphill from 554.0-554.4 m near the
+        #               underpass to 554.90 m at Bus B (+1.4 m above 553.5 m, drawn on level -2; open west portal
+        #               N13335475396 reads 556.00 m in DEM due to retaining-wall overhang spill). (2) East foot of
+        #               provisional ramp N13434520685 reads 552.50 m (-1.0 m below 553.5 m).
+        #   -1  -3.6  Station underpass W206560563 beneath track 1 (~554.6 m ASL, ~3.0 m below track 1 rail head):
+        #             - Fully covered in DEM (558.0-558.4 m) with no OSM step_count; anchored from all three Canton BE
+        #               AV wichtige_Treppe footprints which measure an identical 6.1-6.3 m horizontal run (west stairs
+        #               6.3 m, Plat 2/3 north 6.1 m, Plat 2/3 south 6.1 m -> ~3.6 m rise at 30 deg vs 8.6 m for the
+        #               4.8 m Breiteweg stairs). Aligning OSM west stair endpoints N2165751400/N5491809032 to the AV
+        #               footprint (6.4 m) yields 29.4 deg (Plat 2/3 stairs 9.0-9.1 m = 21.8 deg).
+        #    0   0.0  Rail platforms 1 & 2/3 and station building plinth (~558.2 m ASL):
+        #             Platform 1 reads 558.00-558.30 m, Island Platform 2/3 reads 557.70-558.60 m (558.4 m mid),
+        #             station building west reads 558.20 m, provisional ramp top N13434539648 reads 558.30 m.
+        'levels': {
+            -2: (-4.7, 'Street level & Bus'),
+            -1: (-3.6, 'Station underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.6,
+        'osm_edits': [
+            # Pin Platform 1 (W316307961) & Island Platform 2/3 (R8131691, wheelchair=yes via Q1 2026 provisional ramp
+            # W1464598419) cleanly to level 0 with uic_ref=8507002.
+            ['tags', 'way', 316307961, {'level': '0', 'uic_ref': '8507002', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8131691, {'level': '0', 'uic_ref': '8507002', 'wheelchair': 'yes'}],
+            # Station underpass W206560563 (-3.6 m, level -1): align west stair endpoints to Canton BE AV surveyed
+            # footprint (6.4 m, 29.4 deg) and pin tunnel + three staircases (-1;0).
+            ['move', 2165751400, -8.1, -11.7],
+            ['move', 5491809032, -14.4, -12.9],
+            ['tags', 'way', 206560563, {'level': '-1'}],
+            ['tags', 'way', 766719150, {'level': '-1'}],
+            ['tags', 'way', 206560559, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 206560560, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 206560564, {'level': '-1;0', 'incline': 'up'}],
+            # Breiteweg stairs W189804010 (29 steps, 4.80 m DEM, level -2;0) and upper level-0 station forecourt paths
+            # (make delivery lane W189804011 walkable footway on level 0).
+            ['tags', 'way', 189804010, {'level': '-2;0', 'incline': 'up'}],
+            ['tags', 'way', 766715362, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 766715361, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 189804011, {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 213836167, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1476191544, {'level': '0', 'wheelchair': 'yes'}],
+            ['drop', 213836166],   # access=no steep sett shortcut beside stairs
+            # West step-free ramp W1441681743 from Bernstrasse west (-2) up to Platform 1 forecourt (0): split at
+            # N4839052696 (junction with W1449484005 from Bernstrasse) and N286549661 (top of ramp beside station
+            # building: 69.5 m ramp -2;0 = 6.8% step-free, then 11.6 m flat level-0 forecourt to Platform 1).
+            ['drop', 1441681743],
+            ['way', [4839052696, 3224169715, 286549660, 3224169721, 3224169730, 7160690713, 286549661],
+             {'highway': 'footway', 'incline': 'up', 'level': '-2;0', 'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [286549661, 3224169714, 7160690714, 7160690712, 2234647635],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Clear legacy demolished:highway=service on open footway W1449484005 so the builder keeps the active
+            # step-free link between west ramp N4839052696 and Bernstrasse west N5390695984.
+            ['tags', 'way', 1449484005, {'demolished:highway': None, 'level': '-2', 'wheelchair': 'yes'}],
+            # East provisional step-free ramp W1464598419 (Provisorischer Zugang Mittelperron, opened Q1 2026): split
+            # at Platform 2/3 east edge N13434520691 (53.2 m ramp -2;0 = 8.8% step-free, then 5.9 m flat level-0
+            # landing onto Island Platform 2/3).
+            ['drop', 1464598419],
+            ['way', [13434520685, 13434520686, 13434520687, 13434520688, 13434520689, 13434520690, 13434520691],
+             {'highway': 'footway', 'incline': 'up', 'level': '-2;0', 'name': 'Provisorischer Zugang Mittelperron',
+              'ramp': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [13434520691, 13434539648],
+             {'highway': 'footway', 'level': '0', 'name': 'Provisorischer Zugang Mittelperron',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bernstrasse underpass (W1454092027/028/4074) and street-level sidewalks on level -2 (-4.7 m):
+            # connect Bernstrasse west sidewalk (W558881534/535 sidewalk=right) cleanly from Bus B (W908163847) to
+            # W558881536/540 -> Bernstrasse underpass & west ramp; close the 1.6 m sidewalk gap at the east exit
+            # (N13095741648 -> N13095741643); make shared foot/cycleway W1441632255 walkable footway on level -2.
+            ['tags', 'way', 1454092028, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1454092027, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1454094074, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 558881540, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 558881536, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 908163847, {'level': '-2', 'uic_ref': '8577003', 'wheelchair': 'yes'}],
+            ['way', [6310810888, 5390695975],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '-2', 'name': 'Bernstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4266835452, 5390695985],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '-2', 'name': 'Bernstrasse', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [13095741648, 13095741643],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '-2', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Trim shared foot/cycleway W1441632255 at provisional ramp foot N13434520685 (north) & Bernstrasse
+            # sidewalk N13335496954 (south) so no dead-end stubs stick out on level -2.
+            ['drop', 1441632255],
+            ['way', [13434520685, 13439794396, 13227732226, 13692344844, 13335496954],
+             {'bicycle': 'designated', 'foot': 'designated', 'highway': 'footway', 'level': '-2',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus hub Ostermundigen, Bahnhof (8577003) east bays on level -2: trim Bernstrasse/Poststrasse NE sidewalk
+            # W1363030806 cleanly between Bus A (+96.5,-50.5) and Bus D (+77.5,-33.5), and add crisp platform edges for
+            # Bus A, Bus D, and the unnumbered Bahnhofstrasse bay (+88.5,-90.0).
+            ['drop', 1363030806],
+            ['way', [12620065174, 13095741645, 12620065175, 12620065176, 12620065177],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '-2', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-a', 96.5, -50.5],
+            ['way', [[93.5, -52.5], 'bus-a', [99.5, -48.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '-2', 'local_ref': 'A', 'name': 'Ostermundigen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'A', 'uic_ref': '8577003', 'wheelchair': 'yes'}],
+            ['way', [12620065174, 'bus-a'],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '-2', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-d', 77.5, -33.5],
+            ['way', [[76.5, -29.0], 'bus-d', [78.5, -38.0]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '-2', 'local_ref': 'D', 'name': 'Ostermundigen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'D', 'uic_ref': '8577003', 'wheelchair': 'yes'}],
+            ['way', [12620065177, 'bus-d'],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '-2', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-bhf', 88.5, -90.0],
+            ['way', [[85.0, -88.0], 'bus-bhf', [92.0, -92.0]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '-2', 'name': 'Ostermundigen, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8577003', 'wheelchair': 'yes'}],
+            ['way', [12633288002, 'bus-bhf'],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '-2', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin east crossings & sidewalks cleanly to level -2; drop duplicate vehicle roads, 1.5 m kerb-step
+            # shortcut W1465326176-178 beside the step-free sidewalk, and peripheral stubs that dead-end off level 0.
+            *[['tags', 'way', w, {'level': '-2', 'wheelchair': 'yes'}]
+              for w in (766728368, 1364260116, 1364260117, 1424725543, 1424725544, 1424725545,
+                        1424725546, 1424725547, 1424725548)],
+            *[['drop', w] for w in (715285506, 715285505, 715285504, 715285503, 1454188577, 1454188578,
+                                    25596689, 766721050, 363584696, 571424939, 715287890, 715287891, 715287892,
+                                    1494759608, 571615965, 1441682028, 1465326176, 1465326177, 1465326178,
+                                    571417990, 571417994, 44632780, 1363030152, 1363030151, 37044383,
+                                    1364260110, 1364260118, 327412881)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Station building (west)', -20, -13, 0],
+            ['Bernstrasse West (Bus B)', -55, -128, -2],
+            ['Bernstrasse / Poststrasse (Bus A & D)', 85, -55, -2],
+            ['Breiteweg (west stairs)', -55, 1, -2],
+            ['Poststrasse (provisional ramp to 2/3)', 32, 39, -2],
+        ],
+        'area_names': [
+            [-2, -11, -1, 'Station underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
