@@ -58,6 +58,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `walk-pace`, `walk-pace-dev` | `walk-pace.ts` | Walks measured for "Adjust to how I walk"; the developer walks' speed |
 | `search-history-v1` | `search-history.ts` | The search history (`storedList`) |
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
+| `saved-journeys-v1` | `saved-journeys.ts` | Journeys you saved (`storedList`) |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |
 | `stv-sheet`, `stv-class` | `station-view.ts` | The 3D station view's card size; the class you travel in |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |

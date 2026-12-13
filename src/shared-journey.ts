@@ -119,7 +119,8 @@ function validEnd(end: JourneyDest | null): boolean {
     && (end.subtitle === undefined || typeof end.subtitle === 'string')
     && (end.kanteId === undefined || typeof end.kanteId === 'string');
 }
-function valid(s: SharedJourney): SharedJourney | null {
+/** A journey checked as a link's is (both ends, the mode, the time…), tidied; null when it is not right. */
+export function valid(s: SharedJourney): SharedJourney | null {
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
     || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
     || (s.description !== undefined && typeof s.description !== 'string')
@@ -154,6 +155,7 @@ export function readSharedJourney(hash: string): SharedJourney | null {
 export function sharedQuery(s: SharedJourney, shiftMin = 0): JourneyQuery {
   // The time picker reads Swiss wall time. Round outwards to keep this connection inside the search.
   const at = s.mode === 'arr' ? s.at + shiftMin * 60 : s.at - shiftMin * 60;
-  const { date, time } = swissParts((s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000);
-  return { mode: s.mode, date, time };
+  const ms = (s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000;
+  const { date, time } = swissParts(ms);
+  return { mode: s.mode, date, time, at: ms };
 }

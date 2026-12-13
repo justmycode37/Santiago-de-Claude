@@ -455,7 +455,7 @@ export function endJourney(keepPlan?: boolean) {
   journey.dest = null;
   journey.origin = null; // the next trip's map centre is read again (planOrigin())
   journey.shared = null;
-  journey.sharedBySender = false;
+  journey.sharedBySender = null;
   journey.options = null;
   journey.list = false;
   journey.more = null;

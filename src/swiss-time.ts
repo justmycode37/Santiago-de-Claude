@@ -87,9 +87,14 @@ export const swissDate = (ms: number) => swissParts(ms).date;
 /**
  * The moment a Swiss wall clock shows date ("2026-11-23") and time ("08:05", or "08:05:30"), in ms; NaN when
  * either cannot be read. In the hour that is skipped in spring the time is read on the winter clock (02:30 is
- * 03:30 summer time), and in the hour that comes twice in autumn as the first of the two.
+ * 03:30 summer time), and in the hour that comes twice in autumn as the first of the two, unless `at` (ms), the
+ * moment they were read from, still reads as them: then that one.
  */
-export function fromSwiss(date: string, time: string): number {
+export function fromSwiss(date: string, time: string, at?: number): number {
+  if (at !== undefined && Number.isFinite(at)) {
+    const p = swissParts(at);
+    if (p.date === date && p.time === time) return Math.floor(at / 60000) * 60000;
+  }
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), t = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(time);
   if (!d || !t) return NaN;
   const wall = Date.UTC(+d[1], +d[2] - 1, +d[3], +t[1], +t[2], +(t[3] || 0));

@@ -9,7 +9,7 @@ import type { JourneyStep } from './journey-steps.ts';
 import type { FieldSearch, SearchResult, TripField } from './search.ts';
 import type { JourneyFocus } from './sheet.ts';
 import type { JourneyQuery } from './time-picker.ts';
-import type { SharedJourney } from '../shared-journey.ts';
+import type { SharedJourney, SharedOptions } from '../shared-journey.ts';
 import type { TrackState } from './tracking.ts';
 
 // ---------------------------------------------------------------- the two ends
@@ -55,8 +55,9 @@ export const journey = {
   origin: null as JourneyOrigin | null,
   dest: null as JourneyDest | null,
   shared: null as SharedJourney | null,
-  /** The shared connection was found only with the sender's routing settings (walking speed, changes): its walks are timed for them. */
-  sharedBySender: false,
+  /** The shared connection was found only with the sender's routing settings (walking speed, changes): theirs, as the
+   *  link had them; its walks are timed for them. null: found with your own, or not a shared one. */
+  sharedBySender: null as SharedOptions | null,
   /** Empty date and time: now. */
   query: { mode: 'dep', date: '', time: '' } as JourneyQuery,
   /** Every way on offer to make the trip: { list, walk, best, earlier, later }. */

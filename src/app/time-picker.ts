@@ -11,7 +11,8 @@ import { KANTE } from '../engine.ts';
 
 /** When the trip should be: leave at ('dep') or arrive by ('arr') a date and time; both empty = now. */
 export type TimeMode = 'dep' | 'arr';
-export interface JourneyQuery { mode: TimeMode; date: string; time: string }
+/** `at`: the moment (ms) date and time were read from (sharedQuery()), which tells the two 02:xx of the autumn night apart. */
+export interface JourneyQuery { mode: TimeMode; date: string; time: string; at?: number }
 
 const tSheet = document.getElementById('tSheet')!;
 const tDim = document.getElementById('tDim')!;
