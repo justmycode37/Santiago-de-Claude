@@ -10,6 +10,9 @@ import type { MapGroupKey } from '../map-layers.ts';
 import type { Theme } from '../theme.ts';
 import type { TicketFare } from '../pricing-history.ts';
 import type { Fix } from '../gps-filter.ts';
+import type { JourneyOptions } from '../engine-journey.ts';
+import type { JourneyDest, JourneyOrigin } from '../app/state.ts';
+import type { JourneyQuery } from '../app/time-picker.ts';
 
 /** A platform or stop as its popup on the map shows it (platforms.ts). */
 export interface PlatformViewArgs {
@@ -24,6 +27,9 @@ export interface JourneyPlanned { req: number; steps: JourneyStep[] }
 export interface FareTrip { from: string; to: string; departure: string | null; rides: (string | null)[][] }
 /** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote. */
 export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promise<TicketFare | null> }
+/** The trip whose journeys the list shows (sheet-content.ts listBody()): the plan's start and end, its time, and the
+ *  journeys on offer (one object for as long as the list is that plan's). */
+export interface JourneyTrip { origin: JourneyOrigin; dest: JourneyDest; query: JourneyQuery; options: JourneyOptions }
 /** A fare row in place of core's (the fares add-on): `form` goes below the action bar, `row` beside or above it. */
 export interface FareRow { row: HTMLElement; form?: HTMLElement; refresh?: () => void }
 
@@ -67,6 +73,9 @@ export interface SlotMap {
   'journey.actions': () => HTMLElement | null;
   /** The fare row of the journey's footer, in place of core's quote (the first that answers counts). */
   'journey.fare': (args: FareRowArgs) => FareRow | null;
+  /** Rows above the journeys of the list (public transport tab): another way to start the trip ("Ski down"). Called
+   *  at every drawing of the list, the clock's included: an add-on answers from what it has (null until it is ready). */
+  'journey.optionRows': (trip: JourneyTrip) => HTMLElement | null;
   /** Called when a journey's walks are being worked out. */
   'journey.planned': (info: JourneyPlanned) => void;
   /** Buttons in a platform's popup on the map ("3D view"). */

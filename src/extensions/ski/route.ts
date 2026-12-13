@@ -6,6 +6,9 @@
 // OpenStreetMap often do not share a node where you go from one to the other, so vertices of different runs and lifts
 // within JOIN_M of each other are joined by a short walk (sidestepping, skating). The start and the end are joined to
 // every vertex within REACH_M, on foot.
+import type { StopCall } from '../../kante-api.ts';
+import { categoryMode } from '../../line-colors.ts';
+import { fromSwiss, swissParts } from '../../swiss-time.ts';
 
 /** [lon, lat] */
 export type LngLat = [number, number];
@@ -23,6 +26,8 @@ export interface Prefs {
   max: Difficulty;
   /** Each lift's wait, s, by its index (Infinity: closed); without one, LIFT_WAIT_S (the Lift busyness switch). */
   waits?: number[];
+  /** Down on skis only: no lift ridden down (Ski down, index.ts: riding down is what the journeys do already). */
+  skisDown?: boolean;
 }
 export interface Leg {
   kind: 'piste' | 'lift' | 'walk';
@@ -95,7 +100,7 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
     const m = lengthM(l.c);
     const ride = l.s || m / (LIFT_MS[l.k] || 4);
     out[a].push({ to: b, s: ride + (l.j ? 0 : wait), m, f, c: l.c });
-    if (RIDE_DOWN.has(l.k)) out[b].push({ to: a, s: ride + (goneOn.has([l.n, l.k, l.c.at(-1)].join()) ? 0 : wait), m, f, c: [...l.c].reverse() });
+    if (RIDE_DOWN.has(l.k) && !prefs.skisDown) out[b].push({ to: a, s: ride + (goneOn.has([l.n, l.k, l.c.at(-1)].join()) ? 0 : wait), m, f, c: [...l.c].reverse() });
   });
   area.pistes.forEach((p, j) => {
     if (!takes(p, prefs.max)) return;
@@ -215,10 +220,10 @@ export function skiRoute(area: SkiArea, from: LngLat, to: LngLat, prefs: Prefs):
 
 /** The routes to offer, easiest first: the quickest on blue runs only, then with red, black, expert runs, ski routes,
  *  each only when it is at least a minute quicker than the one before (else the easier one is as good). */
-export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: number, waits?: number[]): Route[] {
+export function skiRouteOptions(area: SkiArea, from: LngLat, to: LngLat, kmh: number, waits?: number[], skisDown?: boolean): Route[] {
   const out: Route[] = [];
   for (const max of ['easy', 'intermediate', 'advanced', 'expert', 'freeride'] as Difficulty[]) {
-    const r = skiRoute(area, from, to, { kmh, max, waits });
+    const r = skiRoute(area, from, to, { kmh, max, waits, skisDown });
     const last = out[out.length - 1];
     // (one as hard as the one before is quicker only by walking a little more to or from a harder run)
     if (r && (!last || (r.s < last.s - 60 && r.hardest !== last.hardest))) out.push(r);
@@ -249,4 +254,31 @@ export function areasAt<A extends { id: string; b: Box }>(list: A[], loaded: Map
   }
   const size = (a: A) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]);
   return [...near.keys()].sort((x, y) => near.get(x)! - near.get(y)! || +inBox(ll, y.b) - +inBox(ll, x.b) || size(x) - size(y));
+}
+
+// ---- Skiing down, then on by public transport (index.ts, the journey list's "Ski down") ----
+
+/** A journey as valleyStop() reads it (engine-journey.ts Journey: not imported, it needs the page). */
+type Rides = { parts: ({ type: 'walk' } | { type: 'ride'; line: { category: string }; to: StopCall })[] };
+/** Where the journeys ride down to the valley: the stop the first of them that starts with a lift (a cable car, a
+ *  gondola, a funicular: the timetable's 'cable' rides) gets off it, after any more lifts straight after it (a cable
+ *  car, then a gondola: one way down). The one shown first is looked at first. null: none starts with a lift. */
+export function valleyStop(o: { best: Rides; list: Rides[] }): StopCall | null {
+  for (const j of [o.best, ...o.list]) {
+    let down: StopCall | null = null;
+    for (const p of j.parts) {
+      if (p.type !== 'ride') continue;
+      if (categoryMode(p.line.category) !== 'cable') break;
+      down = p.to;
+    }
+    if (down) return down;
+  }
+  return null;
+}
+
+/** When the skier is down, ms: `s` seconds after the time asked (now, or a later one; a Swiss date and time as the time
+ *  picker writes them, empty for now), to the next whole minute (the timetable's). */
+export function downAt(q: { date: string; time: string }, now: number, s: number): number {
+  const p = swissParts(now), asked = q.date || q.time ? fromSwiss(q.date || p.date, q.time || p.time) : now;
+  return Math.ceil((Math.max(now, Number.isFinite(asked) ? asked : now) + s * 1000) / 60_000) * 60_000;
 }

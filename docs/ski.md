@@ -29,6 +29,13 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   speed is measured (below). Then the steps of the one picked, folded away under "n steps" (with Lift busyness on,
   its note on waits and closed lifts in there too). Only the card scrolls. While it is open, the place card it came
   from waits under it, until a new search shows it again (Back closes the route, then the place) and the map's credit stands above it.
+- **Ski down**: on a mountain, when the journeys to a place outside its ski area start with a lift (a cable car, a
+  gondola, a funicular), a row above them (the `journey.optionRows` extension point) offers skiing down to the stop
+  where they leave the lifts instead: the quickest way on skis (no lift ridden down; ending on a run) plus 5 minutes to
+  take them off, then the journey from there not cancelled that arrives first, by the live times, of those you are
+  down for (planned once per list of journeys, not for "Arrive by"). Tapped, the trip starts at that stop at that
+  time, and the way down shows on its card over the journey sheet; another run or speed picked there plans the trip
+  from the stop again, for when you are down by it.
 - **The piste map**: in an area that has one in `ski/maps.json`, a round map button (**Piste map**) under the locate button opens
   the lift company's own piste map over the whole screen (dragged and pinched, or arrow keys and + / −), with a dot
   where you are, moving with each fix. Back, Escape and its ✕ close it. Where area boxes overlap, it is the map that

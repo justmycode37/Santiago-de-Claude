@@ -1,14 +1,15 @@
 // Tests for the ski add-on's router (src/extensions/ski/route.ts): up the lift and down the run, the hardest runs the
 // skier takes, one-way runs, lifts that ride down, and a route in every ski area of ski/ (tools/build_ski.py); and
 // for measuring the skier's speed (track.ts): a run counted under its colour, lifts, coarse fixes and jumps not; and
-// the piste maps' pixel for a position (src/extensions/ski/pistemap.ts, ski/maps.json).
+// the piste maps' pixel for a position (src/extensions/ski/pistemap.ts, ski/maps.json); and Ski down's valley stop and
+// when the skier is down there.
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_ski.mts
 import fs from 'node:fs';
-import { areasAt, skiRoute, skiRouteOptions, distM, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { areasAt, skiRoute, skiRouteOptions, distM, downAt, valleyStop, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
-import { nextDay } from '../src/swiss-time.ts';
+import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
 import { mapPixel, onMap, pickMap, type AreaMaps, type PisteMap } from '../src/extensions/ski/pistemap.ts';
 
@@ -52,6 +53,8 @@ console.log('which way');
 check(kinds(skiRoute(area(), V, S, DEFAULT_PREFS)) === 'lift:Lift', 'up: the lift, never a run uphill');
 check(skiRoute(area(), S, [8, 46.0005], { ...DEFAULT_PREFS, max: 'easy' }) === null, 'a chair lift does not ride down');
 check(kinds(skiRoute(area('gondola'), S, V, { ...DEFAULT_PREFS, max: 'easy' })) === 'lift:Lift', 'a gondola does');
+check(skiRoute(area('gondola'), S, V, { ...DEFAULT_PREFS, max: 'easy', skisDown: true }) === null
+  && kinds(skiRouteOptions(area('gondola'), S, V, 25, undefined, true)[0]) === 'piste:Red', 'on skis down (Ski down): not the gondola, the runs');
 check(skiRoute(area(), [9, 47], H, DEFAULT_PREFS) === null, 'a start far from the area: no route');
 const slow = skiRoute(area(), S, V, { ...DEFAULT_PREFS, kmh: 12 })!, fast = skiRoute(area(), S, V, { ...DEFAULT_PREFS, kmh: 40 })!;
 check(slow.s > fast.s * 2, 'a slower skier takes longer');
@@ -195,6 +198,22 @@ check(measuredKmh({ d: { intermediate: { s: 600, m: 6000, top: 50 } } }) === 40,
 // 5 min on blue at 36 km/h and 5 min on black at 27 (75 %): 36 on an easy run
 check(measuredKmh({ a: { easy: { s: 300, m: 3000, top: 40 } }, b: { advanced: { s: 300, m: 2250, top: 30 } } }) === 36, 'over several colours and days');
 check(measuredKmh({ d: { easy: { s: 600, m: 24000, top: 0 } } }) === 80 && measuredKmh({ d: { easy: { s: 600, m: 300, top: 0 } } }) === 5, 'kept within the router\'s 5–80 km/h');
+
+console.log('Ski down');
+// journeys as parts: a ride by its category and where you get off, walks between
+const ride = (category: string, to: string) => ({ type: 'ride', line: { category }, to: { quay: { stationName: to } } });
+const walk = { type: 'walk' };
+type Trip = Parameters<typeof valleyStop>[0]['best'];
+const trip = (...parts: object[]) => ({ parts }) as Trip;
+const valley = (best: Trip, ...list: Trip[]) => valleyStop({ best, list: [best, ...list] })?.quay?.stationName ?? null;
+check(valley(trip(walk, ride('PB', 'Mid'), walk, ride('GB', 'Valley'), walk, ride('B', 'Village'), ride('GB', 'Other'))) === 'Valley', 'a cable car, then a gondola: down at the gondola\'s foot');
+check(valley(trip(ride('B', 'Village')), trip(ride('FUN', 'Foot'), ride('IR', 'City'))) === 'Foot', 'the first that starts with a lift (the one shown first by bus)');
+check(valley(trip(walk), trip(ride('B', 'Village'), ride('GB', 'Up'))) === null, 'none starts with a lift: none');
+const hm = (t: number) => `${swissParts(t).date} ${swissParts(t).time}`;
+check(hm(downAt({ date: '', time: '' }, fromSwiss('2026-12-13', '11:00') + 20_000, 840)) === '2026-12-13 11:15', 'now: 14 min later, to the next minute');
+check(hm(downAt({ date: '', time: '' }, fromSwiss('2026-12-13', '23:50'), 900)) === '2026-12-14 00:05', 'past midnight: the next day');
+check(hm(downAt({ date: '2026-12-14', time: '09:00' }, fromSwiss('2026-12-13', '23:50'), 600)) === '2026-12-14 09:10', 'a later time asked: from then');
+check(hm(downAt({ date: '', time: '08:00' }, fromSwiss('2026-12-13', '11:00'), 600)) === '2026-12-13 11:10', 'a time asked that has passed: from now');
 
 console.log('the piste maps');
 // a map that is a plain affine picture of the ground, then the same with one point drawn 40 px off

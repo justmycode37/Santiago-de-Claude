@@ -4,28 +4,38 @@
 //      of the areas, then each area's own file as the map comes to it. With its Lift busyness switch on, lifts also say
 //      whether they are open and about how long the wait is (busy.ts). Switched on in its settings, it also measures
 //      how fast the skier skis on each kind of run (track.ts), offered as their speed ("Mine"). In an area that has one, its
-//      own piste map with you on it (pistemap.ts; ski/maps.json, by hand). ----
+//      own piste map with you on it (pistemap.ts; ski/maps.json, by hand). On a mountain, the journeys to a place
+//      outside the area offer skiing down to where they leave the lifts, and on from there (Ski down). ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
-import { popup } from '../../app/state.ts';
+import { journey, popup, searchState } from '../../app/state.ts';
+import { connEnd, refreshList } from '../../app/sheet-content.ts';
+import { h, kBadge, kBtn, kIcon, chainIcon } from '../../app/sheet.ts';
+import { fmtTime, stopName } from '../../app/journey-steps.ts';
+import { sameEnds, setStart } from '../../app/trip-ends.ts';
+import { KanteJourney, type Journey, type JourneyOptions } from '../../engine-journey.ts';
+import { AlertKind, ll } from '../../kante-api.ts';
+import { nowMs } from '../../now.ts';
 import { userLngLat } from '../../app/location.ts';
 import { overDraped } from '../../app/terrain.ts';
 import { currentTheme } from '../../theme.ts';
 import { mk } from '../../dom.ts';
 import { hideToast, showToast } from '../../toast.ts';
 import { section, switchRow } from '../settings-ui.ts';
-import { fromSwiss, swissDate, swissDayLabel } from '../../swiss-time.ts';
+import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.ts';
 import type { ExtensionContext } from '../api.ts';
+import type { JourneyTrip } from '../slots.ts';
 import type { Layer } from '../../layers.ts';
 import type { Fix } from '../../gps-filter.ts';
-import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, REACH_M, skiRouteOptions, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
+import { areasAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, valleyStop, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
 /** A route's end; `area`, the ski area it was tapped in (area boxes overlap). */
-type End = { title: string; ll: LL; area?: string };
+/** skisDown: the way down to a journey's valley stop (Ski down): on skis, no lift ridden down. */
+type End = { title: string; ll: LL; area?: string; skisDown?: boolean };
 
 const SOURCE = 'ski', ROUTE_SOURCE = 'ski-route';
 const MIN_ZOOM = 10;
@@ -427,20 +437,23 @@ async function plan(fit: boolean) {
   }
   if (!info) return fail('That place is not in a ski area.');
   const area = await loadArea(info.id);
-  if (req !== planReq || !dest || !layer) return; // closed, switched off or asked again meanwhile
+  // closed, switched off or asked again meanwhile (a Ski down: its trip closed meanwhile)
+  const stale = () => req !== planReq || !dest || !layer || (!!dest.skisDown && !downOn());
+  if (stale()) return;
   if (!area) return fail('The ski area could not be loaded. Check your connection.');
   // (a slow LiftRadar does not hold the route up long: without its answer, only the waits are estimated)
   const status = busyOn ? await Promise.race([liftStatus(info.id, area), new Promise<null>((r) => setTimeout(r, 3000, null))]) : null;
-  if (req !== planReq || !dest || !layer) return;
+  if (stale()) return;
   const you = userLngLat && inBox(userLngLat, info.b, MARGIN) ? userLngLat : null;
   from = start && inBox(start.ll, info.b, MARGIN) ? start : you ? { title: 'your position', ll: you } : null;
   const before = fitPending ? undefined : options[chosen]?.hardest; // (a new route, else a new speed: the same kind)
-  options = from ? skiRouteOptions(area, from.ll, dest.ll, kmh(), busyOn ? waits(area, status) : undefined) : [];
+  options = from ? skiRouteOptions(area, from.ll, dest.ll, kmh(), busyOn ? waits(area, status) : undefined, dest.skisDown) : [];
   // the same kind of route as before (a new speed), else the quickest
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (!before || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
   setRouteLine();
   render(shortName(info.n), !!userLngLat);
+  downInStep();
   fit = fitPending;
   fitPending = false;
   if (fit) fitRoute();
@@ -465,6 +478,7 @@ function choose(o: number) {
   chosen = o;
   setRouteLine();
   render('', false);
+  downInStep();
   if (refocus) panelBody?.querySelector<HTMLElement>('.ski-option[aria-checked="true"]')?.focus();
 }
 
@@ -609,6 +623,101 @@ function syncSpeed() {
     x.classList.toggle('active', x.dataset.v === picked); // (.t-seg's look)
     x.tabIndex = x.dataset.v === picked ? 0 : -1;
   }
+}
+
+// ---- Ski down: on a mountain, the journeys to a place outside its area begin with the lifts down; a row above them
+//      offers skiing down to where they leave the lifts, and the journeys on from there ('journey.optionRows') ----
+
+/** Skis off and on to the stop, s. */
+const DOWN_BUFFER_S = 5 * 60;
+/** For a list of journeys: the valley stop, the time on skis to it (buffer and whole minutes in), and the journeys
+ *  on from it once planned (undefined while on their way; null: none). null: no Ski down for that list. */
+type Down = { valley: End; kanteId: string; s: number; on?: JourneyOptions | null };
+let downs = new WeakMap<JourneyOptions, Down | null>();
+/** The plan from the valley that Ski down started (journey.req), until it is shown. */
+let downReq = 0;
+/** The trip Ski down set: from the valley stop, leaving `s` after `from` (ms: when skiing starts). */
+let downTrip: { valley: End; kanteId: string; from: number; s: number } | null = null;
+/** The time on skis, with the buffer, to the whole minute. */
+const downS = (s: number) => Math.ceil((s + DOWN_BUFFER_S) / 60) * 60;
+/** The trip Ski down set is still the one planned (its start is the valley stop). */
+const downOn = () => !!downTrip && !!journey.dest && searchState.tripStart?.lngLat === downTrip.valley.ll;
+/** The way down picked, or its time, changed (another speed, another run, the lifts' status): the trip from the valley
+ *  leaves when you are down by it, planned again. */
+function downInStep() {
+  const r = options[chosen];
+  if (!r || !downTrip || dest !== downTrip.valley || !downOn() || downS(r.s) === downTrip.s) return;
+  downTrip.s = downS(r.s);
+  // from where you are now: the time left from now; from a start picked: from when skiing started
+  const t = Math.ceil(((from && from === start ? downTrip.from : nowMs()) + downTrip.s * 1000) / 60_000) * 60_000;
+  journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t) };
+  if (setStart({ title: downTrip.valley.title, lngLat: downTrip.valley.ll, kanteId: downTrip.kanteId })) downReq = journey.req;
+}
+
+/** The way down and the journeys on from the valley, worked out once a list (the row asks again at every drawing). */
+function planDown({ origin, dest, query, options: o }: JourneyTrip) {
+  const info = areaAt(origin.ll, MARGIN), stop = valleyStop(o), area = info && loaded.get(info.id);
+  if (!info || inBox(dest.lngLat, info.b, MARGIN)) { downs.set(o, null); return; }
+  // (none starts with a lift yet: Earlier and Later add journeys to the same list, asked again at the next drawing)
+  const pos = stop?.quay ? ll(stop.quay.pos) : null;
+  if (!stop || !pos) return;
+  // (worked out at a drawing once it is there, the clock's every few seconds; failed: not asked again for this list)
+  if (!area) { loadArea(info.id).then((a) => { if (!a) downs.set(o, null); }); return; }
+  const kanteId = stop.quay!.stationId, valley: End = { title: stopName(stop), ll: pos, area: info.id, skisDown: true };
+  const r = skiRouteOptions(area, origin.ll, pos, kmh(), busyOn ? waits(area, known.get(info.id) ?? null) : undefined, true).at(-1);
+  // down: the way there ends on a run (one that ends riding a lift up goes over a pass, not down to the valley)
+  const down = r && r.legs.filter((l) => l.kind !== 'walk').at(-1)?.kind === 'piste';
+  if (!r || !down || sameEnds({ title: '', lngLat: pos, kanteId }, dest)) { downs.set(o, null); return; }
+  const d: Down = { valley, kanteId, s: downS(r.s) };
+  downs.set(o, d);
+  const t = downAt(query, nowMs(), d.s);
+  KanteJourney.plans(pos, dest, { mode: 'dep', date: swissDate(t), time: swissHm(t) }).catch(() => null).then((on) => {
+    d.on = on;
+    if (layer && journey.options === o) refreshList(); // (switched off, or another trip meanwhile: nothing to draw)
+  });
+}
+
+/** The row: down to the valley on skis, then the journey from there that arrives first of those you are down for. */
+function downRow(trip: JourneyTrip): HTMLElement | null {
+  const { origin, query, options: o } = trip;
+  // shortcut: not for "Arrive by" (that would plan back from the valley's arrival), until it is asked for
+  if (query.mode === 'arr') return null;
+  if (!downs.has(o)) planDown(trip);
+  const d = downs.get(o);
+  if (!d?.on) return null;
+  const at = downAt(query, nowMs(), d.s);
+  // the one that arrives first, by the live times, of those not cancelled you are down for; on foot all the way: from
+  // when you are down, at any time
+  // shortcut: once the last of them has left, no row until the trip is planned again; planned again here if that bites
+  const runs = (c: Journey) => !c.parts.some((p) => p.type === 'ride' && p.legs.some((l) => l.cancelled))
+    && !(c.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION || a.kind === AlertKind.CANCELLED);
+  const arr = (c: Journey) => (c === d.on!.walk ? at + c.t1 - c.t0 : connEnd(c));
+  const conn = [...d.on.list.filter((c) => c.t0 >= at), ...(d.on.walk ? [d.on.walk] : [])].filter(runs).sort((a, b) => arr(a) - arr(b))[0];
+  if (!conn) return null;
+  const rides = conn.parts.flatMap((p) => (p.type === 'ride' ? [p] : []));
+  const name = h('b', null, `Ski down to ${d.valley.title}`);
+  name.translate = false;
+  const ic = h('span', 'ob-ic');
+  ic.innerHTML = SKIER;
+  return h('div', 'obcard ski-down', kBtn('ob-ask', null, () => skiDown(o, origin, d), ic,
+    h('span', 'ob-text', name, h('small', null, `About ${fmtMin(d.s)}, then `,
+      ...(rides.length ? rides.map((p) => kBadge(p.line, null, chainIcon(p.line))) : ['on foot']), ` · arrive ${fmtTime(arr(conn))}`)),
+    kIcon('right', 16, 'ob-go')));
+}
+
+/** Ski down tapped: the trip from the valley stop when you are down there, and the way down on the map. */
+function skiDown(o: JourneyOptions, origin: JourneyTrip['origin'], d: Down) {
+  if (!layer || journey.options !== o) return;
+  const was = journey.query, picked = searchState.tripStart, t = downAt(was, nowMs(), d.s);
+  journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t) };
+  if (!setStart({ title: d.valley.title, lngLat: d.valley.ll, kanteId: d.kanteId })) { journey.query = was; return; }
+  downReq = journey.req;
+  downTrip = { valley: d.valley, kanteId: d.kanteId, from: t - d.s * 1000, s: d.s };
+  // the way down from where the trip started: the start picked, else you (where you are now), else where it was planned
+  start = picked ? { title: picked.title, ll: picked.lngLat } : userLngLat ? null : { title: origin.label, ll: origin.ll };
+  // the journey sheet waits under the way down (ski.css), as a place card does under Ski route
+  document.body.classList.add('ski-over-sheet');
+  routeTo(d.valley);
 }
 
 // ---- measuring the skier's speed (track.ts): only while switched on, kept on the device ----
@@ -914,6 +1023,8 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     removeFromMap();
     routeFC = skiFC = { type: 'FeatureCollection', features: [] };
     shownIds = '';
+    downs = new WeakMap(); // (journeys on their way when switched off: worked out again when switched on)
+    downTrip = null;
   });
   ensure();
 
@@ -947,6 +1058,13 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     if (!a || !pts.some((c) => distM(c, ll) <= REACH_M)) return null;
     const end: End = { title: 'Dropped pin', ll, area: a.id };
     return [{ label: 'Start here', pin: 'from', run: () => startAt(end) }, { label: 'Ski here', pin: 'to', run: () => routeTo(end) }];
+  });
+  ctx.contribute('journey.optionRows', downRow);
+  // the journey from the valley, once there, has moved the map onto it (fitJourney, a frame later): back to the way down
+  ctx.contribute('journey.planned', ({ req }) => {
+    if (req !== downReq) return;
+    downReq = 0;
+    requestAnimationFrame(() => { if (panel?.classList.contains('open')) fitRoute(); });
   });
   ctx.contribute('position', (fix) => { welcome(fix.ll); record(fix); position(fix.ll); }); // (called at once with the last fix)
 

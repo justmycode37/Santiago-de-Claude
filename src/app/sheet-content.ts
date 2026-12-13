@@ -1,6 +1,7 @@
 // ---- The journey sheet's content: its header, the steps and the footer with the action bar. Add-ons put buttons into
 //      it through the extension points (src/extensions/slots.ts): a step's views ('journey.stepViews', the 3D view),
-//      the action bar ('journey.actions', AR) and the fare row ('journey.fare', the fare optimizer). ----
+//      the action bar ('journey.actions', AR), the fare row ('journey.fare', the fare optimizer) and rows above the
+//      journeys of the list ('journey.optionRows', Ski down). ----
 
 import { KANTE } from '../engine.ts';
 import { boardingStrip } from './boarding-strip.ts';
@@ -455,6 +456,11 @@ function listBody() {
     b.disabled = !!journey.more;
     return b;
   };
+  // the add-ons' other ways to start the trip (the ski add-on's "Ski down"), above the journeys
+  if (journey.origin && journey.dest) {
+    const trip = { origin: journey.origin, dest: journey.dest, query: journey.query, options: o };
+    frag.append(...SLOTS.render('journey.optionRows', (row) => row(trip)));
+  }
   if (o.earlier) frag.append(more('earlier'));
   const ol = h('ol', 'journeys');
   let lastDay = 'Today';
@@ -1003,5 +1009,5 @@ export function start() {
     ticketFoot?.refresh?.();
   });
   // an add-on came or went: its buttons come or go in the journey on show
-  SLOTS.onChange(['journey.stepViews', 'journey.actions', 'journey.fare'], () => { if (journey.conn) queueSheet(true); });
+  SLOTS.onChange(['journey.stepViews', 'journey.actions', 'journey.fare', 'journey.optionRows'], () => { if (journey.conn) queueSheet(true); });
 }
