@@ -20657,6 +20657,116 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'goeschenen': {
+        'name': 'Göschenen',
+        'origin': (8.58865, 46.66564),
+        'bbox': (46.6610, 8.5820, 46.6705, 8.5955),
+        'extent': (-52, -230, 74, 168),
+        # Keep the full 394 m SBB island platform 2/3 (-11..62, -224..161), full SBB side platform 1 (-8..31, -99..82),
+        # all three MGB Schöllenenbahn narrow-gauge platforms 11, 12, 13 (-42..20, -37..88), Bahnhofplatz & Bus bays
+        # A-B (-38..15, 15..88), and both SBB underpasses, while trimming peripheral hillside roads & east service yards.
+        'extent_cut': [
+            (-52, -230, -20, -25),
+            (38, -230, 74, -85),
+            (-52, 85, 8, 168),
+            (8, 100, 32, 168),
+        ],
+        # Göschenen (SBB Gotthard Tunnel north portal + MGB Schöllenenbahn rack railway interchange, Canton UR open AV):
+        # SBB standard-gauge side platform 1 (W459234334, 136.1 m BehiG P 35) along the station building (W100595579)
+        # and island platform 2/3 (R9950268, 394.0 m / 392.6 m BehiG P 25), paired on the west side of the station
+        # building with MGB 1000 mm narrow-gauge platforms 11 (W1195290966), 12 (W200280224) and 13 (W1195290967),
+        # Bahnhofplatz, and AAGU/PostAuto bus hub Göschenen, Bahnhof (8573106: bays A & B). Two at-grade passages
+        # through/beside the station building (mid hall W1279997855 & south passage W1071196264) plus wooden-plank
+        # narrow-gauge track crossings (W1195290979/981, W461362024, W642523704) connect SBB Platform 1, MGB Platforms
+        # 11-13, and Bus Bays A-B step-free on level 0. Two stairs-only SBB underpasses (North W459234338 with 4 stairs
+        # W636000309/W459234335-337 & South W459234340 with 3 stairs W459234339/341/342; east continuation W459234343/344
+        # is access=no) link Platform 1 & Bahnhofplatz to Island Platform 2/3 (no lifts or ramps exist in Göschenen).
+        'uics': ['8505119', '8573106'],
+        'modes_from_osm': True,
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026) and Canton UR AV surveyed
+        # stair & tunnel geometry (ms:SOSF; no OSM step_count on station underpass stairs):
+        #   -1  -4.0  North underpass (W459234338) & South underpass (W459234340), ~1102.0 m ASL:
+        #             - All 6 main underpass staircases have closely matching Canton UR AV wichtige_Treppe footprints:
+        #               North Plat 11/Bahnhofplatz W636000309 = 7.0x3.0 m, North Plat 1 W459234337 = 7.3x3.4 m,
+        #               North Plat 2/3 S W459234336 = 7.5x2.5 m, North Plat 2/3 N W459234335 = 7.4x2.4 m,
+        #               South Plat 2/3 N W459234341 = 7.5x2.2 m, South Plat 2/3 S W459234339 = 7.3x2.2 m (median
+        #               7.35 m horizontal run -> 28.6 deg pitch at 4.0 m drop, ~23-24 steps at 17 cm rise / 30-31 cm
+        #               tread; South Plat 1 W459234342 = 6.4x3.9 m -> 32.0 deg).
+        #             - Consistent with SBB low-platform P 25/35 underpass clearance (~0.30 m kerb + ~1.0 m track bed
+        #               and slab + ~2.7 m headroom = 4.0 m).
+        #    0   0.0  SBB Platforms 1 & 2/3, MGB Platforms 11-13, Station building & Bus Bays A-B (~1106.0 m ASL):
+        #             SBB Platform 1 reads 1105.5-1106.1 m, SBB Platform 2/3 reads 1105.5-1106.1 m along all 394 m,
+        #             Bahnhofplatz reads 1106.0 m, Bus B reads 1106.1-1106.2 m, Bus A reads 1106.2-1106.3 m, MGB
+        #             Platforms 11 & 12 read 1106.2-1106.5 m, station building entrances read 1106.4-1106.5 m.
+        #             Disagreement (>0.5 m): MGB Platform 13 west curb (-38.2,24.3) reads 1106.70 m (+0.7 m above
+        #             1106.0 m median, +1.0 m above SBB track bed); all platforms and Bahnhofplatz connect at grade.
+        'levels': {
+            -1: (-4.0, 'Underpasses'),
+            0: (0.0, 'Platforms (SBB & MGB) & Bus'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # Pin SBB platforms 1 (W459234334) & 2/3 (R9950268, normalize OSM ref="2/3" -> "2;3") and MGB narrow-gauge
+            # platforms 11 (W1195290966), 12 (W200280224), 13 (W1195290967, flat asphalt at grade; OSM wheelchair=no
+            # reflects low kerb=no boarding step height, so use wheelchair=limited to keep flat access step-free).
+            ['tags', 'way', 459234334, {'level': '0', 'ref': '1', 'train': 'yes', 'uic_ref': '8505119', 'wheelchair': 'limited'}],
+            ['tags', 'relation', 9950268, {'level': '0', 'ref': '2;3', 'train': 'yes', 'uic_ref': '8505119', 'wheelchair': 'limited'}],
+            ['tags', 'way', 1195290966, {'level': '0', 'ref': '11', 'train': 'yes', 'uic_ref': '8505119', 'wheelchair': 'yes'}],
+            ['tags', 'way', 200280224, {'level': '0', 'ref': '12', 'train': 'yes', 'uic_ref': '8505119', 'wheelchair': 'limited'}],
+            ['tags', 'way', 1195290967, {'level': '0', 'ref': '13', 'train': 'yes', 'uic_ref': '8505119', 'wheelchair': 'limited'}],
+            # Two SBB underpasses (North W459234338 & South W459234340, level -1) and all 7 stairs (OSM erroneously
+            # tagged level=-1 instead of 0;-1 on the stair ways; all 7 descend from level 0 to level -1).
+            ['tags', 'way', 459234338, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes'}],
+            ['tags', 'way', 459234340, {'indoor': 'yes', 'level': '-1', 'tunnel': 'yes'}],
+            *[['tags', 'way', w, {'incline': 'down', 'layer': None, 'level': '0;-1'}]
+              for w in (459234335, 459234336, 459234337, 459234339, 459234341, 459234342, 636000309)],
+            # Ground-floor station hall passage W1279997855 (OSM mistagged layer=-1, tunnel=yes; both entrance=yes ends
+            # sit at 1106.4-1106.5 m ASL at grade between MGB Plat 11 and SBB Plat 1) and south passage W1071196264.
+            ['tags', 'way', 1279997855, {'indoor': 'yes', 'layer': None, 'level': '0', 'tunnel': 'building_passage', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1071196264, {'indoor': 'yes', 'level': '0', 'wheelchair': 'yes'}],
+            # Pin SBB underground toilets N9830411978 (layer=-1 beside South Underpass west end) to level -1 and
+            # station-hall ticket machine N9830411992 to level 0.
+            ['tags', 'node', 9830411978, {'level': '-1'}],
+            ['tags', 'node', 9830411992, {'level': '0'}],
+            # Bus hub Göschenen, Bahnhof (8573106, bays A & B) on Bahnhofplatz (level 0):
+            # - Bay A (ATLAS -34.4,25.4 / OSM stop_position N4805458354 -28.6,22.6) sits along the paved apron between
+            #   MGB Plat 13 and Bahnhofplatz driveway W905333199 -> W828484365; make W905333199 walkable and tie Bay A.
+            # - Bay B (ATLAS -14.5,54.2) sits along Bahnhofplatz W828484364 (-15.6,49.6 -> -6.5,57.0).
+            ['tags', 'way', 905333199, {'foot': 'yes', 'highway': 'living_street', 'level': '0', 'wheelchair': 'yes'}],
+            ['node', 'bus-a-n', -34.5, 29.0],
+            ['node', 'bus-a-s', -29.0, 22.8],
+            ['way', ['bus-a-n', 'bus-a-s'],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'A', 'name': 'Göschenen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'A', 'surface': 'asphalt', 'uic_ref': '8573106', 'wheelchair': 'yes'}],
+            ['way', [7734075682, 'bus-a-n', 'bus-a-s', 4805458354],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-b-mid', -13.5, 53.2],
+            ['way', [4805458356, 'bus-b-mid', 11260100489],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'B', 'name': 'Göschenen, Bahnhof',
+              'public_transport': 'platform', 'ref': 'B', 'surface': 'asphalt', 'uic_ref': '8573106', 'wheelchair': 'yes'}],
+            ['way', [4805458356, 'bus-b-mid', 11260100489],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface level-0 crossings & Bahnhofplatz roads cleanly; drop hillside hiking stairs W24545876,
+            # Visierstollen tunnel gallery W699237386-87 & steps W629232085-88, and bus-only service loop W488209838/828484363.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1071196265, 1195290978, 1195290979, 1195290980, 1195290981, 461362024, 642523704,
+                        70573584, 828484364, 828484365, 26825649, 24545861)],
+            *[['drop', w] for w in (24545876, 699237386, 699237387, 629232085, 629232086, 629232087, 629232088,
+                                    323062083, 488209838, 828484363, 1246962627, 1246962631, 1265568248, 1311462344,
+                                    459234343, 459234344)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Station hall', -3.5, 5.7, 0],
+            ['Bus terminal (Göschenen, Bahnhof)', -19.6, 35.1, 0],
+            ['Bahnhofplatz North (MGB crossing)', 7.0, 75.7, 0],
+        ],
+        'area_names': [
+            [32.0, 69.5, -1, 'North underpass'],
+            [8.5, -55.0, -1, 'South underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
