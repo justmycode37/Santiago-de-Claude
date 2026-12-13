@@ -18446,6 +18446,175 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'lyss': {
+        'name': 'Lyss',
+        'origin': (7.30658, 47.07629),
+        'bbox': (47.0710, 7.2985, 47.0820, 7.3145),
+        'extent': (-95, -158, 142, 195),
+        # Cut off peripheral residential/industrial blocks SW/SE/NE outside the five rail platforms, the west
+        # Bahnhofstrasse bus hub (8576437 bays A-D + unnumbered), and the east Busswilstrasse/Bürenstrasse hub
+        # (8582619 Bahnhof Ost + zebra crossings W1472414206 / W1472414212).
+        'extent_cut': [
+            (-95, -158, -46, -34),
+            (76, -158, 142, -118),
+            (116, -118, 142, -55),
+            (52, 32, 142, 195),
+            (10, 92, 142, 195),
+            (-95, 118, -76, 195),
+        ],
+        # Lyss (SBB / BLS Seeland junction hub, Canton BE, open AV): side platform 1 (R14557195, 359 m BehiG P 55) and
+        # island platforms 2/3 (R8254098, 259 m BehiG P 55 / P 20) and 4/5 (R8254097, 165 m BehiG P 55), linked to the
+        # PostAuto bus hub Lyss, Bahnhof (8576437: island bays A-C on W163039796, kerbside bay D on Bahnhofstrasse,
+        # and unnumbered station-front bay at -37.8,-24.5) and RBS bus stop Lyss, Bahnhof Ost (8582619: two unnumbered
+        # bays on Bürenstrasse). A central underpass (W137630450, level -1) links Bahnhofstrasse/Platform 1 (21-step
+        # stairs W137630451 & west lift N12157691819), Platform 2/3 (stairs W252647751 & 34.6 m BehiG ramp W252647752),
+        # Platform 4/5 (stairs W252647749 & 35.2 m BehiG ramp W252647750), and east Busswilstrasse/Bahnhof Ost (twin
+        # stairs W335386267 / W137630448 & east lift N4572830988).
+        'uics': ['8504414', '8576437', '8582619'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and ramp geometry:
+        #   -1  -3.6  Central underpass W137630450 (~441.0 m ASL):
+        #             - West stairs W137630451 count 21 steps = 3.57 m below west stairhead N1509501925 (444.70 m) ->
+        #               441.13 m ASL (0.13 m from 441.0 m / -3.6 m below 444.6 m median).
+        #             - Open east stairwells read 442.00 m (north stair mid 33.8,+3.3) and 442.20 m (south stair mid
+        #               36.6,-4.9) in swissALTI3D (~2.2-2.4 m down at midpoint, consistent with -3.6 m floor at bottom).
+        #             - Both island platform SBB BehiG ramps grade ~10.3 % at -3.6 m: P2/3 W252647752 (34.6 m = 10.4 %)
+        #               and P4/5 W252647750 (35.2 m = 10.2 %); all four uncounted staircases span 8.2-9.4 m (38-44 %).
+        #    0   0.0  Platforms 1-5, Bahnhofstrasse (Bus A-D + unnumbered) & Busswilstrasse/Bürenstrasse (Bahnhof Ost)
+        #             (~444.6 m ASL median): swissALTI3D reads 444.3-444.8 m on P1 (444.7-444.8 m at west stairs & lift),
+        #             445.00-445.10 m on islands P2/3 & P4/5, 444.1-444.4 m across west plaza & Bus A-C/unnumbered, and
+        #             444.10-444.30 m across east Busswilstrasse, east lift, stairs & Bus Bahnhof Ost (guidepost
+        #             N471127250 tags ele=444 vs 444.60 m swissALTI3D = 0.60 m).
+        #             Disagreements (>0.5 m): (1) Far south end of Platform 1 (25,-120) reads 443.60 m (-1.0 m below
+        #             444.6 m median / -1.2 m below P1 north); (2) Bus Bay D (-80,87) reads 443.80 m (-0.8 m below
+        #             444.6 m median); (3) Guidepost N471127250 tags ele=444 vs 444.60 m swissALTI3D (-0.60 m).
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Platforms, Bahnhofstrasse & Bahnhof Ost'),
+        },
+        'level_height': 3.6,
+        'osm_edits': [
+            # Pin SBB/BLS rail platforms 1 (R14557195), 2/3 (R8254098) & 4/5 (R8254097) on level 0.
+            *[['tags', 'relation', r, {'level': '0', 'train': 'yes', 'uic_ref': '8504414', 'wheelchair': 'yes'}]
+              for r in (14557195, 8254098, 8254097)],
+            # Central underpass W137630450 (-1); extend west 21-step stairs W137630451 along the underpass axis from
+            # N1509501925 (-18.98,-20.05) to west_stair_foot (-10.11,-16.97) = 9.4 m, matching the full Canton BE AV
+            # wichtige_Treppe span (upper flight u=0.4..5.5 + mid-landing + lower flight u=7.7..9.4 inside
+            # Tunnel_Unterfuehrung_Galerie, consistent with the 8.2-9.4 m lengths of the four other Lyss stairs); pin
+            # P2/3 stairs W252647751, P4/5 stairs W252647749, and east twin stairs W335386267 / W137630448 (-1;0).
+            ['drop', 137630450],
+            ['drop', 137630451],
+            ['node', 'west_stair_foot', -10.11, -16.97],
+            ['way', [1509501923, 2586915524, 2586915522, 'west_stair_foot'],
+             {'bicycle': 'no', 'foot': 'designated', 'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'lit': 'yes',
+              'surface': 'asphalt', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['west_stair_foot', 1509501925],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'ramp': 'yes',
+              'ramp:bicycle': 'yes', 'step_count': '21', 'surface': 'paving_stones'}],
+            *[['tags', 'way', w, {'level': '-1;0', 'incline': 'up'}]
+              for w in (252647751, 252647749, 335386267, 137630448)],
+            # Split P2/3 ramp W252647752 (34.6 m) at OSM hole W584219404 south rim (-0.27,-9.82) into 3.4 m covered leg
+            # (-1 -> -0.90) + 31.2 m open ramp (-0.90 -> 0), and split P4/5 ramp W252647750 (35.2 m) at OSM hole
+            # W584219406 north rim (17.42,-18.01) into 10.1 m covered leg (-1 -> -0.71) + 25.1 m open ramp (-0.71 -> 0).
+            ['drop', 252647752],
+            ['node', 'p23_ramp_portal', -0.27, -9.82],
+            ['way', [2586915522, 'p23_ramp_portal'],
+             {'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'level': '-1;-0.9', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'paving_stones', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p23_ramp_portal', 2586915526],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.9;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            ['drop', 252647750],
+            ['node', 'p45_ramp_portal', 17.42, -18.01],
+            ['way', [2586915524, 'p45_ramp_portal'],
+             {'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'level': '-1;-0.71', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'paving_stones', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', ['p45_ramp_portal', 2586915521],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.71;0', 'lit': 'yes', 'ramp': 'yes',
+              'surface': 'paving_stones', 'wheelchair': 'yes'}],
+            # West lift N12157691819 (-13.9,-25.1): pin level -1;0, tie underground alcove (dead center inside Canton
+            # BE AV Tunnel_Unterfuehrung_Galerie lift alcove) to west_stair_foot (-10.11,-16.97), and tie level 0 to
+            # W1529647799 (N13942348516 -> Bahnhofstrasse & N13942348515 -> Platform 1).
+            ['tags', 'node', 12157691819, {'layer': None, 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [12157691819, [-11.0, -23.0], 'west_stair_foot'],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            ['way', [12157691819, 13942348516],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [12157691819, 13942348515],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # East lift N4572830988 (29.4,0.2): pin level -1;0, tie underground alcove (6.0 m inside Canton BE AV
+            # Tunnel_Unterfuehrung_Galerie) to underpass east end N1509501923, fix mistagged layer=-1 on street-level
+            # Busswilstrasse east sidewalk W1529647798 & W1529647800 (swissALTI3D 444.20 m = level 0), and tie the
+            # east lift on level 0 into Busswilstrasse sidewalk (split at east_jct 36.3,2.5) and W163139717/721.
+            ['tags', 'node', 4572830988, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [4572830988, 1509501923],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            ['drop', 1529647798],
+            ['node', 'east_jct', 36.3, 2.5],
+            ['way', [13942348512, 13942348518, 'east_jct', 13942348519, 13942348520],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [4572830988, 'east_jct', 1749024447],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1529647800, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['drop', 163139718],
+            # Bus hub Lyss, Bahnhof (8576437): fix ref=LYBA -> ref=A/B/C on bus-island kerb ways W1065331093/94/95,
+            # pin island polygon W163039796 on level 0, link island across the 20 km/h Bahnhofstrasse living_street
+            # and through the two mapped fence openings in Platform 1 (W1529709067 opp. Bay C & W1529709069 opp. Bay B),
+            # and add explicit level-0 strips for Bay D (-80.2,87.1) and the unnumbered station-front bay (-37.8,-24.5).
+            ['tags', 'way', 163039796, {'level': '0', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'bus': 'yes', 'highway': 'platform', 'level': '0', 'ref': r, 'uic_ref': '8576437',
+                                  'wheelchair': 'yes'}]
+              for w, r in ((1065331093, 'A'), (1065331094, 'B'), (1065331095, 'C'))],
+            ['way', [1762851049, 3425004967], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [9783870553, 13673139399], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1748141534, [-44.0, 69.9]], {'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1762851044, [-48.5, 82.4]], {'footway': 'crossing', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-d', -80.2, 87.1],
+            ['way', [[-77.7, 82.7], 'bus-d', [-81.5, 91.0]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'D', 'name': 'Lyss, Bahnhof',
+              'public_transport': 'platform', 'ref': 'D', 'uic_ref': '8576437', 'wheelchair': 'yes'}],
+            ['way', ['bus-d', 13673139397], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-bhf-0', -37.8, -24.5],
+            ['way', [[-37.5, -26.8], 'bus-bhf-0', [-38.5, -20.7]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Lyss, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8576437', 'wheelchair': 'yes'}],
+            ['way', ['bus-bhf-0', 1509501927], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bus stop Lyss, Bahnhof Ost (8582619, two unnumbered bays on Bürenstrasse): explicit level-0 strips at
+            # southbound/west bay (72.2,-84.2) tied to sidewalk W1472414207 (N13509815889) and northbound/east bay
+            # (110.1,-44.4) tied into sidewalk W1472414208 (reached step-free via zebra crossings W1472414206 & W1472414212).
+            ['node', 'bus-ost-s', 72.2, -84.2],
+            ['way', [[69.5, -86.0], 'bus-ost-s', [75.0, -76.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Lyss, Bahnhof Ost',
+              'public_transport': 'platform', 'uic_ref': '8582619', 'wheelchair': 'yes'}],
+            ['way', ['bus-ost-s', 13509815889], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-ost-n', 110.1, -44.4],
+            ['way', [[106.5, -49.5], 'bus-ost-n', [114.5, -38.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Lyss, Bahnhof Ost',
+              'public_transport': 'platform', 'uic_ref': '8582619', 'wheelchair': 'yes'}],
+            ['way', ['bus-ost-n', 13509902716], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-ost-n', 13509902717], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin surface walkways, zebra crossings & 20 km/h Bahnhofstrasse living_street cleanly on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (137630454, 1529647799, 137630447, 163139717, 163139719, 163139721, 1529647797,
+                        1472414206, 1472414207, 1472414208, 1472414212, 1472393466, 163130477, 335398758,
+                        335386265, 1492019876, 335386266, 27849745, 23432064)],
+            # Drop decorative building-side steps west of Bahnhofstrasse & private yard crossing W1529709076.
+            *[['drop', w] for w in (1126283354, 1126283355, 1126283356, 1126283357, 1126283358, 1529709076)],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (station building & west lift)', -20.5, -20.5, 0],
+            ['Bus terminal (Bays A–D)', -60.7, 49.5, 0],
+            ['Busswilstrasse (east lift & stairs)', 36.3, 2.5, 0],
+            ['Bürenstrasse (Bahnhof Ost)', 63.1, -87.4, 0],
+        ],
+        'area_names': [
+            [8, -10, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
