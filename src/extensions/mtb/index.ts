@@ -34,7 +34,7 @@ import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, bikeStations, DEFAULT_PREFS, DIFFICULTIES, distM, inBox, mtbRouteOptions, nearestOn, PRESETS, REACH_M, type Difficulty, type Leg, type LngLat as LL, type MtbArea, type Route } from './route.ts';
 import { pickArea } from './plan.ts';
-import { addStretch, measuredClimb, measuredKmh, migrateHistory, sanitize, SNAP_M, tally, trackFix, type History, type Stretch, type Tally, type Tracker } from './track.ts';
+import { addStretch, deleteHistory, hold, measuredClimb, measuredKmh, readHistory, SNAP_M, tally, trackFix, writeHistory, type History, type Kept, type Tally, type Tracker } from './track.ts';
 
 type AreaInfo = { id: string; n: string; b: [number, number, number, number] };
 /** A route's end; `area`, the bike area it was tapped in (area boxes overlap). down: the way down to a journey's valley
@@ -915,37 +915,19 @@ function rideThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopC
 
 const tracking = () => ctxStorage?.get('track') === '1';
 
-/** The history (`ext:mtb:history2`); none yet, the first version's (`ext:mtb:history`) as kept now, written as
- *  history2 at the next save. */
-function readHistory(): History {
-  try {
-    const kept = (seen2 = ctxStorage?.get('history2') ?? null);
-    return kept != null ? sanitize(JSON.parse(kept)) : migrateHistory(JSON.parse(ctxStorage?.get('history') || '{}'));
-  } catch { return {}; }
-}
-
-/** Stretches counted and not written yet: written at most every 30 s (and as the page goes or the add-on is switched
- *  off), not at every fix. */
-let unsaved: [string, Stretch][] = [], saveTimer = 0;
-/** history2 as this tab last read or wrote it. */
-let seen2: string | null = null;
-/** Writes the stretches not written yet onto the history as stored (deleted in another tab: not written back from
- *  this one's copy), and reads it back. Not written (storage full or blocked): kept, and tried again at the next save. */
+/** This tab's side of the history (track.ts): also written as the page goes or the add-on is switched off. */
+const kept: Kept = { seen2: null, unsaved: [] };
+let saveTimer = 0;
 function saveHistory() {
   clearTimeout(saveTimer);
   saveTimer = 0;
-  if (!ctxStorage) return;
-  const h = readHistory();
-  for (const [day, x] of unsaved) addStretch(h, day, x);
-  const json = unsaved.length ? JSON.stringify(h) : '';
-  if (json && ctxStorage.set('history2', json)) { unsaved = []; seen2 = json; }
-  history = h;
+  if (ctxStorage) history = writeHistory(ctxStorage, kept);
 }
 
 /** Forgets the history in this tab, what it has not written yet, and "Mine" picked when storage would not keep it. */
 function dropHistory() {
   history = {};
-  unsaved = [];
+  kept.unsaved = [];
   if (pick?.kmh === 'mine') pick = null;
   tracker.last = null;
 }
@@ -960,7 +942,7 @@ function record(fix: Fix) {
   if (!x) return;
   const day = swissDate(fix.t);
   addStretch(history, day, x); // (at once here, for Mine)
-  unsaved.push([day, x]);
+  if (ctxStorage) hold(ctxStorage, kept, day, x);
   saveTimer ||= window.setTimeout(saveHistory, 30_000);
   if (deletedNote) deletedNote.hidden = true;
   if (panel?.classList.contains('open')) syncSpeed(); // ("Mine" comes once there is enough)
@@ -1062,7 +1044,7 @@ function welcome(ll: LL) {
 export async function activate(ctx: ExtensionContext): Promise<void> {
   ctxStorage = ctx.storage;
   signal = ctx.signal;
-  history = readHistory();
+  history = readHistory(ctx.storage, kept);
   layer = ctx.layer('mtb', { close: hidePanel });
   const onStyle = () => ensure();
   const onMove = () => { showAreasInView(); };
@@ -1079,7 +1061,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     // (the first version's key alone, or all storage cleared: key null)
     if (newValue !== null || (key !== null && !key.startsWith('ext:mtb:history'))) return;
     // deleted by a tab on the first version: its copy here too, unless written since (a late event: a newer ride)
-    if (key === 'ext:mtb:history' && ctxStorage?.get('history2') === seen2) ctxStorage?.remove('history2');
+    if (key === 'ext:mtb:history' && ctxStorage?.get('history2') === kept.seen2) ctxStorage?.remove('history2');
     dropHistory();
     if (panel?.classList.contains('open')) { syncSpeed(); plan(false); } // ("Mine" goes, and a route at its speed)
   });
@@ -1088,7 +1070,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     document.removeEventListener('focusin', onFocus);
     removeEventListener('pagehide', saveHistory);
     saveHistory();
-    unsaved = []; // not written (storage full): not kept while switched off, where a deletion elsewhere goes unseen
+    kept.unsaved = []; // not written (storage full): not kept while switched off, where a deletion elsewhere goes unseen
     document.body.classList.remove('mtb-over-sheet');
     resizeObs?.disconnect();
     document.body.style.removeProperty('--mtb-panel-h');
@@ -1216,8 +1198,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
   del.addEventListener('click', () => {
     if (!window.confirm('Delete the riding speeds measured on this device?')) return;
     dropHistory();
-    ctx.storage.remove('history2');
-    ctx.storage.remove('history'); // (else read again as the first version's)
+    deleteHistory(ctx.storage);
     if (ctx.storage.get('kmh') === 'mine') ctx.storage.remove('kmh');
     if (document.activeElement === del) trackInput.focus(); // (the button goes)
     status.hidden = false;
