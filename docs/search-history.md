@@ -22,6 +22,27 @@ before and simply remembers nothing.
   the category the text names). Not a trip once you have picked a start: it would replace it. Enter opens the
   history row on top, the one drawn there; Enter works because the form has a hidden submit button (with two
   fields, HTML submits on Enter only through one).
+- **↖ beside a suggestion** (the results, and the places among your typed history rows; `src/app/search-fill.ts`,
+  `fillButton()` in `search-pins.ts`) puts its name into the box without picking it: the keyboard stays up and the
+  search runs again for the new text, so you can type on. An address goes in without its house number ("12", "12a",
+  "12 bis", "7-9", "29,31", "12/14/16") while no number of your own is typed yet ("Kramg" → "Kramgasse "), ready for
+  the number you want; that is the point when setting Home or Work, whose number is rarely the one suggested. A
+  number in the street's own name ("Rue du 31-Décembre") stays, and typing it does not count as a house number. Once
+  a number is typed, or for anything else, the whole name goes in, with a space after it.
+  - ↖ is at the right edge of its row, and the gap and padding beside it are its own to tap, so a finger slightly off
+    never picks the row. Its label ("Fill in the search box") names no place, so the page's translation sends no
+    place name to Google Translate.
+  - A word the keyboard was still composing when ↖ was tapped (Gboard's underlined word) is taken out again if the
+    keyboard commits it after the fill.
+  - Without a mouse or touch it cannot be reached: the result rows themselves are not reached by Tab either (Enter
+    opens the top one).
+- **No connection** (the phone offline): a search that finds nothing says "No connection. The search works again
+  once you’re online." and runs again by itself once the phone is online, if the same text is still in the field
+  (`searchWhenOnline()` in `src/app/search-places.ts`). The places bundled with the app (shops, restaurants, toilets…)
+  still answer offline; stops and addresses come from the engine and swisstopo, both online. A list of bundled places
+  alone ends with "No connection: stops and addresses show once you’re online." (TalkBack hears it after the count),
+  and is searched again once the phone is online. Online, but with neither stops nor addresses answering, it ends with
+  "Stops and addresses could not be loaded." (`searchState.partial`).
 - **Settings › Search history**: "Remember searches" (on by default) and "Clear search history". Off: nothing new is
   kept and the search shows none of it; what is kept stays until it is cleared. Another open tab follows the
   switch.
@@ -68,6 +89,32 @@ them; each of those says so.
 - **Settings › Saved places**: all of them. Home and Work: Change, Remove (then "Not set" and Set). Starred places:
   Rename (in place; Enter or leaving the field keeps it, Escape does not, empty gives back its own name), Remove.
   Remove asks first (there is no undo).
+- **On the app's icon**: a long press on the installed app's icon offers "Home" and "Work" (`shortcuts` in
+  `manifest.webmanifest`; the Android app has its own). They open the address `#go=home` / `#go=work`: the trip there
+  from where you are, once the map has drawn, or the search for that place while it is not set. `main.ts` reads the
+  address as the layers do (`LAYERS.readAddress`), as the page starts and when it changes while the app is open; it
+  opens no layer, so the address is written without it and a reload or Back does not plan it again.
+  - The Android app also offers your last 2 places or trips there, newest first, from the [history](#what-is-kept):
+    a place you saved has its own row and is left out, and so is a category (`src/recent-shortcuts.ts`). Each opens
+    `#go=recent&id=…` and plans that trip again from where you are, without the place's card (`openRecent()` in
+    `search-history-ui.ts`); one no longer in the history says so. Like Home and Work, a start picked before (a
+    trip card left open), the start and the time of the trip on show are let go: it leaves now (`startHere()`). They are given to the app as it starts, 2 s after the history, your saved
+    places or "Remember searches" change, and as the page goes out of sight, when they changed since Android last
+    took them (`src/app/recent-shortcuts.ts`, the plugin's `shortcuts()`; refused, they are given again next time);
+    with the history switched off or cleared, they go too. A browser's installed web app cannot change its shortcuts.
+- **From another app**: a place shared with the app (Android's share sheet: the Android app, or the installed web app
+  through `share_target` in `manifest.webmanifest`), or an address tapped in another app (a `geo:` link, the Android
+  app), becomes the trip there from where you are:
+  - Where the share holds a point, the destination's pin goes there, with the place's name where the share gives one.
+    A point can come as a `geo:` link, coordinates in a map's link (Google's pin `!3d…!4d…` before its view's `@…`,
+    `?q=`/`?query=`/`?ll=`, also `loc:`; Apple Maps' `coordinate=`; OpenStreetMap's `#map=` and `mlat=`; OsmAnd's
+    `lat=`/`lon=` and `pin=`), plain coordinates, or degrees and minutes (a dropped pin). A link's numbers count only
+    with decimals and nothing after them (not `?q=3,5-Zimmer`), and a message's are not read as a link's (`@14.30`).
+  - Otherwise its address (or its name) is put in the search box and searched, for you to pick the right result. An
+    address over two lines (street, then postcode and town) is searched as one. A map's short link alone
+    (`maps.app.goo.gl/…`) names no place the page can read, and says so.
+  - It arrives as `#go=share&title=…&text=…&url=…` (the Android app), or as the share target's
+    `?title=…&text=…&url=…`, which is taken out of the address so a reload does not share it again.
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
   typed match already among the results is not repeated (its row's star is filled).
 
@@ -144,9 +191,13 @@ be a surprise; it is under "Recent" instead).
 - `src/app/saved-journeys-ui.ts`: the bookmark and the rows. Its hooks elsewhere are one line each: `renderFoot()` in
   `sheet-content.ts`, `renderEmptyQuery()` in `search-pins.ts`; a row opens with `openSaved()` in `journey-nav.ts`.
 - `src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
-  Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` / `pickPrediction()` in
+  Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` in
   `search-pins.ts`, `choose()`, the form's Enter and the field's blur in `trip-ends.ts`, `renderTypedHistory()` in
   `search-history-ui.ts`, `armMapPick()` in `pins.ts`, the card's actions in `place-sheet.ts`.
+- `src/app/search-fill.ts`: what ↖ puts in the box (`fillText()`); the button is `fillButton()` in
+  `search-pins.ts`. Tests: `tools/test_search_fill.mts` (in `npm test`).
+- `src/shared-place.ts`: what a share holds (`sharedPlace()`); `src/app/shared-place-ui.ts` plans the trip there.
+  Tests: `tools/test_shared_place.mts` (in `npm test`).
 - `src/app/search-history-ui.ts`: the rows, and the `remember…` calls. Its hooks elsewhere are one line each:
   `render()` in `search-pins.ts` (empty and typed), `choose()`, `swapEnds()` and the form's Enter in
   `trip-ends.ts`, `enterCategory()` in `categories.ts`.

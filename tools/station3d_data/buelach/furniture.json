@@ -1,0 +1,15 @@
+[
+{"kind":"clock","xy":[26.79,-34.83],"mounting":"FS-Mast 66","level":null,"source":"SBB haltestelle-uhr","source_id":"38850270"},
+{"kind":"clock","xy":[-40.88,17.18],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852370"},
+{"kind":"clock","xy":[57.31,-38.74],"mounting":"BA-Dach_BE PD um das AG","level":null,"source":"SBB haltestelle-uhr","source_id":"38850274"},
+{"kind":"clock","xy":[70.14,-94.81],"mounting":"FS-Mast 53","level":null,"source":"SBB haltestelle-uhr","source_id":"38849922"},
+{"kind":"clock","xy":[68.99,-29.85],"mounting":"BA-Dach_BE PD auf Zwi. Perron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38849373"},
+{"kind":"clock","xy":[-29.81,27.36],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38850261"},
+{"kind":"clock","xy":[11.53,31.34],"mounting":"BA-Dach_BE PD auf Zwi. Perron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38849364"},
+{"kind":"clock","xy":[-13.19,41.42],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38850266"},
+{"kind":"clock","xy":[58.05,-102.24],"mounting":"FS-Mast 52","level":null,"source":"SBB haltestelle-uhr","source_id":"38849925"},
+{"kind":"clock","xy":[18.12,-43.63],"mounting":"BA-Dach_BE PD auf Zwi. Perron 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38849369"},
+{"kind":"ticket_machine","xy":[31.09,-28.49],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03400 257"},
+{"kind":"ticket_machine","xy":[29.89,-29.51],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03400 256"},
+{"kind":"ticket_machine","xy":[33.76,-42.77],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

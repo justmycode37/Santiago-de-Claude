@@ -637,8 +637,11 @@ function render() {
 }
 
 function setInert() {
+  // (this overlay is the one to use now, also where another made it inert behind itself: the 3D view, station-view.ts)
+  if (el) el.inert = false;
   for (const n of document.body.children as HTMLCollectionOf<HTMLElement>) {
-    if (n === el || n.inert || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) continue;
+    // (what a screen reader is told, #srSay and the toast, is still said: inert would silence them)
+    if (n === el || n.inert || n.id === 'srSay' || n.id === 'toast' || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) continue;
     n.inert = true;
     madeInert.push(n);
   }
@@ -679,7 +682,7 @@ function runDemo() {
     skip.textContent = 'Continue';
     skip.className = 'ob-btn primary go';
     say.textContent = state === 'error' ? 'The demo can’t be shown here. Continue to the questions.' : 'You have arrived at the main station. Continue to the questions.';
-    if (state === 'arrived') skip.focus({ preventScroll: true });
+    if (state === 'arrived' || state === 'error') skip.focus({ preventScroll: true });
   });
   mine.over.then(() => {
     if (demo !== mine) return;
@@ -703,6 +706,10 @@ function open() {
     // Say on the last page that the location prompt comes next, if it does
     const note = $('#obGeoNote');
     note.hidden = true;
+    // (in the Android app it is Android that asks, for the app)
+    if ((window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.()) {
+      note.textContent = 'Next, Android asks to let the app use your location, to show where you are and start journeys there.';
+    }
     const geo = window.EARLY_GEO;
     if (geo && !geo.started && window.isSecureContext && navigator.geolocation) {
       if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'geolocation' }).then((s) => { note.hidden = s.state !== 'prompt'; }, () => { note.hidden = false; });

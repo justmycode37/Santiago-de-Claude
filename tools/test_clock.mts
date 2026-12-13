@@ -73,6 +73,9 @@ console.log('Today, Tomorrow, by the Swiss day');
   check(swissDayLabel(fromSwiss('2026-11-24', '00:10'), now) === 'Tomorrow', 'ten past midnight: Tomorrow');
   check(swissDayLabel(fromSwiss('2026-11-22', '18:00'), now) === 'Yesterday', 'yesterday evening: Yesterday');
   check(swissDayLabel(fromSwiss('2026-11-26', '09:00'), now) === 'Thu 26 Nov', `three days on: ${swissDayLabel(fromSwiss('2026-11-26', '09:00'), now)}`);
+  check(swissDayLabel(fromSwiss('2020-01-01', '08:00'), now) === 'Wed 1 Jan 2020', `past year includes year: ${swissDayLabel(fromSwiss('2020-01-01', '08:00'), now)}`);
+  check(swissDayLabel(fromSwiss('2030-06-15', '23:45'), now) === 'Sat 15 Jun 2030', `future year includes year: ${swissDayLabel(fromSwiss('2030-06-15', '23:45'), now)}`);
+  check(swissDayLabel(fromSwiss('2027-01-01', '09:00'), fromSwiss('2026-12-31', '12:00')) === 'Tomorrow', 'year boundary tomorrow stays Tomorrow');
   // 18:30 in New York on 23 November is already the 24th in Switzerland
   check(swissDayLabel(Date.UTC(2026, 10, 24, 0, 30), Date.UTC(2026, 10, 23, 12)) === 'Tomorrow', 'by the Swiss date, not the UTC one or the phone\'s');
   const w = swissWallDate(fromSwiss('2026-11-28', '17:45'));

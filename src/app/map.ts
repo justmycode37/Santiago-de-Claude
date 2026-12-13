@@ -3,6 +3,7 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
+import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
 // ---------- Map ----------
 export { CH_BOUNDS } from '../map-start.ts';
 // Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
@@ -13,6 +14,8 @@ export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, {
   default: () => null,
 });
 const SAVED_LOC = LAST_LOCATION_KEY.get();
+/** The map opened on the app's default view (Bern), not where you were last: no place of yours. */
+export const openedOnFallback = !SAVED_LOC;
 
 // Performance on phones. Safari reports few cores, so MapLibre would decode every vector tile on a single
 // worker thread; swisstopo tiles are large (up to ~220 KB each in cities), so panning waits on that one
@@ -53,3 +56,30 @@ export const map = new maplibregl.Map({
   validateStyle: CHECK_STYLES,
 });
 map.keyboard.disableRotation();
+// Two fingers turn the map only on purpose (src/pinch-twist.ts): MapLibre's own test, which a pinch to zoom passes,
+// is replaced on its handler (a private part: maplibre-gl is pinned to one version in package.json; should the part
+// be gone, MapLibre's own test stays). Settings can switch turning off altogether (setTwoFingerTurn()).
+type RotateHandler = { _startVector?: FingerVector; _isBelowThreshold?: (v: FingerVector) => boolean; _twist?: Twist };
+const rotateHandler = (map.touchZoomRotate as unknown as { _touchRotate?: RotateHandler })._touchRotate;
+if (rotateHandler && typeof rotateHandler._isBelowThreshold === 'function') {
+  rotateHandler._isBelowThreshold = function (this: RotateHandler, v: FingerVector) {
+    if (!this._startVector) return true;
+    if (!this._twist || this._twist.start !== this._startVector) this._twist = { start: this._startVector, zoomed: false }; // a new gesture
+    return !twistStarts(this._twist, v);
+  };
+}
+/** Settings › "Turn the map with two fingers". */
+export function setTwoFingerTurn(on: boolean) {
+  if (on) map.touchZoomRotate.enableRotation();
+  else map.touchZoomRotate.disableRotation();
+}
+/** The map's padding back to none, the view left as it is. A fit or a move with padding leaves it on the map
+ *  (docs/development.md): once the journey or the line's vehicles it made room for have gone, moves that place
+ *  something by the middle of the whole map (a stop's board, a trip's destination) must not be put off by it. */
+export function dropPadding() {
+  const p = map.getPadding();
+  if (!p.top && !p.bottom && !p.left && !p.right) return;
+  const c = map.getContainer();
+  // (the place now in the middle of the whole map becomes its centre: nothing moves)
+  map.jumpTo({ center: map.unproject([c.clientWidth / 2, c.clientHeight / 2]), padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+}

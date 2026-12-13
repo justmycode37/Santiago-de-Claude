@@ -1,0 +1,7 @@
+[
+{"ref":"1","xy":[-27.32,7.06],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35484927"},
+{"ref":"1","xy":[28.04,-15.47],"front":"A","back":"A","mounting":"FS-Mast 69","hanging":true,"ref_from":"sbb","fid":"fid 35474353"},
+{"ref":"2","xy":[-97.13,51.73],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35474328"},
+{"ref":"2","xy":[-4.99,14.4],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35474337"},
+{"ref":"2","xy":[34.1,-1.43],"front":"A","back":"A","mounting":"FS-Mast 70","hanging":true,"ref_from":"sbb","fid":"fid 35474344"}
+]

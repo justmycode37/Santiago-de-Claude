@@ -1,0 +1,14 @@
+[
+{"kind":"clock","xy":[48.66,103.67],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38856251"},
+{"kind":"clock","xy":[16.21,48.9],"mounting":"BA-Dach_BE Gebaudeperrondach","level":null,"source":"SBB haltestelle-uhr","source_id":"38857670"},
+{"kind":"clock","xy":[28.26,36.15],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38856256"},
+{"kind":"clock","xy":[-60.01,-139.24],"mounting":"BA-Dach_BE Perrondach RBS","level":null,"source":"SBB haltestelle-uhr","source_id":"38858149"},
+{"kind":"clock","xy":[24.31,37.13],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38856259"},
+{"kind":"clock","xy":[8.0,-18.19],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"66837541"},
+{"kind":"clock","xy":[-35.12,-51.0],"mounting":"BA-Dach_BE Perrondach RBS","level":null,"source":"SBB haltestelle-uhr","source_id":"38851780"},
+{"kind":"clock","xy":[-38.54,-71.34],"mounting":"BA-Dach_BE Perrondach RBS","level":null,"source":"SBB haltestelle-uhr","source_id":"38858144"},
+{"kind":"ticket_machine","xy":[-41.81,-61.58],"mounting":"Libero","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[-42.32,-63.41],"mounting":"Libero","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[21.57,22.12],"mounting":"Libero","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[-20.58,-48.32],"mounting":"Libero","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

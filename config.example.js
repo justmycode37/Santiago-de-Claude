@@ -8,6 +8,10 @@
 // For a quick test without config.js, add ?kante=http://127.0.0.1:8080 to the page address (only an engine on this
 // machine is accepted that way; any other ?kante=<url> is ignored); ?kante=off or ?engine=off switches it off.
 // engine.js, the engine's one client, reads it.
+//
+// appUrl: the address this copy of the app is published at, used for the links it shares (a shared journey). Only
+// for a copy whose own address no one else can open, such as an app package that serves the page at
+// https://localhost: set it to 'https://justmycode37.github.io/Santiago-de-Claude/'. Left out: the page's own address.
 window.APP_CONFIG = {
   // kanteUrl: 'http://127.0.0.1:8080',
 };

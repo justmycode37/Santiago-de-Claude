@@ -177,8 +177,9 @@ async function typeSearch(page, field, text) {
 }
 
 async function pickFirst(page) {
+  // (on its name, as a finger picks a row: a stop's grey line under it has Departures, its board)
   const row = page.locator('#results li[role=option]:not(.on-map)').first();
-  await row.tap();
+  await row.locator('.title').first().tap();
 }
 
 async function searchPhase(page) {

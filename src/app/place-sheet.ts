@@ -16,8 +16,8 @@ import { mk } from '../dom.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
-import { clearPlacePins, drawPlacePins } from './search-pins.ts';
-import { choose, setField, topUiBottom } from './trip-ends.ts';
+import { areaChip, clearPlacePins, drawPlacePins } from './search-pins.ts';
+import { choose, setField, topUiBottom, tripLabel } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
@@ -26,6 +26,11 @@ import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlaceRef } from '../places.ts';
 import { LAYERS } from '../layers.ts';
+import { focusOn } from '../announce.ts';
+
+/** A name or an address as written on the signs: never sent to the page's translation (translate.ts skips
+ *  translate="no"), which would also make "Bahnhofplatz" a "Station Square". */
+const asWritten = (text: string) => { const e = mk('span', null, text); e.translate = false; return e; };
 
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
 export interface PlaceList {
@@ -87,8 +92,13 @@ function heights() {
   const full = Math.max(260, h - topUiBottom() - 10);
   return { peek: Math.min(full, 168), mid: Math.min(full, Math.round(h * 0.46)), full };
 }
+function handleLabel() {
+  const what = sheetEl.classList.contains('card') ? 'place' : 'list';
+  handle.setAttribute('aria-label', detent === 'full' ? 'Show more of the map' : `Show more of the ${what}`);
+}
 function setDetent(d: Detent, animate = true) {
   detent = d;
+  document.body.classList.remove('sheet-high');
   sheetEl.dataset.detent = d;
   placeView.side = wide();
   // pulled up to the search card, the sheet's top is where the map's buttons are (locate, north): they give way
@@ -102,8 +112,9 @@ function setDetent(d: Detent, animate = true) {
   sheetEl.style.transition = animate ? '' : 'none';
   sheetEl.style.height = `${px}px`;
   placeView.covered = px;
-  handle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the list');
+  handleLabel();
 }
+let resetDrag = () => { document.body.classList.remove('sheet-high'); };
 let isOpen = false;
 function openPanel(fieldText?: string) {
   // one sheet at a time: a trip on show gives way (the destination field is being searched again); ending it
@@ -127,11 +138,14 @@ function hidePanel() {
   isOpen = false;
   placesLayer.closed();
   req++;
-  document.body.classList.remove('places-open', 'places-full');
+  resetDrag();
+  document.body.classList.remove('places-open', 'places-full', 'sheet-high');
   sheetEl.classList.remove('open');
   placeView.covered = 0;
   placeView.side = false;
   current = null;
+  placeView.directions = null;
+  tripLabel();
   listState = null;
   setSelected(null);
 }
@@ -154,34 +168,55 @@ const placeLayer = LAYERS.kind('place', {
 });
 closeBtn.addEventListener('click', () => placesLayer.close());
 backBtn.addEventListener('click', () => { if (listState) renderList(true); });
-handle.addEventListener('click', () => setDetent(detent === 'full' ? 'mid' : detent === 'mid' ? 'full' : 'mid'));
-addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
+handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : detent === 'peek' ? 'mid' : 'full'));
 
 // Dragging the top of the sheet between its three heights (phones)
 (function drag() {
-  let startY = 0, startH = 0, dragging = false;
+  // (its heights are measured once a drag begins, not on every move: they read the layout, and each move changes it)
+  let startY = 0, startH = 0, touchActive = false, dragging = false, hs = { peek: 0, mid: 0, full: 0 }, hideAt = 176;
+  resetDrag = () => { touchActive = false; dragging = false; document.body.classList.remove('sheet-high'); };
   top.addEventListener('touchstart', (e) => {
-    if (wide() || e.touches.length !== 1) return;
+    if (!isOpen || wide() || e.touches.length !== 1) return;
+    touchActive = true;
     startY = e.touches[0].clientY;
     startH = sheetEl.getBoundingClientRect().height;
     dragging = false;
   }, { passive: true });
   top.addEventListener('touchmove', (e) => {
-    if (wide() || e.touches.length !== 1) return;
+    if (!touchActive || !isOpen || wide() || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - startY;
     if (!dragging && Math.abs(dy) < 6) return;
+    if (!dragging) {
+      hs = heights();
+      const chipB = areaChip.hidden ? 0 : Math.ceil(areaChip.getBoundingClientRect().bottom) + 24;
+      hideAt = Math.max(176, topUiBottom() + 56, chipB);
+      sheetEl.style.transition = 'none';
+    }
     dragging = true;
     if (e.cancelable) e.preventDefault();
-    const hs = heights();
-    sheetEl.style.transition = 'none';
-    sheetEl.style.height = `${Math.max(hs.peek - 40, Math.min(hs.full, startH - dy))}px`;
+    const h = Math.max(hs.peek - 40, Math.min(hs.full, startH - dy));
+    sheetEl.style.height = `${h}px`;
+    document.body.classList.toggle('sheet-high', window.innerHeight - h < hideAt);
   }, { passive: false });
-  top.addEventListener('touchend', () => {
-    if (!dragging) return;
+  const end = () => {
+    touchActive = false;
+    if (!dragging || !isOpen) { resetDrag(); return; }
     dragging = false;
-    const h = sheetEl.getBoundingClientRect().height, hs = heights();
+    document.body.classList.remove('sheet-high');
+    const h = sheetEl.getBoundingClientRect().height;
+    hs = heights();
     const best = (['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(hs[b] - h) < Math.abs(hs[a] - h) ? b : a));
     setDetent(best);
+  };
+  top.addEventListener('touchend', end);
+  top.addEventListener('touchcancel', end); // (the system took the touch: the nearest height, not one in between)
+  // A new size of the window (Android's address bar going away) during a drag: new heights for the drag, which places
+  // the sheet as it ends; otherwise the sheet keeps its height
+  addEventListener('resize', () => {
+    if (!isOpen) { resetDrag(); return; }
+    if (wide()) resetDrag();
+    if (dragging) hs = heights();
+    else setDetent(detent, false);
   });
 })();
 
@@ -257,20 +292,29 @@ export function updateResults(list: object | null, places: SearchResult[]) {
   if (current && !kept.includes(current)) current = kept.find((x) => x.title === current!.title && x.lngLat[0] === current!.lngLat[0] && x.lngLat[1] === current!.lngLat[1]) || current;
   // the pins follow the rows (now known to be closed: gone from both)
   if (kept.length !== before.length || kept.some((r, i) => r !== before[i])) pinEls = drawPlacePins(kept, listState.list.text, 'to', (r) => showPlace(r, true));
-  if (!current) { const s = body.scrollTop; renderList(false); body.scrollTop = s; }
+  if (!current) { const s = body.scrollTop; renderList(false, 'keep'); body.scrollTop = s; }
   else setSelected(current);
 }
 
-function renderList(restore: boolean) {
+function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' : 'head') {
   if (!listState) return;
+  // a screen reader on a row: on the same row again once they are drawn anew (more is known of the places)
+  const onRow = [...body.querySelectorAll('.ps-row-btn')].indexOf(document.activeElement as Element);
+  const backFrom = current;
   req++;
   placeLayer.closed();
   current = null;
+  placeView.directions = null;
+  tripLabel();
   setSelected(null);
   sheetEl.classList.remove('card');
+  handleLabel();
   backBtn.hidden = true;
+  headRow.classList.remove('bare');
   const { list } = listState;
   headTitle.replaceChildren(mk('b', null, list.title), mk('small', null, list.places.length === 1 ? '1 place' : `${list.places.length} places`));
+  headTitle.setAttribute('role', 'heading');
+  headTitle.setAttribute('aria-level', '2');
   const ul = mk('ul', 'ps-list');
   ul.setAttribute('role', 'list');
   if (!list.places.length) ul.append(mk('li', 'ps-empty', list.openNow ? 'Nothing open found here right now.' : 'Nothing found here.'));
@@ -286,8 +330,9 @@ function renderList(restore: boolean) {
     if (kind) l2.append(kind);
     const l3 = mk('span', 'ps-line');
     if (open) l3.append(openLine(open));
-    const rest = [r.distance != null ? fmtDist(r.distance) : '', r.address || ''].filter(Boolean).join(' · ');
-    if (rest) l3.append(`${open ? ' · ' : ''}${rest}`);
+    const dist = r.distance != null ? fmtDist(r.distance) : '';
+    if (dist) l3.append(`${open ? ' · ' : ''}${dist}`);
+    if (r.address) l3.append(open || dist ? ' · ' : '', asWritten(r.address));
     text.append(l2);
     if (l3.childNodes.length) text.append(l3);
     btn.append(text);
@@ -302,6 +347,13 @@ function renderList(restore: boolean) {
   });
   body.replaceChildren(ul, attribution());
   body.scrollTop = restore ? listState.scroll : 0;
+  // the focus: on the row it was on (the last, when there are fewer rows now); back from a card, on that place's row;
+  // a new list, or a row or place that is gone, on its title
+  const rows = body.querySelectorAll<HTMLElement>('.ps-row-btn');
+  const back = backFrom ? list.places.indexOf(backFrom) : -1;
+  if (onRow >= 0 && rows.length) rows[Math.min(onRow, rows.length - 1)].focus({ preventScroll: true });
+  else if (restore && back >= 0 && rows[back]) focusOn(rows[back], sheetEl);
+  else if (focus === 'head' || onRow >= 0 || restore) focusOn(headTitle, sheetEl);
 }
 
 function attribution(photoFromCommons = false) {
@@ -327,11 +379,12 @@ function mapCard(r: SearchResult) {
   const inner = mk('div', 'ev-inner');
   const b = mk('button', 'ev-body') as HTMLButtonElement;
   b.type = 'button';
-  b.setAttribute('aria-label', `${r.title}: show its card`);
+  // (named by what it shows: a label with the place's name in it would be sent to the page's translation)
   const src = r.photo || '';
   const photo = document.createElement('img');
   photo.alt = '';
   photo.referrerPolicy = 'no-referrer';
+  if (r.photoIsLogo) photo.className = 'logo'; // a brand's logo whole, not cut to fill the card ("GR" of MIGROS)
   photo.addEventListener('error', () => b.classList.add('no-photo'));
   const caption = mk('span', 'ev-caption');
   caption.append(mk('strong', null, r.title));
@@ -360,16 +413,25 @@ export async function showPlace(r: SearchResult, fromList = false) {
   if (!fromList) { listState = null; placeLayer.closed(); pinEls = drawPlacePins([r], r.title, 'to', () => {}); }
   else if (listState) placeLayer.open({ d: [listState.list.places.indexOf(r), r.title, r.lngLat[0], r.lngLat[1]] });
   current = r;
+  placeView.directions = { to: r.title, go: () => choose(r, 'to') };
+  tripLabel();
   rememberPlace(r); // in Recent and Frequent (search-history-ui.ts)
   const id = ++req;
   sheetEl.classList.add('card');
+  handleLabel();
   backBtn.hidden = !fromList || !listState;
+  // (a card by itself, with no list's name over it: its × floats over the card's top instead of a row of its own)
+  headRow.classList.toggle('bare', backBtn.hidden);
   // the card has the name; the header says what list it belongs to
   headTitle.replaceChildren(mk('b', null, fromList && listState ? listState.list.title : ''));
+  headTitle.removeAttribute('role'); // (the card's name is its heading)
+  headTitle.removeAttribute('aria-level');
   setSelected(r);
   reveal(r.lngLat);
   if (!wide() && detent === 'peek') setDetent('mid');
-  body.replaceChildren(mk('p', 'ps-loading', `Loading ${r.title}…`));
+  const loading = mk('p', 'ps-loading');
+  loading.append('Loading ', asWritten(r.title), '…');
+  body.replaceChildren(loading);
   body.scrollTop = 0;
   const d = await PlaceSearch.details(refOf(r)).catch(() => null);
   if (id !== req) return;
@@ -389,7 +451,8 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
 
   // name, kind, open state
   const head = mk('div', 'ps-card-head');
-  head.append(mk('h2', 'ps-card-title', (d && d.title) || r.title));
+  const title = mk('h2', 'ps-card-title', (d && d.title) || r.title);
+  head.append(title);
   const what = [d && d.category || r.category || '', r.distance != null ? fmtDist(r.distance) : ''].filter(Boolean);
   if (what.length) head.append(mk('div', 'ps-line', what.join(' · ')));
   const open = d ? d.open : openOf(r);
@@ -411,6 +474,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   };
   const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
   action('Directions', ICON.go, true, () => choose(dest, 'to'));
+  if (current === r) { placeView.directions = { to: dest.title, go: () => choose(dest, 'to') }; tripLabel(); }
   action('Start here', ICON.start, false, () => choose(dest, 'from'));
   const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
   if (save) actions.append(save);
@@ -422,7 +486,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   const rows = mk('ul', 'ps-info');
   const row = (icon: string, content: Node | string) => { const li = mk('li'); li.innerHTML = icon; const s = mk('div'); s.append(content); li.append(s); rows.append(li); return s; };
   const address = (d && d.address) || r.address;
-  if (address) row(ICON.pin, address);
+  if (address) row(ICON.pin, asWritten(address));
   if (d && d.weekHours.length) {
     const det = mk('details', 'ps-hours') as HTMLDetailsElement;
     const sum = mk('summary');
@@ -444,11 +508,16 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
 
   parts.push(attribution(photos.some((p) => p.url.includes('wikimedia'))));
   body.replaceChildren(...parts);
+  // a screen reader goes on at the place's name (the row or the result picked is gone), also from the pin on the map
+  // that was pressed for it
+  const pin = document.activeElement instanceof HTMLElement ? document.activeElement.closest('.place-pin') : null;
+  focusOn(title, [sheetEl, pin]);
 }
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 function photoStrip(photos: PlacePhoto[]) {
   const strip = mk('div', 'ps-photos');
+  strip.setAttribute('aria-hidden', 'true'); // (photos with nothing to say: no descriptions are known)
   photos.forEach((p) => {
     const fig = mk('figure', 'ps-photo');
     fig.append(img(p.url, p.logo ? 'logo' : ''));

@@ -126,6 +126,8 @@ export const searchState = {
   placeCategory: null as string | null,
   /** The list shows all its results, not only the first few. */
   expanded: false,
+  /** Neither stops nor addresses answered (no connection): the list holds our own places only, and says so. */
+  partial: false,
   debounce: undefined as number | undefined,
   /** Bumped for every search: answers for an older one are dropped. */
   reqId: 0,
@@ -144,6 +146,9 @@ export const placeView = {
   side: false,
   /** Closes it (and the places' pins), set once it has loaded. */
   close: null as (() => void) | null,
+  /** A place's card is open: its name, and planning the way there as its Directions button does (↱ beside the search
+   *  does it, and says so: tripLabel() in trip-ends.ts). */
+  directions: null as { to: string; go: () => void } | null,
 };
 
 /** The card open on the map. */

@@ -55,7 +55,7 @@ directions, transit data and station features count.
 | Install | web page (PWA), no store | native | native | native |
 | Account and sync | ❌ all on the device (private, but lost on a new phone) | ◐ SwissPass optional | ◐ optional | ✅ |
 | Languages | ◐ 249, machine-translated at runtime | EN, DE (FR/IT ?) | 10, translated by people | many |
-| Screen reader, high contrast | ◐ ARIA labels, no audit, no contrast setting | ? | ✅ claims WCAG 2.2 AAA, high-contrast mode | ? |
+| Screen reader, high contrast | ◐ audited in Chromium's accessibility tree, not yet with TalkBack; map content not reachable; no contrast setting | ? | ✅ claims WCAG 2.2 AAA, high-contrast mode | ? |
 
 ## What each does better
 
@@ -142,7 +142,9 @@ offline transit.
 6. **Crowding in the journey list.** The forecast is already loaded for the 3D view.
 7. **Tickets.** We can't sell, but we could deep-link the exact trip to more than sbb.ch, such as the ZVV app,
    FAIRTIQ and the regional check-in apps. We could also show the price for every connection, not just exact matches.
-8. **Accessibility audit and high-contrast mode.** Transit sets the bar.
+8. **TalkBack itself, and a high-contrast mode.** The screen-reader audit of December 2026 was done in Chromium's
+   accessibility tree, not with TalkBack or VoiceOver. Stops and departure boards are only on the map, which a screen
+   reader can't use. Transit sets the bar.
 9. **Live trip sharing**, with progress and ETA.
 10. **Bike-share and car-sharing** on the map at least, as ZVV does with Mobility and PubliBike.
 11. **Offline timetable** for saved trips and nearby stops.

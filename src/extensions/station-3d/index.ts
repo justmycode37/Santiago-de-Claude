@@ -122,12 +122,12 @@ export function activate(ctx: ExtensionContext): void {
   });
 
   // a platform of a modelled station: show it in 3D, with the way there when you are nearby
-  ctx.contribute('platform.views', ({ uic, edge }) => {
+  ctx.contribute('platform.views', ({ uic, edge, whole }) => {
     const key = Station3D.has(uic);
     if (!key) {
       const station = PLATFORMS.get(uic);
       if (station?.mode !== 'train' || !window.STATION_LAYOUT_IDS?.includes(uic)) return null;
-      return layoutButton('pf-3d', 'rail-' + uic, station.name, edge.ref, undefined, edge.ll);
+      return layoutButton('pf-3d', 'rail-' + uic, station.name, edge.ref, undefined, whole ? undefined : edge.ll);
     }
     const visit = platformWalk(uic, edge.ref);
     if (visit && s3Plan(visit.st)?.key === key) {
@@ -138,12 +138,15 @@ export function activate(ctx: ExtensionContext): void {
     view3d.append(kIcon('cube', 16), '3D view');
     view3d.addEventListener('click', (e) => {
       e.stopPropagation();
+      // the board of the stop as a whole (no platform; its point is the middle of its platforms, no place to go to):
+      // the card's choice, from where you are; a platform's board (a stop's one unnamed edge too): the way there
+      // when you are near
       const to: { ll: LngLat; stop?: StationRouteStopRef; level?: number } = { ll: edge.ll };
       if (edge.ref) to.stop = { uic, ref: edge.ref };
       if (edge.level != null) to.level = edge.level;
-      const near = userLngLat && distKm(userLngLat, edge.ll) < 0.8;
+      const near = !whole && userLngLat && distKm(userLngLat, edge.ll) < 0.8;
       sheet.s3Step = null;
-      Station3D.open({ key, from: near ? { ll: userLngLat! } : undefined, to, prefs: SETTINGS.journey(), returnFocus: view3d, firstPerson: SETTINGS.prefs().firstPerson });
+      Station3D.open({ key, from: near ? { ll: userLngLat! } : undefined, to: whole ? undefined : to, prefs: SETTINGS.journey(), returnFocus: view3d, firstPerson: SETTINGS.prefs().firstPerson, explore: true });
     });
     return view3d;
   });

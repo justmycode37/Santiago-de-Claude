@@ -5,18 +5,19 @@ import { setMenu } from './menu.ts';
 import { userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, wrap, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
-import { areaChip, clearPlacePins, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
+import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
+import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
-import { placeSheet, sheetDetent } from './sheet.ts';
+import { overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
-import { journey, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer } from './journey-nav.ts';
@@ -24,12 +25,19 @@ import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
 import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
+import { KANTE } from '../engine.ts';
+import { planChanged } from './journey-copy.ts';
+import { cancelReminders, startedFollowing } from './trip-reminders.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
 export function setField(f: TripField, text: string) {
   inputs[f].value = text;
   clears[f].classList.toggle('show', !!text);
 }
-export function blurSearch() { for (const f of FIELDS) inputs[f].blur(); }
+export function blurSearch() {
+  for (const f of FIELDS) inputs[f].blur();
+  // a screen reader's focus on a button in the list (see leaveField()): it goes too, and the search with it
+  if (document.activeElement instanceof HTMLElement && list.contains(document.activeElement)) document.activeElement.blur();
+}
 export function closeSearch() { list.classList.remove('open'); blurSearch(); }
 // Typing in either field is a layer (src/layers.ts): Back closes the keyboard (Android's own first Back) and then the
 // search. It stays open when the journey under it ends because its destination is being typed anew.
@@ -38,9 +46,14 @@ const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
 // The card: one pill while you are only looking around; the start row shows once a trip is being planned
 const tripBtn = document.getElementById('tripBtn')!;
 const planOpen = () => document.body.classList.contains('plan-open');
+/** ↱'s name: what a tap on it does now. */
+export function tripLabel() {
+  const to = placeView.directions && placeView.directions.to;
+  tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? `Directions to ${to}` : 'Choose where the trip starts');
+}
 export function setPlanOpen(on: boolean) {
   document.body.classList.toggle('plan-open', on);
-  tripBtn.setAttribute('aria-label', on ? 'Swap start and destination' : 'Choose where the trip starts');
+  tripLabel();
   inputs.to.placeholder = on ? 'Where to?' : 'Search places';
   inputs.from.placeholder = userLngLat ? 'Your location' : 'Map centre';
 }
@@ -50,11 +63,12 @@ export function setFollowing(on: boolean) {
   if (!on) followLayer.closed(); // Back: the card again (journey-nav.ts)
   document.body.classList.toggle('following', on);
   keepScreenOn(on); // the screen stays on while you follow the journey
-  if (on) closeSearch();
-  else stopFollowCam(); // north up and flat again
+  if (on) { closeSearch(); startedFollowing(); } // (on your way: no reminder to leave; the trip on the lock screen)
+  else { stopFollowCam(); cancelReminders(false); } // north up and flat again; no more reminders of your stops
   if (journey.conn) { renderHead(true); renderFoot(); } // Start has done its work; the pill has the times
   layoutTop();
-  if (document.body.classList.contains('journey-mode')) placeSheet(sheetDetent, true);
+  // (back from under way, held sideways: a raised sheet would now cover the card that was asked for)
+  if (document.body.classList.contains('journey-mode')) placeSheet(!on && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);
 }
 // Bottom edge of what is at the top of the screen: the search card, or the progress pill once under way.
 // (Their boxes, not their rectangles on screen: the pill slides in.)
@@ -95,6 +109,7 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
+  if (!again) planChanged(); // (another trip, not the one opened again: journey-copy.ts)
   if (again) journey.query = again.query;
   else if (shared) journey.query = sharedQuery(shared);
   else if (first) journey.query = { mode: 'dep', date: '', time: '' };
@@ -102,6 +117,11 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   journey.dest = r;
   setField('to', r.title);
   closeSearch();
+  // a stop's board left open would stand over the trip, at a stop the map has left (not as a trip is opened again: a
+  // reload's, planned once you are located, must not close the board the widget has opened meanwhile). After the
+  // search has closed: under it, the board's layer would stay in the history below the trip's (layers.ts
+  // popupLayer()), and a reload or the Android app started again would not open the trip
+  if (!again) closeBoard();
   destMarker.setLngLat(r.lngLat).addTo(map);
   setPlanOpen(true);
   setFollowing(false);
@@ -117,11 +137,13 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   searchState.tripStart = r;
   setField('from', r ? r.title : '');
   closeSearch();
+  closeBoard(); // (after the search: as above)
   if (r) startMarker.setLngLat(r.lngLat).addTo(map);
   else startMarker.remove();
   setPlanOpen(true);
   setFollowing(false);
   journey.origin = null; // (a start cleared: not kept as where the trip starts)
+  planChanged();
   if (journey.dest) startJourney(journey.dest, true);
   else if (r && fly) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 });
   return true;
@@ -133,6 +155,16 @@ export function choose(r: SearchResult, field = searchState.field) {
   if (saveChoice(r)) return; // Home or Work being set: saved, no trip (saved-places-ui.ts)
   const taken = field === 'from' ? setStart(r, true) : showDestinationJourney(r);
   if (taken) rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
+}
+/** A shortcut on the app's icon plans from where you are, leaving now: a start picked before (a trip card left open),
+ *  the place the trip on show was planned from, and a time set for it are let go (as chooseTrip() does). */
+export function startHere() {
+  journey.origin = null;
+  journey.query = { mode: 'dep', date: '', time: '' };
+  if (!searchState.tripStart) return;
+  searchState.tripStart = null;
+  setField('from', '');
+  startMarker.remove();
 }
 // A trip from the search history: both ends at once, planned once, leaving now; a shared journey (a link), or with
 // `saved` one of yours (journey-nav.ts openSaved()): its trip at its time, that journey picked. false: not taken.
@@ -156,6 +188,14 @@ export function select(i: number) {
 function swapEnds() {
   const a = searchState.tripStart, b = journey.dest;
   if (!a && !b) return;
+  // the trip has no start yet (where from is asked, or the first fix waited for: startJourney()): the destination
+  // becomes the start, and the destination is asked for
+  if (!a && b && !journey.origin && !userLngLat) {
+    endJourney(true);
+    setStart(b);
+    inputs.to.focus();
+    return;
+  }
   // (where the trip on show starts, not the map centre now: planning it has moved the map)
   const o = planOrigin(b && journey.origin, null, userLngLat, () => map.getCenter().toArray());
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
@@ -180,6 +220,28 @@ export function start() {
     }).observe(form);
   }
   layoutTop();
+  // The search box left: the search closes, and the field shows what it stands for again
+  const leaveField = (f: TripField) => {
+    // (the window losing focus to another app blurs the field too: the search is still open when you come back).
+    // A street ↖ filled is let go with it: typed again another time, it is searched as typed (search-fill.ts)
+    const closed = () => { searchLayer.closed(); filled.field = null; };
+    if (document.hasFocus()) closed();
+    else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) closed(); }, { once: true });
+    list.classList.remove('open');
+    document.body.classList.remove('searching');
+    endSetting(); // setting Home or Work lasts while the box has the focus
+    // back to what the field stands for, unless its search is on the map as pins
+    if (pins && pins.field === f) return;
+    const p = pointOf(f);
+    if (p) setField(f, p.title);
+    else if (f === 'from' && journey.dest) setField(f, ''); // the trip on show starts where you are
+  };
+  // the focus on a button of the list leaves it, and not for a field: as if the field had been left
+  list.addEventListener('focusout', (e) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && (list.contains(to) || FIELDS.some((g) => inputs[g] === to))) return;
+    leaveField(searchState.field);
+  });
   for (const f of FIELDS) {
     const input = inputs[f];
     input.addEventListener('input', (e) => {
@@ -188,7 +250,7 @@ export function start() {
       clears[f].classList.toggle('show', !!input.value);
       clearTimeout(searchState.debounce);
       clearPlacePins();
-      if (text.length < 2) { typeAheadOff(); searchState.reqId++; searchState.results = []; searchState.placeCategory = null; searchState.last = null; render(); return; }
+      if (text.length < 2) { typeAheadOff(); searchState.reqId++; searchState.results = []; searchState.partial = false; searchState.placeCategory = null; searchState.last = null; render(); return; }
       // A text searched a moment ago asks swisstopo and the engine nothing (their answers are kept): a short pause
       // then, which still makes one search of keys typed in quick succession (the places online are asked again).
       searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 60 : 200);
@@ -204,31 +266,30 @@ export function start() {
       armPin(null);
       pinMenu.remove();
       loadPlaces(); // so places (toilets, pharmacies…) are ready to be searched
+      KANTE.load(); // and the engine's client, so its stops come as the first keys are typed (not only once the map has drawn)
       const p = pointOf(f);
       // the place already chosen, or the category on the map: typing replaces it · your own unfinished search: its
       // results again · nothing typed: the categories
       if ((p && input.value === p.title) || (f === 'to' && searchState.category && input.value === searchState.category.label)) { input.select(); list.classList.remove('open'); }
       else if (!input.value.trim()) render();
-      else if (searchState.last && searchState.last.field === f && searchState.last.text === input.value.trim()) render();
+      else if (searchState.last && searchState.last.field === f && searchState.last.text === input.value.trim()) {
+        // (a list of our own places alone, from while there was no connection: searched again now there may be one)
+        if (searchState.partial && navigator.onLine !== false) void search(input.value.trim());
+        else render();
+      }
       else list.classList.remove('open');
     });
-    input.addEventListener('blur', () => {
-      // (the window losing focus to another app blurs the field too: the search is still open when you come back)
-      if (document.hasFocus()) searchLayer.closed();
-      else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) searchLayer.closed(); }, { once: true });
-      list.classList.remove('open');
-      document.body.classList.remove('searching');
-      endSetting(); // setting Home or Work lasts while the box has the focus
-      // back to what the field stands for, unless its search is on the map as pins
-      if (pins && pins.field === f) return;
-      const p = pointOf(f);
-      if (p) setField(f, p.title);
-      else if (f === 'from' && journey.dest) setField(f, ''); // the trip on show starts where you are
+    input.addEventListener('blur', (e) => {
+      // The focus moved onto a button in the list (☆, ↖, a category): TalkBack focuses a button as it presses it, and
+      // a keyboard tabs there. The search stays open until the focus leaves the list (below).
+      if (e.relatedTarget instanceof Node && list.contains(e.relatedTarget)) return;
+      leaveField(f);
     });
     clears[f].addEventListener('pointerdown', (e) => e.preventDefault());
     clears[f].addEventListener('click', () => {
       searchState.field = f;
       searchState.results = [];
+      searchState.partial = false;
       searchState.placeCategory = null;
       searchState.last = null;
       searchState.reqId++;
@@ -278,7 +339,13 @@ export function start() {
     }
     else if (first) select(0);
   });
-  tripBtn.addEventListener('click', () => { if (planOpen()) swapEnds(); else setPlanOpen(true); });
+  // ↱ with a place's card open plans the way there, as the card's Directions button does: the place is what you
+  // were looking at, so opening empty fields would ask for it again
+  tripBtn.addEventListener('click', () => {
+    if (planOpen()) swapEnds();
+    else if (placeView.directions) placeView.directions.go();
+    else setPlanOpen(true);
+  });
   document.getElementById('tripClose')!.addEventListener('click', () => endJourney());
   document.getElementById('jEdit')!.addEventListener('click', () => setFollowing(false));
   map.on('movestart', (e) => {

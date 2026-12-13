@@ -1,0 +1,4 @@
+[
+{"kind":"clock","xy":[6.78,0.98],"mounting":"BA-Ausruestungsstaender Kandelaber <6m","level":null,"source":"SBB haltestelle-uhr","source_id":"38855876"},
+{"kind":"ticket_machine","xy":[21.69,-1.2],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03426252"}
+]

@@ -14,14 +14,14 @@ const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 &
 const fake = (file: string, exports: Record<string, unknown>) => mock.module(file.startsWith('.') ? new URL(file, import.meta.url).href : file,
   (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {};
-const el = () => ({ style: {}, className: '', classList: { add: nothing, remove: nothing } });
+const el = () => ({ style: {}, className: '', classList: { add: nothing, remove: nothing }, setAttribute: nothing });
 (globalThis as Record<string, unknown>).document = { createElement: el, getElementById: el };
 
 const toasts: string[] = [];
 class Marker { _map: unknown = null; setLngLat() { return this; } addTo(m: unknown) { this._map = m; return this; } getLngLat() { return { toArray: () => [0, 0] }; } }
 fake('maplibre-gl', { Marker });
 fake('../src/app/map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { getZoom: () => 15, isZooming: () => false, jumpTo: nothing } });
-fake('../src/toast.ts', { showToast: (m: string) => toasts.push(m) });
+fake('../src/toast.ts', { showToast: (m: string) => toasts.push(m), appSettingsAction: () => null });
 fake('../src/app/search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } });
 fake('../src/app/live-line.ts', { scheduleProgress: nothing });
 fake('../src/app/state.ts', { journey: {} });

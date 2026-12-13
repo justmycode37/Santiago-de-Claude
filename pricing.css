@@ -73,6 +73,8 @@
 
 .fare-dialog summary {
   padding: 12px;
+  min-height: 44px;
+  box-sizing: border-box;
   cursor: pointer;
   font-weight: 650;
   border-radius: 13px;

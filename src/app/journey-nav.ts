@@ -13,6 +13,8 @@ import { readSharedJourney, ridesKey, sameRides, sharedFromRecord, sharedJourney
 import { KANTE } from '../engine.ts';
 import { ridesOf } from '../engine-journey.ts';
 import { showToast } from '../toast.ts';
+import { nowMs } from '../now.ts';
+import { journeyEnd } from './journey-steps.ts';
 import { map } from './map.ts';
 import { destMarker, startMarker } from './search.ts';
 import { userLngLat, whenLocated } from './location.ts';
@@ -22,6 +24,7 @@ import { overview, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
 import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
+import { copyGone, copyLoaded, reopening } from './journey-copy.ts';
 
 /** What a plan's history entry keeps: enough to plan the same trip again. */
 interface PlanData {
@@ -84,6 +87,7 @@ export function planOpened() {
 export function planClosed() {
   wanted = null;
   link = '';
+  copyGone(); // (the copy kept of its journey: journey-copy.ts)
   planLayer.closed();
 }
 /** A journey of the list opened (a row tapped). */
@@ -107,6 +111,7 @@ export function followOpened() {
 /** Another journey is on show (renderJourney()): the step picked before is gone, and the entries name this one. */
 export function journeyShown() {
   stepLayer.closed();
+  copyLoaded(); // (a trip opened again has come: its copy is for it no longer, journey-copy.ts)
   if (!planLayer.isOpen() || !journey.dest) return;
   planLayer.open(planPart());
   const p = journeyPart();
@@ -128,6 +133,7 @@ function reopenPlan(d: PlanData) {
 function replan(d: PlanData) {
   const to = d.to!;
   link = d.shared ? d.link || '' : '';
+  reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;
   setField('from', d.from ? d.from.title : '');
   if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);
@@ -173,6 +179,8 @@ export function restoreDropped() {
   tripLayer.closed();
   followLayer.closed();
 }
+/** A followed trip that ended longer ago than this is opened again, but not followed. */
+const ENDED_MS = 30 * 60_000;
 /** The trip a reload asked for has been planned (startJourney()): `found` whether its journey was among it. `quiet`:
  *  the sheet already says why not (the engine is off, the day not in its timetable). */
 export function restored(found: boolean, quiet = false) {
@@ -181,7 +189,9 @@ export function restored(found: boolean, quiet = false) {
   if (!want) return;
   if (found) {
     // (only what Back has not closed meanwhile)
-    if (want.follow && followLayer.isOpen()) startFollowing();
+    // (a trip that ended a while ago is not followed again: the app reopened hours later)
+    if (want.follow && followLayer.isOpen() && nowMs() > journeyEnd() + ENDED_MS) followLayer.closed();
+    else if (want.follow && followLayer.isOpen()) startFollowing();
     // as a journey opened from the trip's list: Back leads to it (not over a layer opened meanwhile, the time picker:
     // Back would close the journey under it)
     else if (want.saved) { if (optionCount() > 1 && LAYERS.top() === 'plan') tripOpened(); }

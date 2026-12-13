@@ -29,6 +29,12 @@ export interface SharedJourney {
 //      is the link people pass on: https://kante.omniroute.app/s/Ab3dE6fG9h. Without the engine at share time the
 //      link is '#r=' (below), and the first links, '#journey=' + JSON, still open. ----
 export const shareId = (hash: string) => /^#s=([0-9A-Za-z]{10})$/.exec(hash)?.[1] || null;
+/** The page a shared link is made from: the page itself (`href`), or, when config.js names the address the app is
+ *  published at (`appUrl`: a copy no one else can open, an app package serving it at https://localhost), that one. */
+export function linkPage(href: string, appUrl?: unknown): string {
+  if (typeof appUrl !== 'string' || !/^https?:\/\//i.test(appUrl)) return href;
+  try { return new URL(appUrl).href; } catch { return href; }
+}
 /** The link for a journey the engine keeps as `id`: its /s/ page when that leads to this app (`app`, which the engine
  *  names), else this page itself (a development copy, which the engine's page would not reach). */
 export function shortShareUrl(page: string, app: string, engine: string, id: string): string {
