@@ -24,11 +24,19 @@ export interface JourneyDest {
   origin?: string;
   /** A result of the Kante engine's search: its id ('st:…' is a station, planned to as such). */
   kanteId?: string;
+  /** The place a trip planned to this stop in its place is for (the ski add-on's Ski there): ownEnds(). */
+  own?: JourneyDest;
 }
 /** Where a plan starts from (startJourney()): the place, and its name in the sheet ("Your location", "Map centre", a
  *  start). `you`: where you were (planOrigin()). `query`: when to leave from there, in place of the trip's own time
- *  (journey.query, which the time chip shows): a start you get to some other way first (the ski add-on's Ski down). */
-export interface JourneyOrigin { ll: LngLat; label: string; you?: boolean; query?: JourneyQuery }
+ *  (journey.query, which the time chip shows): a start you get to some other way first (the ski add-on's Ski down);
+ *  `own`, where that trip really starts (ownEnds()). */
+export interface JourneyOrigin { ll: LngLat; label: string; you?: boolean; query?: JourneyQuery; own?: JourneyOrigin }
+/** A trip's own ends, as its history entry keeps them (journey-nav.ts): an add-on's stand-ins (Ski down's valley stop
+ *  at its own time, Ski there's lift station) give way to what they stand in for, so a reload plans the plain trip,
+ *  the add-on on or off. */
+export const ownEnds = (dest: JourneyDest, origin: JourneyOrigin | null) =>
+  ({ to: dest.own || dest, origin: origin?.query ? origin.own || null : origin });
 /** Where a plan starts with none given: the picked start, else your position, else the map centre. The trip planned
  *  again (`prev`: its last origin) keeps where it started (its map centre, or where you were without a fix now):
  *  the first plan has moved the map since. */

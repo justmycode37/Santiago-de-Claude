@@ -20,7 +20,7 @@ import { chooseTrip, setField, setFollowing, setPlanOpen, showDestinationJourney
 import { endJourney } from './routing.ts';
 import { overview, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
-import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
 
 /** What a plan's history entry keeps: enough to plan the same trip again. */
@@ -61,7 +61,7 @@ export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () =
 
 // The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
 function planPart() {
-  const d: PlanData = { to: journey.dest!, from: searchState.tripStart, origin: journey.origin, query: { ...journey.query } };
+  const d: PlanData = { ...ownEnds(journey.dest!, journey.origin), from: searchState.tripStart, query: { ...journey.query } };
   if (journey.shared) Object.assign(d, { shared: journey.shared, link });
   const shown = !journey.list && shownJourney();
   return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };

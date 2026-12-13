@@ -682,17 +682,18 @@ let downShown = new WeakSet<JourneyOptions>();
 let skiReq = 0;
 /** The trip Ski down set: planned from the valley stop, leaving `s` after `from` (ms: when skiing starts); `origin`,
  *  where you ski down from (the trip's own start, which stays yours), and the trip's own time (`query`, JSON: planned
- *  again for another time, it is another trip). */
-let downTrip: { valley: End; from: number; s: number; origin: JourneyOrigin; query: string } | null = null;
+ *  again for another time, or to another place `to`, it is another trip). */
+let downTrip: { valley: End; from: number; s: number; origin: JourneyOrigin; to: JourneyDest; query: string } | null = null;
 /** The time on skis, with a buffer, to the whole minute. */
 const skiS = (s: number, buffer: number) => Math.ceil((s + buffer) / 60) * 60;
 const downS = (s: number) => skiS(s, DOWN_BUFFER_S);
 /** The trip Ski down set is still the one planned (from the valley stop, at the trip's own time). */
-const downOn = () => !!downTrip && !!journey.dest && journey.origin?.ll === downTrip.valley.ll && JSON.stringify(journey.query) === downTrip.query;
+const downOn = () => !!downTrip && journey.dest === downTrip.to && journey.origin?.ll === downTrip.valley.ll && JSON.stringify(journey.query) === downTrip.query;
 /** The trip's journeys from the valley stop, leaving at `t` (ms): the start in the search and the time chip stay
- *  yours (you, or the place picked; your time); only the plan is from the stop, at its time. */
-const fromValley = (t: number, valley: End) => showDestinationJourney(journey.dest!, true, undefined,
-  { query: journey.query, origin: { ll: valley.ll, label: valley.title, query: { mode: 'dep', date: swissDate(t), time: swissHm(t) } } });
+ *  yours (you, or the place picked; your time); only the plan is from the stop, at its time. `own`: where you ski
+ *  down from (what the trip's history entry keeps). */
+const fromValley = (t: number, valley: End, own: JourneyOrigin) => showDestinationJourney(journey.dest!, true, undefined,
+  { query: journey.query, origin: { ll: valley.ll, label: valley.title, query: { mode: 'dep', date: swissDate(t), time: swissHm(t) }, own } });
 /** To the next whole minute (an arrival with seconds is that minute's end). */
 const upMin = (t: number) => Math.ceil(t / 60_000) * 60_000;
 /** The way down picked, or its time, changed (another speed, another run, the lifts' status): the trip from the valley
@@ -701,9 +702,9 @@ function downInStep() {
   const r = options[chosen];
   if (!r || !downTrip || dest !== downTrip.valley || !downOn() || downS(r.s) === downTrip.s) return;
   downTrip.s = downS(r.s);
-  // from where you are now: the time left from now; from a start picked: from when skiing started
-  const t = Math.ceil(((from && from === start ? downTrip.from : nowMs()) + downTrip.s * 1000) / 60_000) * 60_000;
-  if (fromValley(t, downTrip.valley)) skiReq = journey.req;
+  // from where you are: the time left from now (or from the later time asked); from a start picked: from when skiing started
+  const t = from && from === start ? upMin(downTrip.from + downTrip.s * 1000) : downAt(journey.query, nowMs(), downTrip.s);
+  if (fromValley(t, downTrip.valley, downTrip.origin)) skiReq = journey.req;
 }
 
 /** Not cancelled (as planned, or by its trips' live data), and no change missed. */
@@ -775,8 +776,8 @@ function downRow(trip: JourneyTrip): HTMLElement | null {
 function skiDown(o: JourneyOptions, origin: JourneyTrip['origin'], d: Down) {
   if (!layer || journey.options !== o || !journey.dest) return;
   const picked = searchState.tripStart, t = downAt(journey.query, nowMs(), d.s);
-  if (!fromValley(t, d.valley)) return;
-  downTrip = { valley: d.valley, from: t - d.s * 1000, s: d.s, origin, query: JSON.stringify(journey.query) };
+  if (!fromValley(t, d.valley, origin)) return;
+  downTrip = { valley: d.valley, from: t - d.s * 1000, s: d.s, origin, to: journey.dest, query: JSON.stringify(journey.query) };
   // the way down from where the trip started: the start picked, else you (where you are now), else where it was planned
   start = picked ? { title: picked.title, ll: picked.lngLat } : userLngLat ? null : { title: origin.label, ll: origin.ll };
   onJourney(d.valley);
@@ -933,7 +934,7 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
 function skiThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
   const pos = ll(stop.quay!.pos), id = stop.quay!.stationId;
-  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, kanteId: id.startsWith('st:') ? id : undefined })) return;
+  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, kanteId: id.startsWith('st:') ? id : undefined, own: to })) return;
   thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query) };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
