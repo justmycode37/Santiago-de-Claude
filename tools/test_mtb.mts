@@ -10,7 +10,8 @@ import {
   areasAt, bikeStations, mtbRoute, mtbRouteOptions, nearestOn, segmentSeconds, profile, distM, DEFAULT_PREFS, PRESETS, REACH_M, JOIN_M,
   type MtbArea, type LngLat, type Trail, type Prefs, type Difficulty,
 } from '../src/extensions/mtb/route.ts';
-import { pickArea } from '../src/extensions/mtb/plan.ts';
+import { bikeReservation, bikesOk, pickArea } from '../src/extensions/mtb/plan.ts';
+import { Bikes } from '../src/kante-api.ts';
 import {
   trackFix, addStretch, tally, measuredKmh, measuredClimb, sanitize, migrateHistory, readHistory, hold, writeHistory, deleteHistory, MAX_DAYS,
   type History, type Kind, type Kept, type Tracker, type Stretch,
@@ -380,6 +381,16 @@ console.log('which area a route is planned in, and from where');
   check(pick([B], [], inA, inB) === 'B the lift top 0' && pick([B], [A], inA, inB) === null,
     'a start in an area not at the end: no way from it, never your position (or the connection, if that area failed)');
   check(pick([A, B], [], away, inA) === 'A the lift top 0', 'a start in no area there: still that start, not your position');
+}
+
+console.log('the journeys the rows take a bike on');
+{
+  // rides of these trips' bikes (a ride of two trips: stayed seated), and a walk
+  const j = (...rides: Bikes[][]) => ({ parts: [{ type: 'walk' as const }, ...rides.map((legs) => ({ type: 'ride' as const, legs: legs.map((bikes) => ({ bikes })) }))] });
+  check(bikesOk(j()) && !bikeReservation(j()), 'on foot all the way');
+  check(bikesOk(j([Bikes.UNSPECIFIED], [Bikes.ALLOWED])) && !bikeReservation(j([Bikes.UNSPECIFIED], [Bikes.ALLOWED])), 'nothing said, or bikes taken');
+  check(bikesOk(j([Bikes.ALLOWED], [Bikes.RESERVATION])) && bikeReservation(j([Bikes.ALLOWED], [Bikes.RESERVATION])), 'a reservation needed: taken, and said');
+  check(!bikesOk(j([Bikes.ALLOWED], [Bikes.ALLOWED, Bikes.NONE])) && !bikesOk(j([Bikes.NONE, Bikes.RESERVATION])), 'a trip that takes no bikes: not taken');
 }
 
 // Every area of mtb/: from the valley station of its longest lift, to each of up to 3 of its places

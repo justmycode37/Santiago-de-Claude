@@ -20,6 +20,10 @@ BASIS_FORECAST: Basis
 BASIS_OBSERVED_STOP: Basis
 BASIS_TIMETABLE: Basis
 BASIS_UNSPECIFIED: Basis
+BIKES_ALLOWED: Bikes
+BIKES_NONE: Bikes
+BIKES_RESERVATION: Bikes
+BIKES_UNSPECIFIED: Bikes
 COMPASS_E: Compass
 COMPASS_N: Compass
 COMPASS_NE: Compass
@@ -1115,8 +1119,9 @@ class ReverseRequest(_message.Message):
     def __init__(self, pos: _Optional[_Union[Coord, _Mapping]] = ...) -> None: ...
 
 class RideLeg(_message.Message):
-    __slots__ = ["bearing", "cancelled", "change_stops", "geometry", "headsign", "headway_s", "intermediate", "line", "live", "number", "onboard", "other_ways", "path", "path_at", "service_date", "stay_on_board", "straight_hops", "to", "towards", "trip_id"]
+    __slots__ = ["bearing", "bikes", "cancelled", "change_stops", "geometry", "headsign", "headway_s", "intermediate", "line", "live", "number", "onboard", "other_ways", "path", "path_at", "service_date", "stay_on_board", "straight_hops", "to", "towards", "trip_id"]
     BEARING_FIELD_NUMBER: _ClassVar[int]
+    BIKES_FIELD_NUMBER: _ClassVar[int]
     CANCELLED_FIELD_NUMBER: _ClassVar[int]
     CHANGE_STOPS_FIELD_NUMBER: _ClassVar[int]
     FROM_FIELD_NUMBER: _ClassVar[int]
@@ -1138,6 +1143,7 @@ class RideLeg(_message.Message):
     TO_FIELD_NUMBER: _ClassVar[int]
     TRIP_ID_FIELD_NUMBER: _ClassVar[int]
     bearing: float
+    bikes: Bikes
     cancelled: bool
     change_stops: _containers.RepeatedCompositeFieldContainer[ChangeStop]
     geometry: str
@@ -1157,7 +1163,7 @@ class RideLeg(_message.Message):
     to: StopCall
     towards: str
     trip_id: str
-    def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., **kwargs) -> None: ...
+    def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., bikes: _Optional[_Union[Bikes, str]] = ..., **kwargs) -> None: ...
 
 class SaveShareResponse(_message.Message):
     __slots__ = ["app", "id"]
@@ -1547,6 +1553,9 @@ class AlertSeverity(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
 
 class AlertKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = []
+
+class Bikes(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
 
 class WalkKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):

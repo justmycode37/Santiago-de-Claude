@@ -223,6 +223,8 @@ pub struct RideLeg {
     /// Where else the change from this ride to the next one works, in the order this ride gets there; the planned
     /// one among them. Empty when there is no other.
     pub change_stops: Vec<ChangeStop>,
+    /// Bikes on the trip, as the timetable marks it: a `kante_core::BIKES_*`, 0 where it says nothing.
+    pub bikes: u8,
 }
 
 /// Another way to do a ride: from where the traveller is before it (the origin, or where the ride before left them)
