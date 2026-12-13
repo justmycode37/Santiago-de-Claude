@@ -12558,6 +12558,87 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'ziegelbruecke': {
+        'name': 'Ziegelbrücke',
+        'origin': (9.05998, 47.13668),
+        'bbox': (47.1325, 9.0525, 47.1415, 9.0680),
+        'extent': (-196, -166, 178, 160),
+        # Cut off the steep NE hillside above Bahnhofstrasse (Weberberg / Herrengut) and the SW bank across the
+        # Linthkanal (Berufsschulstrasse / Sustweg / GIBGL) while keeping the Linthkanal footbridge entrance.
+        'extent_cut': [(25, 55, 178, 160), (-20, 88, 25, 160), (-196, -166, -72, -32), (-72, -166, 45, -108)],
+        # Ziegelbrücke (SBB/SOB hub on the north bank of the Linthkanal in Schänis SG, right on the SG/GL border):
+        # three diagonal NW-SE island platforms 5/6 (way 159990991), 7/8 (way 159990992) and 9/10 (way 159990994; all
+        # full BehiG P 55), bus terminal Ziegelbrücke, Bahnhof Süd (8595640, bays A-D) and Ziegelbrücke, Bahnhof Nord
+        # (8573874), linked by the main underpass (way 52110841) with 26-step staircases and 30.3-30.4 m ramps up to
+        # every island, 24-step south stairs to the station building / Ziegelbrückstrasse, a 32.2 m south ramp up to
+        # Bahnhof Süd, and a 34.0 m north ramp up to Bahnhofstrasse / Bahnhof Nord.
+        # Note on AV: geodienste.ch ms:SOSF places the entire station (N~1221897-1221947) in Schänis (Kanton SG,
+        # BFSNr 3315; GL ends south of the Linthkanal at N~1221887), so AV is not used (Canton SG AGB restriction).
+        'uics': ['8503225', '8595640', '8573874'],
+        # Level 0 is the platforms, Bahnhof Süd, station forecourt and Bahnhof Nord (~425.3 m ASL; swisstopo
+        # swissALTI3D, 13.12.2026: platforms 5/6, 7/8 and 9/10 425.5-425.6 m, station forecourt 424.8-425.1 m,
+        # Bahnhof Süd bays A-D 424.8-425.0 m, Bahnhof Nord 424.6-425.2 m, north ramp top 424.3-424.4 m).
+        #   -1  -4.4  main underpass (way 52110841, ~421.1 m ASL):
+        #             - All three island staircases (ways 159997159, 159997163, 159997167) count 26 steps (4.42 m at
+        #               17 cm/step -> 421.08-421.18 m below 425.5-425.6 m), and the south staircase (way 52110852)
+        #               counts 24 steps (4.08 m below 425.10 m forecourt -> 421.02 m): 0.16 m spread across all four!
+        #             - All three island ramps (ways 160107405, 160107403, 160107399: 30.3-30.4 m) grade 14.5 %;
+        #               the south ramp to Bahnhof Süd (32.2 m) grades 13.7 %; the north ramp to Bahnhof Nord (34.0 m)
+        #               grades 12.9 % drawn (9.4 % real to 424.3 m); all step-free.
+        #             - Measurement disagreement (>0.5 m): open swissALTI3D at the narrow north ramp mouth (node
+        #               664067124, +23.9, +21.9) reads 422.20 m (~1.1 m higher than the 421.1 m floor implied by all
+        #               four step-counted staircases, likely terrain smoothing over the narrow trench/portal walls).
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # Platforms 5/6, 7/8, 9/10 and their platform-spine walkways sit on level 0.
+            *[['tags', 'way', w, {'area': 'yes', 'level': '0', 'uic_ref': '8503225'}]
+              for w in (159990991, 159990992, 159990994)],
+            *[['tags', 'way', w, {'level': '0'}]
+              for w in (1565293228, 1565293229, 1565293230, 1565293231, 1565293232, 1565293233,
+                        641909435, 641909437, 641909439, 641909441, 641909442, 641909444)],
+            # Main underpass (52110841) on level -1; island stairs (159997159/163/167), south stairs (52110852),
+            # island ramps (160107399/403/405) and north ramp (52110855) between -1 and 0.
+            ['tags', 'way', 52110841, {'level': '-1'}],
+            *[['tags', 'way', w, {'level': '-1;0'}] for w in (52110852, 159997159, 159997163, 159997167)],
+            *[['tags', 'way', w, {'level': '-1;0', 'incline': 'up', 'wheelchair': 'yes'}]
+              for w in (160107399, 160107403, 160107405)],
+            ['tags', 'way', 52110855, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            # Split south ramp 157843317 at street-level top node 1700881446 (-47.7, -15.8, 425.0 m): 32.2 m ramp
+            # (-1;0, 13.7 %) from the underpass up to Bahnhof Süd, then 17.0 m flat on level 0 past Bus bay A.
+            ['drop', 157843317],
+            ['way', [664067076, 1700881446],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'smoothness': 'good', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [1700881446, 1718420634, 1700881447],
+             {'highway': 'footway', 'level': '0', 'smoothness': 'good', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Connect Bahnhof Süd bus bays A, B, C and D (ways 157843311, 200180693, 200180692, 200180694) across the
+            # level-0 bus forecourt at their north ends and connect Bahnhof Nord (157828477) directly to Bahnhofstrasse.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (157843311, 200180693, 200180692, 200180694, 157828477)],
+            ['way', [1700881447, 2101764330, 2101764332, 2101764334],
+             {'highway': 'footway', 'level': '0', 'name': 'Bahnhof Süd', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [664067116, 1700765876], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1700765881, 664067113], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Pin Linthkanal footbridge (52113109) at level 0 so its layer=1 bridge tag does not invent a floor.
+            ['tags', 'way', 52113109, {'level': '0'}],
+            # Drop private pump-station basement stairs (965000816 / 1201211471) and off-station SE/NW stubs.
+            *[['drop', w] for w in (965000816, 1201211471, 1565294710, 1565294714, 1565294715)],
+        ],
+        'entrances': [
+            ['Ziegelbrückstrasse (station building)', -21, -53, 0],
+            ['Bahnhof Süd (bus terminal)', -53, -25, 0],
+            ['Bahnhof Nord (Bahnhofstrasse)', 10, 44, 0],
+            ['Linthkanal footbridge (south)', -64, -101, 0],
+        ],
+        'area_names': [
+            [0, -8, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
