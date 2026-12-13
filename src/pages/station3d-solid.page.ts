@@ -53,8 +53,10 @@ const end1 = (t: string): StationRouteEndpoint | null => {
 };
 const presets = ({
   zurich: [
-    ['Bahnhofplatz → platform 32 (Löwenstrasse, −4)', 'entrance:Bahnhofplatz', 'stop:8503000:32', ''],
-    ['Platform 7 → platform 43 (Museumstrasse, −3)', 'stop:8503000:7', 'stop:8503000:43', ''],
+    ['Bahnhofplatz → platform 32 (Löwenstrasse, −5)', 'entrance:Bahnhofplatz', 'stop:8503000:32', ''],
+    ['Platform 7 → platform 43 (Museumstrasse, −4)', 'stop:8503000:7', 'stop:8503000:43', ''],
+    ['SZU platform 21 → platform 7', 'stop:8503088:21', 'stop:8503000:7', ''],
+    ['Platform 43 → SZU platform 22, step-free', 'stop:8503000:43', 'stop:8503088:22', 'stepFree'],
     ['Platform 33 → platform 16, step-free', 'stop:8503000:33', 'stop:8503000:16', 'stepFree'],
     ['Platform 44 → tram at Bahnhofquai', 'stop:8503000:44', 'stop:8587349:', ''],
     ['Platform 31 → Sihlpost tram', 'stop:8503000:31', 'stop:8591367:', ''],

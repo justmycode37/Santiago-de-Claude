@@ -69,6 +69,8 @@ src/extensions/
 - **Back**: whatever an add-on opens over the map is a layer of the page's one Back stack: `ctx.layer(kind, spec)`
   gives it a history entry and closes it on Back, and `ctx.readAddress(rank, read)` opens it from its link and after
   a reload. Both go away when the add-on is switched off ([back.md](back.md)).
+- **Other add-ons**: `ctx.isOn(id)` says whether another add-on is on and running now (with both on, the ski and bike
+  rows keep to their season: [ski.md](ski.md)).
 
 ## The Kante engine
 

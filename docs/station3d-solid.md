@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,730 layouts. Of these, 1,432 have mapped platform outlines, 241 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,631 layouts. Of these, 1,338 have mapped platform outlines, 236 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -32,7 +32,7 @@ Use fresh cache paths when updating inputs. The generated database in `stations3
   ramps as slopes; a landing where a stair ends on no floor of the model (a street bridge, a pavement);
 - walls where OpenStreetMap has them (doorways left open), kerbs at the edges of indoor floors, railings round the
   wells, named rooms as low opaque blocks (their height is schematic: they mark the shop without hiding the way), and
-  **pins for shops and services** (209 at Zürich HB, all of ShopVille and the passages);
+  **pins for shops and services** (210 at Zürich HB, all of ShopVille and the passages);
 - tracks with their beds, platform numbers, sector letters, the names of the halls and passages, entrances;
 - **round the way**: tickets, toilets, information, meeting points and lockers within 35 m of it are named on it, and
   the buildings within 130 m are drawn as faint footprints, the named ones (Sihlpost, KKL, the main hall) as quiet
@@ -167,7 +167,8 @@ of `stations3d/index.js`).
 
 | Model | Stop ids | Floors | Since |
 | --- | --- | --- | --- |
-| Zürich HB, Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz Nord, Basel SBB, Luzern, Lausanne, Genève | see `stations3d/index.js` | | November 2026 |
+| Zürich HB (`zurich`) | 8503000 SBB, 8503088 SZU, surrounding trams and buses | ShopVille (−1), passages (−2), SZU tracks 21/22 (−3), Museumstrasse (−4), Löwenstrasse (−5) | November 2026, SZU added December 2026 |
+| Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz Nord, Basel SBB, Luzern, Lausanne, Genève | see `stations3d/index.js` | | November 2026 |
 | Winterthur (`winterthur`) | 8506000 trains, 8506899 Bushof, 8588552 Museumstrasse/HB | two underpasses (−1), platforms and streets (0), car park over the platforms (1–3) | December 2026 |
 | Zürich Oerlikon (`oerlikon`) | 8503006 trains, 8580449 trams and buses (Bahnhof), 8591062 buses (Bahnhof Nord) | west underpass and east passage (−1), platforms and streets (0); the streets dip 5–7 m under the railway in the north-east | December 2026 |
 | Olten (`olten`) | 8500218 trains, 8572352 buses (Bahnhof) | north and south underpasses (−1), platforms and streets (0) | December 2026 |
@@ -947,14 +948,23 @@ and the processor 4×; `--press` taps as a finger does (the click 100 ms after t
 needs a perf harness outside the repo: playwright-core (`PW`), Chrome for Testing (`CHROME`) and recordings of the
 external requests (three.js, the base map) to replay (`REPLAY_DIR`).
 
-## What the data does not have yet (Zürich HB)
+## Zürich HB
 
-- **Walls below ground**: OpenStreetMap has none (its 35 indoor walls are on level 0), and the shops of ShopVille and
-  the passages are points, not outlines. So underground the view shows floors, kerbs and pins, not walls; edges of
-  floors the builder made from paths (their outline is a guess) get no kerb at all. Nothing is invented.
-- **Real heights of each floor** come from step counts and track heights in OpenStreetMap (see the level table in
-  `tools/build_station3d.py`); room heights are schematic (2.6 m).
-- **SZU (tracks 21/22)** is left out while it is closed for its rebuild (until 13 December 2026); OSM has no platform.
+The S4 and S10 share the rebuilt SZU island at tracks 21 and 22. Sihl, Mitte and Limmat connect it to
+ShopVille, with two lifts at the west end for step-free routes. The fixed stairs at Sihl reopen on
+23 December 2026 in the routing graph. Both escalators remain available during the closure, per the
+[SZU opening notice](https://www.szu.ch/de/api/download-2162/).
+
+The island and its access points follow [SZU's approval drawings](../tools/station3d_data/README.md#zürich-hb-zurich).
+Their alignment with the adjoining passages is approximate. The model uses a single height for the island
+and places the rail heads 55 cm below it.
+
+### Limits of the model
+
+- OpenStreetMap places the indoor walls on level 0 and marks shops in the passages and ShopVille with points.
+  The underground view uses pins for those shops. Floors inferred from paths have no kerbs.
+- Heights outside SZU come from step counts and track heights in OpenStreetMap (see the level table in
+  `tools/build_station3d.py`). Room heights are schematic (2.6 m).
 
 SBB's own indoor plans (the Journey Maps tiles behind the SBB app) are for SBB applications only. More detail has to
 come from better OpenStreetMap mapping; SBB's official station plan can be linked. See

@@ -115,7 +115,7 @@ PLATFORMS_JS = os.path.join(ROOT, 'platforms.js')
 #             anything is read from it (local metres):
 #               ['move', node id, x, y]            a node to where the thing really is
 #               ['node', name, x, y]               a new node, for the ways below
-#               ['way', [node id | name | [x, y], ...], {tags}]   a new way (a ring ends on its first point)
+#               ['way', [node id | name | [x, y], ...], {tags}, holes?]   new way, optional inner rings in local metres
 #               ['drop', way id]                   a way that is wrong, or that the ways above replace
 #               ['tags', 'node' | 'way', id, {tags}]  tags of a node or way set (a value None removes the tag)
 #   skip_edges  [uic, x, y, why]: an ATLAS stop edge that is wrong (the edge of that stop id within 10 m of the
@@ -137,6 +137,83 @@ PLATFORMS_JS = os.path.join(ROOT, 'platforms.js')
 #             OSM numbers a station's floors in a way the model cannot take, e.g. a landing as level 0.5 that a lift
 #             stops at (the model's floors and lift stops are whole levels).
 # ---------------------------------------------------------------------------------------------------------------------
+def zurich_szu_edits():
+    """SZU plans 10.1–10.3, see station3d_data/README.md. OSM 107584014 still has the pre-rebuild outline."""
+    # Points on the landscape Perronhalle sheet (PDF points from top left at 1:200). Left is east, down
+    # points towards track 22. Register the two west lifts and the straight part of the two tracks to OSM.
+    def xy(u, v):
+        scale = 25.4 / (5 * 72 * math.hypot(1, 0.395))
+        east, north = (3362 - u) * scale, (v - 1103) * scale
+        return [round(88.2 + east + 0.395 * north, 2), round(-46.4 + north - 0.395 * east, 2)]
+
+    def line(*points):
+        return [xy(*p) for p in points]
+
+    # Replace the old platform, its four escalators, cross paths, merged lift outline and terminal tracks.
+    edits = [['drop', wid] for wid in (
+        107584014, 389882888, 389882890, 389882891, 389882892, 389882894, 389887066,
+        389887094, 389887096, 389887103, 1385712663, 389882899, 389882900,
+        111425502, 111425507, 302554650, 302554651, 107459422, 302554482, 302554483, 302554484, 1530360444)]
+    # -2.5 is the intermediate height before level_map assigns whole floor numbers.
+    platform = {'railway': 'platform', 'train': 'yes', 'indoor': 'yes', 'level': '-2.5',
+                'ref': '21;22', 'uic_ref': '8503088'}
+    # Track 21 runs past Limmat. The other edge ends at the buffer of 22. Leave the service rooms
+    # beyond Limmat and under the two existing staircases out of the walking surface.
+    outline = line((258, 1150), (1100, 1056), (1400, 1031), (1660, 1025), (2650, 1025),
+                   (2940, 1021), (3160, 1011), (3355, 992), (3360, 1040), (3430, 1030),
+                   (3430, 1072), (3405, 1072), (3405, 1111), (3319, 1111), (3319, 1135),
+                   (3150, 1157), (2950, 1170), (2680, 1176), (1078, 1176), (1078, 1248),
+                   (952, 1251), (946, 1169), (700, 1185), (284, 1228), (258, 1150))
+    wells = [line((1710, 1064), (1937, 1064), (1937, 1138), (1710, 1138)),
+             line((2930, 1055), (3175, 1042), (3179, 1124), (2934, 1137))]
+    edits.append(['way', outline, platform, wells])
+    for ref, end, points in [
+        ('21', 1234955563, line((3200, 984), (2940, 997), (2650, 1001), (1660, 1001),
+                                (1400, 1007), (1100, 1032), (258, 1126))),
+        ('22', 81967701, line((3100, 1185), (2930, 1195), (2680, 1200), (1105, 1200))),
+    ]:
+        edits.append(['way', [end, *points], {'railway': 'rail', 'railway:track_ref': ref, 'level': '-2.5'}])
+    # Tie the approach to track 21 off the curved platform edge.
+    edits.append(['move', 1234955563, *xy(3393, 962)])
+    for wid in (107459419, 107459423):
+        edits.append(['tags', 'way', wid, {'level': '-2.5'}])
+
+    for node, u in [(1236630725, 3384), (11292974119, 3340)]:
+        edits.append(['move', node, *xy(u, 1089)])
+        edits.append(['tags', 'node', node, {'level': '-2.5;-1'}])
+
+    # ShopVille's old shop frontage cuts across the rebuilt Sihl landing. Join the new landing
+    # to the existing public floor at the escalators and on the west side of the opening.
+    edits.append(['way', line((3150, 1020), (3255, 1015), (3260, 1135), (3155, 1140), (3150, 1020)),
+                  {'indoor': 'area', 'level': '-1', 'name': 'Aufgang Sihl'}])
+
+    # Plan 10.2: the passage from the escalators out of Löwenstrasse goes around the east end
+    # of Sihl. OSM's old passage boundary funnels these walks directly through the new opening.
+    edits.append(['way', line((2820, 1150), (3050, 1150), (3050, 1240), (2820, 1240), (2820, 1150)),
+                  {'indoor': 'area', 'level': '-1'}])
+
+    # Lower and upper landings of each flight. Both outer banks have a pair of opposite escalators.
+    # The centre bank has only an up escalator. The Sihl fixed stairs open after the finishing work.
+    for name, bottom, top, width, direction in [
+        ('Sihl', (2916, 1067), (3178, 1053), 1.35, 'up'),
+        ('Sihl', (2917, 1091), (3179, 1077), 1.35, 'down'),
+        ('Sihl', (2918, 1120), (3181, 1106), 2.0, None),
+        ('Mitte', (1952, 1085), (1694, 1085), 2.4, None),
+        ('Mitte', (1952, 1123), (1694, 1123), 1.35, 'up'),
+        ('Limmat', (966, 1184), (718, 1200), 1.35, 'down'),
+        ('Limmat', (968, 1208), (720, 1224), 1.35, 'up'),
+        ('Limmat', (970, 1236), (722, 1252), 2.0, None),
+    ]:
+        tags = {'highway': 'steps', 'indoor': 'yes', 'level': '-2.5;-1', 'incline': 'up',
+                'width': str(width), 'name': 'Aufgang ' + name}
+        if direction:
+            tags['conveying'] = 'forward' if direction == 'up' else 'backward'
+        elif name == 'Sihl':
+            tags.update(highway='construction', construction='steps', opening_date='2026-12-23')
+        edits.append(['way', line(bottom, top), tags])
+    return edits
+
+
 STATIONS = {
     'bern': {
         'name': 'Bern',
@@ -484,31 +561,26 @@ STATIONS = {
         # Bahnhofplatz, and the tram and bus stops around it. Central (across the Limmat), the long-distance bus
         # station at Sihlquai and Löwenplatz are left out.
         'extent': (-340, -280, 380, 240),
-        # The SZU station (8503088, tracks 21/22 on level -2) is left out for now: it is being rebuilt and closed
-        # until the timetable change of 13 December 2026 (szu.ch), and OSM has it as disused with its platform gone.
-        # Add it back once OSM has the new platform.
-        'uics': ['8503000', '8587348', '8587349', '8591067', '8591368', '8591367'],
+        'uics': ['8503000', '8503088', '8587348', '8587349', '8591067', '8591368', '8591367'],
+        'osm_edits': zurich_szu_edits(),
+        'label_edges': ['21', '22'],  # the island's centre is the Mitte stairwell
+        'access_labels': ['Aufgang Sihl', 'Aufgang Mitte', 'Aufgang Limmat'],
+        'platform_heights': {-3: 0.55},  # metres above the rail head
+        'credits': ['Sihltal Zürich Uetliberg Bahn SZU AG'],
+        'opens': {'note': 'Aufgang Sihl stairs closed through 22 December 2026. Both escalators are open.'},
         'notices': [
-            {'text': 'The SZU station (tracks 21/22, Uetliberg and Sihltal lines) is closed for its rebuild until '
-                     '13 December 2026', 'until': '2026-12-13'},
+            {'text': 'Tracks 21/22: the Sihl stairs are closed through 22 December. Both escalators are open.',
+             'until': '2026-12-23'},
         ],
-        # OSM numbers the floors of the whole complex in one scheme: 0 = the platforms 3-18 and the main hall, -1 =
-        # ShopVille, -2 = the passages (Löwenstrasse, Gessnerallee, Sihlquai, Bahnhofstrasse) and the SZU station,
-        # -3 = Museumstrasse, -4 = Löwenstrasse. Heights relative to the surface of platforms 3-18 (track 408 m above
-        # sea level by OSM ele):
-        #   -1  -5.8   31 stairs from level 0, median 34 steps (17 cm a step)
-        #   -2  -8.3   48 steps from level 0 (8 stairs), 14-16 steps from -1: -8.2 / -8.4
-        #   -3  -14.5  39-40 steps from -2: -15.0; tracks of 41-44 at 394 m (OSM ele): -14
-        #   -4  -16.3  50 steps from -2 (-16.8), 62 from -1 (-16.3); tracks of 31-34 at 392 m (OSM ele): -16
-        # One level has one height: the SZU tracks (OSM ele 396, -12) are on -2 like the passages above them.
-        # Levels 1 and up are the upper floors of the station building and its neighbours (offices, a canteen,
-        # stairwells): no measured heights, extrapolated with level_height; the builder leaves out those that
-        # carry no public walkable space.
+        # OSM puts the passages and the deeper SZU station on -2. Insert SZU between the passages and
+        # Museumstrasse. Heights relative to platforms 3-18 (408 m above sea level by OSM ele).
+        'level_map': {'-2.5': '-3', '-3': '-4', '-4': '-5'},
         'levels': {
-            -4: (-16.3, 'Löwenstrasse'),
-            -3: (-14.5, 'Museumstrasse'),
-            -2: (-8.3, 'Passages'),
-            -1: (-5.8, 'ShopVille'),
+            -5: (-16.3, 'Löwenstrasse'),    # 50 steps from the passages, 62 from ShopVille
+            -4: (-14.5, 'Museumstrasse'),   # 39-40 steps from the passages, track at 394 m
+            -3: (-11.6, 'Zürich HB SZU'),  # P55, platform ~396.4 m on the SZU plans
+            -2: (-8.3, 'Passages'),         # 48 steps from street level, 14-16 from ShopVille
+            -1: (-5.8, 'ShopVille'),        # median 34 steps from street level
             0: (0.0, 'Street level'),
         },
         'level_height': 4.0,
@@ -520,7 +592,7 @@ STATIONS = {
         # no sector signs for Löwenstrasse and Museumstrasse.
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         # SBB lists clocks and ticket machines by section ("bps_name"): these sections are underground
-        'sbb_sections': {'Zurich HB Lowenstrasse': -4, 'Zurich HB Museumstrasse': -3},
+        'sbb_sections': {'Zurich HB Lowenstrasse': -5, 'Zurich HB Museumstrasse': -4},
     },
     'basel': {
         'name': 'Basel SBB',
@@ -18242,6 +18314,11 @@ def simplify_idx(pts, tol):
     return sorted(keep)
 
 
+def rename_levels(tags, renames):
+    """Translate OSM floor numbers for both the walking graph and the continuous model."""
+    return ';'.join(renames.get(l.strip(), l.strip()) for l in tags['level'].split(';'))
+
+
 def parse_levels(tags):
     """level=* as a sorted list of numbers: "-1;0" -> [-1, 0], "3-6" -> [3, 4, 5, 6]."""
     v = tags.get('level')
@@ -18447,7 +18524,7 @@ class Builder:
             lv = (e.get('tags') or {}).get('level')
             if lv is None:
                 continue
-            new = ';'.join(renames.get(p.strip(), p.strip()) for p in lv.split(';'))
+            new = rename_levels(e['tags'], renames)
             if new != lv:
                 e['tags'] = dict(e['tags'], level=new)
                 renamed += 1
@@ -18583,7 +18660,7 @@ class Builder:
                     self.note('config', f'osm_edits way {op[1]}: a node of it is not in the download, not used')
                     continue
                 els.append({'type': 'way', 'id': fresh[0], 'nodes': ids, 'geometry': [dict(at[n]) for n in ids],
-                            'tags': dict(op[2])})
+                            'tags': dict(op[2]), 'holes': op[3] if len(op) > 3 else None})
                 fresh[0] -= 1
             else:
                 self.note('config', f'osm_edits {op}: not understood, not used')
@@ -18753,7 +18830,7 @@ class Builder:
                 poly = LineString(w['pts']).buffer(width / 2, cap_style=2, join_style=2)
                 add_area('platform', clean_polys(poly), w['nodes'], t, src)
             elif kind and w['closed']:
-                add_area(kind, clean_polys(Polygon(w['pts'])), w['nodes'], t, src)
+                add_area(kind, clean_polys(Polygon(w['pts'], w.get('holes'))), w['nodes'], t, src)
             elif hw in WALK_HIGHWAYS and not no_entry(t) and near.intersects(LineString(w['pts'])):
                 if hw in ROAD_HIGHWAYS and (t.get('sidewalk') == 'separate' or t.get('sidewalk:both') == 'separate'
                                             or t.get('tunnel') == 'yes'):
