@@ -13192,6 +13192,129 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'burgdorf': {
+        'name': 'Burgdorf',
+        'origin': (7.62133, 47.06086),
+        'bbox': (47.0560, 7.6130, 47.0655, 7.6300),
+        'extent': (-206, -64, 210, 52),
+        # Cut off peripheral residential blocks far NW/NE north of the railway embankment and SW of Bucherstrasse.
+        'extent_cut': [
+            (-206, 20, -35, 52),
+            (30, 26, 125, 52),
+            (-206, -64, -100, -35),
+        ],
+        # Burgdorf (BE): SBB/BLS Emmental hub with south side platform 1/11 (rel 16113213; bay track 11 on the west
+        # end), island platforms 2/3 (rel 10269514) and 4/5 (rel 10269515; BehiG P 55), bus hub Burgdorf, Bahnhof
+        # (8576504: island bays A/B rel 16113211, bay C and north curb stop) and adjacent east-underpass bus stop
+        # Burgdorf, Poststrasse (8593265). Two underpasses cross the tracks: the main underpass (W34785800 + sloping
+        # south tunnel W1208755578) with 27-30-step stairs and 37-39 m step-free ramps up to platforms 2/3 & 4/5 and
+        # Bahnhofplatz, plus an open north ramp out onto the lower Emme plain; and the shallower east underpass
+        # (W172015937) with stairs up to platforms 2/3 & 4/5, south stairs (15 steps) + 26 m ramp to Poststrasse, and
+        # a gentle north cutting ramp up to Kirchbergstrasse.
+        'uics': ['8508005', '8576504', '8593265'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # ramp geometry and Canton BE cadastral survey (AV ms:SOSF):
+        #   -2  -4.6  Main underpass W34785800 (~528.7 m ASL): platform 4/5 stairs W638978165 (27 steps = 4.59 m below
+        #             533.4 m -> 528.81 m) and platform 2/3 stairs W638978164 (30 steps = 5.10 m below 533.7 m ->
+        #             528.60 m) agree within 0.21 m, corroborated within 0.4-0.5 m by the open north mouth N259473240
+        #             (529.20 m). Platform ramps grade 11.9 % (W638978163, 38.6 m) and 12.4 % (W638978162, 37.1 m).
+        #             South Bahnhofplatz sunken landing (2.9,-32.4) sits at 531.9 m (-1.4 m = level -0.44): 8-step
+        #             stairs W638978168 (1.36 m -> 531.94 m), 9-step stairs W638978169 (1.53 m -> 531.77 m), 12.2 m
+        #             ramp W638978167 (11.5 %) and swissALTI3D (532.10 m) all agree within 0.33 m; tunnel ramp
+        #             W1208755578 (22.9 m) descends 3.2 m at 14.0 % (step-free) into the main underpass. North ramp
+        #             W23938408 climbs 1.9 m over 24 m (7.9 %) from 528.7-529.2 m onto the Emme plain (530.6 m = -0.84).
+        #   -1  -3.2  East underpass W172015937 (~530.2 m ASL): platform 2/3 stairs W42364833 (21 steps = 3.57 m below
+        #             533.9 m -> 530.33 m), south exit stairs W676106643 (15 steps = 2.55 m below 533.1 m -> 530.55 m),
+        #             and open south mouth N340369977 (530.50 m) all agree within 0.22 m. Combined south ramp
+        #             W1472904818 + W171992615 (25.9 m) climbs 3.2 m at 12.4 % (step-free); north cutting W272785997
+        #             + W1429565418 climbs gently (5.4 %) from 530.2-530.9 m to Kirchbergstrasse (532.1 m = -0.38).
+        #    0   0.0  Platforms 1/11, 2/3, 4/5, Bahnhofplatz, Bus A-C & Poststrasse (~533.3 m ASL): swissALTI3D reads
+        #             532.8-533.9 m across all rail platforms (median 533.4 m), 533.3-533.4 m on Bahnhofplatz,
+        #             533.0-533.1 m across Bus A/B/C, and 533.0-533.2 m along Poststrasse.
+        'levels': {
+            -2: (-4.6, 'Main underpass'),
+            -1: (-3.2, 'East underpass'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 3.2,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Rail platforms on level 0.
+            ['tags', 'relation', 16113213, {'level': '0', 'uic_ref': '8508005', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10269514, {'level': '0', 'uic_ref': '8508005', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 10269515, {'level': '0', 'uic_ref': '8508005', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 16113211, {'level': '0', 'uic_ref': '8576504', 'wheelchair': 'yes'}],
+            # Main underpass on level -2 (-4.6 m): trunk W34785800, branch stubs W1426855142/43, platform 2/3 & 4/5
+            # stairs & ramps (-2;0).
+            ['tags', 'way', 34785800, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1426855142, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1426855143, {'level': '-2', 'wheelchair': 'yes'}],
+            ['tags', 'way', 638978162, {'level': '-2;0', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 638978163, {'level': '-2;0', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 638978164, {'level': '-2;0'}],
+            ['tags', 'way', 638978165, {'level': '-2;0'}],
+            # Main underpass south sunken landing at 531.9 m (-1.4 m = level -0.44): 8-step stairs W638978168,
+            # 9-step stairs W638978169, 12.2 m ramp W638978167 (0 -> -0.44), flat stub W1426855144 (-0.44), and
+            # 22.9 m sloping tunnel ramp W1208755578 (-0.44 -> -2, 14.0 %, step-free).
+            ['tags', 'way', 638978167, {'level': '0;-0.44', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 638978168, {'level': '0;-0.44', 'incline': 'down'}],
+            ['tags', 'way', 638978169, {'level': '0;-0.44', 'incline': 'down'}],
+            ['tags', 'way', 1426855144, {'level': '-0.44', 'incline': None, 'wheelchair': 'yes'}],
+            ['tags', 'way', 1208755578, {'level': '-0.44;-2', 'incline': 'down', 'wheelchair': 'yes'}],
+            # Main underpass north approach W23938408: climb 24 m gently (-2 -> -0.84, 7.9 %, step-free) onto the
+            # lower Emme plain (N535985746 at -13.1, 35.7, 530.6 m = -0.84).
+            ['drop', 23938408],
+            ['way', [259473240, 535985739, 535985742, 535985744, 535985746],
+             {'highway': 'footway', 'incline': 'up', 'level': '-2;-0.84', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # East underpass on level -1 (-3.2 m): trunk W172015937, platform 2/3 & 4/5 stairs (-1;0), south
+            # landing stubs W1426855145 & W1182191655 (-1), 15-step south stairs W676106643 (0;-1), and combined
+            # 25.9 m south ramp W171992615 + W1472904818 (0;-1, 12.4 %, step-free).
+            ['tags', 'way', 172015937, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1426855145, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1182191655, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 42364833, {'level': '-1;0'}],
+            ['tags', 'way', 42364834, {'level': '-1;0'}],
+            ['tags', 'way', 676106643, {'level': '0;-1'}],
+            ['drop', 171992615], ['drop', 1472904818],
+            ['way', [340369978, 528874598, 11992560166, 11992560167, 2777081918, 528874596, 528874594],
+             {'bicycle': 'dismount', 'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes',
+              'smoothness': 'excellent', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # East underpass north cutting W272785997 + approach to Kirchbergstrasse entrance N2777081921 (138.5,
+            # 49.2, 532.0 m = -0.41), climbing gently (5.4 %, step-free).
+            ['tags', 'way', 272785997, {'level': '-1;-0.62', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['way', [13141338314, 13141338332, 2777081921],
+             {'highway': 'footway', 'incline': 'up', 'level': '-0.62;-0.41', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Bahnhofplatz level-0 links to Bus C (N11524495051 / -2.8,-55.6) and unnumbered curb stop (-34.6,-33.5).
+            ['node', 'bus-c-n', -1.7, -51.1],
+            ['way', [11992576870, 'bus-c-n'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', ['bus-c-n', [-2.8, -55.6]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Burgdorf Bahnhof',
+              'public_transport': 'platform', 'shelter': 'yes', 'uic_ref': '8576504', 'wheelchair': 'yes'}],
+            ['way', [1685775640, [-34.6, -33.5]],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin level-0 Bahnhofplatz & Poststrasse walkways.
+            *[['tags', 'way', w, {'level': '0'}] for w in (28733926, 642218920, 1146423652, 1182191656, 1190856827,
+                                                           1293716146, 1293716147, 1293716148, 1426855146, 1426855147,
+                                                           1495497762, 1495497764, 171992610, 967227552, 22723636)],
+            # Drop off-station footways/bridges outside the station complex.
+            *[['drop', w] for w in (39403834, 926163508, 1173068884, 1173068885, 1173068886, 1293716150,
+                                    1429565420, 1114948015, 1114948016)],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', 16, -32, 0],
+            ['Bus terminal (Bays A–C)', -30, -44, 0],
+            ['Poststrasse (east underpass south)', 147, -38, 0],
+            ['Kirchbergstrasse (main underpass north)', -13, 36, -0.84],
+            ['Kirchbergstrasse (east underpass north)', 139, 49, -0.41],
+        ],
+        'area_names': [
+            [6, 5, -2, 'Main underpass'],
+            [152, -5, -1, 'East underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
