@@ -83,9 +83,10 @@ async function profileHeights(points: readonly HikePoint[], signal: AbortSignal)
 // ---------------------------------------------------------------- imported hikes (this add-on's storage)
 type Storage = ExtensionContext['storage'];
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
-const isPoint = (p: unknown) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(Number.isFinite);
+const isPoint = (p: unknown) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(Number.isFinite)
+  && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90; // (else the map throws on it)
 /** Each kept hike checked on its own: one that is not whole is left out, not the list. */
-const isHike = (h: Partial<Hike> | null): h is Hike => !!h && typeof h.id === 'string' && typeof h.name === 'string'
+const isHike = (h: Partial<Hike> | null): h is Hike => !!h && typeof h.id === 'string' && h.id.startsWith('g:') && typeof h.name === 'string'
   && typeof h.stretch === 'string' && Array.isArray(h.points) && h.points.length > 1 && h.points.every(isPoint);
 function readMine(storage: Storage): Hike[] {
   try {
@@ -314,8 +315,8 @@ export function activate(ctx: ExtensionContext): void {
     let icon = signFor(id);
     if (!icon) { icon = mk('span', 'hk-row-icon'); icon.innerHTML = ICON.hike; }
     const text = mk('span', 'ps-row-text');
-    // (a file's name and stretch stay on the device: never sent to App language's translator)
-    if (id.startsWith('g:')) text.translate = false;
+    // (names, as the core's sign and place names: never sent to App language's translator, a file's never off the device)
+    text.translate = false;
     text.append(mk('b', 'ps-name', name));
     if (line) text.append(mk('span', 'ps-line', line));
     b.append(icon, text);
@@ -376,6 +377,7 @@ export function activate(ctx: ExtensionContext): void {
     file.value = '';
     if (!f) return;
     if (f.size > 50e6) { showToast('That file is too big for a hike.'); return; }
+    const my = pick; // (a hike picked while the file is read is not replaced by it)
     let gpx: ReturnType<typeof parseGpx> = null;
     try { gpx = parseGpx(decodeGpx(new Uint8Array(await f.arrayBuffer()))); } catch { /* unreadable: as no track */ }
     if (!gpx) { showToast('No track found in that file.'); return; }
@@ -386,7 +388,7 @@ export function activate(ctx: ExtensionContext): void {
     mine = [h, ...mine];
     if (!writeMine(storage, mine)) showToast('Not enough room on this device to keep it: it is here until you close the app.');
     drawMine();
-    openHike(h.id);
+    if (my === pick && !signal.aborted) openHike(h.id);
   });
 
   // --- a hike's card
@@ -449,14 +451,15 @@ export function activate(ctx: ExtensionContext): void {
     const own = h.points.map((p) => p[2] ?? NaN);
     // the file's own heights, evened out to ~300 like the profile's
     if (own.filter(Number.isFinite).length > own.length * .8) return setHeights(h, thin(own, 300));
+    // (no profile, or one without heights, as outside Switzerland: the file's own, however few, every one of them)
+    const fileHeights = () => thin(own.filter(Number.isFinite), 300);
     drawStats(h);
     const q = hikeAsk.fresh();
     try {
       const hs = await profileHeights(h.points, q.signal);
-      if (hikeAsk.current(q.id) && shownCard === h) setHeights(h, hs);
+      if (hikeAsk.current(q.id) && shownCard === h) setHeights(h, hs.filter(Number.isFinite).length > 1 ? hs : fileHeights());
     } catch (e) {
-      // (no profile: the file's own heights, however few)
-      if (hikeAsk.current(q.id) && shownCard === h && (e as Error).name !== 'AbortError') setHeights(h, thin(own, 300));
+      if (hikeAsk.current(q.id) && shownCard === h && (e as Error).name !== 'AbortError') setHeights(h, fileHeights());
     }
   }
   function showCard(h: Hike) {
@@ -466,7 +469,7 @@ export function activate(ctx: ExtensionContext): void {
     sub.textContent = '';
     backBtn.hidden = false;
     cardSign.replaceChildren(...[signFor(h.id, 'hk-sign big')].filter((e): e is HTMLElement => !!e));
-    cardHead.translate = !h.id.startsWith('g:'); // (as rowButton's)
+    cardHead.translate = false; // (as rowButton's)
     cardName.textContent = h.name;
     cardStretch.textContent = h.stretch;
     if (detent === 'peek') setDetent('mid');
@@ -517,7 +520,9 @@ export function activate(ctx: ExtensionContext): void {
     hideSheet(true);
     cardLayer.closed();
     listLayer.closed();
-    if (!showDestinationJourney({ title: `Start of ${h.name}`, lngLat: [lng, lat] })) openHikes();
+    // (an imported hike's name stays out of it: the journey's text is the core's, and App language translates that)
+    const where = h.id.startsWith('g:') ? 'Start of hike' : `Start of ${h.name}`;
+    if (!showDestinationJourney({ title: where, lngLat: [lng, lat] })) openHikes();
   });
 
   // --- opening and closing: the list and the card are layers of the page's Back stack ('#hikes', '#hike/<id>')
