@@ -726,6 +726,7 @@ impl From<model::RideLeg> for pb::RideLeg {
                 .into_iter()
                 .map(|c| pb::ChangeStop { alight: Some(c.alight.into()), board: Some(c.board.into()), walk_s: secs(c.walk_s), spare_s: secs(c.spare_s), planned: c.planned })
                 .collect(),
+            bikes: r.bikes.into(),
         }
     }
 }

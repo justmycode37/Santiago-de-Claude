@@ -1026,6 +1026,18 @@ message RideLeg {
   // Where else the change from this ride to the next one works, in the order this ride gets there; the planned one
   // among them. Empty unless it works at two, or the planned change is at one boarding point.
   repeated ChangeStop change_stops = 21;
+  // Bikes on it, as the timetable marks the whole trip.
+  Bikes bikes = 22;
+}
+
+enum Bikes {
+  // The timetable says nothing.
+  BIKES_UNSPECIFIED = 0;
+  BIKES_ALLOWED = 1;
+  // Only with a bike reservation.
+  BIKES_RESERVATION = 2;
+  // No bikes taken.
+  BIKES_NONE = 3;
 }
 
 // Another way to do a ride: from where the traveller is before it to where the journey goes on after it (the next

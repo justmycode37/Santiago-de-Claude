@@ -1,5 +1,7 @@
-// Which bike area a route is planned in, and from where (index.ts's plan()); apart from the page, to be tested.
+// Which bike area a route is planned in, and from where (index.ts's plan()), and which journeys its rows take a bike
+// on; apart from the page, to be tested.
 import { inBox, type LngLat } from './route.ts';
+import { Bikes } from '../../kante-api.ts';
 
 export type End = { title: string; ll: LngLat; area?: string };
 
@@ -21,3 +23,12 @@ export function pickArea<A extends { b: [number, number, number, number] }, R>(n
   }
   return !near.length || lost.some(holds) ? null : best;
 }
+
+/** A journey's parts as these read them (engine-journey.ts's Journey, whose module the tests do not load). */
+type Parts = { parts: ({ type: 'walk' } | { type: 'ride'; legs: { bikes: Bikes }[] })[] };
+/** What the timetable says about bikes on each of a journey's rides (each trip as a whole: Bikes). */
+const bikes = (c: Parts) => c.parts.flatMap((p) => (p.type === 'ride' ? p.legs.map((l) => l.bikes) : []));
+/** No ride the timetable marks as taking no bikes (on foot all the way: none to mark). */
+export const bikesOk = (c: Parts) => !bikes(c).includes(Bikes.NONE);
+/** A ride takes bikes only with a reservation. */
+export const bikeReservation = (c: Parts) => bikes(c).includes(Bikes.RESERVATION);

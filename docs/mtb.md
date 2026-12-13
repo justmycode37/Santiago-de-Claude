@@ -41,8 +41,7 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   load the bike at the stop, then the journey from there that arrives first of those you are down for. It works as
   the ski add-on's [Ski down](ski.md): planned once per list, not for "Arrive by"; tapped, the way down is the start of
   the journey's timeline (`journey.ends`, its times in the header and the list: `journey.span`) and on the map, its
-  card over the journey sheet when tapped; with none found, "No way by bike right now" and why. Whether the
-  journey's vehicles take bikes is not checked.
+  card over the journey sheet when tapped; with none found, "No way by bike right now" and why.
 - **Ride there**: to a place near a bike area's graded or signposted trails or lifts from outside the areas there, a
   row offers the journeys to the top station of a lift the timetable runs (a cable car, a gondola, a mixed lift, a
   funicular; mid stations too) that is tagged to carry bikes (not one "not confirmed"), then riding on, when that
@@ -54,6 +53,10 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   row). Worked out for the list on show only: another list meanwhile drops it, the next worked out at once. Tapped,
   the trip goes to that stop's platform (a journey to another of the station's platforms walks to it) and the way by
   bike from there is the end of the journey's timeline, its arrival counted as the row's.
+- **Bikes on board**: both rows skip journeys with a ride the timetable marks as taking no bikes (no row when none is
+  left), and say "bike reservation needed" when a ride takes them only with one; the way by bike in the timeline
+  names such rides too. The marks (HRDF codes, `hints` in the timetable's trips.txt) are for a whole trip, and many
+  buses and lifts carry none either way: no guarantee. Tapped, the list shows all the trip's journeys.
 - **A journey's way by bike goes** with its trip (`journey.changed`), as the ski add-on's way on skis: the trip then
   gets its own ends back, planned again to the place (Ride there) or from your own start (Ride down) at your own
   time, also when the add-on is switched off or a bike route, Ride here or Start here is picked meanwhile.
