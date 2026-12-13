@@ -18315,6 +18315,137 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'grenchen-nord': {
+        'name': 'Grenchen Nord',
+        'origin': (7.38953, 47.19184),
+        'bbox': (47.1880, 7.3855, 47.1955, 7.3940),
+        'extent': (-115, -222, 132, 222),
+        # Cut off the diagonal residential/industrial quadrants away from the SW-NE railway corridor while preserving
+        # the full 400 m Platform 1, 437 m Platform 2/3, Nordbahnhofstrasse bus stop (8577943), and Simplonstrasse
+        # west underpass access.
+        'extent_cut': [
+            (-115, 52, -32, 222),
+            (-115, 132, 28, 222),
+            (62, -222, 132, -32),
+            (0, -222, 132, -110),
+            (-115, -75, -62, 10),
+            (68, 25, 132, 95),
+        ],
+        # Grenchen Nord (BLS / SBB Jura line IC51/RE hub, Canton SO, open AV): side platform 1 (W161586164, 400 m
+        # BehiG P 55) and island platform 2/3 (R8188570, 437 m / 240 m BehiG P 55), directly linked via the covered
+        # station breezeway & W1153501225 to the two unnumbered bays of BGU/BSGU bus stop Grenchen Nord, Bahnhof
+        # (8577943 on Nordbahnhofstrasse). A central underpass (W577545460, level -1) connects Platform 1 / station
+        # forecourt (24-step stairs W577545455 & Platform 1 lift N12157691813 inside AV Tunnel_Unterfuehrung_Galerie),
+        # Platform 2/3 (stairs W577545451 & 34.6 m combined ramp W577545458 + W577545456), and west Simplonstrasse
+        # (17-step stairs W577545459 & 20.2 m ramp W577545454).
+        'uics': ['8500159', '8577943'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # and ramp geometry:
+        #   -1  -3.6  Central underpass W577545460 (~463.5 m ASL):
+        #             - West Simplonstrasse open underpass mouth N11953362883 / junction N5536424834 (-37.5,+30.3)
+        #               reads 463.80 m in swissALTI3D (-3.30 m below 467.1 m platforms; 0.30 m from 463.5 m).
+        #             - West stairs W577545459 count 17 steps = 2.89 m below west stairhead N11953362891 (466.40 m) ->
+        #               463.51 m ASL (0.01 m from 463.5 m; 0.29 m from open mouth 463.80 m).
+        #             - West ramp W577545454 (20.2 m) climbs 463.80 -> 464.80 (mid) -> 465.70 m at N11953362895
+        #               (+1.90 m = 9.4 % real; 2.2 m / 10.9 % drawn to level -0.39 on Simplonstrasse).
+        #             - Platform 2/3 ramp spans 34.6 m total (8.8 m covered tunnel branch W577545458 -1 -> -0.75 +
+        #               25.8 m open ramp well W577545456 -0.75 -> 0 = uniform 10.4 %, step-free).
+        #             - Disagreement (>0.5 m): east Platform 1 stairs W577545455 count 24 steps = 4.08 m below 467.00 m
+        #               -> 462.92 m ASL (0.58 m deeper than -3.6 m / 0.88 m below west open mouth 463.80 m, reflecting
+        #               either a slight ~1.5 % eastward tunnel slope over 57 m or ~15.5 cm stair risers).
+        #    0   0.0  Platforms 1 & 2/3, station building & Nordbahnhofstrasse bus stop (~467.1 m ASL at center):
+        #             swissALTI3D reads 467.10 m at P1 lift, P2/3 stair & ramp tops and north bus bay, 467.00 m at east
+        #             stairhead / guidepost N10795385851 (ele=467), 466.40-466.50 m at south bus bay (-0.6/-0.7 m),
+        #             and 466.10-466.50 m toward the far south/north platform ends (-0.6 to -1.0 m over ~200 m).
+        #             Disagreements (>0.5 m): (1) West Simplonstrasse sits at 465.70-466.40 m (-0.7 to -1.4 m below
+        #             platforms, modelled at true fractional level -0.39 at N11953362895/zebra N4663127249 climbing
+        #             gently at 2 % to -0.19 at north stairhead N11953362891/N618113032; guidepost N10795385850 tags
+        #             ele=468 vs 465.90 m swissALTI3D = +2.1 m); (2) South bus bay & far P1 ends sit 0.6-1.0 m below
+        #             the 467.1 m platform center.
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Platforms & Nordbahnhofstrasse'),
+        },
+        'level_height': 3.6,
+        'osm_edits': [
+            # Pin BLS/SBB platforms 1 (W161586164) & 2/3 (R8188570) on level 0; strip building=yes from P2/3 inner
+            # stair/ramp cutouts W577545452 & W577545453 (covered by platform roof W1104189701) so wells stay open.
+            ['tags', 'way', 161586164, {'level': '0', 'train': 'yes', 'uic_ref': '8500159', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 8188570, {'level': '0', 'train': 'yes', 'uic_ref': '8500159', 'wheelchair': 'yes'}],
+            ['tags', 'way', 577545452, {'building': None}],
+            ['tags', 'way', 577545453, {'building': None}],
+            # Central underpass W577545460, P2/3 stair tunnel W577545457, west mouth stub W1289062539 on level -1;
+            # east 24-step stairs W577545455 (-1;0) and P2/3 stairs W577545451 (-1;0).
+            *[['tags', 'way', w, {'level': '-1', 'wheelchair': 'yes'}] for w in (577545460, 577545457, 1289062539)],
+            ['tags', 'way', 577545455, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 577545451, {'level': '-1;0', 'incline': 'up'}],
+            # Platform 2/3 combined 34.6 m BehiG ramp: covered tunnel leg W577545458 (8.8 m, -1 -> -0.75, 10.2 %)
+            # + open ramp well W577545456 (25.8 m, -0.75 -> 0, 10.5 %) matching AV Tunnel_Unterfuehrung_Galerie and
+            # OSM cutout W577545453.
+            ['tags', 'way', 577545458, {'incline': 'up', 'level': '-1;-0.75', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 577545456, {'incline': 'up', 'level': '-0.75;0', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            # Platform 1 lift N12157691813 (12.1,-1.4): pin level -1;0, tie underground alcove (4.6 m, inside Canton
+            # SO AV Tunnel_Unterfuehrung_Galerie) to underpass east end N5536424836, and tie level-0 Platform 1 /
+            # lift through the covered breezeway (south of AV wichtige_Treppe and north of station building W55957336,
+            # under AV Unterstand) to forecourt path W1153501225 (N11953362862).
+            ['tags', 'node', 12157691813, {'layer': None, 'level': '-1;0', 'wheelchair': 'yes'}],
+            ['way', [12157691813, 5536424836],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'surface': 'asphalt', 'tunnel': 'yes',
+              'wheelchair': 'yes'}],
+            ['way', [12157691813, [14.2, -3.5], [21.0, -6.5], 11953362862],
+             {'covered': 'yes', 'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # West Simplonstrasse access at true measured swissALTI3D elevations: 20.2 m ramp W577545454 climbs
+            # -1 -> -0.39 (465.7 m, 10.9 % drawn / 9.4 % real) to W1289062543 + zebra W1179835566 (-0.39), while
+            # 17-step stairs W577545459 climb -1 -> -0.19 (466.4 m) to W1289062542 (-0.19); Simplonstrasse connects
+            # them cleanly along the 31.9 m street grade (-0.39 -> -0.19, 2.3 %) + 5.8 m walkway into N618113032.
+            ['tags', 'way', 577545454, {'incline': 'up', 'level': '-1;-0.39', 'ramp': 'yes', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1289062543, {'level': '-0.39', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1179835566, {'level': '-0.39', 'wheelchair': 'yes'}],
+            ['tags', 'way', 577545459, {'level': '-1;-0.19', 'incline': 'up'}],
+            ['tags', 'way', 1289062542, {'level': '-0.19', 'wheelchair': 'yes'}],
+            ['drop', 1160697190],
+            ['way', [4663127249, 309237872],
+             {'highway': 'residential', 'incline': 'up', 'level': '-0.39;-0.19', 'name': 'Simplonstrasse',
+              'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [309237872, 618113032],
+             {'highway': 'footway', 'level': '-0.19', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Explicit level-0 bus platform strips for the two unnumbered bays of Grenchen Nord, Bahnhof (8577943) on
+            # 20 km/h Nordbahnhofstrasse (southbound/east bay at ATLAS 44.1,-7.0 near N3439607564 & shelter W1481620593;
+            # northbound/west bay at ATLAS 38.1,21.7 near N3465981666) tied directly to Nordbahnhofstrasse.
+            ['node', 'bus-s', 44.1, -7.0],
+            ['way', [[42.8, -3.5], 'bus-s', [46.0, -11.5]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Grenchen Nord, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8577943', 'wheelchair': 'yes'}],
+            ['way', ['bus-s', 614139017], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['node', 'bus-n', 38.1, 21.7],
+            ['way', [[37.0, 16.5], 'bus-n', [39.5, 26.0]],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'name': 'Grenchen Nord, Bahnhof',
+              'public_transport': 'platform', 'uic_ref': '8577943', 'wheelchair': 'yes'}],
+            ['way', ['bus-n', 614148755], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Pin station forecourt & Nordbahnhofstrasse (maxspeed=20) on level 0.
+            *[['tags', 'way', w, {'level': '0', 'wheelchair': 'yes'}]
+              for w in (1153501225, 1481620592, 1480909553, 1289062523, 849687823, 1153501230)],
+            # Drop off-station Schützengasse overpass bridge/steps (far north end, not connected to platforms),
+            # off-station Simplonstrasse extensions, residential/factory yard steps, and private loading-dock steps.
+            *[['drop', w] for w in (
+                577539155, 1153501218, 1289062524, 1289062525, 1289062528, 1289062529, 1289062530, 1289062531,
+                1289062532, 1289062526, 1289062527, 31545422, 638233842, 638233843, 638233844, 638233845, 638233846,
+                1289062538, 48348022, 48348008, 48348021, 951254441, 1221636356, 1276571736, 1276571742,
+                48343440, 577539153, 1160697191, 1208078648, 48682448,
+            )],
+        ],
+        'entrances': [
+            ['Nordbahnhofstrasse (station forecourt & bus)', 39.8, -2.4, 0],
+            ['Station building & Platform 1 lift', 21.8, -1.4, 0],
+            ['Simplonstrasse (west underpass ramp)', -52.3, 20.4, -0.39],
+            ['Simplonstrasse North (west underpass stairs)', -29.3, 43.3, -0.19],
+        ],
+        'area_names': [
+            [-10, 16, -1, 'Underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
