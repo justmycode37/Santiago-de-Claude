@@ -12308,6 +12308,132 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'nyon': {
+        'name': 'Nyon',
+        'origin': (6.23554, 46.38460),
+        'bbox': (46.3795, 6.2285, 46.3900, 6.2430),
+        'extent': (-130, -205, 165, 155),
+        # Cut off La Combe shopping mall (levels -1/0/1 across Avenue Viollier south of y=-162), peripheral
+        # residential blocks far SE beyond Place de la Gare and NW hillside streets above Route de Saint-Cergue.
+        'extent_cut': [
+            (-96, -205, 10, -162),
+            (65, -205, 165, -55),
+            (-130, 50, 20, 155),
+            (-130, -120, -68, -25),
+        ],
+        # Nyon (VD): elevated SBB platforms 1 (way 210675017) and 2/3 (rel 7629210; BehiG P 55) on level 1 above the
+        # street-level main underpass (way 1059173377 / polygon 530220698) and forecourts (Place de la Gare south
+        # 530220692, Route de Saint-Cergue NW 530220693), the underground NStCM narrow-gauge terminus (platforms 21/22,
+        # way 530082806) on level -1 beneath the NW forecourt (reached by escalators 50258714/1482147575, stairs
+        # 1482147576 and lift 11925671207), and bus hub Nyon, gare (8570000: bay A on level 1 NE beside platform 1;
+        # bays B & C on Avenue Viollier south and bay D on Route de Saint-Cergue NW at street level 0).
+        'uics': ['8501030', '8570000'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 13.12.2026), OSM step counts (0.17 m),
+        # NStCM open track gradient and escalator geometry:
+        #   -1  -6.2  NStCM underground platforms 21/22 (~395.0 m ASL): three independent measurements agree within
+        #             0.3 m: OSM station node 412867279 ele=395 m; NStCM open-air approach track W133789324 descends
+        #             steadily at 4.8 % (404.8 m -> 397.5 m at tunnel portal -192.7,82.2), projecting ~50 m into tunnel
+        #             W530082804 to ~395.1 m; and the two 14.5-14.6 m escalators (W50258714, W1482147575) climb 6.2 m
+        #             from 395.0 m to NW plaza 401.2 m (at ~10.7 m inclined run × tan 30 deg).
+        #    0   0.0  Street level, main underpass and forecourts (~401.2 m ASL): NW underpass mouth (-24.9,-36.9)
+        #             400.9 m, NStCM lift (-30.4,-19.5) 401.0 m, NW plaza & Bus D 400.9-401.7 m, SE underpass mouth
+        #             (4.4,-64.8) 401.4 m and south plaza 401.4-402.2 m, Avenue Viollier bus bays B/C 400.1-400.7 m.
+        #    1  +4.6  Elevated SBB platforms 1 & 2/3 and NE Avenue Viollier / Bus A (~405.8 m ASL): platform 1
+        #             404.9-406.2 m (405.3-406.1 m at station/underpass), platform 2/3 405.5-406.3 m (median 406.0 m),
+        #             Avenue Viollier NE & Bus A 405.8-406.1 m. Platform 2/3 ramp W530220696 (46.5 m) climbs 9.9 %
+        #             (step-free); platform 2/3 stairs W530220697 (13.2 m; OSM typo step_count=2 cleared) match ~27
+        #             steps. Disagreement (>0.5 m): platform 1 south stairs W530220690 carry step_count=33 (5.61 m at
+        #             0.17 m/step) vs 4.6 m level rise (1.01 m disagreement; 405.3 - 401.4 = 3.9 m local terrain),
+        #             consistent with shallower exterior risers (~0.13-0.14 m).
+        'levels': {
+            -1: (-6.2, 'NStCM platforms (21–22)'),
+            0: (0.0, 'Street level & underpass'),
+            1: (4.6, 'SBB platforms (1–3)'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # SBB platforms 1 and 2/3 on level 1; NStCM underground platform 21/22 and vestibule tunnel on level -1.
+            ['tags', 'way', 210675017, {'level': '1', 'uic_ref': '8501030'}],
+            ['tags', 'relation', 7629210, {'level': '1', 'uic_ref': '8501030'}],
+            ['tags', 'way', 530082806, {'level': '-1', 'uic_ref': '8501030'}],
+            ['tags', 'way', 530082805, {'level': '-1'}],
+            # NStCM lift 11925671207 (-30.4,-19.5, level 0;-1): add the level -1 underground lift lobby corridor
+            # connecting its shaft to NStCM vestibule 530082805 / platform 21/22 (13.2 m away in OSM, beyond LIFT_LINK)
+            # so NStCM platforms 21 & 22 have step-free access as in reality.
+            ['way', [11925671207, [-24.5, -13.5], 5148276779],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # Fix inverted incline=down on NStCM escalator W50258714 (drawn bottom->top just like W1482147575).
+            ['tags', 'way', 50258714, {'incline': 'up', 'level': '-1;0'}],
+            # Convert main underpass polygon W530220698 (place=square, tunnel=yes) into an indoor pedestrian floor
+            # on level 0, and pin underpass ways W1059173377, W1245201678 and NW plaza W530220693 to level 0.
+            ['tags', 'way', 530220698, {'highway': 'pedestrian', 'area': 'yes', 'indoor': 'yes', 'level': '0', 'tunnel': 'yes'}],
+            ['tags', 'way', 1059173377, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1245201678, {'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 530220693, {'level': '0'}],
+            # Detach south plaza W530220692 from platform 1 perimeter node 5149171872 (-3.1,-66.8, level 1) and trim
+            # its east edge off the higher Avenue Viollier terrace (N5149171870 at 403.1 m, N6455596309 at 403.9 m) so
+            # the lower forecourt stays flat at level 0 (401.4-402.2 m) and the 4 m steps W1093107105 climb 0 -> 0.41.
+            ['node', 'splaza-wall', -3.1, -66.8],
+            ['node', 'splaza-e0', -0.5, -83.5],
+            ['node', 'splaza-e1', 3.0, -78.0],
+            ['node', 'splaza-e2', 11.5, -66.0],
+            ['drop', 530220692],
+            ['way', [5149171891, 'splaza-wall', 1837005761, 1390256918, 'splaza-e0', 'splaza-e1', 'splaza-e2',
+                     5149171868, 5149171892, 11575999465, 5149171891],
+             {'area': 'yes', 'highway': 'pedestrian', 'level': '0', 'lit': 'yes', 'surface': 'asphalt'}],
+            # Underpass-to-platform connectors: platform 2/3 ramp W530220696 (46.5 m, 9.9 %), platform 2/3 stairs
+            # W530220697 (clear typo step_count=2), platform 1 south stairs W530220690 (33 steps), and top walkways.
+            ['tags', 'way', 530220696, {'level': '0;1', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 530220697, {'level': '0;1', 'incline': 'up', 'step_count': None}],
+            ['tags', 'way', 642529604, {'level': '1'}],
+            ['tags', 'way', 642529606, {'level': '1'}],
+            ['tags', 'way', 530220690, {'level': '0;1', 'incline': 'up'}],
+            # Split W530220691 at stairhead N5149171867: flat 3.1 m platform-1 apron (level 1) + 9.5 m slope down to
+            # Avenue Viollier (N6455596312, 404.6 m = 0.69 -> 1.4 m / 9.5 m = 15.0 %, step-free).
+            ['drop', 530220691],
+            ['way', [5149171869, 5149171867], {'highway': 'footway', 'level': '1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['way', [5149171867, 6455596312], {'highway': 'footway', 'incline': 'down', 'level': '0.69;1', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Avenue Viollier NE sidewalk climbs smoothly from lower plaza (N1390256918, 401.6 m = 0) via W688352026
+            # (26.8 m, 7.1 %) to terrace N5149171870 (403.1 m = 0.41, also reached by 4 m steps W1093107105 from
+            # 0 -> 0.41), then via W688432222 (59.1 m, 4.6 %) up to N6455596308 (405.8 m = 1.0) and Bus A.
+            ['tags', 'way', 1093107105, {'level': '0;0.41', 'incline': 'up'}],
+            ['tags', 'way', 1230928614, {'level': '0.41'}],
+            ['tags', 'way', 688352026, {'level': '0;0.41', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 688432222, {'level': '0.41;1', 'incline': 'up', 'wheelchair': 'yes'}],
+            *[['tags', 'way', w, {'level': '1', 'wheelchair': 'yes'}] for w in (1323414654, 1323414651, 1323414653, 1323414652, 1323414650, 1452297571, 1452297572)],
+            ['tags', 'way', 903602873, {'bus': 'yes', 'level': '1', 'uic_ref': '8570000'}],
+            # South plaza flat approaches & Bus B/C on level 0; connect Bus C (W903602870) across 1.3 m to sidewalk W1273585122.
+            *[['tags', 'way', w, {'level': '0'}] for w in (1093107186, 1093107187, 1059173378, 796383533,
+                                                           1101805660, 1273584963, 1273585122,
+                                                           903602871, 903602870)],
+            ['node', 'bus-c-mid', -8.0, -120.7],
+            ['drop', 903602870],
+            ['way', [8392315532, 'bus-c-mid', 8392315531],
+             {'bus': 'yes', 'highway': 'platform', 'level': '0', 'local_ref': 'C', 'name': 'Nyon Gare', 'public_transport': 'platform', 'shelter': 'yes', 'uic_ref': '8570000'}],
+            ['way', ['bus-c-mid', 14364913271], {'highway': 'footway', 'level': '0', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # SW approach to platform 1: W133789337 climbs smoothly (60.3 m, 7.6 % across 0->1) onto W688352024 (level 1).
+            ['tags', 'way', 133789337, {'level': '0;1', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 688352024, {'level': '1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 684066810, {'level': '0;0.29', 'incline': 'down'}],
+            ['tags', 'way', 1273584967, {'level': '0;0.52', 'incline': 'down'}],
+            # Drop La Combe footbridge (W530082800), mall stairs (483938561), Rue de la Morâche road-tunnel sidewalks & SW stairs.
+            *[['drop', w] for w in (530082800, 483938561, 1101805657, 1173603817, 1101805658, 1273584958, 1273584960, 1273584961, 677030777)],
+        ],
+        'entrances': [
+            ['Place de la Gare (south underpass)', 4, -65, 0],
+            ['Route de Saint-Cergue (NStCM / NW forecourt)', -35, -24, 0],
+            ['Avenue Viollier (station building)', 45, -30, 1],
+            ['Avenue Viollier (Bus B/C south)', -12, -108, 0],
+            ['Cour aux Marchandises (Bus A / NE)', 95, 24, 1],
+        ],
+        'area_names': [
+            [-12, -49, 0, 'Main underpass'],
+            [-3, -78, 0, 'Place de la Gare'],
+            [-33, -24, 0, 'Route de Saint-Cergue'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
