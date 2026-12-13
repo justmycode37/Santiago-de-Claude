@@ -327,6 +327,7 @@ let fitPending = false;
 /** No route there: the panel and the line of the last one go. */
 function fail(text: string) {
   showToast(text);
+  cands = []; // (not tried again at every fix after it)
   if (!layer?.isOpen()) hidePanel();
   else if (onTop()) layer.close();
   else { options = []; setRouteLine(); render('', false, text); } // (a screen opened over it meanwhile stays: the error waits on the card)
@@ -694,6 +695,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     const { key, newValue } = e as StorageEvent;
     // (the first version's key alone, or all storage cleared: key null)
     if (newValue !== null || (key !== null && !key.startsWith('ext:mtb:history'))) return;
+    if (key === 'ext:mtb:history') ctxStorage?.remove('history2'); // (deleted by a tab on the first version: its copy here too)
     dropHistory();
     if (panel?.classList.contains('open')) { syncSpeed(); plan(false); } // ("Mine" goes, and a route at its speed)
   });
