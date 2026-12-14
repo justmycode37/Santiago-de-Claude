@@ -163,3 +163,44 @@ Kept on WSL ext4 for stream J's serving measurements:
   - `doors.bin`: `2,970,282,740` B (`2.77 GiB`)
   - `walkindex.bin`: `4,179,984,040` B (`3.89 GiB`)
   - `manifest.json`: `3,170` B
+
+## Note for stream D from stream F2: the registers go into the doors' tiles as they are read
+
+The doors step held every register address at once: `build.rs` read all registers into one `Vec<Address>` (65 B an
+address: 32 the struct, 17 the label, the rest the allocator's and the vector's growth) and `build_tiled` kept a
+`usize` per address and tile into it. Measured with all registers the engine now reads (Austria's 2.51 M and thirteen
+German states' 16.13 M addresses, Bavaria, Lower Saxony and Thuringia having none open;
+`kante/engine/crates/link/examples/register_hold.rs`, counting allocator, Windows release, 14 Dec 2026):
+
+| | Before | After |
+|---|---:|---:|
+| The addresses | 1,215 MB (all, as one list) | 34 MB peak while reading (a 64 kB buffer a tile) |
+| `tile_reg`, the tiles' index into the list | 152 MB (19.0 M entries) | — |
+| The largest tile's addresses and `placed` slots (tile (4, 51), the Ruhr: 2.02 M addresses) | 130 MB (slots only) | 229 MB |
+| **Register memory of the step** | **1,497 MB** | **263 MB** |
+
+With the Swiss register (3.18 M) on top, before would be about 1.75 GB; after stays at the largest tile.
+
+What changed (commit "Doors: the registers read into the tiles as they are read", smallest edit in `doors.rs`):
+
+- `kante_link::register_tiles::RegisterTiles` (new, F2's): `add(pos, label)` writes the address to a temporary file of
+  every tile whose padded bounds hold it (`TileSpec::touched_by`, the tiles of `BuildingTiles::tile_keys`, exactly the
+  rule `build_tiled` used); `take(tile)` reads that tile's back in the order they were added and removes the file;
+  `mark`/`rollback` drop a register that fails part of the way through (the Swiss one under `--without-register`).
+- `doors::build_tiled_from(tiles, &mut RegisterTiles, graph, extract)`: `build_tiled`'s body, taking each tile's
+  addresses with `register.take(tk)` instead of `tile_reg` + `register[ri]`. `build_tiled(tiles, &[Address], …)`
+  keeps its signature (it sorts the list into a `RegisterTiles` and calls `build_tiled_from`), so your tests run
+  through the new path unchanged (all 61 of `kante-link` pass).
+- `build.rs`'s doors step makes the `RegisterTiles` after `extract_building_tiles` and reads every register into it
+  (`kante_link::register::tile_of`); it no longer holds a list.
+
+The doors are the same: a tile's addresses come in the same order as before. Built in WSL (`kante build --only osm`,
+`KANTE_MEM=1`, `/usr/bin/time -v`) with the integration branch at `d25d710a` and with this commit on top:
+
+| Build | Register addresses | Doors from the register | `walkgraph`, `osm-extract`, `walkattr`, `doors.bin` | Peak resident before → after |
+|---|---:|---:|---|---:|
+| Switzerland (41 tiles) | 3,184,090 | 2,745,756 | the same bytes | 2,182 → 1,927 MB |
+| Austria with BEV (18 tiles) | 2,511,669 | 1,962,758 | the same bytes | 1,590 → 1,510 MB |
+
+If you change the tiles' padding or ownership rule, `RegisterTiles` follows `tiles.spec`; nothing else in it depends
+on your code.

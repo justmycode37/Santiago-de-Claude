@@ -93,18 +93,67 @@ Regierungsbezirk extracts exist for three states: Baden-Württemberg 130–213 M
 | Source | URL | Verified | Licence | Login | Notes |
 |---|---|---|---|---|---|
 | **BEV Adressregister** (AT) | `https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` | V: 206, 118,545,233 B, 12 Oct 2026 | CC BY 4.0 (V on the BEV page) | None | `ADRESSE.csv`: 2,529,222 rows, `;`-separated, columns `RW;HW;EPSG`. **CRS varies per row** (MGI Gauss-Krüger 31254/31255/31256). Also `GEBAEUDE.csv`, `STRASSE.csv`. Updated April and October |
-| NRW | `https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip` | V: 200, 90.3 MB | DL-DE Zero 2.0 | None | CSV, EPSG:25832 |
-| Baden-Württemberg | `https://opengeodata.lgl-bw.de/data/hk/hk_bw.zip` | V: 200, 73.2 MB | DL-DE BY 2.0 | None | |
-| Rheinland-Pfalz | `https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip` | V: 200, 26.6 MB | DL-DE BY 2.0 | None | |
-| Sachsen | `https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/B3HnXbDDgAkw69a/hk_sn_ascii.zip` | V: GET 206, 22.2 MB (HEAD gives 401) | DL-DE BY 2.0 | None | EPSG:25833 |
-| Sachsen-Anhalt | `https://www.lvermgeo.sachsen-anhalt.de/datei/anzeigen/id/258997,501/gebaeudereferenzen.zip` | V: 200, 17.5 MB | DL-DE BY 2.0 | None | |
-| Berlin | `https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip` | V: 200, 10.0 MB | DL-DE Zero 2.0 | None | |
-| Hamburg | `https://daten-hamburg.de/opendata/ALKIS_Adressen/ALKIS_Adressen_HH_2026-10-02.zip` | V: 200, 12.2 MB | DL-DE BY 2.0 | None | Dated filename |
-| Bremen | `https://gdi2.geo.bremen.de/inspire/download/ALKIS_Gebaeudeadressen/data/GEBAEUDEADRESSEN_SHP_FHB.zip` | V: 200, 11.0 MB | CC BY 4.0 | None | Shapefile |
-| Other states | OpenAddresses definitions under `sources/de/` | Hessen URL → 404 (date-stamped path); Thüringen URL returns a 970-byte file from 2016 | — | — | BB, MV, NI, SH, SL exist only as OpenAddresses cached uploads |
-| Bayern | — | OpenAddresses carries only building footprints | — | — | **Open address points not confirmed; treat as a gap** |
 
-OSM `addr:*` remains the uniform fallback; I could not get per-country counts.
+### The German states' house coordinates (stream F2, checked at each source on 14 Dec 2026)
+
+Every state was checked at its own portal, not from a list. Thirteen publish their house coordinates (Hauskoordinaten)
+openly; the engine reads all thirteen (`kante_link::register_de`, fetched by `kante/scripts/fetch/de.sh` into
+`raw/de/register/<state>.zip`). Coordinates are ETRS89 / UTM in every file.
+
+| State | Open | Where (how `de.sh` gets it) | Licence | Format, zone | Size | Addresses read | Postcodes | Read |
+|---|---|---|---|---|---:|---:|---|---:|
+| Baden-Württemberg | yes | `https://opengeodata.lgl-bw.de/data/hk/hk_bw.zip` | DL-DE BY 2.0 | HK-DE text `;`, header, 32 | 73.2 MB | 3,385,223 | none | 8.6 s |
+| Bayern | **no** | open-data catalogue (`geodaten.bayern.de/opengeodata`) lists building outlines only; Germany-wide HK-DE from the ZSHH is sold | — | — | — | — | — | — |
+| Berlin | yes | `https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip` | DL-DE Zero 2.0 | HK-DE text `;`, 33 | 10.0 MB | 395,153 | all but 3 | 0.7 s |
+| Brandenburg | yes, as a service | OGC API Features `ogc-api.geobasis-bb.de/datasets/gaz/collections/Hauskoordinaten` (with Berlin's; `landschluessel=12`, EPSG:25833 asked), paged by `scripts/fetch/f_ogc_hk.py` (88 pages of 10,000, 13 min) | DL-DE BY 2.0 | written as HK-DE text, 33 | 16.4 MB | 868,807 (869,978 served) | all | 1.6 s |
+| Bremen | yes | `https://gdi2.geo.bremen.de/inspire/download/ALKIS_Gebaeudeadressen/data/GEBAEUDEADRESSEN_SHP_FHB.zip` | CC BY 4.0 | shapefile in a zip in the zip, 32 | 11.0 MB | 176,374 | all | 0.7 s |
+| Hamburg | yes | newest `ALKIS_Adressen_HH_<date>.zip` of dataset `alkis-adressen-hamburg*` in the city's CKAN catalogue (now `…_2026-10-02.zip`, `daten-hamburg.de/opendata/ALKIS_Adressen/`) | DL-DE BY 2.0 | GML (`fme:adressen`), EPSG:25832 | 12.2 MB | 285,001 | all | 11.3 s |
+| Hessen | yes | the download centre's current file of "Hauskoordinaten ohne Postalische Angaben (txt)" (REST `gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter?path=…`; its path carries the day) | "kosten- und lizenzfrei", private and commercial (portal text) | HK-DE text `,` with quotes, 32 | 28.7 MB | 1,630,801 | none | 3.8 s |
+| Mecklenburg-Vorpommern | yes ("HK light") | `https://www.geodaten-mv.de/dienste/alkis_hklight_download?index=0&dataset=b0828575-fe32-49bb-a703-d74e415a979c&file=HKlight.zip` | CC BY 4.0 (LAiV open data) | HK-DE text, no header, 33 | 9.1 MB | 519,370 | none | 1.5 s |
+| Niedersachsen | **no** | LGLN's open-data portal and hub list no house coordinates (ALKIS by county as GeoPackage is open: a possible later source) | — | — | — | — | — | — |
+| Nordrhein-Westfalen | yes | `https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip` | DL-DE Zero 2.0 | HK-DE text `;`, 32 | 90.3 MB | 4,513,544 | none | 8.2 s |
+| Rheinland-Pfalz | yes | `https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip` | DL-DE BY 2.0 | HK-DE text `;`, header, 32 | 26.6 MB | 1,406,086 | none | 3.5 s |
+| Saarland | yes, as a service | OGC API Features `geoportal.saarland.de/spatial-objects/416/collections/GDI_ALKIS_Gebaeude:Hauskoordinaten`, paged by `f_ogc_hk.py` (135 pages of 2,500, 10 min) | DL-DE BY 2.0 (ISO metadata) | written as HK-DE text, 32 | 7.2 MB | 335,622 (335,623 served) | all but 4 | 0.6 s |
+| Sachsen | yes | `https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/B3HnXbDDgAkw69a/hk_sn_ascii.zip` (GET; HEAD gives 401) | DL-DE BY 2.0 | HK-DE text `;`, header, 33 | 22.2 MB | 991,191 | all | 3.3 s |
+| Sachsen-Anhalt | yes | `https://www.lvermgeo.sachsen-anhalt.de/datei/anzeigen/id/258997,501/gebaeudereferenzen.zip` | DL-DE BY 2.0 | HK-DE text, no header, 32 | 17.5 MB | 664,766 | none | 2.1 s |
+| Schleswig-Holstein | yes | newest `*_HK_*` set in UTM 32 of the download service `geodaten.schleswig-holstein.de/gaialight-sh/_apps/dladownload` (a job: start, ask, fetch; now `202611_HK_aus_ALKIS_ohne_PLZ_Abgleich_UTMo32`) | CC BY 4.0 | HK-DE text `;`, 32 | 16.3 MB | 955,109 | all but 2 | 2.0 s |
+| Thüringen | **not read** | the portal (`geoportal.thueringen.de`) answers with a bot challenge; OpenAddresses' `https://geoportal.geoportal-th.de/hausko_umr/HK-TH.zip` (dl-de/by-2-0) is a 970-byte "Dienst nicht verfügbar" page from 2016. Not worked around | — | — | — | — | — | — |
+
+**18.6 million** addresses with Austria's 2.51 million; **16.1 million** in Germany. Read: `register_check` (release, Windows),
+the whole file streamed, peak heap 1 MB (Bremen 31 MB: its inner zip and `.shp` are read into memory). A row without a
+street or a number, or outside Germany, is dropped.
+
+**Where a state has no open house coordinates (Bayern, Niedersachsen, Thüringen)** the engine has OpenStreetMap's
+addresses there: in the search through stream F's places (`addr:*` of the map), and as doors only OpenStreetMap's mapped
+entrances. Coverage is per state; nothing is claimed for these three.
+
+**Landmark check**: two well-known addresses a state, their register position against OpenStreetMap's building at
+that address (`kante/engine/crates/link/examples/landmark_osm.rs` on `germany-latest.osm.pbf`, buildings as ways and
+multipolygons; "in" = the point lies inside the outline):
+
+| State | Address, register position | OpenStreetMap |
+|---|---|---|
+| BW | Stuttgart, Schillerplatz 4 (48.777354, 9.178051); Karlsruhe, Karl-Friedrich-Straße 10 (49.008580, 8.403515) | in Prinzenbau [Schillerplatz 4]; in Rathaus [same] |
+| BE | Rathausstraße 15 (52.518527, 13.408217); Platz der Republik 1 (52.518594, 13.375518) | in Rotes Rathaus; in Reichstagsgebäude [both same] |
+| BB | Potsdam, Alter Markt 1 (52.394826, 13.060431); Cottbus, Neumarkt 5 (51.760607, 14.332133) | in Stadtschloss; in Rathaus [both same] |
+| HB | Bremen, Am Markt 21 (53.075848, 8.808242); Bremerhaven, Hinrich-Schmalfeldt-Straße 42 | in Rathaus; in Stadthaus 1 [both same] |
+| HH | Rathausmarkt 1; Platz der Deutschen Einheit 1 | in Rathaus; 1.4 m from the Elbphilharmonie [both same] |
+| HE | Darmstadt, Luisenplatz 5 (49.872231, 8.651431); Wiesbaden, Schlossplatz 6 (50.081925, 8.241903) | in Luisencenter [same]; in Neues Rathaus [Schloßplatz 6] |
+| MV | Rostock, Neuer Markt 1; Schwerin, Am Markt 14 (53.628925, 11.415404) | in Rathaus; in Rathaus Schwerin [both same] |
+| NW | Düsseldorf, Marktplatz 2 (51.225989, 6.771526); Münster, Prinzipalmarkt 10 (51.961631, 7.628013) | in Rathaus; in Historisches Rathaus [both same] |
+| RP | Koblenz, Willi-Hörter-Platz 1 (50.359908, 7.597840); Trier, Am Augustinerhof 1 (49.751970, 6.634664) | in the building [same]; in Theater Trier [same] |
+| SL | Saarbrücken, Rathausplatz 1 (49.234898, 6.996485); Saarlouis, Großer Markt 1 (49.316348, 6.750357) | in Rathaus St. Johann; in Rathaus Saarlouis [both same] |
+| SN | Leipzig, Markt 1 (51.340472, 12.375182); Leipzig, Martin-Luther-Ring 4 (51.335795, 12.372073) | 0.1 m from Altes Rathaus [same]; in Neues Rathaus [Martin-Luther-Ring 4/6] |
+| ST | Halle, Marktplatz 1; Magdeburg, Alter Markt 6 | in Ratshof; in Altes Rathaus [both same] |
+| SH | Kiel, Fleethörn 9; Lübeck, Breite Straße 62 | in Rathaus Kiel; in the building [both same] |
+
+Every point lies inside (or within 1.4 m of) the building OpenStreetMap gives that address. Points that are in the right
+building where OpenStreetMap has another or no address: Heidelberg Marktplatz 10 (Rathaus, unaddressed), Dresden
+Dr.-Külz-Ring 19 (Neues Rathaus, mapped as Rathausplatz 1), Mainz Jockel-Fuchs-Platz 1 (Rathaus, mapped as Am Rathaus 1,
+which the register also has 1.2 m away), Kassel Obere Königsstraße 8 (1.3 m from the unaddressed Rathaus). Frankfurt
+Römerberg 23 lies in the Römer's neighbouring house (Römerberg 25 in OpenStreetMap).
+
+OSM `addr:*` remains the uniform fallback.
 
 ## 6. Elevation
 
@@ -127,6 +176,32 @@ OSM `addr:*` remains the uniform fallback; I could not get per-country counts.
 
 Reading the tiles as points instead of areas puts Wuppertal's RMSE at 1.53 m (pixel-is-area, confirmed). All of Germany
 and Austria would be about 1.2 GB of tiles read once; the build keeps only the heights the walks read.
+
+**The kept heights for Germany and Austria: about 1.8 GB of disk (estimate, stream F2, 14 Dec 2026).** The build keeps
+exactly the pixels the walks read, beside each region's URL (`raw/de/dem/terrain.bin`, `raw/at/dem/terrain.bin`;
+`kante_elevation::mercator::MercStore`): 4 bytes a pixel and 20 a block of 8 × 8 with any pixel kept. Which pixels
+those are follows from the walk graph alone, not from the heights, so no tile has to be read to count them:
+`kante/engine/crates/elevation/examples/kept_estimate.rs` runs the step's own collecting pass (`mercator::Collect`,
+as `step::terrarium` does) over a `walkgraph.bin` at Mapterhorn's grid (zoom 12, 512 px: 11.8 m a pixel at 52° N,
+13.0 m at 47° N). The graphs were built with this branch (`kante build --regions de|at --only osm`, WSL) from the
+Geofabrik extracts in `dach-data\raw\osm`; Switzerland's is the reference build's (its own model answers there, so
+its row only shows the same measure in the Alps).
+
+| Graph | Walk nodes | Km of walk edge | Pixels (in blocks) | Store | B per node | B per km of edge | B per km² |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bremen (flat, city state, 419 km²) | 105,348 | 6,196 | 908,162 (33,974) | 4.3 MB | 41 | 696 | 10,291 |
+| Berlin (flat, city, 891 km²) | 733,724 | 28,373 | 3,069,287 (99,575) | 14.3 MB | 19 | 503 | 16,014 |
+| Oberbayern (Munich to the Alps, 17,530 km²) | 1,379,298 | 135,282 | 20,367,037 (1,060,693) | 102.7 MB | 74 | 759 | 5,858 |
+| Austria (83,879 km²) | 3,644,618 | 503,989 | 80,071,522 (4,361,693) | **407.5 MB** | 112 | 809 | 4,858 |
+| Switzerland, for comparison | 5,210,556 | 473,634 | 68,736,179 (3,341,859) | 341.8 MB | 66 | 722 | 8,247 |
+
+Bytes per km of walk edge is the steady measure (503 in Berlin, where close ways share pixels, to 809 in the Alps,
+whose long trails do not); per node it varies sixfold and per km² threefold. Germany's walk edges, from its candidate
+way references (stream D's counts in map-build.md: 117.59 M; Oberbayern's 7.50 M and Austria's 28.20 M make 18.0 and
+17.9 m of edge a reference), come to about 2.1 million km; at 503–759 B/km (flat Berlin to Oberbayern) that is
+**1.1–1.6 GB, about 1.4 GB for Germany**, and with Austria's measured 0.41 GB **about 1.8 GB (1.5–2.0 GB) for both**.
+The step holds the store in memory while it runs (one `f32` and the block arrays, as on disk). Stream J's check at the
+scale gate: `kept_estimate` on the DACH `walkgraph.bin`, and the sizes of the two `terrain.bin` after the first build.
 
 ## 7. Web map tiles (all keyless; CORS checked with an `Origin` header)
 
@@ -210,7 +285,7 @@ I found no official German nationwide trail dataset.
 | 2 Realtime | MOTIS DELFI GTFS-RT; fallback a Mobilithek subscription | Wiener Linien monitor for Vienna; otherwise none |
 | 3 Stops | zHV quays joined on DHID; fallback OSM `ref:IFOPT` | Platform stops from the GTFS itself; fallback OSM `ref:IFOPT` |
 | 4 OSM | `dach-latest.osm.pbf`, or germany + austria separately | same |
-| 5 Addresses | State Hauskoordinaten where the URL is stable; OSM elsewhere and for Bayern | BEV Adressregister |
+| 5 Addresses | The house coordinates of 13 states (§5); OSM in Bayern, Niedersachsen, Thüringen | BEV Adressregister |
 | 6 Elevation | Mapterhorn `planet.pmtiles` z12; fallback Copernicus GLO-30 | BEV `DGM_R5.tif`; fallback Mapterhorn |
 | 7 Tiles | basemap.de Web Vektor + Mapterhorn terrain + basemap.de LoD2; fallback OpenFreeMap | basemap.at vector + Mapterhorn; fallback OpenFreeMap |
 | 8 Formation | none reliable | live.oebb.at (unofficial) |
@@ -228,7 +303,8 @@ For elevation, Copernicus is the lower-effort fallback if you want to reuse the 
 - **Austria realtime:** nothing open beyond Vienna departures and Styrian buses.
 - **DB coach order and occupancy:** no open or reliably reachable source; bahn.de blocked this machine.
 - **Open fare data:** none in either country.
-- **Bavarian address points:** not confirmed open.
+- **House coordinates of Bayern, Niedersachsen, Thüringen:** not open (Thüringen's portal not reachable without a
+  browser); OpenStreetMap's addresses there (§5).
 - **Geocoders:** BKG needs a key; no BEV endpoint found.
 
 ## Verification caveats

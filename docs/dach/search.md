@@ -150,3 +150,24 @@ The Swiss map file was 219,523,535 bytes and stations 4,664,713 bytes. The place
 and 1,635 MB peak heap with 3,260,608 houses and 234,475 streets. A refresh of the 35,547 stations took
 0.1–0.4 s and 57 MB peak heap (`KANTE_MEM=1`). The round-trip test compares the places file byte for
 byte before and after two station builds.
+
+### The thirteen German states' registers: what the search meets (from stream F2)
+
+`kante_link::register_de` now reads every state that publishes house coordinates (docs/dach/data-sources.md §5:
+16.1 million addresses; Bayern, Niedersachsen and Thüringen publish none, so the search has OpenStreetMap's addresses
+there only). It hands on the files as they are; what differs between them, counted in the files on 14 December 2026:
+
+| Quirk | States | Count |
+|---|---|---|
+| No postcode at all (the `Row` has an empty `postcode`; a map entry has to supply it) | BW, HE, MV, NW, RP, ST | 3.4 M, 1.6 M, 0.5 M, 4.5 M, 1.4 M, 0.7 M rows (all) |
+| Postcodes (column 20, or the service's) | BB, BE, HB, HH, SL, SN, SH | all but 3 (BE), 4 (SL), 2 (SH) |
+| Street abbreviated `…str.` | MV, NW (and a few in BW, SL, BE) | MV 142,168 of 241,935 street-type names (59 %), NW 436,217 of 2,474,863 (18 %); BW 780, SL 130, BE 4 |
+| Municipality with a title after a comma: "Kiel, Landeshauptstadt", "Rostock, Hanse- und Universitätsstadt", "Halle (Saale), Stadt" (the `municipality`; the reader uses it as `locality` where the file has no postal locality) | MV, SH, ST | MV 283,524 rows, SH 136,831, ST 528,500 |
+| House-number addition in its own column (the reader joins it: "12" + "a" = "12a") | all text files | e.g. NW 538,155, BW 394,622, SH 176,742 rows |
+| Postal locality (`postonm`, column 21) as `locality`, the municipality besides | SN, SL, BB (from the service), BE (the city) | |
+| Municipality is the postal name; no separate municipality | HB (`onm`) | |
+| Municipality "Hamburg", locality from the file | HH (GML) | |
+| District (`ott`, the Ortsteil) in `district` where the file has it | BE, BB, SN, HB, … | |
+
+So for an address query: normalise `str.` ↔ `straße` (MV, NW), drop a `, <title>` tail from municipality names (MV, SH,
+ST), and take the postcode from a map entry where the register has none (six states).
