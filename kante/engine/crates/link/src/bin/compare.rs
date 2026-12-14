@@ -38,8 +38,7 @@ impl Rng {
 }
 
 fn load_doors(data: &Path) -> Result<DoorIndex> {
-    let d: Doors = io::load(&data.join("built/doors.bin"), DOORS_SCHEMA)?;
-    Ok(DoorIndex::new(d))
+    io::load(&data.join("built/doors.bin"), DOORS_SCHEMA)
 }
 
 fn pt_json(kind: &str, p: LatLon) -> serde_json::Value {

@@ -30,7 +30,7 @@ Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts
 | File | Role |
 |---|---|
 | `src/onboarding.ts` | The pages and the demo (`startDemo`): the three acts and their map. Adds the row "Show the introduction again" to Settings. |
-| `onboarding.css` | Its styles, loaded only when the introduction shows. Rows, icons and switches are the settings page's own classes. |
+| `onboarding.css` | Its styles, loaded only when the introduction shows. Rows, icons and switches are the settings page's own classes. On a short, wide screen (a phone held sideways) the drawing is smaller and the two answers stand side by side: the drawing alone filled the screen and the question was below it. |
 | `index.html`, `<head>` | Decides whether it shows, covers the map until it is over (`:root[data-onboarding]`), and holds back the location prompt (`EARLY_GEO.start()`). |
 
 ## When it shows

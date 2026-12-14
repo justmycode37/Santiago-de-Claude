@@ -9,6 +9,7 @@ pub mod net;
 #[cfg(test)]
 mod tests;
 
+use kante_core::flat::Arr;
 use anyhow::Result;
 use kante_core::geo::{BBox, LatLon};
 use kante_core::{PatternIdx, StopIdx, Timetable};
@@ -29,21 +30,21 @@ pub struct Shapes {
     /// [`fingerprint`] of the timetable they were made for.
     pub timetable: u64,
     /// Per pattern: its shape, or [`NONE`] (a lift, a mode not laid out).
-    pub pattern_shape: Vec<u32>,
+    pub pattern_shape: Arr<u32>,
     /// Shape `s`'s hops, one per stop but the last: `shape_hops[shape_off[s]..shape_off[s + 1]]`.
-    pub shape_off: Vec<u32>,
-    pub shape_hops: Vec<u32>,
+    pub shape_off: Arr<u32>,
+    pub shape_hops: Arr<u32>,
     /// Per shape: the OSM route relation it follows, 0 when none fitted.
-    pub relation: Vec<i64>,
+    pub relation: Arr<i64>,
     /// Hop `h`'s points are `pts[hop_off[h]..hop_off[h + 1]]`: from where the vehicle stands at the first stop
     /// (beside the boarding point, on its track or road) to where it stands at the second.
-    pub hop_off: Vec<u32>,
-    pub pts: Vec<LatLon>,
+    pub hop_off: Arr<u32>,
+    pub pts: Arr<LatLon>,
     /// Per hop: how it was found ([`HOP_NET`], [`HOP_LINE`], [`HOP_STRAIGHT`]).
-    pub hop_kind: Vec<u8>,
+    pub hop_kind: Arr<u8>,
     /// Per hop: its length, metres ([`Shapes::measure`] works it out after loading; not stored).
     #[serde(skip)]
-    pub hop_m: Vec<f32>,
+    pub hop_m: Arr<f32>,
 }
 
 /// Ties `shapes.bin` to the timetable: changes whenever the boarding points or the patterns' stops or lines do.
@@ -296,6 +297,18 @@ impl Input {
     }
 }
 
+/// The pool's hop with points `q` found as `kind`, added if new. Keyed on the kind too: a straight hop and a found
+/// one may share their points.
+fn pool_hop(out: &mut Shapes, pool_ix: &mut FxHashMap<(Vec<LatLon>, u8), u32>, q: &[LatLon], kind: u8) -> u32 {
+    let next = pool_ix.len() as u32;
+    *pool_ix.entry((q.to_vec(), kind)).or_insert_with_key(|(q, _)| {
+        out.pts.extend_from_slice(q);
+        out.hop_off.push(out.pts.len() as u32);
+        out.hop_kind.push(kind);
+        next
+    })
+}
+
 /// Lays every pattern of `tt` onto the network read from the extracts `pbfs`, with `threads` searches at once.
 pub fn build(tt: &Timetable, pbfs: &[PathBuf], threads: usize) -> Result<(Shapes, BuildStats)> {
     build_input(Input::of(tt), pbfs, threads)
@@ -309,10 +322,10 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
     eprintln!("   {} patterns, {} to lay out", group_of.len(), groups.len());
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build()?;
     let scratches: Mutex<Vec<matcher::Scratch>> = Mutex::new(Vec::new());
-    let mut out = Shapes { timetable, shape_off: vec![0], hop_off: vec![0], ..Default::default() };
+    let mut out = Shapes { timetable, shape_off: vec![0].into(), hop_off: vec![0].into(), ..Default::default() };
     let mut st = BuildStats { patterns: group_of.len(), shapes: groups.len(), ..Default::default() };
     let mut snaps: Vec<f32> = Vec::new();
-    let mut pool_ix: FxHashMap<Vec<LatLon>, u32> = FxHashMap::default();
+    let mut pool_ix: FxHashMap<(Vec<LatLon>, u8), u32> = FxHashMap::default();
     // a chunk of groups at a time, each chunk's results put into the hop pool in order (the same file as all at
     // once, without holding every pattern's points until the end)
     const CHUNK: usize = 4096;
@@ -370,14 +383,7 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
                         }
                     }
                 }
-                let q = ll[a..=b].to_vec();
-                let next = pool_ix.len() as u32;
-                let id = *pool_ix.entry(q).or_insert_with_key(|q| {
-                    out.pts.extend_from_slice(q);
-                    out.hop_off.push(out.pts.len() as u32);
-                    out.hop_kind.push(kind);
-                    next
-                });
+                let id = pool_hop(&mut out, &mut pool_ix, &ll[a..=b], kind);
                 out.shape_hops.push(id);
             }
             out.shape_off.push(out.shape_hops.len() as u32);
@@ -399,7 +405,7 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
     drop(scratches);
     st.unique_hops = out.hop_kind.len();
     st.points = out.pts.len();
-    out.pattern_shape = group_of;
+    out.pattern_shape = group_of.into();
     st.laid_out = out.pattern_shape.iter().filter(|&&s| s != NONE).count();
     snaps.sort_by(f32::total_cmp);
     if !snaps.is_empty() {

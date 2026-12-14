@@ -531,6 +531,7 @@ pub fn build(raw: &BuildingsRaw, register: &[Address], router: &WalkRouter, extr
                 addr_len: addr.len() as u16,
                 attach_off: out.attach.len() as u32,
                 attach_len: a.len() as u8,
+                pad: [0; 2],
             });
             out.addr.push_str(addr);
             out.attach.extend_from_slice(a);
@@ -555,7 +556,8 @@ fn in_box(g: &FrozenGrid<u32>, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<u32> {
     out
 }
 
-/// All buildings and their doors by place, for queries.
+/// All buildings and their doors by place, for queries. Kept whole in `doors.bin` and read in place.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DoorIndex {
     pub doors: Doors,
     grid: FrozenGrid<u32>,

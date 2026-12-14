@@ -9,12 +9,19 @@ function coachCell(c: TrainCoach) {
   const kind = { coach: 'Coach', loco: 'Loco', restaurant: 'Dining', sleeper: 'Sleeper', luggage: 'Luggage', other: 'Unit' }[c.kind];
   const cls = c.cls === 12 ? '1/2' : c.cls ? String(c.cls) : '';
   const label = c.kind === 'coach' && cls ? cls : [kind, cls].filter(Boolean).join(' ');
-  const cell = h('div', 'coach-cell', h('small', null, c.sectors.join('·') || '—'),
-    h('b', c.cls === 1 || c.cls === 12 ? 'first' : null, label),
+  const sector = h('small', null, c.sectors.join('·') || '—');
+  const big = h('b', c.cls === 1 || c.cls === 12 ? 'first' : null, label);
+  sector.translate = false; // (platform sectors B·C stay as signed, never translated as "B.C.")
+  if (c.kind === 'coach' && cls) big.translate = false;
+  sector.setAttribute('aria-hidden', 'true'); // (a screen reader hears the whole coach in words, below)
+  big.setAttribute('aria-hidden', 'true');
+  const cell = h('div', 'coach-cell', sector, big,
     c.business ? h('small', null, 'Business') : null,
     c.closed || c.declassed ? h('small', null, c.closed ? 'Closed' : 'Open to all') : null);
+  // (its name for a screen reader too: a coach of the list)
   cell.title = [c.number ? `Coach ${c.number}` : kind, cls && `Class ${cls}`,
-    c.sectors.length ? 'Sector ' + c.sectors.join(', ') : 'Sector unknown'].filter(Boolean).join(' · ');
+    c.sectors.length ? 'Sector ' + c.sectors.join(', ') : 'Sector unknown'].filter(Boolean).join(', ');
+  cell.setAttribute('role', 'listitem');
   return cell;
 }
 
@@ -28,9 +35,10 @@ function crowdLevel(cls: string, level: TrainCrowd | null) {
 // When an answer failed (no answer, the engine out of requests) or the formation is about to be published: asked
 // again after these waits (ms), while the strip is on screen; then a tap asks again.
 const RETRY_MS = [2000, 6000, 15000, 40000];
+// (a time still to come: one gone by, while the service still says "not yet", is not shown)
 const hhmm = (iso: string | null | undefined) => {
   const d = iso ? new Date(iso) : null;
-  return d && !isNaN(+d) ? d.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : '';
+  return d && !isNaN(+d) && +d > Date.now() ? d.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : '';
 };
 
 function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: () => void) {
@@ -38,8 +46,8 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
   const heading = data.coaches ? 'Platform sector · Coach class' : 'Coach order · Sectors unknown';
   const order = coaches ? h('div', 'coach-order', coaches.map(coachCell)) : null;
   if (order) {
-    order.tabIndex = 0;
-    order.setAttribute('role', 'group');
+    order.tabIndex = 0; // (scrolled with the keyboard)
+    order.setAttribute('role', 'list');
     order.setAttribute('aria-label', heading);
   }
   const crowd = data.crowd;
@@ -93,14 +101,15 @@ export function boardingStrip(st: JourneyRideStep) {
   const current = () => strips.get(st) === strip;
   // one chain of asking at a time: "Try again" (or an answer) ends the one waiting, a later answer of an older ask is dropped
   let timer: ReturnType<typeof setTimeout> | null = null, asked = 0;
-  const ask = (n: number) => {
+  // fresh: "Try again" tapped (asked again, not answered from what was kept)
+  const ask = (n: number, fresh = false) => {
     if (timer) { clearTimeout(timer); timer = null; }
     strip.resume = null;
     const mine = ++asked;
-    void loadTrain(train, KANTE).then((data) => {
+    void loadTrain(train, KANTE, fresh).then((data) => {
     if (!current() || mine !== asked) return;
     const retrying = !!data.retry && n < RETRY_MS.length;
-    showTrain(el, data, retrying, () => { el.replaceChildren(h('div', 'coach-caption', 'Loading coach order…')); ask(0); });
+    showTrain(el, data, retrying, () => { el.replaceChildren(h('div', 'coach-caption', 'Loading coach order…')); ask(0, true); });
     const later = (ms: number, next: number) => timer = setTimeout(() => {
       timer = null;
       if (!current() || mine !== asked) return;

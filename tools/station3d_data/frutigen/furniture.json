@@ -1,0 +1,9 @@
+[
+{"kind":"clock","xy":[-15.98,-30.0],"mounting":"FS-Mast 89","level":null,"source":"SBB haltestelle-uhr","source_id":"38859850"},
+{"kind":"clock","xy":[-26.44,12.86],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38860092"},
+{"kind":"clock","xy":[17.72,78.48],"mounting":"FS-Fahrleitungsjoch","level":null,"source":"SBB haltestelle-uhr","source_id":"38860311"},
+{"kind":"clock","xy":[-0.39,46.6],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38861272"},
+{"kind":"clock","xy":[3.89,-2.29],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859677"},
+{"kind":"clock","xy":[-15.08,60.22],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859988"},
+{"kind":"ticket_machine","xy":[-21.11,13.92],"mounting":"AFA 470","level":null,"source":"SBB billetautomat","source_id":"BLS"}
+]

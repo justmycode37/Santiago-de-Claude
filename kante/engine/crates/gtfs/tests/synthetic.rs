@@ -74,12 +74,12 @@ fn feed() -> Vec<(&'static str, String)> {
     let trips = "route_id,service_id,trip_id,trip_headsign,trip_short_name,direction_id,block_id,original_trip_id,hints\r\n".to_string()
         + &q(&[
             &["R1", "WK", "t1", "Gamma", "101", "0", "", "ch:1:sjyid:1:101", ""],
-            &["R1", "WK", "t2", "Gamma", "102", "0", "", "ch:1:sjyid:1:102", ""],
-            &["R1", "WK", "t3", "Gamma", "103", "0", "", "ch:1:sjyid:1:103", ""],
+            &["R1", "WK", "t2", "Gamma", "102", "0", "", "ch:1:sjyid:1:102", "2 NF VB VR"],
+            &["R1", "WK", "t3", "Gamma", "103", "0", "", "ch:1:sjyid:1:103", "VB VN VR"],
             &["R1", "SA", "t4", "Gamma \"Nord\"", "", "0", "", "ch:1:sjyid:1:101", ""],
-            &["R2", "X1", "t5", "Beta", "", "0", "", "", ""],
-            &["R3", "WK", "t6", "Lone", "", "0", "", "", ""],
-            &["R1", "WK", "t7", "Alpha", "107", "1", "", "", ""],
+            &["R2", "X1", "t5", "Beta", "", "0", "", "", "VK"],
+            &["R3", "WK", "t6", "Lone", "", "0", "", "", "VS"],
+            &["R1", "WK", "t7", "Alpha", "107", "1", "", "", "VT"],
             &["R9", "WK", "t8", "", "", "", "", "", ""],
             &["R1", "ZZ", "t9", "", "", "", "", "", ""],
             &["R1", "WK", "t10", "", "", "", "", "", ""],
@@ -266,8 +266,8 @@ fn imports_synthetic_feed() {
     assert_ne!(tt.trips[t4 as usize].pattern, p1);
     assert_eq!(t2, t1 + 1);
     assert_eq!(tt.pattern_stops(p1), &[stop(E15), stop(B1), stop(S3)]);
-    assert_eq!(tt.trip_times(t1), &[hm(8, 0), hm(8, 1), hm(8, 10), hm(8, 10), hm(8, 20), hm(8, 20)]);
-    assert_eq!(tt.trip_times(t2), &[hm(8, 5), hm(8, 5), hm(8, 12), hm(8, 12), hm(8, 30), hm(8, 30)]);
+    assert_eq!(tt.trip_times(t1).to_vec(), [hm(8, 0), hm(8, 1), hm(8, 10), hm(8, 10), hm(8, 20), hm(8, 20)]);
+    assert_eq!(tt.trip_times(t2).to_vec(), [hm(8, 5), hm(8, 5), hm(8, 12), hm(8, 12), hm(8, 30), hm(8, 30)]);
     assert_eq!(tt.patterns[p1 as usize].n_trips, 2);
     assert_eq!(tt.trip_line(t1).name, "S1");
     let tr1 = &tt.trips[t1 as usize];
@@ -275,16 +275,16 @@ fn imports_synthetic_feed() {
     let tr4 = &tt.trips[t4 as usize];
     assert_eq!(tt.str(tr4.headsign), "Gamma \"Nord\"");
     assert_eq!((tr4.short_name, tr4.sjyid), (0, tr1.sjyid)); // empty → index 0; shared sjyid interned once
-    assert_eq!(tt.strings[0], "");
+    assert_eq!(&tt.strings[0], "");
 
     // flags and overnight times
     let p5 = tt.trips[t5 as usize].pattern;
     assert_eq!(tt.pattern_flags(p5), &[FLAG_NO_DROPOFF, FLAG_NO_PICKUP | FLAG_DROPOFF_ON_REQUEST]);
-    assert_eq!(tt.trip_times(t5), &[hm(24, 50), hm(25, 0), hm(25, 30), hm(25, 30)]);
+    assert_eq!(tt.trip_times(t5).to_vec(), [hm(24, 50), hm(25, 0), hm(25, 30), hm(25, 30)]);
 
     // repaired times: empty row interpolated, half-empty row copied, backwards row clamped
     let t12 = trip("t12");
-    assert_eq!(tt.trip_times(t12), &[hm(9, 0), hm(9, 0), hm(9, 10), hm(9, 10), hm(9, 20), hm(9, 20), hm(9, 20), hm(9, 20)]);
+    assert_eq!(tt.trip_times(t12).to_vec(), [hm(9, 0), hm(9, 0), hm(9, 10), hm(9, 10), hm(9, 20), hm(9, 20), hm(9, 20), hm(9, 20)]);
     assert_eq!(tt.pattern_flags(tt.trips[t12 as usize].pattern)[0], FLAG_PICKUP_ON_REQUEST);
     assert_eq!((rep.times_interpolated, rep.times_clamped), (2, 1));
 
@@ -303,6 +303,10 @@ fn imports_synthetic_feed() {
     assert_eq!(tt.trip_gtfs_id(freq[1]), "t6@08:05:00");
     assert!(freq.windows(2).all(|w| w[1] == w[0] + 1 && tt.trips[w[0] as usize].pattern == tt.trips[w[1] as usize].pattern));
     assert_eq!(tt.trips[t1 as usize].flags, 0);
+    // bikes, from `hints`: the worst code on the trip wins; VT (bike transport info) alone says nothing
+    let bikes = |t: u32| (tt.trips[t as usize].flags & TRIP_BIKES) >> TRIP_BIKES_SHIFT;
+    assert_eq!([t1, t2, t3, t5, trip("t7"), freq[0]].map(bikes), [0, BIKES_RESERVATION, BIKES_NONE, BIKES_ALLOWED, 0, BIKES_RESERVATION]);
+    assert_eq!(tt.trips[freq[0] as usize].flags & TRIP_FREQUENCY, TRIP_FREQUENCY);
     assert_eq!(tt.trips[t1 as usize].headway_s, 0);
 
     // ---- transfers
@@ -326,13 +330,27 @@ fn imports_synthetic_feed() {
     assert!(at_b1.iter().all(|&(p, pos)| pos == 1 && tt.pattern_stops(p)[1] == stop(B1)));
 
     // ---- verify catches broken tables
-    let mut bad = tt.clone();
-    let off = bad.patterns[p1 as usize].times_off as usize;
-    bad.times[off + 6 + 4] = hm(8, 15); // t2 now reaches Gamma before t1
-    bad.times[off + 6 + 5] = hm(8, 15);
+    // (the table with times changed: (trip, value, time))
+    let with_times = |set: &[(u32, usize, i32)]| {
+        let mut all = Vec::new();
+        for t in 0..tt.trips.len() as u32 {
+            let mut x = tt.trip_times(t).to_vec();
+            for &(u, i, v) in set {
+                if u == t {
+                    x[i] = v;
+                }
+            }
+            all.extend(x);
+        }
+        let mut bad = tt.clone();
+        bad.set_times(&all);
+        bad
+    };
+    let first = tt.patterns[p1 as usize].trips_off;
+    // t2 now reaches Gamma before t1
+    let bad = with_times(&[(first + 1, 4, hm(8, 15)), (first + 1, 5, hm(8, 15))]);
     assert!(verify(&bad).unwrap_err().to_string().contains("overtakes"));
-    let mut bad = tt.clone();
-    bad.times[off + 3] = hm(7, 0);
+    let bad = with_times(&[(first, 3, hm(7, 0))]);
     assert!(verify(&bad).unwrap_err().to_string().contains("backwards"));
     let mut bad = tt.clone();
     bad.patterns[1].trips_off += 1;
@@ -389,6 +407,6 @@ fn clear_errors() {
     verify(&tt).unwrap();
     assert_eq!((tt.start_date, tt.end_date()), (parse_date("20251201").unwrap(), parse_date("20260131").unwrap()));
     assert!(tt.continuations.is_empty() && tt.official_transfers.is_empty());
-    assert!(tt.trips.iter().all(|t| t.flags == 0));
+    assert!(tt.trips.iter().all(|t| t.flags & TRIP_FREQUENCY == 0));
     let _ = std::fs::remove_dir_all(&dir);
 }

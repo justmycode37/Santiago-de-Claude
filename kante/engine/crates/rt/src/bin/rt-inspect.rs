@@ -435,7 +435,7 @@ fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<
         neg10 += (min <= -600) as usize;
         // a live time before the one at the stop before it: the router would ride back in time
         let times = tt.trip_times(x.trip);
-        let at = |e: usize| times[e] as i64 + if e.is_multiple_of(2) { x.live.arr_delay[e / 2] } else { x.live.dep_delay[e / 2] } as i64;
+        let at = |e: usize| times.get(e) as i64 + if e.is_multiple_of(2) { x.live.arr_delay[e / 2] } else { x.live.dep_delay[e / 2] } as i64;
         backwards += (1..2 * x.live.arr_delay.len()).any(|e| at(e) < at(e - 1)) as usize;
         if max >= 3600 || min <= -600 {
             big.push((if max >= 3600 { max } else { min }, format!("{} line {} → {} [{}] monitored {} dep delays {:?}", j.journey_ref, j.line_name, j.destination, j.operator_ref, j.monitored, &x.live.dep_delay[..x.live.dep_delay.len().min(6)])));

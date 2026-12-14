@@ -38,6 +38,9 @@ export interface Station3DOpenOptions {
   alight?: Station3DTrain | null;
   /** The element that gets the focus back on close (default: the one that has it now). */
   returnFocus?: HTMLElement | null;
+  /** Opened to look round the station (a departure board's "3D view"), not as a journey's walk: its card offers the
+   *  station's places (Find your way), and a way it opened with can be left for them ("Other way"). */
+  explore?: boolean;
   /** Offer the first-person walk-through (👁). The app passes Settings › "First-person walk-through" (off by default);
    *  left out, it is offered (the development page). */
   firstPerson?: boolean;
@@ -173,6 +176,9 @@ export const Station3D = {
     loadRenderer();
     loadView().then((sv) => sv.ready().then(() => sv)).then((sv) => {
       if (wanted !== opts) return;
+      // (Settings, the time sheet or the introduction opened while it loaded: the button that asked is behind them,
+      // inert; the view would open over them, and give the focus back to that button. You have moved on: not opened)
+      if (!svOpen() && opts.returnFocus && opts.returnFocus.closest('[inert]')) { wanted = null; return; }
       if (!sv.has(opts.key)) { failed(opts, { code: 'none', message: 'There is no 3D view of this station.' }); return; }
       wanted = null;
       sv.open(opts);

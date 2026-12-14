@@ -35,8 +35,8 @@ git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
 ```
 
 `install.sh` downloads `cloudflared` and the data (about 900 MB), builds the first release and starts the
-services. `kante-data` adds swisstopo's terrain model the first night (10 GB, once; a download cut short goes on the
-next night) and builds a release with it; until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
+services. `kante-data` names swisstopo's terrain model the first night and builds a release with it (the build reads the
+tiles the walks need, in ranges, and keeps their heights: some 400 MB); until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
 `{"siri-et": "…"}` (mode 600) before running it, or add it later and restart `kante-engine`.
 
 ## What a deploy does
@@ -86,7 +86,8 @@ tried. A deploy that is killed instead (its unit's time limit, a reboot) leaves 
 again, once; one killed after switching to the new release has the engine restarted and checked, and goes back to
 the release before if it is not healthy. The deploy unit may run 4 hours (a first build that fetches every input),
 the data unit 6. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
-build, not the engine. The two newest releases are kept. A deploy takes about 2 minutes on a
+build, not the engine. The two newest releases are kept; the caches of the older one are packed with xz (a third of
+their size) while no engine runs from it, and unpacked when a deploy goes back to it. A deploy takes about 2 minutes on a
 12-core machine, and the engine is down for a few seconds at the restart.
 
 ## The public address
@@ -126,7 +127,7 @@ Run these as the service user, with `XDG_RUNTIME_DIR` set as above.
 ```sh
 ~/kante-host/repo/deploy/status.sh                 # release, engine, live data, public address
 ~/kante-host/repo/deploy/deploy.sh --force         # build and switch now
-ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
+xz -d ~/kante-host/releases/<older>/data/built/*.xz; ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
 ```
 
 The logs are in the system journal, so read them from an account with `sudo`:

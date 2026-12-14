@@ -57,7 +57,6 @@ use kante_core::time::Secs;
 use kante_core::{walk_secs, Footpaths, LiveView, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const INF: Secs = Secs::MAX;
@@ -105,8 +104,9 @@ impl Graph {
                 let n = pat.n_stops as usize;
                 let stops = &tt.pattern_stops[pat.stops_off as usize..pat.stops_off as usize + n];
                 let mut w = vec![INF; n.saturating_sub(1)];
-                for t in 0..pat.n_trips as usize {
-                    let row = &tt.times[pat.times_off as usize + t * 2 * n..][..2 * n];
+                for t in 0..pat.n_trips {
+                    // (differences of times: those from the trip's start are as good)
+                    let row = tt.trip_times(pat.trips_off + t).rel;
                     for i in 0..n.saturating_sub(1) {
                         w[i] = w[i].min((row[2 * i + 2] - row[2 * i].max(row[2 * i + 1])).max(0));
                     }
@@ -225,7 +225,8 @@ impl LiveFold {
             let Some(trip) = tt.trips.get(t as usize) else { return };
             let pat = &tt.patterns[trip.pattern as usize];
             let n = pat.n_stops as usize;
-            let row = &tt.times[pat.times_off as usize + (t - pat.trips_off) as usize * 2 * n..][..2 * n];
+            // (differences of times: those from the trip's start are as good)
+            let row = tt.trip_times(t).rel;
             let stops = &tt.pattern_stops[pat.stops_off as usize..][..n];
             // Hops between the stops the trip serves: the search neither
             // boards nor alights at a skipped stop, and the times the feed
@@ -334,11 +335,11 @@ struct Work {
     d: Vec<(Secs, u32)>,
     done: Vec<u32>,
     heap: Radix,
+    kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
 }
 
-thread_local! {
-    static WORK: RefCell<Option<Box<Work>>> = const { RefCell::new(None) };
-}
+/// Working memory of the distance searches running at once ([`kante_core::pool`]).
+static WORK: kante_core::pool::Pool<Work> = kante_core::pool::Pool::new(Work::default);
 
 #[derive(PartialEq, Eq)]
 enum State {
@@ -380,9 +381,10 @@ impl<'a> TargetBounds<'a> {
         }
         self.walks = self.fp.map(|f| Walks::get(g, f));
         let n = g.nodes();
-        let mut w = WORK.with(|c| c.borrow_mut().take()).unwrap_or_default();
+        let mut w = WORK.take();
         if w.d.len() != n {
             *w = Work { d: vec![(INF, 0); n], done: vec![0; n], ..Default::default() };
+            w.kept.set(n * (std::mem::size_of::<(Secs, u32)>() + 4));
         }
         w.stamp = w.stamp.wrapping_add(1);
         if w.stamp == 0 {
@@ -488,7 +490,7 @@ impl<'a> TargetBounds<'a> {
 impl Drop for TargetBounds<'_> {
     fn drop(&mut self) {
         if let Some(w) = self.w.take() {
-            WORK.with(|c| *c.borrow_mut() = Some(w));
+            WORK.give(w);
         }
     }
 }

@@ -66,6 +66,8 @@ export interface PlaceSearchResult {
   wheelchair?: string;
   /** OpenStreetMap after enrich(): how well known it is, the stand-in for a rating. */
   score?: number;
+  /** The engine's: how well known it is (0–100), as its search ranks it (a kind of place's list: fameKey()). */
+  prominence?: number;
   /** Website, photo and score have been looked up (enrich()), or came with it (the engine's). */
   details?: boolean;
   /** The engine's: what it knows of it (the place card shows it as it is: details()). */
@@ -210,7 +212,7 @@ function matchCategory(text: string, whole = false) {
 }
 
 const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
-const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
+const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
 
 // Place types → icon kind (index.html draws one icon per kind)
 const KIND_BY_TYPE: Record<string, PlaceKind> = {
@@ -387,6 +389,7 @@ function fromEngine(p: Place, origin: Origin): Found | null {
     openNow: open ? open.open : null,
     openText: open ? open.text : '',
     score: (p.prominence ?? 0) / 10,
+    prominence: p.prominence,
     details: true,
     info,
     // (the engine calls a place without a name by its kind, with its operator when mapped: 'Cash machine (UBS)')

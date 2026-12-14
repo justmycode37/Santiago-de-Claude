@@ -63,11 +63,15 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 ## What the engine looks for
 
 - **Changes.** A change takes the walk between the two platforms or stop edges, on the engine's walking network at
-  the traveller's pace, and the *Extra change time* of Settings on top (0 unless the traveller sets it). The
-  timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
+  the traveller's pace, and the *Extra change time* of Settings on top (0 unless the traveller sets it; at least a
+  minute for a traveller who walks slower than Normal, step-free or in a wheelchair: their walks take longer than
+  planned more often, and with none the engine offered changes with "0 s to spare"). The timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
   town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
   the one that arrives first, where one change less is worth three minutes (`pick()` in `src/engine-journey.ts`).
+  For a search that arrives by a time it is the latest that still arrives in time, below the earlier ones: a new
+  list scrolls it into sight, the sheet raised to full height where it is further down than the sheet shows
+  (`showChosen()` in `src/app/sheet-content.ts`).
 - **How far ahead.** The journeys leaving in the next four hours; where that gives fewer than three, in the next
   sixteen; where nothing leaves in sixteen hours (a bus that does not run on Sundays), the first ones after that,
   as far as the day after next.
@@ -158,9 +162,14 @@ with a missed change is dropped while a sound one is left. A ride the trip's liv
 the same way, on the shown journey's row and in its sheet. In practice the engine plans around a cancelled trip (it skips every stop of it), so plans have
 none; the handling waits for one that is cancelled after it was planned.
 
-**Which walk times a change.** The row of the journey the sheet shows times its changes as the sheet does: a walk
-redrawn by a station's 3D model takes the model's time, which may differ from the engine's. Every other row times
-them by the engine's walks. A station model's walk has no step counts, so a walk drawn by one shows none.
+**Which walk times a row.** A walk redrawn by a station's 3D model takes the model's time, which may differ a lot
+from the engine's (step-free and slow: a 5 min walk can be a 10 min way to a lift). Every row of the list is timed
+as its journey opened is, so the two never disagree on when to leave, how long the walks are, the time to spare at
+a change or when you arrive: the row of the journey on show by the sheet's own steps, every other row by steps of
+its own whose walks through a station model are routed the same way in the background (`rowSteps()` in
+`src/app/routing.ts`; the row changes a few frames after the list is drawn, as the sheet does). The same walk asked
+for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
+with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
 **What is not said.** "On request" stops: the Swiss timetable the engine reads marks none, so it shows only once a
 feed does. "Leave by … early": the engine plans the walk to the first stop to arrive about 30 s before the ride, so
@@ -177,6 +186,12 @@ times make impossible says "Not enough time to change" with "Replan", also when 
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
 planned again.
+
+When the live times stop coming (no connection in a tunnel, or the engine not answering), the header of a trip you
+follow, or of a ride under way, says since when its times are: "No connection · last live update 09:28" as soon as
+the phone is offline, or "Last live update 09:28" once the newest answer is over 75 s old (two missed). The trip's
+notification on the lock screen (Android) says the same after its line. Back online, the trips are asked again at
+once (`liveStale()`).
 
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
@@ -306,7 +321,9 @@ tapped. Then:
      the way when it is closer) over the next kilometre, or as far as the destination is, counts 120 s more.
 2. **You pick.** The card asks "Which one are you on?" with up to eight, each with its line, where it goes, its next
    stop ("Next: Zytglogge", which tells two of one line apart as their displays do), how far its vehicle is from you,
-   and which way it goes ("moving with you", "your direction", "towards your destination"…). **I'm walking** is one of
+   and which way it goes ("moving with you", "your way", "heading your way"…; the line wraps rather than lose it).
+   Back (or the card's ✕) goes back to the card's question, not out of the trip: the card asked is a layer of its
+   own (`onboardLayer` in `src/app/sheet-content.ts`). **I'm walking** is one of
    the rows: first when GPS says you walk (0.4 to 2.6 m/s over the last minute) or stand with no vehicle within 150 m,
    else last. It goes back to the journeys from where you are. With no vehicle near, the card says so and offers that
    row alone; "Look again" asks once more. It stays beside "Try again" when the position or the engine fails.
@@ -332,7 +349,11 @@ Get off at Stop" once you are there, on a tinted background so it stands out.
 
 A ride in the journey sheet (its line and where it goes, marked "Follow") and a ride in the bar at the top under way
 follow that ride's vehicle on the map; a second tap, "Stop" on the card at the top, or dragging the map stops it (a
-pinch or the wheel only zooms). A ride you stay seated on follows the trip that runs now. The live layer
+pinch or the wheel only zooms). A ride you stay seated on follows the trip that runs now. The bar's taps
+(`src/app/bar-targets.ts`) are stretches of at least 44 px: a change too short for one goes half to each ride beside
+it (only a long walk or wait is a target of its own, showing that step), and when the bar is too narrow for every
+ride (many rides on a small phone) neighbouring rides share a stretch, which follows the one being followed (to stop
+it) or else the first of them not over yet. The bar never draws past its own end: its parts shrink alike instead. The live layer
 (`live-vehicles.ts`, `vehFocus()`) draws the vehicle with a ring and moves it on every frame; the camera reads where
 it is drawn every frame and eases a little ahead of it a few times a second, so the map glides along without moving
 on every frame (each camera move runs the map's `moveend` handlers). Where the live layer does not have it, the card
@@ -347,6 +368,16 @@ The search lists lines too (`src/app/search-pins.ts`, matching in `src/vehicle-p
 map, at any zoom, and the card lists the nearest to follow one, or "Follow the nearest coming your way" (with your
 position: the nearest whose next stop is nearer you than the stop it left, within 2 km of you; otherwise "the
 nearest", measured from you or the middle of the map). A vehicle tapped on the map offers "Follow" on its card.
+
+A departure tapped on a stop's board follows its vehicle too, outside a journey. Live vehicles are off in Settings
+by default, so while the map shows none the live layer asks for that one vehicle only (`followOnly()`, mode
+`trip:<key>`), around the map and where its trip's answer says it is, and draws it at any zoom. Before, it was never
+asked for, and the camera followed the trip's `GetTrip` place with nothing drawn there. Stopping ends that stream.
+During a journey, whose vehicles alone are asked for, the one followed from a board is kept as well.
+Where the live layer still does not draw it, a dimmed marker (`showPlaced()`, the ride marker's look, line badge
+and mode) sits where its times place it, so the camera never follows an empty map. A journey's ride under way
+uses `tracking.ts`'s marker instead. Test it by blocking `*Vehicles*` over CDP (`Network.setBlockedURLs`).
+The vehicles' canvas is `aria-hidden`: TalkBack reads the follow card instead.
 
 The vehicles are drawn on a canvas over the map's, from [lon, lat] with the map's camera, once a frame: in a frame the
 map draws, from its `render` event (it applies a drag's, a pinch's or a wheel's moves inside its own frame, so drawn
@@ -382,13 +413,130 @@ north up. Two fingers dragged down lay the map flat, dragged up tilt it again (a
 springs back): the camera follows on that way, still turned the way you go, and the choice is kept on the device
 (`followFlat`) for later trips. Leaving the trip puts the map back north up and flat.
 
+**Two fingers** zoom the map and, twisted on purpose, turn it (`src/pinch-twist.ts`, put in place of MapLibre's own
+test in `src/app/map.ts`). MapLibre turns the map once the fingers have moved some 25 px along their circle (about
+10° for fingers 300 px apart), and a pinch to zoom always turns a little, so the map turned (and a followed vehicle or
+the follow camera let go) while you only meant to zoom. Now a turn starts once the line between the fingers has
+turned 20° since they touched, or more while the fingers are close together: never less than MapLibre's 25 px along
+their circle at the spread they have now (48° for fingers 60 px apart, where a zoom-in starts; at most 90°), so
+fingers that touched close together and spread into a twist need only what that spread needs. A gesture that has
+zoomed 0.35 levels (the fingers 27 % further apart or 22 % closer) without ever turning 10° only zooms until the
+fingers lift; a twist already under way (10° once) still turns, even when it swings back past where it started. Settings › Map and display › "Turn the map with two fingers"
+switches turning off altogether; the compass, the follow camera and the north button still turn it.
+
+**A buzz before your stop** (`src/alight-buzz.ts`): while you follow a trip (Start), the phone vibrates once a ride
+(180 ms, a pause, 180 ms) as the live line says "Next stop: … · get off", or "Get off at …" when that came first. It
+works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
+Start. Settings › Walking and accessibility › "Vibrate before your stop" (on by default). Chrome on Android and the
+Android app vibrate; Safari has no vibration, and nothing happens there. A page may only vibrate after a tap on it,
+which Start is.
+
+**Reminders with the screen off** (`src/app/trip-reminders.ts`; the Android app only, whose `Remind` plugin sets an
+alarm that posts a notification: a page cannot wake itself at a set time, so a browser shows none of this):
+
+- **When to leave**: a bell at the end of the journey's "Leave in …" row (or the GPS line before the trip starts),
+  offered while leaving is at least 3 minutes off. A notification comes a minute before it is time to go: "Time to
+  leave · Leave now for the IC 6 at 22:34 from Bern". It is for that one departure (the same line an hour later is
+  another trip), moves with the live times while the app is open, and goes with the journey, another trip planned,
+  or once you press Start. The first tap asks for Android's permission to notify; refused, a note says where to allow
+  it.
+- **Your stop**: while you follow a trip with "Vibrate before your stop" on, and the app goes out of sight (the screen
+  off, another app), a notification two minutes before each ride still ahead reaches your stop (not once you have
+  arrived, nor for a cancelled ride). Back in sight, they are taken back: the app buzzes itself then. They are booked
+  without a dialog (none could be answered then), so Start asks for the permission to notify.
+- What is set is kept (`reminders`), so an app that Android ended in the background, started again, can still take
+  its alarms back.
+- **Trip on the lock screen**: while you follow a trip, a quiet notification (no sound, no buzz) titled with where
+  you are going and when you arrive ("Thun · 22:55"), its text the journey's live line ("At Platform 1 · IC 6 in
+  2 min"). It follows the line as it changes and goes when the journey ends or you close it; it also lapses on its own
+  10 minutes after the arrival. Settings → "Trip on the lock screen" turns it off (the row shows in the app only).
+  It has a "Stop following" button, which stops following without opening the app. On Android 16 from its later
+  releases it is a Live Update: a chip in the status bar says how long until what comes next, the next ride leaving
+  or, on one, your stop ("4 min"; an hour or more off, the time), from `chipText()` in `trip-reminders.ts`.
+- **A change while you are not looking**: while you follow a trip the live times are asked for every 30 s, out of
+  sight too (`livePoll()` in `live-engine.ts`; not for a journey only on show). With "Trip on the lock screen" on and
+  the app out of sight, a ride still ahead that is cancelled ("Ride cancelled · The 8 at 05:50 from Thun is
+  cancelled. Open the app for another way.") or leaves from another platform than the one shown when you last looked
+  ("Platform changed · The S1 at 05:10 from Bern leaves from Platform 12, not 7.") comes as a notification with sound,
+  in the *Trip reminders* channel. It is one notification: a later change is added to it (each ride by its latest
+  change, "Ride cancelled" while one is; a ride no longer cancelled is taken out of it at once, and the notification goes
+  when nothing is left to say), and it goes when the app is back in sight (the sheet says it then). A ride behind you
+  or one that has left is not in it any more at the next change, nor are the rides of the journey before a new one. "Still
+  ahead": not behind you by GPS, and not more than 2 min past its departure (a train not come yet at its time, then
+  cancelled, is still said). A poll that names no platform is no change; the rides of a journey planned again or
+  opened again out of sight are noted before its first poll (`seeRides()`). Tested in `tools/test_trip_changes.mts`;
+  a real change could not be made on the emulator.
+
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
+
+**Departures** is the first chip under "Nearby" in the empty search: it opens the board of the stop with the edge
+nearest to you (to the map's centre without a position), within 1 km, as a tap on that stop's dot does, all its
+departures, with the focus on the stop's name (`openNearestBoard()` in `src/app/platforms.ts`). Under its name, "Also
+near:" offers up to 3 other stops within that kilometre ("Bern · Train", "Bern, Bahnhof · Tram"), nearest first: the
+stop nearest to you at a station is often its bus stop, not its trains. They sit in one row that scrolls sideways,
+and the map flies the stop to the upper part of the screen so its card opens under it. It is the way to a
+board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in. The dot beside the
+name shows what stops there (the mode's icon), and a railway's whole stop is a Station.
+In the Android app, a long press on its icon offers the same as **Departures near you** (`#go=departures`, main.ts):
+it waits up to 5 s for your position, then opens the board (without one, the stop nearest to the map's centre).
+
+**A stop found by searching** has "Departures" at the end of its grey line ("Train · 96.0 km · Departures"): its board,
+without planning a trip there (a tap on the row still plans it). It goes by the stop's UIC number from the engine's id
+(`openBoardById()`), and for a stop found elsewhere by the stop nearest to it. Small, in the grey line, so the name
+keeps its room beside ☆ and ↖ (`withBoard()` in `src/app/search-pins.ts`). Not shown while setting Home or Work.
+A board opened from the search, the widget or this chip stays put when your first position of the visit comes in
+(the map used to jump to you, the card left behind: `viewChosen()` in `src/app/location.ts`); so does a map you have
+dragged or zoomed before it came. Tested in the APK (Zürich Stadelhofen; a cold start from the widget's link).
+
+**A stop the base map shows** (a station's red square, a tram or bus stop's icon, or its name) opens its board on a
+tap, at any zoom, before its dots show: the map's `poi` layers give the stop's UIC number as `station_id`
+(`baseStopAt()`, `openBaseStop()` in `src/app/platforms.ts`). A number the platform data has not falls back to its
+nearest stop within 150 m; a vehicle under the tap keeps it (its card), and the app's own dots and place icons come
+first. Tested in the APK: Zürich HB, Zürich Bus Station, the tram stop Bahnhofstrasse/HB by its name.
+
+**A board closes when a trip's start or destination is picked** (from the search, the map, an event): it would stand
+over the trip at a stop the map has left (`closeBoard()` in `src/app/platforms.ts`, from `src/app/trip-ends.ts`). A
+trip opened again after a reload leaves it, so a board the widget opened in the meantime stays.
+
+**A departure on any board is a button:** a tap follows that vehicle on the map, as a ride of a journey does
+(`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start at …" before
+it sets off, "Cancelled today". The board stays open under it, hidden (`keepUnder()` in `src/app/platforms.ts`): Back
+or Stop ends the following and brings the board back where it was, the map as it was, its departures asked again and
+the focus on the departure tapped. Back once more closes the board. A tap on the map meanwhile leaves the hidden board
+as it is; another stop tapped ends the following and opens that stop's board instead, which Back then closes.
+
+**Each row's platform** is at its end where it is news: on a whole stop's board, under "From other platforms", and
+where it is not the platform tapped. A platform changed today is in the warning colour (a screen reader hears
+"Platform 12, not 7"), and a departure planned from the tapped platform but moved is listed there too, with the one
+it leaves from now. Changed means another number or letter (`platformKey()`): the engine names each sector's quay by
+its platform alone, so a move from 12 A–C to 12 D–F comes as "12, planned 12" and is no change here. **A cancelled departure stays on the board**, struck through, "Cancelled" in place of its delay
+(it was left out before: the train you waited for went from the list without a word); Scan leaves it out.
+A card lists 6 departures; **Later departures** adds 6 more each time (as far as the board goes: about an hour at
+Bern), the focus on the first one added (scrolled into view in a shortened list). A card grown past the bottom of the
+screen is moved up by the map, as far as the search card lets it; one over its stop that grew past the top, under the
+search card, is moved down, as far as the bottom lets it; its list then scrolls inside it. This waits for the map to
+stand still, and runs as the card first loads too. A board redrawn with a fresh answer keeps the focus where it was.
+Tested in the APK at Bern.
+
+**On the home screen (the Android app):** a whole stop's card has a button that puts its departures on the home
+screen as a widget (`src/app/board-widget.ts`; the launcher asks where). A widget added from the launcher's list
+shows the stop whose card was opened last. The widget asks the engine itself, so it needs the engine's id of the
+stop (`KANTE_BOARD.stationId()`) and the engine's address from the page; a tap on it opens the stop's card in the
+app (`#go=board&id=<UIC>`, `openBoardById()`). The button sends the card's departures too (as the widget keeps them:
+the badge's text, today's platform, the planned one when it changed): the launcher's dialog shows this stop's widget
+with them, and the new widget has them at once. How it asks and when: the wrapper's README (`BoardWidget.java`).
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.
 A stop's board loaded in the last minute (`KANTE_BOARD.recent()`) is shown at once when the same stop is tapped
 again, or another of its edges, while it is asked afresh; the rows change only if the new answer differs.
+An open card asks again every 30 s while the page is shown, and at once when it is shown again or the phone comes
+back online, so departures that have left go and delays follow. The rows stay as they are until the answer, and stay
+if it fails; with no connection the card says "No connection · departures as of 09:41" until an answer comes.
+Only the rows that changed are drawn again (rows are keyed by trip, service day and stop sequence): the others stay
+the same elements, so a row TalkBack is on keeps the focus; if that departure has left, the focus goes to the row now
+in its place. A card that grew or shrank is fitted on the screen again, unless you have moved the map since it opened.
 
 ## Sharing a journey: `src/shared-journey.ts`
 
@@ -399,6 +547,31 @@ leads to the app at `#s=<id>`, which asks the engine for the journey and plans i
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
 description). Links from before (`#journey=`) still open.
 
+## Where a trip starts: `planOrigin()` (`src/app/state.ts`), `startJourney()` (`src/app/pill.ts`)
+
+The start picked, else where you are, else the map's centre ("Map centre"). Two cases are not planned from the
+centre:
+- **Before the first fix of this visit** (the app opened by a shortcut or a place shared from another app: a fix
+  takes a few seconds), "Finding where you are…" waits for it, 5 s at most and once a visit (`whenLocated()`,
+  `fixComing()` in `src/app/location.ts`; at once when location has failed).
+- **No fix, and the centre is no place of yours**: the map still on the app's default view (Bern, nothing saved of
+  where you were, not moved by you: `openedOnFallback`, `viewChosenYet()`), showing a whole region (zoom under
+  11), or centred on the destination itself (within 200 m). The sheet asks "Where are you starting from? Pick a
+  start above, or turn on location.", the map shows the destination, and the start's field ("Where from?") is
+  focused with your saved places and recent searches. The same trip planned again (another time) asks again; a fix
+  that comes plans it.
+
+While it waits or asks, the trip has no start (`journey.origin` is `null`), so nothing takes the map's centre for
+one: a reload or Back reopens the trip and asks again, another time asks again, and ⇅ makes the destination the
+start and asks where to (`swapEnds()` in `src/app/trip-ends.ts`).
+
+↱ beside the search with a place's card open plans the way to that place, as the card's Directions button does
+(`placeView.directions` in `src/app/state.ts`, set by `src/app/place-sheet.ts` while a card is open); with no card it
+opens the two fields.
+
+Location refused says what to do for the phone and browser it is on (the Android app: Android's settings, with a
+button to them), at start as from "Show my location" (`sayBlocked()`).
+
 ## When the engine cannot answer
 
 | Where | What it says |
@@ -406,7 +579,21 @@ description). Links from before (`#journey=`) still open.
 | Journey sheet | "Journeys come from the Kante engine, which isn't answering right now." with **Try again** (from the same start as the plan that failed); "… which is switched off for this page." without it |
 | Platform card | the same for departures, with **Try again** |
 | Scan | the same for departures, with **Try again** (it also asks again by itself every 15 s); rows already shown stay, marked "Not updated since …" |
-| Live data, live vehicles, `Due` | nothing: the journey keeps its last times, the map shows no vehicles |
+| Live data, live vehicles, `Due` | the journey keeps its last times (a trip followed, or a ride under way, says "Last live update 09:28" once two answers are missed: `liveStale()`), the map shows no vehicles |
+
+With no connection at all (the phone offline: a tunnel, airplane mode), the journey sheet and the platform card say
+"No connection. Journeys load once you're back online." (departures alike), and ask again by themselves as the
+connection comes back (the page's `online` event); **Try again** is still there.
+
+A journey that is opened again and cannot be planned (Android started the app again after ending it, or a reload, with
+no connection or the engine down) shows under that message the copy kept of it as it was last seen: "Your journey as
+it was at 00:05", then each ride with its times, line, stops and platforms (`src/app/journey-copy.ts`). The copy is
+made as the page goes out of sight (the moment Android may end it), and again at each live change while out of
+sight; it is kept while the trip waits to be planned again (for your position first) and goes when the journey is
+closed. It is shown only for the trip this visit opened again from its history entry (not a new trip to the same
+place), and not for a journey that ended over half an hour ago or was seen over 12 hours ago
+(`tools/test_journey_copy.mts`). Once the journey is planned again, the live one replaces it, and the copy is not
+offered again this visit (another start or time to the same place, offline, shows the message alone).
 
 ## The fare
 

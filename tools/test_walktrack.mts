@@ -37,7 +37,7 @@ const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: ()
 /** The page's own updateProgress() (pill.ts) follows the trip with every fix: trackJourney() first, then it draws. */
 let follow = nothing;
 fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing },
-  CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing } });
+  CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} } });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
@@ -48,17 +48,17 @@ fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 fake('live-engine.ts', { rideTrip: () => null });
 // the header's pieces as text: a line's badge is its name
-fake('sheet.ts', { MODE_NAME: {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
+fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
-fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, renderHead: nothing });
+fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, refreshList: nothing, renderHead: nothing });
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillTimes: nothing, startJourney: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the Back stack)
 fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => null }); // (the beam of which way you face: tests of its own)
-fake('../toast.ts', { showToast: nothing });
+fake('../toast.ts', { showToast: nothing, appSettingsAction: () => null });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: '', level: null }), liveInfoOf: () => ({}), advance: () => null, rideKm: () => null } });
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };

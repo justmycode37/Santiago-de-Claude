@@ -1,6 +1,6 @@
 import { pictureTime } from './pictime.ts';
-import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
-import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist } from './util.ts';
+import { developerMode, lateMark, mk as $, serviceUnavailable } from './dom.ts';
+import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist, platformKey } from './util.ts';
 import type { OcrLimits, OcrRuntime, OcrWord } from './ppocr.ts';
 import { openOcrReader, type OcrReader } from './ppocr-reader.ts';
 import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
@@ -46,6 +46,8 @@ export interface StopVisionHooks {
   /** Close Scan and show the stop on the map; edge: index into the stop's edges, null = the stop as a whole. */
   openStop(uic: string, edge: number | null): void;
   toast(text: string): void;
+  /** The element that opened Scan/AR, captured before any async load or visibility hide blurs it. */
+  opener?: HTMLElement | null;
   onClose?(): void;
   /** The next ride of the journey under way (null: no journey): where it leaves from, for "this side / across the road". */
   route?(): StopVisionRoute | null;
@@ -374,11 +376,14 @@ const CSS = `
   .sv .sv-still { display: none; }
   .sv.still .sv-still { display: block; }
   .sv.still video { visibility: hidden; }
-  .sv-top { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 12px) 12px 28px;
+  .sv-top { position: absolute; left: 0; right: 0; top: 0; z-index: 4; padding: calc(env(safe-area-inset-top) + 12px) 12px 28px;
             display: flex; gap: 10px; align-items: flex-start; background: linear-gradient(rgba(0,0,0,.55), transparent); }
   .sv-btn { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center;
             background: rgba(28,28,30,.72); color: #fff; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); cursor: pointer; }
   .sv-btn svg { width: 22px; height: 22px; }
+  /* the only way out on screen, in the corner a right thumb reaches worst: 60 × 60 to tap, as drawn */
+  .sv-close { position: relative; }
+  .sv-close::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
   .sv-status { flex: 1; min-width: 0; padding-top: 4px; font-size: 13px; line-height: 1.35; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
   .sv-status b { display: block; font-size: 16px; font-weight: 600; }
   .sv-status:empty { display: none; }
@@ -404,7 +409,7 @@ const CSS = `
               max-height: 58vh; overflow-y: auto; border-radius: 22px 22px 0 0; background: rgba(28,28,30,.86);
               backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
   .sv-hint { margin: 0; font-size: 14px; color: #c7c7cc; }
-  .sv-retry { margin-top: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .sv-retry { margin-top: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .sv-main { display: flex; gap: 12px; align-items: center; }
   .sv-main .sv-ic { width: 40px; height: 40px; }
   .sv-main .sv-ic svg { width: 24px; height: 24px; }
@@ -419,7 +424,7 @@ const CSS = `
   .sv-why li.on { background: rgba(47,158,91,.35); color: #fff; }
   .sv-deps { list-style: none; margin: 10px 0 0; padding: 0; }
   .sv-deps li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 15px; }
-  .sv-deps time { flex: none; width: 44px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sv-deps time { flex: none; min-width: calc(44px * var(--tz, 1)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sv-deps .sv-line { flex: none; min-width: 30px; padding: 2px 6px; border-radius: 6px; background: #fff; color: #1c1c1e; font-size: 13px; font-weight: 700; text-align: center; }
   .sv-deps .sv-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sv-deps .sv-late { color: #ff9fbf; font-size: 13px; font-weight: 600; }
@@ -429,11 +434,14 @@ const CSS = `
   .sv-actions button.sec { background: rgba(255,255,255,.14); }
   .sv-photo { display: flex; gap: 10px; align-items: center; margin-top: 12px; font-size: 12px; color: #aeaeb2; }
   .sv-photo img { flex: none; width: 56px; height: 42px; object-fit: cover; border-radius: 6px; background: #333; }
-  .sv-photo a { color: #c7c7cc; }
+  a.sv-photo { min-height: 44px; color: #c7c7cc; text-decoration: none; }
+  a.sv-photo span { text-decoration: underline; }
   .sv-alt { list-style: none; margin: 12px 0 0; padding: 0; }
-  .sv-alt li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 14px; cursor: pointer; }
-  .sv-alt li > span:not(.sv-ic) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sv-alt li small { color: #aeaeb2; }
+  .sv-alt li { border-top: 1px solid rgba(255,255,255,.1); }
+  .sv-alt button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 0; border: 0; background: none;
+                   color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .sv-alt button > span:not(.sv-ic) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sv-alt button small { color: #aeaeb2; }
   .sv-file { display: none; }
   .sv-hl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .sv-hl-box { fill: none; stroke: #fff; stroke-width: 3; filter: drop-shadow(0 0 6px rgba(255,255,255,.8)); }
@@ -451,13 +459,17 @@ const CSS = `
   .sv-place li.ok { background: rgba(47,158,91,.45); }
   .sv-place li.warn { background: rgba(255,159,10,.32); }
   .sv-state.warn { background: #b26a00; }
-  .sv-debug { position: absolute; left: 12px; top: calc(env(safe-area-inset-top) + 64px); margin: 0; padding: 8px 10px; border-radius: 10px;
-              background: rgba(0,0,0,.66); color: #9f9; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; display: none; }
+  .sv-debug { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 64px); margin: 0; padding: 8px 10px; border-radius: 10px;
+              background: rgba(0,0,0,.66); color: #9f9; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; display: none; }
   .sv.debug .sv-debug { display: block; }
+  @media (prefers-reduced-motion: reduce) {
+    .sv-ring.on { animation: none; }
+    .sv-ring, .sv-tag { transition: none; }
+  }
   `;
 
 const ICONS = {
-  train: '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 10h16M8 17l-2 4M16 17l2 4"/>',
+  train: '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 10h16M8 17l-2 4M16 17l2 4M8.5 13.5h.01M15.5 13.5h.01"/>',
   tram: '<path d="M8 2h8M12 2v3M7 5h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM5 12h14M9 18l-2 4M15 18l2 4"/>',
   bus: '<path d="M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 11h16M7 18v3M17 18v3M8 14.5h.01M16 14.5h.01"/>',
   boat: '<path d="M3 17l2 4h14l2-4zM6 17V9h12v8M12 3v6M9 6h6"/>',
@@ -480,7 +492,7 @@ function buildUI() {
   const root = $('section', 'sv');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
-  root.setAttribute('aria-label', 'Scan for stops');
+  root.setAttribute('aria-label', app!.ar ? 'AR camera' : 'Scan for stops');
   const video = $('video');
   video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
   const still = $('img', 'sv-still');
@@ -488,8 +500,8 @@ function buildUI() {
   const ar = $('div', 'sv-ar');
   const ring = $('div', 'sv-ring');
   const top = $('div', 'sv-top');
-  const close = $('button', 'sv-btn');
-  close.type = 'button'; close.setAttribute('aria-label', 'Close scan');
+  const close = $('button', 'sv-btn sv-close');
+  close.type = 'button'; close.setAttribute('aria-label', app!.ar ? 'Close AR camera' : 'Close scan');
   close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
   const status = $('div', 'sv-status');
   status.setAttribute('role', 'status');
@@ -992,7 +1004,8 @@ async function departures(c: StopVisionCandidate) {
     // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges; the first one counts)
     const board = app && app.board;
     if (!board) throw Object.assign(new Error('no departure boards on this page'), { reason: 'off' });
-    const all = await board.load(c.uic, c.st);
+    // (not a cancelled one: its line and destination are no sign of where you stand, and Scan's list says nothing of it)
+    const all = (await board.load(c.uic, c.st)).filter((d) => !d.cancelled);
     ev.departures = all.map((d) => ({ time: d.time, delay: d.late,
       line: (d.shown.number || d.shown.name || '').replace(/^\D+\s/, ''), cat: d.shown.category || '', to: d.headsign || d.towards || '',
       edge: d.edges.length ? d.edges[0] : null, edges: d.edges, raw: d }));
@@ -1392,7 +1405,7 @@ async function checkRoute(route: StopVisionRoute) {
       && (!to || ratio(norm(String(x.headsign || '').split(',').pop()), to) >= 0.8));
     let edge: number | null = null, exact = false;
     if (d && st) {
-      const k = String(d.quayLabel || '').toUpperCase();
+      const k = platformKey(d.quayLabel); // as the edges' keys ("Gleis 7", "7A-D" → "7")
       const byLabel = k ? st.edges.findIndex((e) => e.key === k) : -1;
       if (byLabel >= 0) { edge = byLabel; exact = true; }
       else if (d.departBearing != null) { // no letter: the one edge whose vehicles leave in that direction
@@ -1671,7 +1684,7 @@ function renderSheet() {
       const li = $('li');
       li.append($('time', null, swissHm(d.time)),
         app!.badge ? app!.badge(d.raw.shown) : $('span', 'sv-line', d.line || d.cat), $('span', 'sv-to', d.to));
-      if (d.delay > 0) li.append($('span', 'sv-late', `+${d.delay}′`));
+      if (d.delay > 0) li.append(lateMark(d.delay, 'sv-late'));
       ul.appendChild(li);
     }
     nodes.push(ul);
@@ -1692,20 +1705,23 @@ function renderSheet() {
 
   const ref = ev.visRef && ev.vis! >= VIS_MIN ? ev.visRef : null;
   if (ref) {
-    const p = $('div', 'sv-photo');
+    // with a page to link to, the whole row (picture and credit) is the link
+    let p: HTMLElement = $('div', 'sv-photo');
+    if (ref.page) { const a = $('a', 'sv-photo'); a.href = ref.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; p = a; }
     if (ref.thumb) { const img = $('img'); img.src = ref.thumb; img.alt = 'Reference photo'; img.loading = 'lazy'; p.append(img); }
-    const a = $('a', null, `Closest reference photo: ${ref.credit}${ref.licence ? ', ' + ref.licence : ''}`);
-    if (ref.page) { a.href = ref.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
-    p.append(a);
+    p.append($('span', null, `Closest reference photo: ${ref.credit}${ref.licence ? ', ' + ref.licence : ''}`));
     nodes.push(p);
   }
   const alts = candidates.slice(1, 4);
   if (alts.length) {
     const ul = $('ul', 'sv-alt');
     for (const a of alts) {
+      const b = $('button');
+      b.type = 'button';
+      b.append(icon(a.st.mode), $('span', null, a.st.name), $('small', null, pos ? Math.round(a.dist) + ' m' : ''));
+      b.addEventListener('click', () => { closeScan(); app!.openStop(a.uic, null); });
       const li = $('li');
-      li.append(icon(a.st.mode), $('span', null, a.st.name), $('small', null, pos ? Math.round(a.dist) + ' m' : ''));
-      li.addEventListener('click', () => { closeScan(); app!.openStop(a.uic, null); });
+      li.append(b);
       ul.appendChild(li);
     }
     nodes.push(ul);
@@ -1835,7 +1851,17 @@ function cameraFailed(err: unknown) {
   if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') setStatus('The camera is busy', `Close other apps that use it, ${again}`);
   else if (name === 'NotFoundError' || name === 'OverconstrainedError') setStatus('No camera found', ar ? 'Tap the screen to try again.' : 'Take a photo with the camera button.');
   else if (name === 'NoApiError' || !window.isSecureContext) setStatus('No camera', 'This browser does not give this page the camera (it needs https).');
-  else setStatus('Camera access is off', `Allow the camera for this site in your browser settings, ${again}`);
+  else {
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { openSettings?: () => Promise<void> } } } }).Capacitor;
+    const isApp = !!cap?.isNativePlatform?.();
+    setStatus('Camera access is off', isApp ? `Allow the camera for this app in Android’s settings, ${again}` : `Allow the camera for this site in your browser settings, ${again}`);
+    if (isApp && ui && cap?.Plugins?.AppBridge?.openSettings) {
+      const btn = $('button', 'sv-retry', 'Open Settings') as HTMLButtonElement;
+      btn.type = 'button';
+      btn.addEventListener('click', (e) => { e.stopPropagation(); void cap.Plugins!.AppBridge!.openSettings!().catch(() => {}); });
+      ui.status.append(document.createElement('br'), btn);
+    }
+  }
 }
 function watchCamera(mine: number) {
   if (camWatch) clearInterval(camWatch);
@@ -1851,13 +1877,21 @@ function watchCamera(mine: number) {
   }, 1000);
 }
 
+let scanOpener: HTMLElement | null = null;
+let scanMadeInert: HTMLElement[] = [];
+
 /** Open the Scan screen. camera: the answer to getUserMedia(), asked by the caller while the tap still counts
  *  as a user gesture; orientation: the same for the compass permission (iOS), only its failure is swallowed. */
 async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStream>, orientationPromise?: Promise<unknown>) {
   if (running) { cameraPromise.then(stopStream, () => {}); return; } // already open: drop the second camera
   const mine = ++session;
   app = hooks;
+  const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  scanOpener = hooks.opener ?? active;
   ui = buildUI();
+  scanMadeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== ui!.root && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
+  ui.root.querySelector<HTMLButtonElement>('.sv-btn')?.focus({ preventScroll: true });
+  scanMadeInert.forEach((el) => { el.inert = true; });
   running = true;
   noCamera = false;
   evidence.clear();
@@ -1906,7 +1940,12 @@ function closeScan() {
   candidates = []; candidatesBy = ''; prevTop = null;
   ui!.root.remove();
   ui = null;
+  scanMadeInert.forEach((el) => { el.inert = false; });
+  scanMadeInert = [];
   if (app && app.onClose) app.onClose();
+  const back = scanOpener;
+  scanOpener = null;
+  if (back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
 }
 
 /** Benchmark (scan-bench.html): load both engines, then time `runs` photo fingerprints and up to 3 sign readings on an image. */
@@ -1931,4 +1970,4 @@ async function bench(img: HTMLImageElement, runs = 8, log: (text: string, sofar?
   return out;
 }
 
-export const STOPVISION = { open: openScan, close: closeScan, bench, _debug: { evidence, candidates: () => candidates, tiles, matchIn, nameVariants, norm, distinctive, useText, setApp: (a: StopVisionHooks) => { app = a; }, recognised, findCandidates, score, edgeOf } };
+export const STOPVISION = { open: openScan, close: closeScan, bench, _debug: { evidence, candidates: () => candidates, tiles, matchIn, nameVariants, norm, distinctive, useText, setApp: (a: StopVisionHooks) => { app = a; }, checkRoute, routeLive: () => routeLive, recognised, findCandidates, score, edgeOf } };

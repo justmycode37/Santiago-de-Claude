@@ -44,7 +44,7 @@ const dest = { _map: null as object | null, at: P, getLngLat: () => ({ toArray: 
 /** What the stubs count and answer: the walks asked of the engine's PlanWalk and its answer, the station model, where
  *  the blue dot was put. */
 const page = { asked: 0, answer: null as ApiWalk | null, plan: null as { key: string } | null, dot: null as LngLat | null };
-fake('map.ts', { map: { flyTo: nothing } });
+fake('map.ts', { map: { flyTo: nothing }, dropPadding: nothing });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { fixAge: () => 0, fixTime: () => Date.now(), gpsOn: () => true, rawFix: () => null, takenFix: () => null, userAccuracy: 10, userLngLat: P, userMarker: { setLngLat: (ll: LngLat) => { page.dot = ll; } } });
 fake('search.ts', { destMarker: dest, startMarker: marker });
@@ -55,10 +55,10 @@ fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothin
 fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 fake('live-engine.ts', { rideTrip: () => null });
-fake('sheet.ts', { MODE_NAME: {} });
+fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {} });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
-fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing });
+fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, refreshList: nothing });
 fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });

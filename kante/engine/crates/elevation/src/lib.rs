@@ -18,6 +18,8 @@
 //! - Everything else (corridors, platforms, lifts, escalators, ways inside or on other floors) is flat.
 
 pub mod dem;
+pub mod http;
+pub mod store;
 
 use dem::{wgs84_to_lv95, Terrain};
 use kante_core::geo::polyline;

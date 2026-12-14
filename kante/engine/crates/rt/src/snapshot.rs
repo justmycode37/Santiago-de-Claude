@@ -221,7 +221,7 @@ impl LiveSnapshotBuilder {
         let mut prev: Option<i64> = None;
         let mut changed = false;
         for p in 0..n {
-            let (sa, sd) = (times[2 * p] as i64, times[2 * p + 1] as i64);
+            let (sa, sd) = (times.get(2 * p) as i64, times.get(2 * p + 1) as i64);
             let r = m.reported[p];
             if p >= first_arr {
                 // The report's arrival where it gives one, else the forecast there was;
@@ -333,7 +333,7 @@ impl LiveSnapshotBuilder {
                 None if tt.trip_active(a, date) => (0, 0, 0, false),
                 None => continue,
             };
-            let sched_arr = ta[2 * (n - 1)] as i64;
+            let sched_arr = ta.get(2 * (n - 1)) as i64;
             let arrives = sched_arr + delay as i64;
             let start_a = time::service_day_start_unix(date);
             for c in tt.continuations_from(a) {
@@ -345,7 +345,7 @@ impl LiveSnapshotBuilder {
                 if tb.len() < 4 {
                     continue;
                 }
-                let dep0 = tb[1] as i64;
+                let dep0 = tb.get(1) as i64;
                 // as the router finds it: on the same service day, else the one after or before (around midnight);
                 // the seconds between the two days' starts (23 or 25 hours where the clocks change)
                 let Some((db, shift)) = [0, 1, -1]
@@ -371,9 +371,9 @@ impl LiveSnapshotBuilder {
                                 if p == 0 && k == 0 && lb.observed_pos == 0 {
                                     continue;
                                 }
-                                let at = tb[2 * p + k] as i64 + *d as i64;
+                                let at = tb.get(2 * p + k) as i64 + *d as i64;
                                 if at < floor {
-                                    *d = (floor - tb[2 * p + k] as i64) as i32;
+                                    *d = (floor - tb.get(2 * p + k) as i64) as i32;
                                     first_moved.get_or_insert(p as i16);
                                 }
                             }
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(&ic.arr_delay[..3], &[0, 300, 420]);
         // The last stop: SIRI's forecast, but not before the later departure from Bern.
         let times = tt.trip_times(ids.ic);
-        assert!(times[6] as i64 + ic.arr_delay[3] as i64 >= times[5] as i64 + 360);
+        assert!(times.get(6) as i64 + ic.arr_delay[3] as i64 >= times.get(5) as i64 + 360);
         assert_eq!((ic.observed_pos, ic.observed_kind), (0, OBSERVED_DEP));
         assert_eq!(ic.quay, vec![NONE, NONE, ids.bern5, NONE], "SIRI's platform change stays");
         assert_eq!(snap.platform_changes(fri, ids.ic), &[(2, "7".to_string(), "5".to_string())]);
@@ -706,10 +706,10 @@ mod tests {
         let ic = snap.trip(fri, ids.ic).unwrap();
         let times = tt.trip_times(ids.ic);
         assert_eq!(ic.arr_delay[1], 600, "measured arrival stays");
-        let left = times[3] as i64 + ic.dep_delay[1] as i64;
-        assert!(left >= times[2] as i64 + 600, "departure from Lausanne not before the measured arrival");
+        let left = times.get(3) as i64 + ic.dep_delay[1] as i64;
+        assert!(left >= times.get(2) as i64 + 600, "departure from Lausanne not before the measured arrival");
         for p in 1..n {
-            assert!(times[2 * p] as i64 + ic.arr_delay[p] as i64 >= times[2 * p - 1] as i64 + ic.dep_delay[p - 1] as i64);
+            assert!(times.get(2 * p) as i64 + ic.arr_delay[p] as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay[p - 1] as i64);
         }
     }
 
@@ -745,7 +745,7 @@ mod tests {
         assert_eq!(ic.arr_delay[1], 120, "the report has no arrival there: SIRI's forecast stays");
         let times = tt.trip_times(ids.ic);
         for p in 1..n {
-            assert!(times[2 * p] as i64 + ic.arr_delay[p] as i64 >= times[2 * p - 1] as i64 + ic.dep_delay[p - 1] as i64, "no time travel at {p}");
+            assert!(times.get(2 * p) as i64 + ic.arr_delay[p] as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay[p - 1] as i64, "no time travel at {p}");
         }
         assert_eq!(ic.dep_delay[2], 120, "an event the report does not carry keeps SIRI's forecast");
         // A newer cancellation applies; an older one does not.
@@ -850,7 +850,7 @@ mod tests {
         tt.continuations = vec![
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
-        ];
+        ].into();
         let mk = |trip: TripIdx, arr: Vec<i32>, dep: Vec<i32>| MatchedTrip {
             date: fri,
             trip,
@@ -901,7 +901,7 @@ mod tests {
         tt.continuations = vec![
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
-        ];
+        ].into();
         let mk = |trip: TripIdx, delay: i32, skipped: Vec<bool>, observed_pos: i16| MatchedTrip {
             date: fri,
             trip,

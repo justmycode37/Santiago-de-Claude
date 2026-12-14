@@ -30,25 +30,25 @@ pub(crate) struct More {
     /// "amenity:pharmacy" …, sorted: tag ids index it.
     pub tag_names: Vec<String>,
     /// Per place of `poi_code` (by rank): how well known it is (0…100), and its own tag.
-    pub prom: Vec<u8>,
-    pub tag: Vec<u16>,
+    pub prom: Arr<u8>,
+    pub tag: Arr<u16>,
     // ---- places found only by kind, by OSM code ----
-    pub u_code: Vec<u64>,
-    pub u_lat: Vec<i32>,
-    pub u_lon: Vec<i32>,
+    pub u_code: Arr<u64>,
+    pub u_lat: Arr<i32>,
+    pub u_lon: Arr<i32>,
     /// "name\x1foperator\x1fstreet number"; the name is empty for most.
     pub u_strs: Pool,
     /// Category label: an index into `SearchIndex::cats`.
-    pub u_cat: Vec<u16>,
-    pub u_loc: Vec<u32>,
+    pub u_cat: Arr<u16>,
+    pub u_loc: Arr<u32>,
     pub u_info: Pool,
-    pub u_prom: Vec<u8>,
-    pub u_tag: Vec<u16>,
+    pub u_prom: Arr<u8>,
+    pub u_tag: Arr<u16>,
     // ---- the tag index: tag t's places are `t_off[t]..t_off[t + 1]`, by latitude ----
-    pub t_off: Vec<u32>,
-    pub t_lat: Vec<i32>,
-    pub t_lon: Vec<i32>,
-    pub t_ref: Vec<u32>,
+    pub t_off: Arr<u32>,
+    pub t_lat: Arr<i32>,
+    pub t_lon: Arr<i32>,
+    pub t_ref: Arr<u32>,
 }
 
 impl More {
@@ -211,14 +211,14 @@ pub(crate) fn attach<'r>(ix: &mut SearchIndex, raw: &'r RawData, log: &mut dyn F
     }
     let remap = |t: u32| if t == NO_TAG as u32 { NO_TAG } else { new_id[t as usize] as u16 };
     m.tag_names = order.iter().map(|&o| names[o as usize].to_string()).collect();
-    m.prom = prom;
+    m.prom = prom.into();
     m.tag = own.into_iter().map(remap).collect();
     m.u_tag = u_own.into_iter().map(remap).collect();
     for it in items.iter_mut() {
         it.0 = new_id[it.0 as usize];
     }
     items.sort_unstable();
-    m.t_off = vec![0; m.tag_names.len() + 1];
+    m.t_off = (vec![0; m.tag_names.len() + 1]).into();
     for it in &items {
         m.t_off[it.0 as usize + 1] += 1;
     }

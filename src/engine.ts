@@ -187,6 +187,10 @@ function noClient(got: Exclude<Got, { rpc: EngineRpc }>, mark: boolean, giveBack
 // when the last request failed (null: it did not); downGen counts the changes to it
 let downAt: number | null = null, downGen = 0;
 const setDown = (at: number | null) => { downAt = at; downGen++; };
+// The phone back online: a failure while it was offline says nothing about the engine, so it is asked at once (search
+// waits RETRY_MS for a down engine: the list refilled as the connection comes would have no stops). Registered as the
+// page starts, before any search's own 'online' handler (search-places.ts), so it runs first.
+globalThis.addEventListener?.('online', () => { if (downAt != null) setDown(null); });
 let meta: Meta | null = null, metaP: Promise<Meta | null> | null = null, metaBusy = false, features = new Set<string>();
 // called whenever the meta answers (the add-ons that need one of its features wait for it: src/extensions/host.ts)
 const metaListeners = new Set<(meta: Meta) => void>();

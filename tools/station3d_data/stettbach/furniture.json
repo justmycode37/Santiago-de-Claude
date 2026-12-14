@@ -1,0 +1,8 @@
+[
+{"kind":"clock","xy":[17.75,62.92],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38853545"},
+{"kind":"clock","xy":[-9.72,-24.9],"mounting":"IB-Tunnel_Bauabschnitt","level":null,"source":"SBB haltestelle-uhr","source_id":"38853552"},
+{"kind":"clock","xy":[-6.1,-25.85],"mounting":"IB-Tunnel_Bauabschnitt","level":null,"source":"SBB haltestelle-uhr","source_id":"38853550"},
+{"kind":"clock","xy":[20.59,61.78],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38853541"},
+{"kind":"ticket_machine","xy":[6.04,14.52],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03147255"},
+{"kind":"ticket_machine","xy":[2.19,15.27],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03147254"}
+]

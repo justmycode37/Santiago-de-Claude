@@ -69,13 +69,18 @@ function card(x: ExtensionInfo): HTMLElement {
     get.dataset.key = 'get';
     get.disabled = x.status === 'downloading' || x.status === 'unsupported';
     get.classList.toggle('busy', x.status === 'downloading');
-    get.setAttribute('aria-label', `Get ${m.name}`);
+    get.setAttribute('aria-label', x.status === 'downloading' ? `Downloading ${m.name}` : `Get ${m.name}`); // (not "…")
     get.addEventListener('click', () => act(EXTENSIONS.install(m.id), `${m.name} could not be downloaded. Check your connection, then try again.`));
     top.append(get);
   }
   box.append(top);
   const details = mk('details', 'addon-about');
-  details.append(mk('summary', undefined, 'About this add-on'), mk('p', undefined, m.description));
+  const about = mk('summary', undefined, 'About this add-on');
+  // which add-on, in its name for a screen reader ("About this add-on, 3D stations"): five of them say the same, and a
+  // description is said last, after a pause
+  about.id = `addonA-${m.id}`;
+  about.setAttribute('aria-labelledby', `${about.id} ${title.id}`);
+  details.append(about, mk('p', undefined, m.description));
   box.append(details);
   // what it uses of the Kante engine, and whether this page's engine has it
   const uses = [...(m.kante?.needs || []).map((u) => ({ ...u, needed: true })), ...(m.kante?.uses || []).map((u) => ({ ...u, needed: false }))];
@@ -112,7 +117,7 @@ function card(x: ExtensionInfo): HTMLElement {
     remove.type = 'button';
     remove.dataset.key = 'remove';
     remove.setAttribute('aria-label', `Remove ${m.name}`);
-    remove.addEventListener('click', () => act(EXTENSIONS.uninstall(m.id), `${m.name} could not be removed.`));
+    remove.addEventListener('click', () => window.confirm(`Remove ${m.name}?`) && act(EXTENSIONS.uninstall(m.id), `${m.name} could not be removed.`));
     acts.append(remove);
   }
   if (acts.children.length) box.append(acts);
@@ -133,10 +138,22 @@ function render() {
   const focused = document.activeElement as HTMLElement | null;
   const focusAddon = focused?.closest<HTMLElement>('.addon')?.dataset.addon;
   const focusKey = focused?.dataset.key;
+  // and the page where it was: the card pressed (or the first one in view) at the same height on the screen, and an
+  // "About this add-on" opened stays open (the page was emptied for a moment: it jumped 460 px up)
+  const cards = () => [...page.querySelectorAll<HTMLElement>('.addon')];
+  const top = page.getBoundingClientRect().top;
+  const anchor = (focusAddon && page.querySelector<HTMLElement>(`.addon[data-addon="${focusAddon}"]`))
+    || cards().find((c) => c.getBoundingClientRect().bottom > top);
+  const anchorId = anchor?.dataset.addon, anchorAt = anchor?.getBoundingClientRect().top;
+  const opened = new Set([...page.querySelectorAll<HTMLDetailsElement>('.addon details.addon-about[open]')].map((d) => d.closest<HTMLElement>('.addon')?.dataset.addon));
+  const scrolled = page.scrollTop;
   const all = EXTENSIONS.list();
   const installed = all.filter((x) => x.installed), available = all.filter((x) => !x.installed);
   onGroup.replaceChildren(...installed.map(card));
   getGroup.replaceChildren(...available.map(card));
+  for (const c of cards()) if (opened.has(c.dataset.addon)) c.querySelector<HTMLDetailsElement>('details.addon-about')?.setAttribute('open', '');
+  const again = anchorId ? page.querySelector<HTMLElement>(`.addon[data-addon="${anchorId}"]`) : null;
+  page.scrollTop = scrolled + (again && anchorAt != null ? again.getBoundingClientRect().top - anchorAt + (page.scrollTop - scrolled) : 0);
   onHead.hidden = onGroup.hidden = !installed.length;
   getHead.hidden = getGroup.hidden = !available.length;
   const host = KANTE.base ? KANTE.base.replace(/^https?:\/\//, '') : '';

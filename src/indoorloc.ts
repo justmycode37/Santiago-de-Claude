@@ -28,6 +28,8 @@
 import { SIGNLOC } from './signloc.ts';
 import { askSensor, compassNow, onCompass, type CompassNow, type OrientationLike } from './compass.ts';
 import { stationFrame, type Frame } from './geo.ts';
+import { nowMs } from './now.ts';
+import { swissDate } from './swiss-time.ts';
 
 // ---------------------------------------------------------------------------------------------- INDOORLOC.Model
 
@@ -315,7 +317,7 @@ const F_INDOOR = 1, F_ONEWAY = 2, F_NOT_STEPFREE = 4, F_OUTDOOR = 8;
 /** Closed when from <= today < until (today: "YYYY-MM-DD"), as in SCHEMA.md. */
 function isClosed(c: StationClosure | null | undefined, today?: string | null) {
   if (!c) return false;
-  const d = today || new Date().toISOString().slice(0, 10);
+  const d = today || swissDate(nowMs()); // the Swiss date on the page's clock, as station-route.ts
   return (!c.from || c.from <= d) && (!c.until || d < c.until);
 }
 

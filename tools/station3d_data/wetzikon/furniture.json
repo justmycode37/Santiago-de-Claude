@@ -1,0 +1,13 @@
+[
+{"kind":"clock","xy":[33.29,-97.87],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38853012"},
+{"kind":"clock","xy":[10.41,-53.68],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38853003"},
+{"kind":"clock","xy":[-36.35,29.59],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852963"},
+{"kind":"clock","xy":[-42.53,-2.82],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852968"},
+{"kind":"clock","xy":[11.41,-28.79],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38853021"},
+{"kind":"clock","xy":[44.02,-89.18],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38853016"},
+{"kind":"clock","xy":[-77.68,87.61],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852972"},
+{"kind":"clock","xy":[-1.47,-63.12],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38853008"},
+{"kind":"clock","xy":[-28.4,4.47],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852959"},
+{"kind":"ticket_machine","xy":[-14.58,16.05],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03123257"},
+{"kind":"ticket_machine","xy":[-15.53,17.32],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03123259"}
+]

@@ -22,9 +22,13 @@ import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategor
 import { loadPlaces } from './map-places.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
 import { renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
+import { renderSavedJourneys } from './saved-journeys-ui.ts';
 import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
+import { fillText, placeOf } from './search-fill.ts';
+import { announce } from '../announce.ts';
+import { openBoardById, openNearestBoard } from './platforms.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -239,6 +243,7 @@ async function searchArea() {
     .filter((r) => isPlaceResult(r) && view.contains(r.lngLat));
   if (!found.length) { showToast(`Nothing found for “${text}” in this part of the map.`); return; }
   searchState.results = found;
+  searchState.partial = false; // (asked online: the engine's places among them)
   searchState.last = { field, text };
   if (field === 'from') { drawPlacePins(found, text, field, (r) => choose(r, 'from')); pinsLayer.open(); return; }
   const mod = await loadPlaceSheet();
@@ -284,7 +289,129 @@ function pick(r: SearchResult) {
     loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
   } else choose(r);
 }
-function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string) {
+// ↖ beside a suggestion: its name into the search box, to type on from there (search-fill.ts). Beside the row, not in
+// it (a tap on it must not also pick the result), and worked from the search box as the rows are: the box keeps the
+// focus and the keyboard stays up, and the search runs again for the new text. Its label names no place: the page's
+// translation sends labels to Google Translate (translate.ts), and a place's name is neither translated nor sent.
+const FILL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17L7.5 7.5M7 15V7h8"/></svg>';
+// A word the keyboard is still composing (Gboard's underlined word) can be committed after ↖ has filled the box, and
+// would land after the name ("Kramgasse kra"). So when the composition ends soon after ↖ (REFILL_MS), commits that very
+// word and added just it, the filled text is put back. A word typed afterwards takes longer than that to start.
+const REFILL_MS = 600;
+const composed = new WeakMap<HTMLInputElement, string>(); // the word being composed, while one is
+const refill = new WeakMap<HTMLInputElement, { text: string; word: string; until: number }>();
+for (const input of Object.values(inputs)) {
+  if (!input) continue; // (a test without the page)
+  input.addEventListener('compositionstart', () => composed.set(input, ''));
+  input.addEventListener('compositionupdate', (e) => composed.set(input, e.data || ''));
+  input.addEventListener('compositionend', (e) => {
+    composed.delete(input);
+    const r = refill.get(input);
+    refill.delete(input);
+    if (!r || performance.now() > r.until || (e.data || '').trim() !== r.word.trim()) return;
+    // (after the browser has put the committed word in: the next task)
+    setTimeout(() => {
+      const added = input.value.startsWith(r.text) ? input.value.slice(r.text.length).trim() : null;
+      if (added && added === r.word.trim()) fill(input, r.text);
+    });
+  });
+}
+function fill(input: HTMLInputElement, text: string) {
+  input.value = text;
+  if (document.activeElement !== input) input.focus();
+  try { input.setSelectionRange(text.length, text.length); } catch { /* (a type without a caret) */ }
+  input.scrollLeft = input.scrollWidth; // the end of a long name in view, where you type on
+  input.dispatchEvent(new Event('input', { bubbles: true })); // searched as if typed (trip-ends.ts)
+}
+/** The street ↖ last put in a field, and the town of the address it came from (search-fill.ts withPlace(): its
+ *  house number is looked for there). */
+export const filled: { field: TripField | null; street: string; place: string } = { field: null, street: '', place: '' };
+export function fillButton(title: string, kind: string, subtitle?: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'row-fill';
+  b.tabIndex = -1;
+  b.setAttribute('aria-label', 'Fill in the search box');
+  b.innerHTML = FILL_SVG;
+  for (const ev of ['touchstart', 'touchend', 'click']) b.addEventListener(ev, (e) => e.stopPropagation());
+  onTap(b, () => {
+    const input = inputs[searchState.field];
+    const text = fillText(title, kind, input.value);
+    const place = placeOf(kind, subtitle);
+    Object.assign(filled, place ? { field: searchState.field, street: text, place } : { field: null, street: '', place: '' });
+    const word = composed.get(input);
+    if (word) refill.set(input, { text, word, until: performance.now() + REFILL_MS });
+    else refill.delete(input);
+    fill(input, text);
+    composed.delete(input); // (a composition the fill ended without telling: a later one sets it again)
+  });
+  return b;
+}
+
+// "Departures" at the end of a stop's grey line: its board (platforms.ts), without planning a trip there (a tap on
+// the row plans it). Its UIC number from the engine's id of it; a stop found elsewhere (swisstopo): the stop nearest
+// to it on the map. Small, in the line under the name, so the name keeps its room beside ☆ and ↖.
+function withBoard(li: HTMLElement, r: SearchResult) {
+  const sub = li.querySelector('.subtitle');
+  if (!sub) return;
+  const text = sub.textContent || '';
+  // (its distance at the end stays whole: what gives way is what stops there, "Train, Tram, B…", not "1.…")
+  const m = /^(.*\S) · (\d[\d.,']* k?m)$/.exec(text);
+  const words = document.createElement('span');
+  words.className = 'sub-text';
+  words.textContent = m ? m[1] : text; // (transport modes: Train, Tram, Bus — translated with the page)
+  const dotOf = () => {
+    const dot = document.createElement('span');
+    dot.className = 'sub-dot';
+    dot.textContent = text ? '·' : '';
+    dot.setAttribute('aria-hidden', 'true');
+    return dot;
+  };
+  const dot = dotOf();
+  const far = m ? [dotOf(), Object.assign(document.createElement('span'), { className: 'sub-km', textContent: m[2] })] : [];
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'row-board';
+  b.tabIndex = -1; // (as ☆ and ↖: the list's keys go by its rows)
+  b.textContent = 'Departures'; // (its label names no place: the page's translation would send it)
+  for (const ev of ['touchstart', 'touchend', 'click']) b.addEventListener(ev, (e) => e.stopPropagation());
+  onTap(b, () => {
+    clearTimeout(searchState.debounce);
+    typeAheadOff();
+    list.classList.remove('open');
+    blurSearch();
+    const uic = r.kanteId && KANTE ? KANTE.uicOf(r.kanteId) : null;
+    void (uic ? openBoardById(uic) : Promise.resolve(false))
+      .then((ok) => ok || openNearestBoard(r.lngLat))
+      .then((ok) => { if (!ok) showToast('This stop’s departures are not on the map.'); });
+  });
+  sub.classList.add('has-board');
+  sub.replaceChildren(words, ...far, dot, b);
+}
+
+// Generic subtitle parts safe to translate when a saved/history entry has no separate `address` field
+const GENERIC_SUB = /^(?:\d+(?:[.,']\d+)?\s*k?m|Open\b.*|Closed\b.*|(?:Train|Tram|Bus|Boat|Cable car|Metro|Ferry|Funicular)(?:,\s*(?:Train|Tram|Bus|Boat|Cable car|Metro|Ferry|Funicular))*)$/i;
+
+// Fills a result's grey subtitle line so generic UI terms (transport modes, categories, distances, Open/Closed) are
+// wrapped in <span> and translated, while proper nouns (addresses, postcodes+towns, municipalities, cantons) remain
+// direct text nodes of .results .subtitle (kept as written by translate.ts NAMES).
+export function fillSubtitle(el: HTMLElement, r: { subtitle?: string; kind?: string; origin?: string; address?: string }) {
+  if (!r.subtitle) return;
+  if (r.kind === 'address') { el.textContent = r.subtitle; return; }
+  const span = (s: string) => { const sp = document.createElement('span'); sp.textContent = s; return sp; };
+  if (r.kind === 'station' && r.origin !== 'gazetteer') { el.append(span(r.subtitle)); return; }
+  const parts = r.subtitle.split(' · ');
+  const addrParts = new Set(r.address ? [r.address, r.address.split(',')[0], ...r.address.split(' · ')] : []);
+  const onlyFirst = r.origin === 'gg25' || r.origin === 'gazetteer' || r.kind === 'postcode';
+  const noAddr = r.address === undefined;
+  parts.forEach((p, idx) => {
+    if (idx) el.append(' · ');
+    const isPlace = (onlyFirst && idx > 0) || addrParts.has(p) || (noAddr && idx > 0 && !GENERIC_SUB.test(p));
+    el.append(isPlace ? p : span(p));
+  });
+}
+
+function row(icon: { color: string; fg?: string; svg: string }, r: SearchResult) {
   const li = document.createElement('li');
   li.setAttribute('role', 'option');
   const i = document.createElement('div');
@@ -296,21 +423,24 @@ function row(icon: { color: string; fg?: string; svg: string }, title: string, s
   text.className = 'text';
   const t = document.createElement('div');
   t.className = 'title';
-  t.textContent = title;
+  t.textContent = r.title;
   const s = document.createElement('div');
   s.className = 'subtitle';
-  s.textContent = subtitle;
+  fillSubtitle(s, r);
   text.append(t, s);
   li.append(i, text);
   return li;
 }
 
 /** Nothing typed in a field: what the list offers. Sections are added here in this order; each is skipped when it
- *  has nothing to show: your saved places first, then your recent and frequent searches, then the categories. */
+ *  has nothing to show: your saved places first, your saved journeys, then your recent and frequent searches, then
+ *  the categories. */
 function renderEmptyQuery() {
   const focused = document.activeElement === inputs[searchState.field];
   // Home, Work and the starred places as one row (saved-places-ui.ts); while setting one, how to
   if (focused) renderShortcuts(searchState.field);
+  // where to: your saved journeys (saved-journeys-ui.ts)
+  if (focused) renderSavedJourneys(searchState.field);
   // your recent and frequent searches (search-history-ui.ts)
   if (focused) renderHistory(searchState.field);
   // where to (not where from, not while a trip is on show, not while setting Home): the categories
@@ -319,6 +449,49 @@ function renderEmptyQuery() {
 }
 
 export function render(emptyText = 'No results') {
+  // A screen reader's focus on a button of a row (TalkBack focuses what it presses: ×, "Set home", Clear): back to the
+  // search box the list belongs to before the rows are drawn anew. The button going with the focus on it would leave
+  // the focus on the page, which closes the search (trip-ends.ts) and ends setting Home. (The box's focus handler may
+  // draw the list itself, or close it for a text not searched yet: the list is drawn here after it, as it is now.)
+  if (list.contains(document.activeElement)) inputs[searchState.field].focus({ preventScroll: true });
+  draw(emptyText);
+  nameRows();
+  sayCount(emptyText);
+}
+// A row's name for a screen reader: its title and its subtitle, not the names of the ☆ and ↖ buttons in it. By their
+// ids (aria-labelledby), not copied into an aria-label: the page's translation would send the place's name to Google.
+let rowIds = 0;
+function nameRows() {
+  list.querySelectorAll<HTMLElement>('[role="option"]').forEach((row) => {
+    if (!row.querySelector('button')) return; // (nothing else in it: its words are its name)
+    // (a stop's grey line holds its Departures button: its words only, the row plans a trip)
+    const parts = [...row.querySelectorAll<HTMLElement>(':scope > .text > .title, :scope > .text > .subtitle:not(.has-board), :scope > .text > .subtitle > :is(.sub-text, .sub-km)')].filter((e) => e.textContent!.trim());
+    if (!parts.length) return;
+    for (const e of parts) if (!e.id) e.id = `row${++rowIds}`;
+    row.setAttribute('aria-labelledby', parts.map((e) => e.id).join(' '));
+  });
+}
+// Why only our own places are listed (draw(), sayCount())
+const partialNote = () => navigator.onLine === false ? 'No connection: stops and addresses show once you’re online.'
+  : 'Stops and addresses could not be loaded.';
+// While typing: how many results there are, or why there are none ("No connection…"), said once the list has
+// settled; the list itself appears with no sound
+let sayTimer: ReturnType<typeof setTimeout> | undefined;
+function sayCount(emptyText: string) {
+  clearTimeout(sayTimer);
+  const input = inputs[searchState.field], text = input.value.trim();
+  if (!text || emptyText === 'Searching…' || document.activeElement !== input) return;
+  sayTimer = setTimeout(() => {
+    if (input.value.trim() !== text || document.activeElement !== input || !list.classList.contains('open')) return;
+    const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length;
+    // (the English words, not the row's: the page's translation has put its own there, and they are translated here)
+    // (only our own places: why the stops are missing, after the count; two sentences, each translated as the
+    // screen has it)
+    const count = `${n} ${n === 1 ? 'result' : 'results'}`;
+    announce(!n ? emptyText : searchState.partial && searchState.results.length ? [`${count}.`, partialNote()] : count);
+  }, 900);
+}
+function draw(emptyText: string) {
   list.innerHTML = '';
   if (!inputs[searchState.field].value.trim()) { renderEmptyQuery(); return; }
   const typedCategory = categoryForText(inputs[searchState.field].value);
@@ -353,7 +526,7 @@ export function render(emptyText = 'No results') {
   }
   const visible = searchState.expanded ? searchState.results : searchState.results.slice(0, searchState.placeCategory ? 5 : COLLAPSED_COUNT);
   visible.forEach((r) => {
-    const li = row(r.icon || KIND[r.kind] || KIND.other, r.title, r.subtitle);
+    const li = row(r.icon || KIND[r.kind] || KIND.other, r);
     if (r.photo) { // a photo of the place, or its brand's logo
       const img = document.createElement('img');
       img.className = r.photoIsLogo ? 'thumb logo' : 'thumb';
@@ -367,6 +540,8 @@ export function render(emptyText = 'No results') {
     }
     const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
+    if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind, r.subtitle)); }
+    if (r.kind === 'station' && r.origin !== 'pin' && !settingRole()) withBoard(li, r);
     onTap(li, () => pick(r));
     list.appendChild(li);
   });
@@ -374,9 +549,17 @@ export function render(emptyText = 'No results') {
   if (!searchState.expanded && searchState.results.length > visible.length) {
     const more = document.createElement('li');
     more.className = 'more';
+    more.setAttribute('role', 'option');
     more.textContent = 'Show more…';
     onTap(more, () => { searchState.expanded = true; render(); });
     list.appendChild(more);
+  }
+  // Only our own places (no connection, or the stops and addresses did not answer): banner at the top so it stays above the fold
+  if (searchState.partial && searchState.results.length) {
+    const note = document.createElement('li');
+    note.className = 'empty partial';
+    note.textContent = partialNote();
+    list.prepend(note);
   }
   if (visible.some((r) => r.source === 'osm')) { // places from places.ts: credit their source
     const attr = document.createElement('li');

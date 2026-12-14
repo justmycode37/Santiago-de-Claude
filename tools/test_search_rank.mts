@@ -2,7 +2,7 @@
 // exact name, not for a list that is nearest first already. Offline; exit code 1 on any failure.
 //
 //   node tools/test_search_rank.mts
-import { NEAR_PULL, nearPull, nudgeNearYou } from '../src/app/search-rank.ts';
+import { NEAR_PULL, nearPull, nudgeNearYou, onceEach } from '../src/app/search-rank.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -27,8 +27,23 @@ check(order(got) === 'Coop Bern, Coop Zürich, Coop Wankdorf, Coop Genève', `fr
 check(got.every((x, i) => Math.abs(list.indexOf(x) - i) <= 1), 'no result moves more than one place');
 const exact = [r('Zürich HB', ZURICH), r('Zürich HB Sihlquai', near(0.2))];
 check(order(nudgeNearYou('zürich hb', exact, false, BERN)) === 'Zürich HB, Zürich HB Sihlquai', 'an exact name keeps its place');
+// "Bellevue" typed in Zürich: the village of that name by Geneva, first in the engine's list, gives way to the stop
+// "Zürich, Bellevue" a km away; "Bern" typed in Zürich stays Bern (nothing near is named Bern)
+const inZurich = (km: number): LngLat => [ZURICH[0], ZURICH[1] + km / 111.2];
+const bellevue = [r('Bellevue', GENEVA), r('Zürich, Bellevue', inZurich(1.1)), r('Bellevue', inZurich(1))];
+check(order(nudgeNearYou('Bellevue', bellevue, false, ZURICH)) === 'Zürich, Bellevue, Bellevue, Bellevue' && nudgeNearYou('Bellevue', bellevue, false, ZURICH)[1] === bellevue[0],
+  'an exact name far away gives way to the same name much nearer');
+const bern = [r('Bern', BERN), r('Bernstrasse', inZurich(0.5)), r('Bern Wankdorf', near(3))];
+check(order(nudgeNearYou('Bern', bern, false, ZURICH)) === 'Bern, Bernstrasse, Bern Wankdorf', `"Bern" in Zürich stays Bern: ${order(nudgeNearYou('Bern', bern, false, ZURICH))}`);
 const far3 = [r('A', GENEVA), r('B', ZURICH), r('C', near(1))];
 check(order(nudgeNearYou('x', far3, false, BERN)) === 'A, C, B', `two far ones and a near one: ${order(nudgeNearYou('x', far3, false, BERN))}`);
+
+console.log('a settlement listed twice');
+const v = (name: string, detail: string, id: string) => ({ name, detail, id });
+const twice = onceEach([v('Engelberg', 'Village · 6390', 'a'), v('Engelberg OW', 'Stop', 's'), v('Engelberg', 'Village · 6390', 'b')]);
+check(twice.map((x) => x.id).join() === 'a,s', 'the second Engelberg village goes, the first stays');
+check(onceEach([v('Coop', 'Supermarket · Bahnhofstrasse, Bern', '1'), v('Coop', 'Supermarket · Bahnhofstrasse, Bern', '2')]).length === 2, 'two shops of one name stay');
+check(onceEach([v('Wil', 'Town · 9500', '1'), v('Wil', 'Village · 8196', '2')]).length === 2, 'two places of one name elsewhere stay');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

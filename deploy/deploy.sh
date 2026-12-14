@@ -225,14 +225,26 @@ healthy() { # the engine answers, has a timetable that is valid today, and a sea
 # the deploy.sh that ran when this came in, which builds as the script before it did) has no link to them: the
 # journeys the engine kept in the release since are moved out, and the link made.
 link_shares() {
-  local d=$ROOT/current/data/shares
+  local d=$ROOT/current/data/shares o
+  for o in "$ROOT"/current/data/.shares.*/shares; do # left by a run cut short while moving them (below)
+    if [[ -d $o ]]; then mkdir -p "$ROOT/shares" && cp -a "$o/." "$ROOT/shares/" && rm -rf "${o%/shares}"; fi
+  done
   [[ -d $ROOT/current/data && ! -L $d ]] || return 0
   mkdir -p "$ROOT/shares"
   if [[ -d $d ]]; then
-    cp -a "$d/." "$ROOT/shares/" && rm -rf "$d"
+    # The engine may write one while this runs: copied, then the folder moved aside and the link made at once, then
+    # copied again from where it was moved (a copy then a removal would lose one written in between).
+    local old
+    cp -a "$d/." "$ROOT/shares/" || true # (a .part renamed meanwhile fails it: the copy after the move is the one that counts)
+    old=$(mktemp -d "$ROOT/current/data/.shares.XXXXXX")
+    mv "$d" "$old/"
+    # (one written in the instant between makes the folder again: then the link is made on the next run)
+    ln -sT "$ROOT/shares" "$d" || log "warning: the engine made $d again; linking it on the next run"
+    cp -a "$old/shares/." "$ROOT/shares/" && rm -rf "$old"
     log "moved the shared journeys out of the release"
+  else
+    ln -sT "$ROOT/shares" "$d" || log "warning: the engine made $d meanwhile; moving its shared journeys on the next run"
   fi
-  ln -s "$ROOT/shares" "$d"
 }
 sync_units() { # new or changed systemd units from the repository (e.g. a new timer) take effect without a reinstall
   local d=$HOME/.config/systemd/user f changed=0
@@ -302,7 +314,7 @@ python_note() {
 }
 
 slopes_note() { # walk edges with a slope from the terrain model (meta): over 3 million with it (refresh-data.sh
-  # fetches the model, 10 GB, outside the deploy's time limit)
+  # names the model by its URL, outside the deploy's time limit)
   local n
   n=$(meta | meta_field sloped_edges || true)
   if (( ${n:-0} < 1000000 )); then log "warning: ${n:-0} walk edges with a slope: walks timed as if flat"; else log "${n} walk edges with a slope"; fi
@@ -344,6 +356,44 @@ live_note() { # not a reason to go back (the key may be missing or the feed down
 # - killed after the switch, before the engine was found healthy (phase=switch): the engine is restarted and checked;
 #   healthy, the release stays; not, it goes back to the release before (what the killed run would have done);
 # - killed while going back (phase=rollback): it goes back, and the release is not tried again.
+# The release before the one that runs is kept to go back to. While no engine runs from it, its caches are packed
+# (xz, a third of their size: some 2 GB less on disk), and unpacked before an engine starts from it again. Each file is
+# written beside its original under a temporary name, then renamed, and only then the original removed: a run cut
+# short leaves every file whole in one form or the other (or both, and then the unpacked one counts). The packed file
+# keeps the original's time, which the engine's manifest compares (`xz -d` alone restores it, too).
+pack_release() { # pack_release <release dir>
+  local f
+  command -v xz >/dev/null || return 0
+  [[ $(readlink -f "$1") != "$(readlink -f "$ROOT/current")" ]] || return 0
+  for f in "$1"/data/built/*.bin; do
+    [[ -f $f ]] || continue
+    if nice xz -T0 -1 -c -- "$f" >"$f.xz.part" && touch -r "$f" "$f.xz.part" && mv -f "$f.xz.part" "$f.xz"; then
+      rm -f -- "$f"
+    else
+      rm -f -- "$f.xz.part"
+      log "warning: could not pack $f"
+      return 0
+    fi
+  done
+}
+unpack_release() { # unpack_release <release dir>: 1 when a file could not be unpacked
+  local x f
+  rm -f "$1"/data/built/*.part
+  for x in "$1"/data/built/*.bin.xz; do
+    [[ -f $x ]] || continue
+    f=${x%.xz}
+    if [[ -f $f ]]; then
+      rm -f -- "$x"
+    elif xz -d -T0 -c -- "$x" >"$f.part" && touch -r "$x" "$f.part" && mv -f "$f.part" "$f"; then
+      rm -f -- "$x"
+    else
+      rm -f -- "$f.part"
+      log "error: could not unpack $x"
+      return 1
+    fi
+  done
+}
+
 attempt_write() { # attempt_write <commit> <release dir> <release before> <tree> <try> <phase>
   printf 'commit=%s\nrel=%s\nprev=%s\ntree=%s\ntry=%s\nphase=%s\n' "$@" > "$ROOT/state/attempt.part" && mv -f "$ROOT/state/attempt.part" "$ROOT/state/attempt"
 }
@@ -363,6 +413,7 @@ recover_attempt() { # recover_attempt <origin's commit>
       echo "$tree" > "$ROOT/state/tree"
       log "${commit:0:7} is live"
       end_attempt
+      [[ -n $prev && -d $prev ]] && pack_release "$prev"
       return 0
     fi
     log "${commit:0:7} did not come up healthy"
@@ -370,10 +421,13 @@ recover_attempt() { # recover_attempt <origin's commit>
   fi
   if [[ $phase == rollback ]]; then
     if [[ -n $prev && -d $prev && $prev != "$rel" ]]; then
+      unpack_release "$prev" || true
       [[ $cur == "$prev" ]] || ln -sfn "$prev" "$ROOT/current"
       systemctl --user restart kante-engine.service || true
       if healthy; then log "went back to $(basename "$prev")"; else log "went back to $(basename "$prev"), but it does not answer either"; fi
       [[ -n $rel ]] && rm -rf "$rel"
+    elif [[ -n $rel ]]; then
+      rm -f "$rel/COMMIT" "$ROOT/state/tree" # kept, with none to go back to: the next commit builds (roll_back)
     fi
     end_attempt
     return 0
@@ -398,11 +452,35 @@ recover_attempt() { # recover_attempt <origin's commit>
   return 0
 }
 
+# Back to the release before ($2) from the one that did not come up healthy ($1), which is removed. With none to go back
+# to (the first release, or its folder gone), the new one stays where `current` points: the engine cannot start in a
+# folder that is gone, and one that is slow to answer may yet come up.
+roll_back() { # roll_back <release> <release before>
+  local rel=$1 prev=$2
+  if [[ -n $prev && -d $prev && $prev != "$rel" ]]; then
+    unpack_release "$prev" || true
+    ln -sfn "$prev" "$ROOT/current"
+    systemctl --user restart kante-engine.service
+    if healthy; then
+      log "went back to $(basename "$prev")"
+    else
+      log "went back to $(basename "$prev"), but it does not answer either"
+    fi
+    rm -rf "$rel"
+  else
+    log "error: no release to go back to; keeping $(basename "$rel"), which does not answer (yet)"
+    # (main's "nothing to build" would take its COMMIT, or the tree recorded before, for one that came up: the next
+    # commit builds)
+    rm -f "$rel/COMMIT" "$ROOT/state/tree"
+  fi
+}
+
 main() {
   local force=0
   [[ "${1:-}" == "--force" ]] && force=1
+  # (exported: fetch-data.sh reads some of them too, e.g. KANTE_GTFS_AHEAD_DAYS)
   # shellcheck disable=SC1091
-  [[ -f $ROOT/config.env ]] && . "$ROOT/config.env"
+  if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
   BRANCH=${KANTE_BRANCH:-main}
   PORT=${KANTE_PORT:-8080}
   export PATH="$HOME/.cargo/bin:$PATH"
@@ -422,6 +500,8 @@ main() {
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/occupancy ]] && mkdir -p "$ROOT/occupancy" && ln -s "$ROOT/occupancy" "$ROOT/current/data/occupancy"
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/state ]] && mkdir -p "$ROOT/engine-state" && ln -s "$ROOT/engine-state" "$ROOT/current/data/state"
   link_shares
+  # a release gone back to by hand (deploy/README.md) whose caches are still packed
+  [[ -d $ROOT/current/data/built ]] && { unpack_release "$ROOT/current" || true; }
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
   local new seen tree cur built retry=0
   new=$(git rev-parse "origin/$BRANCH")
@@ -481,19 +561,11 @@ main() {
     live_note
     # keep this release and the one before it
     find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2 | xargs -r rm -rf
+    [[ -n $prev && -d $prev ]] && pack_release "$prev"
   else
     log "${new:0:7} did not come up healthy"
     attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) rollback
-    if [[ -n $prev && -d $prev ]]; then
-      ln -sfn "$prev" "$ROOT/current"
-      systemctl --user restart kante-engine.service
-      if healthy; then
-        log "went back to $(basename "$prev")"
-      else
-        log "went back to $(basename "$prev"), but it does not answer either"
-      fi
-    fi
-    rm -rf "$rel"
+    roll_back "$rel" "$prev"
     end_attempt
     exit 1
   fi

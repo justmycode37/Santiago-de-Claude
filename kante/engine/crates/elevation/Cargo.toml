@@ -8,6 +8,8 @@ kante-core.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+serde.workspace = true
+ureq.workspace = true
 tiff = { version = "0.11", default-features = false, features = ["lzw", "deflate"] }
 
 [dev-dependencies]

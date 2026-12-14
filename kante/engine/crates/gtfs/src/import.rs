@@ -473,6 +473,22 @@ struct TripRow {
     headsign: Span,
     short: Span,
     sjyid: Span,
+    /// `BIKES_*` from `hints`, 0 for none.
+    bikes: u8,
+}
+
+/// Bikes on a trip by its HRDF codes (`hints`, space-separated): the worst wins (none, then reservation, then allowed).
+fn bikes(hints: &[u8]) -> u8 {
+    hints
+        .split(u8::is_ascii_whitespace)
+        .map(|c| match c {
+            b"VN" | b"VI" => BIKES_NONE,
+            b"VR" | b"VS" => BIKES_RESERVATION,
+            b"VB" | b"VK" => BIKES_ALLOWED,
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 fn parse_trips(
@@ -487,6 +503,7 @@ fn parse_trips(
     let h = Header::parse("trips.txt", buf, b',')?;
     let (c_route, c_service, c_id) = (h.col("route_id")?, h.col("service_id")?, h.col("trip_id")?);
     let (c_head, c_short, c_orig) = (h.opt("trip_headsign"), h.opt("trip_short_name"), h.opt("original_trip_id"));
+    let c_hints = h.opt("hints");
     let need = c_route.max(c_service).max(c_id);
     let body = &buf[h.body..];
     let parts: Vec<(Vec<TripRow>, [u64; 4])> = csv::split_lines(body, rayon::current_num_threads() * 4)
@@ -525,7 +542,7 @@ fn parse_trips(
                     continue;
                 };
                 let span = |c: Option<usize>| c.and_then(|c| fields.get(c)).map(|f| Span::new(*f, base)).unwrap_or_default();
-                rows.push(TripRow { route, service, id: Span::new(fields[c_id], base), headsign: span(c_head), short: span(c_short), sjyid: span(c_orig) });
+                rows.push(TripRow { route, service, id: Span::new(fields[c_id], base), headsign: span(c_head), short: span(c_short), sjyid: span(c_orig), bikes: c_hints.and_then(|c| fields.get(c)).map_or(0, |f| bikes(f.raw(chunk))) });
             }
             (rows, n)
         })
@@ -1042,6 +1059,8 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let mut pattern_stops: Vec<StopIdx> = Vec::with_capacity(n_pstops);
         let mut pattern_flags: Vec<u8> = Vec::with_capacity(n_pstops);
         let mut times: Vec<i32> = Vec::with_capacity(n_times);
+        // where each pattern's trips' stop times start in `times` (trip by trip, as `Timetable::set_times` reads them)
+        let mut times_off: Vec<usize> = Vec::with_capacity(chains.len());
         let mut out_insts: Vec<Inst> = Vec::with_capacity(n_out);
         let mut final_of_src = vec![NONE; n_trips];
         for c in &chains {
@@ -1052,8 +1071,8 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                 n_stops: src_rows.len() as u16,
                 trips_off: out_insts.len() as u32,
                 n_trips: c.len() as u32,
-                times_off: times.len() as u64,
             });
+            times_off.push(times.len());
             for r in src_rows {
                 pattern_stops.push(stop_of_row[r.stop as usize]);
                 pattern_flags.push(r.flags());
@@ -1083,7 +1102,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                 let gtfs_id = if inst.freq {
                     // One id per materialised departure, so that an instance
                     // can be addressed in the API.
-                    let dep = times[pat.times_off as usize + (trips.len() - pat.trips_off as usize) * 2 * pat.n_stops as usize + 1];
+                    let dep = times[times_off[p] + (trips.len() - pat.trips_off as usize) * 2 * pat.n_stops as usize + 1];
                     pool.push(format!("{}@{}", tr.id.text(&trips_buf), fmt_hms(dep)))
                 } else {
                     pool.push(tr.id.text(&trips_buf))
@@ -1095,8 +1114,9 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                     short_name: pool.intern(tr.short),
                     gtfs_id,
                     sjyid: pool.intern(tr.sjyid),
-                    flags: if inst.freq { TRIP_FREQUENCY } else { 0 },
+                    flags: if inst.freq { TRIP_FREQUENCY } else { 0 } | tr.bikes << TRIP_BIKES_SHIFT,
                     headway_s: inst.headway,
+                    pad: 0,
                 });
             }
         }
@@ -1131,7 +1151,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let trip_times = |t: TripIdx| -> &[i32] {
             let pat = &pats[trips[t as usize].pattern as usize];
             let n = 2 * pat.n_stops as usize;
-            let off = pat.times_off as usize + (t - pat.trips_off) as usize * n;
+            let off = times_off[trips[t as usize].pattern as usize] + (t - pat.trips_off) as usize * n;
             &times[off..off + n]
         };
         let trip_stops = |t: TripIdx| -> &[StopIdx] {
@@ -1292,7 +1312,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         }
         ph.mark(rep, "stop index, modes, weights");
 
-        Ok(Timetable {
+        let mut tt = Timetable {
             feed_version,
             start_date: cal.start,
             n_days: cal.n_days,
@@ -1301,18 +1321,21 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             stations,
             stops,
             patterns: pats,
-            pattern_stops,
-            pattern_flags,
-            trips,
-            times,
-            strings,
+            pattern_stops: pattern_stops.into(),
+            pattern_flags: pattern_flags.into(),
+            trips: trips.into(),
+            trip_times: Default::default(),
+            times: Default::default(),
+            strings: strings.into(),
             service_words: cal.words as u32,
-            service_bits: cal.bits,
-            stop_pattern_off,
+            service_bits: cal.bits.into(),
+            stop_pattern_off: stop_pattern_off.into(),
             stop_patterns,
-            continuations,
+            continuations: continuations.into(),
             official_transfers: official,
-        })
+        };
+        tt.set_times(&times);
+        Ok(tt)
     })?;
     rep.total_secs = t_all.elapsed().as_secs_f64();
     Ok((tt, rep))

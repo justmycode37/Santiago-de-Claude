@@ -1,0 +1,18 @@
+[
+{"ref":"1","xy":[-92.82,18.87],"front":"A","back":"A","mounting":"FS-Mast 58","hanging":true,"ref_from":"sbb","fid":"fid 35470494"},
+{"ref":"1","xy":[-34.95,-0.38],"front":"A","back":"A","mounting":"FS-Mast 60","hanging":true,"ref_from":"sbb","fid":"fid 35470518"},
+{"ref":"1","xy":[-2.76,-9.7],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35470542"},
+{"ref":"1","xy":[35.26,-21.32],"front":"B","back":"B","mounting":"BA-Dach_BE PD Hausperron","hanging":true,"ref_from":"sbb","fid":"fid 35470569"},
+{"ref":"2","xy":[-100.23,34.91],"front":"A","back":"A","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470462"},
+{"ref":"2","xy":[-65.38,23.81],"front":"A","back":"A","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470486"},
+{"ref":"2","xy":[-30.2,14.09],"front":"A","back":"A","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470508"},
+{"ref":"2","xy":[4.67,3.01],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470534"},
+{"ref":"2","xy":[39.07,-9.41],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470560"},
+{"ref":"2","xy":[73.9,-20.52],"front":"C","back":"C","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470585"},
+{"ref":"3","xy":[-99.27,37.89],"front":"A","back":"A","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 348970602"},
+{"ref":"3","xy":[-64.58,26.43],"front":"A","back":"A","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470477"},
+{"ref":"3","xy":[-30.2,14.09],"front":"A","back":"A","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470502"},
+{"ref":"3","xy":[4.67,3.01],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470525"},
+{"ref":"3","xy":[39.93,-6.76],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470550"},
+{"ref":"3","xy":[74.74,-17.87],"front":"C","back":"C","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35470578"}
+]

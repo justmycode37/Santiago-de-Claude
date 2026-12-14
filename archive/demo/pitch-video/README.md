@@ -1,4 +1,9 @@
-# Pitch video: source and how it was built
+# Pitch video production notes
+
+The [render project](pitch-v4/) includes all six scenes, their media and the mixed soundtrack.
+To render the film again, run `npm run render -- -o renders/pitch-v4.mp4` inside `pitch-v4/`.
+The original notes below describe the [full production snapshot](../../README.md#earlier-snapshots).
+Extract that snapshot to work with the raw recordings, capture scripts, narration or generator.
 
 Everything behind [`demo/pitch-v4.mp4`](../pitch-v4.mp4): the 1:57 pitch film of team Santiago de Claude
 (1920x1080, 30 fps, about -14.5 LUFS), built on Saturday 21 November 2026 between 12:00 and 16:45.

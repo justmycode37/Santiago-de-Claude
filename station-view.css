@@ -31,7 +31,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-canvas canvas { display: block; }
 
 /* top: close, the station, the walk, where you are */
-.stv-top { position: absolute; top: calc(10px + var(--stv-safe-t)); left: 10px; right: 66px; z-index: 5; display: flex; align-items: flex-start; gap: 8px; }
+.stv-top { position: absolute; top: calc(10px + var(--stv-safe-t)); left: 10px; right: calc(76px + 32px * max(0, var(--tz, 1) - 1)); z-index: 5; display: flex; align-items: flex-start; gap: 8px; }
 .stv-close { flex: none; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center;
   background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.16); }
 .stv-head { min-width: 0; padding: 6px 12px 7px; border-radius: 14px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); display: flex; flex-direction: column; }
@@ -41,39 +41,50 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-you:empty { display: none; }
 .stv-you::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--stv-you); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--stv-hair); }
 .stv-you.unsure::before { background: #7d8aa3; }
-.stv-you.off::before { background: transparent; }
+.stv-you.off::before { background: transparent; border-color: var(--stv-sub); box-shadow: none; } /* (a ring in the grey of the text: seen on the light card too) */
 
-/* the floors: only the route's (and ⌂), with the indoor position's probability as a bar */
-.stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 2px;
-  padding: 4px; border-radius: 16px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); max-height: calc(100% - var(--stv-sheet-h, 300px) - 30px - var(--stv-safe-t)); overflow-y: auto; }
-.stv-floor { position: relative; min-width: 44px; min-height: 40px; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
+/* the floors: only the route's (and ⌂), with the indoor position's probability as a bar; the rail ends 30px above the sheet,
+   clear of the grip's hit area */
+.stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 8px;
+  padding: 4px; border-radius: 16px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); max-height: calc(100% - var(--stv-sheet-h, 300px) - 40px - var(--stv-safe-t)); overflow-y: auto; }
+/* wider than the sheet with a column either side (a phone held sideways, a tablet): the sheet, at most 580 px in the
+   middle, is never under the column, so it may run down the whole screen (it kept 3 of Zürich HB's 5 floors) */
+@media (min-width: 740px) { .stv-floors { max-height: calc(100% - 20px - var(--stv-safe-t) - var(--stv-safe-b)); } }
+.stv-floor { position: relative; flex: none; min-width: calc(44px * max(1, var(--tz, 1) * 0.8)); min-height: 44px; padding: 0 12px !important; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
 .stv-floor.used::after { content: ""; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--stv-route); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
 .stv-floor.on { background: var(--stv-text) !important; color: var(--stv-card) !important; }
 .stv-floor.here { box-shadow: inset 0 0 0 2px var(--stv-you); }
 .stv-pb { position: absolute; left: 4px; bottom: 6px; width: 4px; height: calc(var(--p, 0) * 28px); border-radius: 2px; background: var(--stv-you); }
 .stv-station { font-size: 12px !important; border-top: 1px solid var(--stv-hair) !important; }
-.stv-all { border-top: 1px solid var(--stv-hair) !important; border-radius: 0 0 12px 12px !important; }
+.stv-all { border-top: 1px solid var(--stv-hair) !important; }
+/* a sheet raised so high that the rail would be a sliver (74 px for Zürich HB's 282, "−1" cut in half): it goes until
+   the sheet is lowered (station-view.ts insets()) */
+.stv.stv-floors-tight .stv-floors { display: none; }
 
 /* bottom: what the route could not keep, and the step you are at */
 /* one sheet: a grip to drag it (or tap: one size up), three sizes (station-view.ts: setSnap) */
 .stv-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; max-width: 580px; margin: 0 auto;
   border-radius: 20px 20px 0 0; background: var(--stv-card); box-shadow: 0 -4px 24px rgba(0,0,0,.18); padding-bottom: var(--stv-safe-b);
-  max-height: 46vh; transition: max-height .22s ease; touch-action: none; }
+  max-height: min(calc(100% - 60px - var(--stv-safe-t)), max(46vh, 260px)); transition: max-height .22s ease; touch-action: none; }
+/* (half at least 260 px: a phone held sideways, 411 px high, had it 189 px, lower than peek's 220, so "Show more"
+   shrank the card; full at least as tall as half on very short screens, always below the top close button) */
 .stv-bottom.dragging { transition: none; }
-.stv-bottom[data-snap="peek"] { max-height: max(36vh, 220px); }
-.stv-bottom[data-snap="full"] { max-height: 86vh; }
-.stv-grip { flex: none; display: grid !important; place-items: center; height: 22px; width: 100%; cursor: grab !important; touch-action: none; }
-.stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-hair); box-shadow: inset 0 0 0 1px var(--stv-hair); }
-.stv-grip:hover .stv-grip-bar { background: var(--stv-sub); }
+.stv-bottom[data-snap="peek"] { max-height: min(calc(100% - 60px - var(--stv-safe-t)), max(36vh, 220px)); }
+.stv-bottom[data-snap="full"] { max-height: min(calc(100% - 60px - var(--stv-safe-t)), max(86vh, 260px)); }
+.stv-grip { position: relative; flex: none; display: grid !important; place-items: center; height: 28px; width: 100%; cursor: grab !important; touch-action: none; }
+/* the grip's hit area reaches up over the view's edge (44px in all): the one handle of a card that scrolls */
+.stv-grip::before { content: ""; position: absolute; left: 0; right: 0; top: -16px; bottom: 0; }
+.stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-sub); } /* (the hairline's grey was 1.2:1: hardly seen) */
 .stv-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; touch-action: pan-y; }
 .stv-bottom[data-snap="peek"] .stv-sheet-body { overflow-y: auto; }
 /* peek: the step and its buttons first (never cut off), then the coach to board in a line; not the train you leave */
 .stv-bottom[data-snap="peek"] .stv-guide { order: -1; }
 .stv-bottom[data-snap="peek"] .stv-train { padding: 8px 0 0 !important; border-bottom: 0; border-top: 1px solid var(--stv-hair); }
 .stv-bottom[data-snap="peek"] .stv-vehicle.alight { display: none; }
-/* peek: the step at hand in a line and its buttons, the coach to board in a line */
+/* peek: the step at hand in two lines at most and its buttons, the coach to board in a line */
 .stv-bottom[data-snap="peek"] :is(.stv-legend, .stv-chips, .stv-then, .stv-src, .stv-list, .stv-pov-note, .stv-cars, .stv-train-crowd, .stv-train-src, .stv-berth, .stv-meta, .stv-train-text) { display: none !important; }
-.stv-bottom[data-snap="peek"] .stv-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (two lines at most: "Turn left and walk 50 m through Halle Landesmuseum" in one lost the hall's name on a phone) */
+.stv-bottom[data-snap="peek"] .stv-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .stv-bottom[data-snap="peek"] .stv-bar { margin-top: 8px; }
 .stv-bottom[data-snap="peek"] .stv-notice { padding: 4px 10px; }
 .stv-bottom[data-snap="peek"] .stv-notice span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -99,24 +110,56 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .stv-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--stv-pressed); }
 .stv-chip .stv-kind { width: 26px; height: 26px; border-radius: 8px; }
+/* dark: a chip is on the sheet's grey, not on its kind's pale tile, so its words take a light ink of that kind's colour
+   (they were 1.5:1, "Stairs down to −1" hardly readable) */
+:root[data-theme="dark"] .stv-chip.stv-k-escalator { color: #7fd9c9; }
+:root[data-theme="dark"] .stv-chip.stv-k-stairs { color: #d9ccb4; }
+:root[data-theme="dark"] .stv-chip.stv-k-elevator { color: #9cc6f5; }
+:root[data-theme="dark"] .stv-chip.stv-k-arrive { color: #ff9aa8; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .stv-chip.stv-k-escalator { color: #7fd9c9; }
+  :root:not([data-theme="light"]) .stv-chip.stv-k-stairs { color: #d9ccb4; }
+  :root:not([data-theme="light"]) .stv-chip.stv-k-elevator { color: #9cc6f5; }
+  :root:not([data-theme="light"]) .stv-chip.stv-k-arrive { color: #ff9aa8; }
+}
 .stv-chip .stv-dir { width: 14px; height: 14px; right: -3px; bottom: -3px; }
 .stv-chip .stv-dir svg { width: 9px; height: 9px; }
 .stv-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--stv-sub); }
 .stv-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
 .stv-lg-up { background: var(--stv-up); } .stv-lg-down { background: var(--stv-down); } .stv-lg-stairs { background: #c9c1b3; }
 .stv-lg-lift { background: #7fb2e5; } .stv-lg-route { background: var(--stv-route); box-shadow: inset 0 0 0 1px #14161a; }
-.stv-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.stv-grow { flex: 1; }
-.stv-btn { min-height: 40px; min-width: 44px; padding: 0 14px !important; border-radius: 20px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
+/* The buttons keep their words whole (at 360 px "Start ›" was crushed to "Star" with first person on): the bar wraps,
+   where you are and All steps stay grouped at the right end of their line, and "Other way" sits on its own row below */
+.stv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.stv-bar > .stv-btn, .stv-end > .stv-btn, .stv-bar-sub > .stv-btn { flex: none; white-space: nowrap; }
+.stv-end { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+.stv-bar-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+@media (max-width: 480px) { .stv-bar, .stv-end, .stv-bar-sub { gap: 6px; } .stv-bar-sub { margin-top: 6px; } }
+.stv-btn { min-height: 44px; min-width: 44px; padding: 0 14px !important; border-radius: 22px !important; font-weight: 650 !important; border: 1px solid var(--stv-hair) !important; }
 .stv-btn.stv-icon { padding: 0 !important; display: grid; place-items: center; }
 .stv-btn.stv-primary { background: var(--stv-text) !important; color: var(--stv-card) !important; border-color: var(--stv-text) !important; }
 .stv-btn:disabled { opacity: .4; cursor: default; }
 .stv-btn[hidden] { display: none !important; }
-.stv-me { color: var(--stv-you) !important; }
+.stv-me { color: var(--accent-ink, var(--stv-you)) !important; } /* (the dark theme's navy fill was 2.58:1 as an icon) */
 .stv-pov-note { margin-top: 6px; font-size: 12px; color: var(--stv-sub); }
 .stv-me.on, .stv-play[aria-pressed="true"], .stv-pov[aria-pressed="true"] { background: var(--stv-pressed) !important; box-shadow: inset 0 0 0 2px currentColor; }
-.stv-list { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--stv-hair); }
-.stv-li { display: flex !important; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 6px !important; border-radius: 10px !important; text-align: left; font-size: 14px !important; }
+/* Find your way (station-view.ts wayPicker): the station's places as tiles, and where the ways start */
+.stv-find { display: flex; flex-direction: column; gap: 6px; }
+.stv-find-h { margin: 0; font-size: 17px; line-height: 22px; font-weight: 650; }
+.stv-text + .stv-find .stv-find-h { margin-top: 4px; font-size: 15px; line-height: 20px; font-weight: 700; }
+.stv-from-row { display: flex; align-items: center; gap: 10px; }
+.stv-from-l { flex: none; font-size: 14px; color: var(--stv-sub); }
+.stv-from { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--stv-hair); border-radius: 12px;
+  background: var(--stv-card); color: var(--stv-text); font: inherit; font-size: 15px; text-overflow: ellipsis; }
+.stv-find-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--stv-warn); }
+.stv-find-g { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--stv-sub); }
+.stv-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.stv-tile { min-height: 44px; max-width: 100%; padding: 4px 14px !important; border-radius: 12px !important; background: var(--stv-pressed) !important;
+  font-size: 14px !important; font-weight: 650 !important; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
+.stv-tile:active { filter: brightness(.92); }
+.stv-plat .stv-tile { min-width: 48px; padding: 0 6px !important; text-align: center; font-size: 17px !important; font-weight: 800 !important; font-variant-numeric: tabular-nums; }
+.stv-list { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--stv-hair); display: flex; flex-direction: column; gap: 4px; }
+.stv-li { display: flex !important; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px !important; border-radius: 10px !important; text-align: left; font-size: 14px !important; }
 .stv-li .stv-kind { width: 28px; height: 28px; border-radius: 8px; }
 .stv-li .stv-dir { width: 14px; height: 14px; }
 .stv-li .stv-dir svg { width: 9px; height: 9px; }
@@ -129,7 +172,9 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-train[hidden] { display: none; }
 .stv-berth { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--stv-sub); }
 .stv-berth span { flex: 1; }
-.stv-berth-b { min-height: 32px !important; font-size: 13px !important; }
+.stv-berth-b { position: relative; min-height: 32px !important; font-size: 13px !important; }
+/* a finger's height to tap, the look as small */
+.stv-berth-b::before { content: ""; position: absolute; inset: -6px 0; }
 .stv-vehicle + .stv-vehicle { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--stv-hair); }
 .stv-vehicle.alight .stv-k-train { background: #eef1f4; color: #4b5866; }
 .stv-vehicle.alight .stv-car.on, :root[data-theme="dark"] .stv-vehicle.alight .stv-car.on { background: #3ddc84; color: #0b2a17; box-shadow: inset 0 0 0 2px #0b2a17; }
@@ -140,7 +185,9 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-train-name b { font-size: 15px; line-height: 19px; }
 .stv-train-name small { font-size: 12px; color: var(--stv-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stv-seg { flex: none; display: flex; padding: 2px; border-radius: 12px; background: var(--stv-pressed); }
-.stv-seg-b { min-width: 44px; min-height: 32px; padding: 0 8px !important; border-radius: 10px !important; font-size: 13px !important; font-weight: 700 !important; color: var(--stv-sub) !important; }
+.stv-seg-b { position: relative; min-width: 44px; min-height: 40px; padding: 0 8px !important; border-radius: 10px !important; font-size: 13px !important; font-weight: 700 !important; color: var(--stv-sub) !important; }
+/* the track's padding taps the class it is next to: 44px in all */
+.stv-seg-b::before { content: ""; position: absolute; left: 0; right: 0; top: -2px; bottom: -2px; }
 .stv-seg-b.on { background: var(--stv-card) !important; color: var(--stv-text) !important; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
 .stv-cars { display: flex; gap: 3px; margin: 10px 0 2px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
 .stv-car-w { flex: 1 0 26px; max-width: 46px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
@@ -185,7 +232,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-state-bar { display: flex; gap: 8px; margin-top: 6px; }
 .stv-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--stv-hair); border-top-color: var(--stv-text); animation: stv-spin .8s linear infinite; }
 @keyframes stv-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .stv-spin { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .stv-spin { animation-duration: 3s; } .stv-bottom { transition: none; } }
 
 /* first person in a lift (station3d-solid.ts): the car is drawn in 3D; this chip says where it goes */
 .stv .sx-lift { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 4; pointer-events: none; }
@@ -205,7 +252,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv .sx-plat { background: #14161a; color: #fff; border-color: #14161a; font-size: 13px; }
 .stv .sx-place { font-style: italic; }
 .stv .sx-landmark { background: transparent; border: 0; color: var(--stv-sub); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 0 3px var(--stv-card), 0 0 6px var(--stv-card); }
-.stv .sx-entr { background: #1f8a4c; color: #fff; border-color: #1f8a4c; }
+.stv .sx-entr { background: #197a41; color: #fff; border-color: #197a41; }
 .stv .sx-sector { background: #1f3a8a; color: #fff; border-color: #1f3a8a; padding: 1px 5px; }
 .stv .sx-pin { font-weight: 500; font-size: 11px; }
 .stv .sx-step { background: var(--stv-route); color: #14161a; border-color: #14161a; font-size: 13px; }
@@ -220,7 +267,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv .sx-poi::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5d6b7c; }
 .stv .sx-poi-toilets::before { background: #7a5cc4; } .stv .sx-poi-tickets::before { background: #d7263d; }
 .stv .sx-poi-info::before { background: #1f6fd1; } .stv .sx-poi-meeting-point::before { background: #e07b00; } .stv .sx-poi-lockers::before { background: #1f8a4c; }
-.stv .sx-start { background: #1f8a4c; color: #fff; border-color: #1f8a4c; }
+.stv .sx-start { background: #197a41; color: #fff; border-color: #197a41; }
 .stv .sx-end { background: #d7263d; color: #fff; border-color: #d7263d; }
 .stv .sx-you { background: var(--stv-you); color: #fff; border-color: #fff; font-size: 13px; }
 .stv .sx-coach, .sx-coach { display: inline-flex; align-items: center; gap: 5px; background: rgba(8,40,56,.82); color: #bdf0ff; border-color: #52d6ff; font-size: 12px; padding: 1px 6px; }
@@ -246,6 +293,6 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-head, .stv-floors { transition: opacity .2s ease; }
 .stv.stv-busy .stv-head, .stv.stv-busy .stv-floors { opacity: 0; visibility: hidden; pointer-events: none; }
 .stv.stv-busy .stv-train { display: none !important; }
-.stv.stv-stepping .stv-floors { opacity: .45; }
+.stv.stv-stepping .stv-floors { opacity: .8; } /* (a phone has no hover to bring them back: .45 left 2.8:1) */
 .stv.stv-stepping .stv-floors:is(:hover, :focus-within, :active) { opacity: 1; }
 .stv.stv-stepping .stv-head .stv-sub { display: none; }

@@ -13,7 +13,7 @@ for their first route once the page is idle (`warmStations()` in `src/app/statio
 fetched at low priority, and not at all with the data saver on or on a slow connection.
 Such a walk is routed after the frame that draws the journeys, so they are first drawn with the engine's time for
 it; when the model's route differs, the walk's time, and for a first walk the time to leave, change a few frames
-later. (Routing it at once instead, before that frame, made the longest task after the answer some 30 ms longer
+later, in the sheet and in the journey's row of the list alike (every row is routed the same way: `rowSteps()`). (Routing it at once instead, before that frame, made the longest task after the answer some 30 ms longer
 again at 4× CPU: about what warming saves.)
 
 Walks are the engine's alone. An end with no way near it, or only ways the rest of the network cannot be reached

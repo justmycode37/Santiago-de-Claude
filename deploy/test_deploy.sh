@@ -4,6 +4,12 @@
 # - features_kept (deploy.sh): a release that would lose a feature the running engine lists is not switched to (but
 #   for search-pictures, a warning)
 # - recover_attempt (deploy.sh): a deploy that was killed is cleaned up after and tried again once
+# - roll_back (deploy.sh): a release that does not come up goes back to the one before; with none, `current` never
+#   points at a folder that is gone
+# - link_shares (deploy.sh): moving the shared journeys out of a release loses none the engine writes meanwhile
+# - config.env (deploy.sh, refresh-data.sh): what it sets reaches fetch-data.sh
+# - pack_release, unpack_release (deploy.sh): the caches of the release before are packed while nothing runs from it,
+#   and unpacked whole before one does, also after a run cut short
 # - border() (kante/scripts/fetch-data.sh): no binary or timetable to cut the countries around with is an error on the
 #   engine's host (KANTE_REQUIRE_BORDER), a warning elsewhere
 set -euo pipefail
@@ -20,10 +26,10 @@ trap 'rm -rf "$tmp"' EXIT
 
 # --- the functions under test, taken from the scripts as they are
 # shellcheck disable=SC1090
-source <(sed -n '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p; /^attempt_write()/,/^}/p; /^end_attempt()/p; /^recover_attempt()/,/^}/p' deploy/deploy.sh)
+source <(sed -n '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p; /^attempt_write()/,/^}/p; /^end_attempt()/p; /^recover_attempt()/,/^}/p; /^roll_back()/,/^}/p; /^link_shares()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' deploy/deploy.sh)
 # shellcheck disable=SC1090
 source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' kante/scripts/fetch-data.sh)
-declare -F lost_features features_kept attempt_write end_attempt recover_attempt cannot_cut border >/dev/null
+declare -F lost_features features_kept attempt_write end_attempt recover_attempt roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null
 
 # --- lost_features
 check "nothing lost" [ -z "$(lost_features "match,due,walks-abroad" "walks-abroad,match,due,search-tags")" ]
@@ -156,11 +162,126 @@ check "  and the log says so" grep -q "went back to old" "$tmp/log"
 attempt aaaaaaa1 "$new_rel" 1 rollback "$new_rel"
 recover aaaaaaa1
 check "killed while going back: goes back, not tried again" [ "$(readlink "$ROOT/current")" == "$ROOT/releases/old" -a ! -e "$new_rel" -a "$retry" == 0 ]
+
+healthy_now=0
+mkdir -p "$new_rel"
+ln -sfn "$new_rel" "$ROOT/current"
+rm -f "$ROOT/state/attempt"
+echo aaaaaaa1 >"$new_rel/COMMIT"
+echo tree-before >"$ROOT/state/tree"
+attempt_write aaaaaaa1 "$new_rel" "" tree-of-aaaaaaa1 1 switch
+recover aaaaaaa1
+check "killed after the switch of a first release, not healthy: it stays (nothing to go back to)" [ "$(readlink "$ROOT/current")" == "$new_rel" -a -d "$new_rel" -a ! -e "$ROOT/state/attempt" ]
+check "  its COMMIT dropped, so the next commit builds again" [ ! -e "$new_rel/COMMIT" ]
+check "  and the tree recorded before it, so one that puts the engine back as it was builds too" [ ! -e "$ROOT/state/tree" ]
+
+# --- roll_back: the release just switched to does not come up
+: >"$tmp/log"
+mkdir -p "$ROOT/releases/old" "$new_rel"
+ln -sfn "$new_rel" "$ROOT/current"
+roll_back "$new_rel" "$ROOT/releases/old"
+check "not healthy: back to the release before, the new one removed" [ "$(readlink "$ROOT/current")" == "$ROOT/releases/old" -a ! -e "$new_rel" ]
+mkdir -p "$new_rel"
+ln -sfn "$new_rel" "$ROOT/current"
+echo aaaaaaa1 >"$new_rel/COMMIT"
+echo tree-before >"$ROOT/state/tree"
+roll_back "$new_rel" ""
+check "not healthy, no release before (the first): kept, current not left pointing at nothing" [ "$(readlink "$ROOT/current")" == "$new_rel" -a -d "$new_rel" ]
+check "  its COMMIT dropped, so a later commit that leaves the engine as it is still builds" [ ! -e "$new_rel/COMMIT" ]
+check "  and the tree recorded before it, so one that puts the engine back to that tree builds too" [ ! -e "$ROOT/state/tree" ]
+check "  with an error" grep -q "error: no release to go back to" "$tmp/log"
+ln -sfn "$new_rel" "$ROOT/current"
+roll_back "$new_rel" "$ROOT/releases/gone"
+check "not healthy, the release before gone: kept" [ "$(readlink "$ROOT/current")" == "$new_rel" -a -d "$new_rel" ]
+healthy_now=1
+
+# --- link_shares: a release from before the shares lived outside it, the engine writing one while they are moved
+rm -rf "$ROOT/shares" "$new_rel"
+mkdir -p "$new_rel/data/shares/ab"
+echo old >"$new_rel/data/shares/ab/old.json"
+ln -sfn "$new_rel" "$ROOT/current"
+# shellcheck disable=SC2329 # (called by link_shares)
+cp() { command cp "$@" && if [[ ! -e $tmp/wrote ]]; then : >"$tmp/wrote"; echo late >"$new_rel/data/shares/ab/late.json"; fi; }
+link_shares
+unset -f cp
+check "the shares moved out of the release, the link made" [ -L "$new_rel/data/shares" -a "$(readlink "$new_rel/data/shares")" == "$ROOT/shares" ]
+check "  the one there was kept" [ "$(cat "$ROOT/shares/ab/old.json")" == old ]
+check "  and the one written while they were moved" [ "$(cat "$ROOT/shares/ab/late.json" 2>/dev/null)" == late ]
+check "  nothing left beside the link" [ -z "$(find "$new_rel/data" -mindepth 1 -maxdepth 1 -name '.shares.*')" ]
+mkdir -p "$new_rel/data/.shares.cut/shares/cd"
+echo stranded >"$new_rel/data/.shares.cut/shares/cd/stranded.json"
+link_shares
+check "a move cut short before (shares left beside the link): merged on the next run" [ "$(cat "$ROOT/shares/cd/stranded.json" 2>/dev/null)" == stranded -a ! -e "$new_rel/data/.shares.cut" ]
 healthy_now=1
 unset -f systemctl healthy
 else
   echo "skip  recover_attempt: no symlinks here"
 fi
+
+# --- pack_release / unpack_release: the caches of the release before, packed while nothing runs from it
+if command -v xz >/dev/null && ln -s "$tmp" "$tmp/symlink2" 2>/dev/null && [[ -L $tmp/symlink2 ]]; then
+prel=$ROOT/releases/packed
+built=$prel/data/built
+mkdir -p "$built" "$ROOT/releases/running/data/built"
+head -c 300000 /dev/urandom >"$built/a.bin"
+printf 'x%.0s' {1..5000} >"$built/b.bin"
+cp "$built/a.bin" "$tmp/a.orig"
+cp "$built/b.bin" "$tmp/b.orig"
+touch -d '2026-01-02 03:04:05.123456789' "$built/a.bin"
+stamp() { stat -c %y "$1"; }
+stamp_a=$(stamp "$built/a.bin")
+echo keep >"$ROOT/releases/running/data/built/c.bin"
+ln -sfn "$ROOT/releases/running" "$ROOT/current"
+: >"$tmp/log"
+pack_release "$ROOT/releases/running"
+check "the running release is not packed" [ -f "$ROOT/releases/running/data/built/c.bin" -a ! -e "$ROOT/releases/running/data/built/c.bin.xz" ]
+pack_release "$prel"
+check "the release before: packed" [ -f "$built/a.bin.xz" -a -f "$built/b.bin.xz" -a ! -e "$built/a.bin" -a ! -e "$built/b.bin" ]
+check "  smaller" [ "$(stat -c %s "$built/b.bin.xz")" -lt 5000 ]
+check "  keeping the time" [ "$(stamp "$built/a.bin.xz")" == "$stamp_a" ]
+cp "$built/b.bin.xz" "$tmp/b.xz"
+unpack_release "$prel"
+check "unpacked: the files as they were" cmp -s "$built/a.bin" "$tmp/a.orig"
+check "  both" cmp -s "$built/b.bin" "$tmp/b.orig"
+check "  to the nanosecond (the manifest compares it)" [ "$(stamp "$built/a.bin")" == "$stamp_a" ]
+check "  nothing packed left" [ "$(ls "$built" | tr '\n' ' ')" == "a.bin b.bin " ]
+# cut short: a packed copy beside the original, and a part file
+cp "$tmp/b.xz" "$built/b.bin.xz"
+echo half >"$built/a.bin.xz.part"
+unpack_release "$prel"
+check "cut short while packing: the original kept, the rest removed" [ "$(ls "$built" | tr '\n' ' ')" == "a.bin b.bin " ]
+check "  unchanged" cmp -s "$built/b.bin" "$tmp/b.orig"
+rm -f "$built/b.bin" && cp "$tmp/b.xz" "$built/b.bin.xz" && echo half >"$built/b.bin.part"
+unpack_release "$prel"
+check "cut short while unpacking: unpacked again" cmp -s "$built/b.bin" "$tmp/b.orig"
+echo broken >"$built/d.bin.xz"
+check "a file that does not unpack: an error" eval '! unpack_release "$prel"'
+check "  that says so" grep -q "error: could not unpack .*d.bin.xz" "$tmp/log"
+check "  and leaves no part file" [ ! -e "$built/d.bin.part" ]
+rm -f "$built/d.bin.xz"
+# going back after a deploy cut short unpacks the release gone back to
+pack_release "$prel"
+healthy() { true; }
+systemctl() { :; }
+attempt_write aaaaaaa1 "$ROOT/releases/running" "$prel" tree 1 rollback
+recover_attempt aaaaaaa1
+check "killed while going back: the release gone back to is unpacked" [ "$(ls "$built" | tr '\n' ' ')" == "a.bin b.bin " -a "$(readlink "$ROOT/current")" == "$prel" ]
+unset -f systemctl healthy
+else
+  echo "skip  pack_release: no xz or no symlinks here"
+fi
+
+# --- config.env: what it sets is exported, so fetch-data.sh (a child) reads it too
+mkdir -p "$tmp/cfg"
+echo KANTE_GTFS_AHEAD_DAYS=7 >"$tmp/cfg/config.env"
+for f in deploy/deploy.sh deploy/refresh-data.sh; do
+  line=$(grep -m1 '\. "$ROOT/config.env"' "$f")
+  check "$f exports what config.env sets" [ "$(ROOT=$tmp/cfg bash -c "$line"'; bash -c "echo \${KANTE_GTFS_AHEAD_DAYS:-}"')" == 7 ]
+done
+
+echo KANTE_GTFS_DATASET=timetable-2030-gtfs2020 >"$tmp/cfg/config.env"
+line=$(grep -m1 '^want=' deploy/refresh-data.sh)
+check "refresh-data.sh wants the dataset config.env names (else it rebuilds every night)" [ "$(KANTE_GTFS_DATASET=timetable-2030-gtfs2020 bash -c "repo=.; $line"'; echo "$want"')" == timetable-2030-gtfs2020 ]
 
 # --- border(): the countries around cannot be cut
 RAW=$tmp/raw

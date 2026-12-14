@@ -4,7 +4,7 @@
 // version of the geometry and the build of the app (a new deploy brings new code and new data: built again), and
 // dropped once there are more than KEEP.
 import { stationExtras, stationGhost, type GhostMesh, type MapBuilding, type StationGhostOptions } from '../ghost-geometry.ts';
-import type { GhostAnswer, GhostAsk } from './ghost-worker.ts';
+import type { StationAnswer as GhostAnswer, StationAsk as GhostAsk } from './ghost-worker.ts';
 
 declare const __GHOST_WORKER__: string | undefined;
 

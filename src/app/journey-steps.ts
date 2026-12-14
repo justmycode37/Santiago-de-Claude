@@ -86,6 +86,8 @@ interface JourneyFootStep extends JourneyStepBase {
   /** …and what the last request was for (an answer may still be on its way). */
   _askFor?: LngLat[][];
   _askSig?: string;
+  /** A row of the list timed by a station model's way (routing.ts rowSteps()): its times go to the sheet when it is opened. */
+  _rowTimed?: boolean;
   toLL?: LngLat;
   /** Rerouted from where GPS put you (walk-reroute.ts): the part already walked, as it was drawn (the planned way up
    *  to where you left it, then a straight bit to where the new way begins), kept out of `lines` so that nothing
@@ -200,7 +202,8 @@ export function lineVars<E extends HTMLElement>(el: E, j: LineLike) {
 }
 
 const MODE_ICON = {
-  train: '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 10h16M8 17l-2 4M16 17l2 4"/>',
+  // (its two lights tell it from the bus at a stop's dot's size, as the 3D view's train has them)
+  train: '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 10h16M8 17l-2 4M16 17l2 4M8.5 13.5h.01M15.5 13.5h.01"/>',
   tram:  '<path d="M7 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 2.5h6M12 2.5V6M5 12h14M8 18l-2 3M16 18l2 3"/>',
   bus:   '<path d="M6 3h12a2 2 0 0 1 2 2v12H4V5a2 2 0 0 1 2-2zM4 11h16M7 17v3M17 17v3"/>',
   boat:  '<path d="M3 15l2 5h14l2-5zM6 15V9h12v6M12 5v4"/>',
@@ -407,15 +410,20 @@ export function applyLiveTimes(steps: JourneyStep[]) {
 
 // When the journey leaves as it now stands: when its first walk starts (a walk routed again moves it), else the
 // timetable's departure
-export function journeyStart() {
-  const first = journey.steps[0];
-  return first && first.type === 'walk' && first.t0 != null ? first.t0 : journey.conn!.t0;
-}
+export const journeyStart = () => startOf(journey.steps, journey.conn!);
 // When the journey arrives as it now stands: the arrival step's time (the live times', and the last walk's as routed
 // again), else the timetable's
-export function journeyEnd() {
-  const a = journey.steps[journey.steps.length - 1];
-  return a && a.time != null ? a.time : journey.conn!.t1;
+export const journeyEnd = () => endOf(journey.steps, journey.conn!);
+/** When a journey leaves, as these steps of it stand (the one on show: journey.steps; a row of the list: its own
+ *  steps, routing.ts rowSteps(), so that the row and the sheet say the same). */
+export function startOf(steps: readonly JourneyStep[], conn: Journey) {
+  const first = steps[0];
+  return first && first.type === 'walk' && first.t0 != null ? first.t0 : conn.t0;
+}
+/** When a journey arrives, as these steps of it stand. */
+export function endOf(steps: readonly JourneyStep[], conn: Journey) {
+  const a = steps[steps.length - 1];
+  return a && a.type === 'arrive' && a.time != null ? a.time : conn.t1;
 }
 // Spare time on a change: from getting off to the next departure, less the walk
 /** Seconds there are to walk a change in, after the extra change time asked for in Settings (null: no times). */

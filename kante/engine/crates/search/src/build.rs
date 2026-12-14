@@ -609,7 +609,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     }
 
     // Per-street facts from the sorted houses.
-    ix.house_off = vec![0; streets.list.len() + 1];
+    ix.house_off = (vec![0; streets.list.len() + 1]).into();
     for h in &houses {
         ix.house_off[h.street as usize + 1] += 1;
     }
@@ -749,8 +749,8 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     drop(poi_sorted);
 
     ix.st_ids = tt.stations.iter().map(|s| s.gtfs_id.clone()).collect();
-    ix.st_doc = vec![NONE; tt.stations.len()];
-    ix.street_doc = vec![NONE; streets.len()];
+    ix.st_doc = vec![NONE; tt.stations.len()].into();
+    ix.street_doc = vec![NONE; streets.len()].into();
     ix.strs = Pool::new();
 
     // ---- 6. tokens ----------------------------------------------------------
@@ -834,7 +834,13 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
                 fwd.push(id | flag | (cls << CLS_SHIFT));
             }
         };
-        for t in toks.iter() {
+        // "Bern, Bahnhof": how many of the name tokens are the town's, counted as `add` keeps them (once, not too long).
+        let town_toks = if d.kind == KIND_STATION { name_buf.find(',').map(|c| text::tokens(&name_buf[..c]).len()) } else { None };
+        let mut town_n = None;
+        for (i, t) in toks.iter().enumerate() {
+            if town_toks == Some(i) {
+                town_n = Some(fwd.len() - start);
+            }
             add(&mut fwd, t, CLS_NAME, false, 12);
         }
         let n_name = fwd.len() - start;
@@ -842,8 +848,8 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
         if d.kind == KIND_STATION {
             // "Bern, Bahnhof" / "Bern Wankdorf": the stop's own name starts after the town.
             // A trailing canton code ("Busswil BE") is not a name of its own.
-            let sub = match name_buf.find(',') {
-                Some(c) => text::tokens(&name_buf[..c]).len(),
+            let sub = match town_toks {
+                Some(_) => town_n.unwrap_or(n_name),
                 None if n_name == 2 && name_buf.rsplit(' ').next().is_some_and(is_canton) => 0,
                 None => (n_name >= 2) as usize,
             };
@@ -1025,17 +1031,17 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
 
     let mut rev: Vec<u32> = (0..n_vocab as u32).collect();
     rev.par_sort_unstable_by(|&a, &b| ix.vocab.get(a as usize).iter().rev().cmp(ix.vocab.get(b as usize).iter().rev()));
-    ix.vocab_rev = rev;
-    ix.npost_off = ncount;
-    ix.npost = npost;
-    ix.lpost_off = lcount;
-    ix.lpost = lpost;
-    ix.fwd_off = fwd_off;
-    ix.fwd = fwd;
+    ix.vocab_rev = rev.into();
+    ix.npost_off = ncount.into();
+    ix.npost = npost.into();
+    ix.lpost_off = lcount.into();
+    ix.lpost = lpost.into();
+    ix.fwd_off = fwd_off.into();
+    ix.fwd = fwd.into();
 
     let mut st_sorted: Vec<u32> = (0..tt.stations.len() as u32).filter(|&i| ix.st_doc[i as usize] != NONE).collect();
     st_sorted.sort_by(|&a, &b| ix.st_ids[a as usize].cmp(&ix.st_ids[b as usize]));
-    ix.st_sorted = st_sorted;
+    ix.st_sorted = st_sorted.into();
 
     // ---- 7. houses and space -------------------------------------------------
     ix.h_lat = houses.iter().map(|h| h.pos.lat).collect();

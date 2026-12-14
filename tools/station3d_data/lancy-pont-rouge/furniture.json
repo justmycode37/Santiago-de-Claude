@@ -1,0 +1,10 @@
+[
+{"kind":"clock","xy":[24.98,120.44],"mounting":"BA-Dach_BE Marquise","level":null,"source":"SBB haltestelle-uhr","source_id":"224400181"},
+{"kind":"clock","xy":[20.17,83.16],"mounting":"BA-Dach_BE Marquise","level":null,"source":"SBB haltestelle-uhr","source_id":"224456107"},
+{"kind":"clock","xy":[29.28,178.87],"mounting":"BA-Dach_BE Acces Nord","level":null,"source":"SBB haltestelle-uhr","source_id":"224456636"},
+{"kind":"clock","xy":[28.0,168.87],"mounting":"BA-Ausruestungsstaender Mat combine","level":null,"source":"SBB haltestelle-uhr","source_id":"224400213"},
+{"kind":"clock","xy":[26.5,117.29],"mounting":"BA-Dach_BE Marquise","level":null,"source":"SBB haltestelle-uhr","source_id":"224456684"},
+{"kind":"clock","xy":[32.15,-65.01],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38855732"},
+{"kind":"ticket_machine","xy":[26.41,121.47],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"16155254"},
+{"kind":"ticket_machine","xy":[29.62,182.95],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"16155252"}
+]

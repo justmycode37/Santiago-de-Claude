@@ -201,5 +201,15 @@ console.log('rides');
   check(r.stops[1].onRequest === true, 'a stop on request is marked in the ride’s stops');
 }
 
+console.log('a minute in hand at changes for slower and step-free walkers (known bugs: "0 s to spare")');
+{
+  const KJ = (await import(new URL('../src/engine-journey.ts', import.meta.url).href)).KanteJourney as { options(): { transferMarginS: number } };
+  const margin = (p: Partial<typeof prefs> & { wheelchair?: boolean }) => { const was = prefs; prefs = { ...prefs, ...p }; try { return KJ.options().transferMarginS; } finally { prefs = was; } };
+  check(margin({}) === 0, 'normal speed, stairs fine: no margin asked for (as before)');
+  check(margin({ walkKmh: 3 }) === 60 && margin({ walkKmh: 4 }) === 60, 'slow and relaxed: a minute');
+  check(margin({ stepFree: true }) === 60 && margin({ wheelchair: true }) === 60, 'step-free, wheelchair: a minute');
+  check(margin({ walkKmh: 3, extraChangeMin: 3 }) === 180, 'more extra change time set: that');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

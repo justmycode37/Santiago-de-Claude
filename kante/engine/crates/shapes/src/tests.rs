@@ -177,13 +177,13 @@ fn polyline_encoding() {
 fn hop_lengths_measured_once_match_the_ways() {
     let p = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
     let mut sh = crate::Shapes {
-        pattern_shape: vec![0],
-        shape_off: vec![0, 2],
-        shape_hops: vec![0, 1],
-        relation: vec![0],
-        hop_off: vec![0, 3, 5],
-        pts: vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)],
-        hop_kind: vec![crate::HOP_NET, crate::HOP_LINE],
+        pattern_shape: vec![0].into(),
+        shape_off: (vec![0, 2]).into(),
+        shape_hops: (vec![0, 1]).into(),
+        relation: vec![0].into(),
+        hop_off: (vec![0, 3, 5]).into(),
+        pts: (vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)]).into(),
+        hop_kind: (vec![crate::HOP_NET, crate::HOP_LINE]).into(),
         ..Default::default()
     };
     assert_eq!(sh.piece_len(0, 0, 2), None, "not measured yet");
@@ -195,4 +195,30 @@ fn hop_lengths_measured_once_match_the_ways() {
     sh.hop_kind[1] = crate::HOP_STRAIGHT;
     assert_eq!(sh.piece_len(0, 0, 2), None, "a straight hop has no way to measure");
     assert!(sh.piece_len(0, 0, 1).is_some());
+}
+
+/// A hop with the same points as one already pooled but found another way is a hop of its own, with its own kind.
+#[test]
+fn the_hop_pool_keeps_each_kind() {
+    let (a, b) = (LatLon::from_deg(46.94, 7.44), LatLon::from_deg(46.95, 7.45));
+    let mut out = crate::Shapes { hop_off: vec![0].into(), ..Default::default() };
+    let mut ix = Default::default();
+    let net = crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_NET);
+    let straight = crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_STRAIGHT);
+    assert_eq!(crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_NET), net);
+    assert_ne!(net, straight);
+    assert_eq!((out.hop_kind[net as usize], out.hop_kind[straight as usize]), (HOP_NET, HOP_STRAIGHT));
+    assert_eq!(out.hop_off, vec![0, 2, 4]);
+}
+
+/// A way drawn with its last point twice still has a heading at that end, so the turn limit holds there.
+#[test]
+fn a_repeated_end_point_keeps_the_heading() {
+    let pts = vec![[1000.0, 1000.0], [1000.0, 1000.0], [1100.0, 1000.0], [1100.0, 1000.0], [1100.0, 1000.0]];
+    let net = from_parts(&pts, &[(RAIL, BOTH, "", vec![0, 1, 2, 3, 4])], &[]);
+    assert_eq!(net.geom(0).len(), 5, "the repeated points are kept");
+    assert_eq!(net.de_heading(0, false), [1.0, 0.0]);
+    assert_eq!(net.de_heading(0, true), [1.0, 0.0]);
+    assert_eq!(net.de_heading(1, false), [-1.0, 0.0]);
+    assert_eq!(net.de_heading(1, true), [-1.0, 0.0]);
 }

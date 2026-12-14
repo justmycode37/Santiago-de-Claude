@@ -29,6 +29,8 @@ export interface SearchResult {
   lngLat: LngLat;
   /** Places: metres from where the search measures from; null when an online place came without one. */
   distance?: number | null;
+  /** How well known it is, 0…100 (the engine's places: a Wikidata item, a photo, a website, hours, how well mapped). */
+  prominence?: number;
   /** Our own places: their icon (the others get the one of their `kind`). */
   icon?: SearchIcon;
   /** Places found online (places.ts): who knows them. */
@@ -93,6 +95,7 @@ export const PIN_ART = (kind: TripField) => `<svg class="pin-art ${kind}" viewBo
 const tripPin = (kind: TripField) => {
   const el = document.createElement('div');
   el.className = 'trip-pin';
+  el.setAttribute('aria-hidden', 'true'); // (dragged by a finger; the search fields name both ends)
   el.innerHTML = PIN_ART(kind);
   return new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 2], draggable: true });
 };
@@ -159,7 +162,9 @@ export function parseResult(attrs: SwisstopoLocationAttrs): Pick<SearchResult, '
       return { title: name, subtitle: `Postcode ${zip}`.trim(), kind: 'postcode' };
     }
     default: { // gazetteer: "<i>Type</i> <b>Name</b> (BE) - Municipality,Municipality,…"
-      const munis = (stripTags(label).split(' - ')[1] || '').split(',').map((x) => x.trim()).filter(Boolean);
+      // (all after the first " - " after the name: the name may have one itself, "Bahnhof - Werft", and so may a
+      // municipality, "Blonay - Saint-Légier")
+      const munis = ((stripTags(label.replace(/^[\s\S]*<\/b>/i, '')).match(/(?:^|\s)-\s([\s\S]*)$/) || [])[1] || '').split(',').map((x) => x.trim()).filter(Boolean);
       const [kind, typeLabel] = gazetteerKind(italic, attrs.objectclass || '');
       let where = munis[0] && munis[0] !== bold ? munis[0] + (munis.length > 1 ? ` +${munis.length - 1}` : '') : '';
       where = [...new Set([where, cantonName(canton)])].filter(Boolean).join(', '); // not "Bern, Bern"

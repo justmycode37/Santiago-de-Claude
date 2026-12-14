@@ -5,9 +5,10 @@
 // on the map) becomes Home instead of an end of the trip; it lasts while the search box has the focus.
 // search-pins.ts render() calls the render functions; choose() in trip-ends.ts asks saveChoice() first.
 import { KIND, inputs, isPlaceResult, list } from './search.ts';
-import { loadPlaceSheet, onTap, render } from './search-pins.ts';
-import { blurSearch, choose, closeSearch, setField } from './trip-ends.ts';
+import { fillSubtitle, loadPlaceSheet, onTap, render } from './search-pins.ts';
+import { blurSearch, choose, closeSearch, setField, startHere } from './trip-ends.ts';
 import { armMapPick } from './pins.ts';
+import { uncoverSearch } from './sheet.ts';
 import { searchState } from './state.ts';
 import { showToast } from '../toast.ts';
 import { PlaceSearch } from '../places.ts';
@@ -186,7 +187,11 @@ export function typedSavedRows(field: TripField): { li: HTMLElement; open: () =>
     t.className = 'title';
     const s = document.createElement('div');
     s.className = 'subtitle';
-    if (e.role === 'fav') { t.textContent = label(e); s.textContent = e.name ? e.p.title : e.p.sub; }
+    if (e.role === 'fav') {
+      t.textContent = label(e);
+      if (e.name) s.textContent = e.p.title;
+      else fillSubtitle(s, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin });
+    }
     else { t.append(words(ROLE_NAME[e.role])); s.textContent = e.p.title; }
     box.append(t, s);
     li.append(ic, box);
@@ -261,6 +266,7 @@ function status(ok: boolean) {
   setStatus.hidden = ok;
   if (!ok) setStatus.textContent = 'Could not change your saved places on this device.';
 }
+let savedIds = 0;
 function settingsRow(role: SavedRole, e: SavedPlace | null) {
   const row = document.createElement('div');
   row.className = 'set-row saved-place';
@@ -280,14 +286,30 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
   }
   text.append(b, small);
   row.append(ic, text);
+  // "Set", "Change", "Remove": of which place, in the button's own name for a screen reader ("Set Home", "Remove
+  // Coop"), not in a description it says last, after a pause (by reference: the name is not copied into a label)
+  b.id = `savedName${++savedIds}`;
+  const of = (btn: HTMLButtonElement) => {
+    btn.id = `savedBtn${++savedIds}`;
+    btn.setAttribute('aria-labelledby', `${btn.id} ${b.id}`);
+    return btn;
+  };
+  // (the buttons together: where the name would be cut to a few letters beside them, they go under it, at the right)
+  const acts = document.createElement('span');
+  acts.className = 'saved-acts';
   if (role !== 'fav') {
     const r = role;
-    row.append(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); }));
+    acts.append(of(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); })));
   } else {
-    const rename = setBtn('Rename', () => renameInPlace(e!, b, small, rename));
-    row.append(rename);
+    const rename = of(setBtn('Rename', () => renameInPlace(e!, b, small, rename)));
+    acts.append(rename);
   }
-  if (e) row.append(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); }));
+  if (e) acts.append(of(setBtn('Remove', () => {
+    if (!window.confirm('Remove this saved place?')) return; // (no way back but searching it again)
+    status(SAVED_PLACES.remove(e.id));
+    changed();
+  })));
+  row.append(acts);
   return row;
 }
 // A starred place: the name you gave it, and below its own name (or, with none given, where it is)
@@ -337,6 +359,26 @@ export function renderSettings() {
 }
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
+// ---- A shortcut on the app's icon (a long press on it: "Home", "Work"; manifest.webmanifest, and the Android app's
+//      own): the address '#go=home' or '#go=work'. The trip there from where you are, as the chip in the search
+//      plans it; or, while that place is not set, the search for it ("Set home"). main.ts reads it as the layers
+//      read an address (src/layers.ts): as the page starts, and when the address changes while it is open (the app
+//      already open when the shortcut is pressed). It opens no layer, so the address is written without it. ----
+/** The role a shortcut's address names, or null. */
+export function shortcutOf(hash: string): Role | null {
+  const m = /^#go=(home|work)$/.exec(hash);
+  return m ? (m[1] as Role) : null;
+}
+/** What the shortcut for `role` opens, once the map is there. */
+export function openShortcut(role: Role) {
+  const e = SAVED_PLACES.get(role);
+  if (e) { startHere(); use(e, 'to'); return; } // (from where you are, not a start picked before)
+  setField('to', '');
+  startSetting(role, 'to');
+  uncoverSearch();
+  inputs.to.focus(); // its focus handler draws the list, which is now the one for setting it
+}
+
 export function start() {
   renderSettings();
   // "Set" or "Change" in Settings: once the page has closed, the search for it
@@ -346,6 +388,7 @@ export function start() {
     if (!role) return;
     setField('to', '');
     startSetting(role, 'to');
+    uncoverSearch();
     inputs.to.focus(); // its focus handler draws the list, which is now the one for setting it
   });
   // saved, renamed or removed in another tab: this one follows (its own changes draw what they change themselves)

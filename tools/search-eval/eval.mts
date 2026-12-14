@@ -352,7 +352,7 @@ fake('map-places.ts', { PLACES, PLACES_NEAR_KM: 2,
   ensurePlacesNear: (ll: LngLat, km: number) => { loadAround(ll, km); return Promise.resolve(true); },
   loadPlaces: () => { const b = bounds(); loadBox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()); loadAround(view.at, 10); return Promise.resolve(true); },
   GROUP_BY_KEY: Object.fromEntries(MAP_LAYERS.GROUPS.map((g: { key: string }) => [g.key, g])) });
-fake('live-vehicles.ts', { fmtDist: (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`) });
+fake('live-vehicles.ts', { fmtDist: (m: number) => (Math.round(m / 10) >= 100 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`) });
 fake('routing.ts', { distKm });
 // the stops' platforms as src/app/platforms.ts indexes platforms.js (platformKey() copied from there)
 const platformKey = (p: string | number | null | undefined) => {

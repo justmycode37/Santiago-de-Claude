@@ -87,9 +87,14 @@ export const swissDate = (ms: number) => swissParts(ms).date;
 /**
  * The moment a Swiss wall clock shows date ("2026-11-23") and time ("08:05", or "08:05:30"), in ms; NaN when
  * either cannot be read. In the hour that is skipped in spring the time is read on the winter clock (02:30 is
- * 03:30 summer time), and in the hour that comes twice in autumn as the first of the two.
+ * 03:30 summer time), and in the hour that comes twice in autumn as the first of the two, unless `at` (ms), the
+ * moment they were read from, still reads as them: then that one.
  */
-export function fromSwiss(date: string, time: string): number {
+export function fromSwiss(date: string, time: string, at?: number): number {
+  if (at !== undefined && Number.isFinite(at)) {
+    const p = swissParts(at);
+    if (p.date === date && p.time === time) return Math.floor(at / 60000) * 60000;
+  }
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), t = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(time);
   if (!d || !t) return NaN;
   const wall = Date.UTC(+d[1], +d[2] - 1, +d[3], +t[1], +t[2], +(t[3] || 0));
@@ -104,14 +109,16 @@ export function fromSwiss(date: string, time: string): number {
   return wall - 3600e3; // the skipped hour: as if the clocks had not gone forward yet (02:30 is 03:30 summer time)
 }
 
-/** "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov": the Swiss day of `ms`, seen at `now`. */
+/** "Today", "Tomorrow", "Yesterday", "Mon 23 Nov", or "Wed 1 Jan 2020" in another year: the Swiss day of `ms`, seen at `now`. */
 export function swissDayLabel(ms: number, now: number): string {
   const a = swissDate(ms);
   if (a === swissDate(now)) return 'Today';
   if (a === nextDay(swissDate(now), 1)) return 'Tomorrow';
   if (a === nextDay(swissDate(now), -1)) return 'Yesterday';
-  // (the browser's names of days and months: Intl)
-  return (fDay ||= new Intl.DateTimeFormat('en-GB', { timeZone: SWISS_TZ, weekday: 'short', day: 'numeric', month: 'short' })).format(ms);
+  // (the browser's names of days and months: Intl; another year appends the year so distant dates aren't misread)
+  const day = (fDay ||= new Intl.DateTimeFormat('en-GB', { timeZone: SWISS_TZ, weekday: 'short', day: 'numeric', month: 'short' })).format(ms);
+  const year = swissParts(ms).year;
+  return year !== swissParts(now).year ? `${day} ${year}` : day;
 }
 /** The date `n` days after a date ("2026-11-23" → "2026-11-24"). */
 export function nextDay(date: string, n: number): string {
@@ -120,11 +127,12 @@ export function nextDay(date: string, n: number): string {
 }
 
 /**
- * A Date whose local fields (getHours(), getDay(), getDate(), …) are the Swiss wall clock at `ms`: for the code
- * that works in wall-clock time (opening hours, "lunch time"), so it works in Swiss time on a phone set to another
- * zone. Its getTime() is not `ms`: use it for its fields only.
+ * A Date whose UTC fields (getUTCHours(), getUTCDay(), getUTCDate(), …) are the Swiss wall clock at `ms`: for the
+ * code that works in wall-clock time (opening hours, "lunch time"), so it works in Swiss time on a phone set to
+ * another zone (UTC, not local fields: those skip an hour in the phone zone's DST gap). Its getTime() is not `ms`:
+ * use it for its fields only.
  */
 export function swissWallDate(ms: number): Date {
   const p = swissParts(ms);
-  return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
 }

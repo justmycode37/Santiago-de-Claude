@@ -36,6 +36,10 @@ use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// Counts the heap (`kante_core::mem`): the memory each cache takes, logged with `KANTE_MEM=1`.
+#[global_allocator]
+static ALLOC: kante_core::mem::CountingAlloc = kante_core::mem::CountingAlloc;
+
 pub struct Args {
     flags: Vec<(String, Option<String>)>,
 }
@@ -122,6 +126,9 @@ fn wikidata_wanted(args: &Args) -> Result<()> {
     Ok(())
 }
 
+/// Seconds a search's working memory stays unused before it goes back to the system.
+const IDLE_SCRATCH_S: u64 = 60;
+
 fn serve(args: &Args) -> Result<()> {
     let data = args.data_dir();
     let app = Arc::new(state::App::load(&data)?);
@@ -129,6 +136,30 @@ fn serve(args: &Args) -> Result<()> {
     profiles::start(app.clone());
     occupancy::start(app.clone());
     warm::start(app.clone());
+    // GetMeta's count of sloped edges reads every edge's slope: once, beside the start, not in the first request
+    std::thread::spawn({
+        let app = app.clone();
+        move || drop(api::meta_of(&app))
+    });
+    // the searches' working memory nobody used for a while goes back to the system (`kante_core::pool`)
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        if kante_core::pool::trim(std::time::Duration::from_secs(IDLE_SCRATCH_S)) > 0 {
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
+            unsafe {
+                libc::malloc_trim(0);
+            }
+        }
+    });
+    eprintln!("memory: {}", kante_core::mem::line());
+    if kante_core::mem::report() {
+        // what serving adds (caches of days, walks, live data): every 20 s while KANTE_MEM is set
+        std::thread::spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            eprintln!("mem: {}; {}", kante_core::mem::line(), kante_core::mem::scratch_line());
+        });
+    }
 
     let port: u16 = args.get("port").map(|p| p.parse()).transpose().context("--port")?.unwrap_or(8080);
     let bind = args.get("bind").unwrap_or("0.0.0.0").to_string();

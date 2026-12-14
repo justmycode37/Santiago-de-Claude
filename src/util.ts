@@ -9,7 +9,7 @@ export function platformKey(p: string | number | null | undefined) {
 }
 
 /** "850 m", "1.2 km" (to 10 m, at least 10 m). */
-export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
+export const fmtDist = (m: number) => (Math.round(m / 10) >= 100 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 
 // onnxruntime-web, published with the site (scripts/build.mts: ort-<hash>/, the version in package.json): one version
 // for Scan's photo model (stopvision.ts) and the AR camera's display reader (ppocr.ts, loaded by

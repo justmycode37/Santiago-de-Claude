@@ -1,0 +1,23 @@
+[
+{"ref":"1","xy":[-63.35,139.89],"front":"F","back":"-","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918383"},
+{"ref":"1","xy":[-40.82,101.14],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918429"},
+{"ref":"1","xy":[-21.25,57.45],"front":"D","back":"E","mounting":"BA-Dach_BE PD auf Perron 1","hanging":true,"ref_from":"sbb","fid":"fid 262918421"},
+{"ref":"1","xy":[0.59,18.01],"front":"C","back":"D","mounting":"BA-Dach_BE PD auf Perron 1","hanging":true,"ref_from":"sbb","fid":"fid 262918411"},
+{"ref":"1","xy":[22.6,-22.09],"front":"B","back":"C","mounting":"BA-Dach_BE PD auf Perron 1","hanging":true,"ref_from":"sbb","fid":"fid 262918453"},
+{"ref":"1","xy":[55.6,-71.03],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918425"},
+{"ref":"1","xy":[84.65,-123.19],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918400"},
+{"ref":"2","xy":[-78.55,131.2],"front":"F","back":"-","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918426"},
+{"ref":"2","xy":[-56.34,92.37],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918459"},
+{"ref":"2","xy":[-30.84,51.87],"front":"D","back":"E","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 262918416"},
+{"ref":"2","xy":[-8.72,12.34],"front":"C","back":"D","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 262918405"},
+{"ref":"2","xy":[13.34,-27.06],"front":"B","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 262918419"},
+{"ref":"2","xy":[40.76,-79.55],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918469"},
+{"ref":"2","xy":[70.51,-130.98],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918390"},
+{"ref":"3","xy":[-78.55,131.2],"front":"F","back":"-","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918398"},
+{"ref":"3","xy":[-56.34,92.37],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918387"},
+{"ref":"3","xy":[-34.8,49.8],"front":"D","back":"E","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 262918431"},
+{"ref":"3","xy":[-12.51,10.37],"front":"C","back":"D","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 262918432"},
+{"ref":"3","xy":[9.91,-29.17],"front":"B","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron 2","hanging":true,"ref_from":"sbb","fid":"fid 262918442"},
+{"ref":"3","xy":[40.76,-79.55],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918460"},
+{"ref":"3","xy":[70.51,-130.98],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 262918430"}
+]

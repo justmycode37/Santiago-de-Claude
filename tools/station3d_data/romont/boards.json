@@ -1,0 +1,21 @@
+[
+{"ref":"1","xy":[-47.68,-66.61],"front":"C","back":"C","mounting":"FS-Mast 51","hanging":true,"ref_from":"sbb","fid":"fid 35464854"},
+{"ref":"1","xy":[-35.56,-52.82],"front":"C","back":"C","mounting":"BA-Dach_BE Marquise BV Quai 1","hanging":true,"ref_from":"sbb","fid":"fid 238117050"},
+{"ref":"1","xy":[-7.88,-29.27],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise BV Quai 1","hanging":true,"ref_from":"sbb","fid":"fid 238117048"},
+{"ref":"1","xy":[12.18,-12.15],"front":"A","back":"A","mounting":"BA-Dach_BE Marquise BV Quai 1","hanging":true,"ref_from":"sbb","fid":"fid 238117046"},
+{"ref":"1","xy":[34.89,5.75],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Candelabre <6m","hanging":false,"ref_from":"sbb","fid":"fid 35464861"},
+{"ref":"2","xy":[-58.31,-54.07],"front":"C","back":"C","mounting":"FS-Mast 50","hanging":true,"ref_from":"sbb","fid":"fid 35464844"},
+{"ref":"2","xy":[-39.77,-38.3],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise 2 Quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35464274"},
+{"ref":"2","xy":[-31.02,-30.86],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise 2 Quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35483986"},
+{"ref":"2","xy":[-12.65,-17.08],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise 2 Quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35483992"},
+{"ref":"2","xy":[21.36,13.68],"front":"A","back":"A","mounting":"FS-Mast 56","hanging":true,"ref_from":"sbb","fid":"fid 35464251"},
+{"ref":"2","xy":[54.69,43.62],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Candelabre <6m","hanging":false,"ref_from":"sbb","fid":"fid 35464244"},
+{"ref":"3","xy":[-58.31,-54.07],"front":"C","back":"C","mounting":"FS-Mast 50","hanging":true,"ref_from":"sbb","fid":"fid 35464834"},
+{"ref":"3","xy":[-39.77,-38.3],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise 2 Quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35464283"},
+{"ref":"3","xy":[-31.02,-30.86],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise 2 Quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35464264"},
+{"ref":"3","xy":[-14.42,-14.93],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise 2 Quai 2","hanging":true,"ref_from":"sbb","fid":"fid 35464296"},
+{"ref":"3","xy":[21.36,13.68],"front":"A","back":"A","mounting":"FS-Mast 56","hanging":true,"ref_from":"sbb","fid":"fid 35464258"},
+{"ref":"3","xy":[54.69,43.62],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Candelabre <6m","hanging":false,"ref_from":"sbb","fid":"fid 35464290"},
+{"ref":"4","xy":[-6.99,7.39],"front":"B","back":"B","mounting":"BA-Dach_BE Marquise quai 4/6","hanging":true,"ref_from":"sbb","fid":"fid 377388740"},
+{"ref":"4","xy":[25.65,35.1],"front":"A","back":"A","mounting":"BA-Dach_BE Marquise quai 4/6","hanging":true,"ref_from":"sbb","fid":"fid 377388698"}
+]

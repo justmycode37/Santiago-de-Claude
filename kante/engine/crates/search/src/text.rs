@@ -11,7 +11,7 @@
 //!
 //! Words that start with a digit (house numbers, postcodes) are left alone.
 
-use kante_core::text::normalize;
+use kante_core::text::{is_mark, normalize};
 use std::sync::OnceLock;
 
 /// A list of tokens stored back to back in one buffer.
@@ -94,11 +94,11 @@ fn prep(s: &str) -> std::borrow::Cow<'_, str> {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len());
     for (i, &c) in chars.iter().enumerate() {
+        // (decomposed input: a combining mark belongs to the letter before it)
         let genitive = APOS.contains(&c)
-            && i > 0
-            && chars[i - 1].is_alphabetic()
+            && chars[..i].iter().rev().find(|&&p| !is_mark(p)).is_some_and(|p| p.is_alphabetic())
             && matches!(chars.get(i + 1), Some('s' | 'S'))
-            && !chars.get(i + 2).is_some_and(|n| n.is_alphanumeric());
+            && !chars.get(i + 2).is_some_and(|&n| n.is_alphanumeric() || is_mark(n));
         if !genitive {
             out.push(c);
         }
@@ -321,6 +321,10 @@ mod tests {
         assert_eq!(tokens("Zürcher Str."), ["zurcher", "strasse"]);
         assert_eq!(tokens("Rue du Mont-Blanc"), ["ru", "du", "mont", "blanc"]);
         assert_eq!(tokens("Oerlikon"), tokens("Örlikon"));
+        // Decomposed (NFD) input gives the same tokens as composed.
+        assert_eq!(tokens("Zu\u{308}rich"), tokens("Zürich"));
+        assert_eq!(tokens("Cafe\u{301}'s"), tokens("Café's"));
+        assert_eq!(tokens("L's\u{30c}"), tokens("L'š"));
         // The fold is blind ("aé" → "ae" → "a"), but it is the same on both sides.
         assert_eq!(tokens("Genève-Aéroport"), ["geneve", "aroport"]);
         assert_eq!(tokens("geneve aeroport"), ["geneve", "aroport"]);

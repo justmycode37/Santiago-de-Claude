@@ -349,6 +349,7 @@ devTools.addEventListener('click', (e) => {
       break;
     }
     case 'clear':
+      if (!window.confirm('Delete the recorded walks? This can’t be undone.')) break;
       data.walks = [];
       data.dev = false;
       live.drop();
@@ -386,20 +387,33 @@ function drawPath() {
       : pts.length === 1 ? 'Tap again for the next point. Add as many as you like.'
       : `${many(pts.length, 'point')}, ${Math.round(m)} m: ${span(m / (simKmh / 3.6))} at ${simKmh.toFixed(1)} km/h.`);
 }
+let simOpener: HTMLElement | null = null;
+const onSimKey = (e: KeyboardEvent) => { if (!drawOpen || panel.inert || e.key !== 'Escape') return; e.preventDefault(); closeDraw(); };
 function openDraw() {
   drawOpen = true;
   lastResult = '';
+  simOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   panel.hidden = false;
+  panel.inert = false;
   document.body.classList.add('sim-mode');
+  document.addEventListener('keydown', onSimKey);
   drawPath();
+  const focusClose = () => { if (drawOpen && !panel.inert) document.getElementById('simClose')?.focus({ preventScroll: true }); };
+  focusClose();
+  // When opened from Settings, SETTINGS.close() pops history asynchronously and may steal focus on popstate
+  setTimeout(() => { if (drawOpen && !panel.contains(document.activeElement)) { panel.inert = false; focusClose(); } }, 60);
 }
 function closeDraw() {
   drawOpen = false;
   pts = [];
   panel.hidden = true;
   document.body.classList.remove('sim-mode');
+  document.removeEventListener('keydown', onSimKey);
   drawPath();
   hooks!.restore(); // your real position again
+  const back = simOpener;
+  simOpener = null;
+  if (back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
 }
 simGo.addEventListener('click', () => {
   if (pts.length < 2) return;

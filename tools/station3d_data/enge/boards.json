@@ -1,0 +1,16 @@
+[
+{"ref":"1","xy":[-42.27,145.3],"front":"-","back":"A","mounting":"FS-Mast 1","hanging":true,"ref_from":"sbb","fid":"fid 333861357"},
+{"ref":"1","xy":[-26.73,105.42],"front":"A","back":"B","mounting":"FS-Mast 5","hanging":true,"ref_from":"sbb","fid":"fid 333861368"},
+{"ref":"1","xy":[-9.56,47.55],"front":"B","back":"C","mounting":"BA-Dach_BE PD Perron 1 (AG)","hanging":true,"ref_from":"sbb","fid":"fid 333861343"},
+{"ref":"1","xy":[4.05,4.02],"front":"C","back":"D","mounting":"BA-Dach_BE PD Perron 1 (AG)","hanging":true,"ref_from":"sbb","fid":"fid 333861360"},
+{"ref":"1","xy":[16.67,-42.49],"front":"D","back":"E","mounting":"BA-Dach_BE PD Perron 1 (AG)","hanging":true,"ref_from":"sbb","fid":"fid 333861363"},
+{"ref":"1","xy":[32.81,-86.77],"front":"E","back":"F","mounting":"FS-Mast 45","hanging":true,"ref_from":"sbb","fid":"fid 333861339"},
+{"ref":"1","xy":[35.75,-142.04],"front":"F","back":"F","mounting":"FS-Mast 51","hanging":true,"ref_from":"sbb","fid":"fid 333861371"},
+{"ref":"2","xy":[-57.51,138.9],"front":"-","back":"A","mounting":"FS-Mast 2","hanging":true,"ref_from":"sbb","fid":"fid 333861369"},
+{"ref":"2","xy":[-42.49,98.84],"front":"A","back":"B","mounting":"FS-Mast 6","hanging":true,"ref_from":"sbb","fid":"fid 333861358"},
+{"ref":"2","xy":[-20.95,45.66],"front":"B","back":"C","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 333861341"},
+{"ref":"2","xy":[-6.04,1.27],"front":"C","back":"D","mounting":"BA-Dach_BE PD Zwischenperron 2","hanging":true,"ref_from":"sbb","fid":"fid 333861353"},
+{"ref":"2","xy":[6.69,-44.48],"front":"D","back":"E","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 333861370"},
+{"ref":"2","xy":[10.37,-91.33],"front":"E","back":"F","mounting":null,"hanging":false,"ref_from":"sbb","fid":"fid 333861354"},
+{"ref":"2","xy":[21.85,-143.15],"front":"F","back":"F","mounting":"FS-Mast 52","hanging":true,"ref_from":"sbb","fid":"fid 333861351"}
+]

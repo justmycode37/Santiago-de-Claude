@@ -28,4 +28,4 @@ python -I tools/display-bench/make_events.py ocr.json --frames frames --out labe
 ```
 
 The bench was built for the native iOS app, now archived. Its Swift runner, the numbers it measured and how the sets
-were labelled are in [`archive/rightside/tools/display-bench/`](../../archive/rightside/tools/display-bench/README.md).
+were labelled are in the [original Swift benchmark](https://github.com/justmycode37/Santiago-de-Claude/tree/0c22fc9cf143b3cafb629df917167dd0ef433101/archive/rightside/tools/display-bench).

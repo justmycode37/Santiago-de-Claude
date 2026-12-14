@@ -14,7 +14,7 @@ engine is at https://kante.omniroute.app.
 | Path | What |
 |---|---|
 | `engine/crates/` | The engine. `docs/ARCHITECTURE.md` explains the crates |
-| `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland, the building address register and the occupancy forecast (about 1 GB); `--elevation` swisstopo's terrain model (10 GB), for hills |
+| `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland, the building address register and the occupancy forecast (about 1 GB); `--elevation` swisstopo's terrain model, for hills (its URL: the build keeps the heights the walks read, some 400 MB) |
 | `scripts/plan.py` | Plans a trip from the command line |
 
 Vehicles are placed on their own line's tracks and roads, laid onto OpenStreetMap by `kante build`
@@ -22,7 +22,7 @@ Vehicles are placed on their own line's tracks and roads, laid onto OpenStreetMa
 
 ## Running it
 
-Needs Rust, about 6 GB of disk (16 GB with the terrain model) and 5 GB of memory.
+Needs Rust, about 6 GB of disk and 5 GB of memory.
 
 ```sh
 cd kante

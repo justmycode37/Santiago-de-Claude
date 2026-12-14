@@ -66,6 +66,8 @@ type ShelterCode = 'o' | 'r' | 'u' | 'i';
 interface ShelterData { date: string; s?: string }
 const CODE_COVER: Record<ShelterCode, Cover> = { o: 'open', r: 'roof', u: 'under', i: 'indoor' };
 let shelter: Map<string, [Cover, number | null]> | null = null;
+/** Counts the shelter data loaded (or set): an answer of outside() worked out before is worked out again. */
+let shelterV = 0;
 let loading: Promise<void> | null = null;
 // The page, as much of it as loading a script takes (described here: the tests check this module without the DOM's types)
 interface Script { src: string; async: boolean; onload: (() => void) | null; onerror: (() => void) | null }
@@ -82,6 +84,7 @@ export function loadShelter(): Promise<void> {
     s.async = true;
     s.onload = () => {
       shelter = shelterOf(page.SHELTER_DATA?.s || '');
+      shelterV++;
       delete page.SHELTER_DATA;
       resolve();
     };
@@ -106,7 +109,9 @@ export function shelterOf(packed: string): Map<string, [Cover, number | null]> {
   return out;
 }
 /** For tests: the boarding points' covers, keyed by SLOID without "ch:1:sloid:". */
-export function setShelter(q: Record<string, [Cover, number | null]>) { shelter = new Map(Object.entries(q)); }
+export function setShelter(q: Record<string, [Cover, number | null]>) { shelter = new Map(Object.entries(q)); shelterV++; }
+/** Whether what is over the boarding points is known yet (loadShelter() done): until then every stop counts as open. */
+export const shelterKnown = () => !!shelter;
 function stopOf(quay: string | undefined): [Cover, number | null] {
   if (!quay || !shelter) return ['open', null];
   const id = quay.replace(/^ch:1:sloid:/, '');
@@ -201,11 +206,15 @@ export function outsideOf(j: JourneyLike): Outside {
     riskS, riskCost, spans: out, waits,
   };
 }
-const memo = new WeakMap<object, Outside>();
-/** outsideOf(), kept per journey (live times that come in later do not change it). */
+const memo = new WeakMap<object, { o: Outside; v: number }>();
+/** outsideOf(), kept per journey (live times that come in later do not change it). Worked out again once the
+ *  shelter data has come: an answer from before counted every stop as open (a journey opened from a link was worked
+ *  out before it, and said "247 min outside" for 5). */
 export function outside(j: JourneyLike): Outside {
-  let o = memo.get(j);
-  if (!o) { o = outsideOf(j); memo.set(j, o); }
+  const m = memo.get(j);
+  if (m && m.v === shelterV) return m.o;
+  const o = outsideOf(j);
+  memo.set(j, { o, v: shelterV });
   return o;
 }
 /** Of the journeys, the one to show first for less time outside; `fastest` is the one shown first otherwise (the one

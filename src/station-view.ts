@@ -153,6 +153,12 @@ function btn(cls: string, label: string | null, onClick: (e: MouseEvent) => void
   b.addEventListener('click', onClick);
   return b;
 }
+// "Start ›", "Next ›": the chevron is drawn, not said (TalkBack would name the sign)
+function onward(text: string) {
+  const c = el('span', null, ' ›');
+  c.setAttribute('aria-hidden', 'true');
+  return [text, c] as const;
+}
 const ICON: Record<string, string> = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   walk: '<circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2.2-6.5L15 17v4M12.2 14.5L13 9l-3.5 2V14M13 9l2.5 3H18"/>',
@@ -183,7 +189,8 @@ function icon(name: string, size = 18): SVGSVGElement {
   t.innerHTML = `<svg class="stv-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`;
   return t.content.firstChild as SVGSVGElement;
 }
-const levelTag = (l: number) => (Math.round(l) > 0 ? '+' : Math.round(l) < 0 ? '−' : '') + Math.abs(Math.round(l));
+// a level as it is, to a tenth: +1, 0, −0.5 (a layout's mezzanine), −2. (Rounded to whole, −0.5 read as a second "0".)
+const levelTag = (l: number) => { const r = Math.round(l * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r); };
 const kindName = (k: string) => ({ escalator: 'Escalator', stairs: 'Stairs', elevator: 'Lift', ramp: 'Ramp', walk: 'Walk', arrive: 'Arrive' } as Record<string, string>)[k] || k;
 
 // ------------------------------------------------------------------ the overlay
@@ -198,6 +205,9 @@ let cur: { key: string; opts: Station3DOpenOptions; returnFocus: HTMLElement | n
 let seq = 0;                     // the latest open(): an older one that finishes loading later is dropped
 let user: Station3DUser | null = null, userAt = 0;
 let listOpen = false;
+/** When Done (the last step's button, where Next was) appeared, and for which route: taps on it are ignored at first. */
+let doneFor: StationRouteResult | null = null, doneAt = 0;
+const DONE_GRACE_MS = 500;
 let lastChange: SolidChange = { route: null, step: -1, focusLevel: null };
 /** The view is a layer of the Back stack (src/layers.ts): Back closes it, and closing it goes back past its entry. */
 const layer = LAYERS.kind('station3d', { close: () => close3d() });
@@ -236,7 +246,7 @@ function shell(): Ui {
 }
 
 // ------------------------------------------------------------------ the sheet
-// peek: the step at hand in one line and its buttons; half: the card as it was (the train's coaches, the legend);
+// peek: the step at hand in two lines at most and its buttons; half: the card as it was (the train's coaches, the legend);
 // full: all of it with the list of steps. Remembered between openings. Dragged by its grip (or by any part of it that
 // is not a button, while it does not scroll), tapped on the grip it goes one size up (from full, back to peek). While the way plays or in first
 // person it drops to peek by itself (and back after, unless you moved it meanwhile).
@@ -276,7 +286,8 @@ function dragSheet(e: PointerEvent) {
   const body = ui.sheet.querySelector<HTMLElement>('.stv-sheet-body');
   if (!onGrip && body && body.scrollHeight > body.clientHeight + 2) return;
   const sh = ui.sheet, y0 = e.clientY, h0 = sh.getBoundingClientRect().height, t0 = performance.now();
-  const max = window.innerHeight * 0.86, min = 64;
+  const top = Math.ceil(ui.close.getBoundingClientRect().bottom) + 6;
+  const max = Math.max(64, Math.min(window.innerHeight - top, Math.max(window.innerHeight * 0.86, 260))), min = 64;
   let moved = false, last = y0, lastT = t0, v = 0, want = h0;
   dragMoved = false;
   const move = (ev: PointerEvent) => {
@@ -338,12 +349,45 @@ function insets() {
   if (body) body.style.touchAction = body.scrollHeight > body.clientHeight + 2 ? 'pan-y' : 'none';
   const bottom = Math.max(0, R.bottom - sb.top), top = Math.max(0, hb.bottom - R.top);
   ui.root.style.setProperty('--stv-sheet-h', Math.round(bottom) + 'px');
+  // the floors' rail above the sheet (a phone: wider, it has a column of its own) where at least two floors fit, or
+  // all of them if fewer; else none, rather than a sliver
+  const room = R.height - bottom - 30 - (parseFloat(getComputedStyle(ui.floors).top) || 10);
+  const need = Math.min(100, ui.floors.children.length * 46 + 8);
+  const tight = R.width < 740 && room < need;
+  const wasTight = ui.root.classList.contains('stv-floors-tight');
+  const inFloors = !!document.activeElement && ui.floors.contains(document.activeElement);
+  ui.root.classList.toggle('stv-floors-tight', tight);
+  if (tight && !wasTight && inFloors) ui.grip.focus({ preventScroll: true });
   // the view centres on what is left; a sheet raised high (full) is read, not looked past: the view stays as at half
   view.setInsets({ top, bottom: Math.min(bottom, R.height * 0.5) });
 }
 let sheetRO: ResizeObserver | null = null;
+// While it is up, the rest of the page is inert, as under Settings (settings.ts): a screen reader stays in the view.
+// aria-modal alone is not enough: Android's WebView lets TalkBack read on past it, into the search and the stop's
+// card behind. What a screen reader is told, #srSay and the toast, is still said.
+// What the page adds while it is up (a note of the trip you follow, a vehicle's card) goes behind it as well: inert too.
+let madeInert: HTMLElement[] = [];
+let inertWatch: MutationObserver | null = null;
+const behind = (el: Element): el is HTMLElement => el instanceof HTMLElement && el !== ui?.root && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert;
+function inertBehind(on: boolean) {
+  if (inertWatch) { inertWatch.disconnect(); inertWatch = null; }
+  madeInert.forEach((el) => { el.inert = false; });
+  madeInert = on && ui ? [...document.body.children].filter(behind) : [];
+  madeInert.forEach((el) => { el.inert = true; });
+  if (!on || !ui || typeof MutationObserver !== 'function') return;
+  // (only while it is on top: with Settings over it, what Settings opens, a dialog or the introduction, is in front)
+  inertWatch = new MutationObserver((records) => {
+    if (!onTop()) return;
+    for (const r of records) for (const n of r.addedNodes) if (behind(n as Element) && !(n as Element).matches('dialog, [aria-modal="true"]')) { (n as HTMLElement).inert = true; madeInert.push(n as HTMLElement); }
+  });
+  inertWatch.observe(document.body, { childList: true });
+}
+/** The view is the top layer (a way picked in it is the view's too). */
+function onTop() { const t = LAYERS.top(); return t === 'station3d' || t === 'station3d-way'; }
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') { e.preventDefault(); close3d(); return; }
+  if (!onTop()) return; // (Settings over it: its keys are Settings')
+  // (Escape as Back: a picked way goes back to the choice, else the view closes)
+  if (e.key === 'Escape') { e.preventDefault(); if (LAYERS.top() === 'station3d-way') wayLayer.close(); else close3d(); return; }
   if (!view || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = e.target as HTMLElement;
   if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
@@ -373,6 +417,7 @@ function showState(kind: 'loading' | 'error', message?: string, retry?: () => vo
 // ------------------------------------------------------------------ open / close
 function open(opts: Station3DOpenOptions) {
   const id = ++seq;
+  if (wayLayer.isOpen()) wayLayer.closed();
   const replaces = cur ? cur.key : null;
   emit('opening', { key: opts.key, replaces });
   if (view) { view.dispose(); view = null; }
@@ -385,12 +430,13 @@ function open(opts: Station3DOpenOptions) {
     sheetRO.observe(ui.sheet); sheetRO.observe(ui.head); sheetRO.observe(ui.root);
   }
   snapAuto = null; wasBusy = false;
-  ui.root.classList.remove('stv-busy', 'stv-stepping'); // (the overlay is kept between openings)
+  ui.root.classList.remove('stv-busy', 'stv-stepping', 'stv-floors-tight'); // (the overlay is kept between openings)
   snap = savedSnap();
   ui.sheet.dataset.snap = snap;
   ui.sheet.style.maxHeight = '';
   if (!ui.root.isConnected) {
     document.body.appendChild(ui.root);
+    inertBehind(true); // (the opener is known: returnFocus, above)
     layer.open();
     document.addEventListener('keydown', onKey);   // on the page: a button that re-renders takes the focus with it
   }
@@ -409,6 +455,7 @@ function open(opts: Station3DOpenOptions) {
   trainStates = [];
   ui.root.setAttribute('aria-label', '3D view of the station');
   listOpen = false;
+  picked = null; pickNote = ''; pickFrom = ''; pickChosen = false; pickYou = false; exploring = false;
   showState('loading');
   requestAnimationFrame(() => { if (ui && cur && cur.opts === opts) ui.close.focus({ preventScroll: true }); });
 
@@ -436,7 +483,8 @@ function open(opts: Station3DOpenOptions) {
       fromLabel: from && from.label ? from.label : undefined, toLabel: to && to.label ? to.label : undefined,
       journeyRoute: walk ? stationJourneyRoute(model, walk, platformLevel) : null,
       platformRef,
-      onChange: (c) => { lastChange = c; render(); },
+      // (another way, or none: the rail lists that way's floors, or all of them)
+      onChange: (c) => { const other = c.route !== lastChange.route; lastChange = c; if (other) floorsRail(); render(); },
       onUser: (u) => renderYou(u),
     });
     if (id !== seq) { v.dispose(); return; }
@@ -473,10 +521,11 @@ function close3d() {
   seq++;
   if (view) { view.dispose(); view = null; }
   trainStates = [];
-  if (ui) ui.root.classList.remove('stv-busy', 'stv-stepping');
+  if (ui) ui.root.classList.remove('stv-busy', 'stv-stepping', 'stv-floors-tight');
   const back = cur && cur.returnFocus;
   cur = null;
   if (ui) ui.root.remove();
+  inertBehind(false); // (before the focus goes back to what opened it)
   document.documentElement.classList.remove('stv-open');
   document.removeEventListener('keydown', onKey);
   emit('close');
@@ -525,6 +574,7 @@ function floorsRail() {
     all.title = 'The whole station';
     ui.floors.append(all);
   }
+  ringFloors(v.user); // (the rail drawn afresh, Back from a way: the floor you are on keeps its ring and bar)
 }
 function syncFloors() {
   if (!ui) return;
@@ -569,8 +619,17 @@ function render() {
   ui.notice.hidden = !notes.length;
 
   const g = ui.guide;
+  // the card is drawn again: the focus goes back to the same control (or where a pick sends it), if it was in it
+  const was = document.activeElement as HTMLElement | null;
+  const had = !!was && (g.contains(was) || was === document.body);
+  const fk = was && g.contains(was) ? (was.closest('[data-k]') as HTMLElement | null)?.dataset.k : undefined;
   g.textContent = '';
   try { renderGuide(v, r, step, focusLevel, g); } finally { if (sources) g.append(el('div', 'stv-src', sources)); }
+  const want = focusNext || fk;
+  focusNext = null;
+  if (want && had) g.querySelector<HTMLElement>(`[data-k="${CSS.escape(want)}"]`)?.focus({ preventScroll: true });
+  // (the choice is a list to go through, not news: not read out again at each change)
+  g.setAttribute('aria-live', g.querySelector('.stv-find') ? 'off' : 'polite');
   // on entering first person or the play-through (and on leaving it), not at every render: a size you pick meanwhile stays
   const busy = !!(lastChange.playing || lastChange.pov);
   if (busy !== wasBusy) { wasBusy = busy; autoPeek(busy); }
@@ -592,11 +651,15 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   if (!r) {
     const lv = focusLevel != null ? v.levels.find((l) => l.id === focusLevel) : null;
     ui0.sub.textContent = lv ? `Level ${levelTag(lv.id)}${lv.name ? ' · ' + lv.name : ''}` : 'Drag to turn, pinch to zoom';
-    if (cur && (cur.opts.from || cur.opts.to) && !(cur.opts.from && cur.opts.to)) {
-      g.append(el('div', 'stv-text', lv ? `Level ${levelTag(lv.id)}${lv.name ? ', ' + lv.name : ''}` : v.model.name));
-    } else if (cur && cur.opts.from && cur.opts.to) {
+    if (cur && cur.opts.from && cur.opts.to && !exploring) {
       g.append(el('div', 'stv-text', 'No way found inside the station for this walk.'), el('div', 'stv-meta', 'Its steps are in the journey.'));
-    } else g.append(el('div', 'stv-text', v.model.name));
+    } else {
+      const oneEnd = !!(cur && (cur.opts.from || cur.opts.to)) && !exploring;
+      const find = cur?.opts.explore ? wayPicker(v) : null;
+      // (the station's name is the card's at the top: with the choice, "Find your way" heads the sheet)
+      if (!find || (oneEnd && lv)) g.append(el('div', 'stv-text', oneEnd && lv ? `Level ${levelTag(lv.id)}${lv.name ? ', ' + lv.name : ''}` : v.model.name));
+      if (find) g.append(find);
+    }
     return;
   }
   const changes = r.steps.filter((s) => s.kind !== 'walk' && s.kind !== 'arrive' && Math.round(s.toLevel) !== Math.round(s.level));
@@ -608,8 +671,12 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   if (focusLevel != null) {
     const lv = v.levels.find((l) => l.id === focusLevel);
     g.append(el('div', 'stv-text', `Level ${levelTag(focusLevel)}${lv && lv.name ? ', ' + lv.name : ''}`),
-      el('div', 'stv-meta', 'The floors above are lifted away. ⌂ shows the whole way.'));
-    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), 'Start ›'));
+      el('div', 'stv-meta', 'The floors above are lifted away.'));
+    const start = btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start'));
+    start.dataset.k = 'start';
+    const whole = btn('stv-btn', null, () => { focusNext = 'start'; v.whole(); }, 'Whole way');
+    whole.dataset.k = 'whole';
+    bar.append(start, whole);
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
@@ -618,7 +685,9 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)
       .map(([c, t]) => el('span', null, el('i', c), t))));
-    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), 'Start ›'));
+    const start = btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start'));
+    start.dataset.k = 'start';
+    bar.append(start);
     if (!r.same) bar.append(playBtn(v, false), povBtn(v, false));
   } else {
     const s = r.steps[step];
@@ -627,14 +696,18 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     const nx = r.steps[step + 1];
     if (nx) g.append(el('div', 'stv-then', 'Then: ', el('span', null, nx.text)));
     bar.append(btn('stv-btn', 'Previous step', () => goStep(step - 1), '‹'));
-    bar.append(step < n - 1 ? btn('stv-btn stv-primary', null, () => goStep(step + 1), 'Next ›')
-      : btn('stv-btn stv-primary', null, () => emit('done', { route: r }), 'Done'));
+    // Done takes Next's place on the last step: a tap in the first moment after it appears is the second tap of a
+    // quick double tap on Next, not a choice to leave the view
+    if (step < n - 1) doneFor = null;
+    else if (doneFor !== r) { doneFor = r; doneAt = performance.now(); }
+    bar.append(step < n - 1 ? btn('stv-btn stv-primary', null, () => goStep(step + 1), ...onward('Next'))
+      : btn('stv-btn stv-primary', null, () => { if (performance.now() - doneAt >= DONE_GRACE_MS) { if (picked) wayLayer.close(); else emit('done', { route: r }); } }, 'Done'));
     if (step < n - 1 || lastChange.playing) bar.append(playBtn(v, !!lastChange.playing));
     if (!r.same) bar.append(povBtn(v, !!lastChange.pov));
     if (lastChange.pov) g.append(el('div', 'stv-pov-note', 'First person, at true heights. The walls are drawn from the edges of the floors: schematic.'));
   }
-  bar.append(el('span', 'stv-grow'));
-  // where you are: shown when the position is known; a tap follows you (and again stops following)
+  // where you are + All steps: kept together at the right end of their line even when the bar wraps at large text
+  const end = el('span', 'stv-end');
   if (v.locate && v.follow) {
     const me = btn('stv-btn stv-icon stv-me', 'Follow my position', () => {
       const on = !(v.user && v.user.follow);
@@ -644,12 +717,26 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     me.hidden = !(v.user && v.user.visible);
     me.setAttribute('aria-pressed', v.user && v.user.follow ? 'true' : 'false');
     me.classList.toggle('on', !!(v.user && v.user.follow));
-    bar.append(me);
+    end.append(me);
   }
   const lb = btn('stv-btn stv-icon stv-listb', listOpen ? 'Hide all steps' : 'All steps', () => { listOpen = !listOpen; if (listOpen && snap !== 'full') setSnap('full'); render(); }, icon('list', 18));
   lb.setAttribute('aria-expanded', listOpen ? 'true' : 'false');
-  bar.append(lb);
+  end.append(lb);
+  bar.append(end);
   g.append(bar);
+  // a way picked on the card (Find your way): another one on its own row below (keeps DOM and visual order aligned)
+  // (also on the way the view opened with, where it is not a journey's: the board's "3D view" near the station)
+  const own = !!cur && !!cur.opts.explore && !v.model.layoutNote;
+  if ((picked || (own && !exploring)) && step < 0 && !lastChange.playing && !lastChange.pov) {
+    const other = btn('stv-btn', null, () => {
+      if (picked) { wayLayer.close(); return; }
+      exploring = true;
+      focusNext = 'from';
+      v.plan(null, null, cur?.opts.prefs || null);
+    }, 'Other way');
+    other.dataset.k = 'other';
+    g.append(el('div', 'stv-bar-sub', other));
+  }
   if (listOpen) {
     const ol = el('ol', 'stv-list');
     r.steps.forEach((s, i) => {
@@ -682,9 +769,132 @@ function endName(r: StationRouteResult) {
   const s = r.toStop, to = cur && cur.opts.to;
   if (s && s.mode === 'train' && s.ref) return `platform ${s.ref}${r.toSectors && r.toSectors.length ? ', sector ' + r.toSectors.join('–') : ''}`;
   if (cur?.opts.journeyWalk) return 'the end of the station walk';
+  if (picked) return picked.label;
   if (to && to.label) return to.label;
   if (s) return `the ${s.mode === 'tram' ? 'tram' : s.mode === 'bus' ? 'bus' : ''} stop`.replace('the  stop', 'the stop');
   return 'the destination';
+}
+
+// ------------------------------------------------------------------ finding your way (the station without a journey)
+// The card of the whole station offers its places: from an entrance, a platform or where you are, to a platform, a tram
+// or bus stop, the nearest ticket machine, toilet… or a way out. A pick draws that way as a journey's walk is drawn
+// (Start, ▶, the steps); Back, or "Other way", goes back to the choice.
+/** The way picked on the card: its destination as the card names it ("platform 7", "the toilets"). */
+let picked: { label: string } | null = null;
+/** Where the ways start: 'you', 'e:' + an entrance's name or 'p:' + uic + ':' + a platform. */
+let pickFrom = '';
+/** The start was chosen in the list (else it is where you are, once that is known). */
+let pickChosen = false;
+/** Where you are was known when the card was drawn (the choice is drawn again when that changes). */
+let pickYou = false;
+let pickNote = '';
+/** The way the view opened with left for the choice ("Other way"). */
+let exploring = false;
+/** The control the next render focuses (data-k): after a pick its Start, after going back the list. */
+let focusNext: string | null = null;
+const wayLayer = LAYERS.kind('station3d-way', { within: ['station3d'], close: () => unpick() });
+function unpick() {
+  if (!picked) return; // (Forward onto a way's entry: nothing to undo)
+  picked = null;
+  pickNote = '';
+  focusNext = 'from';
+  if (view) view.plan(null, null, cur?.opts.prefs || null);
+}
+const MODE_WORD: Record<string, string> = { tram: 'Tram', bus: 'Bus', metro: 'Metro', funicular: 'Funicular', ship: 'Boat', cablecar: 'Cable car' };
+const POI_NAME: Record<string, string> = { tickets: 'Tickets', toilets: 'Toilets', info: 'Information', 'meeting-point': 'Meeting point', lockers: 'Lockers' };
+const POI_LABEL: Record<string, string> = { tickets: 'the ticket machines', toilets: 'the toilets', info: 'the information desk', 'meeting-point': 'the meeting point', lockers: 'the lockers' };
+const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+/** Where you are in the station now, as a start (the floor: the one seen, else the likeliest), or null. */
+function youStart(): { end: StationRouteEndpoint; xy: XY } | null {
+  const u = view && view.user;
+  if (!u || !u.visible || u.outside || u.x == null || u.y == null) return null;
+  let level = u.level ?? null;
+  if (level == null && u.levelProbs) {
+    const top = Object.entries(u.levelProbs).sort((a, b) => b[1] - a[1])[0];
+    if (top) level = +top[0];
+  }
+  return { end: { xy: [u.x, u.y], level }, xy: [u.x, u.y] };
+}
+function wayPicker(v: SolidView): HTMLElement | null {
+  const m = v.model;
+  const prefs = cur?.opts.prefs || null;
+  const open = <T extends { closed?: StationClosure }>(x: T) => !StationRoute.isClosed(x, prefs?.date);
+  const ents = [...new Map(m.entrances.filter((e) => e.name && open(e)).map((e) => [e.name, e])).values()];
+  const plats = [...new Map(m.stops.filter((s) => s.mode === 'train' && s.ref && open(s)).map((s) => [String(s.ref), s])).values()]
+    .sort((a, b) => byText(String(a.ref), String(b.ref)));
+  const you = youStart();
+  pickYou = !!you;
+  // the start: what was chosen in the list, else where you are, else the first entrance (or platform). Each is
+  // worked out at the tap (where you are then)
+  const froms: [string, string, () => { end: StationRouteEndpoint; xy: XY } | null][] = [];
+  if (you) froms.push(['you', 'Where you are', youStart]);
+  for (const e of ents) froms.push(['e:' + e.name, e.name, () => ({ end: { entrance: e.name }, xy: e.xy })]);
+  for (const s of plats) froms.push(['p:' + s.uic + ':' + s.ref, 'Platform ' + s.ref, () => ({ end: { stop: { uic: s.uic, ref: s.ref } }, xy: s.xy })]);
+  if (!froms.length) return null;
+  if (!pickChosen && you) pickFrom = 'you';
+  if (!froms.some((f) => f[0] === pickFrom)) pickFrom = froms[0][0];
+  const from = froms.find((f) => f[0] === pickFrom)!;
+  const go = (to: StationRouteEndpoint | ((xy: XY) => StationRouteEndpoint), label: string) => {
+    const start = from[2]();
+    if (!view || !start) { render(); return; }
+    picked = { label }; // (before: the card drawn as the way comes names it)
+    const r = v.plan(start.end, typeof to === 'function' ? to(start.xy) : to, prefs);
+    if (!r) { picked = null; pickNote = `No way found from ${from[0] === 'you' ? 'where you are' : from[1]} to ${label}.`; render(); return; }
+    pickNote = '';
+    focusNext = 'start';
+    wayLayer.open();
+    render();
+  };
+  const box = el('div', 'stv-find');
+  box.append(el('h3', 'stv-find-h', 'Find your way'));
+  const sel = el('select', 'stv-from');
+  sel.setAttribute('aria-label', 'From');
+  sel.dataset.k = 'from';
+  for (const [k, name] of froms) { const o = el('option', null, name); o.value = k; sel.append(o); }
+  sel.value = pickFrom;
+  sel.addEventListener('change', () => { pickFrom = sel.value; pickChosen = true; pickNote = ''; render(); });
+  box.append(el('label', 'stv-from-row', el('span', 'stv-from-l', 'From'), sel));
+  if (pickNote) box.append(el('p', 'stv-find-note', pickNote));
+  const group = (title: string, chips: HTMLElement[], cls = '') => {
+    if (!chips.length) return;
+    box.append(el('div', 'stv-find-g', title), el('div', 'stv-tiles' + cls, ...chips));
+  };
+  const tile = (k: string, text: string, label: string, aria: string, to: StationRouteEndpoint | ((xy: XY) => StationRouteEndpoint)) => {
+    const b = btn('stv-tile', aria, () => go(to, label), text);
+    b.dataset.k = k;
+    return b;
+  };
+  // to a platform (one tile each: "7"), a tram or bus stop, the nearest of each service, a way out
+  group('Platforms', plats.filter((s) => from[0] !== 'p:' + s.uic + ':' + s.ref)
+    .map((s) => tile('p:' + s.uic + ':' + s.ref, String(s.ref), 'platform ' + s.ref, 'Platform ' + s.ref, { stop: { uic: s.uic, ref: s.ref } })), ' stv-plat');
+  // a stop's poles (Bahnhofplatz/HB has nine): one tile, to the pole nearest where the way starts, found at the tap
+  const poles = new Map<string, StationStop[]>();
+  for (const s of m.stops) {
+    if (s.mode === 'train' || !open(s)) continue;
+    const k = s.mode + '|' + (s.ref || '') + '|' + s.name;
+    poles.set(k, [...(poles.get(k) || []), s]);
+  }
+  const others = [...poles.values()].map((g) => g[0]);
+  const word = (s: StationStop) => (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
+  group('Trams and buses', others.sort((a, b) => byText(word(a), word(b)) || byText(a.name, b.name)).map((s) => {
+    const same = others.filter((o) => word(o) === word(s)).length > 1;
+    const text = same || !s.ref ? `${MODE_WORD[s.mode] || 'Stop'}${s.ref ? ' ' + s.ref : ''} · ${s.name.replace(/^[^,]+,\s*/, '')}` : word(s);
+    const all = poles.get(s.mode + '|' + (s.ref || '') + '|' + s.name)!;
+    // (to that very stop: where it is, as several stops of a station may share its number and even its letter)
+    const to = ([fx, fy]: XY): StationRouteEndpoint => {
+      const near = all.slice().sort((a, b) => Math.hypot((a.at || a.xy)[0] - fx, (a.at || a.xy)[1] - fy) - Math.hypot((b.at || b.xy)[0] - fx, (b.at || b.xy)[1] - fy))[0];
+      return near.at ? { xy: near.at, level: near.level } : { stop: { uic: near.uic, ref: near.ref || '' } };
+    };
+    return tile('s:' + s.mode + '|' + (s.ref || '') + '|' + s.name, text, 'the ' + (MODE_WORD[s.mode] || 'stop').toLowerCase() + ' stop', `${word(s)}, ${s.name}`, to);
+  }));
+  const kinds = [...new Set(m.pois.map((p) => p.kind))].filter((k) => POI_NAME[k]);
+  group('In the station', kinds.map((k) => tile('i:' + k, POI_NAME[k], POI_LABEL[k] || POI_NAME[k], 'The nearest: ' + POI_NAME[k], ([fx, fy]: XY) => {
+    // the nearest to where the way starts, at the tap
+    const near = m.pois.filter((p) => p.kind === k).sort((a, b) => Math.hypot(a.xy[0] - fx, a.xy[1] - fy) - Math.hypot(b.xy[0] - fx, b.xy[1] - fy))[0];
+    return { xy: near.xy, level: near.level };
+  })));
+  group('Ways out', ents.filter((e) => from[0] !== 'e:' + e.name).map((e) => tile('e:' + e.name, e.name, e.name, 'Way out: ' + e.name, { entrance: e.name })));
+  return box;
 }
 
 // ------------------------------------------------------------------ the vehicles
@@ -1001,16 +1211,23 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
 }
 
 // ------------------------------------------------------------------ you
-function renderYou(u: SolidUserState) {
-  if (!ui || !view) return;
-  const me = ui.guide.querySelector<HTMLButtonElement>('.stv-me');
-  if (me) { me.hidden = !(u && u.visible); me.setAttribute('aria-pressed', u && u.follow ? 'true' : 'false'); me.classList.toggle('on', !!(u && u.follow)); }
+// The floor you are on, ringed, and each floor's probability as a bar
+function ringFloors(u: SolidUserState | null | undefined) {
+  if (!ui) return;
   const probs = (u && u.visible && u.levelProbs) || {};
   for (const b of ui.floors.querySelectorAll<HTMLButtonElement>('.stv-floor[data-l]')) {
     const id = +b.dataset.l!, p = (probs as Record<string, number>)[id] || 0;
     b.style.setProperty('--p', p.toFixed(3));
     b.classList.toggle('here', !!(u && u.visible && u.level != null && Math.round(u.level) === id));
   }
+}
+function renderYou(u: SolidUserState) {
+  if (!ui || !view) return;
+  const here = !!(u && u.visible && !u.outside && u.x != null && u.y != null);
+  if (here !== pickYou && ui.guide.querySelector('.stv-find')) render();
+  const me = ui.guide.querySelector<HTMLButtonElement>('.stv-me');
+  if (me) { me.hidden = !(u && u.visible); me.setAttribute('aria-pressed', u && u.follow ? 'true' : 'false'); me.classList.toggle('on', !!(u && u.follow)); }
+  ringFloors(u);
   const t = ui.you;
   t.className = 'stv-you';
   if (!u || (!u.visible && !u.outside)) { t.textContent = ''; return; }
@@ -1020,6 +1237,7 @@ function renderYou(u: SolidUserState) {
     return;
   }
   const acc = `±${Math.round(u.acc || 0)} m`;
+  const probs: Record<string, number> = (u.visible && u.levelProbs) || {};
   const top = Object.entries(probs).sort((a, b) => b[1] - a[1]).slice(0, 2).filter(([, p]) => p >= 0.05);
   if (u.level == null) {
     t.className = 'stv-you unsure';

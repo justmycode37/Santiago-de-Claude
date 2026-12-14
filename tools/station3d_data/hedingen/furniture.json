@@ -1,0 +1,7 @@
+[
+{"kind":"clock","xy":[45.03,-46.03],"mounting":"BA-Dach_BE PD vor AG","level":null,"source":"SBB haltestelle-uhr","source_id":"38850071"},
+{"kind":"clock","xy":[15.4,-7.48],"mounting":"BA-Dach_BE PD vor AG","level":null,"source":"SBB haltestelle-uhr","source_id":"38850067"},
+{"kind":"clock","xy":[36.65,-52.09],"mounting":"BA-Dach_BE PD Aussenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38850076"},
+{"kind":"clock","xy":[-10.56,1.51],"mounting":"BA-Dach_BE PD Aussenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38850063"},
+{"kind":"ticket_machine","xy":[31.07,-20.43],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02223254"}
+]
