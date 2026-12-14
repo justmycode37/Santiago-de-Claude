@@ -208,21 +208,17 @@ For the same stations in both, the set is made from the file itself (`tools/dach
 [tiles.md](tiles.md): 2 415 tiles, Zürich HB's 14.3 kB brotli) and served by
 `tools/dach/mock-engine.mjs` in front of the reference engine, zipped on the way out. `tools/perf/platform-sources.mjs`
 opens the built app on a first visit (empty cache, no service worker) whose last location is Zürich HB and zooms in on
-the station as soon as the map is there. Medians, Chromium on this PC while it was busy (2026-12-14):
+the station as soon as the map is there. Chromium on this PC while it was busy (2026-12-14).
 
-| | file | tiles | both (the default when tiles are listed) |
-|---|---|---|---|
-| fetched for the platforms | 483 409 B (the file 481 876, its worker 1 533) | **14 539 B**, one tile | 497 948 B |
-| first platform drawn, from the navigation's start (5 runs) | 973 ms | 1 039 ms | 986 ms |
-| the same at 9 Mbit/s, 60 ms, CPU ÷ 4 (3 runs) | 3 825 ms | 3 806 ms | 4 085 ms |
-| held by the source | 27 433 stops, 52 248 edges; 1.6 MB of columns | 232 stations, 835 edges; 39 kB of tile | both |
-| the page's heap after a collection, same view | 46.0 MB | 32.4 MB | 46.2 MB |
+**The source alone** (medians of an earlier build of the same day, 5 runs; the heap has since moved with `main`):
 
-"Both" is the app as it runs with tiles listed: the dots of Zürich HB are the file's (the same 68 around the view
-as with the file alone; the tiles alone give 47, for the smaller area they are asked for), and the one tile of the
-view is fetched besides, 3 % more bytes; on the slow line the first dot came 0.26 s later than with the file alone
-in these three runs (the tile shares the line with the file). An earlier run of the same day, on a busier machine,
-had 1 412 / 1 543 / 1 380 ms and 4 165 / 3 740 / 3 869 ms: the three are within each other's spread.
+| | file | tiles (`?platforms=tiles`) |
+|---|---|---|
+| fetched for the platforms | 483 409 B (the file 481 876, its worker 1 533) | **14 539 B**, one tile |
+| first platform drawn, from the navigation's start | 973 ms | 1 039 ms |
+| the same at 9 Mbit/s, 60 ms, CPU ÷ 4 (3 runs) | 3 825 ms | 3 806 ms |
+| held by the source | 27 433 stops, 52 248 edges; 1.6 MB of columns | 232 stations, 835 edges; 39 kB of tile |
+| the page's heap after a collection, same view | 46.0 MB | 32.4 MB |
 
 Read with care: the heap is the whole page's, and the difference includes what other parts build from the file once
 it is there (the edges by square, the tram stops of the live vehicles, the sector table). The first dot is no faster
@@ -231,30 +227,67 @@ the point: Germany and Austria as a file would be several times Switzerland's 48
 or two tiles. The whole Swiss set is 3.2 MB (1.34 MB zipped) across its 908 tiles, the largest 43 kB (15.7 kB
 zipped, Zürich).
 
+**The app as it runs ("both": tiles listed, nothing said) against the file alone (`?platforms=file`)**, which is
+the gate's question: is a Swiss user's first load what it was. Before the rule above ("a view the file draws asks
+for no tile") "both" fetched the view's tile besides the file (497 948 B) and its first dot on the slow line came
+0.26 s later in three runs. Now, in turn (file, both, file, both …), 7 runs of each, median (lowest – highest):
+
+| | file | both |
+|---|---|---|
+| first platform drawn | 1 421 ms (1 055 – 1 910) | 1 429 ms (1 099 – 1 726) |
+| the same at 9 Mbit/s, 60 ms, CPU ÷ 4 | 4 391 ms (3 569 – 4 563) | 3 652 ms (3 483 – 4 542) |
+| tiles asked for, before the first dot and after | 0 | 0 |
+| fetched for the platforms before the first dot | 483 409 B in every run | 483 409 B in every run |
+| everything fetched before the first dot | 2 364 189 B (2 285 529 – 2 364 197) | 2 285 583 B (2 285 538 – 2 364 189) |
+| the same on the slow line | 2 285 559 B (2 285 522 – 2 285 579) | 2 285 570 B (2 285 465 – 2 285 626) |
+| the page's heap after a collection | 44.18 MB (44.12 – 44.22) | 44.21 MB (44.16 – 44.22) |
+| the same on the slow line | 44.13 MB (44.11 – 44.14) | 44.15 MB (44.12 – 44.19) |
+| the machine during the runs: busy, memory free | 78 % (58 – 92), 5.0 GB (4.4 – 7.3) | 77 % (51 – 94), 4.6 GB (4.5 – 7.3) |
+| the same on the slow line | 95 % (60 – 100), 1.6 GB (1.2 – 4.6) | 97 % (58 – 100), 1.6 GB (1.1 – 4.2) |
+
+The requests are the same in both, so the times and the bytes are: "everything fetched" has two values in either
+mode (one resource of 78.6 kB that is no platform's is done before the dot in 5 of the file's 7 runs and 3 of
+both's, and never on the slow line), and tens of bytes that differ from run to run in either. The heap of "both" is
+0.02 to 0.03 MB above the file's in both sets: inside the file's spread in the first, 0.01 MB above the file's highest
+in the second, where the file's seven runs lie within 0.03 MB. A heap snapshot of each (one pair) has 7 kB more in
+"both", all of it compiled code (eight functions more: the ones that decide not to ask), no tile and nothing read
+from one.
+
+**What was measured and not taken**: the tiles asked for after the file's dots are drawn and the map is idle, at
+low fetch priority, the file's stations in them not kept. Seven pairs in turn (machine 93 – 95 % busy): no tile
+before the first dot and the tile 395 ms (315 – 604) after it; first dot 1 561 ms (1 439 – 1 814) for the file,
+1 640 ms (1 264 – 1 792) for both; the same platform bytes before the dot; but the heap 46.07 MB (46.05 – 46.10)
+against the file's 45.98 MB (45.93 – 46.00), outside its spread, and as much (+0.10 MB) with a set whose tiles are
+all empty: it is the tile path's compiled code, not what a tile holds. That, and 14.5 kB fetched on every Swiss
+first view for a tile that draws nothing there, against nothing at all: so the tiles are not asked for until
+something asks for a station the file has not.
+
 ### Proof
 
-- `tools/test_platform_tiles.mts` (85 checks): a hand-made tile read back field by field; unknown fields passed
+- `tools/test_platform_tiles.mts` (88 checks): a hand-made tile read back field by field; unknown fields passed
   over, a tile cut short refused; station-level and at-station boarding points; the tile source against a fake
   engine: one request per station, the cache and what it drops, cancelled requests, 204, 404 and the meta asked
   again, the back-off after a failure, the limit of tiles for an area; the file source against the file's own data;
   `sourceFor` with and without a listed set (a Swiss stop of the file: the file; Berlin, Konstanz, a Swiss number
   the file has not: the tiles); one dot per track and names as written; **stream T's tile of Chur**
   (`tools/fixtures/platforms-12-2156-1443.pf1`): 97 stations, 233 boarding points, 182 edges, every field as T
-  lists it, Chur's 19 boarding points as 12 dots.
+  lists it, Chur's 19 boarding points as 12 dots; the stations a host does not take (the app: those its file has),
+  and whether the file has anything in a view (`anyEdgeIn()`).
 - `tools/test_station_requests.mts`: a board's departures on a tile station's edges (a sector part on its track's
   dot; "41/42" and "41" each on its own; a stop of the file as before); a line's colours from the engine, and
   nothing added without them.
 - In a browser, the scripted Swiss session (`tools/dach/app-session.mjs`): against the reference engine (no tiles)
   **the same requests as the build before stream H** (22 engine messages in 7 calls, and the same addresses of every
-  other host). Against the mock engine with a tile set: the same engine messages step by step (three tile requests
-  besides); every step shows the same stops, platforms and departures as the baseline with the tiles alone
+  other host). Against the mock engine with a tile set: the same engine messages step by step and **no tile request**
+  (every view of the session has a stop of the file in it); every step shows the same stops, platforms and
+  departures as the baseline, also with the tiles alone
   (`--query platforms=tiles`: the tapped dot is the tile's) and when the first meta lists a path that is gone
   (`--stale-first`: one 404, `GetMeta` again, the tile under the new path).
 - **The file stays the Swiss source** (`--session sources`, against the mock engine with a set that has T's real
   tile of Chur in it): at Chur and at Zürich HB the dots the map is given are the same list, place by place, with
   the tiles listed and with `?platforms=file` (15 dots of the file in each view, none of the tiles, no stop drawn
-  from both; the tiles were fetched: 2 and 4); a tap on Chur's track 11 opens the file's stop (`8509000`, edge 2).
-  All 97 stations of T's tile are in the file, so that tile draws nothing: Chur is the file's alone. With the file's
+  from both; **no tile asked for** in either view); a tap on Chur's track 11 opens the file's stop (`8509000`,
+  edge 2). All 97 stations of T's tile are in the file: Chur is the file's alone. With the file's
   download refused, the same view is drawn from T's tile: Chur's tracks once each (5, 7 to 14 in the view), its
   sector parts in none of their own.
 
@@ -289,6 +322,16 @@ Nothing is made up: no platform, no sector, no floor that the engine did not giv
   (`feedHas(ride.feed, …)`, added here: `Station3DTrain.feed` from `RideLeg.feed`). The session below found the
   gap: a train of the German feed boarded at Bern asked both. The 3D stations, Scan and AR go by Swiss numbers and
   find none for a foreign key, so they ask nothing.
+- **Which way a train goes at the platform** (from `main`, merged in ad47ab93: `trainAtRide()` in
+  `src/app/station-walk.ts` takes it from the ride's own path, `pathBearing()`, and the 3D station draws two
+  chevrons ahead of the train) needed no change for a ride outside Switzerland. It is drawn in a 3D station only,
+  and a 3D station is a Swiss number's: for a foreign key (`stopUic()` gives the engine's id, never nothing) there
+  is no view, no vehicle pose and no chevron. A ride that starts or ends abroad and is boarded or left in a Swiss
+  3D station is drawn there from its own path as any other. Where the engine gives a ride no path, or says the hop
+  at that end is straight (`straight_hops`), the heading is none rather than a guess: a train then has no
+  chevron, a tram or a bus takes the line to the next stop as before. A call without a platform has no train drawn
+  in the station, as before. The legs are always the engine's messages (a saved or shared journey is asked for
+  again, not kept), so `straightHops` and `intermediate` are there on every one.
 
 ### Proof
 
@@ -316,9 +359,19 @@ Unit tests: `tools/test_station_requests.mts` (the engine's answer as a station:
 request, the board opened from it), `tools/test_train_formation.mts` (the feed's gate), `tools/test_platform_tiles.mts`
 (station-level and at-station boarding points of a tile).
 
+After the merge of `main` (ad47ab93) both runs again: 33 and 29 steps, no error of the page in either. They go
+through the merged code with a ride that ends abroad: `fromStop()` for a train you are on at Bern that is left at
+München Hbf (a call without a platform), Berlin Hbf (a platform of the tiles) and Wien Hbf. With the train that
+is boarded at Bern after a walk chosen instead, and the 3D view of Bern opened on it (by hand, in the same session:
+a step not kept in the tool), `trainAtRide()` for the station's walk and the view: for each of the three and for
+the trips to Konstanz and Basel Bad Bf the view opens with no error of the page; looked at for München Hbf, the
+train stands at its platform with its chevrons ahead of it.
+
 Not tested: any of this against an engine that has Germany or Austria (Berlin Hbf, München Hbf, Wien Hbf are
 constructed; when A's timetable is served, the same session runs against it with `--engine`); fares and ticket links
-(stream I's); a journey's map beyond what the sheet says (the constructed trip's line is the Swiss trip's).
+(stream I's); a journey's map beyond what the sheet says (the constructed trip's line is the Swiss trip's), and so
+a train's heading from a German or Austrian feed's own path and straight hops (the constructed trips have the Swiss
+trip's path).
 
 ## 5. A stop of the map beyond the border
 
