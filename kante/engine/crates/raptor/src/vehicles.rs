@@ -171,11 +171,13 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
             }
         }
     }
-    // Preserve deterministic `(date, 15-min bucket, trip)` order.
+    // Deterministic `(date, 15-min bucket, trip)` order that depends only on each
+    // trip's own schedule and the query time (never on `global_max_delay`, other
+    // feeds' live data, or how many patterns/tiles exist in the network).
     const BUCKET: Secs = 900;
     let b_lo = [0, 1, 2].map(|d| {
         let t = now - days.shift(d as i32 - 1);
-        (t - global_max_delay - END_SLACK).max(0) / BUCKET
+        (t - END_SLACK).max(0) / BUCKET
     });
     out.sort_unstable_by_key(|v| {
         let d = (v.date - date + 1).clamp(0, 2) as usize;
@@ -262,5 +264,37 @@ mod tests {
         assert_eq!(v[0].trip, built.trips[t_loc]);
         // After local trip finishes, distant 3h delay does not pull local trip back in.
         assert!(rt.vehicles(&local_box, D0, hm(8, 25), Some(&live)).is_empty());
+    }
+
+    #[test]
+    fn vehicles_order_does_not_depend_on_distant_global_max_delay() {
+        let mut b = Builder::new();
+        let a = b.stop_at("A", 0.0, 0.0);
+        let m = b.stop_at("M", 2000.0, 0.0);
+        let far1 = b.stop_at("F1", 200_000.0, 200_000.0);
+        let far2 = b.stop_at("F2", 205_000.0, 200_000.0);
+        let l1 = b.line("L1", Mode::Rail);
+        let l2 = b.line("L2", Mode::Rail);
+        let p1 = b.pattern(l1, &[a, m]);
+        let p2 = b.pattern(l2, &[a, m]);
+        let p_far = b.pattern(l1, &[far1, far2]);
+        // Earlier trip index starts later (07:50, bucket 31); later trip index starts earlier (07:10, bucket 28).
+        // Both are under way at 08:10 (query bucket 32).
+        let t1 = b.trip(p1, &[hm(7, 50), hm(8, 30)]);
+        let t2 = b.trip(p2, &[hm(7, 10), hm(8, 30)]);
+        let t_far = b.trip(p_far, &[hm(6, 0), hm(6, 20)]);
+        let built = b.build();
+        let rt = Router::new(Arc::new(built.tt));
+
+        let local_box = BBox::around(LatLon::from_xy(1000.0, 0.0), 3000.0);
+        let base_ids: Vec<_> = rt.vehicles(&local_box, D0, hm(8, 10), None).into_iter().map(|v| v.trip).collect();
+        assert_eq!(base_ids, vec![built.trips[t1], built.trips[t2]]);
+
+        // A delayed trip in another country/date raises global `max_delay` to 2 h.
+        // Local Swiss vehicle order must stay identical.
+        let mut live = TestLive::default();
+        live.delay(D0 + 4, built.trips[t_far], 2, 0, 7200);
+        let live_ids: Vec<_> = rt.vehicles(&local_box, D0, hm(8, 10), Some(&live)).into_iter().map(|v| v.trip).collect();
+        assert_eq!(live_ids, base_ids);
     }
 }
