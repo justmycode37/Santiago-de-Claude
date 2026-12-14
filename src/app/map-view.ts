@@ -286,6 +286,12 @@ function addMissing(joining = false): maplibregl.StyleSpecification | null {
     if (!map.getLayer(layer.id)) into.addLayer(layer, above, check);
     if (map.getLayer(layer.id)) above = layer.id;
   }
+  // The one thing the style with the outside map in changes in a layer the map has: the satellite view's ground,
+  // which beyond the photos is the plain map's land, not the grey the photos lie on (src/map-outside.ts).
+  const ground = joining && style.layers.find((l) => l.type === 'background');
+  if (ground) {
+    for (const [name, value] of Object.entries(ground.paint ?? {})) map.setPaintProperty(ground.id, name as Parameters<typeof map.setPaintProperty>[1], value, check);
+  }
   m._update(true); // (as map.addLayer() does: the style has changed, a frame is due)
   return style;
 }

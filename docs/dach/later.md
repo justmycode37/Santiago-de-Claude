@@ -35,3 +35,12 @@
 - **`shapes` build memory (`2,400.6 s`, `6,546 MB` heap / `6.93 GB` `RssAnon`, `2.34 GB` `RssFile` on `348,303` shapes):** per-thread `Scratch` (`KEEP_PAGES = 6144`, ~120 MB/thread) plus accumulated pattern results can be streamed/trimmed if a tighter build cap is needed.
 - **`links` remaining private peak (`1,268 MB` `RssAnon` / `1,075 MB` heap, `37.4 s` on `539,409` DACH stops; down from `2,907 MB` / `47.0 s`):** `~880 MB` is heap-deserialized `OsmExtract` (`653 MB` on disk); flattening `OsmExtract` to `Arr` would bring `links` private memory under `400 MB`.
 - **Target Linux host re-measurement:** re-check `links` (with expanded Austrian feeds), `shapes-net`, and `shapes` build/start private memory on the 16 GB Linux measurement host.
+
+## App map
+
+- The satellite view beyond the border lacks a few icons: its outside layers are the plain map's, and `circle_dark_grey_12`, `dot_dark_grey_6` (place dots) and `vinyard_green` are in the plain style's icon sheet, not in the satellite style's (41 images against 71, 25 only in the satellite one, 4 of another size). MapLibre says so in the console. So before the merge of the map bar too. A second icon sheet in that style, with the borrowed layers naming it, would fix it.
+- The satellite view where swisstopo has no photos (Berlin) is the plain map, with nothing telling the user why. A line once per visit ("photos only in Switzerland and Liechtenstein", three languages) was left out: it would also show without the map bar.
+- `GL_INVALID_VALUE: glTexSubImage2D… Offset overflows texture dimensions` in the console when the view changes between map and satellite in one visit: seen in Bern with Switzerland alone, with and without the bar, and on the build before the merge. Cause not looked for.
+- Not timed after the merge of the map bar (owner's decision, performance later): first load and the reveal in Bern against `main`, and the seven-round Bern table with regions on and off on the merged build.
+- The bar and the reveal were looked at in desktop Chromium with touch events, not on a phone; Basel and an outside host that is down during a reveal were not looked at (the reveal gives up after 20 s, the outside source after 16 s at most).
+- More in [app-map.md](app-map.md), "What is left": the 215–240 ms frame when the outside map joins, a tap on a stop beyond the border against a real timetable, relief and rock drawing beyond the border, outside buildings as blocks, sparse low zooms.

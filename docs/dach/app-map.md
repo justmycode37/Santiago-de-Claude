@@ -127,6 +127,43 @@ a request (Berlin and Friedrichshafen at zoom 13: no request to `wmts.geo.admin.
 not the border: on the border the photo's own strip beyond it shows up to the tile's edge. No second imagery
 source was added.
 
+### The view selected, the view drawn, and the styles
+
+`main` brought an optional bar at the bottom (Settings › "alternative settings", off by default) with previews of
+the views under the finger, and a reveal of the satellite view: the map's colours stay, as a picture over the map,
+while the photos load under it, then fade out (`src/app/map-bar.ts`, `src/app/satellite-reveal.ts`). For that it
+tells the view selected (`mapView`: what the menu and the bar show and the device keeps) from the view drawn
+(`displayView`: a preview, or a style still loading). This branch had made the styles functions of the theme, with
+the outside map in once the view has come near the border. The two are one model in `src/app/map-view.ts`:
+
+- `wanted()` is the only place that chooses a style: for the **view drawn**, the style **of the theme**, **with or
+  without the outside map** (`plainStyle(theme)`, `satelliteStyle(theme)`). The theme, a change of the regions, a
+  preview, the reveal and the join all set or add to the style through it. `main`'s one satellite style object is
+  gone; "the map shows the satellite view" is `shown.photos`.
+- The reveal loads swisstopo's satellite style as it came and waits for its photo source. The style drawn has that
+  source untouched, so the wait holds with the outside map in; a photo tile beyond swisstopo's data is answered
+  see-through on the device, so nothing there can fail or hold up the reveal.
+- The outside map joins in place (`join()`) also while a preview or a reveal is up: the picture over the map is not
+  part of the style, the reveal waits for the new source's tiles like for any other. The one thing the joined style
+  changes in a layer the map already has is the satellite view's ground (the plain map's land beyond the photos, not
+  the grey they lie on); `addMissing()` sets it. Before, a satellite view opened inside and moved to the border kept
+  the grey ground beyond the photos.
+- **Where there are no photos** (Berlin) the satellite view is the plain map of the theme, as it was on this branch
+  before, and the view stays selected: it is a choice for the map, not for the place, and moving back to
+  Switzerland shows the photos. The reveal there has nothing to wait for and ends with the map's next rest; no empty
+  map, no spinner that stays. Nothing tells the user why the map looks the same (`later.md`).
+
+Looked at once in the browser on the merged build (`npm run build`, desktop Chromium as a phone, touches on the bar,
+regions `ch,de,at`; no timing, by the owner's decision): in Bern, Konstanz and Berlin, light and dark, a held
+preview of the satellite view, back along the bar to the map, a tap for the reveal, a tap back. All as expected:
+the preview asks for nothing in its first 1.5 s, shows the photos without changing the selection, the map comes
+back; the reveal ends, the view is kept. Bern: 122 layers and no outside source before, during and after. Konstanz:
+photos inside, the plain map beyond in the theme's colours. Opened inside (west of Kreuzlingen) and moved to Konstanz
+while the picture was up: the outside source and its 47 layers came in place, no style set between the start of the
+reveal and its end, the fade ran. With the setting off: no bar, the Views choice as before; 15 of 18 screenshots
+are the same file as from the build before the merge, the other 3 differ by a toast of the test browser ("Location
+is blocked") caught at another moment.
+
 ## What reads the tiles
 
 Everything that read swisstopo's tiles itself now reads both, by the place:
