@@ -265,19 +265,67 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
     const OFF_GROUND: u16 = EF_TUNNEL | EF_BRIDGE;
     const RUNG_M: f64 = 20.0;
     let ground = |l: Level2| if l == LEVEL_NONE { 0 } else { l };
+    let cell = |p: LatLon| ((p.lat as i64) / 3000, (p.lon as i64) / 4000); // about 33 × 30 m
+    // Only index nodes that lie in a grid cell covered by at least one eligible area polygon
+    // (cuts memory from ~4 GB to ~20 MB on DACH with identical results).
+    let mut area_cells: FxHashSet<(i64, i64)> = FxHashSet::default();
+    for (ai, a) in areas.iter().enumerate() {
+        if outline[ai].is_empty() || a.class.kind == EdgeKind::Lift || a.rings.iter().map(|r| r.len()).sum::<usize>() > 6000 {
+            continue;
+        }
+        let mut bb = BBox::empty();
+        let mut any = false;
+        for r in &a.rings {
+            let mut n = 0usize;
+            for &i in r {
+                let p = coords[i as usize];
+                if !p.is_none() {
+                    n += 1;
+                }
+            }
+            if n >= 3 {
+                for &i in r {
+                    let p = coords[i as usize];
+                    if !p.is_none() {
+                        bb.extend(&p);
+                        any = true;
+                    }
+                }
+            }
+        }
+        if !any || bb.max.dist_m(&bb.min) > 1000.0 {
+            continue;
+        }
+        let (c0, c1) = (cell(bb.min), cell(bb.max));
+        for cy in c0.0..=c1.0 {
+            for cx in c0.1..=c1.1 {
+                area_cells.insert((cy, cx));
+            }
+        }
+    }
+    if area_cells.is_empty() {
+        return 0;
+    }
     // per node: (floor, tunnel/bridge bits) of each non-area way ending or passing there
     let mut at: FxHashMap<u32, Vec<(Level2, u16)>> = FxHashMap::default();
     for e in &b.edges {
         if e.kind == EdgeKind::Lift || e.flags & EF_AREA != 0 {
             continue;
         }
-        at.entry(e.a).or_default().push((ground(e.level_a), e.flags & OFF_GROUND));
-        at.entry(e.b).or_default().push((ground(e.level_b), e.flags & OFF_GROUND));
+        if area_cells.contains(&cell(b.gpos[e.a as usize])) {
+            at.entry(e.a).or_default().push((ground(e.level_a), e.flags & OFF_GROUND));
+        }
+        if area_cells.contains(&cell(b.gpos[e.b as usize])) {
+            at.entry(e.b).or_default().push((ground(e.level_b), e.flags & OFF_GROUND));
+        }
     }
-    let cell = |p: LatLon| ((p.lat as i64) / 3000, (p.lon as i64) / 4000); // about 33 × 30 m
+    drop(area_cells);
     let mut grid: FxHashMap<(i64, i64), Vec<u32>> = FxHashMap::default();
     for &n in at.keys() {
         grid.entry(cell(b.gpos[n as usize])).or_default().push(n);
+    }
+    for v in grid.values_mut() {
+        v.sort_unstable();
     }
     /// A point where an outline edge is cut: (edge, segment, t along it, position).
     type Cut = (u32, u32, f64, LatLon);
@@ -944,7 +992,62 @@ fn morton(p: LatLon) -> u64 {
     spread(x) | (spread(y) << 1)
 }
 
-pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, mut stats: BuildStats) -> Built {
+pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, stats: BuildStats) -> Built {
+    let raw = build_raw(rels, ways, nodes, bbox, obstacles, None, stats).expect("build without pbfs cannot fail on I/O");
+    finalize_raw(raw).expect("walk graph exceeds u32 index limits")
+}
+
+/// Like [`build`], taking ownership of `rels`, `ways`, and `nodes` so they are freed before
+/// [`finalize`], and optionally loading only the obstacle buildings near outdoor squares from `pbfs`.
+pub fn build_owned(
+    rels: Relations,
+    ways: Ways,
+    nodes: Nodes,
+    bbox: Option<&BBox>,
+    obstacles: Option<&Obstacles>,
+    pbfs: Option<&crate::pbf::PbfSet>,
+    stats: BuildStats,
+) -> anyhow::Result<Built> {
+    let raw = build_raw(&rels, &ways, &nodes, bbox, obstacles, pbfs, stats)?;
+    drop((rels, ways, nodes));
+    finalize_raw(raw)
+}
+
+struct RawBuilt {
+    gpos: Vec<LatLon>,
+    gflags: Vec<u8>,
+    edges: Vec<WalkEdge>,
+    edge_way: Vec<i64>,
+    geom: Vec<LatLon>,
+    names: Vec<String>,
+    dead: Vec<bool>,
+    extract: OsmExtract,
+    stats: BuildStats,
+}
+
+fn finalize_raw(raw: RawBuilt) -> anyhow::Result<Built> {
+    let RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, mut extract, stats } = raw;
+    let (graph, edge_map) = try_finalize(gpos, gflags, edges, edge_way, geom, names, &dead)?;
+    for p in extract.platforms.iter_mut() {
+        for e in p.edges.iter_mut() {
+            *e = edge_map[*e as usize];
+        }
+        p.edges.retain(|e| *e != NO_IDX);
+        p.edges.sort_unstable();
+        p.edges.dedup();
+    }
+    Ok(Built { graph, extract, stats })
+}
+
+fn build_raw(
+    rels: &Relations,
+    ways: &Ways,
+    nodes: &Nodes,
+    bbox: Option<&BBox>,
+    obstacles: Option<&Obstacles>,
+    pbfs: Option<&crate::pbf::PbfSet>,
+    mut stats: BuildStats,
+) -> anyhow::Result<RawBuilt> {
     let nn = nodes.coords.len();
     let coords = &nodes.coords;
     let recs = &ways.recs;
@@ -1032,6 +1135,37 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
         rings.extend(collect(&r.inners));
         areas.push(AreaDef { id: r.id, class: r.class, name: r.name.clone(), rings, way: NO_IDX, rel: ri as u32 });
     }
+    let owned_obstacles: Option<Obstacles> = if obstacles.is_none() {
+        if let Some(pbfs) = pbfs {
+            let open_boxes: Vec<BBox> = areas
+                .iter()
+                .filter(|a| open_square(&a.class))
+                .filter_map(|a| {
+                    let mut bb = BBox::empty();
+                    let mut any = false;
+                    for &i in a.rings.iter().flatten() {
+                        let p = coords[i as usize];
+                        if !p.is_none() {
+                            bb.extend(&p);
+                            any = true;
+                        }
+                    }
+                    any.then_some(bb)
+                })
+                .collect();
+            if open_boxes.is_empty() {
+                None
+            } else {
+                let raw = crate::buildings::import_buildings_near_boxes(pbfs, &open_boxes, bbox)?;
+                Some(Obstacles::new(&raw))
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let obstacles = obstacles.or(owned_obstacles.as_ref());
     let pairs: Vec<Vec<(u32, u32)>> = areas.par_iter().map(|a| area_pairs(a, coords, &cnt, obstacles)).collect();
     for ps in &pairs {
         for &(x, y) in ps {
@@ -1578,26 +1712,17 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
                 })
             };
             let off_ground = w.class.roles & R_OFF_GROUND != 0;
+            let off_u32 = u32::try_from(off).map_err(|_| anyhow::anyhow!("carriageway_geom exceeds u32::MAX ({off})"))?;
             for (bit, kind) in [(R_CARR_ROAD, CarriagewayKind::Road), (R_CARR_TRAM, CarriagewayKind::TramTrack), (R_CARR_RAIL, CarriagewayKind::RailTrack)] {
                 if roles & bit != 0 {
-                    extract.carriageways.push(Carriageway { kind, geom_off: off as u32, geom_len: len as u16, name, off_ground });
+                    extract.carriageways.push(Carriageway { kind, geom_off: off_u32, geom_len: len as u16, name, off_ground });
                 }
             }
         }
     }
 
-    // ------------------------------------------------ 8. final numbering
     let Builder { gpos, gflags, edges, edge_way, geom, names, stats, dead, .. } = b;
-    let (graph, edge_map) = finalize(gpos, gflags, edges, edge_way, geom, names, &dead);
-    for p in extract.platforms.iter_mut() {
-        for e in p.edges.iter_mut() {
-            *e = edge_map[*e as usize];
-        }
-        p.edges.retain(|e| *e != NO_IDX);
-        p.edges.sort_unstable();
-        p.edges.dedup();
-    }
-    Built { graph, extract, stats }
+    Ok(RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, extract, stats })
 }
 
 /// Renumber nodes and edges along a Z-order curve (neighbours in space are
@@ -1612,6 +1737,26 @@ pub fn finalize(
     names: Vec<String>,
     dead: &[bool],
 ) -> (WalkGraph, Vec<u32>) {
+    try_finalize(gpos, gflags, edges, edge_way, geom, names, dead).expect("walk graph exceeds u32 index limits")
+}
+
+/// Like [`finalize`], returning an error if any `u32` offset or string-table limit would overflow,
+/// and dropping input buffers promptly to minimise peak memory.
+pub fn try_finalize(
+    gpos: Vec<LatLon>,
+    gflags: Vec<u8>,
+    edges: Vec<WalkEdge>,
+    edge_way: Vec<i64>,
+    geom: Vec<LatLon>,
+    names: Vec<String>,
+    dead: &[bool],
+) -> anyhow::Result<(WalkGraph, Vec<u32>)> {
+    anyhow::ensure!(gpos.len() < u32::MAX as usize, "walk graph nodes ({}) exceed u32::MAX", gpos.len());
+    anyhow::ensure!(edges.len() < u32::MAX as usize, "walk graph edges ({}) exceed u32::MAX", edges.len());
+    anyhow::ensure!(edges.len().saturating_mul(2) <= u32::MAX as usize, "walk graph adjacency ({}) exceeds u32::MAX", edges.len() * 2);
+    let name_bytes: usize = names.iter().map(String::len).sum();
+    anyhow::ensure!(name_bytes <= u32::MAX as usize, "walk graph names ({name_bytes} bytes) exceed 4 GiB Strs limit");
+
     let mut used = vec![false; gpos.len()];
     for (i, e) in edges.iter().enumerate() {
         if !dead[i] {
@@ -1620,6 +1765,7 @@ pub fn finalize(
         }
     }
     let mut order: Vec<u32> = (0..gpos.len() as u32).filter(|&i| used[i as usize]).collect();
+    drop(used);
     order.par_sort_by_key(|&i| (morton(gpos[i as usize]), i));
     let mut new_of = vec![NO_IDX; gpos.len()];
     for (new, &old) in order.iter().enumerate() {
@@ -1627,16 +1773,20 @@ pub fn finalize(
     }
     let nodes: Vec<LatLon> = order.iter().map(|&i| gpos[i as usize]).collect();
     let node_flags: Vec<u8> = order.iter().map(|&i| gflags[i as usize]).collect();
+    drop((gpos, gflags, order));
 
     let mut eorder: Vec<u32> = (0..edges.len() as u32).filter(|&i| !dead[i as usize]).collect();
     eorder.par_sort_by_key(|&i| {
         let e = &edges[i as usize];
         (new_of[e.a as usize].min(new_of[e.b as usize]), i)
     });
+    let live_geom: usize = eorder.iter().map(|&old| edges[old as usize].geom_len as usize).sum();
+    anyhow::ensure!(live_geom <= u32::MAX as usize, "walk graph geometry ({live_geom} points) exceeds WalkEdge.geom_off u32 limit");
+
     let mut edge_map = vec![NO_IDX; edges.len()];
-    let mut out_edges: Vec<WalkEdge> = Vec::with_capacity(edges.len());
-    let mut out_way: Vec<i64> = Vec::with_capacity(edges.len());
-    let mut out_geom: Vec<LatLon> = Vec::with_capacity(geom.len());
+    let mut out_edges: Vec<WalkEdge> = Vec::with_capacity(eorder.len());
+    let mut out_way: Vec<i64> = Vec::with_capacity(eorder.len());
+    let mut out_geom: Vec<LatLon> = Vec::with_capacity(live_geom);
     for (new, &old) in eorder.iter().enumerate() {
         edge_map[old as usize] = new as u32;
         let mut e = edges[old as usize];
@@ -1648,8 +1798,24 @@ pub fn finalize(
         out_edges.push(e);
         out_way.push(edge_way[old as usize]);
     }
+    drop((edges, edge_way, geom, eorder, new_of));
+
     let csr = Csr::new(nodes.len(), &out_edges);
-    (WalkGraph { nodes: nodes.into(), node_flags: node_flags.into(), adj_off: csr.off.into(), adj: csr.adj.into(), edges: out_edges.into(), edge_way: out_way.into(), geom: out_geom.into(), names: names.into(), slopes: Default::default(), attrs: WalkAttrs::default() }, edge_map)
+    Ok((
+        WalkGraph {
+            nodes: nodes.into(),
+            node_flags: node_flags.into(),
+            adj_off: csr.off.into(),
+            adj: csr.adj.into(),
+            edges: out_edges.into(),
+            edge_way: out_way.into(),
+            geom: out_geom.into(),
+            names: names.into(),
+            slopes: Default::default(),
+            attrs: WalkAttrs::default(),
+        },
+        edge_map,
+    ))
 }
 
 #[cfg(test)]

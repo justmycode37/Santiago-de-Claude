@@ -24,9 +24,14 @@ pub const PRUNE_BELOW_M: f64 = 150.0;
 const CELL: f64 = 32.0;
 
 /// The cells (of the national frame, [`CELL`] across) a box round a → b reaching `pad` metres past it covers.
+/// East–west padding is widened north of `REF_LAT` (`46.8°N`) so `LatLon::xy`'s longitude stretch
+/// never causes a candidate within `pad` true metres to be missed at 54–55°N.
 fn cells_of(a: LatLon, b: LatLon, pad: f32) -> impl Iterator<Item = (i32, i32)> {
     let ((ax, ay), (bx, by)) = (a.xy(), b.xy());
-    box_cells(CELL, (ax.min(bx) - pad) as f64, (ay.min(by) - pad) as f64, (ax.max(bx) + pad) as f64, (ay.max(by) + pad) as f64)
+    let max_lat = a.lat.max(b.lat) as f64 * 1e-7;
+    let pad_x = pad as f64 * kante_core::geo::conformal::scale_at(max_lat).max(1.0);
+    let pad_y = pad as f64;
+    box_cells(CELL, ax.min(bx) as f64 - pad_x, ay.min(by) as f64 - pad_y, ax.max(bx) as f64 + pad_x, ay.max(by) as f64 + pad_y)
 }
 
 /// Component id per node (edges marked dead are ignored), with length and

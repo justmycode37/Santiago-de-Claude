@@ -134,6 +134,28 @@ pub struct FrozenGrid<T: Flat> {
 }
 
 impl<T: Flat> FrozenGrid<T> {
+    /// Builds a [`FrozenGrid`] from `([cx, cy], item)` entries already sorted ascending by
+    /// `[cx, cy]` (and in the desired item order within each cell). Avoids the per-cell hash-map
+    /// allocation overhead of [`CellGrid::freeze`] on tens of millions of items.
+    pub fn from_sorted_cells(size: f64, entries: Vec<([i32; 2], T)>) -> Self {
+        assert!(size > 0.0 && size.is_finite(), "cell size must be positive and finite");
+        let mut keys: Vec<[i32; 2]> = Vec::new();
+        let mut off: Vec<u32> = vec![0];
+        let mut items: Vec<T> = Vec::with_capacity(entries.len());
+        let mut i = 0;
+        while i < entries.len() {
+            let k = entries[i].0;
+            keys.push(k);
+            while i < entries.len() && entries[i].0 == k {
+                items.push(entries[i].1);
+                i += 1;
+            }
+            let len = u32::try_from(items.len()).expect("FrozenGrid items exceed u32::MAX");
+            off.push(len);
+        }
+        FrozenGrid { size, keys: keys.into(), off: off.into(), items: items.into() }
+    }
+
     pub fn size(&self) -> f64 {
         self.size
     }
@@ -503,6 +525,11 @@ mod tests {
         assert_eq!(f.cell((2, 0)), &[4]);
         assert_eq!(f.cell((9, 9)), &[] as &[u32]);
         assert!(f.heap_bytes() > 0);
+        // FrozenGrid::from_sorted_cells produces the exact same arrays as CellGrid::freeze.
+        let mut entries: Vec<([i32; 2], u32)> = g.cells().flat_map(|((cx, cy), vs)| vs.iter().map(move |&v| ([cx, cy], v))).collect();
+        entries.sort_unstable();
+        let f2 = FrozenGrid::from_sorted_cells(10.0, entries);
+        assert_eq!(bincode::serialize(&f).unwrap(), bincode::serialize(&f2).unwrap());
     }
 
     #[test]

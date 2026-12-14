@@ -187,8 +187,8 @@ pub fn step_for(name: &str, regions: &[&'static Region]) -> Step {
     let base = step(name);
     let mut inputs = base.inputs.clone();
     // Distinguish "de" from "ch,de" even when both sets of raw files are
-    // present. The places builder reads only the selected regions.
-    if name == "search-places" && !regions.iter().any(|r| r.id == region::DEFAULT) {
+    // present for steps that read only the selected regions' inputs.
+    if matches!(name, "osm" | "doors" | "shapes-net" | "search-places") && !regions.iter().any(|r| r.id == region::DEFAULT) {
         inputs.to_mut().retain(|input| !matches!(input, Raw(_)));
     }
     for r in regions.iter().filter(|r| r.id != region::DEFAULT) {

@@ -222,6 +222,7 @@ pub mod attrs;
 pub mod build;
 pub mod buildings;
 pub mod clip;
+pub mod pbf;
 pub mod read;
 pub mod stats;
 mod stitch;
@@ -257,28 +258,40 @@ pub fn import_with_stats(opts: &OsmOptions) -> Result<(WalkGraph, OsmExtract, Bu
 /// Like [`import_with_stats`]; straight lines across squares and platforms do not
 /// cross these buildings (see [`buildings::import_buildings`]).
 pub fn import_full(opts: &OsmOptions, buildings: Option<&buildings::BuildingsRaw>) -> Result<(WalkGraph, OsmExtract, BuildStats)> {
+    let pbf_set = pbf::PbfSet::open(&opts.pbfs)?;
+    import_with_set(&pbf_set, opts.bbox, buildings, false)
+}
+
+/// Like [`import_full`], reusing an already-indexed [`pbf::PbfSet`] and optionally
+/// reading only the obstacle buildings near outdoor squares on demand (instead of
+/// holding all buildings of the region in RAM).
+pub fn import_with_set(
+    pbfs: &pbf::PbfSet,
+    bbox: Option<BBox>,
+    buildings: Option<&buildings::BuildingsRaw>,
+    obstacles_from_pbfs: bool,
+) -> Result<(WalkGraph, OsmExtract, BuildStats)> {
     let obstacles = buildings.map(build::Obstacles::new);
     let mut stats = BuildStats::default();
     let t = Instant::now();
-    let rels = read::read_relations(&opts.pbfs)?;
+    let rels = read::read_relations_set(pbfs)?;
     stats.relations_read = rels.n_relations;
     stats.secs_relations = t.elapsed().as_secs_f32();
     rss("relations");
     let t = Instant::now();
-    let ways = read::read_ways(&opts.pbfs, &rels)?;
+    let mut ways = read::read_ways_set(pbfs, &rels)?;
     stats.ways_read = ways.n_ways;
     stats.secs_ways = t.elapsed().as_secs_f32();
     rss("ways");
     let t = Instant::now();
-    let nodes = read::read_nodes(&opts.pbfs, &ways.node_ids, opts.bbox.as_ref())?;
+    // Free `ways.node_ids` inside `read_nodes_taking` before unpacking LatLon coords.
+    let nodes = read::read_nodes_taking(pbfs, &mut ways.node_ids, bbox.as_ref())?;
     stats.nodes_read = nodes.n_nodes;
     stats.secs_nodes = t.elapsed().as_secs_f32();
     rss("nodes");
     let t = Instant::now();
-    // the id table was only needed to resolve way → node references
-    let mut ways = ways;
-    ways.node_ids = Vec::new();
-    let mut built = build::build(&rels, &ways, &nodes, opts.bbox.as_ref(), obstacles.as_ref(), stats);
+    let obs_pbfs = obstacles_from_pbfs.then_some(pbfs);
+    let mut built = build::build_owned(rels, ways, nodes, bbox.as_ref(), obstacles.as_ref(), obs_pbfs, stats)?;
     built.stats.secs_build = t.elapsed().as_secs_f32();
     rss("build");
     Ok((built.graph, built.extract, built.stats))

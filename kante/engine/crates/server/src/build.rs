@@ -76,17 +76,39 @@ fn parse_bbox(s: &str) -> Result<BBox> {
     Ok(BBox::from_deg(v[0], v[1], v[2], v[3]))
 }
 
-/// The extracts the map is read from (see the module docs), those that are there: Switzerland's, Liechtenstein's and,
-/// with `abroad`, the pieces of the countries around (the walks and the rides' shapes; the search keeps to the two
-/// countries).
+/// The extracts the map is read from for Switzerland (kept for compatibility; see [`extracts_for`]).
 pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = [manifest::PBF, manifest::LI_PBF].iter().map(|p| data.join(p)).filter(|p| p.exists()).collect();
+    extracts_for(data, &[&region::CH], abroad)
+}
+
+/// The map extracts declared by `regions` (`kante_core::region::Region::extracts`), those that
+/// exist on disk. Full country/state extracts come first (in table order, sorted within folders),
+/// followed by border cuts (`format == "pbf-cuts"`) when `abroad` is true, so fresh whole extracts
+/// always take precedence over border cuts where they overlap.
+pub fn extracts_for(data: &Path, regions: &[&Region], abroad: bool) -> Vec<PathBuf> {
+    let collect = |cuts: bool, out: &mut Vec<PathBuf>| {
+        for r in regions {
+            for s in r.extracts {
+                if (s.format == "pbf-cuts") != cuts {
+                    continue;
+                }
+                let p = data.join(s.path);
+                if p.is_dir() {
+                    let mut files: Vec<PathBuf> = std::fs::read_dir(&p)
+                        .map(|rd| rd.flatten().map(|e| e.path()).filter(|f| f.is_file() && f.to_string_lossy().ends_with(".osm.pbf")).collect())
+                        .unwrap_or_default();
+                    files.sort();
+                    out.extend(files);
+                } else if p.exists() {
+                    out.push(p);
+                }
+            }
+        }
+    };
+    let mut out = Vec::new();
+    collect(false, &mut out);
     if abroad {
-        let mut border: Vec<PathBuf> = std::fs::read_dir(data.join(manifest::BORDER))
-            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with(".osm.pbf")).collect())
-            .unwrap_or_default();
-        border.sort();
-        out.extend(border);
+        collect(true, &mut out);
     }
     out
 }
@@ -94,7 +116,7 @@ pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
 /// Whether step `name` reads the inputs of regions beyond Switzerland (`kante_core::region`): a stream that teaches a
 /// step to read them names it here, and the build's warning for it goes.
 fn reads_region(name: &str) -> bool {
-    const READ: &[&str] = &["doors", "elevation", "search-places"];
+    const READ: &[&str] = &["osm", "doors", "elevation", "shapes-net", "search-places"];
     READ.contains(&name)
 }
 
@@ -232,7 +254,8 @@ pub fn run(args: &Args) -> Result<()> {
     let dem_path = data.join(manifest::DEM);
     let dem_url_path = data.join(manifest::DEM_URL);
     let terrain_path = data.join(manifest::TERRAIN);
-    let pbfs = extracts(&data, true);
+    let pbfs = extracts_for(&data, &b.regions, true);
+    let has_ch = b.regions.iter().any(|r| r.id == region::DEFAULT);
     let names = |v: &[PathBuf]| v.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ");
 
     if b.wanted("timetable") {
@@ -270,26 +293,37 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
-    // buildings: obstacles for the straight lines across squares, and the doors
-    let mut buildings: Option<kante_osm::buildings::BuildingsRaw> = None;
+
     let osm_wanted = b.wanted("osm");
-    // the doors refer to the graph's edges: built again whenever the graph is, even with `--only osm` (decided
-    // before the graph is built, as both read the buildings, read once for both)
+    // the doors refer to the graph's edges: built again whenever the graph is, even with `--only osm`
     let doors_wanted = osm_wanted || b.wanted("doors");
-    if osm_wanted || doors_wanted {
-        timed("buildings", || {
-            eprintln!("   extracts: {}", names(&pbfs));
-            let b = kante_osm::buildings::import_buildings(&pbfs, bbox.as_ref())?;
-            eprintln!("   {} buildings, {} mapped entrances", b.len(), b.entrances.len());
-            buildings = Some(b);
-            Ok(())
-        })?;
-    }
+    // Index PBF blob offsets once for both `osm` and `doors`, without holding buildings across steps.
+    let pbf_set: Option<kante_osm::pbf::PbfSet> = if osm_wanted || doors_wanted {
+        if pbfs.is_empty() {
+            bail!("no OSM extracts found for the selected regions");
+        }
+        eprintln!("   extracts: {}", names(&pbfs));
+        Some(kante_osm::pbf::PbfSet::open(&pbfs)?)
+    } else {
+        None
+    };
     if osm_wanted {
+        let pbf_set = pbf_set.as_ref().expect("indexed above");
         b.run("osm", |_| {
-            let (graph, extract, _) = kante_osm::import_full(&kante_osm::OsmOptions { pbfs: pbfs.clone(), bbox }, buildings.as_ref())?;
+            let (graph, extract, _) = kante_osm::import_with_set(pbf_set, bbox, None, true)?;
             eprintln!("   {} nodes, {} edges, {} platforms", graph.nodes.len(), graph.edges.len(), extract.platforms.len());
-            let (attrs, st) = kante_osm::attrs::import_attrs(&pbfs, &graph, bbox.as_ref())?;
+            io::save(&graph_path, WALKGRAPH_SCHEMA, &graph)?;
+            io::save(&extract_path, EXTRACT_SCHEMA, &extract)?;
+            // Drop heap WalkGraph and OsmExtract and reload WalkGraph mapped in place (0 private RAM)
+            // before reading edge/node attributes.
+            drop((graph, extract));
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            // SAFETY: malloc_trim only releases free heap pages back to the OS.
+            unsafe {
+                libc::malloc_trim(0);
+            }
+            let graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
+            let (attrs, st) = kante_osm::attrs::import_attrs_set(pbf_set, &graph, bbox.as_ref())?;
             eprintln!(
                 "   {} edges ({:.0} km) of roads whose sidewalks are drawn apart, {} car-only, {} away from traffic, {} with hours ({} by an area's; {} of {} hours readable), {} crossing=no nodes",
                 st.separate_edges,
@@ -303,20 +337,26 @@ pub fn run(args: &Args) -> Result<()> {
                 st.crossing_no_nodes
             );
             eprintln!("   {} carriageway edges say where their sidewalks are, {} with one on one side only", st.kerb_tagged_edges, st.kerb_sided_edges);
-            io::save(&graph_path, WALKGRAPH_SCHEMA, &graph)?;
-            io::save(&attrs_path, WALKATTR_SCHEMA, &attrs)?;
-            io::save(&extract_path, EXTRACT_SCHEMA, &extract)
+            io::save(&attrs_path, WALKATTR_SCHEMA, &attrs)
         })?;
     }
 
-    // the doors refer to the walk graph's edges: built again whenever the graph is; right after it, so that the
-    // buildings are not held through the steps after (they set the build's peak memory)
+    // the doors refer to the walk graph's edges: built again whenever the graph is, tiled spatially so
+    // building outlines and their index stay within bounded memory even for all of DACH
     if doors_wanted {
+        let pbf_set = pbf_set.as_ref().expect("indexed above");
         b.run("doors", |m| {
-            let raw_b = buildings.take().expect("buildings read above");
+            let tile_spec = kante_osm::buildings::TileSpec::from_env();
+            let mut tiles = timed("buildings", || {
+                let t = kante_osm::buildings::extract_building_tiles(pbf_set, bbox.as_ref(), tile_spec)?;
+                eprintln!("   {} buildings, {} mapped entrances ({} tiles)", t.total_owned, t.total_entrances, t.tile_keys().len());
+                Ok(t)
+            })?;
             // the official address register gives the buildings without a mapped door theirs; without it, OSM's doors only
             let reg_path = data.join(manifest::REGISTER);
-            let register = if reg_path.exists() {
+            let register = if !has_ch {
+                Vec::new()
+            } else if reg_path.exists() {
                 match kante_link::register::read(&reg_path, bbox.as_ref()) {
                     Ok(r) => r,
                     Err(e) if without_register => {
@@ -354,8 +394,8 @@ pub fn run(args: &Args) -> Result<()> {
             // the attributes say which carriageways are busy (a door's way out across one counts more)
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
-            let router = kante_walk::WalkRouter::new(Arc::new(graph));
-            let (doors, st) = kante_link::doors::build(&raw_b, &register, &router, &extract);
+            let (ix, st) = kante_link::doors::build_tiled(&mut tiles, &register, &graph, &extract)?;
+            let doors = &ix.doors;
             eprintln!(
                 "   {} addresses; {} doors from the register; {} doors, {} buildings ({} doors too far from any way, {} joined only through a building)",
                 register.len(),
@@ -368,10 +408,10 @@ pub fn run(args: &Args) -> Result<()> {
             let facing = |f: u8| doors.doors.iter().filter(|d| d.faces == f).count();
             let crossing = doors.attach.iter().filter(|a| a.crosses().is_some()).count();
             eprintln!("   {} doors look onto their address's street, {} onto another; {} of {} ways out walk over a carriageway", facing(DOOR_FACES_OWN), facing(DOOR_FACES_OTHER), crossing, doors.attach.len());
-            if st.register_doors < 1_000_000 && !without_register {
+            if has_ch && st.register_doors < 1_000_000 && !without_register {
                 bail!("only {} doors from the building address register {}, fewer than a million: not building (--without-register builds without it)", st.register_doors, reg_path.display());
             }
-            io::save(&doors_path, DOORS_SCHEMA, &kante_link::doors::DoorIndex::new(doors))
+            io::save(&doors_path, DOORS_SCHEMA, &ix)
         })?;
     }
     // the slopes of the graph's edges, from the terrain models (kante_elevation::step: the Swiss model, then terrain
@@ -557,4 +597,52 @@ pub fn run(args: &Args) -> Result<()> {
     }
     eprintln!("build complete: {}", built.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_for_puts_whole_extracts_before_border_cuts() {
+        let dir = std::env::temp_dir().join(format!("kante-extracts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for rel in [
+            "raw/osm/switzerland-latest.osm.pbf",
+            "raw/osm/liechtenstein-latest.osm.pbf",
+            "raw/osm/border/austria.osm.pbf",
+            "raw/osm/border/alsace.osm.pbf",
+            "raw/de/osm/germany-latest.osm.pbf",
+            "raw/at/osm/austria-latest.osm.pbf",
+        ] {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"x").unwrap();
+        }
+        let names = |v: Vec<PathBuf>| v.into_iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let ch = region::parse("ch").unwrap();
+        assert_eq!(
+            names(extracts_for(&dir, &ch, true)),
+            vec!["switzerland-latest.osm.pbf", "liechtenstein-latest.osm.pbf", "alsace.osm.pbf", "austria.osm.pbf"]
+        );
+        assert_eq!(
+            names(extracts_for(&dir, &ch, false)),
+            vec!["switzerland-latest.osm.pbf", "liechtenstein-latest.osm.pbf"]
+        );
+        let dach = region::parse("ch,de,at").unwrap();
+        assert_eq!(
+            names(extracts_for(&dir, &dach, true)),
+            vec![
+                "switzerland-latest.osm.pbf",
+                "liechtenstein-latest.osm.pbf",
+                "germany-latest.osm.pbf",
+                "austria-latest.osm.pbf",
+                "alsace.osm.pbf",
+                "austria.osm.pbf",
+            ]
+        );
+        let de = region::parse("de").unwrap();
+        assert_eq!(names(extracts_for(&dir, &de, true)), vec!["germany-latest.osm.pbf"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

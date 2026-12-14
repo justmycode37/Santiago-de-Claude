@@ -20,9 +20,10 @@
 //! two of the files the engine reads (a way across the border is in both countries' extracts): the readers merge
 //! them by OSM id.
 
+use crate::pbf::{PbfIndex, Section};
 use anyhow::{bail, Context, Result};
 use kante_core::geo::LatLon;
-use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
+use osmpbf::{PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::io::Write;
@@ -109,41 +110,18 @@ pub struct ClipStats {
     pub bytes: u64,
 }
 
-/// The data blocks of `pbf` in file order, `f` run on a batch of them at a time in parallel; whether the file says
-/// it is sorted (type, then id).
-fn blocks<T: Send>(pbf: &Path, mut each: impl FnMut(T) -> Result<()>, f: impl Fn(&PrimitiveBlock) -> T + Sync + Send) -> Result<()> {
-    let mut reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
-    loop {
-        let mut batch = Vec::with_capacity(256);
-        for b in reader.by_ref().take(256) {
-            batch.push(b.with_context(|| format!("read {}", pbf.display()))?);
-        }
-        if batch.is_empty() {
-            return Ok(());
-        }
-        let out: Vec<Option<T>> = batch
-            .par_iter()
-            .map(|b| -> Result<Option<T>> {
-                Ok(match b.decode()? {
-                    BlobDecode::OsmData(block) => Some(f(&block)),
-                    _ => None,
-                })
-            })
-            .collect::<Result<_>>()?;
-        for x in out.into_iter().flatten() {
-            each(x)?;
-        }
-    }
-}
-
-/// Whether `pbf` says it is sorted (by type, then id): its header, the first blob.
-fn is_sorted(pbf: &Path) -> Result<bool> {
-    let mut reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
-    let Some(b) = reader.next().transpose()? else { return Ok(false) };
-    Ok(match b.decode()? {
-        BlobDecode::OsmHeader(h) => h.optional_features().iter().any(|x| x == "Sort.Type_then_ID"),
-        _ => false,
-    })
+/// The data blocks of `idx` in `section` in file order, `f` run on a batch of them at a time in parallel.
+fn blocks<T: Send>(idx: &PbfIndex, section: Section, mut each: impl FnMut(T) -> Result<()>, f: impl Fn(&PrimitiveBlock) -> T + Sync + Send) -> Result<()> {
+    idx.for_each_batch(
+        section,
+        |batch| {
+            for x in batch {
+                each(x)?;
+            }
+            Ok(())
+        },
+        |block| Some(f(block)),
+    )
 }
 
 fn mtype(t: &RelMemberType) -> u8 {
@@ -166,14 +144,26 @@ fn has(set: &[i64], id: i64) -> bool {
 
 /// Cuts `pbf` down to the `discs` (see the module docs) and writes the result to `out`.
 pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
-    let mut st = ClipStats::default();
     if discs.is_empty() {
         bail!("no stops to cut {} round", pbf.display());
     }
+    clip_where(pbf, |p| discs.contains(p), out)
+}
+
+/// Cuts `pbf` down to `bbox`, keeping every used way and multipolygon touching `bbox` whole.
+pub fn clip_bbox(pbf: &Path, bbox: &kante_core::geo::BBox, out: &Path) -> Result<ClipStats> {
+    clip_where(pbf, |p| bbox.contains(p), out)
+}
+
+/// Cuts `pbf` down to nodes matching `contains`, keeping used ways and multipolygons whole.
+pub fn clip_where(pbf: &Path, contains: impl Fn(&LatLon) -> bool + Sync, out: &Path) -> Result<ClipStats> {
+    let idx = PbfIndex::open(pbf)?;
+    let mut st = ClipStats::default();
     // 1. the nodes within reach
     let mut inside: Vec<i64> = Vec::new();
     blocks(
-        pbf,
+        &idx,
+        Section::Nodes,
         |(n, ids): (u64, Vec<i64>)| {
             st.nodes_read += n;
             inside.extend(ids);
@@ -184,13 +174,13 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
             for g in block.groups() {
                 for x in g.dense_nodes() {
                     n += 1;
-                    if discs.contains(&LatLon { lat: x.decimicro_lat(), lon: x.decimicro_lon() }) {
+                    if contains(&LatLon { lat: x.decimicro_lat(), lon: x.decimicro_lon() }) {
                         ids.push(x.id());
                     }
                 }
                 for x in g.nodes() {
                     n += 1;
-                    if discs.contains(&LatLon { lat: x.decimicro_lat(), lon: x.decimicro_lon() }) {
+                    if contains(&LatLon { lat: x.decimicro_lat(), lon: x.decimicro_lon() }) {
                         ids.push(x.id());
                     }
                 }
@@ -205,7 +195,8 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
     let mut ways: Vec<i64> = Vec::new();
     let mut refs: Vec<i64> = Vec::new();
     blocks(
-        pbf,
+        &idx,
+        Section::Ways,
         |(t, w, r): (Vec<i64>, Vec<i64>, Vec<i64>)| {
             touch.extend(t);
             ways.extend(w);
@@ -235,7 +226,8 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
     let mut rels: Vec<i64> = Vec::new();
     let mut more_ways: Vec<i64> = Vec::new();
     blocks(
-        pbf,
+        &idx,
+        Section::Relations,
         |(r, w): (Vec<i64>, Vec<i64>)| {
             rels.extend(r);
             more_ways.extend(w);
@@ -268,7 +260,8 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
     // 4. the other ways of those multipolygons, and their nodes
     if !more_ways.is_empty() {
         blocks(
-            pbf,
+            &idx,
+            Section::Ways,
             |r: Vec<i64>| {
                 refs.extend(r);
                 Ok(())
@@ -297,9 +290,10 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
         std::fs::create_dir_all(dir)?;
     }
     let mut w = PbfWriter::create(&part)?;
-    w.header(is_sorted(pbf)?)?;
+    w.header(idx.sorted)?;
     blocks(
-        pbf,
+        &idx,
+        Section::All,
         |(block, n): (Option<(usize, Vec<u8>)>, (u64, u64, u64))| {
             (st.nodes, st.ways, st.relations) = (st.nodes + n.0, st.ways + n.1, st.relations + n.2);
             match block {
@@ -308,7 +302,7 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
             }
         },
         |block| {
-            let (b, n) = encode_kept(block, discs, &nodes, &ways, &rels);
+            let (b, n) = encode_kept(block, &contains, &nodes, &ways, &rels);
             (b.map(|b| (b.len(), zlib(&b))), n)
         },
     )?;
@@ -317,11 +311,11 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
     Ok(st)
 }
 
-/// The kept nodes (those of the kept ways, and those with tags within a disc), ways and relations of one input block,
+/// The kept nodes (those of the kept ways, and those with tags matching `contains`), ways and relations of one input block,
 /// as a block of the output (None: nothing kept), and how many of each.
-fn encode_kept(block: &PrimitiveBlock, discs: &Discs, nodes: &[i64], ways: &[i64], rels: &[i64]) -> (Option<Vec<u8>>, (u64, u64, u64)) {
+fn encode_kept(block: &PrimitiveBlock, contains: &impl Fn(&LatLon) -> bool, nodes: &[i64], ways: &[i64], rels: &[i64]) -> (Option<Vec<u8>>, (u64, u64, u64)) {
     let mut b = BlockWriter::default();
-    let kept = |id: i64, lat: i32, lon: i32, tagged: bool| has(nodes, id) || (tagged && discs.contains(&LatLon { lat, lon }));
+    let kept = |id: i64, lat: i32, lon: i32, tagged: bool| has(nodes, id) || (tagged && contains(&LatLon { lat, lon }));
     for g in block.groups() {
         for x in g.dense_nodes() {
             if kept(x.id(), x.decimicro_lat(), x.decimicro_lon(), x.tags().next().is_some()) {
