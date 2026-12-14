@@ -35,7 +35,7 @@ the links, shapes and search index, once). The arrays that were there have the l
 | Boarding point's registry id | existing `Stop::sloid` reused, not renamed: SLOID, quay DHID, IFOPT, "" | as before |
 | Precision | existing `Stop::precision` (`Edge`, `EdgeAtStation`, `Station`), unchanged | as before |
 | Provenance of the position | new side array `stop_source: Arr<PosSource>`: `Unknown`, `Feed`, `Atlas`, `ZhvQuay`, `Osm`, `Override` | `Atlas` (edge or sector centroid), else `Feed` |
-| A losing duplicate's trip id | new `trip_aliases: Arr<TripAlias>` (`id` raw, `trip` kept, `service` days or `NONE`, `feed`), sorted by `(trip, feed)` | empty |
+| A losing duplicate's trip id | new `trip_aliases: Arr<TripAlias>` (`id` raw, `trip` kept, `service` days or `NONE`, `from`..`to` the stretch of the kept trip, `feed`), sorted by `(trip, feed, from)` | empty |
 | A station's other ids | new `station_aliases: Arr<StationAlias>` (`id`, `station`, `feed`), sorted by `(station, feed)` | empty |
 
 Rules:
@@ -53,6 +53,17 @@ Rules:
   feed (so a feed prefix cannot be taken for a country: "delfi", "oebb", "wl").
 - **Aliases** hold ids *as the losing feed gives them* (no prefix), in `strings`. C's id maps index trips, trip aliases
   and station aliases together; a link or a saved journey that holds a losing station id keeps resolving.
+- **A train cut differently by two feeds** ([feed-profile.md](feed-profile.md): the Swiss feed cuts at the border,
+  DELFI where the operator changes) is stitched by stretches: a losing id has one alias for each kept trip that
+  stands for a stretch of it (`from`..`to` in the kept trip's pattern), and what is left of the losing trip is a trip
+  of its own. `Trip::gtfs_id` stays unique in the timetable: a piece left of a cut trip gets an id of A's making and
+  an alias from the feed's id, and `trip_raw_id` is A's to extend for it.
+- **Station keys** ([feed-profile.md](feed-profile.md)): German stops are grouped by the first three DHID fields with
+  DELFI's `_G` suffix dropped, which `station_key_of` does (`de:06412:10_G` and `de:06412:10:20:1` are
+  `de:06412:10`); ids that are no registry id (numbers, typos, capitals as `NL:`) have no key and get the feed's
+  prefix. Ids barely overlap between feeds (170 SLOIDs in DELFI, ÖBB's `Pat:` parents): the stations the Swiss feed
+  knows by UIC number (`Parent8001093`) meet DELFI's by place and name, and their Swiss-feed ids live on in
+  `station_aliases`.
 - `Timetable::start_date` / `n_days` span every feed; `Feed::start_date` / `end_date` are each feed's own.
   `feed_version` stays the first feed's.
 - Not decided here, A's: where non-Swiss stops are laid out (the side arrays are per item, so any order works), the

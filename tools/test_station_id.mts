@@ -32,7 +32,7 @@ check([8507000, '8503000', 8500001, 8599999, 8014584, 8600000, 8500000, 'x', 0].
 
 // ---- Germany and Austria
 const BERLIN = 'st:de:11000:900003201', WIEN = 'st:at:49:1349';
-for (const raw of [BERLIN, 'de:11000:900003201', 'de:11000:900003201:2:8', 'de:11000:900003201::1']) check(stationId(raw) === BERLIN, `${raw} is Berlin Hbf`);
+for (const raw of [BERLIN, 'de:11000:900003201', 'de:11000:900003201:2:8', 'de:11000:900003201::1', 'de:11000:900003201_G', 'st:de:11000:900003201_G']) check(stationId(raw) === BERLIN, `${raw} is Berlin Hbf`);
 for (const raw of [WIEN, 'at:49:1349', 'at:49:1349:0:1', 'Pat:49:1349', 'st:Pat:49:1349']) check(stationId(raw) === WIEN, `${raw} is the Austrian station`);
 check(uicOf(BERLIN) === null && uicOf(WIEN) === null, 'no UIC number for them: the Swiss services do not have them');
 check(countryOf(BERLIN) === 'de' && countryOf('at:49:1349:0:1') === 'at' && registryKeyOf(BERLIN) === 'de:11000:900003201' && registryKeyOf('at:49:1349:0:1') === 'at:49:1349', 'country and registry key from the id');

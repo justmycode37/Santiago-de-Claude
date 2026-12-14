@@ -39,7 +39,8 @@ function keyStation(key: string): string | null {
   if (!KEY.test(key)) return null;
   const f = key.split(':');
   const n = f[2] === 'sloid' ? 4 : 3;
-  // (the Swiss feed's made-up boarding points, "ch:1:sloid:7000_gen:…", name their stop before the underscore)
+  // (the Swiss feed's made-up boarding points, "ch:1:sloid:7000_gen:…", name their stop before the underscore; so
+  // does DELFI's twin of a station, "de:06412:10_G")
   const head = f.slice(0, n).join(':').split('_')[0];
   return head.split(':').length === n && head.split(':').every(Boolean) ? head : null;
 }

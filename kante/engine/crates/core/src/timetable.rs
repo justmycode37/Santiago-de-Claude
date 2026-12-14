@@ -280,20 +280,35 @@ pub struct Trip {
 
 /// A duplicate's id that now means another trip ([`Timetable::trip_aliases`]): the same train in two feeds is kept
 /// once (docs/dach/plan.md, 3), and the losing feed's live data still names it by the losing id.
+///
+/// Feeds cut the same train at different places (docs/dach/feed-profile.md: the Swiss feed at the border, DELFI where
+/// the operator changes), so one losing trip may be stood for by several kept trips, a stretch each, and keep a
+/// stretch of its own: an alias is one such stretch. A losing id has as many aliases as kept trips stand for it,
+/// and what is left of the losing trip is a trip (or trips) of its own, with ids of their own and an alias each
+/// from the id the feed gave (`from` and `to` then span the whole trip).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct TripAlias {
     /// The losing trip's id as its own feed gives it (no feed prefix), in the string pool.
     pub id: StrIdx,
-    /// The trip that was kept.
+    /// The trip that was kept (or the piece left of the losing trip itself).
     pub trip: TripIdx,
     /// The days the alias holds: those on which the kept trip stands for the losing one (the losing trip may keep
     /// days of its own, as a trip with its own id), or `NONE`: every day the kept trip runs.
     pub service: ServiceIdx,
+    /// The stretch of the kept trip that stands for the losing one: stop positions in the kept trip's pattern,
+    /// both included. `0` and [`TripAlias::WHOLE`]: all of it.
+    pub from: u16,
+    pub to: u16,
     /// The losing trip's feed.
     pub feed: FeedIdx,
     /// Zero.
     pub pad: [u8; 3],
+}
+
+impl TripAlias {
+    /// `to` of an alias that holds to the kept trip's last stop.
+    pub const WHOLE: u16 = u16::MAX;
 }
 
 /// Another id of a station ([`Timetable::station_aliases`]): where feeds name the same station, one station is kept
@@ -439,7 +454,7 @@ pub struct Timetable {
     /// Per station: its id in its country's registry, as delivered: a SLOID (`ch:1:sloid:7000`), the first three
     /// fields of a DHID or IFOPT (`de:11000:900003201`, `at:49:1349`); empty where the feed gives none.
     pub station_keys: Strs,
-    /// Sorted by `(trip, feed)`.
+    /// Sorted by `(trip, feed, from)`.
     pub trip_aliases: Arr<TripAlias>,
     /// Sorted by `(station, feed)`.
     pub station_aliases: Arr<StationAlias>,
@@ -699,7 +714,8 @@ impl Timetable {
 /// country of the number's first two digits.
 pub fn station_key_of(id: &str, didok: u32) -> (String, [u8; 2]) {
     let id = id.strip_prefix("Parent").or_else(|| id.strip_prefix('P').filter(|r| r.as_bytes().get(2) == Some(&b':'))).unwrap_or(id);
-    // (a generated id, "ch:1:sloid:7000_gen:…", names the stop before the underscore)
+    // (a generated id, "ch:1:sloid:7000_gen:…", names the stop before the underscore; so does DELFI's twin of a
+    // station, "de:06412:10_G")
     let id = id.split('_').next().unwrap_or("");
     let b = id.as_bytes();
     if b.len() > 3 && b[2] == b':' && b[0].is_ascii_lowercase() && b[1].is_ascii_lowercase() {
@@ -743,7 +759,7 @@ pub fn uic_country(uic: u32) -> [u8; 2] {
 }
 
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
-crate::flat_struct!(TripAlias: u32, u32, u32, u8, [u8; 3]);
+crate::flat_struct!(TripAlias: u32, u32, u32, u16, u16, u8, [u8; 3]);
 crate::flat_struct!(StationAlias: u32, u32, u8, [u8; 3]);
 crate::flat_enum!(PosSource: u8);
 crate::flat_struct!(Continuation: u32, u32, u32);
@@ -771,6 +787,15 @@ mod tests {
         assert_eq!(key("Pat:49:1349", 0), ("at:49:1349".into(), "at".into()));
         assert_eq!(key("at:49:1349:0:1", 0), ("at:49:1349".into(), "at".into()));
         assert_eq!(key("de:11000", 0), (String::new(), String::new()));
+        // DELFI (docs/dach/feed-profile.md): the "_G" twin of a station is the station; an area may be empty; ids
+        // that are no DHID (numbers, typos) have no key
+        assert_eq!(key("de:06412:10_G", 0), ("de:06412:10".into(), "de".into()));
+        assert_eq!(key("de:06412:10_G_G", 0), ("de:06412:10".into(), "de".into()));
+        assert_eq!(key("de:08111:6115::3", 0), ("de:08111:6115".into(), "de".into()));
+        assert_eq!(key("000000000012", 0), (String::new(), String::new()));
+        assert_eq!(key("cz_55206:", 0), (String::new(), String::new()));
+        assert_eq!(key("p:1:2", 0), (String::new(), String::new()));
+        assert_eq!(key("NL:1:2", 0), (String::new(), String::new()));
     }
 
     #[test]
@@ -794,7 +819,7 @@ mod tests {
         tt.station_country = vec![*b"ch", [0, 0]].into();
         tt.station_keys = ["ch:1:sloid:7000", ""].into_iter().collect();
         assert_eq!((tt.station_country(0), tt.station_country(1), tt.station_key(0), tt.station_key(1)), ("ch", "", "ch:1:sloid:7000", ""));
-        tt.trip_aliases = vec![TripAlias { id: 2, trip: 0, service: NONE, feed: 1, pad: [0; 3] }].into();
+        tt.trip_aliases = vec![TripAlias { id: 2, trip: 0, service: NONE, from: 0, to: TripAlias::WHOLE, feed: 1, pad: [0; 3] }].into();
         assert_eq!(tt.aliases_of_trip(0).len(), 1);
         assert!(tt.aliases_of_trip(1).is_empty());
     }
