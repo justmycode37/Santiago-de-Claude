@@ -52,9 +52,10 @@ two differ, this file holds). Read [problem.md](problem.md) first. Working notes
   One class of difference is allowed since stream E's frame change (41898a42: track geometry in exact
   coordinates and true local metres, where `main` rounded to `f32` in a frame fixed at 46.8° N): fields **derived
   from the drawn line of a ride** (`path`, `pathAt`, a vehicle's position, heading and fraction along it,
-  `Identify`'s distance and score) may differ within a tolerance that `same.py` applies and reports (stream J:
-  0.25 m for points; the largest deviation found is logged, and a line that moved further is a difference to
-  explain one by one). Every other field stays exact. Known single differences are listed in
+  `Identify`'s distance and score) may differ within a tolerance that `same.py` applies and reports (stream J: 2.0 m between drawn lines, since the matcher simplifies to 1 m and the vehicle paths are encoded to
+  about 1.1 m, so that a centimetre flips which vertex is kept; 0.25 m for a position on an unchanged line; the
+  largest deviation found is logged, and every hop whose line moved further is listed in the gate log with a
+  verdict against the map and fails the gate until it is on that list as equal or better). Every other field stays exact. Known single differences are listed in
   `docs/dach/gate-log.md` with their cause, never waved through in bulk.
 - **Scale gate**: with all of DACH loaded, the Swiss request set differs only where the new journey uses a
   non-Swiss trip, stop or footpath; private memory, start time and Swiss latency about as Swiss-only; file-backed
