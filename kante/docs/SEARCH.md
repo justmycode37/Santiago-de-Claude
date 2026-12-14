@@ -1,8 +1,7 @@
 # Search (`Search`)
 
-The engine's `Search` call (`q`, `near`, `limit`, `tags`, `named`, `within`, `radius_m`) searches one index (`kante-search`,
-built into `data/built/search.bin`) for stations and stops, streets and house numbers, postcodes, and places from
-OpenStreetMap and swisstopo. A place can be a town, a restaurant, a shop, a museum, a mountain or something similar.
+The engine's `Search` call (`q`, `near`, `limit`, `tags`, `named`, `within`, `radius_m`) queries `kante-search` for stations and stops, streets and house numbers, postcodes, and places from
+OpenStreetMap and official registers. A place can be a town, a restaurant, a shop, a museum, a mountain or something similar.
 `near` ranks nearer results first among equal matches; `limit` is 1–30 (default 10; up to 40 with `tags`). `within`
 keeps only results inside a box. How matching and ranking work is described at the top of
 `engine/crates/search/src/lib.rs`. `Reverse` names what is at a point (below).
@@ -26,11 +25,12 @@ keeps only results inside a box. How matching and ranking work is described at t
   before Lörrach-Stetten, however much nearer the map Stetten is.
 - **A country named after a place** ("planken liechtenstein", "steg schweiz", "Vaduz / Liechtenstein") says where:
   the words before it are searched alone and the results in that country come first, those elsewhere after them. The
-  words are Switzerland's and Liechtenstein's names in German, French, Italian, Romansh and English ("schweiz",
+  words include Germany and Austria ("Deutschland", "Österreich") and Switzerland and Liechtenstein ("schweiz",
   "suisse", "svizzera", "svizra", "switzerland", "liechtenstein", "fürstentum"), the last one also begun ("liechtens").
   A place whose own name holds the word ("Kunstmuseum Liechtenstein", "Hotel Schweizerhof") is still found by it,
-  first when its name is typed in full. Which country a point is in follows the border of Liechtenstein
-  (`search::country`, OpenStreetMap's, to about 100 m). Punctuation, a slash among it, separates words.
+  first when its name is typed in full. A map's region or a station's timetable country supplies
+  the country. Within the Swiss extract, and for stations across Liechtenstein, search uses the country's
+  OpenStreetMap boundary simplified to about 100 m. Punctuation, a slash among it, separates words.
 - A business that has a website, opening hours or a photo on OpenStreetMap ranks slightly above a bare name. A
   Wikidata link ranks it higher still. This stands in for ratings, which OpenStreetMap does not have.
 - **By OpenStreetMap tag** (`tags`, engines whose `GetMeta.features` list `search-tags`): below.
@@ -171,12 +171,18 @@ whose `GetMeta.features` list `reverse-poi` do the first step.
 
 ## Rebuilding
 
-The index format is `search-v5`. Station hits name the timetable's stations by index, so the index belongs to
-one timetable: `kante build` rebuilds `search.bin` whenever the timetable is built again, when the OSM extract or
-one of the swisstopo inputs above changes, or when it finds an older format or one it did not write
-(`built/manifest.json`, see `docs/ARCHITECTURE.md`). With the Swiss extract and all three inputs this takes about
-12 s and 2.4 GB of memory, and `search.bin` is about 220 MB. The server does not use a `search.bin` built for
-another timetable and answers from stations only until it is rebuilt.
+The server maps two files in `data/built`. The `search-places` step builds `search-places.bin` from each
+selected region's extracts, registers, names and optional pictures. The `search` step builds `search.bin`
+from the timetable and that places cache. A timetable change rebuilds only the station file.
+`kante build --only search` also refreshes a missing or stale places file. Ship the two files together
+with their manifest. The server falls back to station names if the search cache is stale.
+
+Select regions with `--regions ch,de,at`. Switzerland and Liechtenstein share one index. Germany has
+one per state when files use Geofabrik names or the corresponding two-letter state codes. Austria has
+one national index. Keep each map area once, for example either a state or all its district extracts.
+Each index has its own lists for common prefixes. Bounded searches skip indexes whose data lie outside
+the requested box. A position without a box still allows a match in another country. See the
+[inputs](../../docs/dach/contracts.md) and [measurements](../../docs/dach/search.md).
 
 The index also reads Wikidata's photos and logos,
 `raw/wikidata/pictures.tsv` (`scripts/fetch-data.sh --wikidata`). `kante wikidata-wanted` lists the Wikidata items
