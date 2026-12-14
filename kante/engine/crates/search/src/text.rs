@@ -163,7 +163,7 @@ pub fn tokenize_query(s: &str, out: &mut Toks) {
     }
 }
 
-/// Keep a slash number or range together in a DE/AT address. The house
+/// Keep a slash number or range together in an address. The house
 /// index uses the normalized spelling ("19-21/7" and "19 - 21/7" both
 /// become "19 21 7"). An ordinary space still separates number and postcode.
 pub fn tokenize_address_query(s: &str, out: &mut Toks) {
@@ -251,7 +251,7 @@ const ALIASES: &[(&str, &str)] = &[
 ];
 
 // These expansions also match unrelated Swiss businesses ("Subway BHF").
-// Offer them in the German and Austrian vocabularies, and for their stations.
+// Offer them for all stations and in German and Austrian place vocabularies.
 const EXTRA: &[(&str, &str)] = &[
     ("bf", "bahnhof"),
     ("bf", "bhf"),

@@ -105,7 +105,7 @@ const MAIN_STATION: u8 = 4;
 /// opposed to a prefix, a state, or a match after dropping the town.
 const FULL_ADDRESS: u8 = 5;
 /// The words of such a name: a town's station, in the languages of the timetable's names.
-const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
+const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"hauptbahnhof", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
 
 #[derive(Clone, Copy)]
 struct Rng {
@@ -397,7 +397,7 @@ impl SearchIndex {
         // joins the individual platforms into one station. Try the whole
         // station first. "Bahnhof 1" can also be a street address so keep
         // that reading too. A literal platform label need not search streets.
-        if self.directory.split_stations() && within.is_none() && n >= 3
+        if within.is_none() && n >= 3
             && toks.get(n - 1).len() <= 3 && toks.get(n - 1).bytes().all(|b| b.is_ascii_digit()) {
             let prior = toks.get(n - 2);
             let explicit = matches!(prior, "gleis" | "gl" | "bahnsteig" | "steig" | "platform" | "voie" | "binario" | "quai");
@@ -408,7 +408,7 @@ impl SearchIndex {
                 }
                 for (id, local) in specs.iter() {
                     let ix = self.part(*id);
-                    if ix.split {
+                    if ix.n_stations != 0 {
                         let start = res.len();
                         ix.run(local, &all[..end], false, near, cand, res);
                         for r in &mut res[start..] {
@@ -416,7 +416,10 @@ impl SearchIndex {
                         }
                     }
                 }
-                res.retain(|r| matches!(r.full, FULL_NAME | MAIN_STATION));
+                // A combined in-memory index can also return a matching
+                // street or POI. Only stations can own a platform.
+                res.retain(|r| !r.house && matches!(r.full, FULL_NAME | MAIN_STATION)
+                    && self.part(r.part).kind[r.id as usize] == KIND_STATION);
                 if explicit && !res.is_empty() {
                     lift_main_stations(res);
                     return;
@@ -608,7 +611,10 @@ impl SearchIndex {
     }
 
     fn extended(&self) -> bool {
-        self.extended || matches!(self.country, Some(Country::Germany | Country::Austria))
+        // A single feed also serves stations abroad. Its vocabulary,
+        // spelling and ranking must not depend on another feed being
+        // present. Place-only parts retain their regional aliases.
+        self.n_stations != 0 || self.extended || matches!(self.country, Some(Country::Germany | Country::Austria))
     }
 
     fn make_spec(&self, tok: &str, last: bool, spec: &mut Spec) {
@@ -992,8 +998,7 @@ impl SearchIndex {
         // For a bare station type, a town in the displayed name must not
         // keep the nearby main station below a distant "Hauptbahnhof".
         let main = self.kind[di] == KIND_STATION && m == 1 && in_name == 1 && name_exact
-            && matches!(self.vocab.get((name[at[0] as usize] & ID_MASK) as usize), b"hbf" | b"hauptbahnhof")
-            && self.extended();
+            && matches!(self.vocab.get((name[at[0] as usize] & ID_MASK) as usize), b"hbf" | b"hauptbahnhof");
         let feed_name = !self.forms.is_empty() && self.kind[di] == KIND_STATION
             && in_loc == 0 && !shared && (used | alt_used).count_ones() as usize == m
             && qual[..m].iter().all(|&q| q >= Q_ALIAS)
@@ -1084,7 +1089,7 @@ impl SearchIndex {
         } else if town_stop {
             if name[sub..].iter().all(|&e| {
                 let word = self.vocab.get((e & ID_MASK) as usize);
-                STATION_WORDS.contains(&word) || (word == b"hauptbahnhof" && self.extended())
+                STATION_WORDS.contains(&word)
             }) {
                 MAIN_STATION
             } else {

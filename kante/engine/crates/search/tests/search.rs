@@ -992,6 +992,52 @@ fn short_street_without_postcode_keeps_map_number_and_loses_administrative_title
 }
 
 #[test]
+fn station_abbreviations_do_not_depend_on_the_loaded_feeds() {
+    let ix = world();
+    assert_eq!(first(&ix, "Bern Bf").name, "Bern, Bahnhof");
+    let tt = tt_with_stations("", &[
+        ("ch:1", "Zürich HB", 47.37, 8.54, 16_000, true),
+        ("ch:2", "Stuttgart Hbf", 48.78, 9.18, 100, true),
+    ]);
+    let ix = build_from_raw(&tt, &RawData::default());
+    assert_eq!(first(&ix, "Stuttgart Hauptbahnhof").station, Some(1));
+}
+
+#[test]
+fn platform_numbers_find_the_same_station_in_single_and_joined_indexes() {
+    use kante_core::Feed;
+    use kante_search::{load, save_places, save_stations, PLACES_FILE};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("platform-{}", std::process::id()));
+    let path = dir.join("search.bin");
+    let places = || {
+        let mut raw = RawData::default();
+        raw.add_addr("Wankdorfstrasse", "1", "3014", "Bern", ll(46.965, 7.46));
+        raw
+    };
+    save_places(&dir.join(PLACES_FILE), 1, |_| Ok(build_from_raw(&Timetable::default(), &places()))).unwrap();
+    let rows = [
+        ("ch:1", "Bern Wankdorf", 46.9678, 7.4655, 3400, true),
+        ("de:2", "Berlin Hbf", 52.52, 13.37, 300, true),
+    ];
+    let check = |ix: &SearchIndex| {
+        for q in ["Bern Wankdorf, Gleis 1", "Bern Wankdorf Gl. 1", "Bern Wankdorf train station platform 1"] {
+            let hits = ix.search(q, None, 10);
+            assert_eq!(hits.iter().map(|h| h.station).collect::<Vec<_>>(), [Some(0)], "{q}");
+        }
+        assert_eq!(first(ix, "Wankdorfstrasse 1 Bern").kind, HitKind::Address);
+    };
+    for n in 1..=2 {
+        let mut tt = tt_with_stations("", &rows[..n]);
+        tt.feeds = ["ch", "delfi"][..n].iter().map(|id| Feed { id: (*id).into(), ..Default::default() }).collect();
+        tt.station_feed = vec![0, 1][..n].to_vec().into();
+        save_stations(&path, &tt).unwrap();
+        check(&load(&path).unwrap());
+        check(&build_from_raw(&tt, &places()));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
     use kante_core::{Feed, StationName, NAME_OTHER_FEED};
     use kante_search::{save_places, save_stations, load, PLACES_FILE};

@@ -297,7 +297,17 @@ server. The timetable and `search-places-v5` are unchanged.
 ### Swiss replay
 
 Ran the Search and Reverse subset of `same-requests.jsonl` through `same.py` against
-the reference on 8101. Swiss-only is identical on 373/373 Search and 300/300 Reverse.
+the reference on 8101. Swiss-only matches 358/373 Search and 300/300 Reverse.
+The 15 accepted differences from `main` are Search/0106, 0108, 0110, 0113, 0114,
+0118, 0120–0122 and 0125–0130. All are explicit platform queries. The station
+replaces a street, unrelated name or empty result at rank one in 14. For 0121
+the station was already first and the address suggestions disappear. All 15
+responses are identical between the Swiss-only and mixed indexes.
+The platform shortcut still applies only without a bounding box. A plain
+number after a station type can also be a house number, so that reading
+still competes with addresses. The query changes work with existing v13
+station indexes and require only the updated binary.
+
 The like-for-like mixed replay uses Swiss 2026, DELFI, ÖBB and Wiener Linien (292,334
 stations), as in the original comparison. The live national server has a different Swiss
 year and additional Austrian feeds.
@@ -333,9 +343,71 @@ are restored. Besides the seven above, these seven remain from the previously al
 - 0274 and 0308 show Schaan-Vaduz further up the list. Its own weight rose from 99
   to 155 and the joined timetable adds the alternative name Schaan Bahnhof.
 
-The other 15 differences are platform queries handled by the earlier v12 change
-(0106, 0108, 0110, 0113, 0114, 0118, 0120–0122, 0125–0130). The station replaces
-a street, unrelated name or empty result at rank one in 14. For 0121 the station
-was already first and the address suggestions disappear. In total 357/373 first
-results are unchanged. The 11 mixed Reverse differences are exactly the same as
-before this change.
+The remaining 15 are the accepted platform queries above. In total 357/373 first
+results are unchanged. The 11 mixed Reverse differences are exactly the same as before.
+
+### Why the station index has two vocabularies
+
+The original aim was to preserve Swiss results when a second timetable is loaded.
+A single vocabulary lets a literal word, frequent prefix or extra station abroad
+change the candidate budget, typo correction and dropped words for a local query.
+The current split gives the Swiss feed its own vocabulary and lets a Swiss query
+skip the other stations. This is a compatibility choice. The file format and the
+timetable join do not require Switzerland to have this privilege.
+
+In a disposable build with only `separate` forced off, the same mixed replay
+matched 293/373 Search responses against `main`, down from 344. Combining the
+station lists changed 60 responses relative to the split build, including 14 first
+hits. For example, `lausanne main train station` switched from Lausanne to Frankfurt
+(Main) Konstablerwache, and `blankenb` switched from Blankenburg to S Blankenburg
+(Berlin). This measures a simple merge with the rest of the algorithm unchanged.
+
+The following decisions affect answers in the search crate.
+
+- `parts.rs::save_stations` and `build.rs::assemble` separate feed zero when it
+  is `ch` and there is another feed. Each station appears once, under its owner,
+  with its global timetable id and other-feed names. A Swiss-operated foreign
+  stop may be in the first part. Without CH all stations share one vocabulary.
+  Both parts suppress nearby duplicate cable stations in the maps.
+- `route.rs::Directory::build`, `local_map` and `selected` privilege the Swiss
+  map by default and inside its bounds. This preference and the narrowing
+  below were introduced for Swiss result stability. Swiss town prefixes require a local
+  four-digit postcode to avoid claiming German towns in the border strip.
+  A local postcode, ambiguous town or common prefix can restrict the search
+  to Swiss places and stations. A uniquely local town can exclude foreign
+  railway completions. Named numbered addresses check all matching regions.
+- `query.rs::read`, `run` and `relax` use separate posting counts, frequent
+  prefixes and candidate limits. With the Swiss map selected and no strong
+  foreign result, spelling correction and dropping words can narrow to the
+  Swiss map and primary station list. Numbered addresses first need a house
+  match. The final tie break includes part order. The departure scale is
+  identical everywhere.
+- Platform parsing used to require the second vocabulary. The presence of
+  DE or AT also enabled extra abbreviations, spelling corrections, house-number
+  range parsing and main-station scoring in the primary index. All station
+  indexes now use those rules. In a Swiss-only trial, `Zürich Bf` changed from
+  a school to Zürich HB and `Stuttgart Hauptbahnhof` from Zürich HB to Stuttgart
+  Hbf. `Basel Bf` changed from Basel Bad Bf to Basel, Bahnhof SBB. The latter
+  is ambiguous. These changes added no differences in the replay. The Swiss
+  places vocabulary still omits the extra aliases and ß transpositions
+  (`text.rs`, `query.rs`), partly to avoid matching businesses such as Subway BHF.
+- `country.rs::region` treats CH and LI as a shared map, using the LI boundary
+  for CH or unknown country codes and for stations in LI even with Austrian
+  railway codes. This affects the penalty for a named country. Swiss canton
+  suffixes and multilingual filler words are recognised in all configurations.
+- `lib.rs::build_with`, `osm.rs`, `cats.rs`, `official.rs` and `build.rs` use
+  different place inputs and conventions. CH uses the official locality and
+  names directories. DE/AT derive postcode centres from addresses, include
+  unnamed cafés, restaurants and banks for category searches, group streets
+  by postcode too, deduplicate houses within 50 m instead of 100 m, and can
+  retain equivalent OSM house-number spacing. DE strips municipal titles.
+  These choices affect place coverage and addresses independently of the
+  station split. The `split` flag itself marks a station cache with a sibling
+  places file. Loading, register coverage and reverse lookup use it to keep
+  station-only parts out of map operations.
+
+Keep separate candidate budgets for now. A future change should give every
+region the same locality and fallback rules, using an explicit town, postcode
+or map centre first, then widening when necessary. Test that policy against
+the replay before removing the Swiss preference. Keep source-specific postal
+formats and the LI boundary.

@@ -45,10 +45,6 @@ fn merged(mut entries: Vec<u64>) -> Arr<u64> {
 }
 
 impl Directory {
-    pub fn split_stations(&self) -> bool {
-        self.stations != 0
-    }
-
     pub fn bytes(&self) -> usize {
         (self.entries.len() + self.cities.len()) * 8 + self.offsets.len() * 4
     }
