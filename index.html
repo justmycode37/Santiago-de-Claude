@@ -148,6 +148,18 @@
       overscroll-behavior: none;
     }
     #map { position: fixed; inset: 0; }
+    #map.satellite-loading { filter: grayscale(1); }
+    #map.satellite-loading::after {
+      content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; background: var(--page-bg);
+      opacity: .32; animation: satellite-pulse 1.35s ease-in-out infinite alternate;
+    }
+    @keyframes satellite-pulse { from { opacity: .18; } to { opacity: .55; } }
+    @media (prefers-reduced-motion: reduce) { #map.satellite-loading::after { animation: none; } }
+    #map.satellite-margin { --margin: 48px; inset: calc(-1 * var(--margin)); }
+    .satellite-cover {
+      position: absolute; inset: var(--margin, 0px); background: var(--page-bg);
+      width: calc(100% - 2 * var(--margin, 0px)); height: calc(100% - 2 * var(--margin, 0px));
+    }
     /* Installed on an iPhone (iOS 26, WebKit bug 301108): with the map under the status bar the page is first made
        shorter than the screen by the status bar's height, and the fixed map stops short of the bottom. A page as tall
        as the screen gets the whole screen. min(): with an opaque status bar the inset is 0 and nothing changes. */
@@ -306,29 +318,38 @@
     .menu.dragging .bar-cursor::before { transform: scale(1.09, 1.04); }
     .menu:not(.dragging, .pulling, .open):has(.bar-tab:active) .bar-hint { opacity: 1; transform: none; transition-delay: .32s; }
     .menu.dragging .bar-hint { opacity: 1; transform: none; transition-delay: 0s; }
-    /* Tapping Maps still offers the overlay controls and Add-ons. They open above the bar. */
-    .map-bar .menu-extras {
-      position: absolute; bottom: calc(100% + 10px); width: 100%;
-      display: flex; flex-direction: column-reverse; gap: 8px; pointer-events: none;
+    .map-bar .menu-extras, .map-topics { display: none; }
+    .map-bar .map-topics {
+      --sp-off: color-mix(in srgb, var(--bar-text) 18%, transparent);
+      position: absolute; bottom: calc(100% + 10px); width: 100%; display: flex; flex-direction: column;
+      max-height: min(55dvh, 430px, calc(100dvh - env(safe-area-inset-bottom) - env(safe-area-inset-top) - 104px));
+      border-radius: 25px; box-shadow: var(--shadow), 0 0 0 .5px var(--hair);
+      background: var(--bar-bg); color: var(--bar-text); padding: 4px 6px 8px;
+      transform-origin: bottom; opacity: 0; transform: translateY(10px) scale(.96); visibility: hidden;
+      transition: transform .22s var(--spring), opacity .15s, visibility 0s .22s;
     }
-    .map-bar .menu .menu-item {
-      position: relative; height: auto; min-height: 46px; width: 100%;
-      padding: 10px 18px; border-radius: 23px; grid-template-columns: 24px 1fr; gap: 12px;
-      transform-origin: bottom; transform: translateY(8px) scale(.95);
+    .map-bar .menu.open:not(.dragging) .map-topics {
+      visibility: visible; opacity: 1; transform: none; transition-delay: 0s;
     }
-    .map-bar .menu.open .menu-item[data-slot] { transform: none; }
-    .map-bar .menu.dragging .menu-extras { visibility: hidden; }
-    .map-bar .menu.pulling:not(.open) .menu-item {
-      opacity: var(--pull); transform: translateY(calc((1 - var(--pull)) * 24px)); transition: none;
+    .map-bar .menu.pulling:not(.open) .map-topics {
+      visibility: visible; opacity: var(--pull); transform: translateY(calc((1 - var(--pull)) * 24px)); transition: none;
     }
-    .map-bar .menu-item .menu-label {
-      position: static; transform: none; color: inherit; background: none; padding: 0; box-shadow: none;
-      justify-self: start; white-space: normal; overflow-wrap: anywhere; text-align: start;
-    }
+    .topic-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 12px; font-weight: 650; font-size: 16px; }
+    .topic-manage { display: grid; place-items: center; width: 44px; height: 44px; border: none; border-radius: 50%; color: var(--bar-secondary); background: none; cursor: pointer; }
+    .topic-manage svg { width: 21px; height: 21px; }
+    .topic-list { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; border-radius: 18px; }
+    .topic-row { display: flex; align-items: center; min-height: 50px; border-radius: 17px; gap: 10px; padding: 6px 10px; cursor: pointer; font-size: 15px; line-height: 1.25; }
+    .topic-row[hidden] { display: none; }
+    .topic-row .set-ic { width: 29px; height: 29px; }
+    .topic-row > svg { box-sizing: content-box; padding: 5.5px; border-radius: 9px; color: white; background: var(--rose); }
+    .topic-row svg { width: 18px; height: 18px; }
+    .topic-row .switch { margin-left: auto; zoom: .8; }
+    .map-topics :is(.aimed, .topic-row:active, .topic-manage:active) { background: var(--row-bg); color: var(--accent-ink); }
+    .map-topics .aimed { box-shadow: inset 0 0 0 1.5px var(--accent-ink); }
     @media (prefers-reduced-motion: reduce) {
       .map-bar .menu .bar-cursor, .map-bar .menu .bar-tab svg, .bar-cursor::before, .bar-hint, .ic-map .pin-chevron { transition: none; }
-      .map-bar .menu.pulling:not(.open) .menu-item { transform: none; }
-      .map-bar .menu .bar-tab:active svg, .menu.dragging .bar-cursor::before, .map-bar .menu .menu-item { transform: none; }
+      .map-bar .menu .map-topics, .map-bar .menu.pulling:not(.open) .map-topics { transform: none; transition: none; }
+      .map-bar .menu .bar-tab:active svg, .menu.dragging .bar-cursor::before { transform: none; }
     }
 
     /* Small status toast (e.g. location unavailable) */
@@ -2414,6 +2435,13 @@
         <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
       </svg>
     </button>
+    <div id="mapTopics" class="map-topics" role="group" aria-labelledby="topicTitle" inert>
+      <div class="topic-head">
+        <span id="topicTitle">Map layers</span>
+        <button id="topicAddons" class="topic-manage" type="button" aria-label="Add-ons" aria-haspopup="dialog"></button>
+      </div>
+      <div class="topic-list"></div>
+    </div>
     <div class="menu-extras">
       <!-- Shows or hides what the add-ons draw on the map (app/overlays.ts); there while one of them is on -->
       <button class="fab menu-item" id="eventsBtn" type="button" aria-label="Show events and places" aria-pressed="false" tabindex="-1" hidden>
@@ -2715,7 +2743,7 @@
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6" /><path d="M7 12h.01M11 12h2M17 12h.01" /></svg></span>
-          <span class="set-text"><b id="setBarT">Experimental alternative settings</b><small id="setBarD">Drag along the bottom bar to preview Satellite, Maps or Settings. Swipe up on the pin for more options.</small></span>
+          <span class="set-text"><b id="setBarT">Experimental alternative settings</b><small id="setBarD">Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, or hold it and slide up to choose one.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="alternativeSettings" aria-labelledby="setBarT" aria-describedby="setBarD" />
         </label>
       </div>

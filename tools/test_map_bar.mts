@@ -22,13 +22,20 @@ class Button extends EventTarget {
   }
 }
 const body = new Button(), menu = new Button(), barSatellite = new Button(), menuBtn = new Button(), settingsBtn = new Button();
-const settingsPage = new Button();
-const buttons = { menu, barSatellite, menuBtn, settingsBtn, settingsPage };
-Object.assign(globalThis, { document: { body, getElementById: (id: keyof typeof buttons) => buttons[id] } });
+const settingsPage = new Button(), mapTopics = new Button(), topic = new Button(), manage = new Button();
+const buttons = { menu, barSatellite, menuBtn, settingsBtn, settingsPage, mapTopics };
+Object.assign(globalThis, { document: {
+  body, getElementById: (id: keyof typeof buttons) => buttons[id],
+  elementFromPoint: (x: number, y: number) => ({ closest: () => y > -50 ? null : x > 240 ? manage : topic }),
+} });
 const { startMapBar, showBarView } = await import('../src/app/map-bar.ts');
 const choices: string[] = [];
 let preview: string | null = null, clicks = 0;
+let dismissals = 0, changes = 0, opened = 0;
+topic.addEventListener('click', () => changes++);
+manage.addEventListener('click', () => opened++);
 startMapBar({
+  dismissTopics: () => dismissals++,
   preview: (view) => { preview = view; },
   select: (target) => {
     choices.push(target);
@@ -92,4 +99,30 @@ settingsBtn.send('pointerup', 270, 0, 1, 'touch');
 assert.equal(clicks, 3, 'a touch tap activates on release even without a compatibility click');
 settingsBtn.send('click');
 assert.equal(clicks, 3, 'the following compatibility click does not trigger it twice');
-console.log('Map bar swipes, cancellation, taps and keyboard passed');
+const hold = async () => {
+  menuBtn.send('pointerdown', 170);
+  await new Promise(resolve => setTimeout(resolve, 330));
+  assert.ok(menu.classes.has('pulling'));
+};
+await hold();
+menuBtn.send('pointermove', 170, -80);
+assert.ok(topic.classes.has('aimed'));
+menuBtn.send('pointerup', 170, -80);
+menuBtn.send('click');
+assert.equal(changes, 1);
+assert.equal(clicks, 3, 'a hold does not reopen the pin');
+assert.ok(!topic.classes.has('aimed'));
+await hold();
+menuBtn.send('pointermove', 170, -80);
+menuBtn.send('pointerup', 250, -150);
+assert.equal(opened, 1, 'lift over the Add-ons shortcut opens it');
+await hold();
+menuBtn.send('pointermove', 170, -80);
+menuBtn.send('pointerup', 170, 0);
+await hold();
+menuBtn.send('pointermove', 170, -80);
+menuBtn.send('pointercancel');
+assert.equal(changes, 1, 'dragging back and cancelling do not change a layer');
+assert.equal(dismissals, 4);
+assert.ok(!menu.classes.has('pulling'));
+console.log('Map bar swipes, holds, cancellation, taps and keyboard passed');

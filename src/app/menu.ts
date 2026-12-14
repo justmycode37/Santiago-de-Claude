@@ -13,6 +13,7 @@ import { startMapBar } from './map-bar.ts';
 export const menu = document.getElementById('menu')!;
 export const menuBtn = document.getElementById('menuBtn')!;
 const settingsBtn = document.getElementById('settingsBtn')!;
+const topics = document.getElementById('mapTopics')!;
 const menuItems = () => [...menu.querySelectorAll<HTMLElement>('.menu-item')];
 // Closed, its buttons are only faded out (they fly back in): inert takes them out of what a screen reader reads too.
 // TalkBack's swipe goes to every button there is, also one out of the tab order, and would read four buttons no one
@@ -21,6 +22,7 @@ export function setMenu(open: boolean) {
   if (open) menuLayer.open(); else menuLayer.closed();
   menu.classList.toggle('open', open);
   menuBtn.setAttribute('aria-expanded', String(open));
+  topics.inert = !open || !document.body.classList.contains('map-bar');
   menuItems().forEach((b) => { b.tabIndex = open && !b.hidden ? 0 : -1; b.inert = !open; });
   if (!open) setViewPick(false);
 }
@@ -54,6 +56,7 @@ function chooseView(view: MapView) {
 export function start() {
   const settle = startMapBar({
     preview: previewMapView,
+    dismissTopics: () => setMenu(false),
     select(target) {
       if (target === 'settings') { setMenu(false); SETTINGS.open(); return; }
       if (target !== 'topics' && target !== mapView) chooseView(target);
@@ -66,8 +69,13 @@ export function start() {
     settle();
     document.body.classList.toggle('map-bar', bar);
     menuBtn.setAttribute('aria-label', bar ? 'Maps' : 'More');
-    if (bar) menuBtn.setAttribute('aria-describedby', 'setBarD');
-    else menuBtn.removeAttribute('aria-describedby');
+    if (bar) {
+      menuBtn.setAttribute('aria-describedby', 'setBarD');
+      menuBtn.setAttribute('aria-controls', topics.id);
+    } else {
+      menuBtn.removeAttribute('aria-describedby');
+      menuBtn.removeAttribute('aria-controls');
+    }
     viewsBtn.hidden = bar;
     settingsBtn.classList.toggle('menu-item', !bar);
     settingsBtn.tabIndex = bar ? 0 : -1;
@@ -88,10 +96,15 @@ export function start() {
     SETTINGS.open();
   });
   // Add-ons: Settings › Add-ons (src/extensions/addons-page.ts)
-  document.getElementById('addonsBtn')!.addEventListener('click', () => {
+  const addons = document.getElementById('addonsBtn')!;
+  const manage = document.getElementById('topicAddons')!;
+  manage.append(addons.querySelector('svg')!.cloneNode(true));
+  function openAddons() {
     setMenu(false);
     SETTINGS.open('', 'addons');
-  });
+  }
+  addons.addEventListener('click', openAddons);
+  manage.addEventListener('click', openAddons);
   SETTINGS.onChange((patch) => {
     if ('alternativeSettings' in patch) layout();
     vehUpdate();

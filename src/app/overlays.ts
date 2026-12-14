@@ -39,6 +39,7 @@ function setOverlaysOn(on: boolean): void {
   ON_KEY.set(on); // (blocked: this visit only)
   eventsBtn.setAttribute('aria-pressed', String(on));
   eventsBtn.classList.toggle('active', on);
+  syncTopics();
   refreshOverlays();
 }
 /** After the first map view has drawn: on again if it was on last time (not before: their data would compete with the map's). */
@@ -58,21 +59,69 @@ function syncButton() {
   const name = overlays.map((o, i) => (i ? o.label.toLowerCase() : o.label)).join(' and ') || 'Events and places';
   eventsBtn.querySelector('.menu-label')!.textContent = name;
   eventsBtn.setAttribute('aria-label', `Show ${name.toLowerCase()}`);
+  syncTopics();
   layoutMenu();
 }
 
+// The pin's switches mirror the same settings, including the optional groups supplied by add-ons.
+// Keep the rows mounted so toggling several layers doesn't reset scroll or keyboard focus.
+let syncTopics = () => {};
+function startTopics() {
+  const list = document.querySelector<HTMLElement>('#mapTopics .topic-list')!;
+  const rows: (() => void)[] = [];
+  function add(icon: Element, label: string, change: (on: boolean) => void) {
+    const row = document.createElement('label');
+    row.className = 'topic-row';
+    const title = document.createElement('span');
+    title.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'switch';
+    input.setAttribute('role', 'switch');
+    input.addEventListener('change', () => change(input.checked));
+    row.append(icon.cloneNode(true), title, input);
+    list.append(row);
+    return { row, title, input };
+  }
+  const switches = document.querySelectorAll<HTMLInputElement>(
+    '#settingsPage :is([data-setting="liveVehicles"], [data-setting="stations3dMap"], [data-setting="buildings3d"], [data-layer])',
+  );
+  const master = add(eventsBtn.querySelector('svg')!, '', toggleOverlays);
+  for (const source of switches) {
+    const setting = source.closest<HTMLElement>('.set-row')!;
+    // Let Settings handle the change, including a concurrent change in another tab.
+    const { row, input } = add(setting.querySelector('.set-ic')!, setting.querySelector('b')!.textContent!, () => source.click());
+    rows.push(() => {
+      row.hidden = setting.hidden || (!!source.dataset.layer && !overlaysOn);
+      input.checked = source.checked;
+    });
+  }
+  syncTopics = () => {
+    master.row.hidden = eventsBtn.hidden;
+    master.title.textContent = eventsBtn.querySelector('.menu-label')!.textContent;
+    master.input.checked = overlaysOn;
+    for (const update of rows) update();
+  };
+  SETTINGS.onChange(syncTopics);
+}
+
+function toggleOverlays(on: boolean) {
+  setOverlaysOn(on);
+  if (!on) return;
+  const name = eventsBtn.querySelector('.menu-label')!.textContent!;
+  if (journey.dest) { showToast(`${name} come back when you end the journey.`); return; }
+  const groups = overlayGroups();
+  if (!groups.length) showToast(`Nothing is switched on under “Events and places” in Settings.`);
+  else if (map.getZoom() < OVERLAY_MIN_ZOOM) showToast(`Zoom into a town or neighbourhood to see ${name.toLowerCase()}.`);
+}
+
 export function start() {
+  startTopics();
   syncButton();
   eventsBtn.addEventListener('click', () => {
-    setOverlaysOn(!overlaysOn);
+    toggleOverlays(!overlaysOn);
     setMenu(false);
     menuBtn.focus();
-    if (!overlaysOn) return;
-    const name = eventsBtn.querySelector('.menu-label')!.textContent!;
-    if (journey.dest) { showToast(`${name} come back when you end the journey.`); return; }
-    const groups = overlayGroups();
-    if (!groups.length) showToast(`Nothing is switched on under “Events and places” in Settings.`);
-    else if (map.getZoom() < OVERLAY_MIN_ZOOM) showToast(`Zoom into a town or neighbourhood to see ${name.toLowerCase()}.`);
   });
   SETTINGS.onChange(refreshOverlays);
   // an overlay came or went (an add-on switched on or off): the button, the map's style and what is drawn follow.
