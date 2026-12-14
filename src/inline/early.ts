@@ -91,13 +91,25 @@ const MAPLIBRE_WAIT = 4000;
   // src/map-border.ts): a tile in the box of swisstopo, any other of the outside source, whose tiles' address is read
   // from its TileJSON first (it changes weekly). The map asks for the same addresses (src/map-tiles.ts).
   const inBox = (z: number, x: number, y: number) => { const b = swissTileBox(z); return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; };
+  // The TileJSON is asked for now, with the style, when the view the map would open in at this moment needs it: its
+  // answer is then in by the time MapLibre's code is, and the tiles go out with swisstopo's. (Asked for only then,
+  // the answer was read a second late in Berlin, behind the page's script starting: tools/perf/map-load.mjs.)
+  const outsideOf = (view: { center: LngLat; zoom: number }, tiles: string): string[] =>
+    viewTiles({ tiles, maxzoom: OUTSIDE.maxzoom }, view.center, view.zoom, innerWidth, innerHeight, (z, x, y) => !inBox(z, x, y));
+  const needsOutside = (view: { center: LngLat; zoom: number } | null): view is { center: LngLat; zoom: number } =>
+    !!view && !swissOnly() && outsideOf(view, '').length > 0;
+  const outsideAddress = (): Promise<string | undefined> =>
+    fetch(OUTSIDE.tilejson).then((r) => r.json() as Promise<{ tiles?: string[] }>).then((tj) => tj.tiles?.[0]);
+  const viewNow = firstView();
+  const addressNow = needsOutside(viewNow) && !satellite && shared && !navigator.serviceWorker?.controller ? outsideAddress() : null;
+  addressNow?.catch(() => {}); // handled where it is used
   const outsideFirst = (view: { center: LngLat; zoom: number }): Promise<string[]> => {
-    if (swissOnly() || viewTiles({ tiles: '', maxzoom: OUTSIDE.maxzoom }, view.center, view.zoom, innerWidth, innerHeight, (z, x, y) => !inBox(z, x, y)).length === 0) return Promise.resolve([]);
-    return fetch(OUTSIDE.tilejson).then((r) => r.json() as Promise<{ tiles?: string[] }>)
-      .then((tj) => (tj.tiles?.[0] ? viewTiles({ tiles: tj.tiles[0], maxzoom: OUTSIDE.maxzoom }, view.center, view.zoom, innerWidth, innerHeight, (z, x, y) => !inBox(z, x, y)) : []))
-      .catch(() => []);
+    if (!needsOutside(view)) return Promise.resolve([]);
+    return (addressNow ?? outsideAddress()).then((tiles) => (tiles ? outsideOf(view, tiles) : [])).catch(() => []);
   };
-  const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+  // (the TileJSON asked for above is waited for with the style, so that both tile sets' first tiles go out together;
+  // a failure there is outsideFirst()'s to answer)
+  const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded(), addressNow?.catch(() => undefined)]).then(([style]) => {
     const view = firstView(), ahead = view && !satellite && shared;
     const tiles = ahead ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined, inBox) : [];
     return Promise.all([

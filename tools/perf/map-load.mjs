@@ -1,6 +1,6 @@
 // How long until the first map is fully drawn, on a throttled phone-like connection, cold and on a repeat visit.
 //
-//   node tools/perf/map-load.mjs <url> [runs] [--repeat] [--sw] [-t] [--fast] [--at <lng,lat>] [--gps <lng,lat>] [--replay <port> <cert.pem>]
+//   node tools/perf/map-load.mjs <url> [runs] [--repeat] [--sw] [-t] [--fast] [--at <lng,lat>] [--gps <lng,lat>] [--regions <ids>] [--replay <port> <cert.pem>]
 //
 // Unlike ~/perf-bench/bench.mjs, every request goes through the browser's own network stack to its host through the throttled
 // connection (9 Mbit/s, 60 ms, CPU 4x slower; --fast: none), so the CDN, swisstopo and the map's web-worker requests
@@ -30,6 +30,8 @@ const has = (f) => args.includes(f);
 const at = has('--at') ? args[args.indexOf('--at') + 1].split(',').map(Number) : null;
 // --gps <lng,lat>: the phone's location is there (allowed), so the map goes there on the first fix
 const gps = has('--gps') ? args[args.indexOf('--gps') + 1].split(',').map(Number) : null;
+// --regions <ids>: the regions the app covers are these ("ch,de,at": src/map-regions.ts TRIAL_KEY) instead of the engine's
+const regions = has('--regions') ? args[args.indexOf('--regions') + 1] : null;
 
 // --replay <port> <cert.pem>: every other site from tools/perf/replay-server.mjs on that port, its certificate taken as
 // valid (by its key, as WebPageReplay does: with --ignore-certificate-errors the browser would cache none of it)
@@ -90,7 +92,13 @@ const all = [];
 for (let i = 0; i < runs; i++) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: has('--sw') ? 'allow' : 'block',
     ...(gps ? { geolocation: { longitude: gps[0], latitude: gps[1], accuracy: 20 }, permissions: ['geolocation'] } : {}) });
-  await ctx.addInitScript((at) => { try { localStorage.setItem('onboarding', 'done'); if (at) localStorage.setItem('lastLocation', JSON.stringify(at)); } catch {} }, at);
+  await ctx.addInitScript(([at, regions]) => {
+    try {
+      localStorage.setItem('onboarding', 'done');
+      if (at) localStorage.setItem('lastLocation', JSON.stringify(at));
+      if (regions) localStorage.setItem('mapRegionsTrial', regions);
+    } catch {}
+  }, [at, regions]);
   const cold = await load(ctx, 'cold');
   all.push(cold); console.log(JSON.stringify(cold));
   if (has('--repeat')) {

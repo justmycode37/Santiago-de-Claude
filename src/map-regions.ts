@@ -5,7 +5,9 @@
 //   - where the regions are kept between visits (REGIONS_KEY), so the next visit opens with them at once, before any
 //     meta (the <head>'s early script reads this file: src/inline/early.ts, through src/map-start.ts);
 //   - the engine's meta handed in (metaRegions(): src/app/map.ts does, each time the meta answers);
-//   - regions named for a test, `?regions=ch,de,at` in the address (for that page load only; nothing is kept).
+//   - regions named for a test: `?regions=ch,de,at` in the address (for that page load only; nothing is kept), or
+//     the same list under TRIAL_KEY on the device (until it is removed: for timing the page at its plain address,
+//     where a question in the address makes it start as for a link: tools/perf/map-load.mjs --regions).
 //
 // Nothing of the page here.
 import { SWITZERLAND, coverageBounds, fromStored, inCoverage as covered, onRegions, regions, regionsOfMeta, setRegions, toStored, type Region } from './regions.ts';
@@ -21,6 +23,8 @@ const forMap = (r: Region): MapRegion => ({ id: r.id, bounds: [r.bounds[0][0], r
 export const SWISS: MapRegion = forMap(SWITZERLAND);
 /** Where the regions the engine last named are kept on the device (as src/regions.ts's toStored() gives them). */
 export const REGIONS_KEY = 'mapRegions';
+/** Where regions named for a test are read from on the device ("ch,de,at"); nothing of the app writes it. */
+export const TRIAL_KEY = 'mapRegionsTrial';
 
 // ---- regions named for a test (the engine's meta gives its own boxes and what each region has) ----
 const named = (id: string, name: string, bounds: Region['bounds'], features: string[]): Region =>
@@ -50,8 +54,9 @@ export function metaRegions(meta: Parameters<typeof regionsOfMeta>[0]): void {
 try {
   // (read off globalThis: Node, which runs the tests and the tools, has neither)
   const page = globalThis as { location?: { search: string } };
-  const asked = page.location ? new URLSearchParams(page.location.search).get('regions') : null;
-  if (!(asked && setCoverage(asked.split(','))) && typeof localStorage !== 'undefined') {
+  const store = typeof localStorage !== 'undefined';
+  const asked = (page.location ? new URLSearchParams(page.location.search).get('regions') : null) ?? (store ? localStorage.getItem(TRIAL_KEY) : null);
+  if (!(asked && setCoverage(asked.split(','))) && store) {
     setRegions(fromStored(JSON.parse(localStorage.getItem(REGIONS_KEY) || 'null') as unknown));
   }
 } catch { /* not readable: the default */ }
