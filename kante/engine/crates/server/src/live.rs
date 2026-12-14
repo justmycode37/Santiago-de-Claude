@@ -367,14 +367,7 @@ fn publish_composite(app: &App, feeds: &Feeds) {
     for g in &feeds.groups {
         by_feed.insert(g.tt_feed.to_string(), group_meta_of(g));
     }
-    // Top-level `Meta.realtime`: the first feed's (Switzerland's) realtime meta where present,
-    // preserving exact Swiss-only contract; if only a non-Swiss feed is configured, its meta.
-    let first_id = app.tt.feeds.first().map(|f| f.id.as_str()).unwrap_or("ch");
-    let meta = by_feed
-        .get(first_id)
-        .cloned()
-        .or_else(|| feeds.groups.first().map(group_meta_of))
-        .unwrap_or_default();
+    let meta = engine_meta_of(&feeds.groups);
 
     let mut live = app.live.write();
     live.meta = meta;
@@ -434,6 +427,49 @@ fn group_meta_of(group: &FeedGroup) -> RealtimeMeta {
     }
 }
 
+fn engine_meta_of(groups: &[FeedGroup]) -> RealtimeMeta {
+    match groups {
+        [] => RealtimeMeta::default(),
+        [only] => group_meta_of(only),
+        many => {
+            let siri_live = many.iter().flat_map(|g| &g.sources).any(|s| s.kind == FeedKind::SiriEt && s.live());
+            let gtfs_live = many.iter().flat_map(|g| &g.sources).any(|s| s.kind == FeedKind::GtfsRt && s.live());
+            let source = match (siri_live, gtfs_live) {
+                (true, true) => Some("siri-et+gtfs-rt".to_string()),
+                (true, false) => Some("siri-et".to_string()),
+                (false, true) => Some("gtfs-rt".to_string()),
+                (false, false) => None,
+            };
+            let error = many
+                .iter()
+                .flat_map(|g| &g.sources)
+                .filter(|f| !f.live())
+                .find_map(|f| f.error.clone().or_else(|| f.expired.then(|| format!("no answer for {} min: its data was dropped", EXPIRE_S / 60))));
+            let mut updated_at: Option<i64> = None;
+            let mut trips = 0usize;
+            let mut extras = 0usize;
+            let mut any_snap = false;
+            for g in many {
+                if let Some(snap) = &g.snapshot {
+                    any_snap = true;
+                    updated_at = Some(updated_at.map_or(snap.timestamp(), |t| t.max(snap.timestamp())));
+                    trips += snap.len();
+                    extras += snap.extras().len();
+                }
+            }
+            RealtimeMeta {
+                enabled: many.iter().flat_map(|g| &g.sources).any(|s| s.enabled),
+                source,
+                updated_at,
+                trips: any_snap.then_some(trips),
+                extras: any_snap.then_some(extras),
+                error,
+                feeds: many.iter().flat_map(|g| g.sources.iter().filter_map(status)).collect(),
+            }
+        }
+    }
+}
+
 fn failed(app: &App, src: &ConfiguredSource, e: String) {
     eprintln!("live: {}: fetch failed: {e}", src.id);
     let mut feeds = app.feeds.lock();
@@ -441,12 +477,10 @@ fn failed(app: &App, src: &ConfiguredSource, e: String) {
     let st = group.source_mut(src.id, src.kind);
     st.error = Some(e);
     let updated_meta = group_meta_of(group);
-    let first_id = app.tt.feeds.first().map(|f| f.id.as_str()).unwrap_or("ch");
+    let engine_meta = engine_meta_of(&feeds.groups);
     let mut live = app.live.write();
-    live.by_feed.insert(src.tt_feed.to_string(), updated_meta.clone());
-    if src.tt_feed == first_id || live.by_feed.len() == 1 {
-        live.meta = updated_meta;
-    }
+    live.by_feed.insert(src.tt_feed.to_string(), updated_meta);
+    live.meta = engine_meta;
 }
 
 /// A feed that has not been fetched for this long is dropped from the snapshot: its delays are

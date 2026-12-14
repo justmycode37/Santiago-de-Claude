@@ -391,6 +391,16 @@ impl Manifest {
             && self.doc.outputs.get(file).and_then(|e| e.inputs.get(input)).and_then(|i| i.as_deref()).is_some_and(|i| i.contains(what))
     }
 
+    /// Whether `file`, usable, was written from at least one present raw input in `paths`
+    /// (recorded in `inputs` with a non-empty value other than `"absent"`).
+    pub fn built_with_any<'a>(&self, file: &str, mut paths: impl Iterator<Item = &'a str>) -> bool {
+        if self.id_of(file).is_none() {
+            return false;
+        }
+        let Some(e) = self.doc.outputs.get(file) else { return false };
+        paths.any(|p| e.inputs.get(p).and_then(|i| i.as_deref()).is_some_and(|i| !i.is_empty() && i != "absent"))
+    }
+
     /// The ids `step`'s inputs have now: what [`Self::record`] takes once the step has run.
     pub fn inputs_now(&self, step: &Step, outside: &dyn Fn(&Input) -> String) -> BTreeMap<String, Option<String>> {
         step.inputs
@@ -634,5 +644,27 @@ mod tests {
         std::fs::write(d.0.join("b.csv"), "2").unwrap();
         assert_ne!(path_id(&d.0), one);
         assert!(path_id(&d.0.join("a.csv")).starts_with("1 "));
+    }
+
+    #[test]
+    fn built_with_any_distinguishes_present_absent_and_empty_inputs() {
+        let d = dir("built-any");
+        let mut m = Manifest::read(&d.0);
+        let all = region::parse("ch,de,at").unwrap();
+        let osm = step_for("osm", &all);
+        let raw = |i: &Input| match i.name() {
+            "raw/osm/switzerland-latest.osm.pbf" => "100 1.0".into(),
+            "raw/de/osm" => "de.osm.pbf 200 1.0".into(),
+            "raw/at/osm" => String::new(), // empty folder
+            _ => "absent".into(),
+        };
+        for (f, _) in osm.outputs {
+            std::fs::write(d.0.join(f), b"x").unwrap();
+        }
+        let ins = m.inputs_now(&osm, &raw);
+        m.record(&osm, ins).unwrap();
+        assert!(m.built_with_any(WALKGRAPH, region::CH.extracts.iter().filter(|s| s.format != "pbf-cuts").map(|s| s.path)));
+        assert!(m.built_with_any(WALKGRAPH, region::DE.extracts.iter().filter(|s| s.format != "pbf-cuts").map(|s| s.path)));
+        assert!(!m.built_with_any(WALKGRAPH, region::AT.extracts.iter().filter(|s| s.format != "pbf-cuts").map(|s| s.path)));
     }
 }

@@ -372,6 +372,7 @@ impl App {
             (None, None)
         };
         let number = tt.str(t.short_name);
+        let has_live_call = calls.iter().any(|c| c.live);
         let mut it = calls.into_iter();
         let first = it.next().expect("ride has a first call");
         let mut rest: Vec<model::StopCall> = it.collect();
@@ -393,7 +394,7 @@ impl App {
             onboard,
             headway_s: (t.flags & TRIP_FREQUENCY != 0).then_some(t.headway_s),
             cancelled: tl.map(|l| l.cancelled).unwrap_or(false),
-            live: Self::live_state(tl),
+            live: if has_live_call || tl.is_some_and(|l| l.cancelled) { Self::live_state(tl) } else { "timetable" },
             towards,
             bearing,
             other_ways: Vec::new(),
@@ -883,6 +884,7 @@ impl App {
                 .collect();
             keep_forward(&mut out);
             App::fold_other_ways(&mut out);
+            let realtime = self.journeys_realtime(live, &out, &[tt.trip_feed(trip)]);
             return Ok(model::PlanResponse {
                 from: from_place,
                 to: to_ep.place,
@@ -891,7 +893,7 @@ impl App {
                 earlier: None,
                 later: None,
                 took_ms: t0.elapsed().as_secs_f64() * 1e3,
-                realtime: live.is_some(),
+                realtime,
             });
         }
 
@@ -1047,6 +1049,26 @@ impl App {
 
         let earlier = pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60));
         let later = pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60));
+        let fallback_feeds = if journeys.is_empty() {
+            let mut fs: Vec<FeedIdx> = access
+                .stops
+                .iter()
+                .chain(&far_access)
+                .chain(&egress.stops)
+                .chain(&far_egress)
+                .map(|&(s, _)| tt.stop_feed(s))
+                .collect();
+            if fs.is_empty() {
+                fs.extend(from_ep.station.map(|st| tt.station_feed(st)));
+                fs.extend(to_ep.station.map(|st| tt.station_feed(st)));
+            }
+            fs.sort_unstable();
+            fs.dedup();
+            fs
+        } else {
+            Vec::new()
+        };
+        let realtime = self.journeys_realtime(live, &journeys, &fallback_feeds);
         Ok(model::PlanResponse {
             from: from_ep.place,
             to: to_ep.place,
@@ -1055,8 +1077,37 @@ impl App {
             earlier,
             later,
             took_ms: t0.elapsed().as_secs_f64() * 1e3,
-            realtime: live.is_some(),
+            realtime,
         })
+    }
+
+    /// Whether a plan response had live data for the feeds of its own trips (or, when no journeys were returned,
+    /// the feeds of its queried stops). An active live feed for another country (e.g. Germany's `delfi-rt`) never
+    /// marks a purely Swiss or Austrian plan `realtime: true`.
+    fn journeys_realtime(&self, live: Option<&dyn LiveView>, journeys: &[model::Journey], fallback_feeds: &[FeedIdx]) -> bool {
+        if live.is_none() {
+            return false;
+        }
+        let live_state = self.live.read();
+        if self.tt.feeds.is_empty() && live_state.by_feed.is_empty() {
+            return true;
+        }
+        let feed_live = |id: &str| live_state.by_feed.get(id).is_some_and(|m| m.updated_at.is_some());
+        let mut any_ride = false;
+        for j in journeys {
+            for leg in &j.legs {
+                if let model::Leg::Ride(r) = leg {
+                    any_ride = true;
+                    if r.live != "timetable" || self.resolve_api_feed(&r.feed).is_some_and(feed_live) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if any_ride {
+            return false;
+        }
+        fallback_feeds.iter().any(|&fi| self.tt.feed(fi).is_some_and(|f| feed_live(&f.id)))
     }
 
     pub fn walk_direct(&self, req: &model::WalkRequest) -> Result<model::WalkLeg, String> {
@@ -1652,5 +1703,204 @@ mod tests {
         // a flatter way drawn quicker than the quick one is not timed quicker than it
         let f = flatter_way(&quick, &change(120, 500, 2), 700, 60, 5).unwrap();
         assert_eq!(f.extra_s, 0);
+    }
+
+    /// With only Germany's `delfi-rt` live feed active (no Swiss key), a purely Swiss or Austrian plan
+    /// must answer `realtime: false` (matching `main` without live data), while a German plan answers `realtime: true`.
+    #[test]
+    fn swiss_plan_is_not_realtime_when_only_german_live_feed_is_active() {
+        let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let (today, _) = time::from_unix(now_s);
+        let d = today;
+        let mut tt = Timetable { start_date: d - 1, n_days: 5, ..Default::default() };
+        tt.feeds = vec![
+            Feed { id: "ch".into(), name: "CH".into(), start_date: d - 1, end_date: d + 3, ..Default::default() },
+            Feed { id: "delfi".into(), name: "DE".into(), start_date: d - 1, end_date: d + 3, ..Default::default() },
+            Feed { id: "mvo-rail".into(), name: "AT".into(), start_date: d - 1, end_date: d + 3, ..Default::default() },
+        ];
+        let mut ms = kante_core::flat::Strs::new();
+        ms.push("");
+        let mut push_meta = |s: &str| -> u32 {
+            let i = ms.len() as u32;
+            ms.push(s);
+            i
+        };
+        let mut ts = kante_core::flat::Strs::new();
+        ts.push("");
+        let mut push_str = |s: &str| -> u32 {
+            let i = ts.len() as u32;
+            ts.push(s);
+            i
+        };
+        // 6 stations: CH (0->1), DE (2->3), AT (4->5)
+        let coords = [
+            ("Parentch:1:sloid:7000", "Bern", 46.9488, 7.4391, 0u8),
+            ("Parentch:1:sloid:218", "Olten", 47.3519, 7.9077, 0),
+            ("de:11000:900003201", "Berlin Hbf", 52.525, 13.369, 1),
+            ("de:02000:10950", "Hamburg Hbf", 53.553, 10.007, 1),
+            ("at:49:1349", "Wien Hbf", 48.185, 16.376, 2),
+            ("at:45:1001", "Salzburg Hbf", 47.813, 13.046, 2),
+        ];
+        let mut stations = Vec::new();
+        let mut stops = Vec::new();
+        let mut st_off = Vec::new();
+        let mut st_stops = Vec::new();
+        let mut feeds_vec = Vec::new();
+        for (i, (gid, name, lat, lon, fi)) in coords.into_iter().enumerate() {
+            let i = i as u32;
+            st_off.push(st_stops.len() as u32);
+            st_stops.push(i);
+            feeds_vec.push(fi);
+            stations.push(Station { gtfs_id: push_meta(gid), name: push_meta(name), pos: LatLon::from_deg(lat, lon), didok: 0, weight: 1, modes: Mode::Rail.bit(), pad: 0 });
+            stops.push(Stop { gtfs_id: push_meta(&format!("{gid}:1")), sloid: 0, station: i, pos: LatLon::from_deg(lat, lon), label: push_meta("1"), sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] });
+        }
+        st_off.push(st_stops.len() as u32);
+        tt.stations = stations.into();
+        tt.stops = stops.into();
+        tt.station_stops_off = st_off.into();
+        tt.station_stops = st_stops.into();
+        tt.station_feed = feeds_vec.clone().into();
+        tt.stop_feed = feeds_vec.into();
+        tt.agencies = vec![
+            Agency { gtfs_id: push_meta("11"), name: push_meta("SBB") },
+            Agency { gtfs_id: push_meta("delfi:DB"), name: push_meta("DB") },
+            Agency { gtfs_id: push_meta("mvo-rail:81"), name: push_meta("OeBB") },
+        ]
+        .into();
+        tt.lines = vec![
+            Line { gtfs_route_id: push_meta("L0"), agency: 0, name: push_meta("IC 1"), category: push_meta("IC"), route_type: 100, mode: Mode::Rail, pad: 0 },
+            Line { gtfs_route_id: push_meta("L1"), agency: 1, name: push_meta("ICE 1"), category: push_meta("ICE"), route_type: 100, mode: Mode::Rail, pad: 0 },
+            Line { gtfs_route_id: push_meta("L2"), agency: 2, name: push_meta("RJ 1"), category: push_meta("RJ"), route_type: 100, mode: Mode::Rail, pad: 0 },
+        ]
+        .into();
+        tt.service_bits = vec![u64::MAX].into();
+        tt.patterns = vec![
+            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1, pad: 0 },
+            Pattern { line: 1, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1, pad: 0 },
+            Pattern { line: 2, stops_off: 4, n_stops: 2, trips_off: 2, n_trips: 1, pad: 0 },
+        ]
+        .into();
+        tt.pattern_stops = vec![0u32, 1, 2, 3, 4, 5].into();
+        tt.pattern_flags = vec![0u8; 6].into();
+        tt.stop_pattern_off = vec![0u32, 1, 2, 3, 4, 5, 6].into();
+        tt.stop_patterns = vec![
+            StopPattern { pattern: 0, pos: 0, pad: 0 },
+            StopPattern { pattern: 0, pos: 1, pad: 0 },
+            StopPattern { pattern: 1, pos: 0, pad: 0 },
+            StopPattern { pattern: 1, pos: 1, pad: 0 },
+            StopPattern { pattern: 2, pos: 0, pad: 0 },
+            StopPattern { pattern: 2, pos: 1, pad: 0 },
+        ]
+        .into();
+        let dep_s = 10 * 3600;
+        let arr_s = 11 * 3600;
+        tt.times = vec![0, 0, arr_s - dep_s, arr_s - dep_s].into();
+        tt.trip_times = vec![TripTimes { off: 0, start: dep_s }; 3].into();
+        tt.trips = vec![
+            Trip { pattern: 0, service: 0, headsign: push_str("Olten"), short_name: push_str("701"), gtfs_id: push_str("ch-t0"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
+            Trip { pattern: 1, service: 0, headsign: push_str("Hamburg"), short_name: push_str("801"), gtfs_id: push_str("delfi:t1"), sjyid: 0, flags: 0, feed: 1, headway_s: 0 },
+            Trip { pattern: 2, service: 0, headsign: push_str("Salzburg"), short_name: push_str("901"), gtfs_id: push_str("mvo-rail:t2"), sjyid: 0, flags: 0, feed: 2, headway_s: 0 },
+        ]
+        .into();
+        tt.meta_strings = ms;
+        tt.strings = ts;
+
+        let app = App::bare(tt);
+        // Install live snapshot for Germany (`delfi`) ONLY — no Swiss live feed.
+        let mut b = kante_rt::LiveSnapshotBuilder::new();
+        b.feed(kante_rt::FeedMeta { timestamp: now_s, journeys: 1, source: "gtfs-rt", feed_version: String::new() });
+        b.push_shared(&kante_rt::SharedMatched {
+            date: d,
+            trip: 1,
+            live: Arc::new(TripLive {
+                arr_delay: vec![0, 120],
+                dep_delay: vec![120, 120],
+                cancelled: false,
+                skipped: vec![],
+                quay: vec![],
+                observed_pos: -1,
+                observed_kind: 0,
+                updated_at: now_s,
+                sources: SOURCE_GTFS_RT,
+                inaccurate: false,
+                congestion: false,
+                first_live: 0,
+            }),
+            platform_changes: vec![],
+            reported: vec![3, 3],
+            own_timestamp: false,
+        });
+        let snap = Arc::new(b.build_indexed(&app.tt)) as Arc<dyn LiveView>;
+        let delfi_meta = model::RealtimeMeta { enabled: true, source: Some("gtfs-rt".into()), updated_at: Some(now_s), trips: Some(1), extras: Some(0), error: None, feeds: vec![] };
+        {
+            let mut live = app.live.write();
+            live.view = Some(snap);
+            live.meta = delfi_meta.clone();
+            live.by_feed.insert("delfi".into(), delfi_meta);
+        }
+
+        let query_at = time::to_unix(d, 9 * 3600);
+        let plan_between = |from: &str, to: &str, unix: i64| {
+            app.plan(&model::PlanRequest {
+                from: Some(model::PlaceRef { id: Some(from.into()), lat: None, lon: None, name: None, exact: false, quay: None, heading: None }),
+                to: model::PlaceRef { id: Some(to.into()), lat: None, lon: None, name: None, exact: false, quay: None, heading: None },
+                onboard: None,
+                time: Some(Moment::try_from(unix).unwrap()),
+                arrive_by: false,
+                page: None,
+                options: Default::default(),
+            })
+            .unwrap()
+        };
+
+        let ch_plan = plan_between("st:Parentch:1:sloid:7000", "st:Parentch:1:sloid:218", query_at);
+        assert_eq!(ch_plan.journeys.len(), 1);
+        assert!(!ch_plan.realtime, "purely Swiss plan must be realtime=false when only delfi-rt is active");
+
+        let ch_empty = plan_between("st:Parentch:1:sloid:7000", "st:Parentch:1:sloid:218", time::to_unix(d, 15 * 3600));
+        assert!(!ch_empty.realtime, "Swiss plan with no journeys must still be realtime=false");
+
+        let de_plan = plan_between("st:de:11000:900003201", "st:de:02000:10950", query_at);
+        assert_eq!(de_plan.journeys.len(), 1);
+        assert!(de_plan.realtime, "German plan must be realtime=true when delfi-rt is active");
+
+        let at_plan = plan_between("st:at:49:1349", "st:at:45:1001", query_at);
+        assert_eq!(at_plan.journeys.len(), 1);
+        assert!(!at_plan.realtime, "Austrian plan must be realtime=false without an Austrian live feed");
+
+        // On-board plans also judge realtime by the trip's feed.
+        let onboard = |trip_id: &str, to: &str| {
+            app.plan(&model::PlanRequest {
+                from: None,
+                to: model::PlaceRef { id: Some(to.into()), lat: None, lon: None, name: None, exact: false, quay: None, heading: None },
+                onboard: Some(model::OnboardRef { trip_id: trip_id.into(), service_date: time::fmt_date(d), next_seq: Some(1) }),
+                time: Some(Moment::try_from(time::to_unix(d, dep_s + 300)).unwrap()),
+                arrive_by: false,
+                page: None,
+                options: Default::default(),
+            })
+            .unwrap()
+        };
+        assert!(!onboard("ch-t0", "st:Parentch:1:sloid:218").realtime, "Swiss on-board plan must be realtime=false");
+        assert!(onboard("delfi:t1", "st:de:02000:10950").realtime, "German on-board plan must be realtime=true");
+
+        // Conversely, with only Switzerland's live feed active, Swiss plans (whose RideLeg.feed is empty on the wire)
+        // must answer `realtime: true`, while German and Austrian plans answer `realtime: false`.
+        let mut ch_b = kante_rt::LiveSnapshotBuilder::new();
+        ch_b.feed(kante_rt::FeedMeta { timestamp: now_s, journeys: 0, source: "siri-et", feed_version: String::new() });
+        let ch_snap: Arc<dyn LiveView> = Arc::new(ch_b.build_indexed(&app.tt));
+        let ch_meta = model::RealtimeMeta { enabled: true, source: Some("siri-et".into()), updated_at: Some(now_s), trips: Some(0), extras: Some(0), error: None, feeds: vec![] };
+        {
+            let mut live = app.live.write();
+            live.view = Some(ch_snap);
+            live.by_feed.clear();
+            live.meta = ch_meta.clone();
+            live.by_feed.insert("ch".into(), ch_meta);
+        }
+        assert!(plan_between("st:Parentch:1:sloid:7000", "st:Parentch:1:sloid:218", query_at).realtime, "Swiss plan must be realtime=true when ch live feed is active");
+        assert!(!plan_between("st:de:11000:900003201", "st:de:02000:10950", query_at).realtime, "German plan must be realtime=false when only ch live feed is active");
+        assert!(!plan_between("st:at:49:1349", "st:at:45:1001", query_at).realtime, "Austrian plan must be realtime=false when only ch live feed is active");
+        assert!(onboard("ch-t0", "st:Parentch:1:sloid:218").realtime, "Swiss on-board plan must be realtime=true when ch live feed is active");
+        assert!(!onboard("delfi:t1", "st:de:02000:10950").realtime, "German on-board plan must be realtime=false when only ch live feed is active");
     }
 }

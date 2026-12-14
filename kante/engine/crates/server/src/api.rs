@@ -80,16 +80,21 @@ fn terrain_flat(path: &std::path::Path) -> Option<std::collections::HashMap<Stri
     Some(v.get("regions")?.as_array()?.iter().filter_map(|r| Some((r.get("id")?.as_str()?.to_string(), r.get("flat")?.as_bool()?))).collect())
 }
 
+/// Whether two `[west, south, east, north]` boxes overlap.
+fn boxes_overlap(a: [f64; 4], b: [f64; 4]) -> bool {
+    a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]
+}
+
 /// The regions this engine covers (`Meta.regions`): those of `kante_core::region` whose feeds the timetable was made
 /// from, in the table's order; a timetable without a feed table (a test's) is Switzerland's. `features` are the
-/// engine's own ([`features`]); `realtime` the live data's state, today all of the Swiss feed's.
-pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::RealtimeMeta, app: Option<&App>) -> Vec<model::Region> {
+/// engine's own ([`features`]). Every region feature and per-feed live state is answered from what the build and live
+/// pollers actually hold for that region/feed — one rule for all regions.
+pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) -> Vec<model::Region> {
     use kante_core::region::{self, feature};
     let loaded = |r: &region::Region| -> Vec<&Feed> { tt.feeds.iter().filter(|f| r.feeds.iter().any(|s| s.id == f.id)).collect() };
-    let first_feed = tt.feeds.first().map(|f| f.id.as_str());
     let by_feed = app.map(|a| a.live.read().by_feed.clone());
-    // Hills per region: built/terrain.json (the elevation step's report, written when more than Switzerland is built)
-    // says which regions are timed flat; without it, hills are the first region's as below.
+    // Hills per region: built/terrain.json (the elevation step's report, written when more than one region is built)
+    // says which regions are timed flat; without it, slopes apply only when the walking map covers that single region.
     let flat = app.and_then(|a| terrain_flat(&a.data_dir.join("built").join(crate::manifest::TERRAIN_REPORT)));
     region::ALL
         .iter()
@@ -99,40 +104,38 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
             // the days all its feeds cover (a timetable without a feed table: its own)
             let from = feeds.iter().map(|f| f.start_date).max().unwrap_or(tt.start_date);
             let to = feeds.iter().map(|f| f.end_date).min().unwrap_or_else(|| tt.end_date());
-            // What the region can have and the engine has loaded. The engine's parts are not kept by region yet:
-            // what is loaded is loaded for the first region (Switzerland); a stream that loads a part for another
-            // region says so here.
-            let first = first_feed.is_none_or(|id| r.feeds.iter().any(|s| s.id == id));
             let has = |name: &str| -> bool {
-                let search = app.and_then(|a| a.search.as_ref());
-                if name == feature::SEARCH {
-                    return search.is_some_and(|ix| ix.covers(r.id));
-                }
-                if name == feature::ADDRESSES && search.is_some_and(|ix| ix.has_register(r.id)) {
-                    return true;
-                }
-                if name == feature::LIVE {
-                    if let Some(bf) = &by_feed {
-                        if !bf.is_empty() {
-                            return feeds.iter().any(|f| bf.get(&f.id).is_some_and(|m| m.enabled))
-                                || (feeds.is_empty() && first && bf.get(region::CH.feeds[0].id).is_some_and(|m| m.enabled));
+                let Some(app) = app else { return false };
+                let search = app.search.as_ref();
+                match name {
+                    feature::SEARCH => search.is_some_and(|ix| ix.covers(r.id)),
+                    feature::ADDRESSES => {
+                        search.is_some_and(|ix| ix.has_register(r.id))
+                            || (app.doors.as_ref().is_some_and(|d| d.register_doors > 0) && app.door_regions.contains(&r.id))
+                    }
+                    feature::LIVE => by_feed.as_ref().is_some_and(|bf| {
+                        if feeds.is_empty() {
+                            r.feeds.iter().any(|f| bf.get(f.id).is_some_and(|m| m.enabled))
+                        } else {
+                            feeds.iter().any(|f| bf.get(&f.id).is_some_and(|m| m.enabled))
+                        }
+                    }),
+                    feature::WALK => app.walk.is_some() && app.walk_regions.contains(&r.id),
+                    feature::PLATFORMS => app.platform_tiles_bounds.is_some_and(|b| boxes_overlap(b, r.bounds)),
+                    feature::HILLS => {
+                        let has_slopes = app.walk.as_ref().is_some_and(|w| !w.graph().slopes.is_empty()) && app.walk_regions.contains(&r.id);
+                        if !has_slopes {
+                            return false;
+                        }
+                        match flat.as_ref() {
+                            Some(map) => map.get(r.id).is_some_and(|&is_flat| !is_flat),
+                            None => app.walk_regions.len() == 1,
                         }
                     }
-                    return app.is_some() && first && realtime.enabled;
-                }
-                if let Some(flat) = (name == feature::HILLS).then(|| flat.as_ref().and_then(|f| f.get(r.id))).flatten() {
-                    return !flat && app.and_then(|a| a.walk.as_ref()).is_some_and(|w| !w.graph().slopes.is_empty());
-                }
-                let Some(app) = app.filter(|_| first) else { return false };
-                let is_ch = r.id == region::DEFAULT;
-                match name {
-                    feature::PLATFORMS => true,
-                    feature::FORMATION => is_ch && features.contains(&"formation"),
-                    feature::OCCUPANCY => is_ch && features.contains(&"occupancy"),
-                    feature::FARE => is_ch && features.contains(&"fare"),
-                    feature::WALK => app.walk.is_some(),
-                    feature::ADDRESSES => app.doors.as_ref().is_some_and(|d| d.register_doors > 0),
-                    feature::HILLS => app.walk.as_ref().is_some_and(|w| !w.graph().slopes.is_empty()),
+                    // Region eligibility for formation/occupancy/fare is already declared by `r.features`.
+                    feature::FORMATION => features.contains(&"formation"),
+                    feature::OCCUPANCY => features.contains(&"occupancy"),
+                    feature::FARE => features.contains(&"fare"),
                     _ => false,
                 }
             };
@@ -167,12 +170,9 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
                         valid_from: time::fmt_date(f.start_date),
                         valid_to: time::fmt_date(f.end_date),
                         // per-feed live status where the region table defines live sources for this feed;
-                        // None for feeds without live data (e.g. Austria's oebb, wl).
+                        // never falls back to another feed's live state; None for feeds without live data.
                         realtime: r.live.iter().any(|l| l.feed == f.id).then(|| {
-                            by_feed
-                                .as_ref()
-                                .and_then(|bf| bf.get(&f.id).cloned())
-                                .unwrap_or_else(|| if first { realtime.clone() } else { model::RealtimeMeta::default() })
+                            by_feed.as_ref().and_then(|bf| bf.get(&f.id).cloned()).unwrap_or_default()
                         }),
                     })
                     .collect(),
@@ -186,7 +186,7 @@ pub fn meta_of(app: &App) -> model::MetaResponse {
     let b = &app.walk_bbox;
     let realtime = app.live.read().meta.clone();
     let features = features(app);
-    let regions = regions_of(tt, &features, &realtime, Some(app));
+    let regions = regions_of(tt, &features, Some(app));
     model::MetaResponse {
         feed_version: tt.feed_version.clone(),
         valid_from: time::fmt_date(tt.start_date),
@@ -442,40 +442,8 @@ fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) 
             }
         }
     }
-    let realtime = live.is_some() && has_live_for_stops(app, &stops, station);
+    let realtime = live.is_some() && app.departures_realtime(&departures, &top_ups, station);
     model::DeparturesResponse { station: app.station_place(station), quays, departures, realtime, top_ups }
-}
-
-/// Whether any timetable feed serving `stops` (or `station` when `stops` is empty) currently has live data.
-fn has_live_for_stops(app: &App, stops: &[StopIdx], station: StationIdx) -> bool {
-    let tt = &app.tt;
-    if tt.feeds.is_empty() {
-        return true;
-    }
-    let live = app.live.read();
-    let check = |fi: FeedIdx| -> bool {
-        if let Some(f) = tt.feed(fi) {
-            if let Some(m) = live.by_feed.get(&f.id) {
-                return m.updated_at.is_some();
-            }
-        }
-        fi == 0 && live.by_feed.is_empty()
-    };
-    if stops.is_empty() {
-        return check(tt.station_feed(station));
-    }
-    let mut seen = [false; 256];
-    for &s in stops {
-        let fi = tt.stop_feed(s);
-        if seen[fi as usize] {
-            continue;
-        }
-        seen[fi as usize] = true;
-        if check(fi) {
-            return true;
-        }
-    }
-    false
 }
 
 pub fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<model::TripResponse, ApiError> {
@@ -780,8 +748,7 @@ mod region_tests {
     #[test]
     fn the_swiss_timetable_is_one_region() {
         let mut tt = Timetable { start_date: 20_000, n_days: 365, ..Default::default() };
-        let rt = model::RealtimeMeta::default();
-        let r = regions_of(&tt, &[], &rt, None);
+        let r = regions_of(&tt, &[], None);
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].id, r[0].countries.as_slice(), r[0].bounds), ("ch", &["ch", "li"][..], [5.7, 45.6, 10.7, 48.0]));
         assert_eq!((r[0].valid_from.as_str(), r[0].valid_to.as_str()), (time::fmt_date(20_000).as_str(), time::fmt_date(20_364).as_str()));
@@ -791,7 +758,7 @@ mod region_tests {
 
         let src = &kante_core::region::CH.feeds[0];
         tt.feeds = vec![Feed { id: src.id.into(), name: src.name.into(), version: "v".into(), start_date: 20_010, end_date: 20_300, attribution: src.credit.into(), ..Default::default() }];
-        let r = regions_of(&tt, &[], &rt, None);
+        let r = regions_of(&tt, &[], None);
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].valid_from.as_str(), r[0].valid_to.as_str()), (time::fmt_date(20_010).as_str(), time::fmt_date(20_300).as_str()));
         assert_eq!(r[0].feeds.len(), 1);
@@ -804,7 +771,7 @@ mod region_tests {
         // Austria has no live feeds at all (`realtime: None`).
         tt.feeds.push(Feed { id: "delfi".into(), start_date: 20_100, end_date: 20_200, ..Default::default() });
         tt.feeds.push(Feed { id: "mvo-rail".into(), start_date: 20_100, end_date: 20_200, ..Default::default() });
-        let r = regions_of(&tt, &["formation"], &rt, None);
+        let r = regions_of(&tt, &["formation"], None);
         assert_eq!(r.iter().map(|r| r.id).collect::<Vec<_>>(), ["ch", "de", "at"]);
         assert!(r[1].features.is_empty() && r[1].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
         assert!(r[2].features.is_empty() && r[2].feeds[0].realtime.is_none());
@@ -886,14 +853,14 @@ mod region_tests {
         assert_eq!(de.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), None);
         assert!(at.feeds[0].realtime.is_none());
 
-        // Departures.realtime follows per-feed live state, not global live snapshot presence
-        assert!(has_live_for_stops(&app, &[0], 0), "CH has live data");
-        assert!(!has_live_for_stops(&app, &[1], 1), "DE has no snapshot yet");
-        assert!(!has_live_for_stops(&app, &[2], 2), "AT has no live feed");
+        // Departures.realtime follows per-feed live state of the board's departures (or station owner feed when empty).
+        assert!(app.departures_realtime(&[], &[], 0), "CH has live data");
+        assert!(!app.departures_realtime(&[], &[], 1), "DE has no snapshot yet");
+        assert!(!app.departures_realtime(&[], &[], 2), "AT has no live feed");
 
         app.live.write().by_feed.insert("delfi".into(), de_rt_live);
-        assert!(has_live_for_stops(&app, &[1], 1), "DE live once its snapshot arrives");
-        assert!(!has_live_for_stops(&app, &[2], 2), "AT still false");
+        assert!(app.departures_realtime(&[], &[], 1), "DE live once its snapshot arrives");
+        assert!(!app.departures_realtime(&[], &[], 2), "AT still false");
 
         // Formation and occupancy are Swiss-only: never advertised for DE or AT.
         assert!(ch.features.contains(&"formation"));
@@ -925,5 +892,85 @@ mod region_tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!((flat.get("ch"), flat.get("de"), flat.get("at")), (Some(&false), Some(&true), None));
         assert!(terrain_flat(&path).is_none());
+    }
+
+    /// Every region's features and feed live state come from what the build and pollers actually hold for that
+    /// region/feed — no "first region" fallback: DE and AT report `walk` and `platforms` when built, `hills` follows
+    /// `terrain.json` per region, and German `delfi-rt` never leaks into `ch.feeds[0].realtime`.
+    #[test]
+    fn meta_features_and_live_are_per_region_without_first_region_fallback() {
+        use kante_elevation::step::{RegionReport, Report};
+        let mut tt = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
+        tt.feeds = vec![
+            Feed { id: "ch".into(), name: "CH".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
+            Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
+            Feed { id: "mvo-rail".into(), name: "AT".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
+        ];
+        let mut app = App::bare(tt);
+        // Minimal walk graph with a slope entry so `walk` and `slopes` are loaded.
+        let mut g = WalkGraph::default();
+        g.adj_off = vec![0u32].into();
+        g.slopes = vec![EdgeSlope::default()].into();
+        app.walk = Some(kante_walk::WalkRouter::new(Arc::new(g)));
+        app.walk_regions = vec!["ch", "de", "at"];
+        app.platform_tiles_bounds = Some([5.0, 45.0, 18.0, 56.0]);
+
+        let dir = std::env::temp_dir().join(format!("kante-meta-regions-{}", std::process::id()));
+        let built = dir.join("built");
+        std::fs::create_dir_all(&built).unwrap();
+        let report = Report {
+            regions: vec![
+                RegionReport { id: "ch".into(), nodes: 100, no_height: 0, flat: false },
+                RegionReport { id: "de".into(), nodes: 100, no_height: 100, flat: true },
+                RegionReport { id: "at".into(), nodes: 100, no_height: 100, flat: true },
+            ],
+            ..Default::default()
+        };
+        std::fs::write(built.join(crate::manifest::TERRAIN_REPORT), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+        app.data_dir = dir.clone();
+
+        // Only Germany's `delfi-rt` is enabled (no Swiss OTD key); engine-wide `live.meta` carries delfi's trips.
+        let delfi_rt = model::RealtimeMeta {
+            enabled: true,
+            source: Some("gtfs-rt".into()),
+            updated_at: Some(1_797_277_461),
+            trips: Some(123_163),
+            extras: Some(0),
+            error: None,
+            feeds: vec![],
+        };
+        {
+            let mut live = app.live.write();
+            live.meta = delfi_rt.clone();
+            live.by_feed.insert("delfi".into(), delfi_rt);
+        }
+
+        let meta = meta_of(&app);
+        let ch = meta.regions.iter().find(|r| r.id == "ch").unwrap();
+        let de = meta.regions.iter().find(|r| r.id == "de").unwrap();
+        let at = meta.regions.iter().find(|r| r.id == "at").unwrap();
+
+        // 1. All three regions report `walk` and `platforms` from the built caches; `hills` follows terrain.json.
+        assert!(ch.features.contains(&"walk") && ch.features.contains(&"platforms") && ch.features.contains(&"hills"));
+        assert!(de.features.contains(&"walk") && de.features.contains(&"platforms") && de.features.contains(&"live") && !de.features.contains(&"hills"));
+        assert!(at.features.contains(&"walk") && at.features.contains(&"platforms") && !at.features.contains(&"live") && !at.features.contains(&"hills"));
+        // 2. German live data must NOT leak into Switzerland's feed realtime or region features.
+        assert!(!ch.features.contains(&"live"));
+        let ch_feed_rt = ch.feeds[0].realtime.as_ref().expect("ch has live sources in region table");
+        assert!(!ch_feed_rt.enabled && ch_feed_rt.trips.is_none() && ch_feed_rt.updated_at.is_none(), "ch.feeds[0].realtime leaked: enabled={} trips={:?}", ch_feed_rt.enabled, ch_feed_rt.trips);
+        assert_eq!(de.feeds[0].realtime.as_ref().and_then(|m| m.trips), Some(123_163));
+        assert!(at.feeds[0].realtime.is_none());
+
+        // 3. Removing a region from `walk_regions` or dropping platform tiles removes the feature symmetrically (including CH).
+        app.walk_regions = vec!["ch", "at"];
+        app.platform_tiles_bounds = None;
+        let meta2 = meta_of(&app);
+        let ch2 = meta2.regions.iter().find(|r| r.id == "ch").unwrap();
+        let de2 = meta2.regions.iter().find(|r| r.id == "de").unwrap();
+        let at2 = meta2.regions.iter().find(|r| r.id == "at").unwrap();
+        assert!(!de2.features.contains(&"walk") && ch2.features.contains(&"walk") && at2.features.contains(&"walk"));
+        assert!(!ch2.features.contains(&"platforms") && !de2.features.contains(&"platforms") && !at2.features.contains(&"platforms"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

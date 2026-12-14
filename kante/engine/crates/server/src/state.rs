@@ -94,6 +94,12 @@ pub struct App {
     /// The walking network was built with maps of the countries around (`raw/osm/border`): walks abroad and across
     /// the border have ways (GetMeta "walks-abroad").
     pub walks_abroad: bool,
+    /// Regions whose own OSM extracts went into the loaded `walkgraph.bin` (from `manifest.json`).
+    pub walk_regions: Vec<&'static str>,
+    /// Regions whose address registers went into the loaded `doors.bin` (from `manifest.json`).
+    pub door_regions: Vec<&'static str>,
+    /// Bounding box `[west, south, east, north]` (degrees) of usable `platforms.tiles`, if built for this timetable.
+    pub platform_tiles_bounds: Option<[f64; 4]>,
     pub data_dir: PathBuf,
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
     pub doors: Option<kante_link::doors::DoorIndex>,
@@ -608,6 +614,34 @@ impl App {
         );
 
         let walks_abroad = walk.is_some() && m.built_with(manifest::WALKGRAPH, manifest::BORDER, ".osm.pbf");
+        let walk_regions: Vec<&'static str> = if walk.is_some() {
+            kante_core::region::ALL
+                .iter()
+                .filter(|r| m.built_with_any(manifest::WALKGRAPH, r.extracts.iter().filter(|s| s.format != "pbf-cuts").map(|s| s.path)))
+                .map(|r| r.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let door_regions: Vec<&'static str> = if doors.as_ref().is_some_and(|d| d.register_doors > 0) {
+            kante_core::region::ALL
+                .iter()
+                .filter(|r| m.built_with_any(manifest::DOORS, r.paths(kante_core::region::Kind::Registers).into_iter()))
+                .map(|r| r.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let platform_tiles_bounds = match m.check_file(manifest::PLATFORM_TILES) {
+            manifest::Check::Stale(_) => None,
+            _ => kante_tiles::Store::open(&built.join(manifest::PLATFORM_TILES))
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    let [w, so, e, n] = s.head().bounds;
+                    [w as f64 / 1e7, so as f64 / 1e7, e as f64 / 1e7, n as f64 / 1e7]
+                }),
+        };
         Ok(App {
             tt,
             idx,
@@ -630,6 +664,9 @@ impl App {
             occupancy: Default::default(),
             walk_bbox,
             walks_abroad,
+            walk_regions,
+            door_regions,
+            platform_tiles_bounds,
             data_dir: data_dir.to_path_buf(),
             doors,
             shapes,
@@ -664,6 +701,9 @@ impl App {
             occupancy: Default::default(),
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
             walks_abroad: false,
+            walk_regions: Vec::new(),
+            door_regions: Vec::new(),
+            platform_tiles_bounds: None,
             data_dir: PathBuf::new(),
             doors: None,
             shapes: None,
@@ -708,6 +748,16 @@ impl App {
         }
     }
 
+    /// Resolve an API `feed` string (from [`Self::api_feed`]) back to its timetable `Feed::id`.
+    #[inline]
+    pub fn resolve_api_feed<'a>(&'a self, api_feed: &'a str) -> Option<&'a str> {
+        if api_feed.is_empty() {
+            self.tt.feed(0).map(|f| f.id.as_str())
+        } else {
+            Some(api_feed)
+        }
+    }
+
     /// Whether the loaded timetable includes the Swiss feed (`"ch"`, or a legacy timetable without a feed table).
     #[inline]
     pub fn has_swiss_feed(&self) -> bool {
@@ -723,6 +773,29 @@ impl App {
             Some(feed) => feed.id == kante_core::region::CH.feeds[0].id,
             None => f == 0,
         }
+    }
+
+    /// Whether a `Departures` response had live data for the feeds of its own departures (or, when the
+    /// board is empty, the canonical owner feed of `station`). Joined foreign stops on a station (e.g. a
+    /// German stop joined into Zürich HB or Wien Hbf) do not flip a board whose departures have no live feed.
+    pub fn departures_realtime(&self, departures: &[model::Departure], top_ups: &[(String, Vec<model::Departure>)], station: StationIdx) -> bool {
+        let tt = &self.tt;
+        let live = self.live.read();
+        if tt.feeds.is_empty() && live.by_feed.is_empty() {
+            return true;
+        }
+        let feed_live = |id: &str| live.by_feed.get(id).is_some_and(|m| m.updated_at.is_some());
+        let mut any = false;
+        for d in departures.iter().chain(top_ups.iter().flat_map(|(_, v)| v.iter())) {
+            any = true;
+            if d.live || self.resolve_api_feed(&d.feed).is_some_and(feed_live) {
+                return true;
+            }
+        }
+        if any {
+            return false;
+        }
+        tt.feed(tt.station_feed(station)).is_some_and(|f| feed_live(&f.id))
     }
 
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> {

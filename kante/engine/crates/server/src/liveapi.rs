@@ -192,18 +192,16 @@ pub fn feed_age_for(app: &App, feed: FeedIdx) -> FeedAges {
     let now = wall_clock();
     let live = app.live.read();
     if let Some(f) = app.tt.feed(feed) {
-        if let Some(meta) = live.by_feed.get(&f.id) {
-            return feed_ages_from_meta(meta, now);
-        }
-        if feed == 0 && live.by_feed.is_empty() {
-            return feed_ages_from_meta(&live.meta, now);
-        }
-        return FeedAges::default();
+        return live.by_feed.get(&f.id).map(|m| feed_ages_from_meta(m, now)).unwrap_or_default();
     }
-    live.by_feed
-        .get("ch")
-        .map(|m| feed_ages_from_meta(m, now))
-        .unwrap_or_else(|| feed_ages_from_meta(&live.meta, now))
+    if app.tt.feeds.is_empty() {
+        return live
+            .by_feed
+            .get(kante_core::region::CH.feeds[0].id)
+            .map(|m| feed_ages_from_meta(m, now))
+            .unwrap_or_else(|| feed_ages_from_meta(&live.meta, now));
+    }
+    FeedAges::default()
 }
 
 /// Per-timetable-feed snapshot of [`FeedAges`], taken once under `app.live.read()` for a request.
@@ -216,25 +214,19 @@ impl PerFeedAges {
     fn load(app: &App) -> Self {
         let now = wall_clock();
         let live = app.live.read();
-        let fallback = live
-            .by_feed
-            .get("ch")
-            .map(|m| feed_ages_from_meta(m, now))
-            .unwrap_or_else(|| feed_ages_from_meta(&live.meta, now));
+        let fallback = if app.tt.feeds.is_empty() {
+            live.by_feed
+                .get(kante_core::region::CH.feeds[0].id)
+                .map(|m| feed_ages_from_meta(m, now))
+                .unwrap_or_else(|| feed_ages_from_meta(&live.meta, now))
+        } else {
+            FeedAges::default()
+        };
         let by_idx = app
             .tt
             .feeds
             .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                if let Some(m) = live.by_feed.get(&f.id) {
-                    feed_ages_from_meta(m, now)
-                } else if i == 0 && live.by_feed.is_empty() {
-                    feed_ages_from_meta(&live.meta, now)
-                } else {
-                    FeedAges::default()
-                }
-            })
+            .map(|f| live.by_feed.get(&f.id).map(|m| feed_ages_from_meta(m, now)).unwrap_or_default())
             .collect();
         PerFeedAges { by_idx, fallback }
     }
@@ -653,33 +645,50 @@ pub struct DueQuery {
     pub to: Option<StationIdx>,
 }
 
-/// Every live feed serving `stops` answered within [`STALE_S`], with a document of its own no older than that (a
-/// source can keep serving a frozen one), and every timetable feed serving `stops` has at least one live feed.
+/// Every live feed serving the board's runs (or, when the board is empty, the canonical station feeds of `stops`)
+/// answered within [`STALE_S`], with a document of its own no older than that (a source can keep serving a frozen one).
 ///
 /// Judged per timetable feed so an outage in one country (e.g. Germany's DELFI feed) does not mark another country's
-/// boards (e.g. Switzerland's) incomplete, and fresh Swiss feeds never certify an Austrian board that has no live feed.
-fn feeds_fresh_for_stops(app: &App, stops: &[StopIdx]) -> bool {
+/// boards (e.g. Switzerland's, even at joined stations) incomplete, and fresh Swiss/German feeds never certify an
+/// Austrian board that has no live feed.
+fn feeds_fresh_for_board(app: &App, board_feeds: &[FeedIdx], stops: &[StopIdx]) -> bool {
     let now = wall_clock();
     let live = app.live.read();
-    let check_feed = |feed_id: &str, is_first: bool| -> bool {
-        if let Some(meta) = live.by_feed.get(feed_id) {
-            return meta.enabled && all_fresh(meta.feeds.iter().map(|f| (f.polled_at, f.updated_at)), now);
-        }
-        if is_first && live.by_feed.is_empty() {
-            return all_fresh(live.meta.feeds.iter().map(|f| (f.polled_at, f.updated_at)), now);
-        }
-        false
+    let check_feed = |feed_id: &str| -> bool {
+        live.by_feed
+            .get(feed_id)
+            .is_some_and(|meta| meta.enabled && all_fresh(meta.feeds.iter().map(|f| (f.polled_at, f.updated_at)), now))
     };
     if app.tt.feeds.is_empty() {
-        return check_feed("ch", true);
+        return if live.by_feed.is_empty() {
+            all_fresh(live.meta.feeds.iter().map(|f| (f.polled_at, f.updated_at)), now)
+        } else {
+            check_feed(kante_core::region::CH.feeds[0].id)
+        };
+    }
+    if !board_feeds.is_empty() {
+        let mut checked = [false; 256];
+        for &fi in board_feeds {
+            if checked[fi as usize] {
+                continue;
+            }
+            checked[fi as usize] = true;
+            let Some(feed) = app.tt.feed(fi) else {
+                return false;
+            };
+            if !check_feed(&feed.id) {
+                return false;
+            }
+        }
+        return true;
     }
     if stops.is_empty() {
-        return app.tt.feeds.iter().enumerate().all(|(i, f)| check_feed(&f.id, i == 0));
+        return app.tt.feeds.iter().all(|f| check_feed(&f.id));
     }
     let mut checked = [false; 256];
     let mut any = false;
     for &s in stops {
-        let fi = app.tt.stop_feed(s);
+        let fi = app.tt.station_feed(app.tt.stops[s as usize].station);
         if checked[fi as usize] {
             continue;
         }
@@ -688,7 +697,7 @@ fn feeds_fresh_for_stops(app: &App, stops: &[StopIdx]) -> bool {
         let Some(feed) = app.tt.feed(fi) else {
             return false;
         };
-        if !check_feed(&feed.id, fi == 0) {
+        if !check_feed(&feed.id) {
             return false;
         }
     }
@@ -758,7 +767,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
     let (date, secs) = time::from_unix(q.t - q.before);
     let win_lo = q.t - q.before;
     let win_hi = q.t + q.after + PROFILE_MARGIN_S;
-    let mut out: Vec<model::Due> = Vec::new();
+    let mut out: Vec<(FeedIdx, model::Due)> = Vec::new();
     let mut seen: std::collections::HashSet<(&str, Date, usize)> = Default::default();
     let in_set = |s: StopIdx| q.stops.contains(&s);
     let trip_item = |run: &Run, trip: TripIdx, pos: usize, delay: Option<i32>| {
@@ -787,7 +796,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
         if !in_set(run.calls[pos].stop) || !seen.insert((tt.trip_gtfs_id(e.trip), e.date, pos)) {
             continue;
         }
-        out.push(trip_item(&run, e.trip, pos, Some(e.live_dep - e.dep)));
+        out.push((tt.trip_feed(e.trip), trip_item(&run, e.trip, pos, Some(e.live_dep - e.dep))));
     }
     // Vehicles that arrive here without being returned by `departures` above: terminating runs,
     // set-down-only calls (`FLAG_NO_PICKUP`), and long-dwell through runs whose arrival is in the
@@ -855,7 +864,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
                             continue;
                         }
                         let run = Run::of_trip(app, trip, tdate, tl);
-                        out.push(trip_item(&run, trip, pos, None));
+                        out.push((tt.trip_feed(trip), trip_item(&run, trip, pos, None)));
                     }
                 }
             }
@@ -872,20 +881,22 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
                     let run = Run::of_extra(x);
                     let delay = c.dep.zip(c.aimed_dep).or(c.arr.zip(c.aimed_arr)).map(|(t, a)| (t - a) as i32);
                     let extra_ages = ages.of(tt.stop_feed(c.stop));
-                    out.push(due_item(app, &run, i, extra_badge(x), x.headsign.clone(), None, extra_ages, q.t, delay, q.to));
+                    out.push((tt.stop_feed(c.stop), due_item(app, &run, i, extra_badge(x), x.headsign.clone(), None, extra_ages, q.t, delay, q.to)));
                 }
             }
         }
     }
     // what is due in the window by its final (possibly profiled) time
-    out.retain(|d| d.arr.or(d.dep).is_none_or(|a| a <= q.t + q.after));
-    out.sort_by_key(|d| d.arr.or(d.dep).unwrap_or(i64::MAX));
+    out.retain(|(_, d)| d.arr.or(d.dep).is_none_or(|a| a <= q.t + q.after));
+    out.sort_by_key(|(_, d)| d.arr.or(d.dep).unwrap_or(i64::MAX));
     // A board cut at `limit` or built on a stale feed can be missing the vehicle in front of the camera: the
     // camera then never says "yours" (archive/docs/ar-recognition-plan.md).
     let truncated = out.len() > q.limit || capped;
     out.truncate(q.limit);
-    // complete only when this board was built on live data (the snapshot it used), and the feeds serving these stops are fresh
-    model::DueResponse { t: q.t, complete: !truncated && live.is_some() && feeds_fresh_for_stops(app, &q.stops), truncated, due: out }
+    let board_feeds: Vec<FeedIdx> = out.iter().map(|(fi, _)| *fi).collect();
+    let due: Vec<model::Due> = out.into_iter().map(|(_, d)| d).collect();
+    // complete only when this board was built on live data (the snapshot it used), and the feeds serving this board are fresh
+    model::DueResponse { t: q.t, complete: !truncated && live.is_some() && feeds_fresh_for_board(app, &board_feeds, &q.stops), truncated, due }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1522,10 +1533,11 @@ mod tests {
             live.by_feed.insert("ch".into(), fresh_meta("siri-et"));
             live.by_feed.insert("delfi".into(), stale_meta("gtfs-rt"));
         }
-        assert!(feeds_fresh_for_stops(&app, &[0]), "German outage must not mark Swiss boards incomplete");
-        assert!(!feeds_fresh_for_stops(&app, &[1]), "German outage marks German boards incomplete");
-        assert!(!feeds_fresh_for_stops(&app, &[2]), "Fresh Swiss feeds must not certify an Austrian board");
-        assert!(!feeds_fresh_for_stops(&app, &[0, 1]), "Mixed CH+DE stop set requires both feeds fresh");
+        assert!(feeds_fresh_for_board(&app, &[], &[0]), "German outage must not mark Swiss boards incomplete");
+        assert!(!feeds_fresh_for_board(&app, &[], &[1]), "German outage marks German boards incomplete");
+        assert!(!feeds_fresh_for_board(&app, &[], &[2]), "Fresh Swiss feeds must not certify an Austrian board");
+        assert!(!feeds_fresh_for_board(&app, &[], &[0, 1]), "Mixed CH+DE stop set requires both feeds fresh");
+        assert!(feeds_fresh_for_board(&app, &[0], &[0, 1]), "Joined station board with only CH runs stays complete during DE outage");
 
         let ch_ages = feed_age_for(&app, 0);
         let de_ages = feed_age_for(&app, 1);
@@ -1546,9 +1558,9 @@ mod tests {
             live.by_feed.insert("ch".into(), stale_meta("siri-et"));
             live.by_feed.insert("delfi".into(), fresh_meta("gtfs-rt"));
         }
-        assert!(!feeds_fresh_for_stops(&app, &[0]), "Swiss outage marks Swiss boards incomplete");
-        assert!(feeds_fresh_for_stops(&app, &[1]), "Swiss outage must not mark German boards incomplete");
-        assert!(!feeds_fresh_for_stops(&app, &[2]), "Fresh German feed must not certify Austrian board");
+        assert!(!feeds_fresh_for_board(&app, &[], &[0]), "Swiss outage marks Swiss boards incomplete");
+        assert!(feeds_fresh_for_board(&app, &[], &[1]), "Swiss outage must not mark German boards incomplete");
+        assert!(!feeds_fresh_for_board(&app, &[], &[2]), "Fresh German feed must not certify Austrian board");
         assert!(due_in(&app, Some(snap.as_ref()), &q_at(1)).complete, "DE Due complete when DELFI fresh");
         assert!(!due_in(&app, Some(snap.as_ref()), &q_at(0)).complete, "CH Due incomplete when CH stale");
     }
