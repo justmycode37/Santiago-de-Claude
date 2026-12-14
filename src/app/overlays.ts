@@ -73,11 +73,13 @@ function startTopics() {
     const row = document.createElement('label');
     row.className = 'topic-row';
     const title = document.createElement('span');
+    title.id = 'topicLabel' + list.childElementCount;
     title.textContent = label;
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.className = 'switch';
     input.setAttribute('role', 'switch');
+    input.setAttribute('aria-labelledby', title.id);
     input.addEventListener('change', () => change(input.checked));
     row.append(icon.cloneNode(true), title, input);
     list.append(row);

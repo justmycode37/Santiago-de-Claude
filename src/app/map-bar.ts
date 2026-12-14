@@ -104,11 +104,20 @@ export function startMapBar(actions: {
     lastX = e.clientX;
     lastY = e.clientY;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    // The switch at the end of the closest row is farther sideways than up. Once the
+    // panel is showing, a diagonal drag into it must not get locked onto Settings.
+    if (d.held && d.axis !== 'up') {
+      if (dy < -14) {
+        d.axis = 'up';
+        menu.classList.remove('dragging');
+        actions.preview(null);
+        pointAt(maps);
+      } else if (d.axis === 'pending' && Math.abs(dx) < 38 && dy < 20) return;
+    }
     if (d.axis === 'pending') {
       if (Math.hypot(dx, dy) < 8) return;
       suppressClick = true;
-      const upward = d.tab === maps && dy < 0 && (Math.abs(dy) >= Math.abs(dx) || (d.held && dy < -32));
-      d.axis = upward ? 'up' : Math.abs(dx) > Math.abs(dy) ? 'across' : 'ignore';
+      d.axis = Math.abs(dx) > Math.abs(dy) ? 'across' : d.tab === maps && dy < 0 ? 'up' : 'ignore';
       if (d.axis !== 'up') clearTimeout(holdTimer);
       if (d.axis === 'across') {
         aim(null);

@@ -26,7 +26,7 @@ const settingsPage = new Button(), mapTopics = new Button(), topic = new Button(
 const buttons = { menu, barSatellite, menuBtn, settingsBtn, settingsPage, mapTopics };
 Object.assign(globalThis, { document: {
   body, getElementById: (id: keyof typeof buttons) => buttons[id],
-  elementFromPoint: (x: number, y: number) => ({ closest: () => y > -50 ? null : x > 240 ? manage : topic }),
+  elementFromPoint: (x: number, y: number) => ({ closest: () => y > -50 ? null : x > 240 && y < -130 ? manage : topic }),
 } });
 const { startMapBar, showBarView } = await import('../src/app/map-bar.ts');
 const choices: string[] = [];
@@ -125,4 +125,10 @@ menuBtn.send('pointercancel');
 assert.equal(changes, 1, 'dragging back and cancelling do not change a layer');
 assert.equal(dismissals, 4);
 assert.ok(!menu.classes.has('pulling'));
+await hold();
+menuBtn.send('pointermove', 187, -9);
+menuBtn.send('pointermove', 229, -35);
+menuBtn.send('pointerup', 285, -73);
+assert.equal(changes, 2, 'a diagonal drag onto the bottom switch reaches the switch, not Settings');
+assert.ok(!settingsPage.classes.has('open'));
 console.log('Map bar swipes, holds, cancellation, taps and keyboard passed');
