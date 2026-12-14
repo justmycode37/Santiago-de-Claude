@@ -12,6 +12,7 @@ import { lineLabel, modeOf } from './journey-steps.ts';
 import { showLine } from './vehicle-follow.ts';
 import { journey, searchState, placeView } from './state.ts';
 import { KANTE } from '../engine.ts';
+import { isStationId, stopKeyOf } from '../station-id.ts';
 import { KANTE_LIVE } from '../live.ts';
 import type { Line, VehiclesResponse } from '../kante-api.ts';
 import { groupLines, lineQuery, type LineGroup } from '../vehicle-pick.ts';
@@ -380,8 +381,9 @@ function withBoard(li: HTMLElement, r: SearchResult) {
     typeAheadOff();
     list.classList.remove('open');
     blurSearch();
-    const uic = r.kanteId && KANTE ? KANTE.uicOf(r.kanteId) : null;
-    void (uic ? openBoardById(uic) : Promise.resolve(false))
+    // (by the station's key: its UIC number, or the engine's id of one outside Switzerland)
+    const key = isStationId(r.kanteId) ? stopKeyOf(r.kanteId) : null;
+    void (key ? openBoardById(key, r.lngLat) : Promise.resolve(false))
       .then((ok) => ok || openNearestBoard(r.lngLat))
       .then((ok) => { if (!ok) showToast('This stop’s departures are not on the map.'); });
   });

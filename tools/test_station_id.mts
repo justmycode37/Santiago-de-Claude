@@ -4,7 +4,7 @@
 // exit code 1 on any failure.
 //
 //   node tools/test_station_id.mts
-import { countryOf, registryKeyOf, sameStation, spellingsOf, stationId, stationOfUic, uicOf } from '../src/station-id.ts';
+import { countryOf, engineIdOf, engineIdsOf, isStation, isStationId, registryKeyOf, sameStation, spellingsOf, stationId, stationOfUic, stopKeyOf, uicOf } from '../src/station-id.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -45,6 +45,23 @@ check(uicOf('8014584') === null && registryKeyOf('8014584') === null, 'no Swiss 
 // ---- what is no station
 for (const raw of [null, undefined, '', '  ', 'addr:123', 'poi:n42', '46.9,7.4', 'Bern', 'de:11000', 123, 'st:', 'st: x', 85070000]) check(stationId(raw) === null, `${JSON.stringify(raw)} is no station`);
 check(stationId('st:someFeedsOwnId_17') === 'st:someFeedsOwnId_17' && countryOf('st:someFeedsOwnId_17') === null && registryKeyOf('st:someFeedsOwnId_17') === null, 'an id the engine gave that says nothing more is kept as it is');
+
+// ---- what goes to the engine (stream H): an id it gave is sent back as it is, never respelled
+for (const id of [BERN, 'st:ch:1:sloid:91187', 'st:Parent8014586', 'st:Parentch:1:sloid:1101535', BERLIN, WIEN, 'st:Pat:49:1349', 'st:someFeedsOwnId_17', 'st:test']) check(engineIdOf(id) === id, `${id} goes to the engine as it is`);
+check(engineIdOf('st:8507000') === BERN && engineIdOf('8507000') === BERN && engineIdOf(8507000) === BERN && engineIdOf('ch:1:sloid:7000') === BERN, 'a number or a key of old as the id the station has now');
+check(engineIdOf('de:11000:900003201:2:8') === BERLIN && engineIdOf('st:8014584') === 'st:Parent8014584', 'a boarding point\'s key as its station; a number abroad as the Swiss feed has it');
+for (const raw of [null, undefined, '', 'addr:123', 'poi:n42', 'st:', 'st: x', 'Bern']) check(engineIdOf(raw) === null && !isStation(raw), `${JSON.stringify(raw)}: nothing to send`);
+check(isStation(BERN) && isStation('st:test') && isStation(8507000) && isStation(BERLIN), 'what names a station');
+check(isStationId(BERN) && isStationId(BERLIN) && isStationId('st:ch:1:sloid:91187') && !isStationId('ch:1:sloid:7000') && !isStationId('addr:1') && !isStationId('st:') && !isStationId(undefined), 'an engine\'s id of a station is "st:…": not a boarding point\'s key, an address or nothing');
+// ---- the key the app's lists go by: the UIC number in Switzerland (platforms.bin, 3D stations, Scan, the widget)
+check(stopKeyOf(BERN) === '8507000' && stopKeyOf('st:8507000') === '8507000' && stopKeyOf('8507000') === '8507000' && stopKeyOf('st:ch:1:sloid:91187') === '8591187', 'a Swiss station by its number');
+check(stopKeyOf(BERLIN) === BERLIN && stopKeyOf('st:Parent8014586') === 'st:Parent8014586' && stopKeyOf('st:Parentch:1:sloid:1101535') === 'st:Parentch:1:sloid:1101535', 'any other station by the engine\'s id of it (also a stop abroad with a Swiss SLOID)');
+check(stopKeyOf(null) === '' && stopKeyOf('') === '' && stopKeyOf('x1') === 'x1', 'nothing is nothing; what names no station is kept');
+for (const id of [BERN, BERLIN, WIEN, 'st:Parent8014586']) check(sameStation(stopKeyOf(id), id) && engineIdsOf(stopKeyOf(id))[0] === id, `${id}: its key leads back to it`);
+// ---- the ids a key is asked by: a Swiss number's two (with a parent row, and without), else the one
+check(same(engineIdsOf('8507000'), [BERN, 'st:ch:1:sloid:7000']) && same(engineIdsOf(8507000), [BERN, 'st:ch:1:sloid:7000']), 'a Swiss number: the station\'s row, then the stop\'s own');
+check(same(engineIdsOf(BERLIN), [BERLIN]) && same(engineIdsOf('st:Parent8014586'), ['st:Parent8014586']) && same(engineIdsOf('st:ch:1:sloid:91187'), ['st:ch:1:sloid:91187']), 'an engine id: itself, once');
+check(same(engineIdsOf(''), []) && same(engineIdsOf('addr:1'), []) && same(engineIdsOf(null), []), 'no station: none');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

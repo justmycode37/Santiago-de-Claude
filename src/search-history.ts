@@ -6,6 +6,7 @@
 import { storedList } from './store.ts';
 
 import { distM } from './geo.ts';
+import { isStationId, sameStation } from './station-id.ts';
 
 /** The little a place needs to be shown and opened again. */
 export interface HistoryPlace {
@@ -53,7 +54,8 @@ export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀
 /** The same place: the same engine id, or (when one of them has none) the same name within 150 m (an address: 30 m). */
 export function samePlace(a: { title: string; ll: readonly number[]; kanteId?: string; origin?: string },
   b: { title: string; ll: readonly number[]; kanteId?: string; origin?: string }) {
-  if (a.kanteId && b.kanteId) return a.kanteId === b.kanteId;
+  // (two stations: the same one in any spelling of its id, src/station-id.ts)
+  if (a.kanteId && b.kanteId) return a.kanteId === b.kanteId || (isStationId(a.kanteId) && isStationId(b.kanteId) && sameStation(a.kanteId, b.kanteId));
   return fold(a.title) === fold(b.title) && distM(a.ll, b.ll) < (a.origin === 'address' || b.origin === 'address' ? 30 : 150);
 }
 const sameItem = (a: HistoryItem, b: HistoryItem) => a.k === 'p' ? b.k === 'p' && samePlace(a.p, b.p)

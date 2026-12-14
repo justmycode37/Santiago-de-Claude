@@ -17,6 +17,7 @@ import { nowMs } from '../now.ts';
 import { MAX_JOURNEYS, SAVED_JOURNEYS, type SavedJourney } from '../saved-journeys.ts';
 import type { SharedJourney } from '../shared-journey.ts';
 import { ll } from '../kante-api.ts';
+import { isStationId } from '../station-id.ts';
 
 /** Rows in the search list before "Show all". */
 const SHOWN = 3;
@@ -36,7 +37,7 @@ function toKeep(s: SharedJourney) {
   const station = first && ll0 && ll0.every(Number.isFinite) && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const id = first?.s.from.quay?.stationId;
   const dep = station ? first.t0! : journeyStart();
-  const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;
+  const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(isStationId(id) ? { kanteId: id } : {}) } : s.from;
   // (the headline from the station, then)
   const description = journeyDescription().replace(/^\S+/, fmtTime(dep));
   // (from the station, departing: looked for from a minute before its train is timetabled, not from the walk's start,

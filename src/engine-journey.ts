@@ -14,6 +14,7 @@
 import { routed, walkParts } from './engine-walk.ts';
 import { CODE } from './grpc-web.ts';
 import { KANTE, type KanteAsk, type KanteError, type KanteTimeQuery } from './engine.ts';
+import { engineIdOf } from './station-id.ts';
 import {
   AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, coord, ll, lls, pathOf,
   type Journey as ApiJourney, type Leg, type Line, type PlaceRefSchema, type PlanRequestSchema, type PlanResponse,
@@ -427,7 +428,9 @@ function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | nu
   routing?: RoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
-  if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
+  // (an id the engine gave goes back as it is; a station kept in an older spelling as the id it has now)
+  const station = engineIdOf(dest.kanteId);
+  if (station) to.id = station;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
   const { mode, date, time, at } = query || {};
   if (date || time) {

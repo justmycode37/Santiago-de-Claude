@@ -6,6 +6,7 @@
 // docs/search-history.md#saved-journeys has the rules.
 import { valid, type SharedJourney } from './shared-journey.ts';
 import { storedList } from './store.ts';
+import { isStationId, sameStation } from './station-id.ts';
 import type { LngLat } from './geo.ts';
 
 /** A kept journey: what a link carries of it, with its description (the list draws it from that alone, without the
@@ -36,7 +37,8 @@ const KEY = storedList('saved-journeys-v1', clean);
 // The same journey: the same rides between the same two ends (within some 10 m; a start at a station: the same station,
 // wherever on it, as a platform changed meanwhile or the station picked in the search moves it)
 const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
-const sameStart = (a: SharedJourney['from'], b: SharedJourney['from']) => (!!a.kanteId?.startsWith('st:') && a.kanteId === b.kanteId) || near(a.lngLat, b.lngLat);
+// (the same station in any spelling of its id: src/station-id.ts)
+const sameStart = (a: SharedJourney['from'], b: SharedJourney['from']) => (isStationId(a.kanteId) && isStationId(b.kanteId) && sameStation(a.kanteId, b.kanteId)) || near(a.lngLat, b.lngLat);
 const same = (a: SharedJourney, b: SharedJourney) => a.rides === b.rides && sameStart(a.from, b.from) && near(a.to.lngLat, b.to.lngLat);
 
 /** Whether it arrived more than KEEP_AFTER_S ago (it goes by itself then). */

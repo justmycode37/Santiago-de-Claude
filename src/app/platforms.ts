@@ -597,7 +597,7 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
 /** A stop's card by its UIC number, with the stops near it to switch to (the Android app's departures widget:
  *  '#go=board&id=…', main.ts). False for a stop the map does not have; true too when something newer came first
  *  while the platform data loaded (no "not on the map" for it). */
-export async function openBoardById(id: string): Promise<boolean> {
+export async function openBoardById(id: string, _at?: LngLat | null): Promise<boolean> {
   const ask = ++boardAsks, req = popup.req;
   startPlatforms();
   await platformsReady;
@@ -680,7 +680,7 @@ async function openStopBoard(id: string, near: string[]) {
 // The turn arrow of the search card's trip button (index.html #tripBtn)
 const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
 /** "Directions" on a stop's board: a trip there from where you are (or the start picked), planned to the stop as the
- *  engine's station (KANTE.stationIdOf), else to its middle. The board closes as the trip opens (trip-ends.ts). */
+ *  engine's station (KANTE.engineIdsOf: its id), else to its middle. The board closes as the trip opens (trip-ends.ts). */
 function directionsButton(id: string, st: { name: string; mode: PlatformMode; edges: { ll: LngLat }[] }) {
   const b = mk('button', 'pf-go');
   b.type = 'button';
@@ -689,7 +689,7 @@ function directionsButton(id: string, st: { name: string; mode: PlatformMode; ed
   b.addEventListener('click', (e) => {
     e.stopPropagation();
     const ll = st.edges.reduce<LngLat>((s, x) => [s[0] + x.ll[0] / st.edges.length, s[1] + x.ll[1] / st.edges.length], [0, 0]);
-    const kanteId = (KANTE && KANTE.stationIdOf(id)) || undefined;
+    const kanteId = (KANTE && KANTE.engineIdsOf(id)[0]) || undefined;
     showDestinationJourney({ title: st.name, subtitle: MODE_WORD[st.mode], lngLat: ll, ...(kanteId ? { kanteId, origin: 'kante' } : {}) });
   });
   return b;

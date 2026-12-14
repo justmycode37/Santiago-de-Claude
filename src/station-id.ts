@@ -117,3 +117,45 @@ export function spellingsOf(id: string | number | null | undefined): string[] {
   const uic = uicOf(st);
   return uic ? [st, 'st:' + uic, uic] : [st];
 }
+
+// ---- added by stream H (additive; docs/dach/contracts.md, "The app") ----
+
+/**
+ * What goes to the engine for a station the app holds: the engine's own id as it gave it, untouched (any "st:…"
+ * that is not a number of old), else stationId()'s. An id the engine gave is not respelled: a Swiss stop that has no
+ * parent row is "st:ch:1:sloid:91187" there, which stationId() spells with "Parent" (the two compare equal, but the
+ * engine takes only its own). Null for what names no station.
+ */
+export function engineIdOf(raw: string | number | null | undefined): string | null {
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  if (s.startsWith('st:') && s.length > 3 && !/\s/.test(s) && uicNumber(s.slice(3)) == null) return s;
+  return stationId(s);
+}
+
+/** Whether it names a station (an engine id, a number, a registry key): what stationId() takes. */
+export const isStation = (raw: string | number | null | undefined): boolean => stationId(raw) !== null;
+/** Whether it is an engine's id of a station ("st:…"): what a place kept with its engine id (`kanteId`) holds when
+ *  it is a station, and not an address ("addr:…"), a place ("poi:…") or a boarding point's key. */
+export const isStationId = (raw: string | null | undefined): raw is string => typeof raw === 'string' && raw.startsWith('st:') && stationId(raw) !== null;
+
+/**
+ * The key the app's lists and its Swiss data go by for a station: its UIC number where it is a Swiss one ("8507000":
+ * platforms.bin, the 3D stations, Scan, the board widget), else the engine's id of it as given. Either spelling goes
+ * back to the station with stationId() / engineIdOf(). '' for nothing; what names no station is kept as it is.
+ */
+export function stopKeyOf(raw: string | number | null | undefined): string {
+  return uicOf(raw) ?? engineIdOf(raw) ?? (raw == null ? '' : String(raw).trim());
+}
+
+/**
+ * The ids to ask the engine for a stop key by, in order, until one is known there. A Swiss number is two: the
+ * station's row ("st:Parentch:1:sloid:7000"), and the stop itself where it is no part of a larger station
+ * ("st:ch:1:sloid:7000"); anything else is the one id.
+ */
+export function engineIdsOf(key: string | number | null | undefined): string[] {
+  const st = stationOfUic(key);
+  if (st) return [st, st.replace('Parent', '')];
+  const id = engineIdOf(key);
+  return id ? [id] : [];
+}

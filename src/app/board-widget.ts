@@ -2,17 +2,21 @@
 //      asks the engine for them itself (every few minutes while the phone is in use, and with its ↻), so it needs the
 //      engine's id of the stop and the engine's address from here. A whole stop's card offers it (its button in the
 //      card's head); a widget added from the launcher's list shows the stop whose card was opened last. A tap on the
-//      widget opens that stop's card in the app ('#go=board&id=<UIC>': main.ts, openBoardById()). ----
+//      widget opens that stop's card in the app ('#go=board&id=<the stop's key>': main.ts, openBoardById()). The key
+//      (src/station-id.ts stopKeyOf()) is a Swiss stop's UIC number, as every widget placed so far has it, and the
+//      engine's id of a station outside Switzerland ('#go=board&id=st:de:11000:900003201', its colons as they are or
+//      escaped). ----
 import { KANTE } from '../engine.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { lineLabel } from './journey-steps.ts';
 import { platformKey } from '../util.ts';
 import { mk } from '../dom.ts';
 import { showToast } from '../toast.ts';
+import { stopKeyOf } from '../station-id.ts';
 
 /** What the widget needs of a stop. */
 export interface WidgetStop {
-  /** Its UIC number: what a tap on the widget opens. */
+  /** Its key (a Swiss stop's UIC number, else the engine's id): what a tap on the widget opens. */
   id: string;
   /** The engine's id of it (engine-departures.ts stationId()). */
   station: string;
@@ -79,8 +83,13 @@ export function widgetButton(uic: string, st: { name: string; mode: string }, ro
  *  to you, as the search's Departures chip opens it. */
 export const nearbyBoards = (hash: string) => hash === '#go=departures';
 
-/** The stop a tap on the widget opens: its UIC number, or null. */
+/** The stop a tap on the widget opens: its key (a UIC number, or an engine id of a station), or null. */
 export function boardOf(hash: string): string | null {
-  const m = /^#go=board&id=(\d{7})$/.exec(hash);
-  return m ? m[1] : null;
+  const m = /^#go=board&id=([^&#\s]{1,160})$/.exec(hash);
+  if (!m) return null;
+  if (/^\d{7}$/.test(m[1])) return m[1];
+  let id: string;
+  try { id = decodeURIComponent(m[1]); } catch { return null; }
+  // (only what the engine names a station by: nothing else of a link's making is asked for)
+  return /^st:[\w:.-]{1,120}$/.test(id) ? stopKeyOf(id) : null;
 }

@@ -26,6 +26,7 @@ import { showToast } from '../toast.ts';
 import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
 import { KANTE } from '../engine.ts';
+import { isStationId, sameStation } from '../station-id.ts';
 import { planChanged } from './journey-copy.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
@@ -87,7 +88,7 @@ export function layoutTop() { root.style.setProperty('--top-ui', topUiBottom() +
 // The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
 const SAME_M = 25;
 export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
-  return !!a && !!b && ((!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M);
+  return !!a && !!b && ((!!a.kanteId && (a.kanteId === b.kanteId || (isStationId(a.kanteId) && isStationId(b.kanteId) && sameStation(a.kanteId, b.kanteId)))) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M);
 }
 // …so choosing it is refused: the field goes back to what it was
 function refuseSame(f: TripField) {

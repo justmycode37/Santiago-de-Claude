@@ -13,6 +13,7 @@ import { searchState } from './state.ts';
 import { PlaceSearch, nearKey, picturesInEngine, splitOpenNow, wikidataImages, type PlaceBbox, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
+import { stopKeyOf } from '../station-id.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
@@ -305,7 +306,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
   if (platform) {
     const key = platformKey(platform[2]);
     for (const p of (stopRes || results).filter((x) => x.kind === PlaceKind.STATION).slice(0, 2)) {
-      const st = PLATFORMS.get(KANTE.uicOf(p.id) || '');
+      const st = PLATFORMS.get(stopKeyOf(p.id));
       const e = st && st.edges.find((x) => x.key === key);
       if (!st || !e) continue;
       const km = distKm(from, e.ll);

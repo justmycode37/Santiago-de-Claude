@@ -186,7 +186,12 @@ No use is replaced yet; each module has its tests (`tools/test_regions.mts`, `te
   `st:8507000`, a UIC number, a registry key or a boarding point's (`de:11000:900003201:2:8`) to it; `sameStation`,
   `uicOf` (Swiss stations only, as `src/engine.ts`'s, which it will replace), `stationOfUic`, `registryKeyOf`,
   `countryOf`, `spellingsOf` (what an older build may hold). Stored links and journeys keep resolving because every
-  old spelling maps to the id the engine takes.
+  old spelling maps to the id the engine takes. Added by H (additive): `engineIdOf(x)` is what is **sent** (an id the
+  engine gave goes back untouched: a Swiss stop without a parent row is `st:ch:1:sloid:91187` there, which
+  `stationId()` spells with `Parent` and the engine does not take; `stationId()` is for comparing and keying),
+  `engineIdsOf(key)` (a Swiss number's two ids to ask by, else the one), `stopKeyOf(x)` (the key the app's Swiss
+  data goes by: the UIC number, else the engine's id), `isStation(x)`, `isStationId(x)` (an engine's id of a station, as a kept `kanteId` is one). [app-identity.md](app-identity.md) has the
+  table of what moved.
 - **`src/platform-source.ts`** (H implements twice; G draws from it). `PlatformSource`: `covers(id, ll)`,
   `station(id, ll)`, `stationNow`, `area(box)`, `areaNow`, `onLoaded`; a station is always whole. `sourceFor` picks
   the first source that covers a station: the tiles where an engine lists them, the Swiss file (`platforms.bin`) for

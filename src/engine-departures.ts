@@ -8,6 +8,7 @@
 import { platformKey } from './util.ts';
 import { distM } from './geo.ts';
 import { KANTE } from './engine.ts';
+import { engineIdsOf } from './station-id.ts';
 import type { ShownLine } from './engine-journey.ts';
 import { nowMs, nowS } from './now.ts';
 import { Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
@@ -104,10 +105,13 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
     });
 }
 
-// The engine's id of a stop, once known: a stop that is no part of a larger station goes without "Parent" there,
-// and some stops it does not have under their own number at all (null). Asked once, because the browser logs
-// every "unknown station" answer as an error.
+// The engine's id of a stop, once known: a Swiss stop that is no part of a larger station goes without "Parent"
+// there, and some stops it does not have under their own number at all (null). Asked once, because the browser logs
+// every "unknown station" answer as an error. By the first of the ids the stop may have (src/station-id.ts
+// engineIdsOf(): a Swiss number's two; of any other station, the engine's own id, which is the one).
 const stationOf = new Map<string, string | null>();
+/** A stop's key (its UIC number, or the engine's id of a station that has none) as the ids to ask the engine by. */
+const idsOf = (key: string | number) => engineIdsOf(key);
 
 // More departures of one edge than the stop's board holds (a bay served twice an hour at a busy station, or
 // only at night): the next ones of its own quays, within a day, added to `data`. An engine with the feature
@@ -139,7 +143,7 @@ const recentBoards = new Map<string, { at: number; board: BoardDeparture[] }>();
 const boardKey = (id: string, edge?: number | null) => `${id}|${edge ?? ''}`;
 /** The board of a stop (or edge) as loaded in the last minute, else null: to show while load() asks afresh. */
 function recent(uic: string | number, st: KanteBoardStop, edge?: number | null): BoardDeparture[] | null {
-  const id = KANTE ? KANTE.stationIdOf(uic) : null;
+  const id = KANTE ? idsOf(uic)[0] : null;
   if (!id) return null;
   const fresh = <T extends { at: number }>(k: T | undefined) => (k && Date.now() - k.at < RECENT_MS ? k : null);
   const own = fresh(recentBoards.get(boardKey(id, edge)));
@@ -150,18 +154,19 @@ function recent(uic: string | number, st: KanteBoardStop, edge?: number | null):
   return left?.length ? left : null;
 }
 
-/** The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
+/** The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's key (its UIC
+ *  number; the engine's id of a station outside Switzerland: src/station-id.ts stopKeyOf());
  *  st: its entry in PLATFORMS; edge: the edge the board is for (index; left out: the stop as a whole), which gets
  *  more departures of its own when the stop's board has few. Throws a KanteError when the engine is off or down. */
 async function load(uic: string | number, st: KanteBoardStop, edge?: number | null) {
   const K = KANTE;
   if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
-  const id = K.stationIdOf(uic);
+  const ids = idsOf(uic), id = ids[0];
   if (!id || stationOf.get(id) === null) return [];
   let data: DeparturesResponse | null = null;
   // an edge's board: its quays' own departures in the same answer, where the engine can (addOwn())
   const topUp = edge != null && K.has('departures-top-up') ? { topUp: FEW } : {};
-  for (const station of stationOf.has(id) ? [stationOf.get(id)!] : [id, id.replace('Parent', '')]) {
+  for (const station of stationOf.has(id) ? [stationOf.get(id)!] : ids) {
     try {
       data = await K.departures({ at: { case: 'station', value: station }, limit: LIMIT, ...topUp });
       stationOf.set(id, station);
@@ -184,7 +189,7 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
 /** The engine's id of a stop as its board was last asked for (with "Parent" or without: load()), for the Android
  *  app's departures widget, which asks the engine itself; null for a stop the engine has no id for. */
 function stationId(uic: string | number): string | null {
-  const id = KANTE ? KANTE.stationIdOf(uic) : null;
+  const id = KANTE ? idsOf(uic)[0] : null;
   if (!id) return null;
   const known = stationOf.get(id);
   return known === undefined ? id : known;

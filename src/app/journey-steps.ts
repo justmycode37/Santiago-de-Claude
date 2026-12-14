@@ -8,10 +8,11 @@ import { cumKm, distKm, lengthKm, pointAtKm, splitAtKm } from '../geo.ts';
 import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
+import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 import { categoryMode as modeOf, lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { ll, type Quay, type StopCall } from '../kante-api.ts';
+import { stopKeyOf } from '../station-id.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
 import { swissDayLabel, swissHm } from '../swiss-time.ts';
@@ -246,8 +247,9 @@ export { kDur, kDurExact };
 export type StopTime = 'arr' | 'dep';
 const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const stopName = (c: StopCall) => c.quay?.stationName || '';
-// The station's UIC number ("8507000"), as platforms.js and the 3D models know it; else the engine's own id
-export const stopUic = (c: StopCall) => (KANTE && KANTE.uicOf(c.quay?.stationId)) || c.quay?.stationId || '';
+// The station's key (src/station-id.ts stopKeyOf()): its UIC number ("8507000") where it is a Swiss one, as
+// platforms.js and the 3D models know it; else the engine's own id ("st:de:11000:900003201")
+export const stopUic = (c: StopCall) => stopKeyOf(c.quay?.stationId);
 // The timetable's time at a stop, ms (null where the ride has none: no arrival where it starts)
 export const planMs = (c: StopCall | null | undefined, which: StopTime) => {
   const t = c ? c[AIMED[which]] ?? c[which] : null;

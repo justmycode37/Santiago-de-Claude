@@ -3,6 +3,7 @@ import type { JourneyQuery } from './app/time-picker.ts';
 import { swissParts } from './swiss-time.ts';
 import { TimeMode, coord as posOf, ll, type PlanOptionsSchema, type SharedJourney as SharedMessage, type SharedJourneySchema } from './kante-api.ts';
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { isStationId } from './station-id.ts';
 
 /** The sender's routing options, as the engine's PlanOptions (a plain object; any of them may be missing). */
 export type SharedOptions = MessageInitShape<typeof PlanOptionsSchema>;
@@ -97,7 +98,7 @@ export function withoutDistance(sub: string | undefined): string | undefined {
 }
 
 // ---- The link without the engine: '#r=' and eleven fields, separated by '~' (escaped inside a field): d|a + the time in base 36 ~ the
-//      rides' key ~ start ~ its subtitle ~ destination ~ its subtitle ~ the destination's station id ~ start lng ~ lat
+//      rides' key ~ start ~ its subtitle ~ destination ~ its subtitle ~ the destination's station id (the engine's, as it gave it: "st:Parentch:1:sloid:7000", "st:de:11000:900003201") ~ start lng ~ lat
 //      ~ destination lng ~ lat (6 decimals, about 10 cm: with 5, about a metre, a walk could be routed along another
 //      path than the sender's; last, so the link ends in a digit that chat apps keep in it). Subtitles go without
 //      their distance (withoutDistance). Text keeps ',', ':' and '/' and writes spaces as '+'. The share text says what the journey is; this link
@@ -113,7 +114,7 @@ export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
   url.search = '';
   const { from, to } = shared;
   url.hash = 'r=' + [(shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
-    enc(from.title), enc(withoutDistance(from.subtitle)), enc(to.title), enc(withoutDistance(to.subtitle)), enc(to.kanteId?.startsWith('st:') ? to.kanteId : ''),
+    enc(from.title), enc(withoutDistance(from.subtitle)), enc(to.title), enc(withoutDistance(to.subtitle)), enc(isStationId(to.kanteId) ? to.kanteId : ''),
     ...[...from.lngLat, ...to.lngLat].map(coord)].join(SEP);
   return url.href;
 }
