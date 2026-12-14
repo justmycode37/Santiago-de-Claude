@@ -229,8 +229,10 @@ on and off inside. Nothing in the importer or the router names a region: they re
 - **Inside is the country's ground**: the national outline, swisstopo's swissBOUNDARIES3D (January 2026, layer
   `TLM_LANDESGEBIET`: Switzerland's 52,084 points with its two holes, Liechtenstein's 2,541), in the binary as
   `core/src/region/ch.territory` (440 kB; `kante/scripts/territory.py` writes it from swisstopo's archive, every
-  point kept, about a metre off). A stop is inside when its own position is (its station's where it has none).
-  No download at build time.
+  point kept, about a metre off). A call is inside when its station is (its stop's position where the station
+  has none): every boarding point of a station is on one side, so a change of track in live data, which keeps the
+  station, keeps the side. On the feeds of 14 December 2026 this decides 5 boarding points otherwise than their
+  own positions would (of 4 stations by the line, at Thayngen and Geneva among them). No download at build time.
 - **Why not the stop's country as the timetable has it** (`station_country`): that is the registry's numbering,
   not ground, and right for what reads it (search, the join's owner of a station). The Swiss registry numbers
   13,742 stops abroad that the Swiss feed serves (`ch:1:sloid:…` for Zell im Wiesental, Tirano, Jestetten,

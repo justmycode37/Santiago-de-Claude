@@ -715,8 +715,9 @@ impl Builder {
     /// trip being of another region's feed, gets the region's number in its flags ([`inland_of`]), and its pattern
     /// the mark ([`PATTERN_INLAND`]). `feed_region`: per feed its region of the table (`None`: of no region).
     ///
-    /// The rule is a region's that is built: of one of these feeds. Inside is where the stop stands, by the
-    /// territory (a stop without a position, its station's). Nothing is asked where every feed is of one region:
+    /// The rule is a region's that is built: of one of these feeds. Inside is where the call's station stands, by
+    /// the territory (a station without a position, its stop's): every boarding point of a station is on its side,
+    /// so a change of track, which keeps the station, keeps the side. Nothing is asked where every feed is of one region:
     /// a timetable of Switzerland alone has no number and no mark.
     pub fn mark_inland(&mut self, feed_region: &[Option<&'static region::Region>]) -> Vec<crate::join::report::InlandLine> {
         use crate::join::report::InlandLine;
@@ -735,7 +736,7 @@ impl Builder {
                 continue;
             }
             if side.is_empty() {
-                side = vec![UNSEEN; self.stops.len()];
+                side = vec![UNSEEN; self.stations.len()];
             }
             // (region number, operator) → patterns, trips, and those of them with two calls inside
             let mut lines: FxHashMap<(u8, u32), [u64; 4]> = FxHashMap::default();
@@ -744,14 +745,15 @@ impl Builder {
                 let mut calls = [0u16; 16];
                 for i in off..off + n {
                     let s = self.pattern_stops[i] as usize;
-                    if side[s] == UNSEEN {
-                        let st = &self.stops[s];
-                        let pos = if st.pos.is_none() { self.stations[st.station as usize].pos } else { st.pos };
-                        side[s] = ruled.iter().find(|x| x.2.contains(pos)).map_or(0, |x| x.0);
+                    let st = &self.stops[s];
+                    let at = st.station as usize;
+                    if side[at] == UNSEEN {
+                        let pos = if self.stations[at].pos.is_none() { st.pos } else { self.stations[at].pos };
+                        side[at] = ruled.iter().find(|x| x.2.contains(pos)).map_or(0, |x| x.0);
                     }
-                    if side[s] != 0 && side[s] != own {
-                        self.pattern_flags[i] |= side[s] << FLAG_INLAND_SHIFT;
-                        calls[side[s] as usize] += 1;
+                    if side[at] != 0 && side[at] != own {
+                        self.pattern_flags[i] |= side[at] << FLAG_INLAND_SHIFT;
+                        calls[side[at] as usize] += 1;
                     }
                 }
                 let agency = self.lines[self.pats[p].line as usize].agency;

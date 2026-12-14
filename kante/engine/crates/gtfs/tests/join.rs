@@ -798,10 +798,14 @@ fn another_feeds_calls_inside_switzerland() {
             &["000320002", "Basel SBB (Meret Oppenheim-Street)", "47.545929", "7.588816", "", "", "", ""],
             // Büsingen: Germany, with Switzerland all around and a Swiss number
             &["ch:1:sloid:1101300", "Büsingen, Kirche", "47.696150", "8.687697", "", "", "", ""],
+            // a station on the border (at Thayngen): the station and its track 1 inside, its track 2 just outside
+            &["de:08335:7777", "Grenzhalt", "47.6864445", "8.6634604", "1", "", "", ""],
+            &["de:08335:7777:1:1", "Grenzhalt", "47.6864445", "8.6634604", "", "de:08335:7777", "1", ""],
+            &["de:08335:7777:1:2", "Grenzhalt", "47.6863598", "8.6638377", "", "de:08335:7777", "2", ""],
         ],
     );
     add("routes.txt", &[&["FLX", "DB-x", "N401", "", "3", "", ""]]);
-    add("trips.txt", &[&["FLX", "DAILY", "dflix", "Stuttgart", "", ""]]);
+    add("trips.txt", &[&["FLX", "DAILY", "dflix", "Stuttgart", "", ""], &["FLX", "DAILY", "dgr1", "Zürich", "", ""], &["FLX", "DAILY", "dgr2", "Zürich", "", ""]]);
     add(
         "stop_times.txt",
         &[
@@ -810,6 +814,12 @@ fn another_feeds_calls_inside_switzerland() {
             &["dflix", "02:40:00", "02:45:00", "000320001", "3"],
             &["dflix", "03:55:00", "04:00:00", "000320002", "4"],
             &["dflix", "06:30:00", "06:30:00", "de:08111:6115:1:9", "5"],
+            &["dgr1", "07:00:00", "07:00:00", "de:08335:6554:1:2", "1"],
+            &["dgr1", "07:30:00", "07:30:00", "de:08335:7777:1:1", "2"],
+            &["dgr1", "08:30:00", "08:30:00", "000320001", "3"],
+            &["dgr2", "09:00:00", "09:00:00", "de:08335:6554:1:2", "1"],
+            &["dgr2", "09:30:00", "09:30:00", "de:08335:7777:1:2", "2"],
+            &["dgr2", "10:30:00", "10:30:00", "000320001", "3"],
         ],
     );
     let dir = temp_dir("inland");
@@ -829,6 +839,10 @@ fn another_feeds_calls_inside_switzerland() {
     let p = tt.trips[coach as usize].pattern;
     let refused: Vec<_> = (0..5).flat_map(|i| (i + 1..5).map(move |j| (i, j))).filter(|&(i, j)| !tt.ride_offered(p, i, j)).collect();
     assert_eq!(refused, [(2, 3)], "Zürich to Basel, and nothing else");
+    // A call is on its station's side of the border, whichever track: so a change of track (live data keeps the
+    // station) cannot take it across.
+    assert_eq!(calls(tt, trip(tt, "delfi:dgr2")), ["Konstanz", "Grenzhalt", "Zurich Bus Station"]);
+    assert_eq!((numbers(trip(tt, "delfi:dgr1")), numbers(trip(tt, "delfi:dgr2"))), (vec![0, 1, 1], vec![0, 1, 1]));
     // Germany's trains at Schaffhausen: one call inside, so every ride on them is offered as before
     for id in ["delfi:d800", "delfi:d480", "delfi:dbus"] {
         let t = trip(tt, id);
@@ -843,7 +857,7 @@ fn another_feeds_calls_inside_switzerland() {
     }
     // the report counts them by operator
     let lines: Vec<_> = imp.join.inland.iter().map(|l| (l.region.as_str(), l.operator.as_str(), l.trips, l.trips_twice)).collect();
-    assert_eq!(lines, [("ch", "DB Fernverkehr", 4, 1)]);
+    assert_eq!(lines, [("ch", "DB Fernverkehr", 6, 3)]);
     assert!(imp.join.to_string().contains("rides inside ch are its own feeds' alone"), "{}", imp.join);
     // Switzerland alone: no mark, no number, nothing in the report
     assert!(alone.patterns.iter().all(|p| p.marks == 0) && alone.pattern_flags.iter().all(|&f| inland_of(f) == 0));
