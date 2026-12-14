@@ -247,3 +247,13 @@ fn matching_is_metric_at_flensburg_latitude() {
     assert!((net_ew.e_len[0] - 1000.0).abs() < 1.0, "east-west edge length: {}", net_ew.e_len[0]);
     assert!(off_line_in(f, &run(&net_ew, Mode::Rail, "", &[st(100.0, 5.0), st(900.0, 5.0)]), 0.0) < 0.05);
 }
+
+#[test]
+fn shapes_grid_stays_sparse_across_dach_span() {
+    // Two tiny edges 1000 km apart (Bern and Flensburg): dense 100 m grid would allocate ~400 MB;
+    // sparse tiled grid allocates only 2 tiles (< 2 KB).
+    let pts = vec![[0.0, 0.0], [100.0, 0.0], [100_000.0, 900_000.0], [100_100.0, 900_000.0]];
+    let net = from_parts(&pts, &[(RAIL, BOTH, "", vec![0, 1]), (RAIL, BOTH, "", vec![2, 3])], &[]);
+    assert!(net.grid.tiled.tiles() <= 8, "tiles = {}", net.grid.tiled.tiles());
+    assert!(net.grid.tiled.byte_size() < 4096, "bytes = {}", net.grid.tiled.byte_size());
+}

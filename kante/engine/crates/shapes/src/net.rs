@@ -8,6 +8,7 @@
 //! uses this: the server loads the finished paths ([`crate::Shapes`]), not the network.
 
 use anyhow::{Context, Result};
+use kante_core::geo::grid::{cell_of, pack_cell_key, TiledGrid};
 use kante_core::geo::{conformal, LatLon, LocalFrame};
 use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
@@ -121,43 +122,98 @@ pub struct Net {
     pub grid: Grid,
 }
 
-/// Segments by 100 conformal-metre cells ([`conformal`]).
+/// Fixed cell size for the shapes spatial grid (100 conformal metres, `8 × 8` tiles = 800 m).
+const GRID_CELL_M: f64 = 100.0;
+/// Subdivide segments spanning more than this in latitude (~1.1 km) during rasterisation.
+const MAX_SEG_DLAT: i32 = 100_000;
+const GRID_EPS: f64 = 0.2;
+
+/// Segments by fixed 100 conformal-metre cells in a sparse two-level [`TiledGrid`].
+/// Only populated `8 × 8` tiles are stored, so the grid does not grow dense with the bounding box.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grid {
-    pub x0: f64,
-    pub y0: f64,
-    pub cell: f64,
-    pub nx: usize,
-    pub ny: usize,
-    pub off: Vec<u32>,
-    /// (edge, segment index within the edge)
-    pub items: Vec<(u32, u32)>,
+    pub tiled: TiledGrid<[u32; 2]>,
+}
+
+fn raster_seg_keys(cell: f64, eps: f64, a: LatLon, b: LatLon, out: &mut Vec<u64>) {
+    if (a.lat as i64 - b.lat as i64).abs() > MAX_SEG_DLAT as i64 {
+        let mid = LatLon {
+            lat: ((a.lat as i64 + b.lat as i64) / 2) as i32,
+            lon: ((a.lon as i64 + b.lon as i64) / 2) as i32,
+        };
+        raster_seg_keys(cell, eps, a, mid, out);
+        raster_seg_keys(cell, eps, mid, b, out);
+        return;
+    }
+    let (ax, ay) = conformal::xy(a);
+    let (bx, by) = conformal::xy(b);
+    let (cx0, cy0) = cell_of(cell, ax.min(bx) - eps, ay.min(by) - eps);
+    let (cx1, cy1) = cell_of(cell, ax.max(bx) + eps, ay.max(by) + eps);
+    if cx0 == cx1 || cy0 == cy1 || ay == by {
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                out.push(pack_cell_key(cx, cy));
+            }
+        }
+    } else {
+        let (ymin, ymax) = (ay.min(by), ay.max(by));
+        let slope = (bx - ax) / (by - ay);
+        for cy in cy0..=cy1 {
+            let ylo = (cy as f64 * cell - eps).max(ymin);
+            let yhi = ((cy + 1) as f64 * cell + eps).min(ymax);
+            let xa = ax + (ylo - ay) * slope;
+            let xb = ax + (yhi - ay) * slope;
+            let lo = cell_of(cell, xa.min(xb) - eps, ylo).0.max(cx0);
+            let hi = cell_of(cell, xa.max(xb) + eps, yhi).0.min(cx1);
+            for cx in lo..=hi {
+                out.push(pack_cell_key(cx, cy));
+            }
+        }
+    }
 }
 
 impl Grid {
-    #[inline]
-    pub fn cx(&self, x: f64) -> usize {
-        (((x - self.x0) / self.cell).floor().max(0.0) as usize).min(self.nx - 1)
+    pub fn build(ne: usize, e_geom: &[u32], pts: &[LatLon]) -> Grid {
+        if ne == 0 || pts.is_empty() {
+            return Grid { tiled: TiledGrid::empty(GRID_CELL_M) };
+        }
+        const CHUNK: usize = 4096;
+        let chunks: Vec<Vec<(u64, [u32; 2])>> = (0..ne)
+            .into_par_iter()
+            .chunks(CHUNK)
+            .map(|es| {
+                let mut out: Vec<(u64, [u32; 2])> = Vec::with_capacity(es.len() * 3);
+                let mut tmp: Vec<u64> = Vec::new();
+                for e in es {
+                    let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
+                    for s in 0..g.len().saturating_sub(1) {
+                        tmp.clear();
+                        raster_seg_keys(GRID_CELL_M, GRID_EPS, g[s], g[s + 1], &mut tmp);
+                        tmp.sort_unstable();
+                        tmp.dedup();
+                        out.extend(tmp.iter().map(|&k| (k, [e as u32, s as u32])));
+                    }
+                }
+                out
+            })
+            .collect();
+        let total: usize = chunks.iter().map(Vec::len).sum();
+        let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(total);
+        for ch in chunks {
+            entries.extend(ch);
+        }
+        entries.par_sort_unstable();
+        Grid { tiled: TiledGrid::from_sorted_packed(GRID_CELL_M, entries) }
     }
-    #[inline]
-    pub fn cy(&self, y: f64) -> usize {
-        (((y - self.y0) / self.cell).floor().max(0.0) as usize).min(self.ny - 1)
-    }
+
     /// Every (edge, segment) in the cells around `p` within `r` true metres (a segment may come more than once).
     pub fn around(&self, p: LatLon, r: f32, mut f: impl FnMut(u32, u32)) {
-        if self.nx == 0 {
+        if self.tiled.is_empty() {
             return;
         }
         let (px, py) = conformal::xy(p);
         let rc = conformal::radius_bound(p, r as f64) + 1.0;
-        let (x0, x1, y0, y1) = (self.cx(px - rc), self.cx(px + rc), self.cy(py - rc), self.cy(py + rc));
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let c = y * self.nx + x;
-                for &(e, s) in &self.items[self.off[c] as usize..self.off[c + 1] as usize] {
-                    f(e, s);
-                }
-            }
-        }
+        self.tiled.for_box(px - rc, py - rc, px + rc, py + rc, |[e, s]| f(e, s));
     }
 }
 
@@ -690,61 +746,16 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     }
     drop(ways);
 
-    // the grid over segments (conformal coordinates)
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for &p in &pts {
-        let (x, y) = conformal::xy(p);
-        x0 = x0.min(x);
-        y0 = y0.min(y);
-        x1 = x1.max(x);
-        y1 = y1.max(y);
-    }
-    let cell = 100.0;
-    let (nx, ny) = if pts.is_empty() { (0, 0) } else { (((x1 - x0) / cell) as usize + 1, ((y1 - y0) / cell) as usize + 1) };
-    let mut grid = Grid { x0, y0, cell, nx, ny, off: vec![0u32; nx * ny + 1], items: Vec::new() };
-    if nx > 0 {
-        let cells = |g: &Grid, a: LatLon, b: LatLon| {
-            let (ax, ay) = conformal::xy(a);
-            let (bx, by) = conformal::xy(b);
-            (g.cx(ax.min(bx)), g.cx(ax.max(bx)), g.cy(ay.min(by)), g.cy(ay.max(by)))
-        };
-        for e in 0..ne {
-            let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-            for s in 0..g.len() - 1 {
-                let (cx0, cx1, cy0, cy1) = cells(&grid, g[s], g[s + 1]);
-                for y in cy0..=cy1 {
-                    for x in cx0..=cx1 {
-                        grid.off[y * nx + x + 1] += 1;
-                    }
-                }
-            }
-        }
-        for i in 0..nx * ny {
-            grid.off[i + 1] += grid.off[i];
-        }
-        let mut fill = grid.off.clone();
-        let mut items = vec![(0u32, 0u32); grid.off[nx * ny] as usize];
-        for e in 0..ne {
-            let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-            for s in 0..g.len() - 1 {
-                let (cx0, cx1, cy0, cy1) = cells(&grid, g[s], g[s + 1]);
-                for y in cy0..=cy1 {
-                    for x in cx0..=cx1 {
-                        let c = y * nx + x;
-                        items[fill[c] as usize] = (e as u32, s as u32);
-                        fill[c] += 1;
-                    }
-                }
-            }
-        }
-        grid.items = items;
-    }
+    // the sparse tiled grid over segments (conformal coordinates)
+    let grid = Grid::build(ne, &e_geom, &pts);
     eprintln!(
-        "   network: {} junctions, {} edges, {} points, {} route relations; {:.1}s",
+        "   network: {} junctions, {} edges, {} points, {} route relations, {} grid tiles ({:.1} MB); {:.1}s",
         nn,
         ne,
         pts.len(),
         out_rels.len(),
+        grid.tiled.tiles(),
+        grid.tiled.byte_size() as f64 / 1e6,
         t0.elapsed().as_secs_f32()
     );
     Ok(Net {
@@ -868,34 +879,7 @@ pub fn from_parts_at(frame: LocalFrame, points: &[[f32; 2]], ways: &[(u8, u8, &s
         way_rel.extend(l);
         way_rel_off.push(way_rel.len() as u32);
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for &p in &pts {
-        let (x, y) = conformal::xy(p);
-        x0 = x0.min(x);
-        y0 = y0.min(y);
-        x1 = x1.max(x);
-        y1 = y1.max(y);
-    }
-    let cell = 100.0;
-    let (nx, ny) = (((x1 - x0) / cell) as usize + 1, ((y1 - y0) / cell) as usize + 1);
-    let mut grid = Grid { x0, y0, cell, nx, ny, off: vec![0u32; nx * ny + 1], items: Vec::new() };
-    let mut cells: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nx * ny];
-    for e in 0..ne {
-        let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-        for s in 0..g.len() - 1 {
-            let (ax, ay) = conformal::xy(g[s]);
-            let (bx, by) = conformal::xy(g[s + 1]);
-            for y in grid.cy(ay.min(by))..=grid.cy(ay.max(by)) {
-                for x in grid.cx(ax.min(bx))..=grid.cx(ax.max(bx)) {
-                    cells[y * nx + x].push((e as u32, s as u32));
-                }
-            }
-        }
-    }
-    for (c, v) in cells.into_iter().enumerate() {
-        grid.items.extend(v);
-        grid.off[c + 1] = grid.items.len() as u32;
-    }
+    let grid = Grid::build(ne, &e_geom, &pts);
     Net {
         node_pos,
         ea,

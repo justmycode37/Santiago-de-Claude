@@ -2166,3 +2166,55 @@ fn snap_exact_at_flensburg_latitude() {
         }
     }
 }
+
+#[test]
+fn sparse_grid_does_not_grow_with_bounding_box() {
+    // A small city in Bern, alone vs with a single distant edge in Hamburg (800 km north):
+    // cell size must stay fixed, and grid bytes must grow by only 1 tile (a few hundred bytes), not tens of MB.
+    let r_ch = random_city(7, 10, 10);
+    let st_ch = r_ch.index_stats();
+    let mut g_dach: WalkGraph = (**r_ch.graph()).clone();
+    let a = g_dach.nodes.len() as u32;
+    let p_hh1 = LatLon::from_deg(53.5511, 9.9937);
+    let p_hh2 = LatLon::from_deg(53.5515, 9.9942);
+    g_dach.nodes.push(p_hh1);
+    g_dach.nodes.push(p_hh2);
+    g_dach.node_flags.push(0);
+    g_dach.node_flags.push(0);
+    let off = g_dach.geom.len() as u32;
+    g_dach.geom.push(p_hh1);
+    g_dach.geom.push(p_hh2);
+    let e = g_dach.edges.len() as u32;
+    g_dach.edges.push(WalkEdge {
+        a,
+        b: a + 1,
+        geom_off: off,
+        geom_len: 2,
+        kind: EdgeKind::Footway,
+        level_a: LEVEL_NONE,
+        level_b: LEVEL_NONE,
+        steps: 0,
+        flags: 0,
+        len_dm: (p_hh1.dist_m(&p_hh2) * 10.0).round() as u32,
+        name: 0,
+    });
+    g_dach.edge_way.push(999_999);
+    let mut adj_off = g_dach.adj_off.to_vec();
+    let mut adj = g_dach.adj.to_vec();
+    adj.push(e);
+    adj_off.push(adj.len() as u32);
+    adj.push(e);
+    adj_off.push(adj.len() as u32);
+    g_dach.adj_off = adj_off.into();
+    g_dach.adj = adj.into();
+
+    let r_dach = WalkRouter::new(Arc::new(g_dach));
+    let st_dach = r_dach.index_stats();
+    assert_eq!(st_ch.grid_cell_m, st_dach.grid_cell_m, "cell size must not depend on bounding box");
+    assert!(st_dach.grid_bytes - st_ch.grid_bytes < 4096, "1 distant edge added {} bytes (expected < 4 KB)", st_dach.grid_bytes - st_ch.grid_bytes);
+    // Snapping in Bern gives identical results; snapping in Hamburg finds the Hamburg edge.
+    let opts = SnapOptions { max_dist_m: 100.0, level: None, profile: None, exclude_kinds: 0 };
+    let bern = r_ch.graph().nodes[0];
+    assert_eq!(r_ch.snap(bern, &opts), r_dach.snap(bern, &opts));
+    assert_eq!(r_dach.snap(p_hh1, &opts).map(|s| s.edge), Some(e));
+}
