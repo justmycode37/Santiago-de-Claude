@@ -74,7 +74,7 @@ function showDevClock() {
   const t = nowMs();
   if (!devDate.value) devDate.value = swissDate(t);
   if (!devTime.value) devTime.value = swissHm(t);
-  devState.textContent = CLOCK.simulated() ? `Running at ${swissDayLabel(t, Date.now())} ${swissHm(t)} (Swiss time).` : '';
+  devState.textContent = CLOCK.simulated() ? `Running at ${swissDayLabel(t, Date.now())} ${swissHm(t)} (Central European time).` : '';
   (document.getElementById('devClockStop') as HTMLButtonElement).disabled = !CLOCK.simulated();
 }
 

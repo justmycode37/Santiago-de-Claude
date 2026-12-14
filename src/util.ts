@@ -1,9 +1,11 @@
 // Small helpers shared by the page, its workers, the add-ons and the tests in Node: nothing of the page (that is
 // src/dom.ts), and nothing runs as it loads.
 
-/** A platform's or stop edge's name as it compares: "7A-D" → "7", "Kante H" → "H", "K1" → "K1", "–" → "". */
+/** A platform's or stop edge's name as it compares: "7A-D" → "7", "Kante H" → "H", "Bahnsteig 5" → "5", "Bstg. 3" →
+ *  "3", "Steig B" → "B", "K1" → "K1", "–" → "". */
 export function platformKey(p: string | number | null | undefined) {
-  const s = String(p || '').toUpperCase().replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '').trim();
+  const s = String(p || '').toUpperCase()
+    .replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON|(?:BAHNSTEIG|BSTG|BUSSTEIG|STEIG)(?![A-ZÄÖÜ])\.?)\s*/, '').trim();
   const digits = /^\d+/.exec(s);
   return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
 }

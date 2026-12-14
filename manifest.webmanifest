@@ -1,7 +1,7 @@
 {
   "name": "Santiago",
   "short_name": "Santiago",
-  "description": "Door-to-door public transport in Switzerland: maps, journeys, live vehicles and the way through the station.",
+  "description": "Door-to-door public transport: maps, journeys, live vehicles and the way through the station.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -14,6 +14,7 @@ import { followCamOn } from './follow-cam.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
 import { journey, sheet } from './state.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
+import { countryOfCall } from '../region-standin.ts';
 
 /** A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
  *  and '' are skipped; arrays are flattened, however deep. */
@@ -46,6 +47,8 @@ export interface Quay {
   planned: string | null;
   /** The stop's name. */
   station: string | null | undefined;
+  /** The country the stop is in ("CH", "DE", "AT"; null: not known): its platform word follows it (src/translate.ts). */
+  country?: string | null;
 }
 
 const KICON = {
@@ -144,7 +147,8 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
   const label = num || (edge && edge.ref) || '';
   const word = platformWord(s.line); // Platform · Bay · Pier
   return { label, sectors, word, short: word === 'Platform' ? 'Pl.' : word, edge, travel: at.travel,
-    planned: plan && splitPlatform(plan).num !== num ? splitPlatform(plan).num : null, station: stopName(stop) };
+    planned: plan && splitPlatform(plan).num !== num ? splitPlatform(plan).num : null, station: stopName(stop),
+    country: countryOfCall(stop) };
 }
 // The boarding point in its fixed slot: right-aligned, bold ("Pl. 7", "Bay C"); nothing for an unsigned stop
 export function kPlat(q: Quay | null | undefined, long?: boolean) {
@@ -153,8 +157,10 @@ export function kPlat(q: Quay | null | undefined, long?: boolean) {
   const noun = h('span', 'plat-noun', long ? q.word : q.short), label = h('b', null, q.label);
   noun.setAttribute('aria-hidden', 'true');
   label.setAttribute('aria-hidden', 'true');
-  return h('span', 'plat' + (q.planned ? ' changed' : ''), noun, label,
+  const el = h('span', 'plat' + (q.planned ? ' changed' : ''), noun, label,
     kSaid(`${q.word} ${q.label}${q.planned ? `, changed from ${q.planned}` : ''}`));
+  if (q.country) el.dataset.cc = q.country; // ("Gleis 5" in Germany, "Bahnsteig 5" in Austria: src/translate.ts)
+  return el;
 }
 
 // ---- Sheet: low (fitted to its header), middle (half the screen), expanded (stopping below the top bar) ----

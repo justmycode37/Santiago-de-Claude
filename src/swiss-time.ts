@@ -2,6 +2,7 @@
 // whatever time zone the phone is set to: a visitor whose phone is still on New York time sees "08:12" for the
 // train that leaves at 08:12, and "Tomorrow" means tomorrow in Switzerland. Times are ms (Date.now()'s); nothing
 // here reads the clock (src/clock.ts does), so every function can be tested with a time of its own.
+// (Germany and Austria keep the same time, CET/CEST on the same days: "Swiss" time here is theirs too)
 export const SWISS_TZ = 'Europe/Zurich';
 
 // The Swiss wall clock is worked out from the rules (CET, and CEST from the last Sunday of March to the last Sunday of

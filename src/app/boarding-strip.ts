@@ -4,6 +4,7 @@ import type { JourneyRideStep } from './journey-steps.ts';
 import { h } from './sheet.ts';
 import { trainAtRide } from './station-walk.ts';
 import { Mode } from '../kante-api.ts';
+import { appLocale } from '../locale.ts';
 
 function coachCell(c: TrainCoach) {
   const kind = { coach: 'Coach', loco: 'Loco', restaurant: 'Dining', sleeper: 'Sleeper', luggage: 'Luggage', other: 'Unit' }[c.kind];
@@ -38,7 +39,7 @@ const RETRY_MS = [2000, 6000, 15000, 40000];
 // (a time still to come: one gone by, while the service still says "not yet", is not shown)
 const hhmm = (iso: string | null | undefined) => {
   const d = iso ? new Date(iso) : null;
-  return d && !isNaN(+d) && +d > Date.now() ? d.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : '';
+  return d && !isNaN(+d) && +d > Date.now() ? d.toLocaleTimeString(appLocale(), { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : '';
 };
 
 function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: () => void) {
