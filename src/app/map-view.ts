@@ -7,6 +7,7 @@ import { fetchStyleWithTiles } from '../tilejson.ts';
 import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
+import { showBarView } from './map-bar.ts';
 import { showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms, startPlatformsIfKept } from './platforms.ts';
 import { ROUTE_FC, routeLayers } from './journey-map.ts';
@@ -21,7 +22,8 @@ const VIEW_KEY = defineKey<MapView>('mapView', {
   serialize: (view) => view,
   default: () => 'map',
 });
-let mapView: MapView = VIEW_KEY.get();
+export let mapView: MapView = VIEW_KEY.get();
+let viewRequest = 0;
 // The satellite style is the same in light and dark (photos); fetched the first time it is shown
 let satelliteStyle: maplibregl.StyleSpecification | null = null;
 let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
@@ -47,21 +49,25 @@ function loadSatellite(): Promise<maplibregl.StyleSpecification> {
 }
 function showView() {
   root.dataset.mapView = mapView;
+  showBarView(mapView === 'satellite');
   viewsBtn.classList.toggle('active', mapView === 'satellite');
   viewOptions.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mapView)));
 }
 /** Switches between the plain map and the satellite view and remembers the choice once it is shown. When its
  *  style cannot be loaded, the view stays as it was (and the promise is rejected). */
 export function setMapView(view: MapView): Promise<void> {
+  const request = ++viewRequest;
   const before = mapView;
   mapView = view;
   showView();
   return (view === 'satellite' ? loadSatellite() : loadNormal()).then(() => {
-    if (mapView !== view) return; // another view was picked meanwhile
+    if (request !== viewRequest) return; // rapid toggles can share a single in-flight style load
     VIEW_KEY.set(view);
     restyle();
   }, (e: unknown) => {
-    if (mapView === view) { mapView = before; showView(); }
+    if (request !== viewRequest) return;
+    mapView = before;
+    showView();
     throw e;
   });
 }

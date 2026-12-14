@@ -19,6 +19,8 @@ import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
 import { areaChip, clearPlacePins, drawPlacePins } from './search-pins.ts';
 import { choose, setField, topUiBottom, tripLabel } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
+import { mapBarSpace } from './map-bar.ts';
+import { SETTINGS } from '../settings.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
 import { cardSaveButton } from './saved-places-ui.ts';
@@ -91,7 +93,8 @@ const wide = () => window.innerWidth >= 700;
 function heights() {
   const h = window.innerHeight;
   const full = Math.max(260, h - topUiBottom() - 10);
-  return { peek: Math.min(full, 168), mid: Math.min(full, Math.round(h * 0.46)), full };
+  const peek = Math.min(full, 168 + mapBarSpace());
+  return { peek, mid: Math.max(peek, Math.min(full, Math.round(h * 0.46))), full };
 }
 function handleLabel() {
   const what = sheetEl.classList.contains('card') ? 'place' : 'list';
@@ -219,6 +222,9 @@ handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : de
     if (wide()) resetDrag();
     if (dragging) hs = heights();
     else setDetent(detent, false);
+  });
+  SETTINGS.onChange((patch) => {
+    if ('alternativeSettings' in patch && isOpen && !wide()) setDetent(detent, false);
   });
 })();
 
