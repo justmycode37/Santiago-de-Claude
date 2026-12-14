@@ -122,6 +122,24 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
 - The timetable step feeds the station index through `timetable.bin`. The station build also maps
   `search-places.bin` for town names and duplicate cable stations. It opens no raw maps or registers.
 
+### Registers and terrain (F2)
+
+- **Registers**: one reader per register, for doors and search alike (`kante_link::register`):
+  `Kind::of_format(source.format)` (`ch-register`, `at-bev`, `de-register`), `files(&data.join(source.path))` (a
+  folder's zips sorted, or the file), then `for_each_of(kind, path, bbox, |row| …)` streaming, or `read_of`. A `Row`
+  has street, number, postcode, locality, municipality, district, `state` (ISO 3166-2: `CH-BE`, `AT-9`, `DE-NW`),
+  `country`, position; `canton` stays Swiss. Files: `raw/at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip`
+  (BEV, MGI Gauss–Krüger → WGS 84 in `kante_core::proj`), `raw/de/register/<state>.zip` (house coordinates, today
+  `nw.zip`, `be.zip`). NRW gives no postcodes and abbreviates "Str."; city states name the state as municipality.
+- **Terrain**: format `pmtiles-terrarium-url`, a file `raw/<region>/dem/URL` holding a PMTiles archive's URL
+  (Mapterhorn's); the build reads in ranges the tiles the walks need, asked within the region's `bounds`, and keeps
+  their heights beside it (`terrain.bin`, as Switzerland's `raw/dem/terrain.bin`). Switzerland's model answers first
+  where it covers.
+- **Per region**: a region whose terrain is missing or failed is timed flat and never switches another off; built for
+  more than Switzerland, `built/terrain.json` (`kante_elevation::step::Report`) says per region whether it has
+  heights, for the meta's `hills` (not wired into `GetMeta` yet). A region without a register has OpenStreetMap's
+  doors; Switzerland's stays required as before.
+
 ## 3. The API
 
 Additive; no field renamed or renumbered. "Swiss time" stays the word (Germany and Austria keep the same clock).
@@ -272,7 +290,8 @@ above (X does not edit their files):
   per feed; ids and aliases in the id maps.
 - **D**: `manifest.rs` / `build.rs` reading `extracts` of further regions (`reads_region`); whether the map's parts
   (plan, 7) are inputs of the table or derived.
-- **F2**: `registers`, `terrain` lines for `de` and `at`.
+- **F2**: more German states' registers (only NRW's and Berlin's are read and checked); `hills` per region in
+  `GetMeta` from `built/terrain.json` (whoever wires the meta's region features).
 - **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
 - **T / H**: the `pf1` message; listing the set in `Meta.tiles` (`wire.rs` sends none).
 - **G**: an outline finer than a box, if the boxes prove too coarse (a field in `Region`, G's band).

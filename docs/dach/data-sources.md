@@ -116,6 +116,18 @@ OSM `addr:*` remains the uniform fallback; I could not get per-country counts.
 | BKG DGM200 (DE) | `https://daten.gdz.bkg.bund.de/produkte/dgm/dgm200/aktuell/dgm200.utm32s.tiff.zip` | V: 200, 35.4 MB, 5 Nov 2026 | DL-DE BY 2.0 (R) | 200 m, too coarse |
 | Austria 10 m | `https://gis.ktn.gv.at/OGD/Geographie_Planung/ogd-10m-at.zip` | V: 200, 1.94 GB, 2019 | CC BY 4.0 | Zipped, not range-readable |
 
+**Chosen: Mapterhorn for both countries** (stream F2, 2026-12-14, `kante/engine/crates/elevation/examples/terrain_compare.rs`:
+64 points on an 8×8 grid, heights and 20 m grades, Mapterhorn read as areas, against the state models):
+
+| Town, reference | Height RMSE (bias) | Grade error median / p90 (under 15 % steep) | Read |
+|---|---|---|---|
+| Wuppertal, NRW DGM1 1 m | 0.39 m (+0.03); 0.25 m under 15 % | 1.03 % / 3.2 % | 9 tiles, 104 kB a tile, about 3 kB/km² |
+| Innsbruck, BEV DGM 5 m | 2.63 m (Nordkette's cliffs); 1.61 m under 15 %; 1.19 m in the city | 1.54 % / 4.3 % | 6 tiles, 144 kB a tile |
+| Salzburg, BEV DGM 5 m | 1.47 m; 1.13 m under 15 % | 1.24 % / 4.0 % | 98 kB a tile, about 2 kB/km² |
+
+Reading the tiles as points instead of areas puts Wuppertal's RMSE at 1.53 m (pixel-is-area, confirmed). All of Germany
+and Austria would be about 1.2 GB of tiles read once; the build keeps only the heights the walks read.
+
 ## 7. Web map tiles (all keyless; CORS checked with an `Origin` header)
 
 | Source | URL | Verified | Licence / terms | Notes |
