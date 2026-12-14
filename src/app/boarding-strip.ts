@@ -5,6 +5,7 @@ import { h } from './sheet.ts';
 import { trainAtRide } from './station-walk.ts';
 import { Mode } from '../kante-api.ts';
 import { appLocale } from '../locale.ts';
+import { capsAt } from '../region-standin.ts';
 
 function coachCell(c: TrainCoach) {
   const kind = { coach: 'Coach', loco: 'Loco', restaurant: 'Dining', sleeper: 'Sleeper', luggage: 'Luggage', other: 'Unit' }[c.kind];
@@ -83,7 +84,10 @@ export function boardingStrip(st: JourneyRideStep) {
   const leg = st.s.legs[0];
   if (!leg || !leg.line || leg.line.mode !== Mode.RAIL) return null;
   const stop = st.s.from;
-  const key = [leg.tripId, leg.serviceDate, stop.aimedDep ?? stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
+  // where neither is published (Germany, Austria: plan decision 12), no strip at all rather than a line saying so
+  const caps = capsAt(stop);
+  if (!caps.formation && !caps.occupancy) return null;
+  const key =[leg.tripId, leg.serviceDate, stop.aimedDep ?? stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
   const cached = strips.get(st);
   if (cached?.key === key && cached.expires > Date.now()) {
     // a retry that waited while the strip was off screen goes on now

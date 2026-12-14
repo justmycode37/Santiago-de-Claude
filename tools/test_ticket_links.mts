@@ -4,7 +4,7 @@
 //   node tools/test_ticket_links.mts
 import assert from 'node:assert/strict';
 import { shopFor, ticketLinkFor } from '../src/ticket-links.ts';
-import { capsOf, countryOfCall, countryOfId, coveredCountries, evaOf } from '../src/region-standin.ts';
+import { capsAt, capsAtId, capsOf, countryOfCall, countryOfId, coveredCountries, evaOf } from '../src/region-standin.ts';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log(`  ok    ${name}`); };
@@ -34,6 +34,11 @@ test('what each country\'s data has (plan decision 12)', () => {
   assert.equal(capsOf('DE').farePerJourney, false);
   assert.equal(capsOf('AT').live, false);
   assert.equal(capsOf(null).farePerJourney, false);
+  // at a stop: one the id does not place (the Swiss timetable's Milano Centrale) keeps what it had
+  assert.equal(capsAtId('8300046').formation, true);
+  assert.equal(capsAtId('8000105').formation, false);
+  assert.equal(capsAt({ quay: { stationId: 'de:06412:10' } }).occupancy, false);
+  assert.equal(capsAt({ quay: null }).farePerJourney, true);
   assert.deepEqual([...coveredCountries('')], ['CH', 'LI']);
   assert.deepEqual([...coveredCountries('?regions=CH,DE,AT')].sort(), ['AT', 'CH', 'DE', 'LI']);
 });

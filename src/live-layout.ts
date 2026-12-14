@@ -13,8 +13,11 @@ import { Mode, ll, type Line } from './kante-api.ts';
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
 // Swiss trams 36–43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
-// regional trains about 100 m (FLIRT, KISS in pairs), long-distance ones 300 m in coaches of 25 m
-const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/;
+// regional trains about 100 m (FLIRT, KISS in pairs), long-distance ones 300 m in coaches of 25 m. Germany and
+// Austria (sources in docs/dach/line-modes.md): an ICE is 133–374 m by type and the category does not say which,
+// so it stays at 300 m; a Railjet is a Taurus and seven coaches of 25.98 m, about 200 m; WESTbahn's KISS six cars of
+// 25 m; a U-Bahn train about 115 m (Munich's C, six cars).
+const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|ECE|ECM|EN|NJ|TGV|RJ|RJX|PE|EXT|FLX|D)$/;
 const repeat = (n: number, len: number) => Array.from({ length: n }, () => len);
 const makes = new Map<string, Make>();
 export function makeOf(line: Partial<Line>): Make {
@@ -77,8 +80,10 @@ function makeOfLine(line: Partial<Line>): Make {
     case Mode.TRAM: return { parts: [9.5, 5.5, 9, 5.5, 9.5], width: 2.4, cabs: 2, gap: 0.5, rail: true, road: false };
     case Mode.BUS: case Mode.ON_DEMAND:
       return { parts: /PostAuto|CarPostal|AutoPostale/i.test(line.operator || '') ? [12] : [10.5, 7.2], width: 2.55, cabs: 1, gap: 0.6, rail: false, road: true };
-    case Mode.RAIL: return { parts: LONG_DISTANCE.test(cat) ? repeat(12, 25) : repeat(4, 25), width: 2.9, cabs: 2, gap: 0.9, rail: true, road: false };
-    case Mode.METRO: return { parts: repeat(3, 20), width: 2.7, cabs: 2, gap: 0.8, rail: true, road: false };
+    case Mode.RAIL: return { parts: /^(RJ|RJX)$/.test(cat) ? [19.3, ...repeat(7, 25.98)] : cat === 'WB' ? repeat(6, 25)
+      : LONG_DISTANCE.test(cat) ? repeat(12, 25) : repeat(4, 25), width: 2.9, cabs: 2, gap: 0.9, rail: true, road: false };
+    // (Lausanne's m1 and m2 are in fleet())
+    case Mode.METRO: return { parts: repeat(6, 19), width: 2.9, cabs: 2, gap: 0.8, rail: true, road: false };
     case Mode.RACK: return { parts: repeat(2, 24), width: 2.65, cabs: 2, gap: 0.8, rail: true, road: false };
     case Mode.FUNICULAR: return { parts: [25], width: 2.6, cabs: 2, gap: 0, rail: true, road: false };
     case Mode.CABLEWAY: return { parts: [8], width: 3, cabs: 2, gap: 0, rail: false, road: false };

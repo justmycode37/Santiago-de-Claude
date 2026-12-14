@@ -334,6 +334,14 @@ test('layoutTrain: a platform without sectors in the model', () => {
     // (the same train from the same stop at the same time: the board's answer is kept, not asked for again)
     eq([c.crowd, c.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
   });
+  // Germany (and Austria) publish neither in the open (plan decision 12): nothing is asked for
+  let formations = 0;
+  const de = (uic: string) => ({ ...end(uic), name: 'Frankfurt (Main) Hbf' });
+  const d = await loadTrain({ ...train('571', null), id: 'trip-ice-571', operator: 'DB Fernverkehr AG', category: 'ICE', line: 'ICE571',
+    board: de('8000105'), alight: de('8000261'), uic: '8000105' }, { ...engine(['occupancy']), formation: () => { formations++; return Promise.reject(new Error('none')); } });
+  test('Germany: no coach order and no crowding asked for, nor shown', () => {
+    eq([d.coaches, d.crowd, d.missing, d.retry, formations, asked.length], [null, null, 'operator', undefined, 0, 1]);
+  });
 }
 
 {

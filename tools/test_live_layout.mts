@@ -31,6 +31,14 @@ for (const [operator, name, count, length] of [
   const make = makeOf({ mode: Mode.TRAM, operator, name });
   check(make.parts.length === count && Math.abs(lengthOf(make) - length) < 0.001, operator + ' ' + name + ': ' + count + ' sections, ' + length + ' m including joints');
 }
+// Germany and Austria (docs/dach/line-modes.md); a Swiss IC and S-Bahn are as before
+for (const [mode, category, length] of [
+  [Mode.RAIL, 'RJX', 207.5], [Mode.RAIL, 'WB', 154.5], [Mode.RAIL, 'FLX', 309.9], [Mode.RAIL, 'IC', 309.9],
+  [Mode.RAIL, 'S', 102.7], [Mode.METRO, 'U', 118],
+] as const) {
+  const l = lengthOf(makeOf({ mode, category, operator: 'x', name: category + '1' }));
+  check(Math.abs(l - length) < 0.1, `${category}: ${length} m (${l.toFixed(1)})`);
+}
 for (const dir of [-1, 1]) {
   const A = at(-80 * dir, 0), B = at(0, 0), C = at(0, 80 * dir);
   const inbound = { from: coordOf(A), to: coordOf(B), dep: 0, arr: 60, way: way(enc([A, B])), line: { mode: Mode.TRAM } };

@@ -57,6 +57,12 @@ export function countryOfCall(c: CallLike | null | undefined): Country | null {
   return countryOfId(q.stationId) || countryOfId(q.sloid) || countryOfId(q.id);
 }
 
+/** What the data has at a stop call, or at a station by its id. A stop whose country the id does not say is taken
+ *  as the Swiss timetable's: its foreign stations (Milano Centrale 8300046, Paris Gare de Lyon) keep what they had
+ *  before Germany and Austria came. */
+export const capsAt = (c: CallLike | null | undefined): RegionCaps => capsOf(countryOfCall(c) ?? 'CH');
+export const capsAtId = (id: string | number | null | undefined): RegionCaps => capsOf(countryOfId(id) ?? 'CH');
+
 /** A station's EVA (UIC) number, which DB's and ÖBB's shops take: a 7-digit 80… / 81… / 85… id, else null. */
 export function evaOf(id: string | number | null | undefined): string | null {
   const m = /^0?(8[015]\d{5})$/.exec(String(id ?? '').trim());

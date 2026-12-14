@@ -58,6 +58,11 @@ check(hue(plain.bg) === 'grey', `an unknown line is grey (${plain.bg})`);
 check(hue(sbb.bg) === 'red' && sbb.fg === '#FFFFFF', `a long-distance train is red with white text (${sbb.bg})`);
 check(lineColorOf(BERN, ['T999', '999'], 'plain') === plain, 'a known operator\'s unknown line is grey too');
 check(lineColorOf(null, ['9'], 'plain') === plain && lineColorOf('', [], 'plain') === plain, 'no operator: grey');
+const ice = lineColorOf('DB Fernverkehr AG', [], 'sbb'), rj = lineColorOf('Österreichische Bundesbahnen', [], 'sbb');
+check(ice.bg === '#EC0016' && rj.bg === '#E2002A', `Germany's and Austria's railways' long-distance trains are their own red (${ice.bg}, ${rj.bg})`);
+check(lineColorOf('DB Regio AG Bayern', ['S8', '8'], 'plain') === plain, 'a DB S-Bahn line the table does not list stays grey');
+check(lineColorOf('FlixTrain-de', ['FLX10', '10'], 'plain').bg === '#73D700' && lineColorOf('WESTbahn', [], 'sbb').bg === '#008FC8', 'FlixTrain and WESTbahn are in their brands\' colours');
+check(lineColorOf('Schweizerische Bundesbahnen SBB', [], 'sbb') === sbb && lineColorOf('Dbus AG', [], 'sbb') === sbb, 'SBB stays SBB red; a name starting "Db…" is no DB');
 
 console.log('every colour can be read and seen');
 const NIGHT = '#16191E';

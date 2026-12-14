@@ -5,12 +5,15 @@
 //      the red of the departure boards, everything else in a plain grey that claims no colour. ----
 import { LINE_COLOR_DATA } from './line-color-data.ts';
 
-/** The mode a timetable category stands for (modeOf, src/engine-journey.ts); any other category is a bus. */
+/** The mode a timetable category stands for (modeOf, src/engine-journey.ts); any other category is a bus
+ *  (Bus, on-demand ALT/AST/RUF, rail replacement SEV/EV). Germany and Austria add ECE/ECM, FLX (FlixTrain),
+ *  WB (WESTbahn), MEX, RS, CJX, REX and D among trains; U (U-Bahn: the page draws a metro as a tram) and STR among
+ *  trams; Fähre and SCH among boats (docs/dach/line-modes.md). */
 export function categoryMode(category: string | null | undefined): 'train' | 'tram' | 'bus' | 'boat' | 'cable' {
   const c = (category || '').toUpperCase(); // some rides come without a category
-  if (/^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER)$/.test(c)) return 'train';
-  if (/^(T|TRAM|M)$/.test(c)) return 'tram';
-  if (/^(BAT|FAE|BAV)$/.test(c)) return 'boat';
+  if (/^(IC|ICE|ICN|IR|IRE|EC|ECE|ECM|EN|EXT|NJ|RE|R|RB|RS|REX|CJX|MEX|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER|FLX|WB|D)$/.test(c)) return 'train';
+  if (/^(T|TRAM|STR|M|U)$/.test(c)) return 'tram';
+  if (/^(BAT|FAE|BAV|FÄHRE|FAEHRE|SCH)$/.test(c)) return 'boat';
   if (/^(FUN|PB|GB|SL|LB|ASC)$/.test(c)) return 'cable';
   return 'bus';
 }
@@ -71,6 +74,21 @@ export function colorsOf(bg: string, text?: string | null): LineColor {
   };
 }
 const FALLBACK: Record<LineKind, LineColor> = { sbb: colorsOf(SBB_RED), plain: colorsOf(PLAIN) };
+// A long-distance or fast regional train of a railway of Germany or Austria without a colour of its own is shown in
+// its railway's red, not SBB's; FlixTrain and WESTbahn, one brand for every line, in theirs. The operator as the
+// timetables name it (DELFI agency.txt: "DB Fernverkehr AG", "DB Regio AG …", "Österreichische Bundesbahnen",
+// "WESTbahn", "FlixTrain-de"). Colours: bahn.de's and oebb.at's pages (#EC0016, #E2002A), westbahn.at's
+// theme-color (#008FC8), FlixTrain's route_color in DELFI (73D700); seen 14 Dec 2026.
+const OPERATOR_COLOR: [RegExp, LineColor, boolean][] = [
+  [/^db\b|deutsche bahn/i, colorsOf('#EC0016'), false],
+  [/österreichische bundesbahnen|^öbb\b|^oebb\b/i, colorsOf('#E2002A'), false],
+  [/westbahn/i, colorsOf('#008FC8'), true],
+  [/^flix ?train/i, colorsOf('#73D700'), true],
+];
+function fallbackOf(operator: string, kind: LineKind) {
+  for (const [re, c, every] of OPERATOR_COLOR) if ((every || kind === 'sbb') && re.test(operator)) return c;
+  return FALLBACK[kind];
+}
 
 /** A line's number as the colour table writes it: "S 7" → "S7", "007" → "7". */
 const refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
@@ -93,7 +111,7 @@ export function lineColorOf(operator: string | null | undefined, refs: string[],
   let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);
   if (entry && entry.includes('@')) entry = lineTo(entry, to);
   entry = entry || (of && of['*']);
-  if (!entry) return FALLBACK[kind];
+  if (!entry) return fallbackOf(operator || '', kind);
   let c = known.get(entry);
   if (!c) {
     const [bg, text] = entry.split(' ');
