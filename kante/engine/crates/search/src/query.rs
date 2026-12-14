@@ -386,6 +386,36 @@ impl SearchIndex {
             }
         }
         let all: Vec<u8> = (0..n as u8).collect();
+        // A platform number belongs to the stop, even if the timetable
+        // joins the individual platforms into one station. Try the whole
+        // station first. "Bahnhof 1" can also be a street address so keep
+        // that reading too. A literal platform label need not search streets.
+        if self.directory.split_stations() && within.is_none() && n >= 3
+            && toks.get(n - 1).len() <= 3 && toks.get(n - 1).bytes().all(|b| b.is_ascii_digit()) {
+            let prior = toks.get(n - 2);
+            let explicit = matches!(prior, "gleis" | "gl" | "bahnsteig" | "steig" | "platform" | "voie" | "binario" | "quai");
+            if explicit || matches!(prior, "bahnhof" | "hbf" | "bf" | "bhf" | "zob") {
+                let mut end = if explicit { n - 2 } else { n - 1 };
+                while explicit && end > 1 && matches!(toks.get(end - 1), "train" | "station" | "bus" | "stop") {
+                    end -= 1;
+                }
+                for (id, local) in specs.iter() {
+                    let ix = self.part(*id);
+                    if ix.split {
+                        let start = res.len();
+                        ix.run(local, &all[..end], false, near, cand, res);
+                        for r in &mut res[start..] {
+                            r.part = *id;
+                        }
+                    }
+                }
+                res.retain(|r| matches!(r.full, FULL_NAME | MAIN_STATION));
+                if explicit && !res.is_empty() {
+                    lift_main_stations(res);
+                    return;
+                }
+            }
+        }
         self.run_parts(toks, specs, &all, near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
         if strong(res) < 3 {

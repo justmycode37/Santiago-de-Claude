@@ -1027,6 +1027,9 @@ fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
     }
     assert_eq!(ix.search("Hauptbahnhof", Some(ll(48.78,9.18)), 1)[0].station, Some(1));
     assert_eq!(first(&ix, "Bern").station, Some(0));
+    assert_eq!(first(&ix, "Bern Gleis 2").station, Some(0));
+    assert_eq!(first(&ix, "Bern train station platform 2").station, Some(0));
+    assert_eq!(first(&ix, "Berlin Hbf 1").station, Some(2));
     drop(ix);
     std::fs::remove_dir_all(dir).unwrap();
 }

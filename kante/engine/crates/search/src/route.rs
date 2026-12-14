@@ -45,6 +45,10 @@ fn merged(mut entries: Vec<u64>) -> Arr<u64> {
 }
 
 impl Directory {
+    pub fn split_stations(&self) -> bool {
+        self.stations != 0
+    }
+
     pub fn bytes(&self) -> usize {
         (self.entries.len() + self.cities.len()) * 8 + self.offsets.len() * 4
     }
@@ -69,10 +73,25 @@ impl Directory {
                 swiss |= 1 << i;
             }
             let mask = 1u64 << i;
+            // Localities are postcode + unit separator + town. Index only
+            // these postcodes here. A four-digit year or route number
+            // elsewhere in the vocabulary must not steal an Austrian query.
+            for j in 0..part.locs.len() {
+                let Some((pc, _)) = part.locs.str(j).split_once('\x1f') else {
+                    continue;
+                };
+                let valid = match part.country {
+                    Some(crate::Country::Germany) => pc.len() == 5,
+                    _ => pc.len() == 4,
+                };
+                if valid {
+                    cities.push(key(pc.as_bytes(), false) | mask);
+                }
+            }
             for city in part.city_keys.iter() {
                 let mut tokens = text::Toks::default();
                 text::tokenize_into(city, &mut tokens);
-                if tokens.len() == 1 {
+                if tokens.len() == 1 && !tokens.get(0).bytes().all(|b| b.is_ascii_digit()) {
                     cities.push(key(tokens.get(0).as_bytes(), false) | mask);
                 }
             }
@@ -168,6 +187,7 @@ impl SearchIndex {
                     | "personenbahnhof"
                     | "airport"
                     | "flughafen"
+                    | "bahnhof"
                     | "bf"
                     | "bhf"
                     | "munich"
@@ -177,7 +197,7 @@ impl SearchIndex {
             let b = word.as_bytes();
             let number = b.iter().all(u8::is_ascii_digit);
             if number && (4..=5).contains(&b.len()) {
-                postcodes |= self.directory.lookup(b, false);
+                postcodes |= Directory::mask(&self.directory.cities, key(b, false));
                 continue;
             }
             if text::is_house_number(word) || text::is_filler(word) {
@@ -200,7 +220,8 @@ impl SearchIndex {
                 best = mask;
             }
         }
-        let station_match = exact & self.directory.stations != 0 && exact & self.directory.swiss == 0;
+        let station_match =
+            exact & self.directory.stations != 0 && exact & self.directory.swiss == 0;
         if candidates == 0 {
             candidates = best;
         }
@@ -215,11 +236,11 @@ impl SearchIndex {
         let swiss = self.directory.swiss;
         // A town is a stronger location hint than the same word occurring
         // in a restaurant name. Keep a matching station in either case.
-        if towns != 0 {
+        if towns != 0 && postcodes == 0 {
             let local = towns & candidates;
             if local != 0 {
                 candidates = local | (station_mask & candidates);
-            } else if postcodes == 0 {
+            } else {
                 // A typo elsewhere can leave a rarer word in the wrong part.
                 candidates = towns | (candidates & station_mask);
             }
@@ -252,7 +273,7 @@ impl SearchIndex {
         if swiss != 0
             && !rail
             && country.is_none()
-            && (postcodes == 0 || postcodes & swiss != 0)
+            && postcodes == 0
             && ((towns == swiss && n >= 2)
                 || (near.is_none() && n >= 2 && candidates & swiss != 0 && towns & swiss != 0)
                 || (local && (towns & swiss != 0 || (towns == 0 && candidates & swiss != 0))))
@@ -313,10 +334,18 @@ mod tests {
         let mut ix = SearchIndex::default();
         for i in 0..MAX_PARTS {
             let mut p = SearchIndex::default();
+            // Every map contains both numbers as words, only the last
+            // two have actual postal localities with those numbers.
+            p.vocab.push(b"1100");
+            p.vocab.push(b"28195");
             p.vocab.push(b"bahnhofstrasse");
             if i + 1 == MAX_PARTS {
-                p.vocab.push(b"28195");
+                p.country = Some(crate::Country::Germany);
+                p.locs.push(b"28195\x1fbremen");
                 p.vocab.push(b"bremen");
+            } else if i + 2 == MAX_PARTS {
+                p.country = Some(crate::Country::Austria);
+                p.locs.push(b"1100\x1fwien");
             }
             ix.parts.push(p);
         }
@@ -328,6 +357,7 @@ mod tests {
         };
         assert_eq!(selected("Bahnhofstrasse").len(), MAX_LOOKUPS + 1);
         assert_eq!(selected("Bahnhofstr. 12 28195"), [0, MAX_PARTS as u16]);
+        assert_eq!(selected("Bahnhofstr. 12 1100"), [0, MAX_PARTS as u16 - 1]);
         assert_eq!(selected("Bahnhofstr. 12 Brem"), [0, MAX_PARTS as u16]);
     }
 }
