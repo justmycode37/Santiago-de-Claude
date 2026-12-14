@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=26';
+import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=27';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -1041,7 +1041,7 @@ let onScreen = true, looping = false;
 
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=26';
+  img.src = './assets/bulb.jpg?v=27';
   const fonts = Promise.all([
     document.fonts.load('700 80px Inter'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
