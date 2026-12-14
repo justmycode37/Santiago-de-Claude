@@ -276,3 +276,66 @@ On the new sample the LF-terminated query file has SHA-256
 All 400 original owner names rank first. The other-feed cases distinct from the displayed and owner
 names improved from 9/22 to 22/22 first in Germany and 1/5 to 5/5 first in Austria. The 40 German
 nearby main-station queries improved from 18 first and 20 top three to 34 first and 40 top three.
+
+## Mixed-index ranking audit, 14 December 2026
+
+The two addresses were present in the full map. With a v12 station index, their postcodes
+found them but their town names did not reliably do so. A street token can itself be a town
+(Linden), and several regions know Salzburg. The Swiss default or the limit on regional
+lookups could exclude the correct street before scoring. A numbered street with a named
+town now checks the matching regions. An exact number, street and locality beat a partial
+match even when the latter is closer. This applies only to the house-number reading.
+
+On the shared 320,553-station timetable and places file, with a separately built v13
+`search.bin`, both addresses rank first with and without the local map centre, and also
+when centred on a competing country. The results are Unter den Linden 1, 10117 Berlin and
+Getreidegasse 9, 5020 Salzburg. The ten main-station queries for Wien, Berlin, München,
+Stuttgart, Freiburg (Breisgau), Salzburg, Innsbruck, Hamburg, Köln and Zürich all rank the
+intended station first. Rebuild only `search` with the existing regions and restart the
+server. The timetable and `search-places-v5` are unchanged.
+
+### Swiss replay
+
+Ran the Search and Reverse subset of `same-requests.jsonl` through `same.py` against
+the reference on 8101. Swiss-only is identical on 373/373 Search and 300/300 Reverse.
+The like-for-like mixed replay uses Swiss 2026, DELFI, ÖBB and Wiener Linien (292,334
+stations), as in the original comparison. The live national server has a different Swiss
+year and additional Austrian feeds.
+
+The original v11 comparison had 59 changed Search responses. The classifier flagged 29
+and allowed 30, including 0046, 0047 and 0049. All three of those now match. The 29
+flagged cases break down as follows.
+
+| Search IDs | What changed |
+|---|---|
+| 0052, 0069, 0080, 0087, 0096, 0100, 0231, 0259, 0262, 0268 | Same hits in a different order. All restored. |
+| 0062, 0078, 0094, 0109, 0163, 0211, 0217, 0313, 0336, 0353 | The prominence change moved hits across the result limit. All restored. |
+| 0161, 0248 | Foreign vocabulary suppressed local prefix or typo results for Sion and Rupperswil. Both restored. |
+| 0160 | The other feed calls Schaffhausen, Bahnhof Nord simply Schaffhausen. This exact alternative moves it to third. Schaffhausen remains first. |
+| 0172 | The old lookup missed the German station vocabulary. Jestetten Bahnhof now comes first for `jestet`, the same station as the former Jestetten with its German owner name. |
+| 0291, 0292, 0329, 0369 | Wyhlen Schulzentrum and other school stops, Überl. La Piazza and Rheinfelden (Baden) Minseln Cafe now belong to the German feed. Local completions replace those distant fallback hits. The first results are unchanged. |
+| 0322 | Additional cafés in the requested box around the Konstanz border. The first five are unchanged. |
+
+Most apparent tie changes came from rescaling every station by the busiest one. Even
+restricting that maximum to Swiss stations moved the scale when joined services changed
+Zürich HB from 16,134 to 17,223 mode-weighted departures per day. Prominence now uses the
+fixed Swiss 2026 calibration of 16,134. Equal scores use document prominence, kind,
+configured part order and local id. Street selection breaks equal scores by id too.
+
+Overall, 344/373 mixed Search responses are identical. Of the original 59 changes, 45
+are restored. Besides the seven above, these seven remain from the previously allowed group.
+
+- 0061 and 0256 have no location hint. German libraries named Bibliothek qualify for
+  `biblitohek` and rank above longer Swiss names. Rieneck joins the typo suggestions
+  for `riehn` behind two Riehen stations.
+- 0071, 0156 and 0271 lose distant German fallback stops such as Frankfurt (Main)
+  for Lausanne main train station. The top two remain unchanged.
+- 0274 and 0308 show Schaan-Vaduz further up the list. Its own weight rose from 99
+  to 155 and the joined timetable adds the alternative name Schaan Bahnhof.
+
+The other 15 differences are platform queries handled by the earlier v12 change
+(0106, 0108, 0110, 0113, 0114, 0118, 0120–0122, 0125–0130). The station replaces
+a street, unrelated name or empty result at rank one in 14. For 0121 the station
+was already first and the address suggestions disappear. In total 357/373 first
+results are unchanged. The 11 mixed Reverse differences are exactly the same as
+before this change.
