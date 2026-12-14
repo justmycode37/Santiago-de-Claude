@@ -43,7 +43,12 @@ pub(crate) struct LocalStation {
     pub id: String,
     pub key: String,
     pub country: [u8; 2],
+    /// The name it is shown by: the feed's, with the town in front where it does not say it ([`crate::names`]).
     pub name: String,
+    /// The feed's name as written, where `name` is not it; else empty.
+    pub written: String,
+    /// The town it is in, empty where not known.
+    pub town: String,
     pub pos: LatLon,
     /// The registry says it has tracks.
     pub tracks: bool,
@@ -183,6 +188,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
     let mut local = Local { stations: Vec::with_capacity(groups.len()), stops: Vec::new(), stop_of_row: vec![NONE; rows.len()] };
     let mut stop_of_canon = vec![NONE; rows.len()];
     let (mut by_other_id, mut named_by_registry, mut tracks_over_code) = (0u64, 0u64, 0u64);
+    let (mut with_town, mut town_in_front) = (0u64, 0u64);
     let mut registry_off = [0u64; 3];
     for (sid, members) in groups {
         let (key, country) = (members[0].key.clone(), members[0].country);
@@ -345,7 +351,16 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
             local.stops.push(slots[old as usize].take().expect("each once"));
         }
         let tracks = !key.is_empty() && reg.has_tracks(&key);
-        local.stations.push(LocalStation { id: sid, key, country, name, pos, tracks });
+        let town = if key.is_empty() { "" } else { reg.town(&key).unwrap_or_else(|| crate::names::town_by_key(&key)) }.to_string();
+        with_town += !town.is_empty() as u64;
+        let (name, written) = match crate::names::shown(&name, &town, pos, reg) {
+            Some(shown) => {
+                town_in_front += 1;
+                (shown, name)
+            }
+            None => (name, String::new()),
+        };
+        local.stations.push(LocalStation { id: sid, key, country, name, written, town, pos, tracks });
     }
     for r in (0..rows.len()).filter(|&r| used[r]) {
         local.stop_of_row[r] = stop_of_canon[canon[r] as usize];
@@ -356,6 +371,9 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
     }
     if apart > 0 {
         rep.notes.push(format!("{apart} `_G` stops share only the number with the stop of their id: stops of their own"));
+    }
+    if with_town > 0 {
+        rep.notes.push(format!("{with_town} stations have a town; {town_in_front} names do not say it and are shown with it in front"));
     }
     if reg.len() > 0 {
         rep.notes.push(format!(
@@ -394,9 +412,10 @@ mod tests {
         rows[6].is_parent = true;
         let used = [true, true, true, true, true, true, false, true, false];
         let zhv = Zhv::parse(
-            "\"Type\";\"DHID\";\"Parent\";\"Name\";\"Latitude\";\"Longitude\"\n\
-             \"S\";\"de:04011:13927\";\"\";\"Bremen Hauptbahnhof\";\"53,0833\";\"8,8139\"\n\
-             \"Q\";\"de:04011:13927::7\";\"de:04011:13927:7\";\"Gleis 7\";\"53,083354\";\"8,813982\"\n"
+            "\"Type\";\"DHID\";\"Parent\";\"Name\";\"Latitude\";\"Longitude\";\"MunicipalityCode\";\"Municipality\"\n\
+             \"S\";\"de:04011:13927\";\"\";\"Bremen Hauptbahnhof\";\"53,0833\";\"8,8139\";\"04011000\";\"Bremen\"\n\
+             \"S\";\"de:01001:55\";\"\";\"Halt\";\"53,6\";\"8,6\";\"01001000\";\"Flensburg, Stadt\"\n\
+             \"Q\";\"de:04011:13927::7\";\"de:04011:13927:7\";\"Gleis 7\";\"53,083354\";\"8,813982\";\"\";\"\"\n"
                 .as_bytes(),
         )
         .unwrap();
@@ -440,11 +459,14 @@ mod tests {
         assert_eq!((stop(4).stop.gtfs_id.as_str(), stop(4).stop.sloid.as_str(), stop(4).stop.precision), ("delfi:000320", "", Precision::Station));
         // a number with a parent that has a key: the parent's station
         assert_eq!(l.stations[stop(5).station as usize].id, "de:01001:55");
-        assert_eq!(l.stations[0].name, "Halt (Station)");
+        // the town in front of a name that does not say it; and none where there is no registry to say the town
+        assert_eq!((l.stations[0].name.as_str(), l.stations[0].written.as_str(), l.stations[0].town.as_str()), ("Flensburg Halt (Station)", "Halt (Station)", "Flensburg"));
+        assert_eq!((bremen.written.as_str(), bremen.town.as_str(), l.stations[2].town.as_str()), ("", "Bremen", ""));
         // capitals are no registry id
         assert_eq!((stop(7).stop.gtfs_id.as_str(), l.stations[3].country), ("delfi:NL:S:asn", [0, 0]));
 
         let l = resolve("delfi:", &rows, &used, &NoRegistry, &mut ImportReport::default());
+        assert_eq!((l.stations[0].name.as_str(), l.stations[0].town.as_str()), ("Halt (Station)", ""));
         let stop = |r: usize| &l.stops[l.stop_of_row[r] as usize];
         assert_eq!((stop(2).stop.precision, stop(2).stop.label.as_str(), stop(2).source), (Precision::Edge, "", PosSource::Feed));
     }

@@ -4,7 +4,7 @@
 //! ```text
 //! gtfs-import [--gtfs ZIP] [--atlas DIR | --no-atlas] [--out FILE | --no-save]
 //!             [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE]
-//!             [--dump-sample N FILE] [--station DIDOK|NAME]...
+//!             [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N]...
 //! gtfs-import --data DIR --regions ch,de,at [--today YYYY-MM-DD] [--join-report FILE]
 //!             [--train NUMBER]... [--out FILE | --no-save] [--date YYYY-MM-DD]
 //! ```
@@ -63,6 +63,7 @@ fn main() -> Result<()> {
     let mut today: Option<Date> = None;
     let mut join_report: Option<PathBuf> = None;
     let mut trains: Vec<u64> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
@@ -81,12 +82,13 @@ fn main() -> Result<()> {
             "--today" => today = Some(time::parse_date(&val("--today")?).ok_or_else(|| anyhow!("--today: expected YYYY-MM-DD"))?),
             "--join-report" => join_report = Some(val("--join-report")?.into()),
             "--train" => trains.push(val("--train")?.parse().context("--train NUMBER")?),
+            "--names" => names.push(val("--names")?),
             "--dump-sample" => {
                 let n = val("--dump-sample")?.parse().context("--dump-sample N FILE")?;
                 dump = Some((n, val("--dump-sample")?.into()));
             }
             "-h" | "--help" => {
-                println!("gtfs-import [--gtfs ZIP] [--atlas DIR | --no-atlas] [--out FILE | --no-save] [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE] [--dump-sample N FILE] [--station DIDOK|NAME]...");
+                println!("gtfs-import [--gtfs ZIP] [--atlas DIR | --no-atlas] [--out FILE | --no-save] [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE] [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N]...");
                 return Ok(());
             }
             other => bail!("unknown argument {other}"),
@@ -151,6 +153,9 @@ fn main() -> Result<()> {
     ranking(&tt);
     if tt.feeds.len() > 1 {
         feeds(&tt, date);
+    }
+    for q in &names {
+        print_names(&tt, q);
     }
     for &n in &trains {
         train(&tt, n, date);
@@ -366,6 +371,18 @@ fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
         tt.official_transfers.len(),
         tt.pattern_stops.len()
     );
+    if !tt.station_names.is_empty() || !tt.station_towns.is_empty() {
+        let written = tt.station_names.iter().filter(|n| n.kind == NAME_AS_WRITTEN).count();
+        let mut named: Vec<StationIdx> = tt.station_names.iter().filter(|n| n.kind == NAME_OTHER_FEED).map(|n| n.station).collect();
+        named.dedup();
+        println!(
+            "station names: {} stations with a town, {} shown with the town in front; {} names of other feeds at {} stations",
+            tt.station_towns.iter().filter(|t| !t.is_empty()).count(),
+            written,
+            tt.station_names.len() - written,
+            named.len()
+        );
+    }
     let max_trips = tt.patterns.iter().map(|p| p.n_trips).max().unwrap_or(0);
     let single = tt.patterns.iter().filter(|p| p.n_trips == 1).count();
     println!(
@@ -402,6 +419,33 @@ fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
     if let Some(rep) = rep {
         println!("{}: {} trips.txt rows active before frequency expansion", time::fmt_date(date), rep.trip_rows_active(tt, date));
     }
+}
+
+/// The stations whose name, or one of whose other names, has `query` in it (`--names`; "~17" for a sample of
+/// every 17th station that has a town or another name): id, name, town, other names.
+fn print_names(tt: &Timetable, query: &str) {
+    let q = kante_core::text::normalize(query);
+    let every: Option<usize> = query.strip_prefix('~').and_then(|n| n.parse().ok());
+    println!("\n== station names: {query} ==");
+    let (mut shown, mut seen) = (0, 0);
+    for st in 0..tt.stations.len() as StationIdx {
+        let other = tt.station_alt_names(st);
+        let hit = match every {
+            Some(_) => !other.is_empty() || !tt.station_town(st).is_empty(),
+            None => kante_core::text::normalize(tt.station_name(st)).contains(&q) || other.iter().any(|n| kante_core::text::normalize(tt.str(n.name)).contains(&q)),
+        };
+        if !hit {
+            continue;
+        }
+        seen += 1;
+        if every.is_some_and(|n| seen % n.max(1) != 0) || shown >= 400 {
+            continue;
+        }
+        shown += 1;
+        let other: Vec<String> = other.iter().map(|n| format!("{}{}[{}]", if n.kind == NAME_AS_WRITTEN { "written " } else { "" }, tt.str(n.name), tt.feed(n.feed).map_or("?", |f| f.id.as_str()))).collect();
+        println!("  {:<28} {:<44} town {:<24} weight {:>6}  {}", tt.station_gtfs_id(st), tt.station_name(st), tt.station_town(st), tt.stations[st as usize].weight, other.join(" | "));
+    }
+    println!("  ({seen} stations, {shown} shown)");
 }
 
 fn station_by_didok(tt: &Timetable, didok: u32) -> Option<(StationIdx, &Station)> {

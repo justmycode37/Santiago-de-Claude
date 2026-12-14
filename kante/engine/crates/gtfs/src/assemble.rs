@@ -128,6 +128,10 @@ pub(crate) struct Builder {
     pub sector_points: Vec<SectorPoint>,
     /// The stops whose feed says which floor they are on, and the floor (`Timetable::stop_levels`).
     pub stop_levels: Vec<(StopIdx, i8)>,
+    /// Names feeds give stations beside the one shown (`Timetable::station_names`): station, kind, feed, name.
+    station_names: Vec<(StationIdx, u8, FeedIdx, String)>,
+    /// Per station (as far as any has one): its town (`Timetable::station_towns`).
+    station_towns: Vec<String>,
 
     pub feeds: Vec<Feed>,
     /// Per feed: the patterns it brought (`from..to`).
@@ -166,6 +170,8 @@ impl Builder {
             station_aliases: Vec::new(),
             sector_points: Vec::new(),
             stop_levels: Vec::new(),
+            station_names: Vec::new(),
+            station_towns: Vec::new(),
             feeds: Vec::new(),
             feed_pats: Vec::new(),
         }
@@ -541,6 +547,58 @@ impl Builder {
         Some(self.service_of(&days))
     }
 
+    // ---- stations' names
+
+    /// Another name of station `st` (`Timetable::station_names`); an empty one is none.
+    pub fn add_name(&mut self, st: StationIdx, feed: FeedIdx, kind: u8, name: &str) {
+        if !name.is_empty() {
+            self.station_names.push((st, kind, feed, name.to_string()));
+        }
+    }
+
+    /// The town of station `st`: `town` where it has none yet, and in any case when `over` (the word of the feed
+    /// that owns the station) and `town` is one.
+    pub fn set_town(&mut self, st: StationIdx, town: &str, over: bool) {
+        let s = st as usize;
+        if town.is_empty() || (!over && self.station_towns.get(s).is_some_and(|t| !t.is_empty())) {
+            return;
+        }
+        if self.station_towns.len() <= s {
+            self.station_towns.resize(s + 1, String::new());
+        }
+        self.station_towns[s] = town.to_string();
+    }
+
+    /// Per station whose shown name has the town in front: the name as its feed writes it.
+    pub fn names_as_written(&self) -> FxHashMap<StationIdx, &str> {
+        self.station_names.iter().filter(|n| n.1 == NAME_AS_WRITTEN && self.station_feed[n.0 as usize] == n.2).map(|n| (n.0, n.3.as_str())).collect()
+    }
+
+    /// `Timetable::station_names` of what the feeds said: without the name the station is shown by and without
+    /// a name twice; a name as written is one only of the feed whose station it is now.
+    fn station_names(&mut self) -> Vec<StationName> {
+        let mut names = std::mem::take(&mut self.station_names);
+        for n in names.iter_mut() {
+            if n.1 == NAME_AS_WRITTEN && self.station_feed.get(n.0 as usize).copied().unwrap_or(0) != n.2 {
+                n.1 = NAME_OTHER_FEED;
+            }
+        }
+        names.sort();
+        let mut out: Vec<StationName> = Vec::with_capacity(names.len());
+        let mut first = 0;
+        for (st, kind, feed, name) in names {
+            if out.len() > first && out[first].station != st {
+                first = out.len();
+            }
+            if name == self.stations[st as usize].name || out[first..].iter().any(|o| self.strings[o.name as usize] == name) {
+                continue;
+            }
+            self.strings.push(name);
+            out.push(StationName { name: self.strings.len() as u32 - 1, station: st, feed, kind, pad: [0; 2] });
+        }
+        out
+    }
+
     // ---- the join
 
     /// What the join made of the cut trips: the in-seat continuations at the cuts, and the aliases.
@@ -699,6 +757,11 @@ impl Builder {
                 stop_levels[s as usize] = l;
             }
         }
+        let station_names = self.station_names();
+        let mut station_towns = std::mem::take(&mut self.station_towns);
+        if !station_towns.is_empty() {
+            station_towns.resize(self.stations.len(), String::new());
+        }
         let flat = model::flatten(self.agencies, self.listed_agencies, self.lines, self.stations, self.stops);
         let mut tt = Timetable {
             feed_version,
@@ -735,6 +798,10 @@ impl Builder {
             line_colors: flat.line_colors.into(),
             sector_points: self.sector_points.into(),
             stop_levels: stop_levels.into(),
+            station_names: station_names.into(),
+            station_towns: station_towns.iter().map(|t| t.as_str()).collect(),
+            call_stops: Default::default(),
+            stop_change_secs: Default::default(),
         };
         tt.set_station_stops(&flat.station_stops);
         tt

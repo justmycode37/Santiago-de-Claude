@@ -48,6 +48,15 @@ pub trait Registry: Sync {
     fn has_tracks(&self, _key: &str) -> bool {
         false
     }
+    /// The town station `key` is in, as the registry writes it ("Frankfurt am Main").
+    fn town(&self, _key: &str) -> Option<&str> {
+        None
+    }
+    /// The towns called `phrase` ([`crate::names::town_phrase`]: "frankfurt"): for each, the middle of its stops
+    /// and how many it has.
+    fn towns_named(&self, _phrase: &str) -> Vec<(LatLon, u32)> {
+        Vec::new()
+    }
     /// How many boarding points it holds.
     fn len(&self) -> usize;
 }
@@ -92,6 +101,12 @@ pub struct Zhv {
     stops: FxHashMap<String, (String, Option<LatLon>)>,
     /// Per stop: the DHIDs of its quays.
     of_stop: FxHashMap<String, Vec<String>>,
+    /// The municipalities: name ([`crate::names::town_name`]), the middle of its stops, how many.
+    towns: Vec<(String, LatLon, u32)>,
+    /// Per stop: its municipality.
+    town_of: FxHashMap<String, u32>,
+    /// Municipalities by what they are called ([`crate::names::town_phrase`]).
+    towns_by_phrase: FxHashMap<String, Vec<u32>>,
 }
 
 /// "49,109014" (zHV writes decimal commas).
@@ -116,7 +131,11 @@ impl Zhv {
         let mut t = Table::new("zHV", buf, b';')?;
         let (c_type, c_id, c_name) = (t.col("Type")?, t.col("DHID")?, t.col("Name")?);
         let (c_lat, c_lon) = (t.col("Latitude")?, t.col("Longitude")?);
+        // (the municipality: its name, and its code, which tells two towns of one name apart)
+        let (c_town, c_code) = (t.col("Municipality").ok(), t.col("MunicipalityCode").ok());
         let mut z = Zhv::default();
+        let mut town_by: FxHashMap<(String, String), u32> = FxHashMap::default();
+        let mut sums: Vec<(f64, f64, u32)> = Vec::new();
         while t.next() {
             let id = t.text(c_id);
             if id.is_empty() {
@@ -132,9 +151,32 @@ impl Zhv {
                     z.quays.insert(id, (pos, t.text(c_name).trim().to_string()));
                 }
                 b"S" => {
+                    let town = c_town.map(|c| t.text(c)).unwrap_or_default();
+                    let town = crate::names::town_name(&town);
+                    if !town.is_empty() {
+                        let code = c_code.map(|c| t.text(c).trim().to_string()).unwrap_or_default();
+                        let i = *town_by.entry((code, town.to_string())).or_insert_with(|| {
+                            z.towns.push((town.to_string(), LatLon::NONE, 0));
+                            sums.push((0.0, 0.0, 0));
+                            z.towns.len() as u32 - 1
+                        });
+                        z.towns[i as usize].2 += 1;
+                        if let Some(p) = pos {
+                            let s = &mut sums[i as usize];
+                            *s = (s.0 + p.lat_deg(), s.1 + p.lon_deg(), s.2 + 1);
+                        }
+                        z.town_of.insert(id.clone(), i);
+                    }
                     z.stops.insert(id, (t.text(c_name).trim().to_string(), pos));
                 }
                 _ => {}
+            }
+        }
+        for (i, s) in sums.iter().enumerate().filter(|(_, s)| s.2 > 0) {
+            z.towns[i].1 = LatLon::from_deg(s.0 / s.2 as f64, s.1 / s.2 as f64);
+            let phrase = crate::names::town_phrase(&z.towns[i].0);
+            if !phrase.is_empty() {
+                z.towns_by_phrase.entry(phrase).or_default().push(i as u32);
             }
         }
         Ok(z)
@@ -179,6 +221,12 @@ impl Registry for Zhv {
     }
     fn has_tracks(&self, key: &str) -> bool {
         self.of_stop.get(key).is_some_and(|ids| ids.iter().any(|id| self.quays.get(id).is_some_and(|q| track_of(&q.1).is_some())))
+    }
+    fn town(&self, key: &str) -> Option<&str> {
+        self.town_of.get(key).map(|&i| self.towns[i as usize].0.as_str())
+    }
+    fn towns_named(&self, phrase: &str) -> Vec<(LatLon, u32)> {
+        self.towns_by_phrase.get(phrase).map_or_else(Vec::new, |v| v.iter().map(|&i| (self.towns[i as usize].1, self.towns[i as usize].2)).collect())
     }
     fn len(&self) -> usize {
         self.quays.len()
@@ -244,6 +292,26 @@ mod tests {
         assert_eq!(z.quays_named("de:04011:13927", "7").len(), 1);
         assert!(z.point("de:04011:13927:7").is_none(), "an area is no boarding point");
         assert!(z.has_tracks("de:04011:13927") && !z.has_tracks("de:04011:1"));
+        // (a file without the municipality columns: no towns)
+        assert_eq!((z.town("de:04011:13927"), z.towns_named("bremen").len()), (None, 0));
+    }
+
+    #[test]
+    fn zhv_towns() {
+        let csv = "\"Type\";\"DHID\";\"Parent\";\"Name\";\"Latitude\";\"Longitude\";\"MunicipalityCode\";\"Municipality\"\n\
+            \"S\";\"de:08111:6115\";\"\";\"Hauptbahnhof\";\"48,784\";\"9,182\";\"08111000\";\"Stuttgart\"\n\
+            \"S\";\"de:08111:6112\";\"\";\"Charlottenplatz\";\"48,776\";\"9,184\";\"08111000\";\"Stuttgart\"\n\
+            \"S\";\"de:16054:1\";\"\";\"Gehlberg\";\"50,68\";\"10,79\";\"16054000\";\"Suhl, Stadt\"\n\
+            \"S\";\"de:09162:6\";\"\";\"Hauptbahnhof\";\"48,14\";\"11,56\";\"09162000\";\"-\"\n\
+            \"S\";\"de:01001:1\";\"\";\"Berg\";\"54,0\";\"9,0\";\"01001001\";\"Berg\"\n\
+            \"S\";\"de:09188:1\";\"\";\"Berg\";\"47,97\";\"11,35\";\"09188113\";\"Berg\"\n";
+        let z = Zhv::parse(csv.as_bytes()).unwrap();
+        assert_eq!((z.town("de:08111:6115"), z.town("de:16054:1"), z.town("de:09162:6")), (Some("Stuttgart"), Some("Suhl"), None));
+        let s = z.towns_named("stuttgart");
+        assert_eq!((s.len(), s[0].1), (1, 2));
+        assert!((s[0].0.lat_deg() - 48.78).abs() < 1e-3);
+        // two towns of one name are two
+        assert_eq!(z.towns_named("berg").len(), 2);
     }
 
     #[test]

@@ -134,6 +134,27 @@ pub fn verify(tt: &Timetable) -> Result<()> {
         bail!("line {i}: its colours are not as documented");
     }
     ensure!(tt.stop_levels.is_empty() || tt.stop_levels.len() == n_stops, "stop_levels has {} entries for {n_stops} stops", tt.stop_levels.len());
+    ensure!(tt.station_towns.is_empty() || tt.station_towns.len() == n_stations, "station_towns has {} entries for {n_stations} stations", tt.station_towns.len());
+    for (i, n) in tt.station_names.iter().enumerate() {
+        ensure!((n.station as usize) < n_stations && (n.name as usize) < tt.strings.len() && n.kind <= kante_core::NAME_AS_WRITTEN, "station_names[{i}] out of range");
+        ensure!(!tt.str(n.name).is_empty() && tt.str(n.name) != tt.station_name(n.station), "station_names[{i}] is empty or the station's own name");
+        ensure!(tt.feeds.is_empty() || (n.feed as usize) < tt.feeds.len(), "station_names[{i}] names feed {}", n.feed);
+        if i > 0 {
+            let p = &tt.station_names[i - 1];
+            ensure!((p.station, p.kind, p.feed) <= (n.station, n.kind, n.feed), "station_names not sorted by (station, kind, feed) at {i}");
+        }
+    }
+    ensure!(tt.stop_change_secs.is_empty() || tt.stop_change_secs.len() == n_stops, "stop_change_secs has {} entries for {n_stops} stops", tt.stop_change_secs.len());
+    for (i, c) in tt.call_stops.iter().enumerate() {
+        ensure!((c.trip as usize) < tt.trips.len() && (c.stop as usize) < n_stops, "call_stops[{i}] out of range");
+        let stops = tt.pattern_stops(tt.trips[c.trip as usize].pattern);
+        ensure!((c.pos as usize) < stops.len() && tt.stops[stops[c.pos as usize] as usize].station == tt.stops[c.stop as usize].station, "call_stops[{i}] is not at its trip's station");
+        ensure!(c.service == NONE || (c.service as usize) < n_services, "call_stops[{i}] names service {}", c.service);
+        if i > 0 {
+            let p = &tt.call_stops[i - 1];
+            ensure!((p.trip, p.pos, p.service) < (c.trip, c.pos, c.service), "call_stops not strictly sorted by (trip, pos, service) at {i}");
+        }
+    }
     // Sector signs: at a stop that exists, sorted by (stop, name), a name once per stop.
     for (i, p) in tt.sector_points.iter().enumerate() {
         ensure!((p.stop as usize) < n_stops, "sector point {i}: stop out of range");

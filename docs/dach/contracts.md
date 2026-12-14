@@ -22,9 +22,10 @@ built for Switzerland alone answers as before (only `GetMeta` says more), and th
 
 ## 1. The timetable of several feeds
 
-`TIMETABLE_SCHEMA` is `timetable-v5` (v3: new fields in the header; v4: C's flat layout, read in place; v5: A's three
-arrays at the end, below. Each time `kante build` makes `timetable.bin` again, and with it the links, shapes and
-search index, once). The arrays that were there have the layout they had.
+`TIMETABLE_SCHEMA` is `timetable-v6` (v3: new fields in the header; v4: C's flat layout, read in place; v5: A's three
+arrays at the end; v6: A's four more after them, "Names and towns" below. Each time `kante build` makes
+`timetable.bin` again, and with it the links, shapes and search index, once). The arrays that were there have the
+layout they had.
 
 | What | How | Swiss feed today |
 |---|---|---|
@@ -128,8 +129,74 @@ What A's importer fills in, and the two things it added to X's file ([join.md](j
   entrance is a call at its station; a call no vehicle can make (20 km off at over 400 km/h) is not in the trip, so
   a trip of DELFI's may have fewer calls than its feed gives it (855 calls of 128 million). C: a live message for
   such a call names a stop the trip does not have.
-- **Not there yet**: the losing feed's platform on a kept trip's call (the Swiss feed's RJX arrives at "Feldkirch"
-  without a platform). It needs stops per call beside the patterns, an addition to the model that B and C would read.
+
+### Names and towns (`timetable-v6`)
+
+Four arrays after v5's, each empty in the timetable of Switzerland alone (that file is the v5 file plus their four
+descriptions, 144 bytes; Swiss stations' names, ids and bytes are what they were). Read through the methods.
+
+| What | How | Filled |
+|---|---|---|
+| A station's town | `station_towns: Strs`, per station, "" where none; `Timetable::station_town(st) -> &str` | yes |
+| A station's other names | `station_names: Arr<StationName>` (`name` in `strings`, `station`, `feed`, `kind`), sorted by `(station, kind, feed)`; `Timetable::station_alt_names(st) -> &[StationName]`, the text is `tt.str(n.name)` | yes |
+| The other feed's platform at a call | `call_stops: Arr<CallStop>` (`trip`, `pos`, `stop`, `service` days or `NONE`, `feed`), sorted by `(trip, pos, service)`; `Timetable::call_stops_of(trip)`, `call_stop_on(trip, pos, date)` | declared, empty until A's next piece |
+| The way of a change at a stop that stands for a station | `stop_change_secs: Arr<u16>`, per stop, 0 for none; `Timetable::stop_change_secs(s) -> u16` | declared, empty until A's next piece |
+
+- **The town** is the municipality of the station's row in its country's registry: zHV's `Municipality`, without
+  what follows a comma ("Suhl, Stadt" is "Suhl"; "Frankfurt am Main", "Neumarkt i.d. OPf." stay as written). 239 425
+  of DELFI's 242 620 stations have one. Austria has no registry here: a station whose key begins `at:49:` is in
+  "Wien" (the province that is a town: 1 734 of Wiener Linien's stations, 50 of ÖBB's), every other Austrian station
+  has none. Swiss stations have none (their names say the place: "Zürich, Paradeplatz"). A station two feeds have
+  takes the town of the feed that owns it, else the other's.
+- **The name shown** (`Station::name`, what `station_name` returns and every answer carries) is the owning feed's
+  name, and for a station with a town **the town, a space and the name as written, unless the name says the town
+  already**: "Stuttgart Hauptbahnhof" for DELFI's "Hauptbahnhof", "Wien Karlsplatz" for Wiener Linien's
+  "Karlsplatz", "München Karlsplatz (Stachus)", "Emmerthal Kirchohsen, Hauptstraße"; "München Hbf", "Köln Hbf",
+  "Stuttgart-Vaihingen", "S+U Berlin Hauptbahnhof" stay. 82 156 German names (34 %) and all 1 734 of Wiener Linien's
+  in Vienna get the town; by region between none (Berlin, Frankfurt, Cologne: the names say the town) and nearly
+  all (Stuttgart, Munich, Hamburg: names written for the town's own people).
+  A name says its town when (`K/gtfs/src/names.rs`, `says_town`, with its tests):
+  1. the town's name stands in it as whole words, the town's name being what comes before "am", "an der", "i.d.",
+     a bracket or a slash ("Frankfurt (Main) Hbf" says Frankfurt am Main; "Stuttgarter Straße" does not say
+     Stuttgart): 146 000 of the 157 269 names that say their town;
+  2. or the last word of a town of several, or one half of a town of two names, of five letters or more ("Homburg
+     Bahnhof" in Bad Homburg v. d. Höhe, "Schwenningen Bahnhof" in Villingen-Schwenningen);
+  3. or an abbreviation of it with a full stop ("Sindelf. Mercedes-Benz", "Riedhof (b. Seubersd.)", "Lüd.,
+     Brügge"), or its letters and a hyphen in front ("MA-Friedrichsfeld");
+  4. or it begins with the name of another town whose stops lie within 10 km (their middle), or within 20 km for a
+     town of 100 stops or more: it is named after the town next door ("Göttingen Siekanger" in Rosdorf, "Halle
+     (Saale), Brachwitzer Str." in Petersberg, "Leipzig/Halle Flughafen" in Schkeuditz).
+  What the rule cannot know: a stop in a village that is part of a municipality reads "Gauting Stockdorf",
+  "Karlsruhe Grötzingen" (right, and how the national planners write it), and the station at Stuttgart's airport,
+  which DELFI calls "Flughafen/Messe", reads "Leinfelden-Echterdingen Flughafen/Messe" (right, and not what people
+  type: no feed here names Stuttgart in it).
+- **Other names** are names to find the station by, each with the feed that writes it and a `kind`:
+  - `NAME_OTHER_FEED` (0): what a feed that does not own the station calls it. "Wien Hbf" (DELFI) for ÖBB's "Wien
+    Hauptbahnhof", "Freiburg(Breisgau) Hbf" (the Swiss feed) for DELFI's "Freiburg Hauptbahnhof", "Stuttgart Hbf"
+    (the Swiss feed) for "Stuttgart Hauptbahnhof", "München Hauptbahnhof" (ÖBB) for DELFI's "München Hbf". A name
+    of the whole station: as good to search by as the name shown. 3 919 names at 3 913 stations.
+  - `NAME_AS_WRITTEN` (1): the owning feed's own name where the name shown has the town in front ("Hauptbahnhof"
+    for "Stuttgart Hauptbahnhof"). 83 713. Hundreds of stations share such a name, so it is no name to rank a
+    station by on its own; it is what matches together with the town ("hauptbahnhof stuttgart"), and what a label
+    may read where the town is plain (a map of one town).
+  A name equal to the name shown is not listed, nor a name twice. Only names of stations: the 705 German stations
+  whose stops carry more than one name keep the station's.
+- **F (search)**: index `station_alt_names` beside `station_name`, and `station_town` as words that may stand
+  before or after the name. "Berlin Hbf" is no name any feed here writes (DELFI: "S+U Berlin Hauptbahnhof"; the
+  2027 Swiss feed does not name Berlin): that "hbf" is "hauptbahnhof" and "bf" is "bahnhof" is the search's to know,
+  as the join knows it (`K/gtfs/src/join/stations.rs`, `words`).
+- **The join compares stations by both names**, shown and as written (the Swiss feed's "Stuttgart Hbf" is DELFI's
+  "Hauptbahnhof" in Stuttgart now by name; a stop both feeds write alike is still one when its shown name got a
+  town). By name 2 442 (before: 2 359), by calls 1 488 (1 569); two stations more are joined in all.
+- **`call_stops`** (plan decision 3; filled with A's next pieces): the platform another feed's copy of the same
+  train names at a call where the trip's own feed names none (a Swiss-feed train in Germany or Austria). `stop` is
+  a boarding point of the same station as the trip's stop at `pos`; `feed` says whose word it is; `service` the
+  days it holds, as days of the trip. The router does not read it: the trip's own stop stays where the walk begins
+  and ends. An answer may show the platform, marked as the other feed's.
+- **`stop_change_secs`** (filled with A's next pieces): for a stop that stands for a whole station whose platforms
+  the feed does not name (`Precision::Station`), the seconds the way of a change there is taken to need, in place
+  of the 0 m the map gives two trains at the same point; 0 for every other stop. B's router would read it where it
+  takes a change at one stop for no way at all.
 
 ## 2. Regions and the raw layout
 

@@ -59,6 +59,7 @@ mod ifopt;
 mod import;
 mod join;
 mod model;
+mod names;
 mod patterns;
 mod registry;
 mod report;

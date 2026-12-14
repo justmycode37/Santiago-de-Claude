@@ -31,7 +31,7 @@ pub type FeedIdx = u8;
 pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any layout change in this module.
-pub const TIMETABLE_SCHEMA: &str = "timetable-v5";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v6";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -361,6 +361,50 @@ pub struct StationAlias {
     pub pad: [u8; 3],
 }
 
+/// Another name of a station ([`Timetable::station_names`]). `Station::name` is the name shown; these are the names
+/// people may type instead (docs/dach/contracts.md, 1: "Names").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct StationName {
+    /// The name, in the string pool ([`Timetable::str`]).
+    pub name: StrIdx,
+    pub station: StationIdx,
+    /// The feed that writes it so.
+    pub feed: FeedIdx,
+    /// [`NAME_OTHER_FEED`] or [`NAME_AS_WRITTEN`].
+    pub kind: u8,
+    /// Zero.
+    pub pad: [u8; 2],
+}
+
+/// What a feed that does not own the station calls it: the Swiss feed's "Wien Hbf" for ÖBB's "Wien Hauptbahnhof".
+/// A name of the whole station, as good to search by as the name shown.
+pub const NAME_OTHER_FEED: u8 = 0;
+/// The owning feed's name as it writes it, where the name shown has the town put in front: "Hauptbahnhof" for
+/// "Stuttgart Hauptbahnhof". Not a name to find the station by on its own (hundreds of stations share it): it is
+/// what a label may read where the town is plain (a map of that town), and what matches together with the town.
+pub const NAME_AS_WRITTEN: u8 = 1;
+
+/// The platform another feed names at a call where the trip's own feed names none
+/// ([`Timetable::call_stops`]; docs/dach/contracts.md, 1: "The other feed's platform"): the Swiss feed's train
+/// calls at "München Hbf", and DELFI's copy of the same train, which the join dropped, says "Gleis 12".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct CallStop {
+    pub trip: TripIdx,
+    /// The boarding point the other feed names: a stop of the same station as the trip's own stop at `pos`.
+    pub stop: StopIdx,
+    /// The days it holds (the days the other feed's trip runs, as days of this trip), or `NONE`: every day the
+    /// trip runs.
+    pub service: ServiceIdx,
+    /// The call: a stop position in the trip's pattern.
+    pub pos: u16,
+    /// The feed that names the platform.
+    pub feed: FeedIdx,
+    /// Zero.
+    pub pad: u8,
+}
+
 /// Where a trip's stop times are: its running times `Timetable::times[off ..]`, plus `start`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
@@ -532,6 +576,20 @@ pub struct Timetable {
     /// [`crate::walk::LEVEL_NONE`] where the feed says nothing. Empty when no stop has one (the Swiss feed's have
     /// none: their floors come from the map). [`Timetable::stop_level`] reads it.
     pub stop_levels: Arr<i8>,
+    /// The other names of stations, sorted by `(station, kind, feed)`: [`Timetable::station_alt_names`]. Empty
+    /// for a timetable of one feed without towns (Switzerland alone).
+    pub station_names: Arr<StationName>,
+    /// Per station: the town it is in as its country's registry says it ("Stuttgart", "Frankfurt am Main",
+    /// "Wien"), empty where none is known. No entries at all when no station has one (Switzerland alone).
+    /// [`Timetable::station_town`] reads it.
+    pub station_towns: Strs,
+    /// The platforms other feeds name at calls of kept trips, sorted by `(trip, pos, service)`:
+    /// [`Timetable::call_stops_of`], [`Timetable::call_stop_on`]. The router does not read it.
+    pub call_stops: Arr<CallStop>,
+    /// Per stop: the seconds a change at it is taken to need for the way, where the stop stands for a whole
+    /// station whose platforms the feed does not name (`Precision::Station`), and 0 for every other stop. Empty
+    /// when no stop has one. [`Timetable::stop_change_secs`] reads it.
+    pub stop_change_secs: Arr<u16>,
 }
 
 /// The trips of one service date, grouped by pattern (same order as within
@@ -927,6 +985,36 @@ impl Timetable {
         let hi = self.station_aliases.partition_point(|a| a.station <= st);
         &self.station_aliases[lo..hi]
     }
+
+    /// The other names of station `st` ([`StationName`]); the name itself is [`Timetable::str`] of `name`.
+    pub fn station_alt_names(&self, st: StationIdx) -> &[StationName] {
+        let lo = self.station_names.partition_point(|n| n.station < st);
+        let hi = self.station_names.partition_point(|n| n.station <= st);
+        &self.station_names[lo..hi]
+    }
+
+    /// The town station `st` is in, "" where none is known ([`Timetable::station_towns`]).
+    pub fn station_town(&self, st: StationIdx) -> &str {
+        self.station_towns.get(st as usize).unwrap_or("")
+    }
+
+    /// The platforms other feeds name at calls of trip `t` ([`Timetable::call_stops`]).
+    pub fn call_stops_of(&self, t: TripIdx) -> &[CallStop] {
+        let lo = self.call_stops.partition_point(|c| c.trip < t);
+        let hi = self.call_stops.partition_point(|c| c.trip <= t);
+        &self.call_stops[lo..hi]
+    }
+
+    /// The platform another feed names at position `pos` of trip `t` when it runs on service day `date`.
+    pub fn call_stop_on(&self, t: TripIdx, pos: usize, date: Date) -> Option<&CallStop> {
+        self.call_stops_of(t).iter().find(|c| c.pos as usize == pos && (c.service == NONE || self.service_active(c.service, date)))
+    }
+
+    /// The seconds a change at stop `s` is taken to need for the way, 0 where the footpaths say it
+    /// ([`Timetable::stop_change_secs`]).
+    pub fn stop_change_secs(&self, s: StopIdx) -> u16 {
+        self.stop_change_secs.get(s as usize).copied().unwrap_or(0)
+    }
 }
 
 /// A station's registry key and country from the id a feed gives it (its parent's id, or its own): an id that starts
@@ -995,6 +1083,8 @@ crate::flat_struct!(OfficialTransfer: u32, u32, u16, u16);
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
 crate::flat_struct!(TripAlias: u32, u32, u32, u16, u16, u8, [u8; 3]);
 crate::flat_struct!(StationAlias: u32, u32, u8, [u8; 3]);
+crate::flat_struct!(StationName: u32, u32, u8, u8, [u8; 2]);
+crate::flat_struct!(CallStop: u32, u32, u32, u16, u8, u8);
 crate::flat_struct!(SectorPoint: u32, LatLon, [u8; 4]);
 crate::flat_struct!(Continuation: u32, u32, u32);
 crate::flat_struct!(TripTimes: u32, i32);

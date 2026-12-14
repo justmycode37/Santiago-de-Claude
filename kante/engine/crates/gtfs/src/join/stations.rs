@@ -24,6 +24,12 @@
 //! record (id, name, place, key) of the feed that owns its country, and every other id it had is an alias: Konstanz
 //! is `de:08335:6554`, and `Parent8003400`, the Swiss feed's id for it, still finds it. Its UIC number, which only
 //! the Swiss feed gives, stays (`Station::didok`): that is where German and Austrian stations get theirs.
+//!
+//! **Its other names.** What the other feeds call it stays too, as names to find it by
+//! (`Timetable::station_names`): the Swiss feed's "Wien Hbf" beside ÖBB's "Wien Hauptbahnhof". The stations are
+//! compared by the names they are shown by ([`crate::names`]: DELFI's "Hauptbahnhof" in Stuttgart is "Stuttgart
+//! Hauptbahnhof" here, and so the Swiss feed's "Stuttgart Hbf") and by the names as written (the Swiss feed's
+//! "Bietingen, Zoll" is DELFI's "Bietingen, Zoll", which is shown as "Gottmadingen Bietingen, Zoll").
 
 use super::pairs::Pair;
 use super::{FeedCtx, RAIL};
@@ -246,17 +252,20 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
             grid.entry(cell(s.pos)).or_default().push(st as u32);
         }
     }
-    let mut names: FxHashMap<u32, (String, String)> = FxHashMap::default();
+    // (a name: as shown, and as written where that is another; the same when one of the one is one of the other)
+    let written = b.names_as_written();
+    let same = |a: &[String; 2], b: &[String; 2]| a.iter().any(|x| !x.is_empty() && b.contains(x));
+    let mut names: FxHashMap<u32, ([String; 2], [String; 2])> = FxHashMap::default();
     let mut found: Vec<(f32, u32, u32)> = Vec::new();
     for (i, ls) in local.stations.iter().enumerate() {
         if target[i].is_some() || ls.pos.is_none() {
             continue;
         }
-        let name = name_key(&ls.name);
-        if name.is_empty() {
+        let name = [name_key(&ls.name), name_key(&ls.written)];
+        if name[0].is_empty() {
             continue;
         }
-        let rail_name = rail_name_key(&ls.name);
+        let rail_name = [rail_name_key(&ls.name), rail_name_key(&ls.written)];
         let (cy, cx) = cell(ls.pos);
         let reach = if rail[i] { 4 } else { 1 };
         for y in cy - reach..=cy + reach {
@@ -272,8 +281,11 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
                     if dist > limit || own.keys_differ(b, ls, st) || overrides.differ.contains(&(ls.id.clone(), e.gtfs_id.clone())) {
                         continue;
                     }
-                    let there = names.entry(st).or_insert_with(|| (name_key(&e.name), rail_name_key(&e.name)));
-                    if there.0 == name || (rail[i] && there.1 == rail_name) {
+                    let there = names.entry(st).or_insert_with(|| {
+                        let w = written.get(&st).copied().unwrap_or("");
+                        ([name_key(&e.name), name_key(w)], [rail_name_key(&e.name), rail_name_key(w)])
+                    });
+                    if same(&there.0, &name) || (rail[i] && same(&there.1, &rail_name)) {
                         found.push((dist, i as u32, st));
                     }
                 }
@@ -481,10 +493,13 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
         }
         match *t {
             None => {
-                station_of_local.push(b.stations.len() as u32);
+                let st = b.stations.len() as u32;
+                station_of_local.push(st);
                 b.stations.push(Station { gtfs_id: ls.id.clone(), name: ls.name.clone(), pos: ls.pos, didok: 0, stops: Vec::new(), weight: 0, modes: 0 });
                 b.station_feed.push(f);
                 b.station_keys.push((ls.key.clone(), ls.country));
+                b.set_town(st, &ls.town, true);
+                b.add_name(st, f, NAME_AS_WRITTEN, &ls.written);
             }
             Some((st, h)) => {
                 how[h as usize] += 1;
@@ -494,7 +509,10 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
                 let other_id = if owner(f, ls.country) && !owner(theirs, ls.country) {
                     // the feed's own country: its record is the station's from now on
                     let old = std::mem::replace(&mut b.stations[s].gtfs_id, ls.id.clone());
-                    b.stations[s].name = ls.name.clone();
+                    let old_name = std::mem::replace(&mut b.stations[s].name, ls.name.clone());
+                    b.add_name(st, theirs, NAME_OTHER_FEED, &old_name);
+                    b.add_name(st, f, NAME_AS_WRITTEN, &ls.written);
+                    b.set_town(st, &ls.town, true);
                     if !ls.pos.is_none() {
                         b.stations[s].pos = ls.pos;
                     }
@@ -505,6 +523,9 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
                     if b.station_keys[s].0.is_empty() && !ls.key.is_empty() {
                         b.station_keys[s] = (ls.key.clone(), ls.country);
                     }
+                    b.add_name(st, f, NAME_OTHER_FEED, &ls.name);
+                    b.add_name(st, f, NAME_OTHER_FEED, &ls.written);
+                    b.set_town(st, &ls.town, false);
                     Some((ls.id.clone(), f))
                 };
                 if let Some((id, feed)) = other_id.filter(|(id, _)| *id != b.stations[s].gtfs_id) {

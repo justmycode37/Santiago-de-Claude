@@ -270,6 +270,7 @@ fn the_swiss_feed_stays_as_it_is() {
     assert_eq!(tt.feeds[1].countries, ["de"]);
     // a feed alone has no feed table to speak of and no join
     assert!(alone.trip_aliases.is_empty() && alone.station_aliases.is_empty() && alone.line_colors.is_empty() && alone.stop_levels.is_empty());
+    assert!(alone.station_names.is_empty() && alone.station_towns.is_empty() && alone.call_stops.is_empty() && alone.stop_change_secs.is_empty());
 }
 
 #[test]
@@ -293,6 +294,11 @@ fn stations_are_joined_by_key_name_and_calls() {
     assert!((0..tt.stations.len() as u32).all(|s| tt.station_name(s) != "Bietingen, Zoll"));
     let (b, s) = station(tt, "Bietingen Zollamt");
     assert_eq!((b, s.didok), (station(&alone, "Bietingen, Zoll").0, 8090201));
+    // … and what the Swiss feed calls it still finds it; a name both feeds write alike is no other name
+    let other = |st| tt.station_alt_names(st).iter().map(|n| (tt.str(n.name), n.feed, n.kind)).collect::<Vec<_>>();
+    assert_eq!(other(b), [("Bietingen, Zoll", 0, NAME_OTHER_FEED)]);
+    assert!(other(sh).is_empty() && other(singen).is_empty());
+    assert!(tt.station_towns.is_empty(), "no registry, no towns");
     // what only Germany's feed has is new, after the Swiss feed's
     assert!(station(tt, "Stuttgart Hbf").0 as usize >= alone.stations.len());
     let line = &imp.join.feeds[1];
@@ -549,6 +555,51 @@ fn joined_ec(name: &str) -> Imported {
 
 fn next(tt: &Timetable, t: TripIdx) -> Vec<&str> {
     tt.continuations_from(t).iter().filter(|x| tt.service_active(x.service, parse_date(MON).unwrap())).map(|x| tt.trip_gtfs_id(x.to)).collect()
+}
+
+/// The registry says which town a stop is in: a name that leaves the town out is shown with it, found by what the
+/// feed writes and by what the other feed calls the station.
+#[test]
+fn a_town_in_front_of_a_name() {
+    let dir = temp_dir("town");
+    let mut german = german_ec();
+    let stops = german.iter_mut().find(|f| f.0 == "stops.txt").unwrap();
+    stops.1 = stops.1.replace("München Hbf", "Hauptbahnhof").replace("\"Xdorf\"", "\"Xdorf, Mitte\"");
+    let mut swiss = swiss_ec();
+    let stops = swiss.iter_mut().find(|f| f.0 == "stops.txt").unwrap();
+    stops.1 = stops.1.replace("\"Xdorf\"", "\"Xdorf, Mitte\"") + &q(&[&["Parent8000261", "München Hbf", "48.1403", "11.5585", "1", "", "", "", "8000261"], &["8000261", "München Hbf", "48.1403", "11.5585", "", "Parent8000261", "", "", "8000261"]]);
+    let times = swiss.iter_mut().find(|f| f.0 == "stop_times.txt").unwrap();
+    times.1 += &q(&[&["c5", "09:40:00", "09:40:00", "8000261", "3"]]);
+    let mut inputs = inputs_of(&dir, &swiss, &german);
+    let zhv = dir.join("zhv.csv");
+    std::fs::write(
+        &zhv,
+        "\"Type\";\"DHID\";\"Parent\";\"Name\";\"Latitude\";\"Longitude\";\"MunicipalityCode\";\"Municipality\"\n\
+         \"S\";\"de:09162:6\";\"\";\"Hauptbahnhof\";\"48,1402\";\"11,5586\";\"09162000\";\"München\"\n\
+         \"S\";\"de:09776:1\";\"\";\"Lindau-Reutin\";\"47,5529\";\"9,7040\";\"09776116\";\"Lindau (Bodensee)\"\n\
+         \"S\";\"de:08999:2\";\"\";\"Xdorf, Mitte\";\"47,4401\";\"9,4001\";\"08999001\";\"Ystadt\"\n",
+    )
+    .unwrap();
+    inputs[1].registry = Some(zhv);
+    let imp = import_feeds(&inputs, None).unwrap();
+    let tt = &imp.timetable;
+    verify(tt).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let other = |st| tt.station_alt_names(st).iter().map(|n| (tt.str(n.name), n.feed, n.kind)).collect::<Vec<_>>();
+    // "Hauptbahnhof" in München: shown with the town, the Swiss feed's station of that name (joined by the name
+    // shown), and found by "München Hbf"
+    let (m, s) = station(tt, "München Hauptbahnhof");
+    assert_eq!((s.didok, tt.station_gtfs_id(m), tt.station_town(m)), (8000261, "de:09162:6", "München"));
+    assert_eq!(other(m), [("München Hbf", 0, NAME_OTHER_FEED), ("Hauptbahnhof", 1, NAME_AS_WRITTEN)]);
+    // a name that says its town stays as it is ("Lindau-Reutin" in Lindau (Bodensee))
+    let (l, _) = station(tt, "Lindau-Reutin");
+    assert_eq!((tt.station_town(l), other(l)), ("Lindau (Bodensee)", vec![("Lindau Reutin (D)", 0, NAME_OTHER_FEED)]));
+    // a village's stop in the town it belongs to: joined by the name as both feeds write it
+    let (x, s) = station(tt, "Ystadt Xdorf, Mitte");
+    assert_eq!((s.didok, tt.station_town(x), other(x)), (8589002, "Ystadt", vec![("Xdorf, Mitte", 0, NAME_OTHER_FEED)]));
+    // no town where the registry has none (Switzerland's, Austria's stations in a German registry)
+    assert_eq!((tt.station_town(station(tt, "Zürich HB").0), tt.station_town(station(tt, "Bregenz").0)), ("", ""));
+    assert_eq!(tt.station_towns.len(), tt.stations.len());
 }
 
 #[test]
