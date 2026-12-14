@@ -51,6 +51,7 @@ const transportations = () => state.modes || [];
 
 // ---- Page ----
 const page = document.getElementById('settingsPage')!;
+const mapMenu = document.getElementById('menu')!;
 const closeBtn = document.getElementById('settingsClose')!;
 // "Events and places": one switch per group in map-layers.ts
 const { GROUPS, GLYPHS } = MAP_LAYERS;
@@ -113,6 +114,7 @@ const speedLabel = document.getElementById('speedName')!;
 const LAST = SPEED_PRESETS.length - 1;
 const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!;
 const changeListeners: SettingsChangeListener[] = [];
+const openListeners: (() => void)[] = [];
 const closeListeners: ((journeyChanged: boolean) => void)[] = [];
 let isOpen = false;
 let scrollTo = ''; // id of the heading to open the page at
@@ -222,6 +224,7 @@ function mountParts() {
 
 function render() {
   const eff = effective();
+  if (isOpen) syncMapBar();
   document.documentElement.classList.toggle('dev-mode', state.devOptions);
   accessChoice.value = state.wheelchair ? 'wheelchair' : state.stepFree ? 'stepFree'
     : state.noEscalators ? (state.fewerStairs ? 'both' : 'noEsc') : state.fewerStairs ? 'fewer' : 'any';
@@ -366,6 +369,15 @@ page.addEventListener('click', (e) => {
 
 const journeySnapshot = () => JSON.stringify(JOURNEY_KEYS.map((k) => state[k]));
 
+// The experimental bar belongs to the root Settings dialog while it is open. Leave a menu
+// that was already inaccessible (e.g. behind the 3D viewer) alone.
+function syncMapBar() {
+  if (!madeInert.includes(mapMenu)) return;
+  mapMenu.inert = !state.alternativeSettings;
+  if (state.alternativeSettings) page.setAttribute('aria-owns', mapMenu.id);
+  else page.removeAttribute('aria-owns');
+}
+
 function show() {
   isOpen = true;
   journeyBefore = journeySnapshot();
@@ -374,6 +386,7 @@ function show() {
   // the toast, is still said: inert would silence them)
   madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== page && el.id !== 'paceNote' && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
   madeInert.forEach((el) => { el.inert = true; });
+  syncMapBar();
   // (opened from code over the 3D view, which has made this page inert behind it: this page is the one to use now;
   // the 3D view is hidden under it meanwhile, index.html, and back as Settings closes)
   page.inert = false;
@@ -390,6 +403,7 @@ function show() {
   }
   page.classList.add('open');
   page.setAttribute('aria-hidden', 'false');
+  openListeners.forEach((fn) => fn());
   closeBtn.focus({ preventScroll: true });
 }
 
@@ -400,6 +414,7 @@ function hide() {
   page.style.scrollPaddingTop = '';
   page.classList.remove('open');
   page.setAttribute('aria-hidden', 'true');
+  page.removeAttribute('aria-owns');
   madeInert.forEach((el) => { el.inert = false; });
   madeInert = [];
   themeMeta.setAttribute('content', themeBefore);
@@ -486,6 +501,7 @@ export const SETTINGS = {
   set: (patch: Partial<Settings>, by?: SettingsChangedBy): void => update(patch, by),
   /** `fn` is called after every change of a setting. Returns the number of listeners. */
   onChange: (fn: SettingsChangeListener): number => changeListeners.push(fn), // fn(patch, by, settingsBefore)
+  onOpen: (fn: () => void): number => openListeners.push(fn),
   /** `fn` is called when the page closes, with whether a journey option was changed while it was open. */
   onClose: (fn: (journeyChanged: boolean) => void): number => closeListeners.push(fn),
 };

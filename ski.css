@@ -18,7 +18,7 @@
   position: fixed;
   z-index: 14; /* over the place and journey sheets (12, 13), under the menus */
   left: 50%;
-  bottom: calc(10px + env(safe-area-inset-bottom));
+  bottom: calc(10px + env(safe-area-inset-bottom) + var(--bar-space, 0px));
   box-sizing: border-box;
   width: min(420px, calc(100% - 20px));
   max-height: 55vh;
@@ -45,7 +45,7 @@
    first, then the sheet) */
 body.ski-over-sheet:has(.ski-panel.open) :is(.kj.psheet, .ps-mapcard, .kj.ksheet, .kj.sheet-foot) { visibility: hidden; }
 /* the map's credit stands above it, as above the app's own sheets (--ski-panel-h: index.ts) */
-body:has(.ski-panel.open):is(:not(.journey-mode), .ski-over-sheet) > .map-foot { display: flex; bottom: calc(var(--ski-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px)); }
+body:has(.ski-panel.open):is(:not(.journey-mode), .ski-over-sheet) > .map-foot { display: flex; bottom: calc(var(--ski-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px) + var(--bar-space, 0px)); }
 
 .ski-head { display: flex; align-items: flex-start; gap: 8px; }
 .ski-title { flex: 1; min-width: 0; padding-top: 4px; }

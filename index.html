@@ -148,6 +148,21 @@
       overscroll-behavior: none;
     }
     #map { position: fixed; inset: 0; }
+    /* Keep labels and route colours readable while the imagery is on its way. */
+    #map.satellite-loading::after {
+      content: ""; position: absolute; inset: var(--margin, 0px); z-index: 6; pointer-events: none;
+      background: linear-gradient(110deg, transparent 23%, rgba(110,170,231,.13) 48%, rgba(171,217,255,.23) 54%, transparent 77%);
+      animation: satellite-sweep 1.85s ease-in-out infinite;
+    }
+    @keyframes satellite-sweep {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(100%); }
+    }
+    #map.satellite-margin { --margin: 48px; inset: calc(-1 * var(--margin)); }
+    .satellite-cover {
+      position: absolute; inset: var(--margin, 0px); background: var(--page-bg);
+      width: calc(100% - 2 * var(--margin, 0px)); height: calc(100% - 2 * var(--margin, 0px));
+    }
     /* Installed on an iPhone (iOS 26, WebKit bug 301108): with the map under the status bar the page is first made
        shorter than the screen by the status bar's height, and the fixed map stops short of the bottom. A page as tall
        as the screen gets the whole screen. min(): with an opaque status bar the inset is 0 and nothing changes. */
@@ -245,6 +260,119 @@
     .menu.open .menu-main .ic-dots { opacity: 0; transform: rotate(90deg) scale(.5); }
     .menu.open .menu-main .ic-close { opacity: 1; transform: none; }
 
+    /* The opt-in bar stays above the main Settings page, below its subpages. */
+    .bar-cursor, :where(#barSatellite), .menu-main .ic-map { display: none; }
+    body.map-bar { --bar-space: 78px; }
+    body.map-bar .menu {
+      top: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      left: 12px; right: 12px; margin-inline: auto; width: auto; max-width: 304px; height: 60px;
+      border-radius: 32px; box-shadow: var(--shadow), 0 0 0 .5px var(--hair); background: var(--bar-bg);
+      touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    body.map-bar.searching .menu { visibility: hidden; }
+    body.map-bar:has(.set-page:is(.bar-preview, [aria-owns="menu"])) .menu { z-index: 46; }
+    body.map-bar:has(.lang-page.open) .menu { visibility: hidden; }
+    body.map-bar:not(.plan-open) .trip { margin-right: 0; }
+    body.map-bar.plan-open:not(.following) .locate-btn { top: calc(env(safe-area-inset-top) + 12px); }
+    body.map-bar.plan-open:not(.following) .north-btn { top: calc(env(safe-area-inset-top) + 66px); }
+    body.map-bar > .map-foot, body.map-bar .sim-panel { bottom: calc(var(--bar-space) + env(safe-area-inset-bottom, 0px)); }
+    @media (min-width: 700px) {
+      body.map-bar:is(.journey-mode, .places-open, .hikes-open) .menu { left: 444px; }
+    }
+    @media (max-width: 699px) {
+      body.map-bar :is(.ksheet, .sheet-foot, .psheet) { --safe-b: calc(var(--bar-space) + env(safe-area-inset-bottom, 0px)); }
+      body.map-bar.journey-mode .sheet-foot:empty { display: block; height: var(--safe-b); padding: 0; border: 0; }
+    }
+    .map-bar .menu .bar-tab, .map-bar .menu .bar-cursor {
+      display: grid; place-items: center; position: absolute; inset: 0 0 0 auto; width: calc(100% / 3); height: 100%;
+      border: 0; padding: 0; box-shadow: none; background: none; color: var(--bar-secondary);
+      border-radius: 30px; touch-action: none; cursor: pointer; transition: color .14s ease;
+    }
+    .map-bar .menu #barSatellite { left: 0; }
+    .map-bar .menu .menu-main { left: calc(100% / 3); }
+    .map-bar .menu .bar-tab svg {
+      width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8;
+      stroke-linejoin: round; stroke-linecap: round; transition: transform .2s var(--spring);
+    }
+    .map-bar .menu svg.ic-map { display: block; width: 25px; height: 34px; }
+    .ic-map .pin-chevron { transform-origin: 12px 4px; transition: transform .2s var(--spring); }
+    .menu.open .pin-chevron, .menu.pulling .pin-chevron { transform: rotate(180deg); }
+    .map-bar .menu :is(.ic-dots, .ic-close, #settingsBtn .menu-label) { display: none; }
+    .map-bar .menu .bar-tab:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -4px; }
+    .map-bar .menu .bar-tab:active svg { transform: scale(.92); }
+    .map-bar .menu .bar-tab.selected { color: var(--bar-text); }
+    .map-bar .menu .selected .pin-shape, .map-bar .menu .selected#barSatellite svg path:first-child { fill: currentColor; }
+    .map-bar .menu .selected .ic-map circle { fill: var(--row-bg); stroke: none; }
+    .map-bar .menu .bar-cursor {
+      left: 0; pointer-events: none; transform: translate3d(var(--bar-x, 100%), 0, 0);
+      transition: transform .32s cubic-bezier(.22,1.14,.34,1);
+    }
+    .bar-cursor::before {
+      content: ""; position: absolute; inset: 7px 10px; border-radius: 26px;
+      background: var(--row-bg); transition: transform .2s var(--spring);
+    }
+    .bar-hint {
+      position: absolute; bottom: calc(100% + 6px); width: max-content; max-width: calc(100% + 18px); padding: 8px 12px;
+      font-size: 13px; font-weight: 600; color: var(--bar-bg); background: var(--bar-text); border-radius: 20px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: var(--shadow);
+      opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .18s var(--spring);
+    }
+    .map-bar .menu.dragging .bar-cursor { transition: none; }
+    .menu.dragging .bar-cursor::before { transform: scale(1.09, 1.04); }
+    .menu:not(.dragging, .pulling, .open):has(.bar-tab:active) .bar-hint { opacity: 1; transform: none; transition-delay: .32s; }
+    .menu.dragging .bar-hint { opacity: 1; transform: none; transition-delay: 0s; }
+    .satellite-status { display: none; }
+    .map-bar #map.satellite-loading ~ .menu:has(#barSatellite.selected) .satellite-status {
+      position: absolute; bottom: calc(100% + 32px); left: 50%; transform: translateX(-50%);
+      width: max-content; max-width: 100%; pointer-events: none;
+      display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 20px;
+      font-size: 13px; font-weight: 600; color: var(--bar-bg); background: var(--bar-text); box-shadow: var(--shadow);
+    }
+    .map-bar #map.satellite-loading ~ .menu:has(#barSatellite.selected) .bar-hint { visibility: hidden; }
+    .satellite-tiles { flex: none; display: grid; grid-template-columns: repeat(2, 6px); gap: 2px; }
+    .satellite-tiles i { height: 6px; border-radius: 1.5px; background: currentColor; }
+    @media (prefers-reduced-motion: no-preference) {
+      .satellite-tiles i { animation: satellite-tile 1.2s ease-in-out infinite; }
+      .satellite-tiles i:nth-child(2) { animation-delay: -.9s; }
+      .satellite-tiles i:nth-child(3) { animation-delay: -.75s; }
+      .satellite-tiles i:nth-child(4) { animation-delay: -.45s; }
+    }
+    @keyframes satellite-tile { 0%, 100% { opacity: .32; } 45%, 60% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { #map.satellite-loading::after { content: none; } }
+    .map-bar .menu-extras, .map-topics { display: none; }
+    .map-bar .map-topics {
+      --sp-off: color-mix(in srgb, var(--bar-text) 18%, transparent);
+      position: absolute; bottom: calc(100% + 10px); width: 100%; display: flex; flex-direction: column;
+      max-height: min(55dvh, 430px, calc(100dvh - env(safe-area-inset-bottom) - env(safe-area-inset-top) - 104px));
+      border-radius: 25px; box-shadow: var(--shadow), 0 0 0 .5px var(--hair);
+      background: var(--bar-bg); color: var(--bar-text); padding: 4px 6px 8px;
+      transform-origin: bottom; opacity: 0; transform: translateY(10px) scale(.96); visibility: hidden;
+      transition: transform .22s var(--spring), opacity .15s, visibility 0s .22s;
+    }
+    .map-bar .menu.open:not(.dragging) .map-topics {
+      visibility: visible; opacity: 1; transform: none; transition-delay: 0s;
+    }
+    .map-bar .menu.pulling:not(.open) .map-topics {
+      visibility: visible; opacity: var(--pull); transform: translateY(calc((1 - var(--pull)) * 24px)); transition: none;
+    }
+    .topic-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 12px; font-weight: 650; font-size: 16px; }
+    .topic-manage { display: grid; place-items: center; width: 44px; height: 44px; border: none; border-radius: 50%; color: var(--bar-secondary); background: none; cursor: pointer; }
+    .topic-manage svg { width: 21px; height: 21px; }
+    .topic-list { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; border-radius: 18px; }
+    .topic-row { display: flex; align-items: center; min-height: 50px; border-radius: 17px; gap: 10px; padding: 6px 10px; cursor: pointer; font-size: 15px; line-height: 1.25; }
+    .topic-row[hidden] { display: none; }
+    .topic-row .set-ic { width: 29px; height: 29px; }
+    .topic-row > svg { box-sizing: content-box; padding: 5.5px; border-radius: 9px; color: white; background: var(--rose); }
+    .topic-row svg { width: 18px; height: 18px; }
+    .topic-row .switch { margin-left: auto; zoom: .8; }
+    .map-topics :is(.aimed, .topic-row:active, .topic-manage:active) { background: var(--row-bg); color: var(--accent-ink); }
+    .map-topics .aimed { box-shadow: inset 0 0 0 1.5px var(--accent-ink); }
+    @media (prefers-reduced-motion: reduce) {
+      .map-bar .menu .bar-cursor, .map-bar .menu .bar-tab svg, .bar-cursor::before, .bar-hint, .ic-map .pin-chevron { transition: none; }
+      .map-bar .menu .map-topics, .map-bar .menu.pulling:not(.open) .map-topics { transform: none; transition: none; }
+      .map-bar .menu .bar-tab:active svg, .menu.dragging .bar-cursor::before { transform: none; }
+    }
+
     /* Small status toast (e.g. location unavailable) */
     .toast {
       position: fixed;
@@ -316,8 +444,8 @@
     /* While you search or the menu is open, at the bottom: at the top it covered the first results, the chips ("Work
        saved" over the Work chip just saved) and the menu's labels. Above the keyboard: by the bottom of what is
        visible (--vvh, main.ts), which a browser's keyboard covers the page under (the Android app's page ends above it). */
-    body.searching #toast, body:has(.menu.open) #toast { top: calc(var(--vvh, 100dvh) - 24px - env(safe-area-inset-bottom)); transform: translate(-50%, calc(8px - 100%)); }
-    body.searching #toast.show, body:has(.menu.open) #toast.show { transform: translate(-50%, -100%); }
+    body.searching #toast, body:not(.map-bar):has(.menu.open) #toast { top: calc(var(--vvh, 100dvh) - 24px - env(safe-area-inset-bottom)); transform: translate(-50%, calc(8px - 100%)); }
+    body.searching #toast.show, body:not(.map-bar):has(.menu.open) #toast.show { transform: translate(-50%, -100%); }
 
     /* Developer options: a path drawn on the map and the panel to walk it (walk-pace.js) */
     .sim-panel {
@@ -755,7 +883,7 @@
     }
     body.following .j-pill { display: flex; animation: pill-in .32s var(--spring) both; }
     @keyframes pill-in { from { transform: translateY(-130%); } to { transform: none; } }
-    body.following .menu { top: calc(env(safe-area-inset-top) + 76px); }
+    body.following:not(.map-bar) .menu { top: calc(env(safe-area-inset-top) + 76px); }
     body.searching .menu { opacity: 0; pointer-events: none; } /* the results list opens over its place */
     /* North up (src/app/follow-cam.ts): below the menu button while the map is turned or tilted and not following you;
        the needle points north. Out of the way while the menu is open (its buttons fan out there). */
@@ -812,7 +940,7 @@
       .menu-main .ic-close, .menu.open .menu-main .ic-dots { transform: none; }
       .view-pick { transform: none; transition: opacity .15s ease; }
       .toast { transform: translate(-50%, 0); transition: opacity .25s ease; }
-      body.searching #toast, body:has(.menu.open) #toast { transform: translate(-50%, -100%); }
+      body.searching #toast, body:not(.map-bar):has(.menu.open) #toast { transform: translate(-50%, -100%); }
       body.following .j-pill { animation: none; }
       .menu, .north-btn { transition: opacity .15s ease; }
       .trip { transition: background-color .3s ease, opacity .2s ease; }
@@ -1929,6 +2057,19 @@
     :root[data-theme="dark"] .set-page { --sp-bg: #000000; --sp-card: #1c1c1e; --sp-fill: rgba(120,120,128,.24); --sp-off: rgba(120,120,128,.32); }
     .set-page::-webkit-scrollbar { display: none; }
     .set-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
+    /* The same page previews under the finger and becomes interactive only on release. */
+    .map-bar .set-page {
+      --bar-inset: calc(env(safe-area-inset-bottom, 0px) + var(--bar-space));
+      bottom: var(--bar-inset); padding-bottom: 20px;
+      box-shadow: 0 var(--bar-inset) 0 var(--sp-bg), -6px 0 24px rgba(0,0,0,.08);
+      transform: translateX(100%); opacity: 0;
+      transition: transform .25s var(--spring), opacity .18s, visibility 0s .25s;
+    }
+    .map-bar .set-page.open { transform: none; opacity: 1; transition: transform .25s var(--spring), opacity .18s; }
+    .map-bar .set-page.bar-preview {
+      visibility: visible; pointer-events: none; transition: none;
+      opacity: min(1, calc(var(--reveal) * 8)); transform: translate3d(calc((1 - var(--reveal)) * 100%), 0, 0);
+    }
     .set-inner { max-width: 600px; margin: 0 auto; }
     /* stays at the top while the page scrolls, so its × is always in reach */
     /* (the page's 10 px above it are its own: under a 10 px shadow, what scrolled past could be tapped there) */
@@ -2291,7 +2432,25 @@
   <div class="edge-shade" aria-hidden="true"></div>
 
   <div class="menu" id="menu">
-    <button class="fab menu-main" id="menuBtn" type="button" aria-label="More" aria-expanded="false">
+    <div class="satellite-status" role="status">
+      <span class="satellite-tiles" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>Loading satellite imagery…</span>
+    </div>
+    <div class="bar-cursor" aria-hidden="true">
+      <span class="bar-hint" translate="no"></span>
+    </div>
+    <button class="bar-tab" id="barSatellite" type="button" aria-label="Satellite" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m12 2 10 5.5L12 13 2 7.5Z" />
+        <path d="m2 12 10 5.5L22 12M2 16.5 12 22l10-5.5" />
+      </svg>
+    </button>
+    <button class="fab menu-main bar-tab" id="menuBtn" type="button" aria-label="More" aria-expanded="false">
+      <svg class="ic-map" viewBox="0 0 24 34" aria-hidden="true">
+        <path class="pin-chevron" d="m7 6 5-3.5L17 6" stroke-width="2.1" />
+        <path class="pin-shape" d="M20 18c0 5.5-8 13-8 13s-8-7.5-8-13a8 8 0 1 1 16 0Z" />
+        <circle cx="12" cy="18" r="3" />
+      </svg>
       <svg class="ic-dots" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <circle cx="4.8" cy="12" r="2.4" />
         <circle cx="12" cy="12" r="2.4" />
@@ -2301,22 +2460,31 @@
         <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
       </svg>
     </button>
-    <!-- Shows or hides what the add-ons draw on the map (app/overlays.ts); there while one of them is on -->
-    <button class="fab menu-item" id="eventsBtn" type="button" aria-label="Show events and places" aria-pressed="false" tabindex="-1" hidden>
-      <span class="menu-label" aria-hidden="true">Events and places</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
-        <path d="M3.5 10h17M8 3v4M16 3v4" />
-        <path d="M8 14.5h.01M12 14.5h.01M16 14.5h.01" stroke-width="3.2" />
-      </svg>
-    </button>
-    <button class="fab menu-item" id="addonsBtn" type="button" aria-label="Add-ons" aria-haspopup="dialog" tabindex="-1">
-      <span class="menu-label" aria-hidden="true">Add-ons</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M10 3.5h4v2.5a2 2 0 1 0 4 0V3.5h2.5v6h-2.5a2 2 0 1 0 0 4h2.5v7h-7v-2.5a2 2 0 1 0-4 0v2.5h-6v-7H6a2 2 0 1 0 0-4H3.5v-6H10z" />
-      </svg>
-    </button>
-    <button class="fab menu-item" id="settingsBtn" type="button" aria-label="Settings" aria-haspopup="dialog" tabindex="-1">
+    <div id="mapTopics" class="map-topics" role="group" aria-labelledby="topicTitle" inert>
+      <div class="topic-head">
+        <span id="topicTitle">Map layers</span>
+        <button id="topicAddons" class="topic-manage" type="button" aria-label="Add-ons" aria-haspopup="dialog"></button>
+      </div>
+      <div class="topic-list"></div>
+    </div>
+    <div class="menu-extras">
+      <!-- Shows or hides what the add-ons draw on the map (app/overlays.ts); there while one of them is on -->
+      <button class="fab menu-item" id="eventsBtn" type="button" aria-label="Show events and places" aria-pressed="false" tabindex="-1" hidden>
+        <span class="menu-label" aria-hidden="true">Events and places</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
+          <path d="M3.5 10h17M8 3v4M16 3v4" />
+          <path d="M8 14.5h.01M12 14.5h.01M16 14.5h.01" stroke-width="3.2" />
+        </svg>
+      </button>
+      <button class="fab menu-item" id="addonsBtn" type="button" aria-label="Add-ons" aria-haspopup="dialog" tabindex="-1">
+        <span class="menu-label" aria-hidden="true">Add-ons</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 3.5h4v2.5a2 2 0 1 0 4 0V3.5h2.5v6h-2.5a2 2 0 1 0 0 4h2.5v7h-7v-2.5a2 2 0 1 0-4 0v2.5h-6v-7H6a2 2 0 1 0 0-4H3.5v-6H10z" />
+        </svg>
+      </button>
+    </div>
+    <button class="fab menu-item bar-tab" id="settingsBtn" type="button" aria-label="Settings" aria-haspopup="dialog" tabindex="-1">
       <span class="menu-label" aria-hidden="true">Settings</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
@@ -2598,6 +2766,11 @@
           <span class="set-text"><b id="setTurnT">Turn the map with two fingers</b><small id="setTurnD">Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="twoFingerTurn" aria-labelledby="setTurnT" aria-describedby="setTurnD" />
         </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6" /><path d="M7 12h.01M11 12h2M17 12h.01" /></svg></span>
+          <span class="set-text"><b id="setBarT">Experimental alternative settings</b><small id="setBarD">Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, or hold it and slide up to choose one.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="alternativeSettings" aria-labelledby="setBarT" aria-describedby="setBarD" />
+        </label>
       </div>
 
       <div class="set-group set-gap">
@@ -2694,7 +2867,7 @@
                 <button class="set-link" id="setMapAll" type="button">Hide all</button>
               </div>
               <div class="set-group" id="setMapGroup" role="group" aria-labelledby="setLayersHead"></div>
-              <p class="set-foot">Show these layers from the map’s ••• menu.</p>
+              <p class="set-foot">Show these layers from the map menu.</p>
               <p class="set-foot">Sources, merged and shortened by us: © <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
             </div>
           </div>

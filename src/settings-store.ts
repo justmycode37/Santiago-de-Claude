@@ -52,6 +52,8 @@ export interface Settings {
   firstPerson: boolean;
   /** Two fingers twisted on the map turn it (on purpose only: src/pinch-twist.ts); off: two fingers only zoom. */
   twoFingerTurn: boolean;
+  /** Replace the top-right menu with the experimental bottom map bar. */
+  alternativeSettings: boolean;
   /** While a trip is followed, the phone vibrates once a ride as your stop comes next (src/alight-buzz.ts). */
   alightBuzz: boolean;
   /** The Android app: while you follow a trip, a quiet notification with its next step (trip-reminders.ts). */
@@ -107,6 +109,7 @@ export const DEFAULTS: Settings = {
   firstPerson: false,
   // the map: two fingers twisted on purpose turn it
   twoFingerTurn: true,
+  alternativeSettings: false,
   // a buzz as your stop comes next, while you follow the trip
   alightBuzz: true,
   tripNotice: true,
