@@ -19,8 +19,10 @@
 
 pub mod dem;
 pub mod http;
+pub mod layers;
 pub mod mercator;
 pub mod pmtiles;
+pub mod step;
 pub mod store;
 
 use dem::Terrain;

@@ -68,6 +68,12 @@ pub const DEM_URL: &str = "raw/dem/URL";
 /// The heights of the terrain model the walks read (kante_elevation::store), kept by the build itself: neither an
 /// input (the elevation step writes it) nor a cache (it outlives releases).
 pub const TERRAIN: &str = "raw/dem/terrain.bin";
+/// Terrain tiles for what the Swiss model does not cover (optional; kante_elevation::mercator): the URL of a PMTiles
+/// archive of Terrarium tiles (Mapterhorn's), and the heights of it the walks read, kept as [`TERRAIN`] is.
+pub const DEM_TILES_URL: &str = "raw/dem/tiles/URL";
+pub const DEM_TILES_KEPT: &str = "raw/dem/tiles/terrain.bin";
+/// What each terrain model gave and which regions are timed flat (kante_elevation::step::Report), as JSON.
+pub const TERRAIN_REPORT: &str = "terrain.json";
 /// swisstopo's directory of localities and postcodes, and swissNAMES3D: the search's (optional, as the register is).
 pub const LOCALITIES: &str = "raw/localities/plz.csv.zip";
 pub const NAMES: &str = "raw/names/swissnames3d.csv.zip";
