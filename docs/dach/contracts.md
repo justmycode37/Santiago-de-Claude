@@ -218,21 +218,26 @@ is. The timetable says it in bits that were zero, and no array is new:
 
 | What | How | Timetable of one region |
 |---|---|---|
-| A call inside such a region, of a trip of another region's feed | the upper four bits of the call's byte in `pattern_flags` (`FLAG_INLAND_SHIFT`, read with `inland_of(flags)`): the region's number, `region::inland_code` (its place in the table, from 1: `ch` is 1) | 0 |
+| A call inside such a region, of a trip of another region's feed, or of a trip of the region's own feeds tied to such a trip by in-seat continuations (on any day) | the upper four bits of the call's byte in `pattern_flags` (`FLAG_INLAND_SHIFT`, read with `inland_of(flags)`): the region's number, `region::inland_code` (its place in the table, from 1: `ch` is 1) | 0 |
 | A pattern with such a call | `Pattern::marks & PATTERN_INLAND`. `marks` is the record's `pad`, renamed: same bytes | 0 |
 
-- **The rule, per trip**: a traveller who boards a trip of another region's feed at a call inside the region
-  does not leave that trip at a call inside the same region, neither by getting off nor by staying seated into
-  the trip it continues as (`kante_core::inland_ride(board, leave)`, the one place it is said). A trip stayed
-  seated into was not boarded, and is left freely. On the calls' flags: a trip
-  boarded at a call with a number is not left at a call with the same number (`Timetable::ride_offered(pattern,
-  from, to)` for one trip, `to` being where it is left). Boarded at a call without a number, or left at one, it is.
+- **The rule** (additive, stream A; it replaces the per-trip rule of `timetable-v7` as first written): A seated
+  ride is the stretch from boarding a vehicle to getting off it, across every trip the traveller stays seated
+  through. Such a ride that boards and gets off inside a region is offered only if every trip it rides is of the
+  region's own feeds.
+  On the calls' flags (`kante_core::inland_ride(board, alight, foreign)`, the one place it is said): a seated ride
+  that boards at a call with a number and gets off at a call with the same number is refused if a trip it rides is
+  not of that region's own feeds (`Timetable::trip_foreign_to(trip, number)`: by the trip's feed, `Feed::id` and
+  `region::of_feed`; nothing new in the file). Boarded at a call without a number, or off at one, it is offered.
+  `Timetable::ride_offered(pattern, from, to)` answers it for a ride on one trip alone. So the numbers are on the
+  region's own trips too where a traveller may stay seated from or into another feed's: on such a trip alone they
+  refuse nothing.
 - **The low four bits are what they were** (`FLAG_NO_PICKUP`, `FLAG_NO_DROPOFF`, the two on request): test them as
   bits. Nobody may compare a call's flags byte with a constant.
 - **The router keeps the rule** in every search (`K/raptor/src/plan.rs`, "Rides inside a region"); so do the
-  server's other ways and change stops (`K/server/src/alternatives.rs`, `ride_ends`). Whoever picks the two calls of
-  a ride without the router asks `inland_ride`. Departures, vehicles, trip views, live matching and ids do not
-  change: one trip is one trip.
+  server's other ways and change stops (`K/server/src/alternatives.rs`, `SeatedRide`), and `raptor-query
+  continuations`. Whoever picks the two calls of a ride without the router asks `inland_ride`. Departures,
+  vehicles, trip views, live matching and ids do not change: one trip is one trip.
 - **Switzerland alone**: no feed of another region, so no number and no mark: `timetable.bin` is the v6 file with
   one byte changed, the schema's digit. A pattern without the mark costs the router one test of a field it has
   read.

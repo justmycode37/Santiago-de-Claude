@@ -431,7 +431,7 @@ fn cmd_continuations(cx: &Ctx, args: &Args) -> Result<()> {
         let (sa, sb) = (tt.pattern_stops(pa), tt.pattern_stops(pb));
         let gap = tt.dep(c.to, 0) - tt.arr(c.from, sa.len() - 1);
         // Needs a sample ride the timetable offers, and B leaving after A arrives.
-        let Some(i) = continuation_sample(tt, pa, pb).filter(|_| (0..=3 * 3600).contains(&gap)) else {
+        let Some(i) = continuation_sample(tt, c.from, c.to).filter(|_| (0..=3 * 3600).contains(&gap)) else {
             unusable += 1;
             continue;
         };
@@ -459,15 +459,17 @@ fn cmd_continuations(cx: &Ctx, args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// Where `cmd_continuations` boards A (pattern `pa`), the stop before its last, to stay seated into B (`pb`) and
-/// get off at B's second stop; `None` where that is no ride the timetable offers: no pickup or drop-off there, both
-/// at one stop, or A boarded there may not be left at its last call (`kante_core::inland_ride`: B, stayed seated
-/// into, is not boarded).
-fn continuation_sample(tt: &Timetable, pa: PatternIdx, pb: PatternIdx) -> Option<usize> {
+/// Where `cmd_continuations` boards A, the stop before its last, to stay seated into B and get off at B's second
+/// stop; `None` where that is no ride the timetable offers: no pickup or drop-off there, both at one stop, or a
+/// seated ride inside a region on a trip not of its own feeds (`kante_core::inland_ride`).
+fn continuation_sample(tt: &Timetable, a: TripIdx, b: TripIdx) -> Option<usize> {
+    let (pa, pb) = (tt.trips[a as usize].pattern, tt.trips[b as usize].pattern);
     let (sa, sb) = (tt.pattern_stops(pa), tt.pattern_stops(pb));
     let (fa, fb) = (tt.pattern_flags(pa), tt.pattern_flags(pb));
     let i = sa.len().checked_sub(2)?;
-    let ok = sb.len() >= 2 && fa[i] & FLAG_NO_PICKUP == 0 && fb[1] & FLAG_NO_DROPOFF == 0 && sa[i] != sb[1] && tt.ride_offered(pa, i, sa.len() - 1);
+    let code = inland_of(fa[i]);
+    let foreign = tt.trip_foreign_to(a, code) || tt.trip_foreign_to(b, code);
+    let ok = sb.len() >= 2 && fa[i] & FLAG_NO_PICKUP == 0 && fb[1] & FLAG_NO_DROPOFF == 0 && sa[i] != sb[1] && !inland_ride(fa[i], fb[1], foreign);
     ok.then_some(i)
 }
 
@@ -547,17 +549,20 @@ mod tests {
     use super::*;
     use kante_core::timetable::Pattern;
 
-    /// A continuation sample boarded inside a region on another feed's trip that is left there by staying seated
-    /// is no ride the timetable offers: it is not counted as a journey the router failed to find.
+    /// A continuation sample that is a seated ride inside a region on another feed's trip is no ride the timetable
+    /// offers: it is not counted as a journey the router failed to find. Trip 0 (another feed's) and trip 2 (the
+    /// region's own) go on as trip 1 (the region's own), all calls inside.
     #[test]
     fn a_sample_the_timetable_does_not_offer_is_not_tried() {
         const IN: u8 = 1 << FLAG_INLAND_SHIFT;
         let mut tt = Timetable::default();
-        let pat = |stops_off, n_stops, marks| Pattern { line: 0, stops_off, n_stops, trips_off: 0, n_trips: 0, marks };
-        tt.patterns = vec![pat(0, 3, PATTERN_INLAND), pat(3, 2, 0), pat(5, 3, PATTERN_INLAND)].into();
+        tt.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }].into();
+        let pat = |stops_off, n_stops, trips_off| Pattern { line: 0, stops_off, n_stops, trips_off, n_trips: 1, marks: PATTERN_INLAND };
+        tt.patterns = vec![pat(0, 3, 0), pat(3, 2, 1), pat(5, 3, 2)].into();
         tt.pattern_stops = vec![0, 1, 2, 2, 3, 0, 1, 2].into();
-        // A boarded inside and left inside; B; A boarded abroad and left inside
-        tt.pattern_flags = vec![0, IN, IN, 0, 0, 0, 0, IN].into();
+        tt.pattern_flags = vec![0, IN, IN, IN, IN, 0, IN, IN].into();
+        let trip = |pattern, feed| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id: 0, sjyid: 0, headway_s: 0, flags: 0, feed };
+        tt.trips = vec![trip(0, 1), trip(1, 0), trip(2, 0)].into();
         assert_eq!(continuation_sample(&tt, 0, 1), None);
         assert_eq!(continuation_sample(&tt, 2, 1), Some(1));
     }

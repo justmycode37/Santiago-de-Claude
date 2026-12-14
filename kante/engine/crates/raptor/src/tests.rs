@@ -81,8 +81,10 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
     let mut prev_was_ride = false;
     let mut n_rides = 0;
     let n = j.legs.len();
-    // The flags of the call the traveller got on at, through the trips they stay seated into (none for a ride
-    // that begins in the vehicle).
+    // The seated ride the traveller is in: the flags of the call they got on at (none for a ride that begins in
+    // the vehicle), and whether a trip it rides is not of the own feeds of that call's region.
+    let mut got_on: Option<u8> = None;
+    let mut foreign = false;
     for (li, leg) in j.legs.iter().enumerate() {
         match *leg {
             Leg::Access { to, dep, arr } => {
@@ -129,13 +131,16 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                     ensure!(dep >= ready, "boards at {dep} before ready {ready}");
                     ensure!(to_pos > from_pos, "empty ride");
                 }
-                // where this trip was boarded: not where it was stayed seated into, nor found on board
-                let got_on = (!stay_seated && !onboard).then_some(flags[from_pos as usize]);
-                // leaving the trip, by getting off or by staying seated into the next one
-                ensure!(!got_on.is_some_and(|b| inland_ride(b, flags[to_pos as usize])), "a ride inside a region on another feed's trip");
+                // a seated ride begins where a trip is boarded: not where it is stayed seated into
+                if !stay_seated {
+                    got_on = (!onboard).then_some(flags[from_pos as usize]);
+                    foreign = false;
+                }
+                foreign |= got_on.is_some_and(|b| tt.trip_foreign_to(trip, inland_of(b)));
                 // (the end of a trip the traveller stays seated past is not where they get off)
                 if !matches!(j.legs.get(li + 1), Some(Leg::Ride { stay_seated: true, .. })) {
                     ensure!(flags[to_pos as usize] & FLAG_NO_DROPOFF == 0, "alighting where drop-off is not allowed");
+                    ensure!(!got_on.is_some_and(|b| inland_ride(b, flags[to_pos as usize], foreign)), "a seated ride inside a region on another feed's trip");
                 }
                 ensure!(!skip_to || onboard, "alighting at a skipped stop / cancelled trip");
                 ensure!(arr >= dep, "ride goes back in time");
@@ -1285,7 +1290,9 @@ fn random_world_conts(seed: u64, conts: bool) -> (World, Footpaths) {
 }
 
 /// [`random_world_conts`]; if `inland`, half the stops lie inside one of two regions that keep their inland rides,
-/// and half the patterns are of another feed: their calls there carry the region's number.
+/// and half the patterns are of another feed. Every call there carries the region's number, of the own feed's
+/// trips too (as the import numbers those stayed seated through with another feed's; where none is, the numbers
+/// change nothing). Region 1 is the own feed's; region 2 another's, whose rides inside no trip here makes.
 fn random_world_with(seed: u64, conts: bool, inland: bool) -> (World, Footpaths) {
     let mut rng = Rng(seed * 2654435761 + 1);
     // (its own numbers: the worlds without the rule are what they were)
@@ -1316,8 +1323,8 @@ fn random_world_with(seed: u64, conts: bool, inland: bool) -> (World, Footpaths)
             .collect();
         let line = lines[rng.below(3) as usize];
         let foreign = inland && rng_in.below(2) == 0;
-        let flags: Vec<u8> = flags.iter().zip(&seq).map(|(&f, &s)| f | if foreign { side[s as usize] << FLAG_INLAND_SHIFT } else { 0 }).collect();
-        let p = b.pattern_flags(line, &seq, &flags);
+        let flags: Vec<u8> = flags.iter().zip(&seq).map(|(&f, &s)| f | side[s as usize] << FLAG_INLAND_SHIFT).collect();
+        let p = if foreign { b.pattern_flags(line, &seq, &flags) } else { b.own_pattern_flags(line, &seq, &flags) };
         // Same running and dwell times for all trips of a pattern → no overtaking.
         let mut offs = vec![(0, 0)];
         for i in 1..len {
@@ -1404,11 +1411,13 @@ fn oracle_with(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs, rule: boo
                     if !ok {
                         continue;
                     }
-                    // The inland number the traveller gets on with: no getting off at a call with the same one.
+                    // The inland number the traveller gets on with: no getting off at a call with the same one if
+                    // the trip is not of that region's own feeds.
                     let c = if rule { inland_of(flags[i]) } else { 0 };
+                    let foreign = tt.trip_foreign_to(t, c);
                     for j in i + 1..stops.len() {
                         let (arr, dep, skip) = live_times(tt, q, t, date, j);
-                        if flags[j] & FLAG_NO_DROPOFF == 0 && !skip && !inland_refuses(c, flags[j]) {
+                        if flags[j] & FLAG_NO_DROPOFF == 0 && !skip && !inland_refuses(c, foreign, flags[j]) {
                             let r = &mut ride[k][stops[j] as usize];
                             *r = (*r).min(arr);
                         }
@@ -2130,37 +2139,39 @@ fn inland_the_same_vehicle_boarded_inside_and_abroad() {
     let _ = fz;
 }
 
-/// Staying seated: a trip is held against where it was boarded; one stayed seated into was not boarded.
+/// A seated ride is the stretch from boarding a vehicle to getting off it, across every trip the traveller stays
+/// seated through; one that boards and gets off inside a region is offered only if every trip it rides is of the
+/// region's own feeds. Another feed's train from G by Z0 to Z goes on from Z to L (inside) and M (abroad) under
+/// another trip id.
 #[test]
-fn inland_staying_seated_per_trip() {
+fn inland_a_seated_ride_is_judged_whole() {
     let mut b = Builder::new();
     let (g, z0, z, l, m, y) = (b.stop("G"), b.stop("Z0"), b.stop("Z"), b.stop("L"), b.stop("M"), b.stop("Y"));
     let other = b.line("ICE", Mode::Rail);
     let own = b.line("IC", Mode::Rail);
-    // Another feed's train from G by Z0 to Z, which goes on from Z to L and M under another trip id.
     let p1 = b.pattern_flags(other, &[g, z0, z], &[0, IN, IN]);
     let p2 = b.pattern_flags(other, &[z, l, m], &[IN, IN, 0]);
     let a = b.trip(p1, &[hm(8, 0), hm(8, 15), hm(8, 30)]);
     let a2 = b.trip(p2, &[hm(8, 32), hm(9, 0), hm(9, 30)]);
     b.continuation(a, a2, NONE);
-    // The region's own train from Y to Z; from there to L the join left it to the other feed (a piece).
-    let ph = b.pattern(own, &[y, z]);
+    // The region's own train from Y (abroad) to Z; from there to L the join left it to the other feed (a piece).
+    let ph = b.own_pattern_flags(own, &[y, z], &[0, IN]);
     let h = b.trip(ph, &[hm(12, 0), hm(12, 30)]);
     let h2 = b.trip(p2, &[hm(12, 32), hm(13, 0), hm(13, 30)]);
     b.continuation(h, h2, NONE);
     let w = World::new(b);
     let (a, a2, h, h2) = (w.t(a), w.t(a2), w.t(h), w.t(h2));
     let plan = |from: StopIdx, to: StopIdx| w.plan(&query(hm(7, 0), &[(from, 0)], &[(to, 0)], &w.none));
-    // Got on abroad: free in the second trip as in the first.
+    // Boarded abroad: off inside, in the second trip as in the first.
     assert_eq!(rides(&plan(g, l)[0]), vec![(a, 0, 2), (a2, 0, 1)]);
-    // Got on the first trip inside: it is not left inside, neither off at Z nor seated on there, whatever the
-    // second trip would do. Got on the second inside: not off inside, off abroad.
-    assert!(plan(z0, l).is_empty());
+    // Boarded at Z0, seated into a trip that ends abroad, off at M: the ride ends abroad.
+    assert_eq!(rides(&plan(z0, m)[0]), vec![(a, 1, 2), (a2, 0, 2)]);
+    // Boarded at Z0 and off inside, at the end of the first trip or seated on: refused. So from Z.
     assert!(plan(z0, z).is_empty());
-    assert!(plan(z0, m).is_empty());
+    assert!(plan(z0, l).is_empty());
     assert!(plan(z, l).is_empty());
     assert_eq!(rides(&plan(z, m)[0]), vec![(a2, 0, 2)]);
-    // Got on the region's own train: its stretch in the other feed is that train still.
+    // Boarded abroad on the region's own train: seated on in the other feed's trip, off inside.
     assert_eq!(rides(&plan(y, l)[0]), vec![(h, 0, 1), (h2, 0, 1)]);
     // Two travellers in one train, one from abroad and one from Z0, stay seated into the same trip: the one from
     // Z0 was there first (the later departure of a range) and must not have ridden it for both.
@@ -2171,32 +2182,66 @@ fn inland_staying_seated_per_trip() {
     assert_eq!(js.iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(8, 0), vec![(a, 0, 2), (a2, 0, 1)])]);
     q.window = 0;
     assert_eq!(rides(&w.plan(&q)[0]), vec![(a, 0, 2), (a2, 0, 1)]);
+    // And the traveller from Z0 to M with one from G: both in the same trips, each offered.
+    let (acc, egr) = ([(g, 0), (z0, 0)], [(m, 0)]);
+    let mut q = query(hm(8, 10), &acc, &egr, &w.none);
+    assert_eq!(rides(&w.plan(&q)[0]), vec![(a, 1, 2), (a2, 0, 2)]);
+    q.from = hm(7, 0);
+    q.window = hm(2, 0);
+    assert_eq!(w.plan(&q).iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(8, 15), vec![(a, 1, 2), (a2, 0, 2)])]);
 }
 
-/// The rule is per trip: who boards another feed's trip inside does not leave it inside, neither off nor seated
-/// into the next trip. DELFI's train from Freiburg (abroad) by Basel Bad Bf to Basel SBB (both inside) goes on as
-/// the Swiss feed's trip to Zürich.
+/// The rule across the border at Basel, with the trips numbered as the import numbers them (the Swiss feed's
+/// trips stayed seated through with DELFI's too). DELFI's train from Freiburg (abroad) by Basel Bad Bf to Basel
+/// SBB (both inside) goes on as the Swiss feed's trip to Zürich; the Swiss feed's train from Zürich to Basel SBB
+/// goes on as DELFI's trip by Basel Bad Bf to Freiburg.
 #[test]
-fn inland_a_trip_boarded_inside_is_not_left_inside_seated() {
+fn inland_seated_across_the_border() {
     let mut b = Builder::new();
     let (fr, bb, bs, zh) = (b.stop("Freiburg"), b.stop("Basel Bad Bf"), b.stop("Basel SBB"), b.stop("Zürich HB"));
     let delfi = b.line("RE", Mode::Rail);
     let own = b.line("IR", Mode::Rail);
     let pd = b.pattern_flags(delfi, &[fr, bb, bs], &[0, IN, IN]);
-    let po = b.pattern(own, &[bs, zh]);
+    let ps = b.own_pattern_flags(own, &[bs, zh], &[IN, IN]);
+    let ps2 = b.own_pattern_flags(own, &[zh, bs], &[IN, IN]);
+    let pd2 = b.pattern_flags(delfi, &[bs, bb, fr], &[IN, IN, 0]);
     let d = b.trip(pd, &[hm(8, 0), hm(8, 40), hm(8, 50)]);
-    let s = b.trip(po, &[hm(8, 55), hm(9, 50)]);
+    let s = b.trip(ps, &[hm(8, 55), hm(9, 50)]);
     b.continuation(d, s, NONE);
+    let s2 = b.trip(ps2, &[hm(10, 0), hm(10, 55)]);
+    let d2 = b.trip(pd2, &[hm(11, 0), hm(11, 10), hm(11, 50)]);
+    b.continuation(s2, d2, NONE);
     let w = World::new(b);
-    let (d, s) = (w.t(d), w.t(s));
+    let (d, s, s2, d2) = (w.t(d), w.t(s), w.t(s2), w.t(d2));
     let plan = |from: StopIdx, to: StopIdx| w.plan(&query(hm(7, 0), &[(from, 0)], &[(to, 0)], &w.none));
-    // Boarded abroad: seated on into the Swiss trip, off in Zürich.
+    // (one seated ride: off at Freiburg and on again is two, each across the border, and offered)
+    let one = |from: StopIdx, to: StopIdx| {
+        let (acc, egr) = ([(from, 0)], [(to, 0)]);
+        let mut q = query(hm(7, 0), &acc, &egr, &w.none);
+        q.max_transfers = 0;
+        w.plan(&q).iter().map(rides).collect::<Vec<_>>()
+    };
+    // Basel Bad Bf on the DELFI trip, seated into the Swiss trip at Basel SBB, off at Zürich: refused. Off at
+    // Basel SBB too.
+    assert!(one(bb, zh).is_empty(), "{:?}", one(bb, zh));
+    assert!(one(bb, bs).is_empty());
+    assert_eq!(rides(&plan(bb, zh)[0]), vec![(d2, 1, 2), (d, 0, 2), (s, 0, 1)]);
+    // Zürich on the Swiss trip, seated into the DELFI trip, off inside at Basel Bad Bf: refused.
+    assert!(one(zh, bb).is_empty(), "{:?}", one(zh, bb));
+    assert_eq!(rides(&plan(zh, bb)[0]), vec![(s2, 0, 1), (d2, 0, 2), (d, 0, 1)]);
+    // Boarded abroad on the DELFI trip, off inside: offered, at Zürich and at Basel SBB.
     assert_eq!(rides(&plan(fr, zh)[0]), vec![(d, 0, 2), (s, 0, 1)]);
-    // Boarded at Basel Bad Bf: not off at Basel SBB, and not seated on there either.
-    assert!(plan(bb, bs).is_empty());
-    assert!(plan(bb, zh).is_empty(), "{:?}", plan(bb, zh).iter().map(rides).collect::<Vec<_>>());
-    // Boarded at Basel SBB, the Swiss trip is the region's own.
+    assert_eq!(rides(&plan(fr, bs)[0]), vec![(d, 0, 2)]);
+    // Boarded inside, off abroad: offered, whatever the trips.
+    assert_eq!(rides(&plan(zh, fr)[0]), vec![(s2, 0, 1), (d2, 0, 2)]);
+    assert_eq!(rides(&plan(bs, fr)[0]), vec![(d2, 0, 2)]);
+    assert_eq!(rides(&plan(bb, fr)[0]), vec![(d2, 1, 2)]);
+    // A ride on the Swiss trips alone, inside: offered.
     assert_eq!(rides(&plan(bs, zh)[0]), vec![(s, 0, 1)]);
+    assert_eq!(rides(&plan(zh, bs)[0]), vec![(s2, 0, 1)]);
+    // The timetable says the same of a ride on one trip: the Swiss feed's are offered inside, DELFI's not.
+    assert!(w.tt().ride_offered(w.tt().trips[s as usize].pattern, 0, 1));
+    assert!(!w.tt().ride_offered(w.tt().trips[d as usize].pattern, 1, 2));
 }
 
 /// A traveller found in the vehicle: nobody knows where they got on, and the ride they sit in is not judged. The
@@ -2277,8 +2322,8 @@ fn random_inland_matches_brute_force() {
     assert!(found > 2000 && bites >= 40, "too little to mean anything: {found} journeys, {bites} answers changed by the rule");
 }
 
-/// The same with trips that continue as others: every journey is valid (`check_journey` holds each trip against
-/// the call it was boarded at, staying seated included).
+/// The same with trips that continue as others: every journey is valid (`check_journey` holds each seated ride,
+/// from the call it boards at across every trip it rides, against the call it gets off at).
 #[test]
 fn random_inland_with_continuations_is_valid() {
     let mut found = 0;

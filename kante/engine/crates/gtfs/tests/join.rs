@@ -784,8 +784,9 @@ fn a_bus_two_feeds_end_at_two_stops_of_one_place() {
 }
 
 /// Switzerland keeps the rides inside it for its own feed's trips (`Region::inland`): the calls of Germany's trips
-/// that stand on Swiss ground say so, and nothing else in the timetable does. Ground is the country's outline, not
-/// the stop's id or its feed.
+/// that stand on Swiss ground say so, and those of the Swiss feed's trips a traveller stays seated through with one
+/// of Germany's (a seated ride is judged whole); nothing else in the timetable does. Ground is the country's
+/// outline, not the stop's id or its feed.
 #[test]
 fn another_feeds_calls_inside_switzerland() {
     let mut de = german();
@@ -850,9 +851,18 @@ fn another_feeds_calls_inside_switzerland() {
         let (p, n) = (tt.trips[t as usize].pattern, numbers(t).len());
         assert!((0..n).all(|i| (i + 1..n).all(|j| tt.ride_offered(p, i, j))));
     }
-    // a piece beyond the border has none; nor has any trip of the Swiss feed, at home or abroad
+    // a piece beyond the border has none
     assert!(!marked(trip(tt, "delfi:d480#1-2")) && numbers(trip(tt, "delfi:d480#1-2")) == [0, 0]);
-    for t in (0..tt.trips.len() as u32).filter(|&t| tt.trip_feed(t) == 0) {
+    // The Swiss feed's IC 480 goes on as that piece, seated: its calls in Switzerland have the number, so a ride
+    // boarded there is judged whole. On the Swiss trip alone every ride is offered. No other trip of the Swiss feed
+    // has a number, at home or abroad.
+    let c480 = trip(tt, "c480");
+    assert_eq!(tt.continuations_from(c480).iter().map(|x| x.to).collect::<Vec<_>>(), [trip(tt, "delfi:d480#1-2")]);
+    assert_eq!((numbers(c480), marked(c480)), (vec![1, 1, 0], true));
+    let p = tt.trips[c480 as usize].pattern;
+    assert!((0..3).all(|i| (i + 1..3).all(|j| tt.ride_offered(p, i, j))));
+    assert!(!tt.trip_foreign_to(c480, 1) && tt.trip_foreign_to(coach, 1));
+    for t in (0..tt.trips.len() as u32).filter(|&t| tt.trip_feed(t) == 0 && tt.trips[t as usize].pattern != p) {
         assert!(!marked(t) && numbers(t).iter().all(|&n| n == 0), "{}", tt.trip_gtfs_id(t));
     }
     // the report counts them by operator

@@ -22,7 +22,8 @@ struct PTrip {
 #[derive(Default)]
 pub struct Builder {
     tt: Timetable,
-    pats: Vec<(LineIdx, Vec<StopIdx>, Vec<u8>, Vec<PTrip>)>,
+    /// (line, stops, flags, of another feed than the region's own, trips)
+    pats: Vec<(LineIdx, Vec<StopIdx>, Vec<u8>, bool, Vec<PTrip>)>,
     n_trips: usize,
     conts: Vec<(usize, usize, ServiceIdx)>,
 }
@@ -97,9 +98,22 @@ impl Builder {
         self.pattern_flags(line, stops, &vec![0; stops.len()])
     }
 
+    /// A pattern with these call flags. With an inland number among them its trips are of another feed ("delfi")
+    /// than the region's own ("ch"), as the import numbers them; without, of the own feed.
     pub fn pattern_flags(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8]) -> usize {
+        let foreign = flags.iter().any(|&f| inland_of(f) != 0);
+        self.pattern_of(line, stops, flags, foreign)
+    }
+
+    /// A pattern of the region's own feed ("ch") with these call flags: inland numbers on it are those the import
+    /// gives the own trips a traveller stays seated through with another feed's.
+    pub fn own_pattern_flags(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8]) -> usize {
+        self.pattern_of(line, stops, flags, false)
+    }
+
+    fn pattern_of(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8], foreign: bool) -> usize {
         assert_eq!(stops.len(), flags.len());
-        self.pats.push((line, stops.to_vec(), flags.to_vec(), Vec::new()));
+        self.pats.push((line, stops.to_vec(), flags.to_vec(), foreign, Vec::new()));
         self.pats.len() - 1
     }
 
@@ -108,7 +122,7 @@ impl Builder {
         assert_eq!(times.len(), self.pats[pat].1.len());
         let id = self.n_trips;
         self.n_trips += 1;
-        self.pats[pat].3.push(PTrip { id, service, times: times.iter().flat_map(|&(a, d)| [a, d]).collect() });
+        self.pats[pat].4.push(PTrip { id, service, times: times.iter().flat_map(|&(a, d)| [a, d]).collect() });
         id
     }
 
@@ -144,7 +158,12 @@ impl Builder {
     pub fn build(mut self) -> Built {
         let mut map = vec![0; self.n_trips];
         let mut by_stop: Vec<Vec<StopPattern>> = vec![Vec::new(); self.tt.stops.len()];
-        for (p, (line, stops, flags, mut trips)) in std::mem::take(&mut self.pats).into_iter().enumerate() {
+        // Feeds where any call has an inland number: the region's own (1 in `region::ALL`: Switzerland's) and
+        // another.
+        if self.tt.feeds.is_empty() && self.pats.iter().any(|p| p.2.iter().any(|&f| inland_of(f) != 0)) {
+            self.tt.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }];
+        }
+        for (p, (line, stops, flags, foreign, mut trips)) in std::mem::take(&mut self.pats).into_iter().enumerate() {
             trips.sort_by_key(|t| t.times[1]);
             let tt = &mut self.tt;
             tt.patterns.push(Pattern {
@@ -166,7 +185,7 @@ impl Builder {
                 tt.strings.push(format!("trip{}", t.id));
                 tt.strings.push(format!("ch:1:sjyid:{}", t.id / 2));
                 let n = tt.strings.len() as u32;
-                tt.trips.push(Trip { pattern: p as PatternIdx, service: t.service, headsign: 0, short_name: 0, gtfs_id: n - 2, sjyid: n - 1, flags: 0, headway_s: 0, feed: 0 });
+                tt.trips.push(Trip { pattern: p as PatternIdx, service: t.service, headsign: 0, short_name: 0, gtfs_id: n - 2, sjyid: n - 1, flags: 0, headway_s: 0, feed: foreign as FeedIdx });
                 tt.times.extend(&t.times);
             }
         }

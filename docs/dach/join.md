@@ -255,18 +255,17 @@ on and off inside. Nothing in the importer or the router names a region: they re
   Switzerland's to ride instead: nothing is marked. A timetable of Switzerland alone has no other feed: nothing is
   marked, and the file is the old one but for the schema's digit.
 - **What the import writes** ([contracts.md](contracts.md), "Rides inside a region"): the region's number on each
-  such call, a mark on the pattern. No trip or pattern is made twice: departures, vehicles, live matching and ids
-  see what they saw.
-- **The rule, per trip**: a traveller who boards a trip of another region's feed at a call inside the region
-  does not leave that trip at a call inside the same region, neither by getting off nor by staying seated into
-  the trip it continues as (`kante_core::inland_ride(board, leave)`, the one place it is said). A trip stayed
-  seated into was not boarded, and is left freely. So whoever got on abroad stays
-  free where the feed goes on under another trip id at the border station (DELFI cuts a train by operator: Hamburg
-  to Basel SBB is DB's trip, Basel SBB to Zürich SBB's). Whoever got on a train of the region's own feed stays free
-  on the stretch of that train the join left to another feed (a piece, tied to it in-seat: that is the same train).
-  Whoever got on another feed's trip inside does not get off inside, and does not stay seated into the next trip
-  at a call inside: on at Basel Bad Bf in DELFI's train, not off at Basel SBB, nor seated on there into the Swiss
-  trip to Zürich.
+  such call, a mark on the pattern; and the same on the calls inside of the region's own trips that are tied to
+  another feed's by in-seat continuations (on any day), since a seated ride is judged whole. No trip or pattern
+  is made twice: departures, vehicles, live matching and ids see what they saw.
+- **The rule**: A seated ride is the stretch from boarding a vehicle to getting off it, across every trip the
+  traveller stays seated through. Such a ride that boards and gets off inside a region is offered only if every
+  trip it rides is of the region's own feeds.
+  (`kante_core::inland_ride`, the one place it is said.) So on at Basel Bad Bf in DELFI's train, seated on at
+  Basel SBB into the Swiss trip, off at Zürich: refused, as off at Basel SBB is. On at Zürich in the Swiss train,
+  seated on at Basel SBB into DELFI's trip, off at Basel Bad Bf: refused too. On at Basel Bad Bf in DELFI's
+  train, seated on into a trip that ends abroad, off there: offered, the ride does not end inside. On abroad and
+  off inside, or on inside and off abroad, it is offered whatever the trips.
 - **A traveller found in a vehicle** (a plan from on board): nobody knows where they got on, so the ride they sit
   in is not judged. Every ride after it is.
 - **A duplicate the join did not pair is harmless inside**: the Swiss feed's trips always win ("Who carries
@@ -290,8 +289,8 @@ the patterns with the calls inside in brackets.
 
 Ten of those patterns (54 trips) are pieces: the stretch of a train or bus of the Swiss feed that only the other
 feed has, with two calls inside (DELFI's S6 from Basel Bad Bf to Basel SBB on days the Swiss trip ends at the Bad
-Bf; LIECHTENSTEINmobil's 12 from Buchs to Gams). Who stays seated from the Swiss trip rides them; who gets on the
-piece itself inside gets off outside.
+Bf; LIECHTENSTEINmobil's 12 from Buchs to Gams). Who stays seated from the Swiss trip rides them, and gets off
+inside if they got on abroad; who got on inside, on the Swiss trip or on the piece, gets off outside.
 
 What the rule changes in Swiss answers, measured: the 396 Plan requests of `kante/tools/compare/same-requests.jsonl`
 on a three-country timetable with the Swiss 2026 year, the same files served with the router's rule off and on.

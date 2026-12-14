@@ -711,9 +711,11 @@ impl Builder {
     // ---- rides inside a region
 
     /// Writes the regions' rule on rides inside them into the patterns (`Region::inland`; docs/dach/join.md,
-    /// "Rides inside a region"): every call of a trip that is inside the territory of a region with the rule, the
-    /// trip being of another region's feed, gets the region's number in its flags ([`inland_of`]), and its pattern
-    /// the mark ([`PATTERN_INLAND`]). `feed_region`: per feed its region of the table (`None`: of no region).
+    /// "Rides inside a region"): every call inside the territory of a region with the rule gets the region's number
+    /// in its flags ([`inland_of`]), and its pattern the mark ([`PATTERN_INLAND`]), where the trip is of another
+    /// region's feed, or of the region's own and stayed seated through with such a trip (tied to one by in-seat
+    /// continuations, on any day): a seated ride is judged whole (`kante_core::inland_ride`). `feed_region`: per feed
+    /// its region of the table (`None`: of no region). The report counts the other regions' trips.
     ///
     /// The rule is a region's that is built: of one of these feeds. Inside is where the call's station stands, by
     /// the territory (a station without a position, its stop's): every boarding point of a station is on its side,
@@ -727,21 +729,39 @@ impl Builder {
                 ruled.push((region::inland_code(r), r, t));
             }
         }
+        let own_of: Vec<u8> = (0..self.feed_pats.len()).map(|f| feed_region.get(f).copied().flatten().map_or(0, region::inland_code)).collect();
+        if !own_of.iter().any(|&own| ruled.iter().any(|x| x.0 != own)) {
+            return Vec::new();
+        }
+        // Per trip's group of trips tied by in-seat continuations: the ruled regions (bit by number) that one of
+        // its trips is not of. A region's own trip in such a group is stayed seated through with another's.
+        let n_trips = self.trips.len();
+        let mut up = kante_core::Dsu::new(n_trips);
+        for c in &self.continuations {
+            up.union(c.from, c.to);
+        }
+        let foreign_bits = |own: u8| ruled.iter().filter(|x| x.0 != own).fold(0u32, |m, x| m | 1 << x.0);
+        let mut group: Vec<u32> = vec![0; n_trips];
+        for t in 0..n_trips as u32 {
+            let r = up.find(t);
+            group[r as usize] |= foreign_bits(own_of[self.trips[t as usize].feed as usize]);
+        }
         const UNSEEN: u8 = u8::MAX;
-        let mut side: Vec<u8> = Vec::new();
+        let mut side: Vec<u8> = vec![UNSEEN; self.stations.len()];
         let mut out: Vec<InlandLine> = Vec::new();
         for (f, &(from, to)) in self.feed_pats.iter().enumerate() {
-            let own = feed_region.get(f).copied().flatten().map_or(0, region::inland_code);
-            if !ruled.iter().any(|x| x.0 != own) {
-                continue;
-            }
-            if side.is_empty() {
-                side = vec![UNSEEN; self.stations.len()];
-            }
+            let own = own_of[f];
             // (region number, operator) → patterns, trips, and those of them with two calls inside
             let mut lines: FxHashMap<(u8, u32), [u64; 4]> = FxHashMap::default();
             for p in from as usize..to as usize {
                 let (off, n) = (self.pats[p].stops_off as usize, self.pats[p].n_stops as usize);
+                let (t0, nt) = (self.pats[p].trips_off, self.pats[p].n_trips);
+                // the regions whose numbers its calls get: every other ruled one; its own where seated with another's
+                let seated = (t0..t0 + nt).fold(0u32, |m, t| m | group[up.find(t) as usize]);
+                let numbered = foreign_bits(own) | (seated & (1u32 << own) & !1);
+                if numbered == 0 {
+                    continue;
+                }
                 let mut calls = [0u16; 16];
                 for i in off..off + n {
                     let s = self.pattern_stops[i] as usize;
@@ -751,14 +771,14 @@ impl Builder {
                         let pos = if self.stations[at].pos.is_none() { st.pos } else { self.stations[at].pos };
                         side[at] = ruled.iter().find(|x| x.2.contains(pos)).map_or(0, |x| x.0);
                     }
-                    if side[at] != 0 && side[at] != own {
+                    if side[at] != 0 && numbered & 1 << side[at] != 0 {
                         self.pattern_flags[i] |= side[at] << FLAG_INLAND_SHIFT;
-                        calls[side[at] as usize] += 1;
+                        self.pats[p].marks |= PATTERN_INLAND;
+                        calls[side[at] as usize] += (side[at] != own) as u16;
                     }
                 }
                 let agency = self.lines[self.pats[p].line as usize].agency;
                 for (code, &c) in calls.iter().enumerate().filter(|(_, &c)| c > 0) {
-                    self.pats[p].marks |= PATTERN_INLAND;
                     let l = lines.entry((code as u8, agency)).or_default();
                     let (trips, twice) = (self.pats[p].n_trips as u64, (c >= 2) as u64);
                     *l = [l[0] + 1, l[1] + trips, l[2] + twice, l[3] + twice * trips];

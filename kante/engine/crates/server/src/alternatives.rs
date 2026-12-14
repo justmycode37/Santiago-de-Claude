@@ -91,14 +91,49 @@ fn sends_change_stops(all: &[Shared], sa: &[StopIdx], sb: &[StopIdx]) -> bool {
     works >= 2 || all.iter().any(|c| c.planned && c.walk == 0 && sa[c.p] == sb[c.q])
 }
 
-/// What a ride is held against where a region keeps the rides inside it for its own feeds' trips
-/// (`kante_core::inland_ride`, per trip): the flags of the call where the traveller boarded the trip of leg `i` of
-/// `legs` (none where they stayed seated into it or were found on board: they were not boarded there), and of the
-/// call where they leave it (get off, or stay seated into the next trip).
-fn ride_ends(tt: &Timetable, legs: &[Leg], i: usize) -> (Option<u8>, u8) {
-    let Leg::Ride { trip, from_pos, to_pos, stay_seated, onboard, .. } = legs[i] else { return (None, 0) };
-    let flags = tt.pattern_flags(tt.trips[trip as usize].pattern);
-    ((!stay_seated && !onboard).then(|| flags[from_pos as usize]), flags[to_pos as usize])
+/// The seated ride that leg `i` of `legs` is part of, as a region that keeps the rides inside it for its own feeds'
+/// trips judges it (`kante_core::inland_ride`): from boarding a vehicle to getting off it, across every trip
+/// stayed seated through.
+struct SeatedRide {
+    /// The flags of the call where it boards (none where it begins on board: that one is not judged).
+    on: Option<u8>,
+    /// The flags of the call where it gets off.
+    off: u8,
+    /// The trips it rides.
+    trips: Vec<TripIdx>,
+}
+
+impl SeatedRide {
+    fn of(tt: &Timetable, legs: &[Leg], i: usize) -> Self {
+        let (mut a, mut b) = (i, i);
+        while a > 0 && matches!(legs[a], Leg::Ride { stay_seated: true, .. }) {
+            a -= 1;
+        }
+        while matches!(legs.get(b + 1), Some(Leg::Ride { stay_seated: true, .. })) {
+            b += 1;
+        }
+        let flags = |l: &Leg, end: bool| match *l {
+            Leg::Ride { trip, from_pos, to_pos, .. } => tt.pattern_flags(tt.trips[trip as usize].pattern)[if end { to_pos } else { from_pos } as usize],
+            _ => 0,
+        };
+        let trips = legs[a..=b].iter().filter_map(|l| if let Leg::Ride { trip, .. } = *l { Some(trip) } else { None }).collect();
+        SeatedRide { on: (!matches!(legs[a], Leg::Ride { onboard: true, .. })).then(|| flags(&legs[a], false)), off: flags(&legs[b], true), trips }
+    }
+
+    /// Whether a trip it rides is not of the own feeds of the region whose number calls with flags `f` have.
+    fn foreign(&self, tt: &Timetable, f: u8) -> bool {
+        self.trips.iter().any(|&t| tt.trip_foreign_to(t, inland_of(f)))
+    }
+
+    /// Whether getting off at a call with flags `f` instead (in its last trip) makes it one not offered.
+    fn refuses_off(&self, tt: &Timetable, f: u8) -> bool {
+        self.on.is_some_and(|b| inland_ride(b, f, self.foreign(tt, b)))
+    }
+
+    /// Whether boarding at a call with flags `f` instead (in its first trip) makes it one not offered.
+    fn refuses_on(&self, tt: &Timetable, f: u8) -> bool {
+        inland_ride(f, self.off, self.foreign(tt, f))
+    }
 }
 
 /// A way considered: when you are where the journey goes on, when you set off, and what it is.
@@ -161,7 +196,7 @@ impl App {
         if rides.len() != at.len() || rides.is_empty() {
             return;
         }
-        // (each ride's leg in the router's journey, for `ride_ends`)
+        // (each ride's leg in the router's journey, for `SeatedRide::of`)
         let leg_of: Vec<usize> = j.legs.iter().enumerate().filter(|(_, l)| matches!(l, Leg::Ride { .. })).map(|(i, _)| i).collect();
         let stops = |r: &Ride| tt.pattern_stops(tt.trips[r.trip as usize].pattern);
         let base = time::to_unix(lw.date, 0);
@@ -190,12 +225,12 @@ impl App {
             // a ride you are on, or one of a run you stay seated through, is no part to swap
             let in_run = r.stay || rides.get(i + 1).is_some_and(|x| x.stay);
             if !(r.onboard || in_run) {
-                let on_before = i.checked_sub(1).and_then(|k| ride_ends(tt, &j.legs, leg_of[k]).0);
-                ways[i] = self.other_ways(lw, &rides, i, leave, base + j.arr as i64, on_before);
+                let before = i.checked_sub(1).map(|k| SeatedRide::of(tt, &j.legs, leg_of[k]));
+                ways[i] = self.other_ways(lw, &rides, i, leave, base + j.arr as i64, before.as_ref());
             }
             if let Some(next) = rides.get(i + 1).filter(|x| !x.stay) {
-                let ends = (ride_ends(tt, &j.legs, leg_of[i]).0, ride_ends(tt, &j.legs, leg_of[i + 1]).1);
-                changes[i] = self.change_stops(lw, r, next, stops(r), stops(next), walks[i], ends);
+                let ends = (SeatedRide::of(tt, &j.legs, leg_of[i]), SeatedRide::of(tt, &j.legs, leg_of[i + 1]));
+                changes[i] = self.change_stops(lw, r, next, stops(r), stops(next), walks[i], &ends);
             }
         }
         for (k, &li) in at.iter().enumerate() {
@@ -208,8 +243,8 @@ impl App {
 
     /// The other ways of ride `i` (see the module's docs). `journey_arr`: when the router has the journey arrive
     /// (unix), timed as the other ways are (the walks drawn for the API may take a little more or less).
-    /// `on_before`: the flags of the call where the traveller got on for the ride before ([`ride_ends`]).
-    fn other_ways(&self, lw: &Leeway, rides: &[Ride], i: usize, leave: Option<(i64, i64)>, journey_arr: i64, on_before: Option<u8>) -> Vec<model::OtherWay> {
+    /// `before`: the seated ride before ([`SeatedRide`]).
+    fn other_ways(&self, lw: &Leeway, rides: &[Ride], i: usize, leave: Option<(i64, i64)>, journey_arr: i64, before: Option<&SeatedRide>) -> Vec<model::OtherWay> {
         let tt = &self.tt;
         let last = i + 1 == rides.len();
         let pstops = |r: &Ride| tt.pattern_stops(tt.trips[r.trip as usize].pattern);
@@ -269,7 +304,7 @@ impl App {
             let ps = tt.pattern_stops(pat);
             let flags = tt.pattern_flags(pat);
             let best = (pos + 1..ps.len())
-                .filter(|&k| flags[k] & FLAG_NO_DROPOFF == 0 && !inland_ride(flags[pos], flags[k]) && !self.skipped(trip, ev.date, k, lw.live))
+                .filter(|&k| flags[k] & FLAG_NO_DROPOFF == 0 && !inland_ride(flags[pos], flags[k], tt.trip_foreign_to(trip, inland_of(flags[pos]))) && !self.skipped(trip, ev.date, k, lw.live))
                 .filter_map(|k| ends.get(&ps[k]).map(|&w| (self.live_arr(trip, ev.date, k, lw.live) + w, k, w)))
                 .min();
             let Some((at, k, walk_from)) = best.filter(|&(at, _, _)| at <= by) else { continue };
@@ -314,7 +349,7 @@ impl App {
             let flags = tt.pattern_flags(tt.trips[p.trip as usize].pattern);
             // Staying on the ride before, and walking on from a later stop of it
             let stay = (p.to + 1..ps.len())
-                .filter(|&k| flags[k] & FLAG_NO_DROPOFF == 0 && !on_before.is_some_and(|f| inland_ride(f, flags[k])) && !self.skipped(p.trip, p.date, k, lw.live))
+                .filter(|&k| flags[k] & FLAG_NO_DROPOFF == 0 && !before.is_some_and(|b| b.refuses_off(tt, flags[k])) && !self.skipped(p.trip, p.date, k, lw.live))
                 .filter_map(|k| ends.get(&ps[k]).map(|&w| (self.live_arr(p.trip, p.date, k, lw.live) + w, k, w)))
                 .min();
             if let Some((at, k, w)) = stay.filter(|&(at, _, _)| at <= by) {
@@ -371,11 +406,10 @@ impl App {
     }
 
     /// The stops the rides `a` and `b` share, in `a`'s order, with the time to spare for the change at each; the
-    /// planned one among them. `planned_walk`: the router's walk of the planned change. `ends`: where the traveller
-    /// got on for `a` and where they get off `b` ([`ride_ends`]): no change at a stop that makes either a ride the
-    /// timetable does not offer.
+    /// planned one among them. `planned_walk`: the router's walk of the planned change. `ends`: the seated rides `a`
+    /// ends and `b` begins ([`SeatedRide`]): no change at a stop that makes either one the timetable does not offer.
     #[allow(clippy::too_many_arguments)]
-    fn shared_stops(&self, lw: &Leeway, a: &Ride, b: &Ride, sa: &[StopIdx], sb: &[StopIdx], planned_walk: i64, ends: (Option<u8>, u8)) -> Vec<Shared> {
+    fn shared_stops(&self, lw: &Leeway, a: &Ride, b: &Ride, sa: &[StopIdx], sb: &[StopIdx], planned_walk: i64, ends: &(SeatedRide, SeatedRide)) -> Vec<Shared> {
         let tt = &self.tt;
         let fa = tt.pattern_flags(tt.trips[a.trip as usize].pattern);
         let fb = tt.pattern_flags(tt.trips[b.trip as usize].pattern);
@@ -388,7 +422,7 @@ impl App {
                 continue;
             }
             let planned = p == a.to;
-            if !planned && ends.0.is_some_and(|f| inland_ride(f, fa[p])) {
+            if !planned && ends.0.refuses_off(tt, fa[p]) {
                 continue;
             }
             let off = self.live_arr(a.trip, a.date, p, lw.live);
@@ -398,7 +432,7 @@ impl App {
             let best = match planned {
                 true => Some(Shared { p, q: b.from, walk: planned_walk, spare: spare(b.from, planned_walk), planned }),
                 false => (0..b.to)
-                    .filter(|&q| fb[q] & FLAG_NO_PICKUP == 0 && !inland_ride(fb[q], ends.1) && !self.skipped(b.trip, b.date, q, lw.live))
+                    .filter(|&q| fb[q] & FLAG_NO_PICKUP == 0 && !ends.1.refuses_on(tt, fb[q]) && !self.skipped(b.trip, b.date, q, lw.live))
                     .filter_map(|q| self.walk_s(lw, sa[p], sb[q]).filter(|&w| w <= limit).map(|walk| Shared { p, q, walk, spare: spare(q, walk), planned }))
                     .min_by_key(|c| (c.spare < 0, change_rank(c))),
             };
@@ -411,7 +445,7 @@ impl App {
     /// (negative: it does not work there): none unless the change works at two of them, or the planned change is at
     /// one boarding point (nothing to walk: the two lines meet there).
     #[allow(clippy::too_many_arguments)]
-    fn change_stops(&self, lw: &Leeway, a: &Ride, b: &Ride, sa: &[StopIdx], sb: &[StopIdx], planned_walk: i64, ends: (Option<u8>, u8)) -> Vec<model::ChangeStop> {
+    fn change_stops(&self, lw: &Leeway, a: &Ride, b: &Ride, sa: &[StopIdx], sb: &[StopIdx], planned_walk: i64, ends: &(SeatedRide, SeatedRide)) -> Vec<model::ChangeStop> {
         let all = self.shared_stops(lw, a, b, sa, sb, planned_walk, ends);
         if !sends_change_stops(&all, sa, sb) {
             return Vec::new();
@@ -468,8 +502,8 @@ impl App {
             let b = Ride { trip: tb, date: db, from: fb as usize, to: tb_to as usize, stay: false, onboard: ob };
             let sa = tt.pattern_stops(tt.trips[ta as usize].pattern);
             let sb = tt.pattern_stops(tt.trips[tb as usize].pattern);
-            let ends = (ride_ends(tt, &j.legs, i).0, ride_ends(tt, &j.legs, i + 2).1);
-            let shared = self.shared_stops(lw, &a, &b, sa, sb, (wa - wd) as i64, ends);
+            let ends = (SeatedRide::of(tt, &j.legs, i), SeatedRide::of(tt, &j.legs, i + 2));
+            let shared = self.shared_stops(lw, &a, &b, sa, sb, (wa - wd) as i64, &ends);
             // (a change that does not work is never chosen, the planned one included)
             let Some(best) = shared.iter().filter(|c| c.spare >= 0).min_by_key(|c| change_rank(c)).copied() else { continue };
             if best.planned {
@@ -651,35 +685,41 @@ mod tests {
     // A coach of another feed (calls 1 and 2 inside a region that keeps its inland rides) that goes on as a second
     // trip (call 1 inside); a train of the region's own.
     #[test]
-    fn a_trip_is_held_against_where_it_was_boarded_and_where_it_is_left() {
+    fn a_seated_ride_is_judged_whole() {
         const IN: u8 = 1 << FLAG_INLAND_SHIFT;
         let mut tt = Timetable::default();
+        tt.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }];
         tt.patterns = vec![
             Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1, marks: PATTERN_INLAND },
             Pattern { line: 0, stops_off: 3, n_stops: 3, trips_off: 1, n_trips: 1, marks: PATTERN_INLAND },
-            Pattern { line: 0, stops_off: 6, n_stops: 2, trips_off: 2, n_trips: 1, marks: 0 },
+            Pattern { line: 0, stops_off: 6, n_stops: 2, trips_off: 2, n_trips: 1, marks: PATTERN_INLAND },
         ]
         .into();
-        tt.pattern_flags = vec![0, IN, IN, IN, IN, 0, 0, 0].into();
-        let trip = |pattern| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id: 0, sjyid: 0, headway_s: 0, flags: 0, feed: 0 };
-        tt.trips = vec![trip(0), trip(1), trip(2)].into();
+        tt.pattern_flags = vec![0, IN, IN, IN, IN, 0, IN, IN].into();
+        // the coach and its second trip are another feed's (DELFI's), the train the region's own
+        let trip = |pattern, feed| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id: 0, sjyid: 0, headway_s: 0, flags: 0, feed };
+        tt.trips = vec![trip(0, 1), trip(1, 1), trip(2, 0)].into();
         let ride = |trip, from_pos, to_pos, stay_seated, onboard| Leg::Ride { trip, date: 0, from_pos, to_pos, dep: 0, arr: 0, stay_seated, onboard };
         let walk = Leg::Transfer { from: 0, to: 0, dep: 0, arr: 0, var_m: 0, fix_s: 0 };
-        // on abroad, seated into the second trip (not boarded: free), off inside; then the train
+        // on abroad, seated into the second trip, off inside; then the train inside: each offered, and the first
+        // could be left at any call inside
         let legs = [ride(0, 0, 2, false, false), ride(1, 0, 1, true, false), walk, ride(2, 0, 1, false, false)];
-        assert_eq!(ride_ends(&tt, &legs, 0), (Some(0), IN));
-        assert_eq!(ride_ends(&tt, &legs, 1), (None, IN));
-        assert_eq!(ride_ends(&tt, &legs, 3), (Some(0), 0));
-        // on inside: the first trip is not left inside, neither off nor seated into the second at its call 2
-        let (on, off) = ride_ends(&tt, &[ride(0, 1, 2, false, false), ride(1, 0, 2, true, false)], 0);
-        assert_eq!((on, off), (Some(IN), IN));
-        assert!(inland_ride(on.unwrap(), off));
-        // on inside the second trip, off abroad: no getting off at its call 1 instead
-        let (on, off) = ride_ends(&tt, &[ride(1, 0, 2, false, false)], 0);
-        assert_eq!((on, off), (Some(IN), 0));
-        assert!(inland_ride(on.unwrap(), tt.pattern_flags(1)[1]) && !inland_ride(on.unwrap(), off));
+        let first = SeatedRide::of(&tt, &legs, 1);
+        assert_eq!((first.on, first.off, &first.trips[..]), (Some(0), IN, &[0, 1][..]));
+        assert!(!first.refuses_off(&tt, IN));
+        let train = SeatedRide::of(&tt, &legs, 3);
+        assert_eq!((train.on, train.off), (Some(IN), IN));
+        assert!(!train.refuses_off(&tt, IN) && !train.refuses_on(&tt, IN));
+        // on inside, seated on, off abroad: offered; not off inside instead, in either trip
+        let legs = [ride(0, 1, 2, false, false), ride(1, 0, 2, true, false)];
+        let r = SeatedRide::of(&tt, &legs, 0);
+        assert_eq!((r.on, r.off), (Some(IN), 0));
+        assert!(!inland_ride(IN, r.off, r.foreign(&tt, IN)) && r.refuses_off(&tt, IN));
+        // off inside: not boarded inside instead
+        let r = SeatedRide::of(&tt, &[ride(1, 0, 1, false, false)], 0);
+        assert!(r.refuses_on(&tt, IN) && !r.refuses_on(&tt, 0));
         // found in the vehicle: not judged
-        assert_eq!(ride_ends(&tt, &[ride(0, 1, 2, false, true)], 0), (None, IN));
+        assert_eq!(SeatedRide::of(&tt, &[ride(0, 1, 2, false, true)], 0).on, None);
     }
 
     // The 70 and the 7 share Butzenstrasse (bus and tram a minute's walk apart), Morgental and Renggerstrasse

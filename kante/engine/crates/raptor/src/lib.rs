@@ -28,9 +28,9 @@
 //! - **Rides inside a region** that keeps them for its own feeds' trips
 //!   (`kante_core::region::Region::inland`): no ride from a call with an
 //!   inland number to a call with the same number (`kante_core::inland_ride`).
-//!   The rule is per trip: a trip boarded at such a call is not left at one
-//!   with the same number, by getting off or by staying seated into the next
-//!   trip; a trip stayed seated into was not boarded. The ride of an on-board
+//!   The rule is said of a seated ride, across every trip stayed seated
+//!   through: one that boards and gets off inside a region is offered only if
+//!   every trip it rides is of the region's own feeds. The ride of an on-board
 //!   start is not judged (nobody knows where
 //!   it began); the rides after it are. In every search: one departure, a
 //!   range, a latest arrival. The lower bounds leave the rule out: it only
@@ -119,6 +119,9 @@ pub struct Router {
     /// Unique router id for caches derived from `self.ix` (`LiveFold`, `CachedWalks`).
     lb_id: u64,
     target_bounds: AtomicBool,
+    /// Per feed of the timetable, the number of its region if that keeps its inland rides
+    /// (`Timetable::feed_inland_code`).
+    feed_inland: Box<[u8]>,
 }
 
 impl Router {
@@ -145,6 +148,7 @@ impl Router {
     }
 
     fn from_parts(tt: Arc<Timetable>, ix: RaptorIndex) -> Self {
+        let feed_inland = (0..tt.feeds.len()).map(|f| tt.feed_inland_code(f as kante_core::FeedIdx)).collect();
         Router {
             tt,
             ix,
@@ -153,7 +157,14 @@ impl Router {
             shape_bounds: OnceLock::new(),
             lb_id: lower_bounds::next_graph_id(),
             target_bounds: AtomicBool::new(true),
+            feed_inland,
         }
+    }
+
+    /// `Timetable::trip_foreign_to`, from the router's table.
+    #[inline]
+    pub(crate) fn trip_foreign_to(&self, t: TripIdx, code: u8) -> bool {
+        code != 0 && self.feed_inland.get(self.tt.trip_feed(t) as usize).copied().unwrap_or(0) != code
     }
 
     pub fn index_ref(&self) -> &RaptorIndex {

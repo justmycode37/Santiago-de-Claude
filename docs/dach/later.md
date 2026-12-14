@@ -23,6 +23,7 @@
 
 ## Routing
 
+- **A pattern's earliest vehicle stands for later ones with other continuations:** the scan boards the earliest vehicle of a pattern and drops later ones, though a later one may go on seated as another trip where the earlier does not, so seated journeys on the later one are lost. `main` has it (149cee70); test `a_later_vehicle_goes_on_where_the_earlier_does_not` (`raptor/src/tests.rs`, ignored), to be fixed on `main`.
 - **Stream `raptorindex.bin` build:** Current in-memory `RaptorIndex::build_with_footpaths` peaks at ~1.49 GB heap on CH and ~5.2 GB heap on 3-country DACH; streaming pattern/stop chunks into temporal/regime bucket files and transposing day matrices in stripes cuts peak heap to ~226 MB (CH) / ~558 MB (DACH, 18.4 s wall, 2.19 GB file).
 - **Scale ALT landmarks (`LmRow`) beyond 18.2 h:** `LmRow` stores 1-second `u16` distances (`u16::MAX = 65,535 s`); on CH `LM[0]` already reaches `65,280 s` and 3 of 8 landmarks are one-way terminal stops (`from = u16::MAX`). Storing 4-second units (`LM_SHIFT = 2`, 72.8 h range, still 32 B/station) and picking landmarks from the main strongly-connected component avoids saturating `walk_alt_max_speeds` across full DACH.
 - **Long cross-network journeys (e.g. Zürich HB → Wien Hauptbahnhof):** Single-threaded 4 h range on full DACH (with Austria's feeds) takes 530–685 ms (8 journeys via Arlberg RJX / München); check ALT admissibility on DACH and pre-first-journey pruning, and benchmark `de-requests.jsonl` / `at-requests.jsonl` by distance class against Swiss queries of the same class.

@@ -47,9 +47,10 @@
 //!
 //! A region may keep the rides wholly inside it for its own feeds' trips (`kante_core::region::Region::inland`).
 //! The timetable says where that bites: a pattern with the mark `PATTERN_INLAND` has calls with an inland number
-//! (`inland_of`), and whoever boards a trip at such a call does not leave that trip at another of the same number,
-//! by getting off or by staying seated into the trip it continues as (`kante_core::inland_ride`; `Cur::code` is the
-//! number they boarded with). A trip stayed seated into was not boarded: it carries no number (`follow`).
+//! (`inland_of`). The rule is said of a seated ride, from boarding a vehicle to getting off it across every trip
+//! stayed seated through (`kante_core::inland_ride`): one that boards at a call with a number and gets off at one
+//! with the same is not offered if a trip it rides is not of that region's own feeds. `Cur::code` is the number
+//! the ride boarded with, `Cur::foreign` whether it has ridden such a trip; staying seated carries both (`follow`).
 //! A pattern without the mark is scanned as ever (`scan_pattern`, `ride`): one test of a field already read.
 //!
 //! In a marked pattern the earliest vehicle no longer stands for all later ones. Who got on outside may get off
@@ -595,6 +596,10 @@ struct Scratch {
     seeds: Vec<Seed>,
     /// (trip, day) of continuation trips already ridden → lowest round.
     cont_done: FxHashMap<(TripIdx, i8), u8>,
+    /// The same for those ridden by a seated ride with an inland number (trip, day, number, foreign): it may get off
+    /// at fewer stops than one without (`cont_done`), who makes its ride needless; one not foreign makes a foreign
+    /// one's needless.
+    cont_inland: FxHashMap<(TripIdx, i8, u8, bool), u8>,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
 
@@ -682,9 +687,12 @@ struct Cur<'a> {
     pos: u16,
     day: i8,
     onboard: bool,
-    /// The inland number of the call the traveller boarded this trip at (`kante_core::inland_of`): they do not
-    /// leave it at a call with the same one. 0: none, or not boarded (stayed seated into, or found in it).
+    /// The inland number of the call the traveller boarded at (`kante_core::inland_of`), in this trip or in one they
+    /// stayed seated from. 0: none, or found in the vehicle (that ride is not judged).
     code: u8,
+    /// Whether the seated ride has ridden a trip that is not of the own feeds of region `code`
+    /// (`Timetable::trip_foreign_to`): then it does not get off at a call with number `code`.
+    foreign: bool,
 }
 
 impl Cur<'_> {
@@ -881,6 +889,7 @@ impl<'a> Engine<'a> {
         s.boards.clear();
         s.seeds.clear();
         s.cont_done.clear();
+        s.cont_inland.clear();
         if s.touched.capacity() > MAX_KEEP_SLOTS * 2 {
             s.touched.shrink_to(MAX_KEEP_SLOTS);
         }
@@ -912,6 +921,7 @@ impl<'a> Engine<'a> {
             day,
             onboard: false,
             code: 0,
+            foreign: false,
         }
     }
 
@@ -1073,6 +1083,7 @@ impl<'a> Engine<'a> {
                 day: d as i8 - 1,
                 onboard: false,
                 code: 0,
+            foreign: false,
             }
         })
     }
@@ -1281,15 +1292,17 @@ impl<'a> Engine<'a> {
         let flags = &self.pattern_flags[off..off + n];
         let times = self.times;
         if cur.prev == NONE && !cur.onboard {
-            // boarded here (not stayed seated into, nor found in the vehicle, where nobody knows: those are free)
+            // boarded here (not stayed seated into: that keeps what it had; nor found in the vehicle, where nobody
+            // knows: that ride is not judged)
             cur.code = inland_of(flags[from]);
+            cur.foreign = self.rt.trip_foreign_to(cur.trip, cur.code);
         }
         count!(7, n - from - 1);
         for i in from + 1..n {
             let s = stops[i];
             let sf = self.s.sflags.get(s);
             let mut slot = self.s.stop_slot.get(s);
-            if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) && !inland_refuses(cur.code, flags[i]) {
+            if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) && !inland_refuses(cur.code, cur.foreign, flags[i]) {
                 let a = cur.arr(times, i);
                 if a.saturating_add(self.min_egress) < self.target_best[k] {
                     slot = self.arrive_checked(k, s, slot, a, cur, i);
@@ -1326,10 +1339,6 @@ impl<'a> Engine<'a> {
         let tt = self.tt;
         let n = tt.patterns[tt.trips[cur.trip as usize].pattern as usize].n_stops as usize;
         if cur.skipped(n - 1) {
-            return;
-        }
-        // Staying seated is leaving this trip at its last call (`kante_core::inland_ride`).
-        if inland_refuses(cur.code, tt.pattern_flags(tt.trips[cur.trip as usize].pattern)[n - 1]) {
             return;
         }
         let date_a = self.q.date + cur.day as Date;
@@ -1373,17 +1382,25 @@ impl<'a> Engine<'a> {
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
+            // Staying seated is one seated ride: it keeps the number it boarded with, and has ridden this trip too.
+            let code = cur.code;
+            let foreign = cur.foreign || self.rt.trip_foreign_to(b, code);
             // A continuation trip is ridden from its first stop whoever feeds
-            // it, so once per trip instance and round is enough. (Stayed seated
-            // into, it is not boarded: no inland number.)
-            match self.s.cont_done.get(&(b, day)) {
-                Some(&done) if done as usize <= k => continue,
-                _ => {}
+            // it, so once per trip instance and round is enough: once without
+            // a number; else once with each number and foreignness while none
+            // has been without (and not foreign where it was without).
+            let done = |m: Option<&u8>| m.is_some_and(|&d| d as usize <= k);
+            if done(self.s.cont_done.get(&(b, day))) || (code != 0 && (done(self.s.cont_inland.get(&(b, day, code, false))) || done(self.s.cont_inland.get(&(b, day, code, foreign))))) {
+                continue;
             }
-            self.s.cont_done.insert((b, day), k as u8);
+            if code == 0 {
+                self.s.cont_done.insert((b, day), k as u8);
+            } else {
+                self.s.cont_inland.insert((b, day, code, foreign), k as u8);
+            }
             let prev = self.rec(cur);
             let shift = self.days.shift(day as i32);
-            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code: 0 };
+            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code, foreign };
             self.ride(k, &mut child, 0);
         }
     }
@@ -1532,7 +1549,7 @@ impl<'a> Engine<'a> {
             // Getting off: everyone who may, here.
             if f & FLAG_NO_DROPOFF == 0 {
                 for c in on.iter_mut() {
-                    if inland_refuses(c.code, f) || c.skipped(i) {
+                    if inland_refuses(c.code, c.foreign, f) || c.skipped(i) {
                         continue;
                     }
                     let a = c.arr(times, i);
@@ -1558,11 +1575,12 @@ impl<'a> Engine<'a> {
                     if let Some(mut nc) = self.earliest(&mut h, p, i, r, upper) {
                         count!(6);
                         nc.code = x;
+                        nc.foreign = self.rt.trip_foreign_to(nc.trip, x);
                         if has_live {
                             self.ride_alternatives(k, &mut h, p, i, &nc, bound);
                         }
                         // It stands for every vehicle that leaves no earlier and lets off nowhere it does not.
-                        // What those continue as is theirs still (if their number lets them stay seated).
+                        // What those continue as is theirs still (and with their number).
                         let nd = nc.dep(times, i);
                         let mut j = 0;
                         while j < on.len() {
