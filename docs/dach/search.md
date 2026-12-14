@@ -78,7 +78,10 @@ rankings can change when a timetable importer supplies weights and modes.
 The German build adds Berlin's 395,153 official coordinates. The Austrian build adds 2,511,669 BEV
 addresses. The combined build uses these maps and registers plus the Swiss and Liechtenstein maps,
 Swiss register, locality directory, names and pictures. Each replay uses the same stations as its
-single-region run. The two mixed runs therefore have different station file sizes.
+single-region run. The two mixed runs therefore have different station file sizes. The place-building
+module was exercised with the shared register readers before integration. A separate server release run
+with `KANTE_MEM=1 kante build --regions de,at --only search-places` on the same inputs took 96.4 s,
+peaked at 1,984 MB of heap and wrote 295,726,846 bytes. The manifest contained no Swiss inputs.
 
 | Top-three hits | Germany | Austria |
 |---|---:|---:|
@@ -93,7 +96,10 @@ single-region run. The two mixed runs therefore have different station file size
 | Typo | 60/60 | 58/60 |
 | Ambiguous town | 10/10 | — |
 
-These counts were the same with one and three regions. Some exact suffixes differ because the register
+These counts were the same with one and three regions. Counting each original case once and requiring
+exact house-number spelling, Germany had 415/450 hits (92.2%) and Austria 384/440 (87.3%). Allowing only
+case and space differences in the numbers gives 423/450 (94.0%) and 389/440 (88.4%).
+Some exact suffixes differ because the register
 uses “7A” where the map uses “7a”, or “4 - 8” where the map uses “4-8”. The second metric keeps the
 number boundary and all punctuation. Reverse is measured from OSM positions, so replacing the map point
 with a nearby register point can change the nearest result. Set `KANTE_EVAL_MISSES=1` to inspect misses
@@ -108,7 +114,9 @@ locally. The experiment does not establish which source has the more accurate en
 | Reverse p50 / p95, µs | 9 / 29 | 11 / 41 | 10 / 40 | 13 / 67 |
 
 Bounded address uses the same request with a 1.5 km box around the offset point. Each part has a
-record of its occupied bounds so only intersecting parts need a vocabulary lookup. A request without
+record of its occupied bounds so only intersecting parts need a vocabulary lookup. The test
+`a_swiss_street_survives_five_thousand_german_namesakes` checks that a nearby Bahnhofstrasse or
+Bahnhofstraße stays in the top three from both Zürich and Bremen with and without the box. A request without
 a box still searches the other regions. The timing samples were taken under varying load on a shared
 machine. The German maps are a subset, so these are not national scale measurements.
 
