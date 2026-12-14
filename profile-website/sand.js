@@ -10,7 +10,7 @@ attribute vec3 aCol;
 attribute vec4 aSeed;
 attribute float aA;
 uniform vec2 uRes;
-uniform float uSide, uAsp, uTime, uGather, uDpr, uK, uSize;
+uniform float uSide, uAsp, uTime, uGather, uDpr, uK, uSize, uLive;
 uniform vec4 uG[4];
 uniform vec2 uGf[4];
 varying vec3 vC;
@@ -20,7 +20,8 @@ void main() {
   vec2 p = home;
   float a = aA;
   float size = uSize;
-  if (aSeed.x > 1.5) {
+  if (aSeed.x > 3.5) size = uSize * uLive; // a live grain: coarser than the picture's own
+  else if (aSeed.x > 1.5) {
     // Loose sand: lifted off the picture and carried downwind, fading, again and again.
     float period = 2.6 + 2.4 * aSeed.y;
     float u = fract(uTime / period + aSeed.z);
@@ -43,7 +44,8 @@ void main() {
   }
   vC = aCol;
   vA = a;
-  gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
+  // A grain that shows nothing (a live one, mostly) is not drawn at all.
+  gl_Position = a < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
   gl_PointSize = max(1.0, size * uDpr);
 }`;
 
@@ -92,7 +94,7 @@ function sample(img, cols, key, ink) {
       C[i * 3] = px[o]; C[i * 3 + 1] = px[o + 1]; C[i * 3 + 2] = px[o + 2];
     }
   } else {
-    const g = [px[8 + cols * 8], px[9 + cols * 8], px[10 + cols * 8]], gl = (g[0] * 0.3 + g[1] * 0.59 + g[2] * 0.11) / 255;
+    const go = (2 * cols + 2) * 4, g = [px[go], px[go + 1], px[go + 2]], gl = Math.max(0.01, (g[0] * 0.3 + g[1] * 0.59 + g[2] * 0.11) / 255);
     const dark = (o) => Math.max(0, (gl - lum(o)) / gl);
     if (key === 'ink') {
       for (let i = 0; i < N; i++) {
@@ -136,46 +138,54 @@ function sample(img, cols, key, ink) {
   return { cols, rows, A, C };
 }
 
+const LIVE_MOST = 300; // grains across a live square: every one is rewritten each frame
+
 /** Turns grids of grains into the buffers the shader reads. `live` adds a square of grains whose
  *  strength is set every frame (see `sandPicture`). */
 function build(grid, live, ink) {
   const { cols, rows, A, C } = grid;
-  const pos = [], col = [], seed = [], alpha = [];
+  let most = 0, side = 0;
+  for (let i = 0; i < A.length; i++) if (A[i] >= 0.04) most += 2;
+  if (live) {
+    side = Math.max(8, Math.min(LIVE_MOST, Math.round(2 * live.box[2] * cols)));
+    most += side * side;
+  }
+  const pos = new Float32Array(most * 2), col = new Float32Array(most * 3), seed = new Float32Array(most * 4), alpha = new Float32Array(most);
   let n = 0;
-  const put = (gx, gy, r, g, b, a, loose) => {
-    for (let copy = 0; copy < (loose ? 2 : 1); copy++) {
-      // No two grains are quite the same shade: that is what makes it sand and not a print.
-      const k = (0.9 + 0.1 * hash(n * 7 + 5)) / 255;
-      pos.push(gx, gy);
-      col.push(r * k, g * k, b * k);
-      seed.push(hash(n * 7 + 1) + (copy ? 2 : 0), hash(n * 7 + 2), hash(n * 7 + 3), hash(n * 7 + 4));
-      alpha.push(a);
-      n++;
-    }
+  const put = (gx, gy, r, g, b, a, kind) => {
+    // No two grains are quite the same shade: that is what makes it sand and not a print.
+    const k = (0.9 + 0.1 * hash(n * 7 + 5)) / 255;
+    pos[n * 2] = gx; pos[n * 2 + 1] = gy;
+    col[n * 3] = r * k; col[n * 3 + 1] = g * k; col[n * 3 + 2] = b * k;
+    seed[n * 4] = hash(n * 7 + 1) + kind; seed[n * 4 + 1] = hash(n * 7 + 2); seed[n * 4 + 2] = hash(n * 7 + 3); seed[n * 4 + 3] = hash(n * 7 + 4);
+    alpha[n] = a;
+    n++;
   };
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const i = y * cols + x;
       if (A[i] < 0.04) continue;
       const gx = (x + 0.5 + (hash(i * 3 + 1) - 0.5) * 0.5) / cols, gy = (y + 0.5 + (hash(i * 3 + 2) - 0.5) * 0.5) / cols;
-      put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], hash(i * 3 + 3) < 0.045);
+      put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], 0);
+      if (hash(i * 3 + 3) < 0.045) put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], 2); // a loose copy
     }
   }
   const fixed = n;
-  let side = 0;
   if (live) {
     const [cx, cy, half] = live.box;
-    side = Math.max(8, Math.round(2 * half * cols));
     for (let y = 0; y < side; y++) {
       for (let x = 0; x < side; x++) {
         const i = y * side + x;
         const gx = cx - half + (x + 0.5 + (hash(i * 3 + 7) - 0.5) * 0.6) / side * 2 * half;
         const gy = cy - half + (y + 0.5 + (hash(i * 3 + 8) - 0.5) * 0.6) / side * 2 * half;
-        put(gx, gy, ink[0], ink[1], ink[2], 0, false);
+        put(gx, gy, ink[0], ink[1], ink[2], 0, 4);
       }
     }
   }
-  return { n, fixed, side, pos: new Float32Array(pos), col: new Float32Array(col), seed: new Float32Array(seed), alpha: new Float32Array(alpha) };
+  return {
+    n, fixed, side, coarse: live ? 2 * live.box[2] * cols / side : 1,
+    pos: pos.subarray(0, n * 2), col: col.subarray(0, n * 3), seed: seed.subarray(0, n * 4), alpha: alpha.subarray(0, n),
+  };
 }
 
 /**
@@ -185,14 +195,15 @@ function build(grid, live, ink) {
  * `key` is how the image is read (see `sample`) and `ink` the colour of 'ink' artwork, as [r, g, b].
  * `live` is `{ box: [cx, cy, half], draw(ctx, size, seconds, still) }`: a square of the picture, in units of
  * its width, that `draw` paints afresh each frame on a `size` by `size` canvas; its grains show what is painted.
+ * `onShow(false)` is called when the picture can no longer be drawn (a lost context), `onShow(true)` when it is back.
  */
-export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null } = {}) {
+export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null, onShow = () => {} } = {}) {
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
   if (!gl) return false;
   // About one grain for every pixel the picture is shown at (fewer on a dense phone screen: it is small there).
   const shown = canvas.clientWidth / 1.24 || 400, ratio = Math.min(devicePixelRatio || 1, 2);
-  const cols = Math.round(Math.min(img.naturalWidth, 820, shown * Math.max(1, ratio * 0.8)));
   const asp = img.naturalHeight / img.naturalWidth;
+  const cols = Math.round(Math.min(img.naturalWidth, 820, shown * Math.max(1, ratio * 0.8), Math.sqrt(300000 / asp)));
   const data = build(sample(img, cols, key, ink), live, ink);
   let pad = null, padCtx = null, liveBuf = null, liveA = null;
   if (live) {
@@ -225,7 +236,7 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
       if (name === 'aA') liveBuf = buf; // left bound: the live grains are written to it each frame
     }
-    for (const name of ['uRes', 'uSide', 'uAsp', 'uTime', 'uGather', 'uDpr', 'uK', 'uSize', 'uG', 'uGf']) U[name] = gl.getUniformLocation(prog, name);
+    for (const name of ['uRes', 'uSide', 'uAsp', 'uTime', 'uGather', 'uDpr', 'uK', 'uSize', 'uLive', 'uG', 'uGf']) U[name] = gl.getUniformLocation(prog, name);
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -239,7 +250,7 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let w = 0, h = 0, dpr = 1, visible = false, seen = null, raf = 0, lost = false;
   const gusts = [], G = new Float32Array(16), Gf = new Float32Array(8);
-  let last = null;
+  let last = null, tick = false;
 
   const resize = () => {
     w = canvas.clientWidth; h = canvas.clientHeight;
@@ -247,11 +258,17 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null
     canvas.width = Math.max(1, Math.round(w * dpr));
     canvas.height = Math.max(1, Math.round(h * dpr));
     gl.viewport(0, 0, canvas.width, canvas.height);
+    tick = false; // a resized canvas is empty: draw the next frame
   };
 
   const frame = (now) => {
     raf = 0;
     if (!w || !h || lost) return;
+    // Once gathered and left alone, only the loose sand moves: half the frames are enough for it.
+    if (!reduced && !live && !gusts.length && seen !== null && now / 1000 - seen > 2.4 && (tick = !tick)) {
+      if (visible && !reduced) raf = requestAnimationFrame(frame);
+      return;
+    }
     const t = now / 1000, side = w / 1.24; // the canvas is a quarter wider than the picture, for the sand that leaves it
     if (seen === null) seen = t;
     G.fill(0); Gf.fill(0);
@@ -271,6 +288,7 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null
     gl.uniform1f(U.uDpr, dpr);
     gl.uniform1f(U.uAsp, asp);
     gl.uniform1f(U.uSize, side / cols * 2.0);
+    gl.uniform1f(U.uLive, data.coarse);
     gl.uniform1f(U.uK, side / 420);
     gl.uniform4fv(U.uG, G);
     gl.uniform2fv(U.uGf, Gf);
@@ -288,9 +306,9 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null
   const kick = () => { if (!raf && visible && !lost) raf = requestAnimationFrame(frame); };
 
   // A phone may take the context away (a backgrounded tab, memory pressure) and give it back later.
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; });
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; onShow(false); });
   canvas.addEventListener('webglcontextrestored', () => {
-    try { setup(); lost = false; resize(); kick(); } catch (err) { console.warn('sand picture not restored', err); }
+    try { setup(); lost = false; resize(); kick(); onShow(true); } catch (err) { console.warn('sand picture not restored', err); }
   });
 
   new ResizeObserver(() => { resize(); kick(); }).observe(canvas);

@@ -1,15 +1,14 @@
 // The pages below the opening: each project's picture is drawn in sand, like the bulb and the rocket, and
 // things settle in as they are reached. Without this script, or without WebGL, the pictures are plain images.
-import { sandPicture } from './sand.js?v=29';
+import { sandPicture } from './sand.js?v=30';
 
 const canObserve = 'IntersectionObserver' in window && 'ResizeObserver' in window;
 
-// A picture is turned to sand when it is about to scroll into view, not while the opening is starting.
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
 /** Cassie's own orb (the code that runs in the product), painted for the sand to show. */
 async function orb(fig, ink) {
-  const { OrbField, ORB_BUILD_SECONDS } = await import('./vendor/cassie-orb.js?v=29');
+  const { OrbField, ORB_BUILD_SECONDS } = await import('./vendor/cassie-orb.js?v=30');
   const [cx, cy, r] = fig.dataset.orb.split(',').map(Number), half = r * 1.62, field = new OrbField({ color: ink, accent: ink });
   return {
     box: [cx, cy, half],
@@ -17,7 +16,7 @@ async function orb(fig, ink) {
       const body = size / 2 / 1.62;
       if (still) return field.draw(ctx, size / 2, size / 2, body, 7.4);
       // She speaks for a while, then listens: the orb is lively, then calm.
-      const talk = Math.max(0, Math.sin(seconds * 0.55 - 1.2)), energy = talk * talk * (0.75 + 0.25 * Math.sin(seconds * 7.3) * Math.sin(seconds * 3.1));
+      const talk = Math.max(0, Math.sin(seconds * 0.55 - 1.2)), energy = 0.5 * talk * talk * (0.75 + 0.25 * Math.sin(seconds * 7.3) * Math.sin(seconds * 3.1));
       field.draw(ctx, size / 2, size / 2, body, 7.4 + seconds, seconds >= ORB_BUILD_SECONDS ? Infinity : seconds, energy);
     },
   };
@@ -32,7 +31,9 @@ function mount(fig) {
     try {
       const ink = fig.dataset.ink;
       const live = fig.dataset.orb ? await orb(fig, ink) : null;
-      if (sandPicture(canvas, img, { key: fig.dataset.key, ink: ink ? rgb(ink) : undefined, live })) fig.classList.add('sand');
+      // The plain image shows whenever the sand cannot (no WebGL, or a context the browser took away).
+      const onShow = (on) => fig.classList.toggle('sand', on);
+      if (sandPicture(canvas, img, { key: fig.dataset.key, ink: ink ? rgb(ink) : undefined, live, onShow })) onShow(true);
     } catch (err) {
       console.warn('sand picture failed', err);
     }
