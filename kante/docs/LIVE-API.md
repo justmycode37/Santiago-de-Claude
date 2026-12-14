@@ -21,10 +21,11 @@ the commit the engine was built from (absent for a build that was not given `KAN
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
 With `via` listed, `Plan` takes `via`: up to three stations (`st:…`) every journey goes through, in order, each with
-the least time spent there (`stay_s`, from getting off to boarding again, at most 12 h; 0: it may stay seated
-through it). More of them, a longer stay, an id that is not a station's, an unknown station or one at either end of
-the journey is INVALID_ARGUMENT. Such a journey's changes stay where the router has them (no other change stops), and
-there is no `walk_only`. `SharedJourney.via`/`via_stay_s` keep the station a shared journey was planned through.
+the least time spent there (`stay_s`, from getting off until the change to the next vehicle starts, or the walk to
+the destination; 0: it may stay seated through it). A start a walk away from the station goes through it on foot,
+and its stay follows the walk. More of them, more than 12 h of stays together, an id that is not a station's, an
+unknown station or one at either end of the journey is INVALID_ARGUMENT. Such a journey's changes stay where the
+router has them (no other change stops), and there is no `walk_only`. `SharedJourney.via`/`via_stay_s` keep the station a shared journey was planned through.
 
 ## Where the data comes from
 

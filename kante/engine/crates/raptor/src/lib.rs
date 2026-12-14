@@ -48,9 +48,14 @@
 //!   before the trip feeding it arrives (a late trip continuing as one the
 //!   feed has no delay, or a smaller one, for). A journey that relies on
 //!   such a step may be pruned.
-//! - **Via** (`Query::via`): staged searches, one per via and arrival there
-//!   (`via.rs`). The answer is the Pareto set of the joined journeys; a
-//!   journey into a via that is not in the best set there is not found.
+//! - **Via** (`Query::via`): one search with a set of labels per number of
+//!   vias gone through (see `plan.rs`). A via is gone through by getting off
+//!   at one of its stops (with a stay: the next vehicle leaves at least `stay`
+//!   after the arrival, plus the change time and walk as usual), with stay 0
+//!   also by staying seated past one, and by walking from the origin to one
+//!   (the first ride leaves `stay` after the walk). The destination is walked
+//!   to after the last via's stay. Walking between two rides to a via stop
+//!   does not go through it.
 
 mod days;
 mod departures;
@@ -61,7 +66,6 @@ mod plan;
 #[cfg(feature = "stats")]
 pub use plan::stats;
 mod vehicles;
-mod via;
 
 #[cfg(test)]
 mod tests;
@@ -274,9 +278,9 @@ pub struct Query<'a> {
     pub via: &'a [Via<'a>],
 }
 
-/// A station a journey goes through: it gets off at one of `stops`, or with `stay == 0` may also stay seated past
-/// one. With `stay > 0` the next vehicle leaves at least `stay` seconds after the arrival there (and the change
-/// time and walk are still needed).
+/// A station a journey goes through: it gets off at one of `stops` (or starts there), or with `stay == 0` may also
+/// stay seated past one. With `stay > 0` the next vehicle leaves at least `stay` seconds after the arrival there,
+/// plus the change time and walk, and the walk to the destination starts `stay` after it.
 #[derive(Clone, Copy, Debug)]
 pub struct Via<'a> {
     pub stops: &'a [StopIdx],

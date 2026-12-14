@@ -143,7 +143,8 @@ pub struct PlanRequest {
     pub via: Vec<Via>,
 }
 
-/// The longest stay at a via station (`Via::stay_s`).
+/// The longest stay at the via stations (`Via::stay_s`), all of them together: the router plans a day either side of
+/// the query date.
 pub const MAX_VIA_STAY_S: u32 = 12 * 3600;
 
 /// A station a journey goes through: its id (`st:…`), and the least seconds from getting off there to boarding again

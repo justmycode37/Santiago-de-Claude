@@ -912,8 +912,10 @@ impl TryFrom<pb::PlanRequest> for model::PlanRequest {
         };
         let time = r.time.map(|t| Moment::try_from(i64::from(t))).transpose()?;
         let page = r.page.map(crate::plan::Page::try_from).transpose()?;
-        if r.via.len() > kante_raptor::MAX_VIA || r.via.iter().any(|v| !v.station.starts_with("st:") || v.stay_s > model::MAX_VIA_STAY_S) {
-            return Err(format!("via: at most {} stations (st:…), each stayed at for at most {} s", kante_raptor::MAX_VIA, model::MAX_VIA_STAY_S));
+        // (the sum bounds each stay too)
+        let stays: u64 = r.via.iter().map(|v| u64::from(v.stay_s)).sum();
+        if r.via.len() > kante_raptor::MAX_VIA || r.via.iter().any(|v| !v.station.starts_with("st:")) || stays > u64::from(model::MAX_VIA_STAY_S) {
+            return Err(format!("via: at most {} stations (st:…), stayed at for at most {} s together", kante_raptor::MAX_VIA, model::MAX_VIA_STAY_S));
         }
         let via = r.via.into_iter().map(|v| model::Via { station: v.station, stay_s: v.stay_s }).collect();
         Ok(model::PlanRequest { from, to: r.to.map(Into::into).unwrap_or_default(), time, arrive_by: r.arrive_by, onboard, options: options(r.options), page, via })

@@ -777,6 +777,7 @@ mod tests {
         for (to, v) in [
             (place(46.95, 7.44), vec![via("st:st", 0); 4]),
             (place(46.95, 7.44), vec![via("st:st", 12 * 3600 + 1)]),
+            (place(46.95, 7.44), vec![via("st:st", 6 * 3600), via("st:st", 6 * 3600 + 1)]),
             (place(46.95, 7.44), vec![via("8507000", 0)]),
             (place(46.95, 7.44), vec![via("st:nope", 0)]),
             // the journey's own end
@@ -785,8 +786,8 @@ mod tests {
             let e = s.plan(plan(to, v.clone())).await.err();
             assert!(e.is_some_and(|e| e.code() == tonic::Code::InvalidArgument && e.message().contains("station")), "{v:?}");
         }
-        // three, stayed at for half a day at most: asked (and nothing found in a timetable without trips)
-        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![via("st:st", 12 * 3600); 3])).await), None);
+        // three, stayed at for half a day together: asked (and nothing found in a timetable without trips)
+        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![via("st:st", 4 * 3600); 3])).await), None);
     }
 
     #[test]
