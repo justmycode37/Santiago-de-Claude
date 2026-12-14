@@ -390,6 +390,7 @@ impl SearchIndex {
             (dx * dx + dy * dy).sqrt()
         };
         // (distance, ref, tag) of everything of those kinds in the box
+        let by_dist = |a: &(f32, u32, u16), b: &(f32, u32, u16)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
         let mut cand: Vec<(f32, u32, u16)> = Vec::new();
         for &t in &ids {
             let (a, b) = (m.t_off[t as usize] as usize, m.t_off[t as usize + 1] as usize);
@@ -407,11 +408,14 @@ impl SearchIndex {
                     continue;
                 }
                 cand.push((d, m.t_ref[k], t));
+                if cand.len() == 2 * TAG_NEAREST {
+                    cand.select_nth_unstable_by(TAG_NEAREST, by_dist);
+                    cand.truncate(TAG_NEAREST);
+                }
             }
         }
         // A box of the whole country holds hundreds of thousands: only the nearest are sorted (far more than any answer
         // reads: `limit` and `named` are at most 40 each), so that a broad search costs a selection, not a sort of all.
-        let by_dist = |a: &(f32, u32, u16), b: &(f32, u32, u16)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
         if cand.len() > TAG_NEAREST {
             cand.select_nth_unstable_by(TAG_NEAREST, by_dist);
             cand.truncate(TAG_NEAREST);

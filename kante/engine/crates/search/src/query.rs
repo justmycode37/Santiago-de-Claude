@@ -284,9 +284,9 @@ impl SearchIndex {
         let last = |i: usize| i + 1 == toks.len();
         let country = if n >= 2 { (0..n).find_map(|i| country::named(toks.get(i), last(i))) } else { None };
         match country {
-            None => self.read(toks, specs, near.as_ref(), cand, streets, tmp, true, res),
+            None => self.read(toks, specs, near.as_ref(), within, cand, streets, tmp, true, res),
             Some(c) => {
-                self.read(toks, specs, near.as_ref(), cand, streets, tmp, false, res);
+                self.read(toks, specs, near.as_ref(), within, cand, streets, tmp, false, res);
                 let mut rest = Toks::default();
                 for i in 0..n {
                     if country::named(toks.get(i), last(i)).is_none() {
@@ -295,7 +295,7 @@ impl SearchIndex {
                 }
                 if rest.len() > 0 {
                     let mut more = Vec::new();
-                    self.read(&rest, specs, near.as_ref(), cand, streets, tmp, true, &mut more);
+                    self.read(&rest, specs, near.as_ref(), within, cand, streets, tmp, true, &mut more);
                     for r in &mut more {
                         let ix = self.part(r.part);
                         let i = r.id as usize;
@@ -357,12 +357,17 @@ impl SearchIndex {
     /// The results for the words `toks` into `res` (empty): as typed, then with typos allowed when that finds next to
     /// nothing, then (`relax`) without the words that stop it from matching.
     #[allow(clippy::too_many_arguments)]
-    fn read(&self, toks: &Toks, specs: &mut Vec<Vec<Spec>>, near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
+    fn read(&self, toks: &Toks, specs: &mut Vec<Vec<Spec>>, near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
         let n = toks.len().min(MAX_Q);
         // Independent vocabularies and candidate budgets, one decision about
         // typos and relaxed words across all parts.
         specs.resize_with(1 + self.parts.len(), Vec::new);
         for (ix, local) in self.indexes().zip(specs.iter_mut()) {
+            // A bounded search never needs another region's vocabulary.
+            if within.is_some_and(|b| ix.bounds.is_some_and(|area| !area.intersects(b))) {
+                local.clear();
+                continue;
+            }
             local.resize_with(n, Spec::default);
             for (i, spec) in local.iter_mut().enumerate() {
                 ix.make_spec(toks.get(i), i + 1 == n, spec);
@@ -372,7 +377,7 @@ impl SearchIndex {
         self.run_parts(toks, specs, &all, near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
         if strong(res) < 3 {
-            let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|local| local[i].ranges.is_empty())).collect();
+            let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|local| local.is_empty() || local[i].ranges.is_empty())).collect();
             let any_empty = empty.contains(&true);
             let mut changed = false;
             for i in 0..n {
@@ -381,7 +386,9 @@ impl SearchIndex {
                     continue;
                 }
                 for (ix, local) in self.indexes().zip(specs.iter_mut()) {
-                    changed |= ix.add_fuzzy(t, i + 1 == n, &mut local[i], tmp);
+                    if let Some(spec) = local.get_mut(i) {
+                        changed |= ix.add_fuzzy(t, i + 1 == n, spec, tmp);
+                    }
                 }
             }
             if changed {
@@ -400,7 +407,9 @@ impl SearchIndex {
     fn run_parts(&self, toks: &Toks, specs: &[Vec<Spec>], keep: &[u8], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
         for (i, (ix, local)) in self.indexes().zip(specs).enumerate() {
             let at = res.len();
-            ix.run_kept(toks, local, keep, near, cand, streets, res);
+            if !local.is_empty() {
+                ix.run_kept(toks, local, keep, near, cand, streets, res);
+            }
             for r in &mut res[at..] {
                 r.part = i as u16;
             }
@@ -444,11 +453,11 @@ impl SearchIndex {
     /// word, then any two. Of the others, the more common a word, the less it said: leaving it out costs least
     /// ("talstation" before "mörlialp"). Each step ranks below everything found before it.
     fn relax(&self, toks: &Toks, specs: &[Vec<Spec>], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
-        let n = specs[0].len();
+        let n = toks.len().min(MAX_Q);
         let mut base: Vec<(usize, u8)> = Vec::with_capacity(n);
         let mut base_cost = 0.0;
         for i in 0..n {
-            let count = self.indexes().zip(specs).map(|(ix, local)| {
+            let count = self.indexes().zip(specs).filter(|(_, local)| !local.is_empty()).map(|(ix, local)| {
                 let (nn, l) = ix.counts(&local[i]);
                 nn + l
             }).sum::<usize>();

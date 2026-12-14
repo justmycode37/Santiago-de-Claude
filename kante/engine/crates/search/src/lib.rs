@@ -715,6 +715,18 @@ impl SearchIndex {
         &self.sources
     }
 
+    /// Regional coverage for GetMeta. Only advertise a loaded places index.
+    pub fn covers(&self, region: &str) -> bool {
+        self.indexes().any(|ix| {
+            let id = match ix.country {
+                Some(Country::Germany) => "de",
+                Some(Country::Austria) => "at",
+                _ => "ch",
+            };
+            id == region && (!ix.street_doc.is_empty() || !ix.poi_code.is_empty())
+        })
+    }
+
     /// Number of timetable stations the index was built from.
     pub fn station_count(&self) -> u32 {
         self.n_stations
