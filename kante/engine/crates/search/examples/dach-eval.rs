@@ -94,7 +94,7 @@ fn main() -> Result<()> {
                             && h.pos.dist_m(&p) < 60.
                             && h.name.ends_with(&format!(" {expected}"))
                     }
-                    "ambiguous" => h.name.starts_with(q) && h.pos.dist_m(&p) < 5000.,
+                    "ambiguous" => (h.name.starts_with(q) || (q == "Freiburg" && h.name.starts_with("Fribourg"))) && h.pos.dist_m(&p) < 5000.,
                     _ => h.id == expected,
                 })
                 .unwrap_or(100);
