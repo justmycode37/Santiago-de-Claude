@@ -5,6 +5,34 @@ use kante_core::{io, BBox, LatLon, Timetable, FLAG_NO_PICKUP, TIMETABLE_SCHEMA};
 use kante_search::SearchIndex;
 use std::{collections::BTreeMap, fs, path::Path, time::Instant};
 
+#[global_allocator]
+static ALLOC: kante_core::mem::CountingAlloc = kante_core::mem::CountingAlloc;
+
+fn owner(tt: &Timetable, i: u32) -> &str {
+    tt.station_alt_names(i)
+        .iter()
+        .find(|n| n.kind == kante_core::NAME_AS_WRITTEN)
+        .map_or_else(|| tt.station_name(i), |n| tt.str(n.name))
+}
+
+/// Replay a new feed with the information that the old station-only
+/// builder received. Keep the actual ids, counts, coordinates and modes.
+fn owners(tt: &Timetable) -> Timetable {
+    let mut bare = Timetable::default();
+    for (i, &st) in tt.stations.iter().enumerate() {
+        let i = i as u32;
+        let name = bare.push_meta_str(owner(tt, i));
+        let gtfs_id = bare.push_meta_str(tt.station_gtfs_id(i));
+        bare.stations.push(kante_core::Station {
+            name,
+            gtfs_id,
+            ..st
+        });
+    }
+    bare.station_country = tt.station_country.to_vec().into();
+    bare
+}
+
 fn sample(tt: &Timetable) {
     let mut counts = vec![0u64; tt.stations.len()];
     for (i, p) in tt.patterns.iter().enumerate() {
@@ -26,15 +54,27 @@ fn sample(tt: &Timetable) {
         ids.sort_unstable_by_key(|&i| (std::cmp::Reverse(counts[i as usize]), i));
         for &i in ids.iter().take(n) {
             let pos = tt.stations[i as usize].pos;
-            println!(
+            let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+            print!(
                 "{cc}\t{}\t{}\t{}\t{}\t{}\t{}",
                 counts[i as usize],
                 tt.station_key(i),
                 tt.station_gtfs_id(i),
                 pos.lat_deg(),
                 pos.lon_deg(),
-                tt.station_name(i).replace(['\t', '\n', '\r'], " ")
+                clean(owner(tt, i))
             );
+            print!(
+                "\t{}\t{}",
+                clean(tt.station_town(i)),
+                clean(tt.station_name(i))
+            );
+            for n in tt.station_alt_names(i) {
+                if n.kind == kante_core::NAME_OTHER_FEED {
+                    print!("\t{}", clean(tt.str(n.name)));
+                }
+            }
+            println!();
         }
     }
 }
@@ -152,7 +192,7 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let action = args
         .next()
-        .context("sample, isolated, stations, measure or compare")?;
+        .context("sample, isolated, owners, stations, measure, memory or compare")?;
     let file = args.next().context("timetable.bin or search.bin")?;
     if action == "compare" {
         let a = kante_search::load(Path::new(&file))?;
@@ -169,6 +209,34 @@ fn main() -> Result<()> {
     }
     let tt: Timetable = io::load(Path::new(&file), TIMETABLE_SCHEMA)?;
     match action.as_str() {
+        "memory" => {
+            use kante_core::mem;
+            let path = args.next().context("search.bin")?;
+            let before = (mem::heap(), mem::os().private);
+            let ix = kante_search::load(Path::new(&path))?;
+            let after = (mem::heap(), mem::os().private);
+            ensure!(
+                ix.station_count() as usize == tt.stations.len()
+                    && ix.feed_version() == tt.feed_version,
+                "station cache and timetable differ"
+            );
+            println!(
+                "timetable alone → plus search in bytes: heap {} → {}, private {} → {}",
+                before.0, after.0, before.1, after.1
+            );
+            if let Some(cases) = args.next() {
+                compare(&ix, &ix, &fs::read_to_string(cases)?)?;
+                println!(
+                    "after replay: heap {}, private {}",
+                    mem::heap(),
+                    mem::os().private
+                );
+            }
+        }
+        "owners" => {
+            let ix = kante_search::build(&owners(&tt), &[], None)?;
+            measure(&ix, &fs::read_to_string(args.next().context("cases.tsv")?)?)?;
+        }
         "sample" => sample(&tt),
         "isolated" => {
             let ix = kante_search::build(&tt, &[], None)?;
@@ -177,6 +245,7 @@ fn main() -> Result<()> {
         "stations" => {
             let path = args.next().context("output file")?;
             kante_search::save_stations(Path::new(&path), &tt)?;
+            eprintln!("{}", kante_core::mem::line());
         }
         _ => bail!("unknown action"),
     }
