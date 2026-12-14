@@ -586,9 +586,11 @@ pub struct Timetable {
     /// The platforms other feeds name at calls of kept trips, sorted by `(trip, pos, service)`:
     /// [`Timetable::call_stops_of`], [`Timetable::call_stop_on`]. The router does not read it.
     pub call_stops: Arr<CallStop>,
-    /// Per stop: the seconds a change at it is taken to need for the way, where the stop stands for a whole
-    /// station whose platforms the feed does not name (`Precision::Station`), and 0 for every other stop. Empty
-    /// when no stop has one. [`Timetable::stop_change_secs`] reads it.
+    /// Per stop: the least seconds between arriving and leaving again in a change at it, where the stop stands
+    /// for a whole station whose platforms the feed does not name (`Precision::Station`: two trains "at the same
+    /// point" may be ten platforms apart), and 0 for every other stop. In place of the way the map cannot give:
+    /// the walk and the traveller's margin count against it, they are not added to it. Empty when no stop has one
+    /// (Switzerland alone). [`Timetable::stop_change_secs`] reads it.
     pub stop_change_secs: Arr<u16>,
 }
 
@@ -1010,7 +1012,7 @@ impl Timetable {
         self.call_stops_of(t).iter().find(|c| c.pos as usize == pos && (c.service == NONE || self.service_active(c.service, date)))
     }
 
-    /// The seconds a change at stop `s` is taken to need for the way, 0 where the footpaths say it
+    /// The least seconds a change at stop `s` takes from arriving to leaving, 0 where the footpaths say it
     /// ([`Timetable::stop_change_secs`]).
     pub fn stop_change_secs(&self, s: StopIdx) -> u16 {
         self.stop_change_secs.get(s as usize).copied().unwrap_or(0)

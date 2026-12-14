@@ -574,6 +574,57 @@ impl Builder {
         self.station_names.iter().filter(|n| n.1 == NAME_AS_WRITTEN && self.station_feed[n.0 as usize] == n.2).map(|n| (n.0, n.3.as_str())).collect()
     }
 
+    /// `Timetable::stop_change_secs`: for every stop that stands for a whole station (`Precision::Station`) in a
+    /// country one of the feeds owns, Switzerland apart, the least time of a change there: the feed's own time for
+    /// the stop with itself, else the longest it gives between two stops of that station (it does not say which
+    /// platforms the two calls are at), else [`CHANGE_RAIL_S`] where trains call at the stop and
+    /// [`CHANGE_OTHER_S`] elsewhere. With how many of each: own, the station's, the default for trains, for others.
+    /// Call after the stops' modes are set and the official transfers sorted.
+    fn change_secs(&self) -> (Vec<u16>, [u64; 4]) {
+        let mut how = [0u64; 4];
+        let owned: Vec<[u8; 2]> = self.feeds.iter().flat_map(|f| f.countries.iter()).filter(|c| c.len() == 2 && c.as_str() != "ch").map(|c| [c.as_bytes()[0], c.as_bytes()[1]]).collect();
+        if owned.is_empty() {
+            return (Vec::new(), how);
+        }
+        let mut of_station: FxHashMap<StationIdx, u16> = FxHashMap::default();
+        for o in &self.official {
+            let (a, b) = (self.stops[o.from as usize].station, self.stops[o.to as usize].station);
+            if a == b {
+                let e = of_station.entry(a).or_default();
+                *e = (*e).max(o.secs);
+            }
+        }
+        let mut out = vec![0u16; self.stops.len()];
+        for (s, stop) in self.stops.iter().enumerate() {
+            if stop.precision != Precision::Station || !owned.contains(&self.station_keys[stop.station as usize].1) {
+                continue;
+            }
+            let own = self.official.binary_search_by(|o| (o.from, o.to).cmp(&(s as u32, s as u32))).ok().map(|i| self.official[i].secs);
+            out[s] = match (own, of_station.get(&stop.station)) {
+                (Some(secs), _) => {
+                    how[0] += 1;
+                    secs.min(CHANGE_MAX_S)
+                }
+                (None, Some(&secs)) => {
+                    how[1] += 1;
+                    secs.min(CHANGE_MAX_S)
+                }
+                (None, None) if stop.modes & Mode::Rail.bit() != 0 => {
+                    how[2] += 1;
+                    CHANGE_RAIL_S
+                }
+                (None, None) => {
+                    how[3] += 1;
+                    CHANGE_OTHER_S
+                }
+            };
+        }
+        if how.iter().sum::<u64>() == 0 {
+            out.clear();
+        }
+        (out, how)
+    }
+
     /// `Timetable::station_names` of what the feeds said: without the name the station is shown by and without
     /// a name twice; a name as written is one only of the feed whose station it is now.
     fn station_names(&mut self) -> Vec<StationName> {
@@ -757,6 +808,13 @@ impl Builder {
                 stop_levels[s as usize] = l;
             }
         }
+        let (stop_change_secs, how) = self.change_secs();
+        if !stop_change_secs.is_empty() {
+            eprintln!(
+                "  changes at stops that stand for a station: {} with the feed's own time, {} with the longest of their station, {} with {CHANGE_RAIL_S} s (trains), {} with {CHANGE_OTHER_S} s",
+                how[0], how[1], how[2], how[3]
+            );
+        }
         let station_names = self.station_names();
         let mut station_towns = std::mem::take(&mut self.station_towns);
         if !station_towns.is_empty() {
@@ -801,12 +859,21 @@ impl Builder {
             station_names: station_names.into(),
             station_towns: station_towns.iter().map(|t| t.as_str()).collect(),
             call_stops: Default::default(),
-            stop_change_secs: Default::default(),
+            stop_change_secs: stop_change_secs.into(),
         };
         tt.set_station_stops(&flat.station_stops);
         tt
     }
 }
+
+/// The least time of a change at a stop that stands for a whole station, where its feed gives none: where trains
+/// call, and elsewhere. DELFI's own `min_transfer_time` between the stops of a station is 300 s at the median of
+/// the 6,796 stations trains call at and 180 s at the median of the 211,049 others, whatever the station's size
+/// (docs/dach/join.md, "Changes at a station without platforms").
+const CHANGE_RAIL_S: u16 = 300;
+const CHANGE_OTHER_S: u16 = 180;
+/// A feed's own time counts up to this (DELFI has 24 rows of 99 minutes).
+const CHANGE_MAX_S: u16 = 900;
 
 /// A train may wait this long at the station where one feed's part of it ends and the other's begins.
 const CHAIN_WAIT: i32 = 30 * 60;

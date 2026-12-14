@@ -299,6 +299,11 @@ fn stations_are_joined_by_key_name_and_calls() {
     assert_eq!(other(b), [("Bietingen, Zoll", 0, NAME_OTHER_FEED)]);
     assert!(other(sh).is_empty() && other(singen).is_empty());
     assert!(tt.station_towns.is_empty(), "no registry, no towns");
+    // a change at a stop that stands for a whole station takes its time (the feeds here give none: 300 s where
+    // trains call, 180 s elsewhere); at a platform, and in Switzerland, the footpaths say it
+    let change = |id: &str| tt.stop_change_secs((0..tt.stops.len() as u32).find(|&s| tt.stop_gtfs_id(s) == id).unwrap());
+    assert_eq!((change("8014281"), change("de:08335:5001"), change("de:08335:1000:1:3"), change("ch:1:sloid:3424:1:2")), (300, 180, 0, 0));
+    assert_eq!(tt.stop_change_secs.len(), tt.stops.len());
     // what only Germany's feed has is new, after the Swiss feed's
     assert!(station(tt, "Stuttgart Hbf").0 as usize >= alone.stations.len());
     let line = &imp.join.feeds[1];
