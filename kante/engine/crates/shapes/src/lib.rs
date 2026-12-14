@@ -128,6 +128,19 @@ impl Shapes {
     pub fn pattern_bboxes(&self) -> &[BBox] {
         &self.pattern_bbox
     }
+    /// Precomputed bounding box around pattern `p`'s shape (read in place; `None` if empty or absent).
+    #[inline]
+    pub fn pattern_bbox_of(&self, p: PatternIdx) -> Option<BBox> {
+        let b = self.pattern_bbox.get(p as usize).copied()?;
+        (b.min.lat <= b.max.lat).then_some(b)
+    }
+    /// Whether the hop from stop `pos` of pattern `p` to the next touches `bbox` (zero-copy over mapped `hop_bbox`).
+    #[inline]
+    pub fn hop_hits_bbox(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool {
+        let Some(s) = self.shape_of(p) else { return false };
+        let Some(&h) = self.hops_of(s).get(pos) else { return false };
+        self.hop_bbox.get(h as usize).is_some_and(|b| b.intersects(bbox))
+    }
     /// Metres of pattern `p`'s way from its stop `from` to its stop `to` (`from < to`), as [`Shapes::piece`]'s points
     /// measure; None where it has none or some hop of it is a straight line (or the lengths were not measured).
     pub fn piece_len(&self, p: PatternIdx, from: usize, to: usize) -> Option<f32> {

@@ -26,7 +26,7 @@ use crate::timetable::{StopIdx, StrIdx};
 use serde::{Deserialize, Serialize};
 
 pub const WALKGRAPH_SCHEMA: &str = "walkgraph-v1";
-pub const LINKS_SCHEMA: &str = "links-v5";
+pub const LINKS_SCHEMA: &str = "links-v6";
 pub const EXTRACT_SCHEMA: &str = "osm-extract-v2";
 
 pub const STAIRS_FACTOR: f32 = 2.2;
@@ -608,7 +608,7 @@ impl Footpaths {
 
 /// Output of the linker: one [`FlatStopLink`] per timetable Stop plus the
 /// precomputed footpaths for the normal, step-free and fewer-stairs profiles.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LinkData {
     pub links: Arr<FlatStopLink>,
     /// Deduplicated street and place names for [`FlatStopLink`]; index 0 is `""`.
@@ -625,6 +625,24 @@ pub struct LinkData {
     pub timetable: u64,
     /// [`crate::slopes_fingerprint`] of the slopes the footpaths were timed with (0: none, all flat).
     pub slopes: u64,
+    /// Bounding box of the walk graph nodes (sampled every 64th node, as `GetMeta.walk_bbox`), precomputed at build.
+    pub walk_bbox: crate::geo::BBox,
+}
+
+impl Default for LinkData {
+    fn default() -> Self {
+        LinkData {
+            links: Arr::default(),
+            side_strings: Strs::default(),
+            normal: Footpaths::default(),
+            step_free: Footpaths::default(),
+            few: Footpaths::default(),
+            graph: 0,
+            timetable: 0,
+            slopes: 0,
+            walk_bbox: crate::geo::BBox::empty(),
+        }
+    }
 }
 
 impl LinkData {

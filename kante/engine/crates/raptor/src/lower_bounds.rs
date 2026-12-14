@@ -462,7 +462,7 @@ impl<'a> TargetBounds<'a> {
     }
 
     fn start(&mut self) {
-        let g = &self.rt.lb_graph;
+        let g = self.rt.lb_graph();
         if let Some(lv) = self.live {
             let Some(fold) = LiveFold::get(&self.rt.tt, g, lv) else {
                 self.state = State::Off;
@@ -513,7 +513,7 @@ impl<'a> TargetBounds<'a> {
             return false;
         }
         let need = best - t;
-        if self.lb(self.rt.lb_graph.st[s as usize], need) < need {
+        if self.lb(self.rt.lb_graph().st[s as usize], need) < need {
             return false;
         }
         #[cfg(feature = "stats")]
@@ -599,7 +599,7 @@ impl Drop for TargetBounds<'_> {
 /// Every edge `u → v` of the graph with its weight.
 #[inline]
 fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, speed: f32, max_walk: Secs, v: Node, mut f: impl FnMut(Node, Secs)) {
-    let g = &rt.lb_graph;
+    let g = rt.lb_graph();
     let vi = v as usize;
     for e in g.off[vi] as usize..g.off[vi + 1] as usize {
         f(g.from[e], g.w[e]);

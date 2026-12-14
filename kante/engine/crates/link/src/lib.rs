@@ -1390,6 +1390,10 @@ pub fn link_incremental(tt: &Timetable, router: &WalkRouter, extract: &OsmExtrac
     };
     let (flat_links, side_strings) = LinkData::pack_links(&links);
     let few = Footpaths::merge_few(&normal, &step_free);
+    let mut walk_bbox = kante_core::geo::BBox::empty();
+    for n in graph.nodes.iter().step_by(64) {
+        walk_bbox.extend(n);
+    }
     let data = LinkData {
         links: flat_links,
         side_strings,
@@ -1399,6 +1403,7 @@ pub fn link_incremental(tt: &Timetable, router: &WalkRouter, extract: &OsmExtrac
         graph: graph_fp,
         timetable: tt.stops_fingerprint(),
         slopes: slopes_fp,
+        walk_bbox,
     };
     let stats = IncrementalStats { total_stops: n, reused_links, computed_links, reused_footpaths, computed_footpaths };
     (data, cache, stats)

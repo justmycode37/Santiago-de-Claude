@@ -117,9 +117,10 @@ fn segment_hits(a: &LatLon, b: &LatLon, bbox: &BBox) -> bool {
 
 pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn LiveView>) -> Vec<VehicleSeg> {
     let tt = &*rt.tt;
-    let days = rt.days.set(tt, &rt.pat_span, date);
+    let days = rt.days.set(tt, rt.pat_span(), date);
     let boxes = rt.pattern_boxes();
     let hop_boxes = rt.hop_boxes();
+    let shape_bounds = rt.shape_bounds();
     let max_delay = live.map_or(0, |l| l.max_delay().max(0));
     let early = if live.is_some() { EARLY_SLACK } else { 0 };
     let mut out = Vec::new();
@@ -175,7 +176,8 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
                         || hop_boxes.is_some_and(|h| {
                             let off = tt.patterns[p as usize].stops_off as usize;
                             (i.saturating_sub(2)..=i.min(n - 2)).any(|k| h.hits(off + k, bbox))
-                        }))
+                        })
+                        || shape_bounds.is_some_and(|sb| (i.saturating_sub(2)..=i.min(n - 2)).any(|k| sb.hop_hits(p, k, bbox))))
                 {
                     out.push(VehicleSeg { trip, date: tdate, pos: i as u16 - 1, dwell: false, dep: dep(i - 1) + shift, arr: arr(i) + shift });
                 }

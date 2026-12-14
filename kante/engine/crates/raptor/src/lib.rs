@@ -67,9 +67,17 @@ pub(crate) mod testutil;
 
 use kante_core::geo::BBox;
 use kante_core::time::{Date, Secs};
-use kante_core::{Footpaths, LiveView, Mode, StopIdx, Timetable, TimetableIndex, TripIdx};
+use kante_core::{Footpaths, LiveView, Mode, PatternIdx, StopIdx, Timetable, TimetableIndex, TripIdx};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
+
+/// Zero-copy spatial bounds of pattern shapes (implemented by `kante-shapes::Shapes` over its mapped arrays).
+pub trait ShapeBounds: Send + Sync {
+    /// Bounding box of pattern `p`'s shape, if any.
+    fn pattern_box(&self, p: PatternIdx) -> Option<BBox>;
+    /// Whether the shape of the hop from stop `pos` to `pos + 1` of pattern `p` touches `bbox`.
+    fn hop_hits(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool;
+}
 
 pub use footpaths::crowfly_footpaths;
 
@@ -85,41 +93,58 @@ pub const ALL_MODES: u16 = (1 << Mode::ALL.len()) - 1;
 
 pub struct Router {
     tt: Arc<Timetable>,
-    /// Earliest and latest time of any trip of each pattern (service-day seconds).
-    pat_span: Vec<(Secs, Secs)>,
-    /// Bitset over trips: has at least one in-seat continuation.
-    has_cont: Vec<u64>,
+    /// Earliest and latest time of any trip of each pattern (service-day seconds), built lazily on first query.
+    pat_span: OnceLock<Vec<(Secs, Secs)>>,
+    /// Bitset over trips: has at least one in-seat continuation, built lazily on first plan query.
+    has_cont: OnceLock<Vec<u64>>,
     days: days::DayCache,
     ids: OnceLock<Arc<TimetableIndex>>,
     pat_bbox: OnceLock<Vec<BBox>>,
     /// Per pattern stop (`Timetable::pattern_stops` order): the box around the way to the next stop, where it is
     /// known (`set_shape_boxes`); a vehicle on a bend is found in a window its straight stop-to-stop line misses.
     hop_bbox: OnceLock<HopBoxes>,
-    /// Minimum-travel-time graph for target pruning (see `lower_bounds.rs`).
-    lb_graph: lower_bounds::Graph,
+    /// Zero-copy shape bounds read in place from `shapes.bin` (`set_shape_bounds`).
+    shape_bounds: OnceLock<Arc<dyn ShapeBounds>>,
+    /// Minimum-travel-time graph for target pruning (see `lower_bounds.rs`), built lazily on first plan query.
+    lb_graph: OnceLock<lower_bounds::Graph>,
     target_bounds: AtomicBool,
 }
 
 impl Router {
     pub fn new(tt: Arc<Timetable>) -> Self {
-        let pat_span = tt
-            .patterns
-            .iter()
-            .map(|p| {
-                if p.n_trips == 0 {
-                    return (0, 0);
-                }
-                // Trips are sorted and do not overtake: the first and the last row bound all others.
-let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n_trips - 1));
-                (first.iter().min().unwrap(), last.iter().max().unwrap())
-            })
-            .collect();
-        let mut has_cont = vec![0u64; tt.trips.len() / 64 + 1];
-        for c in &tt.continuations {
-            has_cont[c.from as usize >> 6] |= 1 << (c.from & 63);
+        Router {
+            tt,
+            pat_span: OnceLock::new(),
+            has_cont: OnceLock::new(),
+            days: days::DayCache::default(),
+            ids: OnceLock::new(),
+            pat_bbox: OnceLock::new(),
+            hop_bbox: OnceLock::new(),
+            shape_bounds: OnceLock::new(),
+            lb_graph: OnceLock::new(),
+            target_bounds: AtomicBool::new(true),
         }
-        let lb_graph = lower_bounds::Graph::new(&tt);
-        Router { tt, pat_span, has_cont, days: days::DayCache::default(), ids: OnceLock::new(), pat_bbox: OnceLock::new(), hop_bbox: OnceLock::new(), lb_graph, target_bounds: AtomicBool::new(true) }
+    }
+
+    pub(crate) fn pat_span(&self) -> &[(Secs, Secs)] {
+        self.pat_span.get_or_init(|| {
+            let tt = &self.tt;
+            tt.patterns
+                .iter()
+                .map(|p| {
+                    if p.n_trips == 0 {
+                        return (0, 0);
+                    }
+                    // Trips are sorted and do not overtake: the first and the last row bound all others.
+                    let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n_trips - 1));
+                    (first.iter().min().unwrap(), last.iter().max().unwrap())
+                })
+                .collect()
+        })
+    }
+
+    pub(crate) fn lb_graph(&self) -> &lower_bounds::Graph {
+        self.lb_graph.get_or_init(|| lower_bounds::Graph::new(&self.tt))
     }
 
     /// Creates a router sharing a prebuilt mapped [`TimetableIndex`] (0 MB heap for id lookups).
@@ -141,12 +166,12 @@ let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n
     /// it. The result is cached in `fp`: a set that is changed in place
     /// afterwards must have its `derived` slot replaced by a new one.
     pub fn prepare_footpaths(&self, fp: &Footpaths) {
-        self.lb_graph.prepare(fp);
+        self.lb_graph().prepare(fp);
     }
 
     /// Bytes held by the lower-bound graph.
     pub fn target_bounds_bytes(&self) -> usize {
-        self.lb_graph.heap_bytes()
+        self.lb_graph().heap_bytes()
     }
 
     pub fn timetable(&self) -> &Arc<Timetable> {
@@ -185,7 +210,7 @@ let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n
     pub fn warm_up(&self, date: Date) {
         self.id_maps();
         self.pattern_boxes();
-        let set = self.days.set(&self.tt, &self.pat_span, date);
+        let set = self.days.set(&self.tt, self.pat_span(), date);
         for d in &set.days {
             d.under_way(&self.tt);
         }
@@ -196,7 +221,25 @@ let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n
     }
 
     fn pattern_boxes(&self) -> &[BBox] {
-        self.pat_bbox.get_or_init(|| vehicles::pattern_boxes(&self.tt))
+        self.pat_bbox.get_or_init(|| {
+            let mut boxes = vehicles::pattern_boxes(&self.tt);
+            if let Some(sb) = self.shape_bounds.get() {
+                for (p, b) in boxes.iter_mut().enumerate() {
+                    if let Some(s) = sb.pattern_box(p as PatternIdx) {
+                        if s.min.lat <= s.max.lat {
+                            b.extend(&s.min);
+                            b.extend(&s.max);
+                        }
+                    }
+                }
+            }
+            boxes
+        })
+    }
+
+    /// Attach zero-copy shape bounds (e.g. mapped `shapes.bin`) without copying or scanning at start.
+    pub fn set_shape_bounds(&self, bounds: Arc<dyn ShapeBounds>) -> bool {
+        self.pat_bbox.get().is_none() && self.shape_bounds.set(bounds).is_ok()
     }
 
     /// The boxes around the ways vehicles take (per pattern, and per pattern stop to the next one; empty where not
@@ -220,9 +263,20 @@ let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n
         self.hop_bbox.get()
     }
 
+    fn shape_bounds(&self) -> Option<&dyn ShapeBounds> {
+        self.shape_bounds.get().map(Arc::as_ref)
+    }
+
     #[inline]
     fn trip_has_cont(&self, t: TripIdx) -> bool {
-        (self.has_cont[t as usize >> 6] >> (t & 63)) & 1 == 1
+        let bits = self.has_cont.get_or_init(|| {
+            let mut v = vec![0u64; self.tt.trips.len() / 64 + 1];
+            for c in &self.tt.continuations {
+                v[c.from as usize >> 6] |= 1 << (c.from & 63);
+            }
+            v
+        });
+        (bits[t as usize >> 6] >> (t & 63)) & 1 == 1
     }
 }
 

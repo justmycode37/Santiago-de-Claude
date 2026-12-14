@@ -43,6 +43,20 @@ pub struct LiveState {
     pub meta: model::RealtimeMeta,
 }
 
+/// Zero-copy adapter letting `kante-raptor::Router` query precomputed shape bounds in `shapes.bin` in place.
+struct ShapesBounds(Arc<kante_shapes::Shapes>);
+
+impl kante_raptor::ShapeBounds for ShapesBounds {
+    #[inline]
+    fn pattern_box(&self, p: PatternIdx) -> Option<BBox> {
+        self.0.pattern_bbox_of(p)
+    }
+    #[inline]
+    fn hop_hits(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool {
+        self.0.hop_hits_bbox(p, pos, bbox)
+    }
+}
+
 pub struct App {
     pub tt: Arc<Timetable>,
     /// Read-in-place id maps, conformal stop grid, normalised station names and busiest stations.
@@ -82,7 +96,7 @@ pub struct App {
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
     pub doors: Option<kante_link::doors::DoorIndex>,
     /// The way each pattern's vehicles take on the rails and roads (`shapes.bin`); None: straight lines between stops.
-    pub shapes: Option<kante_shapes::Shapes>,
+    pub shapes: Option<Arc<kante_shapes::Shapes>>,
     /// The last stop searches' answers ([`App::reach`]).
     pub reaches: parking_lot::Mutex<ReachCache>,
     /// How many walk edges have a slope (GetMeta), counted when first asked: counting reads every edge's slope.
@@ -409,11 +423,14 @@ impl App {
             ok
         });
 
-        let mut walk_bbox = BBox::empty();
+        let precomputed_walk_bbox = links.as_ref().map(|l| l.walk_bbox).filter(|b| b.min.lat <= b.max.lat);
+        let mut walk_bbox = precomputed_walk_bbox.unwrap_or_else(BBox::empty);
         let slopes_path = built.join(manifest::SLOPES);
         let mut walk = graph.map(|mut g| {
-            for n in g.nodes.iter().step_by(64) {
-                walk_bbox.extend(n);
+            if precomputed_walk_bbox.is_none() {
+                for n in g.nodes.iter().step_by(64) {
+                    walk_bbox.extend(n);
+                }
             }
             let slopes = if slopes_ok && slopes_path.exists() { timed("slopes", || Ok(load_slopes(&m, &built, &g))).ok().flatten() } else { None };
             match slopes {
@@ -534,7 +551,7 @@ impl App {
             match timed("shapes", || io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA)) {
                 Ok(mut sh) if sh.pattern_shape.len() == tt.patterns.len() => {
                     kante_core::mem::step("shapes measured", || sh.measure());
-                    Some(sh)
+                    Some(Arc::new(sh))
                 }
                 Ok(_) => {
                     eprintln!("  shapes.bin does not fit the timetable's patterns: vehicles move in straight lines (run `kante build`)");
@@ -564,19 +581,18 @@ impl App {
         let t = Instant::now();
         let router = kante_core::mem::step("router", || Router::with_id_index(tt.clone(), idx.clone()));
         if let Some(sh) = &shapes {
-            kante_core::mem::step("router: shape boxes", || {
-                let (boxes, of) = sh.hop_boxes(&tt);
-                router.set_shape_boxes(sh.pattern_boxes(), kante_raptor::HopBoxes { boxes, of });
-            });
-        }
-        let today = kante_core::time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)).0;
-        kante_core::mem::step("router: today's trips", || router.warm_up(today));
-        // The footpath sets are final here: derive the router's data from them now.
-        kante_core::mem::step("router: footpaths prepared", || {
-            for fp in [&fp_normal, &fp_step_free, &fp_few] {
-                router.prepare_footpaths(fp);
+            if sh.pattern_bboxes().len() == tt.patterns.len() && sh.hop_bboxes().len() == sh.hop_kind.len() {
+                // Zero-copy over mapped shapes.bin: no startup scan or heap copy.
+                router.set_shape_bounds(Arc::new(ShapesBounds(sh.clone())));
+            } else {
+                kante_core::mem::step("router: shape boxes", || {
+                    let (boxes, of) = sh.hop_boxes(&tt);
+                    router.set_shape_boxes(sh.pattern_boxes(), kante_raptor::HopBoxes { boxes, of });
+                });
             }
-        });
+        }
+        // Day tables, lower-bound graph and per-footpath graphs initialise lazily on first query
+        // so server start does no whole-network pass before listening.
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
         eprintln!(

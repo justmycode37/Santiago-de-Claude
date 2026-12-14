@@ -471,7 +471,7 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if q.egress.is_empty() || (q.onboard.is_none() && q.access.is_empty()) {
         return Vec::new();
     }
-    let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
+    let days = rt.days.set(&rt.tt, rt.pat_span(), q.date);
     SCRATCH.with(|s| run(rt, &days, q, s))
 }
 

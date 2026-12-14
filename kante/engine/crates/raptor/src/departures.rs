@@ -23,7 +23,7 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
     if limit == 0 {
         return Vec::new();
     }
-    let days = rt.days.set(tt, &rt.pat_span, date);
+    let days = rt.days.set(tt, rt.pat_span(), date);
     let max_delay = live.map_or(0, |l| l.max_delay().max(0));
     let early = if live.is_some() { EARLY_SLACK } else { 0 };
     let bounds = [0, 1, 2].map(|d| live.map_or(DelayBounds::NONE, |l| l.delay_bounds(date + d - 1).fit(tt.patterns.len(), tt.stops.len())));
