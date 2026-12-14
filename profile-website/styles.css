@@ -181,13 +181,11 @@ body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", 
 
 /* A project's picture: an element of the product, drawn in sand once the script has it; a plain image
    until then (or without WebGL). The sand spills a little past its box. */
-.pic { position: relative; width: 100%; max-width: 440px; aspect-ratio: 1; margin: 0 auto; }
+.pic { position: relative; width: 100%; max-width: 520px; aspect-ratio: var(--ar, 1); margin: 0 auto; }
 .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
 .pic canvas { position: absolute; inset: -12%; width: 124%; height: 124%; display: block; pointer-events: none; }
-.pic.sand img { visibility: hidden; }
+.pic.sand img { opacity: 0; }
 /* A photograph stays a photograph. */
-.pic.photo { max-width: 520px; aspect-ratio: auto; }
-.pic.photo img { position: static; height: auto; }
 
 .proj h3 {
   font-size: clamp(30px, 3.6vw, 48px);
@@ -280,8 +278,7 @@ body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", 
 
 @media (max-width: 760px) {
   .proj, .project-top { grid-template-columns: minmax(0, 1fr); }
-  .pic { max-width: 300px; }
-  .pic.photo { max-width: 100%; }
+  .pic { max-width: 400px; }
   .proj:nth-child(even) .pic { order: 0; }
   .project-top .pic { order: -1; }
   .does { grid-template-columns: minmax(0, 1fr); }

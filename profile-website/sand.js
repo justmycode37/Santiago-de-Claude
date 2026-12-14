@@ -1,38 +1,33 @@
-// A picture drawn in sand, in the style of the bulb and the rocket: an image is read once as grains of
-// light, which gather when the picture scrolls into view, shed loose sand downwind and
-// are stirred by quick strokes of the cursor. One small WebGL canvas per picture, drawn only while visible.
+// A picture drawn in sand, in the style of the bulb and the rocket: an image is read once as fine grains,
+// one for nearly every pixel it is shown at, each in the exact colour beneath it. The grains gather when
+// the picture scrolls into view, shed a little loose sand downwind and are stirred by quick strokes of
+// the cursor. A part of the picture may be live: redrawn every frame and shown through its grains.
+// One small WebGL canvas per picture, drawn only while visible.
 
 const VERT = `
 attribute vec2 aPos;
 attribute vec3 aCol;
 attribute vec4 aSeed;
+attribute float aA;
 uniform vec2 uRes;
-uniform float uSide, uTime, uGather, uDpr, uK, uBright;
-uniform vec3 uPulse;
+uniform float uSide, uAsp, uTime, uGather, uDpr, uK, uSize;
 uniform vec4 uG[4];
 uniform vec2 uGf[4];
 varying vec3 vC;
+varying float vA;
 void main() {
-  vec2 home = (uRes - uSide) * 0.5 + aPos * uSide;
+  vec2 home = (uRes - vec2(uSide, uSide * uAsp)) * 0.5 + aPos * uSide;
   vec2 p = home;
-  if (uPulse.z > 0.0) {
-    // A part of the picture that breathes: rings of grains swell outwards from its centre, like a voice.
-    vec2 d = aPos - uPulse.xy;
-    float q = length(d) / uPulse.z;
-    float on = 1.0 - smoothstep(0.95, 1.15, q);
-    p += (d / max(length(d), 0.0001)) * sin(uTime * 2.2 - q * 5.5) * (0.012 + 0.02 * q) * uSide * on;
-    p += vec2(-d.y, d.x) * sin(uTime * 0.7) * 0.18 * uSide * on;
-  }
-  float a = 1.0;
-  float size = 1.3;
+  float a = aA;
+  float size = uSize;
   if (aSeed.x > 1.5) {
     // Loose sand: lifted off the picture and carried downwind, fading, again and again.
     float period = 2.6 + 2.4 * aSeed.y;
     float u = fract(uTime / period + aSeed.z);
-    p += vec2(0.92, -0.39) * pow(u, 1.4) * (12.0 + 56.0 * aSeed.w) * uK;
-    p += vec2(0.39, 0.92) * (aSeed.y - 0.5) * (2.0 + 22.0 * u) * uK;
-    a = 0.75 * smoothstep(0.0, 0.06, u) * pow(1.0 - u, 1.6);
-    size = 1.1;
+    p += vec2(0.92, -0.39) * pow(u, 1.4) * (10.0 + 50.0 * aSeed.w) * uK;
+    p += vec2(0.39, 0.92) * (aSeed.y - 0.5) * (2.0 + 20.0 * u) * uK;
+    a *= 0.7 * smoothstep(0.0, 0.06, u) * pow(1.0 - u, 1.6);
+    size = max(1.0, uSize * 0.8);
   }
   // Gathering: each grain comes in from upwind in its own time.
   float g = smoothstep(aSeed.z * 0.55, aSeed.z * 0.55 + 0.45, uGather);
@@ -46,20 +41,21 @@ void main() {
     float s = (aSeed.w - 0.5) * 0.9;
     p += (uG[i].zw + vec2(-uG[i].w, uG[i].z) * s) * f;
   }
-  vC = aCol * a * uBright;
+  vC = aCol;
+  vA = a;
   gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
-  gl_PointSize = size * uDpr;
+  gl_PointSize = max(1.0, size * uDpr);
 }`;
 
+// Grains lie over one another like paint, not light: a colour stays the colour it is, however many overlap.
 const FRAG = `
 precision mediump float;
 varying vec3 vC;
+varying float vA;
 void main() {
   vec2 q = gl_PointCoord - 0.5;
-  float a = clamp(1.0 - dot(q, q) * 4.0, 0.0, 1.0);
-  a *= a;
-  vec3 c = min(vC * a, vec3(1.0));
-  gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
+  float a = (1.0 - smoothstep(0.3, 1.0, dot(q, q) * 4.0)) * vA;
+  gl_FragColor = vec4(vC * a, a);
 }`;
 
 function hash(n) {
@@ -68,84 +64,143 @@ function hash(n) {
   return (x >>> 0) / 4294967296;
 }
 
+const INK = [255, 246, 230]; // dark type on a light page becomes this light on the black one
+
 /**
- * Reads a picture as grains, each in the colour beneath it. `key` says what counts as empty: 'light' for a
- * picture on a light page (grains where it is coloured), 'dark' for one on a dark ground (grains where it
- * is bright or coloured).
+ * Reads a picture as a grid of `cols` grains across, each in the colour beneath it. `key` says how:
+ *  - 'photo': every pixel is a grain (black ones are left out: the page is black).
+ *  - 'page': a screenshot of a light page. The page itself is left out; panels of colour keep their colour,
+ *    with whatever is written on them; type on the bare page turns light.
+ *  - 'ink': one-colour artwork on a light ground: grains of `ink` where there is artwork.
  */
-function sample(img, target, key) {
-  const S = 540, c = document.createElement('canvas');
-  c.width = c.height = S;
+function sample(img, cols, key, ink) {
+  const rows = Math.max(1, Math.round(cols * img.naturalHeight / img.naturalWidth)), N = cols * rows;
+  const c = document.createElement('canvas');
+  c.width = cols; c.height = rows;
   const ctx = c.getContext('2d', { willReadFrequently: true });
-  const k = S / Math.max(img.naturalWidth, img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
-  const ox = (S - w) / 2, oy = (S - h) / 2;
-  // The square around the picture takes the picture's own ground, so its edge leaves no line.
-  ctx.drawImage(img, ox, oy, w, h);
-  const g0 = ctx.getImageData(Math.ceil(ox) + 2, Math.ceil(oy) + 2, 1, 1).data;
-  ctx.fillStyle = `rgb(${g0[0]}, ${g0[1]}, ${g0[2]})`;
-  ctx.fillRect(0, 0, S, S);
-  ctx.drawImage(img, ox, oy, w, h);
-  const px = ctx.getImageData(0, 0, S, S).data, W = new Float32Array(S * S);
-  let sum = 0;
-  for (let i = 0; i < S * S; i++) {
-    const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
-    const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255;
-    let v = key === 'light' ? (1 - mn - (1 - Math.min(g0[0], g0[1], g0[2]) / 255) - 0.03) * 2.2 : (mx - 0.3) * 1.5 + (mx - mn) * 1.1 - 0.12;
-    v = Math.min(1, Math.max(0, v));
-    if (key === 'light' && v > 0 && mx < 0.45) {
-      // Dark ink on a light page (type, icons) becomes light on the black one.
-      px[i * 4] = 255; px[i * 4 + 1] = 242; px[i * 4 + 2] = 219;
-      v = 1;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, cols, rows);
+  const px = ctx.getImageData(0, 0, cols, rows).data;
+  const A = new Float32Array(N), C = new Uint8ClampedArray(N * 3);
+  const lum = (o) => (px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11) / 255;
+  if (key === 'photo') {
+    for (let i = 0; i < N; i++) {
+      const o = i * 4;
+      // The photo has no frame: towards its edge it thins out into loose grains.
+      const x = i % cols, y = (i - x) / cols, e = Math.min(x, cols - 1 - x, y, rows - 1 - y) / (cols * 0.035);
+      A[i] = lum(o) < 0.035 || hash(i * 3 + 9) > e * e ? 0 : 1;
+      C[i * 3] = px[o]; C[i * 3 + 1] = px[o + 1]; C[i * 3 + 2] = px[o + 2];
     }
-    W[i] = v;
-  }
-  if (key === 'light') {
-    // Flat areas of colour (a card, a panel) are a thin haze; their outlines carry the picture.
-    const lum = (i) => px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11;
-    const E = new Float32Array(S * S);
-    for (let y = 1; y < S - 1; y++) {
-      for (let x = 1; x < S - 1; x++) {
-        const i = y * S + x;
-        E[i] = (Math.abs(lum(i + 1) - lum(i - 1)) + Math.abs(lum(i + S) - lum(i - S))) / 255;
+  } else {
+    const g = [px[8 + cols * 8], px[9 + cols * 8], px[10 + cols * 8]], gl = (g[0] * 0.3 + g[1] * 0.59 + g[2] * 0.11) / 255;
+    const dark = (o) => Math.max(0, (gl - lum(o)) / gl);
+    if (key === 'ink') {
+      for (let i = 0; i < N; i++) {
+        A[i] = Math.min(1, dark(i * 4) * 2.4);
+        C[i * 3] = ink[0]; C[i * 3 + 1] = ink[1]; C[i * 3 + 2] = ink[2];
       }
-    }
-    for (let i = 0; i < S * S; i++) if (W[i] < 1) W[i] = Math.min(1, W[i] * 0.2 + E[i] * 5);
-  }
-  for (let i = 0; i < S * S; i++) sum += W[i];
-  const density = Math.min(3, target / (sum || 1));
-  const pos = [], col = [], seed = [];
-  let n = 0;
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const i = y * S + x, o = i * 4, v = W[i];
-      if (v < 0.02) continue;
-      let want = v * density;
-      for (let q = 0; want > 0; q++, want--) {
-        const id = i * 4 + q;
-        if (want < 1 && hash(id * 5 + 1) > want) break;
-        const b = (0.8 + 0.8 * hash(id * 5 + 2)) / 255;
-        const gx = (x + hash(id * 5 + 3)) / S, gy = (y + hash(id * 5 + 4)) / S;
-        const loose = hash(id * 5 + 5) < 0.16;
-        for (let copy = 0; copy < (loose ? 2 : 1); copy++) {
-          pos.push(gx, gy);
-          col.push(px[o] * b, px[o + 1] * b, px[o + 2] * b);
-          seed.push(hash(n * 4 + 11) + (copy ? 2 : 0), hash(n * 4 + 12), hash(n * 4 + 13), hash(n * 4 + 14));
-          n++;
+    } else {
+      // A panel: an even stretch of some colour other than the page's. Counted over a window, it tells
+      // type on a panel (kept dark, as written) from type on the bare page (turned light).
+      const off = (o) => Math.abs(px[o] - g[0]) + Math.abs(px[o + 1] - g[1]) + Math.abs(px[o + 2] - g[2]);
+      const near = (o, p) => Math.abs(px[o] - px[p]) + Math.abs(px[o + 1] - px[p + 1]) + Math.abs(px[o + 2] - px[p + 2]);
+      const panel = new Uint8Array(N), sum = new Int32Array((cols + 1) * (rows + 1));
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x, o = i * 4;
+          const x0 = Math.max(0, x - 2), x1 = Math.min(cols - 1, x + 2), y0 = Math.max(0, y - 2), y1 = Math.min(rows - 1, y + 2);
+          const flat = near(o, (y * cols + x0) * 4) + near(o, (y * cols + x1) * 4) + near(o, (y0 * cols + x) * 4) + near(o, (y1 * cols + x) * 4) < 26;
+          panel[i] = flat && off(o) > 14 && lum(o) > 0.5 ? 1 : 0;
+          sum[(y + 1) * (cols + 1) + x + 1] = panel[i] + sum[y * (cols + 1) + x + 1] + sum[(y + 1) * (cols + 1) + x] - sum[y * (cols + 1) + x];
+        }
+      }
+      const R = Math.max(3, Math.round(cols * 0.013));
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x, o = i * 4;
+          const x0 = Math.max(0, x - R), x1 = Math.min(cols, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(rows, y + R + 1);
+          const on = (sum[y1 * (cols + 1) + x1] - sum[y0 * (cols + 1) + x1] - sum[y1 * (cols + 1) + x0] + sum[y0 * (cols + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+          const chroma = Math.max(px[o], px[o + 1], px[o + 2]) - Math.min(px[o], px[o + 1], px[o + 2]);
+          if (panel[i] || on > 0.42 || (chroma > 18 && off(o) > 14)) {
+            A[i] = 1;
+            C[i * 3] = px[o]; C[i * 3 + 1] = px[o + 1]; C[i * 3 + 2] = px[o + 2];
+          } else {
+            const d = dark(o);
+            A[i] = d < 0.07 ? 0 : Math.min(1, d * 1.3);
+            C[i * 3] = INK[0]; C[i * 3 + 1] = INK[1]; C[i * 3 + 2] = INK[2];
+          }
         }
       }
     }
   }
-  return { n, pos: new Float32Array(pos), col: new Float32Array(col), seed: new Float32Array(seed) };
+  return { cols, rows, A, C };
+}
+
+/** Turns grids of grains into the buffers the shader reads. `live` adds a square of grains whose
+ *  strength is set every frame (see `sandPicture`). */
+function build(grid, live, ink) {
+  const { cols, rows, A, C } = grid;
+  const pos = [], col = [], seed = [], alpha = [];
+  let n = 0;
+  const put = (gx, gy, r, g, b, a, loose) => {
+    for (let copy = 0; copy < (loose ? 2 : 1); copy++) {
+      // No two grains are quite the same shade: that is what makes it sand and not a print.
+      const k = (0.9 + 0.1 * hash(n * 7 + 5)) / 255;
+      pos.push(gx, gy);
+      col.push(r * k, g * k, b * k);
+      seed.push(hash(n * 7 + 1) + (copy ? 2 : 0), hash(n * 7 + 2), hash(n * 7 + 3), hash(n * 7 + 4));
+      alpha.push(a);
+      n++;
+    }
+  };
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      if (A[i] < 0.04) continue;
+      const gx = (x + 0.5 + (hash(i * 3 + 1) - 0.5) * 0.5) / cols, gy = (y + 0.5 + (hash(i * 3 + 2) - 0.5) * 0.5) / cols;
+      put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], hash(i * 3 + 3) < 0.045);
+    }
+  }
+  const fixed = n;
+  let side = 0;
+  if (live) {
+    const [cx, cy, half] = live.box;
+    side = Math.max(8, Math.round(2 * half * cols));
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        const i = y * side + x;
+        const gx = cx - half + (x + 0.5 + (hash(i * 3 + 7) - 0.5) * 0.6) / side * 2 * half;
+        const gy = cy - half + (y + 0.5 + (hash(i * 3 + 8) - 0.5) * 0.6) / side * 2 * half;
+        put(gx, gy, ink[0], ink[1], ink[2], 0, false);
+      }
+    }
+  }
+  return { n, fixed, side, pos: new Float32Array(pos), col: new Float32Array(col), seed: new Float32Array(seed), alpha: new Float32Array(alpha) };
 }
 
 /**
  * Mounts a sand picture of the loaded image `img` on `canvas`. Returns false if it cannot (no WebGL); then
  * nothing is drawn. Otherwise the picture looks after itself: size, visibility, the cursor, a lost context.
+ *
+ * `key` is how the image is read (see `sample`) and `ink` the colour of 'ink' artwork, as [r, g, b].
+ * `live` is `{ box: [cx, cy, half], draw(ctx, size, seconds, still) }`: a square of the picture, in units of
+ * its width, that `draw` paints afresh each frame on a `size` by `size` canvas; its grains show what is painted.
  */
-export function sandPicture(canvas, img, { grains = 22000, key = 'dark', pulse = null } = {}) {
+export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null } = {}) {
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
   if (!gl) return false;
-  const data = sample(img, grains, key);
+  // About one grain for every pixel the picture is shown at (fewer on a dense phone screen: it is small there).
+  const shown = canvas.clientWidth / 1.24 || 400, ratio = Math.min(devicePixelRatio || 1, 2);
+  const cols = Math.round(Math.min(img.naturalWidth, 820, shown * Math.max(1, ratio * 0.8)));
+  const asp = img.naturalHeight / img.naturalWidth;
+  const data = build(sample(img, cols, key, ink), live, ink);
+  let pad = null, padCtx = null, liveBuf = null, liveA = null;
+  if (live) {
+    pad = document.createElement('canvas');
+    pad.width = pad.height = data.side;
+    padCtx = pad.getContext('2d', { willReadFrequently: true });
+    liveA = new Float32Array(data.n - data.fixed);
+  }
   const U = {};
   /** Program, buffers and state: everything a new (or restored) context needs. */
   const setup = () => {
@@ -162,17 +217,18 @@ export function sandPicture(canvas, img, { grains = 22000, key = 'dark', pulse =
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
-    for (const [name, arr, size] of [['aPos', data.pos, 2], ['aCol', data.col, 3], ['aSeed', data.seed, 4]]) {
-      const loc = gl.getAttribLocation(prog, name);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    for (const [name, arr, size] of [['aPos', data.pos, 2], ['aCol', data.col, 3], ['aSeed', data.seed, 4], ['aA', data.alpha, 1]]) {
+      const loc = gl.getAttribLocation(prog, name), buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, arr, name === 'aA' && live ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+      if (name === 'aA') liveBuf = buf; // left bound: the live grains are written to it each frame
     }
-    for (const name of ['uRes', 'uSide', 'uTime', 'uGather', 'uDpr', 'uK', 'uBright', 'uPulse', 'uG', 'uGf']) U[name] = gl.getUniformLocation(prog, name);
+    for (const name of ['uRes', 'uSide', 'uAsp', 'uTime', 'uGather', 'uDpr', 'uK', 'uSize', 'uG', 'uGf']) U[name] = gl.getUniformLocation(prog, name);
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 0);
   };
   try { setup(); } catch (err) {
@@ -196,7 +252,7 @@ export function sandPicture(canvas, img, { grains = 22000, key = 'dark', pulse =
   const frame = (now) => {
     raf = 0;
     if (!w || !h || lost) return;
-    const t = now / 1000, side = Math.min(w, h) * 0.86;
+    const t = now / 1000, side = w / 1.24; // the canvas is a quarter wider than the picture, for the sand that leaves it
     if (seen === null) seen = t;
     G.fill(0); Gf.fill(0);
     for (let i = gusts.length - 1, k = 0; i >= 0; i--) {
@@ -213,11 +269,18 @@ export function sandPicture(canvas, img, { grains = 22000, key = 'dark', pulse =
     gl.uniform1f(U.uTime, reduced ? 0 : t);
     gl.uniform1f(U.uGather, reduced ? 1 : Math.min(1, (t - seen) / 2.2));
     gl.uniform1f(U.uDpr, dpr);
-    gl.uniform3f(U.uPulse, pulse ? pulse[0] : 0, pulse ? pulse[1] : 0, pulse && !reduced ? pulse[2] : 0);
+    gl.uniform1f(U.uAsp, asp);
+    gl.uniform1f(U.uSize, side / cols * 2.0);
     gl.uniform1f(U.uK, side / 420);
-    gl.uniform1f(U.uBright, Math.min(1.2, (side / 420) ** 2)); // the same grains in less room would glare
     gl.uniform4fv(U.uG, G);
     gl.uniform2fv(U.uGf, Gf);
+    if (live) {
+      padCtx.clearRect(0, 0, data.side, data.side);
+      live.draw(padCtx, data.side, t - seen, reduced);
+      const a = padCtx.getImageData(0, 0, data.side, data.side).data;
+      for (let i = 0; i < liveA.length; i++) liveA[i] = a[i * 4 + 3] / 255;
+      gl.bufferSubData(gl.ARRAY_BUFFER, data.fixed * 4, liveA);
+    }
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.POINTS, 0, data.n);
     if (visible && !reduced) raf = requestAnimationFrame(frame);
