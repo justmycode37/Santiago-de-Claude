@@ -142,7 +142,8 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                 ensure!(prev_was_ride && Some(from) == at, "transfer misplaced");
                 ensure!(dep == last_arr, "transfer starts at {dep}, ride arrived {last_arr}");
                 if from == to {
-                    ensure!(var_m == 0 && fix_s == 0 && arr == dep, "same-stop transfer must be empty");
+                    let want_fix = tt.stop_change_secs(from).saturating_sub(q.transfer_margin.max(0).min(u16::MAX as Secs) as u16);
+                    ensure!(var_m == 0 && fix_s == want_fix && arr - dep == want_fix as Secs, "same-stop transfer mismatch");
                 } else {
                     ensure!(q.footpaths.get(from, to) == Some((var_m, fix_s)), "no such footpath");
                     let w = walk_secs(var_m as f32, fix_s as f32, q.walk_speed).ceil() as Secs;
@@ -1907,4 +1908,50 @@ fn very_late_train_is_still_caught() {
     q.live = Some(&live);
     assert_eq!(w.plan(&q), plain);
     assert_eq!(rides(&plain[0])[0], (w.t(ics[3]), 0, 1));
+}
+
+/// A stop standing for a whole station (`Timetable::stop_change_secs`) enforces
+/// a minimum arrival-to-departure change time at the same stop, with the
+/// traveller's margin counting against it rather than being added on top.
+#[test]
+fn station_level_same_stop_change_time() {
+    let mut b = Builder::new();
+    let (a, x, z) = (b.stop("A"), b.stop("X"), b.stop("Z"));
+    let l = b.line("ICE", Mode::Rail);
+    let p1 = b.pattern(l, &[a, x]);
+    let p2 = b.pattern(l, &[x, z]);
+    b.trip(p1, &[hm(8, 0), hm(8, 10)]);
+    let too_tight = b.trip(p2, &[hm(8, 14), hm(8, 44)]); // 4 min after arrival
+    let exact_min = b.trip(p2, &[hm(8, 15), hm(8, 45)]); // 5 min after arrival
+    let later = b.trip(p2, &[hm(8, 20), hm(8, 50)]); // 10 min after arrival
+    b.stop_change_secs(x, 300); // 5 min minimum change at X
+    let w = World::new(b);
+    let (acc, egr) = ([(a, 0)], [(z, 0)]);
+
+    // With 60 s margin < 300 s stop_change_secs: 08:14 is missed, 08:15 is caught
+    // (margin counts against the 300 s minimum -> fix_s = 240 s, arr = dep + 240 s).
+    let mut q = query(hm(7, 50), &acc, &egr, &w.none);
+    q.transfer_margin = 60;
+    let js = w.plan(&q);
+    assert_eq!(js.len(), 1);
+    assert_eq!(rides(&js[0])[1].0, w.t(exact_min));
+    assert_eq!(js[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10) + 240, var_m: 0, fix_s: 240 });
+
+    // Target pruning agrees with unpruned search.
+    w.rt.set_target_bounds(false);
+    assert_eq!(w.plan(&q), js);
+    w.rt.set_target_bounds(true);
+
+    // Margin = 0 s -> full 300 s change time still required.
+    q.transfer_margin = 0;
+    let js0 = w.plan(&q);
+    assert_eq!(rides(&js0[0])[1].0, w.t(exact_min));
+    assert_eq!(js0[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10) + 300, var_m: 0, fix_s: 300 });
+
+    // Margin = 420 s (7 min) > 300 s -> margin dominates (not added to 300 s!), so 08:20 is caught and fix_s = 0.
+    q.transfer_margin = 420;
+    let js7 = w.plan(&q);
+    assert_eq!(rides(&js7[0])[1].0, w.t(later));
+    assert_eq!(js7[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10), var_m: 0, fix_s: 0 });
+    assert_ne!(rides(&js7[0])[1].0, w.t(too_tight));
 }

@@ -704,6 +704,7 @@ struct Engine<'a> {
     times: &'a [Secs],
     trips: &'a [Trip],
     trip_times: &'a [TripTimes],
+    stop_change_secs: &'a [u16],
     days: DaySet<'a>,
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
@@ -766,6 +767,7 @@ fn run(rt: &Router, days: DaySet<'_>, q: &Query, s: &mut Scratch) -> Vec<Journey
         times: tt.times.as_slice(),
         trips: tt.trips.as_slice(),
         trip_times: tt.trip_times.as_slice(),
+        stop_change_secs: tt.stop_change_secs.as_slice(),
         days,
         q,
         live,
@@ -1660,12 +1662,19 @@ impl<'a> Engine<'a> {
             if !onward {
                 continue;
             }
-            let a = self.s.lab[si][k].ride + self.margin;
+            let ride = self.s.lab[si][k].ride;
+            let a = ride + self.margin;
             if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, a, self.target_best[k + 1]) {
                 continue;
             }
+            let self_ready = if self.stop_change_secs.is_empty() {
+                a
+            } else {
+                let min_ch = self.stop_change_secs.get(s as usize).copied().unwrap_or(0) as Secs;
+                a.max(ride + min_ch)
+            };
             let best = self.ready_star(k, slot);
-            self.set_ready(k, s, slot, a, s, best);
+            self.set_ready(k, s, slot, self_ready, s, best);
             if let Some((fp_off, fp_to, fp_var, fp_fix)) = fp_slices {
                 for e in fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize {
                     let to = fp_to[e];
@@ -1929,7 +1938,8 @@ impl<'a> Engine<'a> {
             }
             let t_dep = s.lab[from_slot as usize][k].ride;
             let (var_m, fix_s, walk) = if from == board_stop {
-                (0, 0, 0)
+                let fix = tt.stop_change_secs(from).saturating_sub(self.margin.min(u16::MAX as Secs) as u16);
+                (0, fix, fix as Secs)
             } else {
                 let (v, f) = self.fp?.get(from, board_stop)?;
                 (v, f, walk_secs(v as f32, f as f32, self.speed).ceil() as Secs)

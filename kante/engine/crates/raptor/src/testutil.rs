@@ -133,6 +133,14 @@ impl Builder {
         self.conts.push((from, to, service));
     }
 
+    pub fn stop_change_secs(&mut self, stop: StopIdx, secs: u16) {
+        let n = self.tt.stops.len();
+        if self.tt.stop_change_secs.len() < n {
+            self.tt.stop_change_secs.resize(n, 0);
+        }
+        self.tt.stop_change_secs[stop as usize] = secs;
+    }
+
     pub fn build(mut self) -> Built {
         let mut map = vec![0; self.n_trips];
         let mut by_stop: Vec<Vec<StopPattern>> = vec![Vec::new(); self.tt.stops.len()];
