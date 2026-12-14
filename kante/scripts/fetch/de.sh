@@ -5,6 +5,17 @@
 # (kante/engine/crates/core/src/region/de.rs; `kante regions --regions de` prints it).
 
 # ---- stream A: timetable feeds ($REGION_RAW/gtfs/) and the stop registry ($REGION_RAW/registry/)
+source scripts/fetch/a-feeds.sh
+# DELFI's national timetable and its registry of stops and platforms (zHV), both CC BY 4.0 and without an account
+# by opendata-oepnv.de's sharing links (their last part is base64 of {"dataset":"<name>"}), which redirect to a file
+# named by its day (docs/dach/data-sources.md, 1 and 3). The timetable: 670 MB, a new one about weekly, each good for
+# some four months; within an hour. The registry: 24 MB, daily; within ten minutes. Without the timetable Germany has
+# no service and the part fails; without the registry the stops keep the feed's places.
+OEPNV='https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D='
+delfi_ok() { gtfs_ok "$1" 300000 de:; }
+feed_part "timetable of Germany (DELFI)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0" "$REGION_RAW/gtfs/delfi.zip" 3600 delfi_ok || missing_inputs="timetable (gtfs/delfi.zip)"
+sleep 2
+feed_part "registry of stops and platforms (zHV)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1oYWx0ZXN0ZWxsZW5kYXRlbiJ9" "$REGION_RAW/registry/zhv.zip" 600 zhv_ok || true
 
 # ---- stream D: map extracts ($REGION_RAW/osm/)
 
@@ -37,3 +48,6 @@ sh_register "$R/sh.zip"
 ogc_register bb "$R/bb.zip"
 ogc_register sl "$R/sl.zip"
 dem_tiles
+
+# ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
+if [[ -n ${missing_inputs:-} ]]; then echo "error: region $REGION has no $missing_inputs" >&2; false; fi

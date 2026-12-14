@@ -5,6 +5,31 @@
 # (kante/engine/crates/core/src/region/at.rs; `kante regions --regions at` prints it).
 
 # ---- stream A: timetable feeds ($REGION_RAW/gtfs/) and the stop registry ($REGION_RAW/registry/)
+source scripts/fetch/a-feeds.sh
+# ÖBB's timetable (CC BY 4.0, no account): one file a timetable year, named by the year, 170 MB; within half an hour.
+# It is not there on the day the year begins: on 14 December 2026 there was none for 2027 and 2026's had run out the
+# day before. Until there is one, Austria's trains come from the account's feeds below, or the build says that the
+# feed has run out. Wiener Linien's (CC BY 4.0, no account, 36 MB, daily): Vienna's underground, trams and buses.
+oebb_ok() { gtfs_ok "$1" 3000 at:; }
+wl_ok() { gtfs_ok "$1" 2000 at:; }
+feed_part "timetable of ÖBB" "https://static.web.oebb.at/open-data/soll-fahrplan-gtfs/GTFS_Fahrplan_$(timetable_year).zip" "$REGION_RAW/gtfs/oebb.zip" 1800 oebb_ok || true
+sleep 2
+feed_part "timetable of Wiener Linien" https://www.wienerlinien.at/ogd_realtime/doku/ogd/gtfs/gtfs.zip "$REGION_RAW/gtfs/wienerlinien.zip" 600 wl_ok || true
+# Mobilitätsverbünde Österreich (own licence: use, passing on and changing allowed, "Data source: Mobilitätsverbünde
+# Österreich OG"): every Austrian railway's trains (data set 66) and the associations' buses and trams, a file each
+# (Vienna, Lower Austria and Burgenland 52, Styria 53, Salzburg 54, Carinthia 55, Upper Austria 56, Tyrol 57,
+# Vorarlberg 58, Linz 69: the plain GTFS, not the Flex one), 5–130 MB, new every few days. They need an account,
+# which is the host's (a-feeds.sh says where it is read from); without one they are left out.
+for set_file in 66=mvo-rail 52=mvo-vor 53=mvo-stmk 54=mvo-sbg 55=mvo-ktn 56=mvo-ooe 57=mvo-tirol 58=mvo-vbg 69=mvo-linz; do
+  mvo=0
+  mvo_part "${set_file%%=*}" "$REGION_RAW/gtfs/${set_file#*=}.zip" || mvo=$?
+  if (( mvo == 4 )); then
+    echo "note: no account for data.mobilitaetsverbuende.at (KANTE_MVO_TOKEN, KANTE_MVO_USER and KANTE_MVO_PASSWORD, or secrets/mvo.json): Austria's national feeds are left out"
+    break
+  fi
+  sleep 2
+done
+compgen -G "$REGION_RAW/gtfs/*.zip" > /dev/null || missing_inputs="timetable (no feed under gtfs/)"
 
 # ---- stream D: map extracts ($REGION_RAW/osm/)
 
@@ -13,3 +38,6 @@ source scripts/fetch/f-registers-terrain.sh
 # BEV's address register (CC BY 4.0, April and October), the zip as published
 register_part https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip "$REGION_RAW/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip" at_register_ok
 dem_tiles
+
+# ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
+if [[ -n ${missing_inputs:-} ]]; then echo "error: region $REGION has no $missing_inputs" >&2; false; fi

@@ -151,3 +151,19 @@ one, that feed does not have the line: the Außerfern railway is in DELFI and no
 `JoinReport::check` fails the build when more busy stations are left unjoined, or more pairs of trains with the same
 number are left as they are, than `LIMITS` allows. A feed that changed its ids or where it cuts its trains shows up
 there; a single station is mended by a line in `overrides.tsv`.
+
+## Feeds that have never been imported
+
+Austria's national feeds (Mobilitätsverbünde Österreich: `mvo-rail` and the associations', `region/at.rs`) are behind
+an account. `scripts/fetch/at.sh` fetches them when the host has one, and they are joined like any feed, but none of
+it has run on their files: there was no account. With the first build that has them, look at
+
+- the report's line of each: stations joined by key (their stop ids should be `at:` ids as ÖBB's and Wiener
+  Linien's are; if they are not, nothing joins by key and the name and place rules carry it all);
+- `mvo-rail` against `oebb` where both are there: the same trains, so nearly every train of the later feed should be
+  gone or cut, and "left" should stay near zero;
+- `mvo-vor` against `wl` in Vienna: the same trams, buses and underground by time at joined stations;
+- the limits (`JoinReport::check`), which stop the build rather than let a feed double a country's service.
+
+`mvo-rail` is before `oebb` in the table: where both are loaded its trip is kept (the file of the week against the
+file of the year). The plain GTFS is fetched, not the Flex one (on-demand areas, which the importer does not read).

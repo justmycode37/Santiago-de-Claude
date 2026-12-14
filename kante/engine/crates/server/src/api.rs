@@ -137,6 +137,13 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
                 }
             };
             let mut attribution: Vec<String> = r.credit_lines().into_iter().map(str::to_string).collect();
+            // (not the credit of a feed the table lists and this timetable was made without: Austria's national
+            // feeds are there only where the host has the account)
+            if !tt.feeds.is_empty() {
+                let credits = |with: bool| -> Vec<&str> { r.feeds.iter().filter(|s| feeds.iter().any(|f| f.id == s.id) == with).map(|s| s.credit).collect() };
+                let (loaded, left_out) = (credits(true), credits(false));
+                attribution.retain(|c| !left_out.contains(&c.as_str()) || loaded.contains(&c.as_str()));
+            }
             for f in &feeds {
                 if !f.attribution.is_empty() && !attribution.contains(&f.attribution) {
                     attribution.push(f.attribution.clone());

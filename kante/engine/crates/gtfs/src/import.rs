@@ -155,14 +155,15 @@ pub(crate) struct StopRow {
     pub level: i8,
 }
 
-/// `levels.txt`: a level's id and its floor in half floors (`level_index` -1 is -2, 0.5 is 1).
+/// `levels.txt`: a level's id and its floor in half floors (`level_index` -1 is -2, 0.5 is 1). Floors are an extra:
+/// a table that cannot be read gives none, not a failed import.
 fn parse_levels(buf: &[u8]) -> Result<FxHashMap<Vec<u8>, i8>> {
     let mut t = Table::new("levels.txt", buf, b',')?;
     let c_id = t.col("level_id")?;
     let c_index = t.col("level_index")?;
     let mut levels = FxHashMap::default();
     while t.next() {
-        if let Some(v) = csv::parse_f64(t.get(c_index)).filter(|v| v.abs() <= 60.0) {
+        if let Some(v) = csv::parse_f64(t.get(c_index)).filter(|v| v.abs() <= 60.0 && !t.get(c_id).is_empty()) {
             levels.insert(t.get(c_id).to_vec(), (v * 2.0).round() as i8);
         }
     }
@@ -949,7 +950,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         let freq_buf = zipio::read_opt(&mut ar, "frequencies.txt")?;
         let feed_buf = zipio::read_opt(&mut ar, "feed_info.txt")?;
         let levels = match zipio::read_opt(&mut ar, "levels.txt")? {
-            Some(buf) => parse_levels(&buf)?,
+            Some(buf) => parse_levels(&buf).unwrap_or_default(),
             None => FxHashMap::default(),
         };
 

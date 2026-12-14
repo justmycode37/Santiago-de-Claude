@@ -26,7 +26,8 @@
 #   - OpenStreetMap Liechtenstein and the countries around (Geofabrik; optional: walks at the stops abroad
 #                                and across the border). Each region of the countries around is fetched about
 #                                once a month and cut by `kante clip` to discs round the timetable's stops; only
-#                                the cut is kept, in raw/osm/border/ (kante/docs/CROSS-BORDER.md)
+#                                the cut is kept, in raw/osm/border/ (kante/docs/CROSS-BORDER.md). With Germany or
+#                                Austria in KANTE_REGIONS, the countries around those (border_regions)
 #   - Building address register  data.geo.admin.ch (swisstopo, weekly; optional: the doors of
 #                                buildings OpenStreetMap maps without one)
 #   - Localities and postcodes   data.geo.admin.ch (swisstopo Ortschaftenverzeichnis; optional: "3011",
@@ -262,6 +263,37 @@ BORDER_REGIONS=(
   france/centre
   germany/saarland
 )
+# With Germany or Austria a region of its own (KANTE_REGIONS: its map is whole, under raw/de/osm or raw/at/osm), its
+# parts leave the list above and the countries round it join it: those whose stops its timetable calls at
+# (docs/dach/map-build.md, 4). Whole countries where Geofabrik has no parts of them (0.3–1.3 GB each to download).
+BORDER_REGIONS_DE=(
+  france/nord-pas-de-calais                   # Lille, and the trains to Brussels and Paris
+  belgium                                     # Aachen's side: Liège, Brussels
+  netherlands                                 # Venlo, Enschede, Arnhem, Groningen; Amsterdam
+  denmark                                     # Flensburg's side: Padborg; Copenhagen
+  poland/zachodniopomorskie                   # Szczecin, Świnoujście
+  poland/lubuskie                             # Słubice, Kostrzyn
+  poland/dolnoslaskie                         # Zgorzelec, Wrocław
+  czech-republic                              # Děčín, Cheb; Praha
+)
+BORDER_REGIONS_AT=(
+  czech-republic                              # Břeclav, České Budějovice
+  slovakia                                    # Bratislava
+  hungary                                     # Hegyeshalom, Sopron; Budapest
+  slovenia                                    # Maribor, Jesenice; Ljubljana
+)
+border_regions() { # the list for KANTE_REGIONS: Switzerland alone, the one above as it is
+  local regions=",${KANTE_REGIONS:-ch}," r
+  {
+    for r in "${BORDER_REGIONS[@]}"; do
+      [[ $regions == *,at,* && $r == austria ]] && continue
+      [[ $regions == *,de,* && $r == germany/* ]] && continue
+      echo "$r"
+    done
+    if [[ $regions == *,de,* ]]; then printf '%s\n' "${BORDER_REGIONS_DE[@]}"; fi
+    if [[ $regions == *,at,* ]]; then printf '%s\n' "${BORDER_REGIONS_AT[@]}"; fi
+  } | awk '!seen[$0]++'
+}
 liechtenstein() {
   if ! fetch "https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf" "$RAW"/osm/liechtenstein-latest.osm.pbf "" 300; then
     if [[ -s "$RAW"/osm/liechtenstein-latest.osm.pbf ]]; then echo "keep  $RAW/osm/liechtenstein-latest.osm.pbf (could not fetch a new one)"
@@ -280,8 +312,32 @@ cannot_cut() {
   echo "warning: $1: walks abroad have no ways" >&2
   return 0
 }
+border_cut() { # border_cut <kante> <regions> <in> <out> <timetable>…: Switzerland alone, as it always was cut
+  local bin=$1 regions=$2 in=$3 out=$4
+  shift 4
+  if [[ $regions == ch ]]; then "$bin" clip --gtfs "$1" --in "$in" --out "$out"
+  else "$bin" clip --regions "$regions" --gtfs "$(IFS=,; echo "$*")" --in "$in" --out "$out"; fi
+}
 border() {
-  local bin=${KANTE_BIN:-} tmp r name out lockfd
+  local bin=${KANTE_BIN:-} tmp r name out lockfd f
+  local regions=${KANTE_REGIONS:-ch} list=() by=("$RAW"/gtfs/gtfs.zip)
+  mapfile -t list < <(border_regions)
+  # With further regions the cuts are made round their timetables' stops too (`kante clip --regions`), and a cut
+  # made for other regions than today's is made again (raw/osm/.border-for/<name> says for which; none: Switzerland
+  # alone), also when it is young. A cut that is no longer in the list is removed: its land is a region's now.
+  if [[ $regions != ch ]]; then
+    for r in $(tr ',' ' ' <<<"$regions"); do
+      for f in "$RAW/$r"/gtfs/*.zip; do [[ ! -s $f ]] || by+=("$f"); done
+    done
+  fi
+  for f in "$RAW"/osm/border/*.osm.pbf; do
+    [[ -e $f ]] || continue
+    name=$(basename "$f" .osm.pbf)
+    if ! printf '%s\n' "${list[@]##*/}" | grep -qxF "$name"; then
+      echo "drop  $f (not a country around $regions)"
+      rm -f "$f" "$RAW/osm/.border-for/$name"
+    fi
+  done
   [[ -n $bin ]] || bin=$(command -v kante || true)
   [[ -n $bin ]] || bin=engine/target/release/kante
   if [[ ! -x $bin ]]; then
@@ -309,10 +365,10 @@ border() {
   # (40 minutes unless said), each download within what is left of it and stopped when it stalls; what is not
   # fetched in time keeps the cut there is and is tried again next time.
   local deadline=$(( SECONDS + ${KANTE_BORDER_MAX_SECONDS:-2400} )) left
-  for r in "${BORDER_REGIONS[@]}"; do
+  for r in "${list[@]}"; do
     name=${r##*/}
     out=$RAW/osm/border/$name.osm.pbf
-    if [[ -s $out && -n $(find "$out" -mtime -30 2>/dev/null) ]]; then
+    if [[ -s $out && -n $(find "$out" -mtime -30 2>/dev/null) && $(cat "$RAW/osm/.border-for/$name" 2>/dev/null || echo ch) == "$regions" ]]; then
       echo "have  $out"
       continue
     fi
@@ -323,8 +379,10 @@ border() {
     fi
     echo "fetch $out (europe/$r)"
     if curl -fSL --retry 3 --max-time "$left" --retry-max-time "$left" --speed-limit 20000 --speed-time 120 -A "$UA"       -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
-      "$bin" clip --gtfs "$RAW"/gtfs/gtfs.zip --in "$tmp/$name.osm.pbf" --out "$tmp/$name.cut.osm.pbf" && [[ -s $tmp/$name.cut.osm.pbf ]]; then
+      border_cut "$bin" "$regions" "$tmp/$name.osm.pbf" "$tmp/$name.cut.osm.pbf" "${by[@]}" && [[ -s $tmp/$name.cut.osm.pbf ]]; then
       mv "$tmp/$name.cut.osm.pbf" "$out"
+      mkdir -p "$RAW"/osm/.border-for
+      echo "$regions" > "$RAW/osm/.border-for/$name"
     elif [[ -s $out ]]; then
       echo "keep  $out (could not fetch or cut a new one)"
     else
@@ -544,7 +602,8 @@ if ! fetch "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf" "$R
   echo "keep  $RAW/osm/switzerland-latest.osm.pbf (could not fetch a new one)"
 fi
 liechtenstein
-border
+# (with further regions the countries around are cut round their stops too: once their timetables are there, below)
+if [[ ${KANTE_REGIONS:-ch} == ch ]]; then border; fi
 
 register
 occupancy || true
@@ -568,6 +627,7 @@ for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
     regions_failed=1
   fi
 done
+if [[ ${KANTE_REGIONS:-ch} != ch ]]; then border; fi
 if (( regions_failed )) && [[ ${KANTE_REQUIRE_REGIONS:-0} == 1 ]]; then
   echo "error: a region's inputs could not be fetched (KANTE_REQUIRE_REGIONS=1)" >&2
   exit 1
