@@ -23,6 +23,8 @@ import { followOpened, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
 import type { StopCall } from '../kante-api.ts';
+import { ticketLinkFor, ticketTime, type TicketLink } from '../ticket-links.ts';
+import { capsOf, countryOfCall } from '../region-standin.ts';
 
 // Keeps the highlighted walking direction visible in jBody above #jFoot while stepping through directions (also at mid,
 // where the bottom of #journey sits under #jFoot and extra bottom padding lets the last steps scroll into view).
@@ -111,43 +113,33 @@ export function startFollowing() {
   const p = journeyProgress();
   goToStep(p && !(p as TimedPlace).ended ? p.i : 0, true);
 }
-// "Get ticket": SBB's ticket page for this exact connection, ready to buy. SBB's own link format (read from sbb.ch):
-//   /en/offer?stops=Name_I<stop id>~Name_I<stop id>&day=YYYY-MM-DD&time=HH_mm&moment=dep&trip=0_0
-// From the first stop you board to the last one you leave, at the first departure (Swiss time), so SBB's first
-// connection (trip=0_0) is this one. The page preselects the cheapest ticket for it (a supersaver ticket where
-// there is one) and starts with a Half Fare Travelcard, which the buyer can change there.
-export function swissTicketTime(departure: string | number) {
-  return Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(departure)).map((p) => [p.type, p.value]));
-}
-const sbbStopId = (id: string | null | undefined) => /^0?(\d{7})$/.exec(String(id || ''))?.[1];
-function sbbTicketUrl() {
+// "Get ticket": the ticket page of the shop of the country the journey starts in, for this connection where the
+// shop's link can say it (src/ticket-links.ts): sbb.ch (its first connection, trip=0_0, is this one; the page
+// preselects the cheapest ticket and starts with a Half Fare Travelcard, which the buyer can change there), bahn.de,
+// ÖBB. From the first stop you board to the last one you leave, at the first departure as timetabled.
+export const swissTicketTime = (departure: string | number) => ticketTime(new Date(departure).getTime());
+/** The ticket link of the journey on show; null with nothing to buy (a walk only, or a stop of no known country). */
+export function journeyTicket(): TicketLink | null {
   const rides = journey.steps.filter((st) => st.type === 'ride');
   if (!rides.length) return null;
   const a = rides[0].s.from, b = rides[rides.length - 1].s.to;
   // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
   const dep = a.aimedDep ?? a.dep;
-  if (!sbbStopId(stopUic(a)) || !sbbStopId(stopUic(b)) || dep == null) return null;
-  const stop = (c: StopCall) => `${stopName(c).replace(/[_~]/g, ' ')}_I${sbbStopId(stopUic(c))}`;
-  const parts = swissTicketTime(dep * 1000);
-  const q = new URLSearchParams({
-    stops: `${stop(a)}~${stop(b)}`,
-    day: `${parts.year}-${parts.month}-${parts.day}`,
-    time: `${parts.hour}_${parts.minute}`,
-    moment: 'dep',
-    trip: '0_0',
-  });
-  return `https://www.sbb.ch/en/offer?${q}`;
+  if (dep == null) return null;
+  const end = (c: StopCall) => ({ name: stopName(c), id: stopUic(c), country: countryOfCall(c) });
+  return ticketLinkFor(end(a), end(b), dep * 1000);
 }
 export function ticketLink() {
-  const url = sbbTicketUrl();
-  if (!url) return null; // nothing to buy: a walk only, or a stop without an id
-  const a = h('a', 'pill-btn ticket', kIcon('ticket', 18), h('span', 'tk-long', 'Get ticket'), h('span', 'tk-short', 'Ticket'));
-  a.href = url;
+  const t = journeyTicket();
+  if (!t) return null;
+  // the label names the shop: sbb.ch's as before ("Get ticket", its name for a screen reader), the others' on the button
+  const long = t.shop === 'sbb' && t.exact ? 'Get ticket' : `${t.exact ? 'Ticket' : 'Tickets'} · ${t.label}`;
+  const a = h('a', 'pill-btn ticket', kIcon('ticket', 18), h('span', 'tk-long', long), h('span', 'tk-short', 'Ticket'));
+  a.href = t.url;
   a.target = '_blank';
   a.rel = 'noopener';
-  a.setAttribute('aria-label', 'Get a ticket for this journey on sbb.ch');
+  a.dataset.shop = t.shop;
+  a.setAttribute('aria-label', t.exact ? `Get a ticket for this journey on ${t.label}` : `Search for tickets on ${t.label}`);
   return a;
 }
 // "14:05 – 15:10 · IC 8 → Tram 6": the journey on show, in a line
@@ -340,8 +332,12 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     departure: iso(rides[0].from),
     rides: rides.map((ride) => [lineLabel(ride.line), stopName(ride.from), stopName(ride.to), iso(ride.from)]),
   };
-  const quote = hasTicket ? quoteTicket(conn) : Promise.resolve(null);
-  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote }))[0];
+  // a price per journey only where one can be had (Switzerland): no request for a journey in Germany or Austria,
+  // whose rides no open source prices (docs/dach/data-sources.md, section 10)
+  const priced = rides.every((ride) => capsOf(countryOfCall(ride.from)).farePerJourney && capsOf(countryOfCall(ride.to)).farePerJourney);
+  const shop = journeyTicket();
+  const quote = hasTicket && priced && shop?.shop === 'sbb' ? quoteTicket(conn) : Promise.resolve(null);
+  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, shop: shop?.label ?? null, priced }))[0];
   if (theirs) return theirs;
   if (!hasTicket) return null;
   const summary = h('span', 'ticket-fare-summary');

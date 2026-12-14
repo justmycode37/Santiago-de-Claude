@@ -19,7 +19,7 @@ import type { ExtensionContext } from '../api.ts';
 //      into the trip history, with the prices paid, and leads to the fare suggestions. With Trip history off it gives
 //      no row, and core's price shows as without the add-on. ----
 
-function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSuggestions: (trigger: HTMLElement) => void): FareRow | null {
+function tripForm({ trip, hasTicket, quote: pendingQuote, shop }: FareRowArgs, openSuggestions: (trigger: HTMLElement) => void): FareRow | null {
   const tracking = SETTINGS.prefs().fareTracking;
   if (!tracking) return null;
   let quote: TicketFare | null = null;
@@ -60,7 +60,7 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSug
       h('span', 'ticket-fare-price', ticketMoney(amount)),
       h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', rate, h('span', live ? 'ticket-fare-class' : null, ' · ' + caption)),
-    ] : [hasTicket ? 'Check fare on SBB' : 'Trip fares']));
+    ] : [hasTicket ? (shop && shop !== 'sbb.ch' ? `Check fare on ${shop}` : 'Check fare on SBB') : 'Trip fares']));
     summary.title = live ? 'Standard second-class fare' : '';
     detail.hidden = live; // the fields already hold the fare
     detail.textContent = live ? ''
