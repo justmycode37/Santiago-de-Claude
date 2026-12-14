@@ -853,6 +853,8 @@ fn split_cache_roundtrip_and_timetable_refresh() {
         save_stations(&stations, &tt).unwrap();
         let ix = load(&stations).unwrap();
         assert_eq!(ix.search("Altstadt", None, 1)[0].name, name);
+        assert!(ix.covers("de") && ix.covers("at") && !ix.covers("ch"));
+        assert!(ix.search_within("Stern", None, Some(kante_core::BBox::around(ll(47., 8.), 500.)), 3).is_empty());
         assert_eq!(ix.search("Stern Österreich", None, 1)[0].pos, at);
         assert_eq!(ix.search("Stern Deutschland", None, 1)[0].pos, de);
         for pos in [de, at] {
@@ -880,4 +882,17 @@ fn different_postcodes_keep_same_named_streets_apart() {
     let off = Official::for_region(Country::Germany, kante_core::BBox::from_deg(47., 5., 55., 16.));
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.search("Hauptstr. 4 01099", Some(p), 1)[0].detail, "01099 Neustadt");
+}
+
+#[test]
+fn house_coordinates_without_postcodes_keep_osm_postcode() {
+    use kante_search::{build_from_raw_with, Country, Official};
+    let mut raw = RawData::default();
+    let p = ll(51.22, 6.77);
+    raw.add_addr("Hauptstraße", "4", "40213", "Düsseldorf", p);
+    let mut off = Official::for_region(Country::Germany, kante_core::BBox::around(p, 500.));
+    off.add_address("Hauptstraße", "4", "", "Düsseldorf", "", "DE-NW", ll(51.2201, 6.77));
+    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+    assert_eq!(ix.stats().houses, 1);
+    assert_eq!(ix.search("Hauptstr. 4 40213", None, 1)[0].detail, "40213 Düsseldorf");
 }

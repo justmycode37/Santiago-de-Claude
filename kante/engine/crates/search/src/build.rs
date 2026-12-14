@@ -364,18 +364,34 @@ fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cit
     let key = |a: &A| (a.skey, hnorm[a.hn as usize]);
     let mut by_key: Vec<u32> = (n_osm as u32..addrs.len() as u32).collect();
     by_key.par_sort_unstable_by_key(|&i| key(&addrs[i as usize]));
-    let twin: Vec<bool> = addrs[..n_osm]
+    let twin: Vec<u32> = addrs[..n_osm]
         .par_iter()
         .map(|a| {
             let k = key(a);
             let lo = by_key.partition_point(|&i| key(&addrs[i as usize]) < k);
-            by_key[lo..].iter().take_while(|&&i| key(&addrs[i as usize]) == k).any(|&i| addrs[i as usize].pos.dist_m(&a.pos) < 50.0)
+            by_key[lo..].iter().copied().take_while(|&i| key(&addrs[i as usize]) == k)
+                .filter_map(|i| {
+                    let d = addrs[i as usize].pos.dist_m(&a.pos);
+                    (d < 50.0).then_some((d, i))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .map_or(NONE, |(_, i)| i)
         })
         .collect();
-    let n_twins = twin.iter().filter(|&&t| t).count();
+    // Some HK-DE files, including NRW, have no postcode column. Carry the
+    // matching OSM address's postcode over before discarding its duplicate.
+    let mut n_twins = 0;
+    for (i, &j) in twin.iter().enumerate() {
+        if j != NONE {
+            n_twins += 1;
+            if addrs[j as usize].pid == 0 {
+                addrs[j as usize].pid = addrs[i].pid;
+            }
+        }
+    }
     let mut i = 0;
     addrs.retain(|_| {
-        let keep = i >= n_osm || !twin[i];
+        let keep = i >= n_osm || twin[i] == NONE;
         i += 1;
         keep
     });
