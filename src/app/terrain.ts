@@ -16,16 +16,21 @@ import { map } from './map.ts';
 import { load } from '../lazy.ts';
 import { tileKey, tileOf } from '../geo.ts';
 import { warmShaders, watchShaders } from './terrain-shaders.ts';
+import { swissOnly } from '../map-regions.ts';
 
 const DEM = 'terrain-dem';
 const SHADE = 'terrain-shade';
 let tiltedRelief = 0.38;
-/** Mapterhorn's open terrain tiles (Terrarium): swissALTI3D in Switzerland. */
+/** Mapterhorn's open terrain tiles (Terrarium), of the whole world: swissALTI3D in Switzerland, each country's own
+ *  open terrain model elsewhere where there is one. */
 const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
   type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium', tileSize: 512,
   maxzoom: 13, // about 6 m a pixel: enough for the land's shape; the map's own detail lies on it
-  attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a> · swissALTI3D © swisstopo',
 };
+/** Whose heights they are. In Switzerland swisstopo's; once the app covers more, the land shown may be any country's:
+ *  Mapterhorn's page names the model of each, so the credit points there and claims none for all. */
+const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>';
+const demCredit = () => (swissOnly() ? MAPTERHORN + ' · swissALTI3D © swisstopo' : MAPTERHORN + ' and the terrain models it names (in Switzerland swissALTI3D © swisstopo)');
 /** A little more than true heights: Swiss towns lie on gentle slopes that would read as flat. */
 const EXAGGERATION = 1.3;
 /** How many more tiles a tilted view may load than a flat one (MapLibre's own is 3): fewer, so a tilt has less to
@@ -50,7 +55,7 @@ let demWarm = false;
  *  their paint is zero, and skips the hillshade draw at zero exaggeration. */
 export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean, satellite: boolean) {
   if (map.getPitch() > 0) demWarm = true; // (tilted: in use from now on, as after warmDem())
-  style.sources[DEM] = DEM_SOURCE;
+  style.sources[DEM] = { ...DEM_SOURCE, attribution: demCredit() };
   delete style.sky;
   style.layers = style.layers.filter(l => !/^hillshade_(grey|yellow)$/.test(l.id));
   // Keep slope lighting above the land fills, below water, routes and labels.

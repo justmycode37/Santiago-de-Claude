@@ -18,6 +18,7 @@ import { tunnelLine } from '../tunnel-depth.ts';
 import { TILTED } from './vehicle-3d.ts';
 import * as stationGhost from './station-ghost.ts';
 import * as buildings from './buildings.ts';
+import * as buildingsOutside from './buildings-outside.ts';
 import { metresPerPixel } from '../geo.ts';
 
 // ---------- Where road tunnels begin and end: a tunnel icon (docs/map-terrain.md) ----------
@@ -388,6 +389,7 @@ function startRideDepth() {
 export function start() {
   ghostLayer.start();
   buildings.start();
+  buildingsOutside.start();
   stationGhost.start();
   startTunnelIcons();
   startWalkDepth();
