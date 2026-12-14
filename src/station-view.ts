@@ -988,6 +988,7 @@ function draw(v: SolidView, st: TrainState) {
     target: st.target, sector: door ? door.sector : null,
     crowd: s ? s.crowd : null, cls: classNow, door: door ? { xy: door.xy, inside: door.inside } : null,
     pose: t.mode === 'train' ? null : { uic: end.uic, ref: end.ref, ll: end.ll, heading: end.heading }, title: vehicleTitle(t),
+    heading: end.heading,
   });
   // laid out for the card, not drawn
   if (st.hidden && v.clearTrain) v.clearTrain(t.role);
