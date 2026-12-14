@@ -609,6 +609,9 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         (!v.is_empty()).then_some(v)
     })?;
     let ways = first_file_ways(ways.into_iter().enumerate().flat_map(|(f, file)| file.into_iter().flatten().map(move |w| (f, w))).collect());
+    if ways.len() >= u32::MAX as usize {
+        bail!("shapes network has {} ways, exceeding u32::MAX", ways.len());
+    }
     eprintln!("   {} way records ({:.1}s)", ways.len(), t0.elapsed().as_secs_f32());
 
     // 3. nodes
@@ -616,6 +619,9 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     ids.par_sort_unstable();
     ids.dedup();
     let n = ids.len();
+    if n >= u32::MAX as usize {
+        bail!("shapes network has {n} unique OSM nodes, exceeding u32::MAX");
+    }
     let ids_ref = &ids;
     let found = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
@@ -689,7 +695,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
                     e_flags.push(w.flags);
                     e_way.push(wn as u32);
                     pts.extend_from_slice(&chain);
-                    e_geom.push(pts.len() as u32);
+                    e_geom.push(u32::try_from(pts.len()).context("shapes geometry points exceed u32::MAX")?);
                 }
                 start = None;
                 chain.clear();
@@ -715,7 +721,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
                     e_flags.push(w.flags);
                     e_way.push(wn as u32);
                     pts.extend_from_slice(&chain);
-                    e_geom.push(pts.len() as u32);
+                    e_geom.push(u32::try_from(pts.len()).context("shapes geometry points exceed u32::MAX")?);
                 }
                 start = Some(i);
                 chain.clear();

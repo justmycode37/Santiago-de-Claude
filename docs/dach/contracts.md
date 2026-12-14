@@ -16,6 +16,7 @@ built for Switzerland alone answers as before (only `GetMeta` says more), and th
 | 8 | Regions in the app | `src/regions.ts` | X; G uses | G, H, I |
 | 9 | Station identity in the app | `src/station-id.ts` | X; H uses | H, I, G |
 | 10 | Platform source and tiles | `src/platform-source.ts`, this file | X (interface), T (engine), H (app) | T, H, G |
+| 11 | Conformal frame, sparse `TiledGrid`, walk/shapes caches | `K/core/src/geo.rs`, `geo/grid.rs`, `K/walk/`, `K/shapes/`, `K/link/` | E | B, C, D, F |
 
 `K/` is `kante/engine/crates/`.
 
@@ -81,7 +82,7 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
 | `feeds` | `FeedSource` (`id`, `name`, `path`, `countries`, `timezone`, `credit`) | A | timetable |
 | `registries` | `Source` (`id`, `path`, `format`, `credit`) | A | timetable |
 | `live` | `LiveSource` (`id`, `feed`, `format`, `url`, `credit`) | C | (the running engine) |
-| `extracts` | `Source` | D | osm, doors, shapes, search-places |
+| `extracts` | `Source` | D | osm, doors, shapes-net, search-places |
 | `registers` | `Source` | F | doors, search-places |
 | `terrain` | `Source` | F | elevation |
 | `search` | `Source` | F | search-places (`search` itself joins caches: plan, 8) |
@@ -227,6 +228,35 @@ above (X does not edit their files):
   changed format is a new extension (`pf2`), which an older app passes over.
 - Open for T and H: sector signs and tram marks (in `platforms.bin`'s head today); whether Swiss stations keep the
   file beside the tiles for them.
+
+## 5. Frame, sparse grids and precomputed caches (E)
+
+- **Conformal grid frame (`kante_core::geo::conformal`)**: spherical Mercator scaled at `REF_LAT = 46.8°` so
+  conformal units equal true metres at 46.8°N and stay locally isotropic (equal x/y scale) across 45°N–56°N.
+  Use `conformal::xy(p)` for spatial grids spanning countries, and `conformal::radius_bound(p.lat_deg(), r_m)` /
+  `conformal::scale_bound(lat_deg, r_m)` when converting metre search radii to conformal cell bounds.
+- **Local metric frame (`kante_core::geo::LocalFrame`)**: use `LocalFrame::new(origin)` (or `LocalFrame::for_bbox`)
+  for local planar distances, projections, bearings, polygon rings, and metric tolerances (e.g. door distances).
+  `LatLon::xy()` / `LatLon::from_xy()` stay compiling for now with `cos(46.8°)` east–west scaling, which distorts
+  east–west distances by 17–19 % at 54–55°N; remaining callers to migrate off `LatLon::xy()`:
+  - **D**: `link/src/doors.rs` (building/door rings and attachment tolerances), `osm/src/{build,stitch}.rs`
+  - **B**: `raptor/src/footpaths.rs`
+  - **C**: `server/src/state.rs` (`stop_grid`)
+- **Sparse two-level grid (`kante_core::geo::grid::TiledGrid<T>`)**: fixed cell size grouped into populated 8×8
+  tiles (u64 `tile_base`, mapped in place via `Arr`). Memory and lookup time depend only on local density, not the
+  bounding box. Used by `walk::index::Grid` (64 m cells) and `shapes::net::Net` (100 m cells).
+- **Precomputed start caches & lazy queries**:
+  - `walkindex.bin` (`walkindex-v4`): stores flat `Net` (`remap`, `joins`, `hours_str` mapped in place), sparse
+    `TiledGrid`, and default `islands`.
+  - `walkislands.bin` (`walkislands-v1`, written by `links`): stop-anchored islands loaded in place via
+    `WalkRouter::set_islands` (no whole-graph `islands()` pass at start).
+  - `WalkRouter::closed_among(&ways, at)`: checks opening hours only for the ways touched by a search (replaces
+    full-graph `closed_ways(at)` scan).
+  - `shapes.bin` (`shapes-v3`): persists precomputed `hop_m`, `hop_bbox`, `pattern_bbox` (`hop_bboxes()` /
+    `pattern_bboxes()` zero-copy; `measure()` is a no-op), plus `net_fp` and per-shape keys for incremental reuse.
+  - `shapes-net.bin` (`shapes-net-v1`, manifest step `shapes-net`): caches the OSM rail/road network so timetable
+    rebuilds (`shapes` step) never reopen PBFs. `links-cache.bin` (`links-cache-v1`, sidecar written by `links`):
+    caches per-stop links and footpaths keyed by stop attributes, local 1 km walk-graph hashes, and neighbours.
 
 ## Left open, by stream
 

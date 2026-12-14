@@ -1192,6 +1192,9 @@ pub fn link(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, opts: &Li
 /// its local walk-graph neighbourhood, and (for footpaths) its neighbouring stops did not change.
 /// Produces output byte-for-byte identical to a clean [`link`] call.
 pub fn link_incremental(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, opts: &LinkOptions, prev: Option<&LinkCache>) -> (LinkData, LinkCache, IncrementalStats) {
+    assert!(tt.stops.len() < u32::MAX as usize, "timetable stop count exceeds u32::MAX");
+    assert!(extract.platforms.len() < u32::MAX as usize, "OSM extract platform count exceeds u32::MAX");
+    assert!(extract.carriageways.len() < u32::MAX as usize, "OSM extract carriageway count exceeds u32::MAX");
     let graph = router.graph();
     let graph_fp = graph_fingerprint(graph);
     let extract_fp = extract_fingerprint(extract);

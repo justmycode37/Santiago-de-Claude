@@ -891,7 +891,23 @@ pub(crate) fn lvl0(l: Level2) -> Level2 {
 
 impl Net {
     pub fn build(g: &WalkGraph) -> Net {
-        let n0 = g.nodes.len() as u32;
+        let n0 = u32::try_from(g.nodes.len()).expect("walk graph node count exceeds u32::MAX");
+        assert!(g.nodes.len() < u32::MAX as usize, "walk graph node count reaches NO_NODE sentinel (u32::MAX)");
+        assert!(
+            g.edges.len() < (u32::MAX / 2) as usize,
+            "walk graph has {} edges, exceeding directed-edge u32 limit ({})",
+            g.edges.len(),
+            u32::MAX / 2
+        );
+        assert!(
+            g.geom.len() <= u32::MAX as usize,
+            "walk graph geometry has {} points, exceeding WalkEdge.geom_off u32 limit",
+            g.geom.len()
+        );
+        assert!(
+            g.attrs.hours.len() < u32::MAX as usize,
+            "walk graph opening-hours table exceeds u32::MAX entries"
+        );
         let flipped = upside_down(g);
         let is_flipped = |e: u32| flipped.binary_search(&e).is_ok();
         let nflag = |n: u32| g.node_flags.get(n as usize).copied().unwrap_or(0);
@@ -1075,7 +1091,8 @@ impl Net {
                 }
             }
         }
-        let n = n0 + orig.len() as u32;
+        let extra = u32::try_from(orig.len()).expect("walk graph split-node count exceeds u32::MAX");
+        let n = n0.checked_add(extra).filter(|&v| v < NO_NODE).expect("walk graph total internal nodes exceed u32::MAX - 1");
 
         // ---- crossings and stair flights split into several edges: the wait /
         // per-flight penalty is shared out by length so it is charged once.
@@ -1138,7 +1155,7 @@ impl Net {
             arc_off[t as usize + 2] += 1;
         }
         for i in 2..arc_off.len() {
-            arc_off[i] += arc_off[i - 1];
+            arc_off[i] = arc_off[i].checked_add(arc_off[i - 1]).expect("walk routing arc count exceeds u32::MAX");
         }
         let total = arc_off[n as usize + 1] as usize;
         let blank = Arc { head: 0, state: 0, edge_dir: 0, len_m: 0.0, cls: 0, head_block: 0, share: 0, slope: [[0; 3]; 2] };
@@ -1453,18 +1470,20 @@ impl Net {
         if found.is_empty() {
             return;
         }
+        assert!(found.len() < NO_NODE as usize, "walk junction count exceeds u32::MAX - 1");
         let mut jun = Junctions { of: (vec![NO_NODE; self.n as usize]).into(), ..Default::default() };
         let mut next = self.n;
         for (j, (u, c)) in found.into_iter().enumerate() {
             let deg = self.out(u).len();
+            let deg16 = u16::try_from(deg).expect("walk junction degree exceeds u16::MAX");
             jun.of[u as usize] = j as u32;
             jun.node.push(u);
             jun.base.push(next);
-            jun.off.push(jun.cost.len() as u32);
-            jun.deg.push(deg as u16);
+            jun.off.push(u32::try_from(jun.cost.len()).expect("walk junction transition cost table exceeds u32::MAX"));
+            jun.deg.push(deg16);
             jun.max.push(if c.contains(&TRANS_BLOCKED) { TRANS_BLOCKED } else { c.iter().copied().max().unwrap_or(0) });
             jun.cost.extend(c);
-            next += deg as u32;
+            next = next.checked_add(deg16 as u32).filter(|&v| v < NO_NODE).expect("walk routing state count exceeds u32::MAX - 1");
         }
         // the state each arc leads to: at a junction, the slot of the arc back along its edge
         let states: Vec<u32> = (0..self.arcs.len())

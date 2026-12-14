@@ -100,6 +100,8 @@ impl Grid {
         if g.edges.is_empty() {
             return Grid { tiled: TiledGrid::empty(CELL_M) };
         }
+        assert!(g.edges.len() < u32::MAX as usize, "walk graph edge count exceeds u32::MAX");
+        assert!(g.geom.len() <= u32::MAX as usize, "walk graph geometry exceeds WalkEdge.geom_off u32 limit");
         const CHUNK: usize = 4096;
         let eps = (CELL_M * 1e-3).max(RASTER_MIN_EPS);
         let chunks: Vec<Vec<(u64, u32)>> = g
