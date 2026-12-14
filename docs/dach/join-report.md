@@ -128,6 +128,45 @@ A feed that changes its station ids leaves Basel, Schaffhausen, Salzburg and the
 that numbers or cuts its trains anew leaves pairs by the hundred. Either stops the build, and the timetable there is
 stays in use. The bus pairs are not under a limit: their share left as they are depends on a few lines.
 
+## Journeys planned on it
+
+`kante build --regions ch,de,at --only timetable,ttindex,links,raptorindex,tiles` on stream D's map caches (walk
+graph, doors; no slopes, no search index, no shapes): 1 min 55 s. The timetable step 13 to 16 s with a heap peak of
+2.6 GB; the whole build's peak is the links step's (6.7 GB heap, 11.7 GB resident). `raptorindex.bin` 2.71 GB
+(380,343 patterns, 928,429 day variants, 128 million departures), `links.bin` 192 MB (6.57 million footpaths),
+`ttindex.bin` 126 MB, platform tiles 86 MB. The engine answers 16 s after its start (15 s of that the walk index,
+made at start because the cache was built with slopes this folder has not), with 8.8 GB resident (5.3 GB its own,
+3.2 GB of that the walk index), 10.5 GB after the journeys below.
+
+Wednesday 20 January 2027, leaving from 08:00; `Plan` as `scripts/plan.py` asks it, the engine's own time, three
+runs, the PC busy with other builds (load 6 to 10):
+
+| | First journeys | Time |
+|---|---|---:|
+| Zürich HB → München Hbf | EC 09:32 through Bregenz and Lindau-Reutin, 13:05, no change (the Swiss trip, then DELFI's pieces, in one seat) | 0.24–0.31 s |
+| Basel SBB → Freiburg Hauptbahnhof | ICE 08:16, in one seat at Basel Bad Bf into DELFI's ICE, 08:52 | 0.05–1.0 s |
+| Zürich HB → Wien Hauptbahnhof | EC 09:32 to München, 13:28 on to Salzburg and Wien, 17:32 (8 h: ÖBB's file has run out, so no train over the Arlberg) | 1.9–2.6 s |
+| Berlin Hauptbahnhof → München Hbf | ICE 08:36, 12:37, no change | 0.2–1.2 s |
+| Hamburg Hbf → Köln Hbf | ICE 08:01, change in Hannover, 12:12; ICE 09:45 direct, 13:47 | 0.17–0.26 s |
+| Wien Hauptbahnhof → Salzburg Hauptbahnhof | 08:28 direct, 10:53 (DELFI's train 90); by tram or underground to Wien Westbahnhof and the private railway from there, 12:38 | 0.05–0.5 s |
+| Krün, Ortsmitte → Bayrischzell (two villages in Upper Bavaria) | bus 328 08:42 to Kochel, RB66, S5, RB55, 12:25 | 0.04 s |
+
+Also: Itzehoe → Immendingen (9 h 12 min by four trains, 1.1 s), Gardelegen → Halle (Saale), Konstanz → Innsbruck.
+
+Seen in them, and not mended here:
+
+- A station has the name its owner's feed gives it, and only that one: "Freiburg Hauptbahnhof", "Wien
+  Hauptbahnhof", "S+U Berlin Hauptbahnhof". The engine's search (stations only, in this build) does not find "Wien
+  Hbf", "Berlin Hbf" or "Freiburg (Breisgau) Hbf", the Swiss feed's names: the timetable keeps the other feed's id
+  of a joined station (`station_aliases`), not its name.
+- DELFI names many stops without their town: Stuttgart's main station is "Hauptbahnhof", München's underground
+  one "Hauptbahnhof (U, Tram)". zHV has the town in a column of its own; the timetable has no field for it.
+- Some of DELFI's trips have no headsign (the pieces of train 90, ICE 43 from Hamburg): the answer's is empty.
+- A train named at the level of the station changes to another one there in 0 s and 0 m (Hannover, Erfurt,
+  Magdeburg): there is no platform to walk between, only the station's own time to change.
+- DELFI calls ÖBB's railjet "IC 90" and the private railway from Wien Westbahnhof "DRF": its categories, as
+  [line-modes.md](line-modes.md) reads them.
+
 ## Not measured
 
 - Austria's national feeds (Mobilitätsverbünde Österreich): behind an account, never fetched, never imported
