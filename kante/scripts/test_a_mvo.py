@@ -59,6 +59,9 @@ class Portal(http.server.BaseHTTPRequestHandler):
         elif self.path in ("/api/data-sets/66/2027/file", "/api/data-sets/52/2026/file"):
             if self.headers.get("Authorization") == "Bearer tok-1":
                 self.answer(200, FILE, "application/zip")
+            elif self.headers.get("Authorization") == "Bearer tok-no-licence":
+                # as the portal answered on 14 December 2026, before the account had accepted the licence
+                self.answer(451, json.dumps({"errorText": {"key": 18}, "message": "The user is not allowed to download the requested data set"}).encode())
             else:
                 self.answer(401)
         else:
@@ -137,6 +140,15 @@ class Mvo(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertIn("401", r.stderr)
             self.assertNotIn("tok-stale", r.stderr)
+            self.assertFalse(os.path.exists(dest + ".part"))
+
+    def test_licence_not_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, dest = self.run_it(tmp, env={"KANTE_MVO_TOKEN": "tok-no-licence"})
+            self.assertEqual(r.returncode, 5)
+            self.assertIn("Datenlizenz Mobilitätsverbünde Österreich", r.stderr)
+            self.assertIn("451", r.stderr)
+            self.assertNotIn("tok-no-licence", r.stderr)
             self.assertFalse(os.path.exists(dest + ".part"))
 
     def test_the_file_there_is_kept(self):

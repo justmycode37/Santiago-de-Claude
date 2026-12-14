@@ -52,6 +52,9 @@ pub struct FeedSource {
     pub countries: &'static [&'static str],
     pub timezone: &'static str,
     pub credit: &'static str,
+    /// The id of a feed of the same region that has this one's journeys: where that one's file is there, this
+    /// one is left out (`kante_gtfs::feed_inputs`). Empty for most.
+    pub unless: &'static str,
 }
 
 /// A live feed: where the running engine polls it. Not an input of the build.

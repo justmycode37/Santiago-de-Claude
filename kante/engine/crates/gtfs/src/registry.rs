@@ -2,14 +2,16 @@
 //! ([`crate::atlas::Atlas`]), zHV for Germany ([`Zhv`]). A feed names a boarding point by the registry's id
 //! (`Stop::sloid`: SLOID, DHID), and the registry says where it is and what its sign reads.
 //!
-//! Austria has none: its feeds carry their platforms themselves ([`NoRegistry`]).
+//! Austria's is the stop register of Mobilitätsverbünde Österreich ([`Zhv::parse_at`]): the national feeds are made
+//! from it and carry its quays and their places themselves, so what it adds is a station's locality, its name
+//! where no row of the feed is the station, and which stations have tracks. A feed without a registry: [`NoRegistry`].
 
 use crate::atlas::Atlas;
 use crate::csv::Table;
 use crate::zipio;
 use anyhow::{anyhow, Context, Result};
 use kante_core::{LatLon, PosSource, QuayAccess};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::Read;
 use std::path::Path;
 
@@ -51,6 +53,11 @@ pub trait Registry: Sync {
     /// The town station `key` is in, as the registry writes it ("Frankfurt am Main").
     fn town(&self, _key: &str) -> Option<&str> {
         None
+    }
+    /// Whether its names of stations begin with the place they are in ("Wien Karlsplatz"; Austria's do, zHV's are
+    /// the regions' own).
+    fn names_say_place(&self) -> bool {
+        false
     }
     /// The towns called `phrase` ([`crate::names::town_phrase`]: "frankfurt"): for each, the middle of its stops
     /// and how many it has.
@@ -107,6 +114,48 @@ pub struct Zhv {
     town_of: FxHashMap<String, u32>,
     /// Municipalities by what they are called ([`crate::names::town_phrase`]).
     towns_by_phrase: FxHashMap<String, Vec<u32>>,
+    /// Stops the register itself says trains call at (Austria's; zHV says it by a quay's name).
+    tracks: FxHashSet<String>,
+    /// What a position from it is marked with.
+    source: PosSource,
+}
+
+/// The towns of a register while it is read: told apart by a code and the name, each with the sum of its stops'
+/// places.
+#[derive(Default)]
+struct Towns {
+    by: FxHashMap<(String, String), u32>,
+    sums: Vec<(f64, f64, u32)>,
+}
+
+impl Towns {
+    /// Stop `id` is in `town` ([`crate::names::town_name`]; nothing happens for an empty one).
+    fn add(&mut self, z: &mut Zhv, id: &str, code: String, town: &str, pos: Option<LatLon>) {
+        if town.is_empty() {
+            return;
+        }
+        let i = *self.by.entry((code, town.to_string())).or_insert_with(|| {
+            z.towns.push((town.to_string(), LatLon::NONE, 0));
+            self.sums.push((0.0, 0.0, 0));
+            z.towns.len() as u32 - 1
+        });
+        z.towns[i as usize].2 += 1;
+        if let Some(p) = pos {
+            let s = &mut self.sums[i as usize];
+            *s = (s.0 + p.lat_deg(), s.1 + p.lon_deg(), s.2 + 1);
+        }
+        z.town_of.insert(id.to_string(), i);
+    }
+
+    fn finish(self, z: &mut Zhv) {
+        for (i, s) in self.sums.iter().enumerate().filter(|(_, s)| s.2 > 0) {
+            z.towns[i].1 = LatLon::from_deg(s.0 / s.2 as f64, s.1 / s.2 as f64);
+            let phrase = crate::names::town_phrase(&z.towns[i].0);
+            if !phrase.is_empty() {
+                z.towns_by_phrase.entry(phrase).or_default().push(i as u32);
+            }
+        }
+    }
 }
 
 /// "49,109014" (zHV writes decimal commas).
@@ -133,9 +182,8 @@ impl Zhv {
         let (c_lat, c_lon) = (t.col("Latitude")?, t.col("Longitude")?);
         // (the municipality: its name, and its code, which tells two towns of one name apart)
         let (c_town, c_code) = (t.col("Municipality").ok(), t.col("MunicipalityCode").ok());
-        let mut z = Zhv::default();
-        let mut town_by: FxHashMap<(String, String), u32> = FxHashMap::default();
-        let mut sums: Vec<(f64, f64, u32)> = Vec::new();
+        let mut z = Zhv { source: PosSource::ZhvQuay, ..Default::default() };
+        let mut towns = Towns::default();
         while t.next() {
             let id = t.text(c_id);
             if id.is_empty() {
@@ -153,58 +201,99 @@ impl Zhv {
                 b"S" => {
                     let town = c_town.map(|c| t.text(c)).unwrap_or_default();
                     let town = crate::names::town_name(&town);
-                    if !town.is_empty() {
-                        let code = c_code.map(|c| t.text(c).trim().to_string()).unwrap_or_default();
-                        let i = *town_by.entry((code, town.to_string())).or_insert_with(|| {
-                            z.towns.push((town.to_string(), LatLon::NONE, 0));
-                            sums.push((0.0, 0.0, 0));
-                            z.towns.len() as u32 - 1
-                        });
-                        z.towns[i as usize].2 += 1;
-                        if let Some(p) = pos {
-                            let s = &mut sums[i as usize];
-                            *s = (s.0 + p.lat_deg(), s.1 + p.lon_deg(), s.2 + 1);
-                        }
-                        z.town_of.insert(id.clone(), i);
-                    }
+                    let code = c_code.map(|c| t.text(c).trim().to_string()).unwrap_or_default();
+                    towns.add(&mut z, &id, code, town, pos);
                     z.stops.insert(id, (t.text(c_name).trim().to_string(), pos));
                 }
                 _ => {}
             }
         }
-        for (i, s) in sums.iter().enumerate().filter(|(_, s)| s.2 > 0) {
-            z.towns[i].1 = LatLon::from_deg(s.0 / s.2 as f64, s.1 / s.2 as f64);
-            let phrase = crate::names::town_phrase(&z.towns[i].0);
-            if !phrase.is_empty() {
-                z.towns_by_phrase.entry(phrase).or_default().push(i as u32);
+        towns.finish(&mut z);
+        Ok(z)
+    }
+
+    /// Austria's register of stops (Mobilitätsverbünde Österreich, the data set "Haltestellen"): `haltestellen.csv`
+    /// has a row a station (its IFOPT key, name, place and locality), `steige.csv` a row a quay (its IFOPT id, its
+    /// place, and what calls there); `,`-separated, decimal points.
+    ///
+    /// Only the rows of Austria are taken. The register also lists what Austrian journeys reach abroad (27,000
+    /// Swiss and 26,000 German stops among its 104,000), with names of its own ("Zürich Leimbach (|@ISchweiz|@i)"):
+    /// those stops are their own countries' registries' to describe.
+    ///
+    /// The locality (`hst_gem_name`) is the name the stop's name begins with, not always the municipality (8,525
+    /// of them, where Austria has some 2,100 municipalities): "Schüttdorf" for a stop in Zell am See. Two places of one
+    /// name are told apart by the province in the key (`at:45:…`).
+    ///
+    /// A station has tracks where one of its quays is marked as a train's (`umst_vm`, a row of flags: the first is
+    /// long-distance trains, the second regional ones).
+    pub fn parse_at(stations: &[u8], quays: &[u8]) -> Result<Zhv> {
+        let mut z = Zhv { source: PosSource::Feed, ..Default::default() };
+        let mut towns = Towns::default();
+        let mut t = Table::new("haltestellen.csv", stations, b',')?;
+        let (c_id, c_name, c_town) = (t.col("hst_globid")?, t.col("hst_name")?, t.col("hst_gem_name")?);
+        let (c_lon, c_lat) = (t.col("hst_x")?, t.col("hst_y")?);
+        while t.next() {
+            let id = t.text(c_id);
+            if !id.starts_with("at:") {
+                continue;
             }
+            let pos = zhv_coord(t.get(c_lat), t.get(c_lon));
+            let town = t.text(c_town);
+            let province = id.split(':').nth(1).unwrap_or("").to_string();
+            towns.add(&mut z, &id, province, crate::names::town_name(&town), pos);
+            z.stops.insert(id, (t.text(c_name).trim().to_string(), pos));
+        }
+        towns.finish(&mut z);
+        let mut t = Table::new("steige.csv", quays, b',')?;
+        let (c_id, c_name, c_modes) = (t.col("stg_globid")?, t.col("stg_name")?, t.col("umst_vm").ok());
+        let (c_lon, c_lat) = (t.col("stg_x")?, t.col("stg_y")?);
+        while t.next() {
+            let id = t.text(c_id);
+            if !id.starts_with("at:") {
+                continue;
+            }
+            let (key, _) = kante_core::station_key_of(&id, 0);
+            if !key.is_empty() {
+                if c_modes.is_some_and(|c| t.get(c).iter().take(2).any(|&b| b == b'1')) {
+                    z.tracks.insert(key.clone());
+                }
+                z.of_stop.entry(key).or_default().push(id.clone());
+            }
+            z.quays.insert(id, (zhv_coord(t.get(c_lat), t.get(c_lon)), t.text(c_name).trim().to_string()));
         }
         Ok(z)
     }
 
-    /// Reads the archive as published (one `.csv` beside a description), or the `.csv` itself.
+    /// Reads a register as published: zHV's archive (one `.csv` beside a description) or its `.csv`, or Austria's
+    /// archive (`haltestellen.csv` and `steige.csv`).
     pub fn load(path: &Path) -> Result<Zhv> {
         let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-        let buf = if is_zip {
-            let mut ar = zipio::open(path)?;
-            let names: Vec<String> = ar.file_names().flatten().filter(|n| n.to_ascii_lowercase().ends_with(".csv")).map(|n| n.into_owned()).collect();
-            let [name] = names.as_slice() else {
-                return Err(anyhow!("{}: {} .csv members, one expected", path.display(), names.len()));
-            };
+        if !is_zip {
+            let buf = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+            return Zhv::parse(&buf).with_context(|| format!("{}", path.display()));
+        }
+        let mut ar = zipio::open(path)?;
+        let names: Vec<String> = ar.file_names().flatten().filter(|n| n.to_ascii_lowercase().ends_with(".csv")).map(|n| n.into_owned()).collect();
+        let mut member = |name: &str| -> Result<Vec<u8>> {
             let mut f = ar.by_name(name).map_err(|e| anyhow!("{name}: {e}"))?;
             let mut buf = Vec::with_capacity((f.size() as usize).min(1 << 30) + 16);
             (&mut f).take(2 << 30).read_to_end(&mut buf).with_context(|| format!("{name}: decompression failed"))?;
-            buf
-        } else {
-            std::fs::read(path).with_context(|| format!("read {}", path.display()))?
+            Ok(buf)
         };
-        Zhv::parse(&buf).with_context(|| format!("{}", path.display()))
+        if names.iter().any(|n| n == "steige.csv") {
+            let (stations, quays) = (member("haltestellen.csv")?, member("steige.csv")?);
+            return Zhv::parse_at(&stations, &quays).with_context(|| format!("{}", path.display()));
+        }
+        let [name] = names.as_slice() else {
+            return Err(anyhow!("{}: {} .csv members, one expected", path.display(), names.len()));
+        };
+        Zhv::parse(&member(name)?).with_context(|| format!("{}", path.display()))
     }
 }
 
 impl Registry for Zhv {
     fn source(&self) -> PosSource {
-        PosSource::ZhvQuay
+        self.source
     }
     fn point(&self, id: &str) -> Option<Point<'_>> {
         self.quays.get(id).map(|(pos, name)| Point { pos: *pos, designation: name.as_str(), compass: -1 })
@@ -220,7 +309,11 @@ impl Registry for Zhv {
             .collect()
     }
     fn has_tracks(&self, key: &str) -> bool {
-        self.of_stop.get(key).is_some_and(|ids| ids.iter().any(|id| self.quays.get(id).is_some_and(|q| track_of(&q.1).is_some())))
+        self.tracks.contains(key) || self.of_stop.get(key).is_some_and(|ids| ids.iter().any(|id| self.quays.get(id).is_some_and(|q| track_of(&q.1).is_some())))
+    }
+    fn names_say_place(&self) -> bool {
+        // (Austria's register is the one whose positions are the feeds')
+        self.source == PosSource::Feed
     }
     fn town(&self, key: &str) -> Option<&str> {
         self.town_of.get(key).map(|&i| self.towns[i as usize].0.as_str())
@@ -312,6 +405,30 @@ mod tests {
         assert!((s[0].0.lat_deg() - 48.78).abs() < 1e-3);
         // two towns of one name are two
         assert_eq!(z.towns_named("berg").len(), 2);
+    }
+
+    #[test]
+    fn austrias_register() {
+        let stations = "FID,hst_id,hst_name,hst_globid,hst_x,hst_y,hst_gem_name\n\
+            a,1,Klagenfurt Hauptbahnhof,at:42:3642,14.3131359,46.6162086,Klagenfurt\n\
+            b,2,\"Schüttdorf Tischlerhäusl\",at:45:54364,12.79,47.30,Schüttdorf\n\
+            c,3,Schüttdorf Ort,at:44:9,14.0,48.2,Schüttdorf\n\
+            d,4,Zürich Leimbach (|@ISchweiz|@i),ch:23026:6,8.5,47.3,Zürich\n";
+        let quays = "FID,stg_name,stg_globid,stg_x,stg_y,umst_vm\n\
+            a,Klagenfurt Hauptbahnhof,at:42:3642:0:1,14.3130191,46.6162518,00000001000000\n\
+            b,Klagenfurt Hauptbahnhof,at:42:3642:0:3,14.3106655,46.6157273,01000000000000\n\
+            c,Schüttdorf Tischlerhäusl,at:45:54364:0:1,12.79,47.30,00000001000000\n\
+            d,Zürich Leimbach,ch:23026:6:0:1,8.5,47.3,01000000000000\n";
+        let z = Zhv::parse_at(stations.as_bytes(), quays.as_bytes()).unwrap();
+        assert_eq!((z.len(), z.source(), z.names_say_place()), (3, PosSource::Feed, true));
+        assert_eq!(z.station("at:42:3642").unwrap().0, "Klagenfurt Hauptbahnhof");
+        assert!(z.station("ch:23026:6").is_none() && z.point("ch:23026:6:0:1").is_none());
+        let p = z.point("at:42:3642:0:3").unwrap().pos.unwrap();
+        assert!((p.lat_deg() - 46.6157273).abs() < 1e-5 && (p.lon_deg() - 14.3106655).abs() < 1e-5);
+        assert_eq!((z.has_tracks("at:42:3642"), z.has_tracks("at:45:54364")), (true, false));
+        assert_eq!((z.town("at:42:3642"), z.town("at:45:54364"), z.town("ch:23026:6")), (Some("Klagenfurt"), Some("Schüttdorf"), None));
+        // two places of one name in two provinces
+        assert_eq!(z.towns_named(&crate::names::town_phrase("Schüttdorf")).len(), 2);
     }
 
     #[test]

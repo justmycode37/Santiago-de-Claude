@@ -160,20 +160,35 @@ feed_part() {
 # "password" in <data>/secrets/mvo.json (KANTE_SECRETS: the folder). Never in this repository. Without one the part
 # says so and leaves these feeds out. mvo_part <data set id> <dest>: scripts/fetch/a_mvo.py asks the public catalogue
 # which file is the data set's now, and fetches it when it is another than the one there.
+mvo_feed_ok() { gtfs_ok "$1" 100; }
+# Austria's stop register: the two tables the importer reads, with their columns (kante_gtfs's registry)
+mvo_stops_ok() {
+  python3 -I -c '
+import csv, io, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for member, columns in (("haltestellen.csv", "hst_globid hst_name hst_x hst_y hst_gem_name"), ("steige.csv", "stg_globid stg_name stg_x stg_y")):
+    with z.open(member) as f:
+        head = next(csv.reader(io.TextIOWrapper(f, "utf-8-sig", newline="")))
+    if not set(columns.split()) <= set(head):
+        sys.exit(1)
+' "$1" 2>/dev/null
+}
+# mvo_part <data set> <file> [check of the download]
 mvo_part() {
-  local id=$1 dest=$2 rc=0
+  local id=$1 dest=$2 ok=${3:-mvo_feed_ok} rc=0
   mkdir -p "$(dirname "$dest")"
   python3 -I scripts/fetch/a_mvo.py --id "$id" --dest "$dest" --year "$(timetable_year)" --secrets "${KANTE_SECRETS:-$(dirname "$RAW")/secrets}" --agent "$UA" --refresh "$refresh" || rc=$?
   case $rc in
     0) ;;                      # fetched to $dest.part
     3) echo "have  $dest"; return 0 ;;
     4) return 4 ;;             # no account: said once by the part
+    5) return 5 ;;             # the licence is not accepted: said by a_mvo.py, and no other set will come
     *) rm -f "$dest.part"
        if [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"; else echo "warning: could not fetch $dest" >&2; fi
        return 0 ;;
   esac
-  if ! python3 -I -c 'import sys, zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).testzip() is None else 1)' "$dest.part" 2>/dev/null || ! gtfs_ok "$dest.part" 100; then
-    echo "error: data set $id is not a feed the engine reads; keeping the file there is" >&2
+  if ! python3 -I -c 'import sys, zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).testzip() is None else 1)' "$dest.part" 2>/dev/null || ! "$ok" "$dest.part"; then
+    echo "error: data set $id is not what the engine reads; keeping the file there is" >&2
     rm -f "$dest.part" "$dest.part.url"
     return 0
   fi

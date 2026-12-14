@@ -4,7 +4,7 @@
 //! ```text
 //! gtfs-import [--gtfs ZIP] [--atlas DIR | --no-atlas] [--out FILE | --no-save]
 //!             [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE]
-//!             [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N]...
+//!             [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N|=ID-PREFIX]...
 //! gtfs-import --data DIR --regions ch,de,at [--today YYYY-MM-DD] [--join-report FILE]
 //!             [--train NUMBER]... [--out FILE | --no-save] [--date YYYY-MM-DD]
 //! ```
@@ -88,7 +88,7 @@ fn main() -> Result<()> {
                 dump = Some((n, val("--dump-sample")?.into()));
             }
             "-h" | "--help" => {
-                println!("gtfs-import [--gtfs ZIP] [--atlas DIR | --no-atlas] [--out FILE | --no-save] [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE] [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N]...");
+                println!("gtfs-import [--gtfs ZIP] [--atlas DIR | --no-atlas] [--out FILE | --no-save] [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE] [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N|=ID-PREFIX]...");
                 return Ok(());
             }
             other => bail!("unknown argument {other}"),
@@ -422,7 +422,8 @@ fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
 }
 
 /// The stations whose name, or one of whose other names, has `query` in it (`--names`; "~17" for a sample of
-/// every 17th station that has a town or another name): id, name, town, other names.
+/// every 17th station that has a town or another name; "=at:" for the stations whose id begins so and whose name
+/// has the town put in front): id, name, town, other names.
 fn print_names(tt: &Timetable, query: &str) {
     let q = kante_core::text::normalize(query);
     let every: Option<usize> = query.strip_prefix('~').and_then(|n| n.parse().ok());
@@ -430,9 +431,10 @@ fn print_names(tt: &Timetable, query: &str) {
     let (mut shown, mut seen) = (0, 0);
     for st in 0..tt.stations.len() as StationIdx {
         let other = tt.station_alt_names(st);
-        let hit = match every {
-            Some(_) => !other.is_empty() || !tt.station_town(st).is_empty(),
-            None => kante_core::text::normalize(tt.station_name(st)).contains(&q) || other.iter().any(|n| kante_core::text::normalize(tt.str(n.name)).contains(&q)),
+        let hit = match (every, query.strip_prefix('=')) {
+            (_, Some(p)) => tt.station_gtfs_id(st).starts_with(p) && other.iter().any(|n| n.kind == NAME_AS_WRITTEN),
+            (Some(_), _) => !other.is_empty() || !tt.station_town(st).is_empty(),
+            (None, None) => kante_core::text::normalize(tt.station_name(st)).contains(&q) || other.iter().any(|n| kante_core::text::normalize(tt.str(n.name)).contains(&q)),
         };
         if !hit {
             continue;

@@ -11,11 +11,13 @@ redirect's target, not into a message.
 
 Writes <dest>.part and <dest>.part.url (the version it is); the caller checks the download and moves both in.
 
-Exit status: 0 fetched; 3 the file there is the data set's version now (nothing fetched); 4 no account; 1 anything
-else (said on stderr).
+Exit status: 0 fetched; 3 the file there is the data set's version now (nothing fetched); 4 no account; 5 the
+account has not accepted the data licence (the portal answers the file request with 451 then); 1 anything else
+(said on stderr).
 
-Not tested against the portal with an account (there was none when this was written): the catalogue's reading is,
-and the token and download steps are against a stand-in (scripts/test_a_mvo.py).
+Run against the portal on 14 December 2026: the token by password grant and the download of the nine timetable
+sets, the stop register (46) and the transfer points (21). The answer 451 was met there, before the licence was
+accepted; the other failures are tested against a stand-in only (scripts/test_a_mvo.py).
 """
 import argparse
 import json
@@ -100,6 +102,17 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class LicenceNotAccepted(RuntimeError):
+    pass
+
+
+LICENCE = (
+    "the portal refuses the file (451): the account has not accepted the data licence. Log in at "
+    "https://data.mobilitaetsverbuende.at, open the data set and accept \"Datenlizenz Mobilitätsverbünde Österreich\"; "
+    "one acceptance covers every data set"
+)
+
+
 def download(url, token, dest, agent):
     req = urllib.request.Request(url, headers={"User-Agent": agent, "Authorization": "Bearer " + token})
     deadline = time.monotonic() + MAX_SECONDS
@@ -117,7 +130,9 @@ def download(url, token, dest, agent):
                     raise RuntimeError(f"not fetched within {MAX_SECONDS} s")
                 f.write(chunk)
     except urllib.error.HTTPError as e:
-        hint = ": the token is not accepted (run out, or the account has not accepted the terms of use?)" if e.code in (401, 403) else ""
+        if e.code == 451:
+            raise LicenceNotAccepted(LICENCE) from None
+        hint = ": the token is not accepted (run out, or not this account's?)" if e.code in (401, 403) else ""
         raise RuntimeError(f"status {e.code} for the file{hint}") from None
     return size
 
@@ -161,7 +176,7 @@ def main():
                 os.remove(p)
             except OSError:
                 pass
-        return 1
+        return 5 if isinstance(e, LicenceNotAccepted) else 1
 
 
 if __name__ == "__main__":

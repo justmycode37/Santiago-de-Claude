@@ -27,5 +27,8 @@ unless its source still has the very file (`<file>.url`), and by itself when the
 A download replaces the file there is only when it is a feed the importer reads, with service days still to come
 (`gtfs_ok`). Austria's national feeds (`a_mvo.py`) need the host's account: `KANTE_MVO_TOKEN`, or `KANTE_MVO_USER`
 and `KANTE_MVO_PASSWORD`, or `<data>/secrets/mvo.json` (`{"user": "…", "password": "…"}` or `{"token": "…"}`). The
-token and download steps have only run against a stand-in (`../test_a_mvo.py`), never against the portal: there was
-no account when they were written.
+account must have accepted the portal's data licence (log in, open a data set, accept "Datenlizenz Mobilitätsverbünde
+Österreich"; once for all sets): until then the portal answers the file request with 451, and the part says so and
+leaves the national feeds out. Run against the portal on 14 December 2026 (token by password grant, the nine
+timetable sets and the stop register); the failures other than 451 are tested against a stand-in only
+(`../test_a_mvo.py`). Where the national sets are there, the build leaves ÖBB's and Wiener Linien's own files out.

@@ -1607,6 +1607,12 @@ impl JoinReport {
         for (st, station) in b.stations.iter().enumerate() {
             let country = b.station_keys[st].1;
             let Some(owner) = (0..owns.len()).find(|&f| country[0] != 0 && owns[f].contains(&country)) else { continue };
+            // (a station of a feed of that very country is not one abroad: where two feeds of a country name
+            // their stations by the same registry, the key says whether they are one, and the local railways of
+            // Austria's regional sets, the Traunseetram's Gmunden Seebahnhof, are in no other set)
+            if owns[b.station_feed[st] as usize].contains(&country) {
+                continue;
+            }
             if places.feeds_at[st] & (1 << owner) != 0 || per_day[st] < crate::join::report::BUSY_PER_DAY || station.pos.is_none() {
                 continue;
             }

@@ -165,24 +165,70 @@ silently empty of trains), stations and boarding points it brought, stations joi
 timetable, stop times taken as calls at the station or left out, trips gone, cut and kept on fewer days. Then: stations with a UIC number per country; pairs found, joined
 and left by rule, feeds and mode, with examples; stations of one feed in another feed's country that did not meet
 that feed's, have ten or more train departures a day and lie within 2 km of a train station of that feed (without
-one, that feed does not have the line: the Außerfern railway is in DELFI and not in ÖBB's feed).
+one, that feed does not have the line: the Außerfern railway is in DELFI and not in Austria's railways' set). A
+station of a feed that owns the country itself is not counted (Austria's local railways, below).
 
 `JoinReport::check` fails the build when more busy stations are left unjoined, or more pairs of trains with the same
 number are left as they are, than `LIMITS` allows. A feed that changed its ids or where it cuts its trains shows up
 there; a single station is mended by a line in `overrides.tsv`.
 
-## Feeds that have never been imported
+## Austria's national feeds (imported on 14 December 2026)
 
-Austria's national feeds (Mobilitätsverbünde Österreich: `mvo-rail` and the associations', `region/at.rs`) are behind
-an account. `scripts/fetch/at.sh` fetches them when the host has one, and they are joined like any feed, but none of
-it has run on their files: there was no account. With the first build that has them, look at
+Mobilitätsverbünde Österreich publishes the country in ten files behind an account that has accepted its data
+licence (`scripts/fetch/at.sh`, `a_mvo.py`; `region/at.rs` lists them): the railways' set (`mvo-rail`: ÖBB, WESTbahn,
+Raaberbahn, Montafonerbahn and the foreign railways' trains in Austria; 20,318 trips, every train with its number,
+"RJX 162"), eight sets of the transport associations (`mvo-vor` 171,663 trips, `-stmk` 138,052, `-tirol` 28,972,
+`-vbg` 23,673, `-sbg` 20,950, `-ktn` 16,743, `-ooe` 16,415, `-linz` 13,601) and the stop register they are all made
+from. All run from 13 December 2026 to 11 December 2027. What the files are, and what follows:
 
-- the report's line of each: stations joined by key (their stop ids should be `at:` ids as ÖBB's and Wiener
-  Linien's are; if they are not, nothing joins by key and the name and place rules carry it all);
-- `mvo-rail` against `oebb` where both are there: the same trains, so nearly every train of the later feed should be
-  gone or cut, and "left" should stay near zero;
-- `mvo-vor` against `wl` in Vienna: the same trams, buses and underground by time at joined stations;
-- the limits (`JoinReport::check`), which stop the build rather than let a feed double a country's service.
+- **Ids are IFOPT** (`at:49:1349:0:4`, five fields for a quay; rows with four are entrances and passages), the same
+  quay under the same id in every set and in Wiener Linien's own feed. A station an earlier feed has is met by key
+  (1,351 stations of the eight regional sets), and where two sets of the country both have a key, the key decides
+  (`keys_differ`).
+- **No set repeats another's trains.** The associations' sets have trains, but only the local railways': Stern &
+  Hafferl (928 trips, Upper Austria), Graz-Köflacher Bahn (552) and Steiermarkbahn (261), Salzburger and Pinzgauer
+  Lokalbahn (303), NÖVOG (283), Zillertalbahn (56); none of their numbers is in the railways' set. So nothing has to
+  win between `mvo-rail` and a regional set, and one pair of trains in all was found twice (in `mvo-rail` itself).
+  The railways' set has 2,352 bus trips of its own (buses in place of trains, "SV 113"), which the region has too:
+  368 pairs joined, 24 left. Between two associations a handful of buses that cross a province's border are in
+  both (6 pairs joined, 17 left).
+- **The check of busy unjoined stations** counts a feed's stations *in another feed's country*. A station of a
+  feed that owns the country itself is not one: Gmunden Seebahnhof (the Traunseetram) or Salzburg Itzling (the
+  Lokalbahn) have 100 trains a day, lie within 2 km of an ÖBB station and are in no other set. Counted as before,
+  they were 32 "unjoined" stations and stopped the build.
+- **ÖBB's open file and Wiener Linien's own are left out where the national set with their journeys is there**
+  (`FeedSource::unless`: `oebb` unless `mvo-rail`, `wl` unless `mvo-vor`; the build says so). A host without the
+  account still gets them.
+  - ÖBB's file of 2026 ran out on 12 December 2026 and none for 2027 is published; the railways' set is this
+    week's.
+  - Wiener Linien's 141,490 trips are in the Eastern Region's set but for 1,742 (139,748 there: every underground
+    trip, 1,545 fewer tram trips, 197 fewer bus trips, the line 49B not at all). The two name 4,129 quays alike, at
+    the same places to the metre. The region's set alone has the signs of 374 platforms in Vienna ("1" and "2" at
+    the underground, "A"–"K" at the bus stations), a floor for every row, 5,986 ways inside the stations and the
+    entrances; its names say the town ("Wien Karlsplatz"). Wiener Linien's own has none of that, and what it has
+    more is the colours of its lines (276 routes against 5) and nine bus stops. Loaded together, the join took
+    141,293 of Wiener Linien's trips for the region's and left 6,819 pairs double (a tram that turns short in one
+    file): so one of them goes, and it is the one without platforms.
+- **Vorarlberg's buses are in the Swiss feed too** (30,052 pairs by time). The Swiss feed's trips are never
+  touched, so 22,691 of the association's 23,673 trips are gone to them, and those calls have the Swiss feed's stop
+  (no platform) until the losing feed's platform is carried over (section 3, "Not done yet"). The stations are
+  Austria's: 1,765 of the Swiss feed's stops there met them by name and place, 149 by calls.
+- **The stop register** (`raw/at/registry/mvo-stops.csv.zip`, read by `registry::Zhv::parse_at`): 39,917 Austrian
+  stations and their quays. The feeds' quays are the register's, at the register's places (of 68,052 boarding rows
+  in the nine sets 65,448 are register quays, median distance 0 m, 85 further than 20 m), so it places nothing anew
+  and a position stays marked as the feed's. It gives every station its locality (`hst_gem_name`: the place the
+  name begins with, 8,525 of them, where Austria has some 2,100 municipalities), its own name of the station, and
+  which stations
+  have tracks. Its rows for stops abroad (27,000 Swiss, 26,000 German) are not read: those are their countries'.
+  `extids_obb` holds the numbers ÖBB's systems know a stop by (8100085 Klagenfurt Hbf); see the report for what
+  they cover.
+- **Names.** The sets write the locality in front as the register does, so of 34,519 stations with a locality
+  34,304 have a name that says it and stay as written. For the rest (215: "Altlenzing Starzing" in Alt-Lenzing, "Unterstiftung Bundesstraße" in
+  Bad Leonfelden, eight Viennese stops without "Wien") the register's name of the station is shown where it says
+  the town ("Alt-Lenzing Starzing"), and the feed's is kept as another name.
+- **Transfers.** `mvo-rail` has 2,766 generic minimum times and 4,967 rows between two trips; rows of type 1 (a
+  timed connection: 115,986 in `mvo-vor`, 157,292 in `mvo-stmk`) are counted, not read.
 
-`mvo-rail` is before `oebb` in the table: where both are loaded its trip is kept (the file of the week against the
-file of the year). The plain GTFS is fetched, not the Flex one (on-demand areas, which the importer does not read).
+Plain GTFS is fetched, not the Flex sets (on-demand areas, which the importer does not read). The portal's file of
+88 "transfer points" (`exchangepoints.csv`: stations where two journey planners hand over, with a waiting time) is
+not a timetable input and is not read.

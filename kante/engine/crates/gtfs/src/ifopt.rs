@@ -188,7 +188,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
     let mut local = Local { stations: Vec::with_capacity(groups.len()), stops: Vec::new(), stop_of_row: vec![NONE; rows.len()] };
     let mut stop_of_canon = vec![NONE; rows.len()];
     let (mut by_other_id, mut named_by_registry, mut tracks_over_code) = (0u64, 0u64, 0u64);
-    let (mut with_town, mut town_in_front) = (0u64, 0u64);
+    let (mut with_town, mut town_in_front, mut by_registry_name) = (0u64, 0u64, 0u64);
     let mut registry_off = [0u64; 3];
     for (sid, members) in groups {
         let (key, country) = (members[0].key.clone(), members[0].country);
@@ -353,9 +353,11 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
         let tracks = !key.is_empty() && reg.has_tracks(&key);
         let town = if key.is_empty() { "" } else { reg.town(&key).unwrap_or_else(|| crate::names::town_by_key(&key)) }.to_string();
         with_town += !town.is_empty() as u64;
-        let (name, written) = match crate::names::shown(&name, &town, pos, reg) {
+        let registered = registry.map(|r| r.0).filter(|_| reg.names_say_place());
+        let (name, written) = match crate::names::shown(&name, &town, pos, reg, registered) {
             Some(shown) => {
                 town_in_front += 1;
+                by_registry_name += registered.is_some_and(|r| r.trim() == shown) as u64;
                 (shown, name)
             }
             None => (name, String::new()),
@@ -373,7 +375,8 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
         rep.notes.push(format!("{apart} `_G` stops share only the number with the stop of their id: stops of their own"));
     }
     if with_town > 0 {
-        rep.notes.push(format!("{with_town} stations have a town; {town_in_front} names do not say it and are shown with it in front"));
+        let how = if by_registry_name > 0 { format!(" ({by_registry_name} of them by the registry's name of the station, which says it)") } else { String::new() };
+        rep.notes.push(format!("{with_town} stations have a town; {town_in_front} names do not say it and are shown with it in front{how}"));
     }
     if reg.len() > 0 {
         rep.notes.push(format!(

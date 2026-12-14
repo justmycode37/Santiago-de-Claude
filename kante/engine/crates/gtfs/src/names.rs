@@ -172,11 +172,20 @@ pub(crate) fn says_town(name: &str, town: &str, at: LatLon, reg: &dyn Registry) 
 
 /// The name a station is shown by: `name` as its feed writes it, with `town` in front unless it says it.
 /// `None`: as written.
-pub(crate) fn shown(name: &str, town: &str, at: LatLon, reg: &dyn Registry) -> Option<String> {
+///
+/// `registered`: the registry's own name of the station, where the registry writes its names with the place in
+/// front ([`Registry::names_say_place`]). Where the feed's name does not say the town and that one does, that one
+/// is shown: Austria's sets write 215 of 34,519 stations otherwise than their register ("Altlenzing Starzing" in
+/// Alt-Lenzing, "Unterstiftung Bundesstraße" in Bad Leonfelden, eight of Vienna's without "Wien"), and the
+/// register's "Alt-Lenzing Starzing" reads better than "Alt-Lenzing Altlenzing Starzing".
+pub(crate) fn shown(name: &str, town: &str, at: LatLon, reg: &dyn Registry, registered: Option<&str>) -> Option<String> {
     if town.is_empty() || name.is_empty() || says_town(name, town, at, reg) {
         return None;
     }
-    Some(format!("{town} {name}"))
+    match registered.map(str::trim) {
+        Some(r) if !r.is_empty() && r != name && says_town(r, town, at, reg) => Some(r.to_string()),
+        _ => Some(format!("{town} {name}")),
+    }
 }
 
 #[cfg(test)]
@@ -258,9 +267,14 @@ mod tests {
         ] {
             assert_eq!(says_town(name, town, at, &Towns), says, "{name} in {town}");
         }
-        assert_eq!(shown("Hauptbahnhof", "Stuttgart", at, &NoRegistry).as_deref(), Some("Stuttgart Hauptbahnhof"));
-        assert_eq!(shown("Karlsplatz", "Wien", at, &NoRegistry).as_deref(), Some("Wien Karlsplatz"));
-        assert_eq!(shown("Wien Hbf", "Wien", at, &NoRegistry), None);
-        assert_eq!(shown("Dorf", "", at, &NoRegistry), None);
+        assert_eq!(shown("Hauptbahnhof", "Stuttgart", at, &NoRegistry, None).as_deref(), Some("Stuttgart Hauptbahnhof"));
+        assert_eq!(shown("Karlsplatz", "Wien", at, &NoRegistry, None).as_deref(), Some("Wien Karlsplatz"));
+        assert_eq!(shown("Wien Hbf", "Wien", at, &NoRegistry, None), None);
+        assert_eq!(shown("Dorf", "", at, &NoRegistry, None), None);
+        // the registry's own name, where that says the place and the feed's does not
+        assert_eq!(shown("Altlenzing Starzing", "Alt-Lenzing", at, &NoRegistry, Some("Alt-Lenzing Starzing")).as_deref(), Some("Alt-Lenzing Starzing"));
+        assert_eq!(shown("Aßmayergasse", "Wien", at, &NoRegistry, Some("Wien Aßmayergasse")).as_deref(), Some("Wien Aßmayergasse"));
+        assert_eq!(shown("Aßmayergasse", "Wien", at, &NoRegistry, Some("Aßmayergasse")).as_deref(), Some("Wien Aßmayergasse"));
+        assert_eq!(shown("Wien Karlsplatz", "Wien", at, &NoRegistry, Some("Wien Karlsplatz U")), None);
     }
 }

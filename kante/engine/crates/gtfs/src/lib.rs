@@ -113,7 +113,7 @@ pub struct FeedInput {
     pub zip: PathBuf,
     pub kind: FeedKind,
     /// The registry of its stops and platforms: the folder of the atlas exports for the Swiss feed, zHV's archive
-    /// for a German one. Optional.
+    /// for a German one, the stop register's archive for an Austrian one. Optional.
     pub registry: Option<PathBuf>,
     /// Frequency templates are materialised with at least this headway.
     pub min_headway_s: u32,
@@ -148,20 +148,26 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
     let (mut inputs, mut missing) = (Vec::new(), Vec::new());
     for (r, region) in regions.iter().enumerate() {
         let swiss = region.id == kante_core::region::DEFAULT;
-        let registry = region.registries.iter().find(|s| s.format == if swiss { "atlas" } else { "zhv" }).map(|s| data.join(s.path)).filter(|p| match swiss {
+        // (zHV, or Austria's stop register: `registry::Zhv::load` tells them apart)
+        let formats: &[&str] = if swiss { &["atlas"] } else { &["zhv", "mvo-stops"] };
+        let listed = region.registries.iter().find(|s| formats.contains(&s.format));
+        let registry = listed.map(|s| data.join(s.path)).filter(|p| match swiss {
             true => p.join("traffic-point.csv").exists(),
             false => p.exists(),
         });
-        if !swiss && registry.is_none() {
-            if let Some(s) = region.registries.iter().find(|s| s.format == "zhv") {
-                missing.push(format!("registry {} ({}): no file {}; its stops keep the feed's positions", s.id, region.id, s.path));
-            }
+        if let (false, None, Some(s)) = (swiss, &registry, listed) {
+            missing.push(format!("registry {} ({}): no file {}; its stops keep the feed's positions", s.id, region.id, s.path));
         }
         let mut absent: Vec<&str> = Vec::new();
         for source in region.feeds {
             let zip = data.join(source.path);
             if r > 0 && !zip.exists() {
                 absent.push(source.id);
+                continue;
+            }
+            // (a feed another one has the journeys of: Wiener Linien's own beside the Eastern Region's set)
+            if let Some(other) = region.feeds.iter().find(|o| !source.unless.is_empty() && o.id == source.unless && data.join(o.path).exists()) {
+                missing.push(format!("feed {} ({}): left out, {} is there and has its journeys", source.id, source.name, other.id));
                 continue;
             }
             inputs.push(FeedInput {

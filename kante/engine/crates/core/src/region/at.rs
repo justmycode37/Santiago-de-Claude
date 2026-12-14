@@ -1,12 +1,18 @@
 //! Austria. The sources are those of docs/dach/data-sources.md; each list is its stream's to fill and to change
 //! (docs/dach/contracts.md): a line here is where a file is expected, not a promise that a step reads it yet.
 //!
-//! The national timetable (Mobilitätsverbünde Österreich) needs an account: its files are the host's to put under
-//! `raw/at/gtfs/` (docs/dach/plan.md, 12); stream A adds their lines.
+//! The national timetable (Mobilitätsverbünde Österreich) needs an account that has accepted its data licence: its
+//! files are the host's to put under `raw/at/gtfs/` (docs/dach/plan.md, 12; scripts/fetch/at.sh fetches them).
 
 use super::{feature, FeedSource, Region, Source};
 
-const MVO: &str = "Timetable: Data source: Mobilitätsverbünde Österreich OG";
+/// As the terms of use ask ("Datenquelle: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at", read
+/// on 14 December 2026 at the address the catalogue gives for every data set).
+const MVO: &str = "Timetable: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at";
+
+const fn mvo(id: &'static str, name: &'static str, path: &'static str) -> FeedSource {
+    FeedSource { id, name, path, countries: &["at"], timezone: "Europe/Vienna", credit: MVO, unless: "" }
+}
 
 pub static AT: Region = Region {
     id: "at",
@@ -15,25 +21,28 @@ pub static AT: Region = Region {
     bounds: [9.5, 46.3, 17.2, 49.1],
     // stream A
     // A feed whose file is not there is left out (`kante_gtfs::feed_inputs`). The `mvo-` ones are the national
-    // feeds behind the account (scripts/fetch/at.sh fetches them when the host has one): the railways' trains
-    // first, so that where both are loaded the file of this week wins over ÖBB's of the year; then the
-    // associations' buses and trams. They have never been imported: there was no account when these lines were
-    // written (docs/dach/join.md says what to look at when there is).
+    // sets (imported on 14 December 2026, docs/dach/join.md): the railways' trains first (ÖBB, WESTbahn,
+    // Raaberbahn, Montafonerbahn), then the nine associations' buses, trams and local railways. No set repeats
+    // another's trains. A host without the account has what is open: ÖBB's file of the year and Wiener Linien's
+    // own; each is left out where the national set with its journeys is there (`unless`): ÖBB's trains are the
+    // rail set's, and Wiener Linien's 141,490 trips are in the Eastern Region's, with the same quays at the same
+    // places and, there only, the signs of 374 platforms, the floors and the ways inside the stations.
     feeds: &[
-        FeedSource { id: "mvo-rail", name: "Mobilitätsverbünde Österreich, railways", path: "raw/at/gtfs/mvo-rail.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "oebb", name: "ÖBB", path: "raw/at/gtfs/oebb.zip", countries: &["at"], timezone: "Europe/Vienna", credit: "Timetable: ÖBB (CC BY 4.0)" },
-        FeedSource { id: "wl", name: "Wiener Linien", path: "raw/at/gtfs/wienerlinien.zip", countries: &[], timezone: "Europe/Vienna", credit: "Timetable: Wiener Linien (CC BY 4.0)" },
-        FeedSource { id: "mvo-vor", name: "Verkehrsverbund Ost-Region", path: "raw/at/gtfs/mvo-vor.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "mvo-stmk", name: "Verkehrsverbund Steiermark", path: "raw/at/gtfs/mvo-stmk.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "mvo-sbg", name: "Salzburg Verkehr", path: "raw/at/gtfs/mvo-sbg.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "mvo-ktn", name: "Kärntner Linien", path: "raw/at/gtfs/mvo-ktn.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "mvo-ooe", name: "Oberösterreichischer Verkehrsverbund", path: "raw/at/gtfs/mvo-ooe.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "mvo-tirol", name: "Verkehrsverbund Tirol", path: "raw/at/gtfs/mvo-tirol.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "mvo-vbg", name: "Verkehrsverbund Vorarlberg", path: "raw/at/gtfs/mvo-vbg.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
-        FeedSource { id: "mvo-linz", name: "Linz AG Linien", path: "raw/at/gtfs/mvo-linz.zip", countries: &["at"], timezone: "Europe/Vienna", credit: MVO },
+        mvo("mvo-rail", "Mobilitätsverbünde Österreich, railways", "raw/at/gtfs/mvo-rail.zip"),
+        FeedSource { id: "oebb", name: "ÖBB", path: "raw/at/gtfs/oebb.zip", countries: &["at"], timezone: "Europe/Vienna", credit: "Timetable: ÖBB (CC BY 4.0)", unless: "mvo-rail" },
+        FeedSource { id: "wl", name: "Wiener Linien", path: "raw/at/gtfs/wienerlinien.zip", countries: &[], timezone: "Europe/Vienna", credit: "Timetable: Wiener Linien (CC BY 4.0)", unless: "mvo-vor" },
+        mvo("mvo-vor", "Verkehrsverbund Ost-Region", "raw/at/gtfs/mvo-vor.zip"),
+        mvo("mvo-stmk", "Verkehrsverbund Steiermark", "raw/at/gtfs/mvo-stmk.zip"),
+        mvo("mvo-sbg", "Salzburg Verkehr", "raw/at/gtfs/mvo-sbg.zip"),
+        mvo("mvo-ktn", "Kärntner Linien", "raw/at/gtfs/mvo-ktn.zip"),
+        mvo("mvo-ooe", "Oberösterreichischer Verkehrsverbund", "raw/at/gtfs/mvo-ooe.zip"),
+        mvo("mvo-tirol", "Verkehrsverbund Tirol", "raw/at/gtfs/mvo-tirol.zip"),
+        mvo("mvo-vbg", "Verkehrsverbund Vorarlberg", "raw/at/gtfs/mvo-vbg.zip"),
+        mvo("mvo-linz", "Linz AG Linien", "raw/at/gtfs/mvo-linz.zip"),
     ],
-    // platforms come with the feeds; OpenStreetMap's `ref:IFOPT` fills in (docs/dach/plan.md, 4)
-    registries: &[],
+    // The national stop register (the account's, as the feeds): a station's locality, and which stations have
+    // tracks. The quays and their places come with the feeds, which are made from it (`kante_gtfs`'s registry).
+    registries: &[Source { id: "mvo-stops", path: "raw/at/registry/mvo-stops.csv.zip", format: "mvo-stops", credit: "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" }],
     // stream C: no open live data for Austria
     live: &[],
     // stream D

@@ -16,6 +16,7 @@ pub static CH: Region = Region {
         countries: &["ch", "li"],
         timezone: "Europe/Zurich",
         credit: "Timetable and real-time data: opentransportdata.swiss",
+        unless: "",
     }],
     registries: &[Source { id: "atlas", path: "raw/atlas", format: "atlas", credit: "" }],
     // (kante-rt's fetch.rs holds the addresses and the limits; the keys are the host's)

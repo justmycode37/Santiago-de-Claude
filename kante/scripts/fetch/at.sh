@@ -16,15 +16,24 @@ feed_part "timetable of ÖBB" "https://static.web.oebb.at/open-data/soll-fahrpla
 sleep 2
 feed_part "timetable of Wiener Linien" https://www.wienerlinien.at/ogd_realtime/doku/ogd/gtfs/gtfs.zip "$REGION_RAW/gtfs/wienerlinien.zip" 600 wl_ok || true
 # Mobilitätsverbünde Österreich (own licence: use, passing on and changing allowed, "Data source: Mobilitätsverbünde
-# Österreich OG"): every Austrian railway's trains (data set 66) and the associations' buses and trams, a file each
-# (Vienna, Lower Austria and Burgenland 52, Styria 53, Salzburg 54, Carinthia 55, Upper Austria 56, Tyrol 57,
-# Vorarlberg 58, Linz 69: the plain GTFS, not the Flex one), 5–130 MB, new every few days. They need an account,
-# which is the host's (a-feeds.sh says where it is read from); without one they are left out.
-for set_file in 66=mvo-rail 52=mvo-vor 53=mvo-stmk 54=mvo-sbg 55=mvo-ktn 56=mvo-ooe 57=mvo-tirol 58=mvo-vbg 69=mvo-linz; do
+# Österreich OG – data.mobilitaetsverbuende.at"): the trains of ÖBB, WESTbahn, Raaberbahn and Montafonerbahn (data set
+# 66) and the associations' buses, trams and local railways, a file each (Vienna, Lower Austria and Burgenland 52,
+# Styria 53, Salzburg 54, Carinthia 55, Upper Austria 56, Tyrol 57, Vorarlberg 58, Linz 69: the plain GTFS, not the
+# Flex one), 5–130 MB, new every few days; and the stop register they are made from (46, 13 MB). They need an
+# account that has accepted the data licence, which is the host's (a-feeds.sh says where it is read from); without
+# one they are left out, and the build takes ÖBB's and Wiener Linien's files above. With them it leaves those two
+# out (the region table's `unless`).
+for set_file in 66=gtfs/mvo-rail.zip 52=gtfs/mvo-vor.zip 53=gtfs/mvo-stmk.zip 54=gtfs/mvo-sbg.zip 55=gtfs/mvo-ktn.zip 56=gtfs/mvo-ooe.zip 57=gtfs/mvo-tirol.zip 58=gtfs/mvo-vbg.zip 69=gtfs/mvo-linz.zip 46=registry/mvo-stops.csv.zip; do
   mvo=0
-  mvo_part "${set_file%%=*}" "$REGION_RAW/gtfs/${set_file#*=}.zip" || mvo=$?
+  check=mvo_feed_ok
+  [[ ${set_file#*=} == registry/* ]] && check=mvo_stops_ok
+  mvo_part "${set_file%%=*}" "$REGION_RAW/${set_file#*=}" "$check" || mvo=$?
   if (( mvo == 4 )); then
     echo "note: no account for data.mobilitaetsverbuende.at (KANTE_MVO_TOKEN, KANTE_MVO_USER and KANTE_MVO_PASSWORD, or secrets/mvo.json): Austria's national feeds are left out"
+    break
+  fi
+  if (( mvo == 5 )); then
+    echo "note: Austria's national feeds are left out until the account has accepted the data licence"
     break
   fi
   sleep 2
