@@ -73,6 +73,13 @@ pub fn features(app: &App) -> Vec<&'static str> {
     f
 }
 
+/// Which regions the elevation step timed flat (`regions[].flat` of its report, `kante_elevation::step::Report`), by
+/// region id; none without a readable report.
+fn terrain_flat(path: &std::path::Path) -> Option<std::collections::HashMap<String, bool>> {
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    Some(v.get("regions")?.as_array()?.iter().filter_map(|r| Some((r.get("id")?.as_str()?.to_string(), r.get("flat")?.as_bool()?))).collect())
+}
+
 /// The regions this engine covers (`Meta.regions`): those of `kante_core::region` whose feeds the timetable was made
 /// from, in the table's order; a timetable without a feed table (a test's) is Switzerland's. `features` are the
 /// engine's own ([`features`]); `realtime` the live data's state, today all of the Swiss feed's.
@@ -81,6 +88,9 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
     let loaded = |r: &region::Region| -> Vec<&Feed> { tt.feeds.iter().filter(|f| r.feeds.iter().any(|s| s.id == f.id)).collect() };
     let first_feed = tt.feeds.first().map(|f| f.id.as_str());
     let by_feed = app.map(|a| a.live.read().by_feed.clone());
+    // Hills per region: built/terrain.json (the elevation step's report, written when more than Switzerland is built)
+    // says which regions are timed flat; without it, hills are the first region's as below.
+    let flat = app.and_then(|a| terrain_flat(&a.data_dir.join("built").join(crate::manifest::TERRAIN_REPORT)));
     region::ALL
         .iter()
         .filter(|r| if tt.feeds.is_empty() { r.id == region::DEFAULT } else { !loaded(r).is_empty() })
@@ -109,6 +119,9 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
                         }
                     }
                     return app.is_some() && first && realtime.enabled;
+                }
+                if let Some(flat) = (name == feature::HILLS).then(|| flat.as_ref().and_then(|f| f.get(r.id))).flatten() {
+                    return !flat && app.and_then(|a| a.walk.as_ref()).is_some_and(|w| !w.graph().slopes.is_empty());
                 }
                 let Some(app) = app.filter(|_| first) else { return false };
                 let is_ch = r.id == region::DEFAULT;
@@ -889,5 +902,21 @@ mod region_tests {
         assert_eq!(de_meta.regions.len(), 1);
         assert_eq!(de_meta.regions[0].id, "de");
         assert!(!de_meta.regions[0].features.contains(&"formation") && !de_meta.regions[0].features.contains(&"occupancy"));
+    }
+
+    /// The meta reads which regions are flat from the elevation step's report as the build writes it.
+    #[test]
+    fn hills_per_region_from_the_terrain_report() {
+        use kante_elevation::step::{RegionReport, Report};
+        let report = Report {
+            regions: vec![RegionReport { id: "ch".into(), nodes: 9, no_height: 0, flat: false }, RegionReport { id: "de".into(), nodes: 9, no_height: 8, flat: true }],
+            ..Default::default()
+        };
+        let path = std::env::temp_dir().join(format!("kante-terrain-{}.json", std::process::id()));
+        std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+        let flat = terrain_flat(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!((flat.get("ch"), flat.get("de"), flat.get("at")), (Some(&false), Some(&true), None));
+        assert!(terrain_flat(&path).is_none());
     }
 }
