@@ -27,6 +27,7 @@ use std::path::Path;
 pub struct Official {
     pub(crate) country: Option<crate::Country>,
     pub(crate) bounds: Option<BBox>,
+    pub(crate) state: u32,
     pub(crate) strs: Vec<Box<str>>,
     ids: FxHashMap<Box<str>, u32>,
     pub(crate) addrs: Vec<OffAddr>,
@@ -38,7 +39,7 @@ pub struct Official {
 
 impl Default for Official {
     fn default() -> Official {
-        let mut o = Official { country: None, bounds: None, strs: Vec::new(), ids: FxHashMap::default(), addrs: Vec::new(), localities: Vec::new(), names: Vec::new(), sources: Vec::new() };
+        let mut o = Official { country: None, bounds: None, state: 0, strs: Vec::new(), ids: FxHashMap::default(), addrs: Vec::new(), localities: Vec::new(), names: Vec::new(), sources: Vec::new() };
         o.put("");
         o
     }
@@ -259,6 +260,14 @@ impl Official {
             bounds: Some(bounds),
             ..Self::default()
         }
+    }
+
+    /// Place data for this region. A state extract supplies its ISO 3166-2
+    /// code for localities where the register has no more specific evidence.
+    pub fn set_region(&mut self, country: crate::Country, bounds: BBox, state: &str) {
+        self.country = Some(country);
+        self.bounds = Some(bounds);
+        self.state = self.put(state);
     }
 
     fn put(&mut self, s: &str) -> u32 {

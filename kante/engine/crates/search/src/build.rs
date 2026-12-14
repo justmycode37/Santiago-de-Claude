@@ -222,9 +222,9 @@ struct Streets {
 }
 
 impl Streets {
-    fn get(&mut self, skey: u32, cid: u32, pos: LatLon) -> u32 {
+    fn get(&mut self, skey: u32, cid: u32, pid: u32, pos: LatLon) -> u32 {
         // Streets without a known town are kept apart by a 10 km cell.
-        let cell = if cid == 0 { (pos.lat.div_euclid(KM_LAT * 10), pos.lon.div_euclid(KM_LON * 10)) } else { (0, 0) };
+        let cell = if cid == 0 { (pos.lat.div_euclid(KM_LAT * 10), pos.lon.div_euclid(KM_LON * 10)) } else { (pid as i32, 0) };
         let list = &mut self.list;
         *self.ids.entry((skey, cid, cell.0, cell.1)).or_insert_with(|| {
             list.push(StreetB {
@@ -488,6 +488,9 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     ));
 
     // ---- 3. streets ---------------------------------------------------------
+    // Repeated town names ("Neustadt") can otherwise merge streets hundreds
+    // of km apart, attaching a house to a postcode in a different state.
+    let split_pc = matches!(off.country, Some(Country::Germany | Country::Austria));
     let mut streets = Streets::default();
     let mut locs = Locs::default();
 
@@ -511,7 +514,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let mut houses: Vec<H> = Vec::with_capacity(addrs.len());
     let mut city_houses: Vec<u32> = vec![0; cities_k.keys.items.len()];
     for a in &addrs {
-        let street = streets.get(a.skey, a.cid, a.pos);
+        let street = streets.get(a.skey, a.cid, if split_pc { a.pid } else { 0 }, a.pos);
         houses.push(H { street, hn: hn_rank[a.hn as usize], pos: a.pos, loc: locs.get(a.pid, a.cid) });
     }
     drop(addrs);
@@ -553,7 +556,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         }
         let pts = &raw.seg_pts[s.start as usize..(s.start + s.len) as usize];
         let (pid, cid) = seg_locs[i];
-        let si = streets.get(seg_keys[i], cid, pts[pts.len() / 2]);
+        let si = streets.get(seg_keys[i], cid, if split_pc { pid } else { 0 }, pts[pts.len() / 2]);
         seg_street[i] = si;
         let st = &mut streets.list[si as usize];
         for p in pts {
@@ -904,13 +907,16 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         }
         // Its municipality and canton ("Wil SG", "Riehen Basel-Stadt"), marked minor: a word that matches only
         // those counts for less (query.rs).
-        if loc != NONE {
-            let (pid, cid) = locs.list[loc as usize];
-            let (com, canton) = region.of(pid, cid);
+        if loc != NONE || off.state != 0 {
+            let (com, canton) = if loc == NONE { (0, 0) } else {
+                let (pid, cid) = locs.list[loc as usize];
+                region.of(pid, cid)
+            };
+            let canton = if canton == 0 { off.state } else { canton };
             if com != 0 || canton != 0 {
                 toks.clear();
                 let c = off.s(com);
-                if com != 0 && normalize(c) != normalize(cities_k.display(cid)) {
+                if com != 0 && normalize(c) != normalize(cities_k.display(locs.list[loc as usize].1)) {
                     text::tokenize_into(c, &mut toks);
                 }
                 if canton != 0 {

@@ -102,7 +102,7 @@ const TOWN_STOP: u8 = 3;
 /// the town's main station, which comes before the town's other stops however near those are ([`lift_main_stations`]).
 const MAIN_STATION: u8 = 4;
 /// The words of such a name: a town's station, in the languages of the timetable's names.
-const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"hauptbahnhof", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
+const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
 
 #[derive(Clone, Copy)]
 struct Rng {
@@ -528,6 +528,10 @@ impl SearchIndex {
         (lo < n && self.vocab.get(lo) == t).then_some(lo as u32)
     }
 
+    fn extended(&self) -> bool {
+        self.indexes().any(|ix| matches!(ix.country, Some(Country::Germany | Country::Austria)))
+    }
+
     fn make_spec(&self, tok: &str, last: bool, spec: &mut Spec) {
         spec.ranges.clear();
         spec.exact = NONE;
@@ -551,8 +555,7 @@ impl SearchIndex {
             spec.exact = id;
         }
         if !digit && b.len() >= 2 {
-            let extended = self.indexes().any(|ix| matches!(ix.country, Some(Country::Germany | Country::Austria)));
-            for (src, dst) in text::aliases(extended) {
+            for (src, dst) in text::aliases(self.extended()) {
                 let q = if src == tok {
                     Q_ALIAS
                 } else if last && b.len() >= 3 && src.starts_with(tok) {
@@ -782,7 +785,7 @@ impl SearchIndex {
     /// Does document `d` match all tokens, and how well?
     fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool) -> Option<(f32, bool, u8)> {
         let di = d as usize;
-        if self.kind[di] == KIND_POI && self.stat[di] == 36 && self.suppressed.binary_search(&d).is_ok() {
+        if !self.suppressed.is_empty() && self.suppressed.binary_search(&d).is_ok() {
             return None;
         }
         let f = &self.fwd[self.fwd_off[di] as usize..self.fwd_off[di + 1] as usize];
@@ -974,7 +977,10 @@ impl SearchIndex {
         let whole = !minor_only && !shared && in_name == m && covered == n_name && name_exact;
         let town_stop = sub > 0 && !shared && in_name == m && name_exact && used == (1u32 << sub) - 1;
         let full = if town_stop {
-            if name[sub..].iter().all(|&e| STATION_WORDS.contains(&self.vocab.get((e & ID_MASK) as usize))) {
+            if name[sub..].iter().all(|&e| {
+                let word = self.vocab.get((e & ID_MASK) as usize);
+                STATION_WORDS.contains(&word) || (word == b"hauptbahnhof" && self.extended())
+            }) {
                 MAIN_STATION
             } else {
                 TOWN_STOP
@@ -1272,8 +1278,10 @@ impl SearchIndex {
         let (cx, cy) = self.fine.xy(pos);
         let mut house = (60.0f32, NONE);
         let mut street = (150.0f32, NONE);
+        // A 150 m east-west span can cross two cells at North Sea latitudes.
+        let dx_max = if pos.lat_deg() > 48. { 2 } else { 1 };
         for dy in -1..=1 {
-            for dx in -1..=1 {
+            for dx in -dx_max..=dx_max {
                 for &it in self.fine.cell(cx + dx, cy + dy) {
                     if it < n_houses {
                         let d = nr.dist(self.h_lat[it as usize], self.h_lon[it as usize]);

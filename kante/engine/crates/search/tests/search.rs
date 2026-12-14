@@ -869,3 +869,15 @@ fn split_cache_roundtrip_and_timetable_refresh() {
     }
     std::fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn different_postcodes_keep_same_named_streets_apart() {
+    use kante_search::{build_from_raw_with, Country, Official};
+    let mut raw = RawData::default();
+    let p = ll(53.080, 8.804);
+    raw.add_addr("Hauptstraße", "4", "28195", "Neustadt", p);
+    raw.add_addr("Hauptstraße", "4", "01099", "Neustadt", ll(51.07, 13.75));
+    let off = Official::for_region(Country::Germany, kante_core::BBox::from_deg(47., 5., 55., 16.));
+    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+    assert_eq!(ix.search("Hauptstr. 4 01099", Some(p), 1)[0].detail, "01099 Neustadt");
+}
