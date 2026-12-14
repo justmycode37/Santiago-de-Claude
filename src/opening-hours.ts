@@ -13,13 +13,15 @@
 // Public holidays ('PH off', 'Su,PH 10:00-17:00') are the cantons' own, and a place does not say which canton it is
 // in. So the PH rule is used on the four days that are holidays everywhere in Switzerland; on a day that is one in
 // some cantons only, nothing is said (null) unless the place keeps that weekday's hours on holidays anyway; every
-// other day follows the week. Where the value can be read two ways (a weekday named again after the holidays,
+// other day follows the week. In Germany and Austria the same with the holidays of the state (Austria: the country)
+// the place's position gives (src/holidays.ts), where the caller passes it. Where the value can be read two ways (a weekday named again after the holidays,
 // hours past midnight into a holiday), nothing is said either.
 // weekLines() writes the week out ('Monday: 08:00–18:30', and 'Public holidays: Closed') for the card, from the
 // same rules.
 
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
+import { holidayCodesAt, holidayKind, type HolidayKind } from './holidays.ts';
 
 /** Open or closed now, and the line the card and the list show ('Open · Closes 22:00', 'Closed · Opens Mon 08:00'). */
 export interface OpenState { open: boolean; text: string }
@@ -133,60 +135,27 @@ export function parseOpeningHours(value: string | null | undefined): Week | null
   return parsed(value)?.week ?? null;
 }
 
-/** Easter Sunday of a year, as [month (0 = January), day] (Gregorian calendar). */
-function easter(y: number): [number, number] {
-  const a = y % 19, b = Math.floor(y / 100), c = y % 100;
-  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
-  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const n = h + l - 7 * m + 114;
-  return [Math.floor(n / 31) - 1, (n % 31) + 1];
-}
-/** Fixed holidays as month * 100 + day (January = 1): everywhere in Switzerland, and in some cantons. */
-const EVERYWHERE = new Set([101, 801, 1225]);
-const SOMEWHERE = new Set([102, 106, 301, 319, 501, 623, 629, 815, 922, 925, 1101, 1208, 1226, 1231]);
 /**
- * Days from Easter Sunday: Good Friday, Easter Sunday and Monday, Whit Sunday and Monday, Corpus Christi (Ascension,
- * +39, is everywhere). The Sundays are holidays by some cantons' laws, and a place open on Sundays may close on them.
+ * Whether a day is a public holiday where the place may be (`codes`, src/holidays.ts holidayCodesAt(); by default
+ * Switzerland): 'all' in every canton or state it may be in, 'some' in at least one, '' in none.
  */
-const BY_EASTER = [-2, 0, 1, 49, 50, 60];
-/**
- * Whether a day is a public holiday: 'all' in every canton, 'some' in at least one (the fixed days, those counted
- * from Easter, Näfelser Fahrt, the Jeûne genevois, the federal fast and its Monday), '' in none.
- */
-export function publicHoliday(date: Date): 'all' | 'some' | '' {
-  const y = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
-  const key = (month + 1) * 100 + day;
-  if (EVERYWHERE.has(key)) return 'all';
-  const [em, ed] = easter(y);
-  const fromEaster = Math.round((Date.UTC(y, month, day) - Date.UTC(y, em, ed)) / 86400000);
-  if (fromEaster === 39) return 'all';
-  if (SOMEWHERE.has(key) || BY_EASTER.includes(fromEaster)) return 'some';
-  const firstSunday = (m: number) => 1 + (7 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7;
-  const firstThursday = (m: number) => 1 + (11 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7;
-  // Näfelser Fahrt (Glarus): April's first Thursday, a week later when that is Maundy Thursday
-  const fahrt = firstThursday(3);
-  if (month === 3 && day === (em === 3 && ed - 3 === fahrt ? fahrt + 7 : fahrt)) return 'some';
-  // Jeûne genevois: the Thursday after September's first Sunday; the federal fast: its third Sunday, and the Monday after
-  if (month === 8 && [4, 14, 15].includes(day - firstSunday(8))) return 'some';
-  return '';
-}
+export const publicHoliday = (date: Date, codes = 'C'): HolidayKind => holidayKind(date, codes);
 
 const same = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) => s[0] === b[i][0] && s[1] === b[i][1]);
 /**
  * The hours of a date, or null when the place's holiday hours differ from the weekday's and it is a holiday in some
- * cantons only, or one everywhere on a weekday that a rule after the holidays' names again; the same for the day
- * before or after a holiday where the place names those.
+ * cantons (states) only, or one everywhere on a weekday that a rule after the holidays' names again; the same for the
+ * day before or after a holiday where the place names those.
  */
-function spansOn(hours: Hours, date: Date): Span[] | null {
+function spansOn(hours: Hours, date: Date, codes: string): Span[] | null {
   const weekday = (date.getUTCDay() + 6) % 7, usual = hours.week[weekday];
   if (hours.holiday && !same(hours.holiday, usual)) {
-    const kind = publicHoliday(date);
+    const kind = publicHoliday(date, codes);
     if (kind) return kind === 'all' && !hours.later.has(weekday) ? hours.holiday : null;
   }
   for (const [spans, offset] of [[hours.eve, 1], [hours.morrow, -1]] as const) {
     if (!spans || same(spans, usual)) continue;
-    const kind = publicHoliday(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)));
+    const kind = publicHoliday(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)), codes);
     if (kind) return kind === 'all' ? spans : null;
   }
   return usual;
@@ -194,17 +163,19 @@ function spansOn(hours: Hours, date: Date): Span[] | null {
 
 const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-/** Open or closed at `now` (its UTC fields are read: swissWallDate(); left out: the Swiss wall clock now, as the places are in
- *  Switzerland, whatever zone the phone is set to), or null. */
-export function openState(value: string | null | undefined, now = swissWallDate(nowMs())): OpenState | null {
+/** Open or closed at `now` (its UTC fields are read: swissWallDate(); left out: the wall clock now of Switzerland,
+ *  Germany and Austria, one zone, whatever zone the phone is set to), or null. `where`: the place, whose holidays
+ *  are its canton's or state's (src/holidays.ts); left out: Switzerland's. */
+export function openState(value: string | null | undefined, now = swissWallDate(nowMs()), where?: LngLat | null): OpenState | null {
   const hours = parsed(value);
   if (!hours) return null;
+  const codes = holidayCodesAt(where);
   const { week } = hours;
   const always = (d: Span[]) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 24 * 60;
   if (week.every(always) && (!hours.holiday || always(hours.holiday))) return { open: true, text: 'Open 24 hours' };
   const weekday = (now.getUTCDay() + 6) % 7;
   /** The hours `offset` days from today (null: see spansOn). */
-  const on = (offset: number) => spansOn(hours, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)));
+  const on = (offset: number) => spansOn(hours, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), codes);
   const t = now.getUTCHours() * 60 + now.getUTCMinutes();
   const today = on(0);
   if (!today) return null;
@@ -252,13 +223,14 @@ export function openState(value: string | null | undefined, now = swissWallDate(
  * other hours, theirs on a day that is a public holiday everywhere (and the day before's or after's on the day before or
  * after one), and none (-1) where that holiday is one in some cantons only.
  */
-export function todayLine(lines: string[], now = swissWallDate(nowMs())): number {
+export function todayLine(lines: string[], now = swissWallDate(nowMs()), where?: LngLat | null): number {
   const weekday = (now.getUTCDay() + 6) % 7;
+  const codes = holidayCodesAt(where);
   const hoursOf = (line: string) => line.slice(line.indexOf(': '));
   for (const [name, offset] of [['Public holidays', 0], ['Day before a public holiday', 1], ['Day after a public holiday', -1]] as const) {
     const i = lines.findIndex((line) => line.startsWith(`${name}: `));
     if (i < 0 || hoursOf(lines[i]) === hoursOf(lines[weekday])) continue;
-    const kind = publicHoliday(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)));
+    const kind = publicHoliday(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), codes);
     if (kind) return kind === 'all' ? i : -1;
   }
   return weekday;

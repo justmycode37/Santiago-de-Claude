@@ -509,7 +509,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
     const sum = mk('summary');
     sum.append(open ? openLine(open) : 'Opening hours');
     const ul = mk('ul');
-    const today = todayLine(d.weekHours);
+    const today = todayLine(d.weekHours, undefined, d.lngLat || r.lngLat);
     d.weekHours.forEach((line, i) => { const li = mk('li', i === today ? 'today' : null, line); ul.append(li); });
     det.append(sum, ul);
     row(ICON.clock, det);

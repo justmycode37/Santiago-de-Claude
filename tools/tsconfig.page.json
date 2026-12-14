@@ -4,6 +4,6 @@
   // checked with the DOM's types too, which the other tools do without (they clash with Node's in places).
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["es2023", "dom", "dom.iterable"] },
-  "include": ["test_walkrefine.mts", "test_tilejson.mts", "sim_indoorloc.cts", "test_coach_plan.mts", "test_train_formation.mts", "test_layers.mts", "test_map_outside.mts", "../src/types"],
+  "include": ["test_walkrefine.mts", "test_tilejson.mts", "sim_indoorloc.cts", "test_coach_plan.mts", "test_train_formation.mts", "test_layers.mts", "test_map_outside.mts", "test_places.mts", "test_holidays.mts", "../src/types"],
   "exclude": []
 }

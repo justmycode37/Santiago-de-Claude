@@ -66,7 +66,7 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
   const [g, glyph, , label] = PLACES!.cats[row[2]];
   const group = GROUP_BY_KEY[g];
   const x = row[4] || {};
-  const open = openState(x.h);
+  const open = openState(x.h, undefined, [row[0], row[1]]);
   return {
     // what the place card shows of it, without a request
     category: label,
@@ -334,7 +334,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     // that is what it is anyway (an ice cream parlour serving ice cream)
     const dish = (info.cuisine || '').split(', ')[0] || (info.diet === 'Vegan' || info.diet === 'Vegetarian' ? info.diet : '');
     const serves = fold(dish) === fold(what) ? '' : dish;
-    const open = openState(info.openingHours);
+    const open = openState(info.openingHours, undefined, base.lngLat);
     // its photo, else its brand's logo (the engine's pictures from Wikidata; for an engine without them: fillPhotos())
     return { ...base, kind, icon: known.icon, info: placeInfo(p.info), prominence: p.prominence, photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
       category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '), openNow: open ? open.open : null, openText: open ? open.text : '',

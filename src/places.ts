@@ -366,7 +366,7 @@ function fromEngine(p: Place, origin: Origin): Found | null {
   const kind = p.category || what || humanize(value);
   const info = placeInfo(p.info) || {};
   const hours = info.openingHours || '';
-  const open = openState(hours);
+  const open = openState(hours, undefined, lngLat);
   // what it serves, or its stars, after its kind (as enrich() adds them)
   const extra = info.cuisine ? info.cuisine.split(', ')[0] : info.stars ? `${info.stars}★ hotel` : '';
   const category = key === 'building' ? '' : extra && !kind.toLowerCase().includes(extra.toLowerCase()) ? (kind ? `${kind}, ${extra}` : extra) : kind;
@@ -474,7 +474,7 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
     category: r.category || '',
     address: r.address || '',
     lngLat: r.lngLat || null,
-    open: openState(info.openingHours),
+    open: openState(info.openingHours, undefined, r.lngLat),
     weekHours: week,
     hoursText: week.length ? '' : (info.openingHours || ''),
     phone: info.phone || '',
@@ -581,7 +581,7 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
     r.hours = t.opening_hours || '';
     r.phone = t.phone || t['contact:phone'] || '';
     r.wheelchair = t.wheelchair || '';
-    const open = openState(r.hours);
+    const open = openState(r.hours, undefined, r.lngLat);
     r.openNow = open ? open.open : null;
     r.openText = open ? open.text : '';
     const image = t.image && /^https?:\/\/.+\.(jpe?g|png|webp)$/i.test(t.image) ? t.image : '';
