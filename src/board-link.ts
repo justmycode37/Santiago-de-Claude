@@ -5,9 +5,6 @@
 //      escaped). Pure: no page, no engine. ----
 import { isStationId, stopKeyOf } from './station-id.ts';
 
-/** The address for a stop's key. */
-export const boardLink = (key: string) => '#go=board&id=' + (/^\d{7}$/.test(key) ? key : encodeURIComponent(key).replace(/%3A/g, ':'));
-
 /** The stop a tap on the widget opens: its key (a UIC number, or an engine id of a station), or null. */
 export function boardOf(hash: string): string | null {
   const m = /^#go=board&id=([^&#\s]{1,160})$/.exec(hash);

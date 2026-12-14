@@ -13,6 +13,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { kanteClient } from '../kante-client.mts';
 import { unpackPlatforms } from '../../src/platform-pack.ts';
 import { PlatformIndex, type PlatformStop } from '../../src/platform-index.ts';
+import { stationOfUic } from '../../src/station-id.ts';
 
 const [url = 'http://127.0.0.1:8080', sample = '40'] = process.argv.slice(2);
 const k = kanteClient(url);
@@ -20,8 +21,6 @@ const TIMES = ['2026-12-14T08:00:00+01:00', '2026-12-14T22:30:00+01:00', '2026-1
 
 let at = 0, oneCall = false, calls = 0, quayCalls = 0;
 const KANTE = {
-  // (as src/engine.ts has them)
-  stationIdOf: (uic: string | number) => { const n = Number(uic); return n > 8500000 && n < 8600000 ? 'st:Parentch:1:sloid:' + (n - 8500000) : null; },
   failure: (e: unknown) => (ConnectError.from(e).code === Code.InvalidArgument ? 'refused' : 'down'),
   has: (f: string) => oneCall && f === 'departures-top-up',
   departures: (req: Parameters<typeof k.departures>[0]) => {
@@ -45,7 +44,7 @@ PLATFORMS.load(pack);
 
 // the stops asked: big stations, a small one, tram stops, and a sample of the rest with more than one edge
 const named = ['Bern', 'Bern Wankdorf', 'Zürich HB', 'Gümligen', 'Bern, Zytglogge', 'Zürich, Central'];
-const all = [...PLATFORMS].filter(([id]) => KANTE.stationIdOf(id));
+const all = [...PLATFORMS].filter(([id]) => stationOfUic(id));
 const stops: [string, PlatformStop][] = named.map((n) => all.find(([, s]) => s.name === n)).filter((x): x is [string, PlatformStop] => !!x);
 const rest = all.filter(([, s]) => s.edges.length > 1 && !named.includes(s.name));
 for (let i = 0; i < Number(sample); i++) stops.push(rest[Math.floor((i * 7919) % rest.length)]);

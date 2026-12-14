@@ -16,7 +16,12 @@ const AFTER_END = 30 * 60e3;
 const MAX_AGE = 12 * 3600e3;
 
 /** A ride of the copy, as the sheet shows it: its times, line, stops and platforms ("Platform 49", or ''). */
-export interface CopyRide { dep: string; line: string; from: string; fromAt: string; arr: string; to: string; toAt: string }
+export interface CopyRide {
+  dep: string; line: string; from: string; fromAt: string; arr: string; to: string; toAt: string;
+  /** The countries of the two stops, for the word of their boarding points (src/platform-word.ts); '' when not known
+   *  (and in a copy kept by an older build). */
+  fromCc?: string; toCc?: string;
+}
 export interface JourneyCopy {
   /** The destination's title (the journey planned again is to it). */
   to: string;
@@ -30,7 +35,7 @@ function cleanRide(v: unknown): CopyRide | null {
   const o = v as Record<string, unknown> | null;
   if (!o || typeof o !== 'object') return null;
   const r = { dep: str(o.dep), line: str(o.line), from: str(o.from), fromAt: str(o.fromAt), arr: str(o.arr), to: str(o.to), toAt: str(o.toAt) };
-  return Object.values(r).every((x) => x != null) ? (r as CopyRide) : null;
+  return Object.values(r).every((x) => x != null) ? { ...(r as CopyRide), fromCc: str(o.fromCc) ?? '', toCc: str(o.toCc) ?? '' } : null;
 }
 const KEPT = jsonKey<JourneyCopy | null>('journey-copy', {
   clean(saved) {
@@ -43,20 +48,23 @@ const KEPT = jsonKey<JourneyCopy | null>('journey-copy', {
   empty: (k) => !k,
 });
 
-/** "Platform 49", "Bay B"; '' where the stop names none. */
+/** "Platform 49", "Bay B" ('' where the stop names none), and the stop's country. */
 function at(st: JourneyRideStep, end: 'from' | 'to') {
   const p = platformOf(st.s[end]);
-  return p === '–' ? '' : `${platformWord(st.s.line, st.s[end].quay)} ${p}`;
+  if (p === '–') return { text: '', country: '' };
+  const w = platformWord(st.s.line, st.s[end].quay);
+  return { text: `${w.word} ${p}`, country: w.country || '' };
 }
 /** The line as the badge reads it, with what it is where that is only a number ("Bus 8", "Tram 6", "S1", "IC 8"). */
 function lineName(st: JourneyRideStep) {
   const label = lineLabel(st.s.line);
   return /^\d/.test(label) ? `${cap(categoryMode(st.s.line.category))} ${label}` : label;
 }
-const rideOf = (st: JourneyRideStep): CopyRide => ({
-  dep: fmtTime(st.t0), line: lineName(st), from: stopName(st.s.from), fromAt: at(st, 'from'),
-  arr: fmtTime(st.t1), to: stopName(st.s.to), toAt: at(st, 'to'),
-});
+const rideOf = (st: JourneyRideStep): CopyRide => {
+  const from = at(st, 'from'), to = at(st, 'to');
+  return { dep: fmtTime(st.t0), line: lineName(st), from: stopName(st.s.from), fromAt: from.text,
+    arr: fmtTime(st.t1), to: stopName(st.s.to), toAt: to.text, fromCc: from.country, toCc: to.country };
+};
 
 /** Keeps the journey on show. None on show (a trip still being planned again, or waiting for your position first:
  *  journey-nav.ts) keeps the copy it had; it goes with the journey (copyGone()). */

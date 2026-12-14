@@ -1,10 +1,10 @@
 // A scripted session of the built app in a browser, with every request it sends written down: to show that a change
-// leaves what the app asks the engine (and everyone else) as it was (stream H, docs/dach/app-identity.md).
+// leaves what the app asks the engine (and everyone else) as it was (docs/dach/app-identity.md).
 //
-//   node tools/dach/app-session.mjs run <dist> --engine http://127.0.0.1:8101 --out before.json [--clock 2026-12-10T10:00]
-//                                      [--session swiss|stored] [--from <an earlier dist>] [--query 'regions=ch,de,at']
-//                                      [--shots <dir>] [--headed] [--real]
-//   node tools/dach/app-session.mjs compare before.json after.json
+//   node tools/perf/app-session.mjs run <dist> --engine http://127.0.0.1:8101 --out before.json [--clock 2026-12-10T10:00]
+//                                      [--session swiss|stored|abroad] [--part unreached|trips|taps] [--from <an earlier dist>]
+//                                      [--query 'name=value&…'] [--shots <dir>] [--headed]
+//   node tools/perf/app-session.mjs compare before.json after.json
 //
 // run: serves <dist> (a build: npm run build) on a port of this machine, opens it in Chromium with the engine given
 // (?kante=, which the app follows only to this machine) and the clock set (?clock=, Swiss time: the reference
@@ -17,15 +17,17 @@
 //
 // The session "stored" is about what the browser and links hold from earlier builds (goal 2): it plans a trip with
 // the build of --from (when given), reloads the page under <dist> (the entry of the history, the search history and
-// the tab's storage are the earlier build's), then puts what the earlier builds kept (tools/dach/stored-forms.json,
+// the tab's storage are the earlier build's), then puts what the earlier builds kept (tools/fixtures/stored-forms.json,
 // made by their code) into the browser and opens it and every kind of link. It says for each step which station the
 // trip was asked to, and ends with exit code 1 when one is not the one expected.
 //
-// --real (session abroad): the engine has the countries themselves, not tools/dach/world-dach.mjs's stand-ins: a trip
-// to a station abroad starts with trains of the Swiss feed, whose coach order and station board are asked for as
-// ever (a trip id without a feed's prefix is the Swiss feed's: engine.proto), and München Hbf has platforms.
+// The session "abroad" runs against an engine of the countries themselves (one of Switzerland alone with --part
+// unreached): a trip to a station abroad starts with trains of the Swiss feed, whose coach order and station board
+// are asked for as ever (a trip id without a feed's prefix is the Swiss feed's: engine.proto), and nothing Swiss is
+// asked for at the station abroad.
 //
-// Needs playwright-core and a Chromium: PLAYWRIGHT_DIR (a folder with it in its node_modules; default ~/dach-h/pw)
+// Needs playwright-core and a Chromium: PLAYWRIGHT_DIR (a folder with it in its node_modules; default ~/perf-bench, as
+// the other tools here)
 // and CHROMIUM (default: Playwright's own download, the newest in its folder). Never Microsoft Edge.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -106,7 +108,7 @@ const CLOCK = opt('clock', '2026-12-10T10:00');
 const SESSION = opt('session', 'swiss');
 const OUT = opt('out', 'session.json');
 const SHOTS = opt('shots');
-const require = createRequire((process.env.PLAYWRIGHT_DIR || path.join(os.homedir(), 'dach-h', 'pw')) + '/');
+const require = createRequire((process.env.PLAYWRIGHT_DIR || path.join(os.homedir(), 'perf-bench')) + '/');
 const { chromium } = require('playwright-core');
 function chromiumPath() {
   if (process.env.CHROMIUM) return process.env.CHROMIUM;
@@ -246,7 +248,7 @@ async function abroad(name, fn, swissTrain = false) {
   s.hosts = hosts;
   // (… and the Swiss fare between two stations with Swiss numbers: Basel Bad Bf is one, in Germany)
   const swissNo = (v) => /^85\d{5}$/.test(v || '');
-  const swissTrip = (u) => has('real') && (swissNo(u.searchParams.get('id')) || (u.pathname.endsWith('/formation') && !/^[a-z][\w-]*:/.test(u.searchParams.get('id') || '')));
+  const swissTrip = (u) => swissNo(u.searchParams.get('id')) || (u.pathname.endsWith('/formation') && !/^[a-z][\w-]*:/.test(u.searchParams.get('id') || ''));
   const allowed = (u) => u.hostname === 'transport.opendata.ch' && (swissTrip(u) || (swissTrain && (swissNo(u.searchParams.get('id')) || u.pathname.endsWith('/formation')
     || (u.pathname.endsWith('/connections') && swissNo(u.searchParams.get('from')) && swissNo(u.searchParams.get('to'))) || u.pathname.endsWith('/fare'))));
   const swiss = [...new Set(others.filter((u) => SWISS_SERVICES.test(u.hostname) && !allowed(u)).map((u) => u.hostname + u.pathname + u.search.slice(0, 40)))];
@@ -272,62 +274,9 @@ const nearestDot = () => page.evaluate(() => { const m = window.map, c = m.proje
   const fs = m.queryRenderedFeatures({ layers: ['platform-dot'] }).map((f) => ({ at: f.geometry.coordinates, d: m.project(f.geometry.coordinates).dist(c) })).sort((a, b) => a.d - b.d);
   if (!fs.length) throw new Error('no platform on the map'); return fs[0].at; });
 
-/** The platform dots the map has been given around the view, by where they are from: the Swiss file's, and (t) the
- *  engine's tiles'. */
-const dotsBySource = async () => {
-  await page.waitForFunction(() => window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length > 0, null, { timeout: 30000, polling: 100 });
-  // (tiles, if the view asks for any, have the time to come: a view the file draws asks for none)
-  await page.waitForFunction(() => { const s = window.PLATFORM_STATS(); return s.listed && s.tiles.tiles > 0; }, null, { timeout: 4000, polling: 100 }).catch(() => {});
-  await settled(1500, 10000);
-  return page.evaluate(() => {
-    const b = window.map.getBounds(), seen = new Map();
-    for (const f of window.map.querySourceFeatures('platforms')) {
-      const [x, y] = f.geometry.coordinates;
-      if (x < b.getWest() || x > b.getEast() || y < b.getSouth() || y > b.getNorth()) continue;
-      seen.set([f.properties.t ? 't' : 'f', f.properties.id, f.properties.i ?? '-'].join(' '), [f.properties.ref, x.toFixed(5), y.toFixed(5)].join(' '));
-    }
-    const of = (k) => [...seen].filter(([key]) => key.startsWith(k + ' ')).map(([key, v]) => key.slice(2) + ' ' + v).sort();
-    const file = of('f'), tiles = of('t'), stop = (s) => s.split(' ')[0];
-    const stats = window.PLATFORM_STATS();
-    return { listed: stats.listed, tilesLoaded: stats.tiles.tiles, tilesAsked: stats.tiles.requests, file, tiles, inBoth: [...new Set(tiles.map(stop))].filter((id) => file.some((s) => stop(s) === id)) };
-  });
-};
-
 const SESSIONS = {
-  // Where the engine lists platform tiles, a Swiss stop is still the file's (docs/dach/tiles.md: the file has what
-  // the tiles lack), and the tiles are for the stations the file has not: a view the file draws asks for none. Run
-  // against tools/dach/mock-engine.mjs with a set that has stream T's tile of Chur (tools/fixtures), with and
-  // without --query platforms=file: the file's dots must be the same in both runs.
-  sources: async () => {
-    await run('first view', async () => { await page.goto(home); await mapIdle(); await settled(3000, 40000); return null; });
-    for (const [name, at] of [['Chur', [9.5289, 46.8535]], ['Zürich HB', [8.5392, 47.3781]]]) {
-      await run(name + ': the platforms on the map', async () => { await jump(at, 17.3); return dotsBySource(); });
-      const saw = steps[steps.length - 1].saw || {};
-      // (a view the file draws asks for no tile at all)
-      const ok = saw.file?.length > 0 && !saw.inBoth?.length && saw.tilesAsked === 0;
-      if (!ok) swissAsked++;
-      console.log('    ' + (ok ? 'ok   ' : 'FAIL ') + ` ${saw.file?.length} dots of the file, ${saw.tiles?.length} of the tiles (${saw.tilesAsked} tiles asked for), stops drawn from both: ${JSON.stringify(saw.inBoth)}`);
-    }
-    await run('Chur: track 11 tapped', async () => { await jump([9.5289, 46.8535], 17.6); await dotsBySource();
-      const tapped = await tapFeature(() => { const m = window.map, c = m.project(m.getCenter());
-        const fs = m.queryRenderedFeatures({ layers: ['platform-dot'] }).filter((f) => f.properties.ref === '11' && String(f.properties.id) === '8509000').map((f) => ({ f, p: m.project(f.geometry.coordinates) })).sort((a, b) => a.p.dist(c) - b.p.dist(c));
-        const r = m.getCanvas().getBoundingClientRect();
-        return fs.length ? { x: r.left + fs[0].p.x, y: r.top + fs[0].p.y, what: fs[0].f.properties } : null; });
-      return { tapped, ...(await board()) }; });
-    await run('close', closeCard);
-    // the file does not come (it is asked for once): the Swiss stops are the tiles' then, one dot per track
-    if (/platforms=file/.test(opt('query', '') || '')) return; // (the tiles left alone: nothing to draw then, as ever)
-    await page.route(/platforms[^/]*\.bin/, (r) => r.abort());
-    await run('without the file: Chur from the tiles', async () => { await page.goto(home); await mapIdle(); await jump([9.5289, 46.8535], 17.3); return dotsBySource(); });
-    const saw = steps[steps.length - 1].saw || {};
-    const chur = (saw.tiles || []).filter((s) => s.startsWith('8509000 ')).map((s) => s.split(' ')[2]);
-    const ok = saw.file?.length === 0 && chur.length > 0 && new Set(chur).size === chur.length;
-    if (!ok) swissAsked++;
-    console.log('    ' + (ok ? 'ok   ' : 'FAIL ') + ` ${saw.file?.length} dots of the file, ${saw.tiles?.length} of the tiles; Chur's tracks: ${chur.join(' ')}`);
-    await page.unroute(/platforms[^/]*\.bin/);
-  },
-  // Stations outside Switzerland, in every view (goal 4): Konstanz as the reference engine has it, and Berlin, München
-  // and Wien as tools/dach/world-dach.mjs makes them (run against tools/dach/mock-engine.mjs --world)
+  // Stations outside Switzerland, in every view (goal 4): Konstanz, Basel Bad Bf, Berlin, München and Wien as the
+  // engine of the three countries has them
   abroad: async () => {
     await run('first view', async () => { await page.goto(home); await mapIdle(); await settled(3000, 40000); return null; });
     const part = opt('part'); // (--part trips: the trips alone)
@@ -363,15 +312,13 @@ const SESSIONS = {
       await abroad('Wien Hbf: by the widget link', async () => { await page.evaluate(() => { location.hash = '#go=board&id=' + encodeURIComponent('st:at:49:1349'); }); return board(); });
       await run('close', closeCard);
     }
-    // (--part no-tiles: an engine that lists no platform tiles draws no platforms abroad)
-    if (part !== 'trips' && part !== 'no-tiles' && part !== 'taps') {
+    if (part !== 'trips' && part !== 'taps') {
       await abroad('Berlin Hbf: its platforms on the map', async () => { await jump([13.369402, 52.525084], 17.6); return dotsShown(); });
       await abroad('Berlin Hbf: a platform tapped', async () => ({ tapped: await tapDot(true), ...(await board()) }));
       await run('close', closeCard);
       await abroad('München Hbf: the station on the map', async () => { await jump([11.558339, 48.140229], 17.6); return dotsShown(); });
-      // (the mock's München is a station of one dot without a name; a real timetable's has its tracks, which may lie
-      //  at the screen's edge: the map goes to the nearest one, and that one is tapped)
-      await abroad('München Hbf: the station tapped', async () => ({ tapped: await tapDot(false).catch(async () => { await jump(await nearestDot(), 17.6); await dotsShown(); return tapDot(true); }), ...(await board()) }));
+      // (its tracks may lie at the screen's edge: the map goes to the nearest one, and that one is tapped)
+      await abroad('München Hbf: the station tapped', async () => { await jump(await nearestDot(), 17.6); await dotsShown(); return { tapped: await tapDot(true), ...(await board()) }; });
       await run('close', closeCard);
     }
     for (const text of part === 'taps' ? [] : ['München Hbf', 'Berlin Hbf', 'Wien Hbf', 'Konstanz', 'Basel Bad Bf']) {
@@ -423,7 +370,7 @@ const SESSIONS = {
 
   // What earlier builds kept, opened by this one
   stored: async () => {
-    const kept = JSON.parse(fs.readFileSync(new URL('./stored-forms.json', import.meta.url), 'utf8'));
+    const kept = JSON.parse(fs.readFileSync(new URL('../fixtures/stored-forms.json', import.meta.url), 'utf8'));
     const form = (name, commit, what) => kept.forms.find((f) => f.form === name && (!commit || f.commit === commit) && (!what || f.what === what)).value;
     const ZURICH = 'st:Parentch:1:sloid:3000', KONSTANZ = 'st:Parent8014586', KONSTANZ_BUS = 'st:Parentch:1:sloid:1101535';
     const link = async (hash) => { await page.goto(SITE + '/?' + query); await mapIdle(); await page.goto(SITE + '/?' + query + hash); await mapIdle(); return journeyShown(); };

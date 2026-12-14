@@ -179,7 +179,7 @@ fake('platforms.ts', { platformKey: (p: string | null | undefined) => String(p |
 fake('sprites.ts', { INK: '#000' });
 fake('tracking.ts', { nowMarker: marker, placeUserDot: nothing, vehMarker: marker, journeyProgress: () => null, stopKms: () => null, tripLive: () => true });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, platformOf: (s: FakeStop) => (s.quay && s.quay.label) || '–', vehUpdate: nothing,
-  levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => 'Platform', splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
+  levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => ({ word: 'Platform', country: 'ch' }), splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
 fake('sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing, refreshList: () => { page.listDrawn++; } });
 fake('sheet.ts', { cancelSheetDrag: nothing, sheetOverSearch: nothing });
 fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
@@ -193,7 +193,7 @@ const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [] } });
 fake('../station3d.ts', { Station3D: { loadData: () => { const d = defer<FakeModel>(); page.station.push(d); return d.p; }, preload: nothing },
   stationRouter: () => ({ z: (_model: FakeModel, level: number) => level * 4.5, route: (model: FakeModel) => model.route, toLngLat: (_model: FakeModel, p: LngLat) => p }) });
-fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.test', uicOf: (id: string) => id, failure: () => 'down',
+fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.test', failure: () => 'down',
   has: (f: string) => !!page.features?.includes(f),
   walk: (body: WalkReq) => { const d = defer<FakeEngineWalk>(); page.asked.push({ body, d }); return d.p.then((w) => pbWalk(w)); },
   plan: async () => page.planned, trip: async (tripId: string) => page.trips[tripId] || null } });

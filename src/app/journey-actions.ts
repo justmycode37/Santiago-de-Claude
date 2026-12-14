@@ -4,7 +4,7 @@ import { showToast } from '../toast.ts';
 import { gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopKey, isRide } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
 import { stopFollowing } from './vehicle-follow.ts';
@@ -118,7 +118,6 @@ export function startFollowing() {
 // shop's link can say it (src/ticket-links.ts): sbb.ch (its first connection, trip=0_0, is this one; the page
 // preselects the cheapest ticket and starts with a Half Fare Travelcard, which the buyer can change there), bahn.de,
 // ÖBB. From the first stop you board to the last one you leave, at the first departure as timetabled.
-export const swissTicketTime = (departure: string | number) => ticketTime(new Date(departure).getTime());
 /** The ticket link of the journey on show; null with nothing to buy (a walk only, or a stop of no known country). */
 export function journeyTicket(): TicketLink | null {
   const rides = journey.steps.filter((st) => st.type === 'ride');
@@ -127,7 +126,7 @@ export function journeyTicket(): TicketLink | null {
   // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
   const dep = a.aimedDep ?? a.dep;
   if (dep == null) return null;
-  const end = (c: StopCall) => ({ name: stopName(c), id: stopUic(c), country: countryOfCall(c) });
+  const end = (c: StopCall) => ({ name: stopName(c), id: c.quay?.stationId || '', country: countryOfCall(c) });
   return ticketLinkFor(end(a), end(b), dep * 1000);
 }
 export function ticketLink() {
@@ -261,7 +260,7 @@ export const ticketMoney = (amount: number) => `CHF ${Number.isInteger(amount) ?
 // The fare service's connection with exactly these rides (the same stops, times and categories), or null
 async function matchFareConnection(sections: FareSection[], signal?: AbortSignal): Promise<FareConnection | null> {
   const first = sections[0], last = sections[sections.length - 1];
-  const parts = swissTicketTime(first.departure.departure!);
+  const parts = ticketTime(new Date(first.departure.departure!).getTime());
   const params = new URLSearchParams({
     from: first.departure.station.id!,
     to: last.arrival.station.id!,
@@ -290,7 +289,7 @@ function quoteTicket(conn: Journey) {
     // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
     const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
       const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
-      return { station: { id: stopUic(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
+      return { station: { id: stopKey(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
     };
     const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
       departure: end(leg.from!, 'departure', 'dep'),
@@ -352,7 +351,7 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     ? { country: start, regional: passRides.every((r) => covers('deutschlandticket', r)) } : null;
   const shop = journeyTicket();
   const quote = hasTicket && priced && shop?.shop === 'sbb' ? quoteTicket(conn) : Promise.resolve(null);
-  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, shop: shop?.label ?? null, priced, euro }))[0];
+  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, shop: shop?.shop ?? null, euro }))[0];
   if (theirs) return theirs;
   if (!hasTicket) return null;
   const summary = h('span', 'ticket-fare-summary');

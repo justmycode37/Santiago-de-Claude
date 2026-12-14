@@ -9,10 +9,10 @@
 // its answers get the same words (FIXES). Distances and times ("{1} m", "{1} h {2} min") stay as they are.
 // German comes in three: Switzerland's (de.json as written), Germany's and Austria's (the same file with a table of
 // differences applied: src/i18n/de-variants.ts). A stop's own words (its platform, its bay) follow the country the
-// stop is in, where the page marks it (data-cc="AT" on the label: src/app/sheet.ts kPlat).
+// stop is in, where the page marks it (data-cc="at": src/platform-word.ts markStopCountry()).
 import { jsonKey, textKey } from './store.ts';
 import { LANGUAGE } from './storage-names.ts';
-import { germanFor, germanOfTag, GOOGLE_FIXES, stopWord, type GermanVariant } from './i18n/de-variants.ts';
+import { germanFor, germanOfTag, GOOGLE_FIXES, stopWord, stopWordsIn, type GermanVariant } from './i18n/de-variants.ts';
 
 const KEY = textKey(LANGUAGE);
 /** The translations kept, of one language: [English, translation], oldest first. */
@@ -135,7 +135,7 @@ function visitText(node: Text) {
     if (node.data !== t) node.data = t;
   }, stopCountry(node.parentElement));
 }
-/** The country of the stop an element names, where the page marks it (data-cc="DE"): its words follow it. */
+/** The country of the stop an element names, where the page marks it (data-cc="de"): its words follow it. */
 const stopCountry = (el: Element | null) => el?.closest('[data-cc]')?.getAttribute('data-cc') || null;
 
 function visitAttr(el: Element, name: string) {
@@ -218,10 +218,13 @@ function translate(src: string, cb: (t: string) => void, country: string | null 
   const masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
   if (unitsOnly(masked)) return; // "620 m", "1 h 04 min", "CHF 16": as written (Google made "620 m" "620 mois")
   const done = (t: string) => cb(lead + t + trail);
-  // a stop's word in German: as the stop's country says it ("Bahnsteig 5" in Austria), whichever German is read
-  const own = germanOfTag(lang) ? stopWord(masked, country) : undefined;
+  // a stop's word in German: as the stop's country says it ("Bahnsteig 5" in Austria), whichever German is read;
+  // alone, or in a sentence ("… leaves from platform 5.")
+  const reader = germanOfTag(lang);
+  const own = reader ? stopWord(masked, country) : undefined;
   if (own !== undefined) { const out = nums.length ? unmask(own, nums) : own; if (out != null) return done(out); }
-  ask(masked, (t) => {
+  ask(masked, (said) => {
+    const t = reader && country ? stopWordsIn(said, reader, country) : said;
     const out = nums.length ? unmask(t, nums) : t;
     if (out != null) done(out);
     else ask(core, done);
@@ -574,8 +577,9 @@ const appLang = {
    *  Italian as in Switzerland; any other language the app's Swiss default, as before. */
   get locale(): string { return germanOfTag(lang) ? lang : lang === 'fr' || lang === 'it' ? `${lang}-CH` : 'de-CH'; },
   /** `text` in the app's language, to `cb` (at once in English): for words that are only said, never shown, such as
-   *  what a screen reader is told (src/announce.ts), which the page's translation does not see. */
-  say: (text: string, cb: (t: string) => void) => { if (lang === 'en' || !worth(text)) cb(text); else translate(text, cb); },
+   *  what a screen reader is told (src/announce.ts), which the page's translation does not see. country: of the stop
+   *  whose boarding point the text names (src/platform-word.ts), whose word it is then said in. */
+  say: (text: string, cb: (t: string) => void, country: string | null = null) => { if (lang === 'en' || !worth(text)) cb(text); else translate(text, cb, country); },
   /** The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
    *  ones the service offers (['de', 'fr', 'it', 'en']), else `fallback` ('en' when left out). */
   pick: (offered: readonly string[], fallback = 'en'): string => {

@@ -9,12 +9,10 @@
 // the engine's mode, never the category's alone.
 import { Mode } from './gen/kante/v1/engine_api.js';
 import { categoryMode } from './line-colors.ts';
+import { kindOfMode, type VehicleKind } from './vehicle-kind.ts';
 
-type PageMode = ReturnType<typeof categoryMode>;
-const PAGE_MODE: Partial<Record<Mode, PageMode>> = { [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram', [Mode.BOAT]: 'boat',
-  [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable' };
 /** The category that says no more than the kind of vehicle. */
-const PLAIN_CATEGORY: Record<PageMode, string> = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
+const PLAIN_CATEGORY: Record<VehicleKind, string> = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
 
 /** A line's category and number as the page reads them, and its `label` where the two do not write it. */
 export interface LineParts { category: string; number: string; label?: string }
@@ -27,7 +25,7 @@ export interface LineParts { category: string; number: string; label?: string }
  *   line number, which a departure writes with its train number).
  */
 export function lineParts(line: { name?: string; category?: string; mode?: Mode } | null | undefined): LineParts {
-  const mode = (line?.mode != null && PAGE_MODE[line.mode]) || 'bus';
+  const mode = kindOfMode(line?.mode);
   const name = line?.name || '', category = (line?.category || '').toUpperCase();
   if (categoryMode(category) !== mode) return name ? { category: PLAIN_CATEGORY[mode], number: name, label: name } : { category: PLAIN_CATEGORY[mode], number: '' };
   if (line?.mode === Mode.BUS || line?.mode === Mode.TRAM) return { category, number: name };

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { austrianHoliday, germanHoliday, holidayCodesAt, holidayKind, readGrid, swissHoliday, useHolidayGrid } from '../src/holidays.ts';
 import { HOLIDAY_GRID } from '../src/holiday-grid-data.ts';
-import { openState, publicHoliday } from '../src/opening-hours.ts';
+import { openState } from '../src/opening-hours.ts';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log(`  ok    ${name}`); };
@@ -13,8 +13,8 @@ const day = (iso: string) => new Date(iso + 'T00:00:00Z');
 const BY = 9, SN = 14, TH = 16, BE = 11;
 
 test('Switzerland: as before, also without a place', () => {
-  assert.equal(publicHoliday(day('2026-08-01')), 'all');
-  assert.equal(publicHoliday(day('2026-12-26')), 'some');
+  assert.equal(holidayKind(day('2026-08-01')), 'all');
+  assert.equal(holidayKind(day('2026-12-26')), 'some');
   assert.equal(swissHoliday(day('2026-05-14')), 'all', 'Ascension');
   assert.equal(holidayKind(day('2026-06-04'), 'C'), 'some', 'Corpus Christi: some cantons');
   assert.equal(holidayCodesAt(), 'C');

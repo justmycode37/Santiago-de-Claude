@@ -84,6 +84,18 @@ export function uicOf(id: string | number | null | undefined): string | null {
   return m ? String(8500000 + Number(m[1])) : null;
 }
 
+/** The UIC (EVA) number a station's id carries, of any country ("8507000" of st:Parentch:1:sloid:7000, "8000105" of
+ *  st:Parent8000105 or of the number itself): what the railways' shops take. Null for an id that has none (a German
+ *  or Austrian registry key: their numbers are not in the id). */
+export function uicNumberOf(id: string | number | null | undefined): string | null {
+  const body = stationId(id)?.slice(3);
+  if (!body) return null;
+  const swissStation = SWISS.exec(body);
+  if (swissStation) return String(8500000 + Number(swissStation[1]));
+  const n = uicNumber(body.startsWith('Parent') ? body.slice(6) : body);
+  return n != null ? String(n) : null;
+}
+
 /** The StationId of a Swiss UIC number, null for any other number (as src/engine.ts's stationIdOf). */
 export function stationOfUic(uic: string | number | null | undefined): StationId | null {
   const n = uic == null ? null : uicNumber(String(uic).trim());
@@ -118,7 +130,7 @@ export function spellingsOf(id: string | number | null | undefined): string[] {
   return uic ? [st, 'st:' + uic, uic] : [st];
 }
 
-// ---- added by stream H (additive; docs/dach/contracts.md, "The app") ----
+// ---- what goes to the engine, and what the app's lists go by (docs/dach/contracts.md, "The app") ----
 
 /**
  * What goes to the engine for a station the app holds: the engine's own id as it gave it, untouched (any "st:…"

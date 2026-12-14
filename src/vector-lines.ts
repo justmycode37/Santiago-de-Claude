@@ -6,40 +6,11 @@
 // The format: https://github.com/mapbox/vector-tile-spec (protocol buffers). Only what lines need is read.
 
 import { tileLat, tileLng } from './geo.ts';
+import { Pbf } from './pbf.ts';
 
 /** A line of a tile: its class, whether it runs in a tunnel, whether it is one way (a road), its points [lon, lat]. */
 export interface TileLine { cls: string; tunnel: boolean; oneway: boolean; pts: LngLat[] }
 
-// ---- protocol buffers: varints, lengths, skipping ----
-class Pbf {
-  buf: Uint8Array; pos: number; end: number;
-  constructor(buf: Uint8Array, start = 0, end = buf.length) { this.buf = buf; this.pos = start; this.end = end; }
-  varint(): number {
-    const b = this.buf;
-    let r = 0, s = 1, x;
-    do { x = b[this.pos++]; r += (x & 0x7f) * s; s *= 128; } while (x >= 0x80);
-    return r;
-  }
-  skip(wire: number) {
-    if (wire === 0) this.varint();
-    else if (wire === 1) this.pos += 8;
-    else if (wire === 2) { const n = this.varint(); this.pos += n; }
-    else if (wire === 5) this.pos += 4;
-    else throw new Error('pbf: wire type ' + wire);
-  }
-  string(): string {
-    const n = this.varint(), s = this.pos;
-    this.pos += n;
-    return utf8(this.buf, s, s + n);
-  }
-}
-const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
-function utf8(b: Uint8Array, s: number, e: number): string {
-  if (decoder) return decoder.decode(b.subarray(s, e));
-  let out = '';
-  for (let i = s; i < e; i++) out += String.fromCharCode(b[i]);
-  return out;
-}
 const zigzag = (n: number) => (n >>> 1) ^ -(n & 1);
 
 /** A value of a layer: only strings and numbers matter here. */
@@ -52,8 +23,8 @@ function readValue(p: Pbf): string | number | boolean | null {
     else if (f === 4 || f === 5) v = p.varint();
     else if (f === 6) v = zigzag(p.varint());
     else if (f === 7) v = !!p.varint();
-    else if (f === 2) { v = new DataView(p.buf.buffer, p.buf.byteOffset + p.pos, 4).getFloat32(0, true); p.pos += 4; }
-    else if (f === 3) { v = new DataView(p.buf.buffer, p.buf.byteOffset + p.pos, 8).getFloat64(0, true); p.pos += 8; }
+    else if (f === 2) v = p.float();
+    else if (f === 3) v = p.double();
     else p.skip(w);
   }
   p.pos = end;

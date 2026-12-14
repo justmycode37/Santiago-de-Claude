@@ -135,11 +135,6 @@ export function parseOpeningHours(value: string | null | undefined): Week | null
   return parsed(value)?.week ?? null;
 }
 
-/**
- * Whether a day is a public holiday where the place may be (`codes`, src/holidays.ts holidayCodesAt(); by default
- * Switzerland): 'all' in every canton or state it may be in, 'some' in at least one, '' in none.
- */
-export const publicHoliday = (date: Date, codes = 'C'): HolidayKind => holidayKind(date, codes);
 
 const same = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) => s[0] === b[i][0] && s[1] === b[i][1]);
 /**
@@ -150,12 +145,12 @@ const same = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) =
 function spansOn(hours: Hours, date: Date, codes: string): Span[] | null {
   const weekday = (date.getUTCDay() + 6) % 7, usual = hours.week[weekday];
   if (hours.holiday && !same(hours.holiday, usual)) {
-    const kind = publicHoliday(date, codes);
+    const kind = holidayKind(date, codes);
     if (kind) return kind === 'all' && !hours.later.has(weekday) ? hours.holiday : null;
   }
   for (const [spans, offset] of [[hours.eve, 1], [hours.morrow, -1]] as const) {
     if (!spans || same(spans, usual)) continue;
-    const kind = publicHoliday(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)), codes);
+    const kind = holidayKind(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)), codes);
     if (kind) return kind === 'all' ? spans : null;
   }
   return usual;
@@ -230,7 +225,7 @@ export function todayLine(lines: string[], now = swissWallDate(nowMs()), where?:
   for (const [name, offset] of [['Public holidays', 0], ['Day before a public holiday', 1], ['Day after a public holiday', -1]] as const) {
     const i = lines.findIndex((line) => line.startsWith(`${name}: `));
     if (i < 0 || hoursOf(lines[i]) === hoursOf(lines[weekday])) continue;
-    const kind = publicHoliday(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), codes);
+    const kind = holidayKind(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), codes);
     if (kind) return kind === 'all' ? i : -1;
   }
   return weekday;

@@ -11,14 +11,14 @@
 //                 stationDestName= (Innsbruck Hbf → Graz Hbf: the connections at once).
 //      The time is the timetable's (the ticket is for the service as timetabled) on the wall clock of Switzerland,
 //      Germany and Austria (one zone). ----
-import { countryOf } from './station-id.ts';
-import { evaOf } from './stop-region.ts';
+import { countryOf, uicNumberOf } from './station-id.ts';
 
 /** One end of the journey as the shops take it. */
 export interface TicketEnd {
   /** The station's name. */
   name: string;
-  /** Its id: a UIC / EVA number ("8507000", "8011160") where known, else the engine's station id. */
+  /** Its id, as the engine gives it ("st:Parentch:1:sloid:7000", "st:Parent8000105", "st:de:11000:900003201") or a
+   *  UIC / EVA number: the shops get the number where the id carries one (uicNumberOf()). */
   id: string;
   /** Its country, lowercase ("de"), where known otherwise (else read from the id). */
   country?: string | null;
@@ -55,7 +55,7 @@ export function ticketLinkFor(a: TicketEnd, b: TicketEnd, depMs: number): Ticket
   if (!Number.isFinite(depMs)) return null;
   const t = ticketTime(depMs);
   const day = `${t.year}-${t.month}-${t.day}`;
-  const ea = evaOf(a.id), eb = evaOf(b.id);
+  const ea = uicNumberOf(a.id), eb = uicNumberOf(b.id);
   const link = (url: string, exact: boolean): TicketLink => ({ shop, label: SHOP_LABEL[shop], url, exact });
   if (shop === 'sbb') {
     if (!ea || !eb) return link('https://www.sbb.ch/en', false);

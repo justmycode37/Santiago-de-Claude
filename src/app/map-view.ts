@@ -6,7 +6,8 @@ import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle } from '../map-st
 import { fetchStyleWithTiles } from '../tilejson.ts';
 import { OUTSIDE, withOutside } from '../map-outside.ts';
 import { allInside, sidesIn } from '../map-border.ts';
-import { onCoverage, swissOnly } from '../map-regions.ts';
+import { swissOnly } from '../map-regions.ts';
+import { onRegions } from '../regions.ts';
 import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
@@ -353,7 +354,7 @@ export function start() {
   onThemeChange(() => applyMapTheme(true)); // a new theme from Settings or the system: the map's style follows
   // the engine names more regions than the page started with (or fewer): the map beyond the border may come where
   // the view is (or goes)
-  onCoverage(() => { const set = reach(true); credit(); if (shown && !set) applyMapTheme(true); });
+  onRegions(() => { const set = reach(true); credit(); if (shown && !set) applyMapTheme(true); });
   map.on('move', () => { reach(); credit(false); });
   map.on('moveend', () => { reach(true); credit(); });
   showView();

@@ -1,6 +1,6 @@
-// Nothing saved breaks (stream H, docs/dach/app-identity.md): what earlier builds of the app wrote still opens with
+// Nothing saved breaks (docs/dach/app-identity.md): what earlier builds of the app wrote still opens with
 // today's code, and what is written from now on can hold a station of Germany or Austria. The earlier builds' forms
-// are in tools/dach/stored-forms.json, made by their own code (tools/dach/stored-forms.mts make): the shared links
+// are in tools/fixtures/stored-forms.json, made by their own code (tools/fixtures/stored-forms.mts make): the shared links
 // ('#journey=', '#r=', the journey the engine keeps for '#s='), the search history, the saved places and the saved
 // journeys. Offline; exit code 1 on any failure.
 //
@@ -24,7 +24,7 @@ const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; 
 const eq = (a: unknown, b: unknown, what: string) => check(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
 
 type Form = { form: string; commit: string; what: string; value: string };
-const kept: { page: string; at: number; now: number; rides: string; forms: Form[] } = JSON.parse(fs.readFileSync(new URL('./dach/stored-forms.json', import.meta.url), 'utf8'));
+const kept: { page: string; at: number; now: number; rides: string; forms: Form[] } = JSON.parse(fs.readFileSync(new URL('./fixtures/stored-forms.json', import.meta.url), 'utf8'));
 const of = (form: string) => kept.forms.filter((f) => f.form === form);
 
 class MemoryStorage {

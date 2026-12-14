@@ -1,15 +1,13 @@
 // Tests for the regions the engine covers (src/regions.ts): the default is Switzerland and Liechtenstein with the box
-// the app has always had, a meta's regions are read, kept and read back, and the helpers that take the place of
-// CH_BOUNDS, inSwitzerland() and cleanLocation() answer as those did while the regions are the default (the three as
-// the app had them are written out here: the map's stand-in, src/map-regions.ts, has taken their place meanwhile).
+// the app has always had, a meta's regions are read, kept and read back, and the box round them and whether a place
+// is covered answer as the app's one Swiss box did while the regions are the default (that box is written out here).
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_regions.mts
 import { create } from '@bufbuild/protobuf';
 import { MetaSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { SWISS } from '../src/map-regions.ts';
 import {
-  SWITZERLAND, coverageBounds, coveredLocation, creditLines, feedHas, fromStored, hasAt, inCoverage, onRegions, regionAt, regionById, regionHas,
+  SWITZERLAND, coverageBounds, creditLines, feedHas, fromStored, inCoverage, onRegions, regionHas,
   regionOfCountry, regionOfFeed, regions, regionsAt, regionsOfMeta, setRegions, toStored,
 } from '../src/regions.ts';
 
@@ -19,18 +17,13 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 // ---- the default: as the app has always been
 const CH_BOUNDS: [[number, number], [number, number]] = [[5.7, 45.6], [10.7, 48.0]];
-const cleanLocation = (v: unknown): [number, number] | null => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)
-  && v[0] >= CH_BOUNDS[0][0] && v[0] <= CH_BOUNDS[1][0] && v[1] >= CH_BOUNDS[0][1] && v[1] <= CH_BOUNDS[1][1] ? v as [number, number] : null;
-check(same(SWITZERLAND.bounds.flat(), SWISS.bounds), 'the same box as the map\'s stand-in has for Switzerland');
 check(regions().length === 1 && regions()[0] === SWITZERLAND, 'without a meta: Switzerland and Liechtenstein');
 check(same(coverageBounds(), CH_BOUNDS), 'the one box round the default is CH_BOUNDS');
 const places: [number, number][] = [[7.4474, 46.948], [5.7, 45.6], [10.7, 48.0], [5.69, 46], [10.71, 47], [8, 48.01], [8, 45.59], [13.4, 52.5], [16.37, 48.2], [9.52, 47.14]];
 const inSwitzerland = ([lng, lat]: [number, number]) => lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] && lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
-check(places.every((p) => inCoverage(p) === inSwitzerland(p)), 'inCoverage() answers as inSwitzerland() did');
-check(places.every((p) => same(coveredLocation(p), cleanLocation(p))) && coveredLocation('x') === null && coveredLocation([1, NaN]) === null && coveredLocation([7, 47, 1]) === null,
-  'coveredLocation() answers as cleanLocation() did');
-check(regionHas(regionAt([7.44, 46.95]), 'formation') && feedHas('', 'live') && feedHas(undefined, 'occupancy') && feedHas('ch', 'fare'), 'the default has everything: nothing is hidden');
-check(regionAt([13.4, 52.5]) === null && !hasAt([13.4, 52.5], 'live') && !regionHas(null, 'live'), 'Berlin is not covered by default');
+check(places.every((p) => inCoverage(p) === inSwitzerland(p)), 'inCoverage() answers as the Swiss box did');
+check(regionHas(regionsAt([7.44, 46.95])[0], 'formation') && feedHas('', 'live') && feedHas(undefined, 'occupancy') && feedHas('ch', 'fare'), 'the default has everything: nothing is hidden');
+check(regionsAt([13.4, 52.5]).length === 0 && !regionHas(null, 'live'), 'Berlin is not covered by default');
 
 // ---- a meta's regions
 const coord = (lat: number, lon: number) => ({ latE7: Math.round(lat * 1e7), lonE7: Math.round(lon * 1e7) });
@@ -57,12 +50,11 @@ setRegions(regionsOfMeta(meta));
 check(told === 1 && regions().length === 3, 'listeners are told once when the regions change, not when they are set the same');
 check(same(coverageBounds(), [[5.7, 45.6], [17.2, 55.1]]), 'one box round all three');
 check(inCoverage([13.4, 52.5]) && inCoverage([16.37, 48.2]) && inCoverage([7.44, 46.95]) && !inCoverage([2.35, 48.85]) && !inCoverage([12.5, 41.9]), 'Berlin, Vienna and Bern are covered, Paris and Rome are not');
-check(regionAt([13.4, 52.5])?.id === 'de' && regionAt([16.37, 48.2])?.id === 'at' && regionAt([7.44, 46.95])?.id === 'ch', 'the region at a place');
-check(same(regionsAt([9.6, 47.5]).map((r) => r.id), ['ch', 'de', 'at']) && regionAt([9.6, 47.5])?.id === 'ch', 'at the borders the boxes overlap: every region, Switzerland first');
+check(regionsAt([13.4, 52.5])[0]?.id === 'de' && regionsAt([16.37, 48.2])[0]?.id === 'at' && regionsAt([7.44, 46.95])[0]?.id === 'ch', 'the region at a place');
+check(same(regionsAt([9.6, 47.5]).map((r) => r.id), ['ch', 'de', 'at']), 'at the borders the boxes overlap: every region, Switzerland first');
 check(regionOfFeed('')?.id === 'ch' && regionOfFeed('delfi')?.id === 'de' && regionOfFeed('wl')?.id === 'at' && regionOfFeed('nope') === null, 'a trip\'s feed names its region; none: the first');
 check(feedHas('', 'formation') && !feedHas('delfi', 'formation') && feedHas('delfi', 'live') && !feedHas('oebb', 'live') && !feedHas('nope', 'live'), 'what a trip of a feed can have');
-check(hasAt([9.6, 47.5], 'formation') && !hasAt([13.4, 52.5], 'formation') && !hasAt([16.37, 48.2], 'live') && hasAt([13.4, 52.5], 'live'), 'what there is at a place');
-check(regionOfCountry('li')?.id === 'ch' && regionOfCountry('de')?.id === 'de' && regionOfCountry('fr') === null && regionOfCountry(null) === null && regionById('at')?.name === 'Austria', 'a region by country and by id');
+check(regionOfCountry('li')?.id === 'ch' && regionOfCountry('de')?.id === 'de' && regionOfCountry('fr') === null && regionOfCountry(null) === null && regionOfCountry('at')?.name === 'Austria', 'a region by country');
 check(same(creditLines(), ['A', 'OSM', 'B', 'C']), 'the credits, each once');
 check(regions()[1].features.has('a-new-one'), 'a feature the app does not know is kept and harms nothing');
 

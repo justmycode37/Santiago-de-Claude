@@ -26,9 +26,9 @@ fake('../src/app/journey-steps.ts', {
   modeOf: (cat: string) => cat,
   fmtTime: (ms: number) => new Date(ms).toISOString().slice(11, 16),
 });
-fake('../src/app/live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platformWord: () => 'Platform' });
+fake('../src/app/live-vehicles.ts', { platformOf: (c: FakeStop) => c.plat, platformWord: () => ({ word: 'Platform', country: 'ch' }) });
 fake('../src/app/state.ts', { journey });
-fake('../src/announce.ts', { announce: (t: string) => said.push(t) });
+fake('../src/announce.ts', { announce: (t: string | { text: string }[]) => said.push(typeof t === 'string' ? t : t.map((p) => p.text).join(' ')) });
 fake('../src/now.ts', { nowMs: () => now });
 Object.assign(globalThis, { document: { hidden: false } });
 

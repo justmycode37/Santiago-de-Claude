@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { germanFor, germanOfTag, stopWord, GOOGLE_FIXES } from '../src/i18n/de-variants.ts';
+import { germanFor, germanOfTag, stopWord, stopWordsIn, GOOGLE_FIXES } from '../src/i18n/de-variants.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const de = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/i18n/de.json'), 'utf8')) as Record<string, string>;
@@ -89,6 +89,15 @@ test('Google\'s German: Swiss words for Switzerland, ß kept for Germany and Aus
   assert.equal(fix('Die Straße zur Bucht', 'de-CH'), 'Die Strasse zur Kante');
   assert.equal(fix('Die Straße zur Bucht', 'de-DE'), 'Die Straße zur Steig');
   assert.equal(fix('Fahrkarte', 'de-AT'), 'Fahrkarte');
+});
+
+test('a stop\'s word inside a sentence: as the stop\'s country says it', () => {
+  assert.equal(stopWordsIn('Der IC 8 fährt jetzt ab Gleis {2}.', 'de-DE', 'at'), 'Der IC 8 fährt jetzt ab Bahnsteig {2}.');
+  assert.equal(stopWordsIn('Zu Kante {1} gehen', 'de-CH', 'de'), 'Zu Steig {1} gehen');
+  assert.equal(stopWordsIn('Zu Steig {1} gehen', 'de-AT', 'ch'), 'Zu Kante {1} gehen');
+  assert.equal(stopWordsIn('Ab Gleis {1}', 'de-CH', 'li'), 'Ab Gleis {1}', 'Liechtenstein reads as Switzerland');
+  assert.equal(stopWordsIn('Gleisbau {1}, Gleis 3', 'de-DE', 'at'), 'Gleisbau {1}, Gleis 3', 'only the word before a masked number');
+  assert.equal(stopWordsIn('Ab Gleis {1}', 'de-DE', null), 'Ab Gleis {1}', 'no country: as translated');
 });
 
 console.log(`\n${n} passed`);

@@ -31,7 +31,7 @@ check(openState('24/7', at('2026-11-25T03:00'))?.text === 'Open 24 hours', '24/7
 check(openState('Mo-Su 00:00-24:00', at('2026-11-25T03:00'))?.text === 'Open 24 hours', 'every day all day');
 check(openState('Fr-Sa 18:00-02:00', at('2026-11-28T01:00'))?.text === 'Open · Closes 02:00', 'past midnight: Friday night on Saturday at 01:00');
 check(openState('Mo-Fr 11:30-14:00,18:00-22:00', at('2026-11-25T15:00'))?.text === 'Closed · Opens 18:00', 'lunch break');
-const { publicHoliday } = await import(new URL('opening-hours.ts', SRC).href);
+const { holidayKind } = await import(new URL('holidays.ts', SRC).href);
 const closedOnHolidays = 'Mo-Fr 08:00-18:00; Sa 09:00-16:00; Su,PH off';
 check(openState(closedOnHolidays, at('2026-11-25T10:00'))?.text === 'Open · Closes 18:00', 'public holidays named: an ordinary Wednesday follows the week');
 check(openState(closedOnHolidays, at('2026-12-25T10:00'))?.text === 'Closed', 'Christmas Day (a Friday, a holiday everywhere): closed, no promise for the 26th');
@@ -44,12 +44,12 @@ check(openState('Mo-Sa 18:00-02:00; PH off', at('2026-04-04T03:00'))?.text === '
 check(openState('Su,PH 10:00-17:00', at('2026-08-01T11:00'))?.text === 'Open · Closes 17:00', '1 August (a Saturday): the holiday hours');
 check(weekLines(closedOnHolidays).length === 8 && weekLines(closedOnHolidays)[7] === 'Public holidays: Closed', 'the holidays as the line after the week');
 check(weekLines(shop).length === 7, 'no line for holidays the place does not name');
-check(publicHoliday(at('2026-04-05T12:00')) === 'some' && publicHoliday(at('2026-04-06T12:00')) === 'some' && publicHoliday(at('2027-05-06T12:00')) === 'all'
-  && publicHoliday(at('2026-09-10T12:00')) === 'some' && publicHoliday(at('2026-09-21T12:00')) === 'some' && publicHoliday(at('2026-09-20T12:00')) === 'some'
-  && publicHoliday(at('2026-09-14T12:00')) === '' && publicHoliday(at('2026-05-25T12:00')) === 'some' && publicHoliday(at('2026-06-04T12:00')) === 'some'
-  && publicHoliday(at('2026-05-24T12:00')) === 'some', 'holidays: Easter Sunday and Monday, Ascension 2027, Jeûne genevois, the federal fast and its Monday, Whitsun, Corpus Christi');
-check(publicHoliday(at('2026-04-02T12:00')) === '' && publicHoliday(at('2026-04-09T12:00')) === 'some' && publicHoliday(at('2027-04-01T12:00')) === 'some'
-  && publicHoliday(at('2027-04-08T12:00')) === '', 'Näfelser Fahrt: the first Thursday of April, a week later in 2026 (Maundy Thursday)');
+check(holidayKind(at('2026-04-05T12:00')) === 'some' && holidayKind(at('2026-04-06T12:00')) === 'some' && holidayKind(at('2027-05-06T12:00')) === 'all'
+  && holidayKind(at('2026-09-10T12:00')) === 'some' && holidayKind(at('2026-09-21T12:00')) === 'some' && holidayKind(at('2026-09-20T12:00')) === 'some'
+  && holidayKind(at('2026-09-14T12:00')) === '' && holidayKind(at('2026-05-25T12:00')) === 'some' && holidayKind(at('2026-06-04T12:00')) === 'some'
+  && holidayKind(at('2026-05-24T12:00')) === 'some', 'holidays: Easter Sunday and Monday, Ascension 2027, Jeûne genevois, the federal fast and its Monday, Whitsun, Corpus Christi');
+check(holidayKind(at('2026-04-02T12:00')) === '' && holidayKind(at('2026-04-09T12:00')) === 'some' && holidayKind(at('2027-04-01T12:00')) === 'some'
+  && holidayKind(at('2027-04-08T12:00')) === '', 'Näfelser Fahrt: the first Thursday of April, a week later in 2026 (Maundy Thursday)');
 const lateThursday = 'Mo-Fr 07:30-19:00, Th 07:30-21:00, Sa 07:30-17:00';
 check(openState(lateThursday, at('2026-11-26T10:00'))?.text === 'Open · Closes 21:00' && weekLines(lateThursday)[3] === 'Thursday: 07:30–21:00', 'hours that overlap are one');
 check(openState('Mo-Fr 08:00-21:00; Su,PH 10:00-20:00; Sa 08:00-20:00', at('2026-08-01T09:00')) === null, 'a weekday named again after the holidays: 1 August on it is not said');

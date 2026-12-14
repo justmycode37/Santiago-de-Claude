@@ -78,6 +78,18 @@ const STOP: Record<string, Record<string, string>> = {
  *  it is not one of a stop's words or the country is not one of these. */
 export const stopWord = (english: string, country: string | null | undefined): string | undefined =>
   (country && /^[a-z]{2}$/.test(country) && STOP[country]?.[english]) || undefined;
+/** A translated text that names a stop's boarding point by its number ("… fährt ab Gleis {1}."), numbers still masked:
+ *  the word before the number as the stop's country says it, where the reader's German says it otherwise (a reader
+ *  in Germany, a stop in Austria: "Gleis {1}" → "Bahnsteig {1}"). */
+export function stopWordsIn(t: string, reader: GermanVariant, country: string | null | undefined): string {
+  const from = STOP[reader.slice(3).toLowerCase()], to = country && /^[a-z]{2}$/.test(country) ? STOP[country] : undefined;
+  if (!from || !to || from === to) return t;
+  for (const k of ['Platform {1}', 'Bay {1}']) {
+    const a = from[k].split(' ')[0], b = to[k].split(' ')[0];
+    if (a !== b) t = t.replace(new RegExp(`(?<![\\p{L}])${a}(?= \\{\\d+\\})`, 'gu'), b);
+  }
+  return t;
+}
 
 /** The variant for a browser language ("de-DE", "de-AT", "de-CH", "de"): Austria's, Germany's (and the other German
  *  speaking regions'), else Switzerland's (the app's own, and bare "de"). null: not German. */

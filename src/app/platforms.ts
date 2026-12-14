@@ -13,7 +13,7 @@ import { fmtTime, icon } from './journey-steps.ts';
 import { lateMark, mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, vehicleUnder } from './live-vehicles.ts';
-import { kindWord, platformWordOf, type PlatformWord } from '../platform-word.ts';
+import { kindWord, markStopCountry, platformWordOf, type PlatformWord } from '../platform-word.ts';
 import { categoryMode } from '../line-colors.ts';
 import { placeView, popup } from './state.ts';
 import { showDestinationJourney } from './trip-ends.ts';
@@ -28,12 +28,13 @@ import { boardSeen, widgetButton } from './board-widget.ts';
 import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
-import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
+import { PlatformIndex, type PlatformStop } from '../platform-index.ts';
+import type { VehicleKind } from '../vehicle-kind.ts';
 import { DOT_CELL, anyEdgeIn, edgesIn, filePlatformSource, packPlaces } from '../platform-file.ts';
 import { tilePlatformSource } from '../platform-tiles.ts';
 import { dotEdges } from '../platform-tile.ts';
 import { platformTiles, sourceFor, type Box, type PlatformSource, type SourceStation, type TileSetInfo } from '../platform-source.ts';
-import { isStationId, stopKeyOf, uicOf, type StationId } from '../station-id.ts';
+import { countryOf, engineIdsOf, isStationId, stopKeyOf, uicOf, type StationId } from '../station-id.ts';
 import { SAME_SPOT_M, pickStation, stopSearch, type NamedStop } from '../stop-resolve.ts';
 import { OUTSIDE_PREFIX } from '../map-style.ts';
 import { inCoverage, regionOfCountry, regionsAt } from '../regions.ts';
@@ -52,11 +53,8 @@ type PlatformDotFeature = maplibregl.MapGeoJSONFeature & { properties: PlatformD
 interface PlatformTap { properties: { id: string; i?: number | null; t?: unknown } }
 /** A stop by its key, and which source's it is (t: not the file's). */
 interface StopRef { id: string; t?: 1 }
-/** A stop as its card reads it: the file's (PLATFORMS), a station of the engine's tiles, or one the engine's answer
- *  describes (KANTE_BOARD.station()). ll: its own place, which a stop without an edge is shown at. */
-interface BoardStop { name: string; mode: PlatformMode; edges: { ref: string; key: string; bearing: number | null; level: number | null; ll: LngLat; id?: string; ids?: string[] }[]; ll?: LngLat }
 /** Where a stop is: the middle of its edges; one without an edge, its own place. */
-const stopCentre = (st: BoardStop): LngLat => (st.edges.length
+const stopCentre = (st: PlatformStop): LngLat => (st.edges.length
   ? st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]) : st.ll ?? [0, 0]);
 
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = { type: 'FeatureCollection', features: [] };
@@ -81,11 +79,6 @@ export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mo
 //      marks and the Swiss add-ons go by. ----
 /** The set of platform tiles the engine lists; null: none (the file alone, as the app has always been). */
 let tileSet: TileSetInfo | null = null;
-// For trying and measuring (tools/perf/platform-sources.mjs): ?platforms=file leaves the engine's tiles alone;
-// ?platforms=tiles does without the file (every station from the tiles; what only the file has, the sector signs and
-// the Swiss add-ons' stops, is then missing).
-const ONLY = /[?&]platforms=(file|tiles)(?:&|$)/.exec(location.search)?.[1] ?? '';
-if (ONLY === 'tiles') window.EARLY_PLATFORMS = null; // (the <head> starts no download of the file then: src/inline/early.ts)
 const TILES = tilePlatformSource({
   engine: () => (KANTE && KANTE.base) || null,
   set: () => tileSet,
@@ -97,8 +90,8 @@ const TILES = tilePlatformSource({
 const FILE = filePlatformSource({ index: PLATFORMS, pack: () => dots, start: () => startPlatforms(), ready: new Promise<void>((ok) => queueMicrotask(() => platformsReady.then(ok))) });
 /** The file could not be loaded (it is not asked for again): the engine's tiles, where it lists any, are all there is. */
 let fileGone = false;
-/** Whether the file is asked before the tiles: always, but for ?platforms=tiles and when the file did not come. */
-const fileFirst = () => ONLY !== 'tiles' && !fileGone;
+/** Whether the file is asked before the tiles: always, but when the file did not come. */
+const fileFirst = () => !fileGone;
 /** Where the platforms come from, the first that covers a station being the one to ask (sourceFor()): the file for a
  *  Swiss stop it has, the engine's tiles for any other station. */
 export const platformSources = (): PlatformSource[] => (!tileSet ? [FILE] : fileFirst() ? [FILE, TILES] : [TILES, FILE]);
@@ -127,43 +120,35 @@ export function platformsNow(id: StationId, at: LngLat | null): SourceStation | 
   }
   return null;
 }
-/** What the two sources hold and have asked for so far, for measuring (tools/perf/platform-sources.mjs: the page
- *  has it as PLATFORM_STATS). file.bytes: the file's columns as the page holds them. */
-export const platformStats = () => ({
-  listed: !!tileSet, only: ONLY, dots: PLATFORM_FC.features.length, tiles: TILES.stats(),
-  file: dots ? { stops: dots.uic.length, edges: dots.x.length,
-    bytes: dots.uic.byteLength + dots.modes.byteLength + dots.nameAt.byteLength + dots.first.byteLength + dots.x.byteLength + dots.y.byteLength + dots.ref.byteLength + dots.bearing.byteLength + dots.names.length } : null,
-});
 /** Whether the engine's tiles have stations at a place. */
 const tilesAt = (lng: number, lat: number) => !!tileSet && (!tileSet.bounds || (lng >= tileSet.bounds[0] && lng <= tileSet.bounds[2] && lat >= tileSet.bounds[1] && lat <= tileSet.bounds[3]));
 /** The engine's meta has answered: the tiles it lists now. Another set than before (another build of the engine): what
  *  was loaded of the old one goes, and the tiles' dots are made again (the file's stay as they are: they do not depend
  *  on the set). */
 function engineMeta(meta: Parameters<typeof platformTiles>[0]) {
-  const next = ONLY === 'file' ? null : platformTiles(meta);
+  const next = platformTiles(meta);
   if ((next?.path ?? '') === (tileSet?.path ?? '')) return;
   TILES.clear();
   tilesSeen = false;
   tileSet = next;
   tileArea = tileAsked = tileHeld = null;
-  if (ONLY === 'tiles' && !next) return;
   showPlatformsIfNeeded();
 }
 /** A station of the engine's tiles as its card reads it: its edges that have a place of their own (one the feed names
  *  but places at the station is said on each departure, and not put on the map as if its place were known), a track
  *  the timetable has in its sector parts as one edge (dotEdges(): `ids`, every boarding point it stands for). */
-const tileStops = new WeakMap<SourceStation, BoardStop>();
-function tileStop(st: SourceStation): BoardStop {
+const tileStops = new WeakMap<SourceStation, PlatformStop>();
+function tileStop(st: SourceStation): PlatformStop {
   let s = tileStops.get(st);
   if (!s) tileStops.set(st, s = { name: st.name, mode: st.mode, ll: st.ll as LngLat, edges: dotEdges(st.edges).map(({ edge: e, ids }) => ({ ref: e.ref, key: e.key, bearing: e.bearing, level: e.level, ll: e.ll as LngLat, id: e.id, ids })) });
   return s;
 }
 /** Stops the engine's answer described (openBoardById()), by their key: the few opened last. */
-const madeStops = new Map<string, BoardStop>();
+const madeStops = new Map<string, PlatformStop>();
 /** The stop of a key: the file's, or (t) the engine's: a station of the tiles loaded now, else one its answer described. */
-function stopOf(ref: StopRef): BoardStop | undefined {
+function stopOf(ref: StopRef): PlatformStop | undefined {
   if (!ref.t) return PLATFORMS.get(ref.id);
-  for (const id of KANTE ? KANTE.engineIdsOf(ref.id) : []) {
+  for (const id of KANTE ? engineIdsOf(ref.id) : []) {
     const st = TILES.stationNow(id as StationId, null);
     if (st) return tileStop(st);
   }
@@ -358,7 +343,6 @@ export const platformsReady = new Promise<void>((resolve) => {
   startPlatforms = () => {
     if (started) return;
     started = true;
-    if (ONLY === 'tiles') { resolve(); prefetchPlaces(); return; } // (measuring the tiles alone; what follows the file follows all the same)
     performance.mark('platforms-start'); // the marks: how long the data takes (tools/perf/platforms-bench.mjs)
     loadPlatforms().then((pack) => {
       if (!pack) { noFile(); return resolve(); } // journeys fall back to station positions
@@ -450,6 +434,8 @@ export async function openPlatform(f: PlatformTap) {
   const edge = whole ? { ref: '', level: null, ll: stopCentre(st) } : st && st.edges[f.properties.i!];
   if (!edge) return;
   const req = ++popup.req;
+  // the stop's country: the word for its boarding points is said as that country says it (src/platform-word.ts)
+  const cc = countryOf(String(f.properties.id));
   // (the stop as a whole: a railway's is a station, as its signs say)
   // (a platform by what the stop is, until a departure from it says what the boarding point is: draw() below)
   let word: PlatformWord | 'Station' | 'Stop' = edge.ref ? kindWord(st!.mode) : st!.mode === 'train' || st!.mode === 'cable' ? 'Station' : 'Stop';
@@ -457,7 +443,7 @@ export async function openPlatform(f: PlatformTap) {
   if (!edge.ref) dot.innerHTML = icon(st!.mode); // (the stop as a whole: what stops there, not an empty disc)
   const name = mk('div', 'pf-name');
   const kindOf = () => (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : '');
-  const kind = mk('small', null, kindOf());
+  const kind = markStopCountry(mk('small', null, kindOf()), cc);
   name.append(mk('b', null, st!.name), kind);
   const head = mk('div', 'pf-head');
   head.append(dot, name);
@@ -481,7 +467,7 @@ export async function openPlatform(f: PlatformTap) {
   let drawn = '';
   let askedAt = nowMs(); // (when the departures shown were answered: refresh() below)
   // the word for a departure's boarding point: what the engine says it is, else by its line (src/platform-word.ts)
-  const nounOf = (d: BoardDeparture) => platformWordOf(d, categoryMode(d.shown.category));
+  const nounOf = (d: BoardDeparture) => platformWordOf(d, categoryMode(d.shown.category), cc).word;
   // a platform changed today: another number or letter ("12, not 7"), not just other sectors of the same platform
   // (the engine names each sector's quay by its platform alone: 12 A–C → 12 D–F comes as "12", planned "12")
   const changed = (d: BoardDeparture) => !!d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label);
@@ -502,7 +488,7 @@ export async function openPlatform(f: PlatformTap) {
     if (place) {
       // a platform changed today stands out (icon + colour, not colour alone), and says which it was ("Platform 12, not 7")
       const isChanged = changed(d);
-      const chip = mk('span', isChanged ? 'pf-pl changed' : 'pf-pl');
+      const chip = markStopCountry(mk('span', isChanged ? 'pf-pl changed' : 'pf-pl'), cc);
       if (isChanged) {
         chip.innerHTML = '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
         chip.title = `${nounOf(d)} ${place}, not ${d.plannedLabel}`;
@@ -840,7 +826,7 @@ export async function openBoardById(id: string, at?: LngLat | null): Promise<boo
     if (!place || !Number.isFinite(place[0]) || !Number.isFinite(place[1])) return false;
     if (!KANTE || !tilesAt(place[0], place[1])) return false;
     let found: SourceStation | null = null;
-    for (const eid of KANTE.engineIdsOf(id)) {
+    for (const eid of engineIdsOf(id)) {
       found = await TILES.station(eid as StationId, place).catch(() => null);
       if (found || lost()) break;
     }
@@ -955,7 +941,7 @@ async function openStopBoard(ref: StopRef, near: StopRef[]) {
   if (req !== popup.req) return; // another card meanwhile, or none: its "Also near" is not this one's
   const card = platformPopup.getElement();
   // the other stops near you: "Also near: Bern (Train) · Bern, Bahnhof (Tram)", each opens its board in this one's place
-  const others = near.filter((o) => o.id !== id).map((o) => [o, stopOf(o)] as const).filter((o): o is readonly [StopRef, BoardStop] => !!o[1]);
+  const others = near.filter((o) => o.id !== id).map((o) => [o, stopOf(o)] as const).filter((o): o is readonly [StopRef, PlatformStop] => !!o[1]);
   const head = card?.querySelector('.pf-head');
   if (head && others.length) {
     const row = mk('div', 'pf-near');
@@ -979,8 +965,8 @@ async function openStopBoard(ref: StopRef, near: StopRef[]) {
 // The turn arrow of the search card's trip button (index.html #tripBtn)
 const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
 /** "Directions" on a stop's board: a trip there from where you are (or the start picked), planned to the stop as the
- *  engine's station (KANTE.engineIdsOf: its id), else to its middle. The board closes as the trip opens (trip-ends.ts). */
-function directionsButton(id: string, st: BoardStop) {
+ *  engine's station (engineIdsOf(): its id), else to its middle. The board closes as the trip opens (trip-ends.ts). */
+function directionsButton(id: string, st: PlatformStop) {
   const b = mk('button', 'pf-go');
   b.type = 'button';
   b.innerHTML = GO_SVG;
@@ -988,7 +974,7 @@ function directionsButton(id: string, st: BoardStop) {
   b.addEventListener('click', (e) => {
     e.stopPropagation();
     const ll = stopCentre(st);
-    const kanteId = (KANTE && KANTE.engineIdsOf(id)[0]) || undefined;
+    const kanteId = (KANTE && engineIdsOf(id)[0]) || undefined;
     showDestinationJourney({ title: st.name, subtitle: MODE_WORD[st.mode], lngLat: ll, ...(kanteId ? { kanteId, origin: 'kante' } : {}) });
   });
   return b;
@@ -1003,7 +989,7 @@ function followFromBoard(d: BoardDeparture) {
     .catch((e: unknown) => { console.warn(e); showUnder(); });
 }
 /** What runs from a stop, for the stops to switch to. */
-const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
+const MODE_WORD: Record<VehicleKind, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
 // Why a call to the Kante engine failed: off (the page has none), down (it cannot be reached), or null for anything else
 export const engineFailure = (e: unknown): 'off' | 'down' | null => {
   const why = KANTE ? KANTE.failure(e) : 'off';
@@ -1036,7 +1022,6 @@ export function start() {
     if (KANTE.ok()) void KANTE.ready().then((m) => { if (m) engineMeta(m); });
   }
   TILES.onLoaded(() => { tilesSeen = true; tileArea = tileAsked = tileHeld = null; showPlatformsIfNeeded(); });
-  window.PLATFORM_STATS = platformStats;
   // One handler for every tap on the map, so what is nearest the finger opens: the platform dots and what the add-ons
   // draw that can be tapped (the places' icons) within ~16 px, so small dots are easy to hit on a phone, and the live
   // vehicles (within 16 px of their outline). Where two dots are about as near as each other (a big station, as the

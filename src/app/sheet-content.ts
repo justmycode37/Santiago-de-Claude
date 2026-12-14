@@ -8,6 +8,7 @@ import { KANTE } from '../engine.ts';
 import { boardingStrip } from './boarding-strip.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
+import { markStopCountry } from '../platform-word.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
@@ -937,8 +938,8 @@ function nameSpan(name: string) {
 // the copy kept of it as it was last seen (journey-copy.ts), until it is planned again
 function copyCard(c: JourneyCopy) {
   const list = h('ol', 'jcopy-list', c.rides.map((r) => h('li', null,
-    h('span', null, h('b', null, r.dep), ' ', h('b', null, r.line), ' from ', nameSpan(r.from), r.fromAt ? `, ${r.fromAt}` : ''),
-    h('span', null, h('b', null, r.arr), ' at ', nameSpan(r.to), r.toAt ? `, ${r.toAt}` : ''))));
+    h('span', null, h('b', null, r.dep), ' ', h('b', null, r.line), ' from ', nameSpan(r.from), r.fromAt ? ', ' : '', r.fromAt ? markStopCountry(h('span', null, r.fromAt), r.fromCc) : ''),
+    h('span', null, h('b', null, r.arr), ' at ', nameSpan(r.to), r.toAt ? ', ' : '', r.toAt ? markStopCountry(h('span', null, r.toAt), r.toCc) : ''))));
   return h('div', 'jcopy', h('p', 'jcopy-head', `Your journey as it was at ${fmtTime(c.at)}`), list);
 }
 // Scheduled time; a delay follows as "+4 min" in the alarm colour

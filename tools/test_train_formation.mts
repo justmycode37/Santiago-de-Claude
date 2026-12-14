@@ -345,7 +345,7 @@ test('layoutTrain: a platform without sectors in the model', () => {
   test('Germany: no coach order and no crowding asked for, nor shown', () => {
     eq([d.coaches, d.crowd, d.missing, d.retry, formations, asked.length], [null, null, 'operator', undefined, 0, 1]);
   });
-  // (stream H) the same by the trip's feed: a train of the German feed boarded at a Swiss station is not asked for
+  // the same by the trip's feed: a train of the German feed boarded at a Swiss station is not asked for
   // either (the Swiss services know the Swiss feed's trips); one of the Swiss feed there is, as ever
   const feeds = { ...SWITZERLAND, id: 'de', countries: ['de'], features: new Set(['live', 'platforms']), feeds: [{ id: 'delfi', name: 'DELFI', version: '', validFrom: '', validTo: '', live: false }] };
   setRegions([SWITZERLAND, feeds]);

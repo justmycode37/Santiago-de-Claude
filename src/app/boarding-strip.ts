@@ -5,7 +5,7 @@ import { h } from './sheet.ts';
 import { trainAtRide } from './station-walk.ts';
 import { Mode } from '../kante-api.ts';
 import { appLocale } from '../locale.ts';
-import { hasAtStop } from '../stop-region.ts';
+import { feedHas } from '../regions.ts';
 
 function coachCell(c: TrainCoach) {
   const kind = { coach: 'Coach', loco: 'Loco', restaurant: 'Dining', sleeper: 'Sleeper', luggage: 'Luggage', other: 'Unit' }[c.kind];
@@ -84,8 +84,8 @@ export function boardingStrip(st: JourneyRideStep) {
   const leg = st.s.legs[0];
   if (!leg || !leg.line || leg.line.mode !== Mode.RAIL) return null;
   const stop = st.s.from;
-  // where neither is published (Germany, Austria: plan decision 12), no strip at all rather than a line saying so
-  if (!hasAtStop(stop, 'formation') && !hasAtStop(stop, 'occupancy')) return null;
+  // where neither is published (the trips of Germany's and Austria's feeds), no strip at all rather than a line saying so
+  if (!feedHas(leg.feed, 'formation') && !feedHas(leg.feed, 'occupancy')) return null;
   const key = [leg.tripId, leg.serviceDate, stop.aimedDep ?? stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
   const cached = strips.get(st);
   if (cached?.key === key && cached.expires > Date.now()) {

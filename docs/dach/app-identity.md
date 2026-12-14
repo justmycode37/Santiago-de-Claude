@@ -47,7 +47,7 @@ a station" test that holds for every country).
 - `tools/test_station_requests.mts`: with a recording engine, a Swiss stop's board is asked exactly as before
   (`st:Parentch:1:sloid:7000`; for a stop without a parent row that id, then `st:ch:1:sloid:N`, then known), a
   station abroad once by its own id, and a trip's end by the id kept with it.
-- In a browser: `tools/dach/app-session.mjs` runs a scripted session of the built app in Chromium (Playwright)
+- In a browser: `tools/perf/app-session.mjs` runs a scripted session of the built app in Chromium (Playwright)
   against the reference engine of `main` (127.0.0.1:8101, clock set to 2026-12-10 10:00) and writes down every
   request. Steps: first view; a board by the widget's link (`#go=board&id=8507000`); a platform dot tapped at Zürich
   HB; a stop of the base map tapped (Bern, Zytglogge); a search; a trip to Zürich HB; "Departures" of a search row; a
@@ -89,18 +89,18 @@ and when the engine answers `unknown station` the trip is planned to the place's
 
 ### Proof
 
-- `tools/dach/stored-forms.mts make` takes `src/` of the five commits above out of git and runs **their** writers on
+- `tools/fixtures/stored-forms.mts make` takes `src/` of the five commits above out of git and runs **their** writers on
   places as the reference engine names them (Swiss stations, Konstanz by its UIC number, a stop abroad with a Swiss
-  SLOID, an address, a place, a house without an id): 27 forms in `tools/dach/stored-forms.json`.
+  SLOID, an address, a place, a house without an id): 27 forms in `tools/fixtures/stored-forms.json`.
 - `tools/test_stored_forms.mts` (352 checks) reads every one of them with today's code: each opens, each station
   has its id, each id is what the trip planner sends, a `#r=` link written again is the same link, the engine's record
   kept again is the same bytes, reading leaves the storage as it was, an entry not touched stays byte for byte when
   others are added, and Berlin Hbf and Wien Hbf are kept beside them in the same form. Ids with a feed's prefix, an
   underscore, `~`, `+`, `%`, `/`, `&`, `#` go through `#r=` and the engine's record unchanged.
-- `tools/dach/stored-forms.mts back` goes the other way: today's code writes (Berlin, Wien, München among the
+- `tools/fixtures/stored-forms.mts back` goes the other way: today's code writes (Berlin, Wien, München among the
   places), and the readers of each of the five earlier builds list what was kept: every entry, with its station, and
   none of them rewrites what it read. A build the service worker still serves keeps working on today's storage.
-- In a browser (`tools/dach/app-session.mjs run dist --session stored --from <the build of cc27700a>`): a trip is
+- In a browser (`tools/perf/app-session.mjs run dist --session stored --from <the build of cc27700a>`): a trip is
   planned with the earlier build, then the page is loaded again under this build: the plan's history entry, the
   search history and the tab's storage are the earlier build's, and the trip is planned again to the same id. Then
   the earlier builds' storage (from the file above) is put into the browser: a saved journey tapped, a recent trip by
@@ -276,7 +276,7 @@ something asks for a station the file has not.
 - `tools/test_station_requests.mts`: a board's departures on a tile station's edges (a sector part on its track's
   dot; "41/42" and "41" each on its own; a stop of the file as before); a line's colours from the engine, and
   nothing added without them.
-- In a browser, the scripted Swiss session (`tools/dach/app-session.mjs`): against the reference engine (no tiles)
+- In a browser, the scripted Swiss session (`tools/perf/app-session.mjs`): against the reference engine (no tiles)
   **the same requests as the build before stream H** (22 engine messages in 7 calls, and the same addresses of every
   other host). Against the mock engine with a tile set: the same engine messages step by step and **no tile request**
   (every view of the session has a stop of the file in it); every step shows the same stops, platforms and
@@ -348,7 +348,7 @@ so the stations are of two kinds:
   trip's feed (`delfi`, `oebb`) and `GetTrip` rewritten; a trip from a position near one of them is boarded there
   after a walk to the boarding point. Their ids have the registries' form; the real ones come with A's timetable.
 
-`tools/dach/app-session.mjs run dist --session abroad --engine <the mock>` goes through, for each: found by the
+`tools/perf/app-session.mjs run dist --session abroad --engine <the mock>` goes through, for each: found by the
 search, "Departures" on the search row, the widget's link, the platforms on the map and a tap on one (Berlin: 14
 labelled dots; München: one without a label), a trip there and its details, a trip boarded there after a walk; and
 lists the hosts each step asked. 33 steps with tiles (`--tiles`) and 29 without (`--part no-tiles`), all as in the
@@ -417,7 +417,7 @@ rules were written from OpenStreetMap's and DELFI's naming habits and tried at t
 
 The engine of `docs/dach/status.md` (Swiss 2027, DELFI, Austria's feeds; platform tiles; live data for Germany), on
 this machine, with the build of the branch's head, on 2026-12-14 in the evening: the scripted session
-(`tools/dach/app-session.mjs run <dist> --engine <it> --session abroad --real`: 33 steps, no error of the page, no
+(`tools/perf/app-session.mjs run <dist> --engine <it> --session abroad --real`: 33 steps, no error of the page, no
 Swiss service asked for a station abroad) and by hand in a Chromium the same things at Berlin, München, Hamburg,
 Wien, Innsbruck, Konstanz, Basel, Bregenz and Bern: a station and an address searched, the station's board and its
 platforms on the map, a trip planned inside each country and across each border (Zürich–München, Zürich–Wien,

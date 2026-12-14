@@ -1,7 +1,8 @@
 // ---------- Current location ----------
 import * as maplibregl from 'maplibre-gl';
 import { LAST_LOCATION_KEY, map } from './map.ts';
-import { inCoverage, onCoverage, swissOnly } from '../map-regions.ts';
+import { swissOnly } from '../map-regions.ts';
+import { inCoverage, onRegions } from '../regions.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
@@ -63,10 +64,6 @@ const fixListeners = new Set<FixListener>();
 /** fn() is called with every fix (FixListener); returns its remover. */
 export function onFix(fn: FixListener): () => void { fixListeners.add(fn); return () => { fixListeners.delete(fn); }; }
 
-/** In the area the app covers (src/map-regions.ts: Switzerland with Liechtenstein, and the regions the engine names). */
-export { inCoverage };
-/** As inCoverage(): the name from when the app covered Switzerland alone (the events add-on still asks by it). */
-export const inSwitzerland = inCoverage;
 /** What is said for a location outside the area the app covers, and for a pin put there: by its name while that area
  *  is Switzerland alone. */
 export const outsideText = () => (swissOnly() ? 'You are outside Switzerland' : 'You are outside the area this app covers');
@@ -233,7 +230,7 @@ export function start() {
   }
   // The engine names a region you are in (after the page's start: a first visit knows only the default): the fix that
   // was left out as outside is where you are
-  onCoverage(retake);
+  onRegions(() => retake());
   // Developer options: walking a path drawn on the map puts your position at its end
   WALK_PACE.attach({
     map,

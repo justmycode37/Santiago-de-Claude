@@ -20,7 +20,6 @@ import { swissDayLabel, swissHm } from '../swiss-time.ts';
 // ---------------------------------------------------------------- lines
 
 /** How a line runs, as far as its timetable category tells (modeOf()). */
-export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
  *  goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel). */
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null;
@@ -176,7 +175,7 @@ export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep 
 
 // Long-distance trains have no colour of their own: all are the red of the departure boards. So are the faster
 // regional ones, unless their network gives them one.
-// (with Germany's and Austria's: docs/dach/line-modes.md, stream I's list)
+// (with Germany's and Austria's: docs/dach/line-modes.md)
 const LONG_DISTANCE = /^(IC|ICE|ICN|EC|ECE|ECM|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT|FLX|WB|D)$/;
 const FAST_REGIONAL = /^(RE|IRE|RB|TER|MEX|CJX|REX|RS)$/;
 const lineColors = new Map<string, LineColor>();
@@ -248,7 +247,7 @@ const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const stopName = (c: StopCall) => c.quay?.stationName || '';
 // The station's key (src/station-id.ts stopKeyOf()): its UIC number ("8507000") where it is a Swiss one, as
 // platforms.js and the 3D models know it; else the engine's own id ("st:de:11000:900003201")
-export const stopUic = (c: StopCall) => stopKeyOf(c.quay?.stationId);
+export const stopKey = (c: StopCall) => stopKeyOf(c.quay?.stationId);
 // The timetable's time at a stop, ms (null where the ride has none: no arrival where it starts)
 export const planMs = (c: StopCall | null | undefined, which: StopTime) => {
   const t = c ? c[AIMED[which]] ?? c[which] : null;
@@ -498,7 +497,7 @@ function signId(st: JourneyRideStep) {
   const j = st.s.line, raw = platformOf(st.s.from);
   const edge = st.depAt && st.depAt.edge;
   const label = splitPlatform(raw === '–' ? '' : raw).num || (edge && edge.ref) || '';
-  return `sg|l|${label}|${label ? platformWord(j, st.s.from.quay) : ''}`;
+  return `sg|l|${label}|${label ? platformWord(j, st.s.from.quay).word : ''}`;
 }
 
 /** The routed points a..b of a walk's line of n points; before a and after b its guessed ends (approxTo / approxFrom). */

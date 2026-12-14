@@ -3,7 +3,7 @@
 //      the 3D station view (the station-3d add-on, src/extensions/station-3d/) opens on the same plan. Core: the 2D
 //      walk needs it whether the add-on is installed or not. ----
 import { userLngLat } from './location.ts';
-import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { stopName, stopKey, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './time-picker.ts';
 import { bearingDeg, distKm, pathBearing } from '../geo.ts';
@@ -17,7 +17,7 @@ import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
 import { Mode, ll, lls, type StopCall } from '../kante-api.ts';
 const S3_NEAR_KM = 0.5; // a station model reaches about this far around its platforms
-const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
+const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopKey(stop))) || null;
 // A ride's boarding / alighting point for the station router: the platform, with its position as a fallback
 /** What s3End() fills in: the platform, its position, or both. */
 interface S3EndParts { stop?: StationRouteStopRef; ll?: LngLat; level?: number | null }
@@ -26,7 +26,7 @@ function s3End(stop: StopCall, at: JourneyPlatformAt | null | undefined): Statio
   const ref = raw !== '–' ? raw : (edge && edge.ref) || '';
   const pos = (at && at.ll) || (stop.quay?.pos ? ll(stop.quay.pos) : null);
   const end: S3EndParts = {};
-  if (ref) end.stop = { uic: stopUic(stop), ref };
+  if (ref) end.stop = { uic: stopKey(stop), ref };
   if (pos) end.ll = pos;
   if (edge && edge.level != null) end.level = edge.level;
   return end as Station3DEndpoint;
@@ -55,7 +55,7 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   if (!bc || !ac) return null;
   const g0 = lls(first.geometry), g1 = lls(last.geometry);
   const end = (c: StopCall, ll: LngLat | null, heading: number | null): RideEnd => ({
-    uic: stopUic(c), ref: c.quay?.label || '', sectors: c.quay?.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
+    uic: stopKey(c), ref: c.quay?.label || '', sectors: c.quay?.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
   });
   // the way it goes at the platform from its own rails or road; a straight hop is the line to the next stop, which at a
   // terminus can run off backwards: a train then has none (no chevron), a tram or bus (not drawn without one) takes it
@@ -71,9 +71,9 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
     number: leg.number || '', trip: leg.tripId || undefined, tripDate: leg.serviceDate || undefined, operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
     headsign: first.headsign || '', date: first.serviceDate, dep: bc.aimedDep ?? bc.dep ?? null,
     delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null,
-    uic: stopUic(call), ref: call.quay?.label || '', sectors: call.quay?.sectors || '',
+    uic: stopKey(call), ref: call.quay?.label || '', sectors: call.quay?.sectors || '',
     // where you get off: the end of its first trip (you stay seated on any after it, in the same coaches)
-    toUic: first.to ? stopUic(first.to) : '', toName: first.to ? stopName(first.to) : '',
+    toUic: first.to ? stopKey(first.to) : '', toName: first.to ? stopName(first.to) : '',
     occupancy: crowdOfCall(bc),
   };
 }

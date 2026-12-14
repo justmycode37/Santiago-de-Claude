@@ -56,7 +56,7 @@ fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 fake('live-engine.ts', { rideTrip: () => null });
 fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {} });
-fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
+fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => ({ word: 'Platform', country: 'ch' }),
   splitPlatform: () => ({}), vehUpdate: nothing });
 fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, refreshList: nothing });
 fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
@@ -69,7 +69,7 @@ fake('../live.ts', { KANTE_LIVE: {} });
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
 // the engine's PlanWalk answers page.answer, or never
-fake('../engine.ts', { KANTE: { available: () => true, uicOf: () => null, failure: () => 'down',
+fake('../engine.ts', { KANTE: { available: () => true, failure: () => 'down',
   walk: () => { page.asked++; return page.answer ? Promise.resolve(page.answer) : new Promise(nothing); } } });
 // a station model without a way through (its router finds none)
 fake('../station3d.ts', { Station3D: { loadData: () => Promise.resolve({}), preload: nothing }, stationRouter: () => ({ route: () => null, toLngLat: nothing }) });

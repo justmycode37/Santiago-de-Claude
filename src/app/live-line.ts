@@ -7,6 +7,7 @@ import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
+import { markStopCountry } from '../platform-word.ts';
 import { renderHead } from './sheet-content.ts';
 import { startJourney, updateProgress } from './pill.ts';
 import { journey, searchState, tracking } from './state.ts';
@@ -36,11 +37,16 @@ interface LiveLine {
   alightKey?: string;
 }
 
-function boardName(r: JourneyRideStep) {
+/** Where a ride is boarded: "Platform 7", else the stop's name; with the stop's country, for the word's translation. */
+function boardName(r: JourneyRideStep): { text: string; country: string | null } {
   const raw = platformOf(r.s.from), edge = r.depAt && r.depAt.edge;
   const num = splitPlatform(raw === '–' ? '' : raw).num || (edge && edge.ref) || '';
-  return num ? `${platformWord(r.s.line, r.s.from.quay)} ${num}` : stopName(r.s.from);
+  if (!num) return { text: stopName(r.s.from), country: null };
+  const w = platformWord(r.s.line, r.s.from.quay);
+  return { text: `${w.word} ${num}`, country: w.country };
 }
+/** Text that names where a ride is boarded, marked with the stop's country (src/platform-word.ts). */
+const boardText = (b: ReturnType<typeof boardName>, text: string) => markStopCountry(h('span', null, text), b.country);
 // r: the ride, when it has only "left" once that was measured (rideGone()): before, it was due, and may just be late
 const leaves = (t: number, now: number, r?: JourneyRide) => {
   const m = Math.round((t - now) / 60000);
@@ -99,7 +105,8 @@ export function liveParts(now: number): LiveLine | null {
       const j = st.s.line;
       // waiting for it: also past its time while it is not measured gone (late without the live data saying so)
       if (t.kmIn < 0.05 && (now < st.t0! || rideGone(st.s) !== 'measured')) {
-        return { kind: 'gps', parts: [`At ${boardName(st)} · `, kBadge(j), ` ${leaves(st.t0!, now, st.s)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
+        const b = boardName(st);
+        return { kind: 'gps', parts: [boardText(b, `At ${b.text} · `), kBadge(j), ` ${leaves(st.t0!, now, st.s)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
       }
       // where to get off, how many stops it is, and when; once it is the next stop (or here) that is all it says
       const n = stopKms(st).filter((k) => k > t.kmIn + 0.03).length;
@@ -112,7 +119,7 @@ export function liveParts(now: number): LiveLine | null {
     const r = st.nextRide;
     if (st.final || !r) return { kind: 'gps', parts: [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
     const board = boardName(r);
-    const where = left < 30 ? `At ${board} ·` : `${fmtDist(left)} to ${board} ·`;
+    const where = boardText(board, left < 30 ? `At ${board.text} ·` : `${fmtDist(left)} to ${board.text} ·`);
     const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM) : null;
     return { kind: 'gps', rest: hr ? hr.text : '', restLevel: hr && hr.level,
       parts: [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
@@ -130,7 +137,8 @@ export function liveParts(now: number): LiveLine | null {
   }
   const r = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 > now);
   if (r && r.t0! - now < 3600000) {
-    return { kind: 'est', parts: [kBadge(r.s.line), ` leaves ${boardName(r)} ${leaves(r.t0!, now)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
+    const b = boardName(r);
+    return { kind: 'est', parts: [kBadge(r.s.line), boardText(b, ` leaves ${b.text} ${leaves(r.t0!, now)}`), lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
   }
   return null;
 }

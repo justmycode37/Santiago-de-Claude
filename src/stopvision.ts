@@ -21,6 +21,8 @@ import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
 import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
+import type { PlatformStop } from './platform-index.ts';
+import type { VehicleKind } from './vehicle-kind.ts';
 import type { KanteAsk, KanteError, KanteFailure } from './engine.ts';
 import { DueState, wordOf, type DueRequestSchema, type DueResponse } from './kante-api.ts';
 import { swissHm } from './swiss-time.ts';
@@ -28,17 +30,12 @@ import { cameraNow, onCompass } from './compass.ts';
 
 // ---- what the page gives Scan (src/extensions/ar/index.ts) ----
 
-export type StopVisionMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-/** One edge of a stop as Scan reads it: its name on the sign ("7", "H", '' = none), the comparable form, the place. */
-export interface StopVisionEdge { ref: string; key: string; ll: LngLat; /** compass direction of travel of the vehicles stopping there */ bearing?: number | null }
-/** A stop of the page's PLATFORMS (src/app/platforms.ts): the fields Scan reads. */
-export interface StopVisionStop { name: string; mode: StopVisionMode; edges: StopVisionEdge[] }
 /** Where the user is: the place, its accuracy in metres and the age of the fix in ms. */
 export interface StopVisionPosition { ll: LngLat; acc: number; age: number }
 /** The page's functions and data Scan works with. */
 export interface StopVisionHooks {
   /** Every stop by UIC number ("8507000"): the page's PLATFORMS, or a Map. */
-  PLATFORMS: { get(uic: string): StopVisionStop | undefined; [Symbol.iterator](): Iterator<[string, StopVisionStop]> };
+  PLATFORMS: { get(uic: string): PlatformStop | undefined; [Symbol.iterator](): Iterator<[string, PlatformStop]> };
   /** The line's badge as the page draws it; without it Scan writes the line number itself. */
   badge?(line: LineLike): HTMLElement;
   /** null = no position (yet, or location is off). */
@@ -115,7 +112,7 @@ export interface ScanStand { i: number | null; other?: number | null; why?: stri
 /** A stop around the user (or, without a position, one whose name was read), with how well it fits. */
 export interface StopVisionCandidate {
   uic: string;
-  st: StopVisionStop;
+  st: PlatformStop;
   /** Metres to its nearest edge; 0 without a position. */
   dist: number;
   /** Index of that edge. */
@@ -475,13 +472,13 @@ const ICONS = {
   boat: '<path d="M3 17l2 4h14l2-4zM6 17V9h12v8M12 3v6M9 6h6"/>',
   cable: '<path d="M2 4l20 4M12 6v4M7 10h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM5 15h14"/>',
 };
-const icon = (mode: StopVisionMode) => {
+const icon = (mode: VehicleKind) => {
   const s = $('span', 'sv-ic');
   s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[mode] || ICONS.bus}</svg>`;
   return s;
 };
 const MODE_WORD = { train: 'Train station', tram: 'Tram stop', bus: 'Bus stop', boat: 'Boat pier', cable: 'Cable car' };
-const EDGE_WORD = (mode: StopVisionMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
+const EDGE_WORD = (mode: VehicleKind) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
 
 function buildUI() {
   if (!document.getElementById('sv-css')) {

@@ -1,5 +1,5 @@
 // Tests for fixes outside the area the app covers (src/app/location.ts onPosition(); Switzerland by default,
-// src/map-regions.ts): "You are outside Switzerland" is said once each time you go from inside to outside, not with every fix, and whenLocated() waiters are let go at once (no usable
+// src/regions.ts): "You are outside Switzerland" is said once each time you go from inside to outside, not with every fix, and whenLocated() waiters are let go at once (no usable
 // location) instead of waiting out their time. location.ts is imported as it is, with the parts of the page it imports
 // stubbed. Offline; exit code 1 on any failure.
 //
@@ -31,7 +31,7 @@ fake('../src/app/heading.ts', { startHeading: nothing });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const loc: { onPosition(p: object): void; whenLocated(ms: number): Promise<void>; isOutside(): boolean; userLngLat: unknown; retake(): void;
-  outsideText(): string; pinOutsideText(): string; inCoverage(ll: readonly number[]): boolean } =
+  outsideText(): string; pinOutsideText(): string } =
   await import(new URL('../src/app/location.ts', import.meta.url).href);
 
 let t = Date.now() - 60000;
@@ -90,19 +90,22 @@ loc.onPosition(fix(...PARIS, true));
 loc.onPosition(fix(...PARIS, true));
 check(outside() === before + 1, `a simulated walk out of Switzerland says it once (${outside() - before})`);
 
-// ---- the engine names Germany and Austria too (src/map-regions.ts): a fix there is where you are ----
-const regions: { setCoverage(ids: string[] | null): boolean } = await import(new URL('../src/map-regions.ts', import.meta.url).href);
+// ---- the engine names Germany and Austria too (its meta, src/map-regions.ts metaRegions()): a fix there is where you are ----
+const regions: { metaRegions(meta: object): void } = await import(new URL('../src/map-regions.ts', import.meta.url).href);
+const { inCoverage }: { inCoverage(ll: readonly number[]): boolean } = await import(new URL('../src/regions.ts', import.meta.url).href);
+const e7 = (lng: number, lat: number) => ({ lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
+const region = (id: string, w: number, s: number, e: number, n: number) => ({ id, countries: [id], bounds: { southWest: e7(w, s), northEast: e7(e, n) } });
 const BERLIN = [13.405, 52.52] as const, VIENNA = [16.373, 48.208] as const;
 loc.onPosition(fix(...BERN));
 loc.onPosition(fix(...BERLIN));
 check(loc.isOutside() && (loc.userLngLat as number[])[0] === BERN[0], 'Berlin is outside while only Switzerland is covered');
 check(loc.outsideText() === 'You are outside Switzerland' && /in Switzerland/.test(loc.pinOutsideText()), 'Switzerland alone: the messages name it');
-regions.setCoverage(['ch', 'de', 'at']);
+regions.metaRegions({ regions: [region('ch', 5.7, 45.6, 10.7, 48.0), region('de', 5.8, 47.2, 15.1, 55.1), region('at', 9.5, 46.3, 17.2, 49.1)] });
 loc.retake(); // (what the page does when the regions change: start() listens)
 check(!loc.isOutside() && (loc.userLngLat as number[])[0] === BERLIN[0], 'once Germany is covered, the fix left out in Berlin is where you are');
 loc.onPosition(fix(...VIENNA));
 check(!loc.isOutside() && (loc.userLngLat as number[])[0] === VIENNA[0], 'a fix in Vienna is where you are');
-check(loc.inCoverage(BERLIN) && loc.inCoverage(VIENNA) && loc.inCoverage(BERN) && !loc.inCoverage(PARIS), 'pins: Berlin, Vienna and Bern are inside, Paris is not');
+check(inCoverage(BERLIN) && inCoverage(VIENNA) && inCoverage(BERN) && !inCoverage(PARIS), 'pins: Berlin, Vienna and Bern are inside, Paris is not');
 const n = toasts.length;
 loc.onPosition(fix(...PARIS));
 check(toasts.length === n + 1 && toasts[n] === 'You are outside the area this app covers', `outside three countries the message names none ("${toasts[n]}")`);

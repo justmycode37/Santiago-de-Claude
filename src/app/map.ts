@@ -3,7 +3,8 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
-import { mapLimits, metaRegions, onCoverage, swissOnly } from '../map-regions.ts';
+import { mapLimits, metaRegions, swissOnly } from '../map-regions.ts';
+import { onRegions } from '../regions.ts';
 import { KANTE } from '../engine.ts';
 import { answerBaseTiles, baseRequests } from '../map-tiles.ts';
 import { OUTSIDE_SOURCE } from '../map-outside-source.ts';
@@ -92,7 +93,7 @@ export const map = new maplibregl.Map({
 });
 map.keyboard.disableRotation();
 // The engine names its regions after the map is made (a first visit knows only the default): the map's limits follow
-onCoverage(() => {
+onRegions(() => {
   const { maxBounds, minZoom } = mapLimits();
   map.setMaxBounds(maxBounds);
   map.setMinZoom(minZoom);

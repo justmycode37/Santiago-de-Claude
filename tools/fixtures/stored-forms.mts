@@ -1,12 +1,12 @@
-// What earlier builds of the app wrote, made by their own code (stream H, docs/dach/app-identity.md): the shared
+// What earlier builds of the app wrote, made by their own code (docs/dach/app-identity.md): the shared
 // links and what the browser keeps, so that tools/test_stored_forms.mts can hold today's readers against them. And the
 // other way round: what today's code writes, read by the earlier builds' code, as a build the service worker still
 // serves would read it.
 //
-//   node tools/dach/stored-forms.mts make --work <a folder outside the repository>
+//   node tools/fixtures/stored-forms.mts make --work <a folder outside the repository>
 //       takes src/ of each commit below out of git into <work>/<commit>/, runs its writers on the places below (as the
-//       reference engine names them) and writes tools/dach/stored-forms.json
-//   node tools/dach/stored-forms.mts back --work <the same folder>
+//       reference engine names them) and writes tools/fixtures/stored-forms.json
+//   node tools/fixtures/stored-forms.mts back --work <the same folder>
 //       today's writers (a German and an Austrian station among the places), then each earlier build's readers on
 //       what they wrote: every entry must come back as it was kept. Exit code 1 when one does not.
 //
@@ -15,7 +15,7 @@
 //   ce0e2d22  2026-11-29  saved places' first ('saved-places-v1')
 //   3c712103  2026-12-02  the first shared links ('#journey=' and the journey as JSON)
 //   8510459e  2026-12-03  the first '#r=' links
-//   cc27700a  2026-12-14  the build before stream H: '#r=', the journey the engine keeps ('#s='), saved journeys
+//   cc27700a  2026-12-14  the last build before stations abroad were kept by the engine's id: '#r=', the journey the engine keeps ('#s='), saved journeys
 //                         ('saved-journeys-v1', since d6f0ba73), the history and the places through src/store.ts
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -147,10 +147,10 @@ async function make() {
     forms.push({ form: 'saved-journeys-v1', commit: c, what: 'six journeys', value: s.getItem('saved-journeys-v1')! }); }
 
   fs.writeFileSync(OUT, JSON.stringify({
-    note: 'Made by tools/dach/stored-forms.mts (make) with the code of each commit: what earlier builds wrote. Not edited by hand.',
+    note: 'Made by tools/fixtures/stored-forms.mts (make) with the code of each commit: what earlier builds wrote. Not edited by hand.',
     page: PAGE, at: AT, now: NOW, rides: RIDES, forms,
   }, null, 1) + '\n');
-  console.log(`${forms.length} forms written to tools/dach/stored-forms.json`);
+  console.log(`${forms.length} forms written to tools/fixtures/stored-forms.json`);
 }
 
 async function back() {

@@ -6,7 +6,8 @@ import { menu } from './menu.ts';
 import { wrap } from './search.ts';
 import { topUiBottom } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl } from './journey-map.ts';
-import { lineLabel, lineVars, modeOf, stopName, type JourneyDirection, type JourneyRideStep, type LineLike, type LineMode } from './journey-steps.ts';
+import { lineLabel, lineVars, modeOf, stopName, type JourneyDirection, type JourneyRideStep, type LineLike } from './journey-steps.ts';
+import type { VehicleKind } from '../vehicle-kind.ts';
 import { mk } from '../dom.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { fitJourney, fitStep } from './pill.ts';
@@ -14,8 +15,7 @@ import { followCamOn } from './follow-cam.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
 import { journey, sheet } from './state.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
-import { countryOfCall } from '../stop-region.ts';
-import type { PlatformWord } from '../platform-word.ts';
+import { markStopCountry, type PlatformWord } from '../platform-word.ts';
 
 /** A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
  *  and '' are skipped; arrays are flattened, however deep. */
@@ -48,7 +48,7 @@ export interface Quay {
   planned: string | null;
   /** The stop's name. */
   station: string | null | undefined;
-  /** The country the stop is in ("CH", "DE", "AT"; null: not known): its platform word follows it (src/translate.ts). */
+  /** The country the stop is in ("ch", "de", "at"; null: not known): its platform word follows it (src/platform-word.ts). */
   country?: string | null;
 }
 
@@ -89,7 +89,7 @@ const KICON = {
 };
 /** The name of an icon of the sheet's set. */
 export type KIconName = keyof typeof KICON;
-export const MODE_K: Record<LineMode, KIconName> = { train: 'rail', tram: 'tram', bus: 'bus', boat: 'boat', cable: 'cable' };
+export const MODE_K: Record<VehicleKind, KIconName> = { train: 'rail', tram: 'tram', bus: 'bus', boat: 'boat', cable: 'cable' };
 export const MODE_NAME = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
 export const STEP_K: Record<JourneyDirection['kind'], KIconName> = { depart: 'nav', walk: 'walk', 'stairs-up': 'stairs-up', 'stairs-down': 'stairs-down', arrive: 'flag' };
 const kTpl = document.createElement('template');
@@ -146,10 +146,10 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
   const num = stop.quay?.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
   const edge = at.edge || null;
   const label = num || (edge && edge.ref) || '';
-  const word = platformWord(s.line, stop.quay); // Platform · Bay · Pier
+  const { word, country } = platformWord(s.line, stop.quay); // Platform · Bay · Pier
   return { label, sectors, word, short: word === 'Platform' ? 'Pl.' : word, edge, travel: at.travel,
     planned: plan && splitPlatform(plan).num !== num ? splitPlatform(plan).num : null, station: stopName(stop),
-    country: countryOfCall(stop) };
+    country };
 }
 // The boarding point in its fixed slot: right-aligned, bold ("Pl. 7", "Bay C"); nothing for an unsigned stop
 export function kPlat(q: Quay | null | undefined, long?: boolean) {
@@ -160,8 +160,7 @@ export function kPlat(q: Quay | null | undefined, long?: boolean) {
   label.setAttribute('aria-hidden', 'true');
   const el = h('span', 'plat' + (q.planned ? ' changed' : ''), noun, label,
     kSaid(`${q.word} ${q.label}${q.planned ? `, changed from ${q.planned}` : ''}`));
-  if (q.country) el.dataset.cc = q.country; // ("Gleis 5" in Germany, "Bahnsteig 5" in Austria: src/translate.ts)
-  return el;
+  return markStopCountry(el, q.country); // ("Gleis 5" in Germany, "Bahnsteig 5" in Austria)
 }
 
 // ---- Sheet: low (fitted to its header), middle (half the screen), expanded (stopping below the top bar) ----

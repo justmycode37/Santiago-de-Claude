@@ -3,9 +3,8 @@
 // Map. Here, without the page around it, so the tests can check it against platforms.js.
 import { platformKey } from './util.ts';
 import { stopMode, stopName, type PlatformPack } from './platform-pack.ts';
+import type { VehicleKind } from './vehicle-kind.ts';
 
-/** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
-export type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One platform or stop edge of a stop. */
 export interface PlatformEdge {
   /** Its name as signed: "7", "H"; '' when it has none. */
@@ -17,10 +16,17 @@ export interface PlatformEdge {
   /** The floor when it is not at street level, else null. */
   level: number | null;
   ll: LngLat;
+  /** The engine's id of the boarding point (a station of its tiles; the Swiss file has none). */
+  id?: string;
+  /** Every boarding point the edge stands for (a track and its sector parts: src/platform-tile.ts dotEdges()). */
+  ids?: string[];
 }
-/** A stop of PLATFORMS (by UIC number, "8507000"): its name, how it is served, its edges (at least one). */
-export interface PlatformStop { name: string; mode: PlatformMode; edges: PlatformEdge[] }
-const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
+/** A stop with its edges, as the page draws and opens it: one of PLATFORMS (by UIC number, "8507000"; at least one
+ *  edge), a station of the engine's tiles, or one the engine's answer describes (KANTE_BOARD.station(): no edge, its
+ *  own place). ll: its own place, which a stop without an edge is shown at. */
+export interface PlatformStop { name: string; mode: VehicleKind; edges: PlatformEdge[]; ll?: LngLat }
+/** How a stop is served, as platforms.js has it in a letter (PlatformModeCode). */
+const PLATFORM_MODES: Record<PlatformModeCode, VehicleKind> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
 const refKeys = new Map<string, string>(); // the edges have few names (~100)
 const keyOf = (ref: string) => { let k = refKeys.get(ref); if (k == null) refKeys.set(ref, k = platformKey(ref)); return k; };
 /** A stop of PLATFORMS, with its edges: a plain object, made the first time the stop is asked for. */

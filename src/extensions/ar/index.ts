@@ -8,7 +8,8 @@ import { load, reloadNote } from '../../lazy.ts';
 import { menuBtn } from '../../app/menu.ts';
 import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
-import { lineLabel, liveMs, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep, type LineMode } from '../../app/journey-steps.ts';
+import { lineLabel, liveMs, stopName, stopKey, fmtTime, modeOf, type JourneyRideStep, type JourneyStep } from '../../app/journey-steps.ts';
+import type { VehicleKind } from '../../vehicle-kind.ts';
 import { badge, platformOf } from '../../app/live-vehicles.ts';
 import { ortDist } from '../../util.ts';
 import { distKm } from '../../geo.ts';
@@ -97,7 +98,7 @@ function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orie
 // A ride of the journey as Scan's route: where it is boarded (the stop's edge with the same letter at the engine's
 // boarding point), its line, direction and live time. The AR camera (below) gives Scan the ride it guides you to.
 function scanRouteOf(r: JourneyRideStep): StopVisionRoute {
-  const id = stopUic(r.s.from);
+  const id = stopKey(r.s.from);
   const pst = PLATFORMS.get(id);
   const e = r.depAt && r.depAt.edge;
   // the stop's edge with the same letter at the engine's boarding point
@@ -211,7 +212,7 @@ function boardPhase(r: JourneyRideStep | null | undefined): ArPhase | null {
  *  trip from the same stop to the same stop). */
 const rideId = (r: JourneyRideStep) => {
   const leg = r.s.legs[0];
-  return [leg && leg.tripId, leg && leg.serviceDate, stopUic(r.s.from), stopUic(r.s.to)].join('|');
+  return [leg && leg.tripId, leg && leg.serviceDate, stopKey(r.s.from), stopKey(r.s.to)].join('|');
 };
 const destLL = (st: JourneyStep): LngLat | null => {
   if (journey.dest) return journey.dest.lngLat;
@@ -529,7 +530,7 @@ function arLayer(mine: number) {
     // goes stale on its own after AR_LIMITS.BOARD_STALE_S (no green or red without a fresh one). before: 300, so a late
     // vehicle timed as departed is still on the board (and still blocks green for a twin display). Answers that come
     // back out of order are dropped: an older board must never replace a newer one.
-    const g = gen, stopId = stopUic(ph.ride.s.from), toId = stopUic(ph.ride.s.to);
+    const g = gen, stopId = stopKey(ph.ride.s.from), toId = stopKey(ph.ride.s.to);
     let dueAsked = 0, dueApplied = 0;
     const loadDue = () => {
       const hooks = scanHooks();
@@ -779,7 +780,7 @@ function arLayer(mine: number) {
   const tick = setInterval(frame, 100); // ~10 updates a second; also runs where animation frames are held back
   const stopTick = () => clearInterval(tick);
 }
-const modeWord = (r: JourneyRideStep) => ({ train: 'train', tram: 'tram', bus: 'bus', boat: 'boat', cable: 'cable car' } as Record<LineMode, string>)[modeOf(r.s.line.category)];
+const modeWord = (r: JourneyRideStep) => ({ train: 'train', tram: 'tram', bus: 'bus', boat: 'boat', cable: 'cable car' } as Record<VehicleKind, string>)[modeOf(r.s.line.category)];
 
 export function activate(ctx: ExtensionContext): void {
   // (closed while it still loads: the opening is dropped)

@@ -10,7 +10,7 @@ export interface TicketFare {
   fare?: number | null;
   halfFare?: number | null;
 }
-/** A trip in Germany or Austria (stream I, src/passes.ts): its price in euros (in `fare`; no Half Fare), the country
+/** A trip in Germany or Austria (src/passes.ts): its price in euros (in `fare`; no Half Fare), the country
  *  it starts in, and whether every ride is regional or local (what a Deutschlandticket would cover). Absent: a Swiss
  *  trip in CHF, as before. */
 export interface EuroTrip { currency?: 'EUR'; country?: string; regional?: boolean }

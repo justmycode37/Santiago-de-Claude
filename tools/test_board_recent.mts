@@ -20,7 +20,6 @@ let topUps = false;
 // and later a cancelled departure (from B, planned from A)
 let cancelled = false;
 const KANTE = {
-  stationIdOf: (uic: string | number) => `st:${uic}`,
   failure: () => null,
   has: (f: string) => topUps && f === 'departures-top-up',
   departures: async (req: { at: { case: string; value: string }; topUp?: number }) => {

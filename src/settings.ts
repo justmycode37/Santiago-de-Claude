@@ -17,6 +17,7 @@ import { SLOTS } from './extensions/slots.ts';
 import { followSystem, onThemeChange, setTheme, themeChoice } from './theme.ts';
 import { LAYERS } from './layers.ts';
 import { resetKeys } from './store.ts';
+import { creditLines } from './regions.ts';
 import {
   DEFAULTS, EVENT_TAGS, LAYER_KEYS, MODES, SETTINGS_KEY, SPEED_PRESETS, STEPPERS, nearestPreset, settingsCopy,
   type EventKey, type FlagKey, type Settings, type StepperKey, type TransportMode,
@@ -174,6 +175,13 @@ slider.addEventListener('keydown', (e) => {
 
 // "Tickets and travelcards": the Half Fare switch (the price a journey shows), and a way to clear trips kept for the
 // fare suggestions whenever they are not being kept (the fare optimizer add-on off, or its Trip history off)
+/** The timetables' and the other data's credits, as the engine names them for each region it covers. */
+function renderCredits() {
+  const lines = creditLines();
+  const el = document.getElementById('setCredits')!;
+  el.hidden = !lines.length;
+  el.textContent = lines.join(' · ');
+}
 function renderPricing() {
   pricingHalfFare.checked = PRICING_HISTORY.profile().hasHalfFare === true;
   pricingClearPaused.hidden = PRICING_HISTORY.keeping() || !PRICING_HISTORY.list().length;
@@ -232,7 +240,8 @@ function render() {
   document.getElementById('accessNotice')!.hidden = !eff.stepFree;
   hillChoice.value = state.avoidHills ? 'avoid' : state.ignoreHills ? 'ignore' : state.flatterChanges ? 'changes' : 'balanced';
   renderPricing();
-  renderPasses(); // (the passes of Germany and Austria, where covered: stream I)
+  renderCredits();
+  renderPasses(); // (the passes of the countries covered beside Switzerland)
   renderSearchHistory();
   SLOTS.render('settings.parts', (p) => p.render && p.render());
   for (const input of page.querySelectorAll<HTMLInputElement>('input[data-setting]')) {

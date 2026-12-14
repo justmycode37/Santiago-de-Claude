@@ -1,6 +1,6 @@
 // Tests for a station's identity (src/station-id.ts): every spelling the app holds or is given of one station (the
 // engine's id, the id kept in share links and saved journeys, the UIC number, a registry key) is one StationId; the
-// Swiss services get the UIC number src/engine.ts's uicOf gives, and none for a station they do not have. Offline;
+// Swiss services get its UIC number (uicOf(), as the engine's client once gave it), and none for a station they do not have. Offline;
 // exit code 1 on any failure.
 //
 //   node tools/test_station_id.mts
@@ -22,7 +22,7 @@ check(stationOfUic('8507000') === BERN && stationOfUic(8507000) === BERN && stat
 check(sameStation('st:8507000', BERN) && sameStation(8507000, 'ch:1:sloid:7000') && !sameStation(BERN, 'st:Parentch:1:sloid:7001') && !sameStation(null, null) && !sameStation('x', 'x'), 'two spellings of one station are the same; nothing equals nothing');
 check(same(spellingsOf('8507000'), [BERN, 'st:8507000', '8507000']) && same(spellingsOf('st:de:11000:900003201'), ['st:de:11000:900003201']) && same(spellingsOf(''), []), 'the spellings an older build may hold');
 
-// ---- as src/engine.ts's uicOf and stationIdOf (the two this takes the place of)
+// ---- as the engine's client's uicOf and stationIdOf gave them (the two this took the place of)
 const oldUicOf = (stationId: string | null | undefined) => { const m = /^st:Parentch:1:sloid:(\d{1,5})$/.exec(stationId || ''); return m ? String(8500000 + Number(m[1])) : null; };
 const oldStationIdOf = (uic: string | number) => { const n = Number(uic); return n > 8500000 && n < 8600000 ? 'st:Parentch:1:sloid:' + (n - 8500000) : null; };
 const engineIds = [BERN, 'st:Parentch:1:sloid:1', 'st:Parentch:1:sloid:99999', 'st:Parent8014584', 'st:ch:1:sloid:91187', 'st:de:11000:900003201', 'st:at:49:1349', 'addr:123', 'poi:n1', '', null, undefined];
@@ -46,7 +46,7 @@ check(uicOf('8014584') === null && registryKeyOf('8014584') === null, 'no Swiss 
 for (const raw of [null, undefined, '', '  ', 'addr:123', 'poi:n42', '46.9,7.4', 'Bern', 'de:11000', 123, 'st:', 'st: x', 85070000]) check(stationId(raw) === null, `${JSON.stringify(raw)} is no station`);
 check(stationId('st:someFeedsOwnId_17') === 'st:someFeedsOwnId_17' && countryOf('st:someFeedsOwnId_17') === null && registryKeyOf('st:someFeedsOwnId_17') === null, 'an id the engine gave that says nothing more is kept as it is');
 
-// ---- what goes to the engine (stream H): an id it gave is sent back as it is, never respelled
+// ---- what goes to the engine: an id it gave is sent back as it is, never respelled
 for (const id of [BERN, 'st:ch:1:sloid:91187', 'st:Parent8014586', 'st:Parentch:1:sloid:1101535', BERLIN, WIEN, 'st:Pat:49:1349', 'st:someFeedsOwnId_17', 'st:test']) check(engineIdOf(id) === id, `${id} goes to the engine as it is`);
 check(engineIdOf('st:8507000') === BERN && engineIdOf('8507000') === BERN && engineIdOf(8507000) === BERN && engineIdOf('ch:1:sloid:7000') === BERN, 'a number or a key of old as the id the station has now');
 check(engineIdOf('de:11000:900003201:2:8') === BERLIN && engineIdOf('st:8014584') === 'st:Parent8014584', 'a boarding point\'s key as its station; a number abroad as the Swiss feed has it');

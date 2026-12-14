@@ -11,12 +11,11 @@ import { mk } from '../dom.ts';
 import { map } from './map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
-import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
+import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike } from './journey-steps.ts';
 import { h, kBadge, kBtn } from './sheet.ts';
 import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { platformWordOf } from '../platform-word.ts';
-import type { QuayNoun } from '../gen/kante/v1/engine_api.js';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
 import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
@@ -926,7 +925,7 @@ popupLayer(vehPopup, 'vehicle-popup'); // Back closes it (src/layers.ts)
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 // Platform · Bay · Pier: what the boarding point is (src/platform-word.ts: the engine's noun of it; the line's kind of
 // vehicle where it gives none). quay: the boarding point the line stops at there (a call's `quay`).
-export const platformWord = (j: LineLike, quay: { noun?: QuayNoun | null } | null | undefined) => platformWordOf(quay, modeOf(j.category));
+export const platformWord = (j: LineLike, quay: Parameters<typeof platformWordOf>[0]) => platformWordOf(quay, modeOf(j.category));
 // The platform a ride stops at today ('7', '7AB'): the boarding point the engine names; '–' at a stop without one
 export const platformOf = (stop: StopCall) => ((stop.quay?.label || '') + (stop.quay?.sectors || '')) || '–';
 

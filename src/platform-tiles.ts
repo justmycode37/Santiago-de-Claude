@@ -29,10 +29,8 @@ export interface TileSourceHost {
   /** How many tiles one area may ask for (default 16); a larger area (the map zoomed out) is not asked for at all. */
   most?: number;
 }
-/** What the source has done so far, for measuring (tools/perf). */
-export interface TileSourceStats { requests: number; bytes: number; cancelled: number; failed: number; tiles: number; stations: number; edges: number; keptBytes: number }
 
-interface Tile { key: string; stations: SourceStation[]; bytes: number; used: number }
+interface Tile { key: string; stations: SourceStation[]; used: number }
 interface Pending { promise: Promise<Tile>; stop: AbortController; /** asked for by station(): not cancelled when the map moves on */ held: number }
 
 const inBox = (ll: Lng_Lat, [w, s, e, n]: Box) => ll[0] >= w && ll[0] <= e && ll[1] >= s && ll[1] <= n;
@@ -40,8 +38,6 @@ const inBox = (ll: Lng_Lat, [w, s, e, n]: Box) => ll[0] >= w && ll[0] <= e && ll
 const RETRY_MS = 15_000;
 
 export type TilePlatformSource = PlatformSource & {
-  /** What has been asked and what is kept. */
-  stats(): TileSourceStats;
   /** Every station loaded now (for what goes through all of them near a place; bounded by the tiles kept). */
   loaded(): SourceStation[];
   /** Forgets everything (the engine has changed). */
@@ -59,7 +55,6 @@ export function tilePlatformSource(host: TileSourceHost): TilePlatformSource {
   /** The tiles of the area last asked for: never dropped, and the only ones whose requests go on. */
   let wanted = new Set<string>();
   let tick = 0, refreshing: Promise<TileSetInfo | null> | null = null;
-  const stats = { requests: 0, bytes: 0, cancelled: 0, failed: 0 };
   const doFetch = host.fetch ?? ((url, init) => fetch(url, init));
 
   const keyOf = (set: TileSetInfo, t: TileKey) => `${set.path}/${t.z}/${t.x}/${t.y}`;
@@ -94,11 +89,10 @@ export function tilePlatformSource(host: TileSourceHost): TilePlatformSource {
     if (Date.now() - (failedAt.get(key) ?? -Infinity) < RETRY_MS) return Promise.reject(new Error('platform tile: failed a moment ago'));
     const stop = new AbortController();
     const entry: Pending = { stop, held: hold ? 1 : 0, promise: null as unknown as Promise<Tile> };
-    stats.requests++;
     entry.promise = (async (): Promise<Tile> => {
       try {
         const res = await doFetch(tileUrl(host.engine()!, set, t), { signal: stop.signal });
-        if (res.status === 204) return { key, stations: [], bytes: 0, used: ++tick };
+        if (res.status === 204) return { key, stations: [], used: ++tick };
         if (res.status === 404 || res.status === 410) {
           // the path is gone: the engine's meta says where the tiles are now (asked once for all the tiles that find it so)
           const now = again ? await (refreshing ||= host.refresh().finally(() => { refreshing = null; })) : null;
@@ -111,12 +105,10 @@ export function tilePlatformSource(host: TileSourceHost): TilePlatformSource {
         }
         if (!res.ok) throw new Error('platform tile: ' + res.status);
         const bytes = new Uint8Array(await res.arrayBuffer());
-        stats.bytes += bytes.length;
         const all = platformTileStations(bytes);
-        return { key, stations: host.take ? all.filter(host.take) : all, bytes: bytes.length, used: ++tick };
+        return { key, stations: host.take ? all.filter(host.take) : all, used: ++tick };
       } catch (e) {
-        if (stop.signal.aborted) stats.cancelled++;
-        else { stats.failed++; failedAt.set(key, Date.now()); }
+        if (!stop.signal.aborted) failedAt.set(key, Date.now());
         throw e;
       } finally {
         if (pending.get(key) === entry) pending.delete(key);
@@ -184,11 +176,6 @@ export function tilePlatformSource(host: TileSourceHost): TilePlatformSource {
       return { stations: touching(got.filter((t): t is Tile => !!t), box), complete: got.every(Boolean) };
     },
     onLoaded(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    stats() {
-      let stations = 0, edges = 0, keptBytes = 0;
-      for (const t of tiles.values()) { stations += t.stations.length; keptBytes += t.bytes; for (const s of t.stations) edges += s.edges.length; }
-      return { ...stats, tiles: tiles.size, stations, edges, keptBytes };
-    },
     loaded: () => [...tiles.values()].flatMap((t) => t.stations),
     clear,
   };

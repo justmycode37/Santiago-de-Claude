@@ -1,5 +1,5 @@
-// Tests for the two sources of platforms (stream H, docs/dach/app-identity.md): a tile of the format "pf1"
-// (src/platform-tile.ts: written and read back, read as protobuf's own writer makes it, a station of which only the
+// Tests for the two sources of platforms (docs/dach/app-identity.md): a tile of the format "pf1"
+// (src/platform-tile.ts: written (tools/platform-tile-writer.mts) and read back, read as protobuf's own writer makes it, a station of which only the
 // stop is known), the engine's tiles as a source (src/platform-tiles.ts: one request for a station, an area's
 // tiles, the tiles kept bounded, requests for tiles the map has left cancelled, 204, a path that is gone, a failure)
 // and the Swiss file as one (src/platform-file.ts). Offline; exit code 1 on any failure.
@@ -8,7 +8,9 @@
 import { BinaryWriter } from '@bufbuild/protobuf/wire';
 import { PLATFORM_TILE_FORMAT, sourceFor, tileBox, tileOf, tileUrl, type Box, type TileSetInfo } from '../src/platform-source.ts';
 import fs from 'node:fs';
-import { PRECISION, dotEdges, edgeNamed, modeOf, platformTileStations, readPlatformTile, writePlatformTile } from '../src/platform-tile.ts';
+import { dotEdges, edgeNamed, modeOf, platformTileStations, readPlatformTile } from '../src/platform-tile.ts';
+import { QuayPrecision as PRECISION } from '../src/gen/kante/v1/engine_api.js';
+import { writePlatformTile } from './platform-tile-writer.mts';
 import { tilePlatformSource, type TileSourceHost } from '../src/platform-tiles.ts';
 import { anyEdgeIn, edgesIn, filePlatformSource } from '../src/platform-file.ts';
 import { PlatformIndex } from '../src/platform-index.ts';
@@ -124,8 +126,8 @@ const BERLIN_TILE = at(SET, BERLIN.pos), DORF_TILE = at(SET, DORF.pos);
   check((await e.src.station(sid('st:de:11000:3'), [13.9, 52.9])) === null && e.asked.length === 2, 'and it is kept as empty');
   const d = await e.src.station(sid(DORF.id), DORF.pos);
   check(d?.edges.length === 0 && same(d.ll, DORF.pos), 'a station of which only the stop is known comes as its point');
-  const s = e.src.stats();
-  check(s.requests === 3 && s.tiles === 3 && s.stations === 2 && s.edges === 3 && s.bytes === writePlatformTile([BERLIN]).length + writePlatformTile([DORF]).length, 'what was asked and what is kept is counted');
+  const kept = e.src.loaded();
+  check(e.asked.length === 3 && kept.length === 2 && kept.reduce((n, s) => n + s.edges.length, 0) === 3, 'three tiles asked; their two stations and three edges kept');
 }
 {
   // an area: the tiles its box touches (widened by a station's reach), the stations with an edge in it
@@ -163,9 +165,12 @@ const BERLIN_TILE = at(SET, BERLIN.pos), DORF_TILE = at(SET, DORF.pos);
   for (const k of askedB) e.slow.get(k)?.();
   await second;
   check(!e.aborted.includes(BERLIN_TILE), 'but not one a station is waited for in');
-  check(e.src.stats().cancelled === e.aborted.length, 'cancelled requests are counted as such, not as failures');
   e.slow.get(BERLIN_TILE)?.();
   check((await held) === null && (await first).length === 0, 'the waiting ends with what came');
+  const n = e.asked.length;
+  void e.src.area(a);
+  await new Promise((r) => setTimeout(r, 0));
+  check(e.asked.length > n && e.asked.slice(n).every((k) => e.aborted.includes(k)), 'a cancelled tile is asked again as the map comes back: it is no failure, held back for a while');
   // a station nobody waits for any more
   const e2 = engine({ [BERLIN_TILE]: 'slow' });
   const stop = new AbortController();
@@ -184,7 +189,7 @@ const BERLIN_TILE = at(SET, BERLIN.pos), DORF_TILE = at(SET, DORF.pos);
   }
   const e = engine(files, { keep: 4 });
   for (const [i, ll] of places.entries()) await e.src.station(sid('st:de:1:' + i), ll);
-  check(e.src.stats().tiles === 4 && e.src.loaded().length === 4, 'twelve tiles loaded, four kept');
+  check(e.src.loaded().length === 4, 'twelve tiles loaded, four kept');
   check(e.src.stationNow(sid('st:de:1:11'), null) !== undefined && e.src.stationNow(sid('st:de:1:0'), null) === undefined, 'the newest are there, the oldest gone (and its stations with it)');
   await e.src.station(sid('st:de:1:8'), places[8]); // used again
   await e.src.station(sid('st:de:1:0'), places[0]);
@@ -194,7 +199,7 @@ const BERLIN_TILE = at(SET, BERLIN.pos), DORF_TILE = at(SET, DORF.pos);
   const box: Box = [places[0][0] - 0.001, 49.999, places[0][0] + 0.001, 50.001];
   const shown = (await e.src.area(box)).length;
   for (const [i, ll] of places.entries()) if (i > 0) await e.src.station(sid('st:de:1:' + i), ll);
-  check(shown === 1 && e.src.areaNow(box).complete && e.src.stats().tiles <= 4 + 4, 'the tiles of the area on show stay while others come and go');
+  check(shown === 1 && e.src.areaNow(box).complete && e.src.loaded().length <= 4 + 4, 'the tiles of the area on show stay while others come and go');
 }
 {
   // a path that is gone: the engine has another build. Its meta is asked again, once, and the tiles are under the new path
@@ -210,7 +215,7 @@ const BERLIN_TILE = at(SET, BERLIN.pos), DORF_TILE = at(SET, DORF.pos);
   const e2 = engine({ [BERLIN_TILE]: 404 });
   const r = await e2.src.station(sid(BERLIN.id), BERLIN.pos).then(() => 'answered', () => 'failed');
   const r2 = await e2.src.station(sid(BERLIN.id), BERLIN.pos).then(() => 'answered', () => 'failed');
-  check(r === 'failed' && r2 === 'failed' && e2.asked.length === 1 && e2.refreshed() === 1 && e2.src.stats().failed === 1, 'a tile missing under the path listed: a failure, not asked again at once');
+  check(r === 'failed' && r2 === 'failed' && e2.asked.length === 1 && e2.refreshed() === 1 , 'a tile missing under the path listed: a failure, not asked again at once');
   check(e2.src.stationNow(sid(BERLIN.id), BERLIN.pos) === undefined, 'and not taken for "the station has no platforms"');
   // the engine cannot be reached
   const e3 = engine({ [BERLIN_TILE]: 'down', [DORF_TILE]: writePlatformTile([DORF]) });
@@ -218,7 +223,7 @@ const BERLIN_TILE = at(SET, BERLIN.pos), DORF_TILE = at(SET, DORF.pos);
   check((await e3.src.area([DORF.pos[0] - 0.001, DORF.pos[1] - 0.001, DORF.pos[0] + 0.001, DORF.pos[1] + 0.001])).length === 1, 'an area gives what could be loaded');
   // a tile that is not one
   const e4 = engine({ [BERLIN_TILE]: new Uint8Array([0x0a, 0x7f, 1, 2]) });
-  check((await e4.src.station(sid(BERLIN.id), BERLIN.pos).then(() => 'answered', () => 'failed')) === 'failed' && e4.src.stats().tiles === 0, 'bytes that are no tile are not kept');
+  check((await e4.src.station(sid(BERLIN.id), BERLIN.pos).then(() => 'answered', () => 'failed')) === 'failed' && e4.src.loaded().length === 0, 'bytes that are no tile are not kept');
 }
 {
   // no tiles listed, another format, no engine: the source covers nothing and asks nothing
@@ -234,12 +239,15 @@ console.log('the stations a host does not take (the app: those its file has)');
   const both = writePlatformTile([BERLIN, { ...DORF, pos: BERLIN.pos }]);
   const fetchOf = (bytes: Uint8Array): TileSourceHost['fetch'] => async () => ({ status: 200, ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });
   const box: Box = [BERLIN.pos[0] - 0.01, BERLIN.pos[1] - 0.01, BERLIN.pos[0] + 0.01, BERLIN.pos[1] + 0.01];
-  const picky = engine({}, { fetch: fetchOf(both), take: (st) => st.id !== BERLIN.id }).src;
+  let fetched = 0;
+  const picky = engine({}, { fetch: (url, o) => { fetched++; return fetchOf(both)!(url, o); }, take: (st) => st.id !== BERLIN.id }).src;
   const got = await picky.area(box);
   check(same([...new Set(got.map((s) => s.id))], [DORF.id]) && (await picky.station(sid(BERLIN.id), BERLIN.pos)) === null && picky.stationNow(sid(BERLIN.id), BERLIN.pos) === null,
     'stations the host does not take are not kept: not in the area, not found by id');
   // (the fake engine answers every tile of the area with the same two stations: one kept of each)
-  check(picky.stats().stations === picky.stats().tiles && picky.areaNow(box).complete, 'the tile counts as loaded all the same (it is not asked for again)');
+  const n = fetched;
+  await picky.area(box);
+  check(picky.areaNow(box).complete && fetched === n, 'the tile counts as loaded all the same (it is not asked for again)');
 }
 
 // ---------------------------------------------------------------- the Swiss file as a source
@@ -305,7 +313,7 @@ console.log('sector parts and names (docs/dach/tiles.md)');
   const [again] = readPlatformTile(writePlatformTile([{ id: 'st:x:2', pos: [8, 47], edges: [{ id: 'm', pos: [8, 47], modes: [1, 4] }] }]));
   check(same(again.edges[0].modes, [1, 4]), 'a boarding point\'s own modes (field 10) are read');
 }
-console.log('stream T\'s tile of the Swiss build (tools/fixtures/platforms-12-2156-1443.pf1)');
+console.log('a tile of the engine\'s Swiss build (tools/fixtures/platforms-12-2156-1443.pf1)');
 {
   const bytes = new Uint8Array(fs.readFileSync(new URL('./fixtures/platforms-12-2156-1443.pf1', import.meta.url)));
   const raw = readPlatformTile(bytes), stations = platformTileStations(bytes);
@@ -314,7 +322,7 @@ console.log('stream T\'s tile of the Swiss build (tools/fixtures/platforms-12-21
   check(count((e) => e.sectors) === 7 && count((e) => e.level != null) === 29 && count((e) => e.bearing != null) === 96 && count((e) => e.sloid) === 233 && count((e) => e.modes.length) === 233,
     'every field: 7 sector parts, 29 floors, 96 bearings, a registry id and modes on every boarding point');
   const chur = stations.find((s) => s.id === 'st:Parentch:1:sloid:9000')!;
-  check(chur.name === 'Chur' && chur.mode === 'train' && chur.edges[0].id === 'ch:1:sloid:9000:1:1' && chur.edges[0].ref === '1' && chur.edges[0].registry === 'ch:1:sloid:9000:1:1' && chur.edges[0].source === 'atlas', 'Chur, as stream T reads it');
+  check(chur.name === 'Chur' && chur.mode === 'train' && chur.edges[0].id === 'ch:1:sloid:9000:1:1' && chur.edges[0].ref === '1' && chur.edges[0].registry === 'ch:1:sloid:9000:1:1' && chur.edges[0].source === 'atlas', 'Chur, as the engine wrote it');
   const dots = dotEdges(chur.edges);
   check(chur.edges.length === 19 && same(dots.map((d) => d.edge.ref), ['1', '2', '4', '5', '7', '8', '10', '9', '11', '12', '13', '14']) && dots.every((d) => !d.edge.sectors),
     'Chur\'s 19 boarding points are 12 dots: one per track, the track as a whole');

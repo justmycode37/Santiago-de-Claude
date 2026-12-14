@@ -4,7 +4,7 @@
 import { fmtTime, isRide, lateMin, lineLabel, liveMs, modeOf } from './journey-steps.ts';
 import { platformOf, platformWord } from './live-vehicles.ts';
 import { journey } from './state.ts';
-import { announce } from '../announce.ts';
+import { announce, type StopSaid } from '../announce.ts';
 import { nowMs } from '../now.ts';
 import type { Journey, JourneyRide } from '../engine-journey.ts';
 
@@ -35,7 +35,7 @@ export function seeLive(conn: Journey) {
  *  keeps the one said: it coming back is no change. */
 export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: number) => boolean | null) {
   if (conn !== saidFor) return; // (another journey since the poll began)
-  const now = nowMs(), news: string[] = [];
+  const now = nowMs(), news: StopSaid[] = [];
   conn.parts.filter(isRide).forEach((s, i) => {
     const dep = liveMs(s.from, 'dep');
     const late = lateMin(s.from, 'dep'), plat = platformOf(s.from);
@@ -45,12 +45,15 @@ export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: num
     if (!last) return;
     if (dep == null || dep < now - 60000) { said[i] = { late, plat, cancelled: off }; return; } // boarded or gone
     const name = rideName(s);
-    if (off && !last.cancelled) news.push(`${name} is cancelled.`);
+    if (off && !last.cancelled) news.push({ text: `${name} is cancelled.`, country: null });
     else if (!off && !(unsure && last.cancelled)) { // (a ride said to be cancelled, with no answer now: nothing else of it)
-      if (plat !== last.plat && plat !== '–' && last.plat !== '–') news.push(`${name} now leaves from ${platformWord(s.line, s.from.quay).toLowerCase()} ${plat}.`);
+      if (plat !== last.plat && plat !== '–' && last.plat !== '–') {
+        const w = platformWord(s.line, s.from.quay);
+        news.push({ text: `${name} now leaves from ${w.word.toLowerCase()} ${plat}.`, country: w.country });
+      }
       if (Math.abs(late - last.late) >= 2) {
-        news.push(late >= 1 ? `${name} is ${late} min late, leaves at ${fmtTime(dep)}.`
-          : late <= -1 ? `${name} leaves ${-late} min early, at ${fmtTime(dep)}.` : `${name} is on time again, leaves at ${fmtTime(dep)}.`);
+        news.push({ text: late >= 1 ? `${name} is ${late} min late, leaves at ${fmtTime(dep)}.`
+          : late <= -1 ? `${name} leaves ${-late} min early, at ${fmtTime(dep)}.` : `${name} is on time again, leaves at ${fmtTime(dep)}.`, country: null });
         last.late = late;
       }
     }
@@ -58,5 +61,5 @@ export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: num
     if (!unsure) last.cancelled = off;
   });
   // only for a journey opened or followed (not the one under the list's rows), and not in a tab out of sight
-  if (news.length && !journey.list && !document.hidden) announce(news.join(' '));
+  if (news.length && !journey.list && !document.hidden) announce(news);
 }

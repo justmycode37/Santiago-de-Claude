@@ -23,8 +23,6 @@ declare var scriptFailed: (src: string) => void;
 /** The platforms' data, its download as the <head> started it (src/inline/early.ts): taken by src/app/platforms.ts,
  *  which sets it to null (also when it fetches the data itself first, so the <head> does not start a second one). */
 declare var EARLY_PLATFORMS: Promise<Response> | null | undefined;
-/** What the platforms' sources hold and have asked for (src/app/platforms.ts platformStats()), for measuring. */
-declare var PLATFORM_STATS: (() => unknown) | undefined;
 /** The light base map style, fetched since the <head>. Rejects when it could not be loaded. */
 declare var EARLY_STYLE: Promise<maplibregl.StyleSpecification> | undefined;
 

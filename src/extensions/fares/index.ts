@@ -9,6 +9,7 @@ import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
 import { money } from '../../locale.ts';
 import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
 import { SETTINGS } from '../../settings.ts';
+import { SHOP_LABEL } from '../../ticket-links.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';
 import { load, reloadNote } from '../../lazy.ts';
 import { showToast } from '../../toast.ts';
@@ -63,7 +64,7 @@ function tripForm({ trip, hasTicket, quote: pendingQuote, shop, euro }: FareRowA
       h('span', 'ticket-fare-price', shown(amount)),
       h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', rate, h('span', live ? 'ticket-fare-class' : null, ' · ' + caption)),
-    ] : [hasTicket ? (shop && shop !== 'sbb.ch' ? `Check fare on ${shop}` : 'Check fare on SBB') : 'Trip fares']));
+    ] : [hasTicket ? (shop && shop !== 'sbb' ? `Check fare on ${SHOP_LABEL[shop]}` : 'Check fare on SBB') : 'Trip fares']));
     summary.title = live ? 'Standard second-class fare' : '';
     detail.hidden = live; // the fields already hold the fare
     detail.textContent = live ? ''

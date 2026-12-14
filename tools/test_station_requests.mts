@@ -1,4 +1,4 @@
-// Tests that a station is asked of the engine by the id the engine knows it by (stream H, docs/dach/app-identity.md):
+// Tests that a station is asked of the engine by the id the engine knows it by (docs/dach/app-identity.md):
 // a Swiss stop exactly as before the app knew other countries (the requests byte for byte: the station's row, then
 // the stop's own id where it has no parent row), a German or Austrian one by its own id, once; and a trip's end by
 // the id kept with it, as it is. The engine is a recorder. Offline; exit code 1 on any failure.

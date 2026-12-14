@@ -42,8 +42,6 @@ import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './grpc-web.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
-import { feedHas } from './regions.ts';
-import { engineIdOf, engineIdsOf, stationOfUic, stopKeyOf, uicOf } from './station-id.ts';
 
 /** One written direction of a walk, as walkDirections() (src/app/sheet-content.ts) lists them. */
 export interface KanteWalkDir {
@@ -363,16 +361,6 @@ export const KANTE = {
   onMeta: (fn: (meta: Meta) => void): (() => void) => { metaListeners.add(fn); return () => metaListeners.delete(fn); },
   /** Why a call threw: one of KanteFailure, or null for an error that did not come from a call. */
   failure: (e: unknown): KanteFailure | null => (e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null),
-  /** "st:Parentch:1:sloid:7000" → "8507000"; null for anything but a Swiss station (src/station-id.ts uicOf()). */
-  uicOf: (id: string | number | null | undefined): string | null => uicOf(id),
-  /** 8507000 → "st:Parentch:1:sloid:7000"; null for anything but a Swiss UIC number (stationOfUic()). */
-  stationIdOf: (uic: string | number | null | undefined): string | null => stationOfUic(uic),
-  /** The key the app's lists go by for a station: its UIC number where it is Swiss, else the engine's id (stopKeyOf()). */
-  stopKeyOf,
-  /** The id to send for a station the app holds in any spelling (a kept "st:…" as it is; engineIdOf()); null: none. */
-  engineIdOf,
-  /** The ids to ask for a stop key by, in order, until the engine knows one (engineIdsOf()). */
-  engineIdsOf,
   meta: (): Promise<Meta> => call((rpc, o) => rpc.getMeta({}, o)),
   /** The engine's type-ahead search: stations, addresses and places, nearest to `near` first among equals. quiet: a
    *  failure does not mark the engine down (a request made ahead, while you type: search-places.ts typeAhead()). */
@@ -400,12 +388,10 @@ export const KANTE = {
   walk: (req: KanteAsk<typeof WalkRequestSchema>): Promise<Walk> =>
     call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   /** A train's formation (the Train Formation Service, through the engine's key): evu "SBBP", date "2026-11-24",
-   *  train "1083". Refused with FAILED_PRECONDITION when the engine has no key, NOT_FOUND when there is none. */
-  // feed: the trip's (Trip.feed, RideLeg.feed; '' or left out: the engine's first). A feed whose region has no coach
-  // order (src/regions.ts: Germany, Austria) is not asked for one: refused here, as an engine without the key refuses.
-  formation: (evu: string, date: string, train: string, feed?: string | null): Promise<Formation> =>
-    (feedHas(feed, 'formation') ? call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true })
-      : Promise.reject(fail('refused', 'engine: no coach order for this feed', CODE.FailedPrecondition))),
+   *  train "1083". Refused with FAILED_PRECONDITION when the engine has no key, NOT_FOUND when there is none. Whether
+   *  a trip has one is its feed's to say (src/train-formation.ts). */
+  formation: (evu: string, date: string, train: string): Promise<Formation> =>
+    call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
   /** Keeps a shared journey (src/shared-journey.ts) → its id, and the app its /s/<id> page leads to. Quick: the Share
    *  button waits for it. */
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>): Promise<{ id: string; app: string }> =>

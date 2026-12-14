@@ -5,7 +5,7 @@
 // What the map needs of the station models without 3D (the walk along the model's paths) is core: Station3D.loadData
 // and app/station-walk.ts. The view itself (three.js, the model, the indoor position) loads the first time it opens.
 import { PLATFORMS, platformKey } from '../../app/platforms.ts';
-import { stopName, stopUic, type JourneyStep } from '../../app/journey-steps.ts';
+import { stopName, stopKey, type JourneyStep } from '../../app/journey-steps.ts';
 import type { JourneyRide } from '../../engine-journey.ts';
 import { Station3D, indoor } from '../../station3d.ts';
 import { s3Plan, s3Prefs } from '../../app/station-walk.ts';
@@ -54,7 +54,7 @@ function railEnd(ride: JourneyRide | null | undefined, boarding: boolean) {
   if (!ride) return null;
   const call = boarding ? ride.from : ride.to;
   const leg = boarding ? ride.legs[0] : ride.legs.at(-1);
-  const uic = stopUic(call);
+  const uic = stopKey(call);
   if ((leg?.line?.mode !== Mode.RAIL && leg?.line?.mode !== Mode.RACK) || !window.STATION_LAYOUT_IDS?.includes(uic)) return null;
   return { key: 'rail-' + uic, name: stopName(call), ref: call.quay?.label ?? '', boarding };
 }
@@ -75,7 +75,7 @@ function platformWalk(uic: string, ref: string) {
     const sides = st.type === 'change' ? [st.next, st.prev] : [st.next, st.from];
     for (const [i, ride] of sides.entries()) {
       const call = i === 0 ? ride?.from : ride?.to;
-      if (call && stopUic(call) === uic && (!ref || platformKey(call.quay?.label ?? '') === platformKey(ref))) return { st, boarding: i === 0 };
+      if (call && stopKey(call) === uic && (!ref || platformKey(call.quay?.label ?? '') === platformKey(ref))) return { st, boarding: i === 0 };
     }
   }
   return null;

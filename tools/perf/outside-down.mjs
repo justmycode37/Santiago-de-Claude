@@ -4,8 +4,10 @@
 // swisstopo's map is drawn, that the map comes to rest (the page waits for that before it starts the rest), that no
 // script fails, and how often the dead host was asked. Then the host comes back, and the map beyond must too.
 //
-//   node tools/perf/outside-down.mjs <url> [--regions ch,de,at]
+//   node tools/perf/outside-down.mjs <url>
 //
+// <url>: a page whose engine covers Germany and Austria (one built for such an engine, or one on this machine named
+// in the address: ?kante=http://127.0.0.1:8201).
 // Needs playwright-core and Chromium (PLAYWRIGHT_DIR, CHROMIUM: as tools/perf/map-load.mjs). Exit code 1 if a check fails.
 // swisstopo's own hosts are asked for real (a few dozen tiles in all).
 import { createRequire } from 'node:module';
@@ -15,7 +17,6 @@ const { chromium } = require('playwright-core');
 const EXE = process.env.CHROMIUM || process.env.HOME + '/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
 const args = process.argv.slice(2);
 const url = args[0];
-const regions = args.includes('--regions') ? args[args.indexOf('--regions') + 1] : 'ch,de,at';
 const HOST = 'tiles.openfreemap.org';
 const PLACES = { Bern: [7.4474, 46.948], Konstanz: [9.1771, 47.6588] };
 
@@ -26,9 +27,9 @@ const browser = await chromium.launch({ executablePath: EXE, args: ['--enable-gp
 /** The page at a place with the host in a state ('refused', 503, 'silent', or 'up'): what it came to. */
 async function visit(place, state, then) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-  await ctx.addInitScript(([at, regions]) => {
-    try { localStorage.setItem('onboarding', 'done'); localStorage.setItem('lastLocation', JSON.stringify(at)); localStorage.setItem('mapRegionsTrial', regions); } catch {}
-  }, [PLACES[place], regions]);
+  await ctx.addInitScript((at) => {
+    try { localStorage.setItem('onboarding', 'done'); localStorage.setItem('lastLocation', JSON.stringify(at)); } catch {}
+  }, PLACES[place]);
   let now = state, asked = 0;
   const held = [];
   await ctx.route((u) => u.hostname === HOST, (route) => {
@@ -70,7 +71,7 @@ async function visit(place, state, then) {
   return out;
 }
 
-console.log(`Regions ${regions}; the host ${HOST} down in three ways.`);
+console.log(`The host ${HOST} down in three ways.`);
 for (const state of ['refused', 503, 'silent']) {
   const bern = await visit('Bern', state);
   console.log(`Bern, host ${state}: ${JSON.stringify(bern)}`);

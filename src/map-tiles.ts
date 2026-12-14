@@ -38,10 +38,6 @@ type Tile = { data: ArrayBuffer; cacheControl?: string | null; expires?: string 
 type Rings = { extent: number; rings: number[][] };
 const at = (template: string, z: number, x: number, y: number) => template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
 
-/** What the requests of the session came to, for tools/perf and the tests of the page: tiles fetched and tiles
- *  answered empty, per base map. */
-export const tileCounts = { swiss: 0, swissEmpty: 0, outside: 0, outsideEmpty: 0, photos: 0, photosEmpty: 0 };
-
 async function get(url: string, signal?: AbortSignal): Promise<Tile> {
   const r = await fetch(url, { signal });
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status });
@@ -148,8 +144,7 @@ async function swissTile(url: string, signal?: AbortSignal): Promise<Tile> {
   const real = 'https' + url.slice(SWISS_SCHEME.length), m = ADDRESS.exec(real);
   if (!m) return get(real, signal);
   const z = +m[1], x = +m[2], y = +m[3], side = tileSide(z, x, y);
-  if (side === 'out') { tileCounts.swissEmpty++; return { data: new ArrayBuffer(0) }; }
-  tileCounts.swiss++;
+  if (side === 'out') return { data: new ArrayBuffer(0) };
   const base = /\.base\.vt\//.test(real);
   if (base) swissTiles = real.replace(ADDRESS, '/{z}/{x}/{y}$4');
   if (!base || side !== 'edge') return get(real, signal);
@@ -165,8 +160,7 @@ async function outsideTile(url: string, signal?: AbortSignal): Promise<Tile> {
   const m = ADDRESS.exec(url);
   if (!m) throw new Error('outside tiles: ' + url);
   const z = +m[1], x = +m[2], y = +m[3], side = tileSide(z, x, y);
-  if (side === 'in') { tileCounts.outsideEmpty++; return { data: new ArrayBuffer(0) }; }
-  tileCounts.outside++;
+  if (side === 'in') return { data: new ArrayBuffer(0) };
   const border = side === 'edge' ? swissBorder(z, x, y) : null;
   const tile = await outsideBytes(z, x, y, signal);
   const rings = border && await border;
@@ -187,11 +181,9 @@ export const PHOTO_MIN_ZOOM = 6;
 async function photoTile(url: string, signal?: AbortSignal): Promise<Tile> {
   const real = 'https' + url.slice(PHOTO_SCHEME.length), m = ADDRESS.exec(real);
   if (m && (+m[1] < PHOTO_MIN_ZOOM || tileSide(+m[1], +m[2], +m[3]) === 'out')) {
-    tileCounts.photosEmpty++;
     nothing ??= Uint8Array.from(atob(NOTHING), (c) => c.charCodeAt(0));
     return { data: nothing.slice().buffer };
   }
-  tileCounts.photos++;
   return get(real, signal);
 }
 

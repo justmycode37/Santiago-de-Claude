@@ -4,18 +4,17 @@
 // as static tiles written by its build from its own stops (docs/dach/plan.md, 10): what the map shows is what the
 // planner uses, and nothing lists a country. A PlatformSource is how the app asks either, by station or by map
 // area; this file is the interface and the tiles' addresses (docs/dach/contracts.md, "Tiles"). The two sources
-// are written against it: the Swiss file (stream H) and the engine's tiles (streams T and H).
+// are written against it: the Swiss file (src/platform-file.ts) and the engine's tiles (src/platform-tiles.ts).
 //
 // Until an engine lists platform tiles (Meta.tiles, kind "platforms"), the Swiss file is the only source; with
 // tiles, the file stays the source for the stations it has, and the tiles are the source for all others.
 import type { StationId } from './station-id.ts';
+import type { VehicleKind } from './vehicle-kind.ts';
 
 export type Lng_Lat = readonly [lng: number, lat: number];
 /** West, south, east, north, in degrees. */
 export type Box = readonly [west: number, south: number, east: number, north: number];
 
-/** How a station is served, as PlatformMode (src/platform-index.ts). */
-export type PlatformStationMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 
 /** One platform or stop edge. The first five are PlatformEdge's (src/platform-index.ts): what the Swiss file has. */
 export interface SourceEdge {
@@ -45,7 +44,7 @@ export interface SourceEdge {
 export interface SourceStation {
   id: StationId;
   name: string;
-  mode: PlatformStationMode;
+  mode: VehicleKind;
   /** The station's own place (what a tile files it under). */
   ll: Lng_Lat;
   edges: SourceEdge[];

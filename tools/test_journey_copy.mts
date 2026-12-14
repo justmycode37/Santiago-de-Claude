@@ -18,7 +18,7 @@ let stored: unknown = null;
 fake('../src/store.ts', { jsonKey: () => ({ get: () => stored, set: (v: unknown) => { stored = v; } }) });
 fake('../src/now.ts', { nowMs: () => T });
 fake('../src/line-colors.ts', { categoryMode: () => 'train' });
-fake('../src/app/live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => 'Platform' });
+fake('../src/app/live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => ({ word: 'Platform', country: 'ch' }) });
 fake('../src/app/journey-steps.ts', {
   fmtTime: (t: number) => new Date(t).toISOString().slice(11, 16),
   journeyEnd: () => T + 3600_000,
@@ -38,7 +38,7 @@ const hide = () => { doc.visibilityState = 'hidden'; (docListeners.visibilitycha
 const show = () => { doc.visibilityState = 'visible'; (docListeners.visibilitychange || []).forEach((f) => f()); };
 const fire = (t: string) => (winListeners[t] || []).forEach((f) => f());
 
-type Copy = { to: string; rides: { fromAt: string }[] } | null;
+type Copy = { to: string; rides: { fromAt: string; fromCc?: string }[] } | null;
 const JC: { start(): void; copyFor(to: string): Copy; reopening(to: string): void; copyGone(): void; copyLoaded(): void } =
   await import(new URL('../src/app/journey-copy.ts', import.meta.url).href);
 JC.start();
@@ -47,6 +47,7 @@ console.log('kept, and shown for the trip opened again');
 journey.dest = { title: 'Thun' }; journey.conn = {}; journey.steps = [ride('49')];
 hide();
 check((stored as Copy)?.rides[0].fromAt === 'Platform 49', 'out of sight: the journey kept');
+check((stored as Copy)?.rides[0].fromCc === 'ch', 'with the stop\'s country, which its word is translated by');
 // (the app started again: the trip waits for your position, nothing on show yet)
 journey.dest = null; journey.conn = null; journey.steps = [];
 JC.reopening('Thun');

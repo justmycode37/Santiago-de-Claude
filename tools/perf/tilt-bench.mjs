@@ -1,5 +1,5 @@
 // What tilting the map at a big station downloads and costs the page's thread: node tools/perf/tilt-bench.mjs <url>
-//   [runs] [--throttle] [--at bern|zurich|wankdorf] [--regions ch,de,at]
+//   [runs] [--throttle] [--at bern|zurich|wankdorf]
 // Per run: a first visit (nothing kept on the device), the map left to settle and the platform data to come, then the
 // map tilted over the station once the tilted map's code is there; until no station data (stations3d/,
 // station-ghosts-*/) has come for 3 s. Reports the station files' bytes (as sent), the page thread's busy time (CDP
@@ -17,8 +17,6 @@ const runs = Number(args[1]) || 3;
 const throttle = args.includes('--throttle');
 const AT = { bern: [7.4391, 46.9489], zurich: [8.5402, 47.3782], wankdorf: [7.4669, 46.9677] };
 const at = args.includes('--at') ? args[args.indexOf('--at') + 1] : 'bern';
-// --regions: the regions the app covers are these instead of the engine's (src/map-regions.ts TRIAL_KEY)
-const regions = args.includes('--regions') ? args[args.indexOf('--regions') + 1] : null;
 
 const CACHE = process.env.REPLAY_DIR || `${os.homedir()}/perf-bench/replay/`;
 fs.mkdirSync(CACHE, { recursive: true });
@@ -44,11 +42,11 @@ const results = [];
 for (let i = 0; i < runs; i++) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
   await ctx.route((u) => !u.href.startsWith(new URL(url).origin), replay);
-  await ctx.addInitScript((regions) => {
-    try { localStorage.setItem('onboarding', 'done'); if (regions) localStorage.setItem('mapRegionsTrial', regions); } catch {}
+  await ctx.addInitScript(() => {
+    try { localStorage.setItem('onboarding', 'done'); } catch {}
     window.__long = [];
     new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: true });
-  }, regions);
+  });
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Network.enable');

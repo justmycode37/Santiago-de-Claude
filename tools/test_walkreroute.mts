@@ -51,7 +51,7 @@ let busTrip: { liveInfo: Partial<LiveInfo> } | null = null;
 fake('live-engine.ts', { rideTrip: (_s: unknown, _n: number, anyState?: boolean) => (busTrip && (anyState || busTrip.liveInfo.state !== LiveState.TIMETABLE) ? busTrip : null) });
 fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
-fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
+fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => ({ word: 'Platform', country: 'ch' }),
   splitPlatform: () => ({}), vehUpdate: nothing });
 fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, refreshList: nothing, renderHead: nothing });
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
@@ -75,7 +75,7 @@ let planned: object | null = null;
 /** What the engine's PlanWalk answers (set by each test), and every request it got. */
 let walkAnswer: (req: WalkReq) => Promise<Walk> = () => new Promise(nothing);
 const asked: { req: WalkReq; at: number }[] = [];
-fake('../engine.ts', { KANTE: { available: () => true, uicOf: () => null, failure: (e: { reason?: string } | null) => (e && e.reason) || null, plan: async () => planned,
+fake('../engine.ts', { KANTE: { available: () => true, failure: (e: { reason?: string } | null) => (e && e.reason) || null, plan: async () => planned,
   walk: (req: WalkReq) => { asked.push({ req, at: Date.now() }); return walkAnswer(req); } } });
 fake('../station3d.ts', { Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing }, indoor: { nav: null },
   stationRouter: () => ({ route: () => null, toLngLat: nothing }) });

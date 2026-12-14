@@ -4126,7 +4126,7 @@ export declare const CountsSchema: GenMessage<Counts>;
  * A tile of the "platforms" set, format "pf1" (`<path>/12/<x>/<y>.pf1`): every station whose own position is in the
  * tile, whole (all its boarding points that trips call at, wherever they lie), in the order of their ids. Written by
  * `kante build` from the engine's own timetable: the boarding points are those the planner uses.
- * The numbers and types are those stream H's reader was written to (src/platform-tile.ts, docs/dach/contracts.md).
+ * The app reads them by hand (src/platform-tile.ts): it draws them before it loads the generated code.
  *
  * @generated from message kante.v1.PlatformTile
  */
@@ -4251,7 +4251,7 @@ export declare type PlatformEdge = Message<"kante.v1.PlatformEdge"> & {
   source: string;
 
   /**
-   * The modes of the lines that call there (added by T; H's reader passes over it).
+   * The modes of the lines that call there, as `Quay.modes`.
    *
    * @generated from field: repeated kante.v1.Mode modes = 10;
    */

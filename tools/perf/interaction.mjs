@@ -3,7 +3,7 @@
 // journey shown, frame times, long tasks and event (input) durations.
 //
 //   node tools/perf/interaction.mjs <url> [runs] [--only search,journey,map] [--live] [--fast] [--throttle] [--json out.json]
-//                                             [--regions ch,de,at] [--map-at <lng,lat>]
+//                                             [--map-at <lng,lat>]
 //
 // The page's requests to other sites (the Kante engine, swisstopo, Photon, the routers) are recorded the first time
 // with how long each took, and replayed after that with the same delay, so runs compare like with like (--fast: no
@@ -25,9 +25,7 @@ const runs = Number(args[1]) || 3;
 const live = args.includes('--live'), fast = args.includes('--fast'), throttle = args.includes('--throttle');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : ['search', 'journey', 'map'];
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : null;
-// --regions: the regions the app covers are these instead of the engine's (src/map-regions.ts TRIAL_KEY);
-// --map-at: where the map test pans, zooms and tilts instead of Bern (a place in the covered regions)
-const regions = args.includes('--regions') ? args[args.indexOf('--regions') + 1] : null;
+// --map-at: where the map test pans, zooms and tilts instead of Bern (a place in the regions the page's engine covers)
 const mapAt = args.includes('--map-at') ? args[args.indexOf('--map-at') + 1].split(',').map(Number) : [7.4391, 46.9490];
 const CACHE = process.env.REPLAY_DIR || process.env.HOME + '/perf-bench/replay-interaction/';
 fs.mkdirSync(CACHE, { recursive: true });
@@ -117,7 +115,7 @@ async function newPage(browser) {
   const geo = only.includes('follow') ? { geolocation: { latitude: FOLLOW_FROM[1], longitude: FOLLOW_FROM[0], accuracy: 8 }, permissions: ['geolocation'] } : {};
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block', ...geo });
   if (!live) await ctx.route((u) => !u.href.startsWith('http://127.0.0.1'), replay);
-  await ctx.addInitScript((regions) => { try { localStorage.setItem('onboarding', 'done'); if (regions) localStorage.setItem('mapRegionsTrial', regions); } catch {} }, regions);
+  await ctx.addInitScript(() => { try { localStorage.setItem('onboarding', 'done'); } catch {} });
   await ctx.addInitScript(probe);
   const page = await ctx.newPage();
   const errors = [];

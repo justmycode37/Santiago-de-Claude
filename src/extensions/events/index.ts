@@ -3,7 +3,8 @@
 //      downloaded with it and runs before it starts (manifest assets). ----
 
 import { setMenu } from '../../app/menu.ts';
-import { inSwitzerland, onPosition } from '../../app/location.ts';
+import { onPosition } from '../../app/location.ts';
+import { inCoverage } from '../../regions.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
@@ -311,7 +312,7 @@ export function mountEventPage(ctx: ExtensionContext): void {
     navigator.geolocation.getCurrentPosition(position => {
       if (request !== eventLocationRequest) return;
       eventJourneyButton.disabled = false;
-      if (!inSwitzerland([position.coords.longitude, position.coords.latitude])) {
+      if (!inCoverage([position.coords.longitude, position.coords.latitude])) {
         eventJourneyStatus.textContent = 'Journeys are available from locations in Switzerland.';
         return;
       }

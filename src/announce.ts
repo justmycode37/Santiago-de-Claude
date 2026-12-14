@@ -4,16 +4,21 @@
 //      so TalkBack hears them once, not in English and then again translated. ----
 // Touches the page only when called (the tests import modules that import this one without a page).
 
+/** A part said with the country of the stop whose boarding point it names ("ch", "de", "at"; null: none). */
+export interface StopSaid { text: string; country: string | null }
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 let last = '', lastAt = 0, seq = 0;
 
 /** Says `text` once, politely. The same text again within `quietMs` is not said twice. Parts (["3 of 5.", a
  *  direction]) are put in the app's language each on its own and said together: a part the screen shows too is
- *  translated as it is there, not sent again inside a new sentence. */
-export function announce(parts: string | readonly string[], quietMs = 0) {
+ *  translated as it is there, not sent again inside a new sentence. A part that names a stop's boarding point comes
+ *  with the stop's country, whose word for it it is said in (src/platform-word.ts). */
+export function announce(parts: string | readonly (string | StopSaid)[], quietMs = 0) {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
   const el = document.getElementById('srSay');
-  const list = (typeof parts === 'string' ? [parts] : parts).filter(Boolean), text = list.join(' ');
+  const list = (typeof parts === 'string' ? [parts] : parts).map((p) => (typeof p === 'string' ? { text: p, country: null } : p)).filter((p) => p.text);
+  const text = list.map((p) => p.text).join(' ');
   if (!el || !text) return;
   const now = Date.now();
   if (text === last && now - lastAt < quietMs) return;
@@ -36,13 +41,13 @@ export function announce(parts: string | readonly string[], quietMs = 0) {
     if (!say) { put(text); return; }
     const got: string[] = [];
     let left = list.length;
-    list.forEach((p, i) => say(p, (t) => {
+    list.forEach((p, i) => say(p.text, (t) => {
       if (got[i] !== undefined) return;
       got[i] = t;
       if (!--left) put(got.join(' '));
-    }));
+    }, p.country));
     // no translation in time (no connection): the parts translated so far, and the English of the others
-    setTimeout(() => put(list.map((p, i) => got[i] ?? p).join(' ')), 2000);
+    setTimeout(() => put(list.map((p, i) => got[i] ?? p.text).join(' ')), 2000);
   }, 120);
 }
 

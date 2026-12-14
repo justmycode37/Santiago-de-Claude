@@ -5,8 +5,9 @@
 // at a moment that differs from run to run, and records every call that finds the style not loaded (also those the
 // app catches) and every console message that names it, with the stack of the call.
 //
-//   node tools/perf/style-race.mjs <url> [runs=20] [--link] [--frame 400] [--cpu 4] [--at lng,lat] [--regions ch,de,at]
-//     --link    the regions in the address: the page starts as for a link (add-ons at once, the case that failed)
+//   node tools/perf/style-race.mjs <url> [runs=20] [--frame 400] [--cpu 4] [--at lng,lat]
+//     <url>     a page whose engine covers Germany and Austria; with a question in it (?kante=http://127.0.0.1:8201,
+//               an engine on this machine) the page starts as for a link (add-ons at once, the case that failed)
 //     --frame   every animation frame this many ms later
 //
 // Needs playwright-core and Chromium (PLAYWRIGHT_DIR, CHROMIUM: as tools/perf/map-load.mjs). Exit code 1 if a call
@@ -20,7 +21,7 @@ const args = process.argv.slice(2);
 const opt = (f, d) => (args.includes(f) ? args[args.indexOf(f) + 1] : d);
 const url = args[0], runs = +(args[1] && !args[1].startsWith('--') ? args[1] : 20);
 const [lng, lat] = opt('--at', '9.1750,47.6600').split(',').map(Number);
-const regions = opt('--regions', 'ch,de,at'), cpu = +opt('--cpu', 4), frame = +opt('--frame', 0), link = args.includes('--link');
+const cpu = +opt('--cpu', 4), frame = +opt('--frame', 0);
 const HOST = 'tiles.openfreemap.org';
 
 const browser = await chromium.launch({ executablePath: EXE, args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -28,7 +29,7 @@ let seen = 0;
 for (let i = 0; i < runs; i++) {
   const delay = 200 + Math.round((3800 * i) / Math.max(1, runs - 1)), when = ['map', 'style', 'idle', 'never'][i % 4];
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-  await ctx.addInitScript(({ lng, lat, regions, when, link, frame }) => {
+  await ctx.addInitScript(({ lng, lat, when, frame }) => {
     if (frame) {
       const raf = window.requestAnimationFrame.bind(window), live = new Set(); let n = 0;
       window.requestAnimationFrame = (cb) => { const id = ++n; live.add(id); raf(() => setTimeout(() => { if (live.delete(id)) cb(performance.now()); }, frame)); return id; };
@@ -36,7 +37,6 @@ for (let i = 0; i < runs; i++) {
     }
     try {
       localStorage.setItem('onboarding', 'done'); localStorage.setItem('lastLocation', JSON.stringify([lng, lat]));
-      if (regions && !link) localStorage.setItem('mapRegionsTrial', regions);
     } catch { /* no storage */ }
     const notes = (window.__notes = []);
     const stack = (from, to) => (new Error().stack || '').split('\n').slice(from, to).join('\n');
@@ -69,12 +69,12 @@ for (let i = 0; i < runs; i++) {
         else if (when === 'idle') { clearInterval(wait); m.once('idle', tilt); }
       }, 5);
     }
-  }, { lng, lat, regions, when, link, frame });
+  }, { lng, lat, when, frame });
   await ctx.route((u) => u.hostname === HOST, async (route) => { await new Promise((r) => setTimeout(r, delay)); await route.continue().catch(() => {}); });
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
   if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
-  await page.goto(link ? url + '?regions=' + regions : url, { waitUntil: 'load', timeout: 120000 });
+  await page.goto(url, { waitUntil: 'load', timeout: 120000 });
   // rest: the map loaded and still for half a second, or 30 s
   const rested = await page.evaluate(() => new Promise((done) => {
     let n = 0; const t0 = performance.now();

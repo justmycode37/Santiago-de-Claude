@@ -496,7 +496,7 @@ and in Konstanz after the page was opened in Bern and moved there (the layers co
 engine address that nobody answers at. All three sent the engine's `Search` with the stop's name and showed
 "Departures unavailable right now."
 
-Stream H's own session (`tools/dach/app-session.mjs run dist --session abroad --part taps`, docs/dach/
+Stream H's own session (`tools/perf/app-session.mjs run dist --session abroad --part taps`, docs/dach/
 app-identity.md) against this build, with its mock engine's constructed stations and no engine behind it: Berlin
 ("Hauptbahnhof", a halt on `out_poi_rank2`: the board of S+U Berlin Hauptbahnhof, 6 rows), München ("München
 Hauptbahnhof" on `out_poi_rank1`: München Hbf) and Wien ("Hauptbahnhof", a tram stop: Wien Hauptbahnhof) open, two
