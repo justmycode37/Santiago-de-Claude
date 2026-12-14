@@ -3,7 +3,7 @@
 //
 //   node tools/dach/app-session.mjs run <dist> --engine http://127.0.0.1:8101 --out before.json [--clock 2026-12-10T10:00]
 //                                      [--session swiss|stored] [--from <an earlier dist>] [--query 'regions=ch,de,at']
-//                                      [--shots <dir>] [--headed]
+//                                      [--shots <dir>] [--headed] [--real]
 //   node tools/dach/app-session.mjs compare before.json after.json
 //
 // run: serves <dist> (a build: npm run build) on a port of this machine, opens it in Chromium with the engine given
@@ -20,6 +20,10 @@
 // the tab's storage are the earlier build's), then puts what the earlier builds kept (tools/dach/stored-forms.json,
 // made by their code) into the browser and opens it and every kind of link. It says for each step which station the
 // trip was asked to, and ends with exit code 1 when one is not the one expected.
+//
+// --real (session abroad): the engine has the countries themselves, not tools/dach/world-dach.mjs's stand-ins: a trip
+// to a station abroad starts with trains of the Swiss feed, whose coach order and station board are asked for as
+// ever (a trip id without a feed's prefix is the Swiss feed's: engine.proto), and München Hbf has platforms.
 //
 // Needs playwright-core and a Chromium: PLAYWRIGHT_DIR (a folder with it in its node_modules; default ~/dach-h/pw)
 // and CHROMIUM (default: Playwright's own download, the newest in its folder). Never Microsoft Edge.
@@ -242,8 +246,9 @@ async function abroad(name, fn, swissTrain = false) {
   s.hosts = hosts;
   // (… and the Swiss fare between two stations with Swiss numbers: Basel Bad Bf is one, in Germany)
   const swissNo = (v) => /^85\d{5}$/.test(v || '');
-  const allowed = (u) => swissTrain && u.hostname === 'transport.opendata.ch' && (swissNo(u.searchParams.get('id')) || u.pathname.endsWith('/formation')
-    || (u.pathname.endsWith('/connections') && swissNo(u.searchParams.get('from')) && swissNo(u.searchParams.get('to'))) || u.pathname.endsWith('/fare'));
+  const swissTrip = (u) => has('real') && (swissNo(u.searchParams.get('id')) || (u.pathname.endsWith('/formation') && !/^[a-z][\w-]*:/.test(u.searchParams.get('id') || '')));
+  const allowed = (u) => u.hostname === 'transport.opendata.ch' && (swissTrip(u) || (swissTrain && (swissNo(u.searchParams.get('id')) || u.pathname.endsWith('/formation')
+    || (u.pathname.endsWith('/connections') && swissNo(u.searchParams.get('from')) && swissNo(u.searchParams.get('to'))) || u.pathname.endsWith('/fare'))));
   const swiss = [...new Set(others.filter((u) => SWISS_SERVICES.test(u.hostname) && !allowed(u)).map((u) => u.hostname + u.pathname + u.search.slice(0, 40)))];
   if (swiss.length || s.saw?.failed) { swissAsked++; console.log('    FAIL  ' + (swiss.length ? 'asked ' + swiss.join(', ') : 'the step failed')); }
   else console.log('    ok    no Swiss service asked (' + (hosts.join(', ') || 'no other host') + ')');
@@ -261,6 +266,11 @@ const tapDot = (labelled) => tapFeature(([want]) => { const m = window.map, c = 
   const fs = m.queryRenderedFeatures({ layers: ['platform-dot'] }).filter((f) => !!f.properties.ref === want).map((f) => ({ f, p: m.project(f.geometry.coordinates) })).filter((x) => x.p.y > 150 && x.p.y < 760 && x.p.x > 20 && x.p.x < 370).sort((a, b) => a.p.dist(c) - b.p.dist(c));
   const r = m.getCanvas().getBoundingClientRect();
   return fs.length ? { x: r.left + fs[0].p.x, y: r.top + fs[0].p.y, what: fs[0].f.properties } : null; }, [labelled]);
+
+/** Where the platform dot nearest the middle of the map is. */
+const nearestDot = () => page.evaluate(() => { const m = window.map, c = m.project(m.getCenter());
+  const fs = m.queryRenderedFeatures({ layers: ['platform-dot'] }).map((f) => ({ at: f.geometry.coordinates, d: m.project(f.geometry.coordinates).dist(c) })).sort((a, b) => a.d - b.d);
+  if (!fs.length) throw new Error('no platform on the map'); return fs[0].at; });
 
 /** The platform dots the map has been given around the view, by where they are from: the Swiss file's, and (t) the
  *  engine's tiles'. */
@@ -359,7 +369,9 @@ const SESSIONS = {
       await abroad('Berlin Hbf: a platform tapped', async () => ({ tapped: await tapDot(true), ...(await board()) }));
       await run('close', closeCard);
       await abroad('München Hbf: the station on the map', async () => { await jump([11.558339, 48.140229], 17.6); return dotsShown(); });
-      await abroad('München Hbf: the station tapped', async () => ({ tapped: await tapDot(false), ...(await board()) }));
+      // (the mock's München is a station of one dot without a name; a real timetable's has its tracks, which may lie
+      //  at the screen's edge: the map goes to the nearest one, and that one is tapped)
+      await abroad('München Hbf: the station tapped', async () => ({ tapped: await tapDot(false).catch(async () => { await jump(await nearestDot(), 17.6); await dotsShown(); return tapDot(true); }), ...(await board()) }));
       await run('close', closeCard);
     }
     for (const text of part === 'taps' ? [] : ['München Hbf', 'Berlin Hbf', 'Wien Hbf', 'Konstanz', 'Basel Bad Bf']) {

@@ -9,6 +9,7 @@
 import { cumKm, distKm, pointAtKm } from './geo.ts';
 import { HOP_PRECISION, decodePath } from './polyline.ts';
 import { tunnelSpot, type TunnelSpot } from './tunnel-depth.ts';
+import { lineParts } from './shown-line.ts';
 import {
   Basis, LiveState, Mode, ObservedKind, PositionState, coord, engineLineColor, ll, sameCoord,
   type BBox, type Coord, type HopWay, type Line, type LiveInfo, type Motion, type Position, type StopCall, type Vehicle,
@@ -34,7 +35,7 @@ interface KanteLiveContext {
   observedAt?: string | null;
 }
 /** The line of a vehicle as the journey object the app colours lines by. */
-export interface KanteJourneyLike { category: string; number: string; operator: string; name: string; color?: string; textColor?: string }
+export interface KanteJourneyLike { category: string; number: string; label?: string; operator: string; name: string; color?: string; textColor?: string }
 /** A trip or a vehicle: anything that says how live it is. */
 type KanteLiveCarrier = { liveInfo?: LiveInfo | null };
 /** What places a vehicle (a Vehicle of the API, or a hop the page drives it on to); `t`: the time of the answer it
@@ -156,9 +157,9 @@ function runOrWait(leftS: number, walkS: number): KanteRunOrWait {
 // The engine's line ({ name: "IR15", category: "IR", operator }) as the journey object the app colours lines by;
 // `to`: where the vehicle or trip goes (its headsign), which tells an operator's lines of one number apart
 function journeyLike(line: Partial<Line> | null | undefined, to?: string | null) {
-  const l = line || {}, cat = String(l.category || ''), name = String(l.name || '');
-  const num = cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
-  return { category: cat, number: num || name, operator: l.operator || '', name, to: to || '', ...engineLineColor(line) };
+  const l = line || {}, name = String(l.name || '');
+  const { category, number, label } = lineParts(l);
+  return { category, number: number || name, ...(label ? { label } : {}), operator: l.operator || '', name, to: to || '', ...engineLineColor(line) };
 }
 // ---- The way a vehicle takes between two stops (the engine's HopWay `path`, src/polyline.ts), decoded once ----
 interface HopLine { pts: LngLat[]; cum: number[] }

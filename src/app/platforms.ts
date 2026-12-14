@@ -884,7 +884,7 @@ function baseStopAt(p: maplibregl.Point, r: number): BaseStop | null {
   const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(p);
   const f = stops.reduce((a, b) => (dist(b) < dist(a) ? b : a));
   const ll = (f.geometry as GeoJSON.Point).coordinates as LngLat;
-  return Number(f.properties.station_id) > 0 ? { uic: String(Number(f.properties.station_id)), ll } : { name: outsideName(f), cls: String(f.properties.class || ''), ll };
+  return Number(f.properties.station_id) > 0 ? { uic: String(Number(f.properties.station_id)), ll } : { name: outsideName(f), cls: String(f.properties.class || ''), sub: String(f.properties.subclass || ''), ll };
 }
 /** How far from a stop the base map shows its stop in the platform data may be, when their numbers differ. */
 const BASE_STOP_M = 150;
@@ -913,7 +913,7 @@ async function openOutsideStop(s: NamedStop & { ll: LngLat }) {
   try {
     const res = await KANTE.search({ q: ask.q, near: coord(ask.near), limit: ask.limit,
       within: { southWest: coord([ask.box[0], ask.box[1]]), northEast: coord([ask.box[2], ask.box[3]]) } }, { quiet: true });
-    hit = pickStation(s, res.results.filter((p) => p.kind === PlaceKind.STATION && p.pos && isStationId(p.id)).map((p) => ({ id: p.id, name: p.name, ll: llOf(p.pos) })));
+    hit = pickStation(s, res.results.filter((p) => p.kind === PlaceKind.STATION && p.pos && isStationId(p.id)).map((p) => ({ id: p.id, name: p.name, ll: llOf(p.pos), modes: p.modes })));
   } catch (e) {
     const why = engineFailure(e);
     if (req === popup.req) showToast(why ? engineMessage(why, 'Departures') : 'No departures known for this stop.');

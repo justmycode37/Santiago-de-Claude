@@ -24,6 +24,8 @@ export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
  *  goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel). */
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null;
+  /** The line as it is written, where category and number do not write it (src/shown-line.ts): "FEX". */
+  label?: string | null;
   /** The line's own colours, where the engine gives them ("#E2002A": src/kante-api.ts engineLineColor()). */
   color?: string | null; textColor?: string | null }
 /** One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
@@ -229,16 +231,7 @@ const MODE_ICON = {
 export const icon = (name: keyof typeof MODE_ICON) => `<svg viewBox="0 0 24 24" aria-hidden="true">${MODE_ICON[name]}</svg>`;
 
 export { categoryMode as modeOf } from '../line-colors.ts';
-export function lineLabel(j: LineLike) {
-  const c = (j.category || '').toUpperCase();
-  // "000063" → "63"; a placeholder like "?" (replacement buses) is no number
-  const n = /[A-Za-z0-9]/.test(j.number || '') ? String(j.number).replace(/^0+(?=\d)/, '') : '';
-  if (!n) return c;
-  // (an U-Bahn line is written like an S-Bahn one, "U2"; a tram as STR is its bare number, like T and TRAM)
-  if (/^(S|SN|U|R|RE|IR|IC|EC|ICE)$/.test(c)) return /^(S|SN|U)$/.test(c) ? c + n : `${c} ${n}`;
-  if (c === 'B' || c === 'T' || c === 'BUS' || c === 'TRAM' || c === 'STR') return n;
-  return `${c} ${n}`.trim();
-}
+export { lineLabel } from '../shown-line.ts';
 
 // Times and days are Swiss (src/swiss-time.ts), whatever zone the phone is set to; "Today" is by the page's clock
 export const fmtTime = (iso: string | number | null | undefined) => {

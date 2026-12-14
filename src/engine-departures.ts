@@ -13,6 +13,7 @@ import type { ShownLine } from './engine-journey.ts';
 import { nowMs, nowS } from './now.ts';
 import { Mode, QuayPrecision, engineLineColor, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 import { modeOf } from './platform-tile.ts';
+import { lineParts } from './shown-line.ts';
 import type { PlatformStationMode } from './platform-source.ts';
 
 // ---------------------------------------------------------------- KANTE_BOARD (src/engine-departures.ts): departure boards
@@ -115,12 +116,11 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
     .sort((a, b) => real(a) - real(b))
     .map((d) => {
       const line = d.line || {} as Partial<NonNullable<Departure['line']>>;
-      const cat = line.category || '', name = line.name || '';
-      // "S7" → S + 7 and "IC1" → IC + 1; a train without a line number goes by its train number ("IC 1345").
-      // Bus and tram lines keep their name ("101", "M80").
+      // "S7" → S + 7 and "IC1" → IC + 1 (src/shown-line.ts); a train without a line number goes by its train number
+      // ("IC 1345"). Bus and tram lines keep their name ("101", "M80").
       const road = line.mode === Mode.BUS || line.mode === Mode.TRAM;
-      const rest = !road && cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
-      const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '', to: d.headsign || '', ...engineLineColor(d.line) };
+      const { category, number, label } = lineParts(line);
+      const shown = { category, number: number || (road ? '' : d.number) || '', ...(label ? { label } : {}), name: d.number || '', operator: line.operator || '', to: d.headsign || '', ...engineLineColor(d.line) };
       // whole minutes late, rounded down so that planned time + delay is the time shown
       const late = d.live && d.aimedDep != null ? Math.max(0, Math.floor((d.dep - d.aimedDep) / 60)) : 0;
       return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [], label: labels.get(d.quayId) || '' };

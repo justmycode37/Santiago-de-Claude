@@ -359,11 +359,24 @@ No use is replaced yet; each module has its tests (`tools/test_regions.mts`, `te
   (`src/map-outside.ts`: layers whose id starts with `OUTSIDE_PREFIX`, source layer `poi`, class `railway` with
   subclass `station`, `halt`, `tram_stop` or `subway`, or class `bus` with `bus_stop`, and a `name`): no id the
   engine knows. H takes the name and the place and asks the engine's search for that name around that place, inside
-  a box that reaches 400 m (`SearchRequest.q`, `near`, `within`), and opens the nearest **station** whose name is
-  the stop's (`src/stop-resolve.ts`: "Hbf" is "Hauptbahnhof", "Str." is "Straße", "(Tram)" and "S+U" are passed over;
-  "Rathaus" is not "Rathausstraße"); with no such name, a station within 40 m. One request, and none where the
-  engine's regions (`inCoverage`) do not reach. What G must keep: those layers keep `name`, `class` and `subclass`
-  on their features, and their ids keep the prefix.
+  a box that reaches 400 m (`SearchRequest.q`, `near`, `within`), and opens the nearest **station of the stop's
+  kind** whose name is the stop's (`src/stop-resolve.ts`: "Hbf" is "Hauptbahnhof", "Str." is "Straße", "(Tram)" and
+  "S+U" are passed over; "Rathaus" is not "Rathausstraße"). The kind is the map's `class` and `subclass` against
+  the answer's `Place.modes` (`stopModes()`: a railway station or halt is where trains, an underground or a
+  funicular stop; a tram stop a tram or an underground; a bus stop a bus): the map's "Konstanz", a railway station,
+  is the timetable's "Konstanz Bahnhof", not the pier "Konstanz Hafen" nor the bus stop "Konstanz, Bahnhof". With no
+  such name, a station of the kind within 40 m, then one of another kind whose name ends with the stop's. One request,
+  and none where the engine's regions (`inCoverage`) do not reach. What G must keep: those layers keep `name`,
+  `class` and `subclass` on their features, and their ids keep the prefix. What the engine must keep: `modes` on
+  the stations of a `Search` answer.
+- **A line's name on the page** (H: `src/shown-line.ts`, `lineParts()` and `lineLabel()`; the boards, the journeys
+  and the live vehicles all go through it). The page writes a line as a category and a number ("IC 8", "S3", a bus's
+  "31"), and takes the category's kind of vehicle from I's `categoryMode()`. The engine's `Line.category` of a
+  German or Austrian feed is the leading letters of the line's name (tram "M5": "M", night bus "N60": "N", "FEX",
+  "STB"), and an Austrian train's name is its category alone ("IC", with the number in the departure's `number`,
+  "IC 747"). So: a category written at the start of the name or number is written once ("M5", not "M M5"; "IC 747",
+  not "IC IC 747"), and where the category's kind is not the line's `mode` (a train "FEX", an underground "STB")
+  the line is written by its name alone, with the plain category of its mode behind it for colour and symbol.
 
 ### Stand-ins already on the branch
 

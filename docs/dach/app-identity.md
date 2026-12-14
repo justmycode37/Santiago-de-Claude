@@ -367,8 +367,8 @@ a step not kept in the tool), `trainAtRide()` for the station's walk and the vie
 the trips to Konstanz and Basel Bad Bf the view opens with no error of the page; looked at for München Hbf, the
 train stands at its platform with its chevrons ahead of it.
 
-Not tested: any of this against an engine that has Germany or Austria (Berlin Hbf, München Hbf, Wien Hbf are
-constructed; when A's timetable is served, the same session runs against it with `--engine`); fares and ticket links
+The same session against an engine that has Germany and Austria: section 6 (here Berlin Hbf, München Hbf and Wien
+Hbf are constructed). Not tested: fares and ticket links
 (stream I's); a journey's map beyond what the sheet says (the constructed trip's line is the Swiss trip's), and so
 a train's heading from a German or Austrian feed's own path and straight hops (the constructed trips have the Swiss
 trip's path).
@@ -386,16 +386,71 @@ carry the station's number, and the Swiss session sends the same requests as bef
   "U", "S+U", "(Tram)", "ZOB") are passed over; the stop's words must all be the station's or the other way round,
   and a word that says which place it is ("…straße", "…platz", "Bahnhof", "Haupt", "Ost", "tief") may not be the
   difference: "Rathaus" is not "Rathausstraße", "Bahnhof" is not "Hauptbahnhof".
-- A station of another name is taken only within 40 m (the map's "ZOB" on the timetable's "Busbahnhof"); where the
-  platforms' tiles cover the place, the stop they have at that very spot is the fallback.
+- A stop of the map is of a kind, and so is a station of the engine (`Place.modes` of the search's answer):
+  `stopModes()` reads the map's class and subclass as the modes that stop there (a railway station or halt: trains,
+  an underground, a funicular; a tram stop: a tram or an underground; an underground stop: that, a tram or a train; a
+  bus stop: a bus). The nearest station of the stop's kind with the stop's name is taken; a station that does not say
+  what stops there is of every kind. Between two railway stations "Bahnhof" is no difference: the map's "Konstanz"
+  is the timetable's "Konstanz Bahnhof", and neither the pier "Konstanz Hafen" (which the first version opened: the
+  nearest "Konstanz …" of any kind) nor the bus stop "Konstanz, Bahnhof".
+- Without such a name: a station of the kind within 40 m (the map's "ZOB" on the timetable's "Busbahnhof"), then one
+  of another kind whose name ends with the stop's (the map's tram stop "Hauptbahnhof" on a timetable that has one
+  station "Wien Hbf" for everything), then any station within 40 m; where the platforms' tiles cover the place, the
+  stop they have at that very spot is the fallback.
 - One `Search` request and the station's board; nothing where the engine's regions do not reach (`inCoverage`), and
   the map draws no outside stops there in the first place.
 
-Proof: `tools/test_stop_resolve.mts` (31 checks: the names above, distances, which of several is taken, what is asked).
+Proof: `tools/test_stop_resolve.mts` (40 checks: the names above, the kinds, Konstanz as the three-country engine
+answers it, distances, which of several is taken, what is asked).
 In a browser (`--session abroad --part taps`), on the real OpenFreeMap tiles: the station's symbol tapped at Konstanz
 ("Konstanz", a station: the reference engine's own Konstanz opens), Berlin ("Hauptbahnhof", a halt: S+U Berlin
 Hauptbahnhof), München ("München Hauptbahnhof": München Hbf) and Wien ("Hauptbahnhof", a tram stop: Wien
 Hauptbahnhof), each with two engine requests (`Search`, `Departures`).
 
-Not tested: bus stops (the engine behind the mock has none abroad), and names in an engine's German and Austrian
-timetable (the rules were written from OpenStreetMap's and DELFI's naming habits, not measured against A's data).
+Against the three-country engine (section 6) the four symbols open Konstanz Bahnhof, S+U Berlin Hauptbahnhof,
+München Hbf and Wien Hauptbahnhof, and Bregenz's opens Bregenz Bahnhof.
+
+Not tested: a bus stop's symbol tapped in a browser (by the test alone), and the names of a whole country (the
+rules were written from OpenStreetMap's and DELFI's naming habits and tried at the eight places of section 6).
+
+## 6. The app against the three-country engine
+
+The engine of `docs/dach/status.md` (Swiss 2027, DELFI, Austria's feeds; platform tiles; live data for Germany), on
+this machine, with the build of the branch's head, on 2026-12-14 in the evening: the scripted session
+(`tools/dach/app-session.mjs run <dist> --engine <it> --session abroad --real`: 33 steps, no error of the page, no
+Swiss service asked for a station abroad) and by hand in a Chromium the same things at Berlin, München, Hamburg,
+Wien, Innsbruck, Konstanz, Basel, Bregenz and Bern: a station and an address searched, the station's board and its
+platforms on the map, a trip planned inside each country and across each border (Zürich–München, Zürich–Wien,
+Berlin–Wien), its sheet and its walks opened, the trip saved, the page loaded again and the trip opened again.
+All of it works, with no error of the page. `--real` is for what the script expected of the mock alone: the trains
+of the Swiss feed a trip abroad starts with are asked their coach order as ever, and München Hbf has its tracks.
+
+Two faults were the app's:
+
+- **A line's name.** The engine's `Line.category` of a German or Austrian feed is the leading letters of the line's
+  name, and an Austrian train's name is its category alone. The boards wrote "M M5", "K K", "IC IC 840", "NJ NJ 420",
+  the journeys "M 5" and "N 60", and a train of a category the page does not know as a train ("FEX") became "R FEX".
+  Now one place makes the page's line from the engine's (`src/shown-line.ts`: `lineParts()`, and `lineLabel()`
+  moved there from `src/app/journey-steps.ts`), for the boards (`src/engine-departures.ts`), the journeys
+  (`src/engine-journey.ts`) and the vehicles (`src/live.ts`): the category is written once, and a line whose
+  category's kind is not its mode is written by its name. Swiss lines are written as before, but for a bus whose
+  name starts with its category: the replacement buses "EV3" and "EV7" of the 2027 timetable were "EV EV3" on a
+  board and "EV 3" in a journey, and are "EV3" in both. `tools/test_shown_line.mts` (62 checks: Swiss lines as
+  before, and the lines the engine gave at the nine places).
+- **The symbol of a railway station** opened another kind of stop (section 5: "Konstanz Hafen" for Konstanz; by the
+  engine's answers also "Bregenz bus station" for Bregenz and a bus stop for Lindau-Insel).
+
+Left to stream I, whose wording it is: an underground's platform is a "Bay" ("Steig"), as a tram's is: the word
+comes from the line's kind of vehicle (`platformWord()`), not from the quay's noun, which the engine gives as a track
+(Wien Hbf, U1: `noun: TRACK`, label "2"; the page: "Bay 2").
+
+What is the engine's and shows in the app (reported to the streams that own it, not worked around): a Swiss train
+at Konstanz has no platform though the tiles have the tracks, a night train of DELFI is on a board twice where two
+operators publish it (Basel Bad Bf, Berlin Hbf),
+"Konstanz" finds the bus stop "Konstanz, Bahnhof" before the station, an address at Konstanz finds a street of
+Kreuzlingen, Hamburg Hbf has no platform numbers, and an Austrian board says it is live where no row is. The meta's
+missing `walk` and `platforms` for Germany and Austria change nothing the page shows: walks and platforms are drawn
+from what the answers and the tiles have.
+
+Not tested there: the AR view and the scanner, tickets and fares (stream I's), a shared link (`#s=`), the service
+worker, a bus stop's symbol tapped, and live vehicles followed over a border.

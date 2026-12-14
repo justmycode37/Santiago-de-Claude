@@ -26,7 +26,7 @@ import { makesRides, sameRides } from './shared-journey.ts';
 import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
-import { categoryMode } from './line-colors.ts';
+import { lineParts } from './shown-line.ts';
 import { loadShelter, outside, pickLessOutside } from './outside.ts';
 
 // ---------------------------------------------------------------- a journey
@@ -73,6 +73,8 @@ export const rideLegs = (j: { legs: Leg[] }): RideLeg[] => j.legs.map(rideLeg).f
 /** A line as the badges, colours and modes read it (lineLabel(), lineColor(), modeOf()): category "IC", number "8". */
 export interface ShownLine {
   name: string; category: string; number: string; operator: string;
+  /** The line as it is written, where category and number do not write it (src/shown-line.ts): "FEX". */
+  label?: string;
   /** Where the ride goes (its headsign): which of an operator's lines of one number it is (lineColor()). */
   to?: string;
   /** The line's own colours where the engine gives them ("#E2002A": engineLineColor()); absent: the app's tables'. */
@@ -187,20 +189,11 @@ function options(): RoutingOptions {
 
 // ---- Lines ----
 // The page tells a ride's mode from its category (modeOf) and builds its label from category + number
-// (lineLabel). The engine names the mode itself; its line name often repeats the category ("IC61", "S1").
-type AppMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-const APP_MODE: Partial<Record<Mode, AppMode>> = { [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram', [Mode.BOAT]: 'boat',
-  [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable' };
-const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
+// (lineLabel). The engine names the mode itself; its line name often repeats the category ("IC61", "S1"):
+// src/shown-line.ts makes the one of the other.
 export function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
-  line = line || {};
-  const mode = (line.mode != null && APP_MODE[line.mode]) || 'bus';
-  const name = line.name || '';
-  let category = (line.category || '').toUpperCase();
-  let number = name.toUpperCase().startsWith(category) ? name.slice(category.length).trim() : name;
-  // a category the page would take for another mode: a plain one of the right mode, the full name as its number
-  if (categoryMode(category) !== mode) { category = PLAIN_CATEGORY[mode]; number = name; }
-  return { name: `${category} ${number}`.trim(), category, number, operator: line.operator || '', to, ...engineLineColor(line) };
+  const { category, number, label } = lineParts(line);
+  return { name: label ?? `${category} ${number}`.trim(), category, number, ...(label ? { label } : {}), operator: line?.operator || '', to, ...engineLineColor(line) };
 }
 
 // ---- Rides ----
