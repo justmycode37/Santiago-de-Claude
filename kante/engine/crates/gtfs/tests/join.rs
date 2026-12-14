@@ -113,6 +113,8 @@ fn german() -> Vec<(&'static str, String)> {
             // 40 m from the Swiss feed's "Bietingen, Zoll", under another name
             &["de:08335:5001", "Bietingen Zollamt", "47.7303", "8.7203", "", "", "", ""],
             &["de:08335:5002", "Singen, Busbahnhof", "47.7591", "8.8411", "", "", "", ""],
+            // an entrance, of no station
+            &["000010124205", "Singen (Hohentwiel)", "47.7587", "8.8404", "2", "", "", "E"],
         ]);
     let trips = TRIPS.to_string()
         + &q(&[
@@ -139,7 +141,9 @@ fn german() -> Vec<(&'static str, String)> {
             // the bus, a minute off
             &["dbus", "09:00:00", "09:00:00", "ch:1:sloid:90100", "1"],
             &["dbus", "09:21:00", "09:21:00", "de:08335:5001", "2"],
-            &["dbus", "09:36:00", "09:36:00", "de:08335:5002", "3"],
+            &["dbus", "09:28:00", "09:28:00", "de:08111:6115:1:9", "3"],
+            &["dbus", "09:30:00", "09:30:00", "000010124205", "4"],
+            &["dbus", "09:36:00", "09:36:00", "de:08335:5002", "5"],
         ]);
     vec![
         ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&["DB-x", "DB Fernverkehr", "", "Europe/Berlin"]])),
@@ -352,6 +356,11 @@ fn a_bus_pair_without_numbers() {
     assert!(!runs(tt, c, SAT) && runs(tt, d, SAT));
     assert_eq!(tt.trip_times(d).to_vec(), [hm(9, 0), hm(9, 0), hm(9, 21), hm(9, 21), hm(9, 36), hm(9, 36)], "times are one feed's, never mixed");
     assert_eq!(aliases(tt, c), [("dbus", 0, TripAlias::WHOLE)]);
+    // Germany's bus has a stop time at an entrance of no station: no vehicle calls there. And one in Stuttgart,
+    // 110 km off, eight minutes before Singen: it does not go there. Both are left out and said.
+    let line = &imp.join.feeds[1];
+    assert_eq!((line.calls_left_out, line.calls_at_station, line.calls_impossible, line.trips_impossible), (1, 0, 1, 0));
+    assert!((0..tt.stops.len() as u32).all(|s| !tt.stop_gtfs_id(s).contains("000010124205")));
     assert!(imp.join.joined.iter().any(|(k, n)| k == "ch / delfi by time, bus" && *n == 1), "{:?}", imp.join.joined);
     // lines of Germany get their category from the route type and the name
     let category = |t: TripIdx| tt.line_category(tt.trip_line_idx(t));

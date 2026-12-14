@@ -22,6 +22,14 @@ pub struct FeedLine {
     pub joined: [u64; 4],
     /// Trips as it gives them (with stop times; a frequency template counts once).
     pub trips_read: u64,
+    /// Its stop times that name an entrance or a passage, not a stop: taken as calls at the station, and left out
+    /// of their trips where there is none.
+    pub calls_at_station: u64,
+    pub calls_left_out: u64,
+    /// Its calls no vehicle can make (a stop 50 km off, a minute from the stops before and after), left out; the
+    /// trips with fewer than two calls left, which are gone.
+    pub calls_impossible: u64,
+    pub trips_impossible: u64,
     /// Trips of it in the timetable.
     pub trips: u64,
     pub patterns: u64,
@@ -87,7 +95,12 @@ pub struct Limits {
     pub rail_pairs_floor: u64,
 }
 
-pub const LIMITS: Limits = Limits { unjoined_busy: 40, unclean_rail_per_mille: 150, rail_pairs_floor: 1000 };
+/// Measured on 14 December 2026 (Switzerland, DELFI, ÖBB, Wiener Linien): no busy station left unjoined; 62 of
+/// 10,035 pairs of trains with the same number left as they are, 6 in a thousand (31 of them DELFI's and ÖBB's, of
+/// 754). The limits are
+/// some five times that: a feed that changes its station ids leaves Basel, Schaffhausen, Salzburg and the like
+/// unjoined by the dozen, one that numbers or cuts its trains anew leaves pairs by the hundred.
+pub const LIMITS: Limits = Limits { unjoined_busy: 10, unclean_rail_per_mille: 30, rail_pairs_floor: 1000 };
 
 pub(crate) fn by_pair_lines(m: &ByPair, feed: &dyn Fn(u8) -> String) -> Vec<(String, u64)> {
     m.iter()
@@ -154,6 +167,12 @@ impl fmt::Display for JoinReport {
             writeln!(f, "  {} ({}): {} to {}{}", l.id, l.name, time::fmt_date(l.start), time::fmt_date(l.end), if l.expired { "  EXPIRED" } else { "" })?;
             writeln!(f, "    stations {} new, joined {} by key, {} by override, {} by name, {} by calls; boarding points {} new", l.stations, l.joined[0], l.joined[1], l.joined[2], l.joined[3], l.stops)?;
             writeln!(f, "    trips {} read, {} in the timetable, {} patterns", l.trips_read, l.trips, l.patterns)?;
+            if l.calls_at_station + l.calls_left_out > 0 {
+                writeln!(f, "    stop times at an entrance or a passage, not a stop: {} taken as calls at its station, {} left out", l.calls_at_station, l.calls_left_out)?;
+            }
+            if l.calls_impossible > 0 {
+                writeln!(f, "    calls no vehicle can make (the stop is not where the trip goes): {} left out, {} trips gone with them", l.calls_impossible, l.trips_impossible)?;
+            }
             writeln!(f, "    duplicates: {} trips gone, {} cut into {} pieces, {} kept whole on fewer days; {} block continuations", l.trips_gone, l.trips_cut, l.pieces, l.trips_fewer_days, l.block_links)?;
         }
         if !self.numbered.is_empty() {

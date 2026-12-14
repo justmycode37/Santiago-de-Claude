@@ -6,7 +6,10 @@
 //! else the parent, else the stop alone. Its name and place are those of the row that is the station itself (the
 //! parent, or the stop whose id is the key), else the registry's, else its stops' (the commonest name, their middle).
 //!
-//! **Twins.** DELFI has 36,000 stops twice, once as `<id>_G`: both are one stop, under the id without the suffix.
+//! **Twins.** DELFI gives the second row with an id the id `<id>_G`. For 33,000 of them the two rows are one stop
+//! from two sources (same place): one stop, under the id without the suffix. For 1,900 they are two stops that two
+//! regions number alike ("Lochow, Abzweig" and "Grimburg, Mühlenstraße", 456 km apart): the `_G` row is then a
+//! stop of its own, under its id as delivered, and no registry id ([`twin_of`]).
 //!
 //! **Ids.** A registry id is kept as delivered, so that the same quay in two feeds is one stop; any other id (a
 //! number, `NL:…`) gets the feed's prefix, and has no registry id (`Stop::sloid` is empty).
@@ -30,6 +33,10 @@ use std::collections::BTreeMap;
 
 /// A registry quay is taken for a feed's stop with another id (same station, same last field) only this close.
 const SAME_QUAY_M: f32 = 120.0;
+/// … and for the feed's stop with its very id only this close: further off, the two are not one thing (DELFI has
+/// "Friedrichshagen, Zur Fierwand" under an id the registry has 111 km away), and the feed's place is the one
+/// its trips go to.
+const REGISTRY_FAR_M: f32 = 2000.0;
 
 pub(crate) struct LocalStation {
     /// The id it has as a station: its key, else `<feed>:<id of the parent, or of the stop>`.
@@ -72,6 +79,51 @@ fn base_id(id: &str) -> &str {
     id.strip_suffix("_G").unwrap_or(id)
 }
 
+/// A `_G` row and the row with its id without the suffix are one stop only this close.
+const TWIN_M: f32 = 250.0;
+/// … and stops of one station (the key their id shares) only this close.
+const TWIN_STATION_M: f32 = 2000.0;
+
+/// What a `<id>_G` row is to the row `<id>`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Twin {
+    /// No `_G` row, or none with a row `<id>`: the stop its id (without the suffix) says.
+    Alone,
+    /// The same stop: it is that row.
+    Of(u32),
+    /// At the same place as a row no vehicle calls at (the station, an entrance): the stop of that id.
+    AtBase,
+    /// Another stop of the same station.
+    Near,
+    /// Another stop somewhere else, which only shares the number.
+    Apart,
+}
+
+fn twin_of(rows: &[StopRow], by_id: &FxHashMap<&str, u32>, r: usize) -> Twin {
+    let id = rows[r].id.as_str();
+    let Some(&b) = by_id.get(base_id(id)).filter(|_| base_id(id) != id) else { return Twin::Alone };
+    let base = &rows[b as usize];
+    // (a row without a place has none of its own to be apart with)
+    let d = if rows[r].pos.is_none() {
+        0.0
+    } else if base.pos.is_none() {
+        f32::INFINITY
+    } else {
+        rows[r].pos.dist_m(&base.pos)
+    };
+    if d <= TWIN_M {
+        if base.is_parent || base.no_call {
+            Twin::AtBase
+        } else {
+            Twin::Of(b)
+        }
+    } else if d <= TWIN_STATION_M && is_registry_id(base_id(id)) {
+        Twin::Near
+    } else {
+        Twin::Apart
+    }
+}
+
 /// The stations and boarding points of a feed with registry ids. `prefix`: what ids that are no registry id get in
 /// front ("delfi:"; nothing for the first feed).
 pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn Registry, rep: &mut ImportReport) -> Local {
@@ -79,19 +131,27 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
     // the row that stands for each used row: itself, or the stop it is the twin of
     let mut canon = vec![NONE; rows.len()];
     let mut is_canon = vec![false; rows.len()];
-    let mut twins = 0u64;
+    let (mut twins, mut apart) = (0u64, 0u64);
     for r in (0..rows.len()).filter(|&r| used[r]) {
-        let id = rows[r].id.as_str();
-        let c = match by_id.get(base_id(id)) {
-            Some(&b) if base_id(id) != id && !rows[b as usize].is_parent => {
-                twins += 1;
-                b
+        // (the row it is the twin of may be a twin itself: `<id>_G_G`)
+        let mut c = r as u32;
+        for _ in 0..4 {
+            match twin_of(rows, &by_id, c as usize) {
+                Twin::Of(b) => c = b,
+                _ => break,
             }
-            _ => r as u32,
-        };
+        }
+        twins += (c != r as u32) as u64;
+        apart += matches!(twin_of(rows, &by_id, r), Twin::Near | Twin::Apart) as u64;
         canon[r] = c;
         is_canon[c as usize] = true;
     }
+    let twin = |c: usize| twin_of(rows, &by_id, c);
+    // the id a row's stop has: as delivered where the `_G` row is a stop of its own
+    let stop_id = |c: usize| match twin(c) {
+        Twin::Near | Twin::Apart => rows[c].id.as_str(),
+        _ => base_id(&rows[c].id),
+    };
 
     // ---- stations: the stops that share a key
     struct Member {
@@ -102,8 +162,11 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
     let mut groups: BTreeMap<String, Vec<Member>> = BTreeMap::new();
     for c in (0..rows.len()).filter(|&c| is_canon[c]) {
         let row = &rows[c];
-        let id = base_id(&row.id);
-        let (mut key, mut country) = station_key_of(id, 0);
+        let id = stop_id(c);
+        let (mut key, mut country) = match twin(c) {
+            Twin::Apart => (String::new(), [0, 0]),
+            _ => station_key_of(base_id(&row.id), 0),
+        };
         if key.is_empty() && row.parent != NONE {
             (key, country) = station_key_of(&rows[row.parent as usize].id, 0);
         }
@@ -120,6 +183,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
     let mut local = Local { stations: Vec::with_capacity(groups.len()), stops: Vec::new(), stop_of_row: vec![NONE; rows.len()] };
     let mut stop_of_canon = vec![NONE; rows.len()];
     let (mut by_other_id, mut named_by_registry, mut tracks_over_code) = (0u64, 0u64, 0u64);
+    let mut registry_off = [0u64; 3];
     for (sid, members) in groups {
         let (key, country) = (members[0].key.clone(), members[0].country);
         // the row that is the station: the stop whose id is the key, else a member's parent
@@ -172,13 +236,22 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
         let mut stops: Vec<LocalStop> = Vec::with_capacity(members.len());
         for m in &members {
             let row = &rows[m.row as usize];
-            let id = base_id(&row.id);
-            let registered = is_registry_id(id);
+            let id = stop_id(m.row as usize);
+            // (a `_G` row that is a stop of its own is not what the registry has under the id)
+            let registered = is_registry_id(id) && !matches!(twin(m.row as usize), Twin::Near | Twin::Apart);
             let fields = id.split(':').count();
             let feed_pos = if row.pos.is_none() { pos } else { row.pos };
             // the registry's quay: by the id, else the station's one quay that ends alike and lies where the feed
             // says the stop is
             let mut point: Option<Point> = if registered { reg.point(id) } else { None };
+            if let Some(d) = point.and_then(|p| p.pos).filter(|_| !row.pos.is_none()).map(|q| q.dist_m(&row.pos)) {
+                for (n, limit) in registry_off.iter_mut().zip([500.0, REGISTRY_FAR_M, 10_000.0]) {
+                    *n += (d > limit) as u64;
+                }
+                if d > REGISTRY_FAR_M {
+                    point = None;
+                }
+            }
             // (the registry's name of the track, where it has the quay under this very id)
             let track = point.and_then(|p| track_of(p.designation));
             if point.is_none() && registered && fields >= 5 && !key.is_empty() {
@@ -281,9 +354,16 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
     if twins > 0 {
         rep.notes.push(format!("{twins} stops are another's twin (`_G`): one stop each"));
     }
+    if apart > 0 {
+        rep.notes.push(format!("{apart} `_G` stops share only the number with the stop of their id: stops of their own"));
+    }
     if reg.len() > 0 {
         rep.notes.push(format!(
             "registry: {by_other_id} quays found under another area's id, {named_by_registry} labels from the registry's names ({tracks_over_code} tracks where the feed's code says otherwise)"
+        ));
+        rep.notes.push(format!(
+            "registry: {} quays more than 500 m from the feed's stop of the same id, {} more than 2 km (not taken: the feed's place stays), {} more than 10 km",
+            registry_off[0], registry_off[1], registry_off[2]
         ));
     }
     local
@@ -295,7 +375,7 @@ mod tests {
     use crate::registry::{NoRegistry, Zhv};
 
     fn row(id: &str, name: &str, lat: f64, lon: f64, parent: u32, code: &str) -> StopRow {
-        StopRow { id: id.into(), name: name.into(), pos: LatLon::from_deg(lat, lon), is_parent: false, parent, code: code.into(), orig: String::new(), didok: 0, level: LEVEL_NONE }
+        StopRow { id: id.into(), name: name.into(), pos: LatLon::from_deg(lat, lon), is_parent: false, no_call: false, parent, code: code.into(), orig: String::new(), didok: 0, level: LEVEL_NONE }
     }
 
     #[test]
@@ -326,6 +406,24 @@ mod tests {
         assert_eq!(ids, ["de:01001:55", "de:04011:13927", "delfi:000320", "delfi:NL:S:asn"]);
         // the twin is the stop it is the twin of
         assert_eq!(l.stop_of_row[0], l.stop_of_row[1]);
+        // … but not when it is somewhere else and only has the number: a stop and a station of its own, under its
+        // id as delivered; and of the same station but no registry id when it is another stop near by
+        let far = [
+            row("000320_G", "Stadt, Markt", 50.0, 11.0, NONE, ""),
+            row("de:04011:13927:9:A_G", "Bremen Hbf (Nord)", 53.0890, 8.8140, NONE, ""),
+            row("de:04011:13927:2:7_G", "Anderswo", 51.0, 9.0, NONE, ""),
+        ];
+        let mut more = rows.clone();
+        more.extend(far);
+        let mut used_more = used.to_vec();
+        used_more.extend([true, true, true]);
+        let m = resolve("delfi:", &more, &used_more, &zhv, &mut ImportReport::default());
+        let at = |r: usize| (m.stops[m.stop_of_row[r] as usize].stop.gtfs_id.as_str(), m.stops[m.stop_of_row[r] as usize].stop.sloid.as_str(), m.stations[m.stops[m.stop_of_row[r] as usize].station as usize].id.as_str());
+        assert_eq!((at(4), at(9)), (("delfi:000320", "", "delfi:000320"), ("delfi:000320_G", "", "delfi:000320_G")));
+        assert_eq!(at(10), ("delfi:de:04011:13927:9:A_G", "", "de:04011:13927"));
+        assert_eq!(at(11), ("delfi:de:04011:13927:2:7_G", "", "delfi:de:04011:13927:2:7_G"));
+        assert_eq!((at(2).0, at(2).2), ("de:04011:13927:2:7", "de:04011:13927"));
+        assert!(m.stops[m.stop_of_row[11] as usize].stop.pos.dist_m(&LatLon::from_deg(51.0, 9.0)) < 1.0);
         assert_eq!(l.stop_of_row[8], NONE);
         let bremen = &l.stations[1];
         assert_eq!((bremen.name.as_str(), bremen.key.as_str(), &bremen.country), ("Bremen Hbf", "de:04011:13927", b"de"));

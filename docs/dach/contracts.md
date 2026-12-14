@@ -122,6 +122,12 @@ What A's importer fills in, and the two things it added to X's file ([join.md](j
   three descriptions, colours and floors being empty).
 - **`Line::category`** of other feeds than the Swiss: [line-modes.md](line-modes.md)'s rule. `Line::name` of an ÖBB
   train is its kind ("RJX"), the feed's route name being an internal code.
+- **Stops of a feed that are not what their id says** ([join.md](join.md), "Stop times that cannot be calls"):
+  DELFI's `<id>_G` row is the stop `<id>` only within 250 m of it, else a stop of its own with the id as delivered
+  and the feed's prefix (`delfi:000000111101_G`, `delfi:de:14730:13523_G`), no registry id. A stop time at an
+  entrance is a call at its station; a call no vehicle can make (20 km off at over 400 km/h) is not in the trip, so
+  a trip of DELFI's may have fewer calls than its feed gives it (855 calls of 128 million). C: a live message for
+  such a call names a stop the trip does not have.
 - **Not there yet**: the losing feed's platform on a kept trip's call (the Swiss feed's RJX arrives at "Feldkirch"
   without a platform). It needs stops per call beside the patterns, an addition to the model that B and C would read.
 
@@ -409,9 +415,13 @@ above (X does not edit their files):
 
 ## Left open, by stream
 
-- **A**: the multi-feed importer filling contract 1 (today's fills it for the Swiss feed); the id rule's edge cases
-  (stops without registry ids); Austria's national feed lines (`region/at.rs`); UIC / EVA numbers of German and
-  Austrian stations (`Station::didok` "where the join found it") for I's ticket links.
+- **A**: Austria's national feeds (`mvo-*`, `region/at.rs`) are fetched with an account and joined like any feed,
+  and have never been imported: there was no account ([join.md](join.md), last section). UIC / EVA numbers of
+  German and Austrian stations (`Station::didok`) are there only where a station met the Swiss feed's (263 of
+  Germany's 7,480 stations with trains, 12 of Austria's 1,029): I's ticket links need another source for the rest
+  (zHV has none; DB's station data has). The losing feed's platform on a kept trip's call (section 1, "Not there
+  yet"). Buses of two feeds that differ in their first or last stop stay double (1,136 pairs at the Swiss border:
+  [join-report.md](join-report.md)).
 - **C**: `feed` in the answers; live sources from `Region::live` (`kante-rt` still has its own constants); `realtime`
   per feed; ids and aliases in the id maps.
 - **D**: `manifest.rs` / `build.rs` reading `extracts` of further regions (`reads_region`); whether the map's parts

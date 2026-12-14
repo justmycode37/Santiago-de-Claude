@@ -156,10 +156,11 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 missing.push(format!("registry {} ({}): no file {}; its stops keep the feed's positions", s.id, region.id, s.path));
             }
         }
+        let mut absent: Vec<&str> = Vec::new();
         for source in region.feeds {
             let zip = data.join(source.path);
             if r > 0 && !zip.exists() {
-                missing.push(format!("feed {} ({}): no file {}; the timetable is made without it", source.id, source.name, source.path));
+                absent.push(source.id);
                 continue;
             }
             inputs.push(FeedInput {
@@ -173,6 +174,15 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 registry: registry.clone(),
                 min_headway_s,
             });
+        }
+        // (one line a region: Austria's table lists nine feeds only a host with the account has)
+        match absent.as_slice() {
+            [] => {}
+            [id] => {
+                let s = region.feeds.iter().find(|s| s.id == *id).expect("of this table");
+                missing.push(format!("feed {} ({}): no file {}; the timetable is made without it", s.id, s.name, s.path));
+            }
+            ids => missing.push(format!("feeds {} ({}): their files are not there; the timetable is made without them", ids.join(", "), region.name)),
         }
     }
     (inputs, missing)

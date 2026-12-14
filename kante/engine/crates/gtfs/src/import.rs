@@ -141,11 +141,16 @@ fn parse_routes(
     Ok((lines, ids))
 }
 
+#[derive(Clone)]
 pub(crate) struct StopRow {
     pub id: String,
     pub name: String,
     pub pos: LatLon,
     pub is_parent: bool,
+    /// An entrance, a passage or a boarding area (`location_type` 2, 3, 4): no vehicle calls there. A stop time
+    /// that names it is a call at its station (DELFI has taxis on call that stop at "Taxi", an entrance), and is
+    /// left out when it has none.
+    pub no_call: bool,
     /// Row of the parent station, `NONE` if the stop has none.
     pub parent: u32,
     pub code: String,
@@ -203,6 +208,7 @@ fn parse_stops<'a>(buf: &'a [u8], levels: &FxHashMap<Vec<u8>, i8>, rep: &mut Imp
             }
         };
         let is_parent = t.get_opt(c_loc) == b"1";
+        let no_call = matches!(t.get_opt(c_loc), b"2" | b"3" | b"4");
         rep.stop_rows_parents += is_parent as u64;
         map.insert(id, rows.len() as u32);
         parents.push(t.get_opt(c_parent));
@@ -211,6 +217,7 @@ fn parse_stops<'a>(buf: &'a [u8], levels: &FxHashMap<Vec<u8>, i8>, rep: &mut Imp
             name: t.text(c_name),
             pos,
             is_parent,
+            no_call,
             parent: NONE,
             code: t.text_opt(c_code).trim().to_string(),
             orig: t.text_opt(c_orig).trim().to_string(),
@@ -990,6 +997,16 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         ph.mark(rep, "trips");
 
         // ---- stop_times: trip by trip into compact runs ----------------------
+        // (a stop time at an entrance or a passage: at its station, else nowhere)
+        let instead: Vec<u32> = stop_rows
+            .iter()
+            .enumerate()
+            .map(|(r, row)| match (row.no_call, row.parent) {
+                (false, _) => r as u32,
+                (true, p) if p != NONE && stop_rows[p as usize].is_parent => p,
+                (true, _) => NONE,
+            })
+            .collect();
         let cols = match cols_rx.recv() {
             Ok(c) => c,
             Err(_) => {
@@ -1005,7 +1022,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
             &trip_map,
             &stop_map,
             n_workers,
-            Compactor::new(n_trips, stop_rows.len()),
+            Compactor::new(n_trips, stop_rows.len()).instead(instead.clone()),
             |c, rows| {
                 c.push(rows);
                 !c.messy()
@@ -1052,9 +1069,18 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
                 if rows.len() >= u32::MAX as usize {
                     bail!("stop_times.txt has {} usable rows out of order; more than 4 billion are not supported", rows.len());
                 }
+                let before = rows.len();
+                rows.retain(|r| instead[r.stop as usize] != NONE);
+                let left_out = (before - rows.len()) as u64;
+                let mut moved = 0u64;
+                for r in rows.iter_mut().filter(|r| instead[r.stop as usize] != r.stop) {
+                    r.stop = instead[r.stop as usize];
+                    moved += 1;
+                }
                 let grouped = patterns::group_rows(&mut rows, n_trips);
                 rep.stop_times_duplicate_seq = grouped.duplicate_seq;
                 let mut c = Compactor::new(n_trips, stop_rows.len());
+                (c.stats.calls_not_at_a_stop, c.stats.calls_at_the_station) = (left_out, moved);
                 for t in 0..n_trips {
                     if grouped.len[t] > 0 {
                         c.add_trip(t as u32, &mut rows[grouped.first[t] as usize..(grouped.first[t] + grouped.len[t]) as usize]);
@@ -1067,6 +1093,8 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         rep.stop_times_malformed = st_stats.malformed;
         rep.stop_times_unknown_trip = st_stats.unknown_trip;
         rep.stop_times_unknown_stop = st_stats.unknown_stop;
+        rep.stop_times_not_a_stop = stats.calls_not_at_a_stop;
+        rep.stop_times_at_station = stats.calls_at_the_station;
         rep.times_interpolated = stats.norm.interpolated;
         rep.times_clamped = stats.norm.clamped;
         rep.trips_no_times = stats.norm.trips_no_times;
@@ -1110,6 +1138,78 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
 /// kind, as the Swiss feed has them ("RJX"). A trip's kind is the letters its `trip_short_name` begins with, before
 /// the number; a route whose own name begins with them is left alone ("S1", trips "S1 20341"). Returns the lines
 /// made.
+/// Leaves out the calls no vehicle can make ([`crate::runs::possible_calls`]): of a feed whose stop rows are not
+/// all where its trips go. DELFI's are not: it has stops at 0° N 25° W, and stop times of buses in the Harz at a
+/// stop in Einbeck, 56 km off, a minute from the stops before and after. Counted in the report; a trip left with
+/// fewer than two calls is no trip.
+fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
+    use crate::runs::{call_stop, impossible, possible_calls, HOP_FAR_M};
+    // per sequence: has it a hop long enough at all (few have: most trips are buses)
+    let mut far: Vec<Option<bool>> = vec![None; data.runs.seqs.len()];
+    let mut touched = vec![false; data.stop_rows.len()];
+    let (mut pos, mut calls, mut rel): (Vec<LatLon>, Vec<u64>, Vec<i32>) = (Vec::new(), Vec::new(), Vec::new());
+    for t in 0..data.runs.seq.len() as u32 {
+        let s = data.runs.seq[t as usize] as usize;
+        if s == NONE as usize || s >= far.len() {
+            continue;
+        }
+        let rows = &data.stop_rows;
+        let all = data.runs.calls(t);
+        let is_far = *far[s].get_or_insert_with(|| all.windows(2).any(|w| impossible(rows[call_stop(w[0]) as usize].pos, rows[call_stop(w[1]) as usize].pos, 0)));
+        if !is_far {
+            continue;
+        }
+        pos.clear();
+        pos.extend(all.iter().map(|&c| rows[call_stop(c) as usize].pos));
+        let (times, start) = data.runs.times(t);
+        let Some(keep) = possible_calls(&pos, times) else { continue };
+        rep.calls_impossible += (all.len() - keep.len()) as u64;
+        rep.trips_with_impossible_calls += 1;
+        for i in (0..all.len()).filter(|i| !keep.contains(i)) {
+            touched[call_stop(all[i]) as usize] = true;
+            if rep.impossible_examples.len() < 12 && !rep.impossible_examples.iter().any(|e| e.starts_with(&rows[call_stop(all[i]) as usize].id)) {
+                let row = &rows[call_stop(all[i]) as usize];
+                let near = &rows[call_stop(all[if i > 0 { i - 1 } else { 1 }]) as usize];
+                rep.impossible_examples.push(format!("{} \"{}\", {:.0} km from \"{}\"", row.id, row.name, row.pos.dist_m(&near.pos) / 1000.0, near.name));
+            }
+        }
+        if keep.len() < 2 {
+            rep.trips_impossible += 1;
+            data.runs.set(t, None);
+            continue;
+        }
+        let first = times[2 * keep[0]];
+        calls.clear();
+        rel.clear();
+        for &i in &keep {
+            calls.push(all[i]);
+            rel.extend([times[2 * i] - first, times[2 * i + 1] - first]);
+        }
+        data.runs.set(t, Some((&calls, &rel, start + first)));
+    }
+    if rep.calls_impossible == 0 {
+        return;
+    }
+    // a stop row no trip calls at any more is no stop
+    let mut still = vec![false; data.stop_rows.len()];
+    let mut seen = vec![false; data.runs.seqs.len()];
+    for t in 0..data.runs.seq.len() as u32 {
+        let s = data.runs.seq[t as usize];
+        if s != NONE && !std::mem::replace(&mut seen[s as usize], true) {
+            for &c in data.runs.calls(t) {
+                still[call_stop(c) as usize] = true;
+            }
+        }
+    }
+    for r in 0..touched.len() {
+        if touched[r] && !still[r] {
+            data.used[r] = false;
+            rep.stops_only_impossible += 1;
+        }
+    }
+    let _ = HOP_FAR_M;
+}
+
 fn lines_by_train_kind(data: &mut FeedData) -> usize {
     let mut made: FxHashMap<(u32, String), u32> = FxHashMap::default();
     for t in 0..data.trip_rows.len() {
@@ -1320,6 +1420,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         for (input, rep) in inputs.iter().zip(reps.iter_mut()) {
             let mut data = read_feed(&input.zip, rep).with_context(|| format!("feed {} ({})", input.id, input.zip.display()))?;
             if input.kind == FeedKind::Ifopt {
+                drop_impossible_calls(&mut data, rep);
                 let made = lines_by_train_kind(&mut data);
                 if made > 0 {
                     rep.notes.push(format!("{made} lines made of routes that are not named by their trains' kind (the kind is in trip_short_name)"));
@@ -1358,6 +1459,10 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
                 stops: (b.stops.len() - before.1) as u64,
                 joined: places.joined.get(f).copied().unwrap_or_default(),
                 trips_read: ctxs[f].trips.mode.iter().filter(|&&m| m != UNUSABLE).count() as u64 + feeds[f].freq.len() as u64,
+                calls_at_station: reps[f].stop_times_at_station,
+                calls_left_out: reps[f].stop_times_not_a_stop,
+                calls_impossible: reps[f].calls_impossible,
+                trips_impossible: reps[f].trips_impossible,
                 ..Default::default()
             });
         }

@@ -26,15 +26,21 @@ error that names the feed.
 Germany's and Austria's feeds name stops by DHID / IFOPT: `de:08335:6554:1:2` is quay 2 of area 1 of station
 `de:08335:6554`.
 
-- **A station** is the stops that share the first three fields (`station_key_of`; DELFI's `_G` twin of a stop is the
-  stop). A stop without such an id belongs to its parent's station, else it is a station of its own; its id gets the
-  feed's prefix (`delfi:000320`), a registry id is kept as delivered so that two feeds' same quay is one stop.
+- **A station** is the stops that share the first three fields (`station_key_of`). A stop without such an id belongs
+  to its parent's station, else it is a station of its own; its id gets the feed's prefix (`delfi:000320`), a
+  registry id is kept as delivered so that two feeds' same quay is one stop.
+- **`<id>_G`** is what DELFI names the second row that has an id. Where the two rows are within 250 m they are one
+  stop from two sources (32,000 of them), under the id without the suffix. Where they are not (1,800: regions that
+  number their stops alike, "Lochow, Abzweig" and "Grimburg, Mühlenstraße" 456 km apart), the `_G` row is a stop of
+  its own under its id as delivered (`delfi:000000111101_G`), with no registry id, and of the same station only
+  within 2 km (`ifopt::twin_of`).
 - **A boarding point** is a stop with five fields, or with a `platform_code`, or one the registry has as a quay. Its
   label is the track the registry names the quay by ("Gleis 2" is "2"), else the platform code ("Gl. 1" is "1",
   "Bstg. 3" is "3"), else what else the registry's name says ("Steig 7" is "7"; a quay named "Bus Nord" has no
   label). The registry's track comes first because Bavaria's feed codes are not what the signs say (Memmingen's
   track 2 has the code "52"; the December 2026 feed has 765 such). Its place is the registry's where the registry
-  has the quay (`PosSource::ZhvQuay`), else the feed's.
+  has the quay (`PosSource::ZhvQuay`), else the feed's; and the feed's too where the registry's is more than 2 km
+  from it (41 stops: an id the feed uses for something else than the registry does).
 - **A stop named at the level of the station** (three fields, no platform) is the station's point with
   `Precision::Station` and no label. Nothing is invented: a train whose feed says "Singen" and no more shows no
   platform.
@@ -42,6 +48,19 @@ Germany's and Austria's feeds name stops by DHID / IFOPT: `de:08335:6554:1:2` is
   zHV (`raw/de/registry/zhv.zip`, a `;`-separated table with decimal commas) another. A quay the feed has under one
   area and the registry under another is found by its station and its last field when that is unique and within
   120 m. Without the registry's file the import says so and keeps the feed's places.
+
+**Stop times that cannot be calls.** Two kinds, both counted in the report's lines of the feed:
+
+- *At an entrance or a passage* (`location_type` 2, 3, 4; DELFI: 347 stop times, taxis on call that stop at
+  "Taxi"): a call at its station, with the precision that says so; left out where the row has no station.
+- *Where no vehicle can be* (`runs::possible_calls`): more than 20 km from the call before at more than 400 km/h.
+  The feed's stop row is not where the trip goes: DELFI has rows at 0° N 25° W, and buses in the Harz with a stop
+  time at a stop in Einbeck, 56 km off, a minute from the stops before and after (855 calls in 811 trips). Such a
+  call is left out: the trip keeps the most calls it can make one after the other, with their times; with fewer
+  than two left it is no trip. Never for the Swiss feed, whose trips are not altered.
+
+`gtfs-import` prints what is left of such hops in the timetable it made ("hops of more than 20 km at more than
+400 km/h"): none in DELFI's, ÖBB's and Wiener Linien's part.
 
 Other things a German or Austrian feed needs: non-numeric agency ids and route types of the extended table are read
 as they are (`mode_of` covers all of DELFI's); frequencies keep the 300 s minimum (DELFI's 60 s headways become
@@ -143,7 +162,7 @@ needs a table of stops per call beside the patterns, which is an addition to the
 
 Per feed: its days (and `EXPIRED` when its last day is before the build's: the build warns, and the country is not
 silently empty of trains), stations and boarding points it brought, stations joined by rule, trips read and in the
-timetable, trips gone, cut and kept on fewer days. Then: stations with a UIC number per country; pairs found, joined
+timetable, stop times taken as calls at the station or left out, trips gone, cut and kept on fewer days. Then: stations with a UIC number per country; pairs found, joined
 and left by rule, feeds and mode, with examples; stations of one feed in another feed's country that did not meet
 that feed's, have ten or more train departures a day and lie within 2 km of a train station of that feed (without
 one, that feed does not have the line: the Außerfern railway is in DELFI and not in ÖBB's feed).

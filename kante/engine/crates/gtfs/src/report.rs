@@ -33,6 +33,17 @@ pub struct ImportReport {
     pub stop_times_malformed: u64,
     pub stop_times_unknown_trip: u64,
     pub stop_times_unknown_stop: u64,
+    /// Rows that name an entrance, a passage or a boarding area (`location_type` 2, 3, 4): left out (it has no
+    /// station), and taken as calls at its station.
+    pub stop_times_not_a_stop: u64,
+    pub stop_times_at_station: u64,
+    /// Calls no vehicle can make (`runs::possible_calls`), left out; the trips that had some; those of them left
+    /// with fewer than two calls, which are no trips; the stop rows only such calls named.
+    pub calls_impossible: u64,
+    pub trips_with_impossible_calls: u64,
+    pub trips_impossible: u64,
+    pub stops_only_impossible: u64,
+    pub impossible_examples: Vec<String>,
     pub stop_times_duplicate_seq: u64,
     pub stop_times_resorted: bool,
     pub times_interpolated: u64,
@@ -169,6 +180,15 @@ impl fmt::Display for ImportReport {
             "  stop_times: malformed {} unknown trip {} unknown stop {} duplicate sequence {} resorted {}",
             self.stop_times_malformed, self.stop_times_unknown_trip, self.stop_times_unknown_stop, self.stop_times_duplicate_seq, self.stop_times_resorted
         )?;
+        writeln!(f, "  stop_times at an entrance or a passage: {} taken as calls at its station, {} left out (it has none)", self.stop_times_at_station, self.stop_times_not_a_stop)?;
+        writeln!(
+            f,
+            "  calls no vehicle can make (over 20 km at over 400 km/h), left out: {} in {} trips ({} of them no trips any more); {} stops no trip calls at now",
+            self.calls_impossible, self.trips_with_impossible_calls, self.trips_impossible, self.stops_only_impossible
+        )?;
+        for e in &self.impossible_examples {
+            writeln!(f, "    e.g. {e}")?;
+        }
         writeln!(f, "  times: interpolated {} clamped (ran backwards) {}", self.times_interpolated, self.times_clamped)?;
         writeln!(
             f,

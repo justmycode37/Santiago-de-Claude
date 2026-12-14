@@ -11,7 +11,7 @@
 
 use crate::patterns::{normalise_trip, NormStats};
 use crate::stop_times::StRow;
-use kante_core::NONE;
+use kante_core::{LatLon, NONE};
 use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::Hasher;
 
@@ -131,10 +131,65 @@ impl Runs {
             _ => (self.rels.get(self.rel[t as usize]), self.start[t as usize]),
         }
     }
+    /// Gives trip row `t` other calls and running times (`start`: its first arrival), or none at all.
+    pub fn set(&mut self, t: u32, run: Option<(&[u64], &[i32], i32)>) {
+        match run {
+            Some((calls, rel, start)) => {
+                let (seq, rel) = self.intern(calls, rel);
+                self.seq[t as usize] = seq;
+                self.rel[t as usize] = rel;
+                self.start[t as usize] = start;
+            }
+            None => self.seq[t as usize] = NONE,
+        }
+    }
     /// Adds a run that is no trip row's own (a piece of a cut trip): its sequence and running times.
     pub fn intern(&mut self, calls: &[u64], rel: &[i32]) -> (u32, u32) {
         (self.seqs.intern(calls, hash_u64s(calls)), self.rels.intern(rel, hash_i32s(rel)))
     }
+}
+
+/// A hop of more than [`HOP_FAR_M`] at more than [`HOP_MPS`] is one no vehicle makes.
+pub const HOP_FAR_M: f32 = 20_000.0;
+pub const HOP_MPS: f32 = 400.0 / 3.6;
+
+/// No vehicle gets from `a` to `b` in `secs`.
+#[inline]
+pub fn impossible(a: LatLon, b: LatLon, secs: i32) -> bool {
+    !a.is_none() && !b.is_none() && {
+        let d = a.dist_m(&b);
+        d > HOP_FAR_M && d > secs.max(0) as f32 * HOP_MPS
+    }
+}
+
+/// The calls of a run a vehicle can make, when it cannot make all of them: the most of them that it can make one
+/// after the other (their places in the run). `pos`: where each call is; `rel`: the running times, two a call.
+///
+/// A call 100 km off between two calls a minute apart is a stop row in the wrong place, or a stop time at a row
+/// that is not the stop the feed means: the trip does not go there, and a planner must not ride it there.
+pub fn possible_calls(pos: &[LatLon], rel: &[i32]) -> Option<Vec<usize>> {
+    let n = pos.len();
+    if !(1..n).any(|j| impossible(pos[j - 1], pos[j], rel[2 * j] - rel[2 * j - 1])) {
+        return None;
+    }
+    let (mut best, mut prev) = (vec![1u32; n], vec![usize::MAX; n]);
+    for j in 1..n {
+        for i in 0..j {
+            if best[i] + 1 > best[j] && !impossible(pos[i], pos[j], rel[2 * j] - rel[2 * i + 1]) {
+                best[j] = best[i] + 1;
+                prev[j] = i;
+            }
+        }
+    }
+    let longest = *best.iter().max().expect("a call");
+    let mut at = best.iter().position(|&b| b == longest).expect("the longest");
+    let mut keep = vec![at];
+    while prev[at] != usize::MAX {
+        at = prev[at];
+        keep.push(at);
+    }
+    keep.reverse();
+    Some(keep)
 }
 
 /// What reading the stop times counted (`ImportReport`).
@@ -144,6 +199,10 @@ pub struct CompactStats {
     pub trips_single_stop: u64,
     pub trips_too_long: u64,
     pub trips_without_stop_times: u64,
+    /// Rows whose stop is no place a vehicle calls at ([`Compactor::instead`]): left out, and taken as calls at
+    /// the station.
+    pub calls_not_at_a_stop: u64,
+    pub calls_at_the_station: u64,
 }
 
 /// Turns rows into [`Runs`], a trip at a time.
@@ -153,6 +212,8 @@ pub struct Compactor {
     pub used: Vec<bool>,
     pub stats: CompactStats,
     seen: Vec<bool>,
+    /// Per stop row: the row a call there is a call at (itself; `NONE`: nowhere); empty when every row is itself.
+    instead: Vec<u32>,
     cur: Vec<StRow>,
     messy: bool,
     calls: Vec<u64>,
@@ -166,11 +227,20 @@ impl Compactor {
             used: vec![false; n_stops],
             stats: CompactStats::default(),
             seen: vec![false; n_trips],
+            instead: Vec::new(),
             cur: Vec::new(),
             messy: false,
             calls: Vec::new(),
             rel: Vec::new(),
         }
+    }
+
+    /// Takes the rows [pushed](Self::push) at stop row `r` for rows at `instead[r]`, and leaves them out where
+    /// that is `NONE`: for an entrance or a passage, where no vehicle calls (its station; nowhere when it has
+    /// none). The trip keeps its other calls and their times.
+    pub fn instead(mut self, instead: Vec<u32>) -> Compactor {
+        self.instead = if instead.iter().enumerate().any(|(r, &to)| to != r as u32) { instead } else { Vec::new() };
+        self
     }
 
     /// The rows were not grouped by trip and ordered by sequence: what was made of them is to be thrown away.
@@ -184,6 +254,18 @@ impl Compactor {
             return;
         }
         for r in rows {
+            let mut r = *r;
+            match self.instead.get(r.stop as usize) {
+                Some(&NONE) => {
+                    self.stats.calls_not_at_a_stop += 1;
+                    continue;
+                }
+                Some(&to) if to != r.stop => {
+                    self.stats.calls_at_the_station += 1;
+                    r.stop = to;
+                }
+                _ => {}
+            }
             if let Some(&last) = self.cur.last() {
                 if last.trip != r.trip {
                     self.flush();
@@ -194,7 +276,7 @@ impl Compactor {
             if self.messy {
                 return;
             }
-            self.cur.push(*r);
+            self.cur.push(r);
         }
     }
 
@@ -282,6 +364,48 @@ mod tests {
         assert!(!runs.has(3) && !runs.has(4));
         assert_eq!((stats.trips_single_stop, stats.trips_without_stop_times), (1, 1));
         assert_eq!(used.iter().filter(|u| **u).count(), 4);
+    }
+
+    #[test]
+    fn a_row_at_an_entrance_is_at_its_station_or_left_out() {
+        // stop row 2 is an entrance without a station, 5 one of the station that is row 6
+        let mut instead: Vec<u32> = (0..10).collect();
+        (instead[2], instead[5]) = (NONE, 6);
+        let mut c = Compactor::new(4, 10).instead(instead);
+        c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 150, 150), row(0, 3, 3, 200, 200), row(1, 2, 1, 0, 0), row(1, 4, 2, 50, 50), row(2, 2, 1, 0, 0)]);
+        c.push(&[row(3, 5, 1, 0, 0), row(3, 4, 2, 50, 50)]);
+        let (runs, used, stats) = c.finish().unwrap();
+        let stops = |t: u32| runs.calls(t).iter().map(|&c| call_stop(c)).collect::<Vec<_>>();
+        assert_eq!((stops(0), stops(3)), (vec![1, 3], vec![6, 4]));
+        assert_eq!(runs.times(0), (&[0, 10, 100, 100][..], 100));
+        // what is left of a trip may be too little to be one
+        assert!(!runs.has(1) && !runs.has(2) && !used[2] && !used[5] && used[6]);
+        assert_eq!((stats.calls_not_at_a_stop, stats.calls_at_the_station, stats.trips_single_stop, stats.trips_without_stop_times), (3, 1, 1, 1));
+        // every row itself: nothing changes
+        let mut c = Compactor::new(1, 10).instead((0..10).collect());
+        c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 150, 150)]);
+        assert_eq!(c.finish().unwrap().0.calls(0).len(), 2);
+    }
+
+    #[test]
+    fn calls_no_vehicle_can_make() {
+        let at = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
+        // a bus through three villages, a minute apart each
+        let (a, b, c) = (at(47.70, 8.60), at(47.71, 8.62), at(47.72, 8.64));
+        let far = at(53.5, 10.0);
+        let rel = |n: usize| (0..n as i32).flat_map(|i| [i * 60, i * 60]).collect::<Vec<_>>();
+        assert_eq!(possible_calls(&[a, b, c], &rel(3)), None);
+        // a stop in the middle that is 600 km off: the trip does not go there
+        assert_eq!(possible_calls(&[a, far, b, c], &rel(4)), Some(vec![0, 2, 3]));
+        // at an end, and two of them (each is as far from the other as from the trip)
+        assert_eq!(possible_calls(&[far, a, b, c], &rel(4)), Some(vec![1, 2, 3]));
+        assert_eq!(possible_calls(&[a, b, at(40.0, 20.0), far, c], &rel(5)), Some(vec![0, 1, 4]));
+        // a place nobody knows is not a place too far
+        assert_eq!(possible_calls(&[a, LatLon::NONE, c], &rel(3)), None);
+        // a train may be fast and go far: 80 km in 20 minutes
+        assert_eq!(possible_calls(&[a, at(47.70, 9.66)], &[0, 0, 1200, 1200]), None);
+        // two calls and no telling which is the wrong one: one is left, which is no trip
+        assert_eq!(possible_calls(&[a, far], &rel(2)).map(|k| k.len()), Some(1));
     }
 
     #[test]

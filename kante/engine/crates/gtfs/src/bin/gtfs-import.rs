@@ -217,6 +217,50 @@ fn feeds(tt: &Timetable, date: Date) {
         floors.iter().filter(|l| **l != 0.0).count(),
         tt.sector_points.len()
     );
+    fast_hops(tt);
+}
+
+/// Hops no vehicle makes: more than 20 km at more than 400 km/h, by the first trip of each pattern. Each is a stop
+/// in the wrong place (or a stop time at something that is not the stop the feed means), and the planner would
+/// ride it.
+fn fast_hops(tt: &Timetable) {
+    let mut per_feed = vec![0usize; tt.feeds.len().max(1)];
+    // (and what is not a train: more than 5 km at more than 200 km/h)
+    let mut slow = vec![0usize; tt.feeds.len().max(1)];
+    let mut slow_found: Vec<(f32, i32, TripIdx, usize)> = Vec::new();
+    let mut found: Vec<(f32, i32, TripIdx, usize)> = Vec::new();
+    for p in tt.patterns.iter().filter(|p| p.n_trips > 0) {
+        let t = p.trips_off;
+        let (stops, times) = (tt.pattern_stops(tt.trips[t as usize].pattern), tt.trip_times(t));
+        for i in 0..stops.len().saturating_sub(1) {
+            let (a, b) = (&tt.stops[stops[i] as usize], &tt.stops[stops[i + 1] as usize]);
+            let (d, dt) = (a.pos.dist_m(&b.pos), times.arr(i + 1) - times.dep(i));
+            if d > 20_000.0 && d > dt.max(0) as f32 * (400.0 / 3.6) {
+                per_feed[tt.trip_feed(t) as usize] += 1;
+                found.push((d, dt, t, i));
+            } else if tt.trip_line(t).mode != Mode::Rail && d > 5_000.0 && d > dt.max(0) as f32 * (200.0 / 3.6) {
+                slow[tt.trip_feed(t) as usize] += 1;
+                slow_found.push((d, dt, t, i));
+            }
+        }
+    }
+    let per_feed: Vec<String> = per_feed.iter().enumerate().map(|(f, n)| format!("{} {n}", tt.feed(f as FeedIdx).map_or("?", |f| f.id.as_str()))).collect();
+    println!("hops of more than 20 km at more than 400 km/h (first trip of each pattern): {}", per_feed.join("  "));
+    println!("  not trains, more than 5 km at more than 200 km/h: {slow:?}");
+    slow_found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for &(d, dt, t, i) in slow_found.iter().step_by((slow_found.len() / 5).max(1)) {
+        let stops = tt.pattern_stops(tt.trips[t as usize].pattern);
+        let name = |s: u32| format!("{} [{}]", tt.station_name(tt.stops[s as usize].station), tt.stop_gtfs_id(s));
+        println!("    {:.1} km in {dt} s: {} -> {}  ({} {}, trip {})", d / 1000.0, name(stops[i]), name(stops[i + 1]), tt.line_category(tt.trip_line_idx(t)), tt.line_name(tt.trip_line_idx(t)), tt.trip_gtfs_id(t));
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let far = found.iter().filter(|x| x.0 > 2_500_000.0).count();
+    println!("  {far} of them longer than 2500 km; the longest, and the longest of the others:");
+    for &(d, dt, t, i) in found.iter().take(4).chain(found.iter().skip(far).step_by(((found.len() - far) / 40).max(1))) {
+        let stops = tt.pattern_stops(tt.trips[t as usize].pattern);
+        let name = |s: u32| format!("{} [{}]", tt.station_name(tt.stops[s as usize].station), tt.stop_gtfs_id(s));
+        println!("  {:.0} km in {dt} s: {} -> {}  ({} {}, trip {})", d / 1000.0, name(stops[i]), name(stops[i + 1]), tt.line_category(tt.trip_line_idx(t)), tt.line_name(tt.trip_line_idx(t)), tt.trip_gtfs_id(t));
+    }
 }
 
 fn digits(s: &str) -> u64 {
