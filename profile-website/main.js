@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=22';
+import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=23';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -377,7 +377,18 @@ function measure() {
 
   L = { k, wd, bulb, bulbH, rocketPx, U, rail, flight, climbLen, sMerge };
   const { marks, anchors } = buildSpine();
+  // The rocket must be on the thread before the light gets near it, or the lit thread below it would be
+  // tugged about as the rocket settles: on layouts with a long climb, it sets off earlier.
+  T.rocketGo = ROCKET_GO;
   L.pace = paceHead();
+  for (let pass = 0; pass < 2; pass++) {
+    const tNear = L.pace.tNear - 0.1;
+    if (mergedAt() <= tNear) break;
+    let lo = ROCKET_GO - 4, hi = T.rocketGo;
+    for (let j = 0; j < 20; j++) { T.rocketGo = (lo + hi) / 2; if (mergedAt() <= tNear) lo = T.rocketGo; else hi = T.rocketGo; }
+    T.rocketGo = lo;
+    L.pace = paceHead();
+  }
   wd.forEach((d, i) => { d.tAt = TP[marks[anchors[i]]]; }); // when the light reaches each word
   sampleWords();
   headline.classList.remove('measuring');
@@ -444,6 +455,14 @@ function polyAt(P, s, out) {
  * The rocket at time t: on its climb, then on the rail. `railS` is its centre's distance along the rail
  * (negative-going before it merges); `m` (0..1) is how far it has flown into the thread.
  */
+const ROCKET_GO = T.rocketGo;
+/** When the rocket has fully merged onto the rail. */
+function mergedAt() {
+  let lo = T.rocketGo, hi = T.land;
+  for (let j = 0; j < 24; j++) { const mid = (lo + hi) / 2; if (rocketState(mid).m < 1) lo = mid; else hi = mid; }
+  return hi;
+}
+
 function rocketState(t) {
   const { flight, climbLen, sMerge, rocketPx } = L;
   const s = cruise(prog(T.rocketGo, T.land, t), 0.12, 0.6) * flight.s[flight.n - 1];
@@ -517,7 +536,7 @@ function spineWaypoints() {
   const ROUTE = [0, 1, 2, turnR, SCALABLE, 3, turnL, 5, 6];
   const at = (k) => (k === undefined ? { x: L.rail.x[0], y: L.rail.y[0] } : typeof k === 'function' ? k()[0] : { x: W5[k].cx, y: W5[k].cy });
   ROUTE.forEach((k, ri) => {
-    if (typeof k === 'function') { for (const q of k()) add(q, { pin: 0.55 }); return; }
+    if (typeof k === 'function') { for (const q of k()) add(q, { pin: k === turnL ? 0.8 : 0.55 }); return; }
     const d = W5[k];
     if (k === SCALABLE) {
       // One slow, widening ring around the word, in along its bottom going left, up the left,
@@ -541,7 +560,11 @@ function spineWaypoints() {
 
   // The rail, up to the corner and off screen: fixed, so the rocket can fly along it.
   const rail = L.rail, total = rail.s[rail.n - 1], step = 0.16 * L.U, q = {};
-  for (let sR = 0; sR <= total; sR += step) add(polyAt(rail, sR, q), { pin: smooth(0, L.rocketPx * 0.6, sR) });
+  const n = Math.ceil(total / step);
+  for (let i = 0; i <= n; i++) {
+    const sR = (total * i) / n;
+    add(polyAt(rail, sR, q), { pin: smooth(0, L.rocketPx * 0.6, sR), sR });
+  }
   return { wp, anchors };
 }
 
@@ -585,6 +608,7 @@ function buildSpine() {
       const k = j / n;
       catmull(p0, p1, p2, p3, k, tmp);
       QX[N] = tmp.x; QY[N] = tmp.y; PIN[N] = lerp(p1.pin, p2.pin, k);
+      QR[N] = p2.sR === undefined ? NaN : p1.sR === undefined ? (j === n ? p2.sR : NaN) : lerp(p1.sR, p2.sR, k);
       N++;
     }
     marks.push(N - 1);
@@ -595,15 +619,17 @@ function buildSpine() {
   const freeKeep = (i, a) => Math.max(PIN[i], 1 - smooth(0, pinLen, a));
   smoothPath(QX, QY, N - 1, () => sigFree, freeKeep);
   smoothPath(QX, QY, N - 1, () => sigFree, freeKeep);
-  smoothPath(QX, QY, N - 1, () => 18 * L.k, (i, a) => 1 - smooth(0, 30, a));
+  smoothPath(QX, QY, N - 1, () => 18 * L.k, (i, a, len) => 1 - smooth(0, 30, Math.min(a, len - a)));
   QS[0] = 0;
   for (let i = 1; i < N; i++) QS[i] = QS[i - 1] + Math.hypot(QX[i] - QX[i - 1], QY[i] - QY[i - 1]);
-  const total = L.rail.s[L.rail.n - 1], len = QS[N - 1];
+  // Distance along the rail: carried by the rail's own points; before the rail, counted back from its start.
+  let first = 0;
+  while (first < N - 1 && Number.isNaN(QR[first])) first++;
+  for (let i = 0; i < first; i++) QR[i] = QR[first] - (QS[first] - QS[i]);
   for (let i = 0; i < N; i++) {
     const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
     const tx = QX[b] - QX[a], ty = QY[b] - QY[a], l = Math.hypot(tx, ty) || 1;
     QTX[i] = tx / l; QTY[i] = ty / l;
-    QR[i] = total - (len - QS[i]); // measured back from the far end, which is exactly the rail
   }
   return { marks, anchors };
 }
@@ -699,13 +725,17 @@ function paceHead() {
   const rs = [];
   for (let k = 0; k <= n; k++) rs.push(rocketState(t0 + k * PACE_DT));
   const a = {}, b = {};
+  let tNear = T.threadEnd;
   const run = (V, sig) => {
     let s = 0;
+    tNear = T.threadEnd;
     for (let k = 0; k < n; k++) {
       if (sig) sig[k] = Math.min(s, len);
       const want = V * Math.sin(Math.PI * (k + 0.5) / n) * PACE_DT;
       posAt(s, rs[k], a);
+      if (tNear === T.threadEnd && SP.r > rs[k].railS - 4.8 * L.U) tNear = t0 + k * PACE_DT;
       let lo = 0, hi = want * 1.6 + 0.01;
+      for (let j = 0; j < 6; j++) { posAt(s + hi, rs[k + 1], b); if (Math.hypot(b.x - a.x, b.y - a.y) >= want) break; hi *= 2; }
       for (let j = 0; j < 14; j++) {
         const mid = (lo + hi) / 2;
         posAt(s + mid, rs[k + 1], b);
@@ -724,7 +754,7 @@ function paceHead() {
     while (k < n - 1 && sig[k + 1] < QS[i]) k++;
     TP[i] = t0 + (k + clamp((QS[i] - sig[k]) / (sig[k + 1] - sig[k] || 1), 0, 1)) * PACE_DT;
   }
-  return { sig, n };
+  return { sig, n, tNear };
 }
 
 /** Distance along the spine the light's head has reached at time t (-1 before it leaves the bulb). */
@@ -1003,9 +1033,9 @@ function loop(now) {
 
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=22';
+  img.src = './assets/bulb.jpg?v=23';
   const fonts = Promise.all([
-    document.fonts.load('500 80px "Space Grotesk"'),
+    document.fonts.load('700 80px Inter'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
     document.fonts.load('500 10px Inter'),
   ]).catch(() => {});
