@@ -14,6 +14,7 @@
 //! | `shapes`    | `timetable.bin`, `shapes-net.bin`       | `shapes.bin`: each pattern's way on rails and roads |
 //! | search-places | map extracts, registers, place names and pictures | search-places.bin |
 //! | search | timetable.bin and search-places.bin | search.bin (stations) |
+//! | `tiles`     | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/dach/tiles.md) |
 //!
 //! The table is Switzerland's. `--regions ch,de,at` (else `KANTE_REGIONS`, else Switzerland alone) names the regions
 //! the engine is built for (`kante_core::region`, docs/dach/contracts.md): each step then also has the raw inputs of
@@ -627,6 +628,10 @@ pub fn run(args: &Args) -> Result<()> {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
             kante_search::save_stations(&search_path, &tt)
         })?;
+    }
+    // (stream T) the app's platform tiles: crate::tiles
+    if b.wanted("tiles") {
+        b.run("tiles", |m| crate::tiles::build(m, &built))?;
     }
     eprintln!("build complete: {}", built.display());
     Ok(())

@@ -1,0 +1,16 @@
+[package]
+name = "kante-tiles"
+edition.workspace = true
+version.workspace = true
+
+# The app's data that grows with the area, as static tiles written by `kante build` and served by the engine
+# (docs/dach/tiles.md, docs/dach/plan.md 10): the tile grid, the store the tiles are kept in, the platform tiles.
+[dependencies]
+kante-core.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+flate2.workspace = true
+rayon.workspace = true
+prost = "0.14"
+brotli = "9"

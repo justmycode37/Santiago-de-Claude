@@ -274,21 +274,25 @@ above (X does not edit their files):
   `lines` later (L, I). No set listed for a kind: the app keeps its own files (plan, 10).
 - **Address**: `<engine><path>/<zoom>/<x>/<y>.<format>`, x and y of the web map's grid (Web Mercator, as the base
   map's tiles) at the set's **one** zoom: 12 for platforms (about 7 km across at 47° N). `path` is
-  `/tiles/<kind>/<hash>`, the hash being the first 16 hex digits of the SHA-256 over the set's tiles in grid order
-  (z, x, y, bytes): a new build with the same stops gives the same path; anything under a path never changes
-  (`Cache-Control: immutable`, a year), and the service worker may keep it (G: `src/sw/sw.ts`).
-- **Empty tile**: 204, no body. No index file, nothing that lists a country.
+  `/tiles/<kind>/<hash>`, the hash being the first 16 hex digits of the SHA-256 over the set's non-empty tiles in
+  grid order (x, then y), each as `z`, `x`, `y` (u32 LE), its length (u64 LE) and its bytes: a new build with the
+  same stops gives the same path; anything under a path never changes (`Cache-Control: public, max-age=31536000,
+  immutable`), and the service worker may keep it (G: `src/sw/sw.ts`).
+- **Empty tile**: 204, no body (cached as long). No index file, nothing that lists a country. `Meta.tiles` lists a
+  set only when it has a tile; `bounds` is the box of its non-empty tiles.
+- **Other answers** (T): **404** with `Cache-Control: no-store` for a path the engine does not serve now (another
+  hash: an app holding an older `GetMeta`'s path after a new build; another zoom, format or kind). The app then reads
+  `GetMeta` again, takes the path it lists and drops what it had of the old set (never mixes two sets); with no set
+  listed, the Swiss file. **400** for an x or y that is no tile of the grid. `HEAD` as `GET` without the body. The
+  build compresses each tile once (brotli, gzip): `Content-Encoding` as the request accepts, `Vary: accept-encoding`.
 - **What is in a tile**: every station whose own position (`Station::pos`) is in it, **whole**: all its boarding
-  points wherever they lie. So a station is one request (`tileOfStation`), and an area is the tiles its box touches
-  once widened by 1 km (`tilesOfBox`, `STATION_REACH_M`). Written by `kante build` from the timetable's own stops
-  (the map shows what the planner uses), as a build step of T's with `timetable.bin` as its input.
-- **Format `pf1`**: one protobuf message, T's to define in `engine.proto` (its own block): stations with `id`
-  (`st:…`), `name`, position, mode; per boarding point `id` (`Quay.id`), registry id (`Quay.sloid`), label, sectors,
-  position, bearing, level, precision (`QuayPrecision`), provenance (`PosSource`'s names). `SourceStation` /
-  `SourceEdge` in `src/platform-source.ts` are what H turns it into. The engine compresses on the way out; a
-  changed format is a new extension (`pf2`), which an older app passes over.
-- **`pf1` as H reads it** (added by H; T had defined none when the reader was written, so these are the numbers the
-  app goes by: `src/platform-tile.ts`, which also writes one, for T's tests and `tools/dach/platform-tiles.mts`):
+  points that a trip calls at, wherever they lie. So a station is one request (`tileOfStation`), and an area is the
+  tiles its box touches once widened by 1 km (`tilesOfBox`, `STATION_REACH_M`). Written by `kante build` from the
+  timetable's own stops (the map shows what the planner uses), as a build step of T's (`tiles`) with
+  `timetable.bin` as its input and `links.bin` for floors where it is there.
+- **Format `pf1`**: `PlatformTile` in `engine.proto` (T's block after `Counts`), with the numbers and types H's
+  reader was written to (`src/platform-tile.ts`, which also writes one, for tests and `tools/dach/platform-tiles.mts`);
+  T added one field, `PlatformEdge.modes = 10`, which that reader passes over:
 
   ```proto
   message PlatformTile    { repeated PlatformStation stations = 1; }
@@ -296,15 +300,17 @@ above (X does not edit their files):
                             repeated PlatformEdge edges = 5; }
   message PlatformEdge    { string id = 1; string sloid = 2; string label = 3; string sectors = 4; Coord pos = 5;
                             optional float bearing = 6; optional float level = 7; QuayPrecision precision = 8;
-                            string source = 9; }
+                            string source = 9; repeated Mode modes = 10; }
   ```
 
-  `Coord`, `Mode` and `QuayPrecision` are the API's. `modes` as `Place.modes` (packed or not); `source` is a word
-  ("feed", "atlas", "zhv", "osm", "override"; empty: not said), not an enum, so a new source needs no new app. A
-  boarding point of precision `STATION` (the feed names none: the station stands for it) is **not an edge** to the
-  app, and one of `EDGE_AT_STATION` (named, placed at the station) is listed and not drawn; a station of which every
-  point is such is one unlabelled dot at `pos`. A station without an id that starts with `st:` is passed over, as
-  is every field the reader does not know. A tile cut short is a failed tile.
+  `Coord`, `Mode` and `QuayPrecision` are the API's. `modes` as `Place.modes` (packed or not); `sloid` is the
+  registry id as `Quay.sloid` ("" none); `source` is a word ("feed", "atlas", "zhv", "osm", "override"; empty: not
+  said), not an enum, so a new source needs no new app. A boarding point of precision `STATION` (the feed names
+  none: the station stands for it) is **not an edge** to the app, and one of `EDGE_AT_STATION` (named, placed at the
+  station) is listed and not drawn; a station of which every point is such is one unlabelled dot at `pos`. A station
+  without an id that starts with `st:` is passed over, as is every field the reader does not know. A tile cut short
+  is a failed tile. A field added keeps `pf1`; a field removed or changed in meaning is a new extension (`pf2`),
+  which an older app passes over.
 - **What the app does with the set** (`src/platform-tiles.ts`): at most 16 tiles for one area (a view that needs
   more is zoomed out too far for platforms: nothing is asked), at most 48 kept, the least recently used dropped
   first and never those of the area on the map; a request for a tile the map has left is cancelled unless a station
@@ -314,9 +320,14 @@ above (X does not edit their files):
   anything under a path that is not the current set's, and must serve 204 (not 404) inside it.
 - **Measured on tiles made from the Swiss file** (`tools/dach/platform-tiles.mts`: the same 27 433 stops and 52 248
   edges): 908 tiles at zoom 12, 3.2 MB (1.34 MB zipped) for the country, the largest 43 kB (15.7 kB zipped), the
-  median view one or two tiles. The comparison with the file is in [app-identity.md](app-identity.md), 3.
-- Open for T and H: sector signs and tram marks (in `platforms.bin`'s head today); whether Swiss stations keep the
-  file beside the tiles for them.
+  median view one or two tiles. The comparison with the file is in [app-identity.md](app-identity.md), 3. The
+  engine's own tiles of the Swiss timetable: [tiles.md](tiles.md).
+- **Sector signs and tram marks** (settled by T, [tiles.md](tiles.md) has the evidence): not in `pf1`; both are
+  Swiss-only sources outside the timetable (ATLAS's sector points, Basel-Stadt's stop bars), keyed by a boarding
+  point's position, which the tiles give to the same 10⁻⁵°. Swiss stations keep them from the Swiss file (a fixed
+  Swiss size: it does not grow with countries); H may split them out of `platforms.bin` so that the stations come
+  from the tiles alone where an engine lists them. Sector signs move into the tiles (an added `PlatformEdge` field)
+  once the timetable keeps ATLAS's sector points (A).
 
 ## 5. Frame, sparse grids and precomputed caches (E)
 
@@ -359,7 +370,7 @@ above (X does not edit their files):
 - **F2**: more German states' registers (only NRW's and Berlin's are read and checked); `hills` per region in
   `GetMeta` from `built/terrain.json` (whoever wires the meta's region features).
 - **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
-- **T / H**: the `pf1` message in `engine.proto` (H's numbers above, unless T says otherwise before the first tile
-  is served); listing the set in `Meta.tiles` (`wire.rs` sends none); the provenance of a boarding point's place in
-  the API (`Quay` has none: the tiles carry `source`, a departure's quay does not).
+- **T / H**: H reads the tiles (`pf1` in `engine.proto` with H's numbers, `Meta.tiles` listed: T); the provenance
+  of a boarding point's place in the API (`Quay` has none: the tiles carry `source`, a departure's quay does not);
+  sector signs into the tiles once A keeps ATLAS's sector points in the timetable; `lines` tiles (T, I).
 - **G**: an outline finer than a box, if the boxes prove too coarse (a field in `Region`, G's band).

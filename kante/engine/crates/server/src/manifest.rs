@@ -56,6 +56,8 @@ pub const LINKS: &str = "links.bin";
 pub const SHAPES_NET: &str = "shapes-net.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
+/// The app's platform tiles, one store (`kante_tiles`, docs/dach/tiles.md): stream T's.
+pub const PLATFORM_TILES: &str = kante_tiles::platforms::FILE;
 
 pub const GTFS: &str = "raw/gtfs/gtfs.zip";
 pub const ATLAS: &str = "raw/atlas";
@@ -164,6 +166,8 @@ pub const STEPS: &[Step] = &[
         inputs: Cow::Borrowed(&[Cache(TIMETABLE), Cache(kante_search::PLACES_FILE)]),
         outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)],
     },
+    // (stream T) the app's tiles from the timetable's stops; the links give floors where they have them
+    Step { name: "tiles", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Soft(LINKS)]), outputs: &[(PLATFORM_TILES, kante_tiles::platforms::SCHEMA)] },
 ];
 
 /// Caches of an older schema the server still reads (without what the newer one adds); the build makes them again.

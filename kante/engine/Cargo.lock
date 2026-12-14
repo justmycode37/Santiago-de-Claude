@@ -789,6 +789,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "brotli",
  "flate2",
  "futures-util",
  "getrandom 0.2.17",
@@ -802,6 +803,7 @@ dependencies = [
  "kante-rt",
  "kante-search",
  "kante-shapes",
+ "kante-tiles",
  "kante-walk",
  "libc",
  "parking_lot",
@@ -833,6 +835,20 @@ dependencies = [
  "rayon",
  "rustc-hash",
  "serde",
+]
+
+[[package]]
+name = "kante-tiles"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "brotli",
+ "flate2",
+ "kante-core",
+ "prost",
+ "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

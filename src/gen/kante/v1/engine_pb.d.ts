@@ -4110,6 +4110,148 @@ export declare type Counts = Message<"kante.v1.Counts"> & {
 export declare const CountsSchema: GenMessage<Counts>;
 
 /**
+ * A tile of the "platforms" set, format "pf1" (`<path>/12/<x>/<y>.pf1`): every station whose own position is in the
+ * tile, whole (all its boarding points that trips call at, wherever they lie), in the order of their ids. Written by
+ * `kante build` from the engine's own timetable: the boarding points are those the planner uses.
+ * The numbers and types are those stream H's reader was written to (src/platform-tile.ts, docs/dach/contracts.md).
+ *
+ * @generated from message kante.v1.PlatformTile
+ */
+export declare type PlatformTile = Message<"kante.v1.PlatformTile"> & {
+  /**
+   * @generated from field: repeated kante.v1.PlatformStation stations = 1;
+   */
+  stations: PlatformStation[];
+};
+
+/**
+ * Describes the message kante.v1.PlatformTile.
+ * Use `create(PlatformTileSchema)` to create a new message.
+ */
+export declare const PlatformTileSchema: GenMessage<PlatformTile>;
+
+/**
+ * @generated from message kante.v1.PlatformStation
+ */
+export declare type PlatformStation = Message<"kante.v1.PlatformStation"> & {
+  /**
+   * "st:Parentch:1:sloid:7000", "st:de:11000:900003201": as `Place.id`.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Its own position: the tile it is in is the one that holds this.
+   *
+   * @generated from field: kante.v1.Coord pos = 3;
+   */
+  pos?: Coord | undefined;
+
+  /**
+   * Every mode of the lines that call there, as `Place.modes`.
+   *
+   * @generated from field: repeated kante.v1.Mode modes = 4;
+   */
+  modes: Mode[];
+
+  /**
+   * @generated from field: repeated kante.v1.PlatformEdge edges = 5;
+   */
+  edges: PlatformEdge[];
+};
+
+/**
+ * Describes the message kante.v1.PlatformStation.
+ * Use `create(PlatformStationSchema)` to create a new message.
+ */
+export declare const PlatformStationSchema: GenMessage<PlatformStation>;
+
+/**
+ * A boarding point, as `Quay` has it.
+ *
+ * @generated from message kante.v1.PlatformEdge
+ */
+export declare type PlatformEdge = Message<"kante.v1.PlatformEdge"> & {
+  /**
+   * `Quay.id`.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * `Quay.sloid`: its id in its country's registry (an ATLAS SLOID, a DHID, an IFOPT); empty when it has none.
+   *
+   * @generated from field: string sloid = 2;
+   */
+  sloid: string;
+
+  /**
+   * "7", "H"; empty when it has no name.
+   *
+   * @generated from field: string label = 3;
+   */
+  label: string;
+
+  /**
+   * "A-C": the sectors of the platform the train stops in; empty when none.
+   *
+   * @generated from field: string sectors = 4;
+   */
+  sectors: string;
+
+  /**
+   * @generated from field: kante.v1.Coord pos = 5;
+   */
+  pos?: Coord | undefined;
+
+  /**
+   * Degrees clockwise from north, 0 to 359: the way the vehicles that stop there travel; absent when not known.
+   *
+   * @generated from field: optional float bearing = 6;
+   */
+  bearing?: number | undefined;
+
+  /**
+   * The floor (0 = street level); absent when not known.
+   *
+   * @generated from field: optional float level = 7;
+   */
+  level?: number | undefined;
+
+  /**
+   * @generated from field: kante.v1.QuayPrecision precision = 8;
+   */
+  precision: QuayPrecision;
+
+  /**
+   * Who placed it: "atlas", "zhv", "feed", "osm", "override" (the engine's PosSource); empty when not recorded.
+   *
+   * @generated from field: string source = 9;
+   */
+  source: string;
+
+  /**
+   * The modes of the lines that call there (added by T; H's reader passes over it).
+   *
+   * @generated from field: repeated kante.v1.Mode modes = 10;
+   */
+  modes: Mode[];
+};
+
+/**
+ * Describes the message kante.v1.PlatformEdge.
+ * Use `create(PlatformEdgeSchema)` to create a new message.
+ */
+export declare const PlatformEdgeSchema: GenMessage<PlatformEdge>;
+
+/**
  * A shared journey (src/shared-journey.ts): both ends as they were, the time, the exact rides and the description.
  *
  * @generated from message kante.v1.SharedJourney

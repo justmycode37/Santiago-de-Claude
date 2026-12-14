@@ -19,6 +19,7 @@ kante-search.workspace = true
 kante-elevation.workspace = true
 kante-rt.workspace = true
 kante-shapes.workspace = true
+kante-tiles.workspace = true
 ureq.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
@@ -48,3 +49,5 @@ http-body-util = "0.1"
 # grpc.rs's tests read the schema's descriptors (every float a request can carry)
 protox = "0.10"
 prost-types = "0.14"
+# tiles.rs's tests read the brotli the build writes
+brotli = "9"

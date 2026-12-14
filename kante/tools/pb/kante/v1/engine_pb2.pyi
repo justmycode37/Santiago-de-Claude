@@ -985,6 +985,50 @@ class PlanResponse(_message.Message):
     walk_only: Journey
     def __init__(self, to: _Optional[_Union[Place, _Mapping]] = ..., journeys: _Optional[_Iterable[_Union[Journey, _Mapping]]] = ..., walk_only: _Optional[_Union[Journey, _Mapping]] = ..., earlier: _Optional[str] = ..., later: _Optional[str] = ..., took_ms: _Optional[float] = ..., realtime: bool = ..., **kwargs) -> None: ...
 
+class PlatformEdge(_message.Message):
+    __slots__ = ["bearing", "id", "label", "level", "modes", "pos", "precision", "sectors", "sloid", "source"]
+    BEARING_FIELD_NUMBER: _ClassVar[int]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_FIELD_NUMBER: _ClassVar[int]
+    MODES_FIELD_NUMBER: _ClassVar[int]
+    POS_FIELD_NUMBER: _ClassVar[int]
+    PRECISION_FIELD_NUMBER: _ClassVar[int]
+    SECTORS_FIELD_NUMBER: _ClassVar[int]
+    SLOID_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    bearing: float
+    id: str
+    label: str
+    level: float
+    modes: _containers.RepeatedScalarFieldContainer[Mode]
+    pos: Coord
+    precision: QuayPrecision
+    sectors: str
+    sloid: str
+    source: str
+    def __init__(self, id: _Optional[str] = ..., sloid: _Optional[str] = ..., label: _Optional[str] = ..., sectors: _Optional[str] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., bearing: _Optional[float] = ..., level: _Optional[float] = ..., precision: _Optional[_Union[QuayPrecision, str]] = ..., source: _Optional[str] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ...) -> None: ...
+
+class PlatformStation(_message.Message):
+    __slots__ = ["edges", "id", "modes", "name", "pos"]
+    EDGES_FIELD_NUMBER: _ClassVar[int]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    MODES_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    POS_FIELD_NUMBER: _ClassVar[int]
+    edges: _containers.RepeatedCompositeFieldContainer[PlatformEdge]
+    id: str
+    modes: _containers.RepeatedScalarFieldContainer[Mode]
+    name: str
+    pos: Coord
+    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ..., edges: _Optional[_Iterable[_Union[PlatformEdge, _Mapping]]] = ...) -> None: ...
+
+class PlatformTile(_message.Message):
+    __slots__ = ["stations"]
+    STATIONS_FIELD_NUMBER: _ClassVar[int]
+    stations: _containers.RepeatedCompositeFieldContainer[PlatformStation]
+    def __init__(self, stations: _Optional[_Iterable[_Union[PlatformStation, _Mapping]]] = ...) -> None: ...
+
 class PoiInfo(_message.Message):
     __slots__ = ["brand_wikidata", "cuisine", "diet", "image", "logo", "opening_hours", "phone", "stars", "website", "wheelchair", "wikidata"]
     BRAND_WIKIDATA_FIELD_NUMBER: _ClassVar[int]

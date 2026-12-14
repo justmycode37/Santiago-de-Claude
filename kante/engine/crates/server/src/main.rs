@@ -30,6 +30,7 @@ mod plan;
 mod probe;
 mod shares;
 mod state;
+mod tiles;
 mod warm;
 mod wire;
 
@@ -91,7 +92,7 @@ fn main() -> Result<()> {
         "regions" => regions(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--regions ch,de,at] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante regions [--regions ch,de,at]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
+            eprintln!("usage:\n  kante build [--data DIR] [--regions ch,de,at] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search,tiles] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante regions [--regions ch,de,at]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
             Ok(())
         }
     }
@@ -163,6 +164,8 @@ const IDLE_SCRATCH_S: u64 = 60;
 fn serve(args: &Args) -> Result<()> {
     let data = args.data_dir();
     let app = Arc::new(state::App::load(&data)?);
+    // the app's static tiles, served as files and listed in GetMeta (tiles.rs)
+    let tile_sets = tiles::open(&data);
     live::start(app.clone());
     profiles::start(app.clone());
     occupancy::start(app.clone());
@@ -207,7 +210,7 @@ fn serve(args: &Args) -> Result<()> {
         let stopping = app.shutdown.clone();
         // The API (kante/proto) over gRPC and gRPC-Web (browsers), on the same address as the app's files
         let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
-        let mut router = shares::routes(shares).merge(grpc).merge(gone_json_api());
+        let mut router = shares::routes(shares).merge(grpc).merge(gone_json_api()).merge(tiles::router(tile_sets));
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
             // chunk or data of another build of the app) is a 404, so the app can tell it was updated and reload

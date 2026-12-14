@@ -880,8 +880,8 @@ impl From<model::MetaResponse> for pb::Meta {
             commit: m.commit.map(str::to_string),
             release: m.release,
             regions: m.regions.into_iter().map(Into::into).collect(),
-            // (stream T lists its tile sets here)
-            tiles: Vec::new(),
+            // (stream T) the tile sets this engine serves (tiles.rs)
+            tiles: crate::tiles::listed(),
         }
     }
 }
