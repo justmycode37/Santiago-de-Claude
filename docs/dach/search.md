@@ -171,3 +171,33 @@ there only). It hands on the files as they are; what differs between them, count
 
 So for an address query: normalise `str.` ↔ `straße` (MV, NW), drop a `, <title>` tail from municipality names (MV, SH,
 ST), and take the postcode from a map entry where the register has none (six states).
+
+## Second pass, 14 December 2026
+
+### Audit of the 91 sampled misses
+
+The same OSM cases, register snapshots (Berlin and BEV), spelling requirement and distance cutoffs
+as above give **422/450 in DE (93.8%)** and **396/440 in AT (90.0%)** after the changes. The old
+and new scores use the same small station fixtures. The larger joined timetable is tested separately.
+Run `dach-eval` with `KANTE_EVAL_MISSES=1` to print the original query, target and reason for each miss.
+
+| Original failure | DE | AT | What the replay showed |
+|---|---:|---:|---|
+| Address or variant, suffix case or spacing | 7 | 4 | Kept the map spelling for a matched register number equal after case and space folding. One German variant still returns 80A for 80a at 2 m. |
+| Address, distance | 0 | 1 | Am Rainhof 5a, 8670 is first at 60.19 m from the map point. The cutoff is 60 m. |
+| Reverse, nearer named business or other POI | 8 | 20 | Reverse intentionally names the place under the pin first. |
+| Reverse, different nearest house | 5 | 9 | Map and register points differ. Reduced the twin radius from 100 m to 50 m for DE/AT. |
+| Reverse, suffix typography | 1 | 1 | Same spelling change as for addresses. |
+| Category, ranks 4–10 / 11–40 | 11 | 10 | Ten and nine ranked 4–10 respectively, one each at 11–40. Nearby alternatives precede the sampled POI. |
+| Category, indexed but absent at 40 | 1 | 1 | Duplicate restaurant within 1 m in Germany, underground parking in Austria. |
+| Category, excluded by access or type | 2 | 5 | Two customers-only toilets, four private amenities and one street-side parking area. |
+| Category, unnamed public amenity | 0 | 3 | The unnamed café, restaurant and bank now have category entries. |
+| Transposition | 0 | 2 | Swapping letters across ß split the ss expansion. In Prtaerbrücke the transposition created a spurious ae. Both now match. |
+| **Total** | **35** | **56** | Post-change top-three hits in DE/AT are 80/79 addresses, 79/80 variants, 67/53 reverse, 66/64 categories and 60/60 typos, plus every station and ambiguous case. |
+
+None of these misses establishes an absent house in Bavaria, Lower Saxony or Thuringia. The sampled
+German address maps cover Berlin, Bremen and the Freiburg district. The national build uses only OSM
+addresses in those three states without open house coordinates. For the six postcode-free registers,
+a matching map point supplies the postcode before deduplication. The index carries the state over to
+the new postcode and town pair, normalises Str. and removes municipal titles. There is no guaranteed
+postcode for a register point without local map evidence.
