@@ -319,6 +319,10 @@ impl SearchIndex {
             } else if (towns == swiss && n >= 2)
                 || (local && (towns & swiss != 0 || (exact & swiss != 0 && towns & exact == 0 && n > 1))) {
                 candidates = swiss;
+            } else if local && towns != 0 && exact & swiss != 0 && n > 1 {
+                // A foreign town can also spell a local name. Keep both
+                // readings for full matches before dropping any words.
+                candidates |= swiss;
             } else if local && towns == 0 && !foreign_town {
                 // No named location. Prefer local completions of a
                 // common prefix. On a miss include the local vocabulary
@@ -330,7 +334,10 @@ impl SearchIndex {
                 }
             }
         }
-        if station_mask != 0
+        // A uniquely local town with a rail qualifier should not
+        // acquire distant stops on a partial match of the town.
+        let local_station = local && towns == swiss && n >= 2 && country.is_none() && postcodes == 0;
+        if station_mask != 0 && !local_station
             && (rail || (postcodes == 0 && (candidates & !swiss != 0 || swiss == 0)))
         {
             selected.push(1 + station_mask.trailing_zeros() as u16);

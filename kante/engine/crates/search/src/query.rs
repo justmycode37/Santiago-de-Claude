@@ -425,22 +425,24 @@ impl SearchIndex {
         }
         self.run_parts(toks, specs, &all, near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
-        if strong(res) < 3 {
-            // A rare word elsewhere may be a literal occurrence of a
-            // typo or just a street prefix. When routing included the
-            // home map, do not let such words change which local words
-            // are corrected or dropped. Keep every strict match.
-            if country.is_none() && within.is_none() {
-                if let Some(home) = self.local_map(near.map(|p| p.0.origin)) {
-                    let local = |id| id == 0 || id == home;
-                    let address = toks.iter().take(n).any(text::is_house_number);
-                    if specs.iter().any(|&(id, _)| id == home)
-                        && (!address || res.iter().any(|r| r.full == FULL_ADDRESS))
-                        && res.iter().all(|r| r.weak || local(r.part)) {
-                        specs.retain(|&(id, _)| local(id));
-                    }
-                }
+        // A rare word elsewhere may be a literal occurrence of a typo
+        // or just a street prefix. When routing included the home map
+        // and all strong matches are local, correct or drop words there.
+        // For addresses try every candidate town until a house is found.
+        let home = self.local_map(near.map(|p| p.0.origin))
+            .filter(|_| country.is_none() && within.is_none());
+        let address = toks.iter().take(n).any(text::is_house_number);
+        let narrow = |specs: &mut Vec<(u16, Vec<Spec>)>, res: &[Res]| {
+            let Some(home) = home else { return };
+            let local = |id| id == 0 || id == home;
+            if specs.iter().any(|&(id, _)| id == home)
+                && (!address || res.iter().any(|r| r.house))
+                && res.iter().all(|r| r.weak || local(r.part)) {
+                specs.retain(|&(id, _)| local(id));
             }
+        };
+        if strong(res) < 3 {
+            narrow(specs, res);
             let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|(_, local)| local[i].ranges.is_empty())).collect();
             let any_empty = empty.contains(&true);
             let mut changed = false;
@@ -461,6 +463,7 @@ impl SearchIndex {
             }
         }
         if relax && strong(res) < 3 && n >= 2 {
+            narrow(specs, res);
             self.relax(toks, specs, near, cand, streets, res);
         }
         lift_main_stations(res);
