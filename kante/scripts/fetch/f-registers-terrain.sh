@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stream F's helpers for the regions' parts (de.sh, at.sh): the checks that an address register is what the engine
-# reads (kante_link::register_at, register_de), and the terrain tiles' URL (kante_elevation::step). Sourced by a part;
-# uses its fetch(), $RAW, $UA, $refresh, $REGION, $REGION_RAW.
+# reads (kante_link::register_at, register_de), and the terrain tiles' URL (kante_elevation::step). Sourced by a part
+# (uses its fetch(), $RAW, $UA, $refresh, $REGION, $REGION_RAW), and by fetch-data.sh --elevation for dem_tiles alone.
 
 # BEV's tables with the columns register_at.rs reads, and over two million addresses in Gauss-Krueger
 at_register_ok() {

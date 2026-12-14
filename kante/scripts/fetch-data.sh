@@ -6,7 +6,8 @@
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
 #   scripts/fetch-data.sh --search     only the search's place directories, if they are missing or old
 #   scripts/fetch-data.sh --elevation  only the terrain model: its URL (raw/dem/URL; KANTE_DEM_FILE=1: the 10 GB file),
-#                                      if it is not there yet
+#                                      if it is not there yet; with KANTE_REGIONS, also each further region's terrain
+#                                      tiles' URL (raw/<region>/dem/URL)
 #   scripts/fetch-data.sh --occupancy  only the occupancy forecast, always (it is published daily)
 #   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
 #                                      (KANTE_REQUIRE_BORDER=1, the engine's host: no binary or timetable to cut them
@@ -444,6 +445,15 @@ DEM_URL=https://data.geo.admin.ch/ch.swisstopo.swissaltiregio/swissaltiregio/swi
 dem_ok() { # a little-endian BigTIFF of at least 5 GB
   [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 ))
 }
+# --elevation is every region's terrain: with KANTE_REGIONS naming more, first theirs (the URL of the terrain tiles,
+# $RAW/<region>/dem/URL, as each region's part writes it with its other inputs: scripts/fetch/f-registers-terrain.sh),
+# then Switzerland's below
+if (( only_elevation )); then
+  for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
+    [[ $region == ch ]] && continue
+    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/f-registers-terrain.sh; dem_tiles)
+  done
+fi
 if (( only_elevation )) && [[ -z ${KANTE_DEM_FILE:-} ]]; then
   # the model's URL, for kante build: it reads the tiles the walks need there (a third of them, some 3 GB, the first
   # time; a new map, the few more it needs) and keeps the heights they read (raw/dem/terrain.bin)

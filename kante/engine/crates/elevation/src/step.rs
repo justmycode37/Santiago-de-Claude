@@ -153,6 +153,10 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
         let why = report.models.iter().filter_map(|m| m.skipped.clone()).collect::<Vec<_>>().join("; ");
         return Ok((None, report, Some(if why.is_empty() { "no terrain model".into() } else { why })));
     }
+    // (a model left out while others answer: said here, its regions then timed flat below)
+    for m in report.models.iter().filter(|m| m.skipped.is_some()) {
+        log(format!("{}: not used: {}", m.name, m.skipped.as_deref().unwrap_or_default()));
+    }
     let source = ready.iter().map(Ready::source).collect::<Vec<_>>().join(" + ");
     let layered = Layered { layers: ready.iter().map(Ready::layer).collect() };
     // one model: asked directly, as it always was
@@ -369,7 +373,7 @@ fn terrarium(
         match open(log) {
             Some(t) => tiles = Some(t),
             None => {
-                rep.skipped = Some(format!("no terrain tiles named in {} and no heights kept of them", url_path.display()));
+                rep.skipped = Some(format!("no terrain tiles named in {} and no heights kept of them (KANTE_REGIONS=… scripts/fetch-data.sh --elevation)", url_path.display()));
                 return Ok((rep, None));
             }
         }
