@@ -200,6 +200,19 @@ pub fn scratch_line() -> String {
     format!("scratch: {}", parts.join(", "))
 }
 
+/// Releases unused free heap pages back to the OS (glibc `malloc_trim(0)` on Linux; no-op elsewhere).
+#[inline]
+pub fn trim_os_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: glibc `malloc_trim(0)` only releases free heap pages back to the OS.
+    unsafe {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        malloc_trim(0);
+    }
+}
+
 /// The bytes one working set of kind `K` keeps, reported to [`scratch`] as they change and when it is dropped.
 #[derive(Default, Debug)]
 pub struct Kept<const K: usize> {

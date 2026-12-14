@@ -137,6 +137,7 @@
 //! * A way is "inside" if it has `EF_INDOOR` or is a `Corridor`.
 
 mod index;
+pub use index::Grid as SnapGrid;
 pub mod kerb;
 mod net;
 mod path;
@@ -185,9 +186,6 @@ pub struct WalkRouter {
     crumbs: index::Crumbs,
     /// Islands of the network (see [`ISLAND_M`]).
     islands: index::Crumbs,
-    /// The last time [`WalkRouter::closed_ways`] was asked about, and its answer (most plans ask about the same
-    /// minute several times).
-    last_closed: std::sync::Mutex<Option<(WalkTime, Arc<[u32]>)>>,
 }
 
 /// A piece of the step-free network with less than this many metres of ways
@@ -380,7 +378,7 @@ impl WalkRouter {
                 (net, pieces)
             },
         );
-        WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
+        WalkRouter { graph, grid, net, crumbs, islands }
     }
 
     /// What [`WalkRouter::new`] derives from the graph (its slopes and attributes in place), to keep in a file
@@ -409,17 +407,21 @@ impl WalkRouter {
         }
         let WalkIndex { grid, mut net, crumbs, islands, .. } = ix;
         net.adopt();
-        Some(WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() })
+        Some(WalkRouter { graph, grid, net, crumbs, islands })
     }
 
     pub fn graph(&self) -> &Arc<WalkGraph> {
         &self.graph
     }
 
+    pub fn snap_grid(&self) -> &SnapGrid {
+        &self.grid
+    }
+
     /// Nearest point on an allowed edge within `opts.max_dist_m`.
     pub fn snap(&self, p: LatLon, opts: &SnapOptions) -> Option<Snap> {
         let mut out = Vec::with_capacity(1);
-        self.grid.nearest(&self.graph, &self.crumbs, None, p, opts, 1, &mut out);
+        self.grid.nearest(&self.graph, Some(&self.crumbs), None, p, opts, 1, &mut out);
         out.pop()
     }
 
@@ -457,14 +459,14 @@ impl WalkRouter {
     /// [`WalkRouter::snap_candidates`] off the islands ([`ISLAND_M`]): the nearest ways of the rest of the network.
     pub fn snap_mainland(&self, p: LatLon, opts: &SnapOptions, k: usize) -> Vec<Snap> {
         let mut out = Vec::with_capacity(k.min(64) + 1);
-        self.grid.nearest(&self.graph, &self.crumbs, Some(&self.islands), p, opts, k, &mut out);
+        self.grid.nearest(&self.graph, Some(&self.crumbs), Some(&self.islands), p, opts, k, &mut out);
         out
     }
 
     /// Up to `k` nearest distinct edges, nearest first.
     pub fn snap_candidates(&self, p: LatLon, opts: &SnapOptions, k: usize) -> Vec<Snap> {
         let mut out = Vec::with_capacity(k.min(64) + 1);
-        self.grid.nearest(&self.graph, &self.crumbs, None, p, opts, k, &mut out);
+        self.grid.nearest(&self.graph, Some(&self.crumbs), None, p, opts, k, &mut out);
         out
     }
 
@@ -472,13 +474,12 @@ impl WalkRouter {
     /// is not on a crumb cut off by stairs; see [`SNAP_MIN_PIECE_M`].)
     pub fn usable(&self, edge: u32, profile: &WalkProfile) -> bool {
         let Some(ed) = self.graph.edges.get(edge as usize) else { return false };
-        index::edge_allowed(edge, ed, &SnapOptions { max_dist_m: 0.0, level: None, profile: Some(*profile), exclude_kinds: 0 }, &self.crumbs)
+        index::edge_allowed(edge, ed, &SnapOptions { max_dist_m: 0.0, level: None, profile: Some(*profile), exclude_kinds: 0 }, Some(&self.crumbs))
     }
 
     /// The point at fraction `frac` of edge `edge` as a [`Snap`] (`dist_m` = 0).
     pub fn snap_at(&self, edge: u32, frac: f32) -> Snap {
-        let frac = frac.clamp(0.0, 1.0);
-        Snap { edge, frac, pos: path::point_on_edge(&self.graph, edge, frac), dist_m: 0.0 }
+        index::Grid::snap_at(&self.graph, edge, frac)
     }
 
     /// Shortest walks from one point to many, bounded by `max_time_s` at the
@@ -556,22 +557,7 @@ impl WalkRouter {
         self.net.closed_among(ways, at)
     }
 
-    /// Which ways with opening hours are closed at `at` (their indices, ascending; empty: none): searches whose
-    /// profiles differ only in a time with the same ways closed have the same answer. Prefer [`Self::closed_among`]
-    /// on hot paths so queries do not scan opening hours outside their area.
-    pub fn closed_ways(&self, at: Option<WalkTime>) -> Arc<[u32]> {
-        let Some(t) = at else { return Arc::from([]) };
-        if let Some((lt, ways)) = &*self.last_closed.lock().unwrap_or_else(|e| e.into_inner()) {
-            if *lt == t {
-                return ways.clone();
-            }
-        }
-        let ways: Arc<[u32]> = self.net.closed_ways(at).into();
-        *self.last_closed.lock().unwrap_or_else(|e| e.into_inner()) = Some((t, ways.clone()));
-        ways
-    }
-
-    /// The ways with opening hours (indices, ascending, as [`WalkRouter::closed_ways`] has them) that
+    /// The ways with opening hours (indices, ascending, as [`WalkRouter::closed_among`] takes them) that
     /// [`WalkRouter::many_to_many_raw`] from `froms` (or any of them) to `targets` (or any of them) within `max_time_s`
     /// can meet, whatever the time: at two times when each of these is open at both or closed at both, the search
     /// has the same answer. ([`WalkRouter::quickest_many`] goes by the time walked alone: hours do not count there.)

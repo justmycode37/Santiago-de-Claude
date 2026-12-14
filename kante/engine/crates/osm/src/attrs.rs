@@ -31,7 +31,7 @@ use kante_core::walk::*;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Internal: the way is a cycleway (cleared before the attributes are stored).
 const CYCLEWAY: u8 = 1 << 7;
@@ -207,9 +207,9 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
 
 pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(WalkAttrs, AttrStats)> {
     let mut st = AttrStats::default();
-    // ---- relations: multipolygon areas with hours, (member way, relation, inner)
+    // ---- relations: multipolygon areas with hours, first file wins on a shared id
     let rel_chunks = pbfs.for_each_block(Section::Relations, |block| {
-        let mut out: Vec<(i64, i64, bool, AreaKind, Option<String>)> = Vec::new();
+        let mut out: Vec<(i64, AreaKind, Option<String>, Vec<(i64, bool)>)> = Vec::new();
         for grp in block.groups() {
             for r in grp.relations() {
                 let tags: Vec<(&str, &str)> = r.tags().collect();
@@ -217,10 +217,13 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
                     continue;
                 }
                 let Some((kind, hours)) = area_kind(&tags) else { continue };
-                for m in r.members() {
-                    if m.member_type == osmpbf::RelMemberType::Way {
-                        out.push((m.member_id, r.id(), m.role().unwrap_or("") == "inner", kind, hours.clone()));
-                    }
+                let members: Vec<(i64, bool)> = r
+                    .members()
+                    .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
+                    .map(|m| (m.member_id, m.role().unwrap_or("") == "inner"))
+                    .collect();
+                if !members.is_empty() {
+                    out.push((r.id(), kind, hours, members));
                 }
             }
         }
@@ -228,11 +231,15 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     })?;
     let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
     let mut rel_info: FxHashMap<i64, (AreaKind, Option<String>)> = FxHashMap::default();
-    for (w, r, inner, kind, hours) in rel_chunks.into_iter().flatten() {
-        member_of.entry(w).or_default().push((r, inner));
-        rel_info.insert(r, (kind, hours));
+    for (r, kind, hours, members) in rel_chunks.into_iter().flatten() {
+        if let std::collections::hash_map::Entry::Vacant(e) = rel_info.entry(r) {
+            e.insert((kind, hours));
+            for (w, inner) in members {
+                member_of.entry(w).or_default().push((r, inner));
+            }
+        }
     }
-    // a relation in two of the files once
+    // a way listed twice in the same relation once
     for v in member_of.values_mut() {
         v.sort_unstable();
         v.dedup();
@@ -243,6 +250,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     ways_in_graph.par_sort_unstable();
     ways_in_graph.dedup();
     ways_in_graph.shrink_to_fit();
+    let seen_walk: Vec<AtomicBool> = (0..ways_in_graph.len()).map(|_| AtomicBool::new(false)).collect();
     struct WayOut {
         attrs: Vec<(i64, u8, Option<String>)>,
         // (way, KB_* bits)
@@ -260,6 +268,9 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         |_, batch: Vec<WayOut>| {
             for ch in batch {
                 for (w, bits, h) in ch.attrs {
+                    if way_bits.contains_key(&w) {
+                        continue;
+                    }
                     let hi = match h {
                         Some(s) => {
                             if let Some(&i) = hours_ix.get(&s) {
@@ -275,7 +286,9 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
                     };
                     way_bits.insert(w, (bits, hi));
                 }
-                way_kerb_bits.extend(ch.kerb);
+                for (w, k) in ch.kerb {
+                    way_kerb_bits.entry(w).or_insert(k);
+                }
                 pieces.extend(ch.pieces);
             }
             Ok(())
@@ -286,7 +299,8 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
             for grp in block.groups() {
                 for w in grp.ways() {
                     let rels = member_of.get(&w.id());
-                    let walk = lk.find(w.id()).is_some();
+                    // First file wins on a shared way id (matching read.rs).
+                    let walk = lk.find(w.id()).is_some_and(|idx| !seen_walk[idx].swap(true, Ordering::Relaxed));
                     if !walk && rels.is_none() && !w.tags().any(|(k, v)| k == "opening_hours" || (k == "leisure" && matches!(v, "park" | "garden"))) {
                         continue;
                     }
@@ -320,6 +334,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         },
     )?;
     drop(ways_in_graph);
+    drop(seen_walk);
     let mut intern = |h: String| -> u32 {
         if let Some(&i) = hours_ix.get(&h) {
             return i;
@@ -351,7 +366,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
             let mut lk = Lookup::new(&ids);
             let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
                 if let Some(i) = lk.find(id) {
-                    coords[i].store(((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed);
+                    let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed);
                 }
                 let mut no = false;
                 for t in &mut *tags {

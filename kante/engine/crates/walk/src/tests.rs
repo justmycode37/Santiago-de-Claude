@@ -1881,14 +1881,14 @@ fn times_with_the_same_ways_closed_are_told_apart_by_them() {
     let path = b.edge(n1, n2, EdgeKind::Footway);
     b.hours(path, "oh:Mo-Su 06:00-22:00");
     let r = b.build();
+    let ways = r.hours_within(&[(on(path, 0.0, &r), 0.0, 0.0)], &[on(path, 1.0, &r)], &NORMAL, 300.0);
+    assert_eq!(ways.len(), 1);
     let at = |minute: u16| Some(WalkTime { month: 11, mday: 24, wday: 1, minute });
-    assert!(r.closed_ways(None).is_empty(), "no time: every way open");
-    assert!(r.closed_ways(at(12 * 60)).is_empty(), "open then");
-    assert_eq!(r.closed_ways(at(9 * 60)), r.closed_ways(at(12 * 60)));
-    assert_eq!(r.closed_ways(at(23 * 60)).len(), 1, "closed then");
-    assert_eq!(r.closed_ways(at(23 * 60)), r.closed_ways(at(3 * 60)));
-    // (the same time again: the answer kept)
-    assert!(std::sync::Arc::ptr_eq(&r.closed_ways(at(3 * 60)), &r.closed_ways(at(3 * 60))));
+    assert!(r.closed_among(&ways, None).is_empty(), "no time: every way open");
+    assert!(r.closed_among(&ways, at(12 * 60)).is_empty(), "open then");
+    assert_eq!(r.closed_among(&ways, at(9 * 60)), r.closed_among(&ways, at(12 * 60)));
+    assert_eq!(r.closed_among(&ways, at(23 * 60)).len(), 1, "closed then");
+    assert_eq!(r.closed_among(&ways, at(23 * 60)), r.closed_among(&ways, at(3 * 60)));
 }
 
 #[test]
@@ -1905,13 +1905,14 @@ fn a_search_meets_only_the_hours_of_ways_it_can_reach() {
     let last = b.edge(n3, n4, EdgeKind::Footway);
     let r = b.build();
     let at = |minute: u16| Some(WalkTime { month: 11, mday: 24, wday: 1, minute });
-    // closed at 07:00: the far one; at 23:00: both
-    let (far_h, both) = (r.closed_ways(at(7 * 60)).to_vec(), r.closed_ways(at(23 * 60)).to_vec());
-    assert_eq!((far_h.len(), both.len()), (1, 2));
-    let near_h: Vec<u32> = both.iter().copied().filter(|h| !far_h.contains(h)).collect();
     let s = on(start, 0.0, &r);
+    let both = r.hours_within(&[(s, 0.0, 0.0)], &[on(last, 1.0, &r)], &NORMAL, 6000.0);
+    // closed at 07:00: the far one; at 23:00: both
+    let (far_h, all_closed) = (r.closed_among(&both, at(7 * 60)), r.closed_among(&both, at(23 * 60)));
+    assert_eq!((far_h.len(), all_closed.len()), (1, 2));
+    assert_eq!(all_closed, both, "the target's own way, and all on the way");
+    let near_h: Vec<u32> = both.iter().copied().filter(|h| !far_h.contains(h)).collect();
     assert_eq!(r.hours_within(&[(s, 0.0, 0.0)], &[on(end, 0.1, &r)], &NORMAL, 120.0), near_h);
-    assert_eq!(r.hours_within(&[(s, 0.0, 0.0)], &[on(last, 1.0, &r)], &NORMAL, 6000.0), both, "the target's own way, and all on the way");
     assert!(r.hours_within(&[(s, 0.0, 0.0)], &[], &NORMAL, 6000.0).is_empty(), "no targets: no search");
     // and a search within 120 s is the same at 07:00 and 12:00, which differ only in the far way
     let t = [on(end, 0.1, &r)];
@@ -2252,7 +2253,7 @@ fn walkislands_and_closed_among_work_in_place() {
     let wi2: crate::WalkIslands = kante_core::io::load(&isl_p, crate::WALKISLANDS_SCHEMA).unwrap();
     assert!(r.set_islands(wi2));
     assert!(r.on_island(main_e) && !r.on_island(isl_e));
-    // closed_among agrees with closed_ways at both open and closed times.
+    // closed_among returns empty when open and the closed index when closed.
     let open = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 12 * 60 });
     let closed = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 22 * 60 });
     assert_eq!(r.closed_among(&[0], open), Vec::<u32>::new());

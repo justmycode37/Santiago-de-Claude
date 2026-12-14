@@ -335,41 +335,14 @@ impl ModeComps {
 
     /// Computes connected component roots for all junctions over edges whose class is in `class_mask`.
     pub fn build(net: &Net, class_mask: u32) -> Self {
-        let nn = net.node_pos.len();
-        let mut parent: Vec<u32> = (0..nn as u32).collect();
-        let find = |parent: &mut [u32], mut x: u32| -> u32 {
-            let mut r = x;
-            while parent[r as usize] != r {
-                r = parent[r as usize];
-            }
-            while parent[x as usize] != r {
-                let p = parent[x as usize];
-                parent[x as usize] = r;
-                x = p;
-            }
-            r
-        };
+        let mut dsu = kante_core::Dsu::new(net.node_pos.len());
         for e in 0..net.n_edges() {
             if (class_mask & (1u32 << net.e_class[e])) == 0 || (net.e_flags[e] & (F_FWD | F_BWD)) == 0 {
                 continue;
             }
-            let ra = find(&mut parent, net.ea[e]);
-            let rb = find(&mut parent, net.eb[e]);
-            if ra != rb {
-                if ra < rb {
-                    parent[rb as usize] = ra;
-                } else {
-                    parent[ra as usize] = rb;
-                }
-            }
+            dsu.union(net.ea[e], net.eb[e]);
         }
-        for i in 0..nn {
-            let p = parent[i];
-            if p != i as u32 {
-                parent[i] = parent[p as usize];
-            }
-        }
-        ModeComps { comp: parent }
+        ModeComps { comp: dsu.roots() }
     }
 
     #[inline]

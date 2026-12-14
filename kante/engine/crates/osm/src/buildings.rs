@@ -23,7 +23,6 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// An entrance as mapped: on the outline of `building` (index into the buildings).
@@ -172,138 +171,6 @@ pub fn assemble(mut pieces: Vec<Piece>, pos: impl Fn(i64) -> LatLon, entrances: 
     out
 }
 
-/// The buildings of the extracts `pbfs` (an object in two of them is kept once: [`assemble`] merges the pieces by id).
-pub fn import_buildings<P: AsRef<Path>>(pbfs: &[P], bbox: Option<&BBox>) -> Result<BuildingsRaw> {
-    import_buildings_set(&PbfSet::open(pbfs)?, bbox)
-}
-
-pub fn import_buildings_set(pbfs: &PbfSet, bbox: Option<&BBox>) -> Result<BuildingsRaw> {
-    // ---- relations: the member ways of multipolygon buildings, (way, relation, inner)
-    let rel_chunks = pbfs.for_each_block(Section::Relations, |block| {
-        let mut out: Vec<(i64, i64, bool)> = Vec::new();
-        for g in block.groups() {
-            for r in g.relations() {
-                let (mut mp, mut bld) = (false, false);
-                for (k, v) in r.tags() {
-                    match k {
-                        "type" => mp = v == "multipolygon",
-                        "building" => bld = is_building(v),
-                        _ => {}
-                    }
-                }
-                if !(mp && bld) {
-                    continue;
-                }
-                for m in r.members() {
-                    if m.member_type == osmpbf::RelMemberType::Way {
-                        out.push((m.member_id, r.id(), m.role().unwrap_or("") == "inner"));
-                    }
-                }
-            }
-        }
-        (!out.is_empty()).then_some(out)
-    })?;
-    // a way can be a member of several building relations (a shared wall): of each one
-    let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
-    for (w, r, inner) in rel_chunks.into_iter().flatten() {
-        member_of.entry(w).or_default().push((r, inner));
-    }
-
-    // ---- ways: closed building ways and the members of building relations
-    let way_chunks = pbfs.for_each_block(Section::Ways, |block| {
-        let mut out: Vec<Piece> = Vec::new();
-        for g in block.groups() {
-            for w in g.ways() {
-                let rels = member_of.get(&w.id());
-                let bld = w.tags().any(|(k, v)| k == "building" && is_building(v));
-                if !bld && rels.is_none() {
-                    continue;
-                }
-                let refs: Vec<i64> = w.refs().collect();
-                if refs.len() < 2 {
-                    continue;
-                }
-                if bld && refs.len() >= 4 && refs.first() == refs.last() && rels.is_none_or(|rs| rs.iter().all(|r| r.1)) {
-                    // a building of its own (also when it is the courtyard of another one)
-                    out.push(Piece { way: w.id(), rel: 0, inner: false, refs: refs.clone() });
-                }
-                for &(rel, inner) in rels.map(|v| v.as_slice()).unwrap_or(&[]) {
-                    out.push(Piece { way: w.id(), rel, inner, refs: refs.clone() });
-                }
-            }
-        }
-        (!out.is_empty()).then_some(out)
-    })?;
-    let pieces: Vec<Piece> = way_chunks.into_iter().flatten().collect();
-    let mut ids: Vec<i64> = pieces.iter().flat_map(|p| p.refs.iter().copied()).collect();
-    ids.par_sort_unstable();
-    ids.dedup();
-
-    // ---- nodes: coordinates of the outlines, and the entrances on them
-    let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
-    let mut entrances: Vec<EntranceNode> = Vec::new();
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, batch| {
-            for ents in batch {
-                entrances.extend(ents);
-            }
-            Ok(())
-        },
-        |block| {
-            let mut ents: Vec<EntranceNode> = Vec::new();
-            let mut lk = Lookup::new(&ids);
-            let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
-                let Some(i) = lk.find(id) else { return }; // an entrance on no building outline is no use here
-                coords[i].store(((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed);
-                let (mut entrance, mut door, mut access, mut wc, mut street, mut number) = ("", "", "", "", "", "");
-                for (k, v) in tags {
-                    match k {
-                        "entrance" => entrance = v,
-                        "door" => door = v,
-                        "access" => access = v,
-                        "wheelchair" => wc = v,
-                        "addr:street" | "addr:place" if street.is_empty() => street = v,
-                        "addr:housenumber" => number = v,
-                        _ => {}
-                    }
-                }
-                if let Some(kind) = door_kind(entrance, door, access) {
-                    let w = match wc {
-                        "yes" | "designated" => DOOR_WC_YES,
-                        "no" => DOOR_WC_NO,
-                        "limited" => DOOR_WC_LIMITED,
-                        _ => DOOR_WC_UNKNOWN,
-                    };
-                    let addr = [street, number].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ");
-                    ents.push((id, LatLon { lat, lon }, kind, w, addr));
-                }
-            };
-            for g in block.groups() {
-                for n in g.dense_nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
-                }
-                for n in g.nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
-                }
-            }
-            (!ents.is_empty()).then_some(ents)
-        },
-    )?;
-    let pos = |id: i64| match ids.binary_search(&id) {
-        Ok(i) => {
-            let v = coords[i].load(Ordering::Relaxed);
-            if v == u64::MAX {
-                LatLon::NONE
-            } else {
-                LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 }
-            }
-        }
-        Err(_) => LatLon::NONE,
-    };
-    Ok(assemble(pieces, pos, entrances, bbox))
-}
-
 /// Buildings whose outlines come near any of `boxes` (for outdoor-square obstacles in `kante-osm`),
 /// avoiding loading all buildings of a country into RAM.
 pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&BBox>) -> Result<BuildingsRaw> {
@@ -360,24 +227,14 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
     if near_nodes.is_empty() {
         return Ok(BuildingsRaw::default());
     }
-    // Keep the last file's coordinate if duplicated (matching import_buildings's store()).
+    // First file wins on duplicate node ids (matching read.rs).
     near_nodes.sort_by_key(|x| x.0);
-    // Dedup keeping the last entry for each id.
-    {
-        let mut w = 0usize;
-        for r in 0..near_nodes.len() {
-            if r + 1 == near_nodes.len() || near_nodes[r].0 != near_nodes[r + 1].0 {
-                near_nodes[w] = near_nodes[r];
-                w += 1;
-            }
-        }
-        near_nodes.truncate(w);
-    }
+    near_nodes.dedup_by_key(|x| x.0);
     let near_ids: Vec<i64> = near_nodes.iter().map(|x| x.0).collect();
 
-    // 2. Building multipolygon relations.
+    // 2. Building multipolygon relations (first file wins on a shared relation id).
     let rel_chunks = pbfs.for_each_block(Section::Relations, |block| {
-        let mut out: Vec<(i64, i64, bool)> = Vec::new();
+        let mut out: Vec<(i64, Vec<(i64, bool)>)> = Vec::new();
         for g in block.groups() {
             for r in g.relations() {
                 let (mut mp, mut bld) = (false, false);
@@ -391,18 +248,26 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
                 if !(mp && bld) {
                     continue;
                 }
-                for m in r.members() {
-                    if m.member_type == osmpbf::RelMemberType::Way {
-                        out.push((m.member_id, r.id(), m.role().unwrap_or("") == "inner"));
-                    }
+                let members: Vec<(i64, bool)> = r
+                    .members()
+                    .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
+                    .map(|m| (m.member_id, m.role().unwrap_or("") == "inner"))
+                    .collect();
+                if !members.is_empty() {
+                    out.push((r.id(), members));
                 }
             }
         }
         (!out.is_empty()).then_some(out)
     })?;
+    let mut seen_rels: FxHashSet<i64> = FxHashSet::default();
     let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
-    for (w, r, inner) in rel_chunks.into_iter().flatten() {
-        member_of.entry(w).or_default().push((r, inner));
+    for (r, members) in rel_chunks.into_iter().flatten() {
+        if seen_rels.insert(r) {
+            for (w, inner) in members {
+                member_of.entry(w).or_default().push((r, inner));
+            }
+        }
     }
 
     // 3. Building ways that touch at least one node in `near_ids` (plus all members of any
@@ -510,12 +375,22 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
                 for g in block.groups() {
                     for n in g.dense_nodes() {
                         if let Some(i) = lk.find(n.id()) {
-                            extra[i].store(((n.decimicro_lat() as u32 as u64) << 32) | n.decimicro_lon() as u32 as u64, Ordering::Relaxed);
+                            let _ = extra[i].compare_exchange(
+                                u64::MAX,
+                                ((n.decimicro_lat() as u32 as u64) << 32) | n.decimicro_lon() as u32 as u64,
+                                Ordering::Relaxed,
+                                Ordering::Relaxed,
+                            );
                         }
                     }
                     for n in g.nodes() {
                         if let Some(i) = lk.find(n.id()) {
-                            extra[i].store(((n.decimicro_lat() as u32 as u64) << 32) | n.decimicro_lon() as u32 as u64, Ordering::Relaxed);
+                            let _ = extra[i].compare_exchange(
+                                u64::MAX,
+                                ((n.decimicro_lat() as u32 as u64) << 32) | n.decimicro_lon() as u32 as u64,
+                                Ordering::Relaxed,
+                                Ordering::Relaxed,
+                            );
                         }
                     }
                 }
@@ -837,9 +712,9 @@ fn read_way_piece(r: &mut impl Read, out: &mut Vec<i64>) -> Result<Option<i64>> 
 /// Streams all buildings and mapped entrances from `pbfs` into per-tile temporary files
 /// without holding `BuildingsRaw` in RAM (peak memory ≈ 4.3 GB on all of DACH).
 pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec) -> Result<BuildingTiles> {
-    // ---- 1. relations: multipolygon buildings (small: ~70k in all of DACH)
+    // ---- 1. relations: multipolygon buildings (small: ~70k in all of DACH; first file wins)
     let rel_chunks = pbfs.for_each_block(Section::Relations, |block| {
-        let mut out: Vec<(i64, i64, bool)> = Vec::new();
+        let mut out: Vec<(i64, Vec<(i64, bool)>)> = Vec::new();
         for g in block.groups() {
             for r in g.relations() {
                 let (mut mp, mut bld) = (false, false);
@@ -853,18 +728,26 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
                 if !(mp && bld) {
                     continue;
                 }
-                for m in r.members() {
-                    if m.member_type == osmpbf::RelMemberType::Way {
-                        out.push((m.member_id, r.id(), m.role().unwrap_or("") == "inner"));
-                    }
+                let members: Vec<(i64, bool)> = r
+                    .members()
+                    .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
+                    .map(|m| (m.member_id, m.role().unwrap_or("") == "inner"))
+                    .collect();
+                if !members.is_empty() {
+                    out.push((r.id(), members));
                 }
             }
         }
         (!out.is_empty()).then_some(out)
     })?;
+    let mut seen_rels: FxHashSet<i64> = FxHashSet::default();
     let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
-    for (w, r, inner) in rel_chunks.into_iter().flatten() {
-        member_of.entry(w).or_default().push((r, inner));
+    for (r, members) in rel_chunks.into_iter().flatten() {
+        if seen_rels.insert(r) {
+            for (w, inner) in members {
+                member_of.entry(w).or_default().push((r, inner));
+            }
+        }
     }
 
     // ---- 2. ways: spill rel==0 building ways per file; keep rel!=0 pieces (~200k) in RAM
@@ -983,7 +866,13 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
             let mut lk = Lookup::new(&ids);
             let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
                 let Some(i) = lk.find(id) else { return };
-                coords[i].store(((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed);
+                // First file wins on a shared node id (matching read.rs).
+                if coords[i]
+                    .compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_err()
+                {
+                    return;
+                }
                 let (mut entrance, mut door, mut access, mut wc, mut street, mut number) = ("", "", "", "", "", "");
                 for (k, v) in tags {
                     match k {

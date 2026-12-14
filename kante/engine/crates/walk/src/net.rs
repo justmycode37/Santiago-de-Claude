@@ -671,12 +671,6 @@ impl Net {
         ways.iter().copied().filter(|&i| self.hour_closed_at(i, t)).collect()
     }
 
-    /// Which of the network's ways with opening hours are closed at `at`: their indices into `hours_str`, ascending.
-    pub fn closed_ways(&self, at: Option<WalkTime>) -> Vec<u32> {
-        let Some(t) = at.filter(|_| rules::is_on(rules::HOURS)) else { return Vec::new() };
-        (0..self.hours_str.len() as u32).filter(|&i| self.hour_closed_at(i, t)).collect()
-    }
-
     /// Index into `hours_str` of an edge's opening hours.
     #[inline]
     pub fn hours_of(&self, e: u32) -> Option<u32> {

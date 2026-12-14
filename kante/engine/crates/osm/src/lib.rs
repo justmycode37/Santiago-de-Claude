@@ -256,7 +256,7 @@ pub fn import_with_stats(opts: &OsmOptions) -> Result<(WalkGraph, OsmExtract, Bu
 }
 
 /// Like [`import_with_stats`]; straight lines across squares and platforms do not
-/// cross these buildings (see [`buildings::import_buildings`]).
+/// cross these buildings (see [`buildings::import_buildings_near_boxes`]).
 pub fn import_full(opts: &OsmOptions, buildings: Option<&buildings::BuildingsRaw>) -> Result<(WalkGraph, OsmExtract, BuildStats)> {
     let pbf_set = pbf::PbfSet::open(&opts.pbfs)?;
     import_with_set(&pbf_set, opts.bbox, buildings, false)

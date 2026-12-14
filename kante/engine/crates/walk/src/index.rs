@@ -10,21 +10,18 @@
 
 use crate::net::{class_cost, lvl0, C_ROUGH, C_WC_BLOCK, C_X};
 use crate::SnapOptions;
-use kante_core::geo::grid::{cell_of, pack_cell_key, TiledGrid};
+use kante_core::geo::grid::{cell_of, raster_poly, TiledGrid};
 use kante_core::geo::{conformal, planar};
 use kante_core::*;
 use rayon::prelude::*;
 
 /// Fixed cell size in conformal metres (`64 m` in Switzerland, `55.6 m` in Hamburg, `53.6 m` in Flensburg).
 const CELL_M: f64 = 64.0;
-/// Segments spanning more than this in latitude (~1.1 km) are subdivided during
-/// rasterisation so conformal chord curvature stays below 0.04 m (< raster eps).
-const MAX_SEG_DLAT: i32 = 100_000;
 /// Minimum rasterisation / pruning margin in conformal units (> 0.04 m chord sagitta).
 const RASTER_MIN_EPS: f64 = 0.1;
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub(crate) struct Grid {
+pub struct Grid {
     tiled: TiledGrid<u32>,
 }
 
@@ -74,7 +71,7 @@ impl Crumbs {
 }
 
 #[inline]
-pub(crate) fn edge_allowed(e: u32, ed: &WalkEdge, opts: &SnapOptions, crumbs: &Crumbs) -> bool {
+pub(crate) fn edge_allowed(e: u32, ed: &WalkEdge, opts: &SnapOptions, crumbs: Option<&Crumbs>) -> bool {
     if opts.exclude_kinds & (1u32 << ed.kind as u8) != 0 {
         return false;
     }
@@ -88,7 +85,7 @@ pub(crate) fn edge_allowed(e: u32, ed: &WalkEdge, opts: &SnapOptions, crumbs: &C
         if class_cost(edge_class(ed), p).is_none() {
             return false;
         }
-        if (p.wheelchair || p.stairs == StairsPref::Never) && crumbs.contains(e) {
+        if (p.wheelchair || p.stairs == StairsPref::Never) && crumbs.is_some_and(|c| c.contains(e)) {
             return false;
         }
     }
@@ -123,6 +120,37 @@ impl Grid {
                 out
             })
             .collect();
+        Self::finish(chunks)
+    }
+
+    /// Builds a snap grid over a subset of edge ids from `g` (e.g. a spatial tile).
+    pub fn build_edges(g: &WalkGraph, edge_ids: &[u32]) -> Grid {
+        if edge_ids.is_empty() {
+            return Grid { tiled: TiledGrid::empty(CELL_M) };
+        }
+        const CHUNK: usize = 4096;
+        let eps = (CELL_M * 1e-3).max(RASTER_MIN_EPS);
+        let chunks: Vec<Vec<(u64, u32)>> = edge_ids
+            .par_chunks(CHUNK)
+            .map(|es| {
+                let mut out: Vec<(u64, u32)> = Vec::with_capacity(es.len() * 2);
+                let mut tmp: Vec<u64> = Vec::new();
+                for &e in es {
+                    let ed = &g.edges[e as usize];
+                    let pts = &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize];
+                    tmp.clear();
+                    raster_poly(CELL_M, eps, pts, &mut tmp);
+                    tmp.sort_unstable();
+                    tmp.dedup();
+                    out.extend(tmp.iter().map(|&k| (k, e)));
+                }
+                out
+            })
+            .collect();
+        Self::finish(chunks)
+    }
+
+    fn finish(chunks: Vec<Vec<(u64, u32)>>) -> Grid {
         let total: usize = chunks.iter().map(Vec::len).sum();
         let mut entries: Vec<(u64, u32)> = Vec::with_capacity(total);
         for ch in chunks {
@@ -131,6 +159,19 @@ impl Grid {
         // Sorting by (cell_key, edge_id) groups by tile/cell and orders edge ids ascending within each cell.
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(CELL_M, entries) }
+    }
+
+    /// Up to `k` nearest distinct allowed edges, nearest first (without step-free crumb or island filtering).
+    pub fn snap_candidates(&self, g: &WalkGraph, p: LatLon, opts: &SnapOptions, k: usize) -> Vec<Snap> {
+        let mut out = Vec::with_capacity(k.min(64) + 1);
+        self.nearest(g, None, None, p, opts, k, &mut out);
+        out
+    }
+
+    /// The point at fraction `frac` of edge `edge` as a [`Snap`] (`dist_m` = 0).
+    pub fn snap_at(g: &WalkGraph, edge: u32, frac: f32) -> Snap {
+        let frac = frac.clamp(0.0, 1.0);
+        Snap { edge, frac, pos: crate::path::point_on_edge(g, edge, frac), dist_m: 0.0 }
     }
 
     pub fn heap_bytes(&self) -> usize {
@@ -149,7 +190,7 @@ impl Grid {
     /// Up to `k` nearest distinct allowed edges, nearest first, into `out`.
     /// `skip`: edges never taken (the islands, for [`crate::WalkRouter::snap_mainland`]).
     #[allow(clippy::too_many_arguments)]
-    pub fn nearest(&self, g: &WalkGraph, crumbs: &Crumbs, skip: Option<&Crumbs>, p: LatLon, opts: &SnapOptions, k: usize, out: &mut Vec<Snap>) {
+    pub(crate) fn nearest(&self, g: &WalkGraph, crumbs: Option<&Crumbs>, skip: Option<&Crumbs>, p: LatLon, opts: &SnapOptions, k: usize, out: &mut Vec<Snap>) {
         out.clear();
         if k == 0 || self.tiled.is_empty() || !(opts.max_dist_m >= 0.0) {
             return;
@@ -261,59 +302,6 @@ impl Grid {
     }
 }
 
-/// Packed [`TiledGrid`] cell keys touched by a polyline (may contain duplicates).
-fn raster_poly(cell: f64, eps: f64, pts: &[LatLon], out: &mut Vec<u64>) {
-    let Some(&first) = pts.first() else { return };
-    if pts.len() == 1 {
-        let (ax, ay) = conformal::xy(first);
-        let (cx, cy) = cell_of(cell, ax, ay);
-        out.push(pack_cell_key(cx, cy));
-        return;
-    }
-    for w in pts.windows(2) {
-        raster_seg(cell, eps, w[0], w[1], out);
-    }
-}
-
-fn raster_seg(cell: f64, eps: f64, a: LatLon, b: LatLon, out: &mut Vec<u64>) {
-    if (a.lat as i64 - b.lat as i64).abs() > MAX_SEG_DLAT as i64 {
-        let mid = LatLon {
-            lat: ((a.lat as i64 + b.lat as i64) / 2) as i32,
-            lon: ((a.lon as i64 + b.lon as i64) / 2) as i32,
-        };
-        raster_seg(cell, eps, a, mid, out);
-        raster_seg(cell, eps, mid, b, out);
-        return;
-    }
-    let (ax, ay) = conformal::xy(a);
-    let (bx, by) = conformal::xy(b);
-    let (cx0, cy0) = cell_of(cell, ax.min(bx) - eps, ay.min(by) - eps);
-    let (cx1, cy1) = cell_of(cell, ax.max(bx) + eps, ay.max(by) + eps);
-    // An east-west (or zero-length) segment has no slope: it lies within eps of every row it touches.
-    if cx0 == cx1 || cy0 == cy1 || ay == by {
-        for cy in cy0..=cy1 {
-            for cx in cx0..=cx1 {
-                out.push(pack_cell_key(cx, cy));
-            }
-        }
-    } else {
-        // Row by row: the x-extent of the segment inside the row's slab.
-        let (ymin, ymax) = (ay.min(by), ay.max(by));
-        let slope = (bx - ax) / (by - ay);
-        for cy in cy0..=cy1 {
-            let ylo = (cy as f64 * cell - eps).max(ymin);
-            let yhi = ((cy + 1) as f64 * cell + eps).min(ymax);
-            let xa = ax + (ylo - ay) * slope;
-            let xb = ax + (yhi - ay) * slope;
-            let lo = cell_of(cell, xa.min(xb) - eps, ylo).0.max(cx0);
-            let hi = cell_of(cell, xa.max(xb) + eps, yhi).0.min(cx1);
-            for cx in lo..=hi {
-                out.push(pack_cell_key(cx, cy));
-            }
-        }
-    }
-}
-
 /// Project `p` onto edge `e`; `None` if farther than `bound` metres.
 #[inline]
 fn project(g: &WalkGraph, e: u32, ed: &WalkEdge, frame: &LocalFrame, bound: f32) -> Option<Snap> {
@@ -397,6 +385,7 @@ fn seg_hits_box(a: &LatLon, b: &LatLon, bx: &BBox) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kante_core::geo::grid::pack_cell_key;
 
     #[test]
     fn raster_east_west_on_a_row_boundary() {

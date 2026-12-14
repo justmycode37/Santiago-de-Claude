@@ -1,6 +1,7 @@
 //! Items in square cells, to find those near a point or a box without looking
 //! at them all. The unit is the caller's: metres of a frame, or 1e-7 degrees.
 
+use super::{conformal, LatLon};
 use crate::flat::{Arr, Flat};
 use rustc_hash::FxHashMap;
 
@@ -211,6 +212,65 @@ pub fn pack_cell_key(cx: i32, cy: i32) -> u64 {
     let ly = (cy & (TILE_DIM - 1)) as u64;
     let lc = (ly << TILE_SHIFT) | lx;
     ((ty as u64) << 30) | ((tx as u64) << 6) | lc
+}
+
+/// Segments spanning more than this in latitude (~1.1 km) are subdivided during
+/// conformal rasterisation so chord curvature stays well below `0.1` conformal units.
+const MAX_SEG_DLAT: i32 = 100_000;
+
+/// Appends packed [`TiledGrid`] cell keys touched by segment `a`–`b` (in conformal coordinates
+/// with cell size `cell` and raster margin `eps`). Output may contain duplicates.
+pub fn raster_seg(cell: f64, eps: f64, a: LatLon, b: LatLon, out: &mut Vec<u64>) {
+    if (a.lat as i64 - b.lat as i64).abs() > MAX_SEG_DLAT as i64 {
+        let mid = LatLon {
+            lat: ((a.lat as i64 + b.lat as i64) / 2) as i32,
+            lon: ((a.lon as i64 + b.lon as i64) / 2) as i32,
+        };
+        raster_seg(cell, eps, a, mid, out);
+        raster_seg(cell, eps, mid, b, out);
+        return;
+    }
+    let (ax, ay) = conformal::xy(a);
+    let (bx, by) = conformal::xy(b);
+    let (cx0, cy0) = cell_of(cell, ax.min(bx) - eps, ay.min(by) - eps);
+    let (cx1, cy1) = cell_of(cell, ax.max(bx) + eps, ay.max(by) + eps);
+    // An east-west (or zero-length) segment has no slope: it lies within eps of every row it touches.
+    if cx0 == cx1 || cy0 == cy1 || ay == by {
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                out.push(pack_cell_key(cx, cy));
+            }
+        }
+    } else {
+        // Row by row: the x-extent of the segment inside the row's slab.
+        let (ymin, ymax) = (ay.min(by), ay.max(by));
+        let slope = (bx - ax) / (by - ay);
+        for cy in cy0..=cy1 {
+            let ylo = (cy as f64 * cell - eps).max(ymin);
+            let yhi = ((cy + 1) as f64 * cell + eps).min(ymax);
+            let xa = ax + (ylo - ay) * slope;
+            let xb = ax + (yhi - ay) * slope;
+            let lo = cell_of(cell, xa.min(xb) - eps, ylo).0.max(cx0);
+            let hi = cell_of(cell, xa.max(xb) + eps, yhi).0.min(cx1);
+            for cx in lo..=hi {
+                out.push(pack_cell_key(cx, cy));
+            }
+        }
+    }
+}
+
+/// Appends packed [`TiledGrid`] cell keys touched by a polyline `pts` (may contain duplicates).
+pub fn raster_poly(cell: f64, eps: f64, pts: &[LatLon], out: &mut Vec<u64>) {
+    let Some(&first) = pts.first() else { return };
+    if pts.len() == 1 {
+        let (ax, ay) = conformal::xy(first);
+        let (cx, cy) = cell_of(cell, ax, ay);
+        out.push(pack_cell_key(cx, cy));
+        return;
+    }
+    for w in pts.windows(2) {
+        raster_seg(cell, eps, w[0], w[1], out);
+    }
 }
 
 #[inline]

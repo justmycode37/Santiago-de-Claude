@@ -1,9 +1,9 @@
 //! A small world in metres for the tests of doors and ends: ways, buildings, doors, rails.
 
-use crate::doors::{build, DoorIndex, DoorStats, NO_STEP};
+use crate::doors::{build_tiled, DoorIndex, DoorStats, NO_STEP};
 use kante_core::geo::LatLon;
 use kante_core::walk::*;
-use kante_osm::buildings::{BuildingRaw, BuildingsRaw, EntranceRaw};
+use kante_osm::buildings::{BuildingRaw, BuildingTiles, BuildingsRaw, EntranceRaw, TileSpec};
 use kante_walk::{SnapOptions, WalkRouter};
 use std::sync::Arc;
 
@@ -113,8 +113,9 @@ impl World {
     }
     pub fn finish_with_stats(self) -> (WalkRouter, DoorIndex, DoorStats) {
         let (router, x, b) = self.router();
-        let (doors, st) = build(&b, &[], &router, &x);
-        (router, DoorIndex::new(doors), st)
+        let mut tiles = BuildingTiles::from_raw(&b, TileSpec::whole()).unwrap();
+        let (ix, st) = build_tiled(&mut tiles, &[], router.graph(), &x).unwrap();
+        (router, ix, st)
     }
 }
 

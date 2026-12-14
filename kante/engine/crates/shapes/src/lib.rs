@@ -15,7 +15,6 @@ use kante_core::geo::{BBox, LatLon};
 use kante_core::{PatternIdx, StopIdx, Timetable};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub const SHAPES_SCHEMA: &str = "shapes-v3";
@@ -318,36 +317,17 @@ impl Input {
 /// Deterministic 128-bit key of everything a pattern group's matched shape depends on:
 /// `(mode, norm_ref(line), [(pos, label, precision), ...])`. Independent of `StopIdx` and `PatternIdx`.
 fn group_key(mode: kante_core::Mode, line: &str, stop_ix: &[StopIdx], stops: &[(LatLon, String, kante_core::Precision, String)]) -> [u64; 2] {
-    let mut h0: u64 = 0xcbf2_9ce4_8422_2325 ^ (mode as u64);
-    let mut h1: u64 = 0x9e37_79b9_7f4a_7c15 ^ ((mode as u64).rotate_left(19));
-    let mut mix = |v: u64| {
-        h0 = (h0 ^ v).wrapping_mul(0x0000_0100_0000_01b3);
-        let z = v.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        h1 = (h1 ^ z.rotate_left(17)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    };
+    let mut h = kante_core::hash::Hasher128::new(mode as u64);
     let norm = net::norm_ref(line);
-    mix(norm.len() as u64);
-    for c in norm.as_bytes().chunks(8) {
-        mix(c.iter().fold(0u64, |acc, &b| (acc << 8) | b as u64));
-    }
-    mix(stop_ix.len() as u64);
+    h.str(&norm);
+    h.u64(stop_ix.len() as u64);
     for &si in stop_ix {
         let (pos, label, prec, _) = &stops[si as usize];
-        mix(((pos.lat as u32 as u64) << 32) | pos.lon as u32 as u64);
-        mix(*prec as u64);
-        mix(label.len() as u64);
-        for c in label.as_bytes().chunks(8) {
-            mix(c.iter().fold(0u64, |acc, &b| (acc << 8) | b as u64));
-        }
+        h.u64(((pos.lat as u32 as u64) << 32) | pos.lon as u32 as u64);
+        h.u64(*prec as u64);
+        h.str(label);
     }
-    let fin = |mut x: u64| {
-        x ^= x >> 30;
-        x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x ^= x >> 27;
-        x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
-        x ^ (x >> 31)
-    };
-    [fin(h0), fin(h1)]
+    h.finish()
 }
 
 /// The pool's hop with points `q` found as `kind`, added if new. Keyed on the kind too: a straight hop and a found
@@ -360,17 +340,6 @@ fn pool_hop(out: &mut Shapes, pool_ix: &mut FxHashMap<(Vec<LatLon>, u8), u32>, q
         out.hop_kind.push(kind);
         next
     })
-}
-
-/// Lays every pattern of `tt` onto the network read from the extracts `pbfs`, with `threads` searches at once.
-pub fn build(tt: &Timetable, pbfs: &[PathBuf], threads: usize) -> Result<(Shapes, BuildStats)> {
-    build_input(Input::of(tt), pbfs, threads)
-}
-
-/// [`build`] from what it needs of the timetable.
-pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Shapes, BuildStats)> {
-    let net = net::load(pbfs)?;
-    build_with_net(input, &net, None, threads)
 }
 
 /// Lays every pattern of `input` onto a pre-built (or cached in `shapes-net.bin`) [`net::Net`], without reading

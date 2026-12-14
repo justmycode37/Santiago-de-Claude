@@ -9,7 +9,7 @@
 
 use anyhow::{bail, Context, Result};
 use kante_core::flat::{Arr, Strs};
-use kante_core::geo::grid::{cell_of, pack_cell_key, TiledGrid};
+use kante_core::geo::grid::{raster_seg, TiledGrid};
 use kante_core::geo::{conformal, LatLon};
 #[cfg(test)]
 use kante_core::geo::LocalFrame;
@@ -89,13 +89,6 @@ pub fn norm_track(s: &str) -> String {
     t.chars().filter(|c| !c.is_whitespace()).flat_map(|c| c.to_uppercase()).collect()
 }
 
-pub struct RouteRel {
-    pub id: i64,
-    pub kind: u8,
-    /// [`norm_ref`] of `ref` ("" when it has none).
-    pub line_ref: String,
-}
-
 pub const NO_TRACK: u32 = u32::MAX;
 
 #[derive(Serialize, Deserialize)]
@@ -146,30 +139,68 @@ pub fn load_cache(path: &Path) -> Result<Net> {
     kante_core::io::load(path, SHAPES_NET_SCHEMA)
 }
 
-fn net_fingerprint(node_pos: &[LatLon], ea: &[u32], eb: &[u32], e_class: &[u8], e_flags: &[u8], pts: &[LatLon], rel_id: &[i64]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
-    mix(node_pos.len() as u64);
-    mix(ea.len() as u64);
-    mix(pts.len() as u64);
-    mix(rel_id.len() as u64);
+#[allow(clippy::too_many_arguments)]
+fn net_fingerprint(
+    node_pos: &[LatLon],
+    ea: &[u32],
+    eb: &[u32],
+    e_class: &[u8],
+    e_flags: &[u8],
+    e_way: &[u32],
+    e_geom: &[u32],
+    pts: &[LatLon],
+    way_track: &[u32],
+    tracks: &Strs,
+    rel_id: &[i64],
+    rel_kind: &[u8],
+    rel_ref: &Strs,
+    rel_mem_off: &[u32],
+    rel_mem: &[u32],
+) -> u64 {
+    let mut h = kante_core::hash::Hasher128::new(0x5348_4150);
+    h.u64(node_pos.len() as u64);
+    h.u64(ea.len() as u64);
+    h.u64(pts.len() as u64);
+    h.u64(way_track.len() as u64);
+    h.u64(rel_id.len() as u64);
+    h.u64(rel_mem.len() as u64);
     for (i, (&a, &b)) in ea.iter().zip(eb).enumerate() {
-        mix(((a as u64) << 32) | b as u64);
-        mix(((e_class[i] as u64) << 8) | e_flags[i] as u64);
+        h.u64(((a as u64) << 32) | b as u64);
+        h.u64(((e_way[i] as u64) << 16) | ((e_class[i] as u64) << 8) | e_flags[i] as u64);
+    }
+    for &o in e_geom {
+        h.u32(o);
     }
     for p in pts {
-        mix(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
+        h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
     }
-    for &id in rel_id {
-        mix(id as u64);
+    for &t in way_track {
+        h.u32(t);
     }
-    h
+    h.u64(tracks.len() as u64);
+    for i in 0..tracks.len() {
+        h.str(&tracks[i]);
+    }
+    for (i, &id) in rel_id.iter().enumerate() {
+        h.u64(id as u64);
+        h.u64(rel_kind[i] as u64);
+    }
+    h.u64(rel_ref.len() as u64);
+    for i in 0..rel_ref.len() {
+        h.str(&rel_ref[i]);
+    }
+    for &o in rel_mem_off {
+        h.u32(o);
+    }
+    for &m in rel_mem {
+        h.u32(m);
+    }
+    let [lo, hi] = h.finish();
+    lo ^ hi
 }
 
 /// Fixed cell size for the shapes spatial grid (100 conformal metres, `8 × 8` tiles = 800 m).
 const GRID_CELL_M: f64 = 100.0;
-/// Subdivide segments spanning more than this in latitude (~1.1 km) during rasterisation.
-const MAX_SEG_DLAT: i32 = 100_000;
 const GRID_EPS: f64 = 0.2;
 
 /// Segments by fixed 100 conformal-metre cells in a sparse two-level [`TiledGrid`].
@@ -177,43 +208,6 @@ const GRID_EPS: f64 = 0.2;
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grid {
     pub tiled: TiledGrid<[u32; 2]>,
-}
-
-fn raster_seg_keys(cell: f64, eps: f64, a: LatLon, b: LatLon, out: &mut Vec<u64>) {
-    if (a.lat as i64 - b.lat as i64).abs() > MAX_SEG_DLAT as i64 {
-        let mid = LatLon {
-            lat: ((a.lat as i64 + b.lat as i64) / 2) as i32,
-            lon: ((a.lon as i64 + b.lon as i64) / 2) as i32,
-        };
-        raster_seg_keys(cell, eps, a, mid, out);
-        raster_seg_keys(cell, eps, mid, b, out);
-        return;
-    }
-    let (ax, ay) = conformal::xy(a);
-    let (bx, by) = conformal::xy(b);
-    let (cx0, cy0) = cell_of(cell, ax.min(bx) - eps, ay.min(by) - eps);
-    let (cx1, cy1) = cell_of(cell, ax.max(bx) + eps, ay.max(by) + eps);
-    if cx0 == cx1 || cy0 == cy1 || ay == by {
-        for cy in cy0..=cy1 {
-            for cx in cx0..=cx1 {
-                out.push(pack_cell_key(cx, cy));
-            }
-        }
-    } else {
-        let (ymin, ymax) = (ay.min(by), ay.max(by));
-        let slope = (bx - ax) / (by - ay);
-        for cy in cy0..=cy1 {
-            let ylo = (cy as f64 * cell - eps).max(ymin);
-            let yhi = ((cy + 1) as f64 * cell + eps).min(ymax);
-            let xa = ax + (ylo - ay) * slope;
-            let xb = ax + (yhi - ay) * slope;
-            let lo = cell_of(cell, xa.min(xb) - eps, ylo).0.max(cx0);
-            let hi = cell_of(cell, xa.max(xb) + eps, yhi).0.min(cx1);
-            for cx in lo..=hi {
-                out.push(pack_cell_key(cx, cy));
-            }
-        }
-    }
 }
 
 impl Grid {
@@ -232,7 +226,7 @@ impl Grid {
                     let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
                     for s in 0..g.len().saturating_sub(1) {
                         tmp.clear();
-                        raster_seg_keys(GRID_CELL_M, GRID_EPS, g[s], g[s + 1], &mut tmp);
+                        raster_seg(GRID_CELL_M, GRID_EPS, g[s], g[s + 1], &mut tmp);
                         tmp.sort_unstable();
                         tmp.dedup();
                         out.extend(tmp.iter().map(|&k| (k, [e as u32, s as u32])));
@@ -822,7 +816,24 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
 
     // the sparse tiled grid over segments (conformal coordinates)
     let grid = Grid::build(ne, &e_geom, &pts);
-    let fp = net_fingerprint(&node_pos, &ea, &eb, &e_class, &e_flags, &pts, &rel_id);
+    let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
+    let fp = net_fingerprint(
+        &node_pos,
+        &ea,
+        &eb,
+        &e_class,
+        &e_flags,
+        &e_way,
+        &e_geom,
+        &pts,
+        &way_track,
+        &tracks_strs,
+        &rel_id,
+        &rel_kind,
+        &rel_ref,
+        &rel_mem_off,
+        &rel_mem,
+    );
     eprintln!(
         "   network: {} junctions, {} edges, {} points, {} route relations, {} grid tiles ({:.1} MB); {:.1}s",
         nn,
@@ -833,7 +844,6 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         grid.tiled.byte_size() as f64 / 1e6,
         t0.elapsed().as_secs_f32()
     );
-    let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
     Ok(Net {
         fp,
         node_pos: node_pos.into(),
@@ -963,8 +973,24 @@ pub fn from_parts_at(frame: LocalFrame, points: &[[f32; 2]], ways: &[(u8, u8, &s
         way_rel_off.push(way_rel.len() as u32);
     }
     let grid = Grid::build(ne, &e_geom, &pts);
-    let fp = net_fingerprint(&node_pos, &ea, &eb, &e_class, &e_flags, &pts, &rel_id);
     let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
+    let fp = net_fingerprint(
+        &node_pos,
+        &ea,
+        &eb,
+        &e_class,
+        &e_flags,
+        &e_way,
+        &e_geom,
+        &pts,
+        &way_track,
+        &tracks_strs,
+        &rel_id,
+        &rel_kind,
+        &rel_ref,
+        &rel_mem_off,
+        &rel_mem,
+    );
     Net {
         fp,
         node_pos: node_pos.into(),
@@ -1031,5 +1057,31 @@ mod first_file_tests {
         assert_eq!(pos[1], p1);
         assert_eq!(pos[2], p2);
         assert!(pos[0].is_none());
+    }
+
+    #[test]
+    fn net_fingerprint_covers_tracks_relations_and_way_mapping() {
+        let pts = [[0.0, 0.0], [100.0, 0.0], [200.0, 0.0]];
+        let base = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]);
+        let diff_track = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "2", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]);
+        let diff_ref = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S2", vec![0])]);
+        let diff_kind = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAM, "S1", vec![0])]);
+        let diff_mem = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![])]);
+        // Two separate ways sharing junction 1 vs one way split at 1 (different e_way).
+        let two_ways = from_parts(
+            &pts,
+            &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1]), (RAIL, F_FWD | F_BWD, "1", vec![1, 2])],
+            &[(RK_TRAIN, "S1", vec![0, 1])],
+        );
+        let one_way_split = from_parts(
+            &pts,
+            &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2]), (RAIL, F_FWD | F_BWD, "1", vec![1, 2])],
+            &[(RK_TRAIN, "S1", vec![0])],
+        );
+        assert_ne!(base.fp, diff_track.fp, "tracks/way_track change must change fp");
+        assert_ne!(base.fp, diff_ref.fp, "rel_ref change must change fp");
+        assert_ne!(base.fp, diff_kind.fp, "rel_kind change must change fp");
+        assert_ne!(base.fp, diff_mem.fp, "rel_mem change must change fp");
+        assert_ne!(two_ways.fp, one_way_split.fp, "e_way change must change fp");
     }
 }
