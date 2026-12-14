@@ -170,7 +170,7 @@ Additive; no field renamed or renumbered. "Swiss time" stays the word (Germany a
 
 | Message | Added | Swiss engine today |
 |---|---|---|
-| `Meta` | `regions = 100` (`Region`: `id`, `name`, `countries`, `bounds`, `valid_from`, `valid_to`, `features`, `attribution`, `feeds`), `tiles = 101` (`TileSet`) | one region `ch` with the feed `ch`; no tiles |
+| `Meta` | `regions = 100` (`Region`: `id`, `name`, `countries`, `bounds`, `valid_from`, `valid_to`, `features`, `attribution`, `feeds`), `tiles = 101` (`TileSet`) | one region `ch` with the feed `ch`; the `platforms` set once its build has run the step `tiles` |
 | `FeedInfo` (in `Region.feeds`) | `id`, `name`, `version`, `valid_from`, `valid_to`, `realtime` (absent: the feed has no live data) | the Swiss feed, `realtime` = `Meta.realtime` |
 | `Trip`, `RideLeg`, `Departure` | `feed = 100`: the feed's id; **empty means the engine's first feed** | empty |
 | `Place` | `country = 100`, `station_key = 101`: **set only where the id does not say them** | unset |
@@ -372,5 +372,6 @@ above (X does not edit their files):
 - **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
 - **T / H**: H reads the tiles (`pf1` in `engine.proto` with H's numbers, `Meta.tiles` listed: T); the provenance
   of a boarding point's place in the API (`Quay` has none: the tiles carry `source`, a departure's quay does not);
-  sector signs into the tiles once A keeps ATLAS's sector points in the timetable; `lines` tiles (T, I).
+  sector signs into the tiles once A keeps ATLAS's sector points in the timetable; line colours: T proposes
+  `Line.color` rather than a `lines` set ([tiles.md](tiles.md), "`lines`"), for A, I and T to settle.
 - **G**: an outline finer than a box, if the boxes prove too coarse (a field in `Region`, G's band).

@@ -19,35 +19,38 @@ platform tiles), `kante/engine/crates/server/src/tiles.rs` (build step, serving,
 
 ### What a tile holds
 
-One protobuf message `PlatformTile` (engine.proto): every station whose own position (`Station::pos`, the position
-`Place` gives for `st:…`) is in the tile, **whole**: all of its boarding points that a trip calls at, wherever they
-lie. Stations in the order of their ids, boarding points in the order of theirs.
+One protobuf message `PlatformTile` (engine.proto, T's block), with the field numbers and types stream H's reader
+was written to (`src/platform-tile.ts`; contracts.md, "Tiles"): every station whose own position (`Station::pos`,
+the position `Place` gives for `st:…`) is in the tile, **whole**: all of its boarding points that a trip calls at,
+wherever they lie. Stations in the order of their ids, boarding points in the order of theirs.
 
-| `TileStation` | | `TileQuay` | |
+| `PlatformStation` | | `PlatformEdge` | |
 |---|---|---|---|
-| `id` | `st:…`, as `Place.id` | `id` | `Quay.id` |
-| `name` | | `sloid` | `Quay.sloid` (registry id; empty where none) |
-| `pos` | `Coord` (degrees × 10⁷) | `label` | "7", "H", "" |
-| `mode` | one `Mode`: the first of rail (else rack), tram (else metro), boat, funicular, cableway, lift, bus, on demand of the lines calling there; `OTHER` when none | `sectors` | "A-C"; absent when none |
-| `modes` | every `Mode` calling there | `pos` | `Coord` |
-| `quays` | | `bearing` | 0–359, the way the vehicles that stop there travel; absent when unknown |
-| | | `level` | floor, 0 street level; absent when unknown |
-| | | `precision` | `QuayPrecision`: `EDGE` its own place, `EDGE_AT_STATION` named but placed at the station, `STATION` only the stop is known (a call on a station-level id: no platform is made up) |
-| | | `source` | who placed it: `atlas`, `zhv`, `feed`, `osm`, `override`; "" not recorded |
-| | | `modes` | the modes calling there |
+| 1 `id` | `st:…`, as `Place.id` | 1 `id` | `Quay.id` |
+| 2 `name` | | 2 `sloid` | `Quay.sloid`: the registry id (ATLAS SLOID, DHID, IFOPT), written even where it is the id; "" none |
+| 3 `pos` | `Coord` (degrees × 10⁷) | 3 `label` | "7", "H"; "" none |
+| 4 `modes` | every `Mode` calling there (packed) | 4 `sectors` | "A-C"; "" none |
+| 5 `edges` | | 5 `pos` | `Coord` |
+| | | 6 `bearing` | float, whole degrees 0–359, the way the vehicles that stop there travel; absent when unknown |
+| | | 7 `level` | float, the floor, 0 street level; absent when unknown |
+| | | 8 `precision` | `QuayPrecision`: `EDGE` its own place, `EDGE_AT_STATION` named but placed at the station, `STATION` only the stop is known (a call on a station-level id: no platform is made up) |
+| | | 9 `source` | who placed it: `atlas`, `zhv`, `feed`, `osm`, `override`; "" not recorded |
+| | | 10 `modes` | the modes calling there (added by T; H's reader passes over it) |
 
 Rules the build applies: a boarding point no trip calls at is left out (and a station with none); a station whose
 boarding points all say 0° has no bearings (0° there is the registry's placeholder, as `tools/build_platforms.py`
 treats it). Adding a field keeps `pf1` (a reader passes over fields it does not know); a field removed or changed in
 meaning is a new format, `pf2`, which an older app passes over.
 
-**For H (decoding):** the app's generated code reads it: `fromBinary(PlatformTileSchema, bytes)` from
-`src/gen/kante/v1/engine_pb.js`. To a `SourceStation`: `mode` RAIL/RACK → `train`, TRAM/METRO → `tram`, BOAT → `boat`,
-FUNICULAR/CABLEWAY/LIFT → `cable`, anything else → `bus`; `ll` = `[pos.lonE7, pos.latE7] / 1e7`. Each quay is a
-`SourceEdge`: `ref` = `label`, `key` = `platformKey(label)`, `bearing` (absent → null), `level` (absent → null),
-`ll`, `id`, `registry` = `sloid` (empty → absent), `source` (empty → absent), `placed` = `precision === EDGE`
-(both `EDGE_AT_STATION` and `STATION` sit at the station's own point). A real tile to test against:
-`tools/fixtures/platforms-12-TILE.pf1` (see "Fixture" below).
+**Reading it:** H's reader (`readPlatformTile`, `platformTileStations` in `src/platform-tile.ts`) and the generated
+code (`fromBinary(PlatformTileSchema, …)` of `src/gen/kante/v1/engine_pb.js`) both read the engine's tiles; the
+fixture below is checked with both. How H turns a station into a `SourceStation` (mode from `modes`, `STATION`
+points not an edge, `EDGE_AT_STATION` not placed) is in contracts.md and `src/platform-tile.ts`.
+
+**The format before H's numbers.** T's first `pf1` (never served) had a station `mode` of its own, `bearing` as a
+whole number and `sloid` left out where it equals the id. H's reader came first, so the engine writes H's layout;
+what that costs: `sloid` written out for the 66,390 boarding points whose registry id is their id, +1.45 MB as they
+are and +160 kB brotli'd for the country (+9 %); a float bearing is 5 bytes where the number was 3.
 
 ### Addresses, hash, answers
 
@@ -82,6 +85,22 @@ brotli-compressed), an index of 32 bytes a non-empty tile (x, y, offset, three l
 format, zoom, hash, bounds, counts) and a trailer. The build writes the tiles in grid order as it makes them (it
 holds one tile and a sort key per station besides the timetable) to a new file and renames it into place; the
 server maps it (never copies it to the heap) and finds a tile by a binary search in the mapped index.
+
+Layout (all little-endian): the magic `KTILES` 0x00 0x01; the tiles' bytes; zero padding to 8; the index (`x` u32, `y` u32, `offset`
+u64, raw, gzip and brotli lengths u32 each, 4 zero bytes), sorted by x then y; the JSON head; the trailer (index
+offset u64, tile count u64, head offset u64, head length u64, `KTILEEND`). A tile's gzip bytes follow its raw bytes,
+its brotli bytes follow those. `Store::open` refuses a file whose magic, trailer or index does not add up.
+
+### Fixture
+
+`tools/fixtures/platforms-12-2156-1443.pf1`: tile 12/2156/1443 (Chur and around) of the Swiss build of 14 December
+2026, as it is (not compressed): 23,515 bytes (5,277 brotli), 97 stations, 233 boarding points. It has every field:
+Chur's tracks with floors (29 boarding points with a floor, 0 included), 96 bearings, 7 sector parts, station-level
+points (`STATION`), bus, rail and cable modes, a registry id on every boarding point. H's reader gives 97 stations
+and 233 edges, of which 182 become `SourceEdge`s (the `STATION` points are not edges); `Chur` is
+`st:Parentch:1:sloid:9000`, mode `train`, its first edge `ch:1:sloid:9000:1:1`, ref "1", registry the same,
+source `atlas`. The generated code reads the same stations. The case "no registry id" (`sloid` "") is not in it;
+the engine's test `ids_that_are_not_swiss` writes one.
 
 ## Against `platforms.bin`: what the app draws today and what the tiles give
 
@@ -127,7 +146,7 @@ to the tile quay of the same `platformKey` nearest to it (else the nearest).
    differ are bus and tram stops whose OSM platform and stop position disagree (Zürich Hardbrücke Bahnhof 1 / 2,
    Lausanne Flon −1 / −2). The 95 the tiles lack are mostly unnamed bus and tram edges that the file took from an
    OSM platform the links did not match to a quay the timetable calls at (Zürich Flughafen bus bays −2, Zürich
-   Bahnhofplatz/HB −4 and −3, Lausanne Chauderon −4, Zürich Wiedikon Bahnhof −1, Locarno 3 −2, Zürich Hardbrücke 1
+   Bahnhofplatz/HB −4, Bahnhofquai/HB −3, Lausanne Chauderon −4, Zürich Wiedikon Bahnhof −1, Locarno 3 −2, Zürich Hardbrücke 1
    and 4: 2); the 33 the file lacks are platforms OSM tags but the Swiss script did not reach (Genève 3, 5, 7, 10:
    2, as 1, 2, 4, 6 in both). Floor 0 is written (the file leaves it out): H reads absent as unknown, not as 0.
    A build without `links.bin` (the step's soft input) gives tiles without floors and another hash.
@@ -138,7 +157,7 @@ to the tile quay of the same `platformKey` nearest to it (else the nearest).
    position, which the tiles give to the same 10⁻⁵° for ATLAS points. Settled: Swiss stations keep them from the
    Swiss file (fixed size; it does not grow with countries). H may split the two tables out of `platforms.bin` into
    a small file of their own, so that where tiles are listed the 470 kB file is not needed for stations at all.
-   Sector signs can move into the tiles (an added `TileQuay` field, still `pf1`) once the timetable keeps ATLAS's
+   Sector signs can move into the tiles (an added `PlatformEdge` field, still `pf1`) once the timetable keeps ATLAS's
    sector points (A: `kante_gtfs::atlas` reads them for the centroids and drops them).
 8. **Geometry.** Neither the file nor the tiles have platform outlines: the file's edges are points. The outlines
    the app draws (tram platforms, sector spans) come from the 3D station models (`stations3d`), Swiss only. For
@@ -174,3 +193,147 @@ File edges / tile quays; distance of each file edge to its tile quay (median, la
 | Basel Bad Bf (8500090) | German station in Switzerland | 10 / 11 | 0.5 m, 0.7 m | floor 1 of 2–11 the same in both |
 | Lugano (8505300) | rail | 4 / 7 | 0.4 m, 0.5 m | parts 4A-C, 4DE |
 | Luzern, Pilatusplatz (8573022) | bus, nine edges | 9 / 5 | 39 m, 70 m | the timetable calls at fewer points: four unnamed file edges (with ATLAS bearings) are 39–70 m from the nearest tile quay, which has no bearing; the file's E is 55 m from the timetable's D |
+
+## Measurements (Switzerland, 14 December 2026)
+
+WSL on the shared Windows PC (16 cores, load 15–20 from other agents throughout: times are upper bounds). Swiss
+timetable of the shared raw data, links from the same build. Tools: the build's own `KANTE_MEM=1` lines,
+`/usr/bin/time`, `kante-tiles/examples/tile-stats.rs`, and a client that asks the engine for every non-empty tile
+over one kept-alive connection.
+
+**The build step** (`kante build --only tiles` on a full Swiss build):
+
+| | |
+|---|---|
+| Set | 35,547 stations, 69,502 boarding points (none left out: every stop of a Swiss station has a call), 2,415 non-empty tiles, path `/tiles/platforms/c5cd0b05adfb55d2` |
+| Time | 1.3 s wall, 11.8 s CPU (brotli 11 on all cores, 256 tiles a batch); 1.3–3.3 s over the runs of the day, 2.6 s as the last step of a full build; 17–26 s when compressed on one core |
+| Memory | heap peak 53 MB in the step alone (the timetable and links mapped, a sort key per station, one batch of tiles and their compressed forms), maximum resident 99 MB; 132 MB heap peak as the last step of a full build, with what earlier steps left on the heap. Grows with the timetable's stations only (12 bytes each), not with the tiles written: a batch is written and dropped before the next |
+| Same bytes twice | two independent Swiss timetable builds (stream X's and T's, same raw data) gave the same hash; a test checks it with stations and boarding points in reverse order |
+| Brotli window | sized to the tile (2¹⁶–2²⁴): with the default 4 MB window the parallel step's heap peak was 613 MB |
+
+**Size** (bytes):
+
+| | as it is | gzip 9 | brotli 11 |
+|---|---:|---:|---:|
+| All tiles | 7,372 k | 2,264 k | 1,897 k |
+| Median tile | 412 | 227 | 224 |
+| p95 tile | 13,439 | 3,728 | 3,012 |
+| Largest: Genève 12/2117/1453 (248 stations, 851 boarding points) | 84,877 | 22,961 | 18,330 |
+| Zürich HB 12/2145/1434 (223 stations, 799 boarding points) | 72,794 | 18,761 | 14,349 |
+| Basel SBB 12/2134/1431 | 76,640 | 20,484 | 16,066 |
+| Lausanne 12/2123/1448 | 72,700 | 19,859 | 15,586 |
+| Bern 12/2132/1441 | 67,308 | 18,297 | 14,662 |
+| Luzern 12/2142/1439 | 52,213 | 13,562 | 10,592 |
+| Store file `platforms.tiles` (all three forms, index, head) | 11,612,309 | | |
+| For comparison: `platforms.bin` (the whole country, what the app loads today) | 470 k | | |
+| `platforms.js` (its source) | 2,580 k | 860 k | |
+
+All of Switzerland in tiles is 4.0 times `platforms.bin` (brotli). The tiles hold more (abroad stations of the Swiss
+feed, sector parts, station-level points, sources, modes, ids) and the app loads only the tiles of its screen:
+Zürich HB's screen at zoom 14 or more touches 1 to 4 tiles, 14–45 kB.
+
+Berlin Hbf and München Hbf are not measured: no German timetable is built yet (A). The Swiss numbers say what to
+expect: a tile's size follows the boarding points whose station is in it (Zürich HB's tile: 91 bytes each as it
+is, 18 brotli'd, the stations' share included); a city-centre tile of Berlin or München with 1,000–2,000 boarding
+points would be 18–36 kB brotli. If that is too much for the first screen, zoom 13 halves it (a later set, `pf1`
+at another zoom is another path).
+
+**Compress per request or before?** Per tile on average, on this machine: brotli 1 36 µs (all tiles 2,318 kB),
+brotli 4 104 µs (2,102 kB), brotli 5 146 µs, brotli 9 1.9 ms, brotli 11 7.7 ms (1,734 kB); gzip 1 22 µs
+(2,249 kB), gzip 6 45 µs (2,068 kB), gzip 9 50 µs. Brotli 11 once at build time is 25 % smaller than what a
+server could afford per request (brotli 4) and costs nothing when serving: precompressed it is. The server's
+compression layer leaves answers that already have a `Content-Encoding` alone.
+
+**One file or a file per tile?** The 2,415 tiles in three forms as files: 7,245 files written in 0.25 s, 33.9 MB on
+disk (9.5 MB of content: a 4 kB block each), `cp -r` 0.24 s; the store: one file of 9.8 MB, copied in 0.02 s (measured on the first layout; the files and the store grow alike). The
+store also has one entry in the build's manifest, is replaced by one rename (no reader sees half a set) and is
+mapped by the server. One file it is.
+
+**Serving** (engine on the full Swiss build, `--app none`; every non-empty tile asked for, brotli three times,
+gzip and identity once; 500 empty neighbours per round):
+
+| | p50 | p95 | max |
+|---|---:|---:|---:|
+| Tile, brotli (7,245 requests) | 0.21 ms | 0.40 ms | 26 ms |
+| Tile, gzip (2,415) | 0.19 ms | 0.40 ms | 2.4 ms |
+| Tile, as it is (2,415) | 0.21 ms | 0.36 ms | 17 ms |
+| Empty tile, 204 (1,500) | 0.20 ms | 0.36 ms | 4.3 ms |
+
+Client side over loopback; the engine's own `server-timing` rounds to 0.00 ms. The maxima are the busy machine. On
+the branch before C's goals 4–6 (first layout): p50 0.11–0.12 ms, p95 0.29–0.59 ms.
+
+**Memory of the engine** (`/proc/<pid>/smaps_rollup`, private dirty = the heap and other private pages; loaded 10 s
+after `GetMeta` answers, then after every tile asked for):
+
+| Run | with the store | without it |
+|---|---:|---:|
+| 1 (all tiles five times) | 99.9 → 100.2 MB | 117.3 → 117.5 MB |
+| 2 (all tiles once) | 105.5 → 105.7 MB | 114.3 → 114.4 MB |
+| 3 (all tiles once) | 105.9 → 106.1 MB | 115.9 → 116.1 MB |
+| On the branch before C's goals 4–6 (first layout) | 357.9 → 364.0 MB | 359.6 → 369.4 MB |
+
+The store adds nothing to the heap: asking for all 2,415 tiles moves private memory by 0.2–0.3 MB, `Meta.tiles`
+is a few hundred bytes, and the engine is never larger with the store than without it. (Without it, it was 9–17 MB
+larger in three pairs on this base: start-up work that varies, such as the warm-up searches, not the tiles; the
+store can only add.) The store's pages count as file-backed memory as tiles are read, at most its 11.6 MB, which the
+kernel may drop.
+
+**Swiss gate** (`same.py` against the reference of `main` on 127.0.0.1:8101, 2,170 requests, default geometry
+tolerance; this branch rebased on `7bba4e47`, fresh Swiss caches built in WSL on ext4, 19 min, peak 3.3 GB):
+1,598 identical, 60 within tolerance, 512 beyond, 0 errors. These are exactly the counts and deviation figures of
+J's run 1 of the branch without the tiles (`docs/dach/gate-log.md`, `1f60f84b`: path p50 0.711 m, worst 443.095 m
+at `Plan/0286`; `counts.doors` −2; `GetTrip/0107` side "w" → "nw"; `Identify/0028`; `Vehicles/0037`), stream E's
+known differences. Nothing more: `GetMeta.tiles` is the only new field (in `same.py`'s `ADDED`), every other
+answer is what the branch gave before. Plan latency p50 / p95: reference 119.0 / 653.8 ms, this engine 115.1 /
+658.9 ms (busy machine). The tiles build after the rebase (timetable flattened by C) gave the same path as before
+it, `8f23c8f420d78fc9` (the first layout). The gate ran with that layout; the move to H's layout afterwards changes
+the tiles' bytes only, which `same.py` does not ask for (`GetMeta.tiles` is in `ADDED`).
+
+## `lines` (goal 4): a proposal, not built
+
+`docs/dach/line-modes.md` and `src/line-colors.ts`: the app colours a line from a table generated into the app
+(`src/line-color-data.ts`, 39 kB, operator and line number → colour, Swiss operators' own lists and OSM), with an
+operator fallback for DB, ÖBB, WESTbahn and FlixTrain. The engine knows no colours: it reads no `route_color` and
+`Line` (engine.proto) has none.
+
+A geographic tile set does not fit colours well: a line is not at a place but along many, and the app needs a
+line's colour where an answer names it (a journey, a departure board, a vehicle), not where the map is. Proposal:
+
+1. **The colour travels with the line**: `Line` gets `color` and `text_color` (`RRGGBB`, empty when unknown), set
+   by the engine from, in order, the colour table (moved from the app into a build input of the engine), the feed's
+   `route_color`/`route_text_color` (DELFI has them for some operators, FlixTrain's #73D700 for one) and nothing.
+   Answers that carry a `Line` then carry its colour; the app's table and fallback stay as they are for older
+   engines. The table's size then grows in the engine's caches, not in the app's first load.
+2. A `lines` tile set is only needed if the map draws lines without an answer (a network map of a region): then
+   kind `lines` at zoom 12, per tile the lines calling at its stations (operator, name, category, colours), path and
+   hash as `platforms`.
+
+Who: A reads `route_color`; I owns the table and the rule; T adds the field or the set once they agree.
+
+## Germany and Austria: what is ready and what is not
+
+- The step and the format take any feed's stations: ids as `Place.id` (`st:de:11000:900003201`), the registry id
+  of a quay (DHID, IFOPT) in `sloid`, empty when the feed has none, `source` `zhv`, `feed`, `osm`. A test builds
+  German ids. Nothing in the tiles is Swiss but the data.
+- Floors come from the links (OSM `level`), so German and Austrian stations get floors once D's map caches and the
+  links step cover them. DELFI's `levels.txt`/`pathways.txt` (3,994 stations) are a second source, through A.
+- Bearings are ATLAS's only: German and Austrian quays have none until a rule fills them from the links' side of
+  the street (difference 4 above).
+- Memory and size: the step holds a sort key per station and one batch; the store is read in place. With Germany
+  and Austria the store grows with their stops (about 170 bytes per boarding point in three forms), the engine's
+  heap not at all.
+
+## What other streams need to know
+
+- **H**: the engine writes `pf1` with your reader's numbers and types (`PlatformEdge.modes = 10` added, passed over);
+  your reader decodes the engine's tiles whole (fixture `tools/fixtures/platforms-12-2156-1443.pf1`, a test against
+  it is yours to add). `sloid` is written even where it equals the id. The 404/204/immutable answers are as your
+  `src/platform-tiles.ts` expects. Still for you: one dot per label (sector parts, difference 1), the timetable's
+  platform names against a journey's label (difference 3); floor absent means unknown, 0 is street level. Sector
+  signs and tram marks stay in the Swiss file.
+- **D**: the step `tiles` is in `manifest.rs` and `build.rs` (last, inputs timetable and, soft, links). For German
+  and Austrian floors and outlines keep OSM platforms' `level`, `ref:IFOPT` and, if wanted, the outline.
+- **A**: keep ATLAS's sector points in the timetable if sector signs should move into the tiles; German quays
+  without a position of their own come out as `STATION` points at the station.
+- **G**: everything under `/tiles/<kind>/<hash>/` is immutable for a year (204 included) and may be cached forever;
+  404s say `no-store` and must not be cached; a new build has a new hash, so nothing needs evicting by rule.
