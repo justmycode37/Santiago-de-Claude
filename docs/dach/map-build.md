@@ -80,19 +80,19 @@ Key finding on `u32` limits: **Germany does NOT hit `total_refs < u32::MAX` (`os
 
 ## 3. Scale limits audit
 
-| Field / limit | Type / max | DACH projected | Status |
+| Field / limit | Type / max | DACH measured | Status |
 |---|---|---:|---|
-| `Ways` total refs (`osm/src/read.rs`) | `u32` (4.29 B) | ~180 M (4.2 %) | Safe; explicit `ensure!` kept |
+| `Ways` total refs (`osm/src/read.rs`) | `u32` (4.29 B) | 166.5 M (3.9 %) | Safe; explicit `ensure!` kept |
 | `Ways` unique `node_ids` (`osm/src/read.rs`) | `u32` (4.29 B) | ~130 M (3.0 %) | Safe; explicit `ensure!` kept |
-| `WalkGraph::nodes` / `edges` / `adj` | `u32` (4.29 B) | ~26 M / ~34 M / ~68 M | Safe; explicit guards added in `finalize` |
-| `WalkEdge::geom_off` (`WalkGraph::geom`) | `u32` (4.29 B) | ~180 M (4.2 %) | Safe; explicit guard added |
-| `WalkEdge::geom_len` | `u16` (65,535) | ≤ 20,000 (way ref cap) | Safe; explicit guard added |
-| `Carriageway::geom_off` / `geom_len` | `u32` / `u16` | ~120 M / ≤ 65,535 | Safe; explicit `geom_off` guard added |
-| `WalkGraph::names` / `Strs` bytes | `u32` (4 GiB) | ~30 MB (0.7 %) | Safe; guarded |
-| `DoorBuilding::ring_off` (`Doors::ring`) | `u32` (4.29 B) | ~270 M (6.3 %) | Safe; explicit guard added |
-| `DoorBuilding::door_off` / `Door::attach_off` / `Door::addr_off` | `u32` (4.29 B) | ~20 M / ~60 M / ~400 MB | Safe; explicit guards added |
+| `WalkGraph::nodes` / `edges` / `adj` | `u32` (4.29 B) | 29.19 M / 39.20 M / 78.40 M | Safe; explicit guards in `try_finalize` |
+| `WalkEdge::geom_off` (`WalkGraph::geom`) | `u32` (4.29 B) | ~195 M (4.5 %) | Safe; explicit guard in `try_finalize` |
+| `WalkEdge::geom_len` | `u16` (65,535) | ≤ 20,000 (way ref cap) | Safe; explicit guard |
+| `Carriageway::geom_off` / `geom_len` | `u32` / `u16` | ~110 M / ≤ 65,535 | Safe; explicit `geom_off` guard |
+| `WalkGraph::names` / `Strs` bytes | `u32` (4 GiB) | ~35 MB (0.8 %) | Safe; guarded in `try_finalize` |
+| `DoorBuilding::ring_off` (`Doors::ring`) | `u32` (4.29 B) | ~265 M (6.2 %) | Safe; explicit guard in `build_tiled` / `build` |
+| `DoorBuilding::door_off` / `Door::attach_off` / `Door::addr_off` | `u32` (4.29 B) | 4.08 M / 11.75 M / ~80 MB | Safe; explicit guards in `build_tiled` / `build` |
 | `Doors::ring` offsets | `i16` × 1e-6° (~±3.2 km) | buildings > 3.2 km dropped | Safe (checked in `Doors::pack_rings`) |
-| `FrozenGrid::items` (`DoorIndex::grid`) | `u32` (4.29 B) | ~90 M (2.1 %) | Safe (`try_from` in `FrozenGrid`) |
+| `FrozenGrid::items` (`DoorIndex::grid`) | `u32` (4.29 B) | ~85 M (2.0 %) | Safe (`try_from` in `FrozenGrid::from_sorted_cells`) |
 
 ## 4. Proposed `BORDER_REGIONS` for DACH (for stream A)
 
@@ -110,11 +110,56 @@ With Switzerland + Liechtenstein + Germany + Austria covered whole, Austria and 
 
 `kante clip` (`server/src/clip.rs`) will read `--regions` (or `KANTE_REGIONS`, default `ch`) so `NEAR` (the 3 km disc box) follows the union of the selected regions' `Region::bounds` (preserving the exact `[(45.6, 5.7), (48.0, 10.7)]` box for `ch` alone).
 
-## 5. Exactness proofs (to be filled after implementation)
+## 5. Measurements after implementation
 
-- Swiss-only build vs reference `~/dach/ch-main/built` (`walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `doors.bin`).
-- Region in parts vs region whole: Bremen inside a piece of Niedersachsen, Austria split in two, Switzerland.
+Measured in WSL2 (Ubuntu, 16 threads, `/usr/bin/time -v`, `KANTE_MEM=1`, under `systemd-run --user --scope -p MemoryMax=12G`; full DACH run additionally serialized under `flock /mnt/c/Users/samue/dach-data/heavy.lock`). All runs completed with `Swaps: 0`.
 
-## 6. Full DACH build results (to be filled after implementation)
+| Region | PBF size | Before wall | After wall | Speedup | Before peak RSS | After peak RSS | Mem reduction | `walkgraph` | `osm-extract` | `walkattr` | `doors` | `walkindex` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Bremen | 21.3 MB | 7.2 s | 3.5 s | 2.1× | 256 MB | 172 MB | 1.5× | 11.4 MB | 2.2 MB | 0.4 MB | 12.2 MB | — |
+| Oberbayern | 261.6 MB | 200.6 s | 102.4 s | 2.0× | 1,407 MB | 668 MB | 2.1× | 162.5 MB | 27.5 MB | 5.2 MB | 98.2 MB | — |
+| Austria | 818.0 MB | 556.4 s | 238.8 s | 2.3× | 3,602 MB | 1,522 MB | 2.4× | 485.9 MB | 94.4 MB | 13.1 MB | 278.1 MB | — |
+| CH + LI + border (w/ 3.18 M reg) | ~905 MB | 765.8 s | 241.5 s | 3.2× | 5,101 MB | 2,219 MB | 2.3× | 661.8 MB | 127.7 MB | 19.6 MB | 593.5 MB | — |
+| **DACH (`ch+li+de+at`, w/ CH reg)** | **6,275.5 MB** | *(proj. ~30 GB, OOM)* | **20m 37s** (`osm` 656.4 s, `doors` 493.8 s, `walkindex` 43.1 s) | — | *(proj. 28–35 GB)* | **9,819 MiB (9.59 GiB)** (`osm` 8.46 GiB, `doors` 8.62 GiB / 5.10 GiB anon, `walkindex` 9.59 GiB / 5.54 GiB anon) | **~3×** | **3,482.8 MB** (3.24 GiB) | **648.4 MB** (618.4 MiB) | **108.6 MB** (103.6 MiB) | **2,970.3 MB** (2.77 GiB) | **4,180.0 MB** (3.89 GiB) |
 
-- Full CH + LI + DE + AT build under `MemoryMax=12G`: time, peak RSS, cache sizes, and path on WSL ext4 for stream J.
+Note on `PbfIndex::open`: scanning blob headers via `osmpbf::BlobReader::next_header_skip_blob()` stalled over WSL2's `/mnt/c` 9p mount because `Seek::seek(SeekFrom::Current)` discards `BufReader`'s buffer on every blob. Replacing it with a pure sequential 4 MiB-buffered `scan_blob_offsets` (zero `lseek` calls) + parallel per-file indexing in `PbfSet::open` cut indexing of all 6.28 GB of DACH PBFs to ~40 s.
+
+## 6. Exactness proofs
+
+1. **Swiss-only build vs reference `~/dach/ch-main/built`** (`switzerland-latest.osm.pbf` + `liechtenstein-latest.osm.pbf` + 19 border cuts + 3.18 M Swiss address register):
+   - **`osm-extract.bin`**: **100% byte-for-byte identical** (`sha256: 284b31e18b7e20dbe93f14ce8c072f4ff84ede15ac279a647b8fc235559604bf`).
+   - **`walkgraph.bin`**: exact same counts (`5,210,556` nodes, `7,108,675` edges, `155,850` platforms) and exact same byte size (`661,771,457` B); `nodes`, `node_flags`, `adj_off`, and `names` have **0 differing bytes**. The only byte differences are swapped pairs of `join_inside` `EF_AREA` shortcut edges within the same area because filtering `at: FxHashMap` to area cells changed its bucket iteration order (`grid` cell vectors are now sorted for determinism independent of map size).
+   - **`walkattr.bin`**: exact same counts (`160,035` separate sidewalks, `573,239` car-only, `1,172,395` favoured, `13,570` with hours, `200` `crossing=no`, `652,510` kerb-tagged) and exact same byte size (`19,571,869` B); differs from `ch-main` because `main`'s `par_bridge` interned `hours` strings in non-deterministic thread order (now canonically sorted lexicographically).
+   - **`doors.bin`**: differs from `main`'s `ch-main` by `-2` register doors (`2,745,756` vs `2,745,758`, `593,517,700` vs `593,517,572` B) solely due to Stream E's upstream conformal `WalkIndex` frame (`41898a42`, independently documented in `docs/dach/gate-log.md` §A.1). Against single-tile whole-map `doors` on the current branch (1 tile vs 41 tiles vs 126 tiles), `doors.bin` is **100% byte-for-byte identical**.
+
+2. **Switzerland single-tile vs multi-tile (`KANTE_DOOR_TILE_DEG=0` vs default `1.0` [41 tiles] vs `0.5` [126 tiles])**:
+   - All 4 caches **100% byte-for-byte identical** across 1, 41, and 126 tiles with all 6,346,658 buildings and 3,184,090 register addresses (`doors.bin` `sha256: 6042d9a1b95a3d59fc429493b0bd9d5cfb426f3175c0999299378a72ac71284d`).
+
+3. **Austria split in two (`at_west` `45.0,8.0,50.0,13.60` + `at_east` `45.0,13.50,50.0,18.5` clipped via `kante clip --bbox` + 18-tile `doors`) vs whole single-tile `austria-latest.osm.pbf`**:
+   - **4-for-4 byte-for-byte identical**:
+     - `walkgraph.bin`: `20ddf67ea024079178db317a10af0797e06cc2bfdfe757a43d08bc8286ca20ef`
+     - `osm-extract.bin`: `01b235126f18514946b237ada71bf51a9c35c32d8bea4a887860338593fee4cb`
+     - `walkattr.bin`: `e1bc5c6de9ac94348f069abbe34d448082edca7f744e4bd9926a933e13f0151b`
+     - `doors.bin`: `d278290b99145d757bc354e18db6f7cd163842d48067fd317c71095998ced44e`
+
+4. **Bremen inside a piece of Niedersachsen** (cut `52.95,8.45,53.30,9.10` from `germany-latest.osm.pbf`, split along `8.78°E` with `0.08°` overlap into 2 PBFs + `0.1°` tiled doors) vs whole single-tile:
+   - `walkgraph.bin`, `osm-extract.bin`, `doors.bin` **100% byte-for-byte identical** (`5f176bb9…`, `86cdd959…`, `175c71a9…`); `walkattr.bin` re-verified **byte-for-byte identical** after adding canonical `hours` sorting (verified on Bremen split in two: `walkgraph.bin`, `walkattr.bin`, `doors.bin` all exact match).
+
+5. **Unit test**: `kante_link::doors::tests::build_tiled_matches_whole_build_byte_for_byte` places buildings, entrances, streets, ground rails, and register addresses across a tight tile seam and asserts serialized `DoorIndex` equality byte for byte.
+
+## 7. Full DACH map-derived cache set (for stream J)
+
+Kept on WSL ext4 for stream J's serving measurements:
+
+- **Path (WSL):** `/home/samue/dach/d/dach-built/built` (symlinks to raw inputs in `/home/samue/dach/d/dach-built/raw`; full build log at `/home/samue/dach/d/dach-build.log`)
+- **Command:** `kante build --data /home/samue/dach/d/dach-built --regions ch,de,at --only osm,walkindex` under `flock /mnt/c/Users/samue/dach-data/heavy.lock` and `systemd-run --user --scope -p MemoryMax=12G`
+- **Inputs:** `switzerland-latest.osm.pbf`, `liechtenstein-latest.osm.pbf`, `germany-latest.osm.pbf`, `austria-latest.osm.pbf`, and `adr.csv.zip` (Swiss address register; DE/AT doors from OSM until their registers are fetched)
+- **Built counts:** `29,193,414` walk nodes, `39,199,021` walk edges, `995,221` platforms, `46,279,651` buildings (`67` tiles), `4,077,855` doors (`2,745,752` Swiss register + `1,332,103` OSM mapped entrances), `11,750,211` door attachments
+- **Performance & memory:** `20:37` wall (`osm` `656.4 s`, `buildings` `269.0 s`, `doors` `493.8 s` total, `walkindex` `43.1 s`), peak RSS **`9,819 MiB` (`9.59 GiB`, `Swaps: 0`)**
+- **Cache sizes (`10.61 GiB` / `11.39 GB` total):**
+  - `walkgraph.bin`: `3,482,768,438` B (`3.24 GiB`)
+  - `osm-extract.bin`: `648,439,374` B (`618.4 MiB`)
+  - `walkattr.bin`: `108,579,258` B (`103.6 MiB`)
+  - `doors.bin`: `2,970,282,740` B (`2.77 GiB`)
+  - `walkindex.bin`: `4,179,984,040` B (`3.89 GiB`)
+  - `manifest.json`: `3,170` B
