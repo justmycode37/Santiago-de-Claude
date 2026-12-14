@@ -201,3 +201,48 @@ addresses in those three states without open house coordinates. For the six post
 a matching map point supplies the postcode before deduplication. The index carries the state over to
 the new postcode and town pair, normalises Str. and removes municipal titles. There is no guaranteed
 postcode for a register point without local map evidence.
+
+### Joined stations
+
+Freeze the cases once on the v5 timetable (291,680 stations), then replay the same ids and spellings on
+the v6 timetable (291,678 stations) with the same sources. The sample counts one departure per trip
+at each non-terminal stop permitting pickup, without calendar weighting. Break ties by station index
+within the country. The top 300 German and 100 Austrian stations give 2,103 distinct station/query
+pairs including alternate word orders, abbreviations, umlauts, English names and 41 bare Hauptbahnhof
+queries from an offset point. Every other query has no location. The busiest Austrian 100 are all
+in Vienna. This measures the imported feeds, including the expired 2026 ÖBB data, not current service.
+
+From `kante/engine`, compile `cargo build --locked --release -p kante-search --example station-eval`
+at `98d751d0` for the baseline and again on the new revision. Keep the two binaries as `old` and `new`.
+The expected hit is the exact original timetable GTFS station id, even where the displayed name changed.
+
+```sh
+old sample "$V5" > busy.tsv
+python3 ../../tools/search-eval/stations.py busy.tsv "$ZHV" > station.tsv
+old isolated "$V5" station.tsv
+new isolated "$V6" station.tsv
+# Each directory contains its version of search-places.bin for the same sampled maps.
+old stations "$V5" "$OLD/search.bin"
+new stations "$V6" "$NEW/search.bin"
+old measure "$OLD/search.bin" station.tsv
+new measure "$NEW/search.bin" station.tsv
+```
+
+| Search corpus | Cases | First before → after | Top three before → after |
+|---|---:|---:|---:|
+| DE stations alone | 1,504 | 1,330 → 1,471 | 1,382 → 1,504 |
+| AT stations alone | 599 | 577 → 599 | 583 → 599 |
+| DE with sampled places | 1,504 | 1,406 → 1,468 | 1,485 → 1,504 |
+| AT with sampled places | 599 | 229 → 599 | 245 → 599 |
+
+The map comparison includes Berlin, Bremen, Freiburg district and Austria, plus Berlin and BEV
+registers. Before the change, a place containing Wien could answer a query including the town before
+the engine tried dropping Wien to find a station. This explains why Austria did worse with maps.
+Some German queries describe several separate timetable ids, for example Erfurt Hbf and Erfurt,
+Hauptbahnhof, or Oldenburg Hbf and its south entrance. Only one can be first.
+
+The monthly places file stays at v5. Search v11 keeps the two station vocabularies (Swiss feed and
+the others) and the regional word directory in the timetable-dependent file. For another feed’s full
+name, the index records a bit per matching token in that station’s forward row. It can award a complete
+match without emitting a second station. The owner’s unqualified stop name is already part of its
+displayed name. Extra municipality words are searchable as location terms in either order.
