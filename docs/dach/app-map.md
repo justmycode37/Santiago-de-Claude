@@ -327,10 +327,21 @@ lock):
 this table is the build one step before the last: without the join in place, which a view in Bern never reaches,
 and before the last rebase on the other streams' work.)
 
+The build as it is (`738e728e`), the two settings alone, seven rounds under the lock on a calmer machine (load
+54, 94, 76, 54, 58, 36, 12, 43 %):
+
+| Bern | first load, drawn | bytes | requests | tilted, frames a second | MapLibre's time in a frame | heap | layers |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Switzerland alone | 2979 ms (2864–3107) | 2027 kB | 45 | 56.0 (42.6–61.6) | 12.4 ms (11.5–17.5) | 31.6 MB (31.5–31.7) | 122 |
+| **with Germany and Austria** | **3078 ms (2814–3378)** | 2027 kB | 45 | **54.0 (36.3–61.5)** | 13.4 ms (12.3–21.2) | **31.6 MB (31.5–31.6)** | 122 |
+
 - **The bar is met:** with the regions on, Bern is within the run-to-run spread of Bern without them in all three:
-  the first load (medians 20 ms apart, spreads of 630 and 1450 ms), the tilted frame rate (the spread of one build
-  is a factor of five on this machine, so it says nothing finer than "the same") and the heap (the same to 0.1 MB).
-  It is the same style, the same requests and the same code path, so that is what should come out.
+  the first load (medians 20 ms apart in the nine rounds and 99 ms in the seven, where one setting's runs span
+  240–630 ms; round by round the regions were slower in 9 of the 16 and faster in 7, by +50 ms in the middle),
+  the tilted frame rate (54 against 56 on the calmer machine; under load one build spans a factor of five) and
+  the heap (the same to 0.1 MB). It is the same style and the same requests. What a view in Bern still does for
+  the regions: it reads the border table once (0.7 ms unthrottled) and asks it for each tile request (0.04 µs) and
+  ten times a second while the map moves (0.8 µs).
 - **What the earlier build paid** shows in the heap (1.8 MB more, outside every other build's range) and in the
   profile, not in this table's first load: under this load nine runs do not resolve 200–300 ms. An earlier
   interleaved run of eight rounds (load 71–100 %; "now" was then the build before the last changes to the host's
