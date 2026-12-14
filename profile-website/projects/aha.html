@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Aha! — 2y3w.dev</title>
+  <meta name="description" content="Turns course material into short, narrated visual lessons. Drop in a script, a PDF or a photo of your notes and watch the explanation." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=24" />
+</head>
+<body class="page">
+  <header class="bar">
+    <a class="brand" href="../" aria-label="2y3w.dev, home">2Y3W<span>.DEV</span></a>
+    <a class="back" href="../#journey">← Our journey</a>
+  </header>
+  <main class="project">
+    <section class="project-top">
+      <div class="project-intro reveal">
+        <p class="meta">01 · VIScon Hackathon · ETH Zurich · October 2026</p>
+        <h1>Aha!</h1>
+        <p class="lead">Aha! turns learning material into short visual explanations: animated, narrated lessons made from the script, slides or notes you already have.</p>
+        <p class="links">
+          <a class="more" href="https://aha-viscon.vercel.app" target="_blank" rel="noopener">Open Aha! <span aria-hidden="true">↗</span></a>
+          <a class="quiet" href="https://github.com/justmycode37/3yellow3white" target="_blank" rel="noopener">Code on GitHub <span aria-hidden="true">↗</span></a>
+        </p>
+      </div>
+      <figure class="pic" data-tag="01  AHA!">
+        <canvas data-sand="aha" data-grains="30000" aria-hidden="true"></canvas>
+      </figure>
+    </section>
+
+    <dl class="facts reveal">
+      <div><dt>Event</dt><dd>VIScon Hackathon, ETH Zurich</dd></div>
+      <div><dt>When</dt><dd>October 2026</dd></div>
+      <div><dt>Built with</dt><dd>React, TypeScript, Vite, Bun, WebGPU and WebGL2</dd></div>
+    </dl>
+
+    <section class="block reveal">
+      <h2>What it <em>does</em></h2>
+      <ul class="does">
+        <li><h3>Any material in</h3><p>Drag and drop files, paste text, or take a photo of handwritten notes with the camera.</p></li>
+        <li><h3>A course, not one video</h3><p>Upload a whole course and it is broken into topics, each with short lessons and an estimated length.</p></li>
+        <li><h3>Lessons you watch</h3><p>A full-screen player with narration, scrubbing, keyboard shortcuts and interactive scenes.</p></li>
+        <li><h3>A library that remembers</h3><p>Lessons are kept by subject, with search, sorting, bookmarks and your progress.</p></li>
+      </ul>
+    </section>
+
+    <section class="block reveal">
+      <h2>How it <em>works</em></h2>
+      <p class="prose">A chain of agents does the teaching work. A course planner splits the material into topics and lessons. A lesson author writes the narration and plans each scene, and an editorial reviewer checks it before anything is drawn. The scenes run on our own animation library, a scene compiler with a WebGPU and WebGL2 player, and the narration is aligned to the animation word by word.</p>
+    </section>
+
+    <a class="next reveal" href="./santiago.html">
+      <span class="meta">Next · 02</span>
+      <span class="next-name">Santiago de Claude <span aria-hidden="true">→</span></span>
+    </a>
+  </main>
+  <footer class="foot"><a class="brand" href="../">2Y3W<span>.DEV</span></a></footer>
+  <script type="module" src="../journey.js?v=24"></script>
+</body>
+</html>

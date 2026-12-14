@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Cassie — 2y3w.dev</title>
+  <meta name="description" content="A voice assistant that explains Swiss health insurance in Swiss German and French, built on the Apertus models for the CSS challenge." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=24" />
+</head>
+<body class="page">
+  <header class="bar">
+    <a class="brand" href="../" aria-label="2y3w.dev, home">2Y3W<span>.DEV</span></a>
+    <a class="back" href="../#journey">← Our journey</a>
+  </header>
+  <main class="project">
+    <section class="project-top">
+      <div class="project-intro reveal">
+        <p class="meta">03 · Hack Apertus Basel · December 2026</p>
+        <h1>Cassie</h1>
+        <p class="lead">Cassie is a voice assistant for Swiss health insurance customers. Ask her in dialect what your deductible means and she answers aloud, with her sources.</p>
+        <p class="links">
+          <a class="more" href="https://github.com/niknal357/Hack-Apertus-Cassie" target="_blank" rel="noopener">Code on GitHub <span aria-hidden="true">↗</span></a>
+          <a class="quiet" href="https://hackapertus.ch/" target="_blank" rel="noopener">Hack Apertus <span aria-hidden="true">↗</span></a>
+        </p>
+      </div>
+      <figure class="pic" data-tag="03  CASSIE">
+        <canvas data-sand="cassie" data-grains="30000" aria-hidden="true"></canvas>
+      </figure>
+    </section>
+
+    <dl class="facts reveal">
+      <div><dt>Event</dt><dd>Hack Apertus Basel, CSS challenge</dd></div>
+      <div><dt>When</dt><dd>4–5 December 2026</dd></div>
+      <div><dt>Built with</dt><dd>Apertus v1.5, Swiss German speech recognition, Angular and Ionic, Java, Python</dd></div>
+    </dl>
+
+    <section class="block reveal">
+      <h2>What it <em>does</em></h2>
+      <ul class="does">
+        <li><h3>The three hard words</h3><p>She explains the deductible (Franchise), the co-payment (Selbstbehalt) and the annual cap, and how they add up for you.</p></li>
+        <li><h3>Swiss German and French</h3><p>You speak in dialect; she answers by voice in dialect.</p></li>
+        <li><h3>Sources and questions</h3><p>Every answer says where it comes from, and she asks back when a question is not clear.</p></li>
+        <li><h3>An orb that draws</h3><p>While she speaks, the orb turns into a figure of what she is saying. Talk over her and she stops.</p></li>
+      </ul>
+    </section>
+
+    <section class="block reveal">
+      <h2>How it <em>works</em></h2>
+      <p class="prose">One turn runs from the microphone through speech detection and Swiss German speech-to-text to the Apertus v1.5 models, and back out through a voice service. The prototype is laid out like the insurer&#x27;s own stack: an Angular and Ionic frontend, a Java backend and a Python pipeline behind it. After the hackathon Cassie moved into Santiago as Santi, a voice assistant for public transport in five languages.</p>
+    </section>
+
+    <a class="next reveal" href="./aha.html">
+      <span class="meta">Next · 01</span>
+      <span class="next-name">Aha! <span aria-hidden="true">→</span></span>
+    </a>
+  </main>
+  <footer class="foot"><a class="brand" href="../">2Y3W<span>.DEV</span></a></footer>
+  <script type="module" src="../journey.js?v=24"></script>
+</body>
+</html>
