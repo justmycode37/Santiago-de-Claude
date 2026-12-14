@@ -10,7 +10,7 @@ import { refreshOverlays } from './overlays.ts';
 import { userLngLat } from './location.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
-import { blurSearch, setField, setFollowing, setPlanOpen } from './trip-ends.ts';
+import { blurSearch, setField, setFollowing, setPlanOpen, setVia } from './trip-ends.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
 import { applyLiveTimes, buildSteps, changeRoomS, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
@@ -497,6 +497,7 @@ export function endJourney(keepPlan?: boolean) {
     searchState.tripStart = null;
     startMarker.remove();
     setField('from', '');
+    setVia(null, false); // (and the via station)
     // the start's field goes with the planner: the list is drawn for where to (drawn for the start, it opened by
     // itself with the start's old text, "No results", and a recent place picked from it became the start)
     searchState.field = 'to';

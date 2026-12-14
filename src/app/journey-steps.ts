@@ -246,6 +246,18 @@ export { kDur, kDurExact };
 export type StopTime = 'arr' | 'dep';
 const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const stopName = (c: StopCall) => c.quay?.stationName || '';
+/** Where the journey goes through its via station (journey.via, its 'st:â€¦' id): the change there, else the ride that
+ *  passes it seated, with the stop's place in that ride's `stops` (`k`). null: it does neither. */
+export function viaStep(steps: JourneyStep[], station: string): { i: number; k?: number } | null {
+  const at = (c: StopCall | undefined) => !!c && c.quay?.stationId === station;
+  const i = steps.findIndex((st) => st.type === 'change' && (at(st.prev.to) || at(st.next.from)));
+  if (i >= 0) return { i };
+  for (const [i, st] of steps.entries()) {
+    const k = st.type === 'ride' ? st.s.stops.findIndex((c, n) => n > 0 && n < st.s.stops.length - 1 && at(c)) : -1;
+    if (k > 0) return { i, k };
+  }
+  return null;
+}
 // The station's UIC number ("8507000"), as platforms.js and the 3D models know it; else the engine's own id
 export const stopUic = (c: StopCall) => (KANTE && KANTE.uicOf(c.quay?.stationId)) || c.quay?.stationId || '';
 // The timetable's time at a stop, ms (null where the ride has none: no arrival where it starts)

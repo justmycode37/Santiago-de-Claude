@@ -41,7 +41,7 @@ fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZo
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} } });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
-fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
+fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: () => '' });
@@ -92,7 +92,7 @@ interface Foot { type: string; lines: LngLat[][]; walked?: { coords: LngLat[]; g
 const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>; requay(steps: object[], changed: () => void): void } = (await load('../engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
-  syncEnds(steps: object[]): void } = await load('journey-steps.ts');
+  syncEnds(steps: object[]): void; viaStep(steps: object[], station: string): { i: number; k?: number } | null } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null; replan(): void } = await load('live-line.ts');
@@ -512,6 +512,16 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   await fix(100, 0, NOW + 100 / 1.3);
   LL.replan();
   check(replans[1] === null && S.searchState.tripStart === null, 'followed by GPS: replanned from where you are');
+}
+
+{
+  console.log('the via station: the change there, else the ride that passes it');
+  const call = (id: string) => ({ quay: { stationId: id } });
+  const steps = [{ type: 'walk' }, { type: 'ride', s: { stops: [call('st:a'), call('st:v'), call('st:b')] } },
+    { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:b') } }, { type: 'ride', s: { stops: [call('st:b'), call('st:c')] } }, { type: 'arrive' }];
+  check(JSON.stringify(JS.viaStep(steps, 'st:v')) === '{"i":1,"k":1}', 'passed seated: the ride, and the stop in it');
+  check(JSON.stringify(JS.viaStep(steps, 'st:b')) === '{"i":2}', 'changed at: the change');
+  check(JS.viaStep(steps, 'st:a') === null && JS.viaStep(steps, 'st:x') === null, 'where it is boarded, or not on it: none');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

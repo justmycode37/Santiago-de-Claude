@@ -14,7 +14,7 @@ import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMo
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -739,12 +739,15 @@ export function renderHead(force?: boolean) {
   }
 }
 
-export function placeRow(t: number | null | undefined, name: string, kind: 'from' | 'to') {
+export function placeRow(t: number | null | undefined, name: string, kind: 'from' | 'to' | 'via', note?: string) {
   return h('li', 'tl-row tl-place ' + kind,
     h('span', 'tl-time', h('b', null, fmtTime(t))),
-    h('span', 'tl-rail', h('i', kind === 'from' ? 'od-ring' : 'od-pin')),
-    h('span', 'tl-name', h('strong', null, name)));
+    h('span', 'tl-rail', h('i', kind === 'to' ? 'od-pin' : 'od-ring')),
+    h('span', 'tl-name', h('strong', null, name), note ? h('small', null, note) : null));
 }
+// The journey's via station (journey.via): the change there (buildBody()), or the stop of the ride that passes it
+// (rideBlock())
+const viaAt = () => (journey.via ? viaStep(journey.steps, journey.via.kanteId) : null);
 function spareLine(st: JourneyChangeStep) {
   const { s, level, extra, short, est, text } = spareOf(st);
   const note = short ? ` — less than your ${extra} min extra change time` : est ? ' — the walk is estimated' : '';
@@ -990,6 +993,8 @@ function rideBlock(st: JourneyRideStep, i: number) {
   // share) has no row of its own: it is said under the line instead.
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
     .map((l) => ({ k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
+  // the via station, passed seated: said under the line, and its stop's row marked
+  const vs = viaAt(), viaK = vs && vs.i === i ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
   const shown = turns.filter((t) => t.k >= lo && t.k < hi);
   const goesOn = turns.filter((t) => !shown.includes(t));
   // the line the vehicle is at stop k; a row of another line than the one boarded has that line's colours
@@ -1011,7 +1016,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     }, kIcon(open ? 'up' : 'down', 16), `${count} ${count === 1 ? 'stop' : 'stops'} · ${dur}`)
       : h('span', 'quiet-line', count ? `Non-stop · ${dur}` : dur);
     if (sum instanceof HTMLButtonElement) { sum.setAttribute('aria-expanded', String(open)); sum.dataset.stops = String(key); }
-    const rows = open ? list.slice(a, b).map((stop, m) => asLine(h('div', 'tl-row mid',
+    const rows = open ? list.slice(a, b).map((stop, m) => asLine(h('div', 'tl-row mid' + (a + m === viaK ? ' via' : ''),
       h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
       h('span', 'tl-rail ride', h('i', 'tl-stopdot')),
       h('span', 'tl-name', slashBreaks(stopName(stop))),
@@ -1027,6 +1032,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
       rideLine(st, i),
       // (one sentence for the translator; the line and where it goes as on the signs)
       goesOn.map((g) => h('div', 'quiet-line', h('span', null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
+      viaCall ? h('div', 'quiet-line', kIcon('stay', 14), h('span', null, 'Via'), nameSpan(stopName(viaCall)), h('b', null, fmtTime(liveMs(viaCall, 'arr') || liveMs(viaCall, 'dep')))) : null,
       headway ? h('div', 'quiet-line', kIcon('clock', 14), headway) : null,
       h('div', 'ride-sum', first.sum, liveTag(st)),
       // the other ways to do this ride (one line, a tap lists them)
@@ -1106,7 +1112,10 @@ function buildBody() {
   tl.append(...ends('start'));
   const first = journey.steps[0];
   if (first && first.type === 'walk') tl.append(placeRow(first.t0, journey.from, 'from'));
+  const via = journey.via, vs = viaAt();
   journey.steps.forEach((st, i) => {
+    // the via station: before the change there, with the least stay asked for
+    if (via && vs && vs.k == null && vs.i === i) tl.append(placeRow(st.t0, via.title, 'via', via.stayS ? `Via Â· stay at least ${kDur(via.stayS)}` : 'Via'));
     if (st.type === 'ride') tl.append(rideBlock(st, i));
     else if (st.type === 'change' && ladderOf(st).length) tl.append(ladder(st, i));
     else if (st.type === 'walk' || st.type === 'change') tl.append(walkBlock(st, i));

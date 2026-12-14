@@ -3,7 +3,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Mode } from '../src/kante-api.ts';
 import { SharedJourneySchema } from '../src/gen/kante/v1/engine_pb.js';
 
-const { linkPage, makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
+const { linkPage, makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl, valid } =
   await import(new URL('../src/shared-journey.ts', import.meta.url).href);
 const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40)); // 23:59:40 in Zurich (the times below are Swiss, in any zone)
 const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
@@ -43,6 +43,17 @@ const back = sharedFromRecord(kept(shareRecord({ ...full, options }))).options;
 assert.deepEqual({ walkSpeed: back.walkSpeed, transferMarginS: back.transferMarginS, modes: back.modes, maxTransfers: back.maxTransfers }, { ...options, maxTransfers: undefined });
 assert.equal(sharedFromRecord(kept(record)).options, undefined, 'no options: none');
 assert.equal(sharedFromRecord(kept(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
+// A journey through a via station: the station and the least stay there go along
+const olten = { title: 'Olten', subtitle: 'Train', lngLat: [7.9077161, 47.3519353], kanteId: 'st:Parentch:1:sloid:2000', stayS: 1800 };
+const withVia = { ...full, via: olten };
+assert.deepEqual(plain(sharedFromRecord(kept(shareRecord(withVia)))), plain(withVia));
+assert.equal(sharedFromRecord(kept(record)).via, undefined, 'no via: none');
+// â€¦checked as the ends are: a station of the engine's, a stay of whole seconds up to 12 h
+assert.deepEqual(plain(valid(withVia)), plain(withVia));
+for (const via of [{ ...olten, kanteId: 'poi:1' }, { ...olten, kanteId: undefined }, { ...olten, stayS: -60 }, { ...olten, stayS: 90.5 },
+  { ...olten, stayS: 43260 }, { ...olten, stayS: '600' }, { ...olten, lngLat: [200, 95] }, { ...olten, title: ' ' }, null]) {
+  assert.equal(valid({ ...full, via }), null, JSON.stringify(via));
+}
 // A slower walk to the first stop leaves earlier (arriving by: a slower last walk gets there later): looked for from then
 assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49', at: Date.UTC(2026, 11, 2, 22, 49) });
 assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30', at: Date.UTC(2026, 11, 2, 23, 30) });
@@ -97,6 +108,18 @@ const far = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, from
   to: { ...full.to, subtitle: 'Restaurant · 620 m · Spitalgasse 4, Bern' } })).hash);
 assert.equal(far.from.subtitle, 'Train');
 assert.equal(far.to.subtitle, 'Restaurant · Spitalgasse 4, Bern');
+assert.equal(opened.via, undefined, 'a link without a via station (as every link made before them) opens without one');
+// a via station: five fields more, the link still ending in a digit
+const viaUrl = sharedJourneyUrl(url.href, withVia);
+assert.match(viaUrl, /\d$/);
+assert.equal(new URL(viaUrl).hash.split('~').length, 16);
+const viaOpened = readSharedJourney(new URL(viaUrl).hash);
+assert.deepEqual(plain(viaOpened), plain({ ...trip, via: { ...olten, subtitle: undefined, lngLat: [7.907716, 47.351935] } }));
+assert.equal(sharedJourneyUrl(url.href, viaOpened), viaUrl);
+const badStay = new URL(viaUrl).hash.split('~');
+badStay[13] = '-1';
+assert.equal(readSharedJourney(badStay.join('~')), null, 'a stay that is not one');
+assert.equal(readSharedJourney(new URL(viaUrl).hash.split('~').slice(0, 15).join('~')), null, 'a via station cut short');
 const before = url.hash.split('~');
 before[5] = 'Train+%C2%B7+1.2+km';
 assert.equal(readSharedJourney(before.join('~')).to.subtitle, 'Train', 'nor from a link made before');

@@ -8,7 +8,7 @@ import { WALK_PACE } from '../walk-pace.ts';
 import { setMenu } from './menu.ts';
 import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
-import { FIELDS, PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchResult, type TripField } from './search.ts';
+import { PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchResult, type TripField } from './search.ts';
 import { pins } from './search-pins.ts';
 import { blurSearch, closeSearch, pointOf, setField, setPlanOpen, setStart, showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
@@ -22,6 +22,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { tick } from '../haptic.ts';
 const PIN_WORD = { from: 'start', to: 'destination' };
 const pinHint = document.getElementById('pinHint')!;
+const ENDS: TripField[] = ['from', 'to']; // the pins you can place (the via station's is its station's)
 let armedPin: TripField | null = null; // the pin that the next tap on the map places
 // …or, instead, what the next tap on the map is for: a spot for Home or Work (saved-places-ui.ts)
 let mapPick: ((lngLat: LngLat) => void) | null = null;
@@ -30,7 +31,7 @@ const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });
 export function armPin(f: TripField | null) {
   armedPin = f;
   mapPick = null;
-  for (const k of FIELDS) toks[k].classList.toggle('armed', k === f);
+  for (const k of ENDS) toks[k].classList.toggle('armed', k === f);
   document.body.classList.toggle('pin-armed', !!f);
   pinHint.hidden = !f;
   if (!f) { pickLayer.closed(); return; }
@@ -205,7 +206,7 @@ export function start() {
   // an add-on came or went: its buttons in an open menu would do nothing, core's would be wrong where it answers
   SLOTS.onChange('map.press', () => pinMenu.remove());
   document.getElementById('pinHintCancel')!.addEventListener('click', () => armPin(null));
-  for (const f of FIELDS) {
+  for (const f of ENDS) {
     const tok = toks[f];
     let drag: PinDrag | null = null;      // { id, x0, y0, x, y, lift, on, raf }: a press on the pin; on = it has left its place
     let dragged = false;  // the click that follows a drag is not a tap

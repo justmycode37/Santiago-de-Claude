@@ -15,7 +15,7 @@ const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 &
 const fake = (file: string, exports: Record<string, unknown>) => mock.module(new URL(file, import.meta.url).href,
   (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {};
-const marker = { remove: nothing };
+const marker: { remove(): void; setLngLat(): typeof marker; addTo(): void } = { remove: nothing, setLngLat: () => marker, addTo: nothing };
 
 const toasts: string[] = [];
 let shown: object | null = null; // the journey on show (shownJourney())
@@ -37,7 +37,9 @@ fake('../src/app/search.ts', { destMarker: marker, startMarker: marker });
 fake('../src/app/location.ts', { userLngLat: null, whenLocated: () => Promise.resolve() });
 // (planning the trip opens its plan layer, as startJourney() does; false: refused)
 let taken = true;
-fake('../src/app/trip-ends.ts', { chooseTrip: () => { if (taken) openLayer('plan'); return taken; }, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, showDestinationJourney: nothing });
+const vias: unknown[] = []; // (setVia(): the via station a trip planned again goes through)
+fake('../src/app/trip-ends.ts', { chooseTrip: () => { if (taken) openLayer('plan'); return taken; }, setField: nothing, setFollowing: nothing, setPlanOpen: nothing,
+  setVia: (v: unknown) => vias.push(v), showDestinationJourney: nothing });
 fake('../src/app/routing.ts', { endJourney: nothing });
 let followed = 0, tripEnd = Date.now() + 3600_000;
 const calls = { showOptions: 0, startFollowing: 0 };
@@ -136,6 +138,16 @@ nav.openSaved(saved);
 taken = true;
 nav.restored(false);
 check(nav.restoring() === undefined && toasts.length === 2, 'refused: nothing pending, no toast later');
+
+// a reload of a trip through a via station: planned again through it; one without, through none
+const olten = { title: 'Olten', lngLat: [7.9, 47.35], kanteId: 'st:olten', stayS: 600 };
+const ends = { to: { title: 'Thun', lngLat: [7.63, 46.75] }, from: { title: 'Bern', lngLat: [7.44, 46.95] } };
+layers.plan.reopen!({ d: { ...ends, via: olten } });
+await Promise.resolve();
+check(vias.at(-1) === olten, 'a plan reopened gets its via station back');
+layers.plan.reopen!({ d: ends });
+await Promise.resolve();
+check(vias.at(-1) === null, 'a plan without one: none');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

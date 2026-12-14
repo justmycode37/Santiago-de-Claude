@@ -140,6 +140,12 @@ check(rides() === 'ic|1', `only what is right is read: ${rides()}`);
 bad.setItem(J.SAVED_JOURNEYS.KEY.name, '{not json');
 check(J.list(T0).length === 0 && add('ic|1', HOUR) && J.count(T0) === 1, 'unreadable data: empty, and written anew');
 
+console.log('through a via station');
+fresh();
+const OLTEN = { title: 'Olten', lngLat: [7.9077, 47.3519], kanteId: 'st:8500218', stayS: 600 };
+check(J.add({ ...trip('ic|1', HOUR), via: OLTEN }, S0 + HOUR, S0 + 2 * HOUR, T0), 'saved');
+check(JSON.stringify(J.list(T0)[0]?.j.via) === JSON.stringify(OLTEN), 'read back with its via station and stay');
+
 console.log('storage blocked');
 useBackend(null);
 check(!add('ic|1', HOUR) && J.list(T0).length === 0, 'no storage: nothing kept, nothing thrown');

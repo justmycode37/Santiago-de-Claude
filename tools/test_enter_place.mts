@@ -34,8 +34,8 @@ fake('../src/app/map.ts', ['map']);
 fake('../src/theme.ts', ['root']);
 fake('../src/app/menu.ts', ['setMenu']);
 fake('../src/app/location.ts', [], { userLngLat: null });
-fake('../src/app/search.ts', ['clears', 'destMarker', 'list', 'startMarker', 'wrap'],
-  { FIELDS: ['from', 'to'], form, inputs: { from: any, to: { value: 'cafe federal', blur() {}, addEventListener() {} } }, isPlaceResult: (r: { origin?: string }) => r.origin === 'place' });
+fake('../src/app/search.ts', ['clears', 'destMarker', 'list', 'startMarker', 'viaMarker', 'wrap'],
+  { FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur() {}, addEventListener() {} } }, isPlaceResult: (r: { origin?: string }) => r.origin === 'place' });
 fake('../src/app/search-places.ts', ['search', 'searchKept', 'typeAhead', 'typeAheadOff']);
 fake('../src/app/search-pins.ts', ['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'],
   { loadPlaceSheet: () => new Promise((r) => { sheet = r; }) });
@@ -60,6 +60,8 @@ fake('../src/app/wake-lock.ts', ['keepScreenOn']);
 fake('../src/engine.ts', ['KANTE']);
 fake('../src/app/journey-copy.ts', ['planChanged']);
 fake('../src/app/trip-reminders.ts', ['cancelReminders', 'startedFollowing']);
+fake('../src/app/journey-notes.ts', ['kDur']);
+fake('../src/app/time-picker.ts', ['updateWhenChip']);
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const ends: { start(): void } = await import(new URL('../src/app/trip-ends.ts', import.meta.url).href);

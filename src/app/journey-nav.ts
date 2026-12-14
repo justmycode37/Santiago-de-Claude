@@ -18,11 +18,11 @@ import { journeyEnd } from './journey-steps.ts';
 import { map } from './map.ts';
 import { destMarker, startMarker } from './search.ts';
 import { userLngLat, whenLocated } from './location.ts';
-import { chooseTrip, setField, setFollowing, setPlanOpen, showDestinationJourney } from './trip-ends.ts';
+import { chooseTrip, setField, setFollowing, setPlanOpen, setVia, showDestinationJourney } from './trip-ends.ts';
 import { endJourney } from './routing.ts';
 import { overview, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
-import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { copyGone, copyLoaded, reopening } from './journey-copy.ts';
 
@@ -33,6 +33,8 @@ interface PlanData {
   from?: JourneyDest | null;
   /** Where it was planned from (your position then, the map centre) */
   origin?: JourneyOrigin | null;
+  /** The station it goes through (null: none) */
+  via?: JourneyVia | null;
   query?: JourneyQuery;
   /** Opened from a shared link: that journey, and the link ('#r=…', '#s=…') */
   shared?: SharedJourney;
@@ -64,7 +66,7 @@ export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () =
 
 // The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
 function planPart() {
-  const d: PlanData = { ...ownEnds(journey.dest!, journey.origin), from: searchState.tripStart, query: { ...journey.query } };
+  const d: PlanData = { ...ownEnds(journey.dest!, journey.origin), from: searchState.tripStart, via: journey.via, query: { ...journey.query } };
   if (journey.shared) Object.assign(d, { shared: journey.shared, link });
   const shown = !journey.list && shownJourney();
   return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };
@@ -138,6 +140,7 @@ function replan(d: PlanData) {
   setField('from', d.from ? d.from.title : '');
   if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);
   else startMarker.remove();
+  setVia(d.via || null, false);
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return; // (closed, or another trip, meanwhile)
     const want = wanted;

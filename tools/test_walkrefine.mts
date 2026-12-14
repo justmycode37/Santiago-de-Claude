@@ -172,7 +172,7 @@ fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { userLngLat: null });
 fake('search.ts', { destMarker: marker, startMarker: marker });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
-fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
+fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() });

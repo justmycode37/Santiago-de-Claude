@@ -2770,5 +2770,17 @@
 "This journey is over, so it can’t be saved any more.": "Questo viaggio è finito e non si può più salvare.",
 "Could not change your saved journeys on this device.": "Impossibile modificare i viaggi salvati su questo dispositivo.",
 "Saved journeys": "Viaggi salvati",
-"Show fewer": "Mostra meno"
+"Show fewer": "Mostra meno",
+"Via station": "Via (fermata)",
+"Via: search stations": "Via: cerca fermate",
+"No stay": "Nessuna sosta",
+"Minimum stay at the via stop": "Sosta minima alla fermata via",
+"Remove the via stop": "Rimuovi la fermata via",
+"Add a via stop": "Aggiungi una fermata via",
+"Via": "Via",
+"The via stop can't be the start or destination": "La fermata via non può essere la partenza o la destinazione",
+"Via stops aren't available right now": "Le fermate via non sono disponibili al momento",
+"Via · stay at least {1} min": "Via · sosta di almeno {1} min",
+"Via · stay at least {1} h": "Via · sosta di almeno {1} h",
+"Via · stay at least {1} h {2} min": "Via · sosta di almeno {1} h {2} min"
 }

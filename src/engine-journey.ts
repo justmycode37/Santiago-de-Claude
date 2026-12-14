@@ -357,7 +357,7 @@ function offers(res: PlanResponse, body: PlanBody): Offers {
   let list = (res.journeys || []).filter((j) => j.legs && j.legs.length && runsForward(j));
   if (list.some(sound)) list = list.filter((j) => cancelled(j) || !missed(j));
   const only = res.walkOnly && res.walkOnly.legs.length === 1 ? walkLeg(res.walkOnly.legs[0]) : null;
-  let walk = only ? res.walkOnly! : null;
+  let walk = only && !body.via?.length ? res.walkOnly! : null; // (walking all the way goes through no via station)
   if (walk && only && body.arriveBy && body.time) {
     // the engine starts this walk when its last journey leaves: move it to end at the chosen time
     const dep = body.time - walk.durationS, arr = body.time;
@@ -422,13 +422,17 @@ export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j)
 // fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time }),
 // with `at` the moment they were read from (JourneyQuery)
 type TimeQuery = KanteTimeQuery & { at?: number };
-// A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle
+// A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle.
+// via: a station the journeys go through, and the least stay there (journey.via; an engine without the "via" feature
+// does not know the field, and plans as if it were not there).
+type ViaAsk = { kanteId: string; stayS: number } | null | undefined;
 function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
-  routing?: RoutingOptions) {
+  routing?: RoutingOptions, via?: ViaAsk) {
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
+  if (via) body.via = [{ station: via.kanteId, stayS: via.stayS }];
   const { mode, date, time, at } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
@@ -462,8 +466,8 @@ export interface SharedRides { rides: string; core?: string }
 // want: a shared connection to look for (findShared()), with the routing settings to plan with (else the traveller's):
 // it is the one shown first when the engine offers it, as `shared`
 async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
-  want?: SharedRides & { options?: RoutingOptions }): Promise<JourneyOptions | null> {
-  const body = request(fromLL, dest, query, want?.options);
+  want?: SharedRides & { options?: RoutingOptions }, via?: ViaAsk): Promise<JourneyOptions | null> {
+  const body = request(fromLL, dest, query, want?.options, via);
   if (!body) return null;
   // "Less outside": the journeys that walk less to and from the stops and leave more time at changes are asked for too
   // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts). A shared journey

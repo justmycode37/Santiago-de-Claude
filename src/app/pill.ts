@@ -24,7 +24,7 @@ import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { setPlanOpen, topUiBottom } from './trip-ends.ts';
+import { setPlanOpen, setVia, topUiBottom } from './trip-ends.ts';
 import { inputs } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -768,10 +768,12 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
+  // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so
+  if (journey.via && KANTE.ok() && !KANTE.has('via')) { setVia(null, false); showToast("Via stops aren't available right now"); }
   const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
-    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core });
+    const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, journey.via);
     warmStations([from, r.lngLat], asked.date); // meanwhile: the station models at either end, ready for their walks
     let opts = await planned;
     if (id !== journey.req) return;
@@ -792,7 +794,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         // (a reload's journey was planned at the trip's time, maybe "now": it is looked for at its own time first)
         const asked = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
         // (a shift past the timetable's last day finds nothing there: the journey already found stays)
-        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing })
+        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }, journey.via)
           .catch((e) => { if (noTimetable(e)) return null; throw e; }) : own;
         if (id !== journey.req) return;
         if (again && !again.shared && again[dir]) {

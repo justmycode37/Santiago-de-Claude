@@ -2524,5 +2524,17 @@
 "This journey is over, so it can’t be saved any more.": "Ce trajet est terminé et ne peut plus être enregistré.",
 "Could not change your saved journeys on this device.": "Vos trajets enregistrés n’ont pas pu être modifiés sur cet appareil.",
 "Saved journeys": "Trajets enregistrés",
-"Show fewer": "Afficher moins"
+"Show fewer": "Afficher moins",
+"Via station": "Via (arrêt)",
+"Via: search stations": "Via : rechercher des arrêts",
+"No stay": "Sans temps d’arrêt",
+"Minimum stay at the via stop": "Temps d’arrêt minimal à l’arrêt via",
+"Remove the via stop": "Retirer l’arrêt via",
+"Add a via stop": "Ajouter un arrêt via",
+"Via": "Via",
+"The via stop can't be the start or destination": "L’arrêt via ne peut pas être le départ ou la destination",
+"Via stops aren't available right now": "Les arrêts via ne sont pas disponibles pour le moment",
+"Via · stay at least {1} min": "Via · arrêt d’au moins {1} min",
+"Via · stay at least {1} h": "Via · arrêt d’au moins {1} h",
+"Via · stay at least {1} h {2} min": "Via · arrêt d’au moins {1} h {2} min"
 }

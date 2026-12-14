@@ -195,6 +195,7 @@ let typedTop: { open: () => void; field: TripField; li: HTMLElement } | null = n
 export function renderTypedHistory(): boolean {
   const field = searchState.field;
   typedTop = null;
+  if (field === 'via') return false; // (a station only: the engine's, trip-ends.ts setVia())
   for (const s of typedSavedRows(field)) {
     typedTop ||= { open: s.open, field, li: s.li };
     list.appendChild(s.li);
