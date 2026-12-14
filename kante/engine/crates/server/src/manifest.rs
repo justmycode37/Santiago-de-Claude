@@ -48,6 +48,8 @@ pub const WALKINDEX: &str = "walkindex.bin";
 /// Stop-anchored islands of the walk graph (kante_walk::WalkIslands), read in place at server start.
 pub const WALKISLANDS: &str = "walkislands.bin";
 pub const LINKS: &str = "links.bin";
+/// The rail/road network derived from the map extracts for shape matching (`kante_shapes::net::Net`), reused across timetable updates.
+pub const SHAPES_NET: &str = "shapes-net.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
 
@@ -130,7 +132,16 @@ pub const STEPS: &[Step] = &[
         inputs: Cow::Borrowed(&[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)]),
         outputs: &[(LINKS, LINKS_SCHEMA), (WALKISLANDS, kante_walk::WALKISLANDS_SCHEMA)],
     },
-    Step { name: "shapes", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(BORDER)]), outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
+    Step {
+        name: "shapes-net",
+        inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(BORDER)]),
+        outputs: &[(SHAPES_NET, kante_shapes::SHAPES_NET_SCHEMA)],
+    },
+    Step {
+        name: "shapes",
+        inputs: Cow::Borrowed(&[Cache(TIMETABLE), Cache(SHAPES_NET)]),
+        outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)],
+    },
     Step {
         name: "search-places",
         inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES), Raw(WIKIDATA)]),
@@ -155,7 +166,7 @@ pub fn step(name: &str) -> &'static Step {
 pub fn region_kinds(step: &str) -> &'static [Kind] {
     match step {
         "timetable" => &[Kind::Feeds, Kind::Registries],
-        "osm" | "shapes" => &[Kind::Extracts],
+        "osm" | "shapes-net" => &[Kind::Extracts],
         "doors" => &[Kind::Extracts, Kind::Registers],
         "elevation" => &[Kind::Terrain],
         // (the places of the search, made from the map and the registers; `search` itself joins caches)
@@ -454,7 +465,7 @@ mod tests {
             assert!(stale(m.check(step(name), Some(&raw))).contains("another timetable.bin"), "{name}");
             assert!(!m.check(step(name), None).usable(), "the server does not use {name} either");
         }
-        for name in ["osm", "doors", "elevation", "search-places"] {
+        for name in ["osm", "doors", "elevation", "shapes-net", "search-places"] {
             assert_eq!(m.check(step(name), Some(&raw)), Check::Fresh, "{name}");
         }
         build(&mut m, "search", "x", &raw);
@@ -499,7 +510,7 @@ mod tests {
             build(&mut m, s.name, "x", &old);
         }
         let new_pbf = |i: &Input| if *i == Raw(PBF) { "new".to_string() } else { "old".to_string() };
-        for name in ["osm", "doors", "shapes", "search-places"] {
+        for name in ["osm", "doors", "shapes-net", "search-places"] {
             assert!(stale(m.check(step(name), Some(&new_pbf))).contains(PBF), "{name}");
             assert_eq!(m.check(step(name), None), Check::Fresh, "the server keeps {name}");
         }

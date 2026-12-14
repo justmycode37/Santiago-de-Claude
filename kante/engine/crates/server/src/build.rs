@@ -8,8 +8,10 @@
 //! | `osm`       | the map's extracts (below), `--walk-bbox` | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
 //! | `doors`     | the extracts, the three files above, `raw/register/adr.csv.zip`, `--walk-bbox`, `--without-register` | `doors.bin` |
 //! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
-//! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
-//! | `shapes`    | `timetable.bin`, the extracts           | `shapes.bin`: each pattern's way on rails and roads |
+//! | `walkindex` | `walkgraph.bin`, `walkattr.bin`, `slopes.bin` | `walkindex.bin` |
+//! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin`, `walkislands.bin` (+ incremental `links-cache.bin`) |
+//! | `shapes-net` | the extracts                           | `shapes-net.bin`: rail/road network for shape matching |
+//! | `shapes`    | `timetable.bin`, `shapes-net.bin`       | `shapes.bin`: each pattern's way on rails and roads |
 //! | search-places | map extracts, registers, place names and pictures | search-places.bin |
 //! | search | timetable.bin and search-places.bin | search.bin (stations) |
 //!
@@ -428,6 +430,8 @@ pub fn run(args: &Args) -> Result<()> {
 
     // the links refer to the graph's edges and the timetable's stops, and their footpaths are timed with the slopes
     if b.wanted("links") {
+        let force = b.force;
+        let links_cache_path = built.join("links-cache.bin");
         b.run("links", |m| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
             let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
@@ -442,31 +446,67 @@ pub fn run(args: &Args) -> Result<()> {
                 .flatten()
                 .and_then(|ix| kante_walk::WalkRouter::with_index(graph.clone(), ix))
                 .unwrap_or_else(|| kante_walk::WalkRouter::new(graph));
-            let links = kante_link::link(&tt, &router, &extract, &kante_link::LinkOptions { max_transfer_s: 720.0 });
+            let prev = (!force && links_cache_path.exists())
+                .then(|| io::load::<kante_link::LinkCache>(&links_cache_path, kante_link::LINKS_CACHE_SCHEMA).ok())
+                .flatten();
+            let (links, cache, ist) = kante_link::link_incremental(&tt, &router, &extract, &kante_link::LinkOptions { max_transfer_s: 720.0 }, prev.as_ref());
+            // Drop any memory-mapped previous cache before overwriting it (required on Windows).
+            drop(prev);
             let linked = links.links.iter().filter(|l| l.matched != LinkMatch::None).count();
-            eprintln!("   {} of {} boarding points attached, {} footpaths ({} step-free)", linked, links.links.len(), links.normal.len(), links.step_free.len());
+            eprintln!(
+                "   {} of {} boarding points attached, {} footpaths ({} step-free); cache: {}/{} links reused, {}/{} stop footpaths reused",
+                linked,
+                links.links.len(),
+                links.normal.len(),
+                links.step_free.len(),
+                ist.reused_links,
+                links.links.len(),
+                ist.reused_footpaths,
+                links.links.len()
+            );
             let stop_edges: Vec<u32> = links.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
             let islands = router.islands_for_stops(&stop_edges);
             io::save(&links_path, LINKS_SCHEMA, &links)?;
-            io::save(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA, &islands)
+            io::save(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA, &islands)?;
+            io::save(&links_cache_path, kante_link::LINKS_CACHE_SCHEMA, &cache)
+        })?;
+    }
+
+    // the rail/road network the shapes matcher runs on: built from the PBFs once and reused across timetable updates
+    let shapes_net_path = built.join(manifest::SHAPES_NET);
+    let shapes_net_step = &step_for("shapes-net", &b.regions);
+    let shapes_requested = b.only.as_ref().is_some_and(|steps| steps.contains(&"shapes"));
+    if b.wanted("shapes-net") || (shapes_requested && !matches!(b.m.check(shapes_net_step, Some(&*b.outside)), Check::Fresh)) {
+        b.run("shapes-net", |_| {
+            eprintln!("   extracts: {}", names(&pbfs));
+            let net = kante_shapes::net::load(&pbfs)?;
+            eprintln!("   {} nodes, {} edges, {} route relations", net.node_pos.len(), net.ea.len(), net.rel_id.len());
+            kante_shapes::net::save(&shapes_net_path, &net)
         })?;
     }
 
     // the way each pattern's vehicles take on the rails and roads
     let shapes_path = built.join(manifest::SHAPES);
     if b.wanted("shapes") {
+        let force = b.force;
         b.run("shapes", |_| {
             // what it needs of the timetable; the rest (its trips and times, most of its memory) goes before the
-            // network is read
+            // network is loaded
             let input = kante_shapes::Input::of(&io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA)?);
-            // each search holds arrays over the whole network: a few at once keep the build's memory down
+            let net = kante_shapes::net::load_cache(&shapes_net_path)?;
+            let prev = (!force && shapes_path.exists())
+                .then(|| io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA).ok())
+                .flatten();
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-            let (shapes, st) = kante_shapes::build_input(input, &pbfs, threads)?;
+            let (shapes, st) = kante_shapes::build_with_net(input, &net, prev.as_ref(), threads)?;
+            // Drop the memory-mapped previous shapes.bin before overwriting it (required on Windows).
+            drop(prev);
             eprintln!(
-                "   {} of {} patterns laid out as {} shapes ({} along their line's route relation); hops: {} on the network, {} along the relation, {} straight ({} at a stop off the map, {} others; {:.1} % of the length); {} distinct hops, {} points; boarding point to track or road: median {:.1} m, p95 {:.1} m",
+                "   {} of {} patterns laid out as {} shapes ({} reused, {} along their line's route relation); hops: {} on the network, {} along the relation, {} straight ({} at a stop off the map, {} others; {:.1} % of the length); {} distinct hops, {} points; boarding point to track or road: median {:.1} m, p95 {:.1} m",
                 st.laid_out,
                 st.patterns,
                 st.shapes,
+                st.reused_shapes,
                 st.with_relation,
                 st.hops[0],
                 st.hops[1],

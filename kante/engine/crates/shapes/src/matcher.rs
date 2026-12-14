@@ -21,6 +21,7 @@
 use crate::net::*;
 use kante_core::geo::{planar, LatLon, LocalFrame};
 use kante_core::{Mode, Precision, Stop};
+use rustc_hash::FxHashSet;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -289,42 +290,84 @@ const MARGIN: f32 = 1000.0;
 /** Targets costing more than the best one by this are not searched for: above the dearest turning back at a stop
  *  (a tram's), so a candidate that will have to turn back is still reached. */
 const SEARCH_MARGIN: f32 = 600.0;
-const MAX_POPS: u32 = 3_000_000;
+/// Safety cap on per-hop A* pops: raised from 3M to 10M so long non-stop DACH ICE/coach hops
+/// on a 15x denser network are not prematurely cut off while pathological searches still stop.
+const MAX_POPS: u32 = 10_000_000;
 
-/// Per-thread search arrays, reused from pattern to pattern.
+const PAGE_BITS: usize = 10;
+const PAGE: usize = 1 << PAGE_BITS;
+/// Drop untouched pages past 512 (~10 MB per thread) so build scratch stays bounded at DACH scale.
+const KEEP_PAGES: usize = 512;
+
+#[derive(Clone, Copy, Default)]
+struct EdgeState {
+    dist: f32,
+    prev: u32,
+    stamp: u32,
+    tgt: u32,
+    src: u16,
+}
+
+static ZERO_STATE: EdgeState = EdgeState { dist: 0.0, prev: 0, stamp: 0, tgt: 0, src: 0 };
+
+/// Per-thread paged search working memory, allocated on demand so each thread holds only the
+/// pages touched by its current pattern (~few MB) instead of the entire DACH network (~1 GB/thread).
 pub struct Scratch {
-    dist: Vec<f32>,
-    prev: Vec<u32>,
-    src: Vec<u16>,
-    stamp: Vec<u32>,
-    tgt: Vec<u32>,
+    pages: Vec<Option<Box<[EdgeState; PAGE]>>>,
+    used: Vec<u32>,
+    live: usize,
     cur: u32,
-    way_line: Vec<u32>,
-    line_cur: u32,
+    way_line: FxHashSet<u32>,
 }
 
 impl Scratch {
     pub fn new(net: &Net) -> Self {
         let n = net.n_edges() * 2;
+        let np = n.div_ceil(PAGE);
         Scratch {
-            dist: vec![0.0; n],
-            prev: vec![0; n],
-            src: vec![0; n],
-            stamp: vec![0; n],
-            tgt: vec![0; n],
+            pages: vec![None; np],
+            used: vec![0; np],
+            live: 0,
             cur: 0,
-            way_line: vec![0; net.way_track.len()],
-            line_cur: 0,
+            way_line: FxHashSet::default(),
         }
     }
     fn next_round(&mut self) -> u32 {
+        if self.live > KEEP_PAGES {
+            for (p, &u) in self.pages.iter_mut().zip(&self.used) {
+                if u != self.cur && p.take().is_some() {
+                    self.live -= 1;
+                }
+            }
+        }
         self.cur = self.cur.wrapping_add(1);
         if self.cur == 0 {
-            self.stamp.iter_mut().for_each(|x| *x = 0);
-            self.tgt.iter_mut().for_each(|x| *x = 0);
+            for p in &mut self.pages {
+                *p = None;
+            }
+            self.used.fill(0);
+            self.live = 0;
             self.cur = 1;
         }
         self.cur
+    }
+    #[inline]
+    fn get(&self, du: usize) -> &EdgeState {
+        match &self.pages[du >> PAGE_BITS] {
+            Some(p) => &p[du & (PAGE - 1)],
+            None => &ZERO_STATE,
+        }
+    }
+    #[inline]
+    fn get_mut(&mut self, du: usize) -> &mut EdgeState {
+        let pi = du >> PAGE_BITS;
+        self.used[pi] = self.cur;
+        let slot = &mut self.pages[pi];
+        if slot.is_none() {
+            *slot = Some(Box::new([ZERO_STATE; PAGE]));
+            self.live += 1;
+        }
+        &mut slot.as_mut().unwrap()[du & (PAGE - 1)]
     }
 }
 
@@ -355,10 +398,10 @@ impl<'a> Ctx<'a> {
         if fl & F_PENAL != 0 {
             t *= self.p.penal;
         }
-        let w = net.e_way[e] as usize;
-        if s.way_line[w] == s.line_cur && s.line_cur != 0 {
+        let w = net.e_way[e];
+        if !s.way_line.is_empty() && s.way_line.contains(&w) {
             t *= ON_LINE;
-        } else if net.way_kinds[w] & self.p.rel_kinds != 0 {
+        } else if net.way_kinds[w as usize] & self.p.rel_kinds != 0 {
             t *= ON_MODE;
         }
         t
@@ -421,7 +464,7 @@ fn candidates(ctx: &Ctx, s: &Scratch, st: &StopIn) -> Vec<Cand> {
         if !label.is_empty() {
             let tr = net.way_track[net.e_way[eu] as usize];
             if tr != NO_TRACK {
-                if net.tracks[tr as usize] == label {
+                if &net.tracks[tr as usize] == label {
                     de *= 0.3;
                 } else {
                     de += 15.0;
@@ -471,9 +514,8 @@ pub fn pick_relation(net: &Net, p: &Profile, line_ref: &str, stops: &[StopIn]) -
             if planar::seg_dist((0.0, 0.0), frame.xy32(g[seg as usize]), frame.xy32(g[seg as usize + 1])) > r {
                 return;
             }
-            for &(ri, pos) in &net.way_rel[net.way_rel_off[w] as usize..net.way_rel_off[w + 1] as usize] {
-                let rel = &net.rels[ri as usize];
-                if rel.kind & p.rel_kinds != 0 && rel.line_ref == line_ref && !v.contains(&(ri, pos)) {
+            for &[ri, pos] in &net.way_rel[net.way_rel_off[w] as usize..net.way_rel_off[w + 1] as usize] {
+                if net.rel_kind[ri as usize] & p.rel_kinds != 0 && &net.rel_ref[ri as usize] == line_ref && !v.contains(&(ri, pos)) {
                     v.push((ri, pos));
                 }
             }
@@ -521,16 +563,11 @@ pub fn pick_relation(net: &Net, p: &Profile, line_ref: &str, stops: &[StopIn]) -
 
 /// The path of one pattern. `relation`: what [`pick_relation`] chose.
 pub fn match_pattern(net: &Net, p: &Profile, s: &mut Scratch, stops: &[StopIn], relation: Option<u32>) -> Matched {
-    // mark the relation's ways with a fresh value (without a relation no way carries it)
-    s.line_cur = s.line_cur.wrapping_add(1);
-    if s.line_cur == 0 {
-        s.way_line.iter_mut().for_each(|x| *x = 0);
-        s.line_cur = 1;
-    }
+    s.way_line.clear();
     if let Some(ri) = relation {
         let ri = ri as usize;
         for &w in &net.rel_mem[net.rel_mem_off[ri] as usize..net.rel_mem_off[ri + 1] as usize] {
-            s.way_line[w as usize] = s.line_cur;
+            s.way_line.insert(w);
         }
     }
     let ctx = Ctx { net, p };
@@ -608,7 +645,7 @@ pub fn match_pattern(net: &Net, p: &Profile, s: &mut Scratch, stops: &[StopIn], 
                 // the rest of the edge it leaves on, the edges between, the start of the edge it arrives on
                 net.cut(ea, a.off, if a.dir == 0 { net.e_len[ea] } else { 0.0 }, &mut part);
                 // how much of the hop is on the line's relation, the partly driven edges at its ends included
-                let on_line = |e: usize| relation.is_some() && s.way_line[net.e_way[e] as usize] == s.line_cur;
+                let on_line = |e: usize| relation.is_some() && s.way_line.contains(&net.e_way[e]);
                 let a_part = if a.dir == 0 { net.e_len[ea] - a.off } else { a.off };
                 let b_part = if b.dir == 0 { b.off } else { net.e_len[eb] - b.off };
                 let mut m = a_part + b_part;
@@ -642,8 +679,8 @@ pub fn match_pattern(net: &Net, p: &Profile, s: &mut Scratch, stops: &[StopIn], 
                 for q in part {
                     push(&mut pts, q);
                 }
-                let w = net.e_way[a.edge as usize] as usize;
-                if relation.is_some() && s.way_line[w] == s.line_cur {
+                let w = net.e_way[a.edge as usize];
+                if relation.is_some() && s.way_line.contains(&w) {
                     HOP_LINE
                 } else {
                     HOP_NET
@@ -664,7 +701,7 @@ pub fn match_pattern(net: &Net, p: &Profile, s: &mut Scratch, stops: &[StopIn], 
     }
     let snap_m = (0..n).map(|k| cands[k][chosen[k]].d).collect();
     let off_map = cands.iter().map(|c| c.len() == 1).collect();
-    let rel_id = relation.map_or(0, |r| net.rels[r as usize].id);
+    let rel_id = relation.map_or(0, |r| net.rel_id[r as usize]);
     let (pts, at) = simplify_hops(&pts, &at, 1.0);
     Matched { pts, at, hops, relation: rel_id, snap_m, off_map }
 }
@@ -726,7 +763,7 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
         let len = net.e_len[b.edge as usize].max(0.01);
         let frac = if b.dir == 0 { b.off / len } else { (len - b.off) / len };
         tgt_list.push((de, j as u16, frac.clamp(0.0, 1.0)));
-        s.tgt[de as usize] = cur;
+        s.get_mut(de as usize).tgt = cur;
     }
     let goal = {
         let (mut sla, mut slo) = (0i64, 0i64);
@@ -760,11 +797,12 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
         let rest = if a.dir == 0 { (len - a.off) / len } else { a.off / len };
         let g = va[i] + c * rest.clamp(0.0, 1.0);
         let du = de as usize;
-        if s.stamp[du] != cur || g < s.dist[du] {
-            s.stamp[du] = cur;
-            s.dist[du] = g;
-            s.prev[du] = SEED;
-            s.src[du] = i as u16;
+        let st = s.get_mut(du);
+        if st.stamp != cur || g < st.dist {
+            st.stamp = cur;
+            st.dist = g;
+            st.prev = SEED;
+            st.src = i as u16;
             heap.push(Reverse(((g + h(net, de)).to_bits(), g.to_bits(), de)));
         }
     }
@@ -772,7 +810,8 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
     while let Some(Reverse((fb, gb, de))) = heap.pop() {
         let (f, g) = (f32::from_bits(fb), f32::from_bits(gb));
         let du = de as usize;
-        if g > s.dist[du] {
+        let du_state = *s.get(du);
+        if g > du_state.dist {
             continue;
         }
         // nothing better can come for any target the search could still matter for
@@ -797,7 +836,7 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
                 continue;
             }
             let ou = out as usize;
-            if s.tgt[ou] == cur {
+            if s.get(ou).tgt == cur {
                 for &(tde, j, frac) in &tgt_list {
                     if tde != out {
                         continue;
@@ -807,17 +846,18 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
                     if cand < best[j] {
                         best[j] = cand;
                         pred[j] = de;
-                        pred_src[j] = s.src[du];
-                        how[j] = Via::Path { from: s.src[du], des: Vec::new() };
+                        pred_src[j] = du_state.src;
+                        how[j] = Via::Path { from: du_state.src, des: Vec::new() };
                     }
                 }
             }
             let ng = g + c;
-            if s.stamp[ou] != cur || ng < s.dist[ou] {
-                s.stamp[ou] = cur;
-                s.dist[ou] = ng;
-                s.prev[ou] = de;
-                s.src[ou] = s.src[du];
+            let ost = s.get_mut(ou);
+            if ost.stamp != cur || ng < ost.dist {
+                ost.stamp = cur;
+                ost.dist = ng;
+                ost.prev = de;
+                ost.src = du_state.src;
                 heap.push(Reverse(((ng + h(net, out)).to_bits(), ng.to_bits(), out)));
             }
         }
@@ -829,7 +869,7 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
             let mut de = pred[j];
             while de != SEED && de != NONE {
                 des.push(de);
-                let pv = s.prev[de as usize];
+                let pv = s.get(de as usize).prev;
                 if pv == SEED {
                     break;
                 }

@@ -284,3 +284,88 @@ fn shapes_derived_lengths_and_boxes_roundtrip_in_place() {
     assert_eq!(loaded.pattern_boxes(), sh.pattern_boxes());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn shapes_net_cache_and_incremental_build_are_byte_identical() {
+    let (ox, oy) = (1000.0, 1000.0);
+    let pts = vec![
+        [ox, oy],
+        [ox + 1000.0, oy],
+        [ox + 2000.0, oy],
+        [ox + 3000.0, oy],
+        [ox, oy + 40.0],
+        [ox + 1000.0, oy + 40.0],
+        [ox + 2000.0, oy + 40.0],
+    ];
+    let ways = vec![
+        (RAIL, BOTH, "", vec![0, 1, 2, 3]),
+        (SECONDARY, BOTH, "", vec![4, 5, 6]),
+    ];
+    let net = from_parts(&pts, &ways, &[(RK_TRAIN, "S1", vec![0])]);
+    let dir = std::env::temp_dir().join(format!("kante-shapes-inc-test-{}", std::process::id()));
+    let net_path = dir.join("shapes-net.bin");
+    save(&net_path, &net).unwrap();
+    let net2 = load_cache(&net_path).unwrap();
+    assert!(net2.node_pos.is_mapped() && net2.pts.is_mapped() && net2.ea.is_mapped());
+    assert_eq!(net2.fp, net.fp);
+
+    let f = LocalFrame::swiss();
+    let p = |x: f64, y: f64| f.ll((ox as f64 + x, oy as f64 + y));
+    // Initial input: two patterns (rail S1 and bus B1).
+    let in1 = crate::Input {
+        timetable: 111,
+        stops: vec![
+            (p(100.0, 0.0), "".into(), Precision::Edge, "A".into()),
+            (p(2900.0, 0.0), "".into(), Precision::Edge, "B".into()),
+            (p(100.0, 40.0), "".into(), Precision::Edge, "C".into()),
+            (p(1900.0, 40.0), "".into(), Precision::Edge, "D".into()),
+        ],
+        group_of: vec![0, 1],
+        groups: vec![
+            (Mode::Rail, "S1".into(), vec![0, 1]),
+            (Mode::Bus, "B1".into(), vec![2, 3]),
+        ],
+    };
+    let (sh1, st1) = crate::build_with_net(in1, &net2, None, 2).unwrap();
+    assert_eq!(st1.reused_shapes, 0);
+
+    // Updated timetable: shift stop indices by inserting a new stop at 0, keep S1's stops identical,
+    // change B1's destination stop.
+    let in2 = crate::Input {
+        timetable: 222,
+        stops: vec![
+            (p(500.0, 40.0), "".into(), Precision::Edge, "New".into()),
+            (p(100.0, 0.0), "".into(), Precision::Edge, "A".into()),
+            (p(2900.0, 0.0), "".into(), Precision::Edge, "B".into()),
+            (p(100.0, 40.0), "".into(), Precision::Edge, "C".into()),
+            (p(1500.0, 40.0), "".into(), Precision::Edge, "D2".into()),
+        ],
+        group_of: vec![0, 1],
+        groups: vec![
+            (Mode::Rail, "S1".into(), vec![1, 2]), // unchanged stops, shifted StopIdx!
+            (Mode::Bus, "B1".into(), vec![3, 4]),  // changed stop!
+        ],
+    };
+    let (inc2, st_inc) = crate::build_with_net(
+        crate::Input {
+            timetable: in2.timetable,
+            stops: in2.stops.clone(),
+            group_of: in2.group_of.clone(),
+            groups: in2.groups.clone(),
+        },
+        &net2,
+        Some(&sh1),
+        2,
+    )
+    .unwrap();
+    let (clean2, st_clean) = crate::build_with_net(in2, &net2, None, 2).unwrap();
+    assert_eq!(st_inc.reused_shapes, 1, "S1 must be reused despite StopIdx shift");
+    assert_eq!(st_clean.reused_shapes, 0);
+
+    let pa = dir.join("clean.bin");
+    let pb = dir.join("inc.bin");
+    kante_core::io::save(&pa, crate::SHAPES_SCHEMA, &clean2).unwrap();
+    kante_core::io::save(&pb, crate::SHAPES_SCHEMA, &inc2).unwrap();
+    assert_eq!(std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap(), "incremental shapes must be byte-for-byte identical to clean build");
+    let _ = std::fs::remove_dir_all(&dir);
+}

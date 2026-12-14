@@ -7,13 +7,19 @@
 //! ([`LatLon::dist_m`], [`LocalFrame`]), and the spatial grid uses conformal cells ([`conformal`]). Only the build
 //! uses this: the server loads the finished paths ([`crate::Shapes`]), not the network.
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
+use kante_core::flat::{Arr, Strs};
 use kante_core::geo::grid::{cell_of, pack_cell_key, TiledGrid};
 use kante_core::geo::{conformal, LatLon, LocalFrame};
 use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Schema of the cached shapes network (`shapes-net.bin`), built from OSM PBFs once per map update
+/// and read in place on timetable updates without reopening any PBF file.
+pub const SHAPES_NET_SCHEMA: &str = "shapes-net-v1";
 
 // Way classes.
 pub const MOTORWAY: u8 = 0;
@@ -90,36 +96,72 @@ pub struct RouteRel {
 
 pub const NO_TRACK: u32 = u32::MAX;
 
+#[derive(Serialize, Deserialize)]
 pub struct Net {
+    /// Content fingerprint of this network (ties cached shapes to this map).
+    pub fp: u64,
     /// Junction positions, WGS84.
-    pub node_pos: Vec<LatLon>,
-    pub ea: Vec<u32>,
-    pub eb: Vec<u32>,
+    pub node_pos: Arr<LatLon>,
+    pub ea: Arr<u32>,
+    pub eb: Arr<u32>,
     /// True metres.
-    pub e_len: Vec<f32>,
-    pub e_class: Vec<u8>,
-    pub e_flags: Vec<u8>,
+    pub e_len: Arr<f32>,
+    pub e_class: Arr<u8>,
+    pub e_flags: Arr<u8>,
     /// The way record the edge is a piece of.
-    pub e_way: Vec<u32>,
+    pub e_way: Arr<u32>,
     /// Edge `e`'s polyline is `pts[e_geom[e]..e_geom[e + 1]]`, from `ea` to `eb`.
-    pub e_geom: Vec<u32>,
-    pub pts: Vec<LatLon>,
+    pub e_geom: Arr<u32>,
+    pub pts: Arr<LatLon>,
     /// Directed edges (`e * 2 + dir`, dir 0 = from a to b) leaving each node.
-    pub adj_off: Vec<u32>,
-    pub adj: Vec<u32>,
+    pub adj_off: Arr<u32>,
+    pub adj: Arr<u32>,
     /// Per way record: index into `tracks` of its `railway:track_ref`, or [`NO_TRACK`].
-    pub way_track: Vec<u32>,
-    pub tracks: Vec<String>,
+    pub way_track: Arr<u32>,
+    pub tracks: Strs,
     /// Per way record: the kinds of route relation it is a member of.
-    pub way_kinds: Vec<u8>,
-    pub rels: Vec<RouteRel>,
+    pub way_kinds: Arr<u8>,
+    /// Per route relation: OSM id, kind bitmask (`RK_*`), normalised line ref.
+    pub rel_id: Arr<i64>,
+    pub rel_kind: Arr<u8>,
+    pub rel_ref: Strs,
     /// Relation `r`'s member ways, in member order: `rel_mem[rel_mem_off[r]..rel_mem_off[r + 1]]` (way records).
-    pub rel_mem_off: Vec<u32>,
-    pub rel_mem: Vec<u32>,
-    /// Per way record: (relation, position in its member list), `way_rel[way_rel_off[w]..way_rel_off[w + 1]]`.
-    pub way_rel_off: Vec<u32>,
-    pub way_rel: Vec<(u32, u32)>,
+    pub rel_mem_off: Arr<u32>,
+    pub rel_mem: Arr<u32>,
+    /// Per way record: `[relation, position in its member list]`, `way_rel[way_rel_off[w]..way_rel_off[w + 1]]`.
+    pub way_rel_off: Arr<u32>,
+    pub way_rel: Arr<[u32; 2]>,
     pub grid: Grid,
+}
+
+/// Saves a [`Net`] to `shapes-net.bin` (flat arrays read in place).
+pub fn save(path: &Path, net: &Net) -> Result<()> {
+    kante_core::io::save(path, SHAPES_NET_SCHEMA, net)
+}
+
+/// Loads a cached [`Net`] from `shapes-net.bin`, mapping its arrays in place.
+pub fn load_cache(path: &Path) -> Result<Net> {
+    kante_core::io::load(path, SHAPES_NET_SCHEMA)
+}
+
+fn net_fingerprint(node_pos: &[LatLon], ea: &[u32], eb: &[u32], e_class: &[u8], e_flags: &[u8], pts: &[LatLon], rel_id: &[i64]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
+    mix(node_pos.len() as u64);
+    mix(ea.len() as u64);
+    mix(pts.len() as u64);
+    mix(rel_id.len() as u64);
+    for (i, (&a, &b)) in ea.iter().zip(eb).enumerate() {
+        mix(((a as u64) << 32) | b as u64);
+        mix(((e_class[i] as u64) << 8) | e_flags[i] as u64);
+    }
+    for p in pts {
+        mix(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
+    }
+    for &id in rel_id {
+        mix(id as u64);
+    }
+    h
 }
 
 /// Fixed cell size for the shapes spatial grid (100 conformal metres, `8 × 8` tiles = 800 m).
@@ -686,6 +728,15 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     drop(pos);
     let ne = ea.len();
     let nn = node_pos.len();
+    if ne >= (u32::MAX / 2) as usize {
+        bail!("shapes network has {ne} edges, exceeding directed-edge u32 limit ({})", u32::MAX / 2);
+    }
+    if nn >= u32::MAX as usize {
+        bail!("shapes network has {nn} junctions, exceeding u32::MAX");
+    }
+    if pts.len() > u32::MAX as usize {
+        bail!("shapes network has {} geometry points, exceeding u32::MAX", pts.len());
+    }
 
     let mut adj_off = vec![0u32; nn + 1];
     for e in 0..ne {
@@ -707,7 +758,9 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
 
     // relations: member ways as way records, in member order
     let way_ids: Vec<i64> = ways.iter().map(|w| w.id).collect();
-    let mut out_rels = Vec::with_capacity(rels.len());
+    let mut rel_id = Vec::with_capacity(rels.len());
+    let mut rel_kind = Vec::with_capacity(rels.len());
+    let mut rel_ref = Strs::new();
     let mut rel_mem_off = vec![0u32];
     let mut rel_mem = Vec::new();
     for r in &rels {
@@ -720,27 +773,29 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
                 rel_mem.push(j as u32);
             }
         }
-        rel_mem_off.push(rel_mem.len() as u32);
-        out_rels.push(RouteRel { id: r.id, kind: r.kind, line_ref: r.line_ref.clone() });
+        rel_mem_off.push(u32::try_from(rel_mem.len()).context("shapes rel_mem exceeds u32::MAX")?);
+        rel_id.push(r.id);
+        rel_kind.push(r.kind);
+        rel_ref.push(&r.line_ref);
     }
     let nw = ways.len();
     let mut way_kinds = vec![0u8; nw];
     let mut way_rel_off = vec![0u32; nw + 1];
-    for (ri, r) in out_rels.iter().enumerate() {
+    for (ri, &rk) in rel_kind.iter().enumerate() {
         for &w in &rel_mem[rel_mem_off[ri] as usize..rel_mem_off[ri + 1] as usize] {
-            way_kinds[w as usize] |= r.kind;
+            way_kinds[w as usize] |= rk;
             way_rel_off[w as usize + 1] += 1;
         }
     }
     for i in 0..nw {
-        way_rel_off[i + 1] += way_rel_off[i];
+        way_rel_off[i + 1] = way_rel_off[i + 1].checked_add(way_rel_off[i]).context("shapes way_rel exceeds u32::MAX")?;
     }
     let mut fill = way_rel_off.clone();
-    let mut way_rel = vec![(0u32, 0u32); way_rel_off[nw] as usize];
-    for ri in 0..out_rels.len() {
+    let mut way_rel = vec![[0u32; 2]; way_rel_off[nw] as usize];
+    for ri in 0..rel_id.len() {
         let (a, b) = (rel_mem_off[ri] as usize, rel_mem_off[ri + 1] as usize);
         for (pos, &w) in rel_mem[a..b].iter().enumerate() {
-            way_rel[fill[w as usize] as usize] = (ri as u32, pos as u32);
+            way_rel[fill[w as usize] as usize] = [ri as u32, pos as u32];
             fill[w as usize] += 1;
         }
     }
@@ -748,36 +803,41 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
 
     // the sparse tiled grid over segments (conformal coordinates)
     let grid = Grid::build(ne, &e_geom, &pts);
+    let fp = net_fingerprint(&node_pos, &ea, &eb, &e_class, &e_flags, &pts, &rel_id);
     eprintln!(
         "   network: {} junctions, {} edges, {} points, {} route relations, {} grid tiles ({:.1} MB); {:.1}s",
         nn,
         ne,
         pts.len(),
-        out_rels.len(),
+        rel_id.len(),
         grid.tiled.tiles(),
         grid.tiled.byte_size() as f64 / 1e6,
         t0.elapsed().as_secs_f32()
     );
+    let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
     Ok(Net {
-        node_pos,
-        ea,
-        eb,
-        e_len,
-        e_class,
-        e_flags,
-        e_way,
-        e_geom,
-        pts,
-        adj_off,
-        adj,
-        way_track,
-        tracks,
-        way_kinds,
-        rels: out_rels,
-        rel_mem_off,
-        rel_mem,
-        way_rel_off,
-        way_rel,
+        fp,
+        node_pos: node_pos.into(),
+        ea: ea.into(),
+        eb: eb.into(),
+        e_len: e_len.into(),
+        e_class: e_class.into(),
+        e_flags: e_flags.into(),
+        e_way: e_way.into(),
+        e_geom: e_geom.into(),
+        pts: pts.into(),
+        adj_off: adj_off.into(),
+        adj: adj.into(),
+        way_track: way_track.into(),
+        tracks: tracks_strs,
+        way_kinds: way_kinds.into(),
+        rel_id: rel_id.into(),
+        rel_kind: rel_kind.into(),
+        rel_ref,
+        rel_mem_off: rel_mem_off.into(),
+        rel_mem: rel_mem.into(),
+        way_rel_off: way_rel_off.into(),
+        way_rel: way_rel.into(),
         grid,
     })
 }
@@ -858,20 +918,24 @@ pub fn from_parts_at(frame: LocalFrame, points: &[[f32; 2]], ways: &[(u8, u8, &s
         adj[fill[eb[e] as usize] as usize] = (e as u32) << 1 | 1;
         fill[eb[e] as usize] += 1;
     }
-    let mut out_rels = Vec::new();
+    let mut rel_id = Vec::new();
+    let mut rel_kind = Vec::new();
+    let mut rel_ref = Strs::new();
     let mut rel_mem_off = vec![0u32];
     let mut rel_mem = Vec::new();
     let nw = ways.len();
     let mut way_kinds = vec![0u8; nw];
-    let mut lists: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nw];
+    let mut lists: Vec<Vec<[u32; 2]>> = vec![Vec::new(); nw];
     for (ri, r) in rels.iter().enumerate() {
         for (p, &w) in r.2.iter().enumerate() {
             rel_mem.push(w as u32);
             way_kinds[w] |= r.0;
-            lists[w].push((ri as u32, p as u32));
+            lists[w].push([ri as u32, p as u32]);
         }
         rel_mem_off.push(rel_mem.len() as u32);
-        out_rels.push(RouteRel { id: ri as i64 + 1, kind: r.0, line_ref: norm_ref(r.1) });
+        rel_id.push(ri as i64 + 1);
+        rel_kind.push(r.0);
+        rel_ref.push(&norm_ref(r.1));
     }
     let mut way_rel_off = vec![0u32];
     let mut way_rel = Vec::new();
@@ -880,26 +944,31 @@ pub fn from_parts_at(frame: LocalFrame, points: &[[f32; 2]], ways: &[(u8, u8, &s
         way_rel_off.push(way_rel.len() as u32);
     }
     let grid = Grid::build(ne, &e_geom, &pts);
+    let fp = net_fingerprint(&node_pos, &ea, &eb, &e_class, &e_flags, &pts, &rel_id);
+    let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
     Net {
-        node_pos,
-        ea,
-        eb,
-        e_len,
-        e_class,
-        e_flags,
-        e_way,
-        e_geom,
-        pts,
-        adj_off,
-        adj,
-        way_track,
-        tracks,
-        way_kinds,
-        rels: out_rels,
-        rel_mem_off,
-        rel_mem,
-        way_rel_off,
-        way_rel,
+        fp,
+        node_pos: node_pos.into(),
+        ea: ea.into(),
+        eb: eb.into(),
+        e_len: e_len.into(),
+        e_class: e_class.into(),
+        e_flags: e_flags.into(),
+        e_way: e_way.into(),
+        e_geom: e_geom.into(),
+        pts: pts.into(),
+        adj_off: adj_off.into(),
+        adj: adj.into(),
+        way_track: way_track.into(),
+        tracks: tracks_strs,
+        way_kinds: way_kinds.into(),
+        rel_id: rel_id.into(),
+        rel_kind: rel_kind.into(),
+        rel_ref,
+        rel_mem_off: rel_mem_off.into(),
+        rel_mem: rel_mem.into(),
+        way_rel_off: way_rel_off.into(),
+        way_rel: way_rel.into(),
         grid,
     }
 }

@@ -46,7 +46,7 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let rel = pick_relation(&n, &p, &net::norm_ref(&line), &stops);
-    println!("relation {:?}", rel.map(|r| (n.rels[r.0 as usize].id, r.1)));
+    println!("relation {:?}", rel.map(|r| (n.rel_id[r.0 as usize], r.1)));
     let mut s = Scratch::new(&n);
     let m = match_pattern(&n, &p, &mut s, &stops, rel.map(|r| r.0));
     for (k, name) in names.iter().enumerate() {
