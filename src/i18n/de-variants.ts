@@ -65,19 +65,19 @@ export const GOOGLE_FIXES: Record<GermanVariant, Rules> = {
   'de-AT': [[/\bBucht\b/g, 'Steig'], [/\bBuchten\b/g, 'Steige'], [/\bWanderung\b/g, 'Fußweg']],
 };
 
-/** A country a stop may be in, as src/region-standin.ts names it. */
-type StopCountry = 'CH' | 'LI' | 'DE' | 'AT';
-/** The words of a stop (the masked English as translate.ts asks: "Platform {1}"), by the stop's country. */
-const STOP: Record<StopCountry, Record<string, string>> = {
-  CH: { Platform: 'Gleis', 'Pl.': 'Gl.', Bay: 'Kante', Pier: 'Steg', 'Platform {1}': 'Gleis {1}', 'Bay {1}': 'Kante {1}' },
-  LI: { Platform: 'Gleis', 'Pl.': 'Gl.', Bay: 'Kante', Pier: 'Steg', 'Platform {1}': 'Gleis {1}', 'Bay {1}': 'Kante {1}' },
-  DE: { Platform: 'Gleis', 'Pl.': 'Gl.', Bay: 'Steig', Pier: 'Anleger', 'Platform {1}': 'Gleis {1}', 'Bay {1}': 'Steig {1}' },
-  AT: { Platform: 'Bahnsteig', 'Pl.': 'Bstg.', Bay: 'Steig', Pier: 'Steg', 'Platform {1}': 'Bahnsteig {1}', 'Bay {1}': 'Steig {1}' },
+/** The words of a stop (the masked English as translate.ts asks: "Platform {1}"), by the stop's country as
+ *  src/station-id.ts's countryOf() gives it (lowercase). */
+const SWISS_STOP = { Platform: 'Gleis', 'Pl.': 'Gl.', Bay: 'Kante', Pier: 'Steg', 'Platform {1}': 'Gleis {1}', 'Bay {1}': 'Kante {1}' };
+const STOP: Record<string, Record<string, string>> = {
+  ch: SWISS_STOP,
+  li: SWISS_STOP,
+  de: { Platform: 'Gleis', 'Pl.': 'Gl.', Bay: 'Steig', Pier: 'Anleger', 'Platform {1}': 'Gleis {1}', 'Bay {1}': 'Steig {1}' },
+  at: { Platform: 'Bahnsteig', 'Pl.': 'Bstg.', Bay: 'Steig', Pier: 'Steg', 'Platform {1}': 'Bahnsteig {1}', 'Bay {1}': 'Steig {1}' },
 };
 /** How a stop's word reads in German when the stop is in `country` (the English, numbers masked); undefined when
- *  it is not one of a stop's words or the country is not known. */
+ *  it is not one of a stop's words or the country is not one of these. */
 export const stopWord = (english: string, country: string | null | undefined): string | undefined =>
-  (country && STOP[country as StopCountry]?.[english]) || undefined;
+  (country && /^[a-z]{2}$/.test(country) && STOP[country]?.[english]) || undefined;
 
 /** The variant for a browser language ("de-DE", "de-AT", "de-CH", "de"): Austria's, Germany's (and the other German
  *  speaking regions'), else Switzerland's (the app's own, and bare "de"). null: not German. */

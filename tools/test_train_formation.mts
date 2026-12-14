@@ -9,6 +9,7 @@ import { coachesFor, evuOf, loadTrain, parseFormation, parseTripFormation, publi
 import { fromService, type FormationAnswer } from './formation-answer.mts';
 import type { RideEnd, Station3DTrain, TrainCoach, TrainEngine, TripFormationStop } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
+import { SWITZERLAND, setRegions } from '../src/regions.ts';
 import { create } from '@bufbuild/protobuf';
 import { FormationSchema, type Formation } from '../src/gen/kante/v1/engine_pb.js';
 
@@ -334,7 +335,9 @@ test('layoutTrain: a platform without sectors in the model', () => {
     // (the same train from the same stop at the same time: the board's answer is kept, not asked for again)
     eq([c.crowd, c.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
   });
-  // Germany (and Austria) publish neither in the open (plan decision 12): nothing is asked for
+  // Germany (and Austria) publish neither in the open (plan decision 12): an engine covering it lists neither for its
+  // region, and nothing is asked for
+  setRegions([SWITZERLAND, { ...SWITZERLAND, id: 'de', countries: ['de'], features: new Set(['live', 'platforms']) }]);
   let formations = 0;
   const de = (uic: string) => ({ ...end(uic), name: 'Frankfurt (Main) Hbf' });
   const d = await loadTrain({ ...train('571', null), id: 'trip-ice-571', operator: 'DB Fernverkehr AG', category: 'ICE', line: 'ICE571',
@@ -342,6 +345,7 @@ test('layoutTrain: a platform without sectors in the model', () => {
   test('Germany: no coach order and no crowding asked for, nor shown', () => {
     eq([d.coaches, d.crowd, d.missing, d.retry, formations, asked.length], [null, null, 'operator', undefined, 0, 1]);
   });
+  setRegions(null);
 }
 
 {

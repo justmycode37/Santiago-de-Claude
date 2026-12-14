@@ -1,46 +1,46 @@
-// Tests for src/ticket-links.ts and src/region-standin.ts: the ticket is bought from the shop of the country the
-// journey starts in, with the formats seen in a real browser (docs/dach/tickets.md). Offline.
+// Tests for src/ticket-links.ts and src/stop-region.ts: the ticket is bought from the shop of the country the
+// journey starts in, with the formats seen in a real browser (docs/dach/tickets.md); what the data has at a stop
+// follows its country's region (src/regions.ts). Offline.
 //
 //   node tools/test_ticket_links.mts
 import assert from 'node:assert/strict';
 import { shopFor, ticketLinkFor } from '../src/ticket-links.ts';
-import { capsAt, capsAtId, capsOf, countryOfCall, countryOfId, coveredCountries, evaOf } from '../src/region-standin.ts';
+import { countryOfCall, coveredCountries, evaOf, hasAtStation, hasAtStop } from '../src/stop-region.ts';
+import { SWITZERLAND, setRegions, type Region } from '../src/regions.ts';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log(`  ok    ${name}`); };
 // Sunday 20 December 2026, 10:00 in Berlin, Vienna and Zürich (CET, UTC+1)
 const at10 = Date.UTC(2026, 11, 20, 9, 0);
 
-test('the country of a station by its id', () => {
-  assert.equal(countryOfId('st:Parentch:1:sloid:7000'), 'CH');
-  assert.equal(countryOfId('ch:1:sloid:3000'), 'CH');
-  assert.equal(countryOfId('8507000'), 'CH');
-  assert.equal(countryOfId('8011160'), 'DE');
-  assert.equal(countryOfId('de:11000:900003201'), 'DE');
-  assert.equal(countryOfId('at:49:1349:0:1'), 'AT');
-  assert.equal(countryOfId('8103000'), 'AT');
-  assert.equal(countryOfId('12345'), null);
-  assert.equal(countryOfId(''), null);
-  assert.equal(countryOfCall({ quay: { stationId: 'x', country: 'at' } }), 'AT', 'the engine\'s own word first');
-  assert.equal(countryOfCall({ quay: { stationId: 'de:09162:6' } }), 'DE');
+test('the country of a stop call', () => {
+  assert.equal(countryOfCall({ quay: { stationId: 'st:Parentch:1:sloid:7000' } }), 'ch');
+  assert.equal(countryOfCall({ quay: { stationId: 'de:09162:6' } }), 'de');
+  assert.equal(countryOfCall({ quay: { stationId: 'x', sloid: 'at:49:1349:0:1' } }), 'at', 'else its boarding point');
+  assert.equal(countryOfCall({ quay: null }), null);
   assert.equal(evaOf('8000261'), '8000261');
   assert.equal(evaOf('de:09162:6'), null);
 });
 
-test('what each country\'s data has (plan decision 12)', () => {
-  assert.equal(capsOf('CH').formation, true);
-  assert.equal(capsOf('DE').formation, false);
-  assert.equal(capsOf('DE').occupancy, false);
-  assert.equal(capsOf('DE').farePerJourney, false);
-  assert.equal(capsOf('AT').live, false);
-  assert.equal(capsOf(null).farePerJourney, false);
-  // at a stop: one the id does not place (the Swiss timetable's Milano Centrale) keeps what it had
-  assert.equal(capsAtId('8300046').formation, true);
-  assert.equal(capsAtId('8000105').formation, false);
-  assert.equal(capsAt({ quay: { stationId: 'de:06412:10' } }).occupancy, false);
-  assert.equal(capsAt({ quay: null }).farePerJourney, true);
-  assert.deepEqual([...coveredCountries('')], ['CH', 'LI']);
-  assert.deepEqual([...coveredCountries('?regions=CH,DE,AT')].sort(), ['AT', 'CH', 'DE', 'LI']);
+// regions as an engine covering the three would list them (the features it has data for: contracts.md)
+const region = (id: string, countries: string[], features: string[]): Region => ({ ...SWITZERLAND, id, name: id, countries, features: new Set(features) });
+const DACH = [SWITZERLAND, region('de', ['de'], ['live', 'platforms']), region('at', ['at'], ['platforms'])];
+test('what the data has at a stop: its country\'s region (plan decision 12)', () => {
+  // Switzerland alone (an engine without regions): everything, as before, the Swiss timetable's stations abroad too
+  setRegions(null);
+  assert.equal(hasAtStation('8000105', 'formation'), true);
+  assert.deepEqual([...coveredCountries()], ['ch', 'li']);
+  setRegions(DACH);
+  assert.equal(hasAtStation('8507000', 'formation'), true);
+  assert.equal(hasAtStation('8000105', 'formation'), false);
+  assert.equal(hasAtStation('8000105', 'live'), true);
+  assert.equal(hasAtStop({ quay: { stationId: 'st:at:49:1349' } }, 'live'), false);
+  assert.equal(hasAtStop({ quay: { stationId: 'de:06412:10' } }, 'occupancy'), false);
+  // a station no region lists (the Swiss timetable's Milano Centrale), or none known: the first region's (Swiss)
+  assert.equal(hasAtStation('8300046', 'fare'), true);
+  assert.equal(hasAtStop({ quay: null }, 'fare'), true);
+  assert.deepEqual([...coveredCountries()].sort(), ['at', 'ch', 'de', 'li']);
+  setRegions(null);
 });
 
 test('Switzerland: sbb.ch for this connection, as before', () => {
@@ -78,7 +78,7 @@ test('Austria: ÖBB by EVA numbers, else by names (both seen in Brave)', () => {
   assert.equal(t.shop, 'oebb');
   assert.equal(t.label, 'ÖBB');
   assert.equal(t.url, 'https://shop.oebbtickets.at/de/ticket?stationOrigEva=8103000&stationDestEva=8100002&outwardDateTime=2026-12-20T10%3A00');
-  const byName = ticketLinkFor({ name: 'Innsbruck Hbf', id: 'at:47:1', country: 'AT' }, { name: 'Graz Hbf', id: 'at:46:2' }, at10)!;
+  const byName = ticketLinkFor({ name: 'Innsbruck Hbf', id: 'st:x', country: 'at' }, { name: 'Graz Hbf', id: 'at:46:2' }, at10)!;
   assert.equal(byName.url, 'https://shop.oebbtickets.at/de/ticket?stationOrigName=Innsbruck%20Hbf&stationDestName=Graz%20Hbf&outwardDateTime=2026-12-20T10%3A00');
   assert.equal(byName.exact, true);
 });
@@ -90,8 +90,10 @@ test('cross-border: the shop of the country the journey starts in', () => {
   assert.equal(ticketLinkFor({ name: 'Zürich HB', id: '8503000' }, { name: 'Wien Hbf', id: '8103000' }, at10)!.shop, 'sbb');
 });
 
-test('no shop where the start\'s country is not known, nor without a time', () => {
-  assert.equal(ticketLinkFor({ name: 'Somewhere', id: 'x:1' }, { name: 'Bern', id: '8507000' }, at10), null);
+test('sbb.ch where the Swiss timetable starts a journey abroad, or the id does not say; nothing without a time', () => {
+  assert.equal(shopFor({ name: 'Milano Centrale', id: '8300046' }), 'sbb');
+  assert.equal(ticketLinkFor({ name: 'Somewhere', id: 'x:1' }, { name: 'Bern', id: '8507000' }, at10)!.shop, 'sbb');
+  assert.equal(shopFor({ name: 'Wien Hbf', id: 'st:at:49:1349' }), 'oebb');
   assert.equal(ticketLinkFor({ name: 'Bern', id: '8507000' }, { name: 'Thun', id: '8507100' }, NaN), null);
 });
 

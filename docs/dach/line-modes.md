@@ -66,8 +66,12 @@ Plan decision 12: Germany and Austria publish neither a coach order nor an occup
 - `loadTrain` (`src/train-formation.ts`) does not ask for either at a station in those countries.
 - The journey's boarding strip (`src/app/boarding-strip.ts`) is not shown there at all.
 - The station view gets "no coach order" and shows the platform's sectors only.
-- A station whose country its id does not say counts as Swiss, so it keeps what it had (`capsAtId`, `capsAt` in the
-  stand-in for stream X).
+- The check is `hasAtStation` / `hasAtStop` (`src/stop-region.ts`). It looks up the station's country
+  (`countryOf`, `src/station-id.ts`), then that country's region and its features (`src/regions.ts`). A country no
+  region lists, or a station whose id does not say its country, counts as the first region (Switzerland). So the
+  Swiss timetable's stations abroad (Milano Centrale) keep what they had.
+- Once the answers carry `feed` (stream C), going by the trip's feed (`feedHas(leg.feed, 'formation')`) is the better
+  key: a Swiss-feed ICE at a German station would then keep its SBB coach order.
 
 **Option for the project owner:** ÖBB's coach order exists only on an unofficial web backend (data-sources.md
 section 8). The app does not use it, because it is not an open interface and could change or close without notice.

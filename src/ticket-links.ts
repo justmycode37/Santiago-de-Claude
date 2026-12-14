@@ -11,7 +11,8 @@
 //                 stationDestName= (Innsbruck Hbf → Graz Hbf: the connections at once).
 //      The time is the timetable's (the ticket is for the service as timetabled) on the wall clock of Switzerland,
 //      Germany and Austria (one zone). ----
-import { countryOfId, evaOf, type Country } from './region-standin.ts';
+import { countryOf } from './station-id.ts';
+import { evaOf } from './stop-region.ts';
 
 /** One end of the journey as the shops take it. */
 export interface TicketEnd {
@@ -19,8 +20,8 @@ export interface TicketEnd {
   name: string;
   /** Its id: a UIC / EVA number ("8507000", "8011160") where known, else the engine's station id. */
   id: string;
-  /** Its country, where the engine says it (else read from the id). */
-  country?: Country | null;
+  /** Its country, lowercase ("de"), where known otherwise (else read from the id). */
+  country?: string | null;
 }
 export type TicketShop = 'sbb' | 'db' | 'oebb';
 export interface TicketLink {
@@ -32,7 +33,7 @@ export interface TicketLink {
   exact: boolean;
 }
 export const SHOP_LABEL: Record<TicketShop, string> = { sbb: 'sbb.ch', db: 'bahn.de', oebb: 'ÖBB' };
-const SHOP_OF: Record<Country, TicketShop> = { CH: 'sbb', LI: 'sbb', DE: 'db', AT: 'oebb' };
+const SHOP_OF: Record<string, TicketShop> = { de: 'db', at: 'oebb' };
 
 /** The wall-clock fields of a moment in Switzerland, Germany and Austria (one zone: Europe/Zurich = Berlin = Vienna). */
 export function ticketTime(ms: number) {
@@ -41,16 +42,17 @@ export function ticketTime(ms: number) {
   }).formatToParts(new Date(ms)).map((p) => [p.type, p.value])) as Record<'year' | 'month' | 'day' | 'hour' | 'minute', string>;
 }
 
-/** The shop for a journey from `from`: the one of the country it starts in; null when that is not known. */
-export function shopFor(from: TicketEnd): TicketShop | null {
-  const c = from.country || countryOfId(from.id);
-  return c ? SHOP_OF[c] : null;
+/** The shop for a journey from `from`: the one of the country it starts in. sbb.ch for Switzerland and Liechtenstein,
+ *  and, as before Germany and Austria came, wherever else the Swiss timetable starts one (Milano, Paris) or the id does
+ *  not say the country. */
+export function shopFor(from: TicketEnd): TicketShop {
+  return SHOP_OF[from.country || countryOf(from.id) || ''] || 'sbb';
 }
 
-/** The ticket link for a journey from `a` to `b` leaving at `depMs` (as timetabled); null when no shop is known. */
+/** The ticket link for a journey from `a` to `b` leaving at `depMs` (as timetabled); null without a time. */
 export function ticketLinkFor(a: TicketEnd, b: TicketEnd, depMs: number): TicketLink | null {
   const shop = shopFor(a);
-  if (!shop || !Number.isFinite(depMs)) return null;
+  if (!Number.isFinite(depMs)) return null;
   const t = ticketTime(depMs);
   const day = `${t.year}-${t.month}-${t.day}`;
   const ea = evaOf(a.id), eb = evaOf(b.id);

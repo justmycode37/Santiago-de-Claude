@@ -27,7 +27,7 @@ import type { Code } from '@connectrpc/connect';
 import { CODE } from './grpc-web.ts';
 import type { StationRouteEndpoint } from './station-route.ts';
 import type { Formation, FormationVehicle } from './gen/kante/v1/engine_pb.js';
-import { capsAtId } from './region-standin.ts';
+import { hasAtStation } from './stop-region.ts';
 
 /** What is needed of the engine's client (KANTE, engine.ts): its GetFormation, which throws a KanteError (`code`:
  *  the gRPC status) when it has no answer; whether it has an optional part (its meta's features). */
@@ -529,11 +529,11 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false)
     // Germany and Austria publish neither a coach order nor a crowding forecast in the open (plan decision 12): not
     // asked for there, so the page says so in one line or not at all. ÖBB's coach order is only on an unofficial web
     // backend (docs/dach/data-sources.md section 8), which the app does not use.
-    const formation = t.mode === 'train' && capsAtId(t.uic).formation ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
+    const formation = t.mode === 'train' && hasAtStation(t.uic, 'formation') ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     let crowdFailed = false;
     const crowdId = [t.board.uic, t.dep, t.role === 'board' || t.through ? t.number : '', t.line, JSON.stringify(t.occupancy || null)].join('|');
-    const crowd = !capsAtId(t.board.uic).occupancy ? Promise.resolve(null)
+    const crowd = !hasAtStation(t.board.uic, 'occupancy') ? Promise.resolve(null)
       : memo(crowds, crowdId, () => crowdAt(t, engine).then((c) => ({ c, failed: false }), () => ({ c: null, failed: true })), (v) => (v.failed ? 0 : 180e3))
         .then((v) => { crowdFailed = v.failed; return v.c; });
     const p = Promise.all([formation, crowd]).then(([f, crowd]) => {

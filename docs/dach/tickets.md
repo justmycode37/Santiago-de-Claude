@@ -22,6 +22,8 @@ What the app does:
   too: 80…, 81…); else sbb.ch's start page.
 - German start: bahn.de with both EVA numbers, else bahn.de's empty search (a link with names only finds nothing).
 - Austrian start: ÖBB by EVA numbers, else by names.
+- Any other start, or one whose country its id does not say (the Swiss timetable's Milano Centrale, Paris): sbb.ch,
+  as before Germany and Austria came. The country is `countryOf()` of `src/station-id.ts`.
 - The button names the shop ("Ticket · bahn.de", "Ticket · ÖBB"; sbb.ch keeps "Get ticket"), and so does its
   screen-reader name.
 

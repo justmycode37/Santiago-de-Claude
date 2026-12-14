@@ -14,7 +14,7 @@ import { followCamOn } from './follow-cam.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
 import { journey, sheet } from './state.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
-import { countryOfCall } from '../region-standin.ts';
+import { countryOfCall } from '../stop-region.ts';
 
 /** A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
  *  and '' are skipped; arrays are flattened, however deep. */

@@ -60,16 +60,18 @@ test('every variant keeps the numbers of its text ({1}…)', () => {
 });
 
 test('a stop\'s word follows the stop\'s country', () => {
-  assert.equal(stopWord('Platform {1}', 'DE'), 'Gleis {1}');
-  assert.equal(stopWord('Platform {1}', 'AT'), 'Bahnsteig {1}');
-  assert.equal(stopWord('Platform {1}', 'CH'), 'Gleis {1}');
-  assert.equal(stopWord('Pl.', 'AT'), 'Bstg.');
-  assert.equal(stopWord('Bay', 'CH'), 'Kante');
-  assert.equal(stopWord('Bay', 'DE'), 'Steig');
+  // (the country as src/station-id.ts's countryOf() gives it)
+  assert.equal(stopWord('Platform {1}', 'de'), 'Gleis {1}');
+  assert.equal(stopWord('Platform {1}', 'at'), 'Bahnsteig {1}');
+  assert.equal(stopWord('Platform {1}', 'ch'), 'Gleis {1}');
+  assert.equal(stopWord('Pl.', 'at'), 'Bstg.');
+  assert.equal(stopWord('Bay', 'ch'), 'Kante');
+  assert.equal(stopWord('Bay', 'de'), 'Steig');
   assert.equal(stopWord('Platform', null), undefined);
-  assert.equal(stopWord('Leave now', 'DE'), undefined);
+  assert.equal(stopWord('Platform', 'it'), undefined);
+  assert.equal(stopWord('Leave now', 'de'), undefined);
   // the Swiss words are de.json's own
-  for (const k of ['Platform', 'Pl.', 'Bay', 'Pier', 'Platform {1}']) assert.equal(stopWord(k, 'CH'), de[k], k);
+  for (const k of ['Platform', 'Pl.', 'Bay', 'Pier', 'Platform {1}']) assert.equal(stopWord(k, 'ch'), de[k], k);
 });
 
 test('the browser\'s language chooses the variant', () => {
