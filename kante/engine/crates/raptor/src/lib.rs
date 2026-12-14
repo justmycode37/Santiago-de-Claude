@@ -52,9 +52,8 @@
 mod days;
 mod departures;
 mod footpaths;
-#[allow(dead_code)]
-mod ids;
 mod index;
+mod live_cache;
 mod lower_bounds;
 mod plan;
 #[cfg(feature = "stats")]
@@ -99,11 +98,10 @@ pub struct Router {
     ix: RaptorIndex,
     /// Tiny cache of DST-aware service-day offsets.
     offsets: days::OffsetCache,
-    /// Temporary per-date vehicle buckets (replaced in Goal 3).
-    under_way: vehicles::UnderWayCache,
     /// Prebuilt or lazily built read-in-place id lookup tables.
     ids: OnceLock<Arc<TimetableIndex>>,
-    pat_bbox: OnceLock<Vec<BBox>>,
+    /// Legacy heap pattern shape boxes (only populated if `set_shape_boxes` is called instead of `set_shape_bounds`).
+    legacy_pat_bbox: OnceLock<Vec<BBox>>,
     /// Per pattern stop (`Timetable::pattern_stops` order): the box around the way to the next stop, where it is
     /// known (`set_shape_boxes`); a vehicle on a bend is found in a window its straight stop-to-stop line misses.
     hop_bbox: OnceLock<HopBoxes>,
@@ -136,9 +134,8 @@ impl Router {
             tt,
             ix,
             offsets: days::OffsetCache::default(),
-            under_way: vehicles::UnderWayCache::default(),
             ids: OnceLock::new(),
-            pat_bbox: OnceLock::new(),
+            legacy_pat_bbox: OnceLock::new(),
             hop_bbox: OnceLock::new(),
             shape_bounds: OnceLock::new(),
             lb_graph: OnceLock::new(),
@@ -221,12 +218,11 @@ impl Router {
         self.id_maps().find_sjyid(&self.tt, sjyid)
     }
 
-    /// Build the lazily initialised parts now (id maps, pattern boxes, date
-    /// offsets around `date`), e.g. at server start, so the first request does
-    /// not pay for them. Day tables are prebuilt in [`RaptorIndex`].
+    /// Build the lazily initialised parts now (id maps, date offsets around
+    /// `date`), e.g. at server start, so the first request does not pay for
+    /// them. Day tables and vehicle spatial tables are prebuilt in [`RaptorIndex`].
     pub fn warm_up(&self, date: Date) {
         self.id_maps();
-        self.pattern_boxes();
         let _ = self.offsets.get(date);
     }
 
@@ -234,43 +230,22 @@ impl Router {
         self.ids.get_or_init(|| Arc::new(TimetableIndex::build(&self.tt)))
     }
 
-    fn pattern_boxes(&self) -> &[BBox] {
-        self.pat_bbox.get_or_init(|| {
-            let mut boxes = vehicles::pattern_boxes(&self.tt);
-            if let Some(sb) = self.shape_bounds.get() {
-                for (p, b) in boxes.iter_mut().enumerate() {
-                    if let Some(s) = sb.pattern_box(p as PatternIdx) {
-                        if s.min.lat <= s.max.lat {
-                            b.extend(&s.min);
-                            b.extend(&s.max);
-                        }
-                    }
-                }
-            }
-            boxes
-        })
-    }
-
     /// Attach zero-copy shape bounds (e.g. mapped `shapes.bin`) without copying or scanning at start.
     pub fn set_shape_bounds(&self, bounds: Arc<dyn ShapeBounds>) -> bool {
-        self.pat_bbox.get().is_none() && self.shape_bounds.set(bounds).is_ok()
+        self.legacy_pat_bbox.get().is_none() && self.shape_bounds.set(bounds).is_ok()
     }
 
-    /// The boxes around the ways vehicles take (per pattern, and per pattern stop to the next one; empty where not
-    /// known), for `vehicles`: a pattern's box grows to hold its way. Before the first `vehicles` or `warm_up`;
-    /// false (and nothing changed) after.
+    /// Legacy fallback for attaching shape boxes when `shapes.bin` lacks precomputed boxes;
+    /// prefer [`Router::set_shape_bounds`] (zero-copy).
     pub fn set_shape_boxes(&self, pattern: Vec<BBox>, hops: HopBoxes) -> bool {
-        if self.pat_bbox.get().is_some() || pattern.len() != self.tt.patterns.len() || hops.of.len() != self.tt.pattern_stops.len() {
+        if self.legacy_pat_bbox.get().is_some() || pattern.len() != self.tt.patterns.len() || hops.of.len() != self.tt.pattern_stops.len() {
             return false;
         }
-        let mut boxes = vehicles::pattern_boxes(&self.tt);
-        for (b, s) in boxes.iter_mut().zip(&pattern) {
-            if s.min.lat <= s.max.lat {
-                b.extend(&s.min);
-                b.extend(&s.max);
-            }
-        }
-        self.pat_bbox.set(boxes).is_ok() && self.hop_bbox.set(hops).is_ok()
+        self.legacy_pat_bbox.set(pattern).is_ok() && self.hop_bbox.set(hops).is_ok()
+    }
+
+    fn legacy_shape_pat_boxes(&self) -> Option<&[BBox]> {
+        self.legacy_pat_bbox.get().map(Vec::as_slice)
     }
 
     fn hop_boxes(&self) -> Option<&HopBoxes> {

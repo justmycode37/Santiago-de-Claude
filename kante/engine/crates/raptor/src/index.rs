@@ -5,6 +5,8 @@
 //! tables on the heap and answers any service date without a cold-date scan.
 
 use kante_core::flat::Arr;
+use kante_core::geo::grid::{cell_of, pack_cell_key, TiledGrid};
+use kante_core::geo::{BBox, LatLon};
 use kante_core::time::{Date, Secs};
 use kante_core::{PatternIdx, ServiceIdx, StopIdx, Timetable, TripIdx, FLAG_NO_PICKUP};
 use rayon::prelude::*;
@@ -12,7 +14,10 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 /// Schema tag for `raptorindex.bin`; bump whenever the layout changes.
-pub const RAPTORINDEX_SCHEMA: &str = "raptorindex-v4";
+pub const RAPTORINDEX_SCHEMA: &str = "raptorindex-v5";
+
+/// Grid cell size for `RaptorIndex::pat_grid` in `1e-7` degrees (0.05° ≈ 5.5 km N–S × 3.8 km E–W).
+pub(crate) const VEH_CELL: f64 = 500_000.0;
 
 /// Bits of a packed stop departure that hold the index into
 /// `RaptorIndex::static_boardable(stop)`. Supports up to 8,192 boardable patterns
@@ -171,13 +176,62 @@ pub struct RaptorIndex {
     pub fallback_sd: Arr<u32>,
     /// Per-stop overflow bitset for `fallback_sd`.
     pub fallback_sd_overflow: Arr<u64>,
+
+    /// Stop-based bounding box per pattern (`n_patterns`, read in place for `vehicles()`).
+    pub pat_bbox: Arr<BBox>,
+    /// Maximum scheduled dwell at stop 0 (`dep(0) - arr(0) >= 0`) per pattern (`n_patterns`).
+    pub pat_max_dwell0: Arr<Secs>,
+    /// Static tiled spatial index (`VEH_CELL = 0.05°`) mapping map cells → patterns touching them.
+    pub pat_grid: TiledGrid<PatternIdx>,
 }
 
 struct BuiltPat {
     meta: PatMeta,
+    max_dwell0: Secs,
     day_var: Vec<u16>,
     variants: Vec<Vec<TripIdx>>,
     var_span: Vec<(Secs, Secs)>,
+}
+
+/// Emit every `(cx, cy)` cell touched by the straight segment `a`–`b` in `1e-7` degree units.
+fn push_segment_cells(a: LatLon, b: LatLon, cell: f64, out: &mut Vec<(i32, i32)>) {
+    if a.is_none() || b.is_none() {
+        return;
+    }
+    let (x0, y0) = (a.lon as f64, a.lat as f64);
+    let (x1, y1) = (b.lon as f64, b.lat as f64);
+    let (cx0, cy0) = cell_of(cell, x0.min(x1), y0.min(y1));
+    let (cx1, cy1) = cell_of(cell, x0.max(x1), y0.max(y1));
+    let area = (cx1 as i64 - cx0 as i64 + 1) * (cy1 as i64 - cy0 as i64 + 1);
+    if area <= 16 {
+        for cx in cx0..=cx1 {
+            for cy in cy0..=cy1 {
+                out.push((cx, cy));
+            }
+        }
+        return;
+    }
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    if dx.abs() < 1e-9 {
+        for cy in cy0..=cy1 {
+            out.push((cx0, cy));
+        }
+        return;
+    }
+    for cx in cx0..=cx1 {
+        let lo_x = cx as f64 * cell;
+        let hi_x = (cx + 1) as f64 * cell;
+        let t_a = ((lo_x - x0) / dx).clamp(0.0, 1.0);
+        let t_b = ((hi_x - x0) / dx).clamp(0.0, 1.0);
+        let ya = y0 + dy * t_a.min(t_b);
+        let yb = y0 + dy * t_a.max(t_b);
+        let (_, r0) = cell_of(cell, lo_x, ya.min(yb));
+        let (_, r1) = cell_of(cell, lo_x, ya.max(yb));
+        for cy in r0.max(cy0)..=r1.min(cy1) {
+            out.push((cx, cy));
+        }
+    }
 }
 
 /// Reorder `variants` by descending day-usage frequency and remap `day_var` accordingly.
@@ -219,8 +273,18 @@ fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
         (first.iter().min().unwrap_or(0), last.iter().max().unwrap_or(0))
     };
     let meta = PatMeta { var_off: 0, min, max, mode, pad: 0, v0_col: 0, v0_trip: 0, v0_n: 0 };
+    let mut max_dwell0 = 0 as Secs;
+    if pat.n_stops > 0 {
+        for j in 0..pat.n_trips {
+            let tm = tt.trip_times(pat.trips_off + j);
+            let d0 = (tm.get(1) - tm.get(0)).max(0);
+            if d0 > max_dwell0 {
+                max_dwell0 = d0;
+            }
+        }
+    }
     if m == 0 || n_days == 0 {
-        return BuiltPat { meta, day_var: vec![u16::MAX; n_days], variants: Vec::new(), var_span: Vec::new() };
+        return BuiltPat { meta, max_dwell0, day_var: vec![u16::MAX; n_days], variants: Vec::new(), var_span: Vec::new() };
     }
 
     let mut svcs: Vec<ServiceIdx> = (0..m).map(|j| tt.trips[pat.trips_off as usize + j].service).collect();
@@ -311,7 +375,7 @@ fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
             (first.iter().min().unwrap_or(0), last.iter().max().unwrap_or(0))
         })
         .collect();
-    BuiltPat { meta, day_var, variants, var_span }
+    BuiltPat { meta, max_dwell0, day_var, variants, var_span }
 }
 
 impl RaptorIndex {
@@ -333,6 +397,7 @@ impl RaptorIndex {
 
         // `pat_meta` holds variant 0 inline; `pat_vars` holds variants `lv >= 1`.
         let mut pat_meta = Vec::with_capacity(np);
+        let mut pat_max_dwell0 = Vec::with_capacity(np);
         let mut pat_vars = Vec::new();
         for bp in &built_pats {
             let mut meta = bp.meta;
@@ -341,6 +406,7 @@ impl RaptorIndex {
                 meta.v0_n = v0.len() as u32;
             }
             pat_meta.push(meta);
+            pat_max_dwell0.push(bp.max_dwell0);
             for trips in bp.variants.iter().skip(1) {
                 pat_vars.push(PatVar { col_off: 0, trip_off: 0, n_trips: trips.len() as u32 });
             }
@@ -440,10 +506,25 @@ impl RaptorIndex {
         slices.into_par_iter().for_each(|(p, lv, block)| {
             let trips = &built_pats[p].variants[lv];
             let m = trips.len();
+            let n = tt.patterns[p].n_stops as usize;
+            let mut pref_max = Secs::MIN;
             for (j, &t) in trips.iter().enumerate() {
                 let tm = tt.trip_times(t);
-                for (i, d) in tm.rel.as_chunks::<2>().0.iter().enumerate() {
-                    block[i * m + j] = d[1] + tm.start;
+                let pairs = tm.rel.as_chunks::<2>().0;
+                let mut end = Secs::MIN;
+                for (i, d) in pairs.iter().enumerate() {
+                    let a = d[0] + tm.start;
+                    let dep = d[1] + tm.start;
+                    if i + 1 < n {
+                        block[i * m + j] = dep;
+                    }
+                    end = end.max(a).max(dep);
+                }
+                pref_max = pref_max.max(end);
+                if n > 0 {
+                    // Column `n - 1` is never boarded (`pos + 1 < n_stops`): store prefix-max trip end
+                    // so `vehicles()` can binary-search the first still-running trip in O(log m).
+                    block[(n - 1) * m + j] = pref_max;
                 }
             }
         });
@@ -688,6 +769,42 @@ impl RaptorIndex {
         }
         drop(built_stops);
 
+        // 5. Static pattern bounding boxes and tiled spatial grid (`VEH_CELL = 0.05°`) for local `vehicles()`.
+        let pat_spatial: Vec<(BBox, Vec<(u64, PatternIdx)>)> = (0..np)
+            .into_par_iter()
+            .map(|p| {
+                let pat = &tt.patterns[p];
+                let stops = tt.pattern_stops(p as PatternIdx);
+                let mut bbox = BBox::empty();
+                for &s in stops {
+                    let pos = tt.stops[s as usize].pos;
+                    if !pos.is_none() {
+                        bbox.extend(&pos);
+                    }
+                }
+                if pat.n_trips == 0 || stops.len() < 2 {
+                    return (bbox, Vec::new());
+                }
+                let mut cells = Vec::with_capacity(stops.len() * 2);
+                for w in stops.windows(2) {
+                    push_segment_cells(tt.stops[w[0] as usize].pos, tt.stops[w[1] as usize].pos, VEH_CELL, &mut cells);
+                }
+                cells.sort_unstable();
+                cells.dedup();
+                let packed = cells.into_iter().map(|(cx, cy)| (pack_cell_key(cx, cy), p as PatternIdx)).collect();
+                (bbox, packed)
+            })
+            .collect();
+        let mut pat_bbox = Vec::with_capacity(np);
+        let total_grid_entries: usize = pat_spatial.iter().map(|(_, v)| v.len()).sum();
+        let mut grid_entries = Vec::with_capacity(total_grid_entries);
+        for (bbox, entries) in pat_spatial {
+            pat_bbox.push(bbox);
+            grid_entries.extend_from_slice(&entries);
+        }
+        grid_entries.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        let pat_grid = TiledGrid::from_sorted_packed(VEH_CELL, grid_entries);
+
         RaptorIndex {
             feed_version: tt.feed_version.clone(),
             start_date: tt.start_date,
@@ -715,6 +832,9 @@ impl RaptorIndex {
             fallback_sd_off: fallback_sd_off.into(),
             fallback_sd: fallback_sd.into(),
             fallback_sd_overflow: fallback_sd_overflow.into(),
+            pat_bbox: pat_bbox.into(),
+            pat_max_dwell0: pat_max_dwell0.into(),
+            pat_grid,
         }
     }
 
@@ -843,6 +963,9 @@ impl RaptorIndex {
             + self.fallback_sd_off.len() * 4
             + self.fallback_sd.len() * 4
             + self.fallback_sd_overflow.len() * 8
+            + self.pat_bbox.len() * std::mem::size_of::<BBox>()
+            + self.pat_max_dwell0.len() * 4
+            + self.pat_grid.byte_size()
     }
 
     /// Bytes currently held on the heap (0 when loaded via `io::load` / mmap).
@@ -866,6 +989,9 @@ impl RaptorIndex {
             + self.fallback_sd_off.heap_bytes()
             + self.fallback_sd.heap_bytes()
             + self.fallback_sd_overflow.heap_bytes()
+            + self.pat_bbox.heap_bytes()
+            + self.pat_max_dwell0.heap_bytes()
+            + self.pat_grid.heap_bytes()
     }
 }
 

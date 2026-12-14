@@ -258,10 +258,10 @@ impl LiveFold {
 
     /// Cached in the snapshot when it has a slot for it.
     fn get<'l>(tt: &Timetable, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
-        if let Some(slot) = lv.derived() {
-            match slot.get_or_init(|| Box::new(LiveFold::new(tt, g, lv))).downcast_ref::<Option<LiveFold>>() {
-                Some(Some(f)) if f.id == g.id => return Some(Cow::Borrowed(f)),
-                Some(None) => return None,
+        if let Some(d) = crate::live_cache::derived_slot(lv) {
+            match d.fold.get_or_init(|| LiveFold::new(tt, g, lv)) {
+                Some(f) if f.id == g.id => return Some(Cow::Borrowed(f)),
+                None => return None,
                 _ => {}
             }
         }
