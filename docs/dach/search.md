@@ -28,7 +28,7 @@ example one made by the server build with registers. The example writes only its
 in that mode. Keep the generated TSVs outside the repository.
 
 - Reservoir samples of OpenStreetMap nodes, seed 20261214. Exact and rewritten street plus number and
-  postcode, without a position hint. A hit needs the number and a point within 60 m. Reverse uses the same
+  postcode, without a position hint. A hit needs the exact number suffix and a point within 60 m. Reverse uses the same
   criterion 3 m north of a sampled house, so a nearer business can count as a miss.
 - Kind queries ask for the node's amenity tag within 1.5 km from a point offset by 0.001° each way. Scored
   by OSM id, including unnamed, private and unindexed nodes in the denominator.
@@ -50,8 +50,8 @@ Freiburg near Fribourg. The three German map extracts cover Berlin, Bremen and t
 
 | Top-three hits (reverse has one answer) | Germany, OSM | Austria, OSM |
 |---|---:|---:|
-| Address with postcode | 79/80 | 78/80 |
-| Rewritten street | 79/80 | 79/80 |
+| Address with postcode | 80/80 | 80/80 |
+| Rewritten street | 79/80 | 80/80 |
 | Kind nearby | 66/80 | 61/80 |
 | Reverse | 69/80 | 58/80 |
 | Station | 60/60 | 60/60 |
@@ -61,14 +61,84 @@ Freiburg near Fribourg. The three German map extracts cover Berlin, Bremen and t
 | Map-only build | Germany | Austria |
 |---|---:|---:|
 | Stations | 276,500 | 2,764 |
-| Bytes on disk | 125,795,415 | 189,644,941 |
+| Bytes on disk | 125,755,511 | 189,644,973 |
 | MB per million entries | 75.9 | 64.8 |
-| Search p50 / p95, µs | 64 / 342 | 137 / 728 |
-| Kind p50 / p95, µs | 11 / 24 | 15 / 27 |
-| Reverse p50 / p95, µs | 5 / 13 | 10 / 39 |
+| Search p50 / p95, µs | 130 / 1,503 | 90 / 586 |
+| Kind p50 / p95, µs | 18 / 45 | 11 / 22 |
+| Reverse p50 / p95, µs | 10 / 50 | 9 / 36 |
 
 The map-only test builds one places index per country. The server additionally partitions Germany
 by state. For a server build, copy the generated cases.tsv and stations.tsv into its built directory,
 pass that directory to dach-eval without maps and keep the raw maps and registers in the layout of
 [contracts.md](contracts.md). The station fixture counts every station as rail, so its absolute station
 rankings can change when a timetable importer supplies weights and modes.
+
+### Registers and combined coverage
+
+The German build adds Berlin's 395,153 official coordinates. The Austrian build adds 2,511,669 BEV
+addresses. The combined build uses these maps and registers plus the Swiss and Liechtenstein maps,
+Swiss register, locality directory, names and pictures. Each replay uses the same stations as its
+single-region run. The two mixed runs therefore have different station file sizes.
+
+| Top-three hits | Germany | Austria |
+|---|---:|---:|
+| Address, exact number spelling | 77/80 | 76/80 |
+| Address, ignoring case and spaces in the number | 80/80 | 79/80 |
+| Rewritten street, exact number spelling | 76/80 | 79/80 |
+| Rewritten street, ignoring case and spaces in the number | 80/80 | 80/80 |
+| Kind nearby | 66/80 | 61/80 |
+| Reverse, exact number spelling | 66/80 | 50/80 |
+| Reverse, ignoring case and spaces in the number | 67/80 | 51/80 |
+| Station | 60/60 | 60/60 |
+| Typo | 60/60 | 58/60 |
+| Ambiguous town | 10/10 | — |
+
+These counts were the same with one and three regions. Some exact suffixes differ because the register
+uses “7A” where the map uses “7a”, or “4 - 8” where the map uses “4-8”. The second metric keeps the
+number boundary and all punctuation. Reverse is measured from OSM positions, so replacing the map point
+with a nearby register point can change the nearest result. Set `KANTE_EVAL_MISSES=1` to inspect misses
+locally. The experiment does not establish which source has the more accurate entrance.
+
+| Measurement | DE | Combined, DE cases | AT | Combined, AT cases |
+|---|---:|---:|---:|---:|
+| MB per million entries | 77.8 | 63.7 | 64.3 | 61.3 |
+| Search p50 / p95, µs | 93 / 595 | 251 / 1,866 | 120 / 755 | 260 / 1,851 |
+| Bounded address p50 / p95, µs | 67 / 305 | 91 / 499 | 162 / 1,016 | 194 / 1,299 |
+| Kind p50 / p95, µs | 16 / 32 | 20 / 73 | 15 / 26 | 18 / 45 |
+| Reverse p50 / p95, µs | 9 / 29 | 11 / 41 | 10 / 40 | 13 / 67 |
+
+Bounded address uses the same request with a 1.5 km box around the offset point. Each part has a
+record of its occupied bounds so only intersecting parts need a vocabulary lookup. A request without
+a box still searches the other regions. The timing samples were taken under varying load on a shared
+machine. The German maps are a subset, so these are not national scale measurements.
+
+Separate NRW register-only check, without OSM or stations, used 4,513,544 points and produced
+4,513,510 house entries and 195,518 streets in 117,405,849 bytes. This register has no postcode column.
+A matching map entry supplies the missing postcode before deduplication when both are present.
+
+### Swiss-only gate
+
+Against the shared Linux reference at `31b4cd9f`, all 373 Search and 300 Reverse calls were identical.
+For comparable timings on Windows, a local build of main at `3088114d` and the regional build on the
+same machine also matched on all 673. One pass of `same.py` over localhost measured Search p50/p95 of
+0.49/1.58 ms on main and 0.52/1.54 ms here, Reverse 0.25/0.29 ms and 0.27/0.34 ms. Other builds shared
+the machine. These numbers exclude other methods.
+
+| Site suite | Cases | Result |
+|---|---:|---|
+| main | 2,077 | Page top three 91.1%, engine 80.2%, no losses against the recorded baseline |
+| li | 140 | Both 100%, no losses |
+| kinds | 300 | Recall at 40 of 97.7%, same responses as local main |
+| reverse | 500 | 85.0% same place, 67.0% exact label, same responses as local main |
+
+The saved suite responses also contain GetMeta, which now reports regions. Excluding it, the only changed
+lists were nine Search responses in main. Splitting station and map candidates gives each part its own
+budget when the engine drops words to find alternatives. The first result stayed the same. For three
+requests for Chemin de Bethléem 7 the next suggestions were other addresses instead of the street.
+For the two spellings with Fribourg and the Jestetten, Baden and Blankenburg queries, changes started
+at rank 8 or lower. No evaluated target fell out of the top three.
+
+The Swiss map file was 219,523,535 bytes and stations 4,664,713 bytes. The places build took 31.2 s
+and 1,635 MB peak heap with 3,260,608 houses and 234,475 streets. A refresh of the 35,547 stations took
+0.1–0.4 s and 57 MB peak heap (`KANTE_MEM=1`). The round-trip test compares the places file byte for
+byte before and after two station builds.
