@@ -114,6 +114,7 @@ use kante_core::{BBox, LatLon, StationIdx, Timetable};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+pub use country::Country;
 pub use cats::{icon, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI};
 pub use official::{Official, PlaceStats};
 pub use osm::RawData;
@@ -123,7 +124,7 @@ pub use pictures::Pictures;
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v5";
+pub const SEARCH_SCHEMA: &str = "search-v6";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -333,45 +334,54 @@ pub(crate) struct Grid {
     pub lon0: i32,
     pub dlat: i32,
     pub dlon: i32,
-    pub w: i32,
-    pub h: i32,
-    pub off: Arr<u32>,
+    // Each row has a sorted slice of occupied x coordinates. No empty-cell offsets.
+    rows: Arr<u32>,
+    cols: Arr<i32>,
+    off: Arr<u32>,
     pub items: Arr<u32>,
 }
 
-/// Points outside this box (stray border data, bad coordinates) are searchable
-/// by name but not spatially indexed.
-const SANE: (i32, i32, i32, i32) = (455_000_000, 480_500_000, 56_000_000, 108_000_000);
-
 impl Grid {
-    pub fn build(pts: &[(LatLon, u32)], dlat: i32, dlon: i32) -> Grid {
-        let sane = |p: &LatLon| p.lat >= SANE.0 && p.lat <= SANE.1 && p.lon >= SANE.2 && p.lon <= SANE.3;
+    pub fn build(pts: &[(LatLon, u32)], dlat: i32, dlon: i32, bounds: Option<BBox>) -> Grid {
+        let valid = |p: &LatLon| !p.is_none() && bounds.is_none_or(|b| b.contains(p));
         let mut bb = BBox::empty();
-        for (p, _) in pts.iter().filter(|(p, _)| sane(p)) {
+        for (p, _) in pts.iter().filter(|(p, _)| valid(p)) {
             bb.extend(p);
         }
         if bb.min.lat > bb.max.lat {
-            return Grid { dlat, dlon, off: vec![0].into(), ..Grid::default() };
+            return Grid::default();
         }
-        let w = (bb.max.lon - bb.min.lon) / dlon + 1;
-        let h = (bb.max.lat - bb.min.lat) / dlat + 1;
-        let mut g = Grid { lat0: bb.min.lat, lon0: bb.min.lon, dlat, dlon, w, h, off: (vec![0; (w as usize) * (h as usize) + 1]).into(), items: vec![0; 0].into() };
-        let cell = |p: &LatLon| ((p.lat - bb.min.lat) / dlat) as usize * w as usize + ((p.lon - bb.min.lon) / dlon) as usize;
-        let mut n = 0u32;
-        for (p, _) in pts.iter().filter(|(p, _)| sane(p)) {
-            g.off[cell(p) + 1] += 1;
-            n += 1;
+        let mut g = Grid {
+            lat0: bb.min.lat,
+            lon0: bb.min.lon,
+            dlat,
+            dlon,
+            ..Grid::default()
+        };
+        let mut cells: Vec<_> = pts
+            .iter()
+            .filter(|(p, _)| valid(p))
+            .map(|&(p, id)| {
+                let (x, y) = g.xy(p);
+                (y, x, id)
+            })
+            .collect();
+        // Both callers supply ids in ascending order, so ties preserve prominence.
+        cells.sort_unstable();
+        let mut prev = None;
+        for (y, x, id) in cells {
+            if prev != Some((y, x)) {
+                while g.rows.len() <= y as usize {
+                    g.rows.push(g.cols.len() as u32);
+                }
+                g.cols.push(x);
+                g.off.push(g.items.len() as u32);
+                prev = Some((y, x));
+            }
+            g.items.push(id);
         }
-        for i in 1..g.off.len() {
-            g.off[i] += g.off[i - 1];
-        }
-        g.items = (vec![0; n as usize]).into();
-        let mut cur = g.off.clone();
-        for (p, it) in pts.iter().filter(|(p, _)| sane(p)) {
-            let c = cell(p);
-            g.items[cur[c] as usize] = *it;
-            cur[c] += 1;
-        }
+        g.rows.push(g.cols.len() as u32);
+        g.off.push(g.items.len() as u32);
         g
     }
 
@@ -381,20 +391,28 @@ impl Grid {
         if self.dlat == 0 {
             return (-1, -1);
         }
-        ((p.lon as i64 - self.lon0 as i64).div_euclid(self.dlon as i64) as i32, (p.lat as i64 - self.lat0 as i64).div_euclid(self.dlat as i64) as i32)
+        (
+            (p.lon as i64 - self.lon0 as i64).div_euclid(self.dlon as i64) as i32,
+            (p.lat as i64 - self.lat0 as i64).div_euclid(self.dlat as i64) as i32,
+        )
     }
 
     #[inline]
     pub fn cell(&self, x: i32, y: i32) -> &[u32] {
-        if x < 0 || y < 0 || x >= self.w || y >= self.h {
+        if x < 0 || y < 0 || y as usize + 1 >= self.rows.len() {
             return &[];
         }
-        let c = y as usize * self.w as usize + x as usize;
+        let a = self.rows[y as usize] as usize;
+        let b = self.rows[y as usize + 1] as usize;
+        let Ok(i) = self.cols[a..b].binary_search(&x) else {
+            return &[];
+        };
+        let c = a + i;
         &self.items[self.off[c] as usize..self.off[c + 1] as usize]
     }
 
     fn heap(&self) -> usize {
-        (self.off.len() + self.items.len()) * 4
+        (self.rows.len() + self.cols.len() + self.off.len() + self.items.len()) * 4
     }
 }
 
@@ -402,6 +420,7 @@ impl Grid {
 /// `kante_core::io::save(path, SEARCH_SCHEMA, &index)`.
 #[derive(Default, Serialize, Deserialize)]
 pub struct SearchIndex {
+    country: Option<Country>,
     /// `Timetable::feed_version` and station count the station part was built from.
     pub(crate) feed_version: String,
     pub(crate) n_stations: u32,
@@ -574,6 +593,7 @@ pub fn build_from_raw(tt: &Timetable, raw: &RawData) -> SearchIndex {
 
 /// [`build_from_raw`] with the official data.
 pub fn build_from_raw_with(tt: &Timetable, mut raw: RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
+    official::postcodes(&mut raw, off);
     if !off.localities.is_empty() || !off.names.is_empty() {
         let stops: Vec<LatLon> = tt.stations.iter().map(|s| s.pos).collect();
         let st = official::add_places(&mut raw, off, &stops);

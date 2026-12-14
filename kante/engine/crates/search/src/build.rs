@@ -393,6 +393,7 @@ fn is_canton(s: &str) -> bool {
     matches!(
         s,
         "AG" | "AI" | "AR" | "BE" | "BL" | "BS" | "FR" | "GE" | "GL" | "GR" | "JU" | "LU" | "NE" | "NW" | "OW" | "SG" | "SH" | "SO" | "SZ" | "TG" | "TI" | "UR" | "VD" | "VS" | "ZG" | "ZH"
+            | "BW" | "BY" | "BB" | "HH" | "HE" | "MV" | "NI" | "NRW" | "RP" | "SL" | "SN" | "ST" | "TH" | "NÖ" | "OÖ" | "Stmk" | "Vbg"
     )
 }
 
@@ -403,6 +404,7 @@ fn stat_u8(score: f32) -> u8 {
 pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
     let t0 = Instant::now();
     let mut ix = SearchIndex {
+        country: off.country,
         feed_version: tt.feed_version.clone(),
         n_stations: tt.stations.len() as u32,
         sources: off.sources.iter().map(|s| s.to_string()).collect(),
@@ -902,7 +904,10 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
                     text::tokenize_into(c, &mut toks);
                 }
                 if canton != 0 {
-                    text::tokenize_into(off.s(canton), &mut toks);
+                    // ISO prefixes and numeric Austrian codes are not address words.
+                    if !off.s(canton).contains('-') {
+                        text::tokenize_into(off.s(canton), &mut toks);
+                    }
                     text::tokenize_into(official::canton_names(off.s(canton)), &mut toks);
                 }
                 for t in toks.iter() {
@@ -1053,7 +1058,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     pts.extend(houses.iter().enumerate().map(|(i, h)| (h.pos, i as u32)));
     drop(houses);
     pts.extend(sp.iter().enumerate().map(|(i, s)| (s.0, n_houses + i as u32)));
-    ix.fine = Grid::build(&pts, L0_LAT, L0_LON);
+    ix.fine = Grid::build(&pts, L0_LAT, L0_LON, off.bounds);
     drop(pts);
     // Street points are only ever reached through the grid: store them in grid order.
     for it in ix.fine.items.iter_mut() {
@@ -1067,7 +1072,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     }
     drop(sp);
     let dpts: Vec<(LatLon, u32)> = (0..n_docs).map(|d| (LatLon { lat: ix.lat[d], lon: ix.lon[d] }, d as u32)).collect();
-    ix.dgrid = Grid::build(&dpts, 45_000, 65_700);
+    ix.dgrid = Grid::build(&dpts, 45_000, 65_700, off.bounds);
 
     log(format!("build: index assembled in {:.1}s", t0.elapsed().as_secs_f32()));
     ix

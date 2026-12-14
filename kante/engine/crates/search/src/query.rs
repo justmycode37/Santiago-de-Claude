@@ -102,7 +102,7 @@ const TOWN_STOP: u8 = 3;
 /// the town's main station, which comes before the town's other stops however near those are ([`lift_main_stations`]).
 const MAIN_STATION: u8 = 4;
 /// The words of such a name: a town's station, in the languages of the timetable's names.
-const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
+const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"hauptbahnhof", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
 
 #[derive(Clone, Copy)]
 struct Rng {
@@ -287,7 +287,8 @@ impl SearchIndex {
                     for r in &mut more {
                         let i = r.id as usize;
                         let pos = if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) };
-                        r.score -= if country::of(pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
+                        let station = (!r.house && self.kind[i] == KIND_STATION).then(|| self.st_ids[self.ext[i] as usize].as_str());
+                        r.score -= if country::region(self.country, station, pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
                     }
                     // the whole name typed, the country's name in it ("Hotel Schweiz"), still comes first
                     let floor = more.iter().filter(|r| !r.weak).map(|r| r.score).fold(f32::NEG_INFINITY, f32::max);

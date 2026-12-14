@@ -765,3 +765,51 @@ fn a_towns_main_station_before_its_other_stops_nearer_the_map() {
     let next_to_stetten = Some(ll(47.5994, 7.6514));
     assert_eq!(ix.search("lörrach", next_to_stetten, 4)[0].name, "Lörrach Hbf");
 }
+
+#[test]
+fn dach_names_and_addresses() {
+    use kante_search::{build_from_raw_with, Country, Official};
+    let tt = Timetable {
+        stations: vec![
+            station("de:11000:1", "Berlin Hbf", 52.525, 13.369, 50, true),
+            station("de:09162:2", "München Hbf (tief)", 48.14, 11.56, 50, true),
+            station("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 50, true),
+            station("de:123:4", "Neustadt Bf", 51.1, 13.7, 50, true),
+            station("at:123:4", "Neustadt Bhf", 47.8, 16.2, 50, true),
+        ],
+        ..Timetable::default()
+    };
+    let mut off = Official::for_region(
+        Country::Germany,
+        kante_core::BBox::from_deg(47., 5., 55., 16.),
+    );
+    let dresden = ll(51.05, 13.73);
+    off.add_address(
+        "Große Straße",
+        "2",
+        "01067",
+        "Dresden",
+        "Dresden",
+        "DE-SN",
+        dresden,
+    );
+    let ix = build_from_raw_with(&tt, RawData::default(), &off, &mut |_| {});
+    for (q, name) in [
+        ("grosse str. 2 01067", "Große Straße 2"),
+        ("große strasse 2 sachsen", "Große Straße 2"),
+        ("berlin hauptbahnhof", "Berlin Hbf"),
+        ("muenchen hbf tief", "München Hbf (tief)"),
+        ("munich hauptbahnhof", "München Hbf (tief)"),
+        ("vienna hbf", "Wien Hauptbahnhof"),
+        ("neustadt bahnhof deutschland", "Neustadt Bf"),
+        ("neustadt bahnhof oesterreich", "Neustadt Bhf"),
+    ] {
+        assert_eq!(
+            ix.search(q, None, 3).first().map(|h| h.name.as_str()),
+            Some(name),
+            "{q}"
+        );
+    }
+    assert_eq!(ix.search("01067", None, 1)[0].name, "01067");
+    assert_eq!(ix.reverse(dresden).unwrap().detail, "01067 Dresden");
+}

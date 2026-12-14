@@ -1,23 +1,31 @@
 //! The country a query names ("steg liechtenstein", "bern schweiz") and the country a result is in.
 //!
-//! The index covers Switzerland and Liechtenstein. A country's name typed among other words says where, not what
-//! (`query.rs` reads the query once as typed and once without it, the results outside that country ranked as if
-//! far away). Which country a point is in: inside Liechtenstein's border ([`LI_BORDER`]), else Switzerland (a
-//! station abroad counts as Swiss: it is in the Swiss timetable).
+//! A regional extract supplies the country of its places. The Swiss extract also covers Liechtenstein.
+//! Stations can be in a different country from the feed which lists them, so prefer their IFOPT prefix.
 
 use crate::text;
 use kante_core::LatLon;
 use std::sync::OnceLock;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Country {
     Switzerland,
     Liechtenstein,
+    Germany,
+    Austria,
 }
 
 /// What people type for each country, in the languages of the two (and English). Not the abbreviations ("CH",
 /// "FL", "LI"), which are also parts of names and addresses.
 const WORDS: &[(&str, Country)] = &[
+    ("deutschland", Country::Germany),
+    ("germany", Country::Germany),
+    ("allemagne", Country::Germany),
+    ("germania", Country::Germany),
+    ("tudestga", Country::Germany),
+    ("osterreich", Country::Austria),
+    ("austria", Country::Austria),
+    ("autriche", Country::Austria),
     ("schweiz", Country::Switzerland),
     ("suisse", Country::Switzerland),
     ("svizzera", Country::Switzerland),
@@ -44,7 +52,10 @@ fn words() -> &'static [(String, Country)] {
 /// The country the canonical query token `tok` names: the whole word, or — for the word still being typed (`last`)
 /// — its first five letters or more ("liecht").
 pub fn named(tok: &str, last: bool) -> Option<Country> {
-    words().iter().find(|(w, _)| w == tok || (last && tok.len() >= 5 && w.starts_with(tok))).map(|(_, c)| *c)
+    words()
+        .iter()
+        .find(|(w, _)| w == tok || (last && tok.len() >= 5 && w.starts_with(tok)))
+        .map(|(_, c)| *c)
 }
 
 /// Liechtenstein's border (OpenStreetMap's, simplified to about 100 m: the Rhine keeps the Swiss villages along it
@@ -86,7 +97,22 @@ pub fn in_liechtenstein(p: LatLon) -> bool {
 }
 
 /// The country `p` is in.
-pub fn of(p: LatLon) -> Country {
+pub fn region(region: Option<Country>, station: Option<&str>, p: LatLon) -> Country {
+    match station
+        .and_then(|s| s.split_once(':'))
+        .map(|(prefix, _)| prefix)
+    {
+        Some("at" | "AT") => Country::Austria,
+        Some("de" | "DE") => Country::Germany,
+        Some("li" | "LI") => Country::Liechtenstein,
+        Some("ch" | "CH") => of(p),
+        _ => region
+            .filter(|c| *c != Country::Switzerland)
+            .unwrap_or_else(|| of(p)),
+    }
+}
+
+fn of(p: LatLon) -> Country {
     if in_liechtenstein(p) {
         Country::Liechtenstein
     } else {

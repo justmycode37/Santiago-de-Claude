@@ -25,6 +25,8 @@ use std::path::Path;
 
 /// The official inputs, as read. Strings are interned (id 0 is "").
 pub struct Official {
+    pub(crate) country: Option<crate::Country>,
+    pub(crate) bounds: Option<BBox>,
     pub(crate) strs: Vec<Box<str>>,
     ids: FxHashMap<Box<str>, u32>,
     pub(crate) addrs: Vec<OffAddr>,
@@ -36,7 +38,7 @@ pub struct Official {
 
 impl Default for Official {
     fn default() -> Official {
-        let mut o = Official { strs: Vec::new(), ids: FxHashMap::default(), addrs: Vec::new(), localities: Vec::new(), names: Vec::new(), sources: Vec::new() };
+        let mut o = Official { country: None, bounds: None, strs: Vec::new(), ids: FxHashMap::default(), addrs: Vec::new(), localities: Vec::new(), names: Vec::new(), sources: Vec::new() };
         o.put("");
         o
     }
@@ -196,6 +198,32 @@ pub(crate) const CANTONS: &[(&str, &str)] = &[
     ("VS", "Wallis Valais Vallese"),
     ("ZG", "Zug Zoug Zugo"),
     ("ZH", "Zürich Zurich Zurigo"),
+    // ISO 3166-2. Keep the country prefix in the key (BE, NW and SH are also cantons).
+    ("DE-BW", "BW Baden-Württemberg"),
+    ("DE-BY", "BY Bayern Bavaria"),
+    ("DE-BE", "BE Berlin"),
+    ("DE-BB", "BB Brandenburg"),
+    ("DE-HB", "HB Bremen"),
+    ("DE-HH", "HH Hamburg"),
+    ("DE-HE", "HE Hessen Hesse"),
+    ("DE-MV", "MV Mecklenburg-Vorpommern"),
+    ("DE-NI", "NI Niedersachsen"),
+    ("DE-NW", "NW NRW Nordrhein-Westfalen"),
+    ("DE-RP", "RP Rheinland-Pfalz"),
+    ("DE-SL", "SL Saarland"),
+    ("DE-SN", "SN Sachsen Saxony"),
+    ("DE-ST", "ST Sachsen-Anhalt"),
+    ("DE-SH", "SH Schleswig-Holstein"),
+    ("DE-TH", "TH Thüringen Thuringia"),
+    ("AT-1", "Burgenland"),
+    ("AT-2", "Kärnten Carinthia"),
+    ("AT-3", "NÖ Niederösterreich"),
+    ("AT-4", "OÖ Oberösterreich"),
+    ("AT-5", "Salzburg"),
+    ("AT-6", "Stmk Steiermark Styria"),
+    ("AT-7", "Tirol Tyrol"),
+    ("AT-8", "Vbg Vorarlberg"),
+    ("AT-9", "Wien Vienna"),
 ];
 
 /// The names of a canton by its code ("" for one that is not).
@@ -224,6 +252,15 @@ fn hash64(s: &str) -> u64 {
 }
 
 impl Official {
+    /// Set the country of a regional extract and the extent of its spatial index.
+    pub fn for_region(country: crate::Country, bounds: BBox) -> Self {
+        Self {
+            country: Some(country),
+            bounds: Some(bounds),
+            ..Self::default()
+        }
+    }
+
     fn put(&mut self, s: &str) -> u32 {
         let s = s.trim();
         if let Some(&i) = self.ids.get(s) {
@@ -433,6 +470,37 @@ pub(crate) fn match_key(name: &str) -> String {
         t.pop();
     }
     t.join(" ")
+}
+
+/// In the absence of a postcode directory, group complete addresses by postcode and
+/// locality. The point is their mean. Keep leading zeroes and country in the id.
+pub(crate) fn postcodes(raw: &mut RawData, off: &Official) {
+    let (country, digits) = match off.country {
+        Some(crate::Country::Germany) => ("DE", 5),
+        Some(crate::Country::Austria) => ("AT", 4),
+        _ => return,
+    };
+    let mut groups = FxHashMap::default();
+    let osm = raw.addrs.iter().map(|a| (raw.s(a.postcode), raw.s(a.city), a.pos));
+    let reg = off.addrs.iter().map(|a| (off.s(a.pc), off.s(a.loc), a.pos));
+    for (pc, city, p) in reg.chain(osm) {
+        if pc.len() != digits || !pc.bytes().all(|c| c.is_ascii_digit()) || city.is_empty() || p.is_none() {
+            continue;
+        }
+        let (lat, lon, n) = groups.entry((pc, city)).or_insert((0i64, 0i64, 0i64));
+        *lat += i64::from(p.lat);
+        *lon += i64::from(p.lon);
+        *n += 1;
+    }
+    let mut centres: Vec<_> = groups.into_iter().map(|((pc, city), (lat, lon, n))| {
+        (pc.to_owned(), city.to_owned(), LatLon { lat: (lat / n) as i32, lon: (lon / n) as i32 })
+    }).collect();
+    centres.sort_unstable_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    for (pc, city, pos) in centres {
+        let code = official_code(NS_POSTCODE, hash64(&format!("{country}:{pc}:{city}")));
+        raw.add_poi(&pc, "", "Postcode", 40, CLASS_POI, &pc, &city, pos, code);
+        raw.add_poi_info(&crate::PoiInfo::default(), "plz postleitzahl postcode zip");
+    }
 }
 
 /// How [`add_places`] went.
