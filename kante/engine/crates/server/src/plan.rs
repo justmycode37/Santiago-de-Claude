@@ -111,14 +111,13 @@ pub struct WalkEnd {
 impl App {
     fn stop_end(&self, s: StopIdx) -> WalkEnd {
         let stop = &self.tt.stops[s as usize];
-        let station = &self.tt.stations[stop.station as usize];
         // A railway platform's registry point often lies on the track itself: a walk to it ends on the platform.
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
         let end = match self.walk.as_ref() {
-            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, self.link(s).map(|l| l.snap), stop.modes & railish != 0),
-            None => End::exact(stop.pos, self.link(s).map(|l| l.snap)),
+            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, self.link(s).map(|l| l.snap()), stop.modes & railish != 0),
+            None => End::exact(stop.pos, self.link(s).map(|l| l.snap())),
         };
-        WalkEnd { name: station.name.clone(), pos: stop.pos, stop: Some(s), end }
+        WalkEnd { name: self.tt.station_name(stop.station).to_string(), pos: stop.pos, stop: Some(s), end }
     }
 
     fn door_json(&self, door: u32) -> Option<model::WalkDoor> {
@@ -327,7 +326,7 @@ impl App {
             // only where the time is live: before the feed's first report it is the timetable's
             arr_delay_s: live.filter(|l| pos > 0 && l.is_live_at(pos)).map(|l| l.arr_delay_at(pos)),
             dep_delay_s: live.filter(|l| pos + 1 < n && l.is_live_at(pos)).map(|l| l.dep_delay_at(pos)),
-            planned_label: actual.map(|_| tt.stops[planned as usize].label.clone()),
+            planned_label: actual.map(|_| tt.stop_label(planned).to_string()),
             skipped: live.map(|l| l.is_skipped(pos)).unwrap_or(false),
             on_request: flags & (FLAG_PICKUP_ON_REQUEST | FLAG_DROPOFF_ON_REQUEST) != 0,
             live: live.is_some_and(|l| l.is_live_at(pos)),
@@ -360,7 +359,7 @@ impl App {
         let (towards, bearing) = if from_pos + 1 < stops.len() {
             let a = &tt.stops[stops[from_pos] as usize];
             let b = &tt.stops[stops[from_pos + 1] as usize];
-            (Some(tt.stations[b.station as usize].name.clone()), Some(a.pos.bearing_deg(&b.pos).round()))
+            (Some(tt.station_name(b.station).to_string()), Some(a.pos.bearing_deg(&b.pos).round()))
         } else {
             (None, None)
         };
@@ -432,7 +431,7 @@ impl App {
                     // The buffer is waiting at the stop, not walking.
                     let buf = (crate::state::ACCESS_BUFFER_S as i64).min((arr - dep) as i64);
                     if arr - dep > longest_walk {
-                        alerts.push(long_walk_alert(legs.len(), &format!("to {}", tt.stations[tt.stops[s as usize].station as usize].name), longest_walk));
+                        alerts.push(long_walk_alert(legs.len(), &format!("to {}", tt.station_name(tt.stops[s as usize].station)), longest_walk));
                     }
                     let mut w = self.walk_leg("access", from, &self.stop_end(s), ux(dep), ux(arr) - buf, profile);
                     // timed by the walk drawn (the stop search timed the cheapest way of all the candidates, the walk
@@ -452,7 +451,7 @@ impl App {
                     }
                     let buf = (crate::state::ACCESS_BUFFER_S as i64).min((arr - dep) as i64);
                     if arr - dep > longest_walk {
-                        alerts.push(long_walk_alert(legs.len(), &format!("from {}", tt.stations[tt.stops[s as usize].station as usize].name), longest_walk));
+                        alerts.push(long_walk_alert(legs.len(), &format!("from {}", tt.station_name(tt.stops[s as usize].station)), longest_walk));
                     }
                     let mut w = self.walk_leg("egress", &self.stop_end(s), to, ux(dep), ux(arr) - buf, profile);
                     // timed by the walk drawn, in travel order (the stop search ran from the destination)
@@ -758,8 +757,8 @@ impl App {
         let tt = &self.tt;
         let day = around.service_time().0;
         stops.iter().any(|&(s, _)| {
-            tt.stop_patterns(s).iter().any(|&(p, _)| {
-                let pat = &tt.patterns[p as usize];
+            tt.stop_patterns(s).iter().any(|sp| {
+                let pat = &tt.patterns[sp.pattern as usize];
                 (pat.trips_off..pat.trips_off + pat.n_trips).any(|t| (day - 1..=day + 2).any(|d| tt.trip_active(t, d)))
             })
         })

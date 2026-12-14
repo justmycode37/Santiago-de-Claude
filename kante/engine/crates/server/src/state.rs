@@ -4,8 +4,8 @@
 use crate::model;
 use crate::manifest::{self, Check, Manifest};
 use anyhow::{Context, Result};
-use kante_core::geo::grid::FrozenGrid;
-use kante_core::geo::{BBox, CellGrid, LatLon};
+use kante_core::flat::{Arr, Strs};
+use kante_core::geo::{BBox, LatLon};
 use kante_core::time::Secs;
 use kante_core::*;
 use kante_raptor::Router;
@@ -17,29 +17,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Uniform grid over points for radius and bbox lookups.
-pub struct PointGrid(FrozenGrid<u32>);
+/// Memory-mapped per-stop links and their side-of-road string pool.
+pub struct StopLinks {
+    pub links: Arr<FlatStopLink>,
+    pub side_strings: Strs,
+}
 
-impl PointGrid {
-    pub fn new(points: impl Iterator<Item = (u32, LatLon)>, cell_m: f32) -> Self {
-        let mut g = CellGrid::new(cell_m as f64);
-        for (i, p) in points.filter(|(_, p)| !p.is_none()) {
-            let (x, y) = p.xy();
-            g.insert(x as f64, y as f64, i);
-        }
-        PointGrid(g.freeze())
+impl StopLinks {
+    #[inline]
+    pub fn get(&self, s: StopIdx) -> Option<&FlatStopLink> {
+        self.links.get(s as usize).filter(|l| l.matched != LinkMatch::None)
     }
-    /// Calls `f` for every point index in cells touching `bbox` (a superset of the points inside).
-    pub fn for_bbox(&self, bbox: &BBox, f: impl FnMut(u32)) {
-        let ((x0, y0), (x1, y1)) = (bbox.min.xy(), bbox.max.xy());
-        let (a, b) = (self.0.cell_of(x0 as f64, y0 as f64), self.0.cell_of(x1 as f64, y1 as f64));
-        if (b.0 as i64 - a.0 as i64) * (b.1 as i64 - a.1 as i64) > 250_000 {
-            return; // absurdly large request
-        }
-        self.0.for_box(x0 as f64, y0 as f64, x1 as f64, y1 as f64, f)
+    #[inline]
+    pub fn side_street(&self, l: &FlatStopLink) -> &str {
+        self.side_strings.get(l.side_street as usize).unwrap_or("")
     }
-    pub fn around(&self, p: LatLon, radius_m: f32, f: impl FnMut(u32)) {
-        self.for_bbox(&BBox::around(p, radius_m), f)
+    #[inline]
+    pub fn side_place(&self, l: &FlatStopLink) -> &str {
+        self.side_strings.get(l.side_place as usize).unwrap_or("")
     }
 }
 
@@ -50,21 +45,15 @@ pub struct LiveState {
 
 pub struct App {
     pub tt: Arc<Timetable>,
+    /// Read-in-place id maps, conformal stop grid, normalised station names and busiest stations.
+    pub idx: Arc<TimetableIndex>,
     pub router: Router,
     pub walk: Option<WalkRouter>,
-    pub links: Option<Vec<StopLink>>,
+    pub links: Option<StopLinks>,
     pub fp_normal: Footpaths,
     pub fp_step_free: Footpaths,
     pub fp_few: Footpaths,
     pub search: Option<SearchIndex>,
-    pub stop_grid: PointGrid,
-    pub station_ids: FxHashMap<String, StationIdx>,
-    pub stop_ids: FxHashMap<String, StopIdx>,
-    /// ATLAS SLOID → the engine's quays on it. Usually one, whose id is the SLOID; a platform
-    /// whose sectors the timetable splits has one quay per part (`…_pf:5A-C`).
-    pub sloid_stops: FxHashMap<String, Vec<StopIdx>>,
-    /// Normalised station names for the fallback search.
-    pub station_norm: Vec<String>,
     pub live: RwLock<LiveState>,
     /// Each live feed's last matched trips (see `live.rs`).
     pub feeds: parking_lot::Mutex<crate::live::Feeds>,
@@ -291,37 +280,11 @@ pub fn lonlat(p: &LatLon) -> [f64; 2] {
 
 /// Where a client's coordinate may be (false for NaN too).
 fn in_area(lat: f64, lon: f64) -> bool {
-    (40.0..=52.0).contains(&lat) && (0.0..=20.0).contains(&lon)
+    (40.0..=56.0).contains(&lat) && (0.0..=20.0).contains(&lon)
 }
 
 fn round7(v: f64) -> f64 {
     (v * 1e7).round() / 1e7
-}
-
-/// Merge the normal and step-free footpaths into the "fewer stairs" set: take
-/// the step-free walk wherever it costs at most ~35 % + 40 s more.
-fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
-    let n = normal.off.len().saturating_sub(1);
-    let mut out = Footpaths { off: Vec::with_capacity(n + 1).into(), ..Default::default() };
-    let t = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
-    for s in 0..n as u32 {
-        out.off.push(out.to.len() as u32);
-        for (to, v, f) in normal.from(s) {
-            let (mut bv, mut bf) = (v, f);
-            if s < step_free.off.len().saturating_sub(1) as u32 {
-                if let Some((sv, sf)) = step_free.get(s, to) {
-                    if t(sv, sf) <= t(v, f) * 1.35 + 40.0 {
-                        (bv, bf) = (sv, sf);
-                    }
-                }
-            }
-            out.to.push(to);
-            out.var_m.push(bv);
-            out.fix_s.push(bf);
-        }
-    }
-    out.off.push(out.to.len() as u32);
-    out
 }
 
 /// The slopes in `slopes.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which `g` is
@@ -396,6 +359,7 @@ impl App {
         let doors_ok = usable(&m, &built, manifest::DOORS, "no doors");
         let shapes_ok = usable(&m, &built, manifest::SHAPES, "vehicles move in straight lines");
         let walkindex_ok = usable(&m, &built, manifest::WALKINDEX, "the walk index made at start");
+        let ttindex_ok = usable(&m, &built, manifest::TTINDEX, "id maps built at start");
 
         // The big caches are independent: load them side by side.
         let (tt, (walk_parts, search)) = join2(
@@ -521,14 +485,22 @@ impl App {
             }
             ok
         });
-        let (stop_links, fp_normal, fp_step_free) = match links {
-            Some(l) if walk.is_some() => (Some(l.links), l.normal, l.step_free),
+        let (stop_links, fp_normal, fp_step_free, fp_few) = match links {
+            Some(l) if walk.is_some() => {
+                let few = if l.few.off.len() == tt.stops.len() + 1 {
+                    l.few
+                } else {
+                    kante_core::mem::step("footpaths for few changes", || Footpaths::merge_few(&l.normal, &l.step_free))
+                };
+                (Some(StopLinks { links: l.links, side_strings: l.side_strings }), l.normal, l.step_free, few)
+            }
             _ => {
                 eprintln!("  no stop links: using straight-line footpaths (run `kante build`)");
                 let t = Instant::now();
                 let fp = kante_raptor::crowfly_footpaths(&tt, 400.0, 1.35);
                 eprintln!("  crow-fly footpaths: {} in {:.2}s", fp.len(), t.elapsed().as_secs_f32());
-                (None, fp.clone(), fp)
+                let few = Footpaths::merge_few(&fp, &fp);
+                (None, fp.clone(), fp, few)
             }
         };
         // a piece of the walking network no boarding point is on is an island: an end of a walk only there also takes
@@ -545,15 +517,11 @@ impl App {
             if loaded {
                 eprintln!("  islands of the walking network (walkislands.bin): {:.2}s", t.elapsed().as_secs_f32());
             } else {
-                let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
+                let edges: Vec<u32> = l.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap_edge).collect();
                 kante_core::mem::step("islands", || w.set_stops(&edges));
                 eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
             }
         }
-        // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
-        // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
-        // for a whole station and every walker, sometimes more than this walk and sometimes less.
-        let fp_few = kante_core::mem::step("footpaths for few changes", || merge_few(&fp_normal, &fp_step_free));
 
         // the ways vehicles take; only those made for this timetable
         let shapes_path = built.join(manifest::SHAPES);
@@ -579,8 +547,22 @@ impl App {
             }
         };
 
+        let idx_path = built.join(manifest::TTINDEX);
+        let idx = Arc::new(
+            ttindex_ok
+                .then(|| timed("timetable index", || io::load::<TimetableIndex>(&idx_path, TTINDEX_SCHEMA)).ok())
+                .flatten()
+                .filter(|ix| ix.fits(&tt))
+                .unwrap_or_else(|| {
+                    if ttindex_ok && idx_path.exists() {
+                        eprintln!("  ttindex.bin does not fit this timetable: building id maps at start (run `kante build`)");
+                    }
+                    kante_core::mem::step("timetable index (built at start)", || TimetableIndex::build(&tt))
+                }),
+        );
+
         let t = Instant::now();
-        let router = kante_core::mem::step("router", || Router::new(tt.clone()));
+        let router = kante_core::mem::step("router", || Router::with_id_index(tt.clone(), idx.clone()));
         if let Some(sh) = &shapes {
             kante_core::mem::step("router: shape boxes", || {
                 let (boxes, of) = sh.hop_boxes(&tt);
@@ -597,21 +579,6 @@ impl App {
         });
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
-        let maps_heap = kante_core::mem::heap();
-        let stop_grid = PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0);
-        let station_ids = tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
-        let stop_ids = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
-        let mut sloid_stops: FxHashMap<String, Vec<StopIdx>> = FxHashMap::default();
-        for (i, s) in tt.stops.iter().enumerate() {
-            if !s.sloid.is_empty() {
-                sloid_stops.entry(s.sloid.clone()).or_default().push(i as StopIdx);
-            }
-        }
-        let station_norm = tt.stations.iter().map(|s| text::normalize(&s.name)).collect();
-        if kante_core::mem::report() {
-            eprintln!("  mem: stop grid and id maps: +{:.1} MB heap; {}", (kante_core::mem::heap() - maps_heap) as f64 / 1e6, kante_core::mem::line());
-        }
-
         eprintln!(
             "ready in {:.2}s: {} stations, {} boarding points, {} trips, {} footpaths, walking {}, search {}",
             t0.elapsed().as_secs_f32(),
@@ -626,6 +593,7 @@ impl App {
         let walks_abroad = walk.is_some() && m.built_with(manifest::WALKGRAPH, manifest::BORDER, ".osm.pbf");
         Ok(App {
             tt,
+            idx,
             router,
             walk,
             links: stop_links,
@@ -633,11 +601,6 @@ impl App {
             fp_step_free,
             fp_few,
             search,
-            stop_grid,
-            station_ids,
-            stop_ids,
-            sloid_stops,
-            station_norm,
             live: RwLock::new(LiveState { view: None, meta: Default::default() }),
             feeds: Default::default(),
             live_tx: tokio::sync::watch::channel(0).0,
@@ -663,19 +626,15 @@ impl App {
     #[cfg(test)]
     pub fn bare(tt: Timetable) -> App {
         let tt = Arc::new(tt);
+        let idx = Arc::new(TimetableIndex::build(&tt));
         App {
-            router: Router::new(tt.clone()),
+            router: Router::with_id_index(tt.clone(), idx.clone()),
             walk: None,
             links: None,
             fp_normal: Footpaths::default(),
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
             search: None,
-            stop_grid: PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0),
-            station_ids: tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
-            stop_ids: tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
-            sloid_stops: FxHashMap::default(),
-            station_norm: tt.stations.iter().map(|s| text::normalize(&s.name)).collect(),
             live: RwLock::new(LiveState { view: None, meta: Default::default() }),
             feeds: Default::default(),
             live_tx: tokio::sync::watch::channel(0).0,
@@ -693,17 +652,31 @@ impl App {
             shapes: None,
             reaches: Default::default(),
             sloped_edges: Default::default(),
+            idx,
             tt,
         }
+    }
+
+    /// Look up a station by its canonical GTFS id (or station alias id).
+    #[inline]
+    pub fn station_by_id(&self, id: &str) -> Option<StationIdx> {
+        self.idx.find_station(&self.tt, id)
+    }
+
+    /// Look up a stop by its exact GTFS id.
+    #[inline]
+    pub fn stop_by_id(&self, id: &str) -> Option<StopIdx> {
+        self.idx.find_stop(&self.tt, id)
     }
 
     /// The quays a `quay=` parameter names: an engine quay id, or an ATLAS SLOID (all the
     /// engine's quays on that boarding point). Empty when unknown.
     pub fn quays_of(&self, id: &str) -> Vec<StopIdx> {
-        if let Some(v) = self.sloid_stops.get(id) {
-            return v.clone();
+        let sloids: Vec<StopIdx> = self.idx.stops_by_sloid(&self.tt, id).collect();
+        if !sloids.is_empty() {
+            return sloids;
         }
-        self.stop_ids.get(id).map(|&s| vec![s]).unwrap_or_default()
+        self.stop_by_id(id).map(|s| vec![s]).unwrap_or_default()
     }
 
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> {
@@ -724,16 +697,16 @@ impl App {
         }
     }
 
-    pub fn link(&self, s: StopIdx) -> Option<&StopLink> {
-        self.links.as_ref().map(|l| &l[s as usize]).filter(|l| l.matched != LinkMatch::None)
+    pub fn link(&self, s: StopIdx) -> Option<&FlatStopLink> {
+        self.links.as_ref().and_then(|l| l.get(s))
     }
 
     pub fn station_place(&self, st: StationIdx) -> model::Place {
         let s = &self.tt.stations[st as usize];
         model::Place {
-            id: format!("st:{}", s.gtfs_id),
+            id: format!("st:{}", self.tt.station_gtfs_id(st)),
             kind: "station",
-            name: s.name.clone(),
+            name: self.tt.station_name(st).to_string(),
             detail: None,
             lat: s.pos.lat_deg(),
             lon: s.pos.lon_deg(),
@@ -745,67 +718,73 @@ impl App {
     }
 
     pub fn line_badge(&self, trip: TripIdx) -> model::LineBadge {
-        let line = self.tt.trip_line(trip);
+        let li = self.tt.trip_line_idx(trip);
+        let line = &self.tt.lines[li as usize];
+        let lname = self.tt.line_name(li);
+        let lcat = self.tt.line_category(li);
         // Cableways, funiculars and lifts carry an internal course number as
         // their "line name" ("2350"); nobody knows them by it.
-        let internal = matches!(line.mode, Mode::Funicular | Mode::Cableway | Mode::Lift) && line.name.len() >= 3 && line.name.chars().all(|c| c.is_ascii_digit());
+        let internal = matches!(line.mode, Mode::Funicular | Mode::Cableway | Mode::Lift) && lname.len() >= 3 && lname.chars().all(|c| c.is_ascii_digit());
         model::LineBadge {
-            name: if internal { String::new() } else { line.name.clone() },
-            category: line.category.clone(),
+            name: if internal { String::new() } else { lname.to_string() },
+            category: lcat.to_string(),
             mode: line.mode.as_str(),
-            operator: self.tt.agencies.get(line.agency as usize).map(|a| a.name.clone()).unwrap_or_default(),
+            operator: if (line.agency as usize) < self.tt.agencies.len() { self.tt.agency_name(line.agency).to_string() } else { String::new() },
         }
     }
 
     pub fn quay(&self, s: StopIdx) -> model::Quay {
         let stop = &self.tt.stops[s as usize];
-        let station = &self.tt.stations[stop.station as usize];
+        let label = self.tt.stop_label(s);
+        let sectors = self.tt.stop_sectors(s);
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
         let noun = if stop.precision == Precision::Station {
             "stop"
         } else if stop.modes & railish != 0 {
-            if stop.label.is_empty() {
+            if label.is_empty() {
                 "edge"
             } else {
                 "track"
             }
         } else if stop.modes & Mode::Boat.bit() != 0 {
             "pier"
-        } else if !stop.label.is_empty() {
+        } else if !label.is_empty() {
             "bay"
         } else {
             "edge"
         };
         let link = self.link(s);
         let side = link.and_then(|l| {
-            let sd = &l.side;
-            if sd.side > 7 || sd.ref_kind > 2 || (noun == "track" && !stop.label.is_empty()) {
+            let links = self.links.as_ref()?;
+            if l.side_side > 7 || l.side_ref_kind > 2 || (noun == "track" && !label.is_empty()) {
                 return None;
             }
-            let (of, generic) = match sd.ref_kind {
+            let (of, generic) = match l.side_ref_kind {
                 0 => ("road", "the road"),
                 1 => ("tram-track", "the tram tracks"),
                 _ => ("rail-track", "the tracks"),
             };
-            let word = SIDE_WORDS[sd.side as usize];
-            let text = if !sd.street.is_empty() {
-                format!("{word} side of {}", sd.street)
-            } else if !sd.place.is_empty() {
+            let word = SIDE_WORDS[l.side_side as usize];
+            let street = links.side_street(l);
+            let place = links.side_place(l);
+            let text = if !street.is_empty() {
+                format!("{word} side of {street}")
+            } else if !place.is_empty() {
                 // On an island or in a square: the side is of the lane or
                 // track right beside the stop, not of the whole street.
-                format!("on {}, {word} side of {generic}", sd.place)
+                format!("on {place}, {word} side of {generic}")
             } else {
                 format!("{word} side of {generic}")
             };
-            Some(model::QuaySide { street: if sd.street.is_empty() { sd.place.clone() } else { sd.street.clone() }, side: SIDE_CODES[sd.side as usize], of, text })
+            Some(model::QuaySide { street: if street.is_empty() { place.to_string() } else { street.to_string() }, side: SIDE_CODES[l.side_side as usize], of, text })
         });
         model::Quay {
-            id: stop.gtfs_id.clone(),
-            sloid: stop.sloid.clone(),
-            station_id: format!("st:{}", station.gtfs_id),
-            station_name: station.name.clone(),
-            label: stop.label.clone(),
-            sectors: (!stop.sectors.is_empty()).then(|| stop.sectors.clone()),
+            id: self.tt.stop_gtfs_id(s).to_string(),
+            sloid: self.tt.stop_sloid(s).to_string(),
+            station_id: format!("st:{}", self.tt.station_gtfs_id(stop.station)),
+            station_name: self.tt.station_name(stop.station).to_string(),
+            label: label.to_string(),
+            sectors: (!sectors.is_empty()).then(|| sectors.to_string()),
             noun,
             lat: stop.pos.lat_deg(),
             lon: stop.pos.lon_deg(),
@@ -836,7 +815,7 @@ impl App {
     pub fn resolve(&self, r: &model::PlaceRef) -> Result<Endpoint, String> {
         if let Some(id) = r.id.as_deref() {
             if let Some(st) = id.strip_prefix("st:") {
-                let idx = *self.station_ids.get(st).ok_or_else(|| format!("unknown station {id}"))?;
+                let idx = self.station_by_id(st).ok_or_else(|| format!("unknown station {id}"))?;
                 return Ok(self.station_end(idx));
             }
             if id.starts_with("addr:") || id.starts_with("poi:") {
@@ -985,13 +964,13 @@ impl App {
         let speed = profile.speed_mps;
         let mut best: FxHashMap<StopIdx, Secs> = FxHashMap::default();
         if let Some(st) = ep.station {
-            for &s in &self.tt.stations[st as usize].stops {
+            for &s in self.tt.station_stops(st) {
                 best.insert(s, 0);
             }
         }
         let radius = max_s as f32 * speed;
         let mut near: Vec<StopIdx> = Vec::new();
-        self.stop_grid.around(ep.pos, radius, |s| {
+        self.idx.stops_around(ep.pos, radius, |s| {
             if !best.contains_key(&s) && self.tt.stops[s as usize].pos.dist_m(&ep.pos) <= radius {
                 near.push(s);
             }
@@ -1015,7 +994,7 @@ impl App {
         let Some(walk) = self.walk.as_ref() else { return Vec::new() };
         let (profile, _, near, end) = self.reach_ends(ep, profile, max_s, to_here);
         let froms: Vec<(Snap, f32, f32)> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
-        let targets: Vec<Snap> = near.iter().filter_map(|&s| self.link(s).map(|l| l.snap)).collect();
+        let targets: Vec<Snap> = near.iter().filter_map(|&s| self.link(s).map(|l| l.snap())).collect();
         walk.hours_within(&froms, &targets, &profile, max_s as f32)
     }
 
@@ -1032,7 +1011,7 @@ impl App {
             for (i, &s) in near.iter().enumerate() {
                 if let Some(l) = self.link(s) {
                     idx.push(i);
-                    targets.push(l.snap);
+                    targets.push(l.snap());
                 }
             }
             // the metres from the point to the network and from it to the stop are in `c`; a stop is reached when a

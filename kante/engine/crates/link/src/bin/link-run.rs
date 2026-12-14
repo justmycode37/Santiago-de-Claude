@@ -21,31 +21,31 @@ fn main() -> anyhow::Result<()> {
     println!("{}", kante_link::report(&tt, &data));
     let sides = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     for name in &a[4..] {
-        for (si, st) in tt.stations.iter().enumerate().filter(|(_, s)| &s.name == name) {
-            println!("\n== {} (station {si}, didok {})", st.name, st.didok);
-            let mut stops = st.stops.clone();
-            stops.sort_by_key(|&s| tt.stops[s as usize].label.clone());
+        for (si, st) in tt.stations.iter().enumerate().filter(|(si, _)| tt.station_name(*si as StationIdx) == name.as_str()) {
+            println!("\n== {} (station {si}, didok {})", tt.station_name(si as StationIdx), st.didok);
+            let mut stops = tt.station_stops(si as StationIdx).to_vec();
+            stops.sort_by_key(|&s| tt.stop_label(s).to_string());
             for s in stops {
                 let stop = &tt.stops[s as usize];
                 let l = &data.links[s as usize];
                 let g = router.graph();
-                let (kind, way) = if l.matched != LinkMatch::None { (format!("{:?}", g.edges[l.snap.edge as usize].kind), g.edge_way[l.snap.edge as usize]) } else { ("-".into(), 0) };
+                let (kind, way) = if l.matched != LinkMatch::None { (format!("{:?}", g.edges[l.snap_edge as usize].kind), g.edge_way[l.snap_edge as usize]) } else { ("-".into(), 0) };
                 println!(
                     "  {:>4}{:<5} {:?} {:<8} snap {:>5.1} m on {:<10} way {:<11} level {:<4} osm {}/{} side {} of '{}' ({:.0} m, kind {}) fp {}/{}",
-                    stop.label,
-                    stop.sectors,
+                    tt.stop_label(s),
+                    tt.stop_sectors(s),
                     stop.precision,
                     format!("{:?}", l.matched),
-                    l.snap.dist_m,
+                    l.snap_dist_m,
                     kind,
                     way,
                     if l.level == LEVEL_NONE { "-".to_string() } else { format!("{}", l.level as f32 / 2.0) },
                     l.osm_type,
                     l.osm_id,
-                    sides.get(l.side.side as usize).unwrap_or(&"?"),
-                    l.side.street,
-                    l.side.dist_m,
-                    l.side.ref_kind,
+                    sides.get(l.side_side as usize).unwrap_or(&"?"),
+                    data.side_street(l),
+                    l.side_dist_m,
+                    l.side_ref_kind,
                     data.normal.from(s).count(),
                     data.step_free.from(s).count(),
                 );

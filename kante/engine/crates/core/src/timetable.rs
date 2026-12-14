@@ -31,7 +31,7 @@ pub type FeedIdx = u8;
 pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any layout change in this module.
-pub const TIMETABLE_SCHEMA: &str = "timetable-v3";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v4";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -172,74 +172,105 @@ pub enum QuayAccess {
     NotAccessible = 4,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Stop {
-    /// GTFS `stop_id` (may be a generated id such as `…_gen:…_pf:5A-C`).
-    pub gtfs_id: String,
-    /// The boarding point's id in its country's registry, as delivered: in the Swiss feed GTFS `original_stop_id`,
-    /// the atlas SLOID of the boarding point or stop (a plain number for some foreign stops); in a German feed the
-    /// quay's DHID (`de:06412:10:20:1`), in an Austrian one its IFOPT (`at:49:1349:0:1`); empty when the feed has
-    /// none. Join key to the registry and to real time. (Named for the Swiss one: not renamed.)
-    pub sloid: String,
+    /// GTFS `stop_id` (in [`Timetable::meta_strings`]; may be a generated id such as `…_gen:…_pf:5A-C`).
+    pub gtfs_id: StrIdx,
+    /// The boarding point's id in its country's registry, as delivered (in [`Timetable::meta_strings`]):
+    /// in the Swiss feed GTFS `original_stop_id`, the atlas SLOID of the boarding point or stop (a plain number
+    /// for some foreign stops); in a German feed the quay's DHID (`de:06412:10:20:1`), in an Austrian one its
+    /// IFOPT (`at:49:1349:0:1`); index 0 (empty) when the feed has none. Join key to the registry and to real
+    /// time. (Named for the Swiss one: not renamed.)
+    pub sloid: StrIdx,
     pub station: StationIdx,
     /// Best known position: sector centroid > atlas boarding point > GTFS.
     pub pos: LatLon,
-    /// Passenger-facing label without sectors: "K1", "7", "" if unsigned.
-    pub label: String,
-    /// Sector part of a rail platform code: "A-C", "" if none.
-    pub sectors: String,
-    pub precision: Precision,
+    /// Passenger-facing label without sectors (in [`Timetable::meta_strings`]): "K1", "7", "" if unsigned.
+    pub label: StrIdx,
+    /// Sector part of a rail platform code (in [`Timetable::meta_strings`]): "A-C", "" if none.
+    pub sectors: StrIdx,
     /// Atlas compass direction of the edge in degrees, -1 if unknown.
     pub compass: i16,
-    pub access: QuayAccess,
     /// Bitmask of [`Mode::bit`] over the lines that call here.
     pub modes: u16,
+    pub precision: Precision,
+    pub access: QuayAccess,
+    /// Zero.
+    pub pad: [u8; 2],
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Station {
-    /// GTFS id of the parent (or of the stop itself if it has no parent).
-    pub gtfs_id: String,
-    pub name: String,
+    /// GTFS id of the parent (or of the stop itself if it has no parent), in [`Timetable::meta_strings`].
+    pub gtfs_id: StrIdx,
+    /// Display name, in [`Timetable::meta_strings`].
+    pub name: StrIdx,
     pub pos: LatLon,
     /// DiDok/BPUIC number, 0 if unknown (Swiss feed; a station of another feed has one only where the join found
     /// it). The station's key in its own registry is [`Timetable::station_key`], its country
     /// [`Timetable::station_country`].
     pub didok: u32,
-    pub stops: Vec<StopIdx>,
     /// Search ranking weight: departures over the feed, weighted by mode.
     pub weight: u32,
     pub modes: u16,
+    /// Zero.
+    pub pad: u16,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Agency {
-    pub gtfs_id: String,
-    pub name: String,
+    pub gtfs_id: StrIdx,
+    pub name: StrIdx,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Line {
-    pub gtfs_route_id: String,
-    /// Public line name: "IC 1", "S3", "10", "N17" (GTFS `route_short_name`).
-    pub name: String,
-    /// Swiss product category from `route_desc`: IC, IR, RE, S, T, B, BAT, FUN, PB, GB, SL …
-    pub category: String,
-    pub mode: Mode,
-    pub route_type: u16,
+    pub gtfs_route_id: StrIdx,
+    /// Public line name: "IC 1", "S3", "10", "N17" (GTFS `route_short_name`), in [`Timetable::meta_strings`].
+    pub name: StrIdx,
+    /// Swiss product category from `route_desc`: IC, IR, RE, S, T, B, BAT, FUN, PB, GB, SL …, in [`Timetable::meta_strings`].
+    pub category: StrIdx,
     pub agency: u32,
+    pub route_type: u16,
+    pub mode: Mode,
+    /// Zero.
+    pub pad: u8,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Pattern {
     pub line: LineIdx,
     /// Offset into `Timetable::pattern_stops` / `pattern_flags`.
     pub stops_off: u32,
-    pub n_stops: u16,
     /// Trips of this pattern are `trips_off .. trips_off + n_trips`, sorted so
     /// that for every stop position times are non-decreasing (no overtaking).
     pub trips_off: u32,
     pub n_trips: u32,
+    pub n_stops: u16,
+    /// Zero.
+    pub pad: u16,
+}
+
+/// One `(pattern, position)` call at a stop ([`Timetable::stop_patterns`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct StopPattern {
+    pub pattern: PatternIdx,
+    pub pos: u16,
+    /// Zero.
+    pub pad: u16,
+}
+
+impl StopPattern {
+    #[inline]
+    pub const fn new(pattern: PatternIdx, pos: u16) -> Self {
+        StopPattern { pattern, pos, pad: 0 }
+    }
 }
 
 pub const FLAG_NO_PICKUP: u8 = 1;
@@ -388,11 +419,14 @@ pub struct Continuation {
 }
 
 /// Official minimum transfer time between two Stops (`transfers.txt` type 2).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct OfficialTransfer {
     pub from: StopIdx,
     pub to: StopIdx,
     pub secs: u16,
+    /// Zero.
+    pub pad: u16,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -403,12 +437,17 @@ pub struct Timetable {
     /// Number of service dates covered (bits per service calendar).
     pub n_days: u32,
 
-    pub agencies: Vec<Agency>,
-    pub lines: Vec<Line>,
-    pub stations: Vec<Station>,
-    pub stops: Vec<Stop>,
+    /// String pool for agencies, lines, stations and stops; index 0 is the empty string.
+    pub meta_strings: Strs,
+    pub agencies: Arr<Agency>,
+    pub lines: Arr<Line>,
+    pub stations: Arr<Station>,
+    /// CSR: station `st`'s stops are `station_stops[station_stops_off[st] .. station_stops_off[st+1]]`.
+    pub station_stops_off: Arr<u32>,
+    pub station_stops: Arr<StopIdx>,
+    pub stops: Arr<Stop>,
 
-    pub patterns: Vec<Pattern>,
+    pub patterns: Arr<Pattern>,
     pub pattern_stops: Arr<StopIdx>,
     pub pattern_flags: Arr<u8>,
 
@@ -430,12 +469,12 @@ pub struct Timetable {
     /// CSR: for stop `s`, `stop_patterns[stop_pattern_off[s] .. stop_pattern_off[s+1]]`
     /// lists every (pattern, position) that calls at `s`.
     pub stop_pattern_off: Arr<u32>,
-    pub stop_patterns: Vec<(PatternIdx, u16)>,
+    pub stop_patterns: Arr<StopPattern>,
 
     /// Sorted by `from`.
     pub continuations: Arr<Continuation>,
     /// Sorted by `(from, to)`.
-    pub official_transfers: Vec<OfficialTransfer>,
+    pub official_transfers: Arr<OfficialTransfer>,
 
     // ---- several feeds in one timetable (docs/dach/contracts.md). Everything below is read through the methods
     // (`trip_feed`, `stop_feed`, `station_key`, …): an array left empty (a hand-made timetable, a test's) answers
@@ -484,8 +523,8 @@ impl Timetable {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
         mix(self.stops.len() as u64);
-        for s in &self.stops {
-            for b in s.gtfs_id.bytes() {
+        for (i, s) in self.stops.iter().enumerate() {
+            for b in self.stop_gtfs_id(i as StopIdx).bytes() {
                 mix(b as u64);
             }
             mix(((s.pos.lat as u32 as u64) << 32) | s.pos.lon as u32 as u64);
@@ -496,6 +535,131 @@ impl Timetable {
     #[inline]
     pub fn str(&self, i: StrIdx) -> &str {
         &self.strings[i as usize]
+    }
+
+    #[inline]
+    pub fn meta_str(&self, i: StrIdx) -> &str {
+        self.meta_strings.get(i as usize).unwrap_or("")
+    }
+
+    /// Interns a string into [`Timetable::meta_strings`] (index 0 is always `""`).
+    pub fn push_meta_str(&mut self, s: &str) -> StrIdx {
+        if self.meta_strings.is_empty() {
+            self.meta_strings.push("");
+        }
+        if s.is_empty() {
+            return 0;
+        }
+        let i = self.meta_strings.len() as StrIdx;
+        self.meta_strings.push(s);
+        i
+    }
+
+    #[inline]
+    pub fn station_gtfs_id(&self, st: StationIdx) -> &str {
+        self.meta_str(self.stations[st as usize].gtfs_id)
+    }
+
+    #[inline]
+    pub fn station_name(&self, st: StationIdx) -> &str {
+        self.meta_str(self.stations[st as usize].name)
+    }
+
+    #[inline]
+    pub fn station_stops(&self, st: StationIdx) -> &[StopIdx] {
+        let i = st as usize;
+        if i + 1 >= self.station_stops_off.len() {
+            return &[];
+        }
+        &self.station_stops[self.station_stops_off[i] as usize..self.station_stops_off[i + 1] as usize]
+    }
+
+    /// Sets [`Timetable::station_stops_off`] and [`Timetable::station_stops`] from per-station stop lists.
+    pub fn set_station_stops(&mut self, per_station: &[Vec<StopIdx>]) {
+        let mut off = Vec::with_capacity(per_station.len() + 1);
+        let total: usize = per_station.iter().map(Vec::len).sum();
+        let mut flat = Vec::with_capacity(total);
+        for v in per_station {
+            off.push(flat.len() as u32);
+            flat.extend_from_slice(v);
+        }
+        off.push(flat.len() as u32);
+        self.station_stops_off = off.into();
+        self.station_stops = flat.into();
+    }
+
+    /// Rebuilds [`Timetable::station_stops_off`] and [`Timetable::station_stops`] from `stops[i].station`.
+    pub fn rebuild_station_stops(&mut self) {
+        let n = self.stations.len();
+        let mut counts = vec![0u32; n + 1];
+        for s in &self.stops {
+            if (s.station as usize) < n {
+                counts[s.station as usize + 1] += 1;
+            }
+        }
+        for i in 0..n {
+            counts[i + 1] += counts[i];
+        }
+        let mut cur = counts.clone();
+        let mut flat = vec![0u32; counts[n] as usize];
+        for (i, s) in self.stops.iter().enumerate() {
+            if (s.station as usize) < n {
+                flat[cur[s.station as usize] as usize] = i as StopIdx;
+                cur[s.station as usize] += 1;
+            }
+        }
+        self.station_stops_off = counts.into();
+        self.station_stops = flat.into();
+    }
+
+    #[inline]
+    pub fn stop_gtfs_id(&self, s: StopIdx) -> &str {
+        self.meta_str(self.stops[s as usize].gtfs_id)
+    }
+
+    #[inline]
+    pub fn stop_sloid(&self, s: StopIdx) -> &str {
+        self.meta_str(self.stops[s as usize].sloid)
+    }
+
+    #[inline]
+    pub fn stop_label(&self, s: StopIdx) -> &str {
+        self.meta_str(self.stops[s as usize].label)
+    }
+
+    #[inline]
+    pub fn stop_sectors(&self, s: StopIdx) -> &str {
+        self.meta_str(self.stops[s as usize].sectors)
+    }
+
+    #[inline]
+    pub fn line_gtfs_id(&self, l: LineIdx) -> &str {
+        self.meta_str(self.lines[l as usize].gtfs_route_id)
+    }
+
+    #[inline]
+    pub fn line_name(&self, l: LineIdx) -> &str {
+        self.meta_str(self.lines[l as usize].name)
+    }
+
+    #[inline]
+    pub fn line_category(&self, l: LineIdx) -> &str {
+        self.meta_str(self.lines[l as usize].category)
+    }
+
+    #[inline]
+    pub fn agency_gtfs_id(&self, a: u32) -> &str {
+        self.agencies.get(a as usize).map_or("", |ag| self.meta_str(ag.gtfs_id))
+    }
+
+    #[inline]
+    pub fn agency_name(&self, a: u32) -> &str {
+        self.agencies.get(a as usize).map_or("", |ag| self.meta_str(ag.name))
+    }
+
+    #[inline]
+    pub fn trip_line_idx(&self, t: TripIdx) -> LineIdx {
+        self.patterns[self.trips[t as usize].pattern as usize].line
     }
 
     #[inline]
@@ -565,7 +729,7 @@ impl Timetable {
     }
 
     #[inline]
-    pub fn stop_patterns(&self, s: StopIdx) -> &[(PatternIdx, u16)] {
+    pub fn stop_patterns(&self, s: StopIdx) -> &[StopPattern] {
         &self.stop_patterns[self.stop_pattern_off[s as usize] as usize..self.stop_pattern_off[s as usize + 1] as usize]
     }
 
@@ -758,10 +922,20 @@ pub fn uic_country(uic: u32) -> [u8; 2] {
     }
 }
 
+crate::flat_enum!(Mode: u8);
+crate::flat_enum!(Precision: u8);
+crate::flat_enum!(QuayAccess: u8);
+crate::flat_enum!(PosSource: u8);
+crate::flat_struct!(Stop: u32, u32, u32, LatLon, u32, u32, i16, u16, Precision, QuayAccess, [u8; 2]);
+crate::flat_struct!(Station: u32, u32, LatLon, u32, u32, u16, u16);
+crate::flat_struct!(Agency: u32, u32);
+crate::flat_struct!(Line: u32, u32, u32, u32, u16, Mode, u8);
+crate::flat_struct!(Pattern: u32, u32, u32, u32, u16, u16);
+crate::flat_struct!(StopPattern: u32, u16, u16);
+crate::flat_struct!(OfficialTransfer: u32, u32, u16, u16);
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
 crate::flat_struct!(TripAlias: u32, u32, u32, u16, u16, u8, [u8; 3]);
 crate::flat_struct!(StationAlias: u32, u32, u8, [u8; 3]);
-crate::flat_enum!(PosSource: u8);
 crate::flat_struct!(Continuation: u32, u32, u32);
 crate::flat_struct!(TripTimes: u32, i32);
 

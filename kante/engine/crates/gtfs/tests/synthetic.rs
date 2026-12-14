@@ -209,57 +209,62 @@ fn imports_synthetic_feed() {
     assert!(tt.trip_aliases.is_empty() && tt.station_aliases.is_empty());
     // a station's key is the SLOID the feed gives its row (the rows "P1"…"P3" have it beside their id); "Lone" has
     // neither a SLOID nor a number: no key, no country
-    let keys: Vec<(&str, &str, &str)> = tt.stations.iter().enumerate().map(|(i, st)| (st.gtfs_id.as_str(), tt.station_key(i as u32), tt.station_country(i as u32))).collect();
+    let keys: Vec<(&str, &str, &str)> = (0..tt.stations.len() as StationIdx).map(|i| (tt.station_gtfs_id(i), tt.station_key(i), tt.station_country(i))).collect();
     assert_eq!(keys, [("P1", "ch:1:sloid:1", "ch"), ("P2", "ch:1:sloid:2", "ch"), ("P3", "ch:1:sloid:3", "ch"), ("L1", "", "")]);
     for (i, s) in tt.stops.iter().enumerate() {
         // a position of its own is the registry's; the stop's point is the feed's
         let src = tt.stop_source(i as u32);
-        assert!(src == PosSource::Atlas || src == PosSource::Feed, "{}", s.gtfs_id);
+        assert!(src == PosSource::Atlas || src == PosSource::Feed, "{}", tt.stop_gtfs_id(i as u32));
         if s.precision == Precision::Station {
-            assert_eq!(src, PosSource::Feed, "{}", s.gtfs_id);
+            assert_eq!(src, PosSource::Feed, "{}", tt.stop_gtfs_id(i as u32));
         }
     }
     assert!(tt.stop_source.contains(&PosSource::Atlas));
     assert_eq!((tt.start_date, tt.n_days), (parse_date("20260101").unwrap(), 31));
     assert_eq!(tt.agencies.len(), 2);
-    assert_eq!(tt.agencies[0].name, "Test \"Bahn\" AG");
-    assert_eq!(tt.lines.iter().map(|l| (l.name.as_str(), l.category.as_str(), l.mode)).collect::<Vec<_>>(), vec![
+    assert_eq!(tt.agency_name(0), "Test \"Bahn\" AG");
+    assert_eq!((0..tt.lines.len() as LineIdx).map(|i| (tt.line_name(i), tt.line_category(i), tt.lines[i as usize].mode)).collect::<Vec<_>>(), vec![
         ("S1", "S", Mode::Rail),
         ("10", "B", Mode::Bus),
         ("Gondel", "GB", Mode::Cableway)
     ]);
 
     // ---- stations and stops
-    let names: Vec<&str> = tt.stations.iter().map(|s| s.name.as_str()).collect();
+    let names: Vec<&str> = (0..tt.stations.len() as StationIdx).map(|i| tt.station_name(i)).collect();
     assert_eq!(names, vec!["Alpha", "Beta, Bahnhof", "Gamma", "Lone"]);
     assert_eq!(rep.stations_without_stops, 1);
     assert_eq!(tt.stations[0].didok, 8500001);
     assert_eq!(tt.stations[3].didok, 0);
-    assert_eq!(tt.stations[0].gtfs_id, "P1");
-    assert_eq!(tt.stations[3].gtfs_id, "L1");
+    assert_eq!(tt.station_gtfs_id(0), "P1");
+    assert_eq!(tt.station_gtfs_id(3), "L1");
     assert_eq!(tt.stops.len(), 7);
-    let stop = |id: &str| tt.stops.iter().position(|s| s.gtfs_id == id).unwrap_or_else(|| panic!("no stop {id}")) as u32;
-    assert!(tt.stops.iter().all(|s| s.gtfs_id != UNUSED));
+    let stop = |id: &str| (0..tt.stops.len() as u32).find(|&i| tt.stop_gtfs_id(i) == id).unwrap_or_else(|| panic!("no stop {id}"));
+    assert!((0..tt.stops.len() as u32).all(|i| tt.stop_gtfs_id(i) != UNUSED));
 
-    let e15 = &tt.stops[stop(E15) as usize];
-    assert_eq!((e15.label.as_str(), e15.sectors.as_str(), e15.precision), ("5", "", Precision::Edge));
+    let e15_i = stop(E15);
+    let e15 = &tt.stops[e15_i as usize];
+    assert_eq!((tt.stop_label(e15_i), tt.stop_sectors(e15_i), e15.precision), ("5", "", Precision::Edge));
     assert_eq!(e15.pos, LatLon::from_deg(46.0015, 7.0005)); // atlas wins over GTFS
     assert_eq!(e15.access, QuayAccess::AssistedOnNotice);
-    let gen = &tt.stops[stop(GEN) as usize];
-    assert_eq!((gen.label.as_str(), gen.sectors.as_str(), gen.sloid.as_str()), ("5", "A-C", E15));
+    let gen_i = stop(GEN);
+    let gen = &tt.stops[gen_i as usize];
+    assert_eq!((tt.stop_label(gen_i), tt.stop_sectors(gen_i), tt.stop_sloid(gen_i)), ("5", "A-C", E15));
     assert_eq!(gen.pos, LatLon::from_deg(46.0030, 7.0020)); // centroid of sector points A, B, C
     assert_eq!(gen.precision, Precision::Edge);
-    let s1 = &tt.stops[stop(S1) as usize];
-    assert_eq!((s1.label.as_str(), s1.precision, s1.compass, s1.access), ("", Precision::Station, -1, QuayAccess::Unknown));
-    let b1 = &tt.stops[stop(B1) as usize];
-    assert_eq!((b1.label.as_str(), b1.precision, b1.compass, b1.access), ("K1", Precision::Edge, 90, QuayAccess::Autonomous));
+    let s1_i = stop(S1);
+    let s1 = &tt.stops[s1_i as usize];
+    assert_eq!((tt.stop_label(s1_i), s1.precision, s1.compass, s1.access), ("", Precision::Station, -1, QuayAccess::Unknown));
+    let b1_i = stop(B1);
+    let b1 = &tt.stops[b1_i as usize];
+    assert_eq!((tt.stop_label(b1_i), b1.precision, b1.compass, b1.access), ("K1", Precision::Edge, 90, QuayAccess::Autonomous));
     assert_eq!(b1.pos, LatLon::from_deg(46.1002, 7.1002));
-    let b2 = &tt.stops[stop(B2) as usize];
-    assert_eq!((b2.label.as_str(), b2.precision, b2.access), ("", Precision::EdgeAtStation, QuayAccess::Unknown));
+    let b2_i = stop(B2);
+    let b2 = &tt.stops[b2_i as usize];
+    assert_eq!((tt.stop_label(b2_i), b2.precision, b2.access), ("", Precision::EdgeAtStation, QuayAccess::Unknown));
     assert_eq!(b2.pos, tt.stations[1].pos);
     assert_eq!(tt.stops[stop("L1") as usize].precision, Precision::Station);
     assert_eq!(tt.stops[stop(E15) as usize].station, 0);
-    assert_eq!(tt.stations[0].stops.len(), 3);
+    assert_eq!(tt.station_stops(0).len(), 3);
     assert_eq!(tt.stops[stop(B1) as usize].modes, Mode::Rail.bit());
     assert_eq!(tt.stops[stop("L1") as usize].modes, Mode::Bus.bit() | Mode::Cableway.bit());
     assert_eq!(tt.stations[2].modes, Mode::Rail.bit() | Mode::Bus.bit() | Mode::Cableway.bit());
@@ -292,7 +297,7 @@ fn imports_synthetic_feed() {
     assert_eq!(tt.trip_times(t1).to_vec(), [hm(8, 0), hm(8, 1), hm(8, 10), hm(8, 10), hm(8, 20), hm(8, 20)]);
     assert_eq!(tt.trip_times(t2).to_vec(), [hm(8, 5), hm(8, 5), hm(8, 12), hm(8, 12), hm(8, 30), hm(8, 30)]);
     assert_eq!(tt.patterns[p1 as usize].n_trips, 2);
-    assert_eq!(tt.trip_line(t1).name, "S1");
+    assert_eq!(tt.line_name(tt.trip_line_idx(t1)), "S1");
     let tr1 = &tt.trips[t1 as usize];
     assert_eq!((tt.str(tr1.headsign), tt.str(tr1.short_name), tt.str(tr1.sjyid)), ("Gamma", "101", "ch:1:sjyid:1:101"));
     let tr4 = &tt.trips[t4 as usize];
@@ -348,9 +353,9 @@ fn imports_synthetic_feed() {
     assert_eq!((rep.transfers_type2_trip_specific, rep.trip_specific_longer, rep.transfers_type1), (1, 1, 1));
 
     // ---- stop → patterns index
-    let at_b1: Vec<(u32, u16)> = tt.stop_patterns(stop(B1)).to_vec();
+    let at_b1: Vec<StopPattern> = tt.stop_patterns(stop(B1)).to_vec();
     assert_eq!(at_b1.len(), 3);
-    assert!(at_b1.iter().all(|&(p, pos)| pos == 1 && tt.pattern_stops(p)[1] == stop(B1)));
+    assert!(at_b1.iter().all(|sp| sp.pos == 1 && tt.pattern_stops(sp.pattern)[1] == stop(B1)));
 
     // ---- verify catches broken tables
     // (the table with times changed: (trip, value, time))
@@ -376,22 +381,23 @@ fn imports_synthetic_feed() {
     let bad = with_times(&[(first, 3, hm(7, 0))]);
     assert!(verify(&bad).unwrap_err().to_string().contains("backwards"));
     let mut bad = tt.clone();
-    bad.patterns[1].trips_off += 1;
+    bad.patterns.to_mut()[1].trips_off += 1;
     assert!(verify(&bad).unwrap_err().to_string().contains("contiguous"));
     let mut bad = tt.clone();
-    bad.pattern_stops[0] = 999;
+    bad.pattern_stops.to_mut()[0] = 999;
     assert!(verify(&bad).is_err());
     let mut bad = tt.clone();
-    bad.official_transfers.swap(0, 1);
+    bad.official_transfers.to_mut().swap(0, 1);
     assert!(verify(&bad).is_err());
 
     // ---- without atlas: GTFS coordinates, no registry labels
     let tt2 = import(&ImportOptions { atlas_dir: None, ..opts.clone() }).unwrap();
     verify(&tt2).unwrap();
-    let find = |id: &str| tt2.stops.iter().find(|s| s.gtfs_id == id).unwrap();
+    let find_i = |id: &str| (0..tt2.stops.len() as u32).find(|&i| tt2.stop_gtfs_id(i) == id).unwrap();
+    let find = |id: &str| &tt2.stops[find_i(id) as usize];
     assert_eq!(find(E15).pos, LatLon::from_deg(46.0010, 7.0000));
-    assert_eq!((find(GEN).label.as_str(), find(GEN).sectors.as_str()), ("5", "A-C"));
-    assert_eq!((find(B1).label.as_str(), find(B1).precision), ("", Precision::Edge)); // edge by id, own GTFS coordinate
+    assert_eq!((tt2.stop_label(find_i(GEN)), tt2.stop_sectors(find_i(GEN))), ("5", "A-C"));
+    assert_eq!((tt2.stop_label(find_i(B1)), find(B1).precision), ("", Precision::Edge)); // edge by id, own GTFS coordinate
     assert_eq!(find(B2).precision, Precision::EdgeAtStation);
     assert_eq!(tt2.trips.len(), tt.trips.len());
 

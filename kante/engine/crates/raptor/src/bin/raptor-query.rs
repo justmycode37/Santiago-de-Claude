@@ -60,34 +60,39 @@ impl Ctx {
 
     fn station(&self, name: &str) -> Result<StationIdx> {
         let tt = self.tt();
-        let best = tt.stations.iter().enumerate().filter(|(_, s)| s.name == name).max_by_key(|(_, s)| s.weight);
-        if let Some((i, _)) = best {
-            return Ok(i as StationIdx);
+        let best = (0..tt.stations.len() as StationIdx).filter(|&i| tt.station_name(i) == name).max_by_key(|&i| tt.stations[i as usize].weight);
+        if let Some(i) = best {
+            return Ok(i);
         }
         let lower = name.to_lowercase();
-        let mut near: Vec<_> = tt.stations.iter().filter(|s| s.name.to_lowercase().contains(&lower)).collect();
-        near.sort_by_key(|s| std::cmp::Reverse(s.weight));
-        let names: Vec<_> = near.iter().take(8).map(|s| s.name.as_str()).collect();
+        let mut near: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).filter(|&i| tt.station_name(i).to_lowercase().contains(&lower)).collect();
+        near.sort_by_key(|&i| std::cmp::Reverse(tt.stations[i as usize].weight));
+        let names: Vec<_> = near.iter().take(8).map(|&i| tt.station_name(i)).collect();
         bail!("no station named {name:?}; similar: {names:?}")
     }
 
     fn stop_name(&self, s: StopIdx) -> String {
-        let st = &self.tt().stops[s as usize];
-        let name = &self.tt().stations[st.station as usize].name;
-        match (st.label.is_empty(), st.sectors.is_empty()) {
-            (true, _) => name.clone(),
-            (false, true) => format!("{name} [{}]", st.label),
-            (false, false) => format!("{name} [{} {}]", st.label, st.sectors),
+        let tt = self.tt();
+        let st = &tt.stops[s as usize];
+        let name = tt.station_name(st.station);
+        let label = tt.stop_label(s);
+        let sectors = tt.stop_sectors(s);
+        match (label.is_empty(), sectors.is_empty()) {
+            (true, _) => name.to_string(),
+            (false, true) => format!("{name} [{label}]"),
+            (false, false) => format!("{name} [{label} {sectors}]"),
         }
     }
 
     fn trip_name(&self, t: TripIdx) -> String {
         let tt = self.tt();
-        let line = tt.trip_line(t);
+        let li = tt.trip_line_idx(t);
+        let lname = tt.line_name(li);
+        let lcat = tt.line_category(li);
         let tr = &tt.trips[t as usize];
         let nr = tt.str(tr.short_name);
-        let cat = if line.category.is_empty() || line.name.starts_with(&line.category) { String::new() } else { format!("{} ", line.category) };
-        format!("{cat}{}{} → {}", line.name, if nr.is_empty() { String::new() } else { format!(" ({nr})") }, tt.str(tr.headsign))
+        let cat = if lcat.is_empty() || lname.starts_with(lcat) { String::new() } else { format!("{lcat} ") };
+        format!("{cat}{lname}{} → {}", if nr.is_empty() { String::new() } else { format!(" ({nr})") }, tt.str(tr.headsign))
     }
 
     /// All stops of a station at 0 s, or with `near > 0` the `near` closest
@@ -96,7 +101,7 @@ impl Ctx {
         let tt = self.tt();
         let st = &tt.stations[station as usize];
         if near == 0 {
-            return st.stops.iter().map(|&s| (s, 0)).collect();
+            return tt.station_stops(station).iter().map(|&s| (s, 0)).collect();
         }
         let b = BBox::around(st.pos, 1500.0);
         let mut v: Vec<(f32, StopIdx)> = tt.stops.iter().enumerate().filter(|(_, s)| b.contains(&s.pos)).map(|(i, s)| (s.pos.dist_m(&st.pos), i as StopIdx)).collect();
@@ -304,11 +309,11 @@ fn cmd_onboard(cx: &Ctx, args: &Args) -> Result<()> {
     let t = parse_time(args.at(5)?)?;
     let cat = args.pos.get(6);
     // The first trip leaving `at` after `t` whose following call is at `next`.
-    let evs = cx.rt.departures(&tt.stations[at as usize].stops, date, t, 400, None);
+    let evs = cx.rt.departures(tt.station_stops(at), date, t, 400, None);
     let found = evs.iter().find_map(|e| {
         let stops = tt.pattern_stops(tt.trips[e.trip as usize].pattern);
         let np = (e.pos as usize + 1..stops.len()).find(|&i| tt.stops[stops[i] as usize].station == next)?;
-        (cat.is_none_or(|c| &tt.trip_line(e.trip).category == c)).then_some((*e, np))
+        (cat.is_none_or(|c| tt.line_category(tt.trip_line_idx(e.trip)) == c.as_str())).then_some((*e, np))
     });
     let (ev, next_pos) = found.ok_or_else(|| anyhow!("no trip from {} towards {}", args.at(1).unwrap(), args.at(2).unwrap()))?;
     let shift = (time::service_day_start_unix(ev.date) - time::service_day_start_unix(date)) as Secs;
@@ -342,7 +347,7 @@ fn cmd_departures(cx: &Ctx, args: &Args) -> Result<()> {
     let date = time::parse_date(args.at(2)?).context("bad date")?;
     let t = parse_time(args.at(3)?)?;
     let n = args.pos.get(4).and_then(|s| s.parse().ok()).unwrap_or(15);
-    let stops = &tt.stations[st as usize].stops;
+    let stops = tt.station_stops(st);
     cx.rt.departures(stops, date, t, n, None);
     let t0 = Instant::now();
     let reps = 200;
@@ -353,7 +358,7 @@ fn cmd_departures(cx: &Ctx, args: &Args) -> Result<()> {
     let evs = cx.rt.departures(stops, date, t, n, None);
     println!("{} — {} stops, {} departures from {} in {:.1?} per call", args.at(1)?, stops.len(), evs.len(), hhmm(t), per);
     for e in &evs {
-        let label = &tt.stops[e.stop as usize].label;
+        let label = tt.stop_label(e.stop);
         println!("  {}  {:<6} {}", hhmm(e.dep), label, cx.trip_name(e.trip));
     }
     Ok(())
@@ -451,10 +456,11 @@ fn cmd_stats(cx: &Ctx) -> Result<()> {
     let with_fp = (0..tt.stops.len()).filter(|&s| cx.fp.off[s] != cx.fp.off[s + 1]).count();
     let (mut pairs, mut missing, mut stations_missing) = (0u64, 0u64, 0);
     let mut example = None;
-    for st in &tt.stations {
+    for (si, st) in tt.stations.iter().enumerate() {
         let mut miss = 0;
-        for &a in &st.stops {
-            for &b in &st.stops {
+        let sts = tt.station_stops(si as StationIdx);
+        for &a in sts {
+            for &b in sts {
                 if a != b {
                     pairs += 1;
                     miss += cx.fp.get(a, b).is_none() as u64;
@@ -464,7 +470,7 @@ fn cmd_stats(cx: &Ctx) -> Result<()> {
         if miss > 0 {
             stations_missing += 1;
             if example.is_none_or(|(w, _)| st.weight > w) {
-                example = Some((st.weight, st.name.as_str()));
+                example = Some((st.weight, tt.station_name(si as StationIdx)));
             }
         }
         missing += miss;
@@ -665,7 +671,7 @@ mod bench {
         let tt = cx.tt();
         let date = time::parse_date("2026-11-23").unwrap();
         let mut rng = Rng(0x2545F4914F6CDD1D);
-        let served: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).filter(|&s| tt.stations[s as usize].weight > 0 && !tt.stations[s as usize].stops.is_empty()).collect();
+        let served: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).filter(|&s| tt.stations[s as usize].weight > 0 && !tt.station_stops(s).is_empty()).collect();
         let total: u64 = served.iter().map(|&s| tt.stations[s as usize].weight as u64).sum();
         let cum: Vec<u64> = served.iter().scan(0u64, |c, &s| {
             *c += tt.stations[s as usize].weight as u64;
@@ -708,7 +714,7 @@ mod bench {
                 if key(&q, &on) != key(&q, &off) {
                     diff += 1;
                     if diff <= 3 {
-                        println!("DIFFERENT: {} → {} {} window {} near {near}", tt.stations[a as usize].name, tt.stations[b as usize].name, hhmm(t), window / 60);
+                        println!("DIFFERENT: {} → {} {} window {} near {near}", tt.station_name(a), tt.station_name(b), hhmm(t), window / 60);
                     }
                 }
             }
@@ -726,7 +732,7 @@ mod bench {
 
         let mut rng = Rng(0x9E3779B97F4A7C15);
         // Stations with service; "busy" = drawn proportionally to their weight.
-        let served: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).filter(|&s| tt.stations[s as usize].weight > 0 && !tt.stations[s as usize].stops.is_empty()).collect();
+        let served: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).filter(|&s| tt.stations[s as usize].weight > 0 && !tt.station_stops(s).is_empty()).collect();
         let mut cum = Vec::with_capacity(served.len());
         let mut total = 0u64;
         for &s in &served {
@@ -830,7 +836,7 @@ mod bench {
         let mut us = Vec::new();
         let mut n = 0;
         for &(a, _, t) in busy.iter().chain(&uniform) {
-            let stops = &tt.stations[a as usize].stops;
+            let stops = tt.station_stops(a);
             let t0 = Instant::now();
             n += cx.rt.departures(stops, date, t, 30, None).len();
             us.push(t0.elapsed().as_secs_f64() * 1e3);
@@ -839,7 +845,7 @@ mod bench {
         report("departures(station, limit 30)", &mut us, n);
         for name in ["Bern", "Zürich HB", "Bern, Bahnhof"] {
             if let Ok(s) = cx.station(name) {
-                let stops = &tt.stations[s as usize].stops;
+                let stops = tt.station_stops(s);
                 for (tag, lv) in [("global look-back", &live as &dyn LiveView), ("per-pattern bounds", &indexed)] {
                     let mut ms = Vec::new();
                     let mut n = 0;
@@ -903,39 +909,35 @@ mod scale {
             tt.trips.len(),
             tt.pattern_stops.len(),
         );
-        let mut out = Timetable {
-            feed_version: format!("{}x{k}", tt.feed_version),
-            start_date: tt.start_date,
-            n_days: tt.n_days,
-            agencies: Vec::with_capacity(na * k),
-            lines: Vec::with_capacity(nl * k),
-            stations: Vec::with_capacity(nst * k),
-            stops: Vec::with_capacity(ns * k),
-            patterns: Vec::with_capacity(np * k),
-            pattern_stops: Vec::with_capacity(nps * k).into(),
-            pattern_flags: Vec::with_capacity(nps * k).into(),
-            trips: Vec::with_capacity(nt * k).into(),
-            trip_times: Vec::with_capacity(nt * k).into(),
-            times: tt.times.clone(),
-            strings: tt.strings.clone(),
-            service_words: tt.service_words,
-            service_bits: tt.service_bits.clone(),
-            stop_pattern_off: Vec::with_capacity(ns * k + 1).into(),
-            stop_patterns: Vec::with_capacity(tt.stop_patterns.len() * k),
-            continuations: Vec::with_capacity(tt.continuations.len() * k).into(),
-            official_transfers: Vec::with_capacity(tt.official_transfers.len() * k),
-            // one feed, as the timetable copied: the per-stop and per-station side arrays stay empty, which reads as
-            // feed 0 with no registry key (docs/dach/contracts.md)
-            feeds: tt.feeds.clone(),
-            ..Default::default()
-        };
+        let mut agencies = Vec::with_capacity(na * k);
+        let mut lines = Vec::with_capacity(nl * k);
+        let mut stations = Vec::with_capacity(nst * k);
+        let mut stops = Vec::with_capacity(ns * k);
+        let mut patterns = Vec::with_capacity(np * k);
         let mut pat_stops = Vec::with_capacity(nps * k);
         let mut pat_flags = Vec::with_capacity(nps * k);
         let mut trips = Vec::with_capacity(nt * k);
         let mut trip_times = Vec::with_capacity(nt * k);
         let mut sp_off = Vec::with_capacity(ns * k + 1);
+        let mut stop_patterns = Vec::with_capacity(tt.stop_patterns.len() * k);
         let mut conts = Vec::with_capacity(tt.continuations.len() * k);
+        let mut official_transfers = Vec::with_capacity(tt.official_transfers.len() * k);
+        let mut meta_strings = tt.meta_strings.clone();
+        let mut st_stops_off = Vec::with_capacity(nst * k + 1);
+        let mut st_stops = Vec::with_capacity(tt.station_stops.len() * k);
+        let mut out = Timetable {
+            feed_version: format!("{}x{k}", tt.feed_version),
+            start_date: tt.start_date,
+            n_days: tt.n_days,
+            times: tt.times.clone(),
+            strings: tt.strings.clone(),
+            service_words: tt.service_words,
+            service_bits: tt.service_bits.clone(),
+            feeds: tt.feeds.clone(),
+            ..Default::default()
+        };
         sp_off.push(0u32);
+        st_stops_off.push(0u32);
 
         for r in 0..k {
             let ao = (r * na) as u32;
@@ -946,55 +948,76 @@ mod scale {
             let to = (r * nt) as TripIdx;
             let pso = (r * nps) as u32;
 
-            for a in &tt.agencies {
-                out.agencies.push(if r == 0 {
-                    a.clone()
+            for (ai, a) in tt.agencies.iter().enumerate() {
+                agencies.push(if r == 0 {
+                    *a
                 } else {
-                    Agency { gtfs_id: format!("r{r}:{}", a.gtfs_id), name: a.name.clone() }
+                    let gi = meta_strings.len() as StrIdx;
+                    meta_strings.push(format!("r{r}:{}", tt.agency_gtfs_id(ai as u32)));
+                    Agency { gtfs_id: gi, name: a.name }
                 });
             }
-            for l in &tt.lines {
-                out.lines.push(if r == 0 {
-                    l.clone()
+            for (li, l) in tt.lines.iter().enumerate() {
+                lines.push(if r == 0 {
+                    *l
                 } else {
-                    Line { gtfs_route_id: format!("r{r}:{}", l.gtfs_route_id), agency: l.agency + ao, ..l.clone() }
+                    let gi = meta_strings.len() as StrIdx;
+                    meta_strings.push(format!("r{r}:{}", tt.line_gtfs_id(li as LineIdx)));
+                    Line { gtfs_route_id: gi, agency: l.agency + ao, ..*l }
                 });
             }
-            for st in &tt.stations {
-                out.stations.push(if r == 0 {
-                    st.clone()
+            for (si, st) in tt.stations.iter().enumerate() {
+                stations.push(if r == 0 {
+                    *st
                 } else {
+                    let gi = meta_strings.len() as StrIdx;
+                    meta_strings.push(format!("r{r}:{}", tt.station_gtfs_id(si as StationIdx)));
+                    let nm = meta_strings.len() as StrIdx;
+                    meta_strings.push(format!("r{r}:{}", tt.station_name(si as StationIdx)));
                     Station {
-                        gtfs_id: format!("r{r}:{}", st.gtfs_id),
-                        name: format!("r{r}:{}", st.name),
+                        gtfs_id: gi,
+                        name: nm,
                         pos: shift_pos(st.pos, r),
                         didok: 0,
-                        stops: st.stops.iter().map(|&s| s + so).collect(),
                         weight: st.weight,
                         modes: st.modes,
+                        pad: 0,
                     }
                 });
+                st_stops.extend(tt.station_stops(si as StationIdx).iter().map(|&s| s + so));
+                st_stops_off.push(st_stops.len() as u32);
             }
-            for s in &tt.stops {
-                out.stops.push(if r == 0 {
-                    s.clone()
+            for (si, s) in tt.stops.iter().enumerate() {
+                stops.push(if r == 0 {
+                    *s
                 } else {
+                    let gi = meta_strings.len() as StrIdx;
+                    meta_strings.push(format!("r{r}:{}", tt.stop_gtfs_id(si as StopIdx)));
+                    let sl = tt.stop_sloid(si as StopIdx);
+                    let sl_idx = if sl.is_empty() {
+                        0
+                    } else {
+                        let i = meta_strings.len() as StrIdx;
+                        meta_strings.push(format!("r{r}:{sl}"));
+                        i
+                    };
                     Stop {
-                        gtfs_id: format!("r{r}:{}", s.gtfs_id),
-                        sloid: if s.sloid.is_empty() { String::new() } else { format!("r{r}:{}", s.sloid) },
+                        gtfs_id: gi,
+                        sloid: sl_idx,
                         station: s.station + sto,
                         pos: shift_pos(s.pos, r),
-                        ..s.clone()
+                        ..*s
                     }
                 });
             }
             for p in &tt.patterns {
-                out.patterns.push(Pattern {
+                patterns.push(Pattern {
                     line: p.line + lo,
                     stops_off: p.stops_off + pso,
                     n_stops: p.n_stops,
                     trips_off: p.trips_off + to,
                     n_trips: p.n_trips,
+                    pad: 0,
                 });
             }
             pat_stops.extend(tt.pattern_stops.iter().map(|&s| s + so));
@@ -1017,24 +1040,34 @@ mod scale {
             }
             trip_times.extend_from_slice(&tt.trip_times);
             for s in 0..ns {
-                for &(p, pos) in tt.stop_patterns(s as StopIdx) {
-                    out.stop_patterns.push((p + po, pos));
+                for sp in tt.stop_patterns(s as StopIdx) {
+                    stop_patterns.push(StopPattern { pattern: sp.pattern + po, pos: sp.pos, pad: 0 });
                 }
-                sp_off.push(out.stop_patterns.len() as u32);
+                sp_off.push(stop_patterns.len() as u32);
             }
             for c in tt.continuations.iter() {
                 conts.push(Continuation { from: c.from + to, to: c.to + to, service: c.service });
             }
             for o in &tt.official_transfers {
-                out.official_transfers.push(OfficialTransfer { from: o.from + so, to: o.to + so, secs: o.secs });
+                official_transfers.push(OfficialTransfer { from: o.from + so, to: o.to + so, secs: o.secs, pad: 0 });
             }
         }
+        out.agencies = agencies.into();
+        out.lines = lines.into();
+        out.stations = stations.into();
+        out.stops = stops.into();
+        out.patterns = patterns.into();
+        out.meta_strings = meta_strings;
+        out.station_stops_off = st_stops_off.into();
+        out.station_stops = st_stops.into();
         out.pattern_stops = pat_stops.into();
         out.pattern_flags = pat_flags.into();
         out.trips = trips.into();
         out.trip_times = trip_times.into();
         out.stop_pattern_off = sp_off.into();
+        out.stop_patterns = stop_patterns.into();
         out.continuations = conts.into();
+        out.official_transfers = official_transfers.into();
 
         // Replicate footpaths identically per replica.
         let mut f_off = Vec::with_capacity(ns * k + 1);
@@ -1105,7 +1138,7 @@ mod scale {
         // Fixed Swiss station pairs (indices < base_stations).
         let mut rng = bench::Rng(0x9E3779B97F4A7C15);
         let served: Vec<StationIdx> = (0..base_stations as StationIdx)
-            .filter(|&s| tt.stations[s as usize].weight > 0 && !tt.stations[s as usize].stops.is_empty())
+            .filter(|&s| tt.stations[s as usize].weight > 0 && !tt.station_stops(s).is_empty())
             .collect();
         let mut cum = Vec::with_capacity(served.len());
         let mut total = 0u64;
@@ -1133,8 +1166,8 @@ mod scale {
         let mut ms_ea = Vec::with_capacity(pairs);
         let mut j_ea = 0usize;
         for &(a, b, t) in &qset {
-            let acc: Vec<_> = tt.stations[a as usize].stops.iter().map(|&s| (s, 0)).collect();
-            let egr: Vec<_> = tt.stations[b as usize].stops.iter().map(|&s| (s, 0)).collect();
+            let acc: Vec<_> = tt.station_stops(a).iter().map(|&s| (s, 0)).collect();
+            let egr: Vec<_> = tt.station_stops(b).iter().map(|&s| (s, 0)).collect();
             let q = Query::new(date, t, &acc, &egr, &fp);
             let t0 = Instant::now();
             j_ea += rt.plan(&q).len();
@@ -1145,8 +1178,8 @@ mod scale {
         let mut ms_r4 = Vec::with_capacity(pairs);
         let mut j_r4 = 0usize;
         for &(a, b, t) in &qset {
-            let acc: Vec<_> = tt.stations[a as usize].stops.iter().map(|&s| (s, 0)).collect();
-            let egr: Vec<_> = tt.stations[b as usize].stops.iter().map(|&s| (s, 0)).collect();
+            let acc: Vec<_> = tt.station_stops(a).iter().map(|&s| (s, 0)).collect();
+            let egr: Vec<_> = tt.station_stops(b).iter().map(|&s| (s, 0)).collect();
             let base = Query::new(date, t, &acc, &egr, &fp);
             let step = 3600;
             let t0 = Instant::now();
@@ -1165,7 +1198,7 @@ mod scale {
         // 3) Departures
         let mut ms_dep = Vec::with_capacity(pairs);
         for &(a, _, t) in &qset {
-            let stops = &tt.stations[a as usize].stops;
+            let stops = tt.station_stops(a);
             let t0 = Instant::now();
             std::hint::black_box(rt.departures(stops, date, t, 30, None));
             ms_dep.push(t0.elapsed().as_secs_f64() * 1e3);

@@ -40,7 +40,9 @@ impl Builder {
         b.tt.n_days = N_DAYS;
         b.tt.service_words = 1;
         b.tt.strings.push(String::new());
-        b.tt.agencies.push(Agency { gtfs_id: "a".into(), name: "A".into() });
+        let aid = b.tt.push_meta_str("a");
+        let aname = b.tt.push_meta_str("A");
+        b.tt.agencies.push(Agency { gtfs_id: aid, name: aname });
         // service 0: every day
         b.tt.service_bits.push((1u64 << N_DAYS) - 1);
         b
@@ -61,18 +63,20 @@ impl Builder {
     pub fn stop_at(&mut self, name: &str, x: f32, y: f32) -> StopIdx {
         let s = self.tt.stops.len() as StopIdx;
         let pos = LatLon::from_xy(x, y);
-        self.tt.stations.push(Station { gtfs_id: name.into(), name: name.into(), pos, didok: 0, stops: vec![s], weight: 1, modes: 0 });
+        let nid = self.tt.push_meta_str(name);
+        self.tt.stations.push(Station { gtfs_id: nid, name: nid, pos, didok: 0, weight: 1, modes: 0, pad: 0 });
         self.tt.stops.push(Stop {
-            gtfs_id: name.into(),
-            sloid: String::new(),
+            gtfs_id: nid,
+            sloid: 0,
             station: s,
             pos,
-            label: String::new(),
-            sectors: String::new(),
-            precision: Precision::Edge,
+            label: 0,
+            sectors: 0,
             compass: -1,
-            access: QuayAccess::Unknown,
             modes: 0,
+            precision: Precision::Edge,
+            access: QuayAccess::Unknown,
+            pad: [0; 2],
         });
         s
     }
@@ -84,7 +88,8 @@ impl Builder {
     }
 
     pub fn line(&mut self, name: &str, mode: Mode) -> LineIdx {
-        self.tt.lines.push(Line { gtfs_route_id: name.into(), name: name.into(), category: String::new(), mode, route_type: 0, agency: 0 });
+        let nid = self.tt.push_meta_str(name);
+        self.tt.lines.push(Line { gtfs_route_id: nid, name: nid, category: 0, agency: 0, route_type: 0, mode, pad: 0 });
         self.tt.lines.len() as LineIdx - 1
     }
 
@@ -130,19 +135,20 @@ impl Builder {
 
     pub fn build(mut self) -> Built {
         let mut map = vec![0; self.n_trips];
-        let mut by_stop: Vec<Vec<(PatternIdx, u16)>> = vec![Vec::new(); self.tt.stops.len()];
+        let mut by_stop: Vec<Vec<StopPattern>> = vec![Vec::new(); self.tt.stops.len()];
         for (p, (line, stops, flags, mut trips)) in std::mem::take(&mut self.pats).into_iter().enumerate() {
             trips.sort_by_key(|t| t.times[1]);
             let tt = &mut self.tt;
             tt.patterns.push(Pattern {
                 line,
                 stops_off: tt.pattern_stops.len() as u32,
-                n_stops: stops.len() as u16,
                 trips_off: tt.trips.len() as u32,
                 n_trips: trips.len() as u32,
+                n_stops: stops.len() as u16,
+                pad: 0,
             });
             for (i, &s) in stops.iter().enumerate() {
-                by_stop[s as usize].push((p as PatternIdx, i as u16));
+                by_stop[s as usize].push(StopPattern::new(p as PatternIdx, i as u16));
                 tt.stops[s as usize].modes |= tt.lines[line as usize].mode.bit();
             }
             tt.pattern_stops.extend(&stops);
@@ -157,6 +163,7 @@ impl Builder {
             }
         }
         let tt = &mut self.tt;
+        tt.rebuild_station_stops();
         // (the trips' times, one after the other, as set_times takes them)
         let all = std::mem::take(&mut tt.times).to_vec();
         tt.set_times(&all);

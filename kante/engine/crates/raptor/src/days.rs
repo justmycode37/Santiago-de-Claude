@@ -71,7 +71,8 @@ impl DayData {
                 .into_par_iter()
                 .map(|s| {
                     let mut v = Vec::new();
-                    for (e, &(p, pos)) in tt.stop_patterns(s).iter().enumerate() {
+                    for (e, sp) in tt.stop_patterns(s).iter().enumerate() {
+                        let (p, pos) = (sp.pattern, sp.pos);
                         let m = (idx.pat_off[p as usize + 1] - idx.pat_off[p as usize]) as usize;
                         if m == 0 {
                             continue;
@@ -265,7 +266,8 @@ impl DayCache {
         let mut sp = Vec::new();
         for s in 0..tt.stops.len() as StopIdx {
             sp_off.push(sp.len() as u32);
-            for &(p, pos) in tt.stop_patterns(s) {
+            for entry in tt.stop_patterns(s) {
+                let (p, pos) = (entry.pattern, entry.pos);
                 if !active(p) {
                     continue;
                 }

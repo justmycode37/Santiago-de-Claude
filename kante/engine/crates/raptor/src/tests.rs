@@ -1420,7 +1420,8 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
 fn oracle_range(tt: &Timetable, q: &Query) -> Vec<(Secs, usize, Secs)> {
     let mut taus = Vec::new();
     for &(s, a) in q.access {
-        for &(p, pos) in tt.stop_patterns(s) {
+        for sp in tt.stop_patterns(s) {
+            let (p, pos) = (sp.pattern, sp.pos);
             let pat = &tt.patterns[p as usize];
             for t in pat.trips_off..pat.trips_off + pat.n_trips {
                 for d in -1..=1 {

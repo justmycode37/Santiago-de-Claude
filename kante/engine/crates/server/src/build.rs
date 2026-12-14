@@ -221,6 +221,7 @@ pub fn run(args: &Args) -> Result<()> {
     };
 
     let tt_path = built.join(manifest::TIMETABLE);
+    let ttindex_path = built.join(manifest::TTINDEX);
     let graph_path = built.join(manifest::WALKGRAPH);
     let extract_path = built.join(manifest::EXTRACT);
     let attrs_path = built.join(manifest::WALKATTR);
@@ -250,6 +251,22 @@ pub fn run(args: &Args) -> Result<()> {
             let placed = (0..tt.stops.len() as u32).filter(|&s| !matches!(tt.stop_source(s), PosSource::Feed | PosSource::Unknown)).count();
             eprintln!("   {keyed} stations with a registry key, {placed} boarding points placed by a registry");
             io::save(&tt_path, TIMETABLE_SCHEMA, &tt)
+        })?;
+    }
+
+    if b.wanted("ttindex") {
+        b.run("ttindex", |_| {
+            let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
+            let idx = TimetableIndex::build(&tt);
+            eprintln!(
+                "   {} trip ids, {} sjyids, {} station ids, {} stop ids, {} grid tiles",
+                idx.trip_gtfs_keys.len(),
+                idx.sjyid_keys.len(),
+                idx.station_id_keys.len(),
+                idx.stop_id_keys.len(),
+                idx.stop_grid.tiles()
+            );
+            io::save(&ttindex_path, TTINDEX_SCHEMA, &idx)
         })?;
     }
 
@@ -460,7 +477,7 @@ pub fn run(args: &Args) -> Result<()> {
                 ist.reused_footpaths,
                 links.links.len()
             );
-            let stop_edges: Vec<u32> = links.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
+            let stop_edges: Vec<u32> = links.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap_edge).collect();
             let islands = router.islands_for_stops(&stop_edges);
             io::save(&links_path, LINKS_SCHEMA, &links)?;
             io::save(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA, &islands)?;

@@ -88,7 +88,11 @@ impl App {
             return None;
         }
         let number = tt.str(t.short_name).parse::<u32>().ok()?;
-        let operator = tt.agencies.get(tt.trip_line(trip).agency as usize)?.gtfs_id.parse::<u32>().ok()?;
+        let agency = tt.trip_line(trip).agency;
+        if (agency as usize) >= tt.agencies.len() {
+            return None;
+        }
+        let operator = tt.agency_gtfs_id(agency).parse::<u32>().ok()?;
         let uic = tt.stations[tt.stops[stops[pos] as usize].station as usize].didok;
         if uic == 0 {
             return None;

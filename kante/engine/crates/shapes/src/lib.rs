@@ -67,9 +67,9 @@ pub fn fingerprint(tt: &Timetable) -> u64 {
     for &s in &tt.pattern_stops {
         mix(s as u64);
     }
-    for l in &tt.lines {
+    for (i, l) in tt.lines.iter().enumerate() {
         mix(l.mode as u64);
-        for b in l.name.bytes() {
+        for b in tt.line_name(i as u32).bytes() {
             mix(b as u64);
         }
     }
@@ -252,16 +252,17 @@ impl Shapes {
     pub fn borrow(&self, tt: &Timetable, mode: Option<kante_core::Mode>, line: &str, a: StopIdx, b: StopIdx) -> Option<(PatternIdx, usize)> {
         let want = net::norm_ref(line);
         let mut best: Option<(bool, PatternIdx, usize)> = None;
-        for &(p, pos) in tt.stop_patterns(a) {
-            let (pos, st) = (pos as usize, tt.pattern_stops(p));
+        for sp in tt.stop_patterns(a) {
+            let (p, pos, st) = (sp.pattern, sp.pos as usize, tt.pattern_stops(sp.pattern));
             if st.get(pos + 1) != Some(&b) || !self.hop_on_network(p, pos) {
                 continue;
             }
-            let l = &tt.lines[tt.patterns[p as usize].line as usize];
+            let li = tt.patterns[p as usize].line;
+            let l = &tt.lines[li as usize];
             if Some(l.mode) != mode {
                 continue;
             }
-            let own = !want.is_empty() && net::norm_ref(&l.name) == want;
+            let own = !want.is_empty() && net::norm_ref(tt.line_name(li)) == want;
             if best.is_none_or(|x| own && !x.0) {
                 best = Some((own, p, pos));
             }
@@ -337,18 +338,25 @@ impl Input {
         let mut group_of = vec![NONE; tt.patterns.len()];
         let mut groups = Vec::new();
         for p in 0..tt.patterns.len() as PatternIdx {
-            let line = &tt.lines[tt.patterns[p as usize].line as usize];
+            let li = tt.patterns[p as usize].line;
+            let line = &tt.lines[li as usize];
             if matcher::profile(line.mode).is_none() || tt.pattern_stops(p).len() < 2 {
                 continue;
             }
-            let key = (line.mode as u8, net::norm_ref(&line.name), tt.pattern_stops(p));
+            let lname = tt.line_name(li);
+            let key = (line.mode as u8, net::norm_ref(lname), tt.pattern_stops(p));
             let g = *index.entry(key).or_insert_with(|| {
-                groups.push((line.mode, line.name.clone(), tt.pattern_stops(p).to_vec()));
+                groups.push((line.mode, lname.to_string(), tt.pattern_stops(p).to_vec()));
                 groups.len() as u32 - 1
             });
             group_of[p as usize] = g;
         }
-        let stops = tt.stops.iter().map(|s| (s.pos, s.label.clone(), s.precision, tt.stations[s.station as usize].name.clone())).collect();
+        let stops = tt
+            .stops
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.pos, tt.stop_label(i as u32).to_string(), s.precision, tt.station_name(s.station).to_string()))
+            .collect();
         Input { timetable: fingerprint(tt), stops, group_of, groups }
     }
 }

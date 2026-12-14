@@ -20,17 +20,18 @@ fn main() -> anyhow::Result<()> {
             let parts: Vec<&str> = a[3].splitn(3, ':').collect();
             let pat = (0..tt.patterns.len() as PatternIdx)
                 .find(|&q| {
-                    let l = &tt.lines[tt.patterns[q as usize].line as usize];
-                    let name = |s: StopIdx| &tt.stations[tt.stops[s as usize].station as usize].name;
+                    let li = tt.patterns[q as usize].line;
+                    let l = &tt.lines[li as usize];
+                    let name = |s: StopIdx| tt.station_name(tt.stops[s as usize].station);
                     let want: Vec<&str> = parts[2].split('>').collect();
-                    l.mode == mode && l.name == parts[1] && tt.pattern_stops(q).windows(want.len()).any(|w| w.iter().zip(&want).all(|(&s, x)| name(s).contains(x)))
+                    l.mode == mode && tt.line_name(li) == parts[1] && tt.pattern_stops(q).windows(want.len()).any(|w| w.iter().zip(&want).all(|(&s, x)| name(s).contains(x)))
                 })
                 .expect("no such pattern");
             let st = tt.pattern_stops(pat);
             (
                 parts[1].to_string(),
-                st.iter().map(|&s| StopIn::of(&tt.stops[s as usize])).collect(),
-                st.iter().map(|&s| format!("{} [{}]", tt.stations[tt.stops[s as usize].station as usize].name, tt.stops[s as usize].label)).collect(),
+                st.iter().map(|&s| StopIn::of(tt, s)).collect(),
+                st.iter().map(|&s| format!("{} [{}]", tt.station_name(tt.stops[s as usize].station), tt.stop_label(s))).collect(),
             )
         }
         None => {

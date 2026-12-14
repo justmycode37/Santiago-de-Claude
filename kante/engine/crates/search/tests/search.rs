@@ -7,37 +7,43 @@ fn ll(lat: f64, lon: f64) -> LatLon {
     LatLon::from_deg(lat, lon)
 }
 
-fn station(id: &str, name: &str, lat: f64, lon: f64, weight: u32, rail: bool) -> Station {
-    Station { gtfs_id: id.into(), name: name.into(), pos: ll(lat, lon), didok: 0, stops: vec![], weight, modes: if rail { 1 } else { 4 } }
+fn tt_with_stations(feed_version: &str, rows: &[(&str, &str, f64, f64, u32, bool)]) -> Timetable {
+    let mut tt = Timetable { feed_version: feed_version.into(), ..Timetable::default() };
+    for &(id, name, lat, lon, weight, rail) in rows {
+        let gi = tt.push_meta_str(id);
+        let nm = tt.push_meta_str(name);
+        tt.stations.push(Station { gtfs_id: gi, name: nm, pos: ll(lat, lon), didok: 0, weight, modes: if rail { 1 } else { 4 }, pad: 0 });
+    }
+    tt.rebuild_station_stops();
+    tt
 }
 
 const BERN: (f64, f64) = (46.9488, 7.4391);
 const ZURICH: (f64, f64) = (47.3782, 8.5402);
 
 fn world() -> SearchIndex {
-    let tt = Timetable {
-        feed_version: "test-feed".into(),
-        stations: vec![
-            station("8507000", "Bern", BERN.0, BERN.1, 10_000, true),
-            station("8576646", "Bern, Bahnhof", 46.9481, 7.4402, 3_700, false),
-            station("8516161", "Bern Wankdorf", 46.9678, 7.4655, 3_400, true),
-            station("8590048", "Bern, Bundesplatz", 46.9470, 7.4439, 700, false),
-            station("8589775", "Luzern, Bundesplatz", 47.0464, 8.3083, 860, false),
-            station("8579896", "Bern, Hirschengraben", 46.9461, 7.4378, 3_000, false),
-            station("8590100", "Bern, Kornhausplatz", 46.9489, 7.4474, 900, false),
-            station("8503000", "Zürich HB", ZURICH.0, ZURICH.1, 16_000, true),
-            station("8503006", "Zürich Oerlikon", 47.4115, 8.5441, 8_800, true),
-            station("8591067", "Zürich, Bahnhofstrasse/HB", 47.3762, 8.5395, 2_000, false),
-            station("8501008", "Genève", 46.2102, 6.1425, 4_400, true),
-            station("8501026", "Genève-Aéroport", 46.2325, 6.1120, 2_000, true),
-            station("8506302", "St. Gallen", 47.4232, 9.3699, 5_100, true),
-            station("8504415", "Busswil BE", 47.0987, 7.3186, 1_200, true),
-            station("8505213", "Bellinzona", 46.1954, 9.0295, 2_500, true),
-            station("8500010", "Basel SBB", 47.5474, 7.5896, 4_400, true),
-            station("8507364", "Jungfraujoch", 46.5475, 7.9821, 120, true),
+    let tt = tt_with_stations(
+        "test-feed",
+        &[
+            ("8507000", "Bern", BERN.0, BERN.1, 10_000, true),
+            ("8576646", "Bern, Bahnhof", 46.9481, 7.4402, 3_700, false),
+            ("8516161", "Bern Wankdorf", 46.9678, 7.4655, 3_400, true),
+            ("8590048", "Bern, Bundesplatz", 46.9470, 7.4439, 700, false),
+            ("8589775", "Luzern, Bundesplatz", 47.0464, 8.3083, 860, false),
+            ("8579896", "Bern, Hirschengraben", 46.9461, 7.4378, 3_000, false),
+            ("8590100", "Bern, Kornhausplatz", 46.9489, 7.4474, 900, false),
+            ("8503000", "Zürich HB", ZURICH.0, ZURICH.1, 16_000, true),
+            ("8503006", "Zürich Oerlikon", 47.4115, 8.5441, 8_800, true),
+            ("8591067", "Zürich, Bahnhofstrasse/HB", 47.3762, 8.5395, 2_000, false),
+            ("8501008", "Genève", 46.2102, 6.1425, 4_400, true),
+            ("8501026", "Genève-Aéroport", 46.2325, 6.1120, 2_000, true),
+            ("8506302", "St. Gallen", 47.4232, 9.3699, 5_100, true),
+            ("8504415", "Busswil BE", 47.0987, 7.3186, 1_200, true),
+            ("8505213", "Bellinzona", 46.1954, 9.0295, 2_500, true),
+            ("8500010", "Basel SBB", 47.5474, 7.5896, 4_400, true),
+            ("8507364", "Jungfraujoch", 46.5475, 7.9821, 120, true),
         ],
-        ..Timetable::default()
-    };
+    );
     let mut raw = RawData::default();
 
     // Bundesgasse in Bern: 1…40 and a 3a, running east.
@@ -391,7 +397,7 @@ fn survives_the_cache_file() {
 
 #[test]
 fn stations_only_and_empty() {
-    let tt = Timetable { stations: vec![station("1", "Bern", BERN.0, BERN.1, 5, true), station("2", "", 0.0, 0.0, 1, true)], ..Timetable::default() };
+    let tt = tt_with_stations("", &[("1", "Bern", BERN.0, BERN.1, 5, true), ("2", "", 0.0, 0.0, 1, true)]);
     let ix = kante_search::build(&tt, &[], None).unwrap();
     assert_eq!(names(&ix.search("ber", None, 5)), ["Bern"]);
     assert!(ix.reverse(ll(BERN.0, BERN.1)).is_none());
@@ -573,19 +579,18 @@ fn a_pin_is_not_named_after_a_postcode_or_a_gazetteer_name() {
 
 /// Liechtenstein and the north-east: towns typed in full, and a country's name after a place.
 fn east() -> SearchIndex {
-    let tt = Timetable {
-        feed_version: "test-feed".into(),
-        stations: vec![
-            station("8506131", "Eschenz", 47.6454, 8.8766, 1_500, true),
-            station("8502022", "Eschenbach LU", 47.1324, 8.3228, 1_400, true),
-            station("8509613", "Eschen, Dorfplatz", 47.2123, 9.5239, 300, false),
-            station("8503135", "Steg", 47.3539, 8.9324, 2_500, true),
-            station("8501603", "Gampel-Steg", 46.3065, 7.7476, 2_200, true),
-            station("8509627", "Steg FL, Tunnel", 47.1138, 9.5717, 100, false),
-            station("8574362", "Planken, Schulhaus", 47.1857, 9.5458, 100, false),
+    let tt = tt_with_stations(
+        "test-feed",
+        &[
+            ("8506131", "Eschenz", 47.6454, 8.8766, 1_500, true),
+            ("8502022", "Eschenbach LU", 47.1324, 8.3228, 1_400, true),
+            ("8509613", "Eschen, Dorfplatz", 47.2123, 9.5239, 300, false),
+            ("8503135", "Steg", 47.3539, 8.9324, 2_500, true),
+            ("8501603", "Gampel-Steg", 46.3065, 7.7476, 2_200, true),
+            ("8509627", "Steg FL, Tunnel", 47.1138, 9.5717, 100, false),
+            ("8574362", "Planken, Schulhaus", 47.1857, 9.5458, 100, false),
         ],
-        ..Timetable::default()
-    };
+    );
     let mut raw = RawData::default();
     raw.add_poi("Eschen", "", "Village", 52, CLASS_PLACE_MINOR, "9492", "Eschen", ll(47.2126, 9.5233), 4);
     raw.add_poi("Eschenberg", "", "Peak", 55, CLASS_NATURE, "", "Winterthur", ll(47.4813, 8.7353), 8);
@@ -683,7 +688,7 @@ fn places_by_kind_with_the_named_ones_a_little_farther() {
 
 #[test]
 fn pictures_listed_as_a_source_only_when_the_cache_has_every_item() {
-    let tt = Timetable { feed_version: "test-feed".into(), stations: vec![station("8507000", "Bern", BERN.0, BERN.1, 10_000, true)], ..Timetable::default() };
+    let tt = tt_with_stations("test-feed", &[("8507000", "Bern", BERN.0, BERN.1, 10_000, true)]);
     let dir = std::env::temp_dir().join(format!("kante-search-pictures-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("pictures.tsv");
@@ -716,14 +721,13 @@ fn a_box_is_applied_before_the_best_are_taken() {
 fn a_stop_name_after_a_town_with_a_repeated_word() {
     // The town part "St. Gallen St. Fiden" repeats "st", which the index keeps once: the stop's own
     // name "Neudorf" must still count as the part after the town, as it does without the repeat.
-    let tt = Timetable {
-        feed_version: "test-feed".into(),
-        stations: vec![
-            station("8589001", "St. Gallen St. Fiden, Neudorf", 47.43, 9.40, 300, false),
-            station("8589002", "St. Gallen Fiden, Neudorf", 47.44, 9.41, 300, false),
+    let tt = tt_with_stations(
+        "test-feed",
+        &[
+            ("8589001", "St. Gallen St. Fiden, Neudorf", 47.43, 9.40, 300, false),
+            ("8589002", "St. Gallen Fiden, Neudorf", 47.44, 9.41, 300, false),
         ],
-        ..Timetable::default()
-    };
+    );
     let ix = build_from_raw(&tt, &RawData::default());
     for q in ["neudorf", "neudo", "fiden neudorf"] {
         let h = ix.search(q, None, 5);
@@ -744,16 +748,15 @@ fn a_house_number_zero_offers_no_other_numbers() {
 
 #[test]
 fn a_towns_main_station_before_its_other_stops_nearer_the_map() {
-    let tt = Timetable {
-        feed_version: "test-feed".into(),
-        stations: vec![
-            station("8014441", "Lörrach Hbf", 47.6142, 7.6627, 1_800, true),
-            station("8014445", "Lörrach-Stetten", 47.5994, 7.6514, 900, true),
-            station("8014443", "Lörrach Museum/Burghof", 47.6155, 7.6667, 600, true),
-            station("8014447", "Lörrach-Haagen/Messe", 47.6378, 7.6829, 700, true),
+    let tt = tt_with_stations(
+        "test-feed",
+        &[
+            ("8014441", "Lörrach Hbf", 47.6142, 7.6627, 1_800, true),
+            ("8014445", "Lörrach-Stetten", 47.5994, 7.6514, 900, true),
+            ("8014443", "Lörrach Museum/Burghof", 47.6155, 7.6667, 600, true),
+            ("8014447", "Lörrach-Haagen/Messe", 47.6378, 7.6829, 700, true),
         ],
-        ..Timetable::default()
-    };
+    );
     let ix = build_from_raw(&tt, &RawData::default());
     // typed from Basel, nearer Stetten: the main station first all the same
     let basel = Some(ll(47.5596, 7.5886));
@@ -769,16 +772,16 @@ fn a_towns_main_station_before_its_other_stops_nearer_the_map() {
 #[test]
 fn dach_names_and_addresses() {
     use kante_search::{build_from_raw_with, Country, Official};
-    let tt = Timetable {
-        stations: vec![
-            station("de:11000:1", "Berlin Hbf", 52.525, 13.369, 50, true),
-            station("de:09162:2", "München Hbf (tief)", 48.14, 11.56, 50, true),
-            station("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 50, true),
-            station("de:123:4", "Neustadt Bf", 51.1, 13.7, 50, true),
-            station("at:123:4", "Neustadt Bhf", 47.8, 16.2, 50, true),
+    let tt = tt_with_stations(
+        "",
+        &[
+            ("de:11000:1", "Berlin Hbf", 52.525, 13.369, 50, true),
+            ("de:09162:2", "München Hbf (tief)", 48.14, 11.56, 50, true),
+            ("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 50, true),
+            ("de:123:4", "Neustadt Bf", 51.1, 13.7, 50, true),
+            ("at:123:4", "Neustadt Bhf", 47.8, 16.2, 50, true),
         ],
-        ..Timetable::default()
-    };
+    );
     let mut off = Official::for_region(
         Country::Germany,
         kante_core::BBox::from_deg(47., 5., 55., 16.),
@@ -849,7 +852,7 @@ fn split_cache_roundtrip_and_timetable_refresh() {
     }).unwrap();
     let original = std::fs::read(&places).unwrap();
     for name in ["Altstadt", "Altstadt Hbf"] {
-        let tt = Timetable { stations: vec![station("de:1:2", name, 52.51, 13.4, 100, true)], ..Timetable::default() };
+        let tt = tt_with_stations("", &[("de:1:2", name, 52.51, 13.4, 100, true)]);
         save_stations(&stations, &tt).unwrap();
         let ix = load(&stations).unwrap();
         assert_eq!(ix.search("Altstadt", None, 1)[0].name, name);

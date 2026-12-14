@@ -103,15 +103,15 @@ fn read_rows(r: impl BufRead, uic: &FxHashMap<u32, StationIdx>) -> std::io::Resu
 /// UIC number of every station whose id carries one (`…sloid:7000` → 8507000).
 fn uic_map(app: &App) -> FxHashMap<u32, StationIdx> {
     let mut m = FxHashMap::default();
-    for (i, s) in app.tt.stations.iter().enumerate() {
-        let id = s.gtfs_id.as_str();
+    for i in 0..app.tt.stations.len() as StationIdx {
+        let id = app.tt.station_gtfs_id(i);
         let n = if let Some(p) = id.rfind("sloid:") {
             id[p + 6..].split(':').next().and_then(|x| x.parse::<u32>().ok()).filter(|&n| n < 100_000).map(|n| 8_500_000 + n)
         } else {
             id.trim_start_matches("Parent").split(':').next().and_then(|x| x.parse::<u32>().ok()).filter(|&n| n >= 1_000_000)
         };
         if let Some(n) = n {
-            m.insert(n, i as StationIdx);
+            m.insert(n, i);
         }
     }
     m

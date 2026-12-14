@@ -55,7 +55,6 @@ fn unlinked(c: &Ctx) {
             continue;
         }
         n += 1;
-        let st = &c.tt.stations[s.station as usize];
         let liechtenstein = s.pos.lat > 470_400_000 && s.pos.lat < 472_800_000 && s.pos.lon > 94_700_000 && s.pos.lon < 96_400_000;
         let class = if s.pos.is_none() {
             "no coordinate".to_string()
@@ -78,7 +77,7 @@ fn unlinked(c: &Ctx) {
         let e = classes.entry(class).or_default();
         e.0 += 1;
         if e.1.len() < 12 {
-            e.1.push(format!("{} [{}] {:.5},{:.5} {}", st.name, s.label, s.pos.lat_deg(), s.pos.lon_deg(), main_mode(s.modes)));
+            e.1.push(format!("{} [{}] {:.5},{:.5} {}", c.tt.station_name(s.station), c.tt.stop_label(i as StopIdx), s.pos.lat_deg(), s.pos.lon_deg(), main_mode(s.modes)));
         }
     }
     println!("{n} unlinked stops");
@@ -118,15 +117,15 @@ fn stops_csv(c: &Ctx) {
         let changes = c.data.normal.from(i as StopIdx).filter(|&(t, _, _)| t as usize != i).count();
         println!(
             "{},{},\"{}\",{},{:.6},{:.6},{:.2},{},{:.1},{}",
-            s.gtfs_id,
-            st.gtfs_id,
-            st.name.replace('"', "'"),
+            tt.stop_gtfs_id(i as StopIdx),
+            tt.station_gtfs_id(s.station),
+            tt.station_name(s.station).replace('"', "'"),
             st.didok,
             s.pos.lat_deg(),
             s.pos.lon_deg(),
             deps[i] as f64 / tt.n_days.max(1) as f64,
             (l.matched != LinkMatch::None) as u8,
-            l.snap.dist_m,
+            l.snap_dist_m,
             changes
         );
     }
@@ -134,7 +133,7 @@ fn stops_csv(c: &Ctx) {
 
 const SIDES: [&str; 8] =["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
-fn platform_of<'a>(c: &'a Ctx, l: &StopLink) -> Option<&'a OsmPlatform> {
+fn platform_of<'a>(c: &'a Ctx, l: &FlatStopLink) -> Option<&'a OsmPlatform> {
     if l.osm_id == 0 {
         return None;
     }
@@ -147,8 +146,8 @@ fn stop_line(c: &Ctx, s: StopIdx) -> String {
     let stop = &c.tt.stops[s as usize];
     let l = &c.data.links[s as usize];
     let edge = if l.matched != LinkMatch::None {
-        let ed = &g.edges[l.snap.edge as usize];
-        format!("{:?}{} lvl {}/{} way {}", ed.kind, if ed.flags & EF_AREA != 0 { "+area" } else { "" }, lv(ed.level_a), lv(ed.level_b), g.edge_way[l.snap.edge as usize])
+        let ed = &g.edges[l.snap_edge as usize];
+        format!("{:?}{} lvl {}/{} way {}", ed.kind, if ed.flags & EF_AREA != 0 { "+area" } else { "" }, lv(ed.level_a), lv(ed.level_b), g.edge_way[l.snap_edge as usize])
     } else {
         "-".into()
     };
@@ -158,21 +157,21 @@ fn stop_line(c: &Ctx, s: StopIdx) -> String {
     };
     format!(
         "{:>6}{:<5} {:<5} {:.6},{:.6} {:<13} {:<7} {:>5.1} m  level {:<4} on {:<44} | {} | side {} of '{}' ({:.0} m, kind {}) | fp {}/{}",
-        stop.label,
-        stop.sectors,
+        c.tt.stop_label(s),
+        c.tt.stop_sectors(s),
         main_mode(stop.modes),
         stop.pos.lat_deg(),
         stop.pos.lon_deg(),
         format!("{:?}", stop.precision),
         format!("{:?}", l.matched),
-        l.snap.dist_m,
+        l.snap_dist_m,
         lv(l.level),
         edge,
         pl,
-        SIDES.get(l.side.side as usize).unwrap_or(&"?"),
-        l.side.street,
-        l.side.dist_m,
-        l.side.ref_kind,
+        SIDES.get(l.side_side as usize).unwrap_or(&"?"),
+        c.data.side_street(l),
+        l.side_dist_m,
+        l.side_ref_kind,
         c.data.normal.from(s).count(),
         c.data.step_free.from(s).count()
     )
@@ -180,10 +179,10 @@ fn stop_line(c: &Ctx, s: StopIdx) -> String {
 
 fn hub(c: &Ctx, names: &[String]) {
     for name in names {
-        for (si, st) in c.tt.stations.iter().enumerate().filter(|(_, s)| &s.name == name) {
-            println!("\n== {} (station {si}, didok {}, {:.6},{:.6})", st.name, st.didok, st.pos.lat_deg(), st.pos.lon_deg());
-            let mut stops = st.stops.clone();
-            stops.sort_by_key(|&s| (c.tt.stops[s as usize].label.clone(), c.tt.stops[s as usize].sectors.clone()));
+        for (si, st) in c.tt.stations.iter().enumerate().filter(|(si, _)| c.tt.station_name(*si as StationIdx) == name.as_str()) {
+            println!("\n== {} (station {si}, didok {}, {:.6},{:.6})", c.tt.station_name(si as StationIdx), st.didok, st.pos.lat_deg(), st.pos.lon_deg());
+            let mut stops = c.tt.station_stops(si as StationIdx).to_vec();
+            stops.sort_by_key(|&s| (c.tt.stop_label(s).to_string(), c.tt.stop_sectors(s).to_string()));
             for s in stops {
                 println!("  {}", stop_line(c, s));
             }
@@ -201,7 +200,7 @@ fn standing(c: &Ctx) {
         if l.matched == LinkMatch::None {
             continue;
         }
-        let ed = &g.edges[l.snap.edge as usize];
+        let ed = &g.edges[l.snap_edge as usize];
         *t.entry((main_mode(s.modes), format!("{:?}", ed.kind))).or_default() += 1;
     }
     let mut modes: Vec<&str> = t.keys().map(|k| k.0).collect();
@@ -213,12 +212,12 @@ fn standing(c: &Ctx) {
 }
 
 fn far(c: &Ctx, n: usize) {
-    let mut v: Vec<u32> = (0..c.tt.stops.len() as u32).filter(|&s| c.data.links[s as usize].matched != LinkMatch::None && c.data.links[s as usize].snap.dist_m > 25.0).collect();
-    v.sort_by(|a, b| c.data.links[*b as usize].snap.dist_m.partial_cmp(&c.data.links[*a as usize].snap.dist_m).unwrap());
+    let mut v: Vec<u32> = (0..c.tt.stops.len() as u32).filter(|&s| c.data.links[s as usize].matched != LinkMatch::None && c.data.links[s as usize].snap_dist_m > 25.0).collect();
+    v.sort_by(|a, b| c.data.links[*b as usize].snap_dist_m.partial_cmp(&c.data.links[*a as usize].snap_dist_m).unwrap());
     let mut hist: BTreeMap<String, usize> = BTreeMap::new();
     for &s in &v {
         let (stop, l) = (&c.tt.stops[s as usize], &c.data.links[s as usize]);
-        let d = l.snap.dist_m;
+        let d = l.snap_dist_m;
         let band = if d > 80.0 { ">80" } else if d > 50.0 { "50–80" } else { "25–50" };
         *hist.entry(format!("{:<9} {:<8} {:<13} {band}", main_mode(stop.modes), format!("{:?}", l.matched), format!("{:?}", stop.precision))).or_default() += 1;
     }
@@ -229,8 +228,8 @@ fn far(c: &Ctx, n: usize) {
     let step = (v.len() / n.max(1)).max(1);
     println!("every {step}th, farthest first:");
     for &s in v.iter().step_by(step) {
-        let st = &c.tt.stations[c.tt.stops[s as usize].station as usize];
-        println!("  {:<34} {:.5},{:.5} {}", st.name.chars().take(34).collect::<String>(), c.tt.stops[s as usize].pos.lat_deg(), c.tt.stops[s as usize].pos.lon_deg(), stop_line(c, s));
+        let name = c.tt.station_name(c.tt.stops[s as usize].station);
+        println!("  {:<34} {:.5},{:.5} {}", name.chars().take(34).collect::<String>(), c.tt.stops[s as usize].pos.lat_deg(), c.tt.stops[s as usize].pos.lon_deg(), stop_line(c, s));
     }
 }
 
@@ -265,24 +264,25 @@ fn sides(c: &Ctx, show: usize) {
     let mut sample: Vec<String> = Vec::new();
     for (i, s) in c.tt.stops.iter().enumerate() {
         let l = &c.data.links[i];
-        if l.side.ref_kind <= 2 {
-            let k = l.side.ref_kind as usize;
-            if l.side.side > 7 {
+        let street = c.data.side_street(l);
+        if l.side_ref_kind <= 2 {
+            let k = l.side_ref_kind as usize;
+            if l.side_side > 7 {
                 by_kind[k][2] += 1;
             } else {
                 by_kind[k][0] += 1;
-                by_kind[k][1] += !l.side.street.is_empty() as usize;
+                by_kind[k][1] += !street.is_empty() as usize;
             }
         }
-        if l.side.side > 7 {
+        if l.side_side > 7 {
             continue;
         }
-        if l.side.street.is_empty() {
+        if street.is_empty() {
             no_street += 1;
             continue;
         }
         named += 1;
-        let claimed = dirs[l.side.side as usize];
+        let claimed = dirs[l.side_side as usize];
         let (px, py) = s.pos.xy();
         // nearest point per carriageway with that name
         let mut per: HashMap<u32, (f32, f32)> = HashMap::new();
@@ -291,7 +291,7 @@ fn sides(c: &Ctx, show: usize) {
                 let Some(list) = grid.get(&key(px + dx as f32 * cell, py + dy as f32 * cell)) else { continue };
                 for &(ci, si) in list {
                     let cw = &x.carriageways[ci as usize];
-                    if x.carriageway_names[cw.name as usize] != l.side.street {
+                    if x.carriageway_names[cw.name as usize] != street {
                         continue;
                     }
                     let a = x.carriageway_geom[cw.geom_off as usize + si as usize];
@@ -314,8 +314,7 @@ fn sides(c: &Ctx, show: usize) {
             let d = (b - claimed).rem_euclid(360.0);
             d.min(360.0 - d)
         };
-        let st = &c.tt.stations[s.station as usize];
-        let line = format!("{} [{}] {:.6},{:.6} {} side of {} ({:?}, registry {:.1} m from its snap)", st.name, s.label, s.pos.lat_deg(), s.pos.lon_deg(), SIDES[l.side.side as usize], l.side.street, l.matched, l.snap.dist_m);
+        let line = format!("{} [{}] {:.6},{:.6} {} side of {} ({:?}, registry {:.1} m from its snap)", c.tt.station_name(s.station), c.tt.stop_label(i as StopIdx), s.pos.lat_deg(), s.pos.lon_deg(), SIDES[l.side_side as usize], street, l.matched, l.snap_dist_m);
         if near.iter().any(|p| p.0 >= 2.0 && diff(p.1) > 90.0) {
             contradicted += 1;
             if bad.len() < show {
@@ -394,14 +393,14 @@ fn footpaths(c: &Ctx) {
                         if (back - secs).abs() > 60.0 {
                             asym_big += 1;
                             if worst.len() < 400 {
-                                worst.push(((back - secs).abs(), format!("{} [{}] → {} [{}]: {:.0} s there, {:.0} s back", tt.stations[a.station as usize].name, a.label, tt.stations[b.station as usize].name, b.label, secs, back)));
+                                worst.push(((back - secs).abs(), format!("{} [{}] → {} [{}]: {:.0} s there, {:.0} s back", tt.station_name(a.station), tt.stop_label(s), tt.station_name(b.station), tt.stop_label(t), secs, back)));
                             }
                         }
                     }
                 }
             }
             // every other stop of the same station within 450 m
-            for &t in &tt.stations[a.station as usize].stops {
+            for &t in tt.station_stops(a.station) {
                 if t != s && !a.pos.is_none() && tt.stops[t as usize].pos.dist_m(&a.pos) <= 450.0 {
                     same_total += 1;
                     if fp.get(s, t).is_none() {
@@ -436,12 +435,12 @@ fn footpaths(c: &Ctx) {
     println!("\nstep-free vs normal: {not_in_normal} step-free footpaths have no normal counterpart; {faster} are more than 2 s faster than the normal one ({much_faster} more than 30 s)");
     // identical standing points inside one station
     let (mut dup_stops, mut dup_groups, mut fp_saved) = (0usize, 0usize, 0usize);
-    for st in &tt.stations {
+    for si in 0..tt.stations.len() as StationIdx {
         let mut by: BTreeMap<(u32, u32), Vec<StopIdx>> = BTreeMap::new();
-        for &s in &st.stops {
+        for &s in tt.station_stops(si) {
             let l = &c.data.links[s as usize];
             if l.matched != LinkMatch::None {
-                by.entry((l.snap.edge, (l.snap.frac * 1e6) as u32)).or_default().push(s);
+                by.entry((l.snap_edge, (l.snap_frac * 1e6) as u32)).or_default().push(s);
             }
         }
         for v in by.values().filter(|v| v.len() > 1) {
@@ -475,8 +474,8 @@ fn main() -> anyhow::Result<()> {
         "unlinked" => unlinked(&c),
         "hub" => hub(&c, &a[4..]),
         "find" => {
-            for st in c.tt.stations.iter().filter(|s| a[4..].iter().all(|w| s.name.to_lowercase().contains(&w.to_lowercase()))).take(40) {
-                println!("{} | {} stops | {}", st.name, st.stops.len(), main_mode(st.modes));
+            for (si, st) in c.tt.stations.iter().enumerate().filter(|(si, _)| a[4..].iter().all(|w| c.tt.station_name(*si as StationIdx).to_lowercase().contains(&w.to_lowercase()))).take(40) {
+                println!("{} | {} stops | {}", c.tt.station_name(si as StationIdx), c.tt.station_stops(si as StationIdx).len(), main_mode(st.modes));
             }
         }
         "standing" => standing(&c),

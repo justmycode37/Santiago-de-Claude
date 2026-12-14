@@ -118,11 +118,11 @@ fn samples_match_the_timetable() {
         let m = matcher.apply(&tt, j).unwrap();
         assert_eq!(m.method, MatchMethod::JourneyId);
         let stops = tt.pattern_stops(tt.trips[m.trip as usize].pattern);
-        let (p, planned, current) = m.platform_changes.iter().find(|c| tt.stations[tt.stops[stops[c.0 as usize] as usize].station as usize].name == "Bern").unwrap();
+        let (p, planned, current) = m.platform_changes.iter().find(|c| tt.station_name(tt.stops[stops[c.0 as usize] as usize].station) == "Bern").unwrap();
         assert_eq!((planned.as_str(), current.as_str()), (from, to));
         let quay = m.live.quay[*p as usize];
         assert_ne!(quay, NONE);
-        assert_eq!(tt.stops[quay as usize].label, to);
+        assert_eq!(tt.stop_label(quay), to);
         assert_eq!(tt.stops[quay as usize].station, tt.stops[stops[*p as usize] as usize].station);
         let live = snap.trip(m.date, m.trip).unwrap();
         assert_eq!(live.quay[*p as usize], quay, "SIRI-ET's platform survives the GTFS-RT merge");

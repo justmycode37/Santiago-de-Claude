@@ -353,12 +353,13 @@ impl WalkCellHashes {
     }
 }
 
-fn stop_link_key(stop: &Stop, didok: u32, graph_fp: u64, extract_fp: u64, attrs_fp: u64, walk_local: [u64; 2]) -> [u64; 2] {
+fn stop_link_key(tt: &Timetable, s: StopIdx, didok: u32, graph_fp: u64, extract_fp: u64, attrs_fp: u64, walk_local: [u64; 2]) -> [u64; 2] {
+    let stop = &tt.stops[s as usize];
     let mut h = Hasher128::new(0x5354_4f50);
     h.i32(stop.pos.lat);
     h.i32(stop.pos.lon);
-    h.str(&stop.sloid);
-    h.str(&stop.label);
+    h.str(tt.stop_sloid(s));
+    h.str(tt.stop_label(s));
     h.u32(((stop.modes as u32) << 8) | (stop.precision as u32));
     h.u32(didok);
     h.u64(graph_fp);
@@ -554,11 +555,11 @@ impl<'a> PlatformIndex<'a> {
     }
 
     /// Pick the OSM object that represents `stop`, if any.
-    fn find(&self, stop: &Stop, didok: u32) -> Option<(u32, LinkMatch)> {
+    fn find(&self, stop: &Stop, sloid: &str, label: &str, didok: u32) -> Option<(u32, LinkMatch)> {
         let better = |a: (u8, f32), b: (u8, f32)| a.0 < b.0 || (a.0 == b.0 && a.1 < b.1);
 
         // 1. Same registry id.
-        if let Some(list) = self.by_sloid.get(stop.sloid.as_str()) {
+        if let Some(list) = self.by_sloid.get(sloid) {
             let mut best: Option<(u32, (u8, f32))> = None;
             for &pi in list {
                 let d = self.distance(pi, &stop.pos);
@@ -591,14 +592,14 @@ impl<'a> PlatformIndex<'a> {
             let d = self.distance(pi, &stop.pos);
             let foreign = pl.uic_ref != 0 && didok != 0 && pl.uic_ref != didok;
             let key = (kind_rank(pl.kind), d);
-            if label_matches(&stop.label, &pl.refs) {
+            if label_matches(label, &pl.refs) {
                 let limit = if foreign { 15.0 } else if railish { 80.0 } else { 60.0 };
                 if d <= limit && by_label.is_none_or(|b| better(key, b.1)) {
                     by_label = Some((pi, key));
                 }
             } else if pl.kind != PlatformKind::StopPosition && !foreign && d <= 20.0 {
                 // Only trust plain proximity when the object does not claim to be a different sign.
-                let unsigned = pl.refs.is_empty() || stop.label.is_empty();
+                let unsigned = pl.refs.is_empty() || label.is_empty();
                 if unsigned && nearest.is_none_or(|b| better(key, b.1)) {
                     nearest = Some((pi, key));
                 }
@@ -867,13 +868,13 @@ fn no_side() -> SideInfo {
     SideInfo { side: 255, ref_kind: 255, line_bearing: -1, ..Default::default() }
 }
 
-fn link_stop(stop: &Stop, didok: u32, idx: &PlatformIndex, comps: &Components, router: &WalkRouter, segs: &(LocalFrame, Vec<Seg>)) -> StopLink {
+fn link_stop(stop: &Stop, sloid: &str, label: &str, didok: u32, idx: &PlatformIndex, comps: &Components, router: &WalkRouter, segs: &(LocalFrame, Vec<Seg>)) -> StopLink {
     let none = StopLink { matched: LinkMatch::None, snap: Snap { edge: NONE, frac: 0.0, pos: stop.pos, dist_m: 0.0 }, level: LEVEL_NONE, osm_id: 0, osm_type: 0, side: no_side() };
     if stop.pos.is_none() {
         return none;
     }
     let g = router.graph();
-    let found = idx.find(stop, didok);
+    let found = idx.find(stop, sloid, label, didok);
     let platform = found.map(|(pi, _)| &idx.extract.platforms[pi as usize]);
 
     // Stand on the mapped platform itself when it is part of the network.
@@ -1218,13 +1219,13 @@ pub fn link_incremental(tt: &Timetable, router: &WalkRouter, extract: &OsmExtrac
         _ => FxHashMap::default(),
     };
     let n = tt.stops.len();
-    let link_keys: Vec<[u64; 2]> = tt
-        .stops
-        .par_iter()
-        .map(|stop| {
+    let link_keys: Vec<[u64; 2]> = (0..n as StopIdx)
+        .into_par_iter()
+        .map(|s| {
+            let stop = &tt.stops[s as usize];
             let didok = tt.stations[stop.station as usize].didok;
             let wl = cell_hashes.local_hash(stop.pos, 250.0);
-            stop_link_key(stop, didok, graph_fp, extract_fp, attrs_fp, wl)
+            stop_link_key(tt, s, didok, graph_fp, extract_fp, attrs_fp, wl)
         })
         .collect();
 
@@ -1248,18 +1249,21 @@ pub fn link_incremental(tt: &Timetable, router: &WalkRouter, extract: &OsmExtrac
         let area = BBox { min: LatLon { lat: area.min.lat - 20_000, lon: area.min.lon - 30_000 }, max: LatLon { lat: area.max.lat + 20_000, lon: area.max.lon + 30_000 } };
         let idx = PlatformIndex::new(extract, graph);
         let comps = Components::new(graph);
-        let missed_stops: Vec<Stop> = missed.iter().map(|&i| tt.stops[i].clone()).collect();
+        let missed_stops: Vec<Stop> = missed.iter().map(|&i| tt.stops[i]).collect();
         let lines = Lines::new(extract, &missed_stops);
         let computed: Vec<StopLink> = missed
             .par_iter()
             .map(|&i| {
+                let s = i as StopIdx;
                 let stop = &tt.stops[i];
+                let sloid = tt.stop_sloid(s);
+                let label = tt.stop_label(s);
                 let didok = tt.stations[stop.station as usize].didok;
                 if !area.contains(&stop.pos) {
-                    return link_stop(&Stop { pos: LatLon::NONE, ..stop.clone() }, didok, &idx, &comps, router, &(LocalFrame::new(stop.pos), Vec::new()));
+                    return link_stop(&Stop { pos: LatLon::NONE, ..*stop }, sloid, label, didok, &idx, &comps, router, &(LocalFrame::new(stop.pos), Vec::new()));
                 }
                 let segs = lines.around(&stop.pos);
-                let mut l = link_stop(stop, didok, &idx, &comps, router, &segs);
+                let mut l = link_stop(stop, sloid, label, didok, &idx, &comps, router, &segs);
                 l.side = side_of(stop, &l, &lines, router, &segs);
                 l
             })
@@ -1384,7 +1388,18 @@ pub fn link_incremental(tt: &Timetable, router: &WalkRouter, extract: &OsmExtrac
         step_free_off,
         step_free_entries,
     };
-    let data = LinkData { links, normal, step_free, graph: graph_fp, timetable: tt.stops_fingerprint(), slopes: slopes_fp };
+    let (flat_links, side_strings) = LinkData::pack_links(&links);
+    let few = Footpaths::merge_few(&normal, &step_free);
+    let data = LinkData {
+        links: flat_links,
+        side_strings,
+        normal,
+        step_free,
+        few,
+        graph: graph_fp,
+        timetable: tt.stops_fingerprint(),
+        slopes: slopes_fp,
+    };
     let stats = IncrementalStats { total_stops: n, reused_links, computed_links, reused_footpaths, computed_footpaths };
     (data, cache, stats)
 }
@@ -1402,11 +1417,11 @@ pub fn report(tt: &Timetable, data: &LinkData) -> String {
     // per mode: [sloid, label, nearest, unlinked, far, with side]
     let mut modes: Vec<(Mode, [usize; 6])> = Mode::ALL.iter().map(|m| (*m, [0; 6])).collect();
     let mut none_mode = [0usize; 6];
-    for (stop, l) in tt.stops.iter().zip(&data.links) {
+    for (stop, l) in tt.stops.iter().zip(data.links.iter()) {
         by[l.matched as usize] += 1;
-        let is_far = l.matched != LinkMatch::None && l.snap.dist_m > 25.0;
+        let is_far = l.matched != LinkMatch::None && l.snap_dist_m > 25.0;
         far += is_far as usize;
-        side += (l.side.side <= 7) as usize;
+        side += (l.side_side <= 7) as usize;
         // A stop counts under its first mode (rail before tram before bus …).
         let row = match modes.iter_mut().find(|(m, _)| stop.modes & m.bit() != 0) {
             Some((_, row)) => row,
@@ -1420,7 +1435,7 @@ pub fn report(tt: &Timetable, data: &LinkData) -> String {
         };
         row[col] += 1;
         row[4] += is_far as usize;
-        row[5] += (l.side.side <= 7) as usize;
+        row[5] += (l.side_side <= 7) as usize;
     }
     let mut out = format!(
         "{} stops: {} by sloid, {} by label, {} by nearest edge, {} unlinked; {} snapped more than 25 m away; {} with a side of road; footpaths {} normal / {} step-free",
@@ -1444,13 +1459,13 @@ pub fn report(tt: &Timetable, data: &LinkData) -> String {
     busiest.sort_by_key(|&i| std::cmp::Reverse(tt.stations[i].weight));
     let mut lines: Vec<String> = Vec::new();
     for &i in busiest.iter().take(30) {
-        let st = &tt.stations[i];
-        for &s in &st.stops {
-            let (stop, l) = (&tt.stops[s as usize], &data.links[s as usize]);
+        let name = tt.station_name(i as StationIdx);
+        for &s in tt.station_stops(i as StationIdx) {
+            let l = &data.links[s as usize];
             if l.matched == LinkMatch::None {
-                lines.push(format!("{} [{}]: unlinked", st.name, stop.label));
-            } else if l.snap.dist_m > 25.0 {
-                lines.push(format!("{} [{}]: {:.0} m ({:?})", st.name, stop.label, l.snap.dist_m, l.matched));
+                lines.push(format!("{name} [{}]: unlinked", tt.stop_label(s)));
+            } else if l.snap_dist_m > 25.0 {
+                lines.push(format!("{name} [{}]: {:.0} m ({:?})", tt.stop_label(s), l.snap_dist_m, l.matched));
             }
         }
     }
@@ -1518,11 +1533,17 @@ mod tests {
         }
         fn stop(&mut self, x: f32, y: f32, label: &str, mode: Mode) -> usize {
             if self.tt.stations.is_empty() {
-                self.tt.stations.push(Station { gtfs_id: "st".into(), name: "Test".into(), pos: pt(0.0, 0.0), didok: 8500001, stops: vec![], weight: 1, modes: 0 });
+                let gi = self.tt.push_meta_str("st");
+                let nm = self.tt.push_meta_str("Test");
+                self.tt.stations.push(Station { gtfs_id: gi, name: nm, pos: pt(0.0, 0.0), didok: 8500001, weight: 1, modes: 0, pad: 0 });
             }
             let i = self.tt.stops.len();
-            self.tt.stations[0].stops.push(i as u32);
-            self.tt.stops.push(Stop { gtfs_id: format!("s{i}"), sloid: format!("ch:1:sloid:1:0:{i}"), station: 0, pos: pt(x, y), label: label.into(), sectors: String::new(), precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: mode.bit() });
+            let gi = self.tt.push_meta_str(&format!("s{i}"));
+            let sl = self.tt.push_meta_str(&format!("ch:1:sloid:1:0:{i}"));
+            let lb = self.tt.push_meta_str(label);
+            let sec = self.tt.push_meta_str("");
+            self.tt.stops.push(Stop { gtfs_id: gi, sloid: sl, station: 0, pos: pt(x, y), label: lb, sectors: sec, precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: mode.bit(), pad: [0; 2] });
+            self.tt.rebuild_station_stops();
             i
         }
         fn link(mut self) -> (LinkData, WalkGraph) {
@@ -1603,16 +1624,16 @@ mod tests {
         let north = w.stop(210.0, 4.0, "", Mode::Bus);
         let centre = w.stop(120.0, 0.3, "", Mode::Bus);
         let (data, g) = w.link();
-        let kind = |i: usize| g.edges[data.links[i].snap.edge as usize].kind;
+        let kind = |i: usize| g.edges[data.links[i].snap_edge as usize].kind;
         // The south stop stays on its road: not across it, not on the path.
         assert_eq!(kind(south), EdgeKind::RoadBusy);
-        assert!((data.links[south].snap.dist_m - 4.0).abs() < 0.3);
-        assert_eq!((data.links[south].side.side, data.links[south].side.street.as_str(), data.links[south].side.ref_kind), (4, "Hauptstrasse", 0));
+        assert!((data.links[south].snap_dist_m - 4.0).abs() < 0.3);
+        assert_eq!((data.links[south].side_side, data.side_street(&data.links[south]), data.links[south].side_ref_kind), (4, "Hauptstrasse", 0));
         assert_eq!(kind(north), EdgeKind::Sidewalk);
-        assert_eq!((data.links[north].side.side, data.links[north].side.street.as_str()), (0, "Hauptstrasse"));
+        assert_eq!((data.links[north].side_side, data.side_street(&data.links[north])), (0, "Hauptstrasse"));
         // On the centre line: stands on the pavement, but claims no side.
         assert_eq!(kind(centre), EdgeKind::Sidewalk);
-        assert_eq!((data.links[centre].side.side, data.links[centre].side.street.as_str()), (255, "Hauptstrasse"));
+        assert_eq!((data.links[centre].side_side, data.side_street(&data.links[centre])), (255, "Hauptstrasse"));
         // All three reach each other, there and back alike.
         for a in 0..3u32 {
             for b in 0..3u32 {
@@ -1650,7 +1671,7 @@ mod tests {
         let t0 = w.stop(180.0, -1.0, "", Mode::Rail);
         let bus = w.stop(60.0, -11.0, "", Mode::Bus);
         let (data, g) = w.link();
-        let edge = |i: usize| data.links[i].snap.edge;
+        let edge = |i: usize| data.links[i].snap_edge;
         assert!(p1.contains(&edge(t1)) && data.links[t1].matched == LinkMatch::Label);
         assert!(p2.contains(&edge(t2)) && data.links[t2].matched == LinkMatch::Label);
         // Never the underpass 0.5 m beside the platform line.
@@ -1659,9 +1680,9 @@ mod tests {
         // The bus stop waits on the pavement, not on the railway platform 5 m away.
         assert!(street.contains(&edge(bus)), "{:?}", g.edges[edge(bus) as usize].kind);
         // Side platforms: track 1 is north of the tracks, track 2 south; no street for trains.
-        assert_eq!((data.links[t1].side.side, data.links[t1].side.ref_kind, data.links[t1].side.street.as_str()), (0, 2, ""));
-        assert_eq!(data.links[t2].side.side, 4);
-        assert_eq!((data.links[bus].side.side, data.links[bus].side.street.as_str()), (0, "Bahnhofstrasse"));
+        assert_eq!((data.links[t1].side_side, data.links[t1].side_ref_kind, data.side_street(&data.links[t1])), (0, 2, ""));
+        assert_eq!(data.links[t2].side_side, 4);
+        assert_eq!((data.links[bus].side_side, data.side_street(&data.links[bus])), (0, "Bahnhofstrasse"));
     }
 
     #[test]
@@ -1753,24 +1774,29 @@ mod tests {
         // 3. Mutate timetable: insert a new stop at index 0 (shifts every StopIdx by +1!),
         //    move A2 by 25 m, remove A3; leave cluster B (B1, B2) untouched 2 km away.
         let mut tt2 = w.tt.clone();
-        tt2.stops.remove(2); // remove A3
-        tt2.stops[1].pos = pt(175.0, 1.0); // move A2
-        tt2.stops.insert(
+        let gi = tt2.push_meta_str("s_new");
+        let sl = tt2.push_meta_str("ch:1:sloid:1:0:99");
+        let lb = tt2.push_meta_str("A0");
+        let sec = tt2.push_meta_str("");
+        tt2.stops.to_mut().remove(2); // remove A3
+        tt2.stops.to_mut()[1].pos = pt(175.0, 1.0); // move A2
+        tt2.stops.to_mut().insert(
             0,
             Stop {
-                gtfs_id: "s_new".into(),
-                sloid: "ch:1:sloid:1:0:99".into(),
+                gtfs_id: gi,
+                sloid: sl,
                 station: 0,
                 pos: pt(20.0, 1.0),
-                label: "A0".into(),
-                sectors: String::new(),
+                label: lb,
+                sectors: sec,
                 precision: Precision::Edge,
                 compass: -1,
                 access: QuayAccess::Unknown,
                 modes: Mode::Bus.bit(),
+                pad: [0; 2],
             },
         );
-        tt2.stations[0].stops = (0..tt2.stops.len() as u32).collect();
+        tt2.rebuild_station_stops();
 
         let (inc2, _, st2) = link_incremental(&tt2, &router, &w.x, &opts, Some(&cache1));
         let clean2 = link(&tt2, &router, &w.x, &opts);

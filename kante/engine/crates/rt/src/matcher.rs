@@ -25,9 +25,10 @@
 //!    differs from the planned one.
 
 use crate::model::{RtCall, RtJourney};
+use kante_core::index::TimetableIndex;
 use kante_core::time::{self, Date};
 use kante_core::{ExtraCall, ExtraTrip, Mode, Precision, StationIdx, StopIdx, Timetable, TripIdx, TripLive, NONE};
-use std::collections::HashMap;
+use std::sync::Arc;
 
 /// How a journey was tied to its trip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -129,45 +130,6 @@ impl Default for MatchOptions {
     }
 }
 
-/// FNV-1a over the ASCII-lowercased bytes (the static feed has both
-/// `ch:1:sjyid:` and `CH:1:sjyid:`).
-fn hash_ci(s: &str) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in s.as_bytes() {
-        h ^= b.to_ascii_lowercase() as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
-}
-
-#[inline]
-fn hash32(s: &str) -> u32 {
-    let h = hash_ci(s);
-    (h ^ (h >> 32)) as u32
-}
-
-/// String → indices without storing the strings: `(hash, index)` pairs sorted
-/// by hash (8 bytes per entry; the national timetable has 2.7 million trips).
-/// A hit is confirmed against the timetable's own string.
-#[derive(Default)]
-struct StrIndex {
-    entries: Vec<(u32, u32)>,
-}
-
-impl StrIndex {
-    fn build(mut entries: Vec<(u32, u32)>) -> Self {
-        entries.sort_unstable();
-        entries.dedup();
-        StrIndex { entries }
-    }
-    #[inline]
-    fn candidates(&self, key: &str) -> impl Iterator<Item = u32> + '_ {
-        let h = hash32(key);
-        let lo = self.entries.partition_point(|e| e.0 < h);
-        self.entries[lo..].iter().take_while(move |e| e.0 == h).map(|e| e.1)
-    }
-}
-
 /// The number after `ch:1:sloid:` (the service point), if `s` is a SLOID.
 fn sloid_number(s: &str) -> Option<u32> {
     let b = s.as_bytes();
@@ -242,8 +204,7 @@ fn norm_line(s: &str) -> String {
 
 /// Platform text as printed in the timetable: label plus sectors ("12A-C").
 fn planned_text(tt: &Timetable, s: StopIdx) -> String {
-    let st = &tt.stops[s as usize];
-    format!("{}{}", st.label, st.sectors)
+    format!("{}{}", tt.stop_label(s), tt.stop_sectors(s))
 }
 
 /// A vehicle standing at a stop is reported twice by SIRI-ET: as the last
@@ -357,14 +318,7 @@ struct Candidate {
 }
 
 pub struct Matcher {
-    sjyid: StrIndex,
-    trip_id: StrIndex,
-    /// Stop.sloid and Stop.gtfs_id → StopIdx.
-    stop_ref: StrIndex,
-    /// SLOID service-point number → station, learnt from the timetable's stops.
-    sloid_station: HashMap<u32, StationIdx>,
-    /// DiDok number → station.
-    didok_station: HashMap<u32, StationIdx>,
+    idx: Arc<TimetableIndex>,
     pub options: MatchOptions,
 }
 
@@ -374,57 +328,21 @@ impl Matcher {
     }
 
     pub fn with_options(tt: &Timetable, options: MatchOptions) -> Self {
-        let mut sj = Vec::with_capacity(tt.trips.len());
-        let mut ti = Vec::with_capacity(tt.trips.len());
-        // Trips of one pattern usually share few distinct strings, but ids
-        // are unique per trip: hash each once.
-        for (i, t) in tt.trips.iter().enumerate() {
-            let s = tt.str(t.sjyid);
-            if !s.is_empty() {
-                sj.push((hash32(s), i as u32));
-            }
-            let g = tt.str(t.gtfs_id);
-            if !g.is_empty() {
-                ti.push((hash32(g), i as u32));
-            }
-        }
-        let mut sr = Vec::with_capacity(tt.stops.len() * 2);
-        let mut sloid_station = HashMap::new();
-        let mut didok_station = HashMap::new();
-        for (i, st) in tt.stations.iter().enumerate() {
-            if st.didok != 0 {
-                didok_station.entry(st.didok).or_insert(i as StationIdx);
-            }
-        }
-        for (i, s) in tt.stops.iter().enumerate() {
-            if !s.sloid.is_empty() {
-                sr.push((hash32(&s.sloid), i as u32));
-                if let Some(n) = sloid_number(&s.sloid) {
-                    sloid_station.entry(n).or_insert(s.station);
-                } else if let Some(n) = trailing_number(&s.sloid) {
-                    didok_station.entry(n).or_insert(s.station);
-                }
-            }
-            if !s.gtfs_id.is_empty() && s.gtfs_id != s.sloid {
-                sr.push((hash32(&s.gtfs_id), i as u32));
-            }
-        }
-        Matcher {
-            sjyid: StrIndex::build(sj),
-            trip_id: StrIndex::build(ti),
-            stop_ref: StrIndex::build(sr),
-            sloid_station,
-            didok_station,
-            options,
-        }
+        Self::with_index(Arc::new(TimetableIndex::build(tt)), options)
     }
 
-    /// Stops whose SLOID or GTFS id is exactly `r`.
+    /// Share a prebuilt (or mmap-backed) [`TimetableIndex`] with zero heap allocation.
+    pub fn with_index(idx: Arc<TimetableIndex>, options: MatchOptions) -> Self {
+        Matcher { idx, options }
+    }
+
+    pub fn index(&self) -> &Arc<TimetableIndex> {
+        &self.idx
+    }
+
+    /// Stops whose SLOID or GTFS id is `r` (ASCII case-insensitive).
     pub fn stops_of_ref<'a>(&'a self, tt: &'a Timetable, r: &'a str) -> impl Iterator<Item = StopIdx> + 'a {
-        self.stop_ref.candidates(r).filter(move |&s| {
-            let st = &tt.stops[s as usize];
-            st.sloid.eq_ignore_ascii_case(r) || st.gtfs_id.eq_ignore_ascii_case(r)
-        })
+        self.idx.stops_of_ref_ci(tt, r)
     }
 
     /// The station a stop reference belongs to: a boarding point's or a stop's
@@ -439,19 +357,19 @@ impl Matcher {
         if let Some(n) = sloid_number(r) {
             // The service-point number of a Swiss SLOID is the DiDok number
             // without the country prefix 85.
-            return self.sloid_station.get(&n).or_else(|| self.didok_station.get(&(8_500_000 + n))).copied();
+            return self.idx.station_by_sloid_num(n).or_else(|| self.idx.station_by_didok(8_500_000 + n));
         }
         let n = trailing_number(r)?;
-        self.didok_station.get(&n).copied()
+        self.idx.station_by_didok(n)
     }
 
     /// Trips carrying this Swiss journey id.
     pub fn trips_of_journey<'a>(&'a self, tt: &'a Timetable, journey_ref: &'a str) -> impl Iterator<Item = TripIdx> + 'a {
-        self.sjyid.candidates(journey_ref).filter(move |&t| tt.str(tt.trips[t as usize].sjyid).eq_ignore_ascii_case(journey_ref))
+        self.idx.find_sjyid_ci(tt, journey_ref)
     }
 
     pub fn trip_of_gtfs_id(&self, tt: &Timetable, trip_id: &str) -> Option<TripIdx> {
-        self.trip_id.candidates(trip_id).find(|&t| tt.trip_gtfs_id(t).eq_ignore_ascii_case(trip_id))
+        self.idx.find_trip_ci(tt, trip_id)
     }
 
     /// Align the calls to the stop positions of `trip` running on `date`.
@@ -554,8 +472,9 @@ impl Matcher {
                 continue;
             }
             let secs = (c.aimed - time::service_day_start_unix(date)) as i32;
-            for &stop in &tt.stations[c.station as usize].stops {
-                for &(pat, pos) in tt.stop_patterns(stop) {
+            for &stop in tt.station_stops(c.station) {
+                for sp in tt.stop_patterns(stop) {
+                    let (pat, pos) = (sp.pattern, sp.pos);
                     let p = &tt.patterns[pat as usize];
                     let col = 2 * pos as usize + c.aimed_is_dep as usize;
                     // Trips of a pattern do not overtake: the column is sorted.
@@ -676,7 +595,7 @@ impl Matcher {
                     if cand.score.on_schedule < need {
                         continue;
                     }
-                    let same_line = !line.is_empty() && norm_line(&tt.trip_line(t).name) == line;
+                    let same_line = !line.is_empty() && norm_line(tt.line_name(tt.trip_line_idx(t))) == line;
                     // Without the line name as a second witness the whole run must fit.
                     let n_stops = tt.patterns[tt.trips[t as usize].pattern as usize].n_stops as u32;
                     if !same_line && !(cand.score.on_schedule >= n_known && n_stops == cand.score.on_schedule) {
@@ -709,7 +628,7 @@ impl Matcher {
         let (mut observed_pos, mut observed_kind) = (-1i16, 0u8);
         for c in rt_calls {
             let Some(station) = self.station_of_ref(tt, &c.stop_ref) else { continue };
-            let first = *tt.stations[station as usize].stops.first()?;
+            let first = *tt.station_stops(station).first()?;
             let named = if c.quay_ref.is_empty() { None } else { self.stops_of_ref(tt, &c.quay_ref).next() };
             let stop = named
                 .or_else(|| self.stops_of_ref(tt, &c.stop_ref).next())
@@ -750,7 +669,7 @@ impl Matcher {
         let headsign = if !j.destination.is_empty() {
             j.destination.clone()
         } else {
-            tt.stations[calls.last()?.station as usize].name.clone()
+            tt.station_name(calls.last()?.station).to_string()
         };
         Some(ExtraTrip {
             id: format!("extra:{}", j.journey_ref),
@@ -773,13 +692,15 @@ impl Matcher {
         let (label, sectors) = split_platform(name);
         let modes = tt.stops[planned as usize].modes;
         let mut best: Option<(u32, StopIdx)> = None;
-        for &s in &tt.stations[station as usize].stops {
+        for &s in tt.station_stops(station) {
             let st = &tt.stops[s as usize];
-            if st.label.is_empty() {
+            let slabel = tt.stop_label(s);
+            let ssectors = tt.stop_sectors(s);
+            if slabel.is_empty() {
                 continue;
             }
-            let whole = same_platform(&st.label, name) && st.sectors.is_empty();
-            let split = same_platform(&st.label, label);
+            let whole = same_platform(slabel, name) && ssectors.is_empty();
+            let split = same_platform(slabel, label);
             if !whole && !split {
                 continue;
             }
@@ -787,10 +708,10 @@ impl Matcher {
             // it, the same sectors, a point served by the same kind of
             // vehicle, a boarding point with its own coordinate.
             let mut rank = 0;
-            if norm_label(&st.label) == norm_label(name) || norm_label(&st.label) == norm_label(label) {
+            if norm_label(slabel) == norm_label(name) || norm_label(slabel) == norm_label(label) {
                 rank += 8;
             }
-            if whole || eq_label(&st.sectors, sectors) {
+            if whole || eq_label(ssectors, sectors) {
                 rank += 4;
             }
             if modes == 0 || st.modes & modes != 0 {
@@ -817,6 +738,8 @@ impl Matcher {
     /// name decide, looked up among the labels of the station.
     fn platform_change(&self, tt: &Timetable, planned: StopIdx, c: &RtCall) -> Option<(StopIdx, String, String)> {
         let ps = &tt.stops[planned as usize];
+        let plabel = tt.stop_label(planned);
+        let psectors = tt.stop_sectors(planned);
         let name = c.platform.trim();
         let r = if c.quay_ref.is_empty() { c.stop_ref.as_str() } else { c.quay_ref.as_str() };
         let mut confirmed = false;
@@ -835,14 +758,13 @@ impl Matcher {
         }
         if confirmed {
             // Same place. If the plan has no sign text, pass on the feed's.
-            return (ps.label.is_empty() && !name.is_empty()).then(|| (NONE, String::new(), name.to_string()));
+            return (plabel.is_empty() && !name.is_empty()).then(|| (NONE, String::new(), name.to_string()));
         }
         // An unnamed edge-to-edge difference is the doubtful case.
         let doubtful = name.is_empty() && ps.precision != Precision::Station;
         if let Some(s) = other.filter(|_| self.options.trust_stop_refs || !doubtful) {
-            let st = &tt.stops[s as usize];
             // Same sign, another registry entry (sector variants of one track): not a change.
-            if !ps.label.is_empty() && same_platform(&st.label, &ps.label) && eq_label(&st.sectors, &ps.sectors) {
+            if !plabel.is_empty() && same_platform(tt.stop_label(s), plabel) && eq_label(tt.stop_sectors(s), psectors) {
                 return None;
             }
             let current = if name.is_empty() { planned_text(tt, s) } else { name.to_string() };
@@ -852,15 +774,15 @@ impl Matcher {
             return None;
         }
         let (label, sectors) = split_platform(name);
-        let same_track = !ps.label.is_empty() && (same_platform(&ps.label, name) || same_platform(&ps.label, label));
-        let same_sectors = sectors.is_empty() || ps.sectors.is_empty() || eq_label(&ps.sectors, sectors) || same_platform(&ps.label, name);
+        let same_track = !plabel.is_empty() && (same_platform(plabel, name) || same_platform(plabel, label));
+        let same_sectors = sectors.is_empty() || psectors.is_empty() || eq_label(psectors, sectors) || same_platform(plabel, name);
         if same_track && same_sectors {
             return None;
         }
         let found = self.stop_by_label(tt, ps.station, planned, name).filter(|&s| s != planned);
         if same_track {
             // Only the sectors differ: a change only if that exact variant exists.
-            let s = found.filter(|&s| eq_label(&tt.stops[s as usize].sectors, sectors))?;
+            let s = found.filter(|&s| eq_label(tt.stop_sectors(s), sectors))?;
             return Some((s, planned_text(tt, planned), name.to_string()));
         }
         Some((found.unwrap_or(NONE), planned_text(tt, planned), name.to_string()))
@@ -1074,40 +996,52 @@ pub(crate) mod testkit {
         pub fn new() -> Self {
             let mut tt = Timetable { feed_version: "test".into(), start_date: day("2026-11-01"), n_days: 60, service_words: 1, ..Default::default() };
             tt.strings.push(String::new());
-            tt.agencies.push(Agency { gtfs_id: "11".into(), name: "SBB".into() });
+            let ag = tt.push_meta_str("11");
+            let an = tt.push_meta_str("SBB");
+            tt.agencies.push(Agency { gtfs_id: ag, name: an });
             Tb { tt }
         }
         pub fn station(&mut self, name: &str, didok: u32) -> StationIdx {
+            let gi = self.tt.push_meta_str(&format!("Parent{didok}"));
+            let nm = self.tt.push_meta_str(name);
             self.tt.stations.push(Station {
-                gtfs_id: format!("Parent{didok}"),
-                name: name.into(),
+                gtfs_id: gi,
+                name: nm,
                 pos: Default::default(),
                 didok,
-                stops: vec![],
                 weight: 1,
                 modes: 0,
+                pad: 0,
             });
             self.tt.stations.len() as u32 - 1
         }
         pub fn stop(&mut self, station: StationIdx, sloid: &str, label: &str, sectors: &str, precision: Precision) -> StopIdx {
             let i = self.tt.stops.len() as u32;
+            let gtfs_id = if sectors.is_empty() { sloid.to_string() } else { format!("{sloid}_gen:{sloid}_pf:{label}{sectors}") };
+            let gi = self.tt.push_meta_str(&gtfs_id);
+            let sl = self.tt.push_meta_str(sloid);
+            let lb = self.tt.push_meta_str(label);
+            let sc = self.tt.push_meta_str(sectors);
             self.tt.stops.push(Stop {
-                gtfs_id: if sectors.is_empty() { sloid.to_string() } else { format!("{sloid}_gen:{sloid}_pf:{label}{sectors}") },
-                sloid: sloid.into(),
+                gtfs_id: gi,
+                sloid: sl,
                 station,
                 pos: Default::default(),
-                label: label.into(),
-                sectors: sectors.into(),
+                label: lb,
+                sectors: sc,
                 precision,
                 compass: -1,
                 access: QuayAccess::Unknown,
                 modes: 0,
+                pad: [0; 2],
             });
-            self.tt.stations[station as usize].stops.push(i);
             i
         }
         pub fn line(&mut self, name: &str, mode: Mode) -> LineIdx {
-            self.tt.lines.push(Line { gtfs_route_id: name.into(), name: name.into(), category: String::new(), mode, route_type: 0, agency: 0 });
+            let r = self.tt.push_meta_str(name);
+            let n = self.tt.push_meta_str(name);
+            let c = self.tt.push_meta_str("");
+            self.tt.lines.push(Line { gtfs_route_id: r, name: n, category: c, agency: 0, route_type: 0, mode, pad: 0 });
             self.tt.lines.len() as u32 - 1
         }
         /// A calendar running on the given days.
@@ -1131,15 +1065,16 @@ pub(crate) mod testkit {
             self.tt.patterns.push(Pattern {
                 line,
                 stops_off: self.tt.pattern_stops.len() as u32,
-                n_stops: stops.len() as u16,
                 trips_off: first,
                 n_trips: trips.len() as u32,
+                n_stops: stops.len() as u16,
+                pad: 0,
             });
             let mode_bit = self.tt.lines[line as usize].mode.bit();
             for &s in stops {
                 self.tt.pattern_stops.push(s);
                 self.tt.pattern_flags.push(0);
-                self.tt.stops[s as usize].modes |= mode_bit;
+                self.tt.stops.to_mut()[s as usize].modes |= mode_bit;
             }
             for (gtfs_id, sjyid, service, times) in trips {
                 assert_eq!(times.len(), stops.len());
@@ -1154,15 +1089,18 @@ pub(crate) mod testkit {
             first
         }
         pub fn finish(mut self) -> Timetable {
-            let mut per_stop: Vec<Vec<(PatternIdx, u16)>> = vec![vec![]; self.tt.stops.len()];
+            self.tt.rebuild_station_stops();
+            let mut per_stop: Vec<Vec<StopPattern>> = vec![vec![]; self.tt.stops.len()];
             for (p, pat) in self.tt.patterns.iter().enumerate() {
                 for k in 0..pat.n_stops as usize {
-                    per_stop[self.tt.pattern_stops[pat.stops_off as usize + k] as usize].push((p as u32, k as u16));
+                    per_stop[self.tt.pattern_stops[pat.stops_off as usize + k] as usize].push(StopPattern { pattern: p as u32, pos: k as u16, pad: 0 });
                 }
             }
             for v in per_stop {
                 self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32);
-                self.tt.stop_patterns.extend(v);
+                for sp in v {
+                    self.tt.stop_patterns.push(sp);
+                }
             }
             self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32);
             // (the trips' times, one after the other, as set_times takes them)
@@ -1857,7 +1795,9 @@ mod tests {
             assert_eq!(m.station_of_ref(&tt, r), None, "{r}");
         }
         assert_eq!(m.stops_of_ref(&tt, "ch:1:sloid:7000:7:12").collect::<Vec<_>>(), vec![ids.bern12ac, ids.bern12df]);
-        assert_eq!(m.trips_of_journey(&tt, "ch:1:sjyid:100001:733-001").collect::<Vec<_>>(), vec![ids.ic_sat, ids.ic]);
+        let mut sj_got: Vec<_> = m.trips_of_journey(&tt, "ch:1:sjyid:100001:733-001").collect();
+        sj_got.sort_unstable();
+        assert_eq!(sj_got, vec![ids.ic_sat, ids.ic]);
         assert_eq!(m.trip_of_gtfs_id(&tt, "m1.night"), Some(ids.night));
         assert_eq!(split_platform("12A-C"), ("12", "A-C"));
         assert_eq!(split_platform("2CD"), ("2", "CD"));

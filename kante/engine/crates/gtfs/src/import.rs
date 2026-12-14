@@ -81,7 +81,32 @@ fn mode_weight(m: Mode) -> f64 {
     }
 }
 
-fn parse_agencies(buf: &[u8], rep: &mut ImportReport) -> Result<(Vec<Agency>, FxHashMap<Vec<u8>, u32>)> {
+struct MetaPool {
+    strs: kante_core::flat::Strs,
+    map: FxHashMap<String, StrIdx>,
+}
+
+impl MetaPool {
+    fn new() -> Self {
+        let mut strs = kante_core::flat::Strs::new();
+        strs.push("");
+        MetaPool { strs, map: FxHashMap::default() }
+    }
+    fn intern(&mut self, s: &str) -> StrIdx {
+        if s.is_empty() {
+            return 0;
+        }
+        if let Some(&i) = self.map.get(s) {
+            return i;
+        }
+        let i = self.strs.len() as StrIdx;
+        self.strs.push(s);
+        self.map.insert(s.to_string(), i);
+        i
+    }
+}
+
+fn parse_agencies(buf: &[u8], meta: &mut MetaPool, rep: &mut ImportReport) -> Result<(Vec<Agency>, FxHashMap<Vec<u8>, u32>)> {
     let mut t = Table::new("agency.txt", buf, b',')?;
     let c_id = t.opt("agency_id");
     let c_name = t.col("agency_name")?;
@@ -94,7 +119,9 @@ fn parse_agencies(buf: &[u8], rep: &mut ImportReport) -> Result<(Vec<Agency>, Fx
             continue;
         }
         ids.insert(id.to_vec(), out.len() as u32);
-        out.push(Agency { gtfs_id: t.text_opt(c_id), name: t.text(c_name) });
+        let gtfs_id = meta.intern(&t.text_opt(c_id));
+        let name = meta.intern(&t.text(c_name));
+        out.push(Agency { gtfs_id, name });
     }
     Ok((out, ids))
 }
@@ -103,6 +130,7 @@ fn parse_routes(
     buf: &[u8],
     agencies: &mut Vec<Agency>,
     agency_ids: &mut FxHashMap<Vec<u8>, u32>,
+    meta: &mut MetaPool,
     rep: &mut ImportReport,
 ) -> Result<(Vec<Line>, FxHashMap<Vec<u8>, u32>)> {
     let mut t = Table::new("routes.txt", buf, b',')?;
@@ -128,7 +156,8 @@ fn parse_routes(
             None => {
                 rep.routes_unknown_agency += 1;
                 agency_ids.insert(agency_raw.to_vec(), agencies.len() as u32);
-                agencies.push(Agency { gtfs_id: t.text_opt(c_agency), name: String::new() });
+                let gtfs_id = meta.intern(&t.text_opt(c_agency));
+                agencies.push(Agency { gtfs_id, name: 0 });
                 agencies.len() as u32 - 1
             }
         };
@@ -138,7 +167,10 @@ fn parse_routes(
             name = t.text_opt(c_long);
         }
         ids.insert(id.to_vec(), lines.len() as u32);
-        lines.push(Line { gtfs_route_id: t.text(c_id), name, category: t.text_opt(c_desc), mode: mode_of(route_type), route_type, agency });
+        let gtfs_route_id = meta.intern(&t.text(c_id));
+        let name = meta.intern(&name);
+        let category = meta.intern(&t.text_opt(c_desc));
+        lines.push(Line { gtfs_route_id, name, category, agency, route_type, mode: mode_of(route_type), pad: 0 });
     }
     Ok((lines, ids))
 }
@@ -746,11 +778,12 @@ fn station_key(row: &StopRow) -> (String, [u8; 2]) {
     (String::new(), uic_country(row.didok))
 }
 
-fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportReport) -> (Vec<Station>, Vec<Stop>, Vec<u32>, StopSides) {
+fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, meta: &mut MetaPool, rep: &mut ImportReport) -> (Vec<Station>, Vec<Vec<StopIdx>>, Vec<Stop>, Vec<u32>, StopSides) {
     let key = |r: usize| if rows[r].parent != NONE { rows[r].parent as usize } else { r };
     let mut order: Vec<(usize, usize)> = (0..rows.len()).filter(|&r| used[r]).map(|r| (key(r), r)).collect();
     order.sort_unstable();
     let mut stations: Vec<Station> = Vec::new();
+    let mut station_stops: Vec<Vec<StopIdx>> = Vec::new();
     let mut stops: Vec<Stop> = Vec::with_capacity(order.len());
     // where each stop's position comes from (Timetable::stop_source)
     let mut sources: Vec<PosSource> = Vec::with_capacity(order.len());
@@ -762,7 +795,10 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
             last_key = k;
             let p = &rows[k];
             let pos = if p.pos.is_none() { rows[r].pos } else { p.pos };
-            stations.push(Station { gtfs_id: p.id.clone(), name: p.name.clone(), pos, didok: p.didok, stops: Vec::new(), weight: 0, modes: 0 });
+            let gtfs_id = meta.intern(&p.id);
+            let name = meta.intern(&p.name);
+            stations.push(Station { gtfs_id, name, pos, didok: p.didok, weight: 0, modes: 0, pad: 0 });
+            station_stops.push(Vec::new());
             keys.push(station_key(p));
         }
         let station = stations.len() as u32 - 1;
@@ -833,19 +869,24 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
         };
         let idx = stops.len() as u32;
         stop_of_row[r] = idx;
-        stations[station as usize].stops.push(idx);
+        station_stops[station as usize].push(idx);
         sources.push(source);
+        let gtfs_id = meta.intern(&row.id);
+        let sloid = meta.intern(&row.orig);
+        let label = meta.intern(&label);
+        let sectors = meta.intern(&sectors);
         stops.push(Stop {
-            gtfs_id: row.id.clone(),
-            sloid: row.orig.clone(),
+            gtfs_id,
+            sloid,
             station,
             pos,
             label,
             sectors,
-            precision,
             compass: point.map(|p| p.compass).unwrap_or(-1),
-            access: atlas.access.get(row.orig.as_str()).copied().unwrap_or(QuayAccess::Unknown),
             modes: 0,
+            precision,
+            access: atlas.access.get(row.orig.as_str()).copied().unwrap_or(QuayAccess::Unknown),
+            pad: [0; 2],
         });
     }
     // Parent rows (and parentless stops) no trip ever calls at.
@@ -854,7 +895,7 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
         has_stop[k] = true;
     }
     rep.stations_without_stops = (0..rows.len()).filter(|&r| rows[r].parent == NONE && !has_stop[r]).count() as u64;
-    (stations, stops, stop_of_row, StopSides { sources, keys })
+    (stations, station_stops, stops, stop_of_row, StopSides { sources, keys })
 }
 
 // ---------------------------------------------------------------------------
@@ -930,8 +971,9 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let freq_buf = zipio::read_opt(&mut ar, "frequencies.txt")?;
         let feed_buf = zipio::read_opt(&mut ar, "feed_info.txt")?;
 
-        let (mut agencies, mut agency_ids) = parse_agencies(&agency_buf, rep)?;
-        let (lines, route_ids) = parse_routes(&routes_buf, &mut agencies, &mut agency_ids, rep)?;
+        let mut meta = MetaPool::new();
+        let (mut agencies, mut agency_ids) = parse_agencies(&agency_buf, &mut meta, rep)?;
+        let (lines, route_ids) = parse_routes(&routes_buf, &mut agencies, &mut agency_ids, &mut meta, rep)?;
         let (stop_rows, stop_map) = parse_stops(&stops_buf, rep)?;
         ph.mark(rep, "agency, routes, stops");
 
@@ -1078,7 +1120,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let atlas = join(h_atlas, "atlas")?;
         rep.atlas_boarding_points = atlas.points.len() as u64;
         rep.atlas_missing_files = atlas.missing.clone();
-        let (mut stations, mut stops, stop_of_row, sides) = build_stops(&stop_rows, &used, &atlas, rep);
+        let (mut stations, station_stops, mut stops, stop_of_row, sides) = build_stops(&stop_rows, &used, &atlas, &mut meta, rep);
         drop(atlas);
 
         let n_out: usize = chains.iter().map(|c| c.len()).sum();
@@ -1100,9 +1142,10 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             pats.push(Pattern {
                 line: trip_line[c[0].src as usize],
                 stops_off: pattern_stops.len() as u32,
-                n_stops: src_rows.len() as u16,
                 trips_off: out_insts.len() as u32,
                 n_trips: c.len() as u32,
+                n_stops: src_rows.len() as u16,
+                pad: 0,
             });
             times_off.push(times.len());
             for r in src_rows {
@@ -1174,7 +1217,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                 rep.transfers_type2_not_a_stop += 1;
                 continue;
             }
-            official.push(OfficialTransfer { from: a, to: b, secs: secs.min(u16::MAX as u32) as u16 });
+            official.push(OfficialTransfer { from: a, to: b, secs: secs.min(u16::MAX as u32) as u16, pad: 0 });
         }
         official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
         let before = official.len();
@@ -1192,7 +1235,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         };
         let describe = |t: TripIdx| -> String {
             let (tm, st) = (trip_times(t), trip_stops(t));
-            let name = |s: StopIdx| stations[stops[s as usize].station as usize].name.as_str();
+            let name = |s: StopIdx| meta.strs.get(stations[stops[s as usize].station as usize].name as usize).unwrap_or("");
             format!(
                 "{} [{} {} -> {} {}]",
                 strings[trips[t as usize].gtfs_id as usize],
@@ -1325,17 +1368,17 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         }
         let stop_pattern_off = counts;
         let mut cursor = stop_pattern_off.clone();
-        let mut stop_patterns = vec![(0u32, 0u16); pattern_stops.len()];
+        let mut stop_patterns = vec![StopPattern::default(); pattern_stops.len()];
         for (p, pat) in pats.iter().enumerate() {
             for i in 0..pat.n_stops as usize {
                 let s = pattern_stops[pat.stops_off as usize + i] as usize;
-                stop_patterns[cursor[s] as usize] = (p as u32, i as u16);
+                stop_patterns[cursor[s] as usize] = StopPattern::new(p as u32, i as u16);
                 cursor[s] += 1;
             }
         }
-        for st in stations.iter_mut() {
+        for (st, st_stops) in stations.iter_mut().zip(&station_stops) {
             let mut w = 0f64;
-            for &s in &st.stops {
+            for &s in st_stops {
                 st.modes |= stops[s as usize].modes;
                 w += stop_weight[s as usize];
             }
@@ -1348,11 +1391,14 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             feed_version,
             start_date: cal.start,
             n_days: cal.n_days,
-            agencies,
-            lines,
-            stations,
-            stops,
-            patterns: pats,
+            meta_strings: meta.strs,
+            agencies: agencies.into(),
+            lines: lines.into(),
+            stations: stations.into(),
+            station_stops_off: Default::default(),
+            station_stops: Default::default(),
+            stops: stops.into(),
+            patterns: pats.into(),
             pattern_stops: pattern_stops.into(),
             pattern_flags: pattern_flags.into(),
             trips: trips.into(),
@@ -1362,11 +1408,12 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             service_words: cal.words as u32,
             service_bits: cal.bits.into(),
             stop_pattern_off: stop_pattern_off.into(),
-            stop_patterns,
+            stop_patterns: stop_patterns.into(),
             continuations: continuations.into(),
-            official_transfers: official,
+            official_transfers: official.into(),
             ..Default::default()
         };
+        tt.set_station_stops(&station_stops);
         // One feed, the Swiss one (kante_core::region): the feed table and what says where each stop and station is
         // from, as a timetable of several feeds has them (docs/dach/contracts.md).
         let source = &kante_core::region::CH.feeds[0];

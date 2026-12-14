@@ -633,7 +633,7 @@ mod tests {
         assert_eq!(e.calls.len(), 2, "the call at an unknown stop is left out");
         assert_eq!((e.observed_pos, e.observed_kind), (0, OBSERVED_DEP));
         assert_eq!(e.calls[1].arr, Some(1_795_213_380), "expected, not aimed");
-        assert_eq!(e.headsign, tt.stations[e.calls[1].station as usize].name);
+        assert_eq!(e.headsign, tt.station_name(e.calls[1].station));
     }
 
     #[test]

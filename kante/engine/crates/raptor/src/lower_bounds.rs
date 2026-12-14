@@ -1029,8 +1029,8 @@ mod tests {
         let pb = b.pattern(bus, &[z2, d]);
         b.trip(pb, &[hm(7, 52), hm(7, 56)]);
         let mut tt = b.build().tt;
-        tt.stops[y2 as usize].station = y;
-        tt.stops[z2 as usize].station = z;
+        tt.stops.to_mut()[y2 as usize].station = y;
+        tt.stops.to_mut()[z2 as usize].station = z;
         let rt = Router::new(Arc::new(tt));
         let fp = footpaths(rt.timetable().stops.len(), &[(y, z, 0, 600), (y2, z2, 0, 60)]);
         let (acc, egr) = ([(o, 0)], [(d, 0)]);

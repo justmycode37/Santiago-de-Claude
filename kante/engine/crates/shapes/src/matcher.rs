@@ -20,7 +20,7 @@
 
 use crate::net::*;
 use kante_core::geo::{planar, LatLon, LocalFrame};
-use kante_core::{Mode, Precision, Stop};
+use kante_core::{Mode, Precision};
 use rustc_hash::FxHashSet;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -244,8 +244,9 @@ pub struct StopIn<'a> {
 }
 
 impl<'a> StopIn<'a> {
-    pub fn of(s: &'a Stop) -> Self {
-        StopIn { pos: s.pos, label: &s.label, precision: s.precision }
+    pub fn of(tt: &'a kante_core::Timetable, idx: kante_core::StopIdx) -> Self {
+        let s = &tt.stops[idx as usize];
+        StopIn { pos: s.pos, label: tt.stop_label(idx), precision: s.precision }
     }
 }
 

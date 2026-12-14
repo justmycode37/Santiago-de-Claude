@@ -108,7 +108,7 @@ fn main() -> Result<()> {
     frequency_example(&tt, date);
     ranking(&tt);
     for q in &extra_stations {
-        let didok = q.parse::<u32>().ok().or_else(|| tt.stations.iter().find(|s| &s.name == q).map(|s| s.didok));
+        let didok = q.parse::<u32>().ok().or_else(|| tt.stations.iter().enumerate().find(|(i, _)| tt.station_name(*i as u32) == q).map(|(_, s)| s.didok));
         match didok {
             Some(d) if d != 0 => print_station(&tt, d),
             _ => println!("\nstation {q}: NOT FOUND (or it has no DiDok number)"),
@@ -161,10 +161,10 @@ fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
     );
     let mut prec = [0usize; 3];
     let (mut labelled, mut sectors, mut compass, mut access) = (0, 0, 0, 0);
-    for s in &tt.stops {
+    for (i, s) in tt.stops.iter().enumerate() {
         prec[s.precision as usize] += 1;
-        labelled += !s.label.is_empty() as usize;
-        sectors += !s.sectors.is_empty() as usize;
+        labelled += !tt.stop_label(i as u32).is_empty() as usize;
+        sectors += !tt.stop_sectors(i as u32).is_empty() as usize;
         compass += (s.compass >= 0) as usize;
         access += (s.access != QuayAccess::Unknown) as usize;
     }
@@ -198,29 +198,32 @@ fn print_station(tt: &Timetable, didok: u32) {
         println!("station with didok {didok}: NOT FOUND");
         return;
     };
+    let st_stops = tt.station_stops(idx);
     println!(
         "\n== {} (didok {}, station {}, {}) at {:.6}, {:.6}; weight {}; {} stops ==",
-        st.name,
+        tt.station_name(idx),
         st.didok,
         idx,
-        st.gtfs_id,
+        tt.station_gtfs_id(idx),
         st.pos.lat_deg(),
         st.pos.lon_deg(),
         st.weight,
-        st.stops.len()
+        st_stops.len()
     );
-    let mut stops: Vec<&Stop> = st.stops.iter().map(|&s| &tt.stops[s as usize]).collect();
-    stops.sort_by(|a, b| {
-        let num = |s: &Stop| s.label.parse::<u32>().unwrap_or(u32::MAX);
-        (a.label.is_empty(), num(a), &a.label, &a.sectors, &a.sloid).cmp(&(b.label.is_empty(), num(b), &b.label, &b.sectors, &b.sloid))
+    let mut stops: Vec<StopIdx> = st_stops.to_vec();
+    stops.sort_by(|&a, &b| {
+        let (la, lb) = (tt.stop_label(a), tt.stop_label(b));
+        let num = |l: &str| l.parse::<u32>().unwrap_or(u32::MAX);
+        (la.is_empty(), num(la), la, tt.stop_sectors(a), tt.stop_sloid(a)).cmp(&(lb.is_empty(), num(lb), lb, tt.stop_sectors(b), tt.stop_sloid(b)))
     });
     println!("  {:<6} {:<7} {:<11} {:<10} {:<16} {:>7} {:>4} {:>7} {:>8}  sloid", "label", "sectors", "lat", "lon", "precision", "compass", "acc", "dist m", "patterns");
-    for s in stops {
-        let i = tt.stations[idx as usize].stops.iter().copied().find(|&i| std::ptr::eq(&tt.stops[i as usize], s)).unwrap();
+    for i in stops {
+        let s = &tt.stops[i as usize];
+        let (label, sectors, sloid, gtfs_id) = (tt.stop_label(i), tt.stop_sectors(i), tt.stop_sloid(i), tt.stop_gtfs_id(i));
         println!(
             "  {:<6} {:<7} {:<11.6} {:<10.6} {:<16} {:>7} {:>4} {:>7.1} {:>8}  {}",
-            if s.label.is_empty() { "-" } else { &s.label },
-            if s.sectors.is_empty() { "-" } else { &s.sectors },
+            if label.is_empty() { "-" } else { label },
+            if sectors.is_empty() { "-" } else { sectors },
             s.pos.lat_deg(),
             s.pos.lon_deg(),
             format!("{:?}", s.precision),
@@ -228,14 +231,14 @@ fn print_station(tt: &Timetable, didok: u32) {
             s.access as u8,
             s.pos.dist_m(&st.pos),
             tt.stop_patterns(i).len(),
-            if s.gtfs_id == s.sloid { s.sloid.clone() } else { format!("{}  [gtfs {}]", s.sloid, s.gtfs_id) }
+            if gtfs_id == sloid { sloid.to_string() } else { format!("{sloid}  [gtfs {gtfs_id}]") }
         );
     }
 }
 
 fn bern(tt: &Timetable) {
     print_station(tt, 8576646);
-    if let Some((_, st)) = station_by_didok(tt, 8576646) {
+    if let Some((idx, _)) = station_by_didok(tt, 8576646) {
         // Expected coordinates from the research report (atlas registry).
         let expect = [
             ("A", 46.947568, 7.440602),
@@ -259,7 +262,7 @@ fn bern(tt: &Timetable) {
         let mut ok = 0;
         for (label, lat, lon) in expect {
             let want = LatLon::from_deg(lat, lon);
-            let found: Vec<&Stop> = st.stops.iter().map(|&s| &tt.stops[s as usize]).filter(|s| s.label == label).collect();
+            let found: Vec<&Stop> = tt.station_stops(idx).iter().copied().filter(|&s| tt.stop_label(s) == label).map(|s| &tt.stops[s as usize]).collect();
             match found.as_slice() {
                 [s] if s.pos.dist_m(&want) < 0.5 && s.precision == Precision::Edge => ok += 1,
                 [s] => println!("  MISMATCH bay {label}: got {:.6}, {:.6} ({:?}), {:.1} m off", s.pos.lat_deg(), s.pos.lon_deg(), s.precision, s.pos.dist_m(&want)),
@@ -269,21 +272,23 @@ fn bern(tt: &Timetable) {
         println!("  check: {ok} of {} lettered bays at the expected coordinate (< 0.5 m)", expect.len());
     }
     print_station(tt, 8507000);
-    if let Some((_, st)) = station_by_didok(tt, 8507000) {
-        let labels: std::collections::BTreeSet<&str> = st.stops.iter().map(|&s| tt.stops[s as usize].label.as_str()).collect();
+    if let Some((idx, _)) = station_by_didok(tt, 8507000) {
+        let labels: std::collections::BTreeSet<&str> = tt.station_stops(idx).iter().map(|&s| tt.stop_label(s)).collect();
         let want = ["21", "22", "23", "24", "49", "50"];
         println!("  check: tracks {:?} present: {}", want, want.iter().all(|w| labels.contains(w)));
-        let sect: Vec<&Stop> = st.stops.iter().map(|&s| &tt.stops[s as usize]).filter(|s| s.gtfs_id.ends_with("_pf:5A-C")).collect();
-        for s in sect {
-            println!(
-                "  check: {} -> label {:?} sectors {:?} at {:.6}, {:.6} ({:?})",
-                s.gtfs_id,
-                s.label,
-                s.sectors,
-                s.pos.lat_deg(),
-                s.pos.lon_deg(),
-                s.precision
-            );
+        for &si in tt.station_stops(idx) {
+            if tt.stop_gtfs_id(si).ends_with("_pf:5A-C") {
+                let s = &tt.stops[si as usize];
+                println!(
+                    "  check: {} -> label {:?} sectors {:?} at {:.6}, {:.6} ({:?})",
+                    tt.stop_gtfs_id(si),
+                    tt.stop_label(si),
+                    tt.stop_sectors(si),
+                    s.pos.lat_deg(),
+                    s.pos.lon_deg(),
+                    s.precision
+                );
+            }
         }
     }
 }
@@ -292,8 +297,9 @@ fn bern(tt: &Timetable) {
 fn departures(tt: &Timetable, station: StationIdx, date: Date) -> Vec<(i32, TripIdx)> {
     let day = tt.day_index(date);
     let mut out = Vec::new();
-    for &s in &tt.stations[station as usize].stops {
-        for &(p, pos) in tt.stop_patterns(s) {
+    for &s in tt.station_stops(station) {
+        for sp in tt.stop_patterns(s) {
+            let (p, pos) = (sp.pattern, sp.pos);
             let pat = &tt.patterns[p as usize];
             if pos + 1 == pat.n_stops || tt.pattern_flags(p)[pos as usize] & FLAG_NO_PICKUP != 0 {
                 continue;
@@ -309,15 +315,16 @@ fn departures(tt: &Timetable, station: StationIdx, date: Date) -> Vec<(i32, Trip
 
 fn gornergrat(tt: &Timetable, date: Date) {
     println!("\n== Zermatt GGB, departures on {} ==", time::fmt_date(date));
-    let Some(st) = tt.stations.iter().position(|s| s.name == "Zermatt GGB") else {
+    let Some(st) = (0..tt.stations.len() as u32).find(|&i| tt.station_name(i) == "Zermatt GGB") else {
         println!("  station NOT FOUND");
         return;
     };
-    let deps = departures(tt, st as u32, date);
+    let deps = departures(tt, st, date);
     for &(dep, t) in &deps {
         let trip = &tt.trips[t as usize];
-        let line = tt.trip_line(t);
-        println!("  {}  {} {} ({:?})  train {}  -> {}", hms(dep), line.category, line.name, line.mode, tt.str(trip.short_name), tt.str(trip.headsign));
+        let li = tt.trip_line_idx(t);
+        let line = &tt.lines[li as usize];
+        println!("  {}  {} {} ({:?})  train {}  -> {}", hms(dep), tt.line_category(li), tt.line_name(li), line.mode, tt.str(trip.short_name), tt.str(trip.headsign));
     }
     let times: Vec<String> = deps.iter().map(|d| hms(d.0)[..5].to_string()).collect();
     let ok = times.len() == 12 && times[..3] == ["07:00", "08:24", "09:12"] && times[11] == "16:24";
@@ -342,20 +349,21 @@ fn frequency_example(tt: &Timetable, date: Date) {
     let mut shown = 0;
     for want in [Mode::Cableway, Mode::Funicular] {
         for ((p, id), trips) in &groups {
-            let line = &tt.lines[tt.patterns[*p as usize].line as usize];
+            let li = tt.patterns[*p as usize].line;
+            let line = &tt.lines[li as usize];
             if line.mode != want || !tt.trip_active(trips[0], date) || tt.trips[trips[0] as usize].headway_s != 60 {
                 continue;
             }
             let stops = tt.pattern_stops(*p);
-            let name = |s: StopIdx| tt.stations[tt.stops[s as usize].station as usize].name.as_str();
+            let name = |s: StopIdx| tt.station_name(tt.stops[s as usize].station);
             let (first, last) = (trips[0], trips[trips.len() - 1]);
             let gaps: Vec<i32> = trips.windows(2).map(|w| tt.dep(w[1], 0) - tt.dep(w[0], 0)).collect();
             println!(
                 "  {} {} {:?} ({}): {} -> {}, ride {} s; template {}",
-                line.category,
-                line.name,
+                tt.line_category(li),
+                tt.line_name(li),
                 line.mode,
-                tt.agencies[line.agency as usize].name,
+                tt.agency_name(line.agency),
                 name(stops[0]),
                 name(stops[stops.len() - 1]),
                 tt.arr(first, stops.len() - 1) - tt.dep(first, 0),
@@ -384,13 +392,13 @@ fn frequency_example(tt: &Timetable, date: Date) {
 
 fn ranking(tt: &Timetable) {
     println!("\n== station weights ==");
-    let mut top: Vec<&Station> = tt.stations.iter().collect();
-    top.sort_by_key(|s| std::cmp::Reverse(s.weight));
-    println!("  top: {}", top.iter().take(12).map(|s| format!("{} {}", s.name, s.weight)).collect::<Vec<_>>().join(" | "));
+    let mut top: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).collect();
+    top.sort_by_key(|&i| std::cmp::Reverse(tt.stations[i as usize].weight));
+    println!("  top: {}", top.iter().take(12).map(|&i| format!("{} {}", tt.station_name(i), tt.stations[i as usize].weight)).collect::<Vec<_>>().join(" | "));
     for prefix in ["Bern", "Zürich", "Basel", "Genève", "Luzern"] {
-        let mut v: Vec<&Station> = tt.stations.iter().filter(|s| s.name.starts_with(prefix)).collect();
-        v.sort_by_key(|s| std::cmp::Reverse(s.weight));
-        println!("  {prefix}*: {}", v.iter().take(6).map(|s| format!("{} {}", s.name, s.weight)).collect::<Vec<_>>().join(" | "));
+        let mut v: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).filter(|&i| tt.station_name(i).starts_with(prefix)).collect();
+        v.sort_by_key(|&i| std::cmp::Reverse(tt.stations[i as usize].weight));
+        println!("  {prefix}*: {}", v.iter().take(6).map(|&i| format!("{} {}", tt.station_name(i), tt.stations[i as usize].weight)).collect::<Vec<_>>().join(" | "));
     }
     let zero = tt.stations.iter().filter(|s| s.weight == 0).count();
     println!("  stations with weight 0 (no boardable departure): {zero}");
@@ -411,7 +419,7 @@ fn dump_sample(tt: &Timetable, n: usize, path: &Path) -> Result<()> {
             w,
             "T\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             tt.trip_gtfs_id(t),
-            tt.trip_line(t).gtfs_route_id,
+            tt.line_gtfs_id(tt.trip_line_idx(t)),
             tt.str(trip.headsign),
             tt.str(trip.short_name),
             tt.str(trip.sjyid),
@@ -421,7 +429,7 @@ fn dump_sample(tt: &Timetable, n: usize, path: &Path) -> Result<()> {
         )?;
         let (stops, flags) = (tt.pattern_stops(trip.pattern), tt.pattern_flags(trip.pattern));
         for i in 0..stops.len() {
-            writeln!(w, "S\t{}\t{}\t{}\t{}\t{}\t{}", tt.trip_gtfs_id(t), i, tt.stops[stops[i] as usize].gtfs_id, tt.arr(t, i), tt.dep(t, i), flags[i])?;
+            writeln!(w, "S\t{}\t{}\t{}\t{}\t{}\t{}", tt.trip_gtfs_id(t), i, tt.stop_gtfs_id(stops[i]), tt.arr(t, i), tt.dep(t, i), flags[i])?;
         }
     }
     Ok(())

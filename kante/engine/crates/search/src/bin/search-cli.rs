@@ -136,7 +136,7 @@ fn cmd_build(a: &Args) -> Result<()> {
         Timetable::default()
     };
     // Only the stations are needed; drop the rest before the big allocations.
-    let tt = Timetable { feed_version: tt.feed_version, stations: tt.stations, ..Timetable::default() };
+    let tt = Timetable { feed_version: tt.feed_version, stations: tt.stations, meta_strings: tt.meta_strings, ..Timetable::default() };
     let t = Instant::now();
     // Wikidata's photos and logos, when fetched (kante/scripts/wikidata-pictures.py)
     let pictures = a.path("pictures", "data/raw/wikidata/pictures.tsv");

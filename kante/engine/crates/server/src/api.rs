@@ -258,14 +258,15 @@ fn fallback_station_search(app: &App, q: &str, near: Option<LatLon>, limit: usiz
     }
     let tokens: Vec<&str> = q.split(' ').collect();
     let mut hits: Vec<(f32, u32)> = Vec::new();
-    for (i, name) in app.station_norm.iter().enumerate() {
+    for i in 0..app.tt.stations.len() {
+        let name = app.idx.station_norm.get(i).unwrap_or("");
         let all = tokens.iter().all(|t| name.split(' ').any(|w| w.starts_with(t)));
         if !all {
             continue;
         }
         let st = &app.tt.stations[i];
         let mut score = (st.weight as f32 + 1.0).ln();
-        if name == &q {
+        if name == q {
             score += 6.0;
         } else if name.starts_with(&q) {
             score += 3.0;
@@ -333,8 +334,8 @@ fn board_of(app: &App, p: &DepParams) -> Result<(StationIdx, Vec<StopIdx>), ApiE
         let first = *stops.first().ok_or_else(|| bad("unknown quay"))?;
         (tt.stops[first as usize].station, stops)
     } else if let Some(id) = &p.station {
-        let st = app.station_ids.get(id.as_str()).copied().or_else(|| liveapi::station_of(app, id)).ok_or_else(|| bad("unknown station"))?;
-        (st, tt.stations[st as usize].stops.clone())
+        let st = app.station_by_id(id).or_else(|| liveapi::station_of(app, id)).ok_or_else(|| bad("unknown station"))?;
+        (st, tt.station_stops(st).to_vec())
     } else {
         return Err(bad("station or quay is required"));
     })
@@ -367,9 +368,9 @@ fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) 
                 live: tl.is_some(),
                 delay_s: tl.map(|_| e.live_dep - e.dep),
                 cancelled: e.cancelled,
-                quay_id: tt.stops[actual.unwrap_or(e.stop) as usize].gtfs_id.clone(),
-                planned_label: actual.map(|_| tt.stops[e.stop as usize].label.clone()),
-                towards: pstops.get(e.pos as usize + 1).map(|&n| tt.stations[tt.stops[n as usize].station as usize].name.clone()),
+                quay_id: tt.stop_gtfs_id(actual.unwrap_or(e.stop)).to_string(),
+                planned_label: actual.map(|_| tt.stop_label(e.stop).to_string()),
+                towards: pstops.get(e.pos as usize + 1).map(|&n| tt.station_name(tt.stops[n as usize].station).to_string()),
                 bearing: pstops.get(e.pos as usize + 1).map(|&n| tt.stops[e.stop as usize].pos.bearing_deg(&tt.stops[n as usize].pos).round()),
                 headway_s: (t.flags & TRIP_FREQUENCY != 0).then_some(t.headway_s),
             }
@@ -383,7 +384,7 @@ fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) 
         departures.extend(liveapi::extra_departures(app, l, &stops, from, until));
         departures.sort_by_key(|d| d.dep + d.delay_s.unwrap_or(0) as i64);
     }
-    let quays: Vec<model::Quay> = tt.stations[station as usize].stops.iter().map(|&s| app.quay(s)).collect();
+    let quays: Vec<model::Quay> = tt.station_stops(station).iter().map(|&s| app.quay(s)).collect();
     // each quay with few departures on the board: its own, as a request for it alone answers them (the app's board of
     // one platform, src/engine-departures.ts addOwn(), in the same answer)
     let mut top_ups = Vec::new();
@@ -534,7 +535,7 @@ pub async fn due_of(app: Arc<App>, p: DueParams) -> Result<model::DueResponse, A
         stops
     } else if let Some(id) = &p.station {
         let st = liveapi::station_of(&app, id).ok_or_else(|| bad("unknown station"))?;
-        tt.stations[st as usize].stops.clone()
+        tt.station_stops(st).to_vec()
     } else if let (Some(lat), Some(lon)) = (p.lat, p.lon) {
         if !valid_lat(lat) || !lon.is_finite() || lon.abs() > 180.0 {
             return Err(bad("lat/lon out of range"));
@@ -542,7 +543,7 @@ pub async fn due_of(app: Arc<App>, p: DueParams) -> Result<model::DueResponse, A
         let here = LatLon::from_deg(lat, lon);
         let r = p.radius.filter(|r| r.is_finite()).unwrap_or(150.0).clamp(10.0, 400.0);
         let mut v = Vec::new();
-        app.stop_grid.around(here, r, |s| {
+        app.idx.stops_around(here, r, |s| {
             if tt.stops[s as usize].pos.dist_m(&here) <= r {
                 v.push(s);
             }
@@ -676,7 +677,7 @@ pub async fn reach_of(app: Arc<App>, req: ReachRequest) -> Result<Vec<(String, t
         let max_s = (req.options.max_walk_min.clamp(1.0, 90.0) * 60.0) as time::Secs;
         let r = app.reach(&ep, &profile, max_s, false);
         // [quay id, seconds, how: station | point | door | line]
-        Ok(r.stops.iter().map(|&(s, t)| (app.tt.stops[s as usize].gtfs_id.clone(), t, r.via.get(&s).copied().unwrap_or(""))).collect())
+        Ok(r.stops.iter().map(|&(s, t)| (app.tt.stop_gtfs_id(s).to_string(), t, r.via.get(&s).copied().unwrap_or(""))).collect())
     })
     .await
     .ok_or_else(failed)?;

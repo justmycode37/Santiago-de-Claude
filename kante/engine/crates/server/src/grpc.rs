@@ -368,23 +368,29 @@ mod tests {
             n_days: 3,
             service_words: 1,
             strings: [""].into_iter().collect(),
-            stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
-            stops: vec![Stop {
-                gtfs_id: "q".into(),
-                sloid: String::new(),
-                station: 0,
-                pos,
-                label: String::new(),
-                sectors: String::new(),
-                precision: Precision::Edge,
-                compass: -1,
-                access: QuayAccess::Unknown,
-                modes: 0,
-            }],
             stop_pattern_off: vec![0, 0].into(),
             ..Timetable::default()
         };
+        let s_id = tt.push_meta_str("st");
+        let s_nm = tt.push_meta_str("Bern");
+        let q_id = tt.push_meta_str("q");
+        let empty = tt.push_meta_str("");
+        tt.stations.push(Station { gtfs_id: s_id, name: s_nm, pos, didok: 0, weight: 1, modes: 0, pad: 0 });
+        tt.stops.push(Stop {
+            gtfs_id: q_id,
+            sloid: empty,
+            station: 0,
+            pos,
+            label: empty,
+            sectors: empty,
+            precision: Precision::Edge,
+            compass: -1,
+            access: QuayAccess::Unknown,
+            modes: 0,
+            pad: [0; 2],
+        });
         edit(&mut tt);
+        tt.rebuild_station_stops();
         let dir = std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id()));
         Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()) }
     }
@@ -553,18 +559,32 @@ mod tests {
         let s = svc_of(|tt| {
             for (id, lat) in [("b", 46.96), ("c", 46.97)] {
                 let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
-                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
-                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+                let gi = tt.push_meta_str(id);
+                tt.stations.push(Station { gtfs_id: gi, name: gi, pos, didok: 0, weight: 1, modes: 0, pad: 0 });
+                let base = tt.stops[0];
+                tt.stops.push(Stop { gtfs_id: gi, station: n, pos, ..base });
             }
             tt.strings.push("t1");
-            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
-            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
-            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }].into();
+            let a_id = tt.push_meta_str("a");
+            let a_nm = tt.push_meta_str("A");
+            let l_id = tt.push_meta_str("1");
+            let empty = tt.push_meta_str("");
+            tt.agencies = vec![Agency { gtfs_id: a_id, name: a_nm }].into();
+            tt.lines = vec![Line { gtfs_route_id: l_id, name: l_id, category: empty, agency: 0, route_type: 0, mode: Mode::Bus, pad: 0 }].into();
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, trips_off: 0, n_trips: 1, n_stops: 3, pad: 0 }].into();
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
             tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, feed: 0 }].into();
             tt.set_times(&[600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = vec![0b010].into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
+            (tt.stop_pattern_off, tt.stop_patterns) = (
+                vec![0, 1, 2, 3].into(),
+                vec![
+                    StopPattern { pattern: 0, pos: 0, pad: 0 },
+                    StopPattern { pattern: 0, pos: 1, pad: 0 },
+                    StopPattern { pattern: 0, pos: 2, pad: 0 },
+                ]
+                .into(),
+            );
         });
         let today: Date = time::from_unix(now_unix()).0;
         let at = Moment::try_from(time::to_unix(today, 9 * 3600)).unwrap();

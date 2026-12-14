@@ -1120,7 +1120,8 @@ impl<'a> Engine<'a> {
                         }
                         budget -= 1;
                         count!(2);
-                        let (p, pos) = list[(x & ((1 << ENT_BITS) - 1)) as usize];
+                        let sp = list[(x & ((1 << ENT_BITS) - 1)) as usize];
+                        let (p, pos) = (sp.pattern, sp.pos);
                         let qp = self.s.queue_pos.get_mut(p);
                         if *qp == u16::MAX {
                             queue.push(p);

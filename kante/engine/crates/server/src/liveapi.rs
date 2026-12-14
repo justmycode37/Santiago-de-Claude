@@ -119,11 +119,12 @@ impl Run {
                 }
             })
             .collect();
+        let li = tt.trip_line_idx(trip);
         Run {
-            mode: Some(tt.trip_line(trip).mode),
+            mode: Some(tt.lines[li as usize].mode),
             pattern: Some(tt.trips[trip as usize].pattern),
-            line: tt.trip_line(trip).name.clone(),
-            category: tt.trip_line(trip).category.clone(),
+            line: tt.line_name(li).to_string(),
+            category: tt.line_category(li).to_string(),
             id: tt.trip_gtfs_id(trip).to_string(),
             date,
             calls,
@@ -573,9 +574,9 @@ fn vias(app: &App, stops: impl Iterator<Item = StopIdx>, own: StationIdx, n: usi
     let mut out: Vec<String> = Vec::new();
     for s in stops {
         let st = tt.stops[s as usize].station;
-        let name = &tt.stations[st as usize].name;
-        if st != own && out.last() != Some(name) {
-            out.push(name.clone());
+        let name = tt.station_name(st);
+        if st != own && out.last().map(String::as_str) != Some(name) {
+            out.push(name.to_string());
         }
         if out.len() >= n {
             break;
@@ -668,7 +669,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
     };
     // Departures from every boarding point of these stations: a changed platform
     // can bring a train to one of the asked ones (and take it away from another).
-    let mut all: Vec<StopIdx> = q.stops.iter().flat_map(|&s| tt.stations[tt.stops[s as usize].station as usize].stops.iter().copied()).collect();
+    let mut all: Vec<StopIdx> = q.stops.iter().flat_map(|&s| tt.station_stops(tt.stops[s as usize].station).iter().copied()).collect();
     all.sort_unstable();
     all.dedup();
     let events = app.router.departures(&all, date, secs, DEPARTURE_SCAN, live);
@@ -789,9 +790,9 @@ fn due_item(app: &App, run: &Run, i: usize, line: model::LineBadge, headsign: St
         headsign,
         number,
         vias: vias(app, run.calls[i + 1..].iter().filter(|c| !c.skipped).map(|c| c.stop), here.station, 3),
-        quay_id: here.gtfs_id.clone(),
-        quay_label: here.label.clone(),
-        planned_label: c.planned.map(|p| tt.stops[p as usize].label.clone()),
+        quay_id: tt.stop_gtfs_id(c.stop).to_string(),
+        quay_label: tt.stop_label(c.stop).to_string(),
+        planned_label: c.planned.map(|p| tt.stop_label(p).to_string()),
         arr,
         dep,
         delay_s: delay.filter(|_| run.calls[i].live),
@@ -834,7 +835,7 @@ fn norm(s: &str) -> String {
 pub fn match_trip(app: &App, q: &MatchQuery) -> model::MatchResponse {
     const TOL: i64 = 60;
     let tt = &app.tt;
-    let stops = &tt.stations[q.from as usize].stops;
+    let stops = tt.station_stops(q.from);
     let (date, secs) = time::from_unix(q.dep - TOL);
     let line = norm(q.line);
     let number = norm(q.number);
@@ -858,8 +859,9 @@ pub fn match_trip(app: &App, q: &MatchQuery) -> model::MatchResponse {
             },
             None => (None, Vec::new()),
         };
-        let l = tt.trip_line(e.trip);
-        let line_fits = line.is_empty() || norm(&l.name) == line || norm(&format!("{}{}", l.category, l.name)) == line || norm(&l.category) == line;
+        let li = tt.trip_line_idx(e.trip);
+        let (lname, lcat) = (tt.line_name(li), tt.line_category(li));
+        let line_fits = line.is_empty() || norm(lname) == line || norm(&format!("{lcat}{lname}")) == line || norm(lcat) == line;
         let t = &tt.trips[e.trip as usize];
         let short = norm(tt.str(t.short_name));
         let number_fits = (!number.is_empty() && short.trim_start_matches('0') == number.trim_start_matches('0')) || (!digits.is_empty() && short.trim_start_matches('0') == digits);
@@ -957,12 +959,12 @@ fn reach(app: &App, trip: TripIdx, date: Date, start: usize, to: StationIdx, arr
             }
             let parts = divided_parts(tt.str(me.headsign));
             let here = &tt.stops[pat[last] as usize];
-            let track = |s: &kante_core::Stop| s.label.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '-').to_string();
-            let mine = track(here);
+            let track = |s: StopIdx| tt.stop_label(s).trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '-').to_string();
+            let mine = track(pat[last]);
             if mine.is_empty() {
                 return None;
             }
-            let stops = &tt.stations[here.station as usize].stops;
+            let stops = tt.station_stops(here.station);
             let (qd, qs) = time::from_unix(end);
             let onward: Vec<(TripIdx, Date)> = app
                 .router
@@ -970,7 +972,7 @@ fn reach(app: &App, trip: TripIdx, date: Date, start: usize, to: StationIdx, arr
                 .into_iter()
                 .filter(|e| e.pos == 0 && e.trip != cur)
                 .filter(|e| (0..=600).contains(&(time::to_unix(qd, e.dep) - end)))
-                .filter(|e| track(&tt.stops[e.stop as usize]) == mine)
+                .filter(|e| track(e.stop) == mine)
                 .filter(|e| is_part(&parts, tt.str(tt.trips[e.trip as usize].headsign)))
                 .map(|e| (e.trip, e.date))
                 .collect();
@@ -1019,7 +1021,7 @@ pub async fn run_heavy<T: Send + 'static>(heavy: &Arc<tokio::sync::Semaphore>, w
 /// A station from a UIC/DiDok number (`8507000`) or an engine id (`st:…`).
 pub fn station_of(app: &App, id: &str) -> Option<StationIdx> {
     if let Some(s) = id.strip_prefix("st:") {
-        return app.station_ids.get(s).copied();
+        return app.station_by_id(s);
     }
     let n: u32 = id.trim().parse().ok()?;
     let mut keys = vec![n.to_string(), format!("Parent{n}")];
@@ -1027,7 +1029,7 @@ pub fn station_of(app: &App, id: &str) -> Option<StationIdx> {
         keys.insert(0, format!("Parentch:1:sloid:{}", n - 8_500_000));
         keys.insert(1, format!("ch:1:sloid:{}", n - 8_500_000));
     }
-    keys.iter().find_map(|k| app.station_ids.get(k.as_str()).copied())
+    keys.iter().find_map(|k| app.station_by_id(k))
 }
 
 // ------------------------------------------------------------------ Vehicles, StreamVehicles
@@ -1097,7 +1099,7 @@ fn vehicle_of(app: &App, run: &Run, line: model::LineBadge, headsign: String, li
         to: p.to,
         dep: p.dep.unwrap_or(t),
         arr: p.arr.unwrap_or(t),
-        next_stop: tt.stations[tt.stops[run.calls[next].stop as usize].station as usize].name.clone(),
+        next_stop: tt.station_name(tt.stops[run.calls[next].stop as usize].station).to_string(),
         next_seq: next as u16,
         live,
         frac: p.frac,
@@ -1196,9 +1198,9 @@ pub fn extra_departures(app: &App, live: &dyn LiveView, stops: &[StopIdx], from:
                 live: true,
                 delay_s: c.aimed_dep.map(|a| (dep - a) as i32),
                 cancelled: x.cancelled || c.skipped,
-                quay_id: here.gtfs_id.clone(),
+                quay_id: tt.stop_gtfs_id(c.stop).to_string(),
                 planned_label: None,
-                towards: next.map(|n| tt.stations[n.station as usize].name.clone()),
+                towards: next.map(|n| tt.station_name(n.station).to_string()),
                 bearing: next.map(|n| here.pos.bearing_deg(&tt.stops[n.stop as usize].pos).round()),
                 headway_s: None,
             });

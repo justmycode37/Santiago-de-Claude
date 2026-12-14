@@ -21,20 +21,22 @@ fn main() -> Result<()> {
     for line in fs::read_to_string(dir.join("stations.tsv"))?.lines() {
         let fields: Vec<_> = line.split('\t').collect();
         ensure!(fields.len() == 4, "bad station");
+        let gi = tt.push_meta_str(fields[0]);
+        let nm = tt.push_meta_str(fields[1]);
         tt.stations.push(Station {
-            gtfs_id: fields[0].into(),
-            name: fields[1].into(),
+            gtfs_id: gi,
+            name: nm,
             pos: LatLon::from_deg(fields[2].parse()?, fields[3].parse()?),
             didok: 0,
-            stops: vec![],
             modes: kante_core::Mode::Rail.bit(),
             weight: 1,
+            pad: 0,
         });
     }
     let places = dir.join(PLACES_FILE);
     if !pbfs.is_empty() {
-        let first = tt.stations.first().context("need a station id to identify the region")?;
-        let country = if first.gtfs_id.starts_with("de:") {
+        ensure!(!tt.stations.is_empty(), "need a station id to identify the region");
+        let country = if tt.station_gtfs_id(0).starts_with("de:") {
             Country::Germany
         } else {
             Country::Austria

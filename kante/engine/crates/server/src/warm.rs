@@ -41,10 +41,7 @@ pub fn app_options() -> model::PlanOptions {
 
 /// The `n` stations with the most departures (`Station::weight`), the busiest first.
 fn busiest(app: &App, n: usize) -> Vec<StationIdx> {
-    let mut st: Vec<StationIdx> = (0..app.tt.stations.len() as StationIdx).collect();
-    st.sort_by_key(|&s| (std::cmp::Reverse(app.tt.stations[s as usize].weight), s));
-    st.truncate(n);
-    st
+    app.idx.busiest(n).to_vec()
 }
 
 /// Searches ahead the stations' stop searches for the app's walker at `at`, those that do not hold then: how many.
@@ -151,12 +148,15 @@ mod tests {
         use kante_core::geo::LatLon;
         use kante_core::*;
         let pos = LatLon::from_deg(46.949_076_5, 7.439_123_4);
-        let tt = Timetable {
+        let mut tt = Timetable {
             strings: [""].into_iter().collect(),
-            stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![], weight: 1, modes: 0 }],
             stop_pattern_off: vec![0].into(),
             ..Timetable::default()
         };
+        let gi = tt.push_meta_str("st");
+        let nm = tt.push_meta_str("Bern");
+        tt.stations.push(Station { gtfs_id: gi, name: nm, pos, didok: 0, weight: 1, modes: 0, pad: 0 });
+        tt.rebuild_station_stops();
         let app = App::bare(tt);
         // the search's answer, and the plan the app asks from it (src/engine-journey.ts `request`)
         let found: pb::Place = app.station_place(0).into();

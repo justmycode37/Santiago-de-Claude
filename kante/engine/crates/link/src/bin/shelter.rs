@@ -258,7 +258,7 @@ fn main() -> Result<()> {
             let stop = &tt.stops[s];
             let station = &tt.stations[stop.station as usize];
             let link = links.links.get(s);
-            let snap = link.filter(|l| l.matched != LinkMatch::None).map(|l| l.snap);
+            let snap = link.filter(|l| l.matched != LinkMatch::None).map(|l| l.snap());
             let edge = snap.map(|sn| &g.edges[sn.edge as usize]);
             let below = |e: &WalkEdge| {
                 let lv = e.level_a.max(e.level_b);
@@ -312,11 +312,12 @@ fn main() -> Result<()> {
                     refuge = Some((t, "waiting_room"));
                 }
             }
-            let name = station.name.replace([',', '"'], " ");
+            let si = s as StopIdx;
+            let name = tt.station_name(stop.station).replace([',', '"'], " ");
             let (rs, rk) = refuge.map(|(t, k)| (format!("{:.0}", t), k)).unwrap_or_default();
             format!(
                 "{},{},{},{},{},{},{},{},{},{},{}",
-                s, stop.gtfs_id, stop.sloid, station.didok, name, stop.label.replace(',', " "), stop.modes, class, source, rs, rk
+                s, tt.stop_gtfs_id(si), tt.stop_sloid(si), station.didok, name, tt.stop_label(si).replace(',', " "), stop.modes, class, source, rs, rk
             )
         })
         .collect();

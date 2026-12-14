@@ -238,7 +238,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> model::IdentifyResponse {
     // 1. Due at the boarding points around: standing there, just arriving or just gone.
     let stops = q.stops.clone().unwrap_or_else(|| {
         let mut v = Vec::new();
-        app.stop_grid.around(q.pos, q.radius, |s| {
+        app.idx.stops_around(q.pos, q.radius, |s| {
             if tt.stops[s as usize].pos.dist_m(&q.pos) <= q.radius {
                 v.push(s);
             }
@@ -248,7 +248,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> model::IdentifyResponse {
     if !stops.is_empty() {
         let due = liveapi::due_in(app, live, &DueQuery { stops, t: q.t, before: 180, after: 300, limit: 200, to: None });
         for d in due.due {
-            let quay = app.stop_ids.get(&d.quay_id).map(|&s| tt.stops[s as usize].pos);
+            let quay = app.stop_by_id(&d.quay_id).map(|s| tt.stops[s as usize].pos);
             let at = d.arr.or(d.dep).unwrap_or(q.t);
             let gone = d.dep.unwrap_or(at);
             let time_off_s = if q.t < at { at - q.t } else if q.t > gone { q.t - gone } else { 0 };
@@ -296,8 +296,8 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> model::IdentifyResponse {
             .map(|r| {
                 let next = x.next_seq as usize;
                 let own = tt.stops[r.calls[next.min(r.calls.len() - 1)].stop as usize].station;
-                let mut out = vec![tt.stations[own as usize].name.clone()];
-                out.extend(r.calls[(next + 1).min(r.calls.len())..].iter().filter(|c| !c.skipped).take(4).map(|c| tt.stations[tt.stops[c.stop as usize].station as usize].name.clone()));
+                let mut out = vec![tt.station_name(own).to_string()];
+                out.extend(r.calls[(next + 1).min(r.calls.len())..].iter().filter(|c| !c.skipped).take(4).map(|c| tt.station_name(tt.stops[c.stop as usize].station).to_string()));
                 out.dedup();
                 out
             })
@@ -348,8 +348,8 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> model::IdentifyResponse {
                         .filter(|(_, x)| !x.skipped)
                         .map(|(i, x)| model::DownstreamStop {
                             seq: i as u16,
-                            station: tt.stations[tt.stops[x.stop as usize].station as usize].name.clone(),
-                            quay_id: tt.stops[x.stop as usize].gtfs_id.clone(),
+                            station: tt.station_name(tt.stops[x.stop as usize].station).to_string(),
+                            quay_id: tt.stop_gtfs_id(x.stop).to_string(),
                             arr: x.arr,
                         })
                         .collect()

@@ -52,6 +52,7 @@
 mod days;
 mod departures;
 mod footpaths;
+#[allow(dead_code)]
 mod ids;
 mod lower_bounds;
 mod plan;
@@ -66,7 +67,7 @@ pub(crate) mod testutil;
 
 use kante_core::geo::BBox;
 use kante_core::time::{Date, Secs};
-use kante_core::{Footpaths, LiveView, Mode, StopIdx, Timetable, TripIdx};
+use kante_core::{Footpaths, LiveView, Mode, StopIdx, Timetable, TimetableIndex, TripIdx};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
@@ -89,7 +90,7 @@ pub struct Router {
     /// Bitset over trips: has at least one in-seat continuation.
     has_cont: Vec<u64>,
     days: days::DayCache,
-    ids: OnceLock<ids::IdMaps>,
+    ids: OnceLock<Arc<TimetableIndex>>,
     pat_bbox: OnceLock<Vec<BBox>>,
     /// Per pattern stop (`Timetable::pattern_stops` order): the box around the way to the next stop, where it is
     /// known (`set_shape_boxes`); a vehicle on a bend is found in a window its straight stop-to-stop line misses.
@@ -119,6 +120,13 @@ let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n
         }
         let lb_graph = lower_bounds::Graph::new(&tt);
         Router { tt, pat_span, has_cont, days: days::DayCache::default(), ids: OnceLock::new(), pat_bbox: OnceLock::new(), hop_bbox: OnceLock::new(), lb_graph, target_bounds: AtomicBool::new(true) }
+    }
+
+    /// Creates a router sharing a prebuilt mapped [`TimetableIndex`] (0 MB heap for id lookups).
+    pub fn with_id_index(tt: Arc<Timetable>, idx: Arc<TimetableIndex>) -> Self {
+        let r = Self::new(tt);
+        let _ = r.ids.set(idx);
+        r
     }
 
     /// Switch target pruning with per-stop lower bounds on or off (on by
@@ -183,8 +191,8 @@ let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n
         }
     }
 
-    fn id_maps(&self) -> &ids::IdMaps {
-        self.ids.get_or_init(|| ids::IdMaps::build(&self.tt))
+    fn id_maps(&self) -> &TimetableIndex {
+        self.ids.get_or_init(|| Arc::new(TimetableIndex::build(&self.tt)))
     }
 
     fn pattern_boxes(&self) -> &[BBox] {

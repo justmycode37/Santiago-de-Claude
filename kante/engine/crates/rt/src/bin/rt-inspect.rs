@@ -300,7 +300,7 @@ fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<
     println!("    aligned calls over all calls of the feed: {}", pct(aligned, all_calls));
     let fbs: Vec<&MatchedTrip> = results.iter().flatten().filter(|x| x.method == MatchMethod::Fallback).collect();
     let fb_full = fbs.iter().filter(|x| x.on_schedule == x.calls).count();
-    let fb_line = js.iter().zip(results).filter(|(j, r)| matches!(r, Ok(x) if x.method == MatchMethod::Fallback && tt.trip_line(x.trip).name.replace(' ', "").eq_ignore_ascii_case(&j.line_name.replace(' ', "")))).count();
+    let fb_line = js.iter().zip(results).filter(|(j, r)| matches!(r, Ok(x) if x.method == MatchMethod::Fallback && tt.line_name(tt.trip_line_idx(x.trip)).replace(' ', "").eq_ignore_ascii_case(&j.line_name.replace(' ', "")))).count();
     let fb_calls: usize = fbs.iter().map(|x| x.calls as usize).sum();
     let fb_ok: usize = fbs.iter().map(|x| x.on_schedule as usize).sum();
     println!(
@@ -331,7 +331,7 @@ fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<
             }
         }
         let stops = tt.pattern_stops(tt.trips[x.trip as usize].pattern);
-        plan_named += stops.iter().enumerate().filter(|(p, &s)| !tt.stops[s as usize].label.is_empty() && x.live.arr_delay.len() > *p).count();
+        plan_named += stops.iter().enumerate().filter(|(p, &s)| !tt.stop_label(s).is_empty() && x.live.arr_delay.len() > *p).count();
         let mut silent = 0;
         for (p, &q) in x.live.quay.iter().enumerate() {
             if q != NONE && !x.platform_changes.iter().any(|c| c.0 as usize == p) {
@@ -370,17 +370,17 @@ fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<
             if kind == 1 {
                 *text_only_names.entry(format!("{planned}→{current}")).or_default() += 1;
             }
-            if ex[kind].len() < 6 && !ex[kind].iter().any(|e| e.contains(&tt.stations[s.station as usize].name)) {
-                let labels: Vec<&str> = tt.stations[s.station as usize].stops.iter().map(|&k| tt.stops[k as usize].label.as_str()).filter(|l| !l.is_empty()).take(14).collect();
+            if ex[kind].len() < 6 && !ex[kind].iter().any(|e| e.contains(tt.station_name(s.station))) {
+                let labels: Vec<&str> = tt.station_stops(s.station).iter().map(|&k| tt.stop_label(k)).filter(|l| !l.is_empty()).take(14).collect();
                 ex[kind].push(format!(
                     "line {} → {} at {} ({}): {:?} → {:?}{}; labels at the station: {:?}",
                     j.line_name,
                     trunc(&j.destination, 20),
-                    tt.stations[s.station as usize].name,
+                    tt.station_name(s.station),
                     hm(time::to_unix(x.date, tt.dep(x.trip, *p as usize))),
                     planned,
                     current,
-                    if q != NONE { format!(" = {}", tt.stops[q as usize].sloid) } else { String::new() },
+                    if q != NONE { format!(" = {}", tt.stop_sloid(q)) } else { String::new() },
                     labels
                 ));
             }
@@ -408,8 +408,9 @@ fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<
             let e = ref_ops.entry(operator_key(j)).or_default();
             e.0 += 1;
             if e.1.is_empty() {
-                let (a, b) = (&tt.stops[stops[p] as usize], &tt.stops[q as usize]);
-                e.1 = format!("line {} at {}: plan {} {:?} ({:?}) → live {} {:?} ({:?})", j.line_name, tt.stations[a.station as usize].name, a.sloid, a.label, a.precision, b.sloid, b.label, b.precision);
+                let (sa, sb) = (stops[p], q);
+                let (a, b) = (&tt.stops[sa as usize], &tt.stops[sb as usize]);
+                e.1 = format!("line {} at {}: plan {} {:?} ({:?}) → live {} {:?} ({:?})", j.line_name, tt.station_name(a.station), tt.stop_sloid(sa), tt.stop_label(sa), a.precision, tt.stop_sloid(sb), tt.stop_label(sb), b.precision);
             }
         }
     }
@@ -479,7 +480,7 @@ fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<
         }
     }
     let name = |o: &OpStat| {
-        o.agency.iter().max_by_key(|(_, &n)| n).map(|(&a, _)| tt.agencies[a as usize].name.clone()).unwrap_or_else(|| "?".into())
+        o.agency.iter().max_by_key(|(_, &n)| n).map(|(&a, _)| tt.agency_name(a).to_string()).unwrap_or_else(|| "?".into())
     };
     let mut v: Vec<_> = ops.iter().collect();
     v.sort_by(|a, b| b.1.total.cmp(&a.1.total).then(a.0.cmp(b.0)));
@@ -508,7 +509,7 @@ fn trunc(s: &str, n: usize) -> String {
 
 /// Live departure board of one station, built from the matched journeys.
 fn board(tt: &Timetable, station_name: &str, js: &[RtJourney], results: &[Result<MatchedTrip, Unmatched>], now: i64, limit: usize) {
-    let Some(station) = tt.stations.iter().position(|s| s.name == station_name) else {
+    let Some(station) = (0..tt.stations.len()).position(|i| tt.station_name(i as kante_core::StationIdx) == station_name) else {
         println!("  station {station_name:?} not in the timetable");
         return;
     };
@@ -529,8 +530,7 @@ fn board(tt: &Timetable, station_name: &str, js: &[RtJourney], results: &[Result
             if sched < now - 300 {
                 continue;
             }
-            let st = &tt.stops[s as usize];
-            let planned = format!("{}{}", st.label, st.sectors);
+            let planned = format!("{}{}", tt.stop_label(s), tt.stop_sectors(s));
             let change = x.platform_changes.iter().find(|c| c.0 as usize == p);
             let quay = x.live.quay.get(p).copied().unwrap_or(NONE);
             let platform = match change {
@@ -538,12 +538,13 @@ fn board(tt: &Timetable, station_name: &str, js: &[RtJourney], results: &[Result
                     "{} → {}{}",
                     if a.is_empty() { "?" } else { a },
                     b,
-                    if quay != NONE { format!("  [{}]", tt.stops[quay as usize].sloid) } else { "  [text only]".into() }
+                    if quay != NONE { format!("  [{}]", tt.stop_sloid(quay)) } else { "  [text only]".into() }
                 ),
-                None if quay != NONE => format!("{planned} → [{}]", tt.stops[quay as usize].sloid),
+                None if quay != NONE => format!("{planned} → [{}]", tt.stop_sloid(quay)),
                 None => planned,
             };
-            let line = tt.trip_line(x.trip);
+            let line_idx = tt.trip_line_idx(x.trip);
+            let line = &tt.lines[line_idx as usize];
             let delay = x.live.dep_delay_at(p);
             let state = if x.live.is_skipped(p) {
                 "CANCELLED".to_string()
@@ -556,7 +557,7 @@ fn board(tt: &Timetable, station_name: &str, js: &[RtJourney], results: &[Result
                 text: format!(
                     "{}  {:<7} {:<28} {:<26} {:<10} {:<9} {}",
                     hm(sched),
-                    trunc(&line.name, 7),
+                    trunc(tt.line_name(line_idx), 7),
                     trunc(if j.destination.is_empty() { tt.str(tt.trips[x.trip as usize].headsign) } else { &j.destination }, 28),
                     trunc(&platform, 26),
                     state,
@@ -565,7 +566,7 @@ fn board(tt: &Timetable, station_name: &str, js: &[RtJourney], results: &[Result
                         MatchMethod::JourneyId => "sjyid",
                         MatchMethod::Fallback => "fallback",
                     },
-                    trunc(&tt.agencies[line.agency as usize].name, 24)
+                    trunc(tt.agency_name(line.agency), 24)
                 ),
             });
         }
@@ -601,7 +602,7 @@ fn why(tt: &Timetable, m: &Matcher, js: &[RtJourney], needle: &str) {
                 c.order,
                 c.stop_ref,
                 trunc(&c.stop_name, 26),
-                st.map(|s| trunc(&tt.stations[s as usize].name, 24)).unwrap_or_else(|| "?".into()),
+                st.map(|s| trunc(tt.station_name(s), 24)).unwrap_or_else(|| "?".into()),
                 local(c.aimed_arr), local(c.aimed_dep), local(c.expected_arr), local(c.expected_dep), local(c.actual_arr), local(c.actual_dep),
                 c.platform,
                 if c.extra_call { " EXTRA" } else { "" },
@@ -614,14 +615,14 @@ fn why(tt: &Timetable, m: &Matcher, js: &[RtJourney], needle: &str) {
         println!("    {} static trips with this id", cands.len());
         for t in cands.into_iter().take(6) {
             let act: Vec<String> = (-1..=1).filter(|d| tt.trip_active(t, day + d)).map(|d| time::fmt_date(day + d)).collect();
-            println!("    trip {} {} line {} active on {:?}", t, tt.trip_gtfs_id(t), tt.trip_line(t).name, act);
+            println!("    trip {} {} line {} active on {:?}", t, tt.trip_gtfs_id(t), tt.line_name(tt.trip_line_idx(t)), act);
             if act.is_empty() {
                 continue;
             }
             for (p, &s) in tt.pattern_stops(tt.trips[t as usize].pattern).iter().enumerate() {
                 let st = &tt.stops[s as usize];
                 let f = |x: i32| format!("{:02}:{:02}:{:02}", x / 3600, x / 60 % 60, x % 60);
-                println!("      {:>3} {:<24} {:<34} {:<6} {} / {}", p, trunc(&tt.stations[st.station as usize].name, 24), st.sloid, format!("{}{}", st.label, st.sectors), f(tt.arr(t, p)), f(tt.dep(t, p)));
+                println!("      {:>3} {:<24} {:<34} {:<6} {} / {}", p, trunc(tt.station_name(st.station), 24), tt.stop_sloid(s), format!("{}{}", tt.stop_label(s), tt.stop_sectors(s)), f(tt.arr(t, p)), f(tt.dep(t, p)));
             }
         }
     }

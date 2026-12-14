@@ -27,7 +27,7 @@
 
 use anyhow::{Context, Result};
 use kante_core::region::{self, Kind, Region};
-use kante_core::{DOORS_SCHEMA, EXTRACT_SCHEMA, LINKS_SCHEMA, SLOPES_SCHEMA, TIMETABLE_SCHEMA, WALKATTR_SCHEMA, WALKGRAPH_SCHEMA};
+use kante_core::{DOORS_SCHEMA, EXTRACT_SCHEMA, LINKS_SCHEMA, SLOPES_SCHEMA, TIMETABLE_SCHEMA, TTINDEX_SCHEMA, WALKATTR_SCHEMA, WALKGRAPH_SCHEMA};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::borrow::Cow;
@@ -38,6 +38,8 @@ pub const MANIFEST: &str = "manifest.json";
 const VERSION: u32 = 1;
 
 pub const TIMETABLE: &str = "timetable.bin";
+/// Read-in-place id lookup tables and conformal stop grid built from `timetable.bin`.
+pub const TTINDEX: &str = "ttindex.bin";
 pub const WALKGRAPH: &str = "walkgraph.bin";
 pub const EXTRACT: &str = "osm-extract.bin";
 pub const WALKATTR: &str = "walkattr.bin";
@@ -113,6 +115,7 @@ use Input::*;
 /// The build's steps, in the order they run (each after those it reads from).
 pub const STEPS: &[Step] = &[
     Step { name: "timetable", inputs: Cow::Borrowed(&[Raw(GTFS), Raw(ATLAS)]), outputs: &[(TIMETABLE, TIMETABLE_SCHEMA)] },
+    Step { name: "ttindex", inputs: Cow::Borrowed(&[Cache(TIMETABLE)]), outputs: &[(TTINDEX, TTINDEX_SCHEMA)] },
     Step {
         name: "osm",
         inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(BORDER), Opt(WALK_BBOX)]),
@@ -468,7 +471,7 @@ mod tests {
 
         build(&mut m, "timetable", "xy", &raw);
         assert_eq!(m.check(step("timetable"), Some(&raw)), Check::Fresh);
-        for name in ["search", "links", "shapes"] {
+        for name in ["ttindex", "search", "links", "shapes"] {
             assert!(stale(m.check(step(name), Some(&raw))).contains("another timetable.bin"), "{name}");
             assert!(!m.check(step(name), None).usable(), "the server does not use {name} either");
         }

@@ -696,7 +696,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let max_w = tt.stations.iter().map(|s| s.weight).max().unwrap_or(0).max(1) as f32;
     let mut docs: Vec<DocB> = Vec::with_capacity(tt.stations.len() + raw.pois.len() + streets.len());
     for (i, s) in tt.stations.iter().enumerate() {
-        if s.name.trim().is_empty() {
+        if tt.station_name(i as u32).trim().is_empty() {
             continue;
         }
         // 45 for a stop nobody serves … 100 for the busiest station in the feed.
@@ -776,7 +776,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     }
     drop(poi_sorted);
 
-    ix.st_ids = tt.stations.iter().map(|s| s.gtfs_id.as_str()).collect();
+    ix.st_ids = (0..tt.stations.len() as u32).map(|i| tt.station_gtfs_id(i)).collect();
     ix.st_doc = vec![NONE; tt.stations.len()].into();
     ix.street_doc = vec![NONE; streets.len()].into();
     ix.strs = Pool::new();
@@ -804,12 +804,13 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         match d.kind {
             KIND_STATION => {
                 let s = &tt.stations[d.src as usize];
-                name_buf.push_str(s.name.trim());
+                let sname = tt.station_name(d.src);
+                name_buf.push_str(sname.trim());
                 // People say "Bern Bahnhof" and "Bern HB" for the station called "Bern".
-                if s.modes & kante_core::Mode::Rail.bit() != 0 && !s.name.contains(',') {
+                if s.modes & kante_core::Mode::Rail.bit() != 0 && !sname.contains(',') {
                     // (a town of more than one word, "St. Gallen", "La Chaux-de-Fonds", is still a town)
-                    let one_word = !s.name.trim().contains(' ') || s.name.ends_with(" SBB") || {
-                        let city = normalize(s.name.trim());
+                    let one_word = !sname.trim().contains(' ') || sname.ends_with(" SBB") || {
+                        let city = normalize(sname.trim());
                         cities_k.keys.map.contains_key(city.as_str()) || places.iter().any(|p| p.has_city(&city))
                     };
                     keywords = if one_word { "bahnhof gare stazione station hb" } else { "bahnhof gare stazione station" };

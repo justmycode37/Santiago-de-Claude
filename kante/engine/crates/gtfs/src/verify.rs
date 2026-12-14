@@ -36,9 +36,10 @@ pub fn verify(tt: &Timetable) -> Result<()> {
 
     // Stops and stations refer to each other, every stop exactly once.
     let mut seen = vec![false; n_stops];
-    for (i, st) in tt.stations.iter().enumerate() {
-        ensure!(!st.stops.is_empty(), "station {i} ({}) has no stops", st.name);
-        for &s in &st.stops {
+    for i in 0..n_stations {
+        let st_stops = tt.station_stops(i as u32);
+        ensure!(!st_stops.is_empty(), "station {i} ({}) has no stops", tt.station_name(i as u32));
+        for &s in st_stops {
             ensure!((s as usize) < n_stops, "station {i}: stop {s} out of range");
             ensure!(tt.stops[s as usize].station as usize == i, "station {i}: stop {s} points to station {}", tt.stops[s as usize].station);
             ensure!(!seen[s as usize], "stop {s} is listed twice");
@@ -48,7 +49,7 @@ pub fn verify(tt: &Timetable) -> Result<()> {
     for (i, s) in tt.stops.iter().enumerate() {
         ensure!((s.station as usize) < n_stations, "stop {i}: station out of range");
         ensure!(seen[i], "stop {i} is not listed by its station");
-        ensure!(!s.pos.is_none(), "stop {i} ({}) has no position", s.gtfs_id);
+        ensure!(!s.pos.is_none(), "stop {i} ({}) has no position", tt.stop_gtfs_id(i as u32));
     }
 
     // Patterns tile `pattern_stops` and `trips` without gaps; every trip's stop times lie in `times`.
@@ -107,7 +108,8 @@ pub fn verify(tt: &Timetable) -> Result<()> {
     ensure!(tt.stop_patterns.len() == tt.pattern_stops.len(), "stop_patterns must have one entry per pattern stop");
     for s in 0..n_stops {
         ensure!(tt.stop_pattern_off[s] <= tt.stop_pattern_off[s + 1], "stop_pattern_off decreases at stop {s}");
-        for &(p, pos) in tt.stop_patterns(s as u32) {
+        for sp in tt.stop_patterns(s as u32) {
+            let (p, pos) = (sp.pattern, sp.pos);
             ensure!((p as usize) < n_pats && pos < tt.patterns[p as usize].n_stops, "stop {s}: (pattern {p}, position {pos}) out of range");
             ensure!(tt.pattern_stops(p)[pos as usize] as usize == s, "stop {s}: pattern {p} position {pos} is another stop");
         }

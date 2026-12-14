@@ -96,14 +96,16 @@ fn sample(data: &Path, n: usize, seed: u64) -> Result<()> {
         k += 1;
     }
     // 10 % station coordinates, 10 % stations by id
-    let swiss: Vec<&Station> = tt.stations.iter().filter(|s| s.didok / 100_000 == 85 && !s.pos.is_none()).collect();
+    let swiss: Vec<StationIdx> = (0..tt.stations.len() as StationIdx).filter(|&i| tt.stations[i as usize].didok / 100_000 == 85 && !tt.stations[i as usize].pos.is_none()).collect();
     for _ in 0..n / 10 {
-        push(&mut points, &mut origins, "station", swiss[rng.below(swiss.len())].pos);
+        let si = swiss[rng.below(swiss.len())];
+        push(&mut points, &mut origins, "station", tt.stations[si as usize].pos);
     }
     for _ in 0..n / 10 {
-        let s = swiss[rng.below(swiss.len())];
+        let si = swiss[rng.below(swiss.len())];
+        let s = &tt.stations[si as usize];
         let mut v = pt_json("station-id", s.pos);
-        v["id"] = serde_json::json!(format!("st:{}", s.gtfs_id));
+        v["id"] = serde_json::json!(format!("st:{}", tt.station_gtfs_id(si)));
         points.push(v);
         origins.push(s.pos);
     }
@@ -648,7 +650,10 @@ fn load_links(data: &Path) -> Result<Vec<StopLink>> {
     let p = data.join("built/links.bin");
     match io::schema_of(&p).as_deref() {
         Some("links-v2") => Ok(io::load::<LinkDataV2>(&p, "links-v2")?.links),
-        _ => Ok(io::load::<LinkData>(&p, LINKS_SCHEMA)?.links),
+        _ => {
+            let l: LinkData = io::load(&p, LINKS_SCHEMA)?;
+            Ok((0..l.links.len() as StopIdx).map(|i| l.stop_link(i)).collect())
+        }
     }
 }
 
@@ -748,8 +753,8 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
         }
         Some(what())
     };
-    let by_id: FxHashMap<&str, usize> = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i)).collect();
-    let st_by_id: FxHashMap<&str, usize> = tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i)).collect();
+    let by_id: FxHashMap<&str, usize> = (0..tt.stops.len()).map(|i| (tt.stop_gtfs_id(i as StopIdx), i)).collect();
+    let st_by_id: FxHashMap<&str, usize> = (0..tt.stations.len()).map(|i| (tt.station_gtfs_id(i as StationIdx), i)).collect();
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let v: serde_json::Value = serde_json::from_str(&line?)?;
@@ -955,7 +960,7 @@ fn footpaths(a_dir: &Path, b_dir: &Path) -> Result<()> {
         })
     };
     let (fa, fb) = (load(a_dir)?, load(b_dir)?);
-    let by_id: FxHashMap<&str, u32> = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.as_str(), i as u32)).collect();
+    let by_id: FxHashMap<&str, u32> = (0..tt.stops.len()).map(|i| (tt.stop_gtfs_id(i as StopIdx), i as u32)).collect();
     let secs = |f: &Footpaths, a: u32, b: u32| -> Option<f32> {
         (f.off[a as usize] as usize..f.off[a as usize + 1] as usize).find(|&k| f.to[k] == b).map(|k| walk_secs(f.var_m[k] as f32, f.fix_s[k] as f32, 1.3))
     };
@@ -980,10 +985,10 @@ fn link(data: &Path, id: &str) -> Result<()> {
     let tt: Timetable = io::load(&data.join("built/timetable.bin"), TIMETABLE_SCHEMA)?;
     let links = load_links(data)?;
     let g: WalkGraph = io::load(&data.join("built/walkgraph.bin"), WALKGRAPH_SCHEMA)?;
-    for (i, s) in tt.stops.iter().enumerate().filter(|(_, s)| s.gtfs_id == id) {
+    for i in (0..tt.stops.len()).filter(|&i| tt.stop_gtfs_id(i as StopIdx) == id) {
         let l = &links[i];
         let e = &g.edges[l.snap.edge as usize];
-        println!("{i} {} {:?}: edge {} {:?} way {} levels {}/{} flags {:#x} at {:.7},{:.7} ({:.1} m off), level {}", s.label, l.matched, l.snap.edge, e.kind, g.edge_way[l.snap.edge as usize], e.level_a, e.level_b, e.flags, l.snap.pos.lat_deg(), l.snap.pos.lon_deg(), l.snap.dist_m, l.level);
+        println!("{i} {} {:?}: edge {} {:?} way {} levels {}/{} flags {:#x} at {:.7},{:.7} ({:.1} m off), level {}", tt.stop_label(i as StopIdx), l.matched, l.snap.edge, e.kind, g.edge_way[l.snap.edge as usize], e.level_a, e.level_b, e.flags, l.snap.pos.lat_deg(), l.snap.pos.lon_deg(), l.snap.dist_m, l.level);
     }
     Ok(())
 }

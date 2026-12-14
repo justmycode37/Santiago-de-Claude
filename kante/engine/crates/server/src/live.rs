@@ -274,7 +274,7 @@ fn poll(app: Arc<App>, kind: FeedKind, key: String) {
     std::thread::Builder::new()
         .name(format!("live-{}", kind.as_str()))
         .spawn(move || {
-            let matcher = Matcher::new(&app.tt);
+            let matcher = Matcher::with_index(app.idx.clone(), Default::default());
             let fetcher = Fetcher::new();
             let mut poller = Poller::new(kind);
             let stop = AtomicBool::new(false);
@@ -287,7 +287,7 @@ pub fn start(app: Arc<App>) {
     let files = [(FeedKind::SiriEt, std::env::var("KANTE_RT_FILE").ok()), (FeedKind::GtfsRt, std::env::var("KANTE_RT_GTFS_FILE").ok())];
     if files.iter().any(|(_, f)| f.is_some()) {
         std::thread::spawn(move || {
-            let matcher = Matcher::new(&app.tt);
+            let matcher = Matcher::with_index(app.idx.clone(), Default::default());
             for (kind, path) in files {
                 let Some(path) = path else { continue };
                 match std::fs::read(&path) {
