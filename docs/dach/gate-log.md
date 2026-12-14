@@ -257,3 +257,74 @@ Classifying all `472` unique longer hops against full-pattern length delta:
 | 75862 | Bus `238` | Meckenbeuren, Buch B30 → Buch Schule | `net→net` | `206 → 231 m` | `+25 m` | `+25 m` | frame (`47.70°N` DE border) |
 
 *(Balanced on the shorter side by comparable true-metre improvements including `Bus EV5` St-Maurice→Aigle `-3,311 m`, `Bus 613` Samedan→St. Moritz `-699 m`, `Bus EV2` Aesch→Basel `-607 m`, `Rail EC`/`IC` Zürich `-514/-515 m`, and `Bus 260` Gruyères→Epagny `-219 m`.)*
+
+
+---
+
+## Run 2 — `c4f6fd3e` (2026-12-14, Streams A + C goals 1–6 + D + E follow-up + F/F2 + H; pre-Stream B `raptorindex`)
+
+- **Commit:** `c4f6fd3e36f544835df14648686d9ebf6e53f5c6`
+- **Result:** **FAIL** on 2 issues:
+  1. **Answers (`GetMeta/0001` `-2` doors — Stream D):** `counts.doors: 2945792 → 2945790`, `counts.registerDoors: 2745758 → 2745756`. Stream E's `b8e40915` restored the `(dist_m, edge)` snap tie-break in `kante/engine/crates/walk/src/index.rs`, **but Stream D (`7bba4e47`) copied `Grid` into `TileSnap::snap_candidates` inside `kante/engine/crates/link/src/doors.rs` (`out.partition_point(|o| o.dist_m <= s.dist_m)`) without the `edge` tie-break**. **Action: Stream D** (apply the same `(dist_m, edge)` tie-break in `TileSnap::snap_candidates`).
+  2. **Latency (`Plan` +8.0% & cold-start first-`Plan` +126.6% — Streams B / C):** Paired interleaved `taskset` `Plan` latency is `+3.82 ms` (`95% CI [+3.09, +4.48] ms`, `+8.0%`) on `c4f6fd3e` (before Stream B's `affbbd0f` `raptorindex.bin`), and cold-start `first Plan` regressed from `60.0 → 135.9 ms` (`+126.6%`) / `first Vehicles` `0.3 → 28.9 ms` due to Stream C's deferred `OnceLock` initialization. **Next run (`017a7996`, includes Stream B `affbbd0f`)** tests whether `raptorindex.bin` eliminates both.
+
+### 1. Independent verification of Stream E's follow-up
+
+- **Bus 650 Bludenz (`Bludenz, Gymnasium → Bludenz, Bundesschulzentrum`):** Independently checked OSM ways `322702845` and `322702846` in both `/mnt/c/Users/samue/dach-data/ch/raw/osm/border/austria.osm.pbf` and `/mnt/c/Users/samue/dach-data/raw/osm/austria-latest.osm.pbf`: both carry `{'highway': 'service', 'service': 'driveway'}`. Stream E's finding is **verified** — `main` cut through the school car-park driveway; the new line stays on public one-way roads. Listed as `"verdict": "better"` in `kante/tools/compare/same-accepted.json`.
+- **Cold Swiss `shapes` (`b8e40915`):** `493.5 s` (vs `main` `618 s` quiet, `-20.1%`; vs Run 1 `1,370.2 s`).
+- **Answers (`same.py --path-tol 2.0 --geom-tol 0.25 --accepted same-accepted.json --ignore-build`):**
+  - **2,169 / 2,170 PASS**, **0 RPC errors**: `exact=1,598`, `within_geom_tol=546`, `accepted_known=25` (14 accepted equal/better hops + `GetTrip/0107` Bühelstrasse + `Vehicles/0037` + `Identify/0028` + `Plan/0287` Carimate/Seregno `45.6°N` stop-snap), `unaccepted=1` (`GetMeta/0001` `-2` doors).
+  - Stream A (`c4f6fd3e` Swiss-only): **0 answer differences**.
+  - Stream C goal 5 (`e6ebe792` `Due`): **100/100 byte-exact** and **`-41.6%` faster**.
+  - Stream D (`7bba4e47` Swiss map): **300/300 `PlanWalk`, 300/300 `Reverse`, 200/200 `Reach` byte-exact**.
+
+### 2. Whole-network `shapes.bin` detour-ratio audit (`shapes_detour_audit.py`)
+
+Audited all `1,295,898` pattern hops (`~159k` distinct hops; non-straight with `straight_m >= 50 m`) directly from `shapes.bin` without depending on the request set:
+
+| Engine | Distinct hops (`>= 50 m`) | `> 3×` | `> 5×` | `> 10×` | Pattern hops `> 3× / > 5× / > 10×` | Worst hop |
+|---|---:|---:|---:|---:|---|---|
+| Ref `main` (`31b4cd9f`, `shapes-v1`) | 151,777 | 1,640 | 283 | 25 | 4,787 / 804 / 98 | `21.87×` (`7308.9 / 334.2 m`, `pat=2940#4`, Geneva) |
+| Cand `c4f6fd3e` (`shapes-v3`) | 151,627 | 1,627 | 283 | 23 | 4,753 / 805 / 94 | `21.81×` (`7296.9 / 334.6 m`, `pat=2940#4`, Geneva) |
+
+- **Finding:** `main` **already had** 25 distinct hops (`98` pattern hops) above `10×` and 283 above `5×` (up to `21.87×`), confirming an existing weakness in the matcher's detour budget. Candidate `c4f6fd3e` has **fewer** `> 3×` (`-13`) and `> 10×` (`-2`) hops overall.
+- **Hops whose ratio rose above `5×` vs `main` (19 distinct hops):**
+  - `pat=76191#19` (`1.00× straight → 13.10×`, `1,963 → 25,773.9 m`, `[48.02197, 10.13360] → [48.01510, 10.15795]`, Bus `255` Egelsee → Steinheim, Bavaria): motorway detour on clipped border extract (re-verify on unclipped 3-country DACH build; if it persists there, send back to Stream E).
+  - Remaining 18 distinct hops (`5.20×–16.87×`, `pat=104455#3`, `73389#5`, `73397#6`, `80990#16`, `73373#0`, `73377#3`, `106076#6`, `73999#4`, `84840#10`, `74001#0`, `102391#11`, `92548#5`, `102398#12`, `75543#3`, `102397#12`, `72390#24`, `72392#24`, `79482#7`): turnaround-loop direction swaps between adjacent hops (e.g. `pat=104455#3` `1.01× → 16.87×` swapped with `104455#4` which was `16.04×` in `main`).
+
+### 3. Memory, Start Time & Cold-Start First-Request Probe (loadavg `0.82`)
+
+| Metric | Ref `main` (`31b4cd9f`) | Cand `c4f6fd3e` | Delta |
+|---|---:|---:|---:|
+| Cold start `ready` | `1.27 s` (warm) | `0.01 s` | `-99.2%` |
+| Start `RssAnon` / `RssFile` | `273.9–297 MB` / `1,162 MB` | `13–24.9 MB` / `20 MB` | **`-95.6%`** / `-98.3%` |
+| After first `Plan` `RssAnon` | `490.8 MB` | `279.9 MB` | **`-43.0%`** |
+| After new-day `Plan` `RssAnon` | `603.6 MB` | `421.1 MB` | **`-30.2%`** |
+| After 2,170-req set & 75 s idle `RssAnon` | `489.4 MB` | `253.0 MB` | **`-48.3%`** |
+| After 2,170-req set & 75 s idle `RssFile` | `1,841.0 MB` | `1,732.0 MB` | **`-5.9%`** |
+| Cold first `Plan` / second `Plan` / new-day `Plan` | `60.0` / `31.5` / `100.5 ms` | **`135.9`** / `82.0` / `100.7 ms` | **`+126.6%`** *(OnceLock)* / `+160.1%` / `+0.2%` |
+| Cold first `Vehicles` / `Due` / `Departures` | `0.3` / `22.2` / `58.2 ms` | **`28.9`** / `0.5` / `73.9 ms` | **`+28.6 ms`** *(pat_span)* / **`-97.7%`** / `+26.9%` |
+
+### 4. Paired Interleaved `taskset` Latency (3 occasions, disjoint cores `0-7`/`8-15`, load `10.40 → 1.95`)
+
+| Method | Ref p50 (ms) | Cand p50 (ms) | Paired median (ms) | Paired 95% CI (ms) | Paired % | Ref p95 / Cand p95 (ms) | Verdict |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `Plan` | 47.9 | 53.2 | **`+3.82`** | **`[+3.09, +4.48]`** | **`+8.0%`** | `238.2 / 280.6` | **REGRESSION** (pre-Stream B; check `017a7996`) |
+| `PlanWalk` | 0.8 | 0.7 | `-0.01` | `[-0.02, -0.00]` | `-1.5%` | `2.4 / 2.4` | **PASS** (Run 1 `+61%` was cold-cache/load) |
+| `Vehicles` | 0.4 | 0.4 | `+0.02` | `[+0.01, +0.02]` | `+3.8%` | `0.9 / 0.9` | **PASS** (Run 1 `+140%` was cold-cache/load) |
+| `Due` | 0.6 | 0.3 | `-0.25` | `[-0.27, -0.20]` | **`-41.6%`** | `1.5 / 0.5` | **PASS** (faster) |
+| `Identify` | 0.8 | 0.6 | `-0.20` | `[-0.27, -0.10]` | **`-24.3%`** | `1.4 / 1.1` | **PASS** (faster) |
+| `Search` | 0.5 | 0.5 | `+0.03` | `[+0.02, +0.04]` | `+5.4%` | `1.8 / 2.4` | PASS (`+0.03 ms`) |
+| `Reverse` | 0.2 | 0.2 | `+0.01` | `[+0.00, +0.01]` | `+2.6%` | `0.4 / 0.3` | PASS |
+| `Reach` | 0.7 | 0.7 | `+0.00` | `[-0.00, +0.01]` | `+0.2%` | `2.6 / 2.5` | PASS |
+| `Departures` | 0.4 | 0.4 | `+0.01` | `[+0.00, +0.01]` | `+1.6%` | `0.5 / 0.5` | PASS |
+| `GetTrip` | 0.3 | 0.3 | `+0.01` | `[-0.00, +0.01]` | `+2.3%` | `0.4 / 0.4` | PASS |
+| `Match` | 0.3 | 0.3 | `+0.01` | `[+0.00, +0.02]` | `+2.6%` | `0.4 / 0.4` | PASS |
+
+### 5. Build Times, Peak Memory & Serving Deploy Set
+
+- **Cold `kante build`:** wall **`13:11.28`** (vs `main` `24:46.63`, `-46.8%`), peak RSS **`3,207.7 MB`** (vs `main` `4,981.0 MB`, `-35.6%`).
+  - Steps: `timetable 4.2s`, `ttindex 0.5s`, `osm 41.0s`, `buildings 14.5s`, `doors 41.1s`, `elevation 11.0s`, `walkindex 1.8s`, `links 8.2s`, `shapes-net 138.1s`, `shapes 493.5s`, `search-places 48.2s`, `search 0.0s`.
+- **Incremental timetable-only rebuild:** `timetable 5.4s`, then downstream `ttindex 0.6s`, `links 1.0s`, `shapes 0.9s`, `search 0.1s` = **`2.73 s` wall**, **0 map files opened**.
+- **Serving deploy set on disk:** **`2,821.0 MB`** vs `main` `2,690.5 MB` (`+4.9%`, `+130.5 MB`; build-only caches `shapes-net.bin 398.74 MB` + `links-cache.bin 25.82 MB` = `424.56 MB` do not ship to serving hosts). Post-request `RssFile` is **`1,732.0 MB` vs `main` `1,841.0 MB` (`-5.9%`)**.
+- **Stream D Swiss byte-equality:** `osm-extract.bin` byte-identical to `main`; `walkgraph.bin` (`631.11 MB`), `walkattr.bin` (`18.67 MB`), `slopes.bin` (`108.47 MB`) have identical sizes with differing bytes (0 answer differences across all 800 `PlanWalk`/`Reverse`/`Reach` requests).
