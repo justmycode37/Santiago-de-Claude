@@ -246,3 +246,33 @@ the others) and the regional word directory in the timetable-dependent file. For
 name, the index records a bit per matching token in that station’s forward row. It can award a complete
 match without emitting a second station. The owner’s unqualified stop name is already part of its
 displayed name. Extra municipality words are searchable as location terms in either order.
+
+### National Austrian timetable and stop register
+
+Resample with the twelve feeds (Swiss 2027, DELFI, MVO rail, Wiener Linien and the eight other MVO
+feeds) and Austria’s stop register. This import has 320,553 stations and 597,252 boarding points.
+The Austrian 100 now include 82 in Wien, nine in Graz, five in Salzburg and four elsewhere. Every
+sampled Austrian station has a town. The suite includes the displayed name and other feeds’ names
+as well as the earlier spelling variants. Only bare Hbf and Hauptbahnhof need the offset position.
+
+```sh
+new sample "$TT" > busy-new.tsv
+python3 ../../tools/search-eval/stations.py busy-new.tsv "$ZHV" > station-new.tsv
+new owners "$TT" station-new.tsv
+new isolated "$TT" station-new.tsv
+```
+
+The comparison keeps every station id, location and weight constant. `owners` reconstructs the
+old station-only input from the owner’s original text, without the town, other names or feed-specific
+alias table. Checked against v5’s 2,103 cases, it reproduces the four baseline counts exactly.
+On the new sample the LF-terminated query file has SHA-256
+`e8aa03b8d6fdaa8a738e312fc1cc683f673b996ea4f9df3344fe2204b7310031`.
+
+| Country | Queries | First, owner only → indexed | Top three, owner only → indexed |
+|---|---:|---:|---:|
+| Germany | 1,585 | 1,407 → 1,552 (97.9%) | 1,459 → 1,585 (100%) |
+| Austria | 458 | 440 → 458 (100%) | 444 → 458 (100%) |
+
+All 400 original owner names rank first. The other-feed cases distinct from the displayed and owner
+names improved from 9/22 to 22/22 first in Germany and 1/5 to 5/5 first in Austria. The 40 German
+nearby main-station queries improved from 18 first and 20 top three to 34 first and 40 top three.
