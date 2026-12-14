@@ -5,6 +5,7 @@
 use super::official_inputs;
 use anyhow::{Context, Result};
 use kante_core::{region::Region, BBox, Timetable};
+use kante_link::register::{self, Kind};
 use kante_search::{Country, Official};
 use std::{
     collections::BTreeMap,
@@ -16,9 +17,10 @@ struct Part {
     country: Country,
     state: &'static str,
     maps: Vec<PathBuf>,
+    registers: Vec<(Kind, PathBuf)>,
 }
 
-fn files(path: PathBuf, suffix: &str) -> Result<Vec<PathBuf>> {
+fn maps(path: PathBuf) -> Result<Vec<PathBuf>> {
     if !path.try_exists()? {
         return Ok(Vec::new());
     }
@@ -31,7 +33,7 @@ fn files(path: PathBuf, suffix: &str) -> Result<Vec<PathBuf>> {
         if file.is_file()
             && file
                 .file_name()
-                .is_some_and(|n| n.to_string_lossy().ends_with(suffix))
+                .is_some_and(|n| n.to_string_lossy().ends_with(".osm.pbf"))
         {
             files.push(file);
         }
@@ -94,6 +96,7 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
             country,
             state,
             maps: Vec::new(),
+            registers: Vec::new(),
         };
         let key = |path: &Path| {
             if country == Country::Germany {
@@ -103,9 +106,23 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
             }
         };
         for source in region.extracts.iter().filter(|s| s.format == "pbf") {
-            for file in files(data.join(source.path), ".osm.pbf")? {
+            for file in maps(data.join(source.path))? {
                 let k = key(&file);
                 groups.entry(k).or_insert_with(|| group(k)).maps.push(file);
+            }
+        }
+        if country != Country::Switzerland {
+            for source in region.registers {
+                let kind = Kind::of_format(source.format)
+                    .with_context(|| format!("unsupported search register {}", source.format))?;
+                for file in register::files(&data.join(source.path)) {
+                    let k = key(&file);
+                    groups
+                        .entry(k)
+                        .or_insert_with(|| group(k))
+                        .registers
+                        .push((kind, file));
+                }
             }
         }
         if groups.is_empty() {
@@ -128,6 +145,22 @@ pub(super) fn build(data: &Path, output: &Path, regions: &[&'static Region]) -> 
             Official::default()
         };
         off.set_region(part.country, bounds, part.state);
+        for (kind, path) in &part.registers {
+            let count = register::for_each_of(*kind, path, Some(&bounds), |r| {
+                off.add_address(
+                    r.street,
+                    r.number,
+                    r.postcode,
+                    r.locality,
+                    r.municipality,
+                    r.state,
+                    r.pos,
+                )
+            })
+            .with_context(|| format!("read {}", path.display()))?;
+            off.register_loaded();
+            eprintln!("   {count} addresses from {}", path.display());
+        }
         let pictures = part
             .region
             .search

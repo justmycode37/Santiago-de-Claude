@@ -12,7 +12,7 @@ use serde::{
 use std::path::Path;
 
 pub const PLACES_FILE: &str = "search-places.bin";
-pub const PLACES_SCHEMA: &str = "search-places-v3";
+pub const PLACES_SCHEMA: &str = "search-places-v4";
 
 struct Regions<F>(usize, F);
 
