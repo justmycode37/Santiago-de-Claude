@@ -156,7 +156,7 @@ fn mem_log(tag: &str) {
 }
 
 /// Schema of the build-side incremental link cache (`links-cache.bin`).
-pub const LINKS_CACHE_SCHEMA: &str = "links-cache-v1";
+pub const LINKS_CACHE_SCHEMA: &str = "links-cache-v2";
 
 /// Coarse conformal cell size (metres) used to hash local walk-graph neighbourhoods for incremental linking.
 const WALK_HASH_CELL_M: f64 = 1024.0;
@@ -1132,10 +1132,13 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
             }
         }
         let mut v: Vec<Proj> = per.into_values().collect();
-        v.sort_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap());
+        // Break exact distance ties (e.g. two carriageways meeting at a shared junction node)
+        // by carriageway index (`cw`, which follows OSM way ID order and is therefore monotone
+        // across Swiss-only and multi-country extracts), never by `FxHashMap` bucket order.
+        v.sort_by(|a, b| a.dist.total_cmp(&b.dist).then(a.cw.cmp(&b.cw)));
         v
     };
-    let on = |cw: u32, p: (f32, f32)| -> Option<Proj> { segs.iter().filter(|s| s.cw == cw).map(|s| project(p, s)).min_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap()) };
+    let on = |cw: u32, p: (f32, f32)| -> Option<Proj> { segs.iter().filter(|s| s.cw == cw).map(|s| project(p, s)).min_by(|a, b| a.dist.total_cmp(&b.dist)) };
     // The point the side is judged from, projected on carriageway `cw`.
     let reference = |cw: u32| -> Option<((f32, f32), Proj)> {
         let pr = on(cw, reg).filter(|p| p.dist >= 2.0).map(|p| (reg, p));
@@ -2524,6 +2527,39 @@ mod tests {
         assert_eq!(std::fs::read(&p_cache).unwrap(), std::fs::read(&p_ref_cache).unwrap(), "incremental links-cache.bin must match");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn side_of_is_invariant_to_extra_distant_carriageways() {
+        // Two named streets meet at a shared junction node (0, 10) right beside a bus stop at (0, 0),
+        // giving an exact distance tie (10 m). Adding unrelated carriageways elsewhere in the map
+        // shifts every carriageway's index (`cw`) and used to scramble `FxHashMap<u32, Proj>` bucket
+        // order in `side_of`, flipping the chosen street and compass side.
+        let build = |extra_distant: usize| {
+            let mut w = World::new();
+            w.way(-50.0, 50.0, 0.0, 4, EdgeKind::Sidewalk, 0);
+            for k in 0..extra_distant {
+                let x = 50_000.0 + k as f32 * 20.0;
+                w.line(CarriagewayKind::Road, "Distantstrasse", &[(x, 0.0), (x + 10.0, 0.0)]);
+            }
+            // Unnamed lane right beside the stop, plus two named streets meeting at (0, 10).
+            w.line(CarriagewayKind::Road, "", &[(-20.0, 5.0), (20.0, 5.0)]);
+            w.line(CarriagewayKind::Road, "Hornbachstrasse", &[(20.0, 10.0), (0.0, 10.0)]);
+            w.line(CarriagewayKind::Road, "Bellerivestrasse", &[(0.0, 10.0), (0.0, 30.0)]);
+            w.stop(0.0, 0.0, "A", Mode::Bus);
+            let (data, _) = w.link();
+            let l = &data.links[0];
+            (l.side_side, data.side_street(l).to_string(), data.side_place(l).to_string(), l.side_line_bearing)
+        };
+        let baseline = build(0);
+        assert_ne!(baseline.0, 255, "expected a resolved side");
+        for extra in [1, 2, 3, 5, 7, 13, 31, 64, 127] {
+            assert_eq!(
+                build(extra),
+                baseline,
+                "side_of changed when {extra} unrelated distant carriageways were added"
+            );
+        }
     }
 
     /// Real-extract proof at Bremen (53.08°N) and shifted north to Flensburg (54.78°N):
