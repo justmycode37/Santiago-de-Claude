@@ -49,6 +49,13 @@ two differ, this file holds). Read [problem.md](problem.md) first. Working notes
 
 - **Swiss gate** (every merge that touches the engine): the Swiss-only configuration gives 0 differences in
   `kante/tools/compare/same.py` against `main`, private memory and Plan latency within 5 %.
+  One class of difference is allowed since stream E's frame change (41898a42: track geometry in exact
+  coordinates and true local metres, where `main` rounded to `f32` in a frame fixed at 46.8° N): fields **derived
+  from the drawn line of a ride** (`path`, `pathAt`, a vehicle's position, heading and fraction along it,
+  `Identify`'s distance and score) may differ within a tolerance that `same.py` applies and reports (stream J:
+  0.25 m for points; the largest deviation found is logged, and a line that moved further is a difference to
+  explain one by one). Every other field stays exact. Known single differences are listed in
+  `docs/dach/gate-log.md` with their cause, never waved through in bulk.
 - **Scale gate**: with all of DACH loaded, the Swiss request set differs only where the new journey uses a
   non-Swiss trip, stop or footpath; private memory, start time and Swiss latency about as Swiss-only; file-backed
   memory for the Swiss set at most 1.15 times; no kill under `MemoryMax=1.5G` with eight requests at once; German
