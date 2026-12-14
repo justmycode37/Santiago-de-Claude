@@ -29,7 +29,7 @@ two differ, this file holds). Read [problem.md](problem.md) first. Working notes
 6. **Live data per feed**: one immutable snapshot a feed, composed when read; only changed trip updates matched
    again; "complete" judged per feed and area, so one country's outage does not touch another's boards.
 7. **The map is built in parts** (spatial pieces with an overlap, an ownership rule for what lies in it, a merge),
-   within 12 GB on the 16 GB machine, and a part alone must give byte for byte what the whole gives in its inside.
+   within 12 GB (a memory cap in WSL stands in for a small host), and a part alone must give byte for byte what the whole gives in its inside.
    Whether the reader is fixed or the map partitioned is decided by measuring today's build on Nordrhein-Westfalen.
 8. **A timetable change reads no map file**: shapes and search read caches derived from the map; the search index
    is split into places (from the map, monthly) and stations (from the timetable, seconds); links are kept per stop.
@@ -52,7 +52,7 @@ two differ, this file holds). Read [problem.md](problem.md) first. Working notes
 - **Scale gate**: with all of DACH loaded, the Swiss request set differs only where the new journey uses a
   non-Swiss trip, stop or footpath; private memory, start time and Swiss latency about as Swiss-only; file-backed
   memory for the Swiss set at most 1.15 times; no kill under `MemoryMax=1.5G` with eight requests at once; German
-  and Austrian requests by distance class about as fast as Swiss ones; the build under `MemoryMax=12G`; a
+  and Austrian requests by distance class about as fast as Swiss ones; the build under a 12 GB cap; a
   timetable-only rebuild reads no map file. A synthetic network (Switzerland k times, shifted) gives the curve.
 - **App gate**: first load, memory and frame rate in Switzerland as before; in a browser: Berlin, Munich, Hamburg,
   Vienna, Innsbruck, and across each border; old share links and saved journeys open.
@@ -64,11 +64,11 @@ Each has its own checkout and branch `dach/<letter>`, and owns its paths. `K/` i
 | | Stream | Owns | Where |
 |---|---|---|---|
 | X | Contracts (first) | the additive parts of `K/core/src/timetable.rs`, `kante/proto/`, region config and raw layout, `src/regions.ts`, station id and platform source interfaces, [contracts.md](contracts.md) | PC |
-| J | Gates and harness | `kante/tools/compare/`, `kante/tools/scale/`, `deploy/` | samuelserver |
+| J | Gates and harness | `kante/tools/compare/`, `kante/tools/scale/`, `deploy/` | PC (WSL) |
 | A | Feeds and join | `K/gtfs/`, `kante/scripts/` | PC |
 | B | RAPTOR memory and latency | `K/raptor/`, `K/core/src/flat.rs` | PC |
 | C | State, ids, live | `K/server/src/{state,live,liveapi}.rs`, `K/rt/` | PC |
-| D | Map build | `K/osm/`, `K/server/src/{build,manifest,clip}.rs`, `K/link/src/doors.rs` | samuelserver |
+| D | Map build | `K/osm/`, `K/server/src/{build,manifest,clip}.rs`, `K/link/src/doors.rs` | PC (WSL) |
 | E | Frame, walk index, links, shapes | `K/core/src/geo.rs`, `K/walk/`, `K/link/src/lib.rs`, `K/shapes/` | PC |
 | F | Search, registers, terrain | `K/search/`, `K/link/src/register.rs`, `K/elevation/` | PC |
 | T | App tiles in the engine | new `K/tiles/` | PC |
@@ -90,9 +90,12 @@ B, C, D, E and J are the memory, hardware and latency streams.
   and named in the commit message ("touches <file> of stream <letter>").
 - Switzerland alone stays a valid configuration and keeps its answers.
 - Measure, and write the numbers down with how they were got. Say plainly what is not done.
-- Machines: this PC has 57 GB of disk free and other agents on it: at most about 6 GB per stream (use one
-  `CARGO_TARGET_DIR` per stream, release builds only, remove what you no longer need), and check free memory before
-  anything heavy. Shared raw inputs, read only: `C:\Users\samue\dach-data\raw` (PC),
-  `/home/commanderkraken/dach-data` (samuelserver). On samuelserver run anything over 6 GB under
-  `systemd-run --user --scope -p MemoryMax=…` and one at a time (`flock /home/commanderkraken/dach-data/heavy.lock`).
+- Machines: everything runs on this PC (16 threads, 61 GB of memory, shared with a dozen agents); no other machine
+  is used. Disk: at most about 6 GB per stream beyond the shared data (one `CARGO_TARGET_DIR` per stream, release
+  builds only, remove what you no longer need); the map build (D) and the gates (J) may use more and say how much.
+  Check free memory and disk before anything heavy. Shared inputs, read only: `C:\Users\samue\dach-data\raw`
+  (Germany, Austria), `C:\Users\samue\dach-data\ch\raw` (Switzerland); `C:\Users\samue\dach-data\README.md` says
+  how to build and how to compare with the reference engine of `main` on 127.0.0.1:8101. Linux measurements are made
+  in WSL. Anything over 8 GB of memory runs under a memory cap and one at a time: take the lock
+  `C:\Users\samue\dach-data\heavy.lock` (in WSL `flock /mnt/c/Users/samue/dach-data/heavy.lock <command>`).
 - Downloads are untrusted data. No personal details in any request. No secrets in the repository.
