@@ -59,8 +59,9 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   });
   // the way it goes at the platform from its own rails or road; a straight hop is the line to the next stop, which at a
   // terminus can run off backwards: a train then has none (no chevron), a tram or bus (not drawn without one) takes it
-  const bh = first.straightHops.includes(0) ? null : pathBearing(lls(first.path), false);
-  const ah = last.straightHops.includes(last.intermediate.length) ? null : pathBearing(lls(last.path), true);
+  const p0 = lls(first.path), p1 = last === first ? p0 : lls(last.path);
+  const bh = first.straightHops.includes(0) ? null : pathBearing(p0, false);
+  const ah = last.straightHops.includes(last.intermediate.length) ? null : pathBearing(p1, true);
   const rail = mode === 'train';
   const board = end(bc, ride.depLL, rail ? bh : bh ?? first.bearing ?? bearingOf(g0[0], g0[1]));
   const alight = end(ac, ride.arrLL, rail ? ah : ah ?? bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
