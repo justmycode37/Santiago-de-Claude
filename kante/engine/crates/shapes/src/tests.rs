@@ -194,7 +194,7 @@ fn hop_lengths_measured_once_match_the_ways() {
         ..Default::default()
     };
     assert_eq!(sh.piece_len(0, 0, 2), None, "not measured yet");
-    sh.measure();
+    sh.compute_derived();
     let way: f32 = sh.piece(0, 0, 2).unwrap().pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
     let m = sh.piece_len(0, 0, 2).unwrap();
     assert!((m - way).abs() < 0.01, "{m} vs {way}");
@@ -275,13 +275,11 @@ fn shapes_derived_lengths_and_boxes_roundtrip_in_place() {
     let dir = std::env::temp_dir().join(format!("kante-shapes-derived-test-{}", std::process::id()));
     let path = dir.join("shapes.bin");
     kante_core::io::save(&path, crate::SHAPES_SCHEMA, &sh).unwrap();
-    let mut loaded: crate::Shapes = kante_core::io::load(&path, crate::SHAPES_SCHEMA).unwrap();
+    let loaded: crate::Shapes = kante_core::io::load(&path, crate::SHAPES_SCHEMA).unwrap();
     assert!(loaded.hop_m.is_mapped() && loaded.hop_bbox.is_mapped() && loaded.pattern_bbox.is_mapped());
-    // measure() must be a no-op when already precomputed (stays mapped!).
-    loaded.measure();
-    assert!(loaded.hop_m.is_mapped());
     assert_eq!(loaded.piece_len(0, 0, 2), sh.piece_len(0, 0, 2));
-    assert_eq!(loaded.pattern_boxes(), sh.pattern_boxes());
+    assert_eq!(loaded.pattern_bbox[..], sh.pattern_bbox[..]);
+    assert_eq!(loaded.hop_bbox[..], sh.hop_bbox[..]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

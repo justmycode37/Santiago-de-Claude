@@ -100,12 +100,8 @@ pub struct Router {
     offsets: days::OffsetCache,
     /// Prebuilt or lazily built read-in-place id lookup tables.
     ids: OnceLock<Arc<TimetableIndex>>,
-    /// Legacy heap pattern shape boxes (only populated if `set_shape_boxes` is called instead of `set_shape_bounds`).
-    legacy_pat_bbox: OnceLock<Vec<BBox>>,
-    /// Per pattern stop (`Timetable::pattern_stops` order): the box around the way to the next stop, where it is
-    /// known (`set_shape_boxes`); a vehicle on a bend is found in a window its straight stop-to-stop line misses.
-    hop_bbox: OnceLock<HopBoxes>,
-    /// Zero-copy shape bounds read in place from `shapes.bin` (`set_shape_bounds`).
+    /// The boxes around the ways vehicles take, read in place from `shapes.bin` (`set_shape_bounds`): a vehicle on
+    /// a bend is found in a window its straight stop-to-stop line misses.
     shape_bounds: OnceLock<Arc<dyn ShapeBounds>>,
     /// Unique router id for caches derived from `self.ix` (`LiveFold`, `CachedWalks`).
     lb_id: u64,
@@ -141,8 +137,6 @@ impl Router {
             ix,
             offsets: days::OffsetCache::default(),
             ids: OnceLock::new(),
-            legacy_pat_bbox: OnceLock::new(),
-            hop_bbox: OnceLock::new(),
             shape_bounds: OnceLock::new(),
             lb_id: lower_bounds::next_graph_id(),
             target_bounds: AtomicBool::new(true),
@@ -230,26 +224,9 @@ impl Router {
         self.ids.get_or_init(|| Arc::new(TimetableIndex::build(&self.tt)))
     }
 
-    /// Attach zero-copy shape bounds (e.g. mapped `shapes.bin`) without copying or scanning at start.
+    /// Attach the shape bounds (the mapped `shapes.bin`): nothing is copied or scanned. False if already attached.
     pub fn set_shape_bounds(&self, bounds: Arc<dyn ShapeBounds>) -> bool {
-        self.legacy_pat_bbox.get().is_none() && self.shape_bounds.set(bounds).is_ok()
-    }
-
-    /// Legacy fallback for attaching shape boxes when `shapes.bin` lacks precomputed boxes;
-    /// prefer [`Router::set_shape_bounds`] (zero-copy).
-    pub fn set_shape_boxes(&self, pattern: Vec<BBox>, hops: HopBoxes) -> bool {
-        if self.legacy_pat_bbox.get().is_some() || pattern.len() != self.tt.patterns.len() || hops.of.len() != self.tt.pattern_stops.len() {
-            return false;
-        }
-        self.legacy_pat_bbox.set(pattern).is_ok() && self.hop_bbox.set(hops).is_ok()
-    }
-
-    fn legacy_shape_pat_boxes(&self) -> Option<&[BBox]> {
-        self.legacy_pat_bbox.get().map(Vec::as_slice)
-    }
-
-    fn hop_boxes(&self) -> Option<&HopBoxes> {
-        self.hop_bbox.get()
+        self.shape_bounds.set(bounds).is_ok()
     }
 
     fn shape_bounds(&self) -> Option<&dyn ShapeBounds> {
@@ -259,20 +236,6 @@ impl Router {
     #[inline]
     fn trip_has_cont(&self, t: TripIdx) -> bool {
         self.ix.trip_has_cont(t)
-    }
-}
-
-/// The boxes around the ways vehicles take between two stops (`Router::set_shape_boxes`): one per distinct way, and
-/// per pattern stop (`Timetable::pattern_stops` order) the one to the next stop (`u32::MAX`: not known).
-pub struct HopBoxes {
-    pub boxes: Vec<BBox>,
-    pub of: Vec<u32>,
-}
-
-impl HopBoxes {
-    /// Does the way from pattern stop `k` (an index into `Timetable::pattern_stops`) to the next touch `bbox`?
-    pub fn hits(&self, k: usize, bbox: &BBox) -> bool {
-        self.of.get(k).and_then(|&h| self.boxes.get(h as usize)).is_some_and(|b| b.intersects(bbox))
     }
 }
 

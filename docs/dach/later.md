@@ -26,7 +26,6 @@
 - **Scale ALT landmarks (`LmRow`) beyond 18.2 h:** `LmRow` stores 1-second `u16` distances (`u16::MAX = 65,535 s`); on CH `LM[0]` already reaches `65,280 s` and 3 of 8 landmarks are one-way terminal stops (`from = u16::MAX`). Storing 4-second units (`LM_SHIFT = 2`, 72.8 h range, still 32 B/station) and picking landmarks from the main strongly-connected component avoids saturating `walk_alt_max_speeds` across full DACH.
 - **Long cross-network journeys (e.g. Zürich HB → Wien Hauptbahnhof):** Single-threaded 4 h range on full DACH (with Austria's feeds) takes 530–685 ms (8 journeys via Arlberg RJX / München); check ALT admissibility on DACH and pre-first-journey pruning, and benchmark `de-requests.jsonl` / `at-requests.jsonl` by distance class against Swiss queries of the same class.
 - **3-country Swiss `RssFile` and `k = 8` synthetic curve:** Measure file-backed pages touched by Swiss queries on full DACH vs Swiss-only (synthetic `k = 1 → 4` is `327 → 356 MB`, `1.09×`; target `<= 1.15×`) and re-run `k = 8` on the 16 GB Linux box.
-- **Drop legacy `Router::set_shape_boxes` / `HopBoxes` shim:** Once `server/src/state.rs` removes its pre-`shapes-v3` fallback branch, remove `legacy_pat_bbox` and `hop_bbox` from `kante-raptor`.
 
 ## Walking, links, shapes
 

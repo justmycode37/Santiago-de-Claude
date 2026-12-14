@@ -57,9 +57,7 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
     let tt = &*rt.tt;
     let ix = &rt.ix;
     let days = rt.day_set(date);
-    let hop_boxes = rt.hop_boxes();
     let shape_bounds = rt.shape_bounds();
-    let legacy_pat_boxes = rt.legacy_shape_pat_boxes();
 
     let pat_delays = live.and_then(|l| crate::live_cache::pat_delays(tt, l));
     let global_max_delay = live.map_or(0, |l| l.max_delay().max(0));
@@ -95,8 +93,7 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
         }
         // Zero-copy pattern bounding box reject (stop box + shape box if attached).
         let hits_pat_box = ix.pat_bbox[p as usize].intersects(bbox)
-            || shape_bounds.and_then(|sb| sb.pattern_box(p)).is_some_and(|b| b.intersects(bbox))
-            || legacy_pat_boxes.and_then(|v| v.get(p as usize)).is_some_and(|b| b.intersects(bbox));
+            || shape_bounds.and_then(|sb| sb.pattern_box(p)).is_some_and(|b| b.intersects(bbox));
         if !hits_pat_box {
             continue;
         }
@@ -104,7 +101,6 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
         let mut h = days.pat(p);
         let max_dwell0 = ix.pat_max_dwell0[p as usize];
         let stops = tt.pattern_stops(p);
-        let stops_off = pat.stops_off as usize;
 
         for d in 0..3usize {
             if !days.pat_active_on(d, p) {
@@ -168,8 +164,7 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
                     && (segment_hits(pos_of(i - 1), pos_of(i), bbox)
                         // the way of the hop, and of those beside it: over a stop skipped today the vehicle is placed
                         // on the way between the stops it serves
-                        || shape_bounds.is_some_and(|sb| (i.saturating_sub(2)..=i.min(n - 2)).any(|k| sb.hop_hits(p, k, bbox)))
-                        || hop_boxes.is_some_and(|h| (i.saturating_sub(2)..=i.min(n - 2)).any(|k| h.hits(stops_off + k, bbox))))
+                        || shape_bounds.is_some_and(|sb| (i.saturating_sub(2)..=i.min(n - 2)).any(|k| sb.hop_hits(p, k, bbox))))
                 {
                     out.push(VehicleSeg { trip, date: tdate, pos: i as u16 - 1, dwell: false, dep: dep(i - 1) + shift, arr: arr(i) + shift });
                 }

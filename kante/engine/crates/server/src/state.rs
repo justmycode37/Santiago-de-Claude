@@ -552,10 +552,7 @@ impl App {
             None
         } else {
             match timed("shapes", || io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA)) {
-                Ok(mut sh) if sh.pattern_shape.len() == tt.patterns.len() => {
-                    kante_core::mem::step("shapes measured", || sh.measure());
-                    Some(Arc::new(sh))
-                }
+                Ok(sh) if sh.pattern_shape.len() == tt.patterns.len() => Some(Arc::new(sh)),
                 Ok(_) => {
                     eprintln!("  shapes.bin does not fit the timetable's patterns: vehicles move in straight lines (run `kante build`)");
                     None
@@ -592,15 +589,8 @@ impl App {
         };
         router.set_id_index(idx.clone());
         if let Some(sh) = &shapes {
-            if sh.pattern_bboxes().len() == tt.patterns.len() && sh.hop_bboxes().len() == sh.hop_kind.len() {
-                // Zero-copy over mapped shapes.bin: no startup scan or heap copy.
-                router.set_shape_bounds(Arc::new(ShapesBounds(sh.clone())));
-            } else {
-                kante_core::mem::step("router: shape boxes", || {
-                    let (boxes, of) = sh.hop_boxes(&tt);
-                    router.set_shape_boxes(sh.pattern_boxes(), kante_raptor::HopBoxes { boxes, of });
-                });
-            }
+            // The boxes are in shapes.bin (kante build writes them): read in place, nothing scanned at start.
+            router.set_shape_bounds(Arc::new(ShapesBounds(sh.clone())));
         }
         // Day tables, lower-bound graph and per-footpath graphs initialise lazily on first query
         // so server start does no whole-network pass before listening.
