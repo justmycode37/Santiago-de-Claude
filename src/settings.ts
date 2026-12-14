@@ -10,6 +10,7 @@
 // "Search history" switches off (or clears) what the search remembers of your searches (search-history.ts).
 // Everything is saved on this device only (settings-store.ts: what is kept, and how two tabs share it).
 import { PRICING_HISTORY } from './pricing-history.ts';
+import { renderPasses } from './app/pass-settings.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
@@ -228,6 +229,7 @@ function render() {
   document.getElementById('accessNotice')!.hidden = !eff.stepFree;
   hillChoice.value = state.avoidHills ? 'avoid' : state.ignoreHills ? 'ignore' : state.flatterChanges ? 'changes' : 'balanced';
   renderPricing();
+  renderPasses(); // (the passes of Germany and Austria, where covered: stream I)
   renderSearchHistory();
   SLOTS.render('settings.parts', (p) => p.render && p.render());
   for (const input of page.querySelectorAll<HTMLInputElement>('input[data-setting]')) {

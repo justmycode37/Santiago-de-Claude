@@ -2,7 +2,8 @@
 //      plan decision 12: the app hides what a region lacks (Germany: no coach order, no occupancy, no fare per
 //      journey; Austria: no live data either). docs/dach/contracts.md. Pure: no DOM, nothing runs as it loads. ----
 import { countryOf } from './station-id.ts';
-import { regionHas, regionOfCountry, regions, type Region, type RegionFeature } from './regions.ts';
+import { onRegions, regionHas, regionOfCountry, regions, type Region, type RegionFeature } from './regions.ts';
+import { coverage, onCoverage } from './map-regions.ts';
 
 /** What is read of a stop call: its quay's ids. */
 export interface CallLike { quay?: { stationId?: string; sloid?: string; id?: string } | null }
@@ -24,8 +25,14 @@ export const hasAtStop = (c: CallLike | null | undefined, feature: RegionFeature
 /** The same at a station by its id (an engine id, a UIC number, a registry key). */
 export const hasAtStation = (id: string | number | null | undefined, feature: RegionFeature): boolean => regionHas(regionOf(countryOf(id)), feature);
 
-/** The countries the engine covers, lowercase. */
-export const coveredCountries = (): Set<string> => new Set(regions().flatMap((r) => r.countries));
+/** The countries the app covers, lowercase: the engine's regions', and the map's (src/map-regions.ts, G's stand-in,
+ *  which also takes `?regions=ch,de,at` in the address for a test) until G reads them from src/regions.ts. */
+export const coveredCountries = (): Set<string> => new Set([...regions().flatMap((r) => r.countries), ...coverage().map((r) => r.id)]);
+/** fn() is called when the covered countries may have changed; returns its remover. */
+export function onCoveredCountries(fn: () => void): () => void {
+  const a = onRegions(fn), b = onCoverage(fn);
+  return () => { a(); b(); };
+}
 
 /** A station's EVA (UIC) number, which DB's and ÖBB's shops take: a 7-digit 80… / 81… / 85… id, else null. (Where
  *  German and Austrian stations' numbers come from is stream A's: contracts.md.) */
