@@ -94,7 +94,15 @@ run_one() {
     echo "=== Running synthetic k=$k (pairs=$PAIRS, load=$(cat /proc/loadavg)) ==="
     set +e
     if (( k >= 8 )) && [[ -e "$HEAVY_LOCK" ]]; then
-        KANTE_MEM=1 flock "$HEAVY_LOCK" "${wrapped[@]}" > "$log" 2>&1
+        (
+            L="$(dirname "$HEAVY_LOCK")"
+            exec 9>"$L/heavy.lock"
+            if ! flock -n 9; then
+                exec 9>"$L/heavy-2.lock"
+                flock 9
+            fi
+            KANTE_MEM=1 "${wrapped[@]}"
+        ) > "$log" 2>&1
     else
         KANTE_MEM=1 "${wrapped[@]}" > "$log" 2>&1
     fi
