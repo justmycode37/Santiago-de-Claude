@@ -328,3 +328,56 @@ Audited all `1,295,898` pattern hops (`~159k` distinct hops; non-straight with `
 - **Incremental timetable-only rebuild:** `timetable 5.4s`, then downstream `ttindex 0.6s`, `links 1.0s`, `shapes 0.9s`, `search 0.1s` = **`2.73 s` wall**, **0 map files opened**.
 - **Serving deploy set on disk:** **`2,821.0 MB`** vs `main` `2,690.5 MB` (`+4.9%`, `+130.5 MB`; build-only caches `shapes-net.bin 398.74 MB` + `links-cache.bin 25.82 MB` = `424.56 MB` do not ship to serving hosts). Post-request `RssFile` is **`1,732.0 MB` vs `main` `1,841.0 MB` (`-5.9%`)**.
 - **Stream D Swiss byte-equality:** `osm-extract.bin` byte-identical to `main`; `walkgraph.bin` (`631.11 MB`), `walkattr.bin` (`18.67 MB`), `slopes.bin` (`108.47 MB`) have identical sizes with differing bytes (0 answer differences across all 800 `PlanWalk`/`Reverse`/`Reach` requests).
+
+
+---
+
+## Run 3 — `89fde70e` (2026-12-14, Complete Integrated Engine: Streams A + B `raptorindex` + C goals 1–6 + D + E + F/F2 + H + T)
+
+- **Commit:** `89fde70eb14223f0c32cedf43ac8be0860f0d1b7` (includes Stream B `affbbd0f` + `405106fe`, Stream T `401e68b7` + `84b357c9`, Stream A `017a7996`)
+- **Result:** **FAIL** on 3 issues:
+  1. **Answers (`GetMeta/0001` `-2` doors — Stream D):** `counts.doors: 2945792 → 2945790`, `counts.registerDoors: 2745758 → 2745756`. Same root cause as Run 2 (`TileSnap::snap_candidates` in `kante/engine/crates/link/src/doors.rs` missing `(dist_m, edge)` tie-break). **Action: Stream D.**
+  2. **Paired `Plan` latency regression (`+17.5%` — Streams B & C):** Paired interleaved `taskset` `Plan` latency regressed to **`+9.39 ms` (`95% CI [+8.03, +11.17] ms`, `+17.5%`, `CI low +15.1% > +5%`)**; `p50 48.7 → 59.8 ms`, `p95 272.3 → 318.4 ms`. Progression across runs: `1f60f84b` (pre-C/B) `~-1%` → `c4f6fd3e` (post-C, pre-B) `+8.0%` → `89fde70e` (post-B `affbbd0f`+`405106fe`) `+17.5%` (`+9.5%` added by Stream B on top of Stream C's `+8.0%`). **Action: Streams B and C.**
+  3. **Cold-start first-`Plan` regression (`113.0 → 455.3 ms`, `+302.8%` — Streams B & C):** `Plan_first` jumped to `455.3 ms` and `Plan_second` to `207.0 ms` (`+208.5%`) from lazy `lb_graph` `OnceLock` + cold `raptorindex.bin` (`618.2 MB`) faulting. (Meanwhile `first Plan_new_day` dropped `327.1 → 92.2 ms` (`-71.8%`), `first Departures` `131.0 → 0.6 ms`, `first Due` `72.8 → 0.7 ms`, `first Match` `90.9 → 1.4 ms`, `first Vehicles` `0.5 → 0.8 ms`!) **Action: Streams B / C** (pre-build `lb_graph` or warm in background right after listening).
+
+### 1. Answers (2,170 requests, 0 RPC errors)
+
+- **2,169 / 2,170 PASS**: `exact=1,598`, `within_geom_tol=546`, `accepted_known=25`, `unaccepted=1` (`GetMeta/0001` `-2` doors).
+- `GetMeta` added fields (`ADDED`): `['regions[0]', 'tiles[0]']` (Stream T platform tiles live and wired).
+- Stream B (`affbbd0f` `raptorindex.bin` + `405106fe` tiled vehicles) and Stream A (`017a7996`): **0 new answer differences across all 2,170 requests**.
+
+### 2. Memory, Start Time & Cold-Start First-Request Probe (loadavg `9.04`)
+
+| Metric | Ref `main` (`31b4cd9f`) | Cand `89fde70e` | Delta |
+|---|---:|---:|---:|
+| Cold start `ready` | `2.17 s` (warm) | `0.01–0.03 s` | **`-99%`** |
+| Start `RssAnon` / `RssFile` | `282–297 MB` / `1,162 MB` | `13–32.5 MB` / `20 MB` | **`-95.6%`** / `-98.3%` |
+| After first `Plan` `RssAnon` | `479.0 MB` | **`113.3 MB`** | **`-76.3%`** |
+| After new-day `Plan` `RssAnon` | `621.3 MB` | **`175.7 MB`** | **`-71.7%`** |
+| After 2,170-req set & 75 s idle `RssAnon` | `620.9 MB` | **`103.9 MB`** | **`-83.3%`** (heap `27 MB`) |
+| After 2,170-req set & 75 s idle `RssFile` | `1,841.1 MB` | `1,984.1 MB` | `+7.8%` |
+| Cold first `Plan` / `Plan_second` / `Plan_new_day` | `113.0` / `67.1` / `327.1 ms` | **`455.3`** / **`207.0`** / **`92.2 ms`** | **`+302.8%`** / **`+208.5%`** / **`-71.8%`** |
+| Cold first `Departures` / `Due` / `Match` / `Vehicles` | `131.0` / `72.8` / `90.9` / `0.5 ms` | **`0.6`** / **`0.7`** / **`1.4`** / `0.8 ms` | **`-99.5%`** / **`-99.0%`** / **`-98.5%`** / `+0.3 ms` |
+
+### 3. Paired Interleaved `taskset` Latency (3 occasions, disjoint cores `0-7`/`8-15`, load `3.51–9.74`)
+
+| Method | Ref p50 (ms) | Cand p50 (ms) | Paired median (ms) | Paired 95% CI (ms) | Paired % | Ref p95 / Cand p95 (ms) | Verdict |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `Plan` | 48.7 | 59.8 | **`+9.39`** | **`[+8.03, +11.17]`** | **`+17.5%`** | `272.3 / 318.4` | **FAIL** (`CI low +15.1% > +5%`) |
+| `PlanWalk` | 0.8 | 0.7 | `-0.03` | `[-0.04, -0.02]` | `-3.6%` | `2.4 / 2.4` | **PASS** (faster) |
+| `Due` | 0.7 | 0.4 | `-0.30` | `[-0.33, -0.27]` | **`-43.8%`** | `1.7 / 0.5` | **PASS** (faster) |
+| `Identify` | 0.9 | 0.7 | `-0.13` | `[-0.21, -0.03]` | **`-15.9%`** | `1.4 / 1.4` | **PASS** (faster) |
+| `Vehicles` | 0.5 | 0.5 | `+0.04` | `[+0.03, +0.06]` | `+9.7%` | `1.3 / 1.4` | PASS (`+0.04 ms`, sub-ms) |
+| `Search` | 0.5 | 0.5 | `+0.02` | `[+0.01, +0.03]` | `+4.5%` | `1.5 / 1.4` | PASS (`+0.02 ms`) |
+| `Reverse` | 0.2 | 0.2 | `+0.00` | `[-0.00, +0.01]` | `+1.7%` | `0.3 / 0.3` | PASS |
+| `Reach` | 0.6 | 0.6 | `+0.00` | `[-0.01, +0.01]` | `+0.4%` | `2.5 / 2.7` | PASS |
+| `Departures` | 0.4 | 0.4 | `+0.01` | `[+0.01, +0.02]` | `+3.4%` | `0.5 / 0.5` | PASS |
+| `GetTrip` | 0.3 | 0.3 | `+0.00` | `[-0.01, +0.01]` | `+1.1%` | `0.4 / 0.4` | PASS |
+| `Match` | 0.3 | 0.3 | `+0.02` | `[+0.00, +0.03]` | `+5.0%` | `0.4 / 0.5` | PASS (`+0.02 ms`) |
+
+### 4. Build Times, Peak Memory & Serving Deploy Set
+
+- **Cold `kante build`:** wall **`10:50.75`** (vs `main` `24:46.63`, **`-56.2%`**), peak RSS **`3,336.2 MB`** (vs `main` `4,981.0 MB`, **`-33.0%`**).
+  - Steps: `timetable 3.3s`, `ttindex 0.5s`, `raptorindex 1.0s`, `osm 38.7s`, `buildings 16.1s`, `doors 45.1s`, `elevation 7.6s`, `walkindex 1.9s`, `links 9.3s`, `shapes-net 74.6s`, `shapes 423.2s`, `search-places 39.7s`, `search 0.0s`, `tiles 1.3s`.
+- **Incremental timetable-only rebuild:** `timetable 4.4s`, then downstream `ttindex 1.1s`, `raptorindex 1.4s`, `links 0.7s`, `shapes 0.7s`, `search 0.0s`, `tiles 1.0s` = **`5.27 s` wall**, **0 map files opened**.
+- **Serving deploy set on disk:** **`3,450.2 MB`** vs `main` `2,690.5 MB` (`+28.2%`, adding `raptorindex.bin 618.19 MB`, `ttindex.bin 67.38 MB`, `platforms.tiles 11.07 MB`; build-only `shapes-net.bin 398.74 MB` + `links-cache.bin 25.82 MB` = `424.56 MB` do not ship to serving hosts). Post-request `RssFile`: `1,984.1 MB` vs `main` `1,841.1 MB` (`+7.8%`).
