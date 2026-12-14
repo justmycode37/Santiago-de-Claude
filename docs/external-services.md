@@ -53,7 +53,7 @@ only data names (the map style's, Scan's photos) are listed in the table below b
 | Google Places + Maps Embed | optional richer place search | `src/places.ts` | **Removed** (December 2026): it was off on the live site (no `config.js` is deployed) and a billing risk; the place search and cards are OpenStreetMap's, unchanged (search-eval the same before and after) |
 | opentransportdata.swiss formation, direct from the browser | dev-only path with `formationKey` in `config.js` | `src/train-formation.ts` `formationOf()` | **Removed** (December 2026): the browser no longer asks opentransportdata.swiss with a key of its own: the engine's `GetFormation` first, transport.opendata.ch's `/v1/formation` where it has none (row above); the tests' reader of the service's answer moved to `tools/formation-answer.mts` |
 
-Outbound links (sbb.ch ticket pages, organiser sites, Mapillary/Panoramax photo pages) are links only, not data
+Outbound links (sbb.ch, bahn.de and ÖBB ticket pages, organiser sites, Mapillary/Panoramax photo pages) are links only, not data
 calls, and are out of scope.
 
 ## Runtime, engine
