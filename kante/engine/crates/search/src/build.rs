@@ -718,6 +718,8 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     }
     docs.par_sort_unstable_by_key(|d| (std::cmp::Reverse(d.stat), d.kind, d.src));
     let n_docs = docs.len();
+    assert!(n_docs <= POST_MASK as usize, "search document ids exceed 30 bits");
+    assert!(houses.len() + sp.len() < u32::MAX as usize, "too many search points");
 
     // Localities.
     ix.locs = Pool::new();
@@ -750,7 +752,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     }
     drop(poi_sorted);
 
-    ix.st_ids = tt.stations.iter().map(|s| s.gtfs_id.clone()).collect();
+    ix.st_ids = tt.stations.iter().map(|s| s.gtfs_id.as_str()).collect();
     ix.st_doc = vec![NONE; tt.stations.len()].into();
     ix.street_doc = vec![NONE; streets.len()].into();
     ix.strs = Pool::new();
@@ -763,7 +765,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     let mut toks = Toks::default();
     let mut name_buf = String::new();
     for (di, d) in docs.iter().enumerate() {
-        fwd_off.push(fwd.len() as u32);
+        fwd_off.push(u32::try_from(fwd.len()).expect("too many search postings"));
         let start = fwd.len();
         let mut alt = "";
         let mut keywords = "";
@@ -831,7 +833,8 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
                 return;
             }
             let id = vocab.get(t);
-            if id < ID_MASK && !fwd[start..].iter().any(|&e| e & ID_MASK == id) {
+            assert!(id <= ID_MASK, "search vocabulary exceeds 29 bits, split the extract");
+            if !fwd[start..].iter().any(|&e| e & ID_MASK == id) {
                 let flag = if keyword || (cls == CLS_NAME && text::is_minor(t)) { MINOR } else { 0 };
                 fwd.push(id | flag | (cls << CLS_SHIFT));
             }
@@ -937,7 +940,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
         }
         ix.strs.push(name_buf.as_bytes());
     }
-    fwd_off.push(fwd.len() as u32);
+    fwd_off.push(u32::try_from(fwd.len()).expect("too many search postings"));
     drop(poi_rank);
     log(format!("build: {} documents, {} distinct tokens, {} token occurrences ({:.1}s)", n_docs, vocab.items.len(), fwd.len(), t0.elapsed().as_secs_f32()));
 

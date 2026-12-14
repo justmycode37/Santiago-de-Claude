@@ -226,13 +226,24 @@ fn bsearch(mut lo: usize, mut hi: usize, pred: impl Fn(usize) -> bool) -> usize 
     lo
 }
 
-/// Keep the `k` smallest values of `v` (any order).
-fn keep_smallest(v: &mut Vec<u32>, k: usize) -> bool {
-    if v.len() <= k {
-        return false;
+/// Select the same most prominent documents as a full selection over the
+/// concatenated postings. Discarded ids cannot enter the top k later, so
+/// at most two batches are resident even for the commonest locality words.
+fn top_postings(v: &mut Vec<u32>, at: usize, k: usize, ids: impl Iterator<Item = u32>) -> bool {
+    let mut truncated = false;
+    for id in ids {
+        v.push(id);
+        if v.len() == at + 2 * k {
+            v[at..].select_nth_unstable(k);
+            v.truncate(at + k);
+            truncated = true;
+        }
     }
-    v.select_nth_unstable(k);
-    v.truncate(k);
+    if v.len() <= at + k {
+        return truncated;
+    }
+    v[at..].select_nth_unstable(k);
+    v.truncate(at + k);
     true
 }
 
@@ -287,7 +298,7 @@ impl SearchIndex {
                     for r in &mut more {
                         let i = r.id as usize;
                         let pos = if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) };
-                        let station = (!r.house && self.kind[i] == KIND_STATION).then(|| self.st_ids[self.ext[i] as usize].as_str());
+                        let station = (!r.house && self.kind[i] == KIND_STATION).then(|| &self.st_ids[self.ext[i] as usize]);
                         r.score -= if country::region(self.country, station, pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
                     }
                     // the whole name typed, the country's name in it ("Hotel Schweiz"), still comes first
@@ -672,24 +683,15 @@ impl SearchIndex {
                     cand.extend(list.iter().take(HEAVY_TOP).map(|&d| d & POST_MASK));
                 } else {
                     let at = cand.len();
-                    cand.extend(list.iter().map(|&d| d & POST_MASK));
-                    if cand.len() - at > HEAVY_TOP * 4 {
-                        cand[at..].select_nth_unstable(HEAVY_TOP * 4);
-                        cand.truncate(at + HEAVY_TOP * 4);
-                    }
+                    top_postings(cand, at, HEAVY_TOP * 4, list.iter().map(|&d| d & POST_MASK));
                 }
             }
         } else {
-            for r in &spec.ranges {
-                cand.extend(self.npost(r.lo, r.hi).iter().map(|&d| d & POST_MASK));
-                if !name_only {
-                    cand.extend_from_slice(self.lpost(r.lo, r.hi));
-                }
-            }
-            if streets_only {
-                cand.retain(street);
-            }
-            truncated = keep_smallest(cand, BUDGET);
+            let ids = spec.ranges.iter().flat_map(|r| {
+                let locs = if name_only { &[][..] } else { self.lpost(r.lo, r.hi) };
+                self.npost(r.lo, r.hi).iter().map(|&d| d & POST_MASK).chain(locs.iter().copied())
+            });
+            truncated = top_postings(cand, 0, BUDGET, ids.filter(|d| !streets_only || street(d)));
         }
         cand.sort_unstable();
         cand.dedup();
@@ -1075,7 +1077,7 @@ impl SearchIndex {
                 let st = self.ext[di];
                 Hit {
                     kind: HitKind::Station,
-                    id: format!("st:{}", self.st_ids[st as usize]),
+                    id: format!("st:{}", &self.st_ids[st as usize]),
                     name: name.to_string(),
                     detail: String::new(),
                     pos,
@@ -1188,7 +1190,7 @@ impl SearchIndex {
     /// The hit for an id returned earlier by `search` or `reverse` of this index.
     pub fn resolve(&self, id: &str) -> Option<Hit> {
         if let Some(g) = id.strip_prefix("st:") {
-            let i = self.st_sorted.binary_search_by(|&s| self.st_ids[s as usize].as_str().cmp(g)).ok()?;
+            let i = self.st_sorted.binary_search_by(|&s| self.st_ids[s as usize].cmp(g)).ok()?;
             let d = self.st_doc[self.st_sorted[i] as usize];
             return (d != NONE).then(|| self.doc_hit(d, self.stat[d as usize] as f32 * 0.5));
         }

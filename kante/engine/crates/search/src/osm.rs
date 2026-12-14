@@ -205,9 +205,6 @@ impl RawData {
 
     /// Append `o`, keeping only what lies inside `bbox`.
     fn absorb(&mut self, o: RawData, bbox: Option<&BBox>) {
-        if self.text.len() + o.text.len() >= u32::MAX as usize {
-            return;
-        }
         let by = self.text.len() as u32;
         self.text.push_str(&o.text);
         let inside = |p: &LatLon| !p.is_none() && bbox.is_none_or(|b| b.contains(p));
@@ -688,6 +685,7 @@ pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(Strin
 
     let mut out = RawData::default();
     for ch in node_chunks.into_iter().chain(way_chunks).chain(rel_chunks) {
+        anyhow::ensure!(out.text.len() + ch.data.text.len() < u32::MAX as usize, "search extract exceeds 4 GiB of text; split the extract");
         out.absorb(ch.data, bbox.as_ref());
     }
     // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once

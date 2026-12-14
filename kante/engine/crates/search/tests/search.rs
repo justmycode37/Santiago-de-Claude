@@ -813,3 +813,19 @@ fn dach_names_and_addresses() {
     assert_eq!(ix.search("01067", None, 1)[0].name, "01067");
     assert_eq!(ix.reverse(dresden).unwrap().detail, "01067 Dresden");
 }
+
+#[test]
+fn common_street_still_finds_the_last_village() {
+    let mut raw = RawData::default();
+    for i in 0..13_000 {
+        let p = ll(48. + (i / 200) as f64 * 0.02, 7. + (i % 200) as f64 * 0.02);
+        raw.add_addr("Bahnhofstraße", "3", "12345", &format!("Dorf{i}"), p);
+    }
+    let p = ll(53.076, 8.807);
+    raw.add_addr("Bahnhofstraße", "3", "28195", "Bremen", p);
+    let ix = build_from_raw(&Timetable::default(), &raw);
+    for q in ["bahnhofstrasse", "bahnhofstr. 3", "bahnhofstraße 3 28195"] {
+        let hits = ix.search(q, Some(p), 3);
+        assert!(hits.iter().any(|h| h.pos == p), "{q}: {hits:?}");
+    }
+}

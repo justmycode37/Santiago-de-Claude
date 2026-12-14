@@ -124,7 +124,7 @@ pub use pictures::Pictures;
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v6";
+pub const SEARCH_SCHEMA: &str = "search-v7";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -308,7 +308,7 @@ impl Pool {
             self.off.push(0);
         }
         self.bytes.extend_from_slice(s);
-        self.off.push(self.bytes.len() as u32);
+        self.off.push(u32::try_from(self.bytes.len()).expect("search string pool exceeds 4 GiB, split the extract"));
     }
     #[inline]
     pub fn len(&self) -> usize {
@@ -462,7 +462,7 @@ pub struct SearchIndex {
     pub(crate) heavy: Arr<u32>,
 
     // ---- stations ----
-    pub(crate) st_ids: Vec<String>,
+    pub(crate) st_ids: kante_core::flat::Strs,
     pub(crate) st_doc: Arr<u32>,
     pub(crate) st_sorted: Arr<u32>,
 
@@ -635,7 +635,7 @@ impl SearchIndex {
             + self.heavy_keys.heap()
             + v4(&self.heavy_off)
             + v4(&self.heavy)
-            + self.st_ids.iter().map(|s| s.len() + 24).sum::<usize>()
+            + self.st_ids.heap_bytes()
             + v4(&self.st_doc)
             + v4(&self.st_sorted)
             + self.poi_code.len() * 8
