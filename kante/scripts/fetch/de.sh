@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The raw inputs of Germany (region "de"), fetched into $REGION_RAW (data/raw/de). Not run by itself: sourced by
 # scripts/fetch-data.sh when KANTE_REGIONS names "de" (scripts/fetch/README.md says what a part has and must do).
-# Each stream adds its downloads in its own section; where a file goes is the engine's region table
+# A section a kind of input; where a file goes is the engine's region table
 # (kante/engine/crates/core/src/region/de.rs; `kante regions --regions de` prints it).
 
-# ---- stream A: timetable feeds ($REGION_RAW/gtfs/) and the stop registry ($REGION_RAW/registry/)
-source scripts/fetch/a-feeds.sh
+# ---- timetable feeds ($REGION_RAW/gtfs/) and the stop registry ($REGION_RAW/registry/)
+source scripts/fetch/feeds.sh
 # DELFI's national timetable and its registry of stops and platforms (zHV), both CC BY 4.0 and without an account
 # by opendata-oepnv.de's sharing links (their last part is base64 of {"dataset":"<name>"}), which redirect to a file
 # named by its day (docs/dach/data-sources.md, 1 and 3). The timetable: 670 MB, a new one about weekly, each good for
@@ -17,10 +17,16 @@ feed_part "timetable of Germany (DELFI)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbm
 sleep 2
 feed_part "registry of stops and platforms (zHV)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1oYWx0ZXN0ZWxsZW5kYXRlbiJ9" "$REGION_RAW/registry/zhv.zip" 600 zhv_ok || true
 
-# ---- stream D: map extracts ($REGION_RAW/osm/)
+# ---- the map: Geofabrik's extract of Germany, whole (4.5 GB, new daily), the file the region table names; within
+# two hours. A download that fails keeps the map there is; without one the region has no walks, doors or places
+# from the map.
+map=$REGION_RAW/osm/germany-latest.osm.pbf
+if ! fetch https://download.geofabrik.de/europe/germany-latest.osm.pbf "$map" "" 7200; then
+  if [[ -s $map ]]; then echo "keep  $map (could not fetch a new one)"; else echo "warning: no map of Germany" >&2; fi
+fi
 
-# ---- stream F: address registers ($REGION_RAW/register/), terrain ($REGION_RAW/dem/), search inputs ($REGION_RAW/search/)
-source scripts/fetch/f-registers-terrain.sh
+# ---- address registers ($REGION_RAW/register/) and the terrain tiles' URL ($REGION_RAW/dem/)
+source scripts/fetch/registers-terrain.sh
 # The states' house coordinates where they are open (docs/dach/data-sources.md, 5): $REGION_RAW/register/<state>.zip,
 # the zip as published (Brandenburg's and Saarland's written from their services), each read by
 # kante_link::register_de. Bavaria, Lower Saxony and Thuringia publish none: OpenStreetMap's doors and addresses there.

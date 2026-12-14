@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""fetch/a_mvo.py against a stand-in for Mobilitätsverbünde Österreich's portal (there was no account to try the
+"""fetch/mvo.py against a stand-in for Mobilitätsverbünde Österreich's portal (there was no account to try the
 real one with): the catalogue's reading, the password grant, the bearer download, and what happens without an
 account, with a wrong one, and when the file there is the data set's version already.
 
-    python3 -I scripts/test_a_mvo.py
+    python3 -I scripts/test_mvo.py
 """
 import http.server
 import json
@@ -16,7 +16,7 @@ import unittest
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(HERE, "fetch", "a_mvo.py")
+SCRIPT = os.path.join(HERE, "fetch", "mvo.py")
 FILE = b"PK\x05\x06" + b"\x00" * 18  # an empty zip: the stand-in's "timetable"
 CATALOGUE = [
     {

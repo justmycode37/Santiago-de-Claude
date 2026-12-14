@@ -12,9 +12,10 @@
 #   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
 #                                      (KANTE_REQUIRE_BORDER=1, the engine's host: no binary or timetable to cut them
 #                                      with is an error, not a warning; also with --refresh and no option)
-#   scripts/fetch-data.sh --wikidata   only Wikidata's photos and logos for the search index: those not fetched yet or
-#                                      a month old (needs the engine built: KANTE_BIN, else engine/target/release/kante;
-#                                      KANTE_WIKIDATA_NEW_ONLY=1: only those not fetched yet)
+#   scripts/fetch-data.sh --wikidata   only Wikidata's photos and logos for the search index, for each region
+#                                      KANTE_REGIONS names: those not fetched yet or a month old (needs the engine
+#                                      built: KANTE_BIN, else engine/target/release/kante; KANTE_WIKIDATA_NEW_ONLY=1:
+#                                      only those not fetched yet)
 #
 #   KANTE_REGIONS=ch,de,at scripts/fetch-data.sh [--refresh]   also the inputs of the regions named beside
 #                                      Switzerland, each by its part scripts/fetch/<region>.sh (scripts/fetch/README.md)
@@ -264,7 +265,7 @@ BORDER_REGIONS=(
   france/centre
   germany/saarland
 )
-# With Germany or Austria a region of its own (KANTE_REGIONS: its map is whole, under raw/de/osm or raw/at/osm), its
+# With Germany or Austria a region of its own (KANTE_REGIONS: its map is whole, raw/de/osm/germany-latest.osm.pbf or raw/at/osm/austria-latest.osm.pbf), its
 # parts leave the list above and the countries round it join it: those whose stops its timetable calls at
 # (docs/dach/map-build.md, 4). Whole countries where Geofabrik has no parts of them (0.3–1.3 GB each to download).
 BORDER_REGIONS_DE=(
@@ -404,37 +405,42 @@ if (( only_border )); then
 fi
 
 # Wikidata's photos (P18) and brand logos (P154) for the places of the search index, fetched here and read by
-# `kante build`, never by the running engine. The engine lists the items its extract's places name
-# (`kante wikidata-wanted`); scripts/wikidata-pictures.py asks Wikidata for those not cached or a month old, politely,
-# and may stop after KANTE_WIKIDATA_MAX_SECONDS (what it fetched is kept; the rest next time). Optional: without it the
-# places have the photos OpenStreetMap gives them, and a failure keeps the cache there is.
+# `kante build`, never by the running engine. For each region KANTE_REGIONS names (Switzerland alone when it is not
+# set), the engine lists the items its maps' places name (`kante wikidata-wanted --regions`) and the file the region
+# table keeps them in (`kante regions`: its search input "pictures"); scripts/wikidata-pictures.py asks Wikidata for
+# those not cached or a month old, politely, and may stop after KANTE_WIKIDATA_MAX_SECONDS (what it fetched is kept;
+# the rest next time). Optional: without it the places have the photos OpenStreetMap gives them, and a failure keeps
+# the file there is.
 if (( only_wikidata )); then
   bin=${KANTE_BIN:-engine/target/release/kante}
   [[ -x $bin || ! -x $bin.exe ]] || bin=$bin.exe
-  pbf=$RAW/osm/switzerland-latest.osm.pbf
   if [[ ! -x $bin ]]; then
     echo "warning: no engine at $bin to list the Wikidata items (cargo build --release, or KANTE_BIN): no pictures fetched" >&2
     exit 0
   fi
-  if [[ ! -s $pbf ]]; then
-    echo "warning: no $pbf: no Wikidata items to fetch" >&2
-    exit 0
-  fi
-  # one fetch at a time (deploy.sh and refresh-data.sh may both ask; they share pictures.tsv and its .part)
-  mkdir -p "$RAW/wikidata"
-  exec {lockfd}>"$RAW/wikidata/.lock"
-  if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
-    echo "warning: another fetch of Wikidata's pictures is still running" >&2
-    exit 0
-  fi
+  data=$(dirname "$RAW")
   list=$(mktemp)
   trap 'rm -f "$list"' EXIT
-  if ! "$bin" wikidata-wanted --data "$(dirname "$RAW")" > "$list"; then
-    echo "warning: $bin could not list the Wikidata items: no pictures fetched" >&2
-    exit 0
-  fi
-  echo "fetch $RAW/wikidata/pictures.tsv"
-  python3 -I scripts/wikidata-pictures.py --cache "$RAW/wikidata/pictures.tsv" --qids "$list" ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} ${KANTE_WIKIDATA_NEW_ONLY:+--new-only} || echo "warning: some Wikidata pictures could not be fetched; trying again next time" >&2
+  for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
+    cache=$("$bin" regions --regions "$region" | awk -F'\t' '$2 == "search" && $3 == "pictures" { print $4 }')
+    if [[ -z $cache ]]; then continue; fi
+    cache=$data/$cache
+    # one fetch of a file at a time (deploy.sh and refresh-data.sh may both ask; they share it and its .part)
+    mkdir -p "$(dirname "$cache")"
+    exec {lockfd}>"$(dirname "$cache")/.lock"
+    if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
+      echo "warning: another fetch of $cache is still running" >&2
+      exec {lockfd}>&-
+      continue
+    fi
+    if ! "$bin" wikidata-wanted --data "$data" --regions "$region" > "$list"; then
+      echo "warning: $bin could not list the Wikidata items of $region (no map?): no pictures fetched for it" >&2
+    else
+      echo "fetch $cache"
+      python3 -I scripts/wikidata-pictures.py --cache "$cache" --qids "$list" ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} ${KANTE_WIKIDATA_NEW_ONLY:+--new-only} || echo "warning: some Wikidata pictures of $region could not be fetched; trying again next time" >&2
+    fi
+    exec {lockfd}>&-
+  done
   exit 0
 fi
 
@@ -446,12 +452,12 @@ dem_ok() { # a little-endian BigTIFF of at least 5 GB
   [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 ))
 }
 # --elevation is every region's terrain: with KANTE_REGIONS naming more, first theirs (the URL of the terrain tiles,
-# $RAW/<region>/dem/URL, as each region's part writes it with its other inputs: scripts/fetch/f-registers-terrain.sh),
+# $RAW/<region>/dem/URL, as each region's part writes it with its other inputs: scripts/fetch/registers-terrain.sh),
 # then Switzerland's below
 if (( only_elevation )); then
   for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
     [[ $region == ch ]] && continue
-    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/f-registers-terrain.sh; dem_tiles)
+    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/registers-terrain.sh; dem_tiles)
   done
 fi
 if (( only_elevation )) && [[ -z ${KANTE_DEM_FILE:-} ]]; then

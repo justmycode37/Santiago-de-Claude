@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One data set of Mobilitätsverbünde Österreich (data.mobilitaetsverbuende.at), fetched with the host's account.
 
-    a_mvo.py --id 66 --dest raw/at/gtfs/mvo-rail.zip --year 2027 --secrets data/secrets [--refresh 1]
+    mvo.py --id 66 --dest raw/at/gtfs/mvo-rail.zip --year 2027 --secrets data/secrets [--refresh 1]
 
 The catalogue is public and says which file is a data set's now (a version of a timetable year). The file itself
 needs a bearer token: KANTE_MVO_TOKEN, or one asked for with KANTE_MVO_USER and KANTE_MVO_PASSWORD (Keycloak's
@@ -17,7 +17,7 @@ account has not accepted the data licence (the portal answers the file request w
 
 Run against the portal on 14 December 2026: the token by password grant and the download of the nine timetable
 sets, the stop register (46) and the transfer points (21). The answer 451 was met there, before the licence was
-accepted; the other failures are tested against a stand-in only (scripts/test_a_mvo.py).
+accepted; the other failures are tested against a stand-in only (scripts/test_mvo.py).
 """
 import argparse
 import json

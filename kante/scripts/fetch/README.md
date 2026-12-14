@@ -14,7 +14,8 @@ A part
 - writes only under `$REGION_RAW`, each file where the engine's region table expects it
   (`../../engine/crates/core/src/region/<region>.rs`; `kante regions --regions <region>` prints the paths): add the
   line there and the download here;
-- has a section a stream (timetable and registry: A; map: D; registers, terrain, search: F): add to yours;
+- has a section a kind of input (timetable feeds and stop registry; the map; address registers and terrain): add
+  to the one yours belongs to, and make the folder of a file before writing it or its `.part` (`fetch` does);
 - keeps the file there is when a download fails, and fails (a non-zero status) only when an input the build cannot do
   without is missing (a section names it in `missing_inputs`; the part's last line fails then, after every section
   has run): the script then warns and goes on, or stops with `KANTE_REQUIRE_REGIONS=1`;
@@ -22,19 +23,19 @@ A part
   names a person. What is downloaded is data, never run. Credentials (Austria's national timetable needs an account)
   come from the host's environment, never from this repository; without them the part says so and leaves that input out.
 
-The terrain (stream F, `f-registers-terrain.sh`): `dem_tiles` writes `$REGION_RAW/dem/URL`, the terrain tiles the
+The terrain (`registers-terrain.sh`): `dem_tiles` writes `$REGION_RAW/dem/URL`, the terrain tiles the
 build reads the heights of; `../fetch-data.sh --elevation` runs it alone for each region `KANTE_REGIONS` names, so that
 adding hills to data fetched before needs nothing else.
 
-The timetables and the registry (stream A, `a-feeds.sh`): a feed is fetched when it is not there, with `--refresh`
+The timetables and the registry (`feeds.sh`): a feed is fetched when it is not there, with `--refresh`
 unless its source still has the very file (`<file>.url`), and by itself when the one there runs out within two weeks.
 A download replaces the file there is only when it is a feed the importer reads, with service days still to come
-(`gtfs_ok`). Austria's national feeds (`a_mvo.py`) need the host's account: `KANTE_MVO_TOKEN`, or `KANTE_MVO_USER`
+(`gtfs_ok`). Austria's national feeds (`mvo.py`) need the host's account: `KANTE_MVO_TOKEN`, or `KANTE_MVO_USER`
 and `KANTE_MVO_PASSWORD`, or `<data>/secrets/mvo.json` (`{"user": "…", "password": "…"}` or `{"token": "…"}`). The
 account must have accepted the portal's data licence (log in, open a data set, accept "Datenlizenz Mobilitätsverbünde
 Österreich"; once for all sets): until then the portal answers the file request with 451, and the part says so and
 leaves the national feeds out (a region without any timetable file fails its part). Run against the portal on 14 December 2026 (token by password grant, the nine
 timetable sets and the stop register); the failures other than 451 are tested against a stand-in only
-(`../test_a_mvo.py`). They are Austria's only
+(`../test_mvo.py`). They are Austria's only
 timetable source: ÖBB's own file and Wiener Linien's own are not fetched or read (their journeys are in the rail
 set and in the Eastern Region's).

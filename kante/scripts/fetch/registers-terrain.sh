@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stream F's helpers for the regions' parts (de.sh, at.sh): the checks that an address register is what the engine
+# Helpers for the regions' parts (de.sh, at.sh): the checks that an address register is what the engine
 # reads (kante_link::register_at, register_de), and the terrain tiles' URL (kante_elevation::step). Sourced by a part
 # (uses its fetch(), $RAW, $UA, $refresh, $REGION, $REGION_RAW), and by fetch-data.sh --elevation for dem_tiles alone.
 
@@ -113,6 +113,7 @@ print(best["bestand"], best["ogc_fid"]) if best else sys.exit(1)') || { register
   done
   [[ $status == done ]] || { register_kept "$dest"; return 0; }
   tmp=$(mktemp -d)
+  mkdir -p "$(dirname "$dest")"
   if curl -fSL --retry 3 --max-time 1200 -A "$UA" -o "$tmp/job.zip" "$base/multi.php?action=download&job=$job" &&
     python3 -I -c '
 import sys, zipfile
@@ -120,21 +121,21 @@ z = zipfile.ZipFile(sys.argv[1])
 n = [i for i in z.infolist() if i.filename.lower().endswith(".zip")]
 if not n: sys.exit(1)
 open(sys.argv[2], "wb").write(z.read(max(n, key=lambda i: i.file_size)))' "$tmp/job.zip" "$dest.part" && de_register_ok "$dest.part"; then
-    mkdir -p "$(dirname "$dest")" && mv "$dest.part" "$dest" && echo "wrote $dest"
+    mv "$dest.part" "$dest" && echo "wrote $dest"
   else
     rm -f "$dest.part"; register_kept "$dest"
   fi
   rm -rf "$tmp"
 }
 
-# Brandenburg, Saarland: only an OGC API Features service; read page by page into the HK-DE text (f_ogc_hk.py),
+# Brandenburg, Saarland: only an OGC API Features service; read page by page into the HK-DE text (ogc_hk.py),
 # within an hour
 ogc_register() {
   local state=$1 dest=$2
   if [[ -s $dest && $refresh -eq 0 ]]; then echo "have  $dest"; return 0; fi
   mkdir -p "$(dirname "$dest")"
   echo "fetch $dest (page by page)"
-  python3 -I scripts/fetch/f_ogc_hk.py "$state" "$dest" --user-agent "$UA" --max-seconds 3600 || register_kept "$dest"
+  python3 -I scripts/fetch/ogc_hk.py "$state" "$dest" --user-agent "$UA" --max-seconds 3600 || register_kept "$dest"
 }
 
 register_kept() {

@@ -19,7 +19,10 @@ KANTE_REGIONS=ch,de,at KANTE_REQUIRE_REGIONS=1 scripts/fetch-data.sh && engine/t
 `fetch-data.sh` brings every region's inputs under `data/raw` (a file that is there is kept, `--refresh` asks its
 source again, a feed that runs out within two weeks is asked for by itself); `kante build` makes `data/built` from
 those files and nothing else, and `kante serve --data data` serves it. `kante regions --regions ch,de,at` prints
-every input of every step. The timetable's, which is all the `timetable` step reads:
+every input of every step; the fetch writes each where it says (the maps `raw/de/osm/germany-latest.osm.pbf` and
+`raw/at/osm/austria-latest.osm.pbf`, the registers, the terrain tiles' URL), but for those it is asked for by name:
+Switzerland's terrain (`--elevation`) and every region's Wikidata pictures (`--wikidata`, the engine built). The
+timetable's, which is all the `timetable` step reads:
 
 | Under `data/` | What | From | Fetched by |
 |---|---|---|---|
@@ -27,8 +30,8 @@ every input of every step. The timetable's, which is all the `timetable` step re
 | `raw/atlas/` | Switzerland's boarding points | opentransportdata.swiss, open | `scripts/fetch-data.sh` |
 | `raw/de/gtfs/delfi.zip` | Germany's timetable (DELFI, 30 million stop times) | opendata-oepnv.de, open | `scripts/fetch/de.sh` |
 | `raw/de/registry/zhv.zip` | Germany's stops and platforms (zHV) | opendata-oepnv.de, open | `scripts/fetch/de.sh` |
-| `raw/at/gtfs/mvo-rail.zip`, `mvo-vor`, `-stmk`, `-sbg`, `-ktn`, `-ooe`, `-tirol`, `-vbg`, `-linz` | Austria's timetable: the railways' set and the eight associations' (data sets 66, 52 to 58, 69) | data.mobilitaetsverbuende.at, with an account | `scripts/fetch/at.sh` (`a_mvo.py`) |
-| `raw/at/registry/mvo-stops.csv.zip` | Austria's stop register (data set 46) | data.mobilitaetsverbuende.at, with an account | `scripts/fetch/at.sh` (`a_mvo.py`) |
+| `raw/at/gtfs/mvo-rail.zip`, `mvo-vor`, `-stmk`, `-sbg`, `-ktn`, `-ooe`, `-tirol`, `-vbg`, `-linz` | Austria's timetable: the railways' set and the eight associations' (data sets 66, 52 to 58, 69) | data.mobilitaetsverbuende.at, with an account | `scripts/fetch/at.sh` (`mvo.py`) |
+| `raw/at/registry/mvo-stops.csv.zip` | Austria's stop register (data set 46) | data.mobilitaetsverbuende.at, with an account | `scripts/fetch/at.sh` (`mvo.py`) |
 
 Austria has this one source. Its account is the host's: `data/secrets/mvo.json` (`{"user": "…", "password": "…"}` or
 `{"token": "…"}`), or `KANTE_MVO_USER` and `KANTE_MVO_PASSWORD`, or `KANTE_MVO_TOKEN`; it must have accepted the
@@ -310,7 +313,7 @@ there; a single station is mended by a line in `overrides.tsv`.
 ## Austria's national feeds (imported on 14 December 2026)
 
 Mobilitätsverbünde Österreich publishes the country in ten files behind an account that has accepted its data
-licence (`scripts/fetch/at.sh`, `a_mvo.py`; `region/at.rs` lists them): the railways' set (`mvo-rail`: ÖBB, WESTbahn,
+licence (`scripts/fetch/at.sh`, `mvo.py`; `region/at.rs` lists them): the railways' set (`mvo-rail`: ÖBB, WESTbahn,
 Raaberbahn, Montafonerbahn and the foreign railways' trains in Austria; 20,318 trips, every train with its number,
 "RJX 162"), eight sets of the transport associations (`mvo-vor` 171,663 trips, `-stmk` 138,052, `-tirol` 28,972,
 `-vbg` 23,673, `-sbg` 20,950, `-ktn` 16,743, `-ooe` 16,415, `-linz` 13,601) and the stop register they are all made

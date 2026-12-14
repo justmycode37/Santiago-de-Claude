@@ -34,8 +34,8 @@ pub static DE: Region = Region {
         url_env: "KANTE_RT_DELFI_URL",
         off_env: "KANTE_RT_DELFI",
     }],
-    // a folder of Geofabrik extracts (the states, or parts of them), read as its files
-    extracts: &[Source { id: "osm", path: "raw/de/osm", format: "pbf", required: false, credit: "" }],
+    // Geofabrik's extract of Germany, whole (scripts/fetch/de.sh fetches it)
+    extracts: &[Source { id: "osm", path: "raw/de/osm/germany-latest.osm.pbf", format: "pbf", required: false, credit: "" }],
     // a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,
     // mv, nw, rp, sh, sl, sn, st; kante_link::register_de, scripts/fetch/de.sh). Bavaria, Lower Saxony and Thuringia
     // publish none: OpenStreetMap's doors and addresses there (docs/dach/data-sources.md, 5). North Rhine-Westphalia's

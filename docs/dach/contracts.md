@@ -304,7 +304,9 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
   report are the selected regions' `terrain` lines (`cog-lv95` for Switzerland's), in the table's order.
 - **Per region**: a region whose terrain is missing or failed is timed flat and never switches another off. Every
   build's elevation step writes `built/terrain.json` (`kante_elevation::step::Report`, schema `terrain-report-v1`,
-  a cache of the step beside `slopes.bin`): per region whether it has heights. The engine loads it with the slopes;
+  a cache of the step beside `slopes.bin`): per region whether it has heights, judged on every node its box holds
+  (a node where boxes overlap counts in each). A node keeps its height unless every region whose box holds it is
+  timed flat. The engine loads it with the slopes;
   `hills` is listed for a region with walks whose report is not flat. A region without a register, or whose register
   is optional and missing, has OpenStreetMap's doors.
 

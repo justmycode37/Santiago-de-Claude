@@ -627,15 +627,14 @@ mod tests {
     }
 
     #[test]
-    fn built_with_any_distinguishes_present_absent_and_empty_inputs() {
+    fn built_with_any_tells_present_from_absent_inputs() {
         let d = dir("built-any");
         let mut m = Manifest::read(&d.0);
         let all = region::parse("ch,de,at").unwrap();
         let osm = step_for("osm", &all);
         let raw = |i: &Input| match i.name() {
             "raw/osm/switzerland-latest.osm.pbf" => "100 1.0".into(),
-            "raw/de/osm" => "de.osm.pbf 200 1.0".into(),
-            "raw/at/osm" => String::new(), // empty folder
+            "raw/de/osm/germany-latest.osm.pbf" => "200 1.0".into(),
             _ => "absent".into(),
         };
         build_for(&mut m, &osm, "x", &raw);

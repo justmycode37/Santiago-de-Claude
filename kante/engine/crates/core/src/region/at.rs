@@ -39,7 +39,8 @@ pub static AT: Region = Region {
     registries: &[Source { id: "mvo-stops", path: "raw/at/registry/mvo-stops.csv.zip", format: "mvo-stops", required: false, credit: "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" }],
     // no open live data for Austria
     live: &[],
-    extracts: &[Source { id: "osm", path: "raw/at/osm", format: "pbf", required: false, credit: "" }],
+    // Geofabrik's extract of Austria, whole (scripts/fetch/at.sh fetches it)
+    extracts: &[Source { id: "osm", path: "raw/at/osm/austria-latest.osm.pbf", format: "pbf", required: false, credit: "" }],
     registers: &[Source { id: "bev", path: "raw/at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip", format: "at-bev", required: false, credit: "Addresses: © BEV (CC BY 4.0)" }],
     // Mapterhorn's Terrarium tiles, as Germany's (kante_elevation::step)
     terrain: &[Source { id: "mapterhorn", path: "raw/at/dem/URL", format: "pmtiles-terrarium-url", required: false, credit: "Heights: Mapterhorn, from BEV's and the states' terrain models (CC BY 4.0)" }],

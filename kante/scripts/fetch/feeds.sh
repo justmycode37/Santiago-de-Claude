@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stream A's helpers for the regions' parts (de.sh, at.sh): the timetable feeds and the registry of stops and
+# Helpers for the regions' parts (de.sh, at.sh): the timetable feeds and the registry of stops and
 # platforms, each checked to be what the importer reads (kante_gtfs) before it replaces the file there is. Sourced by
 # a part; uses its fetch(), young(), timetable_year(), $RAW, $UA, $refresh, $REGION and $REGION_RAW.
 #
@@ -158,7 +158,7 @@ feed_part() {
 # Mobilitätsverbünde Österreich's data sets (data.mobilitaetsverbuende.at) need an account, which is the host's:
 # KANTE_MVO_TOKEN (a bearer token), or KANTE_MVO_USER and KANTE_MVO_PASSWORD, or the same as "token" or "user" and
 # "password" in <data>/secrets/mvo.json (KANTE_SECRETS: the folder). Never in this repository. Without one the part
-# says so and leaves these feeds out. mvo_part <data set id> <dest>: scripts/fetch/a_mvo.py asks the public catalogue
+# says so and leaves these feeds out. mvo_part <data set id> <dest>: scripts/fetch/mvo.py asks the public catalogue
 # which file is the data set's now, and fetches it when it is another than the one there.
 mvo_feed_ok() { gtfs_ok "$1" 100; }
 # Austria's stop register: the two tables the importer reads, with their columns (kante_gtfs's registry)
@@ -177,12 +177,12 @@ for member, columns in (("haltestellen.csv", "hst_globid hst_name hst_x hst_y hs
 mvo_part() {
   local id=$1 dest=$2 ok=${3:-mvo_feed_ok} rc=0
   mkdir -p "$(dirname "$dest")"
-  python3 -I scripts/fetch/a_mvo.py --id "$id" --dest "$dest" --year "$(timetable_year)" --secrets "${KANTE_SECRETS:-$(dirname "$RAW")/secrets}" --agent "$UA" --refresh "$refresh" || rc=$?
+  python3 -I scripts/fetch/mvo.py --id "$id" --dest "$dest" --year "$(timetable_year)" --secrets "${KANTE_SECRETS:-$(dirname "$RAW")/secrets}" --agent "$UA" --refresh "$refresh" || rc=$?
   case $rc in
     0) ;;                      # fetched to $dest.part
     3) echo "have  $dest"; return 0 ;;
     4) return 4 ;;             # no account: said once by the part
-    5) return 5 ;;             # the licence is not accepted: said by a_mvo.py, and no other set will come
+    5) return 5 ;;             # the licence is not accepted: said by mvo.py, and no other set will come
     *) rm -f "$dest.part"
        if [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"; else echo "warning: could not fetch $dest" >&2; fi
        return 0 ;;

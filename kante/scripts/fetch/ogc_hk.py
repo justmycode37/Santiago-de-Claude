@@ -2,7 +2,7 @@
 """A state's house coordinates from its OGC API Features service, written as the HK-DE text kante_link::register_de
 reads (a zip with one `;`-separated file): for the states that publish them only as a service (Brandenburg, Saarland).
 
-    python3 -I scripts/fetch/f_ogc_hk.py bb OUT.zip [--user-agent UA] [--max-seconds 3600]
+    python3 -I scripts/fetch/ogc_hk.py bb OUT.zip [--user-agent UA] [--max-seconds 3600]
 
 Pages through the collection with `limit`/`offset`, politely (one request at a time, a pause between pages, a few
 tries a page), and writes OUT.zip only when the pages hold at least 99 % of the addresses the service counts; anything

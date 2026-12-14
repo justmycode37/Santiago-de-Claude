@@ -176,14 +176,16 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
         terrain.release();
     };
     let hn = crate::heights_in_parts(terrain, &graph.nodes, &release);
-    let mut owner: Vec<u16> = Vec::with_capacity(graph.nodes.len());
-    for part in graph.nodes.chunks(1 << 22) {
-        owner.par_extend(part.par_iter().map(|p| regions.iter().position(|r| r.area.contains(p)).map_or(u16::MAX, |i| i as u16)));
-        release();
-    }
+    // a region is judged on every node its area holds: where areas overlap (the boxes round neighbours do), a node
+    // counts in each of them
     let mut flat = vec![false; regions.len()];
     for (i, r) in regions.iter().enumerate() {
-        let (nodes, no_height) = owner.par_iter().zip(&hn).filter(|(o, _)| **o as usize == i).fold(|| (0usize, 0usize), |a, (_, h)| (a.0 + 1, a.1 + !h.is_finite() as usize)).reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        let (mut nodes, mut no_height) = (0, 0);
+        for (part, h) in graph.nodes.chunks(1 << 22).zip(hn.chunks(1 << 22)) {
+            let (n, m) = part.par_iter().zip(h).filter(|(p, _)| r.area.contains(p)).fold(|| (0usize, 0usize), |a, (_, h)| (a.0 + 1, a.1 + !h.is_finite() as usize)).reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+            (nodes, no_height) = (nodes + n, no_height + m);
+            release();
+        }
         flat[i] = no_height * 2 > nodes;
         if flat[i] && nodes > 0 {
             log(format!("{}: {no_height} of its {nodes} nodes have no height: timed flat", r.id));
@@ -205,7 +207,8 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
     Ok((Some(Outcome { edges, stats, source }), report, None))
 }
 
-/// Heights but in the regions timed flat.
+/// Heights but where every region whose area holds the point is timed flat: a point takes the height of the first
+/// region holding it that has heights.
 struct Masked<'a> {
     inner: &'a dyn Terrain,
     regions: &'a [Region],
@@ -216,7 +219,8 @@ impl Terrain for Masked<'_> {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         let mut h = self.inner.heights(pts);
         h.par_iter_mut().zip(pts).for_each(|(h, p)| {
-            if self.regions.iter().position(|r| r.area.contains(p)).is_some_and(|i| self.flat[i]) {
+            let mut holding = self.regions.iter().zip(self.flat).filter(|(r, _)| r.area.contains(p)).peekable();
+            if holding.peek().is_some() && holding.all(|(_, flat)| *flat) {
                 *h = f32::NAN;
             }
         });
@@ -540,6 +544,26 @@ mod tests {
         assert_eq!(std::fs::metadata(&kept).unwrap().modified().unwrap(), t0);
         drop(ready);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_point_keeps_its_height_where_a_region_holding_it_has_heights() {
+        struct Everywhere;
+        impl Terrain for Everywhere {
+            fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
+                vec![500.0; pts.len()]
+            }
+        }
+        // Switzerland's box, timed flat, overlaps Germany's, which has heights: Konstanz is in both
+        let regions = [
+            Region { id: "ch".into(), area: Area::BBox(BBox::from_deg(45.8, 5.9, 47.9, 10.5)) },
+            Region { id: "de".into(), area: Area::BBox(BBox::from_deg(47.2, 5.8, 55.1, 15.1)) },
+        ];
+        let masked = Masked { inner: &Everywhere, regions: &regions, flat: &[true, false] };
+        let (bern, konstanz, prague) = (LatLon::from_deg(46.95, 7.44), LatLon::from_deg(47.66, 9.18), LatLon::from_deg(50.08, 14.43));
+        let h = masked.heights(&[bern, konstanz, LatLon::from_deg(52.52, 13.40), prague]);
+        assert!(h[0].is_nan());
+        assert_eq!(&h[1..], &[500.0, 500.0, 500.0]);
     }
 
     /// Terrarium tiles at zoom 11, 16 pixels wide (some 13 km at the test origin), around it, but one.
