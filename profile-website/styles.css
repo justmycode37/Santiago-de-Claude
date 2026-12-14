@@ -52,8 +52,8 @@ body {
   z-index: 2;
   left: 0;
   top: 0;
-  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  font-weight: 500;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-weight: 700;
   line-height: 1.04;
   letter-spacing: -0.025em;
   color: var(--ink);
