@@ -44,6 +44,7 @@
 - `GL_INVALID_VALUE: glTexSubImage2D… Offset overflows texture dimensions` in the console when the view changes between map and satellite in one visit: seen in Bern with Switzerland alone, with and without the bar, and on the build before the merge. Cause not looked for.
 - Not timed after the merge of the map bar (owner's decision, performance later): first load and the reveal in Bern against `main`, and the seven-round Bern table with regions on and off on the merged build.
 - The bar and the reveal were looked at in desktop Chromium with touch events, not on a phone; Basel and an outside host that is down during a reveal were not looked at (the reveal gives up after 20 s, the outside source after 16 s at most).
+- Metro is one kind of vehicle with tram (`kindOfMode` in `src/vehicle-kind.ts`, as the Swiss file has it), so a station only metro lines call at (Vienna's U-Bahn) is headed "Stop" with a tram icon. A metro kind of its own needs an icon and a word in the three languages.
 - More in [app-map.md](app-map.md), "What is left": the 215–240 ms frame when the outside map joins, a tap on a stop beyond the border against a real timetable, relief and rock drawing beyond the border, outside buildings as blocks, sparse low zooms.
 
 ## Measured, to optimize
