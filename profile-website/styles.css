@@ -70,6 +70,15 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* "scalable": each letter grows from 0.8 em to its own size (--k), set per letter by main.js (--g 0..1).
+   The letters don't stretch the line, so the lines below stay put. */
+.w.grow b {
+  font-weight: inherit;
+  font-size: calc(1em * (0.8 + var(--g, 0) * var(--k)));
+  line-height: 0;
+}
+.measuring .w.grow b { font-size: 0.8em; }
+
 /* Marks a word's baseline, for laying the sand exactly where the glyphs are. */
 .w .bl {
   display: inline-block;
@@ -101,21 +110,9 @@ body {
   font-size: 15px;
   letter-spacing: 0.42em;
   color: var(--ink);
-  margin-bottom: 14px;
 }
 
 .brand span { color: var(--hud); }
-
-.meta { line-height: 1.75; }
-
-.hud-hint {
-  left: clamp(16px, 3vw, 38px);
-  bottom: max(clamp(16px, 3vw, 38px), env(safe-area-inset-bottom));
-}
-
-@media (max-width: 600px) {
-  .hud-hint { display: none; }
-}
 
 .replay {
   position: absolute;

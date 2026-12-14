@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=19';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=20';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -46,8 +46,10 @@ const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
 const hctx = hudCanvas.getContext('2d');
 const replayBtn = document.getElementById('replay');
-const ptsEl = document.getElementById('pts');
 const hudEls = [...document.querySelectorAll('.hud')];
+// "scalable" grows letter by letter once it is lit: from 0.8 em each to 0.6 em (s) ... 1.6 em (e).
+const SCALABLE = 4;
+const growLetters = [...words[SCALABLE].querySelectorAll('b')];
 document.documentElement.classList.add('js');
 for (const el of words) el.insertAdjacentHTML('beforeend', '<i class="bl" aria-hidden="true"></i>');
 
@@ -119,7 +121,6 @@ try {
 const gusts = [];
 const mouse = { x: -1e4, y: -1e4, on: false, last: null };
 const G = []; // this frame's live gusts
-let repel = 0;
 
 function onPointerMove(e) {
   const now = performance.now() / 1000, x = e.clientX, y = e.clientY;
@@ -142,10 +143,9 @@ function prepareWind(now) {
     if (a > 3.2) { gusts.splice(i, 1); continue; }
     // A quick push, then a long, slow drift back.
     const env = a < 0.16 ? smooth(0, 0.16, a) : Math.exp(-(a - 0.16) / 0.65);
-    const R = 46 + g.amp * 0.9;
+    const R = 20 + g.amp * 0.3; // local: the sand right around the stroke
     G.push({ x: g.x, y: g.y, dx: g.dx, dy: g.dy, f: g.amp * env, reach: 2.4 * R, reach2: 5.76 * R * R, inv: 1 / (2 * R * R) });
   }
-  repel = mouse.on ? 1 : 0;
 }
 
 /** Adds one grain at (x, y): colour already scaled by its brightness, size in CSS px, h its fixed random. */
@@ -159,14 +159,6 @@ function emit(x, y, r, g, b, size, h) {
     const f = q.f * Math.exp(-d2 * q.inv) * (0.45 + 1.1 * h), s = (h - 0.5) * 0.9;
     x += (q.dx - q.dy * s) * f;
     y += (q.dy + q.dx * s) * f;
-  }
-  if (repel) {
-    const dx = x - mouse.x, dy = y - mouse.y, d2 = dx * dx + dy * dy;
-    if (d2 < 2116 && d2 > 0.01) {
-      const d = Math.sqrt(d2), push = (1 - d / 46) ** 2 * 14;
-      x += (dx / d) * push;
-      y += (dy / d) * push;
-    }
   }
   const o = np * 3;
   PP[o] = x; PP[o + 1] = y; PP[o + 2] = 0;
@@ -277,7 +269,15 @@ function sampleWords() {
     x.fillStyle = '#fff';
     x.textBaseline = 'alphabetic';
     const text = el.textContent.trim(), by = d.bl - d.y0 + pad;
-    if ('letterSpacing' in x) {
+    const letters = el.querySelectorAll('b');
+    if (letters.length) {
+      // Letters of their own sizes: each where the page sets it.
+      for (const b of letters) {
+        const bs = getComputedStyle(b);
+        x.font = `${bs.fontStyle} ${bs.fontWeight} ${bs.fontSize} ${bs.fontFamily}`;
+        x.fillText(b.textContent, b.getBoundingClientRect().left - d.x0 + pad, by);
+      }
+    } else if ('letterSpacing' in x) {
       x.letterSpacing = `${ls}px`;
       x.fillText(text, pad, by);
     } else {
@@ -340,6 +340,7 @@ function measure() {
   // The sentence: one block, set clear of the bulb on wide screens, under the rocket's corner on tall ones.
   const left = tall ? Math.max(margin, W * 0.07) : Math.max(W * 0.25, bulb.x + 150 * ps + 24);
   const fs = tall ? Math.min(W * 0.11, (W - left - margin) / 9.1) : Math.min((W - left - margin) / 10.2, H * 0.105);
+  headline.classList.add('measuring'); // lay out with "scalable" at its starting size
   headline.style.fontSize = `${fs}px`;
   headline.style.left = `${left}px`;
   headline.style.width = `${W - left - margin}px`;
@@ -357,7 +358,7 @@ function measure() {
   // first; the rocket then climbs in from below, merges onto it and flies along it, into the thread.
   const r0 = { x: sol.x0 + sol.w + sol.fs * 0.3, y: sol.cy };
   const dr = Math.hypot(end.x - r0.x, end.y - r0.y);
-  const railCurve = [r0, { x: Math.min(r0.x + dr * 0.4, W - margin - U), y: r0.y - (tall ? dr * 0.2 : 0) }, { x: end.x - dir.x * dr * 0.55, y: end.y - dir.y * dr * 0.55 }, end];
+  const railCurve = [r0, { x: Math.min(r0.x + dr * 0.24, W - margin - U), y: r0.y - dr * (tall ? 0.22 : 0.1) }, { x: end.x - dir.x * dr * 0.5, y: end.y - dir.y * dr * 0.5 }, end];
   const railPts = [];
   for (let i = 0; i <= 160; i++) railPts.push(bezier(railCurve, i / 160));
   const ext = rocketPx * 1.4 + Math.max(W, H) * 0.12;
@@ -378,6 +379,7 @@ function measure() {
 
   L = { k, wd, bulb, bulbH, rocketPx, U, rail, flight, climbLen, sMerge };
   sampleWords();
+  headline.classList.remove('measuring');
 }
 
 function bulbPt(lx, ly) {
@@ -448,15 +450,15 @@ function rocketState(t) {
   let { x, y } = q;
   let rot = Math.atan2(q.tx, -q.ty);
   const onRail = s - climbLen;
-  const inFlight = t > T.rocketGo - 0.3 && t < T.land;
-  const thrust = inFlight ? 0.85 * smooth(T.rocketGo - 0.3, T.rocketGo + 0.2, t) : t >= T.land ? lerp(0.85, 0.32, smooth(T.land - 0.6, T.land + 0.3, t)) : 0;
+  // Full burn on the climb, easing down to a gentle idle as it settles: one continuous curve.
+  const thrust = 0.85 * smooth(T.rocketGo - 0.3, T.rocketGo + 0.2, t) * lerp(1, 0.4, smooth(T.land - 0.5, T.land + 0.9, t));
   const h = smooth(T.land - 0.2, T.land + 1.4, t);
   x += Math.sin(t * 1.2) * 2.4 * h;
   y += Math.sin(t * 1.7 + 0.6) * 3.4 * h;
   rot += Math.sin(t * 1.0) * 0.015 * h;
   return {
     x, y, rot,
-    thrust: Math.max(thrust, t >= T.land ? 0.32 : 0),
+    thrust,
     railS: sMerge + onRail,
     m: smooth(-rocketPx * 0.9, rocketPx * 0.1, onRail),
   };
@@ -491,19 +493,53 @@ function waypoints(r) {
   for (const [lx, ly] of [[145, 366], [144, 392], [168, 416], [226, 404], [318, 280], [340, 140]]) add(bulbPt(lx, ly));
   gapNext();
 
-  // Through each word in reading order, along the way the thread is already travelling, so it never kinks:
-  // in behind the word, out in front of it (the other way round on the next). At a line's end it sweeps
-  // back to the start of the next line, like the eye does.
-  const anchors = [];
-  L.wd.forEach((d, i) => {
-    const from = i === 0 ? wp[wp.length - 1] : { x: L.wd[i - 1].cx, y: L.wd[i - 1].cy };
-    const to = i === L.wd.length - 1 ? { x: L.rail.x[0], y: L.rail.y[0] } : { x: L.wd[i + 1].cx, y: L.wd[i + 1].cy };
+  // Through the sentence as one smooth S: along the first line, round its end and back along the
+  // second (a ring around "scalable" on the way), round again and along the third, then up to the rocket.
+  // Each word is crossed along the way the thread is already travelling: in behind it, out in front.
+  const W5 = L.wd, anchors = [];
+  const ringR = (d) => ({ rx: d.w / 2 + d.fs * 0.45, ry: d.fs * 0.7 });
+  // A half circle at a line's end, from one height down to another, bulging out (dir 1 right, -1 left).
+  const arc = (x, y0, y1, dir) => {
+    const r = (y1 - y0) / 2, pts = [];
+    for (let j = 0; j <= 8; j++) {
+      const a = (j / 8) * Math.PI;
+      pts.push({ x: x + dir * r * 1.35 * Math.sin(a), y: y0 + r - r * Math.cos(a) });
+    }
+    return pts;
+  };
+  const turnR = () => {
+    // Off the end of line one and down round to just under "scalable", where its ring begins.
+    const a = W5[2], d = W5[SCALABLE], y1 = d.cy + ringR(d).ry, r = (y1 - a.cy) / 2;
+    return arc(Math.min(W - 10 - r * 1.35, Math.max(a.x0 + a.w + a.fs * 0.15, d.cx + ringR(d).rx * 0.6)), a.cy, y1, 1);
+  };
+  const turnL = () => {
+    const a = W5[3], b = W5[5], r = (b.cy - a.cy) / 2;
+    return arc(Math.max(10 + r * 1.35, Math.min(a.x0, b.x0) - a.fs * 0.05), a.cy, b.cy, -1);
+  };
+  const ROUTE = [0, 1, 2, turnR, SCALABLE, 3, turnL, 5, 6];
+  const at = (k) => (k === undefined ? { x: L.rail.x[0], y: L.rail.y[0] } : typeof k === 'function' ? k()[0] : { x: W5[k].cx, y: W5[k].cy });
+  ROUTE.forEach((k, ri) => {
+    if (typeof k === 'function') { for (const q of k()) add(q, { pin: 0.55 }); return; }
+    const d = W5[k];
+    if (k === SCALABLE) {
+      // One slow, widening ring around the word, in along its bottom going left (in front), up the left,
+      // behind across the top, down the right and along the bottom once more, out towards "into".
+      const { rx: rx0, ry: ry0 } = ringR(d), n = 24;
+      for (let j = 0; j <= n; j++) {
+        if (j === 3) anchors[k] = wp.length;
+        const th = lerp(0.5 * Math.PI, 2.72 * Math.PI, j / n), grow = 1 + 0.08 * (j / n);
+        add({ x: d.cx + rx0 * grow * Math.cos(th), y: d.cy + ry0 * grow * Math.sin(th) }, { base: Math.sin(th), pin: 0.55 * smooth(n, n - 4, j) });
+      }
+      gapNext();
+      return;
+    }
+    const from = wp[wp.length - 1], to = at(ROUTE[ri + 1]);
     const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len;
     const half = Math.min(d.w * 0.16, len * 0.1);
-    const b0 = i % 2 ? 1 : -1;
+    const b0 = ri % 2 ? 1 : -1;
     add({ x: d.cx - ux * half, y: d.cy - uy * half }, { base: b0, pin: 0.3 });
-    anchors.push(wp.length - 1);
+    anchors[k] = wp.length - 1;
     add({ x: d.cx + ux * half, y: d.cy + uy * half }, { base: -b0, pin: 0.3 });
     gapNext();
   });
@@ -526,7 +562,7 @@ function waypoints(r) {
     add({ x: lerp(q.x, ax.x, onAxis), y: lerp(q.y, ax.y, onAxis) }, {
       // Wound so the side it runs along behind the rocket is the side away from the exhaust trail.
       A: -helixAt(ly, 1) * near * L.U, af: helixAt(ly, 1) * smooth(-4.4, -1.6, ly) * L.U, phi: helixAt(ly, 2) * TAU, base: 1, wrap: coil,
-      pin: smooth(0, L.rocketPx * 0.6, sR), sig: r.m * (0.42 * coil + 0.85 * smooth(-5.5, -3.2, ly) * (1 - coil)),
+      pin: smooth(0, L.rocketPx * 0.6, sR), sig: r.m * (0.42 * coil + 1.25 * smooth(-6, -3.2, ly) * (1 - coil)),
     });
   }
   return { wp, anchors, coilFrom, coilTo };
@@ -888,7 +924,7 @@ function render(t, dt) {
   np = 0;
   prepareWind(performance.now() / 1000);
   replayBtn.classList.toggle('visible', t > T.done && !STILL);
-  for (const el of hudEls) el.classList.toggle('visible', el.classList.contains('hud-hint') ? t > T.done && !STILL : t > 0.3);
+  for (const el of hudEls) el.classList.toggle('visible', t > 0.3);
 
   const p = bulbPower(t);
   drawBulb(t, p);
@@ -920,6 +956,12 @@ function render(t, dt) {
     const v = d.on.toFixed(3);
     if (words[i]._o !== v) { words[i].style.opacity = v; words[i]._o = v; }
   });
+  // Then "scalable" grows, s first, each letter to its own size.
+  const tg = L.wd[SCALABLE].tAt + 0.5;
+  growLetters.forEach((b, j) => {
+    const g = inOutSine(prog(tg + j * 0.07, tg + 1 + j * 0.07, t)).toFixed(3);
+    if (b._g !== g) { b.style.setProperty('--g', g); b._g = g; }
+  });
   drawWords(t);
   drawThread(t, sHead, tAtS);
   if (t > T.rocketGo - 0.3) {
@@ -938,7 +980,6 @@ function render(t, dt) {
     renderer.render(pscene, pcam);
   }
   drawHud(t, r);
-  if (frame++ % 12 === 0) ptsEl.textContent = np.toLocaleString('en-US');
 }
 
 function loop(now) {
@@ -954,7 +995,7 @@ function replay() {
 
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=19';
+  img.src = './assets/bulb.jpg?v=20';
   const fonts = Promise.all([
     document.fonts.load('500 80px "Space Grotesk"'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
