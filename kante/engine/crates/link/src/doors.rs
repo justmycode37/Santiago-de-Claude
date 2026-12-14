@@ -347,7 +347,8 @@ impl Snapper for TileSnap<'_> {
                                 if out.iter().any(|o: &Snap| o.edge == e) {
                                     continue;
                                 }
-                                let at = out.partition_point(|o| o.dist_m <= s.dist_m);
+                                // Ties by edge id, as `walk::index::Grid::nearest`: the order cells are visited in must not decide.
+                                let at = out.partition_point(|o| o.dist_m < s.dist_m || (o.dist_m == s.dist_m && o.edge < s.edge));
                                 out.insert(at, s);
                                 out.truncate(k);
                                 if out.len() == k {
