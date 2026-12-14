@@ -722,12 +722,39 @@ fn sloid_is_edge(sloid: &str) -> bool {
     sloid.strip_prefix("ch:1:sloid:").is_some_and(|rest| rest.bytes().filter(|&c| c == b':').count() >= 2)
 }
 
-fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportReport) -> (Vec<Station>, Vec<Stop>, Vec<u32>) {
+/// What `build_stops` knows beside the stops and stations themselves (the timetable's side arrays).
+struct StopSides {
+    /// Per stop: where its position comes from.
+    sources: Vec<PosSource>,
+    /// Per station: its registry key and its country.
+    keys: Vec<(String, [u8; 2])>,
+}
+
+/// A station's registry key and country (`Timetable::station_keys`, `station_country`): from the SLOID the feed gives
+/// its row, else from its id (`Parentch:1:sloid:7000`), else, for a Swiss DiDok number, the SLOID that number is
+/// (8507000 is `ch:1:sloid:7000`); a station abroad the feed knows by number has no key, and its number's country.
+fn station_key(row: &StopRow) -> (String, [u8; 2]) {
+    for id in [row.orig.as_str(), row.id.as_str()] {
+        let (key, country) = station_key_of(id, 0);
+        if !key.is_empty() {
+            return (key, country);
+        }
+    }
+    if (8_500_001..8_600_000).contains(&row.didok) {
+        return (format!("ch:1:sloid:{}", row.didok - 8_500_000), *b"ch");
+    }
+    (String::new(), uic_country(row.didok))
+}
+
+fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportReport) -> (Vec<Station>, Vec<Stop>, Vec<u32>, StopSides) {
     let key = |r: usize| if rows[r].parent != NONE { rows[r].parent as usize } else { r };
     let mut order: Vec<(usize, usize)> = (0..rows.len()).filter(|&r| used[r]).map(|r| (key(r), r)).collect();
     order.sort_unstable();
     let mut stations: Vec<Station> = Vec::new();
     let mut stops: Vec<Stop> = Vec::with_capacity(order.len());
+    // where each stop's position comes from (Timetable::stop_source)
+    let mut sources: Vec<PosSource> = Vec::with_capacity(order.len());
+    let mut keys: Vec<(String, [u8; 2])> = Vec::new();
     let mut stop_of_row = vec![NONE; rows.len()];
     let mut last_key = usize::MAX;
     for &(k, r) in &order {
@@ -736,6 +763,7 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
             let p = &rows[k];
             let pos = if p.pos.is_none() { rows[r].pos } else { p.pos };
             stations.push(Station { gtfs_id: p.id.clone(), name: p.name.clone(), pos, didok: p.didok, stops: Vec::new(), weight: 0, modes: 0 });
+            keys.push(station_key(p));
         }
         let station = stations.len() as u32 - 1;
         let st_pos = stations[station as usize].pos;
@@ -765,6 +793,7 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
         }
 
         let is_edge = !row.is_parent && (point.is_some() || sloid_is_edge(&row.orig) || !row.code.is_empty());
+        let mut source = PosSource::Feed;
         let (pos, precision) = if !is_edge {
             rep.stops_precision_station += 1;
             rep.stops_pos_gtfs += 1;
@@ -781,9 +810,11 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
             let pos = if let Some((p, sibling)) = sector_pos {
                 rep.stops_pos_sectors += 1;
                 rep.stops_pos_sectors_sibling += sibling as u64;
+                source = PosSource::Atlas;
                 p
             } else if let Some(p) = point.and_then(|p| p.pos) {
                 rep.stops_pos_atlas += 1;
+                source = PosSource::Atlas;
                 let moved = p.dist_m(&gtfs_pos);
                 rep.stops_atlas_vs_gtfs_over_5m += (moved > 5.0) as u64;
                 rep.stops_atlas_vs_gtfs_over_50m += (moved > 50.0) as u64;
@@ -803,6 +834,7 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
         let idx = stops.len() as u32;
         stop_of_row[r] = idx;
         stations[station as usize].stops.push(idx);
+        sources.push(source);
         stops.push(Stop {
             gtfs_id: row.id.clone(),
             sloid: row.orig.clone(),
@@ -822,7 +854,7 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
         has_stop[k] = true;
     }
     rep.stations_without_stops = (0..rows.len()).filter(|&r| rows[r].parent == NONE && !has_stop[r]).count() as u64;
-    (stations, stops, stop_of_row)
+    (stations, stops, stop_of_row, StopSides { sources, keys })
 }
 
 // ---------------------------------------------------------------------------
@@ -1046,7 +1078,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let atlas = join(h_atlas, "atlas")?;
         rep.atlas_boarding_points = atlas.points.len() as u64;
         rep.atlas_missing_files = atlas.missing.clone();
-        let (mut stations, mut stops, stop_of_row) = build_stops(&stop_rows, &used, &atlas, rep);
+        let (mut stations, mut stops, stop_of_row, sides) = build_stops(&stop_rows, &used, &atlas, rep);
         drop(atlas);
 
         let n_out: usize = chains.iter().map(|c| c.len()).sum();
@@ -1116,7 +1148,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                     sjyid: pool.intern(tr.sjyid),
                     flags: if inst.freq { TRIP_FREQUENCY } else { 0 } | tr.bikes << TRIP_BIKES_SHIFT,
                     headway_s: inst.headway,
-                    pad: 0,
+                    feed: 0,
                 });
             }
         }
@@ -1333,7 +1365,26 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             stop_patterns,
             continuations: continuations.into(),
             official_transfers: official,
+            ..Default::default()
         };
+        // One feed, the Swiss one (kante_core::region): the feed table and what says where each stop and station is
+        // from, as a timetable of several feeds has them (docs/dach/contracts.md).
+        let source = &kante_core::region::CH.feeds[0];
+        tt.feeds = vec![Feed {
+            id: source.id.to_string(),
+            name: source.name.to_string(),
+            version: tt.feed_version.clone(),
+            countries: source.countries.iter().map(|c| c.to_string()).collect(),
+            start_date: tt.start_date,
+            end_date: tt.end_date(),
+            attribution: source.credit.to_string(),
+            timezone: source.timezone.to_string(),
+        }];
+        tt.stop_feed = vec![0; tt.stops.len()].into();
+        tt.stop_source = sides.sources.into();
+        tt.station_feed = vec![0; tt.stations.len()].into();
+        tt.station_country = sides.keys.iter().map(|k| k.1).collect();
+        tt.station_keys = sides.keys.iter().map(|k| k.0.as_str()).collect();
         tt.set_times(&times);
         Ok(tt)
     })?;

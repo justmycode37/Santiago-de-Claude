@@ -513,6 +513,33 @@ pub struct MetaResponse {
     /// release into a folder of its own, also the same commit again when the data is refreshed); null if the
     /// executable's path cannot be read.
     pub release: Option<String>,
+    /// The regions this engine covers (`kante_core::region`): those whose feeds its timetable was made from.
+    pub regions: Vec<Region>,
+}
+
+/// One region the engine covers (`Meta.regions`).
+pub struct Region {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub countries: Vec<&'static str>,
+    /// west, south, east, north
+    pub bounds: [f64; 4],
+    /// The days every one of its loaded feeds covers; empty with none loaded.
+    pub valid_from: String,
+    pub valid_to: String,
+    pub features: Vec<&'static str>,
+    pub attribution: Vec<String>,
+    pub feeds: Vec<FeedInfo>,
+}
+
+pub struct FeedInfo {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub valid_from: String,
+    pub valid_to: String,
+    /// None: the feed has no live data.
+    pub realtime: Option<RealtimeMeta>,
 }
 
 #[derive(Clone, Default)]

@@ -187,6 +187,9 @@ impl From<model::Place> for pb::Place {
             info: p.info.map(Into::into),
             prominence: p.prominence,
             tag: p.tag,
+            // set only where the id does not say them (engine.proto): every station's id does today
+            country: None,
+            station_key: None,
         }
     }
 }
@@ -354,6 +357,9 @@ impl From<model::Departure> for pb::Departure {
             towards: d.towards,
             bearing: d.bearing,
             headway_s: d.headway_s.map(u32::from),
+            // the engine's first feed (engine.proto: empty); with more feeds than one, the feed's id from
+            // `Timetable::trip_feed` (stream C, docs/dach/contracts.md)
+            feed: String::new(),
         }
     }
 }
@@ -389,6 +395,7 @@ impl From<model::TripResponse> for pb::Trip {
             live_info: Some(t.live_info.into()),
             position: t.position.map(Into::into),
             extra: t.extra,
+            feed: String::new(),
         }
     }
 }
@@ -727,6 +734,7 @@ impl From<model::RideLeg> for pb::RideLeg {
                 .map(|c| pb::ChangeStop { alight: Some(c.alight.into()), board: Some(c.board.into()), walk_s: secs(c.walk_s), spare_s: secs(c.spare_s), planned: c.planned })
                 .collect(),
             bikes: r.bikes.into(),
+            feed: String::new(),
         }
     }
 }
@@ -815,25 +823,51 @@ impl From<model::FeedStatus> for pb::FeedStatus {
     }
 }
 
+impl From<model::RealtimeMeta> for pb::RealtimeMeta {
+    fn from(r: model::RealtimeMeta) -> Self {
+        pb::RealtimeMeta {
+            enabled: r.enabled,
+            source: r.source.as_deref().map_or(0, live_source),
+            updated_at: r.updated_at.map(ts),
+            trips: r.trips.map(|n| n as u32),
+            extras: r.extras.map(|n| n as u32),
+            error: r.error,
+            feeds: r.feeds.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<model::Region> for pb::Region {
+    fn from(r: model::Region) -> Self {
+        let [w, s, e, n] = r.bounds;
+        pb::Region {
+            id: r.id.to_string(),
+            name: r.name.to_string(),
+            countries: r.countries.into_iter().map(str::to_string).collect(),
+            bounds: Some(pb::BBox { south_west: Some(ll(s, w)), north_east: Some(ll(n, e)) }),
+            valid_from: r.valid_from,
+            valid_to: r.valid_to,
+            features: r.features.into_iter().map(str::to_string).collect(),
+            attribution: r.attribution,
+            feeds: r
+                .feeds
+                .into_iter()
+                .map(|f| pb::FeedInfo { id: f.id, name: f.name, version: f.version, valid_from: f.valid_from, valid_to: f.valid_to, realtime: f.realtime.map(Into::into) })
+                .collect(),
+        }
+    }
+}
+
 impl From<model::MetaResponse> for pb::Meta {
     fn from(m: model::MetaResponse) -> Self {
         let [w, s, e, n] = m.walk_bbox;
-        let r = m.realtime;
         let c = m.counts;
         pb::Meta {
             feed_version: m.feed_version,
             valid_from: m.valid_from,
             valid_to: m.valid_to,
             walk_bbox: Some(pb::BBox { south_west: Some(ll(s, w)), north_east: Some(ll(n, e)) }),
-            realtime: Some(pb::RealtimeMeta {
-                enabled: r.enabled,
-                source: r.source.as_deref().map_or(0, live_source),
-                updated_at: r.updated_at.map(ts),
-                trips: r.trips.map(|n| n as u32),
-                extras: r.extras.map(|n| n as u32),
-                error: r.error,
-                feeds: r.feeds.into_iter().map(Into::into).collect(),
-            }),
+            realtime: Some(m.realtime.into()),
             features: m.features.into_iter().map(str::to_string).collect(),
             counts: Some(pb::Counts {
                 stations: c.stations as u32,
@@ -847,6 +881,9 @@ impl From<model::MetaResponse> for pb::Meta {
             attribution: m.attribution.into_iter().map(str::to_string).collect(),
             commit: m.commit.map(str::to_string),
             release: m.release,
+            regions: m.regions.into_iter().map(Into::into).collect(),
+            // (stream T lists its tile sets here)
+            tiles: Vec::new(),
         }
     }
 }

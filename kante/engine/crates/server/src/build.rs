@@ -13,6 +13,10 @@
 //! | search-places | map extracts, registers, place names and pictures | search-places.bin |
 //! | search | timetable.bin and search-places.bin | search.bin (stations) |
 //!
+//! The table is Switzerland's. `--regions ch,de,at` (else `KANTE_REGIONS`, else Switzerland alone) names the regions
+//! the engine is built for (`kante_core::region`, docs/dach/contracts.md): each step then also has the raw inputs of
+//! the kinds it reads from every further region (`manifest::step_for`), under `raw/<region>/`.
+//!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
 //! (`built/manifest.json`, see `manifest.rs`) says its outputs are stale: missing, written by something else or in
@@ -36,7 +40,8 @@
 //! localities and postcodes and swissNAMES3D (`scripts/fetch-data.sh --search`): all three optional for it, each one
 //! missing or unreadable said and left out.
 
-use crate::manifest::{self, step, Check, Input, Manifest};
+use crate::manifest::{self, step_for, Check, Input, Manifest};
+use kante_core::region::{self, Region};
 use crate::Args;
 use anyhow::{bail, Context, Result};
 use kante_core::geo::BBox;
@@ -82,6 +87,13 @@ pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
     out
 }
 
+/// Whether step `name` reads the inputs of regions beyond Switzerland (`kante_core::region`): a stream that teaches a
+/// step to read them names it here, and the build's warning for it goes.
+fn reads_region(name: &str) -> bool {
+    const READ: &[&str] = &[];
+    READ.contains(&name)
+}
+
 /// The steps' bookkeeping: which to run, and what each that ran wrote.
 struct Build<'a> {
     m: Manifest,
@@ -89,6 +101,8 @@ struct Build<'a> {
     force: bool,
     /// What a raw input or an option is now.
     outside: Box<dyn Fn(&Input) -> String + 'a>,
+    /// The regions the engine is built for: each step's inputs are Switzerland's and theirs (`manifest::step_for`).
+    regions: Vec<&'static Region>,
 }
 
 impl Build<'_> {
@@ -97,7 +111,7 @@ impl Build<'_> {
         match &self.only {
             Some(list) => list.contains(&name),
             None if self.force => true,
-            None => match self.m.check(step(name), Some(&*self.outside)) {
+            None => match self.m.check(&step_for(name, &self.regions), Some(&*self.outside)) {
                 Check::Fresh => false,
                 Check::Usable(soft) => {
                     eprintln!("{name}: {} built again since", soft.join(", "));
@@ -113,7 +127,7 @@ impl Build<'_> {
 
     /// Runs step `name` and records what it wrote, made from its inputs as they were when it started.
     fn run(&mut self, name: &str, f: impl FnOnce(&Manifest) -> Result<()>) -> Result<()> {
-        let s = step(name);
+        let s = &step_for(name, &self.regions);
         let inputs = self.m.inputs_now(s, &*self.outside);
         kante_core::mem::reset_peak();
         timed(name, || f(&self.m))?;
@@ -172,6 +186,20 @@ pub fn run(args: &Args) -> Result<()> {
     if let Some(bad) = only.iter().flatten().find(|n| !manifest::STEPS.iter().any(|s| s.name == **n)) {
         bail!("--only {bad}: no such step (steps: {})", manifest::STEPS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
     }
+    let regions = region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))?;
+    if !region::is_default(&regions) {
+        eprintln!("regions: {}", regions.iter().map(|r| r.id).collect::<Vec<_>>().join(", "));
+        // Until each stream's step reads them, a further region's inputs are named in the manifest and not read: said
+        // here, once, so that a build for three regions that is Switzerland's is not taken for more.
+        for r in regions.iter().filter(|r| r.id != region::DEFAULT) {
+            for s in manifest::STEPS {
+                let paths: Vec<&str> = manifest::region_kinds(s.name).iter().flat_map(|k| r.paths(*k)).collect();
+                if !paths.is_empty() && !reads_region(s.name) {
+                    eprintln!("   warning: {}: the {} step does not read {} yet", r.id, s.name, paths.join(", "));
+                }
+            }
+        }
+    }
     let bbox_arg = args.get("walk-bbox").unwrap_or("").trim().to_string();
     let bbox = (!bbox_arg.is_empty()).then(|| parse_bbox(&bbox_arg)).transpose()?;
     let mut b = Build {
@@ -183,6 +211,7 @@ pub fn run(args: &Args) -> Result<()> {
             Input::Opt(manifest::WITHOUT_REGISTER) => without_register.to_string(),
             i => manifest::path_id(&data.join(i.name())),
         }),
+        regions,
     };
 
     let tt_path = built.join(manifest::TIMETABLE);
@@ -208,6 +237,12 @@ pub fn run(args: &Args) -> Result<()> {
                 min_headway_s: 300,
             })?;
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
+            for f in &tt.feeds {
+                eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date));
+            }
+            let keyed = (0..tt.stations.len() as u32).filter(|&s| !tt.station_key(s).is_empty()).count();
+            let placed = (0..tt.stops.len() as u32).filter(|&s| !matches!(tt.stop_source(s), PosSource::Feed | PosSource::Unknown)).count();
+            eprintln!("   {keyed} stations with a registry key, {placed} boarding points placed by a registry");
             io::save(&tt_path, TIMETABLE_SCHEMA, &tt)
         })?;
     }
@@ -455,7 +490,7 @@ pub fn run(args: &Args) -> Result<()> {
 
     // Preserve --only search on a fresh data directory. A timetable change
     // with an up-to-date places cache never opens a map or a register.
-    let places_step = step("search-places");
+    let places_step = &step_for("search-places", &b.regions);
     let requested = b.only.as_ref().is_some_and(|steps| steps.contains(&"search"));
     if b.wanted("search-places") || (requested && !matches!(b.m.check(places_step, Some(&*b.outside)), Check::Fresh)) {
         b.run("search-places", |_| {

@@ -17,7 +17,12 @@
 //     vehicles' answers and the live stream small.
 //   - Every enum's zero value is UNSPECIFIED: not known, or (in a request) the engine's default.
 //   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
-//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it.
+//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it. (Germany and Austria keep
+//     Swiss time. A German station is "st:de:11000:900003201", an Austrian one "st:at:49:1349": "st:" and the
+//     station's key in its country's registry; a trip of any feed but the engine's first is "<feed>:<its id>".
+//     docs/dach/contracts.md.)
+//   - Fields numbered from 100 were added for more regions than Switzerland, each stream of that work in its own
+//     band of numbers (docs/dach/contracts.md): take the next free number of your band, never one below 100.
 //   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
 //     time out of range, no route), OUT_OF_RANGE for a journey on a day the timetable does not have (Meta's
 //     valid_from and valid_to say which it has), NOT_FOUND for something that is not there (a trip, a shared journey),
@@ -146,6 +151,12 @@ message Place {
   // Search and Reverse, places: the OpenStreetMap tag that makes it this kind of place, "amenity:pharmacy" (the
   // same key:value form as SearchRequest.tags).
   optional string tag = 12;
+  // A station's country (ISO 3166-1 alpha-2, lowercase: "ch", "de", "at") and its key in that country's registry
+  // (a SLOID "ch:1:sloid:7000", the first three fields of a DHID or IFOPT "de:11000:900003201"). Set only where
+  // the id does not say them: "st:Parentch:1:sloid:7000", "st:de:11000:900003201" and a Swiss feed's
+  // "st:Parent8014584" (a UIC number: 80 is Germany) do, and an app reads them from the id (src/station-id.ts).
+  optional string country = 100;
+  optional string station_key = 101;
 }
 
 // What a map shows about a place besides its name. Empty: not known.
@@ -266,6 +277,9 @@ enum QuayAccess {
 // A boarding point: a platform, a bay, a pier, or the stop as a whole.
 message Quay {
   string id = 1;
+  // The boarding point's id in its country's registry, as delivered: a SLOID in Switzerland, the quay's DHID in
+  // Germany ("de:06412:10:20:1"), its IFOPT in Austria; empty when it has none. (Named for the Swiss one.) Its
+  // station's country and registry key are read from `station_id`, as `Place.country` says.
   string sloid = 2;
   string station_id = 3;
   string station_name = 4;
@@ -482,6 +496,8 @@ message Departure {
   optional float bearing = 14;
   // A trip that runs every so many seconds (a frequency-based line): its headway.
   optional uint32 headway_s = 15;
+  // The timetable feed it is from, as `Trip.feed`; empty: the engine's first feed.
+  string feed = 100;
 }
 
 message DeparturesResponse {
@@ -525,6 +541,9 @@ message Trip {
   Position position = 15;
   // A journey that is not in the timetable (a replacement bus, an extra train).
   bool extra = 16;
+  // The timetable feed it is from (`FeedInfo.id`, "delfi"); empty: the engine's first feed (`Meta.regions[0].feeds[0]`,
+  // the Swiss one where Switzerland is loaded). What its region has (live data, a coach order) is `Region.features`.
+  string feed = 100;
 }
 
 message FormationRequest {
@@ -1028,6 +1047,8 @@ message RideLeg {
   repeated ChangeStop change_stops = 21;
   // Bikes on it, as the timetable marks the whole trip.
   Bikes bikes = 22;
+  // The timetable feed it is from, as `Trip.feed`; empty: the engine's first feed.
+  string feed = 100;
 }
 
 enum Bikes {
@@ -1315,6 +1336,69 @@ message Meta {
   optional string commit = 9;
   // The release this process runs from: the name of the folder its executable is in.
   optional string release = 10;
+  // The regions this engine covers, in the order they were built (Switzerland first where it is loaded): for each
+  // its bounds, the days its timetable has, what it has and whom to credit. The fields above stay what they were:
+  // the whole engine's (`valid_from` to `valid_to` span every feed; `features` are the engine's parts). An engine
+  // from before regions lists none: an app then takes Switzerland and Liechtenstein, as it always did.
+  repeated Region regions = 100;
+  // The static tiles this engine serves as files (docs/dach/contracts.md, "Tiles"): none listed, an app keeps the
+  // files it has of its own for that kind.
+  repeated TileSet tiles = 101;
+}
+
+// One region an engine covers: a country, or countries that come as one.
+message Region {
+  // "ch", "de", "at".
+  string id = 1;
+  // "Switzerland and Liechtenstein" (English; an app has its own words by `id`).
+  string name = 2;
+  // ISO 3166-1 alpha-2, lowercase: "ch", "li".
+  repeated string countries = 3;
+  // A box round it. Neighbours' boxes overlap.
+  BBox bounds = 4;
+  // The days every one of its loaded feeds covers, "2026-12-13"; empty when it has no feed loaded.
+  string valid_from = 5;
+  string valid_to = 6;
+  // What the engine has in this region, by name: "live" (live times), "platforms" (boarding points with their own
+  // position), "formation" (coach order), "occupancy", "fare", "walk" (a walking network), "addresses" (doors from
+  // an address register), "hills" (slopes), "search" (places and addresses beside the stations). One not listed is
+  // not there: an app hides what asks for it. More names may come; an app passes over those it does not know.
+  repeated string features = 7;
+  // Whom to credit for it, a line each.
+  repeated string attribution = 8;
+  // Its timetable feeds that are loaded.
+  repeated FeedInfo feeds = 9;
+}
+
+// A timetable feed an engine has loaded.
+message FeedInfo {
+  // "ch", "delfi", "oebb": what `Trip.feed` names.
+  string id = 1;
+  // Who publishes it: "opentransportdata.swiss".
+  string name = 2;
+  // The feed's own version, else the day its file was written.
+  string version = 3;
+  // The first and the last day it covers.
+  string valid_from = 4;
+  string valid_to = 5;
+  // Its live data now; absent: this feed has none (its trips are as timetabled, always).
+  RealtimeMeta realtime = 6;
+}
+
+// A kind of static tiles the engine serves as files, written by its build and named by their content
+// (docs/dach/contracts.md, "Tiles"): tile x, y of the web map's grid at `zoom` is at
+// `<the engine's address><path>/<zoom>/<x>/<y>.<format>`; 204 where the tile is empty.
+message TileSet {
+  // "platforms"; later "places", "lines".
+  string kind = 1;
+  // "/tiles/platforms/5f3a9c0e1b7d4a26": the folder, with the hash of the set's content; no slash at the end.
+  string path = 2;
+  // The one zoom its tiles are at.
+  uint32 zoom = 3;
+  // The tiles' file extension, which names their format and its version: "pf1".
+  string format = 4;
+  // Where it has tiles.
+  BBox bounds = 5;
 }
 
 enum Feed {

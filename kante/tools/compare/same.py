@@ -32,6 +32,12 @@ IGNORED = {
 BUILD = {
     'GetMeta': {'commit': 'the commit the binary was built from', 'release': "the name of the binary's folder"},
 }
+# What the branch for more regions (docs/dach/contracts.md) adds to an answer and `main` has not got: left out always,
+# so that the Swiss gate compares what both engines say. Only additions that cannot be left unset for Switzerland are
+# here; every other added field is empty in a Swiss answer.
+ADDED = {
+    'GetMeta': {'regions': 'the regions the engine covers: main lists none', 'tiles': 'the static tiles the engine serves: main lists none'},
+}
 # How many paths of one request's difference to write (the count is always whole)
 MAX_PATHS = 200
 
@@ -109,7 +115,7 @@ def decode(hdr, status, raw, cls):
 
 def ignore(method, x):
     """The answer without the IGNORED fields of its method."""
-    pats = [p.split('.') for p in IGNORED.get(method, {})]
+    pats = [p.split('.') for p in {**IGNORED.get(method, {}), **ADDED.get(method, {})}]
 
     def drop(v, pat):
         if not pat or v is None:
@@ -204,6 +210,7 @@ def main():
     engines = [args.a] if args.only_latency else [args.a, args.b]
     if args.no_ignore:
         IGNORED.clear()
+        ADDED.clear()
     elif args.ignore_build:
         for m, fields in BUILD.items():
             IGNORED.setdefault(m, {}).update(fields)

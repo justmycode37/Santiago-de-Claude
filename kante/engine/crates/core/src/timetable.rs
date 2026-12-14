@@ -25,11 +25,13 @@ pub type TripIdx = u32;
 pub type LineIdx = u32;
 pub type ServiceIdx = u32;
 pub type StrIdx = u32;
+/// Index into [`Timetable::feeds`]. 0 is the first feed: the Swiss one wherever it is loaded (docs/dach/plan.md, 1).
+pub type FeedIdx = u8;
 
 pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any layout change in this module.
-pub const TIMETABLE_SCHEMA: &str = "timetable-v2";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v3";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -96,6 +98,65 @@ pub enum Precision {
     Station = 2,
 }
 
+/// Where a Stop's position (`Stop::pos`) comes from: [`Timetable::stop_source`]. How well it is known is
+/// [`Precision`]; this says who said so, for the map's credits, for the join's reports and for choosing between two
+/// sources of the same boarding point (docs/dach/contracts.md).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum PosSource {
+    /// Not recorded (a timetable from before the feed table, a hand-made one).
+    #[default]
+    Unknown = 0,
+    /// The timetable feed's own `stops.txt` coordinate.
+    Feed = 1,
+    /// ATLAS (Switzerland): the boarding point's coordinate, or the centroid of its sectors.
+    Atlas = 2,
+    /// zHV (Germany): the quay's (Steig) coordinate.
+    ZhvQuay = 3,
+    /// OpenStreetMap: an object that names the boarding point (`ref:IFOPT`, a platform matched by name and place).
+    Osm = 4,
+    /// A checked-in correction (the join's override file).
+    Override = 5,
+}
+
+impl PosSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PosSource::Unknown => "",
+            PosSource::Feed => "feed",
+            PosSource::Atlas => "atlas",
+            PosSource::ZhvQuay => "zhv",
+            PosSource::Osm => "osm",
+            PosSource::Override => "override",
+        }
+    }
+}
+
+/// One timetable feed of those the timetable was made from ([`Timetable::feeds`]): what the engine says about it
+/// (the API's per-region meta) and what the join and the live data need to know of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Feed {
+    /// Short and stable, `[a-z0-9-]+`: "ch", "delfi", "oebb" (`kante_core::region`'s `FeedSource::id`). Names the
+    /// feed in the API and in the live feeds' configuration, and prefixes the ids of every feed but the first
+    /// ([`Timetable::trip_raw_id`]).
+    pub id: String,
+    /// Who publishes it, for people: "opentransportdata.swiss".
+    pub name: String,
+    /// The feed's own version (`feed_info.txt`), else the day its file was written.
+    pub version: String,
+    /// The countries whose stations it owns, as the registries' id prefixes (lowercase ISO 3166-1 alpha-2): "ch",
+    /// "li". The station of the feed that owns an id's country is the canonical one where feeds are joined.
+    pub countries: Vec<String>,
+    /// The first and the last service date it covers itself (the timetable's `start_date` and `n_days` span every
+    /// feed's).
+    pub start_date: Date,
+    pub end_date: Date,
+    /// The credit line it asks for.
+    pub attribution: String,
+    /// The IANA time zone its times are in ("Europe/Zurich"; Germany and Austria keep the same clock).
+    pub timezone: String,
+}
+
 /// Getting from the platform into the vehicle (atlas `prm-platform`,
 /// `vehicleAccess`). This is about boarding, not about reaching the platform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,8 +176,10 @@ pub enum QuayAccess {
 pub struct Stop {
     /// GTFS `stop_id` (may be a generated id such as `…_gen:…_pf:5A-C`).
     pub gtfs_id: String,
-    /// GTFS `original_stop_id`: the atlas SLOID of the boarding point or stop
-    /// (a plain number for some foreign stops). Join key to atlas and real time.
+    /// The boarding point's id in its country's registry, as delivered: in the Swiss feed GTFS `original_stop_id`,
+    /// the atlas SLOID of the boarding point or stop (a plain number for some foreign stops); in a German feed the
+    /// quay's DHID (`de:06412:10:20:1`), in an Austrian one its IFOPT (`at:49:1349:0:1`); empty when the feed has
+    /// none. Join key to the registry and to real time. (Named for the Swiss one: not renamed.)
     pub sloid: String,
     pub station: StationIdx,
     /// Best known position: sector centroid > atlas boarding point > GTFS.
@@ -139,7 +202,9 @@ pub struct Station {
     pub gtfs_id: String,
     pub name: String,
     pub pos: LatLon,
-    /// DiDok/BPUIC number, 0 if unknown.
+    /// DiDok/BPUIC number, 0 if unknown (Swiss feed; a station of another feed has one only where the join found
+    /// it). The station's key in its own registry is [`Timetable::station_key`], its country
+    /// [`Timetable::station_country`].
     pub didok: u32,
     pub stops: Vec<StopIdx>,
     /// Search ranking weight: departures over the feed, weighted by mode.
@@ -208,8 +273,42 @@ pub struct Trip {
     /// Real headway in seconds for `TRIP_FREQUENCY` trips, else 0.
     pub headway_s: u16,
     pub flags: u8,
-    /// Zero (the record read in place has no padding: `kante_core::flat`).
-    pub pad: u8,
+    /// The feed it is from: an index into [`Timetable::feeds`] (0, the first feed, in a timetable of one). This
+    /// byte was the record's padding, always zero: the layout is as it was.
+    pub feed: FeedIdx,
+}
+
+/// A duplicate's id that now means another trip ([`Timetable::trip_aliases`]): the same train in two feeds is kept
+/// once (docs/dach/plan.md, 3), and the losing feed's live data still names it by the losing id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct TripAlias {
+    /// The losing trip's id as its own feed gives it (no feed prefix), in the string pool.
+    pub id: StrIdx,
+    /// The trip that was kept.
+    pub trip: TripIdx,
+    /// The days the alias holds: those on which the kept trip stands for the losing one (the losing trip may keep
+    /// days of its own, as a trip with its own id), or `NONE`: every day the kept trip runs.
+    pub service: ServiceIdx,
+    /// The losing trip's feed.
+    pub feed: FeedIdx,
+    /// Zero.
+    pub pad: [u8; 3],
+}
+
+/// Another id of a station ([`Timetable::station_aliases`]): where feeds name the same station, one station is kept
+/// under the id of the feed that owns its country, and the ids the others gave it (and the ones links and saved
+/// journeys hold) still find it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct StationAlias {
+    /// The other id, as `Station::gtfs_id` would hold it (what follows "st:" in the API), in the string pool.
+    pub id: StrIdx,
+    pub station: StationIdx,
+    /// The feed that id is from.
+    pub feed: FeedIdx,
+    /// Zero.
+    pub pad: [u8; 3],
 }
 
 /// Where a trip's stop times are: its running times `Timetable::times[off ..]`, plus `start`.
@@ -322,6 +421,28 @@ pub struct Timetable {
     pub continuations: Arr<Continuation>,
     /// Sorted by `(from, to)`.
     pub official_transfers: Vec<OfficialTransfer>,
+
+    // ---- several feeds in one timetable (docs/dach/contracts.md). Everything below is read through the methods
+    // (`trip_feed`, `stop_feed`, `station_key`, …): an array left empty (a hand-made timetable, a test's) answers
+    // as a timetable of one feed does.
+    /// The feeds the timetable was made from, in the order they were joined: the Swiss one first where it is
+    /// loaded. `Trip::feed`, `stop_feed` and `station_feed` index it.
+    pub feeds: Vec<Feed>,
+    /// Per stop: the feed it is from (the first that has it, where two feeds name the same boarding point).
+    pub stop_feed: Arr<FeedIdx>,
+    /// Per stop: where its position comes from.
+    pub stop_source: Arr<PosSource>,
+    /// Per station: the feed whose station it is (the one that owns its country, where feeds were joined).
+    pub station_feed: Arr<FeedIdx>,
+    /// Per station: its country, two lowercase letters (ISO 3166-1 alpha-2: `*b"ch"`), `[0, 0]` where not known.
+    pub station_country: Arr<[u8; 2]>,
+    /// Per station: its id in its country's registry, as delivered: a SLOID (`ch:1:sloid:7000`), the first three
+    /// fields of a DHID or IFOPT (`de:11000:900003201`, `at:49:1349`); empty where the feed gives none.
+    pub station_keys: Strs,
+    /// Sorted by `(trip, feed)`.
+    pub trip_aliases: Arr<TripAlias>,
+    /// Sorted by `(station, feed)`.
+    pub station_aliases: Arr<StationAlias>,
 }
 
 /// The trips of one service date, grouped by pattern (same order as within
@@ -490,8 +611,201 @@ impl Timetable {
     pub fn trip_gtfs_id(&self, t: TripIdx) -> &str {
         self.str(self.trips[t as usize].gtfs_id)
     }
+
+    // ---- several feeds (docs/dach/contracts.md)
+
+    /// The feed table's entry, None for a timetable without one (or an index it has not got).
+    pub fn feed(&self, f: FeedIdx) -> Option<&Feed> {
+        self.feeds.get(f as usize)
+    }
+
+    /// The feed with this id.
+    pub fn feed_by_id(&self, id: &str) -> Option<FeedIdx> {
+        self.feeds.iter().position(|f| f.id == id).map(|i| i as FeedIdx)
+    }
+
+    #[inline]
+    pub fn trip_feed(&self, t: TripIdx) -> FeedIdx {
+        self.trips[t as usize].feed
+    }
+
+    /// A trip's id as its own feed gives it: what that feed's live data names it by. The first feed's ids are kept
+    /// as delivered; every other feed's are `<feed id>:<id>` in the timetable, so that two feeds' ids cannot meet.
+    pub fn trip_raw_id(&self, t: TripIdx) -> &str {
+        let id = self.trip_gtfs_id(t);
+        match self.trip_feed(t) {
+            0 => id,
+            f => self.feed(f).and_then(|f| id.strip_prefix(f.id.as_str())?.strip_prefix(':')).unwrap_or(id),
+        }
+    }
+
+    /// The id a trip (or a line, an agency, a stop without a registry id) of feed `feed` has in the timetable.
+    pub fn feed_scoped_id(feed: FeedIdx, feed_id: &str, raw: &str) -> String {
+        if feed == 0 {
+            raw.to_string()
+        } else {
+            format!("{feed_id}:{raw}")
+        }
+    }
+
+    #[inline]
+    pub fn stop_feed(&self, s: StopIdx) -> FeedIdx {
+        self.stop_feed.get(s as usize).copied().unwrap_or(0)
+    }
+
+    #[inline]
+    pub fn stop_source(&self, s: StopIdx) -> PosSource {
+        self.stop_source.get(s as usize).copied().unwrap_or_default()
+    }
+
+    #[inline]
+    pub fn station_feed(&self, st: StationIdx) -> FeedIdx {
+        self.station_feed.get(st as usize).copied().unwrap_or(0)
+    }
+
+    /// The station's key in its country's registry, "" where it has none.
+    pub fn station_key(&self, st: StationIdx) -> &str {
+        self.station_keys.get(st as usize).unwrap_or("")
+    }
+
+    /// The station's country ("ch", "de"), "" where not known.
+    pub fn station_country(&self, st: StationIdx) -> &str {
+        match self.station_country.get(st as usize) {
+            Some(c) if c[0] != 0 => std::str::from_utf8(c).unwrap_or(""),
+            _ => "",
+        }
+    }
+
+    /// The ids of losing duplicates that mean trip `t`.
+    pub fn aliases_of_trip(&self, t: TripIdx) -> &[TripAlias] {
+        let lo = self.trip_aliases.partition_point(|a| a.trip < t);
+        let hi = self.trip_aliases.partition_point(|a| a.trip <= t);
+        &self.trip_aliases[lo..hi]
+    }
+
+    /// The other ids of station `st`.
+    pub fn aliases_of_station(&self, st: StationIdx) -> &[StationAlias] {
+        let lo = self.station_aliases.partition_point(|a| a.station < st);
+        let hi = self.station_aliases.partition_point(|a| a.station <= st);
+        &self.station_aliases[lo..hi]
+    }
+}
+
+/// A station's registry key and country from the id a feed gives it (its parent's id, or its own): an id that starts
+/// with a country and a colon gives its first three fields and that country (`de:11000:900003201:2:8` and
+/// `Pat:49:1349` are `("de:11000:900003201", "de")` and `("at:49:1349", "at")`), a SLOID, whose third field is the
+/// word "sloid", its first four (`Parentch:1:sloid:7000` and `ch:1:sloid:7000:1:2` are `("ch:1:sloid:7000", "ch")`).
+/// A station the Swiss feed knows by its UIC number only (`Parent8014584`, DiDok 8014584) has no key, and the
+/// country of the number's first two digits.
+pub fn station_key_of(id: &str, didok: u32) -> (String, [u8; 2]) {
+    let id = id.strip_prefix("Parent").or_else(|| id.strip_prefix('P').filter(|r| r.as_bytes().get(2) == Some(&b':'))).unwrap_or(id);
+    // (a generated id, "ch:1:sloid:7000_gen:…", names the stop before the underscore)
+    let id = id.split('_').next().unwrap_or("");
+    let b = id.as_bytes();
+    if b.len() > 3 && b[2] == b':' && b[0].is_ascii_lowercase() && b[1].is_ascii_lowercase() {
+        let n = if id.split(':').nth(2) == Some("sloid") { 4 } else { 3 };
+        let key: Vec<&str> = id.split(':').take(n).collect();
+        if key.len() == n && key.iter().all(|f| !f.is_empty()) {
+            return (key.join(":"), [b[0], b[1]]);
+        }
+    }
+    (String::new(), uic_country(didok))
+}
+
+/// The country of a UIC station number (7 digits: the first two are the UIC country code), `[0, 0]` for one this
+/// table has not got.
+pub fn uic_country(uic: u32) -> [u8; 2] {
+    if !(1_000_000..10_000_000).contains(&uic) {
+        return [0, 0];
+    }
+    *match uic / 100_000 {
+        51 => b"pl",
+        54 => b"cz",
+        55 => b"hu",
+        56 => b"sk",
+        70 => b"gb",
+        71 => b"es",
+        74 => b"se",
+        76 => b"no",
+        78 => b"hr",
+        79 => b"si",
+        80 => b"de",
+        81 => b"at",
+        82 => b"lu",
+        83 => b"it",
+        84 => b"nl",
+        85 => b"ch",
+        86 => b"dk",
+        87 => b"fr",
+        88 => b"be",
+        _ => return [0, 0],
+    }
 }
 
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
+crate::flat_struct!(TripAlias: u32, u32, u32, u8, [u8; 3]);
+crate::flat_struct!(StationAlias: u32, u32, u8, [u8; 3]);
+crate::flat_enum!(PosSource: u8);
 crate::flat_struct!(Continuation: u32, u32, u32);
 crate::flat_struct!(TripTimes: u32, i32);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn station_keys_from_ids() {
+        let key = |id: &str, didok: u32| {
+            let (k, c) = station_key_of(id, didok);
+            (k, String::from_utf8_lossy(&c).trim_matches('\0').to_string())
+        };
+        assert_eq!(key("Parentch:1:sloid:7000", 8507000), ("ch:1:sloid:7000".into(), "ch".into()));
+        assert_eq!(key("ch:1:sloid:7000:1:2", 0), ("ch:1:sloid:7000".into(), "ch".into()));
+        assert_eq!(key("ch:1:sloid:1234", 8501234), ("ch:1:sloid:1234".into(), "ch".into()));
+        assert_eq!(key("ch:1:sloid:91187_gen:missingSLOID_pf:1", 0), ("ch:1:sloid:91187".into(), "ch".into()));
+        assert_eq!(key("Parent8014584", 8014584), (String::new(), "de".into()));
+        assert_eq!(key("8101236", 8101236), (String::new(), "at".into()));
+        assert_eq!(key("x", 0), (String::new(), String::new()));
+        assert_eq!(key("de:11000:900003201:2:8", 0), ("de:11000:900003201".into(), "de".into()));
+        assert_eq!(key("de:11000:900003201", 0), ("de:11000:900003201".into(), "de".into()));
+        assert_eq!(key("Pat:49:1349", 0), ("at:49:1349".into(), "at".into()));
+        assert_eq!(key("at:49:1349:0:1", 0), ("at:49:1349".into(), "at".into()));
+        assert_eq!(key("de:11000", 0), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn a_timetable_without_a_feed_table_answers_as_one_feed() {
+        let mut tt = Timetable { strings: ["", "t1", "delfi:77"].into_iter().collect(), ..Default::default() };
+        tt.trips = vec![
+            Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, headway_s: 0, flags: 0, feed: 0 },
+            Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 2, sjyid: 0, headway_s: 0, flags: 0, feed: 1 },
+        ]
+        .into();
+        assert_eq!((tt.stop_feed(3), tt.station_feed(3), tt.station_key(3), tt.station_country(3)), (0, 0, "", ""));
+        assert_eq!(tt.stop_source(3), PosSource::Unknown);
+        assert!(tt.feed(0).is_none() && tt.aliases_of_trip(0).is_empty() && tt.aliases_of_station(0).is_empty());
+        // no feed table: the id as it is
+        assert_eq!(tt.trip_raw_id(1), "delfi:77");
+        tt.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }];
+        assert_eq!((tt.trip_raw_id(0), tt.trip_raw_id(1)), ("t1", "77"));
+        assert_eq!(Timetable::feed_scoped_id(1, "delfi", "77"), "delfi:77");
+        assert_eq!(Timetable::feed_scoped_id(0, "ch", "t1"), "t1");
+        assert_eq!(tt.feed_by_id("delfi"), Some(1));
+        tt.station_country = vec![*b"ch", [0, 0]].into();
+        tt.station_keys = ["ch:1:sloid:7000", ""].into_iter().collect();
+        assert_eq!((tt.station_country(0), tt.station_country(1), tt.station_key(0), tt.station_key(1)), ("ch", "", "ch:1:sloid:7000", ""));
+        tt.trip_aliases = vec![TripAlias { id: 2, trip: 0, service: NONE, feed: 1, pad: [0; 3] }].into();
+        assert_eq!(tt.aliases_of_trip(0).len(), 1);
+        assert!(tt.aliases_of_trip(1).is_empty());
+    }
+
+    /// The record's bytes are what they were before `pad` became `feed`: a cache's trips read as they did.
+    #[test]
+    fn a_trip_of_the_first_feed_has_the_bytes_it_had() {
+        let t = Trip { pattern: 1, service: 2, headsign: 3, short_name: 4, gtfs_id: 5, sjyid: 6, headway_s: 7, flags: 8, feed: 0 };
+        assert_eq!(std::mem::size_of::<Trip>(), 28);
+        // SAFETY: Trip is Flat (no padding).
+        let b = unsafe { std::slice::from_raw_parts(&t as *const Trip as *const u8, 28) };
+        assert_eq!(b[26..], [8, 0]);
+    }
+}

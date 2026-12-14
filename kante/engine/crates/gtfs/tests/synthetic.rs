@@ -197,6 +197,29 @@ fn imports_synthetic_feed() {
     assert_eq!(rep.calendar_dates_out_of_range, 1);
     assert_eq!(rep.services_only_in_calendar_dates, 1);
     assert_eq!(tt.feed_version, "v-test");
+
+    // ---- the feed table and the side arrays of a timetable of one feed, the Swiss one (docs/dach/contracts.md)
+    assert_eq!(tt.feeds.len(), 1);
+    assert_eq!((tt.feeds[0].id.as_str(), tt.feeds[0].version.as_str(), tt.feeds[0].timezone.as_str()), ("ch", "v-test", "Europe/Zurich"));
+    assert_eq!((tt.feeds[0].start_date, tt.feeds[0].end_date), (tt.start_date, tt.end_date()));
+    assert_eq!(tt.feeds[0].countries, ["ch", "li"]);
+    assert_eq!((tt.stop_feed.len(), tt.stop_source.len()), (tt.stops.len(), tt.stops.len()));
+    assert_eq!((tt.station_feed.len(), tt.station_country.len(), tt.station_keys.len()), (tt.stations.len(), tt.stations.len(), tt.stations.len()));
+    assert!(tt.trips.iter().all(|t| t.feed == 0) && tt.stop_feed.iter().all(|&f| f == 0) && tt.station_feed.iter().all(|&f| f == 0));
+    assert!(tt.trip_aliases.is_empty() && tt.station_aliases.is_empty());
+    // a station's key is the SLOID the feed gives its row (the rows "P1"…"P3" have it beside their id); "Lone" has
+    // neither a SLOID nor a number: no key, no country
+    let keys: Vec<(&str, &str, &str)> = tt.stations.iter().enumerate().map(|(i, st)| (st.gtfs_id.as_str(), tt.station_key(i as u32), tt.station_country(i as u32))).collect();
+    assert_eq!(keys, [("P1", "ch:1:sloid:1", "ch"), ("P2", "ch:1:sloid:2", "ch"), ("P3", "ch:1:sloid:3", "ch"), ("L1", "", "")]);
+    for (i, s) in tt.stops.iter().enumerate() {
+        // a position of its own is the registry's; the stop's point is the feed's
+        let src = tt.stop_source(i as u32);
+        assert!(src == PosSource::Atlas || src == PosSource::Feed, "{}", s.gtfs_id);
+        if s.precision == Precision::Station {
+            assert_eq!(src, PosSource::Feed, "{}", s.gtfs_id);
+        }
+    }
+    assert!(tt.stop_source.contains(&PosSource::Atlas));
     assert_eq!((tt.start_date, tt.n_days), (parse_date("20260101").unwrap(), 31));
     assert_eq!(tt.agencies.len(), 2);
     assert_eq!(tt.agencies[0].name, "Test \"Bahn\" AG");

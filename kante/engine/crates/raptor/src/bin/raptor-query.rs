@@ -924,6 +924,10 @@ mod scale {
             stop_patterns: Vec::with_capacity(tt.stop_patterns.len() * k),
             continuations: Vec::with_capacity(tt.continuations.len() * k).into(),
             official_transfers: Vec::with_capacity(tt.official_transfers.len() * k),
+            // one feed, as the timetable copied: the per-stop and per-station side arrays stay empty, which reads as
+            // feed 0 with no registry key (docs/dach/contracts.md)
+            feeds: tt.feeds.clone(),
+            ..Default::default()
         };
         let mut pat_stops = Vec::with_capacity(nps * k);
         let mut pat_flags = Vec::with_capacity(nps * k);

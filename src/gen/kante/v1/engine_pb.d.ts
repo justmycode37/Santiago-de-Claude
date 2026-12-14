@@ -17,7 +17,12 @@
 //     vehicles' answers and the live stream small.
 //   - Every enum's zero value is UNSPECIFIED: not known, or (in a request) the engine's default.
 //   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
-//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it.
+//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it. (Germany and Austria keep
+//     Swiss time. A German station is "st:de:11000:900003201", an Austrian one "st:at:49:1349": "st:" and the
+//     station's key in its country's registry; a trip of any feed but the engine's first is "<feed>:<its id>".
+//     docs/dach/contracts.md.)
+//   - Fields numbered from 100 were added for more regions than Switzerland, each stream of that work in its own
+//     band of numbers (docs/dach/contracts.md): take the next free number of your band, never one below 100.
 //   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
 //     time out of range, no route), OUT_OF_RANGE for a journey on a day the timetable does not have (Meta's
 //     valid_from and valid_to say which it has), NOT_FOUND for something that is not there (a trip, a shared journey),
@@ -220,6 +225,21 @@ export declare type Place = Message<"kante.v1.Place"> & {
    * @generated from field: optional string tag = 12;
    */
   tag?: string | undefined;
+
+  /**
+   * A station's country (ISO 3166-1 alpha-2, lowercase: "ch", "de", "at") and its key in that country's registry
+   * (a SLOID "ch:1:sloid:7000", the first three fields of a DHID or IFOPT "de:11000:900003201"). Set only where
+   * the id does not say them: "st:Parentch:1:sloid:7000", "st:de:11000:900003201" and a Swiss feed's
+   * "st:Parent8014584" (a UIC number: 80 is Germany) do, and an app reads them from the id (src/station-id.ts).
+   *
+   * @generated from field: optional string country = 100;
+   */
+  country?: string | undefined;
+
+  /**
+   * @generated from field: optional string station_key = 101;
+   */
+  stationKey?: string | undefined;
 };
 
 /**
@@ -461,6 +481,10 @@ export declare type Quay = Message<"kante.v1.Quay"> & {
   id: string;
 
   /**
+   * The boarding point's id in its country's registry, as delivered: a SLOID in Switzerland, the quay's DHID in
+   * Germany ("de:06412:10:20:1"), its IFOPT in Austria; empty when it has none. (Named for the Swiss one.) Its
+   * station's country and registry key are read from `station_id`, as `Place.country` says.
+   *
    * @generated from field: string sloid = 2;
    */
   sloid: string;
@@ -1058,6 +1082,13 @@ export declare type Departure = Message<"kante.v1.Departure"> & {
    * @generated from field: optional uint32 headway_s = 15;
    */
   headwayS?: number | undefined;
+
+  /**
+   * The timetable feed it is from, as `Trip.feed`; empty: the engine's first feed.
+   *
+   * @generated from field: string feed = 100;
+   */
+  feed: string;
 };
 
 /**
@@ -1230,6 +1261,14 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
    * @generated from field: bool extra = 16;
    */
   extra: boolean;
+
+  /**
+   * The timetable feed it is from (`FeedInfo.id`, "delfi"); empty: the engine's first feed (`Meta.regions[0].feeds[0]`,
+   * the Swiss one where Switzerland is loaded). What its region has (live data, a coach order) is `Region.features`.
+   *
+   * @generated from field: string feed = 100;
+   */
+  feed: string;
 };
 
 /**
@@ -2929,6 +2968,13 @@ export declare type RideLeg = Message<"kante.v1.RideLeg"> & {
    * @generated from field: kante.v1.Bikes bikes = 22;
    */
   bikes: Bikes;
+
+  /**
+   * The timetable feed it is from, as `Trip.feed`; empty: the engine's first feed.
+   *
+   * @generated from field: string feed = 100;
+   */
+  feed: string;
 };
 
 /**
@@ -3710,6 +3756,24 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
    * @generated from field: optional string release = 10;
    */
   release?: string | undefined;
+
+  /**
+   * The regions this engine covers, in the order they were built (Switzerland first where it is loaded): for each
+   * its bounds, the days its timetable has, what it has and whom to credit. The fields above stay what they were:
+   * the whole engine's (`valid_from` to `valid_to` span every feed; `features` are the engine's parts). An engine
+   * from before regions lists none: an app then takes Switzerland and Liechtenstein, as it always did.
+   *
+   * @generated from field: repeated kante.v1.Region regions = 100;
+   */
+  regions: Region[];
+
+  /**
+   * The static tiles this engine serves as files (docs/dach/contracts.md, "Tiles"): none listed, an app keeps the
+   * files it has of its own for that kind.
+   *
+   * @generated from field: repeated kante.v1.TileSet tiles = 101;
+   */
+  tiles: TileSet[];
 };
 
 /**
@@ -3717,6 +3781,186 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
  * Use `create(MetaSchema)` to create a new message.
  */
 export declare const MetaSchema: GenMessage<Meta>;
+
+/**
+ * One region an engine covers: a country, or countries that come as one.
+ *
+ * @generated from message kante.v1.Region
+ */
+export declare type Region = Message<"kante.v1.Region"> & {
+  /**
+   * "ch", "de", "at".
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * "Switzerland and Liechtenstein" (English; an app has its own words by `id`).
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * ISO 3166-1 alpha-2, lowercase: "ch", "li".
+   *
+   * @generated from field: repeated string countries = 3;
+   */
+  countries: string[];
+
+  /**
+   * A box round it. Neighbours' boxes overlap.
+   *
+   * @generated from field: kante.v1.BBox bounds = 4;
+   */
+  bounds?: BBox | undefined;
+
+  /**
+   * The days every one of its loaded feeds covers, "2026-12-13"; empty when it has no feed loaded.
+   *
+   * @generated from field: string valid_from = 5;
+   */
+  validFrom: string;
+
+  /**
+   * @generated from field: string valid_to = 6;
+   */
+  validTo: string;
+
+  /**
+   * What the engine has in this region, by name: "live" (live times), "platforms" (boarding points with their own
+   * position), "formation" (coach order), "occupancy", "fare", "walk" (a walking network), "addresses" (doors from
+   * an address register), "hills" (slopes), "search" (places and addresses beside the stations). One not listed is
+   * not there: an app hides what asks for it. More names may come; an app passes over those it does not know.
+   *
+   * @generated from field: repeated string features = 7;
+   */
+  features: string[];
+
+  /**
+   * Whom to credit for it, a line each.
+   *
+   * @generated from field: repeated string attribution = 8;
+   */
+  attribution: string[];
+
+  /**
+   * Its timetable feeds that are loaded.
+   *
+   * @generated from field: repeated kante.v1.FeedInfo feeds = 9;
+   */
+  feeds: FeedInfo[];
+};
+
+/**
+ * Describes the message kante.v1.Region.
+ * Use `create(RegionSchema)` to create a new message.
+ */
+export declare const RegionSchema: GenMessage<Region>;
+
+/**
+ * A timetable feed an engine has loaded.
+ *
+ * @generated from message kante.v1.FeedInfo
+ */
+export declare type FeedInfo = Message<"kante.v1.FeedInfo"> & {
+  /**
+   * "ch", "delfi", "oebb": what `Trip.feed` names.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Who publishes it: "opentransportdata.swiss".
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The feed's own version, else the day its file was written.
+   *
+   * @generated from field: string version = 3;
+   */
+  version: string;
+
+  /**
+   * The first and the last day it covers.
+   *
+   * @generated from field: string valid_from = 4;
+   */
+  validFrom: string;
+
+  /**
+   * @generated from field: string valid_to = 5;
+   */
+  validTo: string;
+
+  /**
+   * Its live data now; absent: this feed has none (its trips are as timetabled, always).
+   *
+   * @generated from field: kante.v1.RealtimeMeta realtime = 6;
+   */
+  realtime?: RealtimeMeta | undefined;
+};
+
+/**
+ * Describes the message kante.v1.FeedInfo.
+ * Use `create(FeedInfoSchema)` to create a new message.
+ */
+export declare const FeedInfoSchema: GenMessage<FeedInfo>;
+
+/**
+ * A kind of static tiles the engine serves as files, written by its build and named by their content
+ * (docs/dach/contracts.md, "Tiles"): tile x, y of the web map's grid at `zoom` is at
+ * `<the engine's address><path>/<zoom>/<x>/<y>.<format>`; 204 where the tile is empty.
+ *
+ * @generated from message kante.v1.TileSet
+ */
+export declare type TileSet = Message<"kante.v1.TileSet"> & {
+  /**
+   * "platforms"; later "places", "lines".
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * "/tiles/platforms/5f3a9c0e1b7d4a26": the folder, with the hash of the set's content; no slash at the end.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * The one zoom its tiles are at.
+   *
+   * @generated from field: uint32 zoom = 3;
+   */
+  zoom: number;
+
+  /**
+   * The tiles' file extension, which names their format and its version: "pf1".
+   *
+   * @generated from field: string format = 4;
+   */
+  format: string;
+
+  /**
+   * Where it has tiles.
+   *
+   * @generated from field: kante.v1.BBox bounds = 5;
+   */
+  bounds?: BBox | undefined;
+};
+
+/**
+ * Describes the message kante.v1.TileSet.
+ * Use `create(TileSetSchema)` to create a new message.
+ */
+export declare const TileSetSchema: GenMessage<TileSet>;
 
 /**
  * @generated from message kante.v1.RealtimeMeta

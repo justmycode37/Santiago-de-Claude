@@ -15,6 +15,9 @@
 #                                      a month old (needs the engine built: KANTE_BIN, else engine/target/release/kante;
 #                                      KANTE_WIKIDATA_NEW_ONLY=1: only those not fetched yet)
 #
+#   KANTE_REGIONS=ch,de,at scripts/fetch-data.sh [--refresh]   also the inputs of the regions named beside
+#                                      Switzerland, each by its part scripts/fetch/<region>.sh (scripts/fetch/README.md)
+#
 # Sources (all open, no key needed):
 #   - National GTFS timetable   opentransportdata.swiss (updated Mon + Thu; the
 #                               timetable year in force today, see timetable_year)
@@ -546,6 +549,29 @@ border
 register
 occupancy || true
 search_inputs
+
+# Further regions: those KANTE_REGIONS names, as `kante build` reads it ("ch,de,at"; Switzerland alone when it is not
+# set: nothing more is fetched then). Each region's inputs are fetched by its own part, scripts/fetch/<region>.sh
+# (scripts/fetch/README.md), run here in a shell of its own with fetch(), young(), $RAW, $UA and $refresh: it writes
+# under $RAW/<region>/, where the engine's region table expects each file (`kante regions`). A part that fails is a
+# warning, and the script's failure only with KANTE_REQUIRE_REGIONS=1: Switzerland's data does not wait for another
+# country's server.
+regions_failed=0
+for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
+  [[ $region == ch ]] && continue
+  part=scripts/fetch/$region.sh
+  if [[ ! -f $part ]]; then
+    echo "warning: no $part: nothing fetched for region $region" >&2
+    regions_failed=1
+  elif ! (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source "$part"); then
+    echo "warning: $part failed: region $region keeps the inputs there are" >&2
+    regions_failed=1
+  fi
+done
+if (( regions_failed )) && [[ ${KANTE_REQUIRE_REGIONS:-0} == 1 ]]; then
+  echo "error: a region's inputs could not be fetched (KANTE_REQUIRE_REGIONS=1)" >&2
+  exit 1
+fi
 
 echo
 echo "Raw data ready in $RAW."

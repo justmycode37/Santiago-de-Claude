@@ -13,6 +13,7 @@ pub mod io;
 pub mod live;
 pub mod mem;
 pub mod pool;
+pub mod region;
 pub mod slope;
 pub mod swiss;
 pub mod text;

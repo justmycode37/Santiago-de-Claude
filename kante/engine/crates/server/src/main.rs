@@ -1,7 +1,8 @@
 //! `kante` — data build pipeline and HTTP server.
 //!
 //! ```text
-//! kante build [--data DIR] [--walk-bbox S,W,N,E] [--only a,b] [--force] [--without-register]
+//! kante build [--data DIR] [--regions ch,de,at] [--walk-bbox S,W,N,E] [--only a,b] [--force] [--without-register]
+//! kante regions [--regions ch,de,at]
 //! kante clip --in REGION.osm.pbf --out OUT.osm.pbf [--data DIR] [--gtfs GTFS.zip] [--near-m 3000] [--far-m 600]
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
@@ -87,12 +88,42 @@ fn main() -> Result<()> {
         "serve" => serve(&args),
         "probe" => probe::run(&args),
         "features" => features(&args),
+        "regions" => regions(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
+            eprintln!("usage:\n  kante build [--data DIR] [--regions ch,de,at] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante regions [--regions ch,de,at]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
             Ok(())
         }
     }
+}
+
+/// The regions an engine would be built for (`--regions`, else `KANTE_REGIONS`, else Switzerland alone:
+/// `kante_core::region`) and where each of their raw inputs is expected under the data directory, one a line:
+/// `region<TAB>kind<TAB>id<TAB>path`. For people and for scripts (kante/scripts/fetch/): the table is in the code.
+fn regions(args: &Args) -> Result<()> {
+    use kante_core::region::{self, Kind};
+    let regions = region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))?;
+    for r in regions {
+        for f in r.feeds {
+            println!("{}\tfeed\t{}\t{}", r.id, f.id, f.path);
+        }
+        for (kind, name) in [(Kind::Registries, "registry"), (Kind::Extracts, "extract"), (Kind::Registers, "register"), (Kind::Terrain, "terrain"), (Kind::Search, "search")] {
+            let list = match kind {
+                Kind::Registries => r.registries,
+                Kind::Extracts => r.extracts,
+                Kind::Registers => r.registers,
+                Kind::Terrain => r.terrain,
+                _ => r.search,
+            };
+            for s in list {
+                println!("{}\t{name}\t{}\t{}", r.id, s.id, s.path);
+            }
+        }
+        for l in r.live {
+            println!("{}\tlive\t{}\t{}", r.id, l.id, l.url);
+        }
+    }
+    Ok(())
 }
 
 /// The features GetMeta would list for the data at `--data` (`api::features`), as `kante probe --meta` prints them
