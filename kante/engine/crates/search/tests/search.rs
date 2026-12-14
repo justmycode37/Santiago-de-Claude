@@ -911,3 +911,43 @@ fn ranges_and_staircases_are_one_house_number() {
     assert_eq!(ix.search("Dorfstr. 19–21 1220", None, 1)[0].name, "Dorfstraße 19 - 21");
     assert_eq!(ix.search("Dorfstr. 19 1220", None, 1)[0].name, "Dorfstraße 19");
 }
+
+#[test]
+fn a_swiss_street_survives_five_thousand_german_namesakes() {
+    use kante_search::{build_from_raw_with, load, save_places, save_stations, Country, Official, PLACES_FILE};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("common-{}", std::process::id()));
+    let ch = ll(47.37, 8.54);
+    let de = ll(53.076, 8.807);
+    save_places(&dir.join(PLACES_FILE), 2, |i| {
+        let mut raw = RawData::default();
+        let country = if i == 0 {
+            raw.add_addr("Bahnhofstrasse", "3", "8001", "Zürich", ch);
+            Country::Switzerland
+        } else {
+            for j in 0..5000 {
+                let p = ll(48. + (j / 100) as f64 * 0.02, 7. + (j % 100) as f64 * 0.02);
+                raw.add_addr("Bahnhofstraße", "3", "12345", &format!("Dorf{j}"), p);
+            }
+            raw.add_addr("Bahnhofstraße", "3", "28195", "Bremen", de);
+            Country::Germany
+        };
+        let off = Official::for_region(country, kante_core::BBox::from_deg(45., 5., 56., 16.));
+        Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
+    }).unwrap();
+    let stations = dir.join("search.bin");
+    save_stations(&stations, &Timetable::default()).unwrap();
+    let ix = load(&stations).unwrap();
+    for p in [ch, de] {
+        for q in ["bahnhofstrasse", "bahnhofstr. 3"] {
+            let hits = ix.search(q, Some(p), 3);
+            assert!(hits.iter().any(|h| h.pos == p), "{q}: {hits:?}");
+            let area = kante_core::BBox::around(p, 2000.);
+            let hits = ix.search_within(q, Some(p), Some(area), 3);
+            assert_eq!(hits[0].pos, p);
+        }
+    }
+    drop(ix);
+    std::fs::remove_file(stations).unwrap();
+    std::fs::remove_file(dir.join(PLACES_FILE)).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
