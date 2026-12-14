@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers and cursor (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=17';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=18';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -48,10 +48,12 @@ const hctx = hudCanvas.getContext('2d');
 const replayBtn = document.getElementById('replay');
 const ptsEl = document.getElementById('pts');
 const hudEls = [...document.querySelectorAll('.hud')];
+document.documentElement.classList.add('js');
 for (const el of words) el.insertAdjacentHTML('beforeend', '<i class="bl" aria-hidden="true"></i>');
 
 const query = new URLSearchParams(location.search);
-const FIXED_T = query.has('t') ? parseFloat(query.get('t')) : null; // ?t=9.5 freezes the animation at 9.5 s
+const FIXED_T = Number.isFinite(parseFloat(query.get('t'))) ? parseFloat(query.get('t')) : null; // ?t=9.5 freezes the animation at 9.5 s
+let STILL = false; // a single frame (?t= or reduced motion): no cursor, no replay
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FINE = matchMedia('(pointer: fine)').matches;
 
@@ -134,7 +136,7 @@ function onPointerMove(e) {
   const g = gusts[gusts.length - 1];
   if (sp < 140 || (g && now - g.t < 0.035 && Math.hypot(x - g.x, y - g.y) < 24)) return;
   gusts.push({ x, y, dx: vx / sp, dy: vy / sp, amp: clamp(sp * 0.03, 6, 64), t: now });
-  if (gusts.length > 14) gusts.shift();
+  if (gusts.length > 8) gusts.shift();
 }
 
 function prepareWind(now) {
@@ -145,7 +147,7 @@ function prepareWind(now) {
     // A quick push, then a long, slow drift back.
     const env = a < 0.16 ? smooth(0, 0.16, a) : Math.exp(-(a - 0.16) / 0.65);
     const R = 46 + g.amp * 0.9;
-    G.push({ x: g.x, y: g.y, dx: g.dx, dy: g.dy, f: g.amp * env, reach2: 9 * R * R, inv: 1 / (2 * R * R) });
+    G.push({ x: g.x, y: g.y, dx: g.dx, dy: g.dy, f: g.amp * env, reach: 2.4 * R, reach2: 5.76 * R * R, inv: 1 / (2 * R * R) });
   }
   repel = mouse.on ? 1 : 0;
 }
@@ -154,7 +156,9 @@ function prepareWind(now) {
 function emit(x, y, r, g, b, size, h) {
   if (np >= MAXP) return;
   for (let i = 0; i < G.length; i++) {
-    const q = G[i], dx = x - q.x, dy = y - q.y, d2 = dx * dx + dy * dy;
+    const q = G[i], dx = x - q.x, dy = y - q.y;
+    if (dx > q.reach || dx < -q.reach || dy > q.reach || dy < -q.reach) continue;
+    const d2 = dx * dx + dy * dy;
     if (d2 > q.reach2) continue;
     const f = q.f * Math.exp(-d2 * q.inv) * (0.45 + 1.1 * h), s = (h - 0.5) * 0.9;
     x += (q.dx - q.dy * s) * f;
@@ -233,6 +237,14 @@ function sampleRocket() {
   renderer.setRenderTarget(null);
   rt.dispose();
   envRT.dispose?.();
+  // The model is only needed for this one picture: free its GPU memory.
+  rocket.group.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [].concat(o.material || [])) {
+      for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+      m.dispose();
+    }
+  });
   const lx = [], ly = [], cr = [], cg = [], cb = [], hs = [];
   let n = 0;
   for (let j = 0; j < RH; j++) {
@@ -265,10 +277,17 @@ function sampleWords() {
     const cw = Math.ceil(d.w + pad * 2), ch = Math.ceil(d.h + pad * 2);
     c.width = cw; c.height = ch;
     x.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    if ('letterSpacing' in x) x.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
+    const ls = cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) || 0;
     x.fillStyle = '#fff';
     x.textBaseline = 'alphabetic';
-    x.fillText(el.textContent.trim(), pad, d.bl - d.y0 + pad);
+    const text = el.textContent.trim(), by = d.bl - d.y0 + pad;
+    if ('letterSpacing' in x) {
+      x.letterSpacing = `${ls}px`;
+      x.fillText(text, pad, by);
+    } else {
+      // No canvas letter-spacing: place each letter by the kerned width of what comes before it.
+      for (let i = 0; i < text.length; i++) x.fillText(text[i], pad + x.measureText(text.slice(0, i)).width + i * ls, by);
+    }
     const data = x.getImageData(0, 0, cw, ch).data;
     const px = [], py = [], hs = [];
     const dens = clamp(1.25 - d.fs / 160, 0.45, 1);
@@ -324,7 +343,7 @@ function measure() {
 
   // The sentence: one block, set clear of the bulb on wide screens, under the rocket's corner on tall ones.
   const left = tall ? Math.max(margin, W * 0.07) : Math.max(W * 0.25, bulb.x + 150 * ps + 24);
-  const fs = tall ? W * 0.11 : Math.min((W - left - margin) / 10.2, H * 0.105);
+  const fs = tall ? Math.min(W * 0.11, (W - left - margin) / 9.1) : Math.min((W - left - margin) / 10.2, H * 0.105);
   headline.style.fontSize = `${fs}px`;
   headline.style.left = `${left}px`;
   headline.style.width = `${W - left - margin}px`;
@@ -680,10 +699,13 @@ function bulbPower(t) {
 }
 
 /** Where a grain gathering into place is: blown out along the wind, curling home as g runs 0 to 1. */
+const GP = { x: 0, y: 0 };
 function gathered(x, y, g, h, reach) {
-  if (g >= 1) return [x, y];
+  if (g >= 1) { GP.x = x; GP.y = y; return GP; }
   const u = 1 - g, dist = u * u * reach * (0.25 + 1.5 * h), side = Math.sin(g * Math.PI) * (h - 0.5) * reach * 0.35;
-  return [x + WIND.x * dist - WIND.y * side, y + WIND.y * dist + WIND.x * side];
+  GP.x = x + WIND.x * dist - WIND.y * side;
+  GP.y = y + WIND.y * dist + WIND.x * side;
+  return GP;
 }
 
 function drawBulb(t, p) {
@@ -694,7 +716,7 @@ function drawBulb(t, p) {
     const g = outCubic(prog(T.bulbIn + h * 0.5, T.bulbIn + 0.8 + h * 0.5, t));
     if (g <= 0) continue;
     const dx = (BP.x[i] - 145) * b.s, dy = (BP.y[i] - 198) * b.s;
-    const [x, y] = gathered(b.x + dx * c - dy * s, b.y + dx * s + dy * c, g, h, reach);
+    const { x, y } = gathered(b.x + dx * c - dy * s, b.y + dx * s + dy * c, g, h, reach);
     const l = BP.l[i];
     // Cold: cool grey glass. Lit: the photo's own warm light, the filament brightest.
     const off = 0.07 + 0.3 * l, on = (0.12 + 0.75 * l) * (0.92 + 0.08 * Math.sin(t * 6 + h * 40));
@@ -710,13 +732,13 @@ function drawWords(t) {
     const P = WS[wi];
     if (!P) return;
     // Gathers as the light arrives; then the crisp word fades in over the sand, which fades away.
-    const fade = 1 - 0.92 * d.on;
+    const fade = 1 - d.on;
     if (fade <= 0.02 || t < d.tAt - 0.6) return;
     for (let i = 0; i < P.n; i++) {
       const h = P.h[i];
       const g = outCubic(prog(d.tAt - 0.45 + h * 0.4, d.tAt + 0.35 + h * 0.4, t));
       if (g <= 0) continue;
-      const [x, y] = gathered(P.x[i], P.y[i], g, h, reach);
+      const { x, y } = gathered(P.x[i], P.y[i], g, h, reach);
       const a = (0.25 + 0.55 * g) * smooth(0, 0.25, g) * fade;
       emit(x, y, INK[0] * a, INK[1] * a, INK[2] * a, 1.2, h);
     }
@@ -788,13 +810,18 @@ function drawRocket(r, wound, sHead) {
 
 // Exhaust: each grain leaves the nozzle where the rocket was when it was born, so the plume trails the flight.
 const FLAME = 4500;
+const flameStates = new Map();
 function drawFlame(t) {
   const U = L.U;
+  flameStates.clear();
   for (let i = 0; i < FLAME; i++) {
     const h1 = hash(i * 3 + 101), h2 = hash(i * 3 + 102), h3 = hash(i * 3 + 103);
     const life = 0.32 + 0.4 * h1, age = ((t / life + h2) % 1) * life, tb = t - age;
     if (tb < T.rocketGo - 0.3) continue;
-    const rb = rocketState(tb);
+    // Births are bucketed to 1/240 s, so the many grains born together share one rocket state.
+    const key = Math.round(tb * 240);
+    let rb = flameStates.get(key);
+    if (!rb) { rb = rocketState(key / 240); flameStates.set(key, rb); }
     if (rb.thrust < 0.02) continue;
     const u = age / life, sn = Math.sin(rb.rot), cs = Math.cos(rb.rot);
     const nz = rocketPt(rb, 0, -1.3);
@@ -820,9 +847,11 @@ function tracker(x, y, w, h, since, t, label, sub) {
     hctx.moveTo(cx, cy - sy * c); hctx.lineTo(cx, cy); hctx.lineTo(cx - sx * c, cy);
   }
   hctx.stroke();
-  // Labels sit to the right of the bracket, or to its left where the screen runs out.
+  // Labels sit to the right of the bracket, or (the rocket's) to its left where the screen runs out.
   const lw = Math.max(hctx.measureText(label).width, sub ? hctx.measureText(sub).width : 0);
   const right = x + hw + 8 + lw < W - 8;
+  // A word's label has no room on its left (that's the sentence), so on narrow screens it just goes.
+  if (!right && !sub) return;
   hctx.textAlign = right ? 'left' : 'right';
   const lx = right ? x + hw + 8 : x - hw - 8;
   hctx.fillText(label, lx, y - hh + 8);
@@ -854,7 +883,7 @@ function drawHud(t, r, dt) {
   }
 
   // The cursor: a dot on the pointer and a ring that trails it, widening with speed.
-  if (FINE && mouse.on && FIXED_T === null) {
+  if (FINE && mouse.on && !STILL) {
     const f = 1 - Math.exp(-dt * 16);
     mouse.rx += (mouse.x - mouse.rx) * f;
     mouse.ry += (mouse.y - mouse.ry) * f;
@@ -879,8 +908,8 @@ let t0 = performance.now(), lastNow = t0, frame = 0;
 function render(t, dt) {
   np = 0;
   prepareWind(performance.now() / 1000);
-  replayBtn.classList.toggle('visible', t > T.done && FIXED_T === null);
-  for (const el of hudEls) el.classList.toggle('visible', t > (el.classList.contains('hud-hint') ? T.done : 0.3));
+  replayBtn.classList.toggle('visible', t > T.done && !STILL);
+  for (const el of hudEls) el.classList.toggle('visible', el.classList.contains('hud-hint') ? t > T.done && !STILL : t > 0.3);
 
   const p = bulbPower(t);
   drawBulb(t, p);
@@ -946,7 +975,7 @@ function replay() {
 
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=17';
+  img.src = './assets/bulb.jpg?v=18';
   const fonts = Promise.all([
     document.fonts.load('500 80px "Space Grotesk"'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
@@ -954,11 +983,23 @@ async function boot() {
   ]).catch(() => {});
   await Promise.race([Promise.all([fonts, img.decode().catch(() => {})]), new Promise((r) => setTimeout(r, 2500))]);
   if (img.complete && img.naturalWidth) sampleBulb(img);
+  else img.addEventListener('load', () => { sampleBulb(img); if (STILL) render(still, 0); }, { once: true });
   try { sampleRocket(); } catch (err) { console.warn('rocket sampling failed', err); }
   measure();
   const still = FIXED_T !== null ? FIXED_T : REDUCED ? T.done + 2 : null;
-  addEventListener('resize', () => { measure(); if (still !== null) render(still, 0); });
-  if (still !== null) { render(still, 0); return; }
+  STILL = still !== null;
+  // Re-lay out on resize (once per frame at most) and when late web fonts swap in.
+  let pending = false;
+  const relayout = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; measure(); if (STILL) render(still, 0); });
+  };
+  addEventListener('resize', relayout);
+  document.fonts?.addEventListener?.('loadingdone', relayout);
+  if (STILL) { render(still, 0); return; }
+  // Only an animated page with a mouse swaps the system cursor for the drawn one.
+  if (FINE) document.documentElement.classList.add('own-cursor');
   addEventListener('pointermove', onPointerMove, { passive: true });
   document.documentElement.addEventListener('pointerleave', () => { mouse.on = false; mouse.last = null; });
   replayBtn.addEventListener('click', replay);

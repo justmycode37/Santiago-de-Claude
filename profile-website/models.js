@@ -7,7 +7,6 @@ import * as THREE from './vendor/three.module.min.js';
  */
 export function createStudioEnvironment(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
 
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x000000);

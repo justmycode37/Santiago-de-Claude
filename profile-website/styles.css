@@ -32,10 +32,8 @@ body {
   user-select: none;
 }
 
-/* With a mouse, main.js draws the cursor itself (a ring that trails the pointer). */
-@media (pointer: fine) {
-  .stage, .stage * { cursor: none; }
-}
+/* With a mouse, main.js draws the cursor itself (a ring that trails the pointer) once it is running. */
+.own-cursor .stage, .own-cursor .stage * { cursor: none; }
 
 .layer {
   position: absolute;
@@ -64,7 +62,8 @@ body {
   color: var(--ink);
 }
 
-.w { opacity: 0; }
+/* Words wait for the light only when the script is there to bring it. */
+.js .w { opacity: 0; }
 
 .w.accent {
   font-family: "Instrument Serif", Georgia, serif;
