@@ -154,6 +154,13 @@ fn trailing_number(s: &str) -> Option<u32> {
     tail.parse().ok()
 }
 
+/// True for a non-Swiss registry id (`de:...`, `at:...`, `fr:...`), so its trailing
+/// platform number (e.g. `de:08111:2590:1:5` -> `5`) is never misread as a Swiss DiDok.
+fn is_foreign_registry_id(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 3 && b[2] == b':' && b[0].is_ascii_alphabetic() && b[1].is_ascii_alphabetic() && !b[..2].eq_ignore_ascii_case(b"ch")
+}
+
 #[inline]
 fn eq_label(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
@@ -346,7 +353,9 @@ impl Matcher {
     }
 
     /// The station a stop reference belongs to: a boarding point's or a stop's
-    /// SLOID, a GTFS stop id, a DiDok number or `…:ScheduledStopPoint:<didok>`.
+    /// registry id (SLOID, DHID, IFOPT), a GTFS stop id, a station registry key
+    /// (first 3 DHID/IFOPT fields), a station alias id, or a Swiss DiDok number /
+    /// `…:ScheduledStopPoint:<didok>`.
     pub fn station_of_ref(&self, tt: &Timetable, r: &str) -> Option<StationIdx> {
         if r.is_empty() {
             return None;
@@ -354,10 +363,25 @@ impl Matcher {
         if let Some(s) = self.stops_of_ref(tt, r).next() {
             return Some(tt.stops[s as usize].station);
         }
+        if let Some(st) = self.idx.find_station_key(tt, r) {
+            return Some(st);
+        }
+        let (key, _) = kante_core::station_key_of(r, 0);
+        if !key.is_empty() && key != r {
+            if let Some(st) = self.idx.find_station_key(tt, &key) {
+                return Some(st);
+            }
+        }
+        if let Some(st) = self.idx.find_station(tt, r) {
+            return Some(st);
+        }
         if let Some(n) = sloid_number(r) {
             // The service-point number of a Swiss SLOID is the DiDok number
             // without the country prefix 85.
             return self.idx.station_by_sloid_num(n).or_else(|| self.idx.station_by_didok(8_500_000 + n));
+        }
+        if is_foreign_registry_id(r) {
+            return None;
         }
         let n = trailing_number(r)?;
         self.idx.station_by_didok(n)
@@ -380,17 +404,25 @@ impl Matcher {
     /// position of the right station whose time is merely close: the plan of
     /// the day can differ from the annual timetable by a few minutes.
     fn align(&self, tt: &Timetable, trip: TripIdx, date: Date, calls: &[CallInfo]) -> Candidate {
+        let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
+        self.align_range(tt, trip, date, calls, 0, n)
+    }
+
+    /// Align `calls` to stop positions `lo_pos .. hi_pos` of `trip` running on `date`.
+    fn align_range(&self, tt: &Timetable, trip: TripIdx, date: Date, calls: &[CallInfo], lo_pos: usize, hi_pos: usize) -> Candidate {
         let pattern = tt.trips[trip as usize].pattern;
         let stops = tt.pattern_stops(pattern);
         let times = tt.trip_times(trip);
         let base = time::service_day_start_unix(date);
         let n = stops.len();
+        let lo_pos = lo_pos.min(n);
+        let hi_pos = hi_pos.min(n).max(lo_pos);
         let station = |p: usize| tt.stops[stops[p] as usize].station;
         let diff = |p: usize, c: &CallInfo| (base + times.get(2 * p + c.aimed_is_dep as usize) as i64 - c.aimed).abs();
         let mut call_pos = vec![u32::MAX; calls.len()];
         let mut score = Score::default();
 
-        let mut cursor = 0usize;
+        let mut cursor = lo_pos;
         for (ci, c) in calls.iter().enumerate() {
             // A call flagged "extra" is extra relative to the operating-day
             // plan; diverted runs flag stops the timetable does have. Such a
@@ -399,7 +431,7 @@ impl Matcher {
                 continue;
             }
             let fits = |p: &usize| station(*p) == c.station && (c.aimed == 0 || diff(*p, c) <= self.options.time_tolerance);
-            if let Some(p) = (cursor..n).find(fits) {
+            if let Some(p) = (cursor..hi_pos).find(fits) {
                 call_pos[ci] = p as u32;
                 cursor = p + 1;
                 score.aligned += 1;
@@ -409,15 +441,15 @@ impl Matcher {
 
         if (score.aligned as usize) < calls.len() {
             // Position of the next aligned call after each call.
-            let mut next = vec![n; calls.len()];
-            let mut hi = n;
+            let mut next = vec![hi_pos; calls.len()];
+            let mut hi = hi_pos;
             for ci in (0..calls.len()).rev() {
                 next[ci] = hi;
                 if call_pos[ci] != u32::MAX {
                     hi = call_pos[ci] as usize;
                 }
             }
-            let mut lo = 0usize;
+            let mut lo = lo_pos;
             for (ci, c) in calls.iter().enumerate() {
                 if call_pos[ci] != u32::MAX {
                     lo = call_pos[ci] as usize + 1;
@@ -505,6 +537,89 @@ impl Matcher {
     /// to a trip of the timetable (see [`Matcher::explain`] for the reason).
     pub fn apply(&self, tt: &Timetable, j: &RtJourney) -> Option<MatchedTrip> {
         self.explain(tt, j).ok()
+    }
+
+    /// Match one journey belonging to timetable feed `feed` (handling `<feed>:<trip_id>` scoping
+    /// for non-zero feeds and `Timetable::trip_aliases` stretches when another feed won a
+    /// duplicate or cut trip). Appends all matched trip overlays to `out` (a split alias can
+    /// produce overlays on more than one kept trip) and returns whether anything matched.
+    pub fn apply_for_feed(&self, tt: &Timetable, feed: kante_core::FeedIdx, j: &RtJourney, out: &mut Vec<MatchedTrip>) -> bool {
+        if feed == 0 && tt.trip_aliases.is_empty() {
+            if let Some(m) = self.apply(tt, j) {
+                out.push(m);
+                return true;
+            }
+            return false;
+        }
+        let Some(day) = time::parse_date(&j.operating_day) else { return false };
+        if day < tt.start_date - 1 || day > tt.end_date() + 1 {
+            return false;
+        }
+        let merged = merge_split_calls(&j.calls);
+        let rt_calls: &[RtCall] = merged.as_deref().unwrap_or(&j.calls);
+        let calls = self.call_infos(tt, rt_calls);
+        let n_calls = calls.len() as u32;
+        let before = out.len();
+
+        // 1a. Feed-scoped static GTFS trip id (feed > 0 uses "<feed_id>:<raw>").
+        if !j.trip_id.is_empty() {
+            let scoped = (feed > 0).then(|| tt.feed(feed).map(|f| format!("{}:{}", f.id, j.trip_id))).flatten();
+            let direct = scoped
+                .as_deref()
+                .and_then(|s| self.trip_of_gtfs_id(tt, s))
+                .or_else(|| self.trip_of_gtfs_id(tt, &j.trip_id));
+            if let Some(t) = direct {
+                if tt.trip_active(t, day) {
+                    let cand = self.align(tt, t, day, &calls);
+                    if n_calls == 0 || cand.score.aligned > 0 {
+                        out.push(self.overlay(tt, j, rt_calls, &cand, MatchMethod::TripId, n_calls));
+                    }
+                }
+            }
+            // 1b. Alias stretches: where the join kept another feed's trip (or split a cut trip)
+            // for part or all of this feed's trip id.
+            for alias in self.idx.find_trip_aliases(tt, feed, &j.trip_id) {
+                if alias.feed != feed {
+                    continue;
+                }
+                if alias.service != NONE && !tt.service_active(alias.service, day) {
+                    continue;
+                }
+                if !tt.trip_active(alias.trip, day) {
+                    continue;
+                }
+                let n = tt.pattern_stops(tt.trips[alias.trip as usize].pattern).len();
+                let lo = (alias.from as usize).min(n);
+                let hi = ((alias.to as usize) + 1).min(n);
+                if lo >= hi {
+                    continue;
+                }
+                let cand = self.align_range(tt, alias.trip, day, &calls, lo, hi);
+                if n_calls == 0 || cand.score.aligned > 0 {
+                    let mut m = self.overlay(tt, j, rt_calls, &cand, MatchMethod::TripId, n_calls);
+                    // On a partial stretch, scope cancellation to the aliased stretch only.
+                    if j.cancelled && (lo > 0 || hi < n) {
+                        m.live.cancelled = false;
+                        if m.live.skipped.is_empty() {
+                            m.live.skipped = vec![false; n];
+                        }
+                        for p in lo..hi {
+                            m.live.skipped[p] = true;
+                        }
+                    }
+                    out.push(m);
+                }
+            }
+        }
+        if out.len() > before {
+            return true;
+        }
+        // 2 & 3. Journey id and stops/times fallback (as `explain`).
+        if let Ok(m) = self.explain(tt, j) {
+            out.push(m);
+            return true;
+        }
+        false
     }
 
     /// Like [`Matcher::apply`], with the reason for a miss.

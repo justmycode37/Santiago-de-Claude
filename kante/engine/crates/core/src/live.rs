@@ -125,7 +125,7 @@ pub trait LiveView: Send + Sync {
     /// far as [`LiveView::max_delay`]. The router uses the smaller of the two.
     /// The default claims live data everywhere, delayed up to `max_delay`.
     fn delay_bounds(&self, _date: Date) -> DelayBounds<'_> {
-        DelayBounds { max: self.max_delay().max(0), pattern: &[], stop: &[] }
+        DelayBounds::max_only(self.max_delay().max(0))
     }
     /// Journeys that are not in the timetable (see [`ExtraTrip`]).
     fn extras(&self) -> &[ExtraTrip] {
@@ -179,20 +179,32 @@ pub const NO_LIVE: Secs = Secs::MIN;
 /// least `max(0, dep_delay_at(i))` for every position `i` of every trip it
 /// covers, cancelled trips and skipped positions included; `NO_LIVE` (or
 /// `max == NO_LIVE` for the whole date) means no trip it covers has live data.
+///
+/// Stored sparsely (sorted `(index, bound)` pairs for patterns and stops that
+/// have live data on the date), so memory scales with live trips rather than
+/// total network size.
 #[derive(Clone, Copy, Debug)]
 pub struct DelayBounds<'a> {
     /// Over all trips of the date.
     pub max: Secs,
-    /// Per pattern, over its trips; empty = unknown (use `max`).
-    pub pattern: &'a [Secs],
-    /// Per stop, over the trips calling there, at the positions where they
-    /// call there; empty = unknown (use `max`).
-    pub stop: &'a [Secs],
+    /// Sorted `(pattern, bound)` for patterns with live data; empty = unknown (use `max`).
+    pub pattern: &'a [(PatternIdx, Secs)],
+    /// Sorted `(stop, bound)` for stops with live data; empty = unknown (use `max`).
+    pub stop: &'a [(StopIdx, Secs)],
+    /// Timetable pattern/stop counts these bounds were built against (0 when unindexed).
+    pub n_patterns: usize,
+    pub n_stops: usize,
 }
 
 impl DelayBounds<'_> {
     /// No live data on the date.
-    pub const NONE: DelayBounds<'static> = DelayBounds { max: NO_LIVE, pattern: &[], stop: &[] };
+    pub const NONE: DelayBounds<'static> = DelayBounds { max: NO_LIVE, pattern: &[], stop: &[], n_patterns: 0, n_stops: 0 };
+
+    /// Per-date bound only (no per-pattern/per-stop breakdown).
+    #[inline]
+    pub const fn max_only(max: Secs) -> DelayBounds<'static> {
+        DelayBounds { max, pattern: &[], stop: &[], n_patterns: 0, n_stops: 0 }
+    }
 
     /// Whether any trip of the date has live data.
     #[inline]
@@ -202,49 +214,59 @@ impl DelayBounds<'_> {
     /// Bound for the trips of pattern `p`, `None` if none of them has live data.
     #[inline]
     pub fn pattern(&self, p: PatternIdx) -> Option<Secs> {
-        Self::get(self.max, self.pattern, p as usize)
+        Self::get(self.max, self.pattern, p)
     }
     /// Bound for the trips calling at stop `s`, `None` if none of them has live data.
     #[inline]
     pub fn stop(&self, s: StopIdx) -> Option<Secs> {
-        Self::get(self.max, self.stop, s as usize)
+        Self::get(self.max, self.stop, s)
     }
     #[inline]
-    fn get(max: Secs, v: &[Secs], i: usize) -> Option<Secs> {
+    fn get(max: Secs, v: &[(u32, Secs)], id: u32) -> Option<Secs> {
         if max == NO_LIVE {
             return None;
         }
+        if v.is_empty() {
+            return Some(max.max(0));
+        }
         // A bound is never negative: the router subtracts it to look back.
-        match v.get(i) {
-            Some(&NO_LIVE) => None,
-            Some(&b) => Some(b.max(0)),
-            None => Some(max.max(0)),
+        match v.binary_search_by_key(&id, |e| e.0) {
+            Ok(i) => Some(v[i].1.max(0)),
+            Err(_) => None,
         }
     }
     /// Drops per-pattern / per-stop bounds that were not built for a
     /// timetable with these sizes.
     pub fn fit(mut self, n_patterns: usize, n_stops: usize) -> Self {
-        if self.pattern.len() != n_patterns {
+        if self.n_patterns != n_patterns {
             self.pattern = &[];
         }
-        if self.stop.len() != n_stops {
+        if self.n_stops != n_stops {
             self.stop = &[];
         }
         self
     }
 }
 
-/// [`DelayBounds`] for every service date of a set of live trips; what a
+#[derive(Clone, Debug)]
+struct DateBounds {
+    date: Date,
+    max: Secs,
+    pattern: Vec<(PatternIdx, Secs)>,
+    stop: Vec<(StopIdx, Secs)>,
+    n_patterns: usize,
+    n_stops: usize,
+}
+
+/// Sparse [`DelayBounds`] for every service date of a set of live trips; what a
 /// [`LiveView`] returns from [`LiveView::delay_bounds`].
 #[derive(Clone, Debug, Default)]
 pub struct DelayIndex {
-    /// `(date, max, per pattern, per stop)`; snapshots span a few dates.
-    dates: Vec<(Date, Secs, Vec<Secs>, Vec<Secs>)>,
+    dates: Vec<DateBounds>,
 }
 
 impl DelayIndex {
-    /// Dates that get per-pattern and per-stop bounds. Those cost memory per
-    /// date (4 bytes per pattern and stop); a feed normally spans two or three.
+    /// Dates that get per-pattern and per-stop bounds. A feed normally spans two or three.
     pub const MAX_DATES: usize = 8;
 
     /// Bounds of `trips`. Without a timetable (or for a date with a trip it
@@ -255,6 +277,7 @@ impl DelayIndex {
         I: IntoIterator<Item = (Date, TripIdx, &'a TripLive)>,
         I::IntoIter: Clone,
     {
+        use rustc_hash::FxHashMap;
         let trips = trips.into_iter();
         let mut counts: Vec<(Date, usize)> = Vec::new();
         for (date, _, _) in trips.clone() {
@@ -265,53 +288,116 @@ impl DelayIndex {
         }
         counts.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         counts.truncate(Self::MAX_DATES);
-        let mut ix = DelayIndex::default();
-        let mut unknown: Vec<Date> = Vec::new();
+
+        struct Acc {
+            date: Date,
+            max: Secs,
+            indexed: bool,
+            unknown: bool,
+            pat: FxHashMap<PatternIdx, Secs>,
+            stop: FxHashMap<StopIdx, Secs>,
+        }
+        let mut accs: Vec<Acc> = Vec::new();
+        let (np, ns) = tt.map_or((0, 0), |t| (t.patterns.len(), t.stops.len()));
         for (date, trip, l) in trips {
-            let k = match ix.dates.iter().position(|e| e.0 == date) {
+            let k = match accs.iter().position(|e| e.date == date) {
                 Some(k) => k,
                 None => {
-                    let (np, ns) = match tt {
-                        Some(tt) if counts.iter().any(|c| c.0 == date) => (tt.patterns.len(), tt.stops.len()),
-                        _ => (0, 0),
-                    };
-                    ix.dates.push((date, 0, vec![NO_LIVE; np], vec![NO_LIVE; ns]));
-                    ix.dates.len() - 1
+                    let indexed = tt.is_some() && counts.iter().any(|c| c.0 == date);
+                    accs.push(Acc { date, max: 0, indexed, unknown: false, pat: FxHashMap::default(), stop: FxHashMap::default() });
+                    accs.len() - 1
                 }
             };
-            let e = &mut ix.dates[k];
+            let e = &mut accs[k];
             let worst = l.dep_delay.iter().copied().max().unwrap_or(0).max(0);
-            e.1 = e.1.max(worst);
+            e.max = e.max.max(worst);
             let Some(tt) = tt else { continue };
-            if e.2.is_empty() {
+            if !e.indexed || e.unknown {
                 continue;
             }
             let Some(t) = tt.trips.get(trip as usize) else {
-                if !unknown.contains(&date) {
-                    unknown.push(date);
-                }
+                e.unknown = true;
                 continue;
             };
             let p = t.pattern;
-            e.2[p as usize] = e.2[p as usize].max(worst);
+            e.pat.entry(p).and_modify(|b| *b = (*b).max(worst)).or_insert(worst);
             for (i, &s) in tt.pattern_stops(p).iter().enumerate() {
-                let b = &mut e.3[s as usize];
-                *b = (*b).max(l.dep_delay_at(i).max(0));
+                let d = l.dep_delay_at(i).max(0);
+                e.stop.entry(s).and_modify(|b| *b = (*b).max(d)).or_insert(d);
             }
         }
-        for e in &mut ix.dates {
-            if tt.is_none() || unknown.contains(&e.0) {
-                e.2 = Vec::new();
-                e.3 = Vec::new();
+        let dates = accs
+            .into_iter()
+            .map(|a| {
+                if !a.indexed || a.unknown {
+                    DateBounds { date: a.date, max: a.max, pattern: Vec::new(), stop: Vec::new(), n_patterns: 0, n_stops: 0 }
+                } else {
+                    let mut pattern: Vec<(PatternIdx, Secs)> = a.pat.into_iter().collect();
+                    pattern.sort_unstable_by_key(|x| x.0);
+                    let mut stop: Vec<(StopIdx, Secs)> = a.stop.into_iter().collect();
+                    stop.sort_unstable_by_key(|x| x.0);
+                    DateBounds { date: a.date, max: a.max, pattern, stop, n_patterns: np, n_stops: ns }
+                }
+            })
+            .collect();
+        DelayIndex { dates }
+    }
+
+    /// Merge several sparse [`DelayIndex`]es (one per live feed) without touching any timetable trips.
+    pub fn merge<'a>(indices: impl IntoIterator<Item = &'a DelayIndex>) -> Self {
+        let mut out: Vec<DateBounds> = Vec::new();
+        for ix in indices {
+            for db in &ix.dates {
+                match out.iter_mut().find(|e| e.date == db.date) {
+                    Some(e) => {
+                        e.max = e.max.max(db.max);
+                        if e.pattern.is_empty() || db.pattern.is_empty() || e.n_patterns != db.n_patterns || e.n_stops != db.n_stops {
+                            // If either feed only has a per-date max (or incompatible sizes), fall back to per-date max.
+                            e.pattern.clear();
+                            e.stop.clear();
+                            e.n_patterns = 0;
+                            e.n_stops = 0;
+                        } else {
+                            e.pattern = merge_sparse(&e.pattern, &db.pattern);
+                            e.stop = merge_sparse(&e.stop, &db.stop);
+                        }
+                    }
+                    None => out.push(db.clone()),
+                }
             }
         }
-        ix
+        DelayIndex { dates: out }
     }
 
     pub fn get(&self, date: Date) -> DelayBounds<'_> {
-        match self.dates.iter().find(|e| e.0 == date) {
-            Some((_, max, pattern, stop)) => DelayBounds { max: *max, pattern, stop },
+        match self.dates.iter().find(|e| e.date == date) {
+            Some(e) => DelayBounds { max: e.max, pattern: &e.pattern, stop: &e.stop, n_patterns: e.n_patterns, n_stops: e.n_stops },
             None => DelayBounds::NONE,
         }
     }
+}
+
+fn merge_sparse(a: &[(u32, Secs)], b: &[(u32, Secs)]) -> Vec<(u32, Secs)> {
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].0.cmp(&b[j].0) {
+            std::cmp::Ordering::Less => {
+                out.push(a[i]);
+                i += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                out.push(b[j]);
+                j += 1;
+            }
+            std::cmp::Ordering::Equal => {
+                out.push((a[i].0, a[i].1.max(b[j].1)));
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out
 }

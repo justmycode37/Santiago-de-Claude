@@ -373,6 +373,7 @@ fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) 
                 towards: pstops.get(e.pos as usize + 1).map(|&n| tt.station_name(tt.stops[n as usize].station).to_string()),
                 bearing: pstops.get(e.pos as usize + 1).map(|&n| tt.stops[e.stop as usize].pos.bearing_deg(&tt.stops[n as usize].pos).round()),
                 headway_s: (t.flags & TRIP_FREQUENCY != 0).then_some(t.headway_s),
+                feed: app.api_feed(e.trip),
             }
         })
         .collect::<Vec<_>>();
@@ -445,6 +446,7 @@ pub fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<m
         live_info: liveapi::live_info(&run.facts, liveapi::feed_age(app), now),
         position: liveapi::position(app, &run, now),
         extra: false,
+        feed: app.api_feed(trip),
     })
 }
 
@@ -490,6 +492,7 @@ fn extra_trip(app: &App, x: &ExtraTrip, now: i64) -> model::TripResponse {
         live_info: liveapi::live_info(&run.facts, liveapi::feed_age(app), now),
         position: liveapi::position(app, &run, now),
         extra: true,
+        feed: String::new(),
     }
 }
 

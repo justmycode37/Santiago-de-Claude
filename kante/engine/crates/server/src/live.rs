@@ -1,33 +1,38 @@
-//! Real-time polling: SIRI-ET and GTFS-RT from opentransportdata.swiss →
-//! matched to the timetable → one immutable [`LiveSnapshot`] swapped into the
-//! app state after every poll of either feed.
+//! Real-time polling for N timetable feeds driven by [`kante_core::region::ALL`].
 //!
-//! SIRI-ET is the primary feed (measured times, platform changes, extra
-//! journeys); GTFS-RT, which is regenerated more often, adds trips SIRI-ET
-//! lacks and newer forecasts for stops not yet reached
-//! ([`LiveSnapshotBuilder::merge_forecasts`]). Each feed keeps its last
-//! matched trips, so a poll of one rebuilds the snapshot with the other's last
-//! state without parsing it again.
+//! Each timetable feed that has live sources in the region table gets its own
+//! independent [`LiveSnapshot`]:
+//! - Switzerland (`ch`): SIRI-ET (primary: measured times, platform changes, extra
+//!   journeys) + GTFS-RT (forecasts merged via [`LiveSnapshotBuilder::merge_shared_forecasts`]),
+//!   keyed via `KANTE_OTD_KEY` / `KANTE_OTD_GTFS_RT_KEY` or `<data>/secrets/otd.json`.
+//! - Germany (`delfi`): DELFI GTFS-RT (`https://germany.motis-project.org/gtfsrt`,
+//!   keyless, CC BY-SA 4.0), parsed streaming with per-entity content hashing
+//!   ([`IncrementalGtfsCache`]) so unchanged updates skip decoding and matching.
+//! - Austria (`oebb`, `wl`): no open live feed.
 //!
-//! Keys, per feed: env `KANTE_OTD_KEY` / `KANTE_OTD_GTFS_RT_KEY`, else
-//! `"siri-et"` / `"gtfs-rt"` in `<data>/secrets/otd.json`. Without a GTFS-RT
-//! key the SIRI-ET key is tried (one key can be subscribed to both). Without
-//! any key the server runs on the timetable.
-//! `KANTE_RT_FILE=<siri-et file>` (and `KANTE_RT_GTFS_FILE=<gtfs-rt file>`)
-//! load saved documents instead of polling, for offline testing.
+//! Independent per-feed snapshots are composed on read via [`CompositeLiveView`], so a
+//! Swiss poll never copies German trips and a German poll never copies Swiss trips.
+//!
+//! Offline replay overrides: `KANTE_RT_FILE` (Swiss SIRI-ET), `KANTE_RT_GTFS_FILE`
+//! (Swiss GTFS-RT), `KANTE_RT_DELFI_FILE` (German GTFS-RT).
 
 use crate::model::{FeedStatus, RealtimeMeta};
 use crate::state::App;
-use kante_core::{ExtraTrip, LiveView, SOURCE_SIRI_ET};
-use kante_rt::{FeedKind, FeedMeta, Fetcher, LiveSnapshotBuilder, MatchedTrip, Matcher, Poller};
+use kante_core::region::{self, LiveSource};
+use kante_core::{ExtraTrip, FeedIdx, LiveView, SOURCE_SIRI_ET};
+use kante_rt::{
+    CompositeLiveView, FeedKind, FeedMeta, Fetcher, IncrementalGtfsCache, LiveSnapshot, LiveSnapshotBuilder, Matcher, PollPolicy, Poller, SharedMatched,
+};
+use rustc_hash::FxHashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// What one feed contributed at its last successful poll.
-#[derive(Default)]
-struct FeedState {
-    trips: Vec<MatchedTrip>,
+/// What one live source contributed at its last successful poll.
+struct SourceState {
+    id: &'static str,
+    kind: FeedKind,
+    trips: Vec<SharedMatched>,
     extras: Vec<ExtraTrip>,
     meta: Option<FeedMeta>,
     journeys: usize,
@@ -39,17 +44,62 @@ struct FeedState {
     expired: bool,
 }
 
-impl FeedState {
-    /// The feed's data is in use: it answered, and not so long ago that it was dropped.
+impl SourceState {
+    fn new(id: &'static str, kind: FeedKind) -> Self {
+        SourceState {
+            id,
+            kind,
+            trips: Vec::new(),
+            extras: Vec::new(),
+            meta: None,
+            journeys: 0,
+            ok_at: None,
+            error: None,
+            enabled: false,
+            expired: false,
+        }
+    }
+
+    /// The source's data is in use: it answered, and not so long ago that it was dropped.
     fn live(&self) -> bool {
         self.ok_at.is_some() && !self.expired
     }
 }
 
+/// Independent live state and immutable snapshot of one timetable feed (e.g. `"ch"` or `"delfi"`).
+struct FeedGroup {
+    tt_feed: &'static str,
+    sources: Vec<SourceState>,
+    snapshot: Option<Arc<LiveSnapshot>>,
+}
+
+impl FeedGroup {
+    fn new(tt_feed: &'static str) -> Self {
+        FeedGroup { tt_feed, sources: Vec::new(), snapshot: None }
+    }
+
+    fn source_mut(&mut self, id: &'static str, kind: FeedKind) -> &mut SourceState {
+        if let Some(i) = self.sources.iter().position(|s| s.id == id) {
+            return &mut self.sources[i];
+        }
+        self.sources.push(SourceState::new(id, kind));
+        self.sources.last_mut().unwrap()
+    }
+}
+
 #[derive(Default)]
 pub struct Feeds {
-    siri: FeedState,
-    gtfs: FeedState,
+    groups: Vec<FeedGroup>,
+}
+
+impl Feeds {
+    fn group_mut(&mut self, tt_feed: &'static str) -> &mut FeedGroup {
+        if let Some(i) = self.groups.iter().position(|g| g.tt_feed == tt_feed) {
+            return &mut self.groups[i];
+        }
+        self.groups.push(FeedGroup::new(tt_feed));
+        self.groups.last_mut().unwrap()
+    }
 }
 
 fn now_unix() -> i64 {
@@ -67,69 +117,184 @@ pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
     v.get(name)?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// Parse one document of `kind` and keep its matched trips.
-fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
+fn feed_kind_of(format: &str) -> Option<FeedKind> {
+    match format {
+        "siri-et" => Some(FeedKind::SiriEt),
+        "gtfs-rt" => Some(FeedKind::GtfsRt),
+        _ => None,
+    }
+}
+
+/// Configured live source resolved for a loaded timetable.
+#[derive(Clone)]
+struct ConfiguredSource {
+    id: &'static str,
+    tt_feed: &'static str,
+    feed_idx: FeedIdx,
+    kind: FeedKind,
+    url: String,
+    api_key: Option<String>,
+    policy: PollPolicy,
+    /// Check `FeedHeader.feed_version` against `tt.feed_version` (Swiss GTFS-RT only).
+    check_feed_version: bool,
+}
+
+fn configured_sources(app: &App) -> Vec<ConfiguredSource> {
+    let tt = &app.tt;
+    let loaded_feeds: Vec<(FeedIdx, &str)> = if tt.feeds.is_empty() {
+        vec![(0, region::CH.feeds[0].id)]
+    } else {
+        tt.feeds.iter().enumerate().map(|(i, f)| (i as FeedIdx, f.id.as_str())).collect()
+    };
+    let siri_key = secret(app, "KANTE_OTD_KEY", "siri-et");
+    let gtfs_key = secret(app, "KANTE_OTD_GTFS_RT_KEY", "gtfs-rt").or_else(|| siri_key.clone());
+    let delfi_off = std::env::var("KANTE_RT_DELFI").ok().is_some_and(|v| v.trim() == "0" || v.eq_ignore_ascii_case("false"));
+    let delfi_url_override = std::env::var("KANTE_RT_DELFI_URL").ok().filter(|s| !s.trim().is_empty());
+
+    let mut out = Vec::new();
+    for (feed_idx, fid) in loaded_feeds {
+        for r in region::ALL {
+            for l in r.live.iter().filter(|l| l.feed == fid) {
+                let Some(kind) = feed_kind_of(l.format) else { continue };
+                match l.id {
+                    "siri-et" => {
+                        if let Some(k) = siri_key.clone() {
+                            out.push(ConfiguredSource {
+                                id: l.id,
+                                tt_feed: l.feed,
+                                feed_idx,
+                                kind,
+                                url: l.url.to_string(),
+                                api_key: Some(k),
+                                policy: PollPolicy::for_kind(FeedKind::SiriEt),
+                                check_feed_version: false,
+                            });
+                        }
+                    }
+                    "gtfs-rt" => {
+                        if let Some(k) = gtfs_key.clone() {
+                            out.push(ConfiguredSource {
+                                id: l.id,
+                                tt_feed: l.feed,
+                                feed_idx,
+                                kind,
+                                url: l.url.to_string(),
+                                api_key: Some(k),
+                                policy: PollPolicy::for_kind(FeedKind::GtfsRt),
+                                check_feed_version: true,
+                            });
+                        }
+                    }
+                    "delfi-rt" => {
+                        if !delfi_off {
+                            out.push(ConfiguredSource {
+                                id: l.id,
+                                tt_feed: l.feed,
+                                feed_idx,
+                                kind,
+                                url: delfi_url_override.clone().unwrap_or_else(|| l.url.to_string()),
+                                api_key: None,
+                                policy: PollPolicy::community_gtfs_rt(),
+                                check_feed_version: false,
+                            });
+                        }
+                    }
+                    _ if !l.url.is_empty() => {
+                        out.push(ConfiguredSource {
+                            id: l.id,
+                            tt_feed: l.feed,
+                            feed_idx,
+                            kind,
+                            url: l.url.to_string(),
+                            api_key: None,
+                            policy: PollPolicy::community_gtfs_rt(),
+                            check_feed_version: false,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Find the region table's [`LiveSource`] for an offline replay file override.
+fn live_source_by_id(app: &App, id: &str) -> Option<(FeedIdx, &'static LiveSource)> {
+    for r in region::ALL {
+        for l in r.live {
+            if l.id == id {
+                let feed_idx = app
+                    .tt
+                    .feeds
+                    .iter()
+                    .position(|f| f.id == l.feed)
+                    .map(|i| i as FeedIdx)
+                    .unwrap_or(0);
+                return Some((feed_idx, l));
+            }
+        }
+    }
+    None
+}
+
+/// Parse one document of `src` (streaming; incremental hash cache for GTFS-RT) and
+/// rebuild ONLY its timetable feed's immutable snapshot.
+fn ingest(app: &App, matcher: &Matcher, gtfs_cache: &mut IncrementalGtfsCache, src: &ConfiguredSource, bytes: &[u8]) {
     let t = Instant::now();
     let tt = &app.tt;
-    let mut trips = Vec::with_capacity(8192);
-    let mut extras = Vec::new();
-    let mut journeys = 0usize;
-    let mut sink = |j: kante_rt::RtJourney| {
-        journeys += 1;
-        match matcher.apply(tt, &j) {
-            Some(mut m) => {
-                m.live.sources = match kind {
-                    FeedKind::SiriEt => SOURCE_SIRI_ET,
-                    FeedKind::GtfsRt => kante_core::SOURCE_GTFS_RT,
-                };
-                trips.push(m);
-            }
-            // Only SIRI-ET names the lines and destinations of added journeys.
-            None if j.extra && kind == FeedKind::SiriEt => extras.extend(matcher.extra_trip(tt, &j)),
-            None => {}
-        }
-    };
-    let parsed = match kind {
-        FeedKind::SiriEt => kante_rt::parse_siri_et_auto(bytes, &mut sink),
-        FeedKind::GtfsRt => {
-            // The document is small: read it whole first, so that trip ids of another
-            // timetable version can be set aside before matching (the journey id and
-            // the stops still find the trip).
-            let mut all = Vec::new();
-            match kante_rt::parse_gtfs_rt(bytes, |j| all.push(j)) {
-                Ok(meta) => {
-                    let other = !meta.feed_version.is_empty() && meta.feed_version != tt.feed_version;
-                    if other {
-                        eprintln!("live: gtfs-rt refers to timetable {} but {} is loaded; matching without its trip ids", meta.feed_version, tt.feed_version);
+    let parsed: anyhow::Result<(FeedMeta, Vec<SharedMatched>, Vec<ExtraTrip>, usize, Option<kante_rt::IncrementalStats>)> = match src.kind {
+        FeedKind::SiriEt => {
+            let mut trips = Vec::with_capacity(8192);
+            let mut extras = Vec::new();
+            let mut journeys = 0usize;
+            let mut scratch = Vec::with_capacity(2);
+            let res = kante_rt::parse_siri_et_auto(bytes, |j| {
+                journeys += 1;
+                scratch.clear();
+                if matcher.apply_for_feed(tt, src.feed_idx, &j, &mut scratch) {
+                    for mut m in scratch.drain(..) {
+                        m.live.sources = SOURCE_SIRI_ET;
+                        trips.push(SharedMatched::from(m));
                     }
-                    for mut j in all {
-                        if other {
-                            j.trip_id.clear();
-                        }
-                        sink(j);
-                    }
-                    Ok(meta)
+                } else if j.extra {
+                    extras.extend(matcher.extra_trip(tt, &j));
                 }
-                Err(e) => Err(e),
-            }
+            });
+            res.map(|meta| (meta, trips, extras, journeys, None))
+        }
+        FeedKind::GtfsRt => {
+            gtfs_cache
+                .ingest(bytes, tt, matcher, src.feed_idx, src.check_feed_version)
+                .map(|(meta, trips, stats)| (meta, trips, Vec::new(), stats.entities, Some(stats)))
         }
     };
+
     let mut feeds = app.feeds.lock();
-    let st = match kind {
-        FeedKind::SiriEt => &mut feeds.siri,
-        FeedKind::GtfsRt => &mut feeds.gtfs,
-    };
+    let group = feeds.group_mut(src.tt_feed);
+    let st = group.source_mut(src.id, src.kind);
     st.enabled = true;
     match parsed {
-        Ok(meta) => {
-            eprintln!(
-                "live: {}: {} of {journeys} journeys matched, {} extra, {:.1} MB in {:.2}s",
-                kind.as_str(),
-                trips.len(),
-                extras.len(),
-                bytes.len() as f32 / 1e6,
-                t.elapsed().as_secs_f32()
-            );
+        Ok((meta, trips, extras, journeys, inc)) => {
+            match inc {
+                Some(s) => eprintln!(
+                    "live: {}: {} of {journeys} journeys matched (reused {}, decoded {}), {:.1} MB in {:.2}s",
+                    src.id,
+                    trips.len(),
+                    s.reused,
+                    s.decoded,
+                    bytes.len() as f32 / 1e6,
+                    t.elapsed().as_secs_f32()
+                ),
+                None => eprintln!(
+                    "live: {}: {} of {journeys} journeys matched, {} extra, {:.1} MB in {:.2}s",
+                    src.id,
+                    trips.len(),
+                    extras.len(),
+                    bytes.len() as f32 / 1e6,
+                    t.elapsed().as_secs_f32()
+                ),
+            }
             st.trips = trips;
             st.extras = extras;
             st.meta = Some(meta);
@@ -139,50 +304,90 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
             st.expired = false;
         }
         Err(e) => {
-            eprintln!("live: {}: parse failed: {e:#}", kind.as_str());
+            eprintln!("live: {}: parse failed: {e:#}", src.id);
             st.error = Some(format!("parse: {e:#}"));
             return;
         }
     }
-    publish(app, &feeds);
+    rebuild_group(tt, group);
+    publish_composite(app, &feeds);
 }
 
-/// Build the snapshot from both feeds' last state and swap it in.
-fn publish(app: &App, feeds: &Feeds) {
-    let tt = &app.tt;
-    let mut b = LiveSnapshotBuilder::with_capacity(feeds.siri.trips.len() + 1024);
-    for m in &feeds.siri.trips {
-        b.push(m.clone());
+/// Rebuild ONLY this timetable feed group's immutable [`LiveSnapshot`] (other feeds'
+/// snapshots stay untouched and uncopied).
+fn rebuild_group(tt: &kante_core::Timetable, group: &mut FeedGroup) {
+    let any_live = group.sources.iter().any(|s| s.meta.is_some());
+    if !any_live {
+        group.snapshot = None;
+        return;
     }
-    for e in &feeds.siri.extras {
-        b.push_extra(e.clone());
+    let cap: usize = group.sources.iter().map(|s| s.trips.len()).max().unwrap_or(0) + 1024;
+    let mut b = LiveSnapshotBuilder::with_capacity(cap);
+    let mut has_siri = false;
+    // Primary sources (SIRI-ET) first, with their extras.
+    for s in group.sources.iter().filter(|s| s.kind == FeedKind::SiriEt && s.meta.is_some()) {
+        has_siri = true;
+        for m in &s.trips {
+            b.push_shared(m);
+        }
+        for e in &s.extras {
+            b.push_extra(e.clone());
+        }
     }
-    for m in &feeds.gtfs.trips {
-        b.merge_forecasts(tt, m.clone());
+    // GTFS-RT sources: merge forecasts over SIRI-ET when present, otherwise push directly (zero clone).
+    for s in group.sources.iter().filter(|s| s.kind == FeedKind::GtfsRt && s.meta.is_some()) {
+        if has_siri {
+            for m in &s.trips {
+                b.merge_shared_forecasts(tt, m);
+            }
+        } else {
+            for m in &s.trips {
+                b.push_shared(m);
+            }
+        }
     }
-    for f in [&feeds.siri, &feeds.gtfs] {
-        if let Some(meta) = &f.meta {
+    for s in &group.sources {
+        if let Some(meta) = &s.meta {
             b.feed(meta.clone());
         }
     }
-    let trips = b.len();
     let snap = b.build_indexed(tt);
-    let extras = snap.extras().len();
-    let view = live_view_of(snap);
-    let mut live = app.live.write();
-    live.meta = match &view {
-        Some(v) => meta_of(feeds, Some(v.1), Some(trips), Some(extras)),
-        // every feed has expired: running on the timetable, and saying so
-        None => meta_of(feeds, None, None, None),
+    group.snapshot = (!snap.feeds.is_empty()).then(|| Arc::new(snap));
+}
+
+/// Compose all active per-feed snapshots on read and publish updated metadata into `app.live`.
+fn publish_composite(app: &App, feeds: &Feeds) {
+    let active_snaps: Vec<Arc<LiveSnapshot>> = feeds.groups.iter().filter_map(|g| g.snapshot.clone()).collect();
+    let view: Option<Arc<dyn LiveView>> = match active_snaps.len() {
+        0 => None,
+        1 => Some(active_snaps.into_iter().next().unwrap() as Arc<dyn LiveView>),
+        _ => Some(Arc::new(CompositeLiveView::new(active_snaps)) as Arc<dyn LiveView>),
     };
-    live.view = view.map(|(v, _)| v);
+    let mut by_feed: FxHashMap<String, RealtimeMeta> = FxHashMap::default();
+    for g in &feeds.groups {
+        by_feed.insert(g.tt_feed.to_string(), group_meta_of(g));
+    }
+    // Top-level `Meta.realtime`: the first feed's (Switzerland's) realtime meta where present,
+    // preserving exact Swiss-only contract; if only a non-Swiss feed is configured, its meta.
+    let first_id = app.tt.feeds.first().map(|f| f.id.as_str()).unwrap_or("ch");
+    let meta = by_feed
+        .get(first_id)
+        .cloned()
+        .or_else(|| feeds.groups.first().map(group_meta_of))
+        .unwrap_or_default();
+
+    let mut live = app.live.write();
+    live.meta = meta;
+    live.by_feed = by_feed;
+    live.view = view;
     drop(live);
     app.bump_live();
 }
 
 /// The snapshot to serve and its time, or none when no feed contributed to it (all expired):
 /// an empty snapshot would make every answer look live, dated 1 January 1970.
-fn live_view_of(snap: kante_rt::LiveSnapshot) -> Option<(Arc<dyn LiveView>, i64)> {
+#[cfg(test)]
+fn live_view_of(snap: LiveSnapshot) -> Option<(Arc<dyn LiveView>, i64)> {
     if snap.feeds.is_empty() {
         return None;
     }
@@ -190,9 +395,9 @@ fn live_view_of(snap: kante_rt::LiveSnapshot) -> Option<(Arc<dyn LiveView>, i64)
     Some((Arc::new(snap) as Arc<dyn LiveView>, t))
 }
 
-fn status(name: &'static str, f: &FeedState) -> Option<FeedStatus> {
+fn status(f: &SourceState) -> Option<FeedStatus> {
     f.enabled.then(|| FeedStatus {
-        name,
+        name: f.kind.as_str(),
         updated_at: f.meta.as_ref().map(|m| m.timestamp),
         // when it last answered, also after its data was dropped
         polled_at: f.ok_at,
@@ -202,45 +407,53 @@ fn status(name: &'static str, f: &FeedState) -> Option<FeedStatus> {
     })
 }
 
-fn meta_of(feeds: &Feeds, updated_at: Option<i64>, trips: Option<usize>, extras: Option<usize>) -> RealtimeMeta {
-    let source = match (feeds.siri.live(), feeds.gtfs.live()) {
+fn group_meta_of(group: &FeedGroup) -> RealtimeMeta {
+    let siri_live = group.sources.iter().any(|s| s.kind == FeedKind::SiriEt && s.live());
+    let gtfs_live = group.sources.iter().any(|s| s.kind == FeedKind::GtfsRt && s.live());
+    let source = match (siri_live, gtfs_live) {
         (true, true) => Some("siri-et+gtfs-rt".to_string()),
         (true, false) => Some("siri-et".to_string()),
         (false, true) => Some("gtfs-rt".to_string()),
         (false, false) => None,
     };
-    let error = [&feeds.siri, &feeds.gtfs].iter().filter(|f| !f.live()).find_map(|f| {
+    let error = group.sources.iter().filter(|f| !f.live()).find_map(|f| {
         f.error.clone().or_else(|| f.expired.then(|| format!("no answer for {} min: its data was dropped", EXPIRE_S / 60)))
     });
+    let (updated_at, trips, extras) = match &group.snapshot {
+        Some(snap) => (Some(snap.timestamp()), Some(snap.len()), Some(snap.extras().len())),
+        None => (None, None, None),
+    };
     RealtimeMeta {
-        enabled: feeds.siri.enabled || feeds.gtfs.enabled,
+        enabled: group.sources.iter().any(|s| s.enabled),
         source,
         updated_at,
         trips,
         extras,
         error,
-        feeds: [status("siri-et", &feeds.siri), status("gtfs-rt", &feeds.gtfs)].into_iter().flatten().collect(),
+        feeds: group.sources.iter().filter_map(status).collect(),
     }
 }
 
-fn failed(app: &App, kind: FeedKind, e: String) {
-    eprintln!("live: {}: fetch failed: {e}", kind.as_str());
+fn failed(app: &App, src: &ConfiguredSource, e: String) {
+    eprintln!("live: {}: fetch failed: {e}", src.id);
     let mut feeds = app.feeds.lock();
-    let st = match kind {
-        FeedKind::SiriEt => &mut feeds.siri,
-        FeedKind::GtfsRt => &mut feeds.gtfs,
-    };
+    let group = feeds.group_mut(src.tt_feed);
+    let st = group.source_mut(src.id, src.kind);
     st.error = Some(e);
+    let updated_meta = group_meta_of(group);
+    let first_id = app.tt.feeds.first().map(|f| f.id.as_str()).unwrap_or("ch");
     let mut live = app.live.write();
-    let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
-    live.meta = meta_of(&feeds, u, t, x);
+    live.by_feed.insert(src.tt_feed.to_string(), updated_meta.clone());
+    if src.tt_feed == first_id || live.by_feed.len() == 1 {
+        live.meta = updated_meta;
+    }
 }
 
 /// A feed that has not been fetched for this long is dropped from the snapshot: its delays are
 /// too old to plan with (they are shown as `stale` well before, after 5 minutes).
 const EXPIRE_S: i64 = 1800;
 
-/// Every minute: drop the data of a feed that has been failing for [`EXPIRE_S`].
+/// Every minute: drop the data of any source that has been failing for [`EXPIRE_S`].
 fn expire(app: Arc<App>) {
     std::thread::Builder::new()
         .name("live-expiry".into())
@@ -249,70 +462,107 @@ fn expire(app: Arc<App>) {
             let now = now_unix();
             let mut guard = app.feeds.lock();
             let feeds = &mut *guard;
-            let mut dropped = false;
-            for (name, f) in [("siri-et", &mut feeds.siri), ("gtfs-rt", &mut feeds.gtfs)] {
-                if !f.expired && f.ok_at.is_some_and(|t| now - t > EXPIRE_S) {
-                    eprintln!("live: {name}: no data for {} min, dropping it until the feed answers again", EXPIRE_S / 60);
-                    f.trips.clear();
-                    f.extras.clear();
-                    f.meta = None;
-                    f.journeys = 0;
-                    f.expired = true;
-                    dropped = true;
+            let mut any_dropped = false;
+            for group in &mut feeds.groups {
+                let mut group_dropped = false;
+                for f in &mut group.sources {
+                    if !f.expired && f.ok_at.is_some_and(|t| now - t > EXPIRE_S) {
+                        eprintln!("live: {}: no data for {} min, dropping it until the feed answers again", f.id, EXPIRE_S / 60);
+                        f.trips.clear();
+                        f.extras.clear();
+                        f.meta = None;
+                        f.journeys = 0;
+                        f.expired = true;
+                        group_dropped = true;
+                    }
+                }
+                if group_dropped {
+                    rebuild_group(&app.tt, group);
+                    any_dropped = true;
                 }
             }
-            if dropped {
-                publish(&app, feeds);
+            if any_dropped {
+                publish_composite(&app, feeds);
             }
         })
         .expect("spawn live expiry thread");
 }
 
-fn poll(app: Arc<App>, kind: FeedKind, key: String) {
-    app.feeds.lock().gtfs.enabled |= kind == FeedKind::GtfsRt;
-    app.feeds.lock().siri.enabled |= kind == FeedKind::SiriEt;
+fn poll(app: Arc<App>, src: ConfiguredSource) {
+    {
+        let mut feeds = app.feeds.lock();
+        let g = feeds.group_mut(src.tt_feed);
+        g.source_mut(src.id, src.kind).enabled = true;
+    }
     std::thread::Builder::new()
-        .name(format!("live-{}", kind.as_str()))
+        .name(format!("live-{}", src.id))
         .spawn(move || {
             let matcher = Matcher::with_index(app.idx.clone(), Default::default());
+            let mut gtfs_cache = IncrementalGtfsCache::default();
             let fetcher = Fetcher::new();
-            let mut poller = Poller::new(kind);
+            let mut poller = Poller::with_policy(src.kind, src.policy);
             let stop = AtomicBool::new(false);
-            poller.run(&fetcher, &key, &stop, |bytes| ingest(&app, &matcher, kind, &bytes), |e| failed(&app, kind, e.to_string()));
+            let url = src.url.clone();
+            let key = src.api_key.clone();
+            poller.run_url(
+                &fetcher,
+                &url,
+                key.as_deref(),
+                &stop,
+                |bytes| ingest(&app, &matcher, &mut gtfs_cache, &src, &bytes),
+                |e| failed(&app, &src, e.to_string()),
+            );
         })
         .expect("spawn live thread");
 }
 
 pub fn start(app: Arc<App>) {
-    let files = [(FeedKind::SiriEt, std::env::var("KANTE_RT_FILE").ok()), (FeedKind::GtfsRt, std::env::var("KANTE_RT_GTFS_FILE").ok())];
-    if files.iter().any(|(_, f)| f.is_some()) {
+    let file_overrides = [
+        ("siri-et", std::env::var("KANTE_RT_FILE").ok()),
+        ("gtfs-rt", std::env::var("KANTE_RT_GTFS_FILE").ok()),
+        ("delfi-rt", std::env::var("KANTE_RT_DELFI_FILE").ok()),
+    ];
+    if file_overrides.iter().any(|(_, f)| f.is_some()) {
         std::thread::spawn(move || {
             let matcher = Matcher::with_index(app.idx.clone(), Default::default());
-            for (kind, path) in files {
+            let mut gtfs_cache = IncrementalGtfsCache::default();
+            for (id, path) in file_overrides {
                 let Some(path) = path else { continue };
+                let Some((feed_idx, l)) = live_source_by_id(&app, id) else { continue };
+                let Some(kind) = feed_kind_of(l.format) else { continue };
+                let src = ConfiguredSource {
+                    id: l.id,
+                    tt_feed: l.feed,
+                    feed_idx,
+                    kind,
+                    url: String::new(),
+                    api_key: None,
+                    policy: PollPolicy::for_kind(kind),
+                    check_feed_version: id == "gtfs-rt",
+                };
                 match std::fs::read(&path) {
-                    Ok(bytes) => ingest(&app, &matcher, kind, &bytes),
+                    Ok(bytes) => ingest(&app, &matcher, &mut gtfs_cache, &src, &bytes),
                     Err(e) => eprintln!("live: cannot read {path}: {e}"),
                 }
             }
         });
         return;
     }
-    let siri = secret(&app, "KANTE_OTD_KEY", "siri-et");
-    let gtfs = secret(&app, "KANTE_OTD_GTFS_RT_KEY", "gtfs-rt").or_else(|| siri.clone());
-    if siri.is_none() && gtfs.is_none() {
+    if std::env::var("KANTE_RT_DISABLE").ok().is_some_and(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true")) {
+        eprintln!("live: disabled by KANTE_RT_DISABLE — running on the timetable only");
+        return;
+    }
+    let sources = configured_sources(&app);
+    if sources.is_empty() {
         eprintln!("live: no API key (KANTE_OTD_KEY or data/secrets/otd.json) — running on the timetable only");
         return;
     }
     expire(app.clone());
-    if let Some(k) = siri {
-        poll(app.clone(), FeedKind::SiriEt, k);
-    }
-    if let Some(k) = gtfs {
-        poll(app.clone(), FeedKind::GtfsRt, k);
+    for src in sources {
+        poll(app.clone(), src);
     }
     let feeds = app.feeds.lock();
-    app.live.write().meta = meta_of(&feeds, None, None, None);
+    publish_composite(&app, &feeds);
 }
 
 #[cfg(test)]
@@ -321,14 +571,23 @@ mod tests {
 
     #[test]
     fn meta_tells_a_dropped_feed() {
-        let mut feeds = Feeds::default();
-        feeds.siri = FeedState { enabled: true, ok_at: Some(1_795_260_000), journeys: 13_000, ..Default::default() };
-        let m = meta_of(&feeds, Some(1_795_260_000), Some(13_000), Some(0));
+        let mut g = FeedGroup::new("ch");
+        let mut s = SourceState::new("siri-et", FeedKind::SiriEt);
+        s.enabled = true;
+        s.ok_at = Some(1_795_260_000);
+        s.journeys = 13_000;
+        let mut b = LiveSnapshotBuilder::new();
+        b.feed(FeedMeta { timestamp: 1_795_260_000, journeys: 13_000, source: "siri-et", feed_version: String::new() });
+        g.snapshot = Some(Arc::new(b.build()));
+        g.sources.push(s);
+        let m = group_meta_of(&g);
         assert_eq!((m.source.as_deref(), m.error.as_deref()), (Some("siri-et"), None));
+        assert_eq!(m.updated_at, Some(1_795_260_000));
         // 30 minutes without an answer: dropped
-        feeds.siri.expired = true;
-        feeds.siri.journeys = 0;
-        let m = meta_of(&feeds, None, None, None);
+        g.sources[0].expired = true;
+        g.sources[0].journeys = 0;
+        g.snapshot = None;
+        let m = group_meta_of(&g);
         assert_eq!(m.source, None, "no feed in use");
         assert!(m.error.as_deref().unwrap().contains("dropped"), "{:?}", m.error);
         assert!(m.updated_at.is_none());

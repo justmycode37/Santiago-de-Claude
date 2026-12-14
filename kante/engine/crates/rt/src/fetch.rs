@@ -112,25 +112,20 @@ impl Fetcher {
         format!("{}{}", self.base_url, kind.path())
     }
 
-    fn request(&self, kind: FeedKind, api_key: &str) -> Result<ureq::Body, FetchError> {
-        let key = api_key.trim();
-        if key.is_empty() {
-            return Err(FetchError::MissingKey);
-        }
-        if !key.bytes().all(|b| (0x21..0x7f).contains(&b)) {
-            return Err(FetchError::InvalidKey);
+    fn request_url(&self, url: &str, accept: &str, api_key: Option<&str>) -> Result<ureq::Body, FetchError> {
+        let mut req = self.agent.get(url).header("Accept", accept);
+        if let Some(raw_key) = api_key {
+            let key = raw_key.trim();
+            if key.is_empty() {
+                return Err(FetchError::MissingKey);
+            }
+            if !key.bytes().all(|b| (0x21..0x7f).contains(&b)) {
+                return Err(FetchError::InvalidKey);
+            }
+            req = req.header("Authorization", format!("Bearer {key}"));
         }
         // `Accept-Encoding: gzip` is added by ureq, which also unpacks the body.
-        let resp = self
-            .agent
-            .get(self.url(kind))
-            .header("Authorization", format!("Bearer {key}"))
-            .header("Accept", match kind {
-                FeedKind::SiriEt => "application/xml",
-                FeedKind::GtfsRt => "application/octet-stream",
-            })
-            .call()
-            .map_err(|e| FetchError::Transport(e.to_string()))?;
+        let resp = req.call().map_err(|e| FetchError::Transport(e.to_string()))?;
         let status = resp.status().as_u16();
         match status {
             200..=299 => Ok(resp.into_body()),
@@ -147,6 +142,24 @@ impl Fetcher {
             }
             code => Err(FetchError::Status(code)),
         }
+    }
+
+    fn request(&self, kind: FeedKind, api_key: &str) -> Result<ureq::Body, FetchError> {
+        let accept = match kind {
+            FeedKind::SiriEt => "application/xml",
+            FeedKind::GtfsRt => "application/octet-stream",
+        };
+        self.request_url(&self.url(kind), accept, Some(api_key))
+    }
+
+    /// Download one feed document completely (already un-gzipped) from any URL, with optional Bearer key.
+    pub fn fetch_url(&self, url: &str, kind: FeedKind, api_key: Option<&str>) -> Result<Vec<u8>, FetchError> {
+        let accept = match kind {
+            FeedKind::SiriEt => "application/xml",
+            FeedKind::GtfsRt => "application/octet-stream",
+        };
+        let body = self.request_url(url, accept, api_key)?;
+        body.into_with_config().limit(self.max_body).read_to_vec().map_err(|e| FetchError::Transport(e.to_string()))
     }
 
     /// Download one feed document completely (already un-gzipped).
@@ -212,6 +225,17 @@ impl PollPolicy {
                 max_backoff: Duration::from_secs(900),
                 max_transient_backoff: Duration::from_secs(120),
             },
+        }
+    }
+
+    /// Polite cadence for keyless community GTFS-RT mirrors (e.g. Germany's DELFI mirror).
+    pub fn community_gtfs_rt() -> Self {
+        PollPolicy {
+            interval: Duration::from_secs(60),
+            min_interval: Duration::from_secs(30),
+            max_per_day: 1800,
+            max_backoff: Duration::from_secs(900),
+            max_transient_backoff: Duration::from_secs(120),
         }
     }
 }
@@ -338,6 +362,43 @@ impl Poller {
         let res = fetcher.fetch(self.kind, api_key);
         self.on_result(started, Instant::now(), res.as_ref().map(|_| ()));
         Some(res)
+    }
+
+    /// Poll an explicit URL (with optional Bearer key) once; `None` when stopped while waiting.
+    pub fn poll_once_url(&mut self, fetcher: &Fetcher, url: &str, api_key: Option<&str>, stop: &AtomicBool) -> Option<Result<Vec<u8>, FetchError>> {
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            let wait = self.wait(Instant::now());
+            if wait.is_zero() {
+                break;
+            }
+            std::thread::sleep(wait.min(Duration::from_millis(250)));
+        }
+        let started = Instant::now();
+        self.on_request(started);
+        let res = fetcher.fetch_url(url, self.kind, api_key);
+        self.on_result(started, Instant::now(), res.as_ref().map(|_| ()));
+        Some(res)
+    }
+
+    /// Poll an explicit URL (keyless or Bearer-keyed) until `stop` is set.
+    pub fn run_url(
+        &mut self,
+        fetcher: &Fetcher,
+        url: &str,
+        api_key: Option<&str>,
+        stop: &AtomicBool,
+        mut on_data: impl FnMut(Vec<u8>),
+        mut on_error: impl FnMut(&FetchError),
+    ) {
+        while let Some(res) = self.poll_once_url(fetcher, url, api_key, stop) {
+            match res {
+                Ok(bytes) => on_data(bytes),
+                Err(e) => on_error(&e),
+            }
+        }
     }
 
     /// Poll until `stop` is set. Meant to be the body of a background thread.

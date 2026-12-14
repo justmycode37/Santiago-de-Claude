@@ -41,6 +41,8 @@ impl StopLinks {
 pub struct LiveState {
     pub view: Option<Arc<dyn LiveView>>,
     pub meta: model::RealtimeMeta,
+    /// Per timetable feed id (`"ch"`, `"delfi"`, ...) live metadata.
+    pub by_feed: FxHashMap<String, model::RealtimeMeta>,
 }
 
 /// Zero-copy adapter letting `kante-raptor::Router` query precomputed shape bounds in `shapes.bin` in place.
@@ -617,7 +619,7 @@ impl App {
             fp_step_free,
             fp_few,
             search,
-            live: RwLock::new(LiveState { view: None, meta: Default::default() }),
+            live: RwLock::new(LiveState { view: None, meta: Default::default(), by_feed: FxHashMap::default() }),
             feeds: Default::default(),
             live_tx: tokio::sync::watch::channel(0).0,
             shutdown: tokio::sync::watch::channel(false).0,
@@ -651,7 +653,7 @@ impl App {
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
             search: None,
-            live: RwLock::new(LiveState { view: None, meta: Default::default() }),
+            live: RwLock::new(LiveState { view: None, meta: Default::default(), by_feed: FxHashMap::default() }),
             feeds: Default::default(),
             live_tx: tokio::sync::watch::channel(0).0,
             shutdown: tokio::sync::watch::channel(false).0,
@@ -693,6 +695,18 @@ impl App {
             return sloids;
         }
         self.stop_by_id(id).map(|s| vec![s]).unwrap_or_default()
+    }
+
+    /// Feed id for API answers (`Trip.feed`, `RideLeg.feed`, `Departure.feed`): empty for the
+    /// engine's first feed (Swiss answers stay byte-for-byte identical), else `Feed::id`.
+    #[inline]
+    pub fn api_feed(&self, trip: TripIdx) -> String {
+        let f = self.tt.trip_feed(trip);
+        if f == 0 {
+            String::new()
+        } else {
+            self.tt.feed(f).map(|x| x.id.clone()).unwrap_or_default()
+        }
     }
 
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> {

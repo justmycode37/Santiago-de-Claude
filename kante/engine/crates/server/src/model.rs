@@ -225,6 +225,8 @@ pub struct RideLeg {
     pub change_stops: Vec<ChangeStop>,
     /// Bikes on the trip, as the timetable marks it: a `kante_core::BIKES_*`, 0 where it says nothing.
     pub bikes: u8,
+    /// Timetable feed id (`""` for the engine's first feed).
+    pub feed: String,
 }
 
 /// Another way to do a ride: from where the traveller is before it (the origin, or where the ride before left them)
@@ -405,6 +407,8 @@ pub struct Departure {
     pub towards: Option<String>,
     pub bearing: Option<f32>,
     pub headway_s: Option<u16>,
+    /// Timetable feed id (`""` for the engine's first feed).
+    pub feed: String,
 }
 
 pub struct TripResponse {
@@ -429,6 +433,8 @@ pub struct TripResponse {
     pub live_info: LiveInfo,
     pub position: Option<Position>,
     pub extra: bool,
+    /// Timetable feed id (`""` for the engine's first feed).
+    pub feed: String,
 }
 
 pub struct VehiclesResponse {

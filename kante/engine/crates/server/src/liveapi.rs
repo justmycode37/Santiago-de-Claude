@@ -1203,6 +1203,7 @@ pub fn extra_departures(app: &App, live: &dyn LiveView, stops: &[StopIdx], from:
                 towards: next.map(|n| tt.station_name(n.station).to_string()),
                 bearing: next.map(|n| here.pos.bearing_deg(&tt.stops[n.stop as usize].pos).round()),
                 headway_s: None,
+                feed: String::new(),
             });
         }
     }

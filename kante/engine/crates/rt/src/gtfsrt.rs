@@ -212,16 +212,34 @@ fn trip_update(b: &[u8], feed_ts: i64) -> Result<RtJourney> {
     Ok(j)
 }
 
-/// Decode a GTFS-RT `FeedMessage` (gzip is detected and unpacked), calling
-/// `sink` once per entity that carries a `TripUpdate`, in feed order.
-///
-/// Mapping onto the shared model: `journey_ref` = `original_trip_id`,
-/// `trip_id` = `trip_id`, `operating_day` = `start_date`, `line_ref` =
-/// `route_id`, `cancelled` = CANCELED/DELETED, `extra` = ADDED/REPLACEMENT/
-/// DUPLICATED; per stop `stop_ref` = `stop_id`, `order` = `stop_sequence`,
-/// `expected_*` = absolute `time` where given, `arr_delay`/`dep_delay` =
-/// `delay` where given, `cancelled` = SKIPPED, `no_data` = NO_DATA.
-pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<FeedMeta> {
+/// Fast 64-bit hash of raw protobuf bytes (FNV-1a + SplitMix64 finalizer) for incremental poll change detection.
+#[inline]
+pub fn hash_bytes(b: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &x in b {
+        h ^= x as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^ (h >> 31)
+}
+
+/// Decode one raw protobuf `TripUpdate` message (from [`parse_gtfs_rt_streaming`]) into an [`RtJourney`].
+pub fn decode_trip_update(raw: &[u8], feed_ts: i64) -> Result<RtJourney> {
+    trip_update(raw, feed_ts)
+}
+
+/// Stream a GTFS-RT `FeedMessage` without decoding `TripUpdate` bodies up front:
+/// `on_entity` is called for each non-deleted `FeedEntity` with a `TripUpdate`,
+/// passing `(&header_meta, entity_id_hash, content_hash, raw_trip_update_bytes)` so
+/// unchanged updates across polls can skip protobuf decoding and timetable matching.
+pub fn parse_gtfs_rt_streaming<E>(bytes: &[u8], mut on_entity: E) -> Result<FeedMeta>
+where
+    E: FnMut(&FeedMeta, u64, u64, &[u8]) -> Result<()>,
+{
     let bytes: Cow<[u8]> = if crate::siri::is_gzip(bytes) {
         let mut out = Vec::with_capacity(bytes.len() * 4);
         flate2::read::MultiGzDecoder::new(bytes).read_to_end(&mut out)?;
@@ -246,23 +264,43 @@ pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<Fe
             (2, Val::Bytes(m)) => {
                 let mut e = Pb::new(m);
                 let mut deleted = false;
-                let mut journey = None;
+                let mut eid: &[u8] = &[];
+                let mut raw_tu: Option<&[u8]> = None;
                 while let Some((f, v)) = e.next()? {
                     match (f, v) {
+                        (1, Val::Bytes(id)) => eid = id,
                         (2, Val::Varint(x)) => deleted = x != 0,
-                        (3, Val::Bytes(tu)) => journey = Some(trip_update(tu, meta.timestamp)?),
+                        (3, Val::Bytes(tu)) => raw_tu = Some(tu),
                         _ => {}
                     }
                 }
-                if let (Some(j), false) = (journey, deleted) {
+                if let (Some(tu), false) = (raw_tu, deleted) {
                     meta.journeys += 1;
-                    sink(j);
+                    let content_hash = hash_bytes(tu);
+                    let id_hash = if eid.is_empty() { content_hash } else { hash_bytes(eid) };
+                    on_entity(&meta, id_hash, content_hash, tu)?;
                 }
             }
             _ => {}
         }
     }
     Ok(meta)
+}
+
+/// Decode a GTFS-RT `FeedMessage` (gzip is detected and unpacked), calling
+/// `sink` once per entity that carries a `TripUpdate`, in feed order.
+///
+/// Mapping onto the shared model: `journey_ref` = `original_trip_id`,
+/// `trip_id` = `trip_id`, `operating_day` = `start_date`, `line_ref` =
+/// `route_id`, `cancelled` = CANCELED/DELETED, `extra` = ADDED/REPLACEMENT/
+/// DUPLICATED; per stop `stop_ref` = `stop_id`, `order` = `stop_sequence`,
+/// `expected_*` = absolute `time` where given, `arr_delay`/`dep_delay` =
+/// `delay` where given, `cancelled` = SKIPPED, `no_data` = NO_DATA.
+pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<FeedMeta> {
+    parse_gtfs_rt_streaming(bytes, |meta, _, _, raw| {
+        sink(trip_update(raw, meta.timestamp)?);
+        Ok(())
+    })
 }
 
 /// Minimal protobuf writer, used by tests (here and in the matcher) to

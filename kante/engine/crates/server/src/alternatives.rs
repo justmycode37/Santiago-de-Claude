@@ -593,6 +593,7 @@ mod tests {
             other_ways: Vec::new(),
             change_stops: Vec::new(),
             bikes: 0,
+            feed: String::new(),
         })
     }
     fn journey(arr: i64, transfers: u8, legs: Vec<model::Leg>) -> model::Journey {

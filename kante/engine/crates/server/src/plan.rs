@@ -391,6 +391,7 @@ impl App {
             other_ways: Vec::new(),
             change_stops: Vec::new(),
             bikes: (t.flags & TRIP_BIKES) >> TRIP_BIKES_SHIFT,
+            feed: self.api_feed(trip),
         }
     }
 

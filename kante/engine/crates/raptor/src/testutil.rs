@@ -247,7 +247,7 @@ impl LiveView for TestLive {
     fn delay_bounds(&self, date: Date) -> DelayBounds<'_> {
         match &self.bounds {
             Some(b) => b.get(date),
-            None => DelayBounds { max: self.max_delay(), pattern: &[], stop: &[] },
+            None => DelayBounds::max_only(self.max_delay()),
         }
     }
 }

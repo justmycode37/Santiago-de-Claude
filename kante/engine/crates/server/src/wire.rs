@@ -357,9 +357,7 @@ impl From<model::Departure> for pb::Departure {
             towards: d.towards,
             bearing: d.bearing,
             headway_s: d.headway_s.map(u32::from),
-            // the engine's first feed (engine.proto: empty); with more feeds than one, the feed's id from
-            // `Timetable::trip_feed` (stream C, docs/dach/contracts.md)
-            feed: String::new(),
+            feed: d.feed,
         }
     }
 }
@@ -395,7 +393,7 @@ impl From<model::TripResponse> for pb::Trip {
             live_info: Some(t.live_info.into()),
             position: t.position.map(Into::into),
             extra: t.extra,
-            feed: String::new(),
+            feed: t.feed,
         }
     }
 }
@@ -734,7 +732,7 @@ impl From<model::RideLeg> for pb::RideLeg {
                 .map(|c| pb::ChangeStop { alight: Some(c.alight.into()), board: Some(c.board.into()), walk_s: secs(c.walk_s), spare_s: secs(c.spare_s), planned: c.planned })
                 .collect(),
             bikes: r.bikes.into(),
-            feed: String::new(),
+            feed: r.feed,
         }
     }
 }
