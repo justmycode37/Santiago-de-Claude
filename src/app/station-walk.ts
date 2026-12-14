@@ -6,7 +6,7 @@ import { userLngLat } from './location.ts';
 import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './time-picker.ts';
-import { bearingDeg, distKm } from '../geo.ts';
+import { bearingDeg, distKm, pathBearing } from '../geo.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.ts';
@@ -57,8 +57,14 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   const end = (c: StopCall, ll: LngLat | null, heading: number | null): RideEnd => ({
     uic: stopUic(c), ref: c.quay?.label || '', sectors: c.quay?.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
   });
-  const board = end(bc, ride.depLL, first.bearing ?? bearingOf(g0[0], g0[1]));
-  const alight = end(ac, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
+  // the way it goes at the platform from its own rails or road; a straight hop is the line to the next stop, which at a
+  // terminus can run off backwards: a train then has none (no chevron), a tram or bus (not drawn without one) takes it
+  const p0 = lls(first.path), p1 = last === first ? p0 : lls(last.path);
+  const bh = first.straightHops.includes(0) ? null : pathBearing(p0, false);
+  const ah = last.straightHops.includes(last.intermediate.length) ? null : pathBearing(p1, true);
+  const rail = mode === 'train';
+  const board = end(bc, ride.depLL, rail ? bh : bh ?? first.bearing ?? bearingOf(g0[0], g0[1]));
+  const alight = end(ac, ride.arrLL, rail ? ah : ah ?? bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
   const leg = role === 'board' ? first : last, call = role === 'board' ? bc : ac;
   return {
     id: [first.tripId, first.serviceDate, board.uic].join('|'), ...(leg.feed ? { feed: leg.feed } : {}), mode, role, board, alight, through: legs.length === 1,

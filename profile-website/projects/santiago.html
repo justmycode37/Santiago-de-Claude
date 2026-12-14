@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Santiago — 2y3w.dev</title>
+  <meta name="description" content="A Swiss community event map and public transport planner on our own routing engine, with 3D stations that walk you to the right platform and coach." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=30" />
+</head>
+<body class="page">
+  <header class="bar">
+    <a class="brand" href="../" aria-label="2y3w, home">2Y3W</a>
+    <a class="back" href="../#journey">← Our journey</a>
+  </header>
+  <main class="project">
+    <section class="project-top">
+      <div class="project-intro reveal">
+        <h1>Santiago</h1>
+        <p class="lead">Santiago is a Swiss community event map and public transport journey planner. It finds what is on near you and takes you there, door to door.</p>
+        <p class="when">Overall winner, 8’000 CHF · AI for Access, the Powercoders hackathon · 21 November 2026</p>
+        <p class="links">
+          <a class="more" href="https://justmycode37.github.io/Santiago-de-Claude/" target="_blank" rel="noopener">Open the app <span aria-hidden="true">↗</span></a>
+          <a class="quiet" href="https://justmycode37.github.io/Santiago-de-Claude/demo/" target="_blank" rel="noopener">Watch the demo <span aria-hidden="true">↗</span></a>
+          <a class="quiet" href="https://github.com/justmycode37/Santiago-de-Claude" target="_blank" rel="noopener">Code on GitHub <span aria-hidden="true">↗</span></a>
+        </p>
+      </div>
+      <figure class="pic" data-key="photo" style="--ar: 1420 / 1072"><img src="../assets/projects/santiago-win.jpg?v=30" width="1420" height="1072" alt="The team holding the winner’s cheque: AI for Access, overall winner, Santiago, 8’000 CHF" decoding="async" /><canvas aria-hidden="true"></canvas></figure>
+    </section>
+
+    <section class="block reveal">
+      <h2>What it does</h2>
+      <ul class="does">
+        <li><h3>Journeys on our own engine</h3><p>Kante plans public transport and walking trips with alternatives, exact platforms and stop edges, live vehicles and delay updates.</p></li>
+        <li><h3>235 stations in 3D</h3><p>Each station is one building at true heights, with the transfer shown step by step and the coach chosen for the shortest walk.</p></li>
+        <li><h3>Less outside</h3><p>A switch for cold or wet days that picks the journey with the least waiting and walking outdoors.</p></li>
+        <li><h3>A map with depth</h3><p>Tilt it to see hills, buildings with their real roofs, stations as glass volumes and trains running through tunnels.</p></li>
+      </ul>
+    </section>
+
+    <section class="block reveal">
+      <h2>How it works</h2>
+      <p class="prose">The walking parts use a pedestrian network built from OpenStreetMap and swisstopo&#x27;s address register, so a route ends at the right door and knows about arcades, passages, floors and step-free paths. Inside a station, the app works out which floor you are on from the phone&#x27;s sensors, GPS and the signs it reads through the camera.</p>
+    </section>
+
+    <a class="next reveal" href="./cassie.html">
+      <span class="next-name">Next: Cassie <span aria-hidden="true">→</span></span>
+    </a>
+  </main>
+  <footer class="foot"><a class="brand" href="../">2Y3W</a></footer>
+  <script type="module" src="../journey.js?v=30"></script>
+</body>
+</html>
