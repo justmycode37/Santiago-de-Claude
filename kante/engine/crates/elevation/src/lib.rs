@@ -19,9 +19,11 @@
 
 pub mod dem;
 pub mod http;
+pub mod mercator;
+pub mod pmtiles;
 pub mod store;
 
-use dem::{wgs84_to_lv95, Terrain};
+use dem::Terrain;
 use kante_core::geo::polyline;
 use kante_core::*;
 use rayon::prelude::*;
@@ -137,9 +139,7 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
     let n = g.nodes.len();
 
     // ---- node heights: from the terrain where a node touches the ground, interpolated on bridges and in tunnels
-    let pts: Vec<(f64, f64)> = g.nodes.par_iter().map(wgs84_to_lv95).collect();
-    let mut hn = terrain.heights(&pts);
-    drop(pts);
+    let mut hn = terrain.heights(&g.nodes);
     st.no_height = hn.iter().filter(|h| !h.is_finite()).count();
     let mut anchor = vec![false; n];
     for (e, ed) in g.edges.iter().enumerate() {
@@ -159,7 +159,7 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
     for chunk in ground.chunks(400_000) {
         // per edge: (length, number of steps, offset of its interior samples)
         let mut plan: Vec<(f32, usize, usize)> = Vec::with_capacity(chunk.len());
-        let mut sample_pts: Vec<(f64, f64)> = Vec::new();
+        let mut sample_pts: Vec<LatLon> = Vec::new();
         for &e in chunk {
             let pts = g.edge_geom(e);
             let cum = polyline::cum_m(pts);
@@ -168,7 +168,7 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
             let steps = ((len / SAMPLE_M).ceil() as usize).max(1);
             plan.push((len, steps, sample_pts.len()));
             for k in 1..steps {
-                sample_pts.push(wgs84_to_lv95(&polyline::point_at(pts, &cum, len * k as f32 / steps as f32)));
+                sample_pts.push(polyline::point_at(pts, &cum, len * k as f32 / steps as f32));
             }
         }
         let hs = terrain.heights(&sample_pts);

@@ -11,6 +11,8 @@ rustc-hash.workspace = true
 serde.workspace = true
 ureq.workspace = true
 tiff = { version = "0.11", default-features = false, features = ["lzw", "deflate"] }
+flate2.workspace = true
+image-webp = "0.2"
 
 [dev-dependencies]
 serde_json.workspace = true

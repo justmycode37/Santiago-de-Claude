@@ -13,9 +13,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tiff::decoder::{Decoder, DecodingResult};
 use tiff::tags::Tag;
 
-/// Heights in metres at points in LV95 (east, north), NaN where there is none.
+/// Heights in metres at points (WGS84), NaN where there is none.
 pub trait Terrain: Sync {
-    fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32>;
+    fn heights(&self, pts: &[LatLon]) -> Vec<f32>;
 }
 
 /// WGS84 → Swiss LV95 (east, north), swisstopo's approximate formulas (about 1 m).
@@ -235,7 +235,8 @@ fn decoder(src: &Source) -> Result<Decoder<Box<dyn ReadSeek>>> {
 
 impl Terrain for Dem {
     /// Bilinear between the four nearest pixel centres (the nearest valid ones where some are missing).
-    fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
+    fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
+        let pts: Vec<(f64, f64)> = pts.par_iter().map(wgs84_to_lv95).collect();
         let g = &self.grid;
         let mut out = vec![f32::NAN; pts.len()];
         // the points by the band of tiles of their upper-left pixel; a band needs its own tiles and the next one's

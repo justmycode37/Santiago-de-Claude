@@ -12,9 +12,9 @@ fn pt(x: f32, y: f32) -> LatLon {
 /// Heights from a function of metres east / north of the test origin.
 struct Fn(fn(f64, f64) -> f32);
 impl Terrain for Fn {
-    fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
+    fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         let (e0, n0) = wgs84_to_lv95(&pt(0.0, 0.0));
-        pts.iter().map(|&(e, n)| (self.0)(e - e0, n - n0)).collect()
+        pts.iter().map(wgs84_to_lv95).map(|(e, n)| (self.0)(e - e0, n - n0)).collect()
     }
 }
 

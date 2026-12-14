@@ -1,7 +1,7 @@
 //! Compares the terrain model's grades with the City of Bern's street slopes (`data/street-slopes.geojson`,
 //! Stadt Bern's "Strassensteigungen"): `cargo run --release -p kante-elevation --example bern_slopes -- DEM GEOJSON`.
 use kante_core::LatLon;
-use kante_elevation::dem::{wgs84_to_lv95, Dem, Terrain};
+use kante_elevation::dem::{Dem, Terrain};
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -19,7 +19,7 @@ fn main() -> anyhow::Result<()> {
         if len < 30.0 {
             continue;
         }
-        let h = dem.heights(&[wgs84_to_lv95(&cs[0]), wgs84_to_lv95(cs.last().unwrap())]);
+        let h = dem.heights(&[cs[0], *cs.last().unwrap()]);
         let ours = (h[1] - h[0]) / len * 100.0;
         let theirs = pct.abs() as f32 * if dir.starts_with("up") { 1.0 } else { -1.0 };
         rows.push((theirs, ours, len));

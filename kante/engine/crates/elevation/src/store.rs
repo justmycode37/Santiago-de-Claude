@@ -5,7 +5,8 @@
 //!
 //! Heights read from a [`Store`] are those read from the model ([`Grid::height`] for both): the slopes are the same.
 
-use crate::dem::{Dem, Grid, Terrain};
+use crate::dem::{wgs84_to_lv95, Dem, Grid, Terrain};
+use kante_core::LatLon;
 use anyhow::Result;
 use kante_core::flat::Arr;
 use kante_core::WalkGraph;
@@ -87,8 +88,8 @@ impl Store {
 }
 
 impl Terrain for Store {
-    fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
-        pts.par_iter().map(|&p| self.grid.height(p, |c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
+    fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
+        pts.par_iter().map(|p| self.grid.height(wgs84_to_lv95(p),|c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
     }
 }
 
@@ -99,9 +100,9 @@ struct Collect<'a> {
 }
 
 impl Terrain for Collect<'_> {
-    fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
+    fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         let g = self.grid;
-        let mut k: Vec<u64> = pts.par_iter().filter_map(|&p| g.pixels_at(p)).flat_map_iter(|px| px.map(|(c, r)| key(g, c, r))).collect();
+        let mut k: Vec<u64> = pts.par_iter().filter_map(|p| g.pixels_at(wgs84_to_lv95(p))).flat_map_iter(|px| px.map(|(c, r)| key(g, c, r))).collect();
         k.par_sort_unstable();
         k.dedup();
         self.keys.lock().unwrap_or_else(|e| e.into_inner()).extend(k);
@@ -212,7 +213,8 @@ mod tests {
         assert_eq!(s.get(9, 49), None);
         // a height between kept pixels is the model's
         let full = |c: u32, r: u32| c as f32 * 1000.0 + r as f32;
-        let p = (2_600_000.0 + 10.0 * 7.6, 1_200_000.0 - 10.0 * 0.4);
+        let q = kante_core::swiss::lv95_to_wgs84(2_600_000.0 + 10.0 * 7.6, 1_200_000.0 - 10.0 * 0.4);
+        let p = wgs84_to_lv95(&q);
         let want = grid.height(p, full);
         let s2 = Store::from_keys("m".into(), grid, {
             let mut k: Vec<(u64, f32)> = grid.pixels_at(p).unwrap().iter().map(|&(c, r)| (key(&grid, c, r), full(c, r))).collect();
@@ -221,6 +223,6 @@ mod tests {
             k
         }
         .into_iter());
-        assert_eq!(s2.heights(&[p])[0].to_bits(), want.to_bits());
+        assert_eq!(s2.heights(&[q])[0].to_bits(), want.to_bits());
     }
 }

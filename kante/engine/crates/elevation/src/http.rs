@@ -28,7 +28,7 @@ fn agent() -> &'static ureq::Agent {
 }
 
 /// Bytes `from..to` of `url` (`to` past the end is cut to it); with the file's length.
-fn range(url: &str, from: u64, to: u64) -> Result<(Vec<u8>, u64)> {
+pub(crate) fn range(url: &str, from: u64, to: u64) -> Result<(Vec<u8>, u64)> {
     let mut last = None;
     for k in 0..TRIES {
         if k > 0 {
@@ -60,7 +60,7 @@ fn range(url: &str, from: u64, to: u64) -> Result<(Vec<u8>, u64)> {
         if start != from {
             bail!("{url}: asked for bytes from {from}, got from {start}");
         }
-        match resp.into_body().with_config().limit(BLOCK + 1).read_to_vec() {
+        match resp.into_body().with_config().limit((to - from).max(BLOCK) + 1).read_to_vec() {
             Ok(v) if v.len() as u64 == to.min(total) - from => return Ok((v, total)),
             Ok(v) => last = Some(anyhow::anyhow!("{url}: {} bytes where {} were asked for", v.len(), to.min(total) - from)),
             Err(e) => last = Some(anyhow::anyhow!("{url}: {e}")),
