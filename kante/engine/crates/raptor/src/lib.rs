@@ -107,15 +107,21 @@ pub struct Router {
     hop_bbox: OnceLock<HopBoxes>,
     /// Zero-copy shape bounds read in place from `shapes.bin` (`set_shape_bounds`).
     shape_bounds: OnceLock<Arc<dyn ShapeBounds>>,
-    /// Minimum-travel-time graph for target pruning (see `lower_bounds.rs`), built lazily on first plan query.
-    lb_graph: OnceLock<lower_bounds::Graph>,
+    /// Unique router id for caches derived from `self.ix` (`LiveFold`, `CachedWalks`).
+    lb_id: u64,
     target_bounds: AtomicBool,
 }
 
 impl Router {
-    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt`.
+    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt` without footpath sets.
     pub fn index(tt: &Timetable) -> RaptorIndex {
         RaptorIndex::build(tt)
+    }
+
+    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt` together with
+    /// precomputed station-level footpath graphs and ALT landmarks for `fps`.
+    pub fn index_with_footpaths(tt: &Timetable, fps: &[&Footpaths]) -> RaptorIndex {
+        RaptorIndex::build_with_footpaths(tt, fps)
     }
 
     pub fn new(tt: Arc<Timetable>) -> Self {
@@ -138,13 +144,9 @@ impl Router {
             legacy_pat_bbox: OnceLock::new(),
             hop_bbox: OnceLock::new(),
             shape_bounds: OnceLock::new(),
-            lb_graph: OnceLock::new(),
+            lb_id: lower_bounds::next_graph_id(),
             target_bounds: AtomicBool::new(true),
         }
-    }
-
-    pub(crate) fn lb_graph(&self) -> &lower_bounds::Graph {
-        self.lb_graph.get_or_init(|| lower_bounds::Graph::new(&self.tt))
     }
 
     pub fn index_ref(&self) -> &RaptorIndex {
@@ -175,17 +177,15 @@ impl Router {
         self.target_bounds.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Build now what target pruning derives from a footpath set, e.g. at
-    /// server start, so that the first query using the set does not pay for
-    /// it. The result is cached in `fp`: a set that is changed in place
-    /// afterwards must have its `derived` slot replaced by a new one.
+    /// Bind or build now what target pruning derives from a footpath set. When `fp`
+    /// was prebuilt into `raptorindex.bin`, this binds in place with 0 MB heap.
     pub fn prepare_footpaths(&self, fp: &Footpaths) {
-        self.lb_graph().prepare(fp);
+        lower_bounds::prepare(self, fp);
     }
 
-    /// Bytes held by the lower-bound graph.
+    /// Bytes held on the heap by the lower-bound graph, ALT landmarks, and prebuilt footpath sets (0 when mapped).
     pub fn target_bounds_bytes(&self) -> usize {
-        self.lb_graph().heap_bytes()
+        self.ix.lb_heap_bytes()
     }
 
     pub fn timetable(&self) -> &Arc<Timetable> {

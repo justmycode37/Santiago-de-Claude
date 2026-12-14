@@ -121,11 +121,6 @@ pub const STEPS: &[Step] = &[
     Step { name: "timetable", inputs: Cow::Borrowed(&[Raw(GTFS), Raw(ATLAS)]), outputs: &[(TIMETABLE, TIMETABLE_SCHEMA)] },
     Step { name: "ttindex", inputs: Cow::Borrowed(&[Cache(TIMETABLE)]), outputs: &[(TTINDEX, TTINDEX_SCHEMA)] },
     Step {
-        name: "raptorindex",
-        inputs: Cow::Borrowed(&[Cache(TIMETABLE)]),
-        outputs: &[(RAPTORINDEX, kante_raptor::RAPTORINDEX_SCHEMA)],
-    },
-    Step {
         name: "osm",
         inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(BORDER), Opt(WALK_BBOX)]),
         outputs: &[(WALKGRAPH, WALKGRAPH_SCHEMA), (EXTRACT, EXTRACT_SCHEMA), (WALKATTR, WALKATTR_SCHEMA)],
@@ -145,6 +140,11 @@ pub const STEPS: &[Step] = &[
         name: "links",
         inputs: Cow::Borrowed(&[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)]),
         outputs: &[(LINKS, LINKS_SCHEMA), (WALKISLANDS, kante_walk::WALKISLANDS_SCHEMA)],
+    },
+    Step {
+        name: "raptorindex",
+        inputs: Cow::Borrowed(&[Cache(TIMETABLE), Soft(LINKS)]),
+        outputs: &[(RAPTORINDEX, kante_raptor::RAPTORINDEX_SCHEMA)],
     },
     Step {
         name: "shapes-net",

@@ -314,20 +314,6 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
-    if b.wanted("raptorindex") {
-        b.run("raptorindex", |_| {
-            let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-            let ix = kante_raptor::Router::index(&tt);
-            eprintln!(
-                "   {} patterns, {} day variants, {} departures ({:.1} MB)",
-                ix.n_patterns,
-                ix.variant_count(),
-                ix.var_deps.len(),
-                ix.array_bytes() as f64 / 1e6
-            );
-            io::save(&built.join(manifest::RAPTORINDEX), kante_raptor::RAPTORINDEX_SCHEMA, &ix)
-        })?;
-    }
     let osm_wanted = b.wanted("osm");
     // the doors refer to the graph's edges: built again whenever the graph is, even with `--only osm`
     let doors_wanted = osm_wanted || b.wanted("doors");
@@ -550,6 +536,39 @@ pub fn run(args: &Args) -> Result<()> {
             io::save(&links_path, LINKS_SCHEMA, &links)?;
             io::save(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA, &islands)?;
             io::save(&links_cache_path, kante_link::LINKS_CACHE_SCHEMA, &cache)
+        })?;
+    }
+
+    if b.wanted("raptorindex") {
+        b.run("raptorindex", |m| {
+            let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
+            let links = (links_path.exists() && m.check_file(manifest::LINKS).usable())
+                .then(|| io::load::<LinkData>(&links_path, LINKS_SCHEMA).ok())
+                .flatten()
+                .filter(|l| l.links.len() == tt.stops.len());
+            let ix = match &links {
+                Some(l) => {
+                    let few_owned;
+                    let few: &Footpaths = if l.few.off.len() == tt.stops.len() + 1 {
+                        &l.few
+                    } else {
+                        few_owned = Footpaths::merge_few(&l.normal, &l.step_free);
+                        &few_owned
+                    };
+                    kante_raptor::Router::index_with_footpaths(&tt, &[&l.normal, &l.step_free, few])
+                }
+                None => kante_raptor::Router::index(&tt),
+            };
+            eprintln!(
+                "   {} patterns, {} day variants, {} departures, {} lb_edges, {} footpath graphs ({:.1} MB)",
+                ix.n_patterns,
+                ix.variant_count(),
+                ix.var_deps.len(),
+                ix.lb_from.len(),
+                ix.lb_walks.len(),
+                ix.array_bytes() as f64 / 1e6
+            );
+            io::save(&built.join(manifest::RAPTORINDEX), kante_raptor::RAPTORINDEX_SCHEMA, &ix)
         })?;
     }
 

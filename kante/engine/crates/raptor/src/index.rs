@@ -4,17 +4,18 @@
 //! [`kante_core::io::load`], so the engine holds no per-date or per-trip day
 //! tables on the heap and answers any service date without a cold-date scan.
 
+use crate::lower_bounds::{build_graph_and_landmarks, LmRow, MappedWalks};
 use kante_core::flat::Arr;
 use kante_core::geo::grid::{cell_of, pack_cell_key, TiledGrid};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::time::{Date, Secs};
-use kante_core::{PatternIdx, ServiceIdx, StopIdx, Timetable, TripIdx, FLAG_NO_PICKUP};
+use kante_core::{Footpaths, PatternIdx, ServiceIdx, StopIdx, Timetable, TripIdx, FLAG_NO_PICKUP};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 /// Schema tag for `raptorindex.bin`; bump whenever the layout changes.
-pub const RAPTORINDEX_SCHEMA: &str = "raptorindex-v5";
+pub const RAPTORINDEX_SCHEMA: &str = "raptorindex-v6";
 
 /// Grid cell size for `RaptorIndex::pat_grid` in `1e-7` degrees (0.05° ≈ 5.5 km N–S × 3.8 km E–W).
 pub(crate) const VEH_CELL: f64 = 500_000.0;
@@ -183,6 +184,16 @@ pub struct RaptorIndex {
     pub pat_max_dwell0: Arr<Secs>,
     /// Static tiled spatial index (`VEH_CELL = 0.05°`) mapping map cells → patterns touching them.
     pub pat_grid: TiledGrid<PatternIdx>,
+
+    /// Precomputed lower-bound station graph (read in place for target pruning; 0 MB heap).
+    pub lb_stop_st: Arr<u32>,
+    pub lb_off: Arr<u32>,
+    pub lb_from: Arr<u32>,
+    pub lb_w: Arr<Secs>,
+    /// Interleaved 1-second-resolution ALT landmark distances per station (`n_stations`).
+    pub lm: Arr<LmRow>,
+    /// Precomputed station-level footpath graphs (e.g. `normal`, `step_free`, `few`), read in place.
+    pub lb_walks: Vec<MappedWalks>,
 }
 
 struct BuiltPat {
@@ -379,8 +390,14 @@ fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
 }
 
 impl RaptorIndex {
-    /// Build the precomputed routing tables from `tt`.
+    /// Build the precomputed routing tables from `tt` (without precomputed footpath sets).
     pub fn build(tt: &Timetable) -> Self {
+        Self::build_with_footpaths(tt, &[])
+    }
+
+    /// Build all routing tables for `tt`, including the lower-bound station graph,
+    /// ALT landmarks, and precomputed station-level footpath graphs for `fps`.
+    pub fn build_with_footpaths(tt: &Timetable, fps: &[&Footpaths]) -> Self {
         let np = tt.patterns.len();
         let ns = tt.stops.len();
         let nt = tt.trips.len();
@@ -805,6 +822,9 @@ impl RaptorIndex {
         grid_entries.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         let pat_grid = TiledGrid::from_sorted_packed(VEH_CELL, grid_entries);
 
+        // 6. Lower-bound station graph, ALT landmarks, and precomputed station footpath graphs.
+        let (lb_stop_st, lb_off, lb_from, lb_w, lm, lb_walks) = build_graph_and_landmarks(tt, fps);
+
         RaptorIndex {
             feed_version: tt.feed_version.clone(),
             start_date: tt.start_date,
@@ -835,6 +855,12 @@ impl RaptorIndex {
             pat_bbox: pat_bbox.into(),
             pat_max_dwell0: pat_max_dwell0.into(),
             pat_grid,
+            lb_stop_st: lb_stop_st.into(),
+            lb_off: lb_off.into(),
+            lb_from: lb_from.into(),
+            lb_w: lb_w.into(),
+            lm: lm.into(),
+            lb_walks,
         }
     }
 
@@ -846,6 +872,9 @@ impl RaptorIndex {
             && self.n_stops as usize == tt.stops.len()
             && self.n_patterns as usize == tt.patterns.len()
             && self.n_trips as usize == tt.trips.len()
+            && self.lb_stop_st.len() == tt.stops.len()
+            && self.lb_off.len() == tt.stations.len() + 1
+            && self.lm.len() == tt.stations.len()
     }
 
     #[inline]
@@ -966,6 +995,22 @@ impl RaptorIndex {
             + self.pat_bbox.len() * std::mem::size_of::<BBox>()
             + self.pat_max_dwell0.len() * 4
             + self.pat_grid.byte_size()
+            + self.lb_stop_st.len() * 4
+            + self.lb_off.len() * 4
+            + self.lb_from.len() * 4
+            + self.lb_w.len() * 4
+            + self.lm.len() * std::mem::size_of::<LmRow>()
+            + self.lb_walks.iter().map(MappedWalks::array_bytes).sum::<usize>()
+    }
+
+    /// Bytes held on the heap by the lower-bound graph, ALT landmarks, and prebuilt footpath sets (0 when mapped).
+    pub fn lb_heap_bytes(&self) -> usize {
+        self.lb_stop_st.heap_bytes()
+            + self.lb_off.heap_bytes()
+            + self.lb_from.heap_bytes()
+            + self.lb_w.heap_bytes()
+            + self.lm.heap_bytes()
+            + self.lb_walks.iter().map(MappedWalks::heap_bytes).sum::<usize>()
     }
 
     /// Bytes currently held on the heap (0 when loaded via `io::load` / mmap).
@@ -992,6 +1037,7 @@ impl RaptorIndex {
             + self.pat_bbox.heap_bytes()
             + self.pat_max_dwell0.heap_bytes()
             + self.pat_grid.heap_bytes()
+            + self.lb_heap_bytes()
     }
 }
 

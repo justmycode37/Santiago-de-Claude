@@ -1083,12 +1083,8 @@ impl<'a> Engine<'a> {
             let si = slot as usize;
             let bound = self.s.hot[si].bound;
             let ready = self.s.lab[si][k - 1].ready;
+            let mut done_lv_mask: u32 = 0;
             for d in 0..3usize {
-                let Some(sv_row) = days.stop_vars[d] else { continue };
-                let lv = sv_row[s as usize];
-                if lv == STOP_VAR_EMPTY {
-                    continue;
-                }
                 let shift = days.shift(d as i32 - 1);
                 let (back, ahead) = match self.stop_back(d, s) {
                     Some(b) => (b, EARLY_SLACK),
@@ -1098,7 +1094,16 @@ impl<'a> Engine<'a> {
                 if days.day_t_max[d].saturating_add(shift) < lo_t || days.day_t_min[d].saturating_add(shift) >= hi_t {
                     continue;
                 }
+                let Some(sv_row) = days.stop_vars[d] else { continue };
+                let lv = sv_row[s as usize];
+                if lv == STOP_VAR_EMPTY {
+                    continue;
+                }
                 if lv < STOP_VAR_EMPTY {
+                    let lv_bit = 1u32 << lv;
+                    if bound == INF && (done_lv_mask & lv_bit) != 0 {
+                        continue;
+                    }
                     let sv = ix.stop_var(s, lv);
                     let board = ix.stop_var_board(sv);
                     if bound != INF && board.len() > 1 && !sv.sd_overflow() {
@@ -1136,6 +1141,11 @@ impl<'a> Engine<'a> {
                             continue;
                         }
                     }
+                    // Deduplicate identical stop-variants across consecutive days (e.g. `bound == INF` on d=1 and d=2).
+                    if (done_lv_mask & lv_bit) != 0 {
+                        continue;
+                    }
+                    done_lv_mask |= lv_bit;
                     count!(2, board.len());
                     for &Boardable { pattern: p, pos, mode } in board {
                         if mode & modes == 0 {

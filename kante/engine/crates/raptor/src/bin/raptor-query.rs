@@ -190,12 +190,26 @@ impl Args {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if args.at(0)? == "scale-bench" {
+        let dir = PathBuf::from(args.at(1)?);
+        let pairs: usize = args.pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(200);
+        return scale::bench_dir(&dir, pairs, args.opt.contains_key("no-bounds"));
+    }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/built");
     let tt_path = args.opt.get("tt").map(PathBuf::from).unwrap_or_else(|| root.join("timetable.bin"));
     let t0 = Instant::now();
     let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
     let t_load = t0.elapsed();
     let links = args.opt.get("links").map(PathBuf::from).unwrap_or_else(|| root.join("links.bin"));
+    if args.at(0)? == "scale-build" {
+        let k: usize = args.pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
+        let dir = PathBuf::from(args.at(2)?);
+        let fp = match io::load::<LinkData>(&links, LINKS_SCHEMA) {
+            Ok(l) if l.normal.off.len() == tt.stops.len() + 1 => l.normal,
+            _ => crowfly_footpaths(&tt, 400.0, 1.35),
+        };
+        return scale::build_dir(&tt, &fp, k, &dir);
+    }
     if args.at(0)? == "scale" {
         let k: usize = args.pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
         let pairs: usize = args.pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(50);
@@ -1097,6 +1111,157 @@ mod scale {
         v[((v.len() - 1) as f64 * p).round() as usize]
     }
 
+    const FOOTPATHS_SCHEMA: &str = "footpaths-v1";
+
+    /// Build a `k×` replicated timetable + mapped caches into `dir` so `bench_dir` can
+    /// measure pure cold-start private memory (`RssAnon`) in a fresh process.
+    pub fn build_dir(base_tt: &Timetable, base_fp: &Footpaths, k: usize, dir: &std::path::Path) -> Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let t0 = Instant::now();
+        let (tt, fp) = replicate(base_tt, base_fp, k);
+        io::save(&dir.join("timetable.bin"), TIMETABLE_SCHEMA, &tt)?;
+        io::save(&dir.join("footpaths.bin"), FOOTPATHS_SCHEMA, &fp)?;
+        let ttix = TimetableIndex::build(&tt);
+        io::save(&dir.join("ttindex.bin"), TTINDEX_SCHEMA, &ttix)?;
+        drop(ttix);
+        let ix = Router::index_with_footpaths(&tt, &[&fp]);
+        let rix_path = dir.join("raptorindex.bin");
+        io::save(&rix_path, kante_raptor::RAPTORINDEX_SCHEMA, &ix)?;
+        std::fs::write(dir.join("base_stations.txt"), format!("{}\n", base_tt.stations.len()))?;
+        println!(
+            "scale-build k={k} -> {} in {:.2?}: {} stops, {} stations, {} patterns, {} trips; raptorindex {:.1} MB ({} variants, {} lb_edges, {} walks)",
+            dir.display(),
+            t0.elapsed(),
+            tt.stops.len(),
+            tt.stations.len(),
+            tt.patterns.len(),
+            tt.trips.len(),
+            std::fs::metadata(&rix_path)?.len() as f64 / 1e6,
+            ix.variant_count(),
+            ix.lb_from.len(),
+            ix.lb_walks.len(),
+        );
+        Ok(())
+    }
+
+    /// Cold-start benchmark in a fresh process reading all caches mapped in place (no `warm_up`, no `prepare_footpaths`).
+    pub fn bench_dir(dir: &std::path::Path, pairs: usize, no_bounds: bool) -> Result<()> {
+        let t_start = Instant::now();
+        let tt: Arc<Timetable> = Arc::new(io::load(&dir.join("timetable.bin"), TIMETABLE_SCHEMA)?);
+        let fp: Footpaths = io::load(&dir.join("footpaths.bin"), FOOTPATHS_SCHEMA)?;
+        let ttix: Arc<TimetableIndex> = Arc::new(io::load(&dir.join("ttindex.bin"), TTINDEX_SCHEMA)?);
+        let ix: kante_raptor::RaptorIndex = io::load(&dir.join("raptorindex.bin"), kante_raptor::RAPTORINDEX_SCHEMA)?;
+        let rt = Router::with_index(tt.clone(), ix).expect("raptorindex matches");
+        rt.set_id_index(ttix);
+        if no_bounds {
+            rt.set_target_bounds(false);
+        }
+        let dt_start = t_start.elapsed();
+        let base_stations: usize = std::fs::read_to_string(dir.join("base_stations.txt"))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(tt.stations.len());
+        let date = tt.start_date + 20;
+
+        println!(
+            "=== scale-bench {} ({} stops, {} stations, {} patterns, {} trips; ready in {:.2?}) ===",
+            dir.display(),
+            tt.stops.len(),
+            tt.stations.len(),
+            tt.patterns.len(),
+            tt.trips.len(),
+            dt_start,
+        );
+        println!("  [start]      {} | ix_heap {:.1} MB | lb_heap {:.1} MB", kante_core::mem::line(), rt.index_ref().heap_bytes() as f64 / 1e6, rt.target_bounds_bytes() as f64 / 1e6);
+
+        // Deterministic Swiss-replica station pairs (indices < base_stations): 1 first + `pairs` measured.
+        let total_q = pairs + 1;
+        let mut rng = bench::Rng(0x9E3779B97F4A7C15);
+        let served: Vec<StationIdx> = (0..base_stations as StationIdx)
+            .filter(|&s| tt.stations[s as usize].weight > 0 && !tt.station_stops(s).is_empty())
+            .collect();
+        let mut cum = Vec::with_capacity(served.len());
+        let mut total = 0u64;
+        for &s in &served {
+            total += tt.stations[s as usize].weight as u64;
+            cum.push(total);
+        }
+        let mut qset = Vec::with_capacity(total_q);
+        while qset.len() < total_q {
+            let mut next_u64 = || {
+                rng.0 ^= rng.0 << 13;
+                rng.0 ^= rng.0 >> 7;
+                rng.0 ^= rng.0 << 17;
+                rng.0
+            };
+            let a = served[cum.partition_point(|&c| c <= next_u64() % total)];
+            let b = served[cum.partition_point(|&c| c <= next_u64() % total)];
+            if a != b {
+                let t = (6 + (next_u64() % 14)) as Secs * 3600 + (next_u64() % 60) as Secs * 60;
+                qset.push((a, b, t));
+            }
+        }
+
+        let run_plan_4c = |a: StationIdx, b: StationIdx, t: Secs| -> (f64, usize) {
+            let acc: Vec<_> = tt.station_stops(a).iter().map(|&s| (s, 0)).collect();
+            let egr: Vec<_> = tt.station_stops(b).iter().map(|&s| (s, 0)).collect();
+            let base = Query::new(date, t, &acc, &egr, &fp);
+            let step = 3600;
+            let t0 = Instant::now();
+            let n: usize = (0..4)
+                .into_par_iter()
+                .map(|c| {
+                    let start = t + c * step + (c > 0) as i32;
+                    let q = Query { from: start, window: step - (c > 0) as i32, ..base };
+                    rt.plan(&q).len()
+                })
+                .sum();
+            (t0.elapsed().as_secs_f64() * 1e3, n)
+        };
+
+        // 1) First Plan (cold!)
+        let (a0, b0, t0_s) = qset[0];
+        let (first_ms, first_j) = run_plan_4c(a0, b0, t0_s);
+        println!("  [after 1st]  first Plan {:.2} ms ({first_j} j) | {} | {}", first_ms, kante_core::mem::line(), kante_core::mem::scratch_line());
+
+        // 2) Next `pairs` Plans (4-chunk 4h range)
+        let mut ms_r4 = Vec::with_capacity(pairs);
+        let mut j_r4 = 0usize;
+        for &(a, b, t) in &qset[1..] {
+            let (ms, n) = run_plan_4c(a, b, t);
+            ms_r4.push(ms);
+            j_r4 += n;
+        }
+        println!("  [after {pairs}]  Plan 4h4c: p50 {:>6.2} ms  p95 {:>6.2} ms  ({j_r4} j) | {} | {}", pct(&mut ms_r4, 0.5), pct(&mut ms_r4, 0.95), kante_core::mem::line(), kante_core::mem::scratch_line());
+
+        // 3) Departures, Vehicles (Bern 4 km), Cold date
+        let mut ms_dep = Vec::with_capacity(pairs);
+        for &(a, _, t) in &qset[1..] {
+            let stops = tt.station_stops(a);
+            let t0 = Instant::now();
+            std::hint::black_box(rt.departures(stops, date, t, 30, None));
+            ms_dep.push(t0.elapsed().as_secs_f64() * 1e3);
+        }
+        let bern = BBox::around(LatLon::from_deg(46.948, 7.44), 4000.0);
+        let mut ms_veh = Vec::with_capacity(50);
+        let mut n_veh = 0usize;
+        for i in 0..50 {
+            let t0 = Instant::now();
+            n_veh += rt.vehicles(&bern, date, 7 * 3600 + i * 300, None).len();
+            ms_veh.push(t0.elapsed().as_secs_f64() * 1e3);
+        }
+        let cold_date = tt.start_date + 120;
+        let (cacc, cegr): (Vec<_>, Vec<_>) = (tt.station_stops(a0).iter().map(|&s| (s, 0)).collect(), tt.station_stops(b0).iter().map(|&s| (s, 0)).collect());
+        let cq = Query::new(cold_date, t0_s, &cacc, &cegr, &fp);
+        let t_cold = Instant::now();
+        let cj = rt.plan(&cq).len();
+        println!("  depart   (n={pairs}): p50 {:>6.2} ms  p95 {:>6.2} ms", pct(&mut ms_dep, 0.5), pct(&mut ms_dep, 0.95));
+        println!("  vehicles (n=50):     p50 {:>6.2} ms  p95 {:>6.2} ms  ({n_veh} segs)", pct(&mut ms_veh, 0.5), pct(&mut ms_veh, 0.95));
+        println!("  cold date EA:        {:.2?}  ({cj} j)", t_cold.elapsed());
+        println!("  [final]      {} | {}", kante_core::mem::line(), kante_core::mem::scratch_line());
+        Ok(())
+    }
+
     pub fn run(base_tt: &Timetable, base_fp: &Footpaths, k: usize, pairs: usize) -> Result<()> {
         let base_stations = base_tt.stations.len();
         let t_rep = Instant::now();
@@ -1117,7 +1282,7 @@ mod scale {
         let t_ix = Instant::now();
         let ix_path = std::env::temp_dir().join(format!("kante-scale-rix-{}-{k}.bin", std::process::id()));
         {
-            let built_ix = Router::index(&tt);
+            let built_ix = Router::index_with_footpaths(&tt, &[&fp]);
             io::save(&ix_path, kante_raptor::RAPTORINDEX_SCHEMA, &built_ix)?;
             println!(
                 "  raptorindex built+saved in {:.2?} ({:.1} MB on disk, {} variants)",

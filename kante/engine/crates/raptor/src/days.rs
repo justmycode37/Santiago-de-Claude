@@ -139,7 +139,7 @@ impl<'a> DaySet<'a> {
         let ix = self.ix;
         let meta = ix.pat_meta[p as usize];
         let (col1, lo1, m1) = match self.day_idx[1] {
-            Some(di) if self.pat_active_on(1, p) => {
+            Some(di) => {
                 let lv = ix.day_pat_var[di * ix.n_patterns as usize + p as usize];
                 if lv == 0 {
                     (meta.v0_col, meta.v0_trip, meta.v0_n)
@@ -150,7 +150,7 @@ impl<'a> DaySet<'a> {
                     (0, 0, 0)
                 }
             }
-            _ => (0, 0, 0),
+            None => (0, 0, 0),
         };
         PatDays {
             p,
