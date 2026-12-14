@@ -23,7 +23,7 @@ fn main() -> anyhow::Result<()> {
             println!("{:?}", r);
         }
         for w in &want {
-            if r.street == w[0] && r.number == w[1] && (r.postcode == w[2] || r.locality == w[2] || r.municipality == w[2]) {
+            if r.street == w[0] && r.number == w[1] && (r.postcode == w[2] || r.locality.contains(w[2].as_str()) || r.municipality.contains(w[2].as_str())) {
                 println!("  {} {}, {} {} ({}; {}): {:.6} {:.6}", r.street, r.number, r.postcode, r.locality, r.municipality, r.district, r.pos.lat_deg(), r.pos.lon_deg());
             }
         }
