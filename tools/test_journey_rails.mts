@@ -23,7 +23,9 @@ const map = { on: (e: string, fn: () => void) => events.set(e, fn), getZoom: () 
   style: { tileManagers: { 'base_v1.0.0': manager }, projection: {} },
   getBounds: () => ({ getWest: () => 7.43, getEast: () => 7.45, getSouth: () => 46.94, getNorth: () => 46.96 }),
   getSource: () => ({ setData: () => writes++ }), querySourceFeatures: () => tiles.flatMap(t => { const out: ReturnType<typeof rail>[] = []; t.querySourceFeatures(out); return out; }) };
-for (const [file, exports] of [['map.ts', { map }], ['state.ts', { journey: { steps } }],
+// (the base map's sources that have tracks, src/app/map.ts: swisstopo's, and the one outside Switzerland once it is there)
+const sources = [{ id: 'base_v1.0.0', outside: false }];
+for (const [file, exports] of [['map.ts', { map, baseSources: () => sources }], ['state.ts', { journey: { steps } }],
   ['journey-steps.ts', { journeyRailParts, stepFeatures: () => [feature] }],
   ['../settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }]] as const) mock.module(new URL(file, app).href, { exports });
 const { setRoute } = await import(new URL('journey-map.ts', app).href);
@@ -42,4 +44,12 @@ tiles.push(tile('parent', [], 13));
 events.get('sourcedata')({ sourceId: 'base_v1.0.0', tile: tiles[2] }); flush();
 assert.equal(reads, 3, 'only the additional coverage is decoded');
 assert.equal(writes, 2, 'new coverage with the same tunnel parts leaves the route source alone');
+// ---- a ride outside Switzerland: its tunnel is read from the base map there (Berlin: no tile of swisstopo's) ----
+const berlin: LngLat[] = [[13.41, 52.52], [13.411, 52.52], [13.412, 52.52]]; // (in tile 14/8802/5373)
+steps[0] = { ...steps[0], path: berlin };
+const outTiles = [{ tileID: { canonical: { key: 'berlin', z: 14, x: 8802, y: 5373 } }, querySourceFeatures(out: ReturnType<typeof rail>[]) { reads++; out.push(rail(false, berlin.slice(0, 2)), rail(true, berlin.slice(1))); } }];
+(map.style.tileManagers as Record<string, unknown>).outside = { getRenderableIds: () => [0], getTileByID: () => outTiles[0] };
+sources.push({ id: 'outside', outside: true });
+events.get('sourcedata')({ sourceId: 'outside', tile: outTiles[0] }); flush();
+assert.ok(journeyRailParts.get(berlin)?.some(p => p.under), 'a tunnel outside Switzerland is read from the outside base map\'s tile');
 console.log('Journey tunnel refresh passed during continuous follow and after settling.');
