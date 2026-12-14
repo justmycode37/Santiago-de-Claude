@@ -116,6 +116,10 @@ message Line {
   string category = 2;
   Mode mode = 3;
   string operator = 4;
+  // The line's colour and the colour of text on it, as its feed gives them: "RRGGBB", empty where it gives none.
+  // Empty for every line of the Swiss feed (the app has its own table for those).
+  string color = 120;
+  string text_color = 121;
 }
 
 // ------------------------------------------------------------------ places

@@ -251,6 +251,13 @@ fn imports_synthetic_feed() {
     assert_eq!((tt.stop_label(gen_i), tt.stop_sectors(gen_i), tt.stop_sloid(gen_i)), ("5", "A-C", E15));
     assert_eq!(gen.pos, LatLon::from_deg(46.0030, 7.0020)); // centroid of sector points A, B, C
     assert_eq!(gen.precision, Precision::Edge);
+    // the registry's sector signs stay, on the first boarding point with the id they hang on (track 5's parts
+    // share it); the Swiss feed's lines have no colours
+    let signs = |s| tt.sector_points_of(s).iter().map(|p| (p.name(), p.pos)).collect::<Vec<_>>();
+    let on = e15_i.min(gen_i);
+    assert_eq!(signs(on), [("A", LatLon::from_deg(46.0020, 7.0010)), ("B", LatLon::from_deg(46.0030, 7.0020)), ("C", LatLon::from_deg(46.0040, 7.0030)), ("D", LatLon::from_deg(46.0050, 7.0040))]);
+    assert_eq!((tt.sector_points.len(), signs(e15_i.max(gen_i)).len()), (4, 0));
+    assert!(tt.line_colors.is_empty() && tt.line_color(0) == (String::new(), String::new()));
     let s1_i = stop(S1);
     let s1 = &tt.stops[s1_i as usize];
     assert_eq!((tt.stop_label(s1_i), s1.precision, s1.compass, s1.access), ("", Precision::Station, -1, QuayAccess::Unknown));

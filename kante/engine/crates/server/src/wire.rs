@@ -143,7 +143,7 @@ fn basis(s: &str) -> i32 {
 
 impl From<model::LineBadge> for pb::Line {
     fn from(l: model::LineBadge) -> Self {
-        pb::Line { name: l.name, category: l.category, mode: mode(l.mode) as i32, operator: l.operator }
+        pb::Line { name: l.name, category: l.category, mode: mode(l.mode) as i32, operator: l.operator, color: l.color, text_color: l.text_color }
     }
 }
 

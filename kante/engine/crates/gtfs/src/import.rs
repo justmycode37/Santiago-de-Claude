@@ -108,6 +108,7 @@ fn parse_routes(
     let c_short = t.opt("route_short_name");
     let c_long = t.opt("route_long_name");
     let c_desc = t.opt("route_desc");
+    let (c_color, c_text) = (t.opt("route_color"), t.opt("route_text_color"));
     let mut lines = Vec::new();
     let mut ids = FxHashMap::default();
     while t.next() {
@@ -134,7 +135,8 @@ fn parse_routes(
             name = t.text_opt(c_long);
         }
         ids.insert(id.to_vec(), lines.len() as u32);
-        lines.push(Line { gtfs_route_id: t.text(c_id), name, category: t.text_opt(c_desc), mode: mode_of(route_type), route_type, agency });
+        let colors = crate::model::colors_of(t.get_opt(c_color), t.get_opt(c_text));
+        lines.push(Line { gtfs_route_id: t.text(c_id), name, category: t.text_opt(c_desc), mode: mode_of(route_type), route_type, agency, colors });
     }
     Ok((lines, ids))
 }
@@ -149,9 +151,25 @@ pub(crate) struct StopRow {
     pub code: String,
     pub orig: String,
     pub didok: u32,
+    /// Its floor in half floors (`Timetable::stop_levels`), `LEVEL_NONE` where the feed gives none.
+    pub level: i8,
 }
 
-fn parse_stops<'a>(buf: &'a [u8], rep: &mut ImportReport) -> Result<(Vec<StopRow>, FxHashMap<&'a [u8], u32>)> {
+/// `levels.txt`: a level's id and its floor in half floors (`level_index` -1 is -2, 0.5 is 1).
+fn parse_levels(buf: &[u8]) -> Result<FxHashMap<Vec<u8>, i8>> {
+    let mut t = Table::new("levels.txt", buf, b',')?;
+    let c_id = t.col("level_id")?;
+    let c_index = t.col("level_index")?;
+    let mut levels = FxHashMap::default();
+    while t.next() {
+        if let Some(v) = csv::parse_f64(t.get(c_index)).filter(|v| v.abs() <= 60.0) {
+            levels.insert(t.get(c_id).to_vec(), (v * 2.0).round() as i8);
+        }
+    }
+    Ok(levels)
+}
+
+fn parse_stops<'a>(buf: &'a [u8], levels: &FxHashMap<Vec<u8>, i8>, rep: &mut ImportReport) -> Result<(Vec<StopRow>, FxHashMap<&'a [u8], u32>)> {
     let mut t = Table::new("stops.txt", buf, b',')?;
     let c_id = t.col("stop_id")?;
     let c_name = t.col("stop_name")?;
@@ -162,6 +180,7 @@ fn parse_stops<'a>(buf: &'a [u8], rep: &mut ImportReport) -> Result<(Vec<StopRow
     let c_code = t.opt("platform_code");
     let c_orig = t.opt("original_stop_id");
     let c_didok = t.opt("didok");
+    let c_level = t.opt("level_id");
     let mut rows = Vec::new();
     let mut parents: Vec<&[u8]> = Vec::new();
     let mut map: FxHashMap<&[u8], u32> = FxHashMap::default();
@@ -195,6 +214,7 @@ fn parse_stops<'a>(buf: &'a [u8], rep: &mut ImportReport) -> Result<(Vec<StopRow
             code: t.text_opt(c_code).trim().to_string(),
             orig: t.text_opt(c_orig).trim().to_string(),
             didok: csv::parse_u32(t.get_opt(c_didok)).unwrap_or(0),
+            level: levels.get(t.get_opt(c_level)).copied().unwrap_or(LEVEL_NONE),
         });
     }
     for (i, p) in parents.iter().enumerate() {
@@ -928,11 +948,15 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         let calendar_buf = zipio::read_opt(&mut ar, "calendar.txt")?;
         let freq_buf = zipio::read_opt(&mut ar, "frequencies.txt")?;
         let feed_buf = zipio::read_opt(&mut ar, "feed_info.txt")?;
+        let levels = match zipio::read_opt(&mut ar, "levels.txt")? {
+            Some(buf) => parse_levels(&buf)?,
+            None => FxHashMap::default(),
+        };
 
         let (mut agencies, mut agency_ids) = parse_agencies(&agency_buf, rep)?;
         let listed_agencies = agencies.len();
         let (lines, route_ids) = parse_routes(&routes_buf, &mut agencies, &mut agency_ids, rep)?;
-        let (stop_rows, stop_map) = parse_stops(&stops_buf, rep)?;
+        let (stop_rows, stop_map) = parse_stops(&stops_buf, &levels, rep)?;
         ph.mark(rep, "agency, routes, stops");
 
         let cd_buf = wait(h_cd, "calendar_dates.txt")?;
@@ -1141,6 +1165,21 @@ fn place_feed<'a>(
             b.station_feed = vec![f; stations.len()];
             b.stop_source = sides.sources;
             b.station_keys = sides.keys;
+            // the registry's sector signs: on the first boarding point with the id they hang on
+            let mut first: FxHashMap<&str, u32> = FxHashMap::default();
+            for (i, s) in stops.iter().enumerate().filter(|(_, s)| !s.sloid.is_empty()) {
+                first.entry(s.sloid.as_str()).or_insert(i as u32);
+            }
+            for (sloid, signs) in &atlas.sectors {
+                let Some(&stop) = first.get(sloid.as_str()) else { continue };
+                for (sign, pos) in signs.iter().filter(|(sign, _)| sign.is_ascii() && sign.len() <= 4) {
+                    let mut name = [0u8; 4];
+                    name[..sign.len()].copy_from_slice(sign.as_bytes());
+                    b.sector_points.push(SectorPoint { stop, pos: *pos, name });
+                }
+            }
+            b.sector_points.sort_unstable_by_key(|p| (p.stop, p.name, p.pos.lat, p.pos.lon));
+            drop(first);
             b.stations = stations;
             b.stops = stops;
             places.index(b, first_station, first_stop);

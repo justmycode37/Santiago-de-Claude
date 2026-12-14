@@ -22,8 +22,9 @@ built for Switzerland alone answers as before (only `GetMeta` says more), and th
 
 ## 1. The timetable of several feeds
 
-`TIMETABLE_SCHEMA` is `timetable-v3` (new fields in the header; `kante build` makes `timetable.bin` again, and with it
-the links, shapes and search index, once). The arrays that were there have the layout they had.
+`TIMETABLE_SCHEMA` is `timetable-v5` (v3: new fields in the header; v4: C's flat layout, read in place; v5: A's three
+arrays at the end, below. Each time `kante build` makes `timetable.bin` again, and with it the links, shapes and
+search index, once). The arrays that were there have the layout they had.
 
 | What | How | Swiss feed today |
 |---|---|---|
@@ -72,7 +73,7 @@ Rules:
 - Later moves of `stations` / `stops` into mapped arrays (B, C: plan, 5) keep these fields' meaning; the side arrays
   are mapped already.
 
-What A's importer fills in, and the one thing it added to X's file ([join.md](join.md) says how):
+What A's importer fills in, and the two things it added to X's file ([join.md](join.md) says how):
 
 - **A piece of a cut trip** has the flag `TRIP_PIECE` (8, new in `Trip::flags`, in `K/core/src/timetable.rs`) and the
   id `<feed id>:<trip id as delivered>#<from>-<to>`, `from` and `to` being the calls in the feed's trip.
@@ -90,7 +91,35 @@ What A's importer fills in, and the one thing it added to X's file ([join.md](jo
   registry id is one stop (the first feed's). A stop named at the level of the station is `Precision::Station` with
   an empty label. `stop_source` is `ZhvQuay` where zHV placed it.
 - **Continuations** also tie a kept trip to the piece that carries on (and the other way), the trips of a `block_id`,
-  and a train one feed gives in parts under one number. Their two stops are at one station but need not be one stop.
+  and a train one feed gives in parts under one number. Their two stops are at one station but need not be one stop
+  (and, for a bus that begins at the stop in front of a station in one feed and at the station in the other, are
+  within 300 m of each other).
+- **Line colours** (T's decision, [tiles.md](tiles.md)): new `Timetable::line_colors: Arr<[u8; 8]>`, per line
+  `[1, r, g, b, 1, r, g, b]` (the line's colour, the colour of text on it; a 0 in front where there is none), read
+  through `Timetable::line_color(l) -> (String, String)` (`RRGGBB` or empty). From the feed's `route_color` /
+  `route_text_color`, without what GTFS takes for none (white with black text). **Empty for the Swiss feed's lines**
+  and an empty array for Switzerland alone, so Swiss answers are as they were. In the answers: `Line.color` = 120,
+  `Line.text_color` = 121 (`engine.proto`; `model::LineBadge`, `wire.rs`); an empty string is not written, so a
+  Swiss answer has the bytes it had.
+- **Sector signs** (T's decision): new `Timetable::sector_points: Arr<SectorPoint>` (`stop`, `pos`, `name` of up to
+  four bytes), sorted by `(stop, name)`, read through `Timetable::sector_points_of(stop)` and `SectorPoint::name()`.
+  ATLAS's sector points of the Swiss stations, on the first boarding point with the SLOID they belong to: 4 119
+  signs in the 2026 data. No other source gives any, so the array only grows with ATLAS.
+- **A boarding point's floor** (T's decision): new `Timetable::stop_levels: Arr<i8>`, per stop the floor its feed
+  gives it (`stops.txt`'s `level_id` through `levels.txt`'s `level_index`) in half floors as `walk::Level2` counts
+  them, `LEVEL_NONE` where the feed says nothing; read through `Timetable::stop_level(s) -> Option<f32>`. DELFI gives
+  192 306 of its boarding points a level (of its 231 232 rows with one, 13 827 are not the street), ÖBB 3 636,
+  Wiener Linien none. The
+  Swiss feed's stops have none and the array is empty for Switzerland alone. The tiles step
+  (`server/src/tiles.rs`) takes the map's floor first (the links, as before) and the feed's where the map has none.
+- **A boarding point's place and bearing** (T asked): the place is the quay's own wherever a source has it (ATLAS;
+  zHV per quay; the feed's `stops.txt` for ÖBB, Wiener Linien and what zHV lacks), `stop_source` says which. A
+  German stop named at the level of the station stays `Precision::Station`. No source but ATLAS gives a bearing:
+  `Stop::compass` is -1 for every stop that is not Swiss (tiles.md, 4, proposes the links' side of the street).
+- **`TIMETABLE_SCHEMA` is `timetable-v5`** for these three arrays, the last three of the file. Every stream's
+  `timetable.bin` and what is derived from it builds once more. The Swiss-only file is the v4 one-feed file byte for
+  byte after the schema name up to the old file's description, plus 65 968 bytes (2026 data: the signs and the
+  three descriptions, colours and floors being empty).
 - **`Line::category`** of other feeds than the Swiss: [line-modes.md](line-modes.md)'s rule. `Line::name` of an ÖBB
   train is its kind ("RJX"), the feed's route name being an internal code.
 - **Not there yet**: the losing feed's platform on a kept trip's call (the Swiss feed's RJX arrives at "Feldkirch"
@@ -206,7 +235,7 @@ enum take the band's numbers too.
 | C | 160–179 | T | 220–239 | L | 280–299 |
 | | | G | 240–249 | | |
 
-Used so far: `Meta` 100, 101; `Place` 100, 101; `Trip`, `RideLeg`, `Departure` 100. After a change run
+Used so far: `Meta` 100, 101; `Place` 100, 101; `Trip`, `RideLeg`, `Departure` 100; `Line` 120, 121 (A: colours). After a change run
 `npm run proto` and commit `src/gen/` and `kante/tools/pb/` (on Windows `buf.gen.yaml`'s plugin path does not run
 under cmd: run `buf generate` with the plugin as `["node", "../../node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]`,
 same options, then `node scripts/proto-enums.mts` and `npm run proto:py`).
@@ -340,9 +369,10 @@ above (X does not edit their files):
   Swiss size: it does not grow with countries); H may split them out of `platforms.bin` so that the stations come
   from the tiles alone where an engine lists them (not done: the file stays the source of its stops, see "Which
   source" above, until the tiles have the bearings from the road). Sector signs move into the tiles (an added
-  `PlatformEdge` field) once the timetable keeps ATLAS's sector points (A).
+  `PlatformEdge` field) now that the timetable keeps ATLAS's sector points (`Timetable::sector_points`, section 1).
 - **A line's colours** (decided: on `Line` in the engine's answers, `color` and `text_color`, filled by A for German
-  and Austrian lines and empty for Swiss ones; the fields are not in `engine.proto` yet). The app's reading side is
+  and Austrian lines and empty for Swiss ones: `Line` 120 and 121 in `engine.proto`, six hex digits without "#",
+  section 1). The app's reading side is
   in (H): `engineLineColor()` in `src/kante-api.ts` takes `Line.color` / `Line.textColor` as six hex digits with or
   without "#", and `lineColor()` uses them when present; absent, empty or no colour changes nothing (the colour
   table and I's operator colours, [line-modes.md](line-modes.md)). A must leave the field empty where the feed
@@ -391,6 +421,7 @@ above (X does not edit their files):
 - **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
 - **T / H**: H reads the tiles (`pf1` in `engine.proto` with H's numbers, `Meta.tiles` listed: T); the provenance
   of a boarding point's place in the API (`Quay` has none: the tiles carry `source`, a departure's quay does not);
-  sector signs into the tiles once A keeps ATLAS's sector points in the timetable; line colours: T proposes
-  `Line.color` rather than a `lines` set ([tiles.md](tiles.md), "`lines`"), for A, I and T to settle.
+  sector signs into the tiles (A keeps ATLAS's sector points in the timetable: `Timetable::sector_points`,
+  section 1; an added `PlatformEdge` field is T's); line colours
+  are in the timetable and the answers (`Line.color`, `Line.text_color`: section 1), the app's use of them is I's.
 - **G**: an outline finer than a box, if the boxes prove too coarse (a field in `Region`, G's band).

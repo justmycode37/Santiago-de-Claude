@@ -127,5 +127,21 @@ pub fn verify(tt: &Timetable) -> Result<()> {
             ensure!((prev.from, prev.to) < (o.from, o.to), "official_transfers not strictly sorted by (from, to) at {i}");
         }
     }
+
+    // Line colours: none at all, or one entry per line; a colour is flagged 0 or 1.
+    ensure!(tt.line_colors.is_empty() || tt.line_colors.len() == n_lines, "line_colors has {} entries for {n_lines} lines", tt.line_colors.len());
+    if let Some(i) = tt.line_colors.iter().position(|c| c[0] > 1 || c[4] > 1 || (c[0] == 0 && c[4] == 1)) {
+        bail!("line {i}: its colours are not as documented");
+    }
+    ensure!(tt.stop_levels.is_empty() || tt.stop_levels.len() == n_stops, "stop_levels has {} entries for {n_stops} stops", tt.stop_levels.len());
+    // Sector signs: at a stop that exists, sorted by (stop, name), a name once per stop.
+    for (i, p) in tt.sector_points.iter().enumerate() {
+        ensure!((p.stop as usize) < n_stops, "sector point {i}: stop out of range");
+        ensure!(!p.pos.is_none(), "sector point {i} has no position");
+        if i > 0 {
+            let prev = &tt.sector_points[i - 1];
+            ensure!((prev.stop, prev.name) < (p.stop, p.name), "sector_points not strictly sorted by (stop, name) at {i}");
+        }
+    }
     Ok(())
 }

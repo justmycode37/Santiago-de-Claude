@@ -125,6 +125,9 @@ pub(crate) struct Builder {
     pub official: Vec<OfficialTransfer>,
     pub trip_aliases: Vec<TripAlias>,
     pub station_aliases: Vec<StationAlias>,
+    pub sector_points: Vec<SectorPoint>,
+    /// The stops whose feed says which floor they are on, and the floor (`Timetable::stop_levels`).
+    pub stop_levels: Vec<(StopIdx, i8)>,
 
     pub feeds: Vec<Feed>,
     /// Per feed: the patterns it brought (`from..to`).
@@ -161,6 +164,8 @@ impl Builder {
             official: Vec::new(),
             trip_aliases: Vec::new(),
             station_aliases: Vec::new(),
+            sector_points: Vec::new(),
+            stop_levels: Vec::new(),
             feeds: Vec::new(),
             feed_pats: Vec::new(),
         }
@@ -226,7 +231,9 @@ impl Builder {
 
     /// Adds a feed's agencies and lines; returns the number of its first line. `prefix`: what the ids of a feed
     /// that is not the first begin with (`Timetable::feed_scoped_id`). `categories`: the feed gives its lines no
-    /// category (`route_desc`), so each gets one from its name and kind ([`category_of`]).
+    /// category (`route_desc`), so each gets one from its name and kind ([`category_of`]); and its lines keep the
+    /// colours it gives them (the first feed's, the Swiss one's, are not kept: the app has its own table for
+    /// Swiss lines, and the timetable of Switzerland alone stays as it is).
     pub fn add_lines(&mut self, data: &FeedData, prefix: &str, categories: bool) -> u32 {
         let (agency_base, line_base) = (self.agencies.len() as u32, self.lines.len() as u32);
         if agency_base == 0 && line_base == 0 {
@@ -237,6 +244,7 @@ impl Builder {
             gtfs_route_id: format!("{prefix}{}", l.gtfs_route_id),
             agency: l.agency + agency_base,
             category: if categories { category_of(&l.name, l.route_type, l.mode) } else { l.category.clone() },
+            colors: if categories { l.colors } else { [0; 8] },
             ..l.clone()
         }));
         line_base
@@ -684,6 +692,13 @@ impl Builder {
         self.trip_aliases.dedup();
         self.station_aliases.sort_unstable_by_key(|a| (a.station, a.feed, a.id));
         self.station_aliases.dedup();
+        let mut stop_levels: Vec<i8> = Vec::new();
+        if !self.stop_levels.is_empty() {
+            stop_levels = vec![LEVEL_NONE; self.stops.len()];
+            for &(s, l) in &self.stop_levels {
+                stop_levels[s as usize] = l;
+            }
+        }
         let flat = model::flatten(self.agencies, self.listed_agencies, self.lines, self.stations, self.stops);
         let mut tt = Timetable {
             feed_version,
@@ -717,6 +732,9 @@ impl Builder {
             feeds: self.feeds,
             trip_aliases: self.trip_aliases.into(),
             station_aliases: self.station_aliases.into(),
+            line_colors: flat.line_colors.into(),
+            sector_points: self.sector_points.into(),
+            stop_levels: stop_levels.into(),
         };
         tt.set_station_stops(&flat.station_stops);
         tt

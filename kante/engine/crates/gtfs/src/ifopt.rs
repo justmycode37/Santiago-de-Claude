@@ -47,6 +47,8 @@ pub(crate) struct LocalStop {
     pub stop: Stop,
     pub source: PosSource,
     pub station: u32,
+    /// Its floor as the feed's row says it (`StopRow::level`).
+    pub level: i8,
 }
 
 /// A feed's stops and stations before they meet those of other feeds.
@@ -251,6 +253,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
                 },
                 source,
                 station,
+                level: row.level,
             });
             // (the place in `stops` is known once they are sorted)
             stop_of_canon[m.row as usize] = stops.len() as u32 - 1;
@@ -292,7 +295,7 @@ mod tests {
     use crate::registry::{NoRegistry, Zhv};
 
     fn row(id: &str, name: &str, lat: f64, lon: f64, parent: u32, code: &str) -> StopRow {
-        StopRow { id: id.into(), name: name.into(), pos: LatLon::from_deg(lat, lon), is_parent: false, parent, code: code.into(), orig: String::new(), didok: 0 }
+        StopRow { id: id.into(), name: name.into(), pos: LatLon::from_deg(lat, lon), is_parent: false, parent, code: code.into(), orig: String::new(), didok: 0, level: LEVEL_NONE }
     }
 
     #[test]

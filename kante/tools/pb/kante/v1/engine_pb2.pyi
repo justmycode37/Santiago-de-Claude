@@ -671,16 +671,20 @@ class Leg(_message.Message):
     def __init__(self, ride: _Optional[_Union[RideLeg, _Mapping]] = ..., walk: _Optional[_Union[Walk, _Mapping]] = ...) -> None: ...
 
 class Line(_message.Message):
-    __slots__ = ["category", "mode", "name", "operator"]
+    __slots__ = ["category", "color", "mode", "name", "operator", "text_color"]
     CATEGORY_FIELD_NUMBER: _ClassVar[int]
+    COLOR_FIELD_NUMBER: _ClassVar[int]
     MODE_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     OPERATOR_FIELD_NUMBER: _ClassVar[int]
+    TEXT_COLOR_FIELD_NUMBER: _ClassVar[int]
     category: str
+    color: str
     mode: Mode
     name: str
     operator: str
-    def __init__(self, name: _Optional[str] = ..., category: _Optional[str] = ..., mode: _Optional[_Union[Mode, str]] = ..., operator: _Optional[str] = ...) -> None: ...
+    text_color: str
+    def __init__(self, name: _Optional[str] = ..., category: _Optional[str] = ..., mode: _Optional[_Union[Mode, str]] = ..., operator: _Optional[str] = ..., color: _Optional[str] = ..., text_color: _Optional[str] = ...) -> None: ...
 
 class LiveInfo(_message.Message):
     __slots__ = ["age_s", "congestion", "inaccurate", "observed_kind", "observed_seq", "source", "state", "updated_at"]

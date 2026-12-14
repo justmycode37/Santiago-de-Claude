@@ -531,6 +531,9 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
                 b.stations[station as usize].stops.push(s);
                 b.stop_feed.push(f);
                 b.stop_source.push(ls.source);
+                if ls.level != LEVEL_NONE {
+                    b.stop_levels.push((s, ls.level));
+                }
                 b.stops.push(Stop { station, ..ls.stop });
             }
         }

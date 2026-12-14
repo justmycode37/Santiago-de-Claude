@@ -208,6 +208,15 @@ fn feeds(tt: &Timetable, date: Date) {
     }
     println!("positions from: feed {}  atlas {}  zhv {}  osm {}  override {}", src[1], src[2], src[3], src[4], src[5]);
     println!("trip aliases {}  station aliases {}  continuations {}", tt.trip_aliases.len(), tt.station_aliases.len(), tt.continuations.len());
+    let floors = (0..tt.stops.len() as u32).filter_map(|s| tt.stop_level(s)).collect::<Vec<_>>();
+    println!(
+        "lines with a colour {} of {}  stops with a floor from the feed {} ({} not the street)  sector signs {}",
+        tt.line_colors.iter().filter(|c| c[0] != 0).count(),
+        tt.lines.len(),
+        floors.len(),
+        floors.iter().filter(|l| **l != 0.0).count(),
+        tt.sector_points.len()
+    );
 }
 
 fn digits(s: &str) -> u64 {

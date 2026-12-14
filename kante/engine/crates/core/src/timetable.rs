@@ -31,7 +31,7 @@ pub type FeedIdx = u8;
 pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any layout change in this module.
-pub const TIMETABLE_SCHEMA: &str = "timetable-v4";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v5";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -433,6 +433,22 @@ pub struct OfficialTransfer {
     pub pad: u16,
 }
 
+/// A sector sign of a platform ([`Timetable::sector_points`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct SectorPoint {
+    pub stop: StopIdx,
+    pub pos: LatLon,
+    /// What the sign says ("A"), ASCII, zeros after it.
+    pub name: [u8; 4],
+}
+
+impl SectorPoint {
+    pub fn name(&self) -> &str {
+        std::str::from_utf8(&self.name).unwrap_or("").trim_end_matches('\0')
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Timetable {
     pub feed_version: String,
@@ -501,6 +517,21 @@ pub struct Timetable {
     pub trip_aliases: Arr<TripAlias>,
     /// Sorted by `(station, feed)`.
     pub station_aliases: Arr<StationAlias>,
+    /// Per line: its colour and the colour of text on it, as its feed gives them (`route_color`,
+    /// `route_text_color`): `[1, r, g, b, 1, r, g, b]`, with a 0 in front and zeros where the feed gives none.
+    /// Empty when no line has one: the Swiss feed's lines have none (the app has its own table for them), so the
+    /// timetable of Switzerland alone has no colours. [`Timetable::line_color`] reads it.
+    pub line_colors: Arr<[u8; 8]>,
+    /// The sector signs of platforms, where a registry places them (the Swiss one: "A", "B", … along a track),
+    /// sorted by `(stop, name)`: [`Timetable::sector_points_of`]. A track's signs are on one boarding point of
+    /// it, the first that has the registry id they hang on; its other parts ("5A-C", "5D-F") are the stops of the
+    /// same station with the same label.
+    pub sector_points: Arr<SectorPoint>,
+    /// Per stop: the floor its feed says it is on (`stops.txt`'s `level_id`, `levels.txt`'s `level_index`), in
+    /// half floors as [`crate::walk::Level2`] counts them (0 the street, -2 one floor below), and
+    /// [`crate::walk::LEVEL_NONE`] where the feed says nothing. Empty when no stop has one (the Swiss feed's have
+    /// none: their floors come from the map). [`Timetable::stop_level`] reads it.
+    pub stop_levels: Arr<i8>,
 }
 
 /// The trips of one service date, grouped by pattern (same order as within
@@ -544,6 +575,26 @@ impl Timetable {
     #[inline]
     pub fn meta_str(&self, i: StrIdx) -> &str {
         self.meta_strings.get(i as usize).unwrap_or("")
+    }
+
+    /// The sector signs on boarding point `s` ([`Timetable::sector_points`]).
+    pub fn sector_points_of(&self, s: StopIdx) -> &[SectorPoint] {
+        let lo = self.sector_points.partition_point(|p| p.stop < s);
+        let hi = self.sector_points.partition_point(|p| p.stop <= s);
+        &self.sector_points[lo..hi]
+    }
+
+    /// The floor boarding point `s` is on as its feed says it (0 the street, -1 one below), `None` where the feed
+    /// says nothing ([`Timetable::stop_levels`]).
+    pub fn stop_level(&self, s: StopIdx) -> Option<f32> {
+        self.stop_levels.get(s as usize).filter(|l| **l != crate::walk::LEVEL_NONE).map(|l| *l as f32 * 0.5)
+    }
+
+    /// A line's colour and the colour of text on it, each as `RRGGBB` or empty where the feed gives none
+    /// ([`Timetable::line_colors`]).
+    pub fn line_color(&self, l: LineIdx) -> (String, String) {
+        let hex = |c: &[u8]| if c[0] == 0 { String::new() } else { format!("{:02X}{:02X}{:02X}", c[1], c[2], c[3]) };
+        self.line_colors.get(l as usize).map_or_else(Default::default, |c| (hex(&c[..4]), hex(&c[4..])))
     }
 
     /// Interns a string into [`Timetable::meta_strings`] (index 0 is always `""`).
@@ -944,6 +995,7 @@ crate::flat_struct!(OfficialTransfer: u32, u32, u16, u16);
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
 crate::flat_struct!(TripAlias: u32, u32, u32, u16, u16, u8, [u8; 3]);
 crate::flat_struct!(StationAlias: u32, u32, u8, [u8; 3]);
+crate::flat_struct!(SectorPoint: u32, LatLon, [u8; 4]);
 crate::flat_struct!(Continuation: u32, u32, u32);
 crate::flat_struct!(TripTimes: u32, i32);
 

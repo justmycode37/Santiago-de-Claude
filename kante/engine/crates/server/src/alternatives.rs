@@ -571,7 +571,7 @@ mod tests {
     }
     fn ride(trip: &str, from: u16, to: u16) -> model::Leg {
         model::Leg::Ride(model::RideLeg {
-            line: model::LineBadge { name: trip.into(), category: "T".into(), mode: "tram", operator: String::new() },
+            line: model::LineBadge { name: trip.into(), category: "T".into(), mode: "tram", ..Default::default() },
             headsign: String::new(),
             number: None,
             trip_id: trip.into(),

@@ -83,8 +83,8 @@ fn swiss() -> Vec<(&'static str, String)> {
         ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&["11", "SBB", "", "Europe/Zurich"]])),
         (
             "routes.txt",
-            "route_id,agency_id,route_short_name,route_long_name,route_desc,route_type\r\n".to_string()
-                + &q(&[&["IC", "11", "IC", "", "IC", "102"], &["S6", "11", "S6", "", "S", "109"], &["B33", "11", "33", "", "B", "700"]]),
+            "route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color,route_text_color\r\n".to_string()
+                + &q(&[&["IC", "11", "IC", "", "IC", "102", "EB0000", "FFFFFF"], &["S6", "11", "S6", "", "S", "109", "", ""], &["B33", "11", "33", "", "B", "700", "", ""]]),
         ),
         ("stops.txt", stops),
         (
@@ -101,18 +101,18 @@ fn swiss() -> Vec<(&'static str, String)> {
 
 /// The German feed: January 2026 only.
 fn german() -> Vec<(&'static str, String)> {
-    let stops = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\r\n".to_string()
+    let stops = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code,level_id\r\n".to_string()
         + &q(&[
-            &["ch:1:sloid:3424", "Schaffhausen", "47.6980", "8.6330", "", "", ""],
-            &["de:08335:1000", "Singen (Hohentwiel)", "47.7588", "8.8405", "1", "", ""],
-            &["de:08335:1000:1:3", "Singen (Hohentwiel)", "47.7589", "8.8406", "", "de:08335:1000", "3"],
-            &["de:08335:2000:1:1", "Radolfzell", "47.7352", "8.9692", "", "", "1"],
-            &["de:08335:6554:1:2", "Konstanz", "47.6590", "9.1770", "", "", "2"],
-            &["de:08111:6115:1:9", "Stuttgart Hbf", "48.7840", "9.1820", "", "", "9"],
-            &["ch:1:sloid:90100", "Schaffhausen, Bushof", "47.6975", "8.6320", "", "", ""],
+            &["ch:1:sloid:3424", "Schaffhausen", "47.6980", "8.6330", "", "", "", ""],
+            &["de:08335:1000", "Singen (Hohentwiel)", "47.7588", "8.8405", "1", "", "", ""],
+            &["de:08335:1000:1:3", "Singen (Hohentwiel)", "47.7589", "8.8406", "", "de:08335:1000", "3", ""],
+            &["de:08335:2000:1:1", "Radolfzell", "47.7352", "8.9692", "", "", "1", "E"],
+            &["de:08335:6554:1:2", "Konstanz", "47.6590", "9.1770", "", "", "2", ""],
+            &["de:08111:6115:1:9", "Stuttgart Hbf", "48.7840", "9.1820", "", "", "9", "U1"],
+            &["ch:1:sloid:90100", "Schaffhausen, Bushof", "47.6975", "8.6320", "", "", "", ""],
             // 40 m from the Swiss feed's "Bietingen, Zoll", under another name
-            &["de:08335:5001", "Bietingen Zollamt", "47.7303", "8.7203", "", "", ""],
-            &["de:08335:5002", "Singen, Busbahnhof", "47.7591", "8.8411", "", "", ""],
+            &["de:08335:5001", "Bietingen Zollamt", "47.7303", "8.7203", "", "", "", ""],
+            &["de:08335:5002", "Singen, Busbahnhof", "47.7591", "8.8411", "", "", "", ""],
         ]);
     let trips = TRIPS.to_string()
         + &q(&[
@@ -145,10 +145,11 @@ fn german() -> Vec<(&'static str, String)> {
         ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&["DB-x", "DB Fernverkehr", "", "Europe/Berlin"]])),
         (
             "routes.txt",
-            "route_id,agency_id,route_short_name,route_long_name,route_type\r\n".to_string()
-                + &q(&[&["IC", "DB-x", "IC 87", "", "102"], &["S6", "DB-x", "S6", "", "109"], &["B33", "DB-x", "33", "", "3"]]),
+            "route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color\r\n".to_string()
+                + &q(&[&["IC", "DB-x", "IC 87", "", "102", "EC0016", "ffffff"], &["S6", "DB-x", "S6", "", "109", "FFFFFF", "000000"], &["B33", "DB-x", "33", "", "3", "", ""]]),
         ),
         ("stops.txt", stops),
+        ("levels.txt", "level_id,level_index\r\n".to_string() + &q(&[&["U1", "-1"], &["E", "0"], &["Z", "0.5"]])),
         (
             "calendar.txt",
             CALENDAR.to_string() + &q(&[&["DAILY", "1", "1", "1", "1", "1", "1", "1", "20260101", "20260131"], &["WK", "1", "1", "1", "1", "1", "0", "0", "20260101", "20260131"]]),
@@ -264,7 +265,7 @@ fn the_swiss_feed_stays_as_it_is() {
     assert_eq!(tt.feeds.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["ch", "delfi"]);
     assert_eq!(tt.feeds[1].countries, ["de"]);
     // a feed alone has no feed table to speak of and no join
-    assert!(alone.trip_aliases.is_empty() && alone.station_aliases.is_empty());
+    assert!(alone.trip_aliases.is_empty() && alone.station_aliases.is_empty() && alone.line_colors.is_empty() && alone.stop_levels.is_empty());
 }
 
 #[test]
@@ -355,6 +356,19 @@ fn a_bus_pair_without_numbers() {
     // lines of Germany get their category from the route type and the name
     let category = |t: TripIdx| tt.line_category(tt.trip_line_idx(t));
     assert_eq!((category(d), category(trip(tt, "delfi:d800")), category(trip(tt, "delfi:d600#1-2"))), ("B", "IC", "S"));
+    // … and keep the colours their feed gives them: not what GTFS takes for none (white, black text), and not the
+    // Swiss feed's (the app has its own for Swiss lines; Switzerland alone has no colours at all)
+    let color = |t: TripIdx| tt.line_color(tt.trip_line_idx(t));
+    let none = (String::new(), String::new());
+    assert_eq!(color(trip(tt, "delfi:d800")), ("EC0016".to_string(), "FFFFFF".to_string()));
+    assert_eq!((color(trip(tt, "delfi:d600#1-2")), color(d), color(trip(tt, "c800"))), (none.clone(), none.clone(), none));
+    assert_eq!(tt.line_colors.len(), tt.lines.len());
+    // a boarding point's floor where its feed says it: one below the street, at the street, and nothing said
+    // (the Swiss feed's stops have none: their floors come from the map)
+    let level = |id: &str| tt.stop_level((0..tt.stops.len() as u32).find(|&s| tt.stop_gtfs_id(s) == id).expect(id));
+    assert_eq!((level("de:08111:6115:1:9"), level("de:08335:2000:1:1"), level("de:08335:6554:1:2")), (Some(-1.0), Some(0.0), None));
+    assert_eq!(tt.stop_levels.len(), tt.stops.len());
+    assert!((0..tt.stops.len() as u32).filter(|&s| tt.stop_feed(s) == 0).all(|s| tt.stop_level(s).is_none()));
 }
 
 #[test]

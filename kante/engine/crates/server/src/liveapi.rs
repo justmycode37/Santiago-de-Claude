@@ -621,7 +621,7 @@ fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> 
 /// Line badge of an extra journey ("EV", "S 1", "IC 8").
 pub fn extra_badge(e: &ExtraTrip) -> model::LineBadge {
     let category: String = e.line.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-    model::LineBadge { name: e.line.clone(), category, mode: e.mode.map(|m| m.as_str()).unwrap_or("other"), operator: String::new() }
+    model::LineBadge { name: e.line.clone(), category, mode: e.mode.map(|m| m.as_str()).unwrap_or("other"), ..Default::default() }
 }
 
 /// Station names after call `i` (each station once), for what a display shows.

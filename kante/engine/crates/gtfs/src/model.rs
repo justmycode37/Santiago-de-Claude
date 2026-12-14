@@ -47,6 +47,47 @@ pub(crate) struct Line {
     pub mode: Mode,
     pub route_type: u16,
     pub agency: u32,
+    /// Its colour and the colour of text on it as `Timetable::line_colors` has them; zeros for none.
+    pub colors: [u8; 8],
+}
+
+/// A feed's `route_color` and `route_text_color` as [`Line::colors`]. None where the feed gives no colour, or
+/// only what GTFS takes for one that is not given (white with black text), or a colour nothing can be read on
+/// (the text's own). A text colour without a line colour is none either.
+pub(crate) fn colors_of(color: &[u8], text: &[u8]) -> [u8; 8] {
+    let rgb = |s: &[u8]| -> Option<[u8; 3]> {
+        let s = std::str::from_utf8(s).ok()?.trim().trim_start_matches('#');
+        (s.len() == 6).then(|| u32::from_str_radix(s, 16).ok()).flatten().map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8])
+    };
+    let Some(c) = rgb(color) else { return [0; 8] };
+    let t = rgb(text).filter(|t| *t != c);
+    if c == [255; 3] && t.is_none_or(|t| t == [0; 3]) {
+        return [0; 8];
+    }
+    let mut out = [1, c[0], c[1], c[2], 0, 0, 0, 0];
+    if let Some(t) = t {
+        out[4..].copy_from_slice(&[1, t[0], t[1], t[2]]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::colors_of;
+
+    #[test]
+    fn colours() {
+        assert_eq!(colors_of(b"73D700", b"FFFFFF"), [1, 0x73, 0xD7, 0x00, 1, 255, 255, 255]);
+        assert_eq!(colors_of(b"#73d700", b""), [1, 0x73, 0xD7, 0x00, 0, 0, 0, 0]);
+        // what GTFS takes for no colour, a text colour alone, and what is no colour
+        assert_eq!(colors_of(b"FFFFFF", b"000000"), [0; 8]);
+        assert_eq!(colors_of(b"FFFFFF", b""), [0; 8]);
+        assert_eq!(colors_of(b"", b"FFFFFF"), [0; 8]);
+        assert_eq!(colors_of(b"red", b"12345"), [0; 8]);
+        // a white line with blue text is a colour; text of the line's own colour is none
+        assert_eq!(colors_of(b"FFFFFF", b"0000FF"), [1, 255, 255, 255, 1, 0, 0, 255]);
+        assert_eq!(colors_of(b"000000", b"000000"), [1, 0, 0, 0, 0, 0, 0, 0]);
+    }
 }
 
 /// The pool of the timetable's texts: each once, in the order they were first put in; index 0 is the empty one.
@@ -84,6 +125,8 @@ pub(crate) struct Flat {
     pub stations: Vec<kante_core::Station>,
     pub station_stops: Vec<Vec<StopIdx>>,
     pub stops: Vec<kante_core::Stop>,
+    /// Per line, or empty when no line has a colour.
+    pub line_colors: Vec<[u8; 8]>,
 }
 
 /// The four as the timetable has them. `listed_agencies`: how many agencies the first feed's `agency.txt` gave
@@ -125,6 +168,7 @@ pub(crate) fn flatten(agencies: Vec<Agency>, listed_agencies: usize, lines: Vec<
     }
     // every text is in the pool now, but for what nothing refers to (an agency without routes)
     let agencies = agencies.iter().map(|a| kante_core::Agency { gtfs_id: pool.intern(&a.gtfs_id), name: pool.intern(&a.name) }).collect();
+    let line_colors: Vec<[u8; 8]> = if lines.iter().any(|l| l.colors[0] != 0) { lines.iter().map(|l| l.colors).collect() } else { Vec::new() };
     let lines = lines
         .iter()
         .map(|l| kante_core::Line {
@@ -162,5 +206,5 @@ pub(crate) fn flatten(agencies: Vec<Agency>, listed_agencies: usize, lines: Vec<
             flat
         })
         .collect();
-    Flat { meta_strings: pool.strs, agencies, lines, stations, station_stops, stops }
+    Flat { meta_strings: pool.strs, agencies, lines, stations, station_stops, stops, line_colors }
 }

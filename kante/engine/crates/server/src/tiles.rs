@@ -49,7 +49,8 @@ pub fn build(m: &Manifest, built: &Path) -> Result<()> {
             }
         },
     };
-    let level = |s: u32| links.as_ref().and_then(|l| crate::state::level_f(l.links[s as usize].level));
+    // (the map's floor of the platform it was matched to, else the floor its feed gives it)
+    let level = |s: u32| links.as_ref().and_then(|l| crate::state::level_f(l.links[s as usize].level)).or_else(|| tt.stop_level(s));
     let path = built.join(manifest::PLATFORM_TILES);
     let s = platforms::build(&tt, &level, &path, 11)?;
     // every tile reads as engine.proto's PlatformTile and writes back to the same bytes: the hand-written messages

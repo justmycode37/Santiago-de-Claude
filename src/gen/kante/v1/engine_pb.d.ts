@@ -136,6 +136,19 @@ export declare type Line = Message<"kante.v1.Line"> & {
    * @generated from field: string operator = 4;
    */
   operator: string;
+
+  /**
+   * The line's colour and the colour of text on it, as its feed gives them: "RRGGBB", empty where it gives none.
+   * Empty for every line of the Swiss feed (the app has its own table for those).
+   *
+   * @generated from field: string color = 120;
+   */
+  color: string;
+
+  /**
+   * @generated from field: string text_color = 121;
+   */
+  textColor: string;
 };
 
 /**

@@ -781,11 +781,14 @@ impl App {
         // Cableways, funiculars and lifts carry an internal course number as
         // their "line name" ("2350"); nobody knows them by it.
         let internal = matches!(line.mode, Mode::Funicular | Mode::Cableway | Mode::Lift) && lname.len() >= 3 && lname.chars().all(|c| c.is_ascii_digit());
+        let (color, text_color) = self.tt.line_color(li);
         model::LineBadge {
             name: if internal { String::new() } else { lname.to_string() },
             category: lcat.to_string(),
             mode: line.mode.as_str(),
             operator: if (line.agency as usize) < self.tt.agencies.len() { self.tt.agency_name(line.agency).to_string() } else { String::new() },
+            color,
+            text_color,
         }
     }
 
