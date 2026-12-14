@@ -940,8 +940,25 @@ impl<'a> Engine<'a> {
 
     /// The trip of pattern `p` with the earliest (live) departure at position
     /// `i` in `[t, before)`, over the three service dates.
+    #[inline]
     fn earliest(&self, h: &mut PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
+        self.earliest_from(h, p, i, t, before, None)
+    }
+
+    /// The vehicle of the pattern that leaves position `i` next after `c` (found by [`Self::earliest`] or by this),
+    /// before `before`: the vehicles are ordered by (live) departure, then service date, then place in the date's
+    /// departure column, so one that leaves in the same second as `c` is not passed over.
+    #[inline]
+    fn next_after(&self, h: &mut PatDays, p: PatternIdx, i: usize, c: &Cur<'a>, before: Secs) -> Option<Cur<'a>> {
+        let dep = c.dep(self.times, i);
+        self.earliest_from(h, p, i, dep, before, Some((dep, (c.day + 1) as usize, c.slot as usize)))
+    }
+
+    /// [`Self::earliest`]; with `after`, only a vehicle whose (departure, service date, place in the column) comes
+    /// after it.
+    fn earliest_from(&self, h: &mut PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs, after: Option<(Secs, usize, usize)>) -> Option<Cur<'a>> {
         count!(5);
+        let later = |dep: Secs, d: usize, j: usize| after.is_none_or(|a| (dep, d, j) > a);
         let (pmin, pmax) = (h.min, h.max);
         let (backs, live) = match self.live {
             None => ([None; 3], None),
@@ -969,7 +986,10 @@ impl<'a> Engine<'a> {
                     }
                     let (col, trips) = self.days.column(h, d, i);
                     let target = (t as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
-                    let j = col.partition_point(|&x| x < target);
+                    let mut j = col.partition_point(|&x| x < target);
+                    while j < col.len() && !later(col[j] + shift, d, j) {
+                        j += 1;
+                    }
                     if j < col.len() {
                         let dep = col[j] + shift;
                         if dep < best_dep {
@@ -992,7 +1012,10 @@ impl<'a> Engine<'a> {
                         }
                         let (col, trips) = self.days.column(h, d, i);
                         let target = (t as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
-                        let j = col.partition_point(|&x| x < target);
+                        let mut j = col.partition_point(|&x| x < target);
+                        while j < col.len() && !later(col[j] + shift, d, j) {
+                            j += 1;
+                        }
                         if j < col.len() && col[j] + shift < best_dep {
                             best_dep = col[j] + shift;
                             best = Some((trips[j], d, j, None));
@@ -1026,7 +1049,7 @@ impl<'a> Engine<'a> {
                             }
                             None => sd,
                         };
-                        if ld >= t && ld < best_dep {
+                        if ld >= t && ld < best_dep && later(ld, d, j) {
                             best_dep = ld;
                             best = Some((trips[j], d, j, l));
                         }
@@ -1380,7 +1403,7 @@ impl<'a> Engine<'a> {
             if !Self::skips_after(&c, i) {
                 return;
             }
-            let Some(mut alt) = self.earliest(h, p, i, c.dep(self.times, i) + 1, before) else { return };
+            let Some(mut alt) = self.next_after(h, p, i, &c, before) else { return };
             self.ride(k, &mut alt, i);
             c = alt;
         }
@@ -1918,7 +1941,7 @@ impl<'a> Engine<'a> {
                         seeds.push(Seed { tau: dep - a, trip: c.trip, pos, day: c.day });
                         // See `ride_alternatives`.
                         tries += 1;
-                        next = if tries < 5 && Self::skips_after(&c, i) { self.earliest(&mut h, p, i, dep + 1, INF) } else { None };
+                        next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(&mut h, p, i, &c, INF) } else { None };
                     }
                 } else {
                     self.trips_in(&mut h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day }));

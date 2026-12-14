@@ -2295,3 +2295,77 @@ fn random_inland_with_continuations_is_valid() {
     }
     assert!(found > 800, "too few journeys to mean anything: {found}");
 }
+
+/// A pattern's earliest vehicle does not stand for a later one that goes on as another trip where it does not:
+/// from A (or from O, a ride before) to C, seated in the 08:10, which goes on from B as the 08:42. The 08:00 ends
+/// at B.
+#[test]
+#[ignore = "fails here and on main (review of 9580fb3d, 2): where it is fixed is not decided"]
+fn a_later_vehicle_goes_on_where_the_earlier_does_not() {
+    let mut b = Builder::new();
+    let (o, a, x, c) = (b.stop("O"), b.stop("A"), b.stop("B"), b.stop("C"));
+    let l = b.line("S1", Mode::Rail);
+    let feeder = b.line("S2", Mode::Rail);
+    let pf = b.pattern(feeder, &[o, a]);
+    let p = b.pattern(l, &[a, x]);
+    let pq = b.pattern(l, &[x, c]);
+    let f = b.trip(pf, &[hm(7, 30), hm(7, 50)]);
+    b.trip(p, &[hm(8, 0), hm(8, 30)]);
+    let t2 = b.trip(p, &[hm(8, 10), hm(8, 40)]);
+    let t3 = b.trip(pq, &[hm(8, 42), hm(9, 0)]);
+    b.continuation(t2, t3, NONE);
+    let w = World::new(b);
+    let (f, t2, t3) = (w.t(f), w.t(t2), w.t(t3));
+    // From A without a change: seated from the 08:10 into the 08:42 (a seed of the first round).
+    let (at_a, at_o, to_c) = ([(a, 0)], [(o, 0)], [(c, 0)]);
+    let mut qa = query(hm(7, 55), &at_a, &to_c, &w.none);
+    qa.max_transfers = 0;
+    let js = w.plan(&qa);
+    assert_eq!(js.iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(t2, 0, 1), (t3, 0, 1)], hm(9, 0))]);
+    // From O with one change: the same, boarded in the second round's scan.
+    let mut qo = query(hm(7, 25), &at_o, &to_c, &w.none);
+    qo.max_transfers = 1;
+    let js = w.plan(&qo);
+    assert_eq!(js.iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(f, 0, 1), (t2, 0, 1), (t3, 0, 1)], hm(9, 0))]);
+}
+
+/// Skipped calls alone (no delays: no vehicle overtakes another) leave the scan exact: a vehicle that leaves out a
+/// call does not stand for a later one that makes it, in plain patterns or in patterns with inland calls.
+#[test]
+fn random_skips_match_brute_force() {
+    let (mut total, mut skipped) = (0, 0);
+    let mut misses = Vec::new();
+    for seed in 1..=60 {
+        for inland in [false, true] {
+            let (w, fp) = random_world_with(seed + 2100, false, inland);
+            let tt = w.tt();
+            let mut rng = Rng(seed * 577 + 3);
+            let mut live = TestLive::default();
+            for t in 0..tt.trips.len() as TripIdx {
+                let n = tt.pattern_stops(tt.trips[t as usize].pattern).len();
+                for date in D0 + 1..D0 + 8 {
+                    for _ in 0..2 {
+                        if rng.below(4) == 0 {
+                            live.skip(date, t, n, rng.below(n as u64) as usize);
+                            skipped += 1;
+                        }
+                    }
+                }
+            }
+            for _ in 0..20 {
+                let case = random_case(&mut rng, tt.stops.len());
+                let mut q = case.q(&fp);
+                q.live = Some(&live);
+                let mut got: Vec<_> = w.plan(&q).iter().map(|j| (j.transfers as usize + 1, j.arr)).collect();
+                got.sort();
+                let want = oracle(tt, &q, q.from, INF - 100_000);
+                total += 1;
+                if got != want {
+                    misses.push((seed, inland, got, want));
+                }
+            }
+        }
+    }
+    assert!(skipped > 1000, "too few skipped calls: {skipped}");
+    assert!(misses.is_empty(), "{} of {total} queries differ from the exhaustive search, e.g. {:?}", misses.len(), &misses[..misses.len().min(3)]);
+}
