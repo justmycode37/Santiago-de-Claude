@@ -40,8 +40,12 @@ fn release() -> Option<String> {
 /// The optional parts this engine has (`Meta.features`): those it always has, and those whose data loaded. An app
 /// uses one only when it is listed, and keeps its own source otherwise.
 pub fn features(app: &App) -> Vec<&'static str> {
-    let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up"];
-    if app.occupancy.read().loaded() {
+    let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills"];
+    if app.has_swiss_feed() {
+        f.extend(["formation", "formation-stops"]);
+    }
+    f.push("departures-top-up");
+    if app.has_swiss_feed() && app.occupancy.read().loaded() {
         f.push("occupancy");
     }
     // the walking network has the maps of the countries around: walks abroad and across the border have ways
@@ -107,11 +111,12 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
                     return app.is_some() && first && realtime.enabled;
                 }
                 let Some(app) = app.filter(|_| first) else { return false };
+                let is_ch = r.id == region::DEFAULT;
                 match name {
                     feature::PLATFORMS => true,
-                    feature::FORMATION => features.contains(&"formation"),
-                    feature::OCCUPANCY => features.contains(&"occupancy"),
-                    feature::FARE => features.contains(&"fare"),
+                    feature::FORMATION => is_ch && features.contains(&"formation"),
+                    feature::OCCUPANCY => is_ch && features.contains(&"occupancy"),
+                    feature::FARE => is_ch && features.contains(&"fare"),
                     feature::WALK => app.walk.is_some(),
                     feature::ADDRESSES => app.doors.as_ref().is_some_and(|d| d.register_doors > 0),
                     feature::HILLS => app.walk.as_ref().is_some_and(|w| !w.graph().slopes.is_empty()),
@@ -869,5 +874,20 @@ mod region_tests {
         app.live.write().by_feed.insert("delfi".into(), de_rt_live);
         assert!(has_live_for_stops(&app, &[1], 1), "DE live once its snapshot arrives");
         assert!(!has_live_for_stops(&app, &[2], 2), "AT still false");
+
+        // Formation and occupancy are Swiss-only: never advertised for DE or AT.
+        assert!(ch.features.contains(&"formation"));
+        assert!(!de.features.contains(&"formation") && !de.features.contains(&"occupancy"));
+        assert!(!at.features.contains(&"formation") && !at.features.contains(&"occupancy"));
+
+        // An engine without the Swiss feed does not advertise formation or occupancy at all.
+        let mut de_only = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
+        de_only.feeds = vec![Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }];
+        let de_app = App::bare(de_only);
+        let de_meta = meta_of(&de_app);
+        assert!(!de_meta.features.contains(&"formation") && !de_meta.features.contains(&"formation-stops") && !de_meta.features.contains(&"occupancy"));
+        assert_eq!(de_meta.regions.len(), 1);
+        assert_eq!(de_meta.regions[0].id, "de");
+        assert!(!de_meta.regions[0].features.contains(&"formation") && !de_meta.regions[0].features.contains(&"occupancy"));
     }
 }

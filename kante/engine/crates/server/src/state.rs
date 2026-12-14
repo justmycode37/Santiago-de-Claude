@@ -709,6 +709,23 @@ impl App {
         }
     }
 
+    /// Whether the loaded timetable includes the Swiss feed (`"ch"`, or a legacy timetable without a feed table).
+    #[inline]
+    pub fn has_swiss_feed(&self) -> bool {
+        self.tt.feeds.is_empty() || self.tt.feeds.iter().any(|f| f.id == kante_core::region::CH.feeds[0].id)
+    }
+
+    /// Whether `trip` belongs to the Swiss feed (`"ch"`, or feed 0 of a legacy timetable without a feed table).
+    /// Swiss-only services (occupancy forecast, train formation) are asked only for trips of the Swiss feed.
+    #[inline]
+    pub fn is_swiss_trip(&self, trip: TripIdx) -> bool {
+        let f = self.tt.trip_feed(trip);
+        match self.tt.feed(f) {
+            Some(feed) => feed.id == kante_core::region::CH.feeds[0].id,
+            None => f == 0,
+        }
+    }
+
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> {
         self.live.read().view.clone()
     }

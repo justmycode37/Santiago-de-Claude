@@ -159,6 +159,9 @@ fn in_window(day: i64) -> bool {
 /// The service's answer for a train: kept, or asked for (one call for all who ask at once). `Ok` holds a formation, or
 /// (status NOT_FOUND) that there is none; `Err` a request that cannot be asked, or a failure.
 pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<Kept, (StatusCode, &'static str)> {
+    if !app.has_swiss_feed() {
+        return Err((StatusCode::NOT_FOUND, "formation is only available for Swiss trains"));
+    }
     let Some(evu) = EVUS.iter().find(|e| e.eq_ignore_ascii_case(evu.trim())) else {
         return Err((StatusCode::BAD_REQUEST, "unknown evu"));
     };
@@ -821,5 +824,14 @@ mod tests {
         assert!(stops_day(today as i64));
         assert!(!stops_day(today as i64 + 1));
         assert_eq!(stops_day(today as i64 - 1), secs < 5 * 3600);
+    }
+
+    #[tokio::test]
+    async fn formation_is_refused_without_swiss_feed() {
+        let mut tt = kante_core::Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
+        tt.feeds = vec![kante_core::Feed { id: "delfi".into(), name: "DELFI".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }];
+        let app = Arc::new(App::bare(tt));
+        let err = fetch(app, "SBBP", "2026-12-14", "817").await.err().expect("non-Swiss engine must not ask Swiss formation service");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 }

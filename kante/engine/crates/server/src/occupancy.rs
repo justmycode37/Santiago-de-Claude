@@ -75,8 +75,11 @@ impl Forecast {
 pub type Shared = RwLock<Arc<Forecast>>;
 
 impl App {
-    /// The forecast for `trip` on `date` from the call at `pos` on (None: no forecast, or the last stop).
+    /// The forecast for `trip` on `date` from the call at `pos` on (None: no forecast, non-Swiss feed, or the last stop).
     pub fn occupancy_at(&self, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
+        if !self.is_swiss_trip(trip) {
+            return None;
+        }
         let f = self.occupancy.read().clone();
         if !f.loaded() {
             return None;
@@ -241,6 +244,9 @@ fn load(app: &App, path: &Path) {
 
 /// Load the forecast once, now, as [`start`] does first (`kante features`: what GetMeta would list).
 pub fn load_now(app: &App) {
+    if !app.has_swiss_feed() {
+        return;
+    }
     let path = path_of(app);
     if path.exists() {
         load(app, &path);
@@ -249,6 +255,9 @@ pub fn load_now(app: &App) {
 
 /// Load the forecast now, and again whenever the file changes.
 pub fn start(app: Arc<App>) {
+    if !app.has_swiss_feed() {
+        return;
+    }
     let path = path_of(&app);
     std::thread::Builder::new()
         .name("occupancy".into())
@@ -301,5 +310,108 @@ mod tests {
         // only unknown levels: none
         assert_eq!(f.at(11, d - 1, 466, 8100003, 21 * 3600 + 40 * 60), None);
         assert_eq!(f.days, Some((d, d)));
+    }
+
+    #[test]
+    fn occupancy_is_queried_only_for_swiss_feed_trips() {
+        use kante_core::flat::Strs;
+        use kante_core::geo::LatLon;
+        use kante_core::*;
+        let d = time::parse_date("2026-12-10").unwrap();
+        let mut tt = Timetable { start_date: d - 1, n_days: 5, ..Default::default() };
+        tt.feeds = vec![
+            Feed { id: "ch".into(), name: "CH".into(), start_date: d - 1, end_date: d + 3, ..Default::default() },
+            Feed { id: "delfi".into(), name: "DE".into(), start_date: d - 1, end_date: d + 3, ..Default::default() },
+            Feed { id: "oebb".into(), name: "AT".into(), start_date: d - 1, end_date: d + 3, ..Default::default() },
+        ];
+        let mut ms = Strs::new();
+        ms.push("");
+        let mut push_meta = |s: &str| -> u32 {
+            let i = ms.len() as u32;
+            ms.push(s);
+            i
+        };
+        let mut ts = Strs::new();
+        ts.push("");
+        let mut push_str = |s: &str| -> u32 {
+            let i = ts.len() as u32;
+            ts.push(s);
+            i
+        };
+        tt.stations = vec![
+            Station { gtfs_id: push_meta("st0"), name: push_meta("Bern"), pos: LatLon::from_deg(46.9488, 7.4391), didok: 8507000, weight: 1, modes: Mode::Rail.bit(), pad: 0 },
+            Station { gtfs_id: push_meta("st1"), name: push_meta("Olten"), pos: LatLon::from_deg(47.35, 7.90), didok: 8500218, weight: 1, modes: Mode::Rail.bit(), pad: 0 },
+        ]
+        .into();
+        tt.stops = vec![
+            Stop { gtfs_id: push_meta("s0"), sloid: 0, station: 0, pos: LatLon::from_deg(46.9488, 7.4391), label: 0, sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] },
+            Stop { gtfs_id: push_meta("s1"), sloid: 0, station: 1, pos: LatLon::from_deg(47.35, 7.90), label: 0, sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] },
+        ]
+        .into();
+        tt.station_stops_off = vec![0u32, 1, 2].into();
+        tt.station_stops = vec![0u32, 1].into();
+        // Agency 0: Swiss SBB "11"; Agency 1: colliding numeric "11" in DE; Agency 2: non-numeric "DB-Fernverkehr" in DE; Agency 3: "oebb:81" in AT
+        tt.agencies = vec![
+            Agency { gtfs_id: push_meta("11"), name: push_meta("SBB") },
+            Agency { gtfs_id: push_meta("11"), name: push_meta("DE-11") },
+            Agency { gtfs_id: push_meta("DB-Fernverkehr"), name: push_meta("DB") },
+            Agency { gtfs_id: push_meta("oebb:81"), name: push_meta("OeBB") },
+        ]
+        .into();
+        tt.lines = vec![
+            Line { gtfs_route_id: push_meta("L0"), agency: 0, name: push_meta("IC 1"), category: push_meta("IC"), route_type: 100, mode: Mode::Rail, pad: 0 },
+            Line { gtfs_route_id: push_meta("L1"), agency: 1, name: push_meta("ICE 1"), category: push_meta("ICE"), route_type: 100, mode: Mode::Rail, pad: 0 },
+            Line { gtfs_route_id: push_meta("L2"), agency: 2, name: push_meta("ICE 2"), category: push_meta("ICE"), route_type: 100, mode: Mode::Rail, pad: 0 },
+            Line { gtfs_route_id: push_meta("L3"), agency: 3, name: push_meta("RJ 1"), category: push_meta("RJ"), route_type: 100, mode: Mode::Rail, pad: 0 },
+        ]
+        .into();
+        tt.service_bits = vec![u64::MAX].into();
+        tt.patterns = vec![
+            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1, pad: 0 },
+            Pattern { line: 1, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1, pad: 0 },
+            Pattern { line: 2, stops_off: 4, n_stops: 2, trips_off: 2, n_trips: 1, pad: 0 },
+            Pattern { line: 3, stops_off: 6, n_stops: 2, trips_off: 3, n_trips: 1, pad: 0 },
+        ]
+        .into();
+        tt.pattern_stops = vec![0u32, 1, 0, 1, 0, 1, 0, 1].into();
+        tt.pattern_flags = vec![0u8; 8].into();
+        tt.stop_pattern_off = vec![0u32, 4, 8].into();
+        tt.stop_patterns = vec![
+            StopPattern { pattern: 0, pos: 0, pad: 0 },
+            StopPattern { pattern: 1, pos: 0, pad: 0 },
+            StopPattern { pattern: 2, pos: 0, pad: 0 },
+            StopPattern { pattern: 3, pos: 0, pad: 0 },
+            StopPattern { pattern: 0, pos: 1, pad: 0 },
+            StopPattern { pattern: 1, pos: 1, pad: 0 },
+            StopPattern { pattern: 2, pos: 1, pad: 0 },
+            StopPattern { pattern: 3, pos: 1, pad: 0 },
+        ]
+        .into();
+        let dep = 8 * 3600;
+        let arr = 8 * 3600 + 1800;
+        tt.times = vec![0, 0, arr - dep, arr - dep].into();
+        tt.trip_times = vec![TripTimes { off: 0, start: dep }; 4].into();
+        tt.trips = vec![
+            Trip { pattern: 0, service: 0, headsign: push_str("Olten"), short_name: push_str("2509"), gtfs_id: push_str("ch-t0"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
+            Trip { pattern: 1, service: 0, headsign: push_str("Olten"), short_name: push_str("2509"), gtfs_id: push_str("delfi:t1"), sjyid: 0, flags: 0, feed: 1, headway_s: 0 },
+            Trip { pattern: 2, service: 0, headsign: push_str("Olten"), short_name: push_str("2509"), gtfs_id: push_str("delfi:t2"), sjyid: 0, flags: 0, feed: 1, headway_s: 0 },
+            Trip { pattern: 3, service: 0, headsign: push_str("Olten"), short_name: push_str("2509"), gtfs_id: push_str("oebb:t3"), sjyid: 0, flags: 0, feed: 2, headway_s: 0 },
+        ]
+        .into();
+        tt.meta_strings = ms;
+        tt.strings = ts;
+
+        let app = App::bare(tt);
+        let f = day(
+            r#"{"operatorRef":"11","opDate":"2026-12-10","trains":[
+              {"trainNumber":"2509","sections":[
+                {"departureDayShift":0,"departureStationId":"8507000","departureTime":"08:00:00","expectedDepartureOccupancies":[{"fareClass":"firstClass","occupancyLevel":"fewSeatsAvailable"},{"fareClass":"secondClass","occupancyLevel":"manySeatsAvailable"}]}]}]}"#,
+        );
+        *app.occupancy.write() = Arc::new(f);
+
+        assert_eq!(app.occupancy_at(0, d, 0), Some((2, 1)), "Swiss trip gets occupancy");
+        assert_eq!(app.occupancy_at(1, d, 0), None, "German trip with colliding numeric agency 11 must not query Swiss occupancy");
+        assert_eq!(app.occupancy_at(2, d, 0), None, "German trip with non-numeric agency returns None");
+        assert_eq!(app.occupancy_at(3, d, 0), None, "Austrian trip must not query Swiss occupancy");
     }
 }
