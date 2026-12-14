@@ -399,11 +399,21 @@ pub fn run(args: &Args) -> Result<()> {
             graph.slopes = crate::state::load_slopes(m, &built, &graph).unwrap_or_default();
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
-            let router = kante_walk::WalkRouter::new(Arc::new(graph));
+            let graph = Arc::new(graph);
+            let router = m
+                .check_file(manifest::WALKINDEX)
+                .usable()
+                .then(|| io::load::<kante_walk::WalkIndex>(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA).ok())
+                .flatten()
+                .and_then(|ix| kante_walk::WalkRouter::with_index(graph.clone(), ix))
+                .unwrap_or_else(|| kante_walk::WalkRouter::new(graph));
             let links = kante_link::link(&tt, &router, &extract, &kante_link::LinkOptions { max_transfer_s: 720.0 });
             let linked = links.links.iter().filter(|l| l.matched != LinkMatch::None).count();
             eprintln!("   {} of {} boarding points attached, {} footpaths ({} step-free)", linked, links.links.len(), links.normal.len(), links.step_free.len());
-            io::save(&links_path, LINKS_SCHEMA, &links)
+            let stop_edges: Vec<u32> = links.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
+            let islands = router.islands_for_stops(&stop_edges);
+            io::save(&links_path, LINKS_SCHEMA, &links)?;
+            io::save(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA, &islands)
         })?;
     }
 

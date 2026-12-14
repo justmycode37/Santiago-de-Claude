@@ -152,11 +152,13 @@ use serde::Serialize;
 use std::sync::Arc;
 
 /// Schema of `walkindex.bin` ([`WalkIndex`]).
-pub const WALKINDEX_SCHEMA: &str = "walkindex-v3";
+pub const WALKINDEX_SCHEMA: &str = "walkindex-v4";
+/// Schema of `walkislands.bin` ([`WalkIslands`]).
+pub const WALKISLANDS_SCHEMA: &str = "walkislands-v1";
 
 /// What a [`WalkRouter`] derives from its graph: the routing network, the grid of edges for snapping, the crumbs of
-/// the step-free network. Kept in `walkindex.bin` and read in place, so that an engine does not build it (and hold
-/// it in its own memory) each time it starts.
+/// the step-free network, and the default islands. Kept in `walkindex.bin` and read in place, so that an engine does
+/// not build it (and hold it in its own memory) each time it starts.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct WalkIndex {
     nodes: u64,
@@ -164,6 +166,15 @@ pub struct WalkIndex {
     grid: index::Grid,
     net: net::Net,
     crumbs: index::Crumbs,
+    islands: index::Crumbs,
+}
+
+/// Precomputed stop-anchored islands of a [`WalkGraph`], kept in `walkislands.bin` and read in place
+/// so server start-up does not run `islands()` over the whole walk graph.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct WalkIslands {
+    edges: u64,
+    bits: index::Crumbs,
 }
 
 pub struct WalkRouter {
@@ -375,27 +386,29 @@ impl WalkRouter {
     /// What [`WalkRouter::new`] derives from the graph (its slopes and attributes in place), to keep in a file
     /// (`walkindex.bin`, [`WALKINDEX_SCHEMA`]) and read back in place with [`WalkRouter::with_index`].
     pub fn index(graph: &WalkGraph) -> WalkIndex {
-        let (grid, (net, crumbs)) = rayon::join(
+        let (grid, (net, (crumbs, islands))) = rayon::join(
             || index::Grid::build(graph),
             || {
                 let net = net::Net::build(graph);
-                let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter());
-                (net, crumbs)
+                let pieces = rayon::join(
+                    || index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter()),
+                    || index::Crumbs::from_flags(net.islands(graph, None).into_iter()),
+                );
+                (net, pieces)
             },
         );
-        WalkIndex { nodes: graph.nodes.len() as u64, edges: graph.edges.len() as u64, grid, net, crumbs }
+        WalkIndex { nodes: graph.nodes.len() as u64, edges: graph.edges.len() as u64, grid, net, crumbs, islands }
     }
 
     /// The router [`WalkRouter::new`] makes, from an index of this graph ([`WalkRouter::index`]); None when the index
-    /// is of a graph of another size (the caller then makes it with `new`). Whether it is of this graph, its slopes
-    /// and its attributes is the caller's to know (the server's build manifest says so).
+    /// is of a graph of another size (the caller then makes it with `new`). Does zero full-graph passes and allocates
+    /// no bulk heap memory: everything is read in place from the mapped file.
     pub fn with_index(graph: Arc<WalkGraph>, ix: WalkIndex) -> Option<Self> {
         if ix.nodes != graph.nodes.len() as u64 || ix.edges != graph.edges.len() as u64 {
             return None;
         }
-        let WalkIndex { grid, mut net, crumbs, .. } = ix;
-        net.adopt(&graph);
-        let islands = index::Crumbs::from_flags(net.islands(&graph, None).into_iter());
+        let WalkIndex { grid, mut net, crumbs, islands, .. } = ix;
+        net.adopt();
         Some(WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() })
     }
 
@@ -416,9 +429,29 @@ impl WalkRouter {
     }
 
     /// The edges the boarding points are linked onto: from now on the islands ([`ISLAND_M`]) are the pieces of the
-    /// network none of them is on.
+    /// network none of them is on. Prefer [`WalkRouter::islands_for_stops`] in `kante build` and
+    /// [`WalkRouter::set_islands`] at server start to avoid scanning the whole graph on every start.
     pub fn set_stops(&mut self, edges: &[u32]) {
         self.islands = index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter());
+    }
+
+    /// Computes the stop-anchored [`WalkIslands`] bitset (1 bit per edge) to be saved to `walkislands.bin`
+    /// by `kante build` and loaded in place via [`WalkRouter::set_islands`].
+    pub fn islands_for_stops(&self, edges: &[u32]) -> WalkIslands {
+        WalkIslands {
+            edges: self.graph.edges.len() as u64,
+            bits: index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter()),
+        }
+    }
+
+    /// Replaces the router's islands with a precomputed [`WalkIslands`] (read in place from `walkislands.bin`,
+    /// O(1) time and zero heap allocation). Returns `false` without changing anything if the edge count does not match.
+    pub fn set_islands(&mut self, islands: WalkIslands) -> bool {
+        if islands.edges != self.graph.edges.len() as u64 {
+            return false;
+        }
+        self.islands = islands.bits;
+        true
     }
 
     /// [`WalkRouter::snap_candidates`] off the islands ([`ISLAND_M`]): the nearest ways of the rest of the network.
@@ -517,8 +550,15 @@ impl WalkRouter {
         Some((i, j, path::build(self, &f[i].0, &t[j].0, profile, &legs), secs))
     }
 
+    /// Which of `ways` (opening-hours indices, ascending, as returned by [`WalkRouter::hours_within`]) are
+    /// closed at `at` (ascending). Evaluates only `ways` without scanning the rest of the network.
+    pub fn closed_among(&self, ways: &[u32], at: Option<WalkTime>) -> Vec<u32> {
+        self.net.closed_among(ways, at)
+    }
+
     /// Which ways with opening hours are closed at `at` (their indices, ascending; empty: none): searches whose
-    /// profiles differ only in a time with the same ways closed have the same answer.
+    /// profiles differ only in a time with the same ways closed have the same answer. Prefer [`Self::closed_among`]
+    /// on hot paths so queries do not scan opening hours outside their area.
     pub fn closed_ways(&self, at: Option<WalkTime>) -> Arc<[u32]> {
         let Some(t) = at else { return Arc::from([]) };
         if let Some((lt, ways)) = &*self.last_closed.lock().unwrap_or_else(|e| e.into_inner()) {
@@ -583,7 +623,7 @@ impl WalkRouter {
     /// lift; the router changes floor there only for walkers who may use
     /// stairs, and reports it (for map overlays and data quality reports).
     pub fn level_joins(&self) -> &[LevelJoin] {
-        &self.net.joins
+        self.net.level_joins()
     }
 
     /// Diagnostics: the connected pieces of the network for `profile`. One

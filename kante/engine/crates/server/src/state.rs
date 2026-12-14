@@ -532,12 +532,23 @@ impl App {
             }
         };
         // a piece of the walking network no boarding point is on is an island: an end of a walk only there also takes
-        // a line to the nearest way of the rest (kante_walk::ISLAND_M, kante_link::ends)
+        // a line to the nearest way of the rest (kante_walk::ISLAND_M, kante_link::ends). Read precomputed
+        // walkislands.bin in place when available to avoid scanning the whole walk graph at start.
         if let (Some(w), Some(l)) = (walk.as_mut(), stop_links.as_ref()) {
             let t = Instant::now();
-            let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
-            kante_core::mem::step("islands", || w.set_stops(&edges));
-            eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
+            let islands_path = built.join(manifest::WALKISLANDS);
+            let loaded = links_ok
+                && islands_path.exists()
+                && io::load::<kante_walk::WalkIslands>(&islands_path, kante_walk::WALKISLANDS_SCHEMA)
+                    .ok()
+                    .is_some_and(|isl| w.set_islands(isl));
+            if loaded {
+                eprintln!("  islands of the walking network (walkislands.bin): {:.2}s", t.elapsed().as_secs_f32());
+            } else {
+                let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
+                kante_core::mem::step("islands", || w.set_stops(&edges));
+                eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
+            }
         }
         // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
         // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
@@ -922,29 +933,23 @@ impl App {
     /// that can count are open and closed alike, it is given at once.
     pub fn reach(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Arc<Reach> {
         let key = reach_key(ep, profile, max_s, to_here);
-        let closed = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at));
-        let deps = {
-            let mut c = self.reaches.lock();
-            if let Some(r) = c.get(&key, &closed, None) {
+        let deps = self.reaches.lock().deps(&key);
+        if let Some(d) = &deps {
+            let closed: Arc<[u32]> = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_among(d, profile.at).into());
+            if let Some(r) = self.reaches.lock().get(&key, &closed, Some(d)) {
                 return r;
             }
-            c.deps(&key)
-        };
-        // kept for another time when the ways its search can meet were as now
-        if let Some(r) = deps.as_ref().and_then(|d| self.reaches.lock().get(&key, &closed, Some(d))) {
+            let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
+            self.reaches.lock().put(key, closed, r.clone());
             return r;
         }
-        // searched; the first time, the ways it can meet are found beside it (a search of their own, a fifth as long),
-        // for when it is asked at another time: the next page of journeys
-        let (r, found) = match deps {
-            Some(_) => (self.reach_now(ep, profile, max_s, to_here), None),
-            None => rayon::join(|| self.reach_now(ep, profile, max_s, to_here), || Some(self.reach_hours(ep, profile, max_s, to_here))),
-        };
+        // first time for this key: find the local opening-hours ways this search can meet beside it,
+        // then evaluate only those ways (never scanning opening hours of the whole map)
+        let (r, found) = rayon::join(|| self.reach_now(ep, profile, max_s, to_here), || self.reach_hours(ep, profile, max_s, to_here));
+        let closed: Arc<[u32]> = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_among(&found, profile.at).into());
         let r = Arc::new(r);
         let mut c = self.reaches.lock();
-        if let Some(d) = found {
-            c.put_deps(key.clone(), d.into());
-        }
+        c.put_deps(key.clone(), found.into());
         c.put(key, closed, r.clone());
         r
     }
@@ -954,15 +959,18 @@ impl App {
     pub fn warm_end(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> bool {
         let Some(walk) = self.walk.as_ref() else { return false };
         let key = reach_key(ep, profile, max_s, to_here);
-        let closed = walk.closed_ways(profile.at);
-        let deps = {
-            let c = self.reaches.lock();
-            if c.warm_for(&key, &closed) {
+        let deps = self.reaches.lock().deps(&key);
+        if let Some(d) = &deps {
+            let closed: Arc<[u32]> = walk.closed_among(d, profile.at).into();
+            if self.reaches.lock().warm_for(&key, &closed) {
                 return false;
             }
-            c.deps(&key)
-        };
-        let deps = deps.unwrap_or_else(|| self.reach_hours(ep, profile, max_s, to_here).into());
+            let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
+            self.reaches.lock().put_warm(key, closed, d.clone(), r);
+            return true;
+        }
+        let deps: Arc<[u32]> = self.reach_hours(ep, profile, max_s, to_here).into();
+        let closed: Arc<[u32]> = walk.closed_among(&deps, profile.at).into();
         let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
         self.reaches.lock().put_warm(key, closed, deps, r);
         true

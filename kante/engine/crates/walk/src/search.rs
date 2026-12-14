@@ -184,8 +184,7 @@ impl Scratch {
             // blocks of another network hold its node numbers where a stamp may be read (`S_MARK`), and its hours
             self.st.clear();
             self.gen = 0;
-            self.table.closed_for = None;
-            self.table.closed.clear();
+            self.table.clear_time();
             self.net = net.id;
         }
         self.st.fit(net.ns as usize);
@@ -329,7 +328,7 @@ fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(
 /// other node than these and looks at no other arc's hours.
 pub(crate) fn hours_within(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)], targets: &[Snap], profile: &WalkProfile, max_time_s: f32) -> Vec<u32> {
     let mut out: Vec<u32> = Vec::new();
-    if net.hours.is_empty() || targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 {
+    if !net.has_hours() || targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 {
         return out;
     }
     let mut t = CostTable::new();

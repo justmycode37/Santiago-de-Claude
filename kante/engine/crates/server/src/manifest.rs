@@ -38,6 +38,8 @@ pub const DOORS: &str = "doors.bin";
 pub const SLOPES: &str = "slopes.bin";
 /// What the walk router derives from the graph, its attributes and slopes (kante_walk::WalkIndex), read in place.
 pub const WALKINDEX: &str = "walkindex.bin";
+/// Stop-anchored islands of the walk graph (kante_walk::WalkIslands), read in place at server start.
+pub const WALKISLANDS: &str = "walkislands.bin";
 pub const LINKS: &str = "links.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
@@ -118,7 +120,7 @@ pub const STEPS: &[Step] = &[
     Step {
         name: "links",
         inputs: &[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)],
-        outputs: &[(LINKS, LINKS_SCHEMA)],
+        outputs: &[(LINKS, LINKS_SCHEMA), (WALKISLANDS, kante_walk::WALKISLANDS_SCHEMA)],
     },
     Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(BORDER)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
     Step {

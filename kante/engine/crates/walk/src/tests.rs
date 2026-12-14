@@ -2218,3 +2218,45 @@ fn sparse_grid_does_not_grow_with_bounding_box() {
     assert_eq!(r_ch.snap(bern, &opts), r_dach.snap(bern, &opts));
     assert_eq!(r_dach.snap(p_hh1, &opts).map(|s| s.edge), Some(e));
 }
+
+#[test]
+fn walkislands_and_closed_among_work_in_place() {
+    let mut b = Gb::new();
+    // Two disconnected pieces: main (200 m) and small island (30 m).
+    let (a, c) = (b.node(0.0, 0.0), b.node(200.0, 0.0));
+    let main_e = b.edge(a, c, EdgeKind::Footway);
+    let (x, y) = (b.node(500.0, 0.0), b.node(530.0, 0.0));
+    let isl_e = b.edge(x, y, EdgeKind::Footway);
+    let mut g: WalkGraph = (**b.build().graph()).clone();
+    // Attach opening hours to main_e.
+    g.attrs = WalkAttrs {
+        graph: 0,
+        edge: vec![EA_HOURS, 0].into(),
+        node: vec![0; g.nodes.len()].into(),
+        hours: vec!["oh:Mo-Fr 08:00-18:00".to_string()],
+        edge_hours: vec![(main_e, 0)],
+        kerb: Default::default(),
+    };
+    let g = Arc::new(g);
+    let dir = std::env::temp_dir().join(format!("kante-walkislands-test-{}", std::process::id()));
+    let ix_p = dir.join("walkindex.bin");
+    let isl_p = dir.join("walkislands.bin");
+    kante_core::io::save(&ix_p, crate::WALKINDEX_SCHEMA, &WalkRouter::index(&g)).unwrap();
+    let ix: crate::WalkIndex = kante_core::io::load(&ix_p, crate::WALKINDEX_SCHEMA).unwrap();
+    let mut r = WalkRouter::with_index(g.clone(), ix).unwrap();
+    // Default islands (< 1000 m): both are islands until anchored by stops.
+    assert!(r.on_island(main_e) && r.on_island(isl_e));
+    // Anchor only isl_e (e.g. a ferry pier on an island): now main_e is an island, isl_e is not.
+    let wi = r.islands_for_stops(&[isl_e]);
+    kante_core::io::save(&isl_p, crate::WALKISLANDS_SCHEMA, &wi).unwrap();
+    let wi2: crate::WalkIslands = kante_core::io::load(&isl_p, crate::WALKISLANDS_SCHEMA).unwrap();
+    assert!(r.set_islands(wi2));
+    assert!(r.on_island(main_e) && !r.on_island(isl_e));
+    // closed_among agrees with closed_ways at both open and closed times.
+    let open = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 12 * 60 });
+    let closed = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 22 * 60 });
+    assert_eq!(r.closed_among(&[0], open), Vec::<u32>::new());
+    assert_eq!(r.closed_among(&[0], closed), vec![0]);
+    assert_eq!(r.closed_among(&[], closed), Vec::<u32>::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}

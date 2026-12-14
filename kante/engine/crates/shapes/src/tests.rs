@@ -257,3 +257,30 @@ fn shapes_grid_stays_sparse_across_dach_span() {
     assert!(net.grid.tiled.tiles() <= 8, "tiles = {}", net.grid.tiled.tiles());
     assert!(net.grid.tiled.byte_size() < 4096, "bytes = {}", net.grid.tiled.byte_size());
 }
+
+#[test]
+fn shapes_derived_lengths_and_boxes_roundtrip_in_place() {
+    let p = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
+    let mut sh = crate::Shapes {
+        pattern_shape: vec![0].into(),
+        shape_off: vec![0, 2].into(),
+        shape_hops: vec![0, 1].into(),
+        relation: vec![0].into(),
+        hop_off: vec![0, 3, 5].into(),
+        pts: vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)].into(),
+        hop_kind: vec![crate::HOP_NET, crate::HOP_LINE].into(),
+        ..Default::default()
+    };
+    sh.compute_derived();
+    let dir = std::env::temp_dir().join(format!("kante-shapes-derived-test-{}", std::process::id()));
+    let path = dir.join("shapes.bin");
+    kante_core::io::save(&path, crate::SHAPES_SCHEMA, &sh).unwrap();
+    let mut loaded: crate::Shapes = kante_core::io::load(&path, crate::SHAPES_SCHEMA).unwrap();
+    assert!(loaded.hop_m.is_mapped() && loaded.hop_bbox.is_mapped() && loaded.pattern_bbox.is_mapped());
+    // measure() must be a no-op when already precomputed (stays mapped!).
+    loaded.measure();
+    assert!(loaded.hop_m.is_mapped());
+    assert_eq!(loaded.piece_len(0, 0, 2), sh.piece_len(0, 0, 2));
+    assert_eq!(loaded.pattern_boxes(), sh.pattern_boxes());
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-pub const SHAPES_SCHEMA: &str = "shapes-v1";
+pub const SHAPES_SCHEMA: &str = "shapes-v2";
 pub const NONE: u32 = u32::MAX;
 
 pub use matcher::{HOP_LINE, HOP_NET, HOP_STRAIGHT};
@@ -42,9 +42,12 @@ pub struct Shapes {
     pub pts: Arr<LatLon>,
     /// Per hop: how it was found ([`HOP_NET`], [`HOP_LINE`], [`HOP_STRAIGHT`]).
     pub hop_kind: Arr<u8>,
-    /// Per hop: its length, metres ([`Shapes::measure`] works it out after loading; not stored).
-    #[serde(skip)]
+    /// Per hop: its length, metres (precomputed by `kante build` and read in place).
     pub hop_m: Arr<f32>,
+    /// Per hop: bounding box around its points (precomputed by `kante build` and read in place).
+    pub hop_bbox: Arr<BBox>,
+    /// Per pattern: bounding box around its shape, empty where none (precomputed by `kante build` and read in place).
+    pub pattern_bbox: Arr<BBox>,
 }
 
 /// Ties `shapes.bin` to the timetable: changes whenever the boarding points or the patterns' stops or lines do.
@@ -82,9 +85,43 @@ impl Shapes {
     pub fn is_empty(&self) -> bool {
         self.hop_kind.is_empty()
     }
-    /// Works out every hop's length once (the server asks for them for every vehicle of every answer).
+    /// Ensures every hop's length is populated (no-op when already precomputed in `shapes.bin`).
     pub fn measure(&mut self) {
+        if self.hop_m.len() == self.hop_kind.len() {
+            return;
+        }
         self.hop_m = (0..self.hop_kind.len() as u32).map(|h| kante_core::geo::polyline::length_m(self.hop(h))).collect();
+    }
+    /// Precomputes `hop_m`, `hop_bbox`, and `pattern_bbox` once during `kante build` so server start does no scan.
+    pub fn compute_derived(&mut self) {
+        let nh = self.hop_kind.len() as u32;
+        self.hop_m = (0..nh).map(|h| kante_core::geo::polyline::length_m(self.hop(h))).collect();
+        let hboxes: Vec<BBox> = (0..nh).map(|h| self.hop_box(h)).collect();
+        let pboxes: Vec<BBox> = self
+            .pattern_shape
+            .iter()
+            .map(|&s| {
+                let mut b = BBox::empty();
+                if s != NONE {
+                    for &h in self.hops_of(s) {
+                        let hb = &hboxes[h as usize];
+                        b.extend(&hb.min);
+                        b.extend(&hb.max);
+                    }
+                }
+                b
+            })
+            .collect();
+        self.hop_bbox = hboxes.into();
+        self.pattern_bbox = pboxes.into();
+    }
+    /// Precomputed hop bounding boxes (read in place from `shapes.bin`), if populated.
+    pub fn hop_bboxes(&self) -> &[BBox] {
+        &self.hop_bbox
+    }
+    /// Precomputed pattern bounding boxes (read in place from `shapes.bin`), if populated.
+    pub fn pattern_bboxes(&self) -> &[BBox] {
+        &self.pattern_bbox
     }
     /// Metres of pattern `p`'s way from its stop `from` to its stop `to` (`from < to`), as [`Shapes::piece`]'s points
     /// measure; None where it has none or some hop of it is a straight line (or the lengths were not measured).
@@ -155,9 +192,16 @@ impl Shapes {
         }
         b
     }
-    /// Per pattern, the box around its shape (empty where it has none).
+    /// Per pattern, the box around its shape (empty where it has none). Uses precomputed `pattern_bbox` when present.
     pub fn pattern_boxes(&self) -> Vec<BBox> {
-        let boxes: Vec<BBox> = (0..self.hop_kind.len() as u32).map(|h| self.hop_box(h)).collect();
+        if self.pattern_bbox.len() == self.pattern_shape.len() {
+            return self.pattern_bbox.to_vec();
+        }
+        let boxes: Vec<BBox> = if self.hop_bbox.len() == self.hop_kind.len() {
+            self.hop_bbox.to_vec()
+        } else {
+            (0..self.hop_kind.len() as u32).map(|h| self.hop_box(h)).collect()
+        };
         self.pattern_shape
             .iter()
             .map(|&s| {
@@ -175,8 +219,13 @@ impl Shapes {
     }
     /// The box around each distinct hop's way, and per pattern stop (`Timetable::pattern_stops` order) the hop to
     /// the next stop ([`NONE`] after the last stop and where the pattern has no shape).
+    /// Uses precomputed `hop_bbox` when present (avoiding scanning `pts` at start).
     pub fn hop_boxes(&self, tt: &Timetable) -> (Vec<BBox>, Vec<u32>) {
-        let boxes = (0..self.hop_kind.len() as u32).map(|h| self.hop_box(h)).collect();
+        let boxes = if self.hop_bbox.len() == self.hop_kind.len() {
+            self.hop_bbox.to_vec()
+        } else {
+            (0..self.hop_kind.len() as u32).map(|h| self.hop_box(h)).collect()
+        };
         let mut of = vec![NONE; tt.pattern_stops.len()];
         for (pi, pat) in tt.patterns.iter().enumerate() {
             let Some(s) = self.shape_of(pi as PatternIdx) else { continue };
@@ -406,6 +455,7 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
     st.unique_hops = out.hop_kind.len();
     st.points = out.pts.len();
     out.pattern_shape = group_of.into();
+    out.compute_derived();
     st.laid_out = out.pattern_shape.iter().filter(|&&s| s != NONE).count();
     snaps.sort_by(f32::total_cmp);
     if !snaps.is_empty() {
