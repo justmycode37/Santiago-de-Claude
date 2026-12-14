@@ -1,29 +1,36 @@
-// 2y3w.dev landing animation.
-// A bulb switches on in the dark. A thread of light leaves its base and drifts through the words, which float
-// in space and only appear where the light reaches them. It circles "scalable" once, winds twice around a
-// rocket (lighting it up as it goes), and the rocket carries the thread off to the top-right corner.
-// Layers, back to front: light behind the words (canvas), the words, the bulb (SVG), the rocket (WebGL),
-// light in front of everything (canvas).
+// 2y3w.dev landing animation, drawn in grains of light.
+// A bulb gathers out of drifting sand and switches on. A thread of light leaves its base and runs through
+// the sentence; each word gathers out of the sand as the light reaches it, then settles into crisp type.
+// A rocket climbs in from below, flies into the thread, and the thread winds around it as it lands in the
+// top-right corner. Moving the mouse blows the sand aside; it drifts back.
+// Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers and cursor (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=16';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=17';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a + (b - a) * k;
 const prog = (a, b, t) => clamp((t - a) / (b - a), 0, 1);
 const smooth = (a, b, t) => { const k = prog(a, b, t); return k * k * (3 - 2 * k); };
-// Motion curves: whatever travels starts slow, picks up speed and settles slowly.
-const inOutCubic = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
-const inOutQuart = (k) => (k < 0.5 ? 8 * k ** 4 : 1 - Math.pow(-2 * k + 2, 4) / 2);
 const inOutSine = (k) => (1 - Math.cos(Math.PI * k)) / 2;
 const inOutSineInv = (y) => Math.acos(clamp(1 - 2 * y, -1, 1)) / Math.PI;
+const outCubic = (k) => 1 - (1 - k) ** 3;
 const outExpo = (k) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k));
+/** A fixed random number in [0, 1) for an integer. */
+function hash(n) {
+  n = (n ^ 61) ^ (n >>> 16);
+  n = (n + (n << 3)) | 0;
+  n ^= n >>> 4;
+  n = Math.imul(n, 0x27d4eb2d);
+  n ^= n >>> 15;
+  return (n >>> 0) / 4294967296;
+}
 
 // ---- Timeline (seconds) --------------------------------------------------------------------------------
 const T = {
-  bulbIn: 0.2,
-  bulbOn: 0.6,
+  bulbIn: 0.1,
+  bulbOn: 0.8,
   streamStart: 0.95,
   rocketGo: 1.4, // the rocket climbs in from below and onto the thread's path, still dark...
   threadEnd: 6.6, // ...the light catches it mid-flight and winds up around it, then runs on off screen
@@ -33,207 +40,307 @@ const T = {
 
 // ---- DOM ----------------------------------------------------------------------------------------------
 const stage = document.getElementById('stage');
-const words = [...document.querySelectorAll('#headline .w')];
-const back = document.getElementById('back');
-const front = document.getElementById('front');
+const headline = document.getElementById('headline');
+const words = [...headline.querySelectorAll('.w')];
 const glCanvas = document.getElementById('gl');
-const bctx = back.getContext('2d');
-const fctx = front.getContext('2d');
-const backGlow = document.getElementById('backGlow'), frontGlow = document.getElementById('frontGlow');
-const bgctx = backGlow.getContext('2d'), fgctx = frontGlow.getContext('2d');
-const GLOW_RES = 0.5; // the halo is blurred anyway, so it renders at half resolution
-const bulbEl = document.getElementById('bulb');
+const hudCanvas = document.getElementById('hud');
+const hctx = hudCanvas.getContext('2d');
 const replayBtn = document.getElementById('replay');
+const ptsEl = document.getElementById('pts');
+const hudEls = [...document.querySelectorAll('.hud')];
+for (const el of words) el.insertAdjacentHTML('beforeend', '<i class="bl" aria-hidden="true"></i>');
 
 const query = new URLSearchParams(location.search);
 const FIXED_T = query.has('t') ? parseFloat(query.get('t')) : null; // ?t=9.5 freezes the animation at 9.5 s
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FINE = matchMedia('(pointer: fine)').matches;
 
-// ---- Light sprites ------------------------------------------------------------------------------------
-function sprite(r, g, b) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const x = c.getContext('2d');
-  const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, `rgba(${r},${g},${b},1)`);
-  gr.addColorStop(0.12, `rgba(${r},${g},${b},0.6)`);
-  gr.addColorStop(0.35, `rgba(${r},${g},${b},0.16)`);
-  gr.addColorStop(0.7, `rgba(${r},${g},${b},0.035)`);
-  gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
-  x.fillStyle = gr;
-  x.fillRect(0, 0, 128, 128);
-  return c;
-}
-const SPR = {
-  white: sprite(255, 255, 255),
-  warm: sprite(255, 216, 150),
-  amber: sprite(255, 178, 96),
-  filament: sprite(255, 236, 200),
-  sun: sprite(255, 211, 75),
-  tang: sprite(255, 114, 65),
-  cool: sprite(222, 234, 255),
-  smoke: sprite(150, 142, 138),
-};
-function glow(ctx, spr, x, y, r, a) {
-  if (a <= 0.003 || r <= 0.5) return;
-  ctx.globalAlpha = Math.min(1, a);
-  ctx.drawImage(spr, x - r, y - r, r * 2, r * 2);
-}
+// Sand that leaves a shape drifts this way (right and a little up); sand that gathers comes back against it.
+const WIND = { x: 0.92, y: -0.39 };
+const INK = [1, 0.95, 0.86]; // warm bone white
+const SUN = [1, 0.83, 0.29], TANG = [1, 0.45, 0.25];
 
-// ---- Engine flame ------------------------------------------------------------------------------------
-// Prebaked once from soft blobs: a short white-hot core, a yellow body, an orange-red tail that thins
-// out, with faint shock diamonds. Nozzle at the top centre, flame pointing down the canvas.
-function bakeFlame(seed) {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 512;
-  const x = c.getContext('2d');
-  x.globalCompositeOperation = 'lighter';
-  let rs = seed;
-  const rand = () => ((rs = (rs * 16807) % 2147483647) / 2147483647);
-  const blob = (cx, cy, r, col, a) => {
-    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, `rgba(${col},${a})`);
-    g.addColorStop(0.45, `rgba(${col},${a * 0.45})`);
-    g.addColorStop(1, `rgba(${col},0)`);
-    x.fillStyle = g;
-    x.fillRect(cx - r, cy - r, r * 2, r * 2);
-  };
-  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',');
-  const RED = [200, 50, 18], ORANGE = [255, 120, 40], YELLOW = [255, 196, 90], WHITE = [255, 246, 228];
-  for (let i = 0; i < 90; i++) {
-    const u = i / 89, y = 10 + u * 470;
-    const wob = (rand() - 0.5) * 10 * u;
-    const r = 16 + 26 * Math.sin(Math.min(1, u * 2.2) * Math.PI * 0.5) * (1 - u * 0.55);
-    const col = u < 0.35 ? mix(YELLOW, ORANGE, u / 0.35) : mix(ORANGE, RED, (u - 0.35) / 0.65);
-    blob(64 + wob, y, r * (0.9 + rand() * 0.3), col, 0.2 * (1 - u) ** 1.3);
-  }
-  for (let i = 0; i < 40; i++) {
-    const u = i / 39, y = 6 + u * 150;
-    blob(64, y, 14 - u * 8, mix(WHITE, YELLOW, u), 0.34 * (1 - u * 0.7));
-  }
-  for (const [y, r] of [[78, 9], [138, 8], [192, 7]]) blob(64, y, r, '255,226,170', 0.32);
-  return c;
-}
-const FLAMES = [bakeFlame(7), bakeFlame(91), bakeFlame(353)];
-
-// The bulb is the real Edison photo: a dim copy for the cold glass, the lit copy faded in by power.
-bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=16" alt=""><img class="on" src="./assets/bulb.jpg?v=16" alt="">';
-
-// ---- Rocket (WebGL) -----------------------------------------------------------------------------------
-// If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
-let renderer = null, scene, camera, rocket, pivot, threadLight, coilLight;
+// ---- The point cloud (WebGL) --------------------------------------------------------------------------
+// Every grain on screen is one point, rebuilt each frame from fixed seeds: what moves is computed, not
+// simulated, so any moment (?t=) renders the same.
+const MAXP = 260000;
+const PP = new Float32Array(MAXP * 3), PC = new Float32Array(MAXP * 3), PS = new Float32Array(MAXP);
+let np = 0;
+let renderer = null, pscene, pcam, pgeom, pmat;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: false, powerPreference: 'high-performance' });
   renderer.setClearColor(0x000000, 0);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  scene = new THREE.Scene();
-  scene.environment = createStudioEnvironment(renderer).texture;
-  camera = new THREE.PerspectiveCamera(16, 1, 0.1, 1000);
-  rocket = createRealisticRocket();
-  pivot = new THREE.Group(); // rolls the rocket in the screen plane; the rocket inside keeps a 3/4 view
-  rocket.group.rotation.set(0.08, -0.5, 0);
-  // The engine flare sprite renders as a dark disc on a transparent canvas; the 2D light layer draws the bloom instead.
-  rocket.group.traverse((o) => { if (o.isSprite || o.material?.type === 'ShaderMaterial') o.visible = false; });
-  pivot.add(rocket.group);
-  scene.add(pivot);
-  // The thread's own light follows its head around the rocket, so the rocket appears where it passes.
-  threadLight = new THREE.PointLight(0xffdcae, 0, 2.6, 2);
-  coilLight = new THREE.PointLight(0xffe6c4, 0, 4, 2); // the finished coil keeps the near side lit
-  scene.add(threadLight, coilLight);
+  pscene = new THREE.Scene();
+  pcam = new THREE.OrthographicCamera(0, 1, 0, 1, -1, 1); // pixel coordinates, y down
+  pgeom = new THREE.BufferGeometry();
+  const attr = (a, n) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
+  pgeom.setAttribute('position', attr(PP, 3));
+  pgeom.setAttribute('pcolor', attr(PC, 3));
+  pgeom.setAttribute('psize', attr(PS, 1));
+  pmat = new THREE.ShaderMaterial({
+    uniforms: { uDpr: { value: 1 } },
+    vertexShader: `
+      attribute vec3 pcolor;
+      attribute float psize;
+      uniform float uDpr;
+      varying vec3 vC;
+      void main() {
+        vC = pcolor;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = psize * uDpr;
+      }`,
+    fragmentShader: `
+      varying vec3 vC;
+      void main() {
+        vec2 q = gl_PointCoord - 0.5;
+        float a = clamp(1.0 - dot(q, q) * 4.0, 0.0, 1.0);
+        a *= a;
+        gl_FragColor = vec4(vC * a, a);
+      }`,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+  });
+  const cloud = new THREE.Points(pgeom, pmat);
+  cloud.frustumCulled = false;
+  pscene.add(cloud);
 } catch (err) {
-  console.warn('WebGL unavailable, rocket model skipped', err);
+  console.warn('WebGL unavailable: words only', err);
   renderer = null;
 }
+
+// ---- The cursor's wind --------------------------------------------------------------------------------
+// A quick stroke of the mouse leaves gusts behind it; each blows the grains near it along the stroke and
+// dies away, and the grains drift back home. The pointer itself parts the sand a little.
+const gusts = [];
+const mouse = { x: -1e4, y: -1e4, on: false, last: null, speed: 0, rx: -1e4, ry: -1e4, rr: 9, over: false };
+const G = []; // this frame's live gusts
+let repel = 0;
+
+function onPointerMove(e) {
+  const now = performance.now() / 1000, x = e.clientX, y = e.clientY;
+  mouse.x = x; mouse.y = y;
+  if (!mouse.on) { mouse.rx = x; mouse.ry = y; }
+  mouse.on = true;
+  mouse.over = !!e.target.closest?.('button');
+  const a = mouse.last;
+  mouse.last = { x, y, t: now };
+  if (!a || now - a.t > 0.2 || now <= a.t) return;
+  const vx = (x - a.x) / (now - a.t), vy = (y - a.y) / (now - a.t), sp = Math.hypot(vx, vy);
+  mouse.speed = lerp(mouse.speed, sp, 0.3);
+  const g = gusts[gusts.length - 1];
+  if (sp < 140 || (g && now - g.t < 0.035 && Math.hypot(x - g.x, y - g.y) < 24)) return;
+  gusts.push({ x, y, dx: vx / sp, dy: vy / sp, amp: clamp(sp * 0.03, 6, 64), t: now });
+  if (gusts.length > 14) gusts.shift();
+}
+
+function prepareWind(now) {
+  G.length = 0;
+  for (let i = gusts.length - 1; i >= 0; i--) {
+    const g = gusts[i], a = now - g.t;
+    if (a > 3.2) { gusts.splice(i, 1); continue; }
+    // A quick push, then a long, slow drift back.
+    const env = a < 0.16 ? smooth(0, 0.16, a) : Math.exp(-(a - 0.16) / 0.65);
+    const R = 46 + g.amp * 0.9;
+    G.push({ x: g.x, y: g.y, dx: g.dx, dy: g.dy, f: g.amp * env, reach2: 9 * R * R, inv: 1 / (2 * R * R) });
+  }
+  repel = mouse.on ? 1 : 0;
+}
+
+/** Adds one grain at (x, y): colour already scaled by its brightness, size in CSS px, h its fixed random. */
+function emit(x, y, r, g, b, size, h) {
+  if (np >= MAXP) return;
+  for (let i = 0; i < G.length; i++) {
+    const q = G[i], dx = x - q.x, dy = y - q.y, d2 = dx * dx + dy * dy;
+    if (d2 > q.reach2) continue;
+    const f = q.f * Math.exp(-d2 * q.inv) * (0.45 + 1.1 * h), s = (h - 0.5) * 0.9;
+    x += (q.dx - q.dy * s) * f;
+    y += (q.dy + q.dx * s) * f;
+  }
+  if (repel) {
+    const dx = x - mouse.x, dy = y - mouse.y, d2 = dx * dx + dy * dy;
+    if (d2 < 2116 && d2 > 0.01) {
+      const d = Math.sqrt(d2), push = (1 - d / 46) ** 2 * 14;
+      x += (dx / d) * push;
+      y += (dy / d) * push;
+    }
+  }
+  const o = np * 3;
+  PP[o] = x; PP[o + 1] = y; PP[o + 2] = 0;
+  PC[o] = r; PC[o + 1] = g; PC[o + 2] = b;
+  PS[np] = size;
+  np++;
+}
+
+// ---- Sampled shapes -----------------------------------------------------------------------------------
+// The bulb is the Edison photo, read as sand: one grain per bright pixel or so, in the photo's colours.
+let BP = null;
+function sampleBulb(img) {
+  const w = 290, h = 396, c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data;
+  const xs = [], ys = [], cr = [], cg = [], cb = [], lu = [], hs = [];
+  let n = 0;
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const o = (j * w + i) * 4, r = d[o] / 255, g = d[o + 1] / 255, b = d[o + 2] / 255;
+      const l = 0.3 * r + 0.59 * g + 0.11 * b;
+      if (l < 0.045) continue;
+      let k = Math.min(1.6, l * 1.5);
+      while (k > 0) {
+        const hh = hash(n * 7 + 11);
+        if (hh < k) {
+          xs.push(i + hash(n * 7 + 12)); ys.push(j + hash(n * 7 + 13));
+          const m = Math.max(r, g, b) || 1;
+          cr.push(r / m); cg.push(g / m); cb.push(b / m); lu.push(l); hs.push(hash(n * 7 + 14));
+        }
+        k -= 1;
+        n++;
+      }
+    }
+  }
+  BP = { n: xs.length, x: Float32Array.from(xs), y: Float32Array.from(ys), r: Float32Array.from(cr), g: Float32Array.from(cg), b: Float32Array.from(cb), l: Float32Array.from(lu), h: Float32Array.from(hs) };
+}
+
+// The rocket is the 3D model, rendered once (studio-lit, 3/4 view) and read back as sand, in model units.
+let RP = null;
 const ROCKET_UNITS = 2.95; // nozzle to nose tip, in model units
+function sampleRocket() {
+  if (!renderer) return;
+  const ppu = 110, x0 = -1.1, x1 = 1.1, y0 = -1.5, y1 = 1.85;
+  const RW = Math.round((x1 - x0) * ppu), RH = Math.round((y1 - y0) * ppu);
+  const scene = new THREE.Scene();
+  const envRT = createStudioEnvironment(renderer);
+  scene.environment = envRT.texture;
+  const rocket = createRealisticRocket();
+  rocket.group.rotation.set(0.08, -0.5, 0);
+  rocket.group.traverse((o) => { if (o.isSprite || o.material?.type === 'ShaderMaterial' || o.isLight) o.visible = false; });
+  rocket.setState({ reveal: 1, lit: 1, thrust: 0, time: 0 });
+  scene.add(rocket.group);
+  const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, 0.1, 100);
+  cam.position.set(0, 0, 20);
+  const rt = new THREE.WebGLRenderTarget(RW, RH);
+  const buf = new Uint8Array(RW * RH * 4);
+  renderer.setRenderTarget(rt);
+  renderer.clear();
+  renderer.render(scene, cam);
+  renderer.readRenderTargetPixels(rt, 0, 0, RW, RH, buf);
+  renderer.setRenderTarget(null);
+  rt.dispose();
+  envRT.dispose?.();
+  const lx = [], ly = [], cr = [], cg = [], cb = [], hs = [];
+  let n = 0;
+  for (let j = 0; j < RH; j++) {
+    for (let i = 0; i < RW; i++) {
+      const o = (j * RW + i) * 4, a = buf[o + 3] / 255;
+      if (a < 0.3) continue;
+      // Linear light out of the render target: to display brightness.
+      const r = (buf[o] / 255) ** 0.45, g = (buf[o + 1] / 255) ** 0.45, b = (buf[o + 2] / 255) ** 0.45;
+      const l = 0.3 * r + 0.59 * g + 0.11 * b;
+      if (hash(n * 5 + 3) < a * (0.32 + 0.68 * l) * 0.95) {
+        lx.push(x0 + (i + hash(n * 5 + 4)) / ppu);
+        ly.push(y0 + (j + hash(n * 5 + 5)) / ppu);
+        const v = 0.16 + 0.84 * l, m = Math.max(r, g, b) || 1;
+        cr.push((r / m) * v); cg.push((g / m) * v); cb.push((b / m) * v);
+        hs.push(hash(n * 5 + 6));
+      }
+      n++;
+    }
+  }
+  RP = { n: lx.length, x: Float32Array.from(lx), y: Float32Array.from(ly), r: Float32Array.from(cr), g: Float32Array.from(cg), b: Float32Array.from(cb), h: Float32Array.from(hs) };
+}
+
+// Each word, set in its real font at its real place, read back as sand.
+let WS = [];
+function sampleWords() {
+  const c = document.createElement('canvas');
+  const x = c.getContext('2d', { willReadFrequently: true });
+  WS = L.wd.map((d, wi) => {
+    const el = words[wi], cs = getComputedStyle(el), pad = Math.ceil(d.fs * 0.3);
+    const cw = Math.ceil(d.w + pad * 2), ch = Math.ceil(d.h + pad * 2);
+    c.width = cw; c.height = ch;
+    x.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    if ('letterSpacing' in x) x.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
+    x.fillStyle = '#fff';
+    x.textBaseline = 'alphabetic';
+    x.fillText(el.textContent.trim(), pad, d.bl - d.y0 + pad);
+    const data = x.getImageData(0, 0, cw, ch).data;
+    const px = [], py = [], hs = [];
+    const dens = clamp(1.25 - d.fs / 160, 0.45, 1);
+    let n = wi * 1000003;
+    for (let j = 0; j < ch; j++) {
+      for (let i = 0; i < cw; i++) {
+        const a = data[(j * cw + i) * 4 + 3] / 255;
+        n++;
+        if (a < 0.3 || hash(n * 3 + 1) > a * dens) continue;
+        px.push(d.x0 - pad + i + hash(n * 3 + 2));
+        py.push(d.y0 - pad + j + hash(n * 3 + 3));
+        hs.push(hash(n * 3 + 4));
+      }
+    }
+    return { n: px.length, x: Float32Array.from(px), y: Float32Array.from(py), h: Float32Array.from(hs) };
+  });
+}
 
 // ---- Layout -------------------------------------------------------------------------------------------
-// Each word: centre (fraction of the screen), size (x base font size), tilt (degrees), and the direction the
-// thread runs through it (1 left to right, -1 right to left, 0 = it circles the word instead).
-// "software" (index 5) is placed relative to "solutions" in measure(): its "ware" sits right above "sol".
-const LAYOUT_WIDE = [
-  [0.22, 0.25, 0.58, -4, 1],
-  [0.335, 0.18, 0.72, 3, 1],
-  [0.53, 0.2, 1.15, -2, 1],
-  [0.33, 0.385, 0.42, 3, 1],
-  [0.48, 0.52, 1.12, -1.5, 0],
-  [0, 0, 0.98, -6, 1],
-  [0.6, 0.85, 1.08, -2, 1],
-];
-const LAYOUT_TALL = [
-  [0.26, 0.15, 0.62, -4, 1],
-  [0.52, 0.115, 0.76, 3, 1],
-  [0.55, 0.21, 1.12, -2, 1],
-  [0.3, 0.295, 0.46, 3, 1],
-  [0.5, 0.37, 0.98, -1.5, 0],
-  [0, 0, 0.96, -6, 1],
-  [0.55, 0.61, 1.02, -2, 1],
-];
-// "scalable" grows letter by letter as it is lit: from 0.8 em each to 0.86 (s) ... 1.24 em (e).
-const GROW_FROM = 0.8, GROW_TO = [0.6, 1.6];
-const SCALABLE = 4;
-
 let W = 0, H = 0, DPR = 1, L = null;
 const BULB_TILT = (-12 * Math.PI) / 180; // leaning slightly to the left
 const ROCKET_HEADING = (36 * Math.PI) / 180;
+const TAGS = { 2: '02  IDEA', 4: '03  SCALE', 6: '04  SHIP' };
 
 function measure() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = stage.clientWidth;
   H = stage.clientHeight;
-  for (const c of [back, front]) {
-    c.width = Math.round(W * DPR);
-    c.height = Math.round(H * DPR);
-  }
-  for (const c of [backGlow, frontGlow]) {
-    c.width = Math.round(W * DPR * GLOW_RES);
-    c.height = Math.round(H * DPR * GLOW_RES);
-  }
+  hudCanvas.width = Math.round(W * DPR);
+  hudCanvas.height = Math.round(H * DPR);
   if (renderer) {
     renderer.setPixelRatio(DPR);
     renderer.setSize(W, H, false);
+    pcam.left = 0; pcam.right = W; pcam.top = 0; pcam.bottom = H;
+    pcam.updateProjectionMatrix();
+    pmat.uniforms.uDpr.value = DPR;
   }
 
   const vmin = Math.min(W, H);
   const k = clamp(vmin / 900, 0.6, 1.25);
   const tall = W / H < 0.85;
-  const lay = tall ? LAYOUT_TALL : LAYOUT_WIDE;
-  const base = tall ? Math.min(W * 0.165, H * 0.085) : Math.min(W * 0.076, H * 0.135);
-  const wd = words.map((el, i) => {
-    const [fx, fy, size, tilt, dir] = lay[i];
-    const fs = base * size;
-    el.style.fontSize = `${fs}px`;
-    const w = el.offsetWidth, h = el.offsetHeight;
-    return {
-      cx: clamp(fx * W, w / 2 + 6, W - w / 2 - 6), cy: fy * H, w, h, fs,
-      tilt: (tilt * Math.PI) / 180, dir, seed: i * 1.73 + 0.4,
-      line: 0.08 * fs + 0.64 * fs - h / 2, // the x-height middle, from the box centre
-    };
-  });
-  // "software" overlaps "solutions" like a stacked lockup: its right half ("ware") right above "sol".
-  const sol = wd[6], sw = wd[5];
-  sw.cx = clamp(sol.cx - sol.w / 2 + sol.w * 0.36 - sw.w / 2, sw.w / 2 + 6, W - sw.w / 2 - 6);
-  sw.cy = sol.cy - sol.fs * 0.84;
-  wd[SCALABLE].ax = letterX();
+  const margin = clamp(W * 0.035, 16, 60);
 
   const bulbH = clamp(vmin * 0.37, 150, 340);
   // Photo is 290x396; the glass and base span about 72% of its height.
-  const eh = bulbH * 1.38, ew = eh * 290 / 396, ps = eh / 396;
+  const ps = (bulbH * 1.38) / 396;
   const bulb = { x: Math.max(W * 0.09, 120 * ps + 8), y: H - 205 * ps - Math.max(H * 0.03, 16), rot: BULB_TILT, s: ps };
-  bulbEl.style.width = `${ew}px`;
-  bulbEl.style.height = `${eh}px`;
-  bulbEl.style.transform = `translate3d(${bulb.x - ew / 2}px, ${bulb.y - eh / 2}px, 0) rotate(${bulb.rot}rad)`;
 
   const rocketPx = clamp(vmin * 0.28, 120, 260);
   const U = rocketPx / ROCKET_UNITS; // pixels per model unit
-  const margin = clamp(W * 0.035, 16, 60);
   const end = { x: W - margin - rocketPx * 0.3, y: margin + rocketPx * 0.5 };
   const dir = { x: Math.sin(ROCKET_HEADING), y: -Math.cos(ROCKET_HEADING) };
 
-  // The rail: the thread's last stretch, out of "solutions", up to the corner and off screen. It is laid
+  // The sentence: one block, set clear of the bulb on wide screens, under the rocket's corner on tall ones.
+  const left = tall ? Math.max(margin, W * 0.07) : Math.max(W * 0.25, bulb.x + 150 * ps + 24);
+  const fs = tall ? W * 0.11 : Math.min((W - left - margin) / 10.2, H * 0.105);
+  headline.style.fontSize = `${fs}px`;
+  headline.style.left = `${left}px`;
+  headline.style.width = `${W - left - margin}px`;
+  const hh = headline.offsetHeight;
+  const top = tall ? Math.max(H * 0.25, margin + rocketPx * 1.15) : clamp((H - hh) / 2 + H * 0.02, margin + rocketPx * 0.9, H - hh - margin);
+  headline.style.top = `${top}px`;
+  const wd = words.map((el) => {
+    const r = el.getBoundingClientRect(), bl = el.querySelector('.bl').getBoundingClientRect().top;
+    const wfs = parseFloat(getComputedStyle(el).fontSize);
+    return { x0: r.left, y0: r.top, w: r.width, h: r.height, fs: wfs, bl, cx: r.left + r.width / 2, cy: bl - wfs * 0.3, tAt: 1e9, on: 0 };
+  });
+  const sol = wd[wd.length - 1];
+
+  // The rail: the thread's last stretch, out of "solutions.", up to the corner and off screen. It is laid
   // first; the rocket then climbs in from below, merges onto it and flies along it, into the thread.
-  const r0 = { x: sol.cx + sol.w * 0.56, y: sol.cy + sol.line };
+  const r0 = { x: sol.x0 + sol.w + sol.fs * 0.3, y: sol.cy };
   const dr = Math.hypot(end.x - r0.x, end.y - r0.y);
   const railCurve = [r0, { x: Math.min(r0.x + dr * 0.4, W - margin - U), y: r0.y - (tall ? dr * 0.2 : 0) }, { x: end.x - dir.x * dr * 0.55, y: end.y - dir.y * dr * 0.55 }, end];
   const railPts = [];
@@ -254,17 +361,8 @@ function measure() {
   const flight = makePoly(flightPts);
   const climbLen = flight.s[80];
 
-  if (camera) {
-    camera.aspect = W / H;
-    camera.fov = 16;
-    camera.position.set(0, 0, H / U / 2 / Math.tan((8 * Math.PI) / 180));
-    camera.near = 0.1;
-    camera.far = camera.position.z * 3;
-    camera.updateProjectionMatrix();
-    renderer.compile(scene, camera); // compile shaders now, not on the rocket's first frame
-  }
-
   L = { k, wd, bulb, bulbH, rocketPx, U, rail, flight, climbLen, sMerge };
+  sampleWords();
 }
 
 function bulbPt(lx, ly) {
@@ -275,25 +373,6 @@ function bulbPt(lx, ly) {
 function rocketPt(r, lx, ly) {
   const dx = lx * L.U, dy = -ly * L.U, c = Math.cos(r.rot), s = Math.sin(r.rot);
   return { x: r.x + dx * c - dy * s, y: r.y + dx * s + dy * c };
-}
-function wordPose(i, t) {
-  const d = L.wd[i], k = L.k;
-  return {
-    x: d.cx + Math.sin(t * 0.29 + d.seed) * 8 * k,
-    y: d.cy + Math.sin(t * 0.41 + d.seed * 1.3) * 10 * k,
-    rot: d.tilt + Math.sin(t * 0.23 + d.seed) * 0.01,
-  };
-}
-/** A point in a word's own frame (`u` along the line, `v` down from the centre) to screen pixels. */
-/** Centre of the first "a" in "scalable", across the word from its middle. */
-function letterX() {
-  const b = growLetters[2];
-  return b.offsetLeft + b.offsetWidth / 2 - words[SCALABLE].offsetWidth / 2;
-}
-
-function wordPt(p, u, v) {
-  const c = Math.cos(p.rot), s = Math.sin(p.rot);
-  return { x: p.x + u * c - v * s, y: p.y + u * s + v * c };
 }
 
 // ---- Rocket motion ------------------------------------------------------------------------------------
@@ -388,7 +467,7 @@ function helixAt(ly, c) {
   return lerp(a[c], b[c], (ly - a[0]) / (b[0] - a[0]));
 }
 
-function waypoints(r, t) {
+function waypoints(r) {
   const wp = [];
   const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, af: 0, phi: 0, base: 1, wrap: 0, pin: 0, sig: 0, gap: false, ...o }); };
   const gapNext = () => { wp[wp.length - 1].gap = true; };
@@ -397,45 +476,20 @@ function waypoints(r, t) {
   for (const [lx, ly] of [[145, 366], [144, 392], [168, 416], [226, 404], [318, 280], [340, 140]]) add(bulbPt(lx, ly));
   gapNext();
 
-  const poses = L.wd.map((d, i) => wordPose(i, t));
-  const centre = (i) => wordPt(poses[i], 0, L.wd[i].line);
+  // Through each word in reading order, along the way the thread is already travelling, so it never kinks:
+  // in behind the word, out in front of it (the other way round on the next). At a line's end it sweeps
+  // back to the start of the next line, like the eye does.
   const anchors = [];
   L.wd.forEach((d, i) => {
-    const p = poses[i];
-    if (d.dir !== 0) {
-      // Through the word along the way the thread is already travelling, so it never kinks:
-      // in behind the word, out in front of it (the other way round on odd words).
-      const from = i === 0 ? wp[wp.length - 1] : centre(i - 1);
-      const to = i === L.wd.length - 1 ? { x: L.rail.x[0], y: L.rail.y[0] } : centre(i + 1); // the last word aims up the rail
-      const c = centre(i);
-      const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
-      const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len;
-      const half = Math.min(d.w * 0.16, len * 0.1);
-      const b0 = i % 2 ? 1 : -1;
-      add({ x: c.x - ux * half, y: c.y - uy * half }, { base: b0, pin: 0.3 });
-      anchors.push(wp.length - 1);
-      add({ x: c.x + ux * half, y: c.y + uy * half }, { base: -b0, pin: 0.3 });
-    } else {
-      // One slow, widening loop around the word, like a ring (behind across the top, in front across
-      // the bottom), then down through the first "a" and on.
-      const rx0 = d.w / 2 + d.fs * 0.4, ry0 = d.fs * 0.72, n = 18, R = d.fs * 0.5;
-      const top = d.line - ry0 * 1.05;
-      // End the ring over the top just right of the "a", then a rounded quarter turn straight down through it.
-      const th0 = -Math.PI, th1 = -2 * Math.PI - Math.acos(clamp((d.ax + R * 1.6) / (rx0 * 1.1), -0.9, 0.9));
-      for (let j = 0; j <= n; j++) {
-        if (j === 3) anchors.push(wp.length);
-        const th = lerp(th0, th1, j / n), grow = 1 + 0.1 * (j / n);
-        const q = wordPt({ ...p, rot: p.rot - 0.13 * (1 - j / n) }, rx0 * grow * Math.cos(th), d.line + ry0 * grow * Math.sin(th));
-        add(q, { base: Math.sin(th), pin: 0.6 * smooth(0, 4, j) });
-      }
-      for (let j = 1; j <= 4; j++) {
-        const a = (j / 4) * Math.PI / 2; // from heading left to heading down
-        add(wordPt(p, d.ax + R - R * Math.sin(a), top + R - R * Math.cos(a)), { base: -1, pin: 0.6 });
-      }
-      add(wordPt(p, d.ax, d.line), { base: 0, pin: 0.6 });
-      add(wordPt(p, d.ax, d.line + d.fs * 0.55), { base: 1, pin: 0.3 });
-      add(wordPt(p, d.ax - d.fs * 0.06, d.line + d.fs * 1.1), { base: 1 });
-    }
+    const from = i === 0 ? wp[wp.length - 1] : { x: L.wd[i - 1].cx, y: L.wd[i - 1].cy };
+    const to = i === L.wd.length - 1 ? { x: L.rail.x[0], y: L.rail.y[0] } : { x: L.wd[i + 1].cx, y: L.wd[i + 1].cy };
+    const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len;
+    const half = Math.min(d.w * 0.16, len * 0.1);
+    const b0 = i % 2 ? 1 : -1;
+    add({ x: d.cx - ux * half, y: d.cy - uy * half }, { base: b0, pin: 0.3 });
+    anchors.push(wp.length - 1);
+    add({ x: d.cx + ux * half, y: d.cy + uy * half }, { base: -b0, pin: 0.3 });
     gapNext();
   });
 
@@ -610,75 +664,8 @@ function pointAt(s, out) {
   return out;
 }
 
-// ---- Drawing the thread -------------------------------------------------------------------------------
-// Matched to the lit filament in the photo, as pure light: a thin white-hot wire with a champagne edge;
-// the halo is blurred separately. Every layer adds, so it never darkens what's beneath it.
-const PROFILE = [
-  { w: 3.4, a: 0.3, col: 'rgb(246,205,150)' },
-  { w: 2.2, a: 0.75, col: 'rgb(255,232,196)' },
-  { w: 1.2, a: 1, col: 'rgb(255,251,244)' },
-];
-// Into the blurred halo canvases: a near amber glow and a wider, fainter one.
-const HALO = [
-  { w: 9, a: 0.18, col: 'rgb(255,160,80)' },
-  { w: 3.5, a: 0.85, col: 'rgb(255,190,120)' },
-];
-const runs = [];
-
-function drawThread(sHead, intensity) {
-  if (sHead <= 0) return;
-  const hi = indexAt(sHead);
-  const head = pointAt(sHead, {});
-  runs.length = 0;
-  let start = 0, isFront = D[0] >= 0;
-  const flush = (end, last) => {
-    const p = new Path2D();
-    p.moveTo(X[start], Y[start]);
-    for (let i = start + 1; i <= end; i++) p.lineTo(X[i], Y[i]);
-    if (last) p.lineTo(head.x, head.y);
-    runs.push({ p, front: isFront });
-  };
-  for (let i = 1; i < hi; i++) {
-    const f = D[i] >= 0;
-    if (f !== isFront || i - start >= 40) {
-      flush(i, false);
-      start = i; isFront = f;
-    }
-  }
-  flush(Math.max(start, hi - 1), true);
-
-  const k = L.k;
-  for (const ctx of [bctx, fctx]) {
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'round';
-  }
-  for (const layer of PROFILE) {
-    for (const r of runs) {
-      const ctx = r.front ? fctx : bctx;
-      ctx.globalAlpha = layer.a * intensity;
-      ctx.strokeStyle = layer.col;
-      ctx.lineWidth = Math.max(layer.w * k, layer.w * 0.6);
-      ctx.stroke(r.p);
-    }
-  }
-  for (const layer of HALO) {
-    for (const r of runs) {
-      const ctx = r.front ? fgctx : bgctx;
-      ctx.globalAlpha = layer.a * intensity;
-      ctx.strokeStyle = layer.col;
-      ctx.lineWidth = layer.w * k;
-      ctx.stroke(r.p);
-    }
-  }
-}
-
-// ---- Frame --------------------------------------------------------------------------------------------
-let t0 = performance.now(), lastNow = t0, lastP = -1;
-const head = {};
-const wordFill = words.map(() => '');
-const growLetters = [...words[SCALABLE].querySelectorAll('b')];
-const tmpW = new THREE.Vector3();
+// ---- Drawing in sand -----------------------------------------------------------------------------------
+const head = { x: 0, y: 0, d: 1 };
 
 function bulbPower(t) {
   // A real filament catching: a couple of stutters, then a steady burn with a faint shimmer.
@@ -692,43 +679,221 @@ function bulbPower(t) {
   return 1;
 }
 
-function toWorld(x, y, z, out) {
-  return out.set((x - W / 2) / L.U, (H / 2 - y) / L.U, z);
+/** Where a grain gathering into place is: blown out along the wind, curling home as g runs 0 to 1. */
+function gathered(x, y, g, h, reach) {
+  if (g >= 1) return [x, y];
+  const u = 1 - g, dist = u * u * reach * (0.25 + 1.5 * h), side = Math.sin(g * Math.PI) * (h - 0.5) * reach * 0.35;
+  return [x + WIND.x * dist - WIND.y * side, y + WIND.y * dist + WIND.x * side];
 }
 
-function render(t, dt) {
-  for (const ctx of [bctx, fctx]) {
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, W, H);
+function drawBulb(t, p) {
+  if (!BP) return;
+  const b = L.bulb, c = Math.cos(b.rot), s = Math.sin(b.rot), reach = 260 * L.k;
+  for (let i = 0; i < BP.n; i++) {
+    const h = BP.h[i];
+    const g = outCubic(prog(T.bulbIn + h * 0.5, T.bulbIn + 0.8 + h * 0.5, t));
+    if (g <= 0) continue;
+    const dx = (BP.x[i] - 145) * b.s, dy = (BP.y[i] - 198) * b.s;
+    const [x, y] = gathered(b.x + dx * c - dy * s, b.y + dx * s + dy * c, g, h, reach);
+    const l = BP.l[i];
+    // Cold: cool grey glass. Lit: the photo's own warm light, the filament brightest.
+    const off = 0.07 + 0.3 * l, on = (0.12 + 0.75 * l) * (0.92 + 0.08 * Math.sin(t * 6 + h * 40));
+    const a = lerp(off, on, p) * (0.4 + 0.6 * g);
+    const R = lerp(0.86, BP.r[i], p), Gc = lerp(0.88, BP.g[i], p), B = lerp(0.92, BP.b[i], p);
+    emit(x, y, R * a, Gc * a, B * a, l > 0.75 && p > 0 ? 1.7 : 1.25, h);
   }
-  for (const ctx of [bgctx, fgctx]) {
-    ctx.setTransform(DPR * GLOW_RES, 0, 0, DPR * GLOW_RES, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-  }
-  replayBtn.classList.toggle('visible', t > T.done && FIXED_T === null);
+}
 
-  // Bulb
-  bulbEl.style.opacity = outExpo(prog(T.bulbIn, T.bulbIn + 1.2, t)).toFixed(3);
+function drawWords(t) {
+  const reach = 220 * L.k;
+  L.wd.forEach((d, wi) => {
+    const P = WS[wi];
+    if (!P) return;
+    // Gathers as the light arrives; then the crisp word fades in over the sand, which fades away.
+    const fade = 1 - 0.92 * d.on;
+    if (fade <= 0.02 || t < d.tAt - 0.6) return;
+    for (let i = 0; i < P.n; i++) {
+      const h = P.h[i];
+      const g = outCubic(prog(d.tAt - 0.45 + h * 0.4, d.tAt + 0.35 + h * 0.4, t));
+      if (g <= 0) continue;
+      const [x, y] = gathered(P.x[i], P.y[i], g, h, reach);
+      const a = (0.25 + 0.55 * g) * smooth(0, 0.25, g) * fade;
+      emit(x, y, INK[0] * a, INK[1] * a, INK[2] * a, 1.2, h);
+    }
+  });
+}
+
+function drawThread(t, sHead, tAtS) {
+  if (sHead <= 0 || N < 2) return;
+  const k = L.k, sp = 0.55, wd = L.wd;
+  const rc = L.rocketState, rr2 = (L.rocketPx * 0.62) ** 2;
+  let i = 1;
+  for (let n = 0, s = 0; s < sHead; n++, s = n * sp) {
+    while (i < N - 1 && S[i] < s) i++;
+    const j = i - 1, seg = S[i] - S[j] || 1, q = clamp((s - S[j]) / seg, 0, 1);
+    const x = lerp(X[j], X[i], q), y = lerp(Y[j], Y[i], q);
+    const nx = -(Y[i] - Y[j]) / seg, ny = (X[i] - X[j]) / seg;
+    const h1 = hash(n * 4 + 1), h2 = hash(n * 4 + 2), h3 = hash(n * 4 + 3), h4 = hash(n * 4 + 4);
+    const gauss = (h1 + h2 + h3 - 1.5) * 2;
+    // Behind the rocket's body, or behind a word that's already lit, the thread is mostly hidden.
+    let a = 1;
+    if (D[i] < 0) {
+      const dx = x - rc.x, dy = y - rc.y;
+      if (dx * dx + dy * dy < rr2) a = lerp(1, 0.22, -D[i]);
+      else {
+        for (let w = 0; w < wd.length; w++) {
+          const d = wd[w];
+          if (x > d.x0 && x < d.x0 + d.w && y > d.y0 && y < d.y0 + d.h) { a = lerp(1, 0.3, d.on * -D[i]); break; }
+        }
+      }
+    }
+    // The head: a short bright run where the grains are still settling onto the line.
+    const lead = sHead - s;
+    if (lead < 28) a *= 1 + 0.9 * (1 - lead / 28);
+    const off = gauss * 0.6 * k;
+    const ca = 0.9 * a;
+    emit(x + nx * off, y + ny * off, INK[0] * ca, INK[1] * ca, INK[2] * ca, 1.35, h4);
+    // A looser sheath of grains around the line, so it reads as light, not as a hairline.
+    if (h3 < 0.4) {
+      const o2 = gauss * 2.6 * k, sa = 0.3 * a;
+      emit(x + nx * o2, y + ny * o2, INK[0] * sa, INK[1] * sa, INK[2] * sa, 1.2, h3);
+    }
+    // Loose sand: lifted off the line once the light has passed and carried downwind, fading, again and again.
+    if (h4 < 0.55) {
+      const age = t - tAtS(i, q);
+      if (age > 0) {
+        const period = 2.4 + 2.2 * h2, u = (age % period) / period;
+        const dr = u ** 1.4 * (16 + 70 * h3) * k, spread = gauss * (1.5 + 14 * u) * k;
+        const la = 0.6 * a * smooth(0, 0.06, u) * (1 - u) ** 1.6;
+        if (la > 0.004) emit(x + WIND.x * dr + nx * spread, y + WIND.y * dr + ny * spread, INK[0] * la, INK[1] * la, INK[2] * la, 1.1, h1);
+      }
+    }
+  }
+}
+
+function drawRocket(r, wound, sHead) {
+  if (!RP) return;
+  const c = Math.cos(r.rot), s = Math.sin(r.rot), U = L.U;
+  // A faint silhouette of sand until the light winds around it; where the light's head passes, it lights.
+  const lit = smooth(0.25, 1, wound);
+  const near = sHead > 0, hr = 1 / (2 * (L.rocketPx * 0.28) ** 2);
+  for (let i = 0; i < RP.n; i++) {
+    const dx = RP.x[i] * U, dy = -RP.y[i] * U;
+    const x = r.x + dx * c - dy * s, y = r.y + dx * s + dy * c;
+    let v = 0.16 + 1.05 * lit;
+    if (near) { const ex = x - head.x, ey = y - head.y; v += 0.55 * (1 - lit) * Math.exp(-(ex * ex + ey * ey) * hr); }
+    emit(x, y, RP.r[i] * v, RP.g[i] * v, RP.b[i] * v, 1.3, RP.h[i]);
+  }
+}
+
+// Exhaust: each grain leaves the nozzle where the rocket was when it was born, so the plume trails the flight.
+const FLAME = 4500;
+function drawFlame(t) {
+  const U = L.U;
+  for (let i = 0; i < FLAME; i++) {
+    const h1 = hash(i * 3 + 101), h2 = hash(i * 3 + 102), h3 = hash(i * 3 + 103);
+    const life = 0.32 + 0.4 * h1, age = ((t / life + h2) % 1) * life, tb = t - age;
+    if (tb < T.rocketGo - 0.3) continue;
+    const rb = rocketState(tb);
+    if (rb.thrust < 0.02) continue;
+    const u = age / life, sn = Math.sin(rb.rot), cs = Math.cos(rb.rot);
+    const nz = rocketPt(rb, 0, -1.3);
+    const along = age * U * (5 + 5 * h3) * rb.thrust, side = (h1 - 0.5) * (0.18 + u * 1.0) * U * rb.thrust;
+    const x = nz.x - sn * along + cs * side, y = nz.y + cs * along + sn * side;
+    // White-hot at the nozzle, through sun to tang, thinning out.
+    const col = u < 0.18 ? [1, 0.97, 0.9] : u < 0.45 ? SUN : TANG;
+    const a = (1 - u) ** 1.5 * (0.5 + 0.5 * rb.thrust) * 1.05;
+    emit(x, y, col[0] * a, col[1] * a, col[2] * a, u < 0.2 ? 1.6 : 1.4, h3);
+  }
+}
+
+// ---- Trackers and cursor (canvas) ----------------------------------------------------------------------
+function tracker(x, y, w, h, since, t, label, sub) {
+  const lk = outExpo(prog(since, since + 0.7, t));
+  if (lk <= 0) return;
+  const sc = lerp(1.9, 1, lk), a = lk * lerp(0.8, 0.42, smooth(since + 1.2, since + 2.6, t));
+  const hw = (w * sc) / 2, hh = (h * sc) / 2, c = Math.min(9, hw * 0.4, hh * 0.4);
+  hctx.globalAlpha = a;
+  hctx.beginPath();
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const cx = x + sx * hw, cy = y + sy * hh;
+    hctx.moveTo(cx, cy - sy * c); hctx.lineTo(cx, cy); hctx.lineTo(cx - sx * c, cy);
+  }
+  hctx.stroke();
+  // Labels sit to the right of the bracket, or to its left where the screen runs out.
+  const lw = Math.max(hctx.measureText(label).width, sub ? hctx.measureText(sub).width : 0);
+  const right = x + hw + 8 + lw < W - 8;
+  hctx.textAlign = right ? 'left' : 'right';
+  const lx = right ? x + hw + 8 : x - hw - 8;
+  hctx.fillText(label, lx, y - hh + 8);
+  if (sub) { hctx.globalAlpha = a * 0.7; hctx.fillText(sub, lx, y - hh + 22); }
+  hctx.textAlign = 'left';
+}
+
+const sgn = (v) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
+
+function drawHud(t, r, dt) {
+  hctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  hctx.clearRect(0, 0, W, H);
+  hctx.strokeStyle = '#ecece8';
+  hctx.fillStyle = '#ecece8';
+  hctx.lineWidth = 1;
+  hctx.font = '500 10px Inter, -apple-system, sans-serif';
+  if ('letterSpacing' in hctx) hctx.letterSpacing = '2.2px';
+  hctx.textBaseline = 'middle';
+
+  const bc = bulbPt(145, 175);
+  tracker(bc.x, bc.y, L.bulbH * 0.62, L.bulbH * 0.78, T.bulbOn + 0.35, t, '01  SPARK');
+  for (const [i, label] of Object.entries(TAGS)) {
+    const d = L.wd[i];
+    tracker(d.cx, d.y0 + d.h * 0.52, d.w + d.fs * 0.3, d.h * 0.9, d.tAt + 0.2, t, label);
+  }
+  if (t > T.rocketGo + 0.5) {
+    const c = rocketPt(r, 0, 0.1);
+    tracker(c.x, c.y, L.rocketPx * 0.62, L.rocketPx * 0.62, T.rocketGo + 0.5, t, '05  LAUNCH', `${sgn((c.x / W) * 2 - 1)} ${sgn(1 - (c.y / H) * 2)}`);
+  }
+
+  // The cursor: a dot on the pointer and a ring that trails it, widening with speed.
+  if (FINE && mouse.on && FIXED_T === null) {
+    const f = 1 - Math.exp(-dt * 16);
+    mouse.rx += (mouse.x - mouse.rx) * f;
+    mouse.ry += (mouse.y - mouse.ry) * f;
+    mouse.speed *= Math.exp(-dt * 5);
+    mouse.rr += ((mouse.over ? 17 : 9 + Math.min(9, mouse.speed * 0.006)) - mouse.rr) * (1 - Math.exp(-dt * 10));
+    hctx.globalAlpha = 0.9;
+    hctx.lineWidth = 1.3;
+    hctx.beginPath();
+    hctx.arc(mouse.rx, mouse.ry, mouse.rr, 0, TAU);
+    hctx.stroke();
+    hctx.fillStyle = `rgb(${SUN.map((v) => Math.round(v * 255)).join(',')})`;
+    hctx.beginPath();
+    hctx.arc(mouse.x, mouse.y, 2.4, 0, TAU);
+    hctx.fill();
+  }
+  hctx.globalAlpha = 1;
+}
+
+// ---- Frame --------------------------------------------------------------------------------------------
+let t0 = performance.now(), lastNow = t0, frame = 0;
+
+function render(t, dt) {
+  np = 0;
+  prepareWind(performance.now() / 1000);
+  replayBtn.classList.toggle('visible', t > T.done && FIXED_T === null);
+  for (const el of hudEls) el.classList.toggle('visible', t > (el.classList.contains('hud-hint') ? T.done : 0.3));
+
   const p = bulbPower(t);
-  if (Math.abs(p - lastP) > 0.004) { bulbEl.style.setProperty('--p', p.toFixed(3)); lastP = p; }
-  const gc = bulbPt(145, 150), fc = bulbPt(143, 165);
-  for (const c of [bctx, fctx]) c.globalCompositeOperation = 'lighter';
-  glow(bctx, SPR.amber, gc.x, gc.y, L.bulbH * 2.8, 0.3 * p);
-  glow(bctx, SPR.sun, gc.x, gc.y, L.bulbH * 1.2, 0.28 * p);
+  drawBulb(t, p);
 
   // Thread
   const r = rocketState(t);
-  const { wp, anchors, coilFrom, coilTo } = waypoints(r, t);
+  L.rocketState = r;
+  const { wp, anchors, coilFrom, coilTo } = waypoints(r);
   const marks = sampleThread(wp, t);
   // One slow-in, slow-out sweep from the bulb to off screen past the corner, on the timing length.
   const stEnd = ST[N - 1];
   const tAtST = (st) => T.streamStart + inOutSineInv(clamp(st / stEnd, 0, 1)) * (T.threadEnd - T.streamStart);
+  const tAtS = (i, q) => tAtST(lerp(ST[i - 1], ST[i], q));
   let sHead = -1;
   if (t >= T.streamStart) {
     const target = inOutSine(prog(T.streamStart, T.threadEnd, t)) * stEnd;
@@ -740,93 +905,32 @@ function render(t, dt) {
   const c0 = S[marks[Math.max(coilFrom, 0)]], c1 = S[marks[Math.max(coilTo, 0)]];
   const wound = coilFrom >= 0 && c1 > c0 ? clamp((sHead - c0) / (c1 - c0), 0, 1) : 0;
 
-  // Words: dark until the thread's light reaches them, lit from where the light is, then fully lit.
-  const amb = 0.028 * p;
+  // Words: each gathers when the light reaches it, then the crisp type fades in.
   L.wd.forEach((d, i) => {
-    if (i === SCALABLE) {
-      // Letter by letter, s first, each growing to its own size as the light reaches the word.
-      const tAt = tAtST(ST[marks[anchors[i]]]);
-      let sum = 0;
-      growLetters.forEach((b, j) => {
-        const g = inOutCubic(prog(tAt - 0.25 + j * 0.07, tAt + 0.75 + j * 0.07, t));
-        sum += g;
-        const v = g.toFixed(3);
-        if (b._g !== v) { b.style.setProperty('--g', v); b._g = v; }
-      });
-      d.w = words[i].offsetWidth;
-      d.h = words[i].offsetHeight;
-      const scale = GROW_FROM + (sum / growLetters.length) * ((GROW_TO[0] + GROW_TO[1]) / 2 - GROW_FROM);
-      d.line = d.h / 2 - 0.18 * d.fs - 0.5 * d.fs * scale;
-      d.ax = letterX();
-    }
-    const pose = wordPose(i, t);
-    words[i].style.transform = `translate3d(${(pose.x - d.w / 2).toFixed(2)}px, ${(pose.y - d.h / 2).toFixed(2)}px, 0) rotate(${pose.rot.toFixed(4)}rad)`;
-    const tAt = tAtST(ST[marks[anchors[i]]]);
-    const lit = inOutCubic(prog(tAt - 0.45, tAt + 1.1, t));
-    let fill;
-    if (lit >= 1) fill = 'linear-gradient(#fff,#fff)';
-    else {
-      const lx = clamp(sHead > 0 ? head.x - (pose.x - d.w / 2) : 0, -d.w * 0.6, d.w * 1.6);
-      const ly = clamp(sHead > 0 ? head.y - (pose.y - d.h / 2) : d.h / 2, -d.h, d.h * 2);
-      const R = lerp(0.35, 2.8, inOutSine(lit)) * d.w;
-      const a0 = clamp(amb + lit * 1.7, 0, 1), a1 = amb + (1 - amb) * smooth(0.1, 0.85, lit), a2 = amb + (1 - amb) * lit ** 3;
-      fill = `radial-gradient(circle at ${lx.toFixed(1)}px ${ly.toFixed(1)}px, rgba(255,255,255,${a0.toFixed(3)}) 0, rgba(255,255,255,${a1.toFixed(3)}) ${(R * 0.45).toFixed(1)}px, rgba(255,255,255,${a2.toFixed(3)}) ${R.toFixed(1)}px)`;
-    }
-    if (fill !== wordFill[i]) { words[i].style.backgroundImage = fill; wordFill[i] = fill; }
-    // Light spilling onto the dark around a word as it is lit.
-    glow(bctx, SPR.white, pose.x, pose.y + d.line, d.w * 0.75, 0.09 * Math.sin(Math.PI * lit));
+    d.tAt = tAtST(ST[marks[anchors[i]]]);
+    d.on = renderer ? smooth(d.tAt + 0.45, d.tAt + 1.05, t) : smooth(d.tAt - 0.3, d.tAt + 0.5, t);
+    const v = d.on.toFixed(3);
+    if (words[i]._o !== v) { words[i].style.opacity = v; words[i]._o = v; }
   });
-
-  drawThread(sHead, 1);
-  for (const c of [bctx, fctx]) c.globalCompositeOperation = 'lighter';
-
-  // Rocket: black on black until the thread's light catches it and winds around it; the coil lights its
-  // near side, and once wound the studio reflections fade up.
-  const rocketOn = t > T.rocketGo - 0.3;
-  const lit = smooth(0.25, 1, wound);
-  if (rocketOn && renderer) {
-    pivot.position.copy(toWorld(r.x, r.y, 0, tmpW));
-    pivot.rotation.z = -r.rot;
-    rocket.setState({ reveal: 1, lit, thrust: r.thrust, time: t });
-    const near = sHead > 0 ? 1 - smooth(L.rocketPx * 0.7, L.rocketPx * 1.6, Math.hypot(head.x - r.x, head.y - r.y)) : 0;
-    threadLight.position.copy(toWorld(head.x, head.y, head.d * 0.75, tmpW));
-    threadLight.intensity = 5 * near * (1 - lit * 0.6);
-    const coil = wound;
-    const c = rocketPt(r, 0, 0.2);
-    coilLight.position.copy(toWorld(c.x - L.rocketPx * 0.2, c.y, 1.4, tmpW));
-    coilLight.intensity = 2.2 * coil * (1 - lit * 0.7);
-    renderer.render(scene, camera);
-  } else if (renderer && glCanvas._drawn !== false) {
-    renderer.clear();
-    glCanvas._drawn = false;
-  }
-  if (rocketOn) glCanvas._drawn = true;
-  if (lit > 0) {
-    const rc = rocketPt(r, 0, 0.1);
-    glow(bctx, SPR.amber, rc.x, rc.y, L.rocketPx * 0.9, 0.08 * lit);
+  drawWords(t);
+  drawThread(t, sHead, tAtS);
+  if (t > T.rocketGo - 0.3) {
+    drawRocket(r, wound, sHead);
+    drawFlame(t);
   }
 
-  // Engine flame, drawn along the rocket's axis from the nozzle.
-  if (r.thrust > 0.02) {
-    const n = rocketPt(r, 0, -1.27);
-    const ang = r.rot; // rotating canvas 'down' by rot gives the rocket's 'down'
-    const len = L.rocketPx * (0.35 + 1.1 * r.thrust), wid = L.rocketPx * 0.3;
-    fctx.save();
-    fctx.globalCompositeOperation = 'lighter';
-    fctx.translate(n.x, n.y);
-    fctx.rotate(ang);
-    for (let i = 0; i < FLAMES.length; i++) {
-      const fl = 1 + 0.08 * Math.sin(t * (31 + i * 7) + i * 2) + 0.05 * Math.sin(t * (53 + i * 11));
-      const fw = 1 + 0.05 * Math.sin(t * (41 + i * 5) + i);
-      fctx.globalAlpha = 0.75;
-      fctx.drawImage(FLAMES[i], -wid * fw / 2, -wid * 0.04, wid * fw, len * fl);
+  if (renderer) {
+    for (const [name, n] of [['position', 3], ['pcolor', 3], ['psize', 1]]) {
+      const a = pgeom.attributes[name];
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, np * n);
+      a.needsUpdate = true;
     }
-    fctx.restore();
-    glow(fctx, SPR.tang, n.x, n.y, L.rocketPx * 0.5 * r.thrust, 0.22);
-    glow(fctx, SPR.warm, n.x, n.y, L.rocketPx * 0.14, 0.5 * r.thrust);
+    pgeom.setDrawRange(0, np);
+    renderer.render(pscene, pcam);
   }
-
-  glow(fctx, SPR.amber, gc.x, gc.y, L.bulbH * 0.75, 0.14 * p);
+  drawHud(t, r, dt);
+  if (frame++ % 12 === 0) ptsEl.textContent = np.toLocaleString('en-US');
 }
 
 function loop(now) {
@@ -841,15 +945,22 @@ function replay() {
 }
 
 async function boot() {
-  try {
-    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
-  } catch { /* no font loading API: measure with the fallback font */ }
+  const img = new Image();
+  img.src = './assets/bulb.jpg?v=17';
+  const fonts = Promise.all([
+    document.fonts.load('500 80px "Space Grotesk"'),
+    document.fonts.load('italic 400 80px "Instrument Serif"'),
+    document.fonts.load('500 10px Inter'),
+  ]).catch(() => {});
+  await Promise.race([Promise.all([fonts, img.decode().catch(() => {})]), new Promise((r) => setTimeout(r, 2500))]);
+  if (img.complete && img.naturalWidth) sampleBulb(img);
+  try { sampleRocket(); } catch (err) { console.warn('rocket sampling failed', err); }
   measure();
   const still = FIXED_T !== null ? FIXED_T : REDUCED ? T.done + 2 : null;
-  // A still renders twice: the second pass routes the thread around the letters' final sizes.
-  const paintStill = () => { render(still, 0); render(still, 0); };
-  addEventListener('resize', () => { measure(); if (still !== null) paintStill(); });
-  if (still !== null) { paintStill(); return; }
+  addEventListener('resize', () => { measure(); if (still !== null) render(still, 0); });
+  if (still !== null) { render(still, 0); return; }
+  addEventListener('pointermove', onPointerMove, { passive: true });
+  document.documentElement.addEventListener('pointerleave', () => { mouse.on = false; mouse.last = null; });
   replayBtn.addEventListener('click', replay);
   addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') replay(); });
   t0 = lastNow = performance.now();

@@ -8,8 +8,8 @@
 
 :root {
   color-scheme: dark;
-  /* easeInOutQuart / easeOutExpo: slow start, fast middle, slow settle */
-  --ease-io: cubic-bezier(0.76, 0, 0.24, 1);
+  --ink: #f4f1ea;
+  --hud: rgba(236, 236, 232, 0.55);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -17,7 +17,7 @@ html,
 body {
   height: 100%;
   background: #000;
-  color: #fff;
+  color: var(--ink);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -26,12 +26,15 @@ body {
 .stage {
   position: fixed;
   inset: 0;
-  display: grid;
-  place-items: center;
   background: #000;
   overflow: hidden;
   isolation: isolate;
   user-select: none;
+}
+
+/* With a mouse, main.js draws the cursor itself (a ring that trails the pointer). */
+@media (pointer: fine) {
+  .stage, .stage * { cursor: none; }
 }
 
 .layer {
@@ -43,71 +46,84 @@ body {
   pointer-events: none;
 }
 
-#back { z-index: 1; }
-#front { z-index: 4; mix-blend-mode: screen; }
-/* The thread's halo: drawn small and blurred by the compositor, so it falls off like real light. */
-.glow { filter: blur(7px); mix-blend-mode: screen; }
-#backGlow { z-index: 1; }
-#frontGlow { z-index: 4; }
+/* The grains of light add onto whatever is beneath them. */
+#gl { z-index: 3; mix-blend-mode: screen; }
+#hud { z-index: 5; }
 
+/* One readable block: three lines, set like a sentence. main.js sizes and places it, then sand gathers
+   into each word as the light reaches it and the crisp word fades in over the sand. */
 .headline {
   position: absolute;
-  inset: 0;
   z-index: 2;
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 1;
-}
-
-/* Words float freely; main.js sizes, places and lights them. The fill is a light falloff clipped to the
-   glyphs, so a word stays in the dark until light reaches it. */
-.w {
-  position: absolute;
   left: 0;
   top: 0;
-  padding: 0.08em 0.08em 0.18em;
-  white-space: nowrap;
-  color: transparent;
-  -webkit-background-clip: text;
-  background-clip: text;
-  background-image: linear-gradient(transparent, transparent);
-  will-change: transform;
+  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  color: var(--ink);
 }
 
-/* "scalable": each letter grows from 0.8 em to its own size (--k), set per letter by main.js (--g 0..1). */
-.w.grow b {
-  font-weight: inherit;
-  font-size: calc(1em * (0.8 + var(--g, 0) * var(--k)));
+.w { opacity: 0; }
+
+.w.accent {
+  font-family: "Instrument Serif", Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.14em;
+  letter-spacing: -0.01em;
 }
 
-#gl { z-index: 3; }
+/* Marks a word's baseline, for laying the sand exactly where the glyphs are. */
+.w .bl {
+  display: inline-block;
+  width: 0;
+  height: 0;
+}
 
-.prop {
+.hud {
   position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 3;
-  opacity: 0;
+  z-index: 5;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-weight: 500;
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  color: var(--hud);
   pointer-events: none;
-  transform-origin: 50% 50%;
-  will-change: transform, opacity;
+  opacity: 0;
+  transition: opacity 1.2s var(--ease-out);
 }
 
-#bulb { mix-blend-mode: screen; }
-#bulb img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
+.hud.visible { opacity: 1; }
+
+.hud-tl {
+  left: clamp(16px, 3vw, 38px);
+  top: clamp(16px, 3vw, 38px);
 }
-#bulb .off { filter: brightness(.3) saturate(.25) contrast(1.2); }
-#bulb .on { opacity: var(--p, 0); }
+
+.brand {
+  font-size: 15px;
+  letter-spacing: 0.42em;
+  color: var(--ink);
+  margin-bottom: 14px;
+}
+
+.brand span { color: var(--hud); }
+
+.meta { line-height: 1.75; }
+
+.hud-hint {
+  left: clamp(16px, 3vw, 38px);
+  bottom: max(clamp(16px, 3vw, 38px), env(safe-area-inset-bottom));
+}
+
+@media (max-width: 600px) {
+  .hud-hint { display: none; }
+}
 
 .replay {
   position: absolute;
-  z-index: 5;
+  z-index: 6;
   left: 50%;
   bottom: max(20px, env(safe-area-inset-bottom));
   width: 38px;
