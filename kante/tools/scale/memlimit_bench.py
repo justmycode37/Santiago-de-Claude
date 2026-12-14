@@ -291,8 +291,15 @@ def find_kante_pid(proc, port):
     try:
         out = subprocess.check_output(['pgrep', '-f', f'kante serve.*--port {port}'], text=True)
         for line in out.splitlines():
-            if line.strip().isdigit():
-                return int(line.strip())
+            if not line.strip().isdigit():
+                continue
+            pid = int(line.strip())
+            try:
+                comm = Path(f'/proc/{pid}/comm').read_text(encoding='utf-8').strip()
+                if comm == 'kante':
+                    return pid
+            except OSError:
+                continue
     except Exception:
         pass
     return proc.pid
