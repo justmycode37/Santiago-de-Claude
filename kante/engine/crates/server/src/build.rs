@@ -312,6 +312,15 @@ pub fn run(args: &Args) -> Result<()> {
             } else {
                 bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display());
             };
+            // the other regions' registers, where there are (Austria's, the German states'): those without one have
+            // OpenStreetMap's doors; one that is there but cannot be read stops the build
+            let mut register = register;
+            for (kind, path) in kante_link::register::inputs(&data).into_iter().filter(|(k, _)| *k != kante_link::register::Kind::Swiss) {
+                let before = register.len();
+                let mut more = kante_link::register::read_of(kind, &path, bbox.as_ref()).with_context(|| format!("the address register {} cannot be read (scripts/fetch-data.sh --register)", path.display()))?;
+                register.append(&mut more);
+                eprintln!("   {} addresses from {}", register.len() - before, path.display());
+            }
             let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             // the attributes say which carriageways are busy (a door's way out across one counts more)
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();

@@ -100,6 +100,8 @@
 pub mod doors;
 pub mod ends;
 pub mod register;
+pub mod register_at;
+pub mod register_de;
 #[cfg(test)]
 mod test_world;
 

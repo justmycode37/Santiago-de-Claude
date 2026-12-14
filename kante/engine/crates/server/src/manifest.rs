@@ -62,6 +62,10 @@ pub const LI_PBF: &str = "raw/osm/liechtenstein-latest.osm.pbf";
 /// `*.osm.pbf` files, one per region.
 pub const BORDER: &str = "raw/osm/border";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
+/// Austria's and the German states' address registers (optional; kante_link::register::inputs): BEV's zip, and a
+/// folder of one zip a state.
+pub const REGISTER_AT: &str = kante_link::register::AUSTRIA;
+pub const REGISTER_DE: &str = kante_link::register::GERMANY;
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
 /// The terrain model's URL (optional): the build reads the tiles it needs there in ranges, instead of the 10 GB file.
 pub const DEM_URL: &str = "raw/dem/URL";

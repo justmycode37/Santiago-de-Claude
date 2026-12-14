@@ -5,6 +5,10 @@
 //! OpenStreetMap maps without one (most buildings in Zürich, Geneva and
 //! Lausanne), and by the search index for every address with its postcode and
 //! locality ([`for_each`]).
+//!
+//! Austria's and the German states' registers are read behind the same [`Row`] ([`Kind`], [`for_each_of`]): BEV's
+//! Adressregister ([`crate::register_at`]) and the states' house coordinates ([`crate::register_de`]). Every reader
+//! streams: a row at a time, handed to a closure; nothing of a whole country is held.
 
 use anyhow::{bail, Context, Result};
 use kante_core::geo::{BBox, LatLon};
@@ -35,8 +39,15 @@ pub struct Row<'a> {
     pub locality: &'a str,
     /// The municipality: "Bern", "Giornico"
     pub municipality: &'a str,
-    /// "BE"
+    /// The Swiss canton, "BE" (empty outside Switzerland, where [`Row::state`] says it).
     pub canton: &'a str,
+    /// The part of the municipality the address is in, where the register says it: Berlin's Ortsteil "Prenzlauer
+    /// Berg", Austria's Ortschaft "Kleinhöflein im Burgenland" (empty in Switzerland).
+    pub district: &'a str,
+    /// The state as ISO 3166-2: "CH-BE", "AT-9", "DE-NW".
+    pub state: &'a str,
+    /// "CH", "AT", "DE".
+    pub country: &'static str,
 }
 
 /// The real addresses of the register (zipped CSV as published), within `bbox` if given.
@@ -64,6 +75,7 @@ pub fn for_each(zip_path: &Path, bbox: Option<&BBox>, mut f: impl FnMut(&Row)) -
     let (zip_label, com, canton) = (opt("ZIP_LABEL"), opt("COM_NAME"), opt("COM_CANTON"));
     let mut valid = 0usize;
     let mut r: Vec<String> = Vec::with_capacity(cols.len());
+    let mut state = String::new();
     for line in lines {
         let line = line?;
         // building names may hold quoted ";" and '"'
@@ -82,7 +94,12 @@ pub fn for_each(zip_path: &Path, bbox: Option<&BBox>, mut f: impl FnMut(&Row)) -
         }
         let (postcode, locality) = zip_label.map_or(("", ""), |i| split_zip_label(&r[i]));
         let get = |i: Option<usize>| i.map_or("", |i| r[i].trim());
-        f(&Row { pos, street: r[street].trim(), number: r[number].trim(), postcode, locality, municipality: get(com), canton: get(canton) });
+        state.clear();
+        if !get(canton).is_empty() {
+            state.push_str("CH-");
+            state.push_str(get(canton));
+        }
+        f(&Row { pos, street: r[street].trim(), number: r[number].trim(), postcode, locality, municipality: get(com), canton: get(canton), district: "", state: &state, country: "CH" });
     }
     check_count(zip_path, valid)?;
     Ok(valid)
@@ -105,6 +122,79 @@ fn check_count(zip_path: &Path, valid: usize) -> Result<()> {
         bail!("{}: only {valid} real addresses with coordinates in Switzerland; the file looks cut short or broken", zip_path.display());
     }
     Ok(())
+}
+
+/// Which register a file is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// swisstopo's (`raw/register/adr.csv.zip`).
+    Swiss,
+    /// BEV's Adressregister, the zip as published (`raw/register/at.zip`).
+    Bev,
+    /// A German state's house coordinates, the zip as published (`raw/register/de/<state>.zip`).
+    HkDe,
+}
+
+impl Kind {
+    /// The country whose addresses it holds.
+    pub fn country(self) -> &'static str {
+        match self {
+            Kind::Swiss => "CH",
+            Kind::Bev => "AT",
+            Kind::HkDe => "DE",
+        }
+    }
+}
+
+/// Every real address of a register of `kind` in `path`, within `bbox` if given, handed to `f`; fails (after reading it
+/// all) for a file that is not such a register (too few usable rows).
+pub fn for_each_of(kind: Kind, path: &Path, bbox: Option<&BBox>, f: impl FnMut(&Row)) -> Result<usize> {
+    match kind {
+        Kind::Swiss => for_each(path, bbox, f),
+        Kind::Bev => crate::register_at::for_each(path, bbox, f),
+        Kind::HkDe => crate::register_de::for_each(path, bbox, f),
+    }
+}
+
+/// [`read`] for any register.
+pub fn read_of(kind: Kind, path: &Path, bbox: Option<&BBox>) -> Result<Vec<Address>> {
+    let mut out = Vec::new();
+    for_each_of(kind, path, bbox, |r| out.push(Address { pos: r.pos, label: format!("{} {}", r.street, r.number).trim().to_string() }))?;
+    Ok(out)
+}
+
+/// The Swiss register in a data folder (`kante_server`'s `raw/register/adr.csv.zip`).
+pub const SWISS: &str = "raw/register/adr.csv.zip";
+/// BEV's, for Austria.
+pub const AUSTRIA: &str = "raw/register/at.zip";
+/// The German states', one zip a state named by its code (`de/nw.zip`, `de/be.zip`).
+pub const GERMANY: &str = "raw/register/de";
+
+/// The registers there are in data folder `data`, Switzerland's first: (kind, path). A region without one has
+/// OpenStreetMap's doors and addresses only.
+pub fn inputs(data: &Path) -> Vec<(Kind, std::path::PathBuf)> {
+    let mut out = Vec::new();
+    for (k, p) in [(Kind::Swiss, SWISS), (Kind::Bev, AUSTRIA)] {
+        let p = data.join(p);
+        if p.exists() {
+            out.push((k, p));
+        }
+    }
+    let mut de: Vec<std::path::PathBuf> = std::fs::read_dir(data.join(GERMANY))
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "zip")).collect())
+        .unwrap_or_default();
+    de.sort();
+    out.extend(de.into_iter().map(|p| (Kind::HkDe, p)));
+    out
+}
+
+/// The first file of the zip at `path` whose name `want`s, streamed to `f` (with its name).
+pub(crate) fn zip_text<T>(path: &Path, want: impl Fn(&str) -> bool, f: impl FnOnce(&str, &mut dyn BufRead) -> Result<T>) -> Result<T> {
+    let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut z = zip::ZipArchive::new(file).with_context(|| format!("{} is not a zip file", path.display()))?;
+    let name = (0..z.len()).filter_map(|i| z.by_index(i).ok().and_then(|e| e.name().ok().map(|n| n.to_string()))).find(|n| want(n)).with_context(|| format!("{}: no such file in the zip", path.display()))?;
+    let mut r = BufReader::with_capacity(1 << 20, z.by_name(&name)?);
+    f(&name, &mut r)
 }
 
 #[cfg(test)]
