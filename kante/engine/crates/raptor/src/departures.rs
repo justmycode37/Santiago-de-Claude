@@ -23,7 +23,7 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
     if limit == 0 {
         return Vec::new();
     }
-    let days = rt.days.set(tt, rt.pat_span(), date);
+    let days = rt.day_set(date);
     let max_delay = live.map_or(0, |l| l.max_delay().max(0));
     let early = if live.is_some() { EARLY_SLACK } else { 0 };
     let bounds = [0, 1, 2].map(|d| live.map_or(DelayBounds::NONE, |l| l.delay_bounds(date + d - 1).fit(tt.patterns.len(), tt.stops.len())));
@@ -35,16 +35,22 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
     let mut cursors: Vec<Cursor> = Vec::new();
     let mut heap: BinaryHeap<Reverse<(Secs, u32)>> = BinaryHeap::new();
     for &s in &uniq {
-        for b in days.boardable(s) {
+        for &b in days.ix.static_boardable(s) {
+            if !days.pat_active_any(b.pattern) {
+                continue;
+            }
             let h = days.pat(b.pattern);
             for d in 0..3usize {
+                if !days.pat_active_on(d, b.pattern) {
+                    continue;
+                }
                 let shift = days.shift(d as i32 - 1);
                 // A trip scheduled before `from` can still be due if it runs late.
                 let lo = from.saturating_sub(bounds[d].pattern(b.pattern).map_or(0, |b| b.min(max_delay)));
                 if h.max + shift < lo {
                     continue;
                 }
-                let (col, trips) = days.column(h, d, b.pos as usize);
+                let (col, trips) = days.column(&h, d, b.pos as usize);
                 let idx = col.partition_point(|&x| x + shift < lo);
                 if idx < col.len() {
                     heap.push(Reverse((col[idx] + shift, cursors.len() as u32)));

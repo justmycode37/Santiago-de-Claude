@@ -13,6 +13,8 @@ use crate::{Router, VehicleSeg, EARLY_SLACK};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::time::{Date, Secs};
 use kante_core::{DayIndex, LiveView, PatternIdx, Timetable, TripIdx};
+use parking_lot::Mutex;
+use std::sync::Arc;
 
 const BUCKET: Secs = 900;
 /// A vehicle is looked for this long past its arrival at its terminus: the server gives a hop too short for its vehicle
@@ -115,9 +117,40 @@ fn segment_hits(a: &LatLon, b: &LatLon, bbox: &BBox) -> bool {
     true
 }
 
+/// Temporary per-date cache of `UnderWay` buckets until Goal 3 replaces it with
+/// a static mapped tile → patterns index.
+#[derive(Default)]
+pub(crate) struct UnderWayCache {
+    days: Mutex<Vec<(Date, Arc<UnderWay>)>>,
+}
+
+impl UnderWayCache {
+    pub fn get(&self, tt: &Timetable, date: Date) -> Arc<UnderWay> {
+        {
+            let mut g = self.days.lock();
+            if let Some(i) = g.iter().position(|d| d.0 == date) {
+                let d = g.remove(i);
+                g.push(d.clone());
+                return d.1;
+            }
+        }
+        let idx = tt.day_index(date);
+        let built = Arc::new(UnderWay::build(tt, &idx));
+        let mut g = self.days.lock();
+        if let Some(d) = g.iter().find(|d| d.0 == date) {
+            return d.1.clone();
+        }
+        if g.len() >= 8 {
+            g.remove(0);
+        }
+        g.push((date, built.clone()));
+        built
+    }
+}
+
 pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn LiveView>) -> Vec<VehicleSeg> {
     let tt = &*rt.tt;
-    let days = rt.days.set(tt, rt.pat_span(), date);
+    let days = rt.day_set(date);
     let boxes = rt.pattern_boxes();
     let hop_boxes = rt.hop_boxes();
     let shape_bounds = rt.shape_bounds();
@@ -125,13 +158,13 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
     let early = if live.is_some() { EARLY_SLACK } else { 0 };
     let mut out = Vec::new();
     for d in 0..3usize {
-        let shift = days.shift(d as i32 - 1);
-        let t = now - shift;
-        let day = &days.days[d];
-        if day.idx.trips.is_empty() {
+        if days.day_idx[d].is_none() {
             continue;
         }
-        let uw = day.under_way(tt);
+        let shift = days.shift(d as i32 - 1);
+        let t = now - shift;
+        let tdate = date + d as Date - 1;
+        let uw = rt.under_way.get(tt, tdate);
         // A late trip is still under way after its scheduled end, an early one before its start.
         let (lo, hi) = (t - max_delay - END_SLACK, t + early);
         if hi < 0 || uw.buckets() == 0 || lo / BUCKET >= uw.buckets() as Secs {
@@ -139,7 +172,6 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
         }
         let b_lo = (lo.max(0) / BUCKET) as usize;
         let b_hi = ((hi / BUCKET) as usize).min(uw.buckets() - 1);
-        let tdate = date + d as Date - 1;
         for b in b_lo..=b_hi {
             for &(trip, p) in uw.bucket(b) {
                 if !boxes[p as usize].intersects(bbox) {

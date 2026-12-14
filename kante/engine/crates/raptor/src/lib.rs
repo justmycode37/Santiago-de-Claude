@@ -54,6 +54,7 @@ mod departures;
 mod footpaths;
 #[allow(dead_code)]
 mod ids;
+mod index;
 mod lower_bounds;
 mod plan;
 #[cfg(feature = "stats")]
@@ -80,6 +81,7 @@ pub trait ShapeBounds: Send + Sync {
 }
 
 pub use footpaths::crowfly_footpaths;
+pub use index::{RaptorIndex, RAPTORINDEX_SCHEMA};
 
 /// Upper limit on rides per journey (`max_transfers` is clamped to `MAX_RIDES - 1`). Remote places need many: two
 /// town buses to the station, three trains and three valley buses are eight rides, and with seven the planner
@@ -93,11 +95,13 @@ pub const ALL_MODES: u16 = (1 << Mode::ALL.len()) - 1;
 
 pub struct Router {
     tt: Arc<Timetable>,
-    /// Earliest and latest time of any trip of each pattern (service-day seconds), built lazily on first query.
-    pat_span: OnceLock<Vec<(Secs, Secs)>>,
-    /// Bitset over trips: has at least one in-seat continuation, built lazily on first plan query.
-    has_cont: OnceLock<Vec<u64>>,
-    days: days::DayCache,
+    /// Prebuilt routing tables (mapped in place when loaded from `raptorindex.bin`).
+    ix: RaptorIndex,
+    /// Tiny cache of DST-aware service-day offsets.
+    offsets: days::OffsetCache,
+    /// Temporary per-date vehicle buckets (replaced in Goal 3).
+    under_way: vehicles::UnderWayCache,
+    /// Prebuilt or lazily built read-in-place id lookup tables.
     ids: OnceLock<Arc<TimetableIndex>>,
     pat_bbox: OnceLock<Vec<BBox>>,
     /// Per pattern stop (`Timetable::pattern_stops` order): the box around the way to the next stop, where it is
@@ -111,12 +115,28 @@ pub struct Router {
 }
 
 impl Router {
+    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt`.
+    pub fn index(tt: &Timetable) -> RaptorIndex {
+        RaptorIndex::build(tt)
+    }
+
     pub fn new(tt: Arc<Timetable>) -> Self {
+        let ix = RaptorIndex::build(&tt);
+        Self::from_parts(tt, ix)
+    }
+
+    /// Create a router backed by a prebuilt [`RaptorIndex`] (mapped in place
+    /// from `raptorindex.bin`). Returns `None` if `ix` does not match `tt`.
+    pub fn with_index(tt: Arc<Timetable>, ix: RaptorIndex) -> Option<Self> {
+        ix.matches(&tt).then(|| Self::from_parts(tt, ix))
+    }
+
+    fn from_parts(tt: Arc<Timetable>, ix: RaptorIndex) -> Self {
         Router {
             tt,
-            pat_span: OnceLock::new(),
-            has_cont: OnceLock::new(),
-            days: days::DayCache::default(),
+            ix,
+            offsets: days::OffsetCache::default(),
+            under_way: vehicles::UnderWayCache::default(),
             ids: OnceLock::new(),
             pat_bbox: OnceLock::new(),
             hop_bbox: OnceLock::new(),
@@ -126,25 +146,17 @@ impl Router {
         }
     }
 
-    pub(crate) fn pat_span(&self) -> &[(Secs, Secs)] {
-        self.pat_span.get_or_init(|| {
-            let tt = &self.tt;
-            tt.patterns
-                .iter()
-                .map(|p| {
-                    if p.n_trips == 0 {
-                        return (0, 0);
-                    }
-                    // Trips are sorted and do not overtake: the first and the last row bound all others.
-                    let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n_trips - 1));
-                    (first.iter().min().unwrap(), last.iter().max().unwrap())
-                })
-                .collect()
-        })
-    }
-
     pub(crate) fn lb_graph(&self) -> &lower_bounds::Graph {
         self.lb_graph.get_or_init(|| lower_bounds::Graph::new(&self.tt))
+    }
+
+    pub fn index_ref(&self) -> &RaptorIndex {
+        &self.ix
+    }
+
+    #[inline]
+    pub(crate) fn day_set(&self, date: Date) -> days::DaySet<'_> {
+        days::DaySet::new(&self.ix, &self.offsets, date)
     }
 
     /// Creates a router sharing a prebuilt mapped [`TimetableIndex`] (0 MB heap for id lookups).
@@ -152,6 +164,11 @@ impl Router {
         let r = Self::new(tt);
         let _ = r.ids.set(idx);
         r
+    }
+
+    /// Attach a prebuilt mapped [`TimetableIndex`] (0 MB heap for id lookups) before first use.
+    pub fn set_id_index(&self, idx: Arc<TimetableIndex>) -> bool {
+        self.ids.set(idx).is_ok()
     }
 
     /// Switch target pruning with per-stop lower bounds on or off (on by
@@ -204,16 +221,13 @@ impl Router {
         self.id_maps().find_sjyid(&self.tt, sjyid)
     }
 
-    /// Build the lazily initialised parts now (id maps, pattern boxes, the day
-    /// indices around `date`), e.g. at server start, so the first request does
-    /// not pay for them.
+    /// Build the lazily initialised parts now (id maps, pattern boxes, date
+    /// offsets around `date`), e.g. at server start, so the first request does
+    /// not pay for them. Day tables are prebuilt in [`RaptorIndex`].
     pub fn warm_up(&self, date: Date) {
         self.id_maps();
         self.pattern_boxes();
-        let set = self.days.set(&self.tt, self.pat_span(), date);
-        for d in &set.days {
-            d.under_way(&self.tt);
-        }
+        let _ = self.offsets.get(date);
     }
 
     fn id_maps(&self) -> &TimetableIndex {
@@ -269,14 +283,7 @@ impl Router {
 
     #[inline]
     fn trip_has_cont(&self, t: TripIdx) -> bool {
-        let bits = self.has_cont.get_or_init(|| {
-            let mut v = vec![0u64; self.tt.trips.len() / 64 + 1];
-            for c in &self.tt.continuations {
-                v[c.from as usize >> 6] |= 1 << (c.from & 63);
-            }
-            v
-        });
-        (bits[t as usize >> 6] >> (t & 63)) & 1 == 1
+        self.ix.trip_has_cont(t)
     }
 }
 

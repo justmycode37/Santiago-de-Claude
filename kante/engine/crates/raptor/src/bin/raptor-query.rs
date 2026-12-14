@@ -1113,9 +1113,24 @@ mod scale {
         // Pick a date inside the timetable's range (a Wednesday ~20 days after start_date).
         let date = tt.start_date + 20;
 
+        // Build RaptorIndex, save to a temporary file, and load it mapped in place (as `kante serve` does).
+        let t_ix = Instant::now();
+        let ix_path = std::env::temp_dir().join(format!("kante-scale-rix-{}-{k}.bin", std::process::id()));
+        {
+            let built_ix = Router::index(&tt);
+            io::save(&ix_path, kante_raptor::RAPTORINDEX_SCHEMA, &built_ix)?;
+            println!(
+                "  raptorindex built+saved in {:.2?} ({:.1} MB on disk, {} variants)",
+                t_ix.elapsed(),
+                std::fs::metadata(&ix_path)?.len() as f64 / 1e6,
+                built_ix.variant_count()
+            );
+        }
+
         let h0 = kante_core::mem::heap();
         let t0 = Instant::now();
-        let rt = Router::new(tt.clone());
+        let ix: kante_raptor::RaptorIndex = io::load(&ix_path, kante_raptor::RAPTORINDEX_SCHEMA)?;
+        let rt = Router::with_index(tt.clone(), ix).expect("raptorindex matches");
         let dt_new = t0.elapsed();
         let h_new = kante_core::mem::heap().saturating_sub(h0);
 
@@ -1127,9 +1142,10 @@ mod scale {
         let h_warm = kante_core::mem::heap().saturating_sub(h0);
 
         println!(
-            "  Router::new: {:.1?} (+{:.1} MB heap) | warm_up+fp: {:.1?} (+{:.1} MB heap)",
+            "  Router::with_index: {:.1?} (+{:.1} MB heap, ix heap {:.1} MB) | warm_up+fp: {:.1?} (+{:.1} MB heap)",
             dt_new,
             h_new as f64 / 1e6,
+            rt.index_ref().heap_bytes() as f64 / 1e6,
             dt_warm,
             h_warm as f64 / 1e6
         );
@@ -1214,12 +1230,25 @@ mod scale {
             ms_veh.push(t0.elapsed().as_secs_f64() * 1e3);
         }
 
+        // 5) Cold-date plan (100 days away, never warmed up)
+        let cold_date = tt.start_date + 120;
+        let &(ca, cb, ct) = &qset[0];
+        let cacc: Vec<_> = tt.station_stops(ca).iter().map(|&s| (s, 0)).collect();
+        let cegr: Vec<_> = tt.station_stops(cb).iter().map(|&s| (s, 0)).collect();
+        let cq = Query::new(cold_date, ct, &cacc, &cegr, &fp);
+        let t_cold = Instant::now();
+        let cj = rt.plan(&cq).len();
+        let dt_cold = t_cold.elapsed();
+
         println!("  plan EA  (n={pairs}): p50 {:>6.2} ms  p95 {:>6.2} ms  ({j_ea} j)", pct(&mut ms_ea, 0.5), pct(&mut ms_ea, 0.95));
         println!("  plan 4h4c(n={pairs}): p50 {:>6.2} ms  p95 {:>6.2} ms  ({j_r4} j)", pct(&mut ms_r4, 0.5), pct(&mut ms_r4, 0.95));
+        println!("  cold date EA:        {:.2?}  ({cj} j)", dt_cold);
         println!("  depart   (n={pairs}): p50 {:>6.2} ms  p95 {:>6.2} ms", pct(&mut ms_dep, 0.5), pct(&mut ms_dep, 0.95));
         println!("  vehicles (n=50):     p50 {:>6.2} ms  p95 {:>6.2} ms  ({n_veh} segs)", pct(&mut ms_veh, 0.5), pct(&mut ms_veh, 0.95));
         println!("  after queries: {} | {}", kante_core::mem::line(), kante_core::mem::scratch_line());
         println!("  lb_graph heap: {:.1} MB", rt.target_bounds_bytes() as f64 / 1e6);
+        drop(rt);
+        let _ = std::fs::remove_file(&ix_path);
         Ok(())
     }
 }

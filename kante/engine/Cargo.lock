@@ -756,6 +756,7 @@ dependencies = [
  "parking_lot",
  "rayon",
  "rustc-hash",
+ "serde",
 ]
 
 [[package]]

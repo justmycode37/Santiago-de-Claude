@@ -43,7 +43,8 @@
 //! date is searched as without live data. The same per-date bounds, per stop,
 //! size the window of the stop departure lists.
 
-use crate::days::{Boardable, DaySet, PatDays, ENT_BITS, MAX_DAY};
+use crate::days::{DaySet, PatDays, ENT_BITS, ENT_MASK, MAX_DAY, STOP_VAR_EMPTY};
+use crate::index::{Boardable, MAX_PACKED_TIME};
 use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::TripTimes;
@@ -444,7 +445,7 @@ impl Cur<'_> {
 struct Engine<'a> {
     rt: &'a Router,
     tt: &'a Timetable,
-    days: &'a DaySet,
+    days: DaySet<'a>,
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
     max_delay: Secs,
@@ -471,11 +472,11 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if q.egress.is_empty() || (q.onboard.is_none() && q.access.is_empty()) {
         return Vec::new();
     }
-    let days = rt.days.set(&rt.tt, rt.pat_span(), q.date);
-    SCRATCH.with(|s| run(rt, &days, q, s))
+    let days = rt.day_set(q.date);
+    SCRATCH.with(|s| run(rt, days, q, s))
 }
 
-fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
+fn run(rt: &Router, days: DaySet<'_>, q: &Query, s: &mut Scratch) -> Vec<Journey> {
     let tt: &Timetable = &rt.tt;
     s.ensure(tt.stops.len(), tt.patterns.len());
     let fp = (q.footpaths.off.len() == tt.stops.len() + 1).then_some(q.footpaths);
@@ -1018,11 +1019,10 @@ impl<'a> Engine<'a> {
         let stops = &tt.pattern_stops[off..off + n];
         let flags = &tt.pattern_flags[off..off + n];
         let times = &tt.times[..];
-        let days: &'a DaySet = self.days;
-        let h = days.pat(p);
-        if h.mode & self.q.modes == 0 {
+        if self.days.ix.pat_meta[p as usize].mode & self.q.modes == 0 {
             return;
         }
+        let h = self.days.pat(p);
         let plain = !h.wraps() && (0..3).all(|d| self.pat_back(d, p).is_none());
         let mut cur: Option<Cur<'a>> = None;
         count!(3);
@@ -1050,17 +1050,17 @@ impl<'a> Engine<'a> {
                 // With a vehicle already boarded, an earlier one can only be
                 // caught here if its predecessor leaves at or after `r`.
                 let worth = match &cur {
-                    Some(c) if plain && c.slot != NONE => self.prev_dep(h, i, c).is_some_and(|d| d >= r),
+                    Some(c) if plain && c.slot != NONE => self.prev_dep(&h, i, c).is_some_and(|d| d >= r),
                     _ => true,
                 };
                 if r < upper && worth {
-                    if let Some(nc) = self.earliest(h, p, i, r, upper) {
+                    if let Some(nc) = self.earliest(&h, p, i, r, upper) {
                         // The trip we leave may still continue somewhere useful.
                         if let Some(mut old) = cur.take() {
                             self.follow(k, &mut old);
                         }
                         count!(6);
-                        self.ride_alternatives(k, h, p, i, &nc, self.s.hot[si].bound);
+                        self.ride_alternatives(k, &h, p, i, &nc, self.s.hot[si].bound);
                         cur = Some(nc);
                     }
                 }
@@ -1077,51 +1077,70 @@ impl<'a> Engine<'a> {
         let mut queue = std::mem::take(&mut self.s.queue);
         let modes = self.q.modes;
         count!(11, marked.len());
-        let days: &'a DaySet = self.days;
-        let tt = self.tt;
+        let days = self.days;
+        let ix = days.ix;
         timed!(14, for &(s, slot) in &marked {
-            let all = days.boardable(s);
             let si = slot as usize;
-            // Only trips leaving in [ready, bound) can be boarded here. When
-            // that interval is bounded and holds few departures, queue just
-            // their patterns (read off the stop's departure list) instead of
-            // every pattern that calls at the stop.
             let bound = self.s.hot[si].bound;
-            let mut listed = bound != INF && all.len() > 1;
-            if listed {
-                let ready = self.s.lab[si][k - 1].ready;
-                let mut budget = 2 * all.len() + 8;
-                let list = tt.stop_patterns(s);
-                'days: for d in 0..3usize {
-                    let day = &days.days[d];
-                    let shift = days.shift(d as i32 - 1);
-                    if !day.sd_ok {
-                        listed = false;
-                        break;
-                    }
-                    let (back, ahead) = match self.stop_back(d, s) {
-                        Some(b) => (b, EARLY_SLACK),
-                        None => (0, 0),
-                    };
-                    let (lo_t, hi_t) = (ready.saturating_sub(back), bound.saturating_add(ahead));
-                    // (A date without service has t_min = MAX, t_max = MIN.)
-                    if day.t_max.saturating_add(shift) < lo_t || day.t_min.saturating_add(shift) >= hi_t {
-                        continue;
-                    }
-                    let deps = day.stop_departures(s);
-                    let from = ((lo_t - shift).max(0) as u32) << ENT_BITS;
-                    for &x in &deps[deps.partition_point(|&x| x < from)..] {
-                        if (x >> ENT_BITS) as Secs + shift >= hi_t {
-                            break;
+            let ready = self.s.lab[si][k - 1].ready;
+            for d in 0..3usize {
+                let Some(sv_row) = days.stop_vars[d] else { continue };
+                let lv = sv_row[s as usize];
+                if lv == STOP_VAR_EMPTY {
+                    continue;
+                }
+                let shift = days.shift(d as i32 - 1);
+                let (back, ahead) = match self.stop_back(d, s) {
+                    Some(b) => (b, EARLY_SLACK),
+                    None => (0, 0),
+                };
+                let (lo_t, hi_t) = (ready.saturating_sub(back), bound.saturating_add(ahead));
+                if days.day_t_max[d].saturating_add(shift) < lo_t || days.day_t_min[d].saturating_add(shift) >= hi_t {
+                    continue;
+                }
+                if lv < STOP_VAR_EMPTY {
+                    let sv = ix.stop_var(s, lv);
+                    let board = ix.stop_var_board(sv);
+                    if bound != INF && board.len() > 1 && !sv.sd_overflow() {
+                        let deps = ix.stop_var_sd(sv);
+                        if !deps.is_empty() {
+                            let dep_first = (deps[0] >> ENT_BITS) as Secs;
+                            let dep_last = (deps[deps.len() - 1] >> ENT_BITS) as Secs;
+                            if dep_last.saturating_add(shift) < lo_t || dep_first.saturating_add(shift) >= hi_t {
+                                continue;
+                            }
+                            let from = ((lo_t - shift).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS;
+                            let lo_i = deps.partition_point(|&x| x < from);
+                            let budget = 2 * board.len() + 8;
+                            if !deps.get(lo_i + budget).is_some_and(|&x| (x >> ENT_BITS) as Secs + shift < hi_t) {
+                                for &x in &deps[lo_i..] {
+                                    if (x >> ENT_BITS) as Secs + shift >= hi_t {
+                                        break;
+                                    }
+                                    let b = board[(x & ENT_MASK) as usize];
+                                    if b.mode & modes == 0 {
+                                        continue;
+                                    }
+                                    count!(2);
+                                    let qp = self.s.queue_pos.get_mut(b.pattern);
+                                    if *qp == u16::MAX {
+                                        queue.push(b.pattern);
+                                        *qp = b.pos;
+                                    } else if b.pos < *qp {
+                                        *qp = b.pos;
+                                    }
+                                }
+                                continue;
+                            }
+                        } else {
+                            continue;
                         }
-                        if budget == 0 {
-                            listed = false;
-                            break 'days;
+                    }
+                    count!(2, board.len());
+                    for &Boardable { pattern: p, pos, mode } in board {
+                        if mode & modes == 0 {
+                            continue;
                         }
-                        budget -= 1;
-                        count!(2);
-                        let sp = list[(x & ((1 << ENT_BITS) - 1)) as usize];
-                        let (p, pos) = (sp.pattern, sp.pos);
                         let qp = self.s.queue_pos.get_mut(p);
                         if *qp == u16::MAX {
                             queue.push(p);
@@ -1130,22 +1149,57 @@ impl<'a> Engine<'a> {
                             *qp = pos;
                         }
                     }
-                }
-            }
-            if listed {
-                continue;
-            }
-            count!(2, all.len());
-            for &Boardable { pattern: p, pos, mode } in all {
-                if mode & modes == 0 {
-                    continue;
-                }
-                let qp = self.s.queue_pos.get_mut(p);
-                if *qp == u16::MAX {
-                    queue.push(p);
-                    *qp = pos;
-                } else if pos < *qp {
-                    *qp = pos;
+                } else if let Some(dbits) = days.day_bits[d] {
+                    // Rare hub exception day outside the stop's kept variants: use fallback_sd if narrow, else static_board.
+                    let static_all = ix.static_boardable(s);
+                    if bound != INF && static_all.len() > 1 && !ix.fallback_sd_overflow(s) {
+                        let deps = ix.fallback_sd(s);
+                        if !deps.is_empty() {
+                            let dep_first = (deps[0] >> ENT_BITS) as Secs;
+                            let dep_last = (deps[deps.len() - 1] >> ENT_BITS) as Secs;
+                            if dep_last.saturating_add(shift) < lo_t || dep_first.saturating_add(shift) >= hi_t {
+                                continue;
+                            }
+                            let from = ((lo_t - shift).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS;
+                            let lo_i = deps.partition_point(|&x| x < from);
+                            let budget = static_all.len() + 8;
+                            if !deps.get(lo_i + budget).is_some_and(|&x| (x >> ENT_BITS) as Secs + shift < hi_t) {
+                                for &x in &deps[lo_i..] {
+                                    if (x >> ENT_BITS) as Secs + shift >= hi_t {
+                                        break;
+                                    }
+                                    let b = static_all[(x & ENT_MASK) as usize];
+                                    if b.mode & modes == 0 || (dbits[b.pattern as usize >> 6] >> (b.pattern & 63)) & 1 == 0 {
+                                        continue;
+                                    }
+                                    count!(2);
+                                    let qp = self.s.queue_pos.get_mut(b.pattern);
+                                    if *qp == u16::MAX {
+                                        queue.push(b.pattern);
+                                        *qp = b.pos;
+                                    } else if b.pos < *qp {
+                                        *qp = b.pos;
+                                    }
+                                }
+                                continue;
+                            }
+                        } else {
+                            continue;
+                        }
+                    }
+                    for &Boardable { pattern: p, pos, mode } in static_all {
+                        if mode & modes == 0 || (dbits[p as usize >> 6] >> (p & 63)) & 1 == 0 {
+                            continue;
+                        }
+                        count!(2);
+                        let qp = self.s.queue_pos.get_mut(p);
+                        if *qp == u16::MAX {
+                            queue.push(p);
+                            *qp = pos;
+                        } else if pos < *qp {
+                            *qp = pos;
+                        }
+                    }
                 }
             }
         });
@@ -1267,24 +1321,24 @@ impl<'a> Engine<'a> {
         for n in 0..self.s.acc_stops.len() {
             let (s, _, a, late) = self.s.acc_stops[n];
             let r0 = q.from.saturating_add(a - late);
-            for &Boardable { pattern: p, pos, mode } in self.days.boardable(s) {
-                if mode & q.modes == 0 {
+            for &Boardable { pattern: p, pos, mode } in self.days.ix.static_boardable(s) {
+                if mode & q.modes == 0 || !self.days.pat_active_any(p) {
                     continue;
                 }
                 let i = pos as usize;
                 let h = self.days.pat(p);
                 if window == 0 {
-                    let mut next = self.earliest(h, p, i, r0, INF);
+                    let mut next = self.earliest(&h, p, i, r0, INF);
                     let mut tries = 0;
                     while let Some(c) = next {
                         let dep = c.dep(&tt.times, i);
                         seeds.push(Seed { tau: dep - a, trip: c.trip, pos, day: c.day });
                         // See `ride_alternatives`.
                         tries += 1;
-                        next = if tries < 5 && Self::skips_after(&c, i) { self.earliest(h, p, i, dep + 1, INF) } else { None };
+                        next = if tries < 5 && Self::skips_after(&c, i) { self.earliest(&h, p, i, dep + 1, INF) } else { None };
                     }
                 } else {
-                    self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day }));
+                    self.trips_in(&h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day }));
                 }
             }
         }

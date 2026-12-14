@@ -9,6 +9,7 @@ anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 parking_lot.workspace = true
+serde.workspace = true
 
 [features]
 # Developer counters printed by `raptor-query plan`.

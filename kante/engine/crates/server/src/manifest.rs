@@ -49,6 +49,8 @@ pub const SLOPES: &str = "slopes.bin";
 pub const WALKINDEX: &str = "walkindex.bin";
 /// Stop-anchored islands of the walk graph (kante_walk::WalkIslands), read in place at server start.
 pub const WALKISLANDS: &str = "walkislands.bin";
+/// Prebuilt RAPTOR routing tables derived from the timetable (kante_raptor::RaptorIndex), read in place.
+pub const RAPTORINDEX: &str = "raptorindex.bin";
 pub const LINKS: &str = "links.bin";
 /// The rail/road network derived from the map extracts for shape matching (`kante_shapes::net::Net`), reused across timetable updates.
 pub const SHAPES_NET: &str = "shapes-net.bin";
@@ -116,6 +118,11 @@ use Input::*;
 pub const STEPS: &[Step] = &[
     Step { name: "timetable", inputs: Cow::Borrowed(&[Raw(GTFS), Raw(ATLAS)]), outputs: &[(TIMETABLE, TIMETABLE_SCHEMA)] },
     Step { name: "ttindex", inputs: Cow::Borrowed(&[Cache(TIMETABLE)]), outputs: &[(TTINDEX, TTINDEX_SCHEMA)] },
+    Step {
+        name: "raptorindex",
+        inputs: Cow::Borrowed(&[Cache(TIMETABLE)]),
+        outputs: &[(RAPTORINDEX, kante_raptor::RAPTORINDEX_SCHEMA)],
+    },
     Step {
         name: "osm",
         inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(BORDER), Opt(WALK_BBOX)]),

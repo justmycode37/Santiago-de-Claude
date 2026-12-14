@@ -313,7 +313,20 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
-
+    if b.wanted("raptorindex") {
+        b.run("raptorindex", |_| {
+            let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
+            let ix = kante_raptor::Router::index(&tt);
+            eprintln!(
+                "   {} patterns, {} day variants, {} departures ({:.1} MB)",
+                ix.n_patterns,
+                ix.variant_count(),
+                ix.var_deps.len(),
+                ix.array_bytes() as f64 / 1e6
+            );
+            io::save(&built.join(manifest::RAPTORINDEX), kante_raptor::RAPTORINDEX_SCHEMA, &ix)
+        })?;
+    }
     let osm_wanted = b.wanted("osm");
     // the doors refer to the graph's edges: built again whenever the graph is, even with `--only osm`
     let doors_wanted = osm_wanted || b.wanted("doors");

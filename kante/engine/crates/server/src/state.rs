@@ -376,6 +376,7 @@ impl App {
         let shapes_ok = usable(&m, &built, manifest::SHAPES, "vehicles move in straight lines");
         let walkindex_ok = usable(&m, &built, manifest::WALKINDEX, "the walk index made at start");
         let ttindex_ok = usable(&m, &built, manifest::TTINDEX, "id maps built at start");
+        let raptorindex_ok = usable(&m, &built, manifest::RAPTORINDEX, "the raptor index made at start");
 
         // The big caches are independent: load them side by side.
         let (tt, (walk_parts, search)) = join2(
@@ -581,7 +582,15 @@ impl App {
         );
 
         let t = Instant::now();
-        let router = kante_core::mem::step("router", || Router::with_id_index(tt.clone(), idx.clone()));
+        let router = match raptorindex_ok
+            .then(|| io::load::<kante_raptor::RaptorIndex>(&built.join(manifest::RAPTORINDEX), kante_raptor::RAPTORINDEX_SCHEMA).ok())
+            .flatten()
+            .and_then(|ix| kante_core::mem::step("router (raptorindex.bin)", || Router::with_index(tt.clone(), ix)))
+        {
+            Some(r) => r,
+            None => kante_core::mem::step("router (made at start)", || Router::new(tt.clone())),
+        };
+        router.set_id_index(idx.clone());
         if let Some(sh) = &shapes {
             if sh.pattern_bboxes().len() == tt.patterns.len() && sh.hop_bboxes().len() == sh.hop_kind.len() {
                 // Zero-copy over mapped shapes.bin: no startup scan or heap copy.
