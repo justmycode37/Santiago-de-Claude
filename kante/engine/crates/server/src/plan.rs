@@ -787,6 +787,9 @@ impl App {
         // the stops beyond the longest walk, up to twice as far, for a journey that is far better (see `plan`); not
         // beyond a walk that is already longer than the traveller's, taken because there was nothing within it
         let far = far_reach(req.arrive_by, &profile, reach, max_walk);
+        // the stations to go through, by their stops
+        let via_st = req.via.iter().map(|v| v.station.strip_prefix("st:").and_then(|s| self.station_ids.get(s).copied()).ok_or_else(|| format!("unknown station {}", v.station))).collect::<Result<Vec<_>, _>>()?;
+        let via: Vec<kante_raptor::Via> = via_st.iter().zip(&req.via).map(|(&st, v)| kante_raptor::Via { stops: &tt.stations[st as usize].stops, stay: v.stay_s as Secs }).collect();
         let to_ep = self.resolve(&req.to)?;
         // door to door: the stops near the start are searched at the same time as those near the end (an error of the
         // start's is still told after one of the end's)
@@ -794,6 +797,10 @@ impl App {
             Some(_) => None,
             None => Some(req.from.as_ref().ok_or_else(|| "from is required".to_string()).and_then(|r| self.resolve(r))),
         };
+        let is_end = |st: StationIdx| to_ep.station == Some(st) || matches!(&from_ep, Some(Ok(e)) if e.station == Some(st));
+        if via_st.iter().any(|&st| is_end(st)) {
+            return Err("a via station is an end of the journey".into());
+        }
         let ((egress, far_egress), access) = match &from_ep {
             Some(Ok(ep)) => {
                 let (e, a) = rayon::join(|| self.reach_and_beyond(&to_ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false));
@@ -827,6 +834,7 @@ impl App {
             max_transfers: opt.max_transfers.unwrap_or(u8::MAX).min(kante_raptor::MAX_RIDES as u8 - 1),
             modes: mode_mask(opt),
             live,
+            via: &via,
         };
 
         // ---- on-board plan: one search from inside the vehicle
@@ -870,9 +878,9 @@ impl App {
                 *n <= 6
             });
             let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &[], egress: &egress.stops };
-            let mut out: Vec<model::Journey> = shown
-                .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)))
-                .collect();
+            let shape = |j: &Journey| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live);
+            // (a change moved to another stop could leave out a via, or its stay)
+            let mut out: Vec<model::Journey> = shown.map(|j| if via.is_empty() { self.with_leeway(j, &lw, shape) } else { shape(j) }).collect();
             keep_forward(&mut out);
             App::fold_other_ways(&mut out);
             return Ok(model::PlanResponse {
@@ -1014,10 +1022,11 @@ impl App {
         picked.extend(long);
         picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
         let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &access.stops, egress: &egress.stops };
+        let shape = |j: &Journey| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live);
         let mut journeys: Vec<model::Journey> = picked
             .iter()
-            // each change at the best stop where it works, with the other ways
-            .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)))
+            // each change at the best stop where it works, with the other ways (not with a via: see on-board above)
+            .map(|j| if via.is_empty() { self.with_leeway(j, &lw, shape) } else { shape(j) })
             .collect();
         // a journey's last walk is timed by the walk drawn, in travel order (the stop search ran the other way): one
         // that then arrives after the time asked to arrive by is not one to take
@@ -1035,7 +1044,8 @@ impl App {
             Dir::After(t) => t,
             Dir::Before(t) | Dir::ArriveBy(t) => journeys.last().map(|j| j.dep).unwrap_or(t),
         };
-        let walk_only = if req.page.is_none() { self.direct_walk(&from_end, &to_end, start, &profile) } else { None };
+        // (a walk goes through no via)
+        let walk_only = if req.page.is_none() && via.is_empty() { self.direct_walk(&from_end, &to_end, start, &profile) } else { None };
 
         let earlier = pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60));
         let later = pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60));

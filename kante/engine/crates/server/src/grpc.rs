@@ -572,7 +572,7 @@ mod tests {
         for next_seq in [Some(0), Some(1), None] {
             let onboard = crate::model::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq };
             let to = crate::model::PlaceRef { id: Some("st:c".into()), ..Default::default() };
-            let req = crate::model::PlanRequest { from: None, to, time: Some(at), arrive_by: false, onboard: Some(onboard), options: Default::default(), page: None };
+            let req = crate::model::PlanRequest { from: None, to, time: Some(at), arrive_by: false, onboard: Some(onboard), options: Default::default(), page: None, via: Vec::new() };
             let r = s.app.plan(&req).unwrap();
             assert!(!r.journeys.is_empty(), "{next_seq:?}");
             for j in &r.journeys {
@@ -743,7 +743,50 @@ mod tests {
             description: "IC 8".into(),
             options: Some(pb::PlanOptions { walk_speed: Some(1.3), max_walk_min: Some(20.0), transfer_margin_s: Some(120), stairs: pb::Stairs::Avoid as i32, modes: vec![pb::Mode::Rail as i32], ..Default::default() }),
             core: None,
+            via: None,
+            via_stay_s: 0,
         }
+    }
+
+    #[test]
+    fn a_shared_journey_keeps_its_via() {
+        let now = crate::moment::now_unix() as u32;
+        let olten = pb::ShareEnd { title: "Olten".into(), subtitle: None, pos: Some(pb::Coord { lat_e7: 473_518_000, lon_e7: 79_078_000 }), kante_id: Some("st:8500218".into()) };
+        let sent = pb::SharedJourney { via: Some(olten.clone()), via_stay_s: 900, ..shared(now) };
+        let kept = shares::Shared::try_from(sent.clone()).unwrap();
+        assert_eq!((kept.via.as_ref().map(|v| v.title.as_str()), kept.via_stay_s), (Some("Olten"), Some(900)));
+        assert_eq!(pb::SharedJourney::from(kept), sent);
+        // without a stay, and without a via
+        assert_eq!(shares::Shared::try_from(pb::SharedJourney { via: Some(olten.clone()), ..shared(now) }).unwrap().via_stay_s, None);
+        assert_eq!(pb::SharedJourney::from(shares::Shared::try_from(shared(now)).unwrap()), shared(now));
+        // a via without its position is no via
+        assert!(shares::Shared::try_from(pb::SharedJourney { via: Some(pb::ShareEnd { pos: None, ..olten }), ..shared(now) }).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_plan_through_stations_is_checked() {
+        let s = svc();
+        assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "via"));
+        let via = |station: &str, stay_s: u32| pb::Via { station: station.into(), stay_s };
+        let plan = |to: Option<pb::PlaceRef>, via: Vec<pb::Via>| {
+            let start = Some(pb::plan_request::Start::From(place(46.949, 7.439).unwrap()));
+            Request::new(pb::PlanRequest { start, to, via, ..Default::default() })
+        };
+        let code = |r: Result<Response<pb::PlanResponse>, Status>| r.err().map(|e| e.code());
+        let to_st = Some(pb::PlaceRef { id: Some("st:st".into()), ..Default::default() });
+        for (to, v) in [
+            (place(46.95, 7.44), vec![via("st:st", 0); 4]),
+            (place(46.95, 7.44), vec![via("st:st", 12 * 3600 + 1)]),
+            (place(46.95, 7.44), vec![via("8507000", 0)]),
+            (place(46.95, 7.44), vec![via("st:nope", 0)]),
+            // the journey's own end
+            (to_st, vec![via("st:st", 0)]),
+        ] {
+            let e = s.plan(plan(to, v.clone())).await.err();
+            assert!(e.is_some_and(|e| e.code() == tonic::Code::InvalidArgument && e.message().contains("station")), "{v:?}");
+        }
+        // three, stayed at for half a day at most: asked (and nothing found in a timetable without trips)
+        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![via("st:st", 12 * 3600); 3])).await), None);
     }
 
     #[test]

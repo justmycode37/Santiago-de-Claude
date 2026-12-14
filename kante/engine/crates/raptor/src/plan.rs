@@ -44,7 +44,7 @@
 //! size the window of the stop departure lists.
 
 use crate::days::{Boardable, DaySet, PatDays, ENT_BITS, MAX_DAY};
-use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
+use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES, MAX_VIA};
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::TripTimes;
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
@@ -288,6 +288,9 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if q.egress.is_empty() || (q.onboard.is_none() && q.access.is_empty()) {
         return Vec::new();
     }
+    if let Some((v, rest)) = q.via.split_first() {
+        return crate::via::through(rt, q, v, &rest[..rest.len().min(MAX_VIA - 1)]);
+    }
     let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
     SCRATCH.with(|s| run(rt, &days, q, s))
 }
@@ -296,7 +299,7 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
     let tt: &Timetable = &rt.tt;
     s.ensure(tt.stops.len(), tt.patterns.len());
     let fp = (q.footpaths.off.len() == tt.stops.len() + 1).then_some(q.footpaths);
-    let speed = if q.walk_speed.is_finite() && q.walk_speed > 0.05 { q.walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
+    let speed = walk_speed(q);
     // Without live data on any date the search can touch (continuations and
     // on-board starts reach ±3 days), plan as without live data.
     let live = q.live.filter(|l| (-(MAX_DAY as i32)..=MAX_DAY as i32).any(|d| l.delay_bounds(q.date.saturating_add(d)).any()));
@@ -1239,8 +1242,17 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// The query's walking speed, or the default for one that is none.
+pub(crate) fn walk_speed(q: &Query) -> f32 {
+    if q.walk_speed.is_finite() && q.walk_speed > 0.05 {
+        q.walk_speed
+    } else {
+        kante_core::DEFAULT_SPEED_MPS
+    }
+}
+
 /// Sort by departure and drop journeys dominated in (departure, arrival, transfers).
-fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
+pub(crate) fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
     v.sort_by(|a, b| a.dep.cmp(&b.dep).then(a.arr.cmp(&b.arr)).then(a.transfers.cmp(&b.transfers)));
     let n = v.len();
     let mut keep = vec![true; n];

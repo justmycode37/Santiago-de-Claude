@@ -48,6 +48,9 @@
 //!   before the trip feeding it arrives (a late trip continuing as one the
 //!   feed has no delay, or a smaller one, for). A journey that relies on
 //!   such a step may be pruned.
+//! - **Via** (`Query::via`): staged searches, one per via and arrival there
+//!   (`via.rs`). The answer is the Pareto set of the joined journeys; a
+//!   journey into a via that is not in the best set there is not found.
 
 mod days;
 mod departures;
@@ -58,6 +61,7 @@ mod plan;
 #[cfg(feature = "stats")]
 pub use plan::stats;
 mod vehicles;
+mod via;
 
 #[cfg(test)]
 mod tests;
@@ -79,6 +83,8 @@ pub use footpaths::crowfly_footpaths;
 pub const MAX_RIDES: usize = 15;
 /// With live data a trip is assumed to leave at most this many seconds before schedule.
 pub const EARLY_SLACK: Secs = 300;
+/// Most stations a journey is planned through (`Query::via`); those after are left out.
+pub const MAX_VIA: usize = 3;
 /// Bitmask with every [`Mode`] allowed.
 pub const ALL_MODES: u16 = (1 << Mode::ALL.len()) - 1;
 
@@ -264,6 +270,17 @@ pub struct Query<'a> {
     /// Allowed modes as a bitmask of `Mode::bit()`.
     pub modes: u16,
     pub live: Option<&'a dyn LiveView>,
+    /// Stations every journey goes through, in order (at most [`MAX_VIA`]).
+    pub via: &'a [Via<'a>],
+}
+
+/// A station a journey goes through: it gets off at one of `stops`, or with `stay == 0` may also stay seated past
+/// one. With `stay > 0` the next vehicle leaves at least `stay` seconds after the arrival there (and the change
+/// time and walk are still needed).
+#[derive(Clone, Copy, Debug)]
+pub struct Via<'a> {
+    pub stops: &'a [StopIdx],
+    pub stay: Secs,
 }
 
 impl<'a> Query<'a> {
@@ -286,6 +303,7 @@ impl<'a> Query<'a> {
             max_transfers: 5,
             modes: ALL_MODES,
             live: None,
+            via: &[],
         }
     }
 }

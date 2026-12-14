@@ -186,7 +186,14 @@ pub struct Query<'a> {
     /// Allowed modes as a bitmask of `Mode::bit()`.
     pub modes: u16,
     pub live: Option<&'a dyn LiveView>,
+    /// Stations every journey goes through, in order (at most `MAX_VIA` = 3).
+    pub via: &'a [Via<'a>],
 }
+
+/// A station a journey goes through: it gets off at one of `stops`, or with `stay == 0` may also stay seated
+/// past one; with `stay > 0` the next vehicle leaves at least `stay` after the arrival there. Planned in stages
+/// (`via.rs`): to the via, then on from each arrival there, joined; only the best arrivals at the via are gone on from.
+pub struct Via<'a> { pub stops: &'a [StopIdx], pub stay: Secs }
 
 /// The traveller sits in `trip` (service date `date`) and its next stop is position `next_pos`.
 pub struct Onboard { pub trip: TripIdx, pub date: Date, pub next_pos: u16 }

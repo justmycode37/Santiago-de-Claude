@@ -20,6 +20,12 @@ where there is no live data. `live_info` says which, so a page never shows an es
 the commit the engine was built from (absent for a build that was not given `KANTE_COMMIT`), `release` the folder its
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
+With `via` listed, `Plan` takes `via`: up to three stations (`st:…`) every journey goes through, in order, each with
+the least time spent there (`stay_s`, from getting off to boarding again, at most 12 h; 0: it may stay seated
+through it). More of them, a longer stay, an id that is not a station's, an unknown station or one at either end of
+the journey is INVALID_ARGUMENT. Such a journey's changes stay where the router has them (no other change stops), and
+there is no `walk_only`. `SharedJourney.via`/`via_stay_s` keep the station a shared journey was planned through.
+
 ## Where the data comes from
 
 | Feed | Polled | What it adds |
