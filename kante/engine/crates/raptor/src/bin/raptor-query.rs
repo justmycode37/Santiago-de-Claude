@@ -1031,7 +1031,7 @@ mod scale {
                     n_stops: p.n_stops,
                     trips_off: p.trips_off + to,
                     n_trips: p.n_trips,
-                    pad: 0,
+                    marks: p.marks,
                 });
             }
             pat_stops.extend(tt.pattern_stops.iter().map(|&s| s + so));

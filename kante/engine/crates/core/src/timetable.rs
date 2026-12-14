@@ -31,7 +31,7 @@ pub type FeedIdx = u8;
 pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any layout change in this module.
-pub const TIMETABLE_SCHEMA: &str = "timetable-v6";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v7";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -252,8 +252,8 @@ pub struct Pattern {
     pub trips_off: u32,
     pub n_trips: u32,
     pub n_stops: u16,
-    /// Zero.
-    pub pad: u16,
+    /// [`PATTERN_INLAND`], or zero. (This was the record's padding, always zero: the layout is as it was.)
+    pub marks: u16,
 }
 
 /// One `(pattern, position)` call at a stop ([`Timetable::stop_patterns`]).
@@ -277,6 +277,40 @@ pub const FLAG_NO_PICKUP: u8 = 1;
 pub const FLAG_NO_DROPOFF: u8 = 2;
 pub const FLAG_PICKUP_ON_REQUEST: u8 = 4;
 pub const FLAG_DROPOFF_ON_REQUEST: u8 = 8;
+/// The upper four bits of a call's flags ([`inland_of`]): the call is inside a region that keeps the rides wholly
+/// inside it for its own feeds' trips (`region::Region::inland`), and the trip is of another region's feed. The
+/// number is the region's (`region::inland_code`, from 1); zero everywhere else, and in every timetable of one
+/// region. A ride is not offered from such a call to another of the same number ([`inland_ride`]): whoever gets
+/// on another feed's trip inside gets off it outside, or on a trip of the region's own.
+///
+/// Staying seated into the trip a trip continues as is one ride: it is held against the call it began at, in
+/// whichever trip it ends. So a traveller who got on abroad stays free where the feed goes on under another trip
+/// id at the border station, and one who got on a train of the region's own feed stays free on the stretch of
+/// that train the join left to another feed.
+pub const FLAG_INLAND_SHIFT: u8 = 4;
+/// `Pattern::marks`: some call of the pattern has an inland number. The router's scan of a pattern without the
+/// mark is as it always was.
+pub const PATTERN_INLAND: u16 = 1;
+
+/// The inland number of a call's flags ([`FLAG_INLAND_SHIFT`]), 0 for none.
+#[inline(always)]
+pub const fn inland_of(flags: u8) -> u8 {
+    flags >> FLAG_INLAND_SHIFT
+}
+
+/// Whether a ride from a call with flags `board` to a call with flags `alight` (of the same trip, or of one the
+/// traveller stays seated into) is one the timetable does not offer: both inside the same region, on trips whose
+/// rides inside it are not theirs to carry.
+#[inline(always)]
+pub const fn inland_ride(board: u8, alight: u8) -> bool {
+    inland_refuses(inland_of(board), alight)
+}
+
+/// [`inland_ride`] for a traveller who got on at a call with inland number `entry`.
+#[inline(always)]
+pub const fn inland_refuses(entry: u8, alight: u8) -> bool {
+    entry != 0 && entry == inland_of(alight)
+}
 
 /// Trip materialised from a `frequencies.txt` template (cableways etc.):
 /// times are representative, the service runs every `headway_s`.
@@ -787,6 +821,18 @@ impl Timetable {
     pub fn pattern_flags(&self, p: PatternIdx) -> &[u8] {
         let pat = &self.patterns[p as usize];
         &self.pattern_flags[pat.stops_off as usize..pat.stops_off as usize + pat.n_stops as usize]
+    }
+
+    /// Whether a ride on a trip of pattern `p` from position `from` to position `to` is one the timetable offers:
+    /// not one wholly inside a region that keeps those for its own feeds' trips ([`inland_ride`], which also
+    /// judges a ride that ends in another trip, by the flags of its two calls).
+    #[inline]
+    pub fn ride_offered(&self, p: PatternIdx, from: usize, to: usize) -> bool {
+        let pat = &self.patterns[p as usize];
+        pat.marks & PATTERN_INLAND == 0 || {
+            let f = &self.pattern_flags[pat.stops_off as usize..pat.stops_off as usize + pat.n_stops as usize];
+            !inland_ride(f[from], f[to])
+        }
     }
 
     /// `[arr₀, dep₀, arr₁, dep₁, …]` of a trip.

@@ -53,6 +53,23 @@ pub struct Unjoined {
     pub per_day: f64,
 }
 
+/// The trips of one operator in one feed that call inside a region which keeps the rides inside it for its own
+/// feeds (`kante_core::region::Region::inland`): they carry the region's number at those calls.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InlandLine {
+    /// The region's id: "ch".
+    pub region: String,
+    /// The trips' feed, as an index into [`JoinReport::feeds`].
+    pub feed: u8,
+    pub operator: String,
+    /// Patterns with a call inside, and their trips.
+    pub patterns: u64,
+    pub trips: u64,
+    /// Of them, those with two calls inside or more: between those the trip offers no ride.
+    pub patterns_twice: u64,
+    pub trips_twice: u64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct JoinReport {
     pub feeds: Vec<FeedLine>,
@@ -81,6 +98,8 @@ pub struct JoinReport {
     /// Calls that show the platform another feed's copy of the trip names (`Timetable::call_stops`).
     pub call_stops: u64,
     pub chain_links: u64,
+    /// Where other regions' trips call inside a region that keeps its inland rides: by region, feed and operator.
+    pub inland: Vec<InlandLine>,
     pub secs: f64,
 }
 
@@ -206,6 +225,26 @@ impl fmt::Display for JoinReport {
         writeln!(f, "  covers dropped for a stretch already given away: {}; trips with too many covers: {}", self.conflicts, self.too_many_covers)?;
         writeln!(f, "  in-seat continuations at cuts: {}; trip aliases: {}; trains chained end to end: {}", self.continuations, self.aliases, self.chain_links)?;
         writeln!(f, "  calls with the platform the other feed's copy of the trip names: {}", self.call_stops)?;
+        if !self.inland.is_empty() {
+            let sum = |of: &dyn Fn(&InlandLine) -> u64, region: &str, feed: Option<u8>| self.inland.iter().filter(|l| l.region == region && feed.is_none_or(|x| x == l.feed)).map(of).sum::<u64>();
+            let mut regions: Vec<&str> = self.inland.iter().map(|l| l.region.as_str()).collect();
+            regions.sort_unstable();
+            regions.dedup();
+            for r in regions {
+                writeln!(f, "\nrides inside {r} are its own feeds' alone: trips of other feeds that call inside (and of them, those that call inside twice or more: no ride between those calls)")?;
+                writeln!(f, "  all: {} trips of {} patterns ({} of {})", sum(&|l| l.trips, r, None), sum(&|l| l.patterns, r, None), sum(&|l| l.trips_twice, r, None), sum(&|l| l.patterns_twice, r, None))?;
+                let mut feeds: Vec<u8> = self.inland.iter().filter(|l| l.region == r).map(|l| l.feed).collect();
+                feeds.sort_unstable();
+                feeds.dedup();
+                for x in feeds {
+                    let name = self.feeds.get(x as usize).map_or("?", |l| l.id.as_str());
+                    writeln!(f, "  {name}: {} trips of {} patterns ({} of {})", sum(&|l| l.trips, r, Some(x)), sum(&|l| l.patterns, r, Some(x)), sum(&|l| l.trips_twice, r, Some(x)), sum(&|l| l.patterns_twice, r, Some(x)))?;
+                    for l in self.inland.iter().filter(|l| l.region == r && l.feed == x) {
+                        writeln!(f, "    {}: {} trips of {} patterns ({} of {})", if l.operator.is_empty() { "(no name)" } else { &l.operator }, l.trips, l.patterns, l.trips_twice, l.patterns_twice)?;
+                    }
+                }
+            }
+        }
         writeln!(f, "\nstations left unjoined in another feed's country with {BUSY_PER_DAY} or more train departures a day: {}", self.unjoined_busy)?;
         for u in &self.unjoined {
             writeln!(f, "  {:7.1}  {}  {}  ({}, {})", u.per_day, u.id, u.name, u.feed, u.country)?;

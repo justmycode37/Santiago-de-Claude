@@ -22,10 +22,10 @@ built for Switzerland alone answers as before (only `GetMeta` says more), and th
 
 ## 1. The timetable of several feeds
 
-`TIMETABLE_SCHEMA` is `timetable-v6` (v3: new fields in the header; v4: C's flat layout, read in place; v5: A's three
-arrays at the end; v6: A's four more after them, "Names and towns" below. Each time `kante build` makes
-`timetable.bin` again, and with it the links, shapes and search index, once). The arrays that were there have the
-layout they had.
+`TIMETABLE_SCHEMA` is `timetable-v7` (v3: new fields in the header; v4: C's flat layout, read in place; v5: A's three
+arrays at the end; v6: A's four more after them, "Names and towns" below; v7: A's marks for "Rides inside a region"
+below, in bits that were zero. Each time `kante build` makes `timetable.bin` again, and with it the links, shapes
+and search index, once). The arrays that were there have the layout they had.
 
 | What | How | Swiss feed today |
 |---|---|---|
@@ -208,6 +208,34 @@ descriptions, 144 bytes; Swiss stations' names, ids and bytes are what they were
   The walk and the margin count against it, they are not added. B's router reads it where it takes a change at one
   stop for no way at all (76b9821a).
 
+### Rides inside a region (`timetable-v7`)
+
+A region may keep the rides wholly inside it for the trips of its own feeds (`Region::inland`, section 2).
+Switzerland with Liechtenstein does: a coach of DELFI's from Munich to Milan calls at Chur and at Lugano, and may
+not carry a passenger between the two. [join.md](join.md), "Rides inside a region", has the rule and what "inside"
+is. The timetable says it in bits that were zero, and no array is new:
+
+| What | How | Timetable of one region |
+|---|---|---|
+| A call inside such a region, of a trip of another region's feed | the upper four bits of the call's byte in `pattern_flags` (`FLAG_INLAND_SHIFT`, read with `inland_of(flags)`): the region's number, `region::inland_code` (its place in the table, from 1: `ch` is 1) | 0 |
+| A pattern with such a call | `Pattern::marks & PATTERN_INLAND`. `marks` is the record's `pad`, renamed: same bytes | 0 |
+
+- **A ride is not offered from a call with a number to a call with the same number** (`inland_ride(board, alight)`
+  on the two calls' flags; `Timetable::ride_offered(pattern, from, to)` for one trip). From a call without a number,
+  or to one, it is. Staying seated into the trip a trip continues as is one ride, held against the call it began
+  at.
+- **The low four bits are what they were** (`FLAG_NO_PICKUP`, `FLAG_NO_DROPOFF`, the two on request): test them as
+  bits. Nobody may compare a call's flags byte with a constant.
+- **The router keeps the rule** in every search (`K/raptor/src/plan.rs`, "Rides inside a region"); so do the
+  server's other ways and change stops (`K/server/src/alternatives.rs`, `ride_ends`). Whoever picks the two calls of
+  a ride without the router asks `inland_ride`. Departures, vehicles, trip views, live matching and ids do not
+  change: one trip is one trip.
+- **Switzerland alone**: no feed of another region, so no number and no mark: `timetable.bin` is the v6 file with
+  one byte changed, the schema's digit. A pattern without the mark costs the router one test of a field it has
+  read.
+- On the feeds of 14 December 2026: 6,204 trips of 1,671 patterns call inside Switzerland or Liechtenstein, 3,875
+  of them (875 patterns) twice or more. `built/join-report.txt` has them by feed and operator.
+
 ## 2. Regions and the raw layout
 
 `kante_core::region`: a table in code, one file a region (`region/ch.rs`, `de.rs`, `at.rs`), no parsing dependency.
@@ -223,6 +251,7 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
 | `terrain` | `Source` | F | elevation |
 | `search` | `Source` | F | search-places (`search` itself joins caches: plan, 8) |
 | `features`, `credits` | names, lines | X; the stream that brings a feature adds it | `GetMeta` |
+| `inland` | `Option<&'static Territory>`: set where rides wholly inside the region are its own feeds' alone, to the region's ground (`region/territory.rs`: the countries' outlines, `Territory::country(pos)`) | A | timetable (section 1, "Rides inside a region") |
 
 - **To add an input: add a line to the region's list.** The manifest then counts it as an input of the steps that
   read its kind (`manifest::region_kinds`, the one place that maps kinds to steps; `manifest::step_for`), and

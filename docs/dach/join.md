@@ -211,6 +211,88 @@ what the route begins and ends at; `kante serve` shows the other one at that cal
 trip's calls, departures). RJX 162 arrives at Feldkirch on track 5 as Austria's railways say. 36,133 calls on the
 feeds of December 2026; on days the other feed's trip does not run, the call says nothing.
 
+## Rides inside a region (`assemble.rs`, `mark_inland`)
+
+Switzerland does not let a foreign international coach carry passengers on a route wholly inside the country
+(cabotage; the Federal Office of Transport's page on international coach services). DELFI has those coaches with
+every stop: Munich, Lindau, Chur, Lugano, Milan. The Swiss national timetable is the list of what may be ridden
+inside Switzerland. So:
+
+**A region can say that rides wholly inside it are offered only on trips of its own feeds** (`Region::inland` in
+the region table; Switzerland with Liechtenstein says it, Germany and Austria do not). On a trip of another
+region's feed a passenger may get on outside and off inside, on inside and off outside, or ride through; not get
+on and off inside. Nothing in the importer or the router names a region: they read the table.
+
+- **Inside is the country's ground**: the national outline, swisstopo's swissBOUNDARIES3D (January 2026, layer
+  `TLM_LANDESGEBIET`: Switzerland's 52,084 points with its two holes, Liechtenstein's 2,541), in the binary as
+  `core/src/region/ch.territory` (440 kB; `kante/scripts/territory.py` writes it from swisstopo's archive, every
+  point kept, about a metre off). A stop is inside when its own position is (its station's where it has none).
+  No download at build time.
+- **Why not the stop's country as the timetable has it** (`station_country`): that is the registry's numbering,
+  not ground, and right for what reads it (search, the join's owner of a station). The Swiss registry numbers
+  13,742 stops abroad that the Swiss feed serves (`ch:1:sloid:…` for Zell im Wiesental, Tirano, Jestetten,
+  Büsingen, Campione d'Italia) and every stop in Liechtenstein; and the stops this rule is about, DELFI's coach
+  stops in Switzerland, have no registry id at all ("Zurich Bus Station", "Basel SBB (Meret Oppenheim-Street)",
+  "Chur train station", "Lugano (Via Ciani)": 18 of them, and "Vaduz, Rheinparkstadion"). **Not the regions'
+  bounding boxes**: they overlap by design. **Not the stop's feed**: the coach stops are DELFI's.
+- **At the border**, each from the stops' real positions (`territory.rs`, tests):
+  - *Basel Badischer Bahnhof* is on Swiss ground, run by Germany's railway: inside. DELFI's leftover copy of a
+    train does not carry from Basel SBB to Basel Bad Bf; from Basel Bad Bf to Freiburg it does.
+  - *Konstanz and Kreuzlingen*: Konstanz outside, Kreuzlingen inside, the stop "Kreuzlingen, Hauptzoll" 54 m from
+    the line inside. A DELFI bus from Konstanz carries to Kreuzlingen, and not between two stops of Kreuzlingen.
+  - *Büsingen* is Germany with Switzerland all around: a hole in the outline, outside, whatever its Swiss numbers
+    say. So is *Campione d'Italia*.
+  - *Liechtenstein* is in the region and inside: Vorarlberg's set does not carry from Buchs to Schaan, or within
+    Liechtenstein (the lines are in the Swiss feed). From Feldkirch to Schaan it does.
+  - Positions a feed has wrong by the border decide as they are: one German stop lies 171 m inside (Lörrach,
+    Königsberger Straße, in the Eiserne Hand), two Swiss-numbered ones of DELFI's just outside (Randegg, Murbach).
+- **The rule holds between the regions that are built.** A timetable without Switzerland has no trip of
+  Switzerland's to ride instead: nothing is marked. A timetable of Switzerland alone has no other feed: nothing is
+  marked, and the file is the old one but for the schema's digit.
+- **What the import writes** ([contracts.md](contracts.md), "Rides inside a region"): the region's number on each
+  such call, a mark on the pattern. No trip or pattern is made twice: departures, vehicles, live matching and ids
+  see what they saw.
+- **Staying seated is one ride**, held against the call where it began. Whoever got on abroad stays free where
+  the feed goes on under another trip id at the border station (DELFI cuts a train by operator: Hamburg to Basel
+  SBB is DB's trip, Basel SBB to Zürich SBB's). Whoever got on a train of the region's own feed stays free on the
+  stretch of that train the join left to another feed (a piece, tied to it in-seat: that is the same train).
+  Whoever got on another feed's trip inside does not get off inside, in whichever trip.
+- **A traveller found in a vehicle** (a plan from on board): nobody knows where they got on, so the ride they sit
+  in is not judged. Every ride after it is.
+- **A duplicate the join did not pair is harmless inside**: the Swiss feed's trips always win ("Who carries
+  what"), so what is left of another feed's copy of a Swiss train is its days the Swiss trip does not run (all of
+  DELFI before the Swiss year begins) and the pairs left as they are. Those carry across the border, and not
+  between two Swiss stations.
+- **Off abroad and on again is two rides.** Lugano to Como and Como to Chur on two coaches is across the border
+  twice, and offered: that is what the rule says. It also lets a vehicle be left abroad and caught again there,
+  where it waits as long as a change at the stop takes. 438 trips of 40 patterns go in, out and in again (the
+  Schaffhausen buses by Büsingen, the S9 by Jestetten and Lottstetten): all of them lines the Swiss feed has
+  itself, whose own trip is the better journey. No coach does: their Swiss stops follow one another.
+
+On the feeds of 14 December 2026, 6,204 trips of 1,671 patterns call inside (of 5.3 million trips), 3,875 trips of
+875 patterns twice or more: those lose rides. By operator, trips that call inside twice or more: Lörrach's buses
+882, SBB 787 (DELFI's copies of Swiss trains on days the Swiss feed has none), DB Fernverkehr 472, Landkreis
+Konstanz 273, THURBO 226, Schaffhausen's buses 217, ÖBB 199 in DELFI and 28 in Austria's railways' set,
+SBG-Waldshut 184, SBB GmbH 155, LIECHTENSTEINmobil 123 (Vorarlberg's set), FlixBus 109, DB's code-share trains 90,
+SBG-Villingen 85, European Sleeper 29, DB Regio 14. The join's report lists them
+(`rides inside ch are its own feeds' alone`), and `gtfs-import --check timetable.bin --inland OPERATOR|all` prints
+the patterns with the calls inside in brackets.
+
+Ten of those patterns (54 trips) are pieces: the stretch of a train or bus of the Swiss feed that only the other
+feed has, with two calls inside (DELFI's S6 from Basel Bad Bf to Basel SBB on days the Swiss trip ends at the Bad
+Bf; LIECHTENSTEINmobil's 12 from Buchs to Gams). Who stays seated from the Swiss trip rides them; who gets on the
+piece itself inside gets off outside.
+
+What the rule changes in Swiss answers, measured: the 396 Plan requests of `kante/tools/compare/same-requests.jsonl`
+on a three-country timetable with the Swiss 2026 year, the same files served with the router's rule off and on.
+379 answers are the same, one differs in `realtime` alone, 16 change. In eleven the answer without the rule had a
+ride inside Switzerland on a DELFI trip (FlixBus N106, N76, 076, N401 and N508, and one train, DELFI's "DRF" from
+Aarau to Göschenen on its way to Milan, which the Swiss feed does not have); in five such a ride had only decided
+which journeys were kept (Plan/0078, 0102, 0124, 0201, 0338), and with the rule those five have the rides of the
+engine that has Switzerland alone. With the rule no ride of the 396 answers gets on and off inside on another
+feed's trip. One answer goes abroad to get on: Thurgau to Bregenz by train and from there on the night coach to
+Lausanne (Plan/0248), an international ride.
+
 ## The report and its limits (`join/report.rs`)
 
 Per feed: its days (and `EXPIRED` when its last day is before the build's: the build warns, and the country is not

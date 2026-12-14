@@ -1606,8 +1606,8 @@ mod tests {
         // Pattern 0: A(0) -> B-track1(1) (terminates at B track 1)
         // Pattern 1: A(0) -> B-track1(1, FLAG_NO_PICKUP) -> C(3) (set-down-only at B track 1)
         tt.patterns = vec![
-            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 4, pad: 0 },
-            Pattern { line: 0, stops_off: 2, n_stops: 3, trips_off: 4, n_trips: 1, pad: 0 },
+            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 4, marks: 0 },
+            Pattern { line: 0, stops_off: 2, n_stops: 3, trips_off: 4, n_trips: 1, marks: 0 },
         ]
         .into();
         tt.pattern_stops = vec![0u32, 1, 0, 1, 3].into();

@@ -71,7 +71,7 @@ mod zipio;
 use std::path::{Path, PathBuf};
 
 pub use import::Imported;
-pub use join::report::{FeedLine, JoinReport, Limits, Unjoined, LIMITS};
+pub use join::report::{FeedLine, InlandLine, JoinReport, Limits, Unjoined, LIMITS};
 pub use report::ImportReport;
 pub use verify::verify;
 

@@ -81,6 +81,9 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
     let mut prev_was_ride = false;
     let mut n_rides = 0;
     let n = j.legs.len();
+    // The flags of the call the traveller got on at, through the trips they stay seated into (none for a ride
+    // that begins in the vehicle).
+    let mut got_on: Option<u8> = None;
     for (li, leg) in j.legs.iter().enumerate() {
         match *leg {
             Leg::Access { to, dep, arr } => {
@@ -127,7 +130,14 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                     ensure!(dep >= ready, "boards at {dep} before ready {ready}");
                     ensure!(to_pos > from_pos, "empty ride");
                 }
-                ensure!(flags[to_pos as usize] & FLAG_NO_DROPOFF == 0, "alighting where drop-off is not allowed");
+                if !stay_seated {
+                    got_on = (!onboard).then_some(flags[from_pos as usize]);
+                }
+                // (the end of a trip the traveller stays seated past is not where they get off)
+                if !matches!(j.legs.get(li + 1), Some(Leg::Ride { stay_seated: true, .. })) {
+                    ensure!(flags[to_pos as usize] & FLAG_NO_DROPOFF == 0, "alighting where drop-off is not allowed");
+                    ensure!(!got_on.is_some_and(|b| inland_ride(b, flags[to_pos as usize])), "a ride inside a region on another feed's trip");
+                }
                 ensure!(!skip_to || onboard, "alighting at a skipped stop / cancelled trip");
                 ensure!(arr >= dep, "ride goes back in time");
                 if !stay_seated {
@@ -1272,12 +1282,21 @@ fn random_world(seed: u64) -> (World, Footpaths) {
 
 /// [`random_world`], with some in-seat continuations if `conts`.
 fn random_world_conts(seed: u64, conts: bool) -> (World, Footpaths) {
+    random_world_with(seed, conts, false)
+}
+
+/// [`random_world_conts`]; if `inland`, half the stops lie inside one of two regions that keep their inland rides,
+/// and half the patterns are of another feed: their calls there carry the region's number.
+fn random_world_with(seed: u64, conts: bool, inland: bool) -> (World, Footpaths) {
     let mut rng = Rng(seed * 2654435761 + 1);
+    // (its own numbers: the worlds without the rule are what they were)
+    let mut rng_in = Rng(seed * 40503 + 77);
     // (declaration id, first departure, last arrival, line) of every trip.
     let mut runs: Vec<(usize, Secs, Secs, LineIdx)> = Vec::new();
     let mut b = Builder::new();
     let n_stops = rng.range(8, 14) as usize;
     let stops: Vec<_> = (0..n_stops).map(|i| b.stop_at(&format!("S{i}"), rng.below(3000) as f32, rng.below(3000) as f32)).collect();
+    let side: Vec<u8> = (0..n_stops).map(|_| if inland { [0, 0, 0, 0, 1, 1, 1, 2][rng_in.below(8) as usize] } else { 0 }).collect();
     let lines = [b.line("bus", Mode::Bus), b.line("rail", Mode::Rail), b.line("tram", Mode::Tram)];
     let alt = [b.service(&[0, 1, 2, 4, 5, 6, 7]), b.service(&[3, 4, 5]), b.service(&[2, 3])];
     for _ in 0..rng.range(6, 14) {
@@ -1297,6 +1316,8 @@ fn random_world_conts(seed: u64, conts: bool) -> (World, Footpaths) {
             })
             .collect();
         let line = lines[rng.below(3) as usize];
+        let foreign = inland && rng_in.below(2) == 0;
+        let flags: Vec<u8> = flags.iter().zip(&seq).map(|(&f, &s)| f | if foreign { side[s as usize] << FLAG_INLAND_SHIFT } else { 0 }).collect();
         let p = b.pattern_flags(line, &seq, &flags);
         // Same running and dwell times for all trips of a pattern → no overtaking.
         let mut offs = vec![(0, 0)];
@@ -1337,6 +1358,11 @@ const INF: Secs = Secs::MAX;
 /// one origin departure `tau`: Pareto front as (rides, arrival).
 /// `seed_until`: latest origin departure whose first ride may be used.
 fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize, Secs)> {
+    oracle_with(tt, q, tau, seed_until, true)
+}
+
+/// [`oracle`]; without `rule`, as if no region kept its inland rides.
+fn oracle_with(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs, rule: bool) -> Vec<(usize, Secs)> {
     let n = tt.stops.len();
     let k_max = (q.max_transfers as usize + 1).min(MAX_RIDES);
     let mut acc = vec![INF; n];
@@ -1379,15 +1405,19 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
                     if !ok {
                         continue;
                     }
+                    // The inland number the traveller gets on with: no getting off at a call with the same one.
+                    let c = if rule { inland_of(flags[i]) } else { 0 };
                     for j in i + 1..stops.len() {
                         let (arr, dep, skip) = live_times(tt, q, t, date, j);
-                        if flags[j] & FLAG_NO_DROPOFF == 0 && !skip {
+                        if flags[j] & FLAG_NO_DROPOFF == 0 && !skip && !inland_refuses(c, flags[j]) {
                             let r = &mut ride[k][stops[j] as usize];
                             *r = (*r).min(arr);
                         }
                         // Passing an access stop where one could have walked to
-                        // and boarded this trip: the rest is the shorter journey's.
-                        if k >= 2 && j + 1 < stops.len() && flags[j] & FLAG_NO_PICKUP == 0 && !skip && dep >= ready[0][stops[j] as usize] {
+                        // and boarded this trip: the rest is the shorter journey's
+                        // (if who boards here may get off wherever this traveller may).
+                        let x = if rule { inland_of(flags[j]) } else { 0 };
+                        if k >= 2 && j + 1 < stops.len() && flags[j] & FLAG_NO_PICKUP == 0 && !skip && dep >= ready[0][stops[j] as usize] && (x == 0 || x == c) {
                             break;
                         }
                     }
@@ -1555,6 +1585,32 @@ fn random_range_matches_brute_force() {
     assert!(found > 2000, "too few journeys to mean anything: {found}");
 }
 
+/// Random delays (times stay in order along a trip), cancellations and skipped stops, on a week of dates.
+fn random_delays(rng: &mut Rng, tt: &Timetable) -> TestLive {
+    let mut live = TestLive::default();
+    for t in 0..tt.trips.len() as TripIdx {
+        let n = tt.pattern_stops(tt.trips[t as usize].pattern).len();
+        for date in D0 + 1..D0 + 8 {
+            match rng.below(10) {
+                0 => {
+                    live.delay(date, t, n, rng.below(n as u64) as usize, rng.range(1, 30) * 60);
+                }
+                1 => {
+                    live.delay(date, t, n, 0, rng.range(-2, 5) * 30);
+                }
+                2 => {
+                    live.cancel(date, t);
+                }
+                3 => {
+                    live.skip(date, t, n, rng.below(n as u64) as usize);
+                }
+                _ => {}
+            }
+        }
+    }
+    live
+}
+
 /// With random delays, cancellations and skipped stops every journey must
 /// still be feasible, and (delays can make trips overtake, which the pattern
 /// scan handles heuristically) never better than the exhaustive search.
@@ -1566,27 +1622,7 @@ fn random_live_journeys_are_feasible() {
         let (w, fp) = random_world(seed + 500);
         let tt = w.tt();
         let mut rng = Rng(seed * 131 + 9);
-        let mut live = TestLive::default();
-        for t in 0..tt.trips.len() as TripIdx {
-            let n = tt.pattern_stops(tt.trips[t as usize].pattern).len();
-            for date in D0 + 1..D0 + 8 {
-                match rng.below(10) {
-                    0 => {
-                        live.delay(date, t, n, rng.below(n as u64) as usize, rng.range(1, 30) * 60);
-                    }
-                    1 => {
-                        live.delay(date, t, n, 0, rng.range(-2, 5) * 30);
-                    }
-                    2 => {
-                        live.cancel(date, t);
-                    }
-                    3 => {
-                        live.skip(date, t, n, rng.below(n as u64) as usize);
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let live = random_delays(&mut rng, tt);
         for _ in 0..15 {
             let case = random_case(&mut rng, tt.stops.len());
             let mut q = case.q(&fp);
@@ -1954,4 +1990,282 @@ fn station_level_same_stop_change_time() {
     assert_eq!(rides(&js7[0])[1].0, w.t(later));
     assert_eq!(js7[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10), var_m: 0, fix_s: 0 });
     assert_ne!(rides(&js7[0])[1].0, w.t(too_tight));
+}
+
+// ───────────────────────── rides inside a region (`Region::inland`) ─────────────────────────
+
+/// A call inside region 1 of a trip of another region's feed.
+const IN: u8 = 1 << FLAG_INLAND_SHIFT;
+
+/// A coach of another feed: G (abroad), Z and L (inside), M (abroad). And the region's own train from Z to L.
+fn coach_world() -> (World, [StopIdx; 4], usize, usize) {
+    let mut b = Builder::new();
+    let (g, z, l, m) = (b.stop("G"), b.stop("Z"), b.stop("L"), b.stop("M"));
+    let coach = b.line("N401", Mode::Bus);
+    let own = b.line("IC", Mode::Rail);
+    let pc = b.pattern_flags(coach, &[g, z, l, m], &[0, IN, IN, 0]);
+    let po = b.pattern(own, &[z, l]);
+    let c = b.trip(pc, &[hm(8, 0), hm(8, 30), hm(9, 0), hm(9, 30)]);
+    let t = b.trip(po, &[hm(10, 0), hm(10, 40)]);
+    (World::new(b), [g, z, l, m], c, t)
+}
+
+#[test]
+fn inland_no_ride_inside_on_another_feeds_trip() {
+    let (w, [g, z, l, m], c, t) = coach_world();
+    let (c, t) = (w.t(c), w.t(t));
+    let plan = |from: StopIdx, to: StopIdx| w.plan(&query(hm(7, 0), &[(from, 0)], &[(to, 0)], &w.none));
+    // Inside to inside: not the coach at 08:30 (it would be there at 09:00), the region's own train.
+    let js = plan(z, l);
+    assert_eq!(js.len(), 1);
+    assert_eq!((rides(&js[0]), js[0].arr), (vec![(t, 0, 1)], hm(10, 40)));
+    // From abroad to inside, from inside to abroad, and through: the coach.
+    assert_eq!(rides(&plan(g, z)[0]), vec![(c, 0, 1)]);
+    assert_eq!(rides(&plan(g, l)[0]), vec![(c, 0, 2)]);
+    assert_eq!(rides(&plan(z, m)[0]), vec![(c, 1, 3)]);
+    assert_eq!(rides(&plan(l, m)[0]), vec![(c, 2, 3)]);
+    assert_eq!(rides(&plan(g, m)[0]), vec![(c, 0, 3)]);
+    // The timetable says the same of a ride, for whoever picks the calls of one without the router.
+    let p = w.tt().trips[c as usize].pattern;
+    let offered: Vec<_> = (0..4).flat_map(|i| (i + 1..4).map(move |j| (i, j))).filter(|&(i, j)| w.tt().ride_offered(p, i, j)).collect();
+    assert_eq!(offered, vec![(0, 1), (0, 2), (0, 3), (1, 3), (2, 3)]);
+    assert!(w.tt().ride_offered(w.tt().trips[t as usize].pattern, 0, 1));
+}
+
+#[test]
+fn inland_arrive_by_range_and_no_other_way() {
+    let (w, [g, z, l, _], c, t) = coach_world();
+    let (c, t) = (w.t(c), w.t(t));
+    let (at_g, at_z, to_l) = ([(g, 0)], [(z, 0)], [(l, 0)]);
+    // Arrive by 09:00: the coach is there then, for the traveller from abroad alone.
+    let mut q = query(hm(7, 0), &at_z, &to_l, &w.none);
+    q.max_arr = Some(hm(9, 0));
+    assert!(w.plan(&q).is_empty());
+    q.max_arr = Some(hm(10, 40));
+    assert_eq!(rides(&w.plan(&q)[0]), vec![(t, 0, 1)]);
+    let mut q = query(hm(7, 0), &at_g, &to_l, &w.none);
+    q.max_arr = Some(hm(9, 0));
+    assert_eq!(rides(&w.plan(&q)[0]), vec![(c, 0, 2)]);
+    // A range: every departure in four hours from Z is the train's; from G the coach's.
+    let mut q = query(hm(7, 0), &at_z, &to_l, &w.none);
+    q.window = hm(4, 0);
+    let js = w.plan(&q);
+    assert_eq!(js.iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(10, 0), vec![(t, 0, 1)])]);
+    let mut q = query(hm(7, 0), &at_g, &to_l, &w.none);
+    q.window = hm(2, 0);
+    assert_eq!(w.plan(&q).iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(8, 0), vec![(c, 0, 2)])]);
+    // Without the train there is no journey: the coach is not one, on no day.
+    let mut b = Builder::new();
+    let (g, z, l) = (b.stop("G"), b.stop("Z"), b.stop("L"));
+    let coach = b.line("456", Mode::Bus);
+    let pc = b.pattern_flags(coach, &[g, z, l], &[0, IN, IN]);
+    b.trips_every(pc, hm(6, 0), 3600, 12, &[0, 1800, 3600]);
+    let w = World::new(b);
+    let mut q = query(hm(7, 0), &at_z, &to_l, &w.none);
+    assert!(w.plan(&q).is_empty());
+    q.window = hm(6, 0);
+    assert!(w.plan(&q).is_empty());
+    assert_eq!(w.plan(&query(hm(7, 0), &[(g, 0)], &[(l, 0)], &w.none)).len(), 1);
+}
+
+/// The trap of a scan that keeps one vehicle: the traveller who comes by G (abroad) sits in the later coach and
+/// may get off at L; at Z an earlier coach is caught, by a traveller who may not. Both are in the scan.
+#[test]
+fn inland_scan_keeps_the_traveller_from_abroad() {
+    let mut b = Builder::new();
+    let (o, g, z, l, m) = (b.stop("O"), b.stop("G"), b.stop("Z"), b.stop("L"), b.stop("M"));
+    let own = b.line("S1", Mode::Rail);
+    let coach = b.line("N76", Mode::Bus);
+    let to_g = b.pattern(own, &[o, g]);
+    let to_z = b.pattern(own, &[o, z]);
+    let pc = b.pattern_flags(coach, &[g, z, l, m], &[0, IN, IN, 0]);
+    let fg = b.trip(to_g, &[hm(7, 50), hm(8, 30)]);
+    let fz = b.trip(to_z, &[hm(7, 50), hm(8, 5)]);
+    let c1 = b.trip(pc, &[hm(8, 0), hm(8, 20), hm(8, 50), hm(9, 10)]);
+    let c2 = b.trip(pc, &[hm(9, 0), hm(9, 20), hm(9, 50), hm(10, 10)]);
+    let w = World::new(b);
+    let (at_o, to_l, to_m) = ([(o, 0)], [(l, 0)], [(m, 0)]);
+    // To L: by G and the later coach (the earlier one left G at 08:00). Not the earlier coach from Z, and not
+    // nothing because the scan changed to it.
+    let js = w.plan(&query(hm(7, 40), &at_o, &to_l, &w.none));
+    assert_eq!(js.len(), 1);
+    assert_eq!((rides(&js[0]), js[0].arr), (vec![(w.t(fg), 0, 1), (w.t(c2), 0, 2)], hm(9, 50)));
+    // To M, abroad: the earlier coach from Z, an hour before the one from G.
+    let js = w.plan(&query(hm(7, 40), &at_o, &to_m, &w.none));
+    assert_eq!(js.len(), 1);
+    assert_eq!((rides(&js[0]), js[0].arr), (vec![(w.t(fz), 0, 1), (w.t(c1), 1, 3)], hm(9, 10)));
+    // The same in a range, and with a latest arrival.
+    let mut q = query(hm(7, 40), &at_o, &to_l, &w.none);
+    q.window = hm(1, 0);
+    assert_eq!(w.plan(&q).iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(w.t(fg), 0, 1), (w.t(c2), 0, 2)], hm(9, 50))]);
+    q.max_arr = Some(hm(9, 49));
+    assert!(w.plan(&q).is_empty());
+}
+
+/// A trip that leaves the region and comes back: who got on inside and is still aboard abroad is not who gets on
+/// there. The same vehicle is boarded again, by the traveller who may get off inside.
+#[test]
+fn inland_the_same_vehicle_boarded_inside_and_abroad() {
+    let mut b = Builder::new();
+    let (o, z, g, l) = (b.stop("O"), b.stop("Z"), b.stop("G"), b.stop("L"));
+    let own = b.line("S1", Mode::Rail);
+    let coach = b.line("N508", Mode::Bus);
+    let to_z = b.pattern(own, &[o, z]);
+    let to_g = b.pattern(own, &[o, g]);
+    let pc = b.pattern_flags(coach, &[z, g, l], &[IN, 0, IN]);
+    let fz = b.trip(to_z, &[hm(7, 50), hm(8, 5)]);
+    let fg = b.trip(to_g, &[hm(7, 50), hm(8, 25)]);
+    let c = b.trip(pc, &[hm(8, 20), hm(8, 40), hm(9, 0)]);
+    let w = World::new(b);
+    let js = w.plan(&query(hm(7, 40), &[(o, 0)], &[(l, 0)], &w.none));
+    assert_eq!(js.len(), 1);
+    assert_eq!((rides(&js[0]), js[0].arr), (vec![(w.t(fg), 0, 1), (w.t(c), 1, 2)], hm(9, 0)));
+    // From Z itself: to G, abroad. Not to L in one ride, though the way there leaves the region. (Off at G and on
+    // again there is two rides, each across the border: the next day's coach, as this one does not wait.)
+    let (at_z, to_g, to_l) = ([(z, 0)], [(g, 0)], [(l, 0)]);
+    assert_eq!(rides(&w.plan(&query(hm(8, 10), &at_z, &to_g, &w.none))[0]), vec![(w.t(c), 0, 1)]);
+    let mut q = query(hm(8, 10), &at_z, &to_l, &w.none);
+    assert_eq!(w.plan(&q).iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(w.t(c), 0, 1), (w.t(c), 1, 2)], DAY + hm(9, 0))]);
+    q.max_transfers = 0;
+    assert!(w.plan(&q).is_empty());
+    let _ = fz;
+}
+
+/// Staying seated is one ride, held against the call it began at.
+#[test]
+fn inland_staying_seated_is_one_ride() {
+    let mut b = Builder::new();
+    let (g, z0, z, l, m, y) = (b.stop("G"), b.stop("Z0"), b.stop("Z"), b.stop("L"), b.stop("M"), b.stop("Y"));
+    let other = b.line("ICE", Mode::Rail);
+    let own = b.line("IC", Mode::Rail);
+    // Another feed's train from G by Z0 to Z, which goes on from Z to L and M under another trip id.
+    let p1 = b.pattern_flags(other, &[g, z0, z], &[0, IN, IN]);
+    let p2 = b.pattern_flags(other, &[z, l, m], &[IN, IN, 0]);
+    let a = b.trip(p1, &[hm(8, 0), hm(8, 15), hm(8, 30)]);
+    let a2 = b.trip(p2, &[hm(8, 32), hm(9, 0), hm(9, 30)]);
+    b.continuation(a, a2, NONE);
+    // The region's own train from Y to Z; from there to L the join left it to the other feed (a piece).
+    let ph = b.pattern(own, &[y, z]);
+    let h = b.trip(ph, &[hm(12, 0), hm(12, 30)]);
+    let h2 = b.trip(p2, &[hm(12, 32), hm(13, 0), hm(13, 30)]);
+    b.continuation(h, h2, NONE);
+    let w = World::new(b);
+    let (a, a2, h, h2) = (w.t(a), w.t(a2), w.t(h), w.t(h2));
+    let plan = |from: StopIdx, to: StopIdx| w.plan(&query(hm(7, 0), &[(from, 0)], &[(to, 0)], &w.none));
+    // Got on abroad: free in the second trip as in the first.
+    assert_eq!(rides(&plan(g, l)[0]), vec![(a, 0, 2), (a2, 0, 1)]);
+    // Got on inside, in the first trip or the second: not off inside, in either. Off abroad.
+    assert!(plan(z0, l).is_empty());
+    assert!(plan(z0, z).is_empty());
+    assert!(plan(z, l).is_empty());
+    assert_eq!(rides(&plan(z0, m)[0]), vec![(a, 1, 2), (a2, 0, 2)]);
+    assert_eq!(rides(&plan(z, m)[0]), vec![(a2, 0, 2)]);
+    // Got on the region's own train: its stretch in the other feed is that train still.
+    assert_eq!(rides(&plan(y, l)[0]), vec![(h, 0, 1), (h2, 0, 1)]);
+    // Two travellers in one train, one from abroad and one from Z0, stay seated into the same trip: the one from
+    // Z0 was there first (the later departure of a range) and must not have ridden it for both.
+    let (acc, egr) = ([(g, 0), (z0, 0)], [(l, 0)]);
+    let mut q = query(hm(7, 0), &acc, &egr, &w.none);
+    q.window = hm(2, 0);
+    let js = w.plan(&q);
+    assert_eq!(js.iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(8, 0), vec![(a, 0, 2), (a2, 0, 1)])]);
+    q.window = 0;
+    assert_eq!(rides(&w.plan(&q)[0]), vec![(a, 0, 2), (a2, 0, 1)]);
+}
+
+/// A traveller found in the vehicle: nobody knows where they got on, and the ride they sit in is not judged. The
+/// rides after it are.
+#[test]
+fn inland_onboard() {
+    let (w, [_, z, l, _], c, t) = coach_world();
+    let (c, t) = (w.t(c), w.t(t));
+    let egr = [(l, 0)];
+    let mut q = query(hm(8, 40), &[], &egr, &w.none);
+    q.onboard = Some(Onboard { trip: c, date: QD, next_pos: 2 });
+    let js = w.plan(&q);
+    assert_eq!(js.len(), 1);
+    assert_eq!((rides(&js[0]), js[0].arr), (vec![(c, 2, 2)], hm(9, 0)));
+    // In the train, off at Z, on with the coach there: that ride is one inside.
+    let mut b = Builder::new();
+    let (y, z2, l2) = (b.stop("Y"), b.stop("Z"), b.stop("L"));
+    let own = b.line("IC", Mode::Rail);
+    let coach = b.line("N401", Mode::Bus);
+    let po = b.pattern(own, &[y, z2]);
+    let pc = b.pattern_flags(coach, &[z2, l2], &[IN, IN]);
+    let h = b.trip(po, &[hm(8, 0), hm(8, 20)]);
+    b.trip(pc, &[hm(8, 30), hm(9, 0)]);
+    let w2 = World::new(b);
+    let egr = [(l2, 0)];
+    let mut q = query(hm(8, 10), &[], &egr, &w2.none);
+    q.onboard = Some(Onboard { trip: w2.t(h), date: QD, next_pos: 1 });
+    assert!(w2.plan(&q).is_empty());
+    let _ = (z, t);
+}
+
+/// The router against the exhaustive search, in worlds where half the patterns are another feed's and half the
+/// stops inside a region: one departure, and ranges. And with live data, never better than it and always valid.
+#[test]
+fn random_inland_matches_brute_force() {
+    let (mut found, mut bites, mut marked) = (0, 0, 0);
+    for seed in 1..=80 {
+        let (w, fp) = random_world_with(seed + 900, false, true);
+        marked += w.tt().patterns.iter().filter(|p| p.marks & PATTERN_INLAND != 0).count();
+        let mut rng = Rng(seed * 733 + 11);
+        for n in 0..24 {
+            let mut case = random_case(&mut rng, w.tt().stops.len());
+            if n % 2 == 1 {
+                case.window = rng.range(1, 16) * 900;
+            }
+            let q = case.q(&fp);
+            let js = w.plan(&q);
+            if q.window == 0 {
+                let mut got: Vec<_> = js.iter().map(|j| (j.transfers as usize + 1, j.arr)).collect();
+                got.sort();
+                let want = oracle(w.tt(), &q, q.from, INF - 100_000);
+                assert_eq!(got, want, "seed {seed} from {} date {}", q.from, q.date);
+                bites += (want != oracle_with(w.tt(), &q, q.from, INF - 100_000, false)) as usize;
+            } else {
+                let mut got: Vec<_> = js.iter().map(|j| (j.dep, j.transfers as usize + 1, j.arr)).collect();
+                got.sort();
+                assert_eq!(got, oracle_range(w.tt(), &q), "seed {seed} from {} window {} date {}", q.from, q.window, q.date);
+            }
+            found += js.len();
+        }
+        // Live data (trips overtake: the scan is a heuristic there, as without the rule).
+        let live = random_delays(&mut rng, w.tt());
+        for _ in 0..6 {
+            let case = random_case(&mut rng, w.tt().stops.len());
+            let mut q = case.q(&fp);
+            q.live = Some(&live);
+            let js = w.plan(&q);
+            let want = oracle(w.tt(), &q, q.from, INF - 100_000);
+            for j in &js {
+                let best = want.iter().filter(|o| o.0 <= j.transfers as usize + 1).map(|o| o.1).min();
+                assert!(best.is_some_and(|b| b <= j.arr), "seed {seed}: journey better than exhaustive search");
+            }
+            q.window = 3600;
+            w.plan(&q);
+        }
+    }
+    println!("inland: {found} journeys, {marked} marked patterns, the rule changes {bites} of the single-departure answers");
+    assert!(found > 2000 && bites >= 40, "too little to mean anything: {found} journeys, {bites} answers changed by the rule");
+}
+
+/// The same with trips that continue as others: every journey is valid (`check_journey` holds a ride that stays
+/// seated against the call it began at).
+#[test]
+fn random_inland_with_continuations_is_valid() {
+    let mut found = 0;
+    for seed in 1..=40 {
+        let (w, fp) = random_world_with(seed + 1300, true, true);
+        let mut rng = Rng(seed * 419 + 7);
+        for n in 0..20 {
+            let mut case = random_case(&mut rng, w.tt().stops.len());
+            if n % 2 == 1 {
+                case.window = rng.range(1, 12) * 900;
+            }
+            found += w.plan(&case.q(&fp)).len();
+        }
+    }
+    assert!(found > 800, "too few journeys to mean anything: {found}");
 }

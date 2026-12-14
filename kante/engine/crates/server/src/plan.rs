@@ -1775,9 +1775,9 @@ mod tests {
         .into();
         tt.service_bits = vec![u64::MAX].into();
         tt.patterns = vec![
-            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1, pad: 0 },
-            Pattern { line: 1, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1, pad: 0 },
-            Pattern { line: 2, stops_off: 4, n_stops: 2, trips_off: 2, n_trips: 1, pad: 0 },
+            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1, marks: 0 },
+            Pattern { line: 1, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1, marks: 0 },
+            Pattern { line: 2, stops_off: 4, n_stops: 2, trips_off: 2, n_trips: 1, marks: 0 },
         ]
         .into();
         tt.pattern_stops = vec![0u32, 1, 2, 3, 4, 5].into();

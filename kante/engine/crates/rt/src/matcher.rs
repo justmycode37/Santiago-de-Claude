@@ -1183,7 +1183,7 @@ pub(crate) mod testkit {
                 trips_off: first,
                 n_trips: trips.len() as u32,
                 n_stops: stops.len() as u16,
-                pad: 0,
+                marks: 0,
             });
             let mode_bit = self.tt.lines[line as usize].mode.bit();
             for &s in stops {

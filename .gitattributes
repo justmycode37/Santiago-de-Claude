@@ -4,3 +4,5 @@ map-places/** -text -diff linguist-generated=true
 # Code generated from the engine's API schema (kante/proto, `npm run proto`): kept fresh by CI, not reviewed by hand
 src/gen/** linguist-generated=true
 kante/tools/pb/** linguist-generated=true
+# A region's ground (kante/scripts/territory.py): bytes
+kante/engine/crates/core/src/region/*.territory binary

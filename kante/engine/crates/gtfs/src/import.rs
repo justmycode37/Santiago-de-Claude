@@ -1562,6 +1562,8 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         jr.stops = b.stops.len() as u64;
         jr.station_aliases = b.station_aliases.len() as u64;
         jr.numbered(&b, &places, &owns);
+        let feed_region: Vec<Option<&'static region::Region>> = inputs.iter().map(|i| region::of_feed(&i.id).map(|(r, _)| r)).collect();
+        jr.inland = b.mark_inland(&feed_region);
         let tt = b.finish(version);
         ph.mark(&mut reps[0], "stop index, modes, weights");
         Ok(tt)

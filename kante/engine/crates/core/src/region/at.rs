@@ -48,6 +48,7 @@ pub static AT: Region = Region {
     terrain: &[Source { id: "mapterhorn", path: "raw/at/dem/URL", format: "pmtiles-terrarium-url", credit: "Heights: Mapterhorn, from BEV's and the states' terrain models (CC BY 4.0)" }],
     search: &[Source { id: "pictures", path: "raw/at/search/pictures.tsv", format: "wikidata-pictures", credit: "" }],
     // no live data, no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
+    inland: None,
     features: &[feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
     credits: &["Walking network: © OpenStreetMap contributors (ODbL)"],
 };

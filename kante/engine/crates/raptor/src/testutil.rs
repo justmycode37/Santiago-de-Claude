@@ -153,7 +153,7 @@ impl Builder {
                 trips_off: tt.trips.len() as u32,
                 n_trips: trips.len() as u32,
                 n_stops: stops.len() as u16,
-                pad: 0,
+                marks: if flags.iter().any(|&f| inland_of(f) != 0) { PATTERN_INLAND } else { 0 },
             });
             for (i, &s) in stops.iter().enumerate() {
                 by_stop[s as usize].push(StopPattern::new(p as PatternIdx, i as u16));

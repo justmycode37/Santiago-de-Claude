@@ -21,10 +21,12 @@
 mod at;
 mod ch;
 mod de;
+mod territory;
 
 pub use at::AT;
 pub use ch::CH;
 pub use de::DE;
+pub use territory::Territory;
 
 /// A raw input: a file, or a folder read as all its files, under the data directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +126,17 @@ pub struct Region {
     /// The search's own inputs (localities, names, pictures).
     pub search: &'static [Source],
 
+    // ---- the timetable step and the router
+    /// Set where a ride wholly inside the region is offered on trips of the region's own feeds alone. A trip of
+    /// another region's feed may bring a passenger in, take one out or carry one through; it is not offered for
+    /// getting on and getting off inside. (Switzerland forbids cabotage: a foreign coach may not carry passengers
+    /// between two places in the country, and the national timetable is the list of what may. A train both feeds
+    /// have that the join did not make one is in the answer once, as the region's own.) The territory is what
+    /// "inside" means: the countries' ground, not the box and not the stops' ids ([`Territory`]). The rule holds
+    /// in an engine built with the region; the import writes it into the timetable (`kante_core::PATTERN_INLAND`,
+    /// `inland_of`), the router keeps it. docs/dach/join.md, "Rides inside a region".
+    pub inland: Option<&'static Territory>,
+
     /// What it can have ([`feature`]).
     pub features: &'static [&'static str],
     /// Credit lines the engine always gives for it, beside its sources' own.
@@ -200,6 +213,15 @@ pub fn select(option: Option<&str>) -> Result<Vec<&'static Region>, String> {
     parse(option.or(env.as_deref()).unwrap_or(DEFAULT))
 }
 
+/// The number a region's territory has in the timetable ([`Region::inland`]; `kante_core::inland_of`): its place in
+/// [`ALL`], from 1; 0 for a region without the rule. Fifteen at most (a test holds the table to that).
+pub fn inland_code(region: &Region) -> u8 {
+    match (region.inland, ALL.iter().position(|r| r.id == region.id)) {
+        (Some(_), Some(i)) => i as u8 + 1,
+        _ => 0,
+    }
+}
+
 /// Whether these are the regions of an engine built without saying which.
 pub fn is_default(regions: &[&Region]) -> bool {
     regions.len() == 1 && regions[0].id == DEFAULT
@@ -240,6 +262,7 @@ mod tests {
         let mut paths = std::collections::HashSet::new();
         for r in ALL {
             assert!(r.bounds[0] < r.bounds[2] && r.bounds[1] < r.bounds[3], "{}", r.id);
+            assert!(inland_code(r) <= 15 && (inland_code(r) != 0) == r.inland.is_some(), "{}", r.id);
             for f in r.feeds {
                 assert!(feeds.insert(f.id), "feed {} twice", f.id);
                 assert!(f.id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'), "{}", f.id);

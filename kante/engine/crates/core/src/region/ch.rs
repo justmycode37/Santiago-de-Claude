@@ -1,7 +1,11 @@
 //! Switzerland and Liechtenstein: the paths every host has had its data at (`kante-server`'s `manifest.rs` names the
 //! same ones, and a test there holds the two together). Not under `raw/ch/`: nothing is moved.
 
-use super::{feature, FeedSource, LiveSource, Region, Source};
+use super::{feature, FeedSource, LiveSource, Region, Source, Territory};
+
+/// The ground of Switzerland and of Liechtenstein: swisstopo's swissBOUNDARIES3D, edition 2026-01, every vertex
+/// (`kante/scripts/territory.py` wrote the file).
+static TERRITORY: Territory = Territory::new(include_bytes!("ch.territory"));
 
 pub static CH: Region = Region {
     id: "ch",
@@ -39,6 +43,7 @@ pub static CH: Region = Region {
         Source { id: "names", path: "raw/names/swissnames3d.csv.zip", format: "swissnames3d", credit: "" },
         Source { id: "pictures", path: "raw/wikidata/pictures.tsv", format: "wikidata-pictures", credit: "" },
     ],
+    inland: Some(&TERRITORY),
     features: &[
         feature::LIVE,
         feature::PLATFORMS,

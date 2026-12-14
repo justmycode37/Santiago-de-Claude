@@ -751,3 +751,69 @@ fn a_bus_two_feeds_end_at_two_stops_of_one_place() {
     assert_eq!(imp.join.unclean, [("ch / delfi by time, bus".to_string(), 1)]);
     assert_eq!(imp.join.ends_given, 4, "the train's three, and the bus's end");
 }
+
+/// Switzerland keeps the rides inside it for its own feed's trips (`Region::inland`): the calls of Germany's trips
+/// that stand on Swiss ground say so, and nothing else in the timetable does. Ground is the country's outline, not
+/// the stop's id or its feed.
+#[test]
+fn another_feeds_calls_inside_switzerland() {
+    let mut de = german();
+    let mut add = |name: &str, rows: &[&[&str]]| de.iter_mut().find(|f| f.0 == name).unwrap().1.push_str(&q(rows));
+    add(
+        "stops.txt",
+        &[
+            // DELFI's own stops in Switzerland, with no country in their ids
+            &["000320001", "Zurich Bus Station", "47.380855", "8.537436", "", "", "", ""],
+            &["000320002", "Basel SBB (Meret Oppenheim-Street)", "47.545929", "7.588816", "", "", "", ""],
+            // Büsingen: Germany, with Switzerland all around and a Swiss number
+            &["ch:1:sloid:1101300", "Büsingen, Kirche", "47.696150", "8.687697", "", "", "", ""],
+        ],
+    );
+    add("routes.txt", &[&["FLX", "DB-x", "N401", "", "3", "", ""]]);
+    add("trips.txt", &[&["FLX", "DAILY", "dflix", "Stuttgart", "", ""]]);
+    add(
+        "stop_times.txt",
+        &[
+            &["dflix", "01:00:00", "01:00:00", "de:08335:6554:1:2", "1"],
+            &["dflix", "01:45:00", "01:45:00", "ch:1:sloid:1101300", "2"],
+            &["dflix", "02:40:00", "02:45:00", "000320001", "3"],
+            &["dflix", "03:55:00", "04:00:00", "000320002", "4"],
+            &["dflix", "06:30:00", "06:30:00", "de:08111:6115:1:9", "5"],
+        ],
+    );
+    let dir = temp_dir("inland");
+    let inputs = inputs_of(&dir, &swiss(), &de);
+    let alone = import(&ImportOptions { gtfs_zip: inputs[0].zip.clone(), atlas_dir: None, min_headway_s: 300 }).unwrap();
+    let imp = import_feeds(&inputs, None).unwrap();
+    verify(&imp.timetable).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let tt = &imp.timetable;
+    let numbers = |t: TripIdx| tt.pattern_flags(tt.trips[t as usize].pattern).iter().map(|&f| inland_of(f)).collect::<Vec<_>>();
+    let marked = |t: TripIdx| tt.patterns[tt.trips[t as usize].pattern as usize].marks & PATTERN_INLAND != 0;
+    // the coach: Konstanz, Büsingen (Germany), Zürich and Basel (Switzerland: region 1 of the table), Stuttgart
+    let coach = trip(tt, "delfi:dflix");
+    assert_eq!(calls(tt, coach), ["Konstanz", "Büsingen, Kirche", "Zurich Bus Station", "Basel SBB (Meret Oppenheim-Street)", "Stuttgart Hbf"]);
+    assert_eq!((numbers(coach), marked(coach)), (vec![0, 0, 1, 1, 0], true));
+    assert_eq!(region::inland_code(region::parse("ch").unwrap()[0]), 1);
+    let p = tt.trips[coach as usize].pattern;
+    let refused: Vec<_> = (0..5).flat_map(|i| (i + 1..5).map(move |j| (i, j))).filter(|&(i, j)| !tt.ride_offered(p, i, j)).collect();
+    assert_eq!(refused, [(2, 3)], "Zürich to Basel, and nothing else");
+    // Germany's trains at Schaffhausen: one call inside, so every ride on them is offered as before
+    for id in ["delfi:d800", "delfi:d480", "delfi:dbus"] {
+        let t = trip(tt, id);
+        assert!(marked(t) && numbers(t).iter().filter(|&&n| n == 1).count() == 1 && numbers(t)[if id == "delfi:d800" { 1 } else { 0 }] == 1, "{id}: {:?}", numbers(t));
+        let (p, n) = (tt.trips[t as usize].pattern, numbers(t).len());
+        assert!((0..n).all(|i| (i + 1..n).all(|j| tt.ride_offered(p, i, j))));
+    }
+    // a piece beyond the border has none; nor has any trip of the Swiss feed, at home or abroad
+    assert!(!marked(trip(tt, "delfi:d480#1-2")) && numbers(trip(tt, "delfi:d480#1-2")) == [0, 0]);
+    for t in (0..tt.trips.len() as u32).filter(|&t| tt.trip_feed(t) == 0) {
+        assert!(!marked(t) && numbers(t).iter().all(|&n| n == 0), "{}", tt.trip_gtfs_id(t));
+    }
+    // the report counts them by operator
+    let lines: Vec<_> = imp.join.inland.iter().map(|l| (l.region.as_str(), l.operator.as_str(), l.trips, l.trips_twice)).collect();
+    assert_eq!(lines, [("ch", "DB Fernverkehr", 4, 1)]);
+    assert!(imp.join.to_string().contains("rides inside ch are its own feeds' alone"), "{}", imp.join);
+    // Switzerland alone: no mark, no number, nothing in the report
+    assert!(alone.patterns.iter().all(|p| p.marks == 0) && alone.pattern_flags.iter().all(|&f| inland_of(f) == 0));
+}

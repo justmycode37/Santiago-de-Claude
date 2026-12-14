@@ -25,6 +25,17 @@
 //!   walked there and boarded the same vehicle ends there for the search:
 //!   "ride one stop back to catch the bus that leaves from where you are" is
 //!   never returned.
+//! - **Rides inside a region** that keeps them for its own feeds' trips
+//!   (`kante_core::region::Region::inland`): no ride from a call with an
+//!   inland number to a call with the same number (`kante_core::inland_ride`).
+//!   Staying seated from trip to trip is one ride, held against the call it
+//!   began at. The ride of an on-board start is not judged (nobody knows where
+//!   it began); the rides after it are. In every search: one departure, a
+//!   range, a latest arrival. The lower bounds leave the rule out: it only
+//!   takes rides away, so they stay bounds. Past an access stop a ride goes on
+//!   when whoever boards there could not get off where its traveller may.
+//!   `plan.rs` has how the scan of a pattern keeps this ("Rides inside a
+//!   region").
 //! - **Changes** use at most one footpath between two rides (no chaining).
 //!   Walking seconds are `ceil(walk_secs(var_m, fix_s, speed))`.
 //! - **Live data**: times are scheduled + delay. Inside a pattern a trip is

@@ -571,7 +571,7 @@ mod tests {
             let empty = tt.push_meta_str("");
             tt.agencies = vec![Agency { gtfs_id: a_id, name: a_nm }].into();
             tt.lines = vec![Line { gtfs_route_id: l_id, name: l_id, category: empty, agency: 0, route_type: 0, mode: Mode::Bus, pad: 0 }].into();
-            tt.patterns = vec![Pattern { line: 0, stops_off: 0, trips_off: 0, n_trips: 1, n_stops: 3, pad: 0 }].into();
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, trips_off: 0, n_trips: 1, n_stops: 3, marks: 0 }].into();
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
             tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, feed: 0 }].into();
             tt.set_times(&[600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());

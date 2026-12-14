@@ -42,13 +42,30 @@
 //! on that date and compares live times; a pattern without live trips on a
 //! date is searched as without live data. The same per-date bounds, per stop,
 //! size the window of the stop departure lists.
+//!
+//! # Rides inside a region
+//!
+//! A region may keep the rides wholly inside it for its own feeds' trips (`kante_core::region::Region::inland`).
+//! The timetable says where that bites: a pattern with the mark `PATTERN_INLAND` has calls with an inland number
+//! (`inland_of`), and a ride is not offered from one such call to another of the same number. Staying seated
+//! into the next trip is the same ride: the traveller keeps the number of the call they got on at (`Cur::code`).
+//! A pattern without the mark is scanned as ever (`scan_pattern`, `ride`): one test of a field already read.
+//!
+//! In a marked pattern the earliest vehicle no longer stands for all later ones. Who got on outside may get off
+//! anywhere; who got on inside may not get off inside. So the scan (`scan_inland`) holds a vehicle for each
+//! number travellers have got on with, the earliest first: at a call, whoever may get off there does, from the
+//! earliest vehicle that lets them. A vehicle boarded later replaces only those that leave no earlier *and* let
+//! off nowhere it does not: one with the same number, or any if it has none. The traveller from abroad stays in
+//! theirs past the stop where an earlier vehicle is caught by someone who gets on inside. A label at a stop
+//! carries no number: once off the vehicle, how one came there does not matter. So the labels, the bounds between
+//! iterations and the lower bounds are as they were (the rule only takes rides away: every bound stays one).
 
 use crate::days::{DaySet, PatDays, ENT_BITS, ENT_MASK, MAX_DAY, STOP_VAR_EMPTY};
 use crate::index::{Boardable, MAX_PACKED_TIME};
 use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::{Pattern, Trip, TripTimes};
-use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
+use kante_core::{inland_of, inland_refuses, walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE, PATTERN_INLAND};
 use rustc_hash::FxHashMap;
 
 /// Developer counters and phase timers (feature `stats`), per thread.
@@ -577,6 +594,9 @@ struct Scratch {
     seeds: Vec<Seed>,
     /// (trip, day) of continuation trips already ridden → lowest round.
     cont_done: FxHashMap<(TripIdx, i8), u8>,
+    /// The same for those ridden by a traveller with an inland number (trip, day, number): they may get off at
+    /// fewer stops than one without (`cont_done`), who makes their ride needless.
+    cont_inland: FxHashMap<(TripIdx, i8, u8), u8>,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
 
@@ -664,6 +684,9 @@ struct Cur<'a> {
     pos: u16,
     day: i8,
     onboard: bool,
+    /// The inland number of the call the traveller got on at (`kante_core::inland_of`), in this trip or in one
+    /// they stayed seated from: they do not get off at a call with the same one. 0: none.
+    code: u8,
 }
 
 impl Cur<'_> {
@@ -860,6 +883,7 @@ impl<'a> Engine<'a> {
         s.boards.clear();
         s.seeds.clear();
         s.cont_done.clear();
+        s.cont_inland.clear();
         if s.touched.capacity() > MAX_KEEP_SLOTS * 2 {
             s.touched.shrink_to(MAX_KEEP_SLOTS);
         }
@@ -890,6 +914,7 @@ impl<'a> Engine<'a> {
             pos,
             day,
             onboard: false,
+            code: 0,
         }
     }
 
@@ -1027,6 +1052,7 @@ impl<'a> Engine<'a> {
                 pos: i as u16,
                 day: d as i8 - 1,
                 onboard: false,
+                code: 0,
             }
         })
     }
@@ -1189,6 +1215,9 @@ impl<'a> Engine<'a> {
     /// Ride `cur` from position `from` to the end of the trip and on into its continuations.
     fn ride(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
         let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
+        if pat.marks & PATTERN_INLAND != 0 {
+            return self.ride_inland(k, cur, from);
+        }
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let stops = &self.pattern_stops[off..off + n];
         let flags = &self.pattern_flags[off..off + n];
@@ -1217,6 +1246,41 @@ impl<'a> Engine<'a> {
                 if sl != NONE && self.walkable(sl, flags[i], cur, i, n) {
                     return;
                 }
+            }
+        }
+        self.follow(k, cur);
+    }
+
+    /// [`Self::ride`] in a pattern with inland calls: the traveller does not get off where the call's number is
+    /// the one they got on with.
+    #[inline(never)]
+    fn ride_inland(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
+        let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
+        let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
+        let stops = &self.pattern_stops[off..off + n];
+        let flags = &self.pattern_flags[off..off + n];
+        let times = self.times;
+        if cur.prev == NONE && !cur.onboard {
+            // got on here (not seated from the trip before, whose number they keep; nor found in the vehicle, where
+            // nobody knows: that ride is not judged)
+            cur.code = inland_of(flags[from]);
+        }
+        count!(7, n - from - 1);
+        for i in from + 1..n {
+            let s = stops[i];
+            let sf = self.s.sflags.get(s);
+            let mut slot = self.s.stop_slot.get(s);
+            if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) && !inland_refuses(cur.code, flags[i]) {
+                let a = cur.arr(times, i);
+                if a.saturating_add(self.min_egress) < self.target_best[k] {
+                    slot = self.arrive_checked(k, s, slot, a, cur, i);
+                }
+            }
+            // (the traveller who walks here and boards has this call's number: they may get off wherever this
+            // one may if it is the same, or none)
+            let x = inland_of(flags[i]);
+            if k >= 2 && sf & F_ACCESS != 0 && slot != NONE && (x == 0 || x == cur.code) && self.walkable(slot, flags[i], cur, i, n) {
+                return;
             }
         }
         self.follow(k, cur);
@@ -1286,16 +1350,27 @@ impl<'a> Engine<'a> {
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
+            // Staying seated is one ride: the traveller keeps the inland number they got on with.
+            let code = cur.code;
             // A continuation trip is ridden from its first stop whoever feeds
-            // it, so once per trip instance and round is enough.
+            // it, so once per trip instance and round is enough: once without
+            // a number, or once with each number while none has been without.
             match self.s.cont_done.get(&(b, day)) {
                 Some(&done) if done as usize <= k => continue,
                 _ => {}
             }
-            self.s.cont_done.insert((b, day), k as u8);
+            if code == 0 {
+                self.s.cont_done.insert((b, day), k as u8);
+            } else {
+                match self.s.cont_inland.get(&(b, day, code)) {
+                    Some(&done) if done as usize <= k => continue,
+                    _ => {}
+                }
+                self.s.cont_inland.insert((b, day, code), k as u8);
+            }
             let prev = self.rec(cur);
             let shift = self.days.shift(day as i32);
-            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
+            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code };
             self.ride(k, &mut child, 0);
         }
     }
@@ -1325,6 +1400,9 @@ impl<'a> Engine<'a> {
     #[inline(never)]
     fn scan_pattern(&mut self, k: usize, p: PatternIdx, start: usize) {
         let pat = &self.patterns[p as usize];
+        if pat.marks & PATTERN_INLAND != 0 {
+            return self.scan_inland(k, p, start);
+        }
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let stops = &self.pattern_stops[off..off + n];
         let flags = &self.pattern_flags[off..off + n];
@@ -1413,6 +1491,83 @@ impl<'a> Engine<'a> {
             }
             self.follow(k, &mut c);
             return;
+        }
+    }
+
+    /// [`Self::scan_pattern`] for a pattern with inland calls (see the module's docs, "Rides inside a region").
+    ///
+    /// `on`: the vehicles travellers are in, by departure from the stop the scan is at. Each has another inland
+    /// number, and none comes after one without a number: that one may get off wherever a later one may, and
+    /// sooner. With no numbered call ahead of the first boarding this is the one vehicle of `scan_pattern`.
+    #[inline(never)]
+    fn scan_inland(&mut self, k: usize, p: PatternIdx, start: usize) {
+        let pat = &self.patterns[p as usize];
+        let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
+        let stops = &self.pattern_stops[off..off + n];
+        let flags = &self.pattern_flags[off..off + n];
+        let times = self.times;
+        let mut h = self.days.pat(p);
+        let has_live = self.live.is_some();
+        count!(3);
+        count!(4, n - start);
+        let mut on: Vec<Cur<'a>> = Vec::new();
+        for i in start..n {
+            let (s, f) = (stops[i], flags[i]);
+            let sf = self.s.sflags.get(s);
+            let x = inland_of(f);
+            let mut slot = self.s.stop_slot.get(s);
+            // Getting off: everyone who may, here.
+            if f & FLAG_NO_DROPOFF == 0 {
+                for c in on.iter_mut() {
+                    if inland_refuses(c.code, f) || c.skipped(i) {
+                        continue;
+                    }
+                    let a = c.arr(times, i);
+                    if a.saturating_add(self.min_egress) < self.target_best[k] {
+                        slot = self.arrive_checked(k, s, slot, a, c, i);
+                    }
+                }
+            }
+            // A vehicle the traveller could have walked to here from the origin and boarded, to get off wherever
+            // they may now (this call's number is theirs, or none): its ride ends (`walkable`). Else it goes on.
+            if k >= 2 && sf & F_ACCESS != 0 && slot != NONE {
+                on.retain(|c| !((x == 0 || x == c.code) && self.walkable(slot, f, c, i, n)));
+            }
+            // Getting on: whoever boards here has this call's number.
+            if i + 1 < n && sf & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
+                let si = slot as usize;
+                let r = self.s.lab[si][k - 1].ready;
+                let bound = self.s.hot[si].bound;
+                // No use boarding a vehicle that leaves no earlier than one whose travellers may get off wherever
+                // this call's may: one boarded with the same number, or with none.
+                let upper = on.iter().filter(|c| c.code == 0 || c.code == x).map(|c| c.dep(times, i)).fold(bound, Secs::min);
+                if r < upper {
+                    if let Some(mut nc) = self.earliest(&mut h, p, i, r, upper) {
+                        count!(6);
+                        nc.code = x;
+                        if has_live {
+                            self.ride_alternatives(k, &mut h, p, i, &nc, bound);
+                        }
+                        // It stands for every vehicle that leaves no earlier and lets off nowhere it does not.
+                        // What those continue as is theirs still (and with their number).
+                        let nd = nc.dep(times, i);
+                        let mut j = 0;
+                        while j < on.len() {
+                            if (x == 0 || on[j].code == x) && on[j].dep(times, i) >= nd {
+                                let mut gone = on.remove(j);
+                                self.follow(k, &mut gone);
+                            } else {
+                                j += 1;
+                            }
+                        }
+                        let at = on.iter().position(|c| c.dep(times, i) > nd).unwrap_or(on.len());
+                        on.insert(at, nc);
+                    }
+                }
+            }
+        }
+        for mut c in on {
+            self.follow(k, &mut c);
         }
     }
 

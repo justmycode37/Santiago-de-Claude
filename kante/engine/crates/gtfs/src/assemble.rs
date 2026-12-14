@@ -328,7 +328,7 @@ impl Builder {
                 n_stops: calls.len() as u16,
                 trips_off: self.trips.len() as u32,
                 n_trips: c.len() as u32,
-                pad: 0,
+                marks: 0,
             });
             for &cl in calls {
                 self.pattern_stops.push(stop_of_row[call_stop(cl) as usize]);
@@ -716,6 +716,75 @@ impl Builder {
             self.trip_aliases.push(TripAlias { id, trip, service, from, to, feed: t.feed, pad: [0; 3] });
         }
         (n_conts, n_aliases)
+    }
+
+    // ---- rides inside a region
+
+    /// Writes the regions' rule on rides inside them into the patterns (`Region::inland`; docs/dach/join.md,
+    /// "Rides inside a region"): every call of a trip that is inside the territory of a region with the rule, the
+    /// trip being of another region's feed, gets the region's number in its flags ([`inland_of`]), and its pattern
+    /// the mark ([`PATTERN_INLAND`]). `feed_region`: per feed its region of the table (`None`: of no region).
+    ///
+    /// The rule is a region's that is built: of one of these feeds. Inside is where the stop stands, by the
+    /// territory (a stop without a position, its station's). Nothing is asked where every feed is of one region:
+    /// a timetable of Switzerland alone has no number and no mark.
+    pub fn mark_inland(&mut self, feed_region: &[Option<&'static region::Region>]) -> Vec<crate::join::report::InlandLine> {
+        use crate::join::report::InlandLine;
+        let mut ruled: Vec<(u8, &'static region::Region, &'static region::Territory)> = Vec::new();
+        for r in feed_region.iter().flatten() {
+            if let (Some(t), false) = (r.inland, ruled.iter().any(|x| x.1.id == r.id)) {
+                ruled.push((region::inland_code(r), r, t));
+            }
+        }
+        const UNSEEN: u8 = u8::MAX;
+        let mut side: Vec<u8> = Vec::new();
+        let mut out: Vec<InlandLine> = Vec::new();
+        for (f, &(from, to)) in self.feed_pats.iter().enumerate() {
+            let own = feed_region.get(f).copied().flatten().map_or(0, region::inland_code);
+            if !ruled.iter().any(|x| x.0 != own) {
+                continue;
+            }
+            if side.is_empty() {
+                side = vec![UNSEEN; self.stops.len()];
+            }
+            // (region number, operator) → patterns, trips, and those of them with two calls inside
+            let mut lines: FxHashMap<(u8, u32), [u64; 4]> = FxHashMap::default();
+            for p in from as usize..to as usize {
+                let (off, n) = (self.pats[p].stops_off as usize, self.pats[p].n_stops as usize);
+                let mut calls = [0u16; 16];
+                for i in off..off + n {
+                    let s = self.pattern_stops[i] as usize;
+                    if side[s] == UNSEEN {
+                        let st = &self.stops[s];
+                        let pos = if st.pos.is_none() { self.stations[st.station as usize].pos } else { st.pos };
+                        side[s] = ruled.iter().find(|x| x.2.contains(pos)).map_or(0, |x| x.0);
+                    }
+                    if side[s] != 0 && side[s] != own {
+                        self.pattern_flags[i] |= side[s] << FLAG_INLAND_SHIFT;
+                        calls[side[s] as usize] += 1;
+                    }
+                }
+                let agency = self.lines[self.pats[p].line as usize].agency;
+                for (code, &c) in calls.iter().enumerate().filter(|(_, &c)| c > 0) {
+                    self.pats[p].marks |= PATTERN_INLAND;
+                    let l = lines.entry((code as u8, agency)).or_default();
+                    let (trips, twice) = (self.pats[p].n_trips as u64, (c >= 2) as u64);
+                    *l = [l[0] + 1, l[1] + trips, l[2] + twice, l[3] + twice * trips];
+                }
+            }
+            let mut lines: Vec<_> = lines.into_iter().collect();
+            lines.sort_unstable_by(|a, b| (a.0 .0, b.1[3], b.1[1], &self.agencies[a.0 .1 as usize].name).cmp(&(b.0 .0, a.1[3], a.1[1], &self.agencies[b.0 .1 as usize].name)));
+            out.extend(lines.into_iter().map(|((code, agency), [patterns, trips, patterns_twice, trips_twice])| InlandLine {
+                region: ruled.iter().find(|x| x.0 == code).map_or("", |x| x.1.id).to_string(),
+                feed: f as FeedIdx,
+                operator: self.agencies[agency as usize].name.clone(),
+                patterns,
+                trips,
+                patterns_twice,
+                trips_twice,
+            }));
+        }
+        out
     }
 
     /// A train given in parts, end to end: by two feeds (the Swiss feed to the border station, the other feed

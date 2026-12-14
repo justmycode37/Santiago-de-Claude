@@ -6,11 +6,13 @@
 //!             [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE]
 //!             [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N|=ID-PREFIX]...
 //! gtfs-import --data DIR --regions ch,de,at [--today YYYY-MM-DD] [--join-report FILE]
-//!             [--train NUMBER]... [--out FILE | --no-save] [--date YYYY-MM-DD]
+//!             [--train NUMBER]... [--inland OPERATOR|all]... [--out FILE | --no-save] [--date YYYY-MM-DD]
 //! ```
 //! The second form imports the feeds of several regions (`kante_core::region`) from a data directory into one
 //! timetable, as `kante build --regions` does, and prints the join's report; `--train` prints every trip with
-//! that train number on `--date`: its calls with platforms, its aliases and what it continues as.
+//! that train number on `--date`: its calls with platforms, its aliases and what it continues as; `--inland`
+//! the patterns of an operator (part of its name, or `all`) that call inside a region which keeps the rides
+//! inside it for its own feeds, the calls inside in brackets.
 //! Paths default to `data/raw/gtfs/gtfs.zip`, `data/raw/atlas` and
 //! `data/built/timetable.bin` under the project root (found from the current
 //! directory or its parents). `--check FILE` loads an existing cache instead
@@ -64,6 +66,7 @@ fn main() -> Result<()> {
     let mut join_report: Option<PathBuf> = None;
     let mut trains: Vec<u64> = Vec::new();
     let mut names: Vec<String> = Vec::new();
+    let mut inland: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
@@ -83,6 +86,7 @@ fn main() -> Result<()> {
             "--join-report" => join_report = Some(val("--join-report")?.into()),
             "--train" => trains.push(val("--train")?.parse().context("--train NUMBER")?),
             "--names" => names.push(val("--names")?),
+            "--inland" => inland.push(val("--inland")?),
             "--dump-sample" => {
                 let n = val("--dump-sample")?.parse().context("--dump-sample N FILE")?;
                 dump = Some((n, val("--dump-sample")?.into()));
@@ -160,6 +164,9 @@ fn main() -> Result<()> {
     for &n in &trains {
         train(&tt, n, date);
     }
+    for q in &inland {
+        print_inland(&tt, q);
+    }
     for q in &extra_stations {
         let didok = q.parse::<u32>().ok().or_else(|| tt.stations.iter().enumerate().find(|(i, _)| tt.station_name(*i as u32) == q).map(|(_, s)| s.didok));
         match didok {
@@ -181,6 +188,44 @@ fn main() -> Result<()> {
     }
     println!("peak RSS overall: {} MB", peak_rss_mb().unwrap_or(0));
     Ok(())
+}
+
+/// The patterns of the operators named `query` (part of the name; "all": every one) that carry the inland mark:
+/// each with its trips, one trip's id and its calls, those with an inland number in brackets.
+fn print_inland(tt: &Timetable, query: &str) {
+    println!("\n== patterns with calls inside a region that keeps its inland rides: operator {query} ==");
+    let (mut patterns, mut trips) = (0u64, 0u64);
+    for (p, pat) in tt.patterns.iter().enumerate() {
+        let operator = tt.agency_name(tt.lines[pat.line as usize].agency);
+        if pat.marks & PATTERN_INLAND == 0 || pat.n_trips == 0 || !(query == "all" || operator.contains(query)) {
+            continue;
+        }
+        patterns += 1;
+        trips += pat.n_trips as u64;
+        let (stops, flags) = (tt.pattern_stops(p as u32), tt.pattern_flags(p as u32));
+        let t = pat.trips_off;
+        let calls: Vec<String> = stops
+            .iter()
+            .zip(flags)
+            .map(|(&s, &f)| {
+                let name = tt.station_name(tt.stops[s as usize].station);
+                if inland_of(f) != 0 { format!("[{name}]") } else { name.to_string() }
+            })
+            .collect();
+        let line = &tt.lines[pat.line as usize];
+        println!(
+            "{} · {} {} · {} trips · {}{} {} · {}",
+            tt.feeds.get(tt.trip_feed(t) as usize).map_or("?", |f| f.id.as_str()),
+            operator,
+            tt.meta_str(line.name),
+            pat.n_trips,
+            tt.trip_gtfs_id(t),
+            if tt.trips[t as usize].flags & TRIP_PIECE != 0 { " (piece)" } else { "" },
+            hms(tt.dep(t, 0)),
+            calls.join(" – ")
+        );
+    }
+    println!("{patterns} patterns, {trips} trips");
 }
 
 /// What each feed brought, and what runs of it on `date`.
