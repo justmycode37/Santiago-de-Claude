@@ -241,7 +241,7 @@ the engine tried dropping Wien to find a station. This explains why Austria did 
 Some German queries describe several separate timetable ids, for example Erfurt Hbf and Erfurt,
 Hauptbahnhof, or Oldenburg Hbf and its south entrance. Only one can be first.
 
-The monthly places file stays at v5. Search v11 keeps the two station vocabularies (Swiss feed and
+The monthly places file stays at v5. Search v11 kept the two station vocabularies (Swiss feed and
 the others) and the regional word directory in the timetable-dependent file. For another feed’s full
 name, the index records a bit per matching token in that station’s forward row. It can award a complete
 match without emitting a second station. The owner’s unqualified stop name is already part of its
@@ -277,7 +277,7 @@ All 400 original owner names rank first. The other-feed cases distinct from the 
 names improved from 9/22 to 22/22 first in Germany and 1/5 to 5/5 first in Austria. The 40 German
 nearby main-station queries improved from 18 first and 20 top three to 34 first and 40 top three.
 
-## Mixed-index ranking audit, 14 December 2026
+## Historical mixed-index audit through search-v13, 14 December 2026
 
 The two addresses were present in the full map. With a v12 station index, their postcodes
 found them but their town names did not reliably do so. A street token can itself be a town
@@ -294,7 +294,7 @@ Stuttgart, Freiburg (Breisgau), Salzburg, Innsbruck, Hamburg, Köln and Zürich 
 intended station first. Rebuild only `search` with the existing regions and restart the
 server. The timetable and `search-places-v5` are unchanged.
 
-### Swiss replay
+### Swiss replay on v13
 
 Ran the Search and Reverse subset of `same-requests.jsonl` through `same.py` against
 the reference on 8101. Swiss-only matches 358/373 Search and 300/300 Reverse.
@@ -346,68 +346,111 @@ are restored. Besides the seven above, these seven remain from the previously al
 The remaining 15 are the accepted platform queries above. In total 357/373 first
 results are unchanged. The 11 mixed Reverse differences are exactly the same as before.
 
-### Why the station index has two vocabularies
+## One locality rule across borders (search-v14)
 
-The original aim was to preserve Swiss results when a second timetable is loaded.
-A single vocabulary lets a literal word, frequent prefix or extra station abroad
-change the candidate budget, typo correction and dropped words for a local query.
-The current split gives the Swiss feed its own vocabulary and lets a Swiss query
-skip the other stations. This is a compatibility choice. The file format and the
-timetable join do not require Switzerland to have this privilege.
+Each region searches its own station and map vocabulary, including corrections and shorter readings.
+The merge considers the country, town and postcode the user named and the location of the matches.
+With no location evidence, the same scoring and tie rules apply to all regions.
 
-In a disposable build with only `separate` forced off, the same mixed replay
-matched 293/373 Search responses against `main`, down from 344. Combining the
-station lists changed 60 responses relative to the split build, including 14 first
-hits. For example, `lausanne main train station` switched from Lausanne to Frankfurt
-(Main) Konstablerwache, and `blankenb` switched from Blankenburg to S Blankenburg
-(Berlin). This measures a simple merge with the rest of the algorithm unchanged.
+- Feeds sharing a region share one station vocabulary, in any order. A station's feed determines its
+  candidate pool only. Country metadata and the Liechtenstein boundary resolve explicit country words.
+  Station abbreviations apply to stations everywhere. Unknown ownership has no default country.
+- A complete numbered address or platform reading, or retaining a named destination, can justify
+  widening past nearby maps. Complete matches beat dropped words within that scope. Postcode evidence
+  requires an exact postcode document. Multiword locality names count as a unit when finding the
+  words that identify a place. A generic suffix such as `main train station` can be dropped as a unit.
+- For a centre, compare the nearest mapped points in neighbouring grid cells. Maps within 100 m of
+  the closest can supply wider completions. Other regions can contribute actual matches within 25 km,
+  or station matches within 750 m of the leading local stop, even for a prefix typed from farther away.
+  A box filters each reading before it can block the next. No centre or no nearby map gives all regions
+  equal standing. There is no cap on the number of regions checked.
+- For a town name, prefer its rail hub to its bus platforms or a nearby attraction. A distant namesake
+  cannot borrow a local stop's score. Equal scores compare prominence, kind, local document order and
+  position. A category typed without a centre favours a member of that category over an attraction
+  whose name contains the word. Place inputs and the fixed departure calibration are unchanged.
 
-The following decisions affect answers in the search crate.
+### Direct checks
 
-- `parts.rs::save_stations` and `build.rs::assemble` separate feed zero when it
-  is `ch` and there is another feed. Each station appears once, under its owner,
-  with its global timetable id and other-feed names. A Swiss-operated foreign
-  stop may be in the first part. Without CH all stations share one vocabulary.
-  Both parts suppress nearby duplicate cable stations in the maps.
-- `route.rs::Directory::build`, `local_map` and `selected` privilege the Swiss
-  map by default and inside its bounds. This preference and the narrowing
-  below were introduced for Swiss result stability. Swiss town prefixes require a local
-  four-digit postcode to avoid claiming German towns in the border strip.
-  A local postcode, ambiguous town or common prefix can restrict the search
-  to Swiss places and stations. A uniquely local town can exclude foreign
-  railway completions. Named numbered addresses check all matching regions.
-- `query.rs::read`, `run` and `relax` use separate posting counts, frequent
-  prefixes and candidate limits. With the Swiss map selected and no strong
-  foreign result, spelling correction and dropping words can narrow to the
-  Swiss map and primary station list. Numbered addresses first need a house
-  match. The final tie break includes part order. The departure scale is
-  identical everywhere.
-- Platform parsing used to require the second vocabulary. The presence of
-  DE or AT also enabled extra abbreviations, spelling corrections, house-number
-  range parsing and main-station scoring in the primary index. All station
-  indexes now use those rules. In a Swiss-only trial, `Zürich Bf` changed from
-  a school to Zürich HB and `Stuttgart Hauptbahnhof` from Zürich HB to Stuttgart
-  Hbf. `Basel Bf` changed from Basel Bad Bf to Basel, Bahnhof SBB. The latter
-  is ambiguous. These changes added no differences in the replay. The Swiss
-  places vocabulary still omits the extra aliases and ß transpositions
-  (`text.rs`, `query.rs`), partly to avoid matching businesses such as Subway BHF.
-- `country.rs::region` treats CH and LI as a shared map, using the LI boundary
-  for CH or unknown country codes and for stations in LI even with Austrian
-  railway codes. This affects the penalty for a named country. Swiss canton
-  suffixes and multilingual filler words are recognised in all configurations.
-- `lib.rs::build_with`, `osm.rs`, `cats.rs`, `official.rs` and `build.rs` use
-  different place inputs and conventions. CH uses the official locality and
-  names directories. DE/AT derive postcode centres from addresses, include
-  unnamed cafés, restaurants and banks for category searches, group streets
-  by postcode too, deduplicate houses within 50 m instead of 100 m, and can
-  retain equivalent OSM house-number spacing. DE strips municipal titles.
-  These choices affect place coverage and addresses independently of the
-  station split. The `split` flag itself marks a station cache with a sibling
-  places file. Loading, register coverage and reverse lookup use it to keep
-  station-only parts out of map operations.
+The old border test put the bus stop first. The release tests now check both feed and map orders,
+an explicitly named country and postcode, a box, an unlocated prefix, a town followed by generic
+station words, distant namesakes and category matches. All 63 tests passed across all search targets.
+Clippy passed with warnings denied.
 
-Keep separate candidate budgets for now. A future change should give every
-region the same locality and fallback rules, using an explicit town, postcode
-or map centre first, then widening when necessary. Test that policy against
-the replay before removing the Swiss preference. Keep source-specific postal
-formats and the LI boundary.
+Rebuilt only the station file alongside the shared v5 places map and 320,553-station timetable.
+Queried the town alone in `search-cli repl`, once from town and once across the border.
+The railway station ranked first in 28/28. Konstanz returned `st:de:08335:6554` from both sides.
+
+| Town | Centre | Across the border | First |
+|---|---|---|---|
+| Konstanz | 47.659,9.177 | 47.651,9.174 | Konstanz Bahnhof |
+| Kreuzlingen | 47.652,9.171 | 47.660,9.177 | Kreuzlingen |
+| Basel | 47.551,7.589 | 47.592,7.610 | Basel SBB |
+| Weil am Rhein | 47.594,7.613 | 47.570,7.595 | Weil am Rhein Bahnhof |
+| Lörrach | 47.612,7.665 | 47.583,7.650 | Lörrach Hauptbahnhof |
+| Schaffhausen | 47.697,8.635 | 47.696,8.690 | Schaffhausen |
+| Singen | 47.761,8.838 | 47.706,8.810 | Singen (Htw) Bahnhof |
+| St. Margrethen | 47.452,9.638 | 47.464,9.645 | St. Margrethen SG |
+| Bregenz | 47.503,9.739 | 47.549,9.688 | Bregenz Bahnhof |
+| Lindau | 47.548,9.686 | 47.526,9.753 | Lindau Inselbahnhof |
+| Buchs | 47.165,9.470 | 47.243,9.599 | Buchs SG |
+| Feldkirch | 47.243,9.599 | 47.165,9.470 | Feldkirch Bahnhof |
+| Salzburg | 47.800,13.040 | 47.840,12.979 | Salzburg Hauptbahnhof |
+| Freilassing | 47.839,12.980 | 47.810,13.030 | Freilassing |
+
+Büsingen has no rail stop in the timetable. From 47.697,8.690 the first result is Büsingen
+Bürgerhaus, from 47.696,8.650 it is Büsingen Stemmer. The nearest rail stop to the first point
+is Schlatt TG, 1,953 m away.
+
+The ten main stations listed above passed both with and without their local centre (20/20).
+So did Marktstätte 1, 78462 Konstanz, Unter den Linden 1, 10117 Berlin and Getreidegasse 9,
+5020 Salzburg (6/6). Replaying the same `dach-eval` samples gave unchanged strict top-three
+counts in every group, 422/450 in Germany (93.8%) and 396/440 in Austria (90.0%). The ten
+ambiguous German cases improved from five to ten first hits.
+
+### API replay against main on port 8101
+
+Both comparisons use Swiss 2026. The mixed build adds DELFI and the national Austrian feeds
+(321,350 stations). Ran the 373 Search and 300 Reverse requests of `same-requests.jsonl` through
+`same.py`. The station checks above use the live timetable year separately.
+
+| Configuration | Identical Search responses | Same first ID | Identical Reverse responses |
+|---|---:|---:|---:|
+| Swiss only | 346/373 | 356/373 | 300/300 |
+| Mixed | 311/373 | 350/373 | 288/300 |
+
+The 27 changes on Swiss-only also occur on mixed. The 15 accepted platform IDs are listed once in
+the earlier Swiss replay. The other 12 follow.
+
+| Search IDs | Reason |
+|---|---|
+| 0046 | Dropping the request down to the article `der` used to find Derendingen. The fountain name now survives. |
+| 0056 | A pharmacy replaces a building called pharmacy. |
+| 0146, 0152, 0156, 0157, 0166, 0206, 0234, 0238 | Dropping the transport description together keeps the destination. First hits unchanged, including Lausanne. |
+| 0163 | St. Gallen Güterbahnhof enters at seven as a rail stop with a compound Bahnhof suffix. |
+| 0176 | Handegg replaces Le Châble when the words cable car station are dropped. The hotel leads, then Handegg, Gelmerbahn. |
+
+The builds differ on 37 Search responses. Two (0046 and 0056) overlap the 27 above, leaving 35
+additional changes from main. The following tables classify every difference between the builds.
+
+| Without a centre | What the mixed index adds or changes |
+|---|---|
+| 0046, 0051, 0056, 0061, 0066 | German matches lead for the fountain, postal prefix, pharmacy, library typo and post-office typo. The first is a former fountain in Wiesbaden. A name match does not establish that water is available. |
+| 0186, 0261 | Canal Grande in Germany and Schatzdorfer Haus in Austria qualify as spelling variants. Grange-Canal and Schattdorf remain first. |
+| 0071, 0271, 0291 | The added feeds take over stops such as Reichenau (Baden), Laiz Landesbank and Feldkirch Schulzentrum. They no longer supply the same lower fallback suggestions. |
+| 0256 | Riehen stays first. German service raises Riehen Niederholz from 704 to 1,315 weighted departures, above Bettingerstrasse (801). |
+
+| With a centre or box | What the mixed index adds or changes |
+|---|---|
+| 0172 | Jestetten Bahnhof is the same rail station under its German owner name and ID. |
+| 0317 | `atm` matches ATMACA 10.8 km away instead of Gunsbach Restaurant Atmosphère about 156 km away. Both are prefix matches. Text search still misses actual cash machines here, which are indexed for category search. |
+| 0348 | Samandar car park in Feldkirch is 1 km away. The previous stop named parking was over 200 km away. |
+| 0112, 0259, 0292, 0329, 0369 | Stops in Hörbranz, Lech, Überlingen and Minseln change owner or spelling. Their lower suggestions change. |
+| 0160 | The German feed also calls Schaffhausen, Bahnhof simply Schaffhausen. It moves to second. |
+| 0209, 0273, 0289, 0318, 0321, 0322 | Nearby completions from the adjoining extracts include Biberweg, Neu-Schellenberg, Saminatal, Feldkirch dentists, Zimbapark and Konstanz cafés. |
+| 0274, 0282, 0283, 0284, 0287, 0295, 0297, 0300, 0303, 0308, 0313 | Austrian services in Liechtenstein add names, modes or departures. Schaan-Vaduz rises from 99 to 578 and Nendeln from 99 to 356. Nendeln stays first with the same ID and gains bus mode. |
+
+The first ID differs between builds only on 0046, 0051, 0056, 0061, 0066, 0172, 0317 and 0348.
+Even with identical ranking, a joined timetable can change Swiss station order without adding a
+foreign location. Ignoring the additional departures or aliases would give the original feed priority.
+The same 12 mixed Reverse requests differed before this change. They use the extra map coverage.
+Rebuild `search` with the new binary and the existing region selection, then restart the server.
