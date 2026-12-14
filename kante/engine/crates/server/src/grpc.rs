@@ -369,6 +369,7 @@ mod tests {
             service_words: 1,
             strings: [""].into_iter().collect(),
             stop_pattern_off: vec![0, 0].into(),
+            feeds: vec![Feed { id: "ch".into(), start_date: today - 1, end_date: today + 1, ..Default::default() }],
             ..Timetable::default()
         };
         let s_id = tt.push_meta_str("st");

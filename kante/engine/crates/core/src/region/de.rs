@@ -1,5 +1,4 @@
-//! Germany. The sources are those of docs/dach/data-sources.md; each list is its stream's to fill and to change
-//! (docs/dach/contracts.md): a line here is where a file is expected, not a promise that a step reads it yet.
+//! Germany. The sources are those of docs/dach/data-sources.md.
 
 use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source};
 
@@ -8,18 +7,19 @@ pub static DE: Region = Region {
     name: "Germany",
     countries: &["de"],
     bounds: [5.8, 47.2, 15.1, 55.1],
-    // stream A
     feeds: &[FeedSource {
         id: "delfi",
         name: "DELFI e.V.",
         path: "raw/de/gtfs/delfi.zip",
+        format: "gtfs-ifopt",
+        // (the region's one feed: an engine built for Germany without it would not be one)
+        required: true,
         countries: &["de"],
         timezone: "Europe/Berlin",
         credit: "Timetable: DELFI e.V. (CC BY 4.0)",
         infer_continuations: true,
     }],
-    registries: &[Source { id: "zhv", path: "raw/de/registry/zhv.zip", format: "zhv", credit: "Stops and platforms: zHV, DELFI e.V. (CC BY 4.0)" }],
-    // stream C
+    registries: &[Source { id: "zhv", path: "raw/de/registry/zhv.zip", format: "zhv", required: false, credit: "Stops and platforms: zHV, DELFI e.V. (CC BY 4.0)" }],
     live: &[LiveSource {
         id: "delfi-rt",
         feed: "delfi",
@@ -34,9 +34,9 @@ pub static DE: Region = Region {
         url_env: "KANTE_RT_DELFI_URL",
         off_env: "KANTE_RT_DELFI",
     }],
-    // stream D: a folder of Geofabrik extracts (the states, or parts of them), read as its files
-    extracts: &[Source { id: "osm", path: "raw/de/osm", format: "pbf", credit: "" }],
-    // stream F: a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,
+    // a folder of Geofabrik extracts (the states, or parts of them), read as its files
+    extracts: &[Source { id: "osm", path: "raw/de/osm", format: "pbf", required: false, credit: "" }],
+    // a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,
     // mv, nw, rp, sh, sl, sn, st; kante_link::register_de, scripts/fetch/de.sh). Bavaria, Lower Saxony and Thuringia
     // publish none: OpenStreetMap's doors and addresses there (docs/dach/data-sources.md, 5). North Rhine-Westphalia's
     // and Berlin's are dl-de/zero-2-0 and Hesse's free of licence; the others ask to be named.
@@ -44,11 +44,12 @@ pub static DE: Region = Region {
         id: "hauskoordinaten",
         path: "raw/de/register",
         format: "de-register",
+        required: false,
         credit: "Addresses: © GeoBasis-DE / LGL BW, LVermGeo RP, GeoSN, LVermGeo LSA, LGV HH, GeoInformation Bremen, LAiV MV, LVermGeo SH, LGB, LVGL (dl-de/by-2-0, CC BY 4.0)",
     }],
     // Mapterhorn's Terrarium tiles: the file holds the archive's URL; the heights the walks read are kept beside it
     // (terrain.bin; kante_elevation::step)
-    terrain: &[Source { id: "mapterhorn", path: "raw/de/dem/URL", format: "pmtiles-terrarium-url", credit: "Heights: Mapterhorn, from the states' terrain models (© GeoBasis-DE)" }],
+    terrain: &[Source { id: "mapterhorn", path: "raw/de/dem/URL", format: "pmtiles-terrarium-url", required: false, credit: "Heights: Mapterhorn, from the states' terrain models (© GeoBasis-DE)" }],
     search_policy: SearchPolicy {
         streets_by_postcode: true,
         house_merge_m: 50.,
@@ -83,7 +84,7 @@ pub static DE: Region = Region {
             [10.8, 90.],
         ],
     },
-    search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", credit: "" }],
+    search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" }],
     // no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
     inland: None,
     features: &[feature::LIVE, feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],

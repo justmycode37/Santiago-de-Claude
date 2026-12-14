@@ -1089,9 +1089,6 @@ impl App {
             return false;
         }
         let live_state = self.live.read();
-        if self.tt.feeds.is_empty() && live_state.by_feed.is_empty() {
-            return true;
-        }
         let feed_live = |id: &str| live_state.by_feed.get(id).is_some_and(|m| m.updated_at.is_some());
         let mut any_ride = false;
         for j in journeys {

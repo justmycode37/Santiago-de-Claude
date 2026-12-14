@@ -127,14 +127,11 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 ### kante-gtfs
 
 ```rust
-pub struct ImportOptions {
-    pub gtfs_zip: PathBuf,
-    /// Directory with traffic-point.csv, sectors.csv, prm-platform.csv (atlas). Optional.
-    pub atlas_dir: Option<PathBuf>,
-    /// Frequency templates are materialised with at least this headway (default 300 s).
-    pub min_headway_s: u32,
-}
-pub fn import(opts: &ImportOptions) -> anyhow::Result<kante_core::Timetable>;
+/// The selected regions' feeds and their stop registries, from the region table (`FeedSource::format` names the
+/// importer); a required one missing is an error, an optional one a note (the second list).
+pub fn feed_inputs(data: &Path, regions: &[&Region], min_headway_s: u32) -> anyhow::Result<(Vec<FeedInput>, Vec<String>)>;
+/// One timetable of all of them (the first feed's ids unprefixed), with a report per feed and the join's.
+pub fn import_feeds(inputs: &[FeedInput], today: Option<Date>) -> anyhow::Result<Imported>;
 ```
 
 ### kante-raptor
@@ -415,11 +412,10 @@ server at start-up:
   under a running release.
 
 The build runs the steps that are stale (or named in `--only`, or all with `--force`). The server reads only the
-caches the manifest says are usable, and says which it ignores and why ("run `kante build`"); it does not
-deserialise a cache to decide. The exception is the two roots, `timetable.bin` and the walk graph: they are built from raw
-inputs only, so the server loads them even without a usable entry (saying so for `timetable.bin` and
-`walkgraph.bin`; a dev tool's `walkgraph-bern.bin`, used when there is no `walkgraph.bin`, never has one), but then
-uses nothing built from them. The check is made before the files are opened, so a server
+caches the manifest says are usable; it builds none itself. A part that is there (the timetable always, walking when
+`walkgraph.bin` is there, then search, doors, shapes, tiles) must be usable, or the server stops with an error naming
+the cache and `kante build`; a part that is absent is off. A timetable alone serves with crow-fly footpaths. It does
+not deserialise a cache to decide. The check is made before the files are opened, so a server
 should not start on a `data/built` that a build is rewriting at the time (deploys build into a new release folder). The one soft dependency is `links.bin` on `slopes.bin`: links timed with other
 slopes are still used, with a warning, until the build makes them again. The fingerprint fields some cached types
 still carry (`Doors::graph`, `LinkData::timetable`, `Shapes::timetable`, …) are no longer what decides.

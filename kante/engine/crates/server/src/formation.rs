@@ -159,8 +159,8 @@ fn in_window(day: i64) -> bool {
 /// The service's answer for a train: kept, or asked for (one call for all who ask at once). `Ok` holds a formation, or
 /// (status NOT_FOUND) that there is none; `Err` a request that cannot be asked, or a failure.
 pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<Kept, (StatusCode, &'static str)> {
-    if !app.has_swiss_feed() {
-        return Err((StatusCode::NOT_FOUND, "formation is only available for Swiss trains"));
+    if !app.any_feed_has(kante_core::region::feature::FORMATION) {
+        return Err((StatusCode::NOT_FOUND, "this engine has no region with a coach order"));
     }
     let Some(evu) = EVUS.iter().find(|e| e.eq_ignore_ascii_case(evu.trim())) else {
         return Err((StatusCode::BAD_REQUEST, "unknown evu"));

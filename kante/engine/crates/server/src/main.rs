@@ -7,7 +7,7 @@
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
 //! kante features [--data DIR]
-//! kante wikidata-wanted [--data DIR] [--pbf FILE]
+//! kante wikidata-wanted [--data DIR] [--regions ch,de,at] [--pbf FILE]
 //! ```
 
 mod alternatives;
@@ -92,7 +92,7 @@ fn main() -> Result<()> {
         "regions" => regions(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--regions ch,de,at] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search,tiles] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante regions [--regions ch,de,at]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
+            eprintln!("usage:\n  kante build [--data DIR] [--regions ch,de,at] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search,tiles] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante regions [--regions ch,de,at]\n  kante wikidata-wanted [--data DIR] [--regions ch,de,at] [--pbf FILE]");
             Ok(())
         }
     }
@@ -102,20 +102,13 @@ fn main() -> Result<()> {
 /// `kante_core::region`) and where each of their raw inputs is expected under the data directory, one a line:
 /// `region<TAB>kind<TAB>id<TAB>path`. For people and for scripts (kante/scripts/fetch/): the table is in the code.
 fn regions(args: &Args) -> Result<()> {
-    use kante_core::region::{self, Kind};
+    use kante_core::region;
     let regions = region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))?;
     for r in regions {
         for f in r.feeds {
             println!("{}\tfeed\t{}\t{}", r.id, f.id, f.path);
         }
-        for (kind, name) in [(Kind::Registries, "registry"), (Kind::Extracts, "extract"), (Kind::Registers, "register"), (Kind::Terrain, "terrain"), (Kind::Search, "search")] {
-            let list = match kind {
-                Kind::Registries => r.registries,
-                Kind::Extracts => r.extracts,
-                Kind::Registers => r.registers,
-                Kind::Terrain => r.terrain,
-                _ => r.search,
-            };
+        for (name, list) in r.sources() {
             for s in list {
                 println!("{}\t{name}\t{}\t{}", r.id, s.id, s.path);
             }
@@ -137,13 +130,17 @@ fn features(args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// The Wikidata items whose photos and logos the search index of the extract (`--pbf`, else those of Switzerland and
-/// Liechtenstein in `<data>/raw`) would show, one a line on stdout: what kante/scripts/wikidata-pictures.py fetches into `raw/wikidata/pictures.tsv`.
+/// The Wikidata items whose photos and logos the search index of the extract (`--pbf`, else the own extracts of the
+/// regions, `--regions` as `kante build` takes it, under `<data>`) would show, one a line on stdout: what
+/// kante/scripts/wikidata-pictures.py fetches into the region's pictures file (`kante regions` names it).
 fn wikidata_wanted(args: &Args) -> Result<()> {
     use std::io::Write;
     let pbfs = match args.get("pbf") {
         Some(p) => vec![PathBuf::from(p)],
-        None => build::extracts(&args.data_dir(), false),
+        None => {
+            let regions = kante_core::region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", kante_core::region::ENV))?;
+            build::extracts_for(&args.data_dir(), &regions, false)
+        }
     };
     if pbfs.is_empty() || pbfs.iter().any(|p| !p.exists()) {
         bail!("no OpenStreetMap extract ({})", pbfs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
@@ -179,11 +176,7 @@ fn serve(args: &Args) -> Result<()> {
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(10));
         if kante_core::pool::trim(std::time::Duration::from_secs(IDLE_SCRATCH_S)) > 0 {
-            #[cfg(all(target_os = "linux", target_env = "gnu"))]
-            // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
-            unsafe {
-                libc::malloc_trim(0);
-            }
+            kante_core::mem::trim_os_heap();
         }
     });
     eprintln!("memory: {}", kante_core::mem::line());

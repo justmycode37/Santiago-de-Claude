@@ -170,12 +170,6 @@ impl LocalFrame {
     pub fn swiss() -> Self {
         Self::at_deg(REF_LAT, REF_LON)
     }
-    /// A local frame centred on the midpoint of `b`.
-    pub fn for_bbox(b: &BBox) -> Self {
-        let lat = ((b.min.lat as i64 + b.max.lat as i64) / 2) as i32;
-        let lon = ((b.min.lon as i64 + b.max.lon as i64) / 2) as i32;
-        Self::new(LatLon { lat, lon })
-    }
     /// `p` in metres east and north of the origin.
     #[inline]
     pub fn xy(&self, p: LatLon) -> (f64, f64) {
@@ -271,12 +265,6 @@ pub mod conformal {
     #[inline]
     pub fn scale_at(lat_deg: f64) -> f64 {
         REF_COS / lat_deg.clamp(-MAX_LAT, MAX_LAT).to_radians().cos()
-    }
-
-    /// True metres per conformal unit at `lat_deg`: `cos(lat_deg) / cos(REF_LAT)`.
-    #[inline]
-    pub fn inv_scale_at(lat_deg: f64) -> f64 {
-        lat_deg.clamp(-MAX_LAT, MAX_LAT).to_radians().cos() / REF_COS
     }
 
     /// Upper bound on the conformal-to-true scale factor across a disc of radius

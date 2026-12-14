@@ -75,9 +75,10 @@ impl Forecast {
 pub type Shared = RwLock<Arc<Forecast>>;
 
 impl App {
-    /// The forecast for `trip` on `date` from the call at `pos` on (None: no forecast, non-Swiss feed, or the last stop).
+    /// The forecast for `trip` on `date` from the call at `pos` on (None: no forecast, a trip of a feed whose region
+    /// has none, or the last stop).
     pub fn occupancy_at(&self, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
-        if !self.is_swiss_trip(trip) {
+        if !self.feed_has(self.tt.trip_feed(trip), kante_core::region::feature::OCCUPANCY) {
             return None;
         }
         let f = self.occupancy.read().clone();
@@ -244,7 +245,7 @@ fn load(app: &App, path: &Path) {
 
 /// Load the forecast once, now, as [`start`] does first (`kante features`: what GetMeta would list).
 pub fn load_now(app: &App) {
-    if !app.has_swiss_feed() {
+    if !app.any_feed_has(kante_core::region::feature::OCCUPANCY) {
         return;
     }
     let path = path_of(app);
@@ -255,7 +256,7 @@ pub fn load_now(app: &App) {
 
 /// Load the forecast now, and again whenever the file changes.
 pub fn start(app: Arc<App>) {
-    if !app.has_swiss_feed() {
+    if !app.any_feed_has(kante_core::region::feature::OCCUPANCY) {
         return;
     }
     let path = path_of(&app);

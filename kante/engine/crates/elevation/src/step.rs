@@ -37,7 +37,7 @@ pub struct Region {
 }
 
 /// What one region got.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
 pub struct RegionReport {
     pub id: String,
     pub nodes: usize,
@@ -48,7 +48,7 @@ pub struct RegionReport {
 }
 
 /// What one model gave.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
 pub struct ModelReport {
     pub name: String,
     pub source: String,
@@ -62,7 +62,7 @@ pub struct ModelReport {
     pub skipped: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
 pub struct Report {
     pub models: Vec<ModelReport>,
     pub regions: Vec<RegionReport>,

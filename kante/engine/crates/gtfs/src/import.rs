@@ -15,7 +15,7 @@ use crate::registry::{NoRegistry, Registry, Zhv};
 use crate::report::ImportReport;
 use crate::runs::{Compactor, Runs};
 use crate::stop_times::{self, StRow};
-use crate::{zipio, FeedInput, FeedKind, ImportOptions};
+use crate::{zipio, FeedInput, FeedKind};
 use anyhow::{anyhow, bail, Context, Result};
 use kante_core::time::{self, Date};
 use kante_core::*;
@@ -1111,28 +1111,6 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
 // ---------------------------------------------------------------------------
 // The pipeline
 // ---------------------------------------------------------------------------
-
-/// The Swiss feed as [`ImportOptions`] name it: the engine's first feed (`kante_core::region`).
-pub(crate) fn swiss_input(opts: &ImportOptions) -> FeedInput {
-    let source = &kante_core::region::CH.feeds[0];
-    FeedInput {
-        id: source.id.to_string(),
-        name: source.name.to_string(),
-        countries: source.countries.iter().map(|c| c.to_string()).collect(),
-        timezone: source.timezone.to_string(),
-        credit: source.credit.to_string(),
-        zip: opts.gtfs_zip.clone(),
-        kind: FeedKind::Swiss,
-        registry: opts.atlas_dir.clone(),
-        min_headway_s: opts.min_headway_s,
-        infer_continuations: source.infer_continuations,
-    }
-}
-
-pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
-    let mut out = run_feeds(&[swiss_input(opts)], None)?;
-    Ok((out.timetable, out.reports.remove(0)))
-}
 
 /// Trains of a feed whose routes are named by something else than what the trains are (ÖBB: route "A11", trips
 /// "RJX 162", "NJ 466", "D 1130" on it): each kind of train on a route becomes a line of its own, named by the

@@ -64,13 +64,13 @@ pub fn run(args: &Args) -> Result<()> {
     let gtfs_paths: Vec<PathBuf> = match args.get("gtfs") {
         Some(list) => list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
         None => {
-            let mut ps: Vec<PathBuf> = regions
+            let ps: Vec<PathBuf> = regions
                 .iter()
                 .flat_map(|r| r.feeds.iter().map(|f| data.join(f.path)))
                 .filter(|p| p.exists())
                 .collect();
             if ps.is_empty() {
-                ps.push(data.join(crate::manifest::GTFS));
+                bail!("no timetable feed of {} under {} (--gtfs names one)", regions.iter().map(|r| r.id).collect::<Vec<_>>().join(", "), data.display());
             }
             ps
         }

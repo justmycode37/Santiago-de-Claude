@@ -1335,12 +1335,13 @@ message Meta {
   // for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
+  // Whom to credit for the whole engine: the attribution lines of its regions, each line once.
   repeated string attribution = 8;
   // The commit this engine was built from (KANTE_COMMIT at build time); absent for a build without it.
   optional string commit = 9;
   // The release this process runs from: the name of the folder its executable is in.
   optional string release = 10;
-  // The regions this engine covers, in the order they were built (Switzerland first where it is loaded): for each
+  // The regions this engine covers, in the region table's order (ch, de, at) whichever were built: for each
   // its bounds, the days its timetable has, what it has and whom to credit. The fields above stay what they were:
   // the whole engine's (`valid_from` to `valid_to` span every feed; `features` are the engine's parts). An engine
   // from before regions lists none: an app then takes Switzerland and Liechtenstein, as it always did.
@@ -1360,7 +1361,8 @@ message Region {
   repeated string countries = 3;
   // A box round it. Neighbours' boxes overlap.
   BBox bounds = 4;
-  // The days every one of its loaded feeds covers, "2026-12-13"; empty when it has no feed loaded.
+  // The earliest first day to the latest last day of its loaded feeds, "2026-12-13" (a day between may be on some
+  // of them only: `feeds` has each one's days); empty when it has no feed loaded.
   string valid_from = 5;
   string valid_to = 6;
   // What the engine has in this region, by name: "live" (live times), "platforms" (boarding points with their own

@@ -824,11 +824,11 @@ impl From<model::MetaResponse> for pb::Meta {
                 register_doors: c.register_doors as u32,
                 sloped_edges: c.sloped_edges as u32,
             }),
-            attribution: m.attribution.into_iter().map(str::to_string).collect(),
+            attribution: m.attribution,
             commit: m.commit.map(str::to_string),
             release: m.release,
             regions: m.regions.into_iter().map(Into::into).collect(),
-            // (stream T) the tile sets this engine serves (tiles.rs)
+            // the tile sets this engine serves (tiles.rs)
             tiles: crate::tiles::listed(),
         }
     }

@@ -151,6 +151,7 @@ mod tests {
         let mut tt = Timetable {
             strings: [""].into_iter().collect(),
             stop_pattern_off: vec![0].into(),
+            feeds: vec![Feed { id: "ch".into(), ..Default::default() }],
             ..Timetable::default()
         };
         let gi = tt.push_meta_str("st");

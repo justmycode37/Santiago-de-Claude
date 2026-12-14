@@ -6,7 +6,7 @@
 
 use kante_core::time::parse_date;
 use kante_core::*;
-use kante_gtfs::{import, import_feeds, verify, FeedInput, FeedKind, ImportOptions, Imported, Limits, LIMITS};
+use kante_gtfs::{import_feeds, verify, FeedInput, FeedKind, Imported, Limits, LIMITS};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -190,7 +190,7 @@ fn inputs_of(dir: &Path, swiss: &[(&str, String)], german: &[(&str, String)]) ->
 fn joined(name: &str, today: Option<&str>) -> (Imported, Timetable) {
     let dir = temp_dir(name);
     let inputs = inputs(&dir);
-    let alone = import(&ImportOptions { gtfs_zip: inputs[0].zip.clone(), atlas_dir: None, min_headway_s: 300 }).unwrap();
+    let alone = import_feeds(&inputs[..1], None).unwrap().timetable;
     let imported = import_feeds(&inputs, today.map(|d| parse_date(d).unwrap())).unwrap();
     verify(&imported.timetable).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
@@ -814,7 +814,7 @@ fn another_feeds_calls_inside_switzerland() {
     );
     let dir = temp_dir("inland");
     let inputs = inputs_of(&dir, &swiss(), &de);
-    let alone = import(&ImportOptions { gtfs_zip: inputs[0].zip.clone(), atlas_dir: None, min_headway_s: 300 }).unwrap();
+    let alone = import_feeds(&inputs[..1], None).unwrap().timetable;
     let imp = import_feeds(&inputs, None).unwrap();
     verify(&imp.timetable).unwrap();
     let _ = std::fs::remove_dir_all(&dir);

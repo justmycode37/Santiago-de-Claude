@@ -4,7 +4,7 @@
 
 use kante_core::time::parse_date;
 use kante_core::*;
-use kante_gtfs::{import, import_with_report, verify, ImportOptions};
+use kante_gtfs::{import_feeds, verify, FeedInput};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -177,14 +177,24 @@ fn hm(h: i32, m: i32) -> i32 {
     h * 3600 + m * 60
 }
 
+/// Switzerland's feed of the region table, its file at `zip` and the atlas exports in `atlas`.
+fn input(zip: &Path, atlas: Option<&Path>, min_headway_s: u32) -> FeedInput {
+    FeedInput::of(&kante_core::region::CH.feeds[0], zip.to_path_buf(), atlas.map(Path::to_path_buf), min_headway_s).unwrap()
+}
+
+fn import(zip: &Path) -> anyhow::Result<Timetable> {
+    import_feeds(&[input(zip, None, 300)], None).map(|i| i.timetable)
+}
+
 #[test]
 fn imports_synthetic_feed() {
     let dir = temp_dir("full");
     let zip = dir.join("gtfs.zip");
     write_zip(&zip, &feed());
     write_atlas(&dir);
-    let opts = ImportOptions { gtfs_zip: zip, atlas_dir: Some(dir.clone()), min_headway_s: 300 };
-    let (tt, rep) = import_with_report(&opts).unwrap();
+    let mut imported = import_feeds(&[input(&zip, Some(&dir), 300)], None).unwrap();
+    let (tt, rep) = (imported.timetable, imported.reports.remove(0));
+    assert!(imported.join.check().is_ok() && imported.join.warnings.is_empty());
     verify(&tt).unwrap();
 
     // ---- counts and skips
@@ -398,7 +408,7 @@ fn imports_synthetic_feed() {
     assert!(verify(&bad).is_err());
 
     // ---- without atlas: GTFS coordinates, no registry labels
-    let tt2 = import(&ImportOptions { atlas_dir: None, ..opts.clone() }).unwrap();
+    let tt2 = import(&zip).unwrap();
     verify(&tt2).unwrap();
     let find_i = |id: &str| (0..tt2.stops.len() as u32).find(|&i| tt2.stop_gtfs_id(i) == id).unwrap();
     let find = |id: &str| &tt2.stops[find_i(id) as usize];
@@ -409,7 +419,7 @@ fn imports_synthetic_feed() {
     assert_eq!(tt2.trips.len(), tt.trips.len());
 
     // ---- frequency floor is an option
-    let tt3 = import(&ImportOptions { min_headway_s: 60, ..opts.clone() }).unwrap();
+    let tt3 = import_feeds(&[input(&zip, Some(&dir), 60)], None).unwrap().timetable;
     assert_eq!(tt3.trips.iter().filter(|t| t.flags & TRIP_FREQUENCY != 0).count(), 61 + 3);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -417,21 +427,19 @@ fn imports_synthetic_feed() {
 #[test]
 fn clear_errors() {
     let dir = temp_dir("errors");
-    let opts = |zip: &Path| ImportOptions { gtfs_zip: zip.to_path_buf(), atlas_dir: None, min_headway_s: 300 };
-
-    let err = import(&opts(&dir.join("missing.zip"))).unwrap_err();
+    let err = import(&dir.join("missing.zip")).unwrap_err();
     assert!(format!("{err:#}").contains("missing.zip"), "{err:#}");
 
     let zip = dir.join("no-member.zip");
     write_zip(&zip, &feed().into_iter().filter(|(n, _)| *n != "stop_times.txt").collect::<Vec<_>>());
-    let err = import(&opts(&zip)).unwrap_err();
+    let err = import(&zip).unwrap_err();
     assert!(format!("{err:#}").contains("no member stop_times.txt"), "{err:#}");
 
     for (member, column) in [("stop_times.txt", "stop_sequence"), ("trips.txt", "service_id"), ("stops.txt", "stop_lat"), ("routes.txt", "route_type"), ("calendar.txt", "friday"), ("transfers.txt", "transfer_type")] {
         let zip = dir.join("no-column.zip");
         let files: Vec<_> = feed().into_iter().map(|(n, body)| if n == member { (n, body.replacen(column, "renamed", 1)) } else { (n, body) }).collect();
         write_zip(&zip, &files);
-        let err = format!("{:#}", import(&opts(&zip)).unwrap_err());
+        let err = format!("{:#}", import(&zip).unwrap_err());
         assert!(err.contains(member) && err.contains(&format!("missing column '{column}'")), "{member}/{column}: {err}");
     }
 
@@ -439,7 +447,7 @@ fn clear_errors() {
     let zip = dir.join("minimal.zip");
     let keep = ["agency.txt", "routes.txt", "stops.txt", "calendar.txt", "trips.txt", "stop_times.txt"];
     write_zip(&zip, &feed().into_iter().filter(|(n, _)| keep.contains(n)).collect::<Vec<_>>());
-    let tt = import(&opts(&zip)).unwrap();
+    let tt = import(&zip).unwrap();
     verify(&tt).unwrap();
     assert_eq!((tt.start_date, tt.end_date()), (parse_date("20251201").unwrap(), parse_date("20260131").unwrap()));
     assert!(tt.continuations.is_empty() && tt.official_transfers.is_empty());

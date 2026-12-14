@@ -244,8 +244,8 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
 
 | List | Type | Owner | Read by the step |
 |---|---|---|---|
-| `feeds` | `FeedSource` (`id`, `name`, `path`, `countries`, `timezone`, `credit`, `infer_continuations`: whether the importer may infer continuations of its trips from blocks and train numbers; added by A) | A | timetable |
-| `registries` | `Source` (`id`, `path`, `format`, `credit`) | A | timetable |
+| `feeds` | `FeedSource` (`id`, `name`, `path`, `format`, `required`, `countries`, `timezone`, `credit`, `infer_continuations`: whether the importer may infer continuations of its trips from blocks and train numbers; added by A) | A | timetable |
+| `registries` | `Source` (`id`, `path`, `format`, `required`, `credit`) | A | timetable |
 | `live` | `LiveSource` (`id`, `feed`, `format`, `url`, `credit`, and, added by A: `key` (variables holding the key, in order), `poll: PollLimits` (`interval_s`, `min_interval_s`, `per_day`), `check_version`, `replay_env`, `url_env`, `off_env`); `region::live_sources()` lists them all, `region::live_bit(id)` is the source's bit in `TripLive::sources` and `ExtraTrip::sources` | C | (the running engine) |
 | `extracts` | `Source` | D | osm, doors, shapes-net, search-places |
 | `registers` | `Source` | F | doors, search-places |
@@ -255,18 +255,19 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
 | `inland` | `Option<&'static Territory>`: set where rides wholly inside the region are its own feeds' alone, to the region's ground (`region/territory.rs`: the countries' outlines, `Territory::country(pos)`) | A | timetable (section 1, "Rides inside a region") |
 
 - **To add an input: add a line to the region's list.** The manifest then counts it as an input of the steps that
-  read its kind (`manifest::region_kinds`, the one place that maps kinds to steps; `manifest::step_for`), and
-  `kante regions` prints it. The step still has to be taught to read it: `build.rs`'s `reads_region` names the steps
-  that do, and until a step is named the build warns that it does not read a further region's files.
+  read that list (`manifest::region_inputs`, the one place that maps lists to steps; `manifest::step_for`), the step
+  reads it by its `format`, and `kante regions` prints it. `required` says whether a build of that region stops
+  without it (`--without-register` lifts that for registers); an optional one that is missing is said and skipped.
+  A feed's `format` names its importer (`gtfs-sloid`: stops by SLOID with ATLAS; `gtfs-ifopt`: stops by IFOPT with
+  the ZHV or MVO stop list), a registry's `format` which importer reads it. A build needs one usable feed at least.
 - **Paths.** Switzerland: exactly where they are (`raw/gtfs/gtfs.zip`, `raw/atlas`, `raw/osm/…`, `raw/register/…`,
   `raw/dem/…`, `raw/localities/…`, `raw/names/…`, `raw/wikidata/…`); nothing moves. Every other region:
   `raw/<region>/<kind>/…` with the kinds `gtfs`, `registry`, `osm`, `register`, `dem`, `search`. A path may be a
-  folder, read as its files (`raw/de/osm/`). Tests hold the table to this and Switzerland's lines to `manifest.rs`'s
-  constants.
+  folder, read as its files (`raw/de/osm/`). A test holds the table to this.
 - **Selecting.** `kante build --regions ch,de,at`, else `KANTE_REGIONS`, else `ch`. The order is the table's (ch, de,
-  at) whatever is typed. Built for `ch` alone, every step and the manifest are exactly what they were. Changing the
-  regions makes the steps that read a kind of theirs stale. `ch` need not be among them (tests of one country); its
-  files are then absent like any optional input, which the timetable step does not accept yet (A).
+  at) whatever is typed. A step reads, records and credits the selected regions' inputs and nothing else, Switzerland
+  like any other: changing the regions changes those steps' recorded inputs, so they run again on the same data.
+  Formats only one region has (ATLAS, LV95 terrain, occupancy forecast, formation) stay that region's lines.
 - **The running engine does not read the option**: it covers the regions whose feeds its timetable holds
   (`region::of_feed`). The lines of `de` and `at` are where files are expected, from
   [data-sources.md](data-sources.md); their owners change them freely.
@@ -299,12 +300,13 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
   `nw.zip`, `be.zip`). NRW gives no postcodes and abbreviates "Str."; city states name the state as municipality.
 - **Terrain**: format `pmtiles-terrarium-url`, a file `raw/<region>/dem/URL` holding a PMTiles archive's URL
   (Mapterhorn's); the build reads in ranges the tiles the walks need, asked within the region's `bounds`, and keeps
-  their heights beside it (`terrain.bin`, as Switzerland's `raw/dem/terrain.bin`). Switzerland's model answers first
-  where it covers.
-- **Per region**: a region whose terrain is missing or failed is timed flat and never switches another off; built for
-  more than Switzerland, `built/terrain.json` (`kante_elevation::step::Report`) says per region whether it has
-  heights, for the meta's `hills` (not wired into `GetMeta` yet). A region without a register has OpenStreetMap's
-  doors; Switzerland's stays required as before.
+  their heights beside it (`terrain.bin`, as Switzerland's `raw/dem/terrain.bin`). The models and the regions of the
+  report are the selected regions' `terrain` lines (`cog-lv95` for Switzerland's), in the table's order.
+- **Per region**: a region whose terrain is missing or failed is timed flat and never switches another off. Every
+  build's elevation step writes `built/terrain.json` (`kante_elevation::step::Report`, schema `terrain-report-v1`,
+  a cache of the step beside `slopes.bin`): per region whether it has heights. The engine loads it with the slopes;
+  `hills` is listed for a region with walks whose report is not flat. A region without a register, or whose register
+  is optional and missing, has OpenStreetMap's doors.
 
 ## 3. The API
 
@@ -325,9 +327,17 @@ Additive; no field renamed or renumbered. "Swiss time" stays the word (Germany a
 - **Region features** (names, `kante_core::region::feature`, `src/regions.ts`): `live`, `platforms`, `formation`,
   `occupancy`, `fare`, `walk`, `addresses`, `hills`, `search`. Listed for a region when the region can have it (its
   table) *and* the engine has the data loaded. "This region has no live data / no coach order" is the name missing;
-  per feed, `FeedInfo.realtime` absent. `Meta.features` stays the engine's parts, as before. Today everything loaded
-  counts for the first region only (`api.rs`, `regions_of`): the stream that loads a part for another region says so
-  there (C: live per feed; D, F: walk, addresses, hills, search; A: platforms).
+  per feed, `FeedInfo.realtime` absent. `Meta.features` stays the engine's parts, as before. Per region (`api.rs`,
+  `regions_of`): `live` by its feeds; `formation`, `occupancy` where one of its feeds is eligible (no region is by
+  default); `walk`, `addresses` by the regions the walk and door caches were built with; `hills` by `terrain.json`;
+  `platforms` when the engine serves the platform tiles (they hold every station of the timetable they were built
+  from, and the manifest ties them to it).
+- **A region's days**: `Region.valid_from` to `valid_to` run from the earliest first day to the latest last day of its
+  loaded feeds, so they never cross; a day between may be on some feeds only (`Region.feeds` has each one's).
+- **Credits**: `Meta.attribution` is the included regions' attribution lines, each line once, in the table's order;
+  `Region.attribution` the region's own.
+- **A serving timetable has a feed table.** The engine refuses one without (`App::load`); live data, occupancy and
+  formation are given by the feed table alone.
 - **Station ids**: `st:` and the station's `gtfs_id`: `st:Parentch:1:sloid:7000`, `st:de:11000:900003201`,
   `st:at:49:1349`, `st:Parent8014584` (a station abroad in the Swiss feed, by UIC number). The engine also takes the
   ids in `station_aliases` (C).
@@ -518,8 +528,8 @@ above (X does not edit their files):
   conformal units equal true metres at 46.8°N and stay locally isotropic (equal x/y scale) across 45°N–56°N.
   Use `conformal::xy(p)` for spatial grids spanning countries, and `conformal::radius_bound(p.lat_deg(), r_m)` /
   `conformal::scale_bound(lat_deg, r_m)` when converting metre search radii to conformal cell bounds.
-- **Local metric frame (`kante_core::geo::LocalFrame`)**: use `LocalFrame::new(origin)` (or `LocalFrame::for_bbox`)
-  for local planar distances, projections, bearings, polygon rings, and metric tolerances (e.g. door distances).
+- **Local metric frame (`kante_core::geo::LocalFrame`)**: use `LocalFrame::new(origin)` for local planar distances,
+  projections, bearings, polygon rings, and metric tolerances (e.g. door distances).
   `LatLon::xy()` / `LatLon::from_xy()` stay compiling for now with `cos(46.8°)` east–west scaling, which distorts
   east–west distances by 17–19 % at 54–55°N; remaining callers to migrate off `LatLon::xy()`:
   - **D**: `link/src/doors.rs` (building/door rings and attachment tolerances), `osm/src/{build,stitch}.rs`
@@ -549,10 +559,8 @@ above (X does not edit their files):
   2026, is gone again). What is left is in [later.md](later.md), "Timetable and join".
 - **C**: `feed` in the answers; live sources from `Region::live` (`kante-rt` still has its own constants); `realtime`
   per feed; ids and aliases in the id maps.
-- **D**: `manifest.rs` / `build.rs` reading `extracts` of further regions (`reads_region`); whether the map's parts
-  (plan, 7) are inputs of the table or derived.
-- **F2**: more German states' registers (only NRW's and Berlin's are read and checked); `hills` per region in
-  `GetMeta` from `built/terrain.json` (whoever wires the meta's region features).
+- **D**: whether the map's parts (plan, 7) are inputs of the table or derived.
+- **F2**: more German states' registers (only NRW's and Berlin's are read and checked).
 - **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
 - **T / H**: H reads the tiles (`pf1` in `engine.proto` with H's numbers, `Meta.tiles` listed: T); the provenance
   of a boarding point's place in the API (`Quay` has none: the tiles carry `source`, a departure's quay does not);

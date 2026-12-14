@@ -815,7 +815,6 @@ dependencies = [
  "kante-shapes",
  "kante-tiles",
  "kante-walk",
- "libc",
  "parking_lot",
  "prost",
  "prost-types",

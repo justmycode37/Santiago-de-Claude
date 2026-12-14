@@ -8,7 +8,6 @@ name = "kante"
 path = "src/main.rs"
 
 [dependencies]
-libc = "0.2"
 kante-api.workspace = true
 kante-core.workspace = true
 kante-gtfs.workspace = true

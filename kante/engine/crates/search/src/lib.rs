@@ -769,15 +769,10 @@ impl SearchIndex {
         self.region_indexes(region).any(|ix| ix.sources.iter().any(|s| s == "register"))
     }
 
+    /// The parts of places of `region` (`kante_core::region`): those whose country is one of its countries. A part
+    /// without a country (a standalone index, `search-cli`'s) is of no region.
     fn region_indexes<'a>(&'a self, region: &'a str) -> impl Iterator<Item = &'a Self> {
-        self.indexes().filter(move |ix| {
-            let id = match ix.country {
-                Some(Country::Germany) => "de",
-                Some(Country::Austria) => "at",
-                _ => "ch",
-            };
-            !ix.split && id == region
-        })
+        self.indexes().filter(move |ix| !ix.split && ix.country.and_then(|c| kante_core::region::of_country(c.code())).is_some_and(|r| r.id == region))
     }
 
     /// Number of timetable stations the index was built from.

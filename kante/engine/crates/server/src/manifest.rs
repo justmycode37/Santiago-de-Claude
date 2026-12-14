@@ -15,18 +15,18 @@
 //! - for the build only: every raw input (a file or folder under `data/`, known by its size and time) and build option
 //!   is as it was.
 //!
-//! The steps' raw inputs in [`STEPS`] are Switzerland's (the paths every host has): an engine built for more regions
-//! (`kante build --regions`, `kante_core::region`) reads the same steps with each further region's inputs added
-//! ([`step_for`]), so that a file added to a region's table is an input of the steps that read its kind without a
-//! line here. Built for Switzerland alone, a step is exactly the one in [`STEPS`] and the manifest what it was.
+//! [`STEPS`] names the caches and options a step reads. Its raw inputs are those of the regions the engine is built
+//! for (`kante build --regions`, `kante_core::region`), of the kinds the step reads ([`region_inputs`]): the build
+//! checks and records a step with them ([`step_for`]), so that a file added to a region's table is an input of the
+//! steps that read its kind without a line here, and a build for other regions on the same data is one from other
+//! inputs: every step that reads regions runs again.
 //!
 //! The server applies the cache rules only: `raw/` may change under a running release (`deploy/refresh-data.sh`
 //! fetches into the shared folder) without making its caches wrong, and a raw input added to a step since leaves
-//! what it made usable. It also uses a cache of an older schema it still reads ([`READS_OLDER`]), which the build
-//! makes again. Nothing is deserialised to decide.
+//! what it made usable. Nothing is deserialised to decide.
 
 use anyhow::{Context, Result};
-use kante_core::region::{self, Kind, Region};
+use kante_core::region::Region;
 use kante_core::{DOORS_SCHEMA, EXTRACT_SCHEMA, LINKS_SCHEMA, SLOPES_SCHEMA, TIMETABLE_SCHEMA, TTINDEX_SCHEMA, WALKATTR_SCHEMA, WALKGRAPH_SCHEMA};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -56,31 +56,13 @@ pub const LINKS: &str = "links.bin";
 pub const SHAPES_NET: &str = "shapes-net.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
-/// The app's platform tiles, one store (`kante_tiles`, docs/dach/tiles.md): stream T's.
+/// The app's platform tiles, one store (`kante_tiles`, docs/dach/tiles.md).
 pub const PLATFORM_TILES: &str = kante_tiles::platforms::FILE;
 
-pub const GTFS: &str = "raw/gtfs/gtfs.zip";
-pub const ATLAS: &str = "raw/atlas";
-pub const PBF: &str = "raw/osm/switzerland-latest.osm.pbf";
-/// Liechtenstein's extract, whole (optional): its stops, walks, doors and places.
-pub const LI_PBF: &str = "raw/osm/liechtenstein-latest.osm.pbf";
-/// The countries around, cut by `kante clip` to the parts round the timetable's stops (optional): a folder of
-/// `*.osm.pbf` files, one per region.
-pub const BORDER: &str = "raw/osm/border";
-pub const REGISTER: &str = "raw/register/adr.csv.zip";
-pub const DEM: &str = "raw/dem/swissaltiregio.tif";
-/// The terrain model's URL (optional): the build reads the tiles it needs there in ranges, instead of the 10 GB file.
-pub const DEM_URL: &str = "raw/dem/URL";
-/// The heights of the terrain model the walks read (kante_elevation::store), kept by the build itself: neither an
-/// input (the elevation step writes it) nor a cache (it outlives releases).
-pub const TERRAIN: &str = "raw/dem/terrain.bin";
-/// What each terrain model gave and which regions are timed flat (kante_elevation::step::Report), as JSON.
+/// What each terrain model gave and which regions are timed flat (kante_elevation::step::Report), as JSON: written
+/// by the elevation step with its slopes, and read with them.
 pub const TERRAIN_REPORT: &str = "terrain.json";
-/// swisstopo's directory of localities and postcodes, and swissNAMES3D: the search's (optional, as the register is).
-pub const LOCALITIES: &str = "raw/localities/plz.csv.zip";
-pub const NAMES: &str = "raw/names/swissnames3d.csv.zip";
-/// Wikidata's photos and logos for the search index (kante/scripts/wikidata-pictures.py); optional.
-pub const WIKIDATA: &str = "raw/wikidata/pictures.tsv";
+pub const TERRAIN_REPORT_SCHEMA: &str = "terrain-report-v1";
 pub const WALK_BBOX: &str = "--walk-bbox";
 pub const WITHOUT_REGISTER: &str = "--without-register";
 
@@ -108,7 +90,7 @@ impl Input {
 
 pub struct Step {
     pub name: &'static str,
-    /// Borrowed from [`STEPS`]; owned where further regions add theirs ([`step_for`]).
+    /// Borrowed from [`STEPS`] (caches and options); owned with the regions' raw inputs ([`step_for`]).
     pub inputs: Cow<'static, [Input]>,
     /// (file in `built/`, schema)
     pub outputs: &'static [(&'static str, &'static str)],
@@ -118,19 +100,19 @@ use Input::*;
 
 /// The build's steps, in the order they run (each after those it reads from).
 pub const STEPS: &[Step] = &[
-    Step { name: "timetable", inputs: Cow::Borrowed(&[Raw(GTFS), Raw(ATLAS)]), outputs: &[(TIMETABLE, TIMETABLE_SCHEMA)] },
+    Step { name: "timetable", inputs: Cow::Borrowed(&[]), outputs: &[(TIMETABLE, TIMETABLE_SCHEMA)] },
     Step { name: "ttindex", inputs: Cow::Borrowed(&[Cache(TIMETABLE)]), outputs: &[(TTINDEX, TTINDEX_SCHEMA)] },
     Step {
         name: "osm",
-        inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(BORDER), Opt(WALK_BBOX)]),
+        inputs: Cow::Borrowed(&[Opt(WALK_BBOX)]),
         outputs: &[(WALKGRAPH, WALKGRAPH_SCHEMA), (EXTRACT, EXTRACT_SCHEMA), (WALKATTR, WALKATTR_SCHEMA)],
     },
     Step {
         name: "doors",
-        inputs: Cow::Borrowed(&[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(LI_PBF), Raw(BORDER), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)]),
+        inputs: Cow::Borrowed(&[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)]),
         outputs: &[(DOORS, DOORS_SCHEMA)],
     },
-    Step { name: "elevation", inputs: Cow::Borrowed(&[Cache(WALKGRAPH), Raw(DEM), Raw(DEM_URL)]), outputs: &[(SLOPES, SLOPES_SCHEMA)] },
+    Step { name: "elevation", inputs: Cow::Borrowed(&[Cache(WALKGRAPH)]), outputs: &[(SLOPES, SLOPES_SCHEMA), (TERRAIN_REPORT, TERRAIN_REPORT_SCHEMA)] },
     Step {
         name: "walkindex",
         inputs: Cow::Borrowed(&[Cache(WALKGRAPH), Cache(WALKATTR), Cache(SLOPES)]),
@@ -148,7 +130,7 @@ pub const STEPS: &[Step] = &[
     },
     Step {
         name: "shapes-net",
-        inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(BORDER)]),
+        inputs: Cow::Borrowed(&[]),
         outputs: &[(SHAPES_NET, kante_shapes::SHAPES_NET_SCHEMA)],
     },
     Step {
@@ -158,7 +140,7 @@ pub const STEPS: &[Step] = &[
     },
     Step {
         name: "search-places",
-        inputs: Cow::Borrowed(&[Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES), Raw(WIKIDATA)]),
+        inputs: Cow::Borrowed(&[]),
         outputs: &[(kante_search::PLACES_FILE, kante_search::PLACES_SCHEMA)],
     },
     Step {
@@ -166,52 +148,42 @@ pub const STEPS: &[Step] = &[
         inputs: Cow::Borrowed(&[Cache(TIMETABLE), Cache(kante_search::PLACES_FILE)]),
         outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)],
     },
-    // (stream T) the app's tiles from the timetable's stops; the links give floors where they have them
+    // the app's tiles from the timetable's stops; the links give floors where they have them
     Step { name: "tiles", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Soft(LINKS)]), outputs: &[(PLATFORM_TILES, kante_tiles::platforms::SCHEMA)] },
 ];
-
-/// Caches of an older schema the server still reads (without what the newer one adds); the build makes them again.
-pub const READS_OLDER: &[(&str, &str)] = &[];
 
 pub fn step(name: &str) -> &'static Step {
     STEPS.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no build step {name}"))
 }
 
-/// Which kinds of a region's raw inputs (`kante_core::region`) each step reads: the one place that says so. A step
-/// not named reads none (it works from caches).
-pub fn region_kinds(step: &str) -> &'static [Kind] {
+/// The format of a map extract that is pieces of the countries around a region, cut round the timetable's stops by
+/// `kante clip` (a folder of `*.osm.pbf`), not the region's own map.
+pub const CUTS: &str = "pbf-cuts";
+
+/// The raw inputs of `region` that step `step` reads (`kante_core::region`): the one place that says which step
+/// reads what of a region. A step not named reads none (it works from caches).
+pub fn region_inputs(step: &str, region: &Region) -> Vec<&'static str> {
+    let paths = |v: &'static [kante_core::region::Source]| v.iter().map(|s| s.path);
     match step {
-        "timetable" => &[Kind::Feeds, Kind::Registries],
-        "osm" | "shapes-net" => &[Kind::Extracts],
-        "doors" => &[Kind::Extracts, Kind::Registers],
-        "elevation" => &[Kind::Terrain],
-        // (the places of the search, made from the map and the registers; `search` itself joins caches)
-        "search-places" => &[Kind::Extracts, Kind::Registers, Kind::Search],
-        _ => &[],
+        "timetable" => region.feeds.iter().map(|f| f.path).chain(paths(region.registries)).collect(),
+        "osm" | "shapes-net" => paths(region.extracts).collect(),
+        "doors" => paths(region.extracts).chain(paths(region.registers)).collect(),
+        "elevation" => paths(region.terrain).collect(),
+        // (the places of the search, made from the map and the registers; `search` itself joins caches. Not from
+        // the pieces of the countries around: the search has a region's own places)
+        "search-places" => region.extracts.iter().filter(|s| s.format != CUTS).map(|s| s.path).chain(paths(region.registers)).chain(paths(region.search)).collect(),
+        _ => Vec::new(),
     }
 }
 
-/// Step `name` as an engine for `regions` runs it: the step of [`STEPS`] (Switzerland's inputs, also when it is not
-/// among the regions: its files are then absent, as any optional input may be), and after them the raw inputs of the
-/// kinds the step reads ([`region_kinds`]) of every other region, in the regions' order.
+/// Step `name` as an engine for `regions` builds it: the step of [`STEPS`], and the raw inputs the step reads
+/// ([`region_inputs`]) of these regions and of no other. Two builds for different regions never have the same
+/// inputs, whatever files are there.
 pub fn step_for(name: &str, regions: &[&'static Region]) -> Step {
     let base = step(name);
-    let mut inputs = base.inputs.clone();
-    // Distinguish "de" from "ch,de" even when both sets of raw files are
-    // present for steps that read only the selected regions' inputs.
-    if matches!(name, "osm" | "doors" | "shapes-net" | "search-places") && !regions.iter().any(|r| r.id == region::DEFAULT) {
-        inputs.to_mut().retain(|input| !matches!(input, Raw(_)));
-    }
-    for r in regions.iter().filter(|r| r.id != region::DEFAULT) {
-        for kind in region_kinds(name) {
-            for path in r.paths(*kind) {
-                if !inputs.iter().any(|i| i.name() == path) {
-                    inputs.to_mut().push(Raw(path));
-                }
-            }
-        }
-    }
-    Step { name: base.name, inputs, outputs: base.outputs }
+    let mut inputs = base.inputs.to_vec();
+    inputs.extend(regions.iter().flat_map(|r| region_inputs(name, r)).map(Raw));
+    Step { name: base.name, inputs: Cow::Owned(inputs), outputs: base.outputs }
 }
 
 /// The step that writes `file`.
@@ -318,8 +290,7 @@ impl Manifest {
                     format!("{file} is missing")
                 });
             };
-            let older_read = outside.is_none() && READS_OLDER.iter().any(|(f, s)| f == file && *s == e.schema);
-            if e.schema != *schema && !older_read {
+            if e.schema != *schema {
                 return Check::Stale(format!("{file} was written as {}, not {schema}", e.schema));
             }
             let now = Stamp::of(&self.dir.join(file));
@@ -439,6 +410,7 @@ fn new_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kante_core::region;
 
     struct Dir(PathBuf);
     impl Drop for Dir {
@@ -455,7 +427,10 @@ mod tests {
 
     /// Runs `name` as the build would: its outputs written (with `bytes`, or none), then recorded.
     fn build(m: &mut Manifest, name: &str, bytes: &str, raw: &dyn Fn(&Input) -> String) {
-        let s = step(name);
+        build_for(m, step(name), bytes, raw)
+    }
+
+    fn build_for(m: &mut Manifest, s: &Step, bytes: &str, raw: &dyn Fn(&Input) -> String) {
         let inputs = m.inputs_now(s, raw);
         for (f, _) in s.outputs {
             let p = m.dir.join(f);
@@ -536,18 +511,19 @@ mod tests {
     fn raw_inputs_count_for_the_build_only() {
         let d = dir("raw");
         let mut m = Manifest::read(&d.0);
+        let ch = region::parse("ch").unwrap();
         let old = |_: &Input| "old".to_string();
         for s in STEPS {
-            build(&mut m, s.name, "x", &old);
+            build_for(&mut m, &step_for(s.name, &ch), "x", &old);
         }
-        let new_pbf = |i: &Input| if *i == Raw(PBF) { "new".to_string() } else { "old".to_string() };
+        let pbf = region::CH.extracts[0].path;
+        let new_pbf = |i: &Input| if *i == Raw(pbf) { "new".to_string() } else { "old".to_string() };
         for name in ["osm", "doors", "shapes-net", "search-places"] {
-            assert!(stale(m.check(step(name), Some(&new_pbf))).contains(PBF), "{name}");
+            assert!(stale(m.check(&step_for(name, &ch), Some(&new_pbf))).contains(pbf), "{name}");
             assert_eq!(m.check(step(name), None), Check::Fresh, "the server keeps {name}");
         }
-        assert_eq!(m.check(step("timetable"), Some(&new_pbf)), Check::Fresh);
+        assert_eq!(m.check(&step_for("timetable", &ch), Some(&new_pbf)), Check::Fresh);
     }
-
 
     #[test]
     fn slopes_are_soft_for_the_links_and_may_be_no_file() {
@@ -569,70 +545,74 @@ mod tests {
         assert!(m.check(step("links"), None).usable());
     }
 
-    /// Switzerland's region (`kante_core::region`) names the paths this file does: one description of today's
-    /// inputs, said twice and held together here.
+    fn raws(s: &Step) -> Vec<&'static str> {
+        s.inputs.iter().filter(|i| matches!(i, Raw(_))).map(Input::name).collect()
+    }
+
+    /// A step's raw inputs are the selected regions' and no other's, however the option is written; a step that
+    /// reads no region has none.
     #[test]
-    fn switzerlands_region_names_the_steps_inputs() {
-        use kante_core::region::CH;
-        assert_eq!(CH.paths(Kind::Feeds), [GTFS]);
-        assert_eq!(CH.paths(Kind::Registries), [ATLAS]);
-        assert_eq!(CH.paths(Kind::Extracts), [PBF, LI_PBF, BORDER]);
-        assert_eq!(CH.paths(Kind::Registers), [REGISTER]);
-        assert_eq!(CH.paths(Kind::Terrain), [DEM, DEM_URL]);
-        assert_eq!(CH.paths(Kind::Search), [LOCALITIES, NAMES, WIKIDATA]);
-        // and every raw input of a step is of a kind the step is said to read
-        for s in STEPS {
-            let kinds: Vec<&str> = region_kinds(s.name).iter().flat_map(|k| CH.paths(*k)).collect();
-            for i in s.inputs.iter() {
-                if let Raw(p) = i {
-                    assert!(kinds.contains(p), "{}: {p}", s.name);
+    fn a_steps_raw_inputs_are_the_selected_regions() {
+        use region::{AT, CH, DE};
+        for (list, want) in [("ch", vec![&CH]), ("de", vec![&DE]), ("at", vec![&AT]), ("de,at", vec![&DE, &AT]), ("at,de", vec![&DE, &AT]), ("ch,de,at", vec![&CH, &DE, &AT]), ("at,de,ch", vec![&CH, &DE, &AT])] {
+            let regions = region::parse(list).unwrap();
+            for s in STEPS {
+                let got = raws(&step_for(s.name, &regions));
+                let all: Vec<&str> = want.iter().flat_map(|r| region_inputs(s.name, r)).collect();
+                assert_eq!(got, all, "{list}: {}", s.name);
+                for other in region::ALL.iter().filter(|o| !want.iter().any(|w| w.id == o.id)) {
+                    assert!(!region_inputs(s.name, other).iter().any(|p| got.contains(p)), "{list}: {} reads {}", s.name, other.id);
                 }
             }
+            let tt = raws(&step_for("timetable", &regions));
+            for r in &want {
+                assert!(r.feeds.iter().all(|f| tt.contains(&f.path)) && r.registries.iter().all(|s| tt.contains(&s.path)), "{list}: {}", r.id);
+            }
+        }
+        // Switzerland's, as its hosts' manifests have them
+        let ch = region::parse("ch").unwrap();
+        assert_eq!(raws(&step_for("timetable", &ch)), ["raw/gtfs/gtfs.zip", "raw/atlas"]);
+        assert_eq!(raws(&step_for("osm", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/osm/border"]);
+        assert_eq!(raws(&step_for("shapes-net", &ch)), raws(&step_for("osm", &ch)));
+        assert_eq!(raws(&step_for("doors", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/osm/border", "raw/register/adr.csv.zip"]);
+        assert_eq!(raws(&step_for("elevation", &ch)), ["raw/dem/swissaltiregio.tif", "raw/dem/URL"]);
+        assert_eq!(
+            raws(&step_for("search-places", &ch)),
+            ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/register/adr.csv.zip", "raw/localities/plz.csv.zip", "raw/names/swissnames3d.csv.zip", "raw/wikidata/pictures.tsv"]
+        );
+        for name in ["ttindex", "walkindex", "links", "raptorindex", "shapes", "search", "tiles"] {
+            assert!(raws(&step_for(name, region::ALL)).is_empty(), "{name}");
+            assert_eq!(step_for(name, region::ALL).inputs, step(name).inputs, "{name}");
         }
     }
 
+    /// The same data folder, every file there and none changing, built for one selection and then asked for
+    /// another: every step that reads regions is made again, the timetable first; asked for the same again, none.
     #[test]
-    fn a_step_for_switzerland_alone_is_the_step() {
-        let ch = region::parse(region::DEFAULT).unwrap();
-        for s in STEPS {
-            assert_eq!(step_for(s.name, &ch).inputs, s.inputs, "{}", s.name);
-        }
-    }
-
-    #[test]
-    fn further_regions_add_their_inputs_and_a_change_of_regions_is_stale() {
-        let all = region::parse("ch,de,at").unwrap();
-        let tt = step_for("timetable", &all);
-        assert_eq!(tt.inputs[..2], [Raw(GTFS), Raw(ATLAS)]);
-        for p in ["raw/de/gtfs/delfi.zip", "raw/de/registry/zhv.zip", "raw/at/gtfs/mvo-rail.zip", "raw/at/registry/mvo-stops.csv.zip"] {
-            assert!(tt.inputs.contains(&Raw(p)), "{p}");
-        }
-        let de = region::parse("de").unwrap();
-        let places = step_for("search-places", &de);
-        assert!(!places.inputs.contains(&Raw(PBF)));
-        assert!(places.inputs.contains(&Raw("raw/de/osm")));
-        assert!(places.inputs.contains(&Raw("raw/de/search/pictures.tsv")));
-        assert_eq!(step_for("search", &de).inputs, step("search").inputs);
-        assert!(step_for("osm", &all).inputs.contains(&Raw("raw/de/osm")));
-        assert!(!step_for("osm", &all).inputs.contains(&Raw("raw/de/gtfs/delfi.zip")));
-        assert_eq!(step_for("links", &all).inputs, step("links").inputs);
-
-        // built for Switzerland alone, then asked for three regions: the timetable is made again; the server, which
-        // compares caches only, goes on using what there is
-        let d = dir("regions");
+    fn other_regions_on_the_same_data_run_the_steps_again() {
         let raw = |_: &Input| "same".to_string();
-        let mut m = Manifest::read(&d.0);
-        for s in STEPS {
-            build(&mut m, s.name, "x", &raw);
+        let lists = ["ch", "de", "at", "de,at", "ch,de", "ch,at", "ch,de,at"];
+        for built in lists {
+            let d = dir(&format!("regions-{}", built.replace(',', "-")));
+            let mut m = Manifest::read(&d.0);
+            let was = region::parse(built).unwrap();
+            for s in STEPS {
+                build_for(&mut m, &step_for(s.name, &was), "x", &raw);
+            }
+            for asked in lists {
+                let now = region::parse(asked).unwrap();
+                for name in ["timetable", "osm", "doors", "elevation", "shapes-net", "search-places"] {
+                    let check = m.check(&step_for(name, &now), Some(&raw));
+                    if asked == built {
+                        assert_eq!(check, Check::Fresh, "{built} again: {name}");
+                    } else {
+                        assert!(stale(check).contains("other inputs"), "{built} then {asked}: {name}");
+                    }
+                }
+                // the server compares caches only: it goes on using what there is
+                assert_eq!(m.check(step("timetable"), None), Check::Fresh);
+            }
         }
-        assert_eq!(m.check(step("timetable"), Some(&raw)), Check::Fresh);
-        assert!(stale(m.check(&tt, Some(&raw))).contains("other inputs"));
-        assert_eq!(m.check(&tt, None), Check::Fresh);
-        // built for the three: fresh for the three, stale for Switzerland alone
-        let inputs = m.inputs_now(&tt, &raw);
-        m.record(&tt, inputs).unwrap();
-        assert_eq!(m.check(&tt, Some(&raw)), Check::Fresh);
-        assert!(stale(m.check(step("timetable"), Some(&raw))).contains("other inputs"));
     }
 
     #[test]
@@ -658,13 +638,10 @@ mod tests {
             "raw/at/osm" => String::new(), // empty folder
             _ => "absent".into(),
         };
-        for (f, _) in osm.outputs {
-            std::fs::write(d.0.join(f), b"x").unwrap();
-        }
-        let ins = m.inputs_now(&osm, &raw);
-        m.record(&osm, ins).unwrap();
-        assert!(m.built_with_any(WALKGRAPH, region::CH.extracts.iter().filter(|s| s.format != "pbf-cuts").map(|s| s.path)));
-        assert!(m.built_with_any(WALKGRAPH, region::DE.extracts.iter().filter(|s| s.format != "pbf-cuts").map(|s| s.path)));
-        assert!(!m.built_with_any(WALKGRAPH, region::AT.extracts.iter().filter(|s| s.format != "pbf-cuts").map(|s| s.path)));
+        build_for(&mut m, &osm, "x", &raw);
+        let whole = |r: &'static Region| r.extracts.iter().filter(|s| s.format != CUTS).map(|s| s.path);
+        assert!(m.built_with_any(WALKGRAPH, whole(&region::CH)));
+        assert!(m.built_with_any(WALKGRAPH, whole(&region::DE)));
+        assert!(!m.built_with_any(WALKGRAPH, whole(&region::AT)));
     }
 }

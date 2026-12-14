@@ -3752,6 +3752,8 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   counts?: Counts | undefined;
 
   /**
+   * Whom to credit for the whole engine: the attribution lines of its regions, each line once.
+   *
    * @generated from field: repeated string attribution = 8;
    */
   attribution: string[];
@@ -3771,7 +3773,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   release?: string | undefined;
 
   /**
-   * The regions this engine covers, in the order they were built (Switzerland first where it is loaded): for each
+   * The regions this engine covers, in the region table's order (ch, de, at) whichever were built: for each
    * its bounds, the days its timetable has, what it has and whom to credit. The fields above stay what they were:
    * the whole engine's (`valid_from` to `valid_to` span every feed; `features` are the engine's parts). An engine
    * from before regions lists none: an app then takes Switzerland and Liechtenstein, as it always did.
@@ -3830,7 +3832,8 @@ export declare type Region = Message<"kante.v1.Region"> & {
   bounds?: BBox | undefined;
 
   /**
-   * The days every one of its loaded feeds covers, "2026-12-13"; empty when it has no feed loaded.
+   * The earliest first day to the latest last day of its loaded feeds, "2026-12-13" (a day between may be on some
+   * of them only: `feeds` has each one's days); empty when it has no feed loaded.
    *
    * @generated from field: string valid_from = 5;
    */

@@ -515,7 +515,7 @@ pub struct MetaResponse {
     /// Optional parts this engine has (see docs/LIVE-API.md).
     pub features: Vec<&'static str>,
     pub counts: Counts,
-    pub attribution: Vec<&'static str>,
+    pub attribution: Vec<String>,
     /// The commit this engine was built from: `KANTE_COMMIT` at `cargo build`; null for a build without it (a plain
     /// `cargo build`).
     pub commit: Option<&'static str>,
@@ -534,7 +534,7 @@ pub struct Region {
     pub countries: Vec<&'static str>,
     /// west, south, east, north
     pub bounds: [f64; 4],
-    /// The days every one of its loaded feeds covers; empty with none loaded.
+    /// The earliest first day to the latest last day of its loaded feeds; empty with none loaded.
     pub valid_from: String,
     pub valid_to: String,
     pub features: Vec<&'static str>,

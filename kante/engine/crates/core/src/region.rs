@@ -8,15 +8,20 @@
 //! in the list of its kind: the build's manifest then knows it (`kante-server`'s `manifest::step_for`), and
 //! `kante/scripts/fetch/<region>.sh` fetches it.
 //!
-//! **Paths.** Switzerland's inputs are where they always were, straight under `raw/` (`raw/gtfs/gtfs.zip`,
-//! `raw/atlas`, `raw/osm/switzerland-latest.osm.pbf`, …): hosts have their data there. Every other region's are under
+//! **A region is a region.** What a build reads, and what the engine built from it serves and credits, are the
+//! selected regions' lines and nothing else: a step's raw inputs, the importer and the registry of a feed
+//! ([`FeedSource::format`], [`Source::format`]), what must be there ([`FeedSource::required`],
+//! [`Source::required`]), the terrain models, the credits. No step asks which region it is reading.
+//!
+//! **Paths.** Switzerland's inputs are straight under `raw/` (`raw/gtfs/gtfs.zip`, `raw/atlas`,
+//! `raw/osm/switzerland-latest.osm.pbf`, …), where hosts have had them. Every other region's are under
 //! `raw/<region>/<kind>/…` (`raw/de/gtfs/delfi.zip`), the kinds named as Switzerland's folders are: `gtfs`,
 //! `registry`, `osm`, `register`, `dem`, `search`.
 //!
-//! **Which regions.** `kante build --regions ch,de,at`, else `KANTE_REGIONS`, else Switzerland alone ([`DEFAULT`]):
-//! [`select`]. The order is the table's, whatever the option's: Switzerland first, so that its stops and trips keep
-//! their indices (docs/dach/plan.md, 1). A running engine does not read the option: it covers the regions whose
-//! feeds its timetable was made from ([`of_feed`]).
+//! **Which regions.** `kante build --regions ch,de,at`, else `KANTE_REGIONS`, else [`DEFAULT`]: [`select`]. The order
+//! is the table's, whatever the option's, so that a timetable's stops and trips do not depend on how the option was
+//! written. A running engine does not read the option: it covers the regions whose feeds its timetable was made from
+//! ([`of_feed`]).
 
 mod at;
 mod ch;
@@ -37,6 +42,9 @@ pub struct Source {
     pub path: &'static str,
     /// How it is read, for the step that reads it to choose its reader: "atlas", "zhv", "pbf", "pbf-cuts", …
     pub format: &'static str,
+    /// The step that reads it fails without it (the doors step without Switzerland's address register, unless
+    /// `--without-register`); otherwise its absence is said and the step goes on without.
+    pub required: bool,
     /// The credit line it asks for; empty when the region's own credits cover it.
     pub credit: &'static str,
 }
@@ -50,6 +58,13 @@ pub struct FeedSource {
     pub name: &'static str,
     /// Under the data directory.
     pub path: &'static str,
+    /// How its stops are named, for the importer to choose its reader and its registry's: "gtfs-sloid" (stations
+    /// are GTFS parents, boarding points ATLAS SLOIDs; its registry is of format "atlas") or "gtfs-ifopt" (stop
+    /// ids are DHIDs or IFOPT ids; its registry "zhv" or "mvo-stops").
+    pub format: &'static str,
+    /// The timetable step fails without its file; otherwise the timetable is made without it, and that is said
+    /// (a feed behind a login a host may not have).
+    pub required: bool,
     /// The countries whose stations it owns (registry id prefixes, lowercase ISO 3166-1 alpha-2).
     pub countries: &'static [&'static str],
     pub timezone: &'static str,
@@ -111,7 +126,7 @@ pub fn live_bit(id: &str) -> u8 {
 
 /// What a region can have (`Region::features`, and per region in the API's `Meta.regions[].features`): the engine
 /// lists one for a region when the region can have it *and* the data for it is loaded. The app hides what a region
-/// lacks (docs/dach/plan.md, 12). Names, so that a stream adds one without a schema change; these are agreed:
+/// lacks (docs/dach/plan.md, 12). Names, so that one is added without a schema change:
 pub mod feature {
     /// Live times for its trips.
     pub const LIVE: &str = "live";
@@ -185,29 +200,23 @@ pub struct Region {
     /// is served; neighbours' boxes overlap.
     pub bounds: [f64; 4],
 
-    // ---- stream A: the timetable step
-    /// In the order they are joined.
+    /// The timetable step's, in the order they are joined.
     pub feeds: &'static [FeedSource],
     /// Stops and platforms: ATLAS, zHV.
     pub registries: &'static [Source],
-
-    // ---- stream C: the running engine
+    /// What the running engine polls.
     pub live: &'static [LiveSource],
-
-    // ---- stream D: the map steps (osm, doors, shapes; the search reads `extracts` too)
+    /// The map: what the osm, doors, shapes-net and search-places steps read.
     pub extracts: &'static [Source],
-
-    // ---- stream F: doors and search, elevation, search
-    /// Building address registers.
+    /// Building address registers (doors, search-places).
     pub registers: &'static [Source],
-    /// The terrain model.
+    /// The terrain models (elevation), in the order they are asked.
     pub terrain: &'static [Source],
     /// The search's own inputs (localities, names, pictures).
     pub search: &'static [Source],
     /// Address, map and register conventions for the places index.
     pub search_policy: SearchPolicy,
 
-    // ---- the timetable step and the router
     /// Set where a ride wholly inside the region is offered on trips of the region's own feeds alone. A trip of
     /// another region's feed may bring a passenger in, take one out or carry one through; it is not offered for
     /// getting on and getting off inside. (Switzerland forbids cabotage: a foreign coach may not carry passengers
@@ -224,36 +233,16 @@ pub struct Region {
     pub credits: &'static [&'static str],
 }
 
-/// The kinds of raw input a build step may read from a region.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Feeds,
-    Registries,
-    Extracts,
-    Registers,
-    Terrain,
-    Search,
-}
-
 impl Region {
-    /// The paths of its raw inputs of this kind, as the table lists them.
-    pub fn paths(&self, kind: Kind) -> Vec<&'static str> {
-        let of = |v: &'static [Source]| v.iter().map(|s| s.path).collect();
-        match kind {
-            Kind::Feeds => self.feeds.iter().map(|f| f.path).collect(),
-            Kind::Registries => of(self.registries),
-            Kind::Extracts => of(self.extracts),
-            Kind::Registers => of(self.registers),
-            Kind::Terrain => of(self.terrain),
-            Kind::Search => of(self.search),
-        }
+    /// Its raw inputs beside the feeds, by kind: "registry", "extract", "register", "terrain", "search".
+    pub fn sources(&self) -> [(&'static str, &'static [Source]); 5] {
+        [("registry", self.registries), ("extract", self.extracts), ("register", self.registers), ("terrain", self.terrain), ("search", self.search)]
     }
 
     /// Every credit line of it, each once, in the table's order.
     pub fn credit_lines(&self) -> Vec<&'static str> {
         let mut out: Vec<&'static str> = Vec::new();
-        let sources = [self.registries, self.extracts, self.registers, self.terrain, self.search];
-        let all = self.credits.iter().copied().chain(self.feeds.iter().map(|f| f.credit)).chain(self.live.iter().map(|l| l.credit)).chain(sources.iter().flat_map(|v| v.iter().map(|s| s.credit)));
+        let all = self.credits.iter().copied().chain(self.feeds.iter().map(|f| f.credit)).chain(self.live.iter().map(|l| l.credit)).chain(self.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.credit)));
         for c in all {
             if !c.is_empty() && !out.contains(&c) {
                 out.push(c);
@@ -263,10 +252,10 @@ impl Region {
     }
 }
 
-/// Every region there is, in the order they are built and joined. Switzerland first.
+/// Every region there is, in the order they are built and joined.
 pub static ALL: &[&Region] = &[&CH, &DE, &AT];
 
-/// The regions of an engine built without saying which: Switzerland and Liechtenstein, as before there were others.
+/// The regions of an engine built without saying which.
 pub const DEFAULT: &str = "ch";
 
 /// The environment variable that names the regions when `--regions` does not.
@@ -303,14 +292,26 @@ pub fn inland_code(region: &Region) -> u8 {
     }
 }
 
-/// Whether these are the regions of an engine built without saying which.
-pub fn is_default(regions: &[&Region]) -> bool {
-    regions.len() == 1 && regions[0].id == DEFAULT
-}
-
 /// The region and the table's line of a timetable feed.
 pub fn of_feed(feed_id: &str) -> Option<(&'static Region, &'static FeedSource)> {
     ALL.iter().find_map(|r| r.feeds.iter().find(|f| f.id == feed_id).map(|f| (*r, f)))
+}
+
+/// The region a country belongs to ("li": Switzerland's).
+pub fn of_country(code: &str) -> Option<&'static Region> {
+    ALL.iter().copied().find(|r| r.countries.contains(&code))
+}
+
+/// Every credit line of `regions`, each once, in the table's order: what an engine built for them gives as a
+/// whole.
+pub fn credit_lines(regions: &[&Region]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for c in regions.iter().flat_map(|r| r.credit_lines()) {
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -318,11 +319,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_is_switzerland_alone() {
+    fn the_default_is_one_region_of_the_table() {
         let r = parse(DEFAULT).unwrap();
-        assert!(is_default(&r));
-        assert_eq!(r[0].id, "ch");
-        assert_eq!(r[0].countries, ["ch", "li"]);
+        assert_eq!(r.iter().map(|r| r.id).collect::<Vec<_>>(), [DEFAULT]);
+        assert_eq!(of_country("li").map(|r| r.id), Some("ch"));
+        assert_eq!(of_country("fr").map(|r| r.id), None);
     }
 
     #[test]
@@ -332,7 +333,7 @@ mod tests {
         assert_eq!(ids("de").unwrap(), ["de"]);
         assert!(ids("ch,fr").unwrap_err().contains("\"fr\""));
         assert!(ids(" , ").is_err());
-        assert!(!is_default(&parse("ch,de").unwrap()));
+        assert_eq!(ids("at,de").unwrap(), ids("de,at").unwrap());
     }
 
     /// Each live source has a bit of its own, the Swiss ones those `TripLive::sources` has always given them; each
@@ -352,8 +353,8 @@ mod tests {
         assert!(!CH.feeds[0].infer_continuations && DE.feeds[0].infer_continuations && AT.feeds.iter().all(|f| f.infer_continuations));
     }
 
-    /// Ids are unique, and a path belongs to one region: Switzerland's straight under `raw/`, the others' under
-    /// `raw/<region>/`.
+    /// Ids are unique, and a path belongs to one region: under `raw/<region>/`, or (Switzerland's) straight under
+    /// `raw/` and in no region's folder.
     #[test]
     fn the_table_is_well_formed() {
         let mut feeds = std::collections::HashSet::new();
@@ -361,7 +362,9 @@ mod tests {
         for r in ALL {
             assert!(r.bounds[0] < r.bounds[2] && r.bounds[1] < r.bounds[3], "{}", r.id);
             assert!(inland_code(r) <= 15 && (inland_code(r) != 0) == r.inland.is_some(), "{}", r.id);
+            assert!(of_country(r.countries[0]).is_some_and(|o| o.id == r.id), "{}", r.id);
             for f in r.feeds {
+                assert!(["gtfs-sloid", "gtfs-ifopt"].contains(&f.format), "{}: {}", f.id, f.format);
                 assert!(feeds.insert(f.id), "feed {} twice", f.id);
                 assert!(f.id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'), "{}", f.id);
                 assert_eq!(of_feed(f.id).map(|(r, _)| r.id), Some(r.id));
@@ -369,15 +372,12 @@ mod tests {
             for l in r.live {
                 assert!(r.feeds.iter().any(|f| f.id == l.feed), "{}: live feed {} of no timetable feed", r.id, l.id);
             }
-            for k in [Kind::Feeds, Kind::Registries, Kind::Extracts, Kind::Registers, Kind::Terrain, Kind::Search] {
-                for p in r.paths(k) {
+            {
+                for p in r.feeds.iter().map(|f| f.path).chain(r.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.path))) {
                     assert!(paths.insert(p), "{p} twice");
                     let own = format!("raw/{}/", r.id);
-                    if r.id == DEFAULT {
-                        assert!(p.starts_with("raw/") && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id))), "{p}");
-                    } else {
-                        assert!(p.starts_with(&own), "{p} is not under {own}");
-                    }
+                    let flat = r.id == CH.id && p.starts_with("raw/") && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id)));
+                    assert!(p.starts_with(&own) || flat, "{p} is not under {own}");
                 }
             }
         }
@@ -389,5 +389,14 @@ mod tests {
             CH.credit_lines(),
             ["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"]
         );
+        // an engine's credits are its regions', whichever they are: no line of a region it was not built for
+        assert_eq!(credit_lines(&[&CH]), CH.credit_lines());
+        let de_at = credit_lines(&[&DE, &AT]);
+        assert!(de_at.iter().all(|c| !c.contains("swiss")), "{de_at:?}");
+        assert_eq!(de_at.iter().filter(|c| c.contains("OpenStreetMap")).count(), 1);
+        assert!(de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("BEV")));
+        let all = credit_lines(ALL);
+        assert_eq!(all[..3], CH.credit_lines()[..]);
+        assert!(de_at.iter().all(|c| all.contains(c)));
     }
 }

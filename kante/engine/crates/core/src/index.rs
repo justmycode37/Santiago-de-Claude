@@ -13,7 +13,7 @@
 use crate::flat::{Arr, Strs};
 use crate::geo::conformal;
 use crate::geo::grid::{pack_cell_key, TiledGrid};
-use crate::geo::{BBox, LatLon};
+use crate::geo::LatLon;
 use crate::text;
 use crate::timetable::{FeedIdx, StationIdx, StopIdx, Timetable, TripAlias, TripIdx};
 use serde::{Deserialize, Serialize};
@@ -490,18 +490,6 @@ impl TimetableIndex {
             return;
         }
         self.stop_grid.for_box(x - r, y - r, x + r, y + r, f);
-    }
-
-    /// Calls `f` for every stop in cells touching `bbox` (a superset).
-    pub fn stops_in_bbox(&self, bbox: &BBox, f: impl FnMut(StopIdx)) {
-        let (x0, y0) = conformal::xy(bbox.min);
-        let (x1, y1) = conformal::xy(bbox.max);
-        let (a, b) = self.stop_grid.cell_of(x0, y0);
-        let (c, d) = self.stop_grid.cell_of(x1, y1);
-        if (c as i64 - a as i64) * (d as i64 - b as i64) > 250_000 {
-            return;
-        }
-        self.stop_grid.for_box(x0, y0, x1, y1, f);
     }
 
     /// Up to `n` busiest stations (by `Station::weight` descending).

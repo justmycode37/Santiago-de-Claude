@@ -23,7 +23,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use kante_core::time::{self, Date};
 use kante_core::*;
-use kante_gtfs::{feed_inputs, import_feeds, import_with_report, verify, ImportOptions, ImportReport};
+use kante_gtfs::{feed_inputs, import_feeds, verify, FeedInput, ImportReport};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -109,7 +109,7 @@ fn main() -> Result<()> {
         None if data.is_some() => {
             let dir = data.as_ref().expect("checked");
             let regions = kante_core::region::parse(&regions).map_err(|e| anyhow!("--regions: {e}"))?;
-            let (inputs, missing) = feed_inputs(dir, &regions, min_headway);
+            let (inputs, missing) = feed_inputs(dir, &regions, min_headway)?;
             for m in &missing {
                 println!("WARNING: {m}");
             }
@@ -133,8 +133,8 @@ fn main() -> Result<()> {
         }
         None => {
             println!("importing {}\n  atlas: {}", gtfs.display(), atlas.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(none)".into()));
-            let opts = ImportOptions { gtfs_zip: gtfs, atlas_dir: atlas, min_headway_s: min_headway };
-            let (tt, rep) = import_with_report(&opts)?;
+            let mut imported = import_feeds(&[FeedInput::of(&kante_core::region::CH.feeds[0], gtfs, atlas, min_headway)?], today)?;
+            let (tt, rep) = (imported.timetable, imported.reports.remove(0));
             println!("{rep}");
             println!("peak RSS after import: {} MB", peak_rss_mb().unwrap_or(0));
             (tt, Some(rep))

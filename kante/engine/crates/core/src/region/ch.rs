@@ -1,5 +1,6 @@
-//! Switzerland and Liechtenstein: the paths every host has had its data at (`kante-server`'s `manifest.rs` names the
-//! same ones, and a test there holds the two together). Not under `raw/ch/`: nothing is moved.
+//! Switzerland and Liechtenstein. Its inputs are straight under `raw/`, where hosts have had them, not under
+//! `raw/ch/`. ATLAS, the building address register, the LV95 terrain model, the occupancy forecast and the coach
+//! order are Switzerland's own formats and services: its lines say so by their `format` and its `features`.
 
 use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source, Territory};
 
@@ -11,19 +12,20 @@ pub static CH: Region = Region {
     id: "ch",
     name: "Switzerland and Liechtenstein",
     countries: &["ch", "li"],
-    // (the app's box of old, src/map-start.ts)
     bounds: [5.7, 45.6, 10.7, 48.0],
     feeds: &[FeedSource {
         id: "ch",
         name: "opentransportdata.swiss",
         path: "raw/gtfs/gtfs.zip",
+        format: "gtfs-sloid",
+        required: true,
         countries: &["ch", "li"],
         timezone: "Europe/Zurich",
         credit: "Timetable and real-time data: opentransportdata.swiss",
         // (its transfers.txt states them all)
         infer_continuations: false,
     }],
-    registries: &[Source { id: "atlas", path: "raw/atlas", format: "atlas", credit: "" }],
+    registries: &[Source { id: "atlas", path: "raw/atlas", format: "atlas", required: false, credit: "" }],
     // (each source states its address, key variables and polling limits; the key values are the host's)
     live: &[
         LiveSource {
@@ -56,24 +58,24 @@ pub static CH: Region = Region {
         },
     ],
     extracts: &[
-        Source { id: "switzerland", path: "raw/osm/switzerland-latest.osm.pbf", format: "pbf", credit: "" },
-        Source { id: "liechtenstein", path: "raw/osm/liechtenstein-latest.osm.pbf", format: "pbf", credit: "" },
+        Source { id: "switzerland", path: "raw/osm/switzerland-latest.osm.pbf", format: "pbf", required: false, credit: "" },
+        Source { id: "liechtenstein", path: "raw/osm/liechtenstein-latest.osm.pbf", format: "pbf", required: false, credit: "" },
         // the countries around, cut round the timetable's stops by `kante clip`: a folder
-        Source { id: "border", path: "raw/osm/border", format: "pbf-cuts", credit: "" },
+        Source { id: "border", path: "raw/osm/border", format: "pbf-cuts", required: false, credit: "" },
     ],
-    registers: &[Source { id: "gwr", path: "raw/register/adr.csv.zip", format: "ch-register", credit: "" }],
+    registers: &[Source { id: "gwr", path: "raw/register/adr.csv.zip", format: "ch-register", required: true, credit: "" }],
     terrain: &[
-        Source { id: "swissaltiregio", path: "raw/dem/swissaltiregio.tif", format: "cog-lv95", credit: "" },
-        Source { id: "swissaltiregio-url", path: "raw/dem/URL", format: "cog-lv95-url", credit: "" },
+        Source { id: "swissaltiregio", path: "raw/dem/swissaltiregio.tif", format: "cog-lv95", required: false, credit: "" },
+        Source { id: "swissaltiregio-url", path: "raw/dem/URL", format: "cog-lv95-url", required: false, credit: "" },
     ],
     search_policy: SearchPolicy {
         allow_register_failure: true,
         ..SearchPolicy::DEFAULT
     },
     search: &[
-        Source { id: "localities", path: "raw/localities/plz.csv.zip", format: "ch-localities", credit: "" },
-        Source { id: "names", path: "raw/names/swissnames3d.csv.zip", format: "swissnames3d", credit: "" },
-        Source { id: "pictures", path: "raw/wikidata/pictures.tsv", format: "wikidata-pictures", credit: "" },
+        Source { id: "localities", path: "raw/localities/plz.csv.zip", format: "ch-localities", required: false, credit: "" },
+        Source { id: "names", path: "raw/names/swissnames3d.csv.zip", format: "swissnames3d", required: false, credit: "" },
+        Source { id: "pictures", path: "raw/wikidata/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" },
     ],
     inland: Some(&TERRITORY),
     features: &[
@@ -87,6 +89,5 @@ pub static CH: Region = Region {
         feature::HILLS,
         feature::SEARCH,
     ],
-    // (the engine's attribution of old, word for word: kante-server's api.rs)
     credits: &["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"],
 };

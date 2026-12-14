@@ -102,6 +102,18 @@ pub fn station_bits(code: &str) -> u16 {
     (STATION_CODES.iter().position(|&c| c == code).unwrap_or(0) as u16) << 8
 }
 
+impl Country {
+    /// Its ISO 3166-1 alpha-2 code, lowercase: what `kante_core::region` names countries by.
+    pub fn code(self) -> &'static str {
+        match self {
+            Country::Switzerland => "ch",
+            Country::Liechtenstein => "li",
+            Country::Germany => "de",
+            Country::Austria => "at",
+        }
+    }
+}
+
 pub(crate) fn from_code(code: &str) -> Option<Country> {
     match code {
         "at" | "AT" => Some(Country::Austria),

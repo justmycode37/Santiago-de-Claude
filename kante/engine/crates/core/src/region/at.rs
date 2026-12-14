@@ -1,8 +1,8 @@
-//! Austria. The sources are those of docs/dach/data-sources.md; each list is its stream's to fill and to change
-//! (docs/dach/contracts.md): a line here is where a file is expected, not a promise that a step reads it yet.
+//! Austria. The sources are those of docs/dach/data-sources.md.
 //!
 //! The national timetable (Mobilitätsverbünde Österreich) needs an account that has accepted its data licence: its
-//! files are the host's to put under `raw/at/gtfs/` (docs/dach/plan.md, 12; scripts/fetch/at.sh fetches them).
+//! files are the host's to put under `raw/at/gtfs/` (scripts/fetch/at.sh fetches them), and none of them is required:
+//! the timetable is made from those that are there.
 
 use super::{feature, FeedSource, Region, SearchPolicy, Source};
 
@@ -11,7 +11,7 @@ use super::{feature, FeedSource, Region, SearchPolicy, Source};
 const MVO: &str = "Timetable: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at";
 
 const fn mvo(id: &'static str, name: &'static str, path: &'static str) -> FeedSource {
-    FeedSource { id, name, path, countries: &["at"], timezone: "Europe/Vienna", credit: MVO, infer_continuations: true }
+    FeedSource { id, name, path, format: "gtfs-ifopt", required: false, countries: &["at"], timezone: "Europe/Vienna", credit: MVO, infer_continuations: true }
 }
 
 pub static AT: Region = Region {
@@ -19,7 +19,6 @@ pub static AT: Region = Region {
     name: "Austria",
     countries: &["at"],
     bounds: [9.5, 46.3, 17.2, 49.1],
-    // stream A
     // The national sets, and nothing beside them (imported on 14 December 2026, docs/dach/join.md): the railways'
     // trains first (ÖBB, WESTbahn, Raaberbahn, Montafonerbahn), then the nine associations' buses, trams and local
     // railways. No set repeats another's trains. ÖBB's own file and Wiener Linien's own are not read: their
@@ -37,15 +36,13 @@ pub static AT: Region = Region {
     ],
     // The national stop register (the account's, as the feeds): a station's locality, and which stations have
     // tracks. The quays and their places come with the feeds, which are made from it (`kante_gtfs`'s registry).
-    registries: &[Source { id: "mvo-stops", path: "raw/at/registry/mvo-stops.csv.zip", format: "mvo-stops", credit: "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" }],
-    // stream C: no open live data for Austria
+    registries: &[Source { id: "mvo-stops", path: "raw/at/registry/mvo-stops.csv.zip", format: "mvo-stops", required: false, credit: "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" }],
+    // no open live data for Austria
     live: &[],
-    // stream D
-    extracts: &[Source { id: "osm", path: "raw/at/osm", format: "pbf", credit: "" }],
-    // stream F
-    registers: &[Source { id: "bev", path: "raw/at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip", format: "at-bev", credit: "Addresses: © BEV (CC BY 4.0)" }],
+    extracts: &[Source { id: "osm", path: "raw/at/osm", format: "pbf", required: false, credit: "" }],
+    registers: &[Source { id: "bev", path: "raw/at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip", format: "at-bev", required: false, credit: "Addresses: © BEV (CC BY 4.0)" }],
     // Mapterhorn's Terrarium tiles, as Germany's (kante_elevation::step)
-    terrain: &[Source { id: "mapterhorn", path: "raw/at/dem/URL", format: "pmtiles-terrarium-url", credit: "Heights: Mapterhorn, from BEV's and the states' terrain models (CC BY 4.0)" }],
+    terrain: &[Source { id: "mapterhorn", path: "raw/at/dem/URL", format: "pmtiles-terrarium-url", required: false, credit: "Heights: Mapterhorn, from BEV's and the states' terrain models (CC BY 4.0)" }],
     search_policy: SearchPolicy {
         streets_by_postcode: true,
         house_merge_m: 50.,
@@ -54,7 +51,7 @@ pub static AT: Region = Region {
         postcode_digits: Some(4),
         ..SearchPolicy::DEFAULT
     },
-    search: &[Source { id: "pictures", path: "raw/at/search/pictures.tsv", format: "wikidata-pictures", credit: "" }],
+    search: &[Source { id: "pictures", path: "raw/at/search/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" }],
     // no live data, no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
     inland: None,
     features: &[feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],

@@ -1,24 +1,25 @@
 //! `kante build`: raw inputs in `data/raw` → caches in `data/built`.
 //!
-//! The steps, what each reads and what it writes are the table [`crate::manifest::STEPS`]:
+//! The steps, the caches each reads and what it writes are the table [`crate::manifest::STEPS`]; the raw inputs are
+//! those of the regions the engine is built for (`--regions ch,de,at`, else `KANTE_REGIONS`, else
+//! `kante_core::region::DEFAULT`; docs/dach/contracts.md), of the kinds the step reads
+//! (`manifest::region_inputs`), and of no other region:
 //!
-//! | step        | input                                   | output                              |
-//! |-------------|-----------------------------------------|-------------------------------------|
-//! | `timetable` | `raw/gtfs/gtfs.zip`, `raw/atlas/`       | `timetable.bin`                     |
-//! | `osm`       | the map's extracts (below), `--walk-bbox` | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
-//! | `doors`     | the extracts, the three files above, `raw/register/adr.csv.zip`, `--walk-bbox`, `--without-register` | `doors.bin` |
-//! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
-//! | `walkindex` | `walkgraph.bin`, `walkattr.bin`, `slopes.bin` | `walkindex.bin` |
-//! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin`, `walkislands.bin` (+ incremental `links-cache.bin`) |
-//! | `shapes-net` | the extracts                           | `shapes-net.bin`: rail/road network for shape matching |
-//! | `shapes`    | `timetable.bin`, `shapes-net.bin`       | `shapes.bin`: each pattern's way on rails and roads |
-//! | search-places | map extracts, registers, place names and pictures | search-places.bin |
-//! | search | timetable.bin and search-places.bin | search.bin (stations) |
-//! | `tiles`     | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/dach/tiles.md) |
-//!
-//! The table is Switzerland's. `--regions ch,de,at` (else `KANTE_REGIONS`, else Switzerland alone) names the regions
-//! the engine is built for (`kante_core::region`, docs/dach/contracts.md): each step then also has the raw inputs of
-//! the kinds it reads from every further region (`manifest::step_for`), under `raw/<region>/`.
+//! | step        | of each region                          | caches                              | output |
+//! |-------------|-----------------------------------------|-------------------------------------|--------|
+//! | `timetable` | its feeds and stop registries           |                                     | `timetable.bin` (and `join-report.txt`) |
+//! | `ttindex`   |                                         | `timetable.bin`                     | `ttindex.bin` |
+//! | `osm`       | its map extracts, `--walk-bbox`         |                                     | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
+//! | `doors`     | its extracts and address registers, `--walk-bbox`, `--without-register` | the three above | `doors.bin` |
+//! | `elevation` | its terrain models                      | `walkgraph.bin`                     | `slopes.bin` (none without heights), `terrain.json` |
+//! | `walkindex` |                                         | `walkgraph.bin`, `walkattr.bin`, `slopes.bin` | `walkindex.bin` |
+//! | `links`     |                                         | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin`, `walkislands.bin` (+ incremental `links-cache.bin`) |
+//! | `raptorindex` |                                       | `timetable.bin`, `links.bin`        | `raptorindex.bin` |
+//! | `shapes-net` | its extracts                           |                                     | `shapes-net.bin`: rail/road network for shape matching |
+//! | `shapes`    |                                         | `timetable.bin`, `shapes-net.bin`   | `shapes.bin`: each pattern's way on rails and roads |
+//! | `search-places` | its own extracts, registers, place names and pictures |                   | `search-places.bin` |
+//! | `search`    |                                         | `timetable.bin`, `search-places.bin` | `search.bin` (stations) |
+//! | `tiles`     |                                         | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/dach/tiles.md) |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -27,21 +28,20 @@
 //! outputs there, so the steps after it see them as new inputs: a new timetable makes the links, shapes and search
 //! index again, a new walk graph the doors, slopes and links.
 //!
-//! The map's extracts are read as one: `raw/osm/switzerland-latest.osm.pbf`, and where they are there
-//! `raw/osm/liechtenstein-latest.osm.pbf` (whole) and the pieces of the countries around in `raw/osm/border/` that
-//! `kante clip` cut round the timetable's stops (`kante_osm::clip`), so that walks at the stops abroad and across the
-//! border have their ways. An object in two of them is read once.
+//! The map's extracts of the regions are read as one: each region's own (a file, or a folder's files), then the
+//! pieces of the countries around that `kante clip` cut round the timetable's stops (`kante_osm::clip`; a region's
+//! extract of the format `pbf-cuts`), so that walks at the stops abroad and across the border have their ways. An
+//! object in two of them is read once.
 //!
-//! Without the terrain model (`scripts/fetch-data.sh --elevation`) there is no `slopes.bin` and walks are timed
-//! as if the country were flat.
+//! Without a terrain model there is no `slopes.bin` and walks are timed as if the ground were flat; a region most of
+//! whose nodes have no height is timed flat on its own (`terrain.json` says which).
 //!
-//! The building address register gives most buildings their doors: without it (missing, unreadable, or fewer than a
-//! million doors from it) the build fails, unless `--without-register` (a regional extract, a test) says to build
-//! with OpenStreetMap's doors only.
+//! A register the table calls required (Switzerland's building address register, which gives most buildings their
+//! doors) must be there and give doors: without it (missing, unreadable, or fewer than a million doors) the build
+//! fails, unless `--without-register` (a regional extract, a test) says to build with OpenStreetMap's doors only.
 //!
-//! The search reads the register too (every address with its postcode and locality), and swisstopo's directory of
-//! localities and postcodes and swissNAMES3D (`scripts/fetch-data.sh --search`): all three optional for it, each one
-//! missing or unreadable said and left out.
+//! The search reads the registers too (every address with its postcode and locality), and a region's directory of
+//! localities and its names: all optional for it, each one missing or unreadable said and left out.
 
 mod search;
 
@@ -61,11 +61,7 @@ fn timed<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let r = f().with_context(|| name.to_string())?;
     eprintln!("== {name} done in {:.1}s", t.elapsed().as_secs_f32());
     // hand what the step freed back to the system, so the next one does not add its peak on top
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
-    unsafe {
-        libc::malloc_trim(0);
-    }
+    kante_core::mem::trim_os_heap();
     Ok(r)
 }
 
@@ -77,20 +73,15 @@ fn parse_bbox(s: &str) -> Result<BBox> {
     Ok(BBox::from_deg(v[0], v[1], v[2], v[3]))
 }
 
-/// The extracts the map is read from for Switzerland (kept for compatibility; see [`extracts_for`]).
-pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
-    extracts_for(data, &[&region::CH], abroad)
-}
-
 /// The map extracts declared by `regions` (`kante_core::region::Region::extracts`), those that
 /// exist on disk. Full country/state extracts come first (in table order, sorted within folders),
-/// followed by border cuts (`format == "pbf-cuts"`) when `abroad` is true, so fresh whole extracts
+/// followed by border cuts ([`manifest::CUTS`]) when `abroad` is true, so fresh whole extracts
 /// always take precedence over border cuts where they overlap.
 pub fn extracts_for(data: &Path, regions: &[&Region], abroad: bool) -> Vec<PathBuf> {
     let collect = |cuts: bool, out: &mut Vec<PathBuf>| {
         for r in regions {
             for s in r.extracts {
-                if (s.format == "pbf-cuts") != cuts {
+                if (s.format == manifest::CUTS) != cuts {
                     continue;
                 }
                 let p = data.join(s.path);
@@ -114,13 +105,6 @@ pub fn extracts_for(data: &Path, regions: &[&Region], abroad: bool) -> Vec<PathB
     out
 }
 
-/// Whether step `name` reads the inputs of regions beyond Switzerland (`kante_core::region`): a stream that teaches a
-/// step to read them names it here, and the build's warning for it goes.
-fn reads_region(name: &str) -> bool {
-    const READ: &[&str] = &["osm", "doors", "elevation", "shapes-net", "search-places", "timetable"];
-    READ.contains(&name)
-}
-
 /// The steps' bookkeeping: which to run, and what each that ran wrote.
 struct Build<'a> {
     m: Manifest,
@@ -128,7 +112,7 @@ struct Build<'a> {
     force: bool,
     /// What a raw input or an option is now.
     outside: Box<dyn Fn(&Input) -> String + 'a>,
-    /// The regions the engine is built for: each step's inputs are Switzerland's and theirs (`manifest::step_for`).
+    /// The regions the engine is built for: each step's raw inputs are theirs (`manifest::step_for`).
     regions: Vec<&'static Region>,
 }
 
@@ -173,22 +157,10 @@ pub fn run(args: &Args) -> Result<()> {
         bail!("--only {bad}: no such step (steps: {})", manifest::STEPS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
     }
     let regions = region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))?;
-    if !region::is_default(&regions) {
-        eprintln!("regions: {}", regions.iter().map(|r| r.id).collect::<Vec<_>>().join(", "));
-        // Until each stream's step reads them, a further region's inputs are named in the manifest and not read: said
-        // here, once, so that a build for three regions that is Switzerland's is not taken for more.
-        for r in regions.iter().filter(|r| r.id != region::DEFAULT) {
-            for s in manifest::STEPS {
-                let paths: Vec<&str> = manifest::region_kinds(s.name).iter().flat_map(|k| r.paths(*k)).collect();
-                if !paths.is_empty() && !reads_region(s.name) {
-                    eprintln!("   warning: {}: the {} step does not read {} yet", r.id, s.name, paths.join(", "));
-                }
-            }
-        }
-    }
+    eprintln!("regions: {}", regions.iter().map(|r| r.id).collect::<Vec<_>>().join(", "));
     let bbox_arg = args.get("walk-bbox").unwrap_or("").trim().to_string();
     let bbox = (!bbox_arg.is_empty()).then(|| parse_bbox(&bbox_arg)).transpose()?;
-    // (the regions, for the steps that read theirs: doors, elevation)
+    // (the regions, for the steps that read theirs)
     let picked: Vec<&'static Region> = regions.clone();
     let mut b = Build {
         m: Manifest::read(&built),
@@ -211,41 +183,28 @@ pub fn run(args: &Args) -> Result<()> {
     let search_path = built.join(manifest::SEARCH);
     let doors_path = built.join(manifest::DOORS);
     let slopes_path = built.join(manifest::SLOPES);
-    let dem_path = data.join(manifest::DEM);
-    let dem_url_path = data.join(manifest::DEM_URL);
-    let terrain_path = data.join(manifest::TERRAIN);
     let pbfs = extracts_for(&data, &b.regions, true);
-    let has_ch = b.regions.iter().any(|r| r.id == region::DEFAULT);
     let names = |v: &[PathBuf]| v.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ");
 
     if b.wanted("timetable") {
         b.run("timetable", |_| {
-            let atlas = data.join(manifest::ATLAS);
-            let tt = if region::is_default(&picked) {
-                kante_gtfs::import(&kante_gtfs::ImportOptions {
-                    gtfs_zip: data.join(manifest::GTFS),
-                    atlas_dir: atlas.join("traffic-point.csv").exists().then_some(atlas),
-                    min_headway_s: 300,
-                })?
-            } else {
-                // Further regions (stream A): every feed of the regions into one timetable, joined
-                // (docs/dach/join.md). What the join did is written beside the caches, and a join past its limits
-                // fails the build.
-                let (inputs, missing) = kante_gtfs::feed_inputs(&data, &picked, 300);
-                for m in &missing {
-                    eprintln!("   warning: {m}");
-                }
-                let today = time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).0;
-                let imported = kante_gtfs::import_feeds(&inputs, Some(today))?;
-                let report = built.join("join-report.txt");
-                std::fs::write(&report, imported.join.to_string())?;
-                for w in &imported.join.warnings {
-                    eprintln!("   WARNING: {w}");
-                }
-                eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
-                imported.join.check()?;
-                imported.timetable
-            };
+            // Every feed of the regions that is there into one timetable, joined where there are several
+            // (docs/dach/join.md). What the join did is written beside the caches, and a join past its limits
+            // fails the build.
+            let (inputs, missing) = kante_gtfs::feed_inputs(&data, &picked, 300)?;
+            for m in &missing {
+                eprintln!("   warning: {m}");
+            }
+            let today = time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).0;
+            let imported = kante_gtfs::import_feeds(&inputs, Some(today))?;
+            let report = built.join("join-report.txt");
+            std::fs::write(&report, imported.join.to_string())?;
+            for w in &imported.join.warnings {
+                eprintln!("   WARNING: {w}");
+            }
+            eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
+            imported.join.check()?;
+            let tt = imported.timetable;
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
             for f in &tt.feeds {
                 eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date));
@@ -296,11 +255,7 @@ pub fn run(args: &Args) -> Result<()> {
             // Drop heap WalkGraph and OsmExtract and reload WalkGraph mapped in place (0 private RAM)
             // before reading edge/node attributes.
             drop((graph, extract));
-            #[cfg(all(target_os = "linux", target_env = "gnu"))]
-            // SAFETY: malloc_trim only releases free heap pages back to the OS.
-            unsafe {
-                libc::malloc_trim(0);
-            }
+            kante_core::mem::trim_os_heap();
             let graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             let (attrs, st) = kante_osm::attrs::import_attrs_set(pbf_set, &graph, bbox.as_ref())?;
             eprintln!(
@@ -335,31 +290,28 @@ pub fn run(args: &Args) -> Result<()> {
             // The registers are read into the tiles' temporary files as they are read (kante_link::register_tiles):
             // the step holds one tile's addresses at a time, not every register's.
             let mut register = kante_link::register_tiles::RegisterTiles::new(tiles.spec, &tiles.tile_keys());
-            let reg_path = data.join(manifest::REGISTER);
-            if has_ch && reg_path.exists() {
-                match kante_link::register::tile_of(kante_link::register::Kind::Swiss, &reg_path, bbox.as_ref(), &mut register) {
-                    Ok(_) => {}
-                    Err(e) if without_register => eprintln!("   warning: {e:#}; doors from OpenStreetMap only (--without-register)"),
-                    Err(e) => bail!("the building address register {} cannot be read: {e:#} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display()),
-                }
-            } else if has_ch && without_register {
-                eprintln!("   no {}: doors from OpenStreetMap only (--without-register)", reg_path.display());
-            } else if has_ch {
-                bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display());
-            }
-            // the other regions' registers, where they have one (Austria's, the German states': kante_core::region's
-            // `registers`): a region without one has OpenStreetMap's doors; one that is there but cannot be read stops
-            // the build
-            for r in picked.iter().filter(|r| r.id != region::DEFAULT) {
+            // The regions' registers (`kante_core::region`'s `registers`), each read by its format. One the table
+            // calls required must be there and readable, unless `--without-register`; a region without one, or
+            // whose file is not there, has OpenStreetMap's doors.
+            let mut required: Vec<&str> = Vec::new();
+            for r in &picked {
                 for src in r.registers {
                     let Some(kind) = kante_link::register::Kind::of_format(src.format) else { bail!("{}: register {} of a format no reader knows ({})", r.id, src.id, src.format) };
                     let files = kante_link::register::files(&data.join(src.path));
-                    if files.is_empty() {
+                    if src.required {
+                        required.push(src.path);
+                    }
+                    if files.is_empty() && src.required && !without_register {
+                        bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", data.join(src.path).display());
+                    } else if files.is_empty() {
                         eprintln!("   {}: no {} at {}: doors from OpenStreetMap only there", r.id, src.id, src.path);
                     }
                     for path in files {
-                        let n = kante_link::register::tile_of(kind, &path, bbox.as_ref(), &mut register).with_context(|| format!("the address register {} cannot be read (scripts/fetch/{}.sh)", path.display(), r.id))?;
-                        eprintln!("   {}: {} addresses from {}", r.id, n, path.display());
+                        match kante_link::register::tile_of(kind, &path, bbox.as_ref(), &mut register) {
+                            Ok(n) => eprintln!("   {}: {} addresses from {}", r.id, n, path.display()),
+                            Err(e) if without_register => eprintln!("   warning: {e:#}; doors from OpenStreetMap only (--without-register)"),
+                            Err(e) => bail!("the address register {} cannot be read: {e:#} (scripts/fetch-data.sh --register, scripts/fetch/{}.sh; --without-register builds without it)", path.display(), r.id),
+                        }
                     }
                 }
             }
@@ -381,46 +333,38 @@ pub fn run(args: &Args) -> Result<()> {
             let facing = |f: u8| doors.doors.iter().filter(|d| d.faces == f).count();
             let crossing = doors.attach.iter().filter(|a| a.crosses().is_some()).count();
             eprintln!("   {} doors look onto their address's street, {} onto another; {} of {} ways out walk over a carriageway", facing(DOOR_FACES_OWN), facing(DOOR_FACES_OTHER), crossing, doors.attach.len());
-            if has_ch && st.register_doors < 1_000_000 && !without_register {
-                bail!("only {} doors from the building address register {}, fewer than a million: not building (--without-register builds without it)", st.register_doors, reg_path.display());
+            if !required.is_empty() && st.register_doors < 1_000_000 && !without_register {
+                bail!("only {} doors from the address registers ({} is required), fewer than a million: not building (--without-register builds without it)", st.register_doors, required.join(", "));
             }
             io::save(&doors_path, DOORS_SCHEMA, &ix)
         })?;
     }
-    // the slopes of the graph's edges, from the terrain models (kante_elevation::step: the Swiss model, then terrain
-    // tiles where configured); without any, none (a slopes.bin left from one is removed). A region without heights is
-    // timed flat on its own and said so in built/terrain.json.
+    // The slopes of the graph's edges, from the regions' terrain models (`kante_core::region`'s `terrain`, each read by
+    // its format: kante_elevation::step); without any, none (a slopes.bin left from one is removed). A region most of
+    // whose nodes have no height is timed flat on its own. What each model gave and which regions are flat is the
+    // step's second output, built/terrain.json: the engine reads it with the slopes.
     if b.wanted("elevation") {
         b.run("elevation", |_| {
             use kante_elevation::step;
             let graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
-            let mut models = vec![step::Model::Lv95 { dem: dem_path.clone(), url: dem_url_path.clone(), kept: terrain_path.clone() }];
-            // further regions' terrain (kante_core::region's `terrain`): Terrarium tiles at the URL in the file listed,
-            // asked within the region's bounds; the heights the walks read kept beside it
-            let mut parts = Vec::new();
-            for r in picked.iter().filter(|r| r.id != region::DEFAULT) {
+            let (mut models, mut parts) = (Vec::new(), Vec::new());
+            for r in &picked {
                 let area = kante_elevation::layers::Area::BBox(kante_core::geo::BBox::from_deg(r.bounds[1], r.bounds[0], r.bounds[3], r.bounds[2]));
                 parts.push(step::Region { id: r.id.to_string(), area: area.clone() });
-                for src in r.terrain.iter().filter(|s| s.format == "pmtiles-terrarium-url") {
-                    let url = data.join(src.path);
-                    let kept = url.with_file_name("terrain.bin");
-                    models.push(step::Model::Terrarium { url, kept, area: area.clone() });
+                let of = |format: &str| -> Vec<PathBuf> { r.terrain.iter().filter(|s| s.format == format).map(|s| data.join(s.path)).collect() };
+                // a model in LV95 as one file, or at the URL in the file beside it; the heights the walks read are
+                // kept beside them (terrain.bin: it outlives the caches)
+                if let Some(dem) = of("cog-lv95").pop() {
+                    let url = of("cog-lv95-url").pop().unwrap_or_else(|| dem.with_file_name("URL"));
+                    models.push(step::Model::Lv95 { kept: dem.with_file_name("terrain.bin"), dem, url });
+                }
+                // Terrarium tiles at the URL in the file listed, asked within the region's bounds; kept as above
+                for url in of("pmtiles-terrarium-url") {
+                    models.push(step::Model::Terrarium { kept: url.with_file_name("terrain.bin"), url, area: area.clone() });
                 }
             }
-            // (built for Switzerland alone: one region, the whole map, as always)
-            let parts = if parts.is_empty() {
-                Vec::new()
-            } else {
-                let ch = region::CH.bounds;
-                let mut v = vec![step::Region { id: region::DEFAULT.to_string(), area: kante_elevation::layers::Area::BBox(kante_core::geo::BBox::from_deg(ch[1], ch[0], ch[3], ch[2])) }];
-                v.extend(parts);
-                v
-            };
             let (out, report, why) = step::run(&graph, &models, &parts, &mut |l| eprintln!("   {l}"))?;
-            // what each region got, for the meta (written only when there is more than Switzerland)
-            if !parts.is_empty() {
-                std::fs::write(built.join(manifest::TERRAIN_REPORT), serde_json::to_vec_pretty(&report)?)?;
-            }
+            std::fs::write(built.join(manifest::TERRAIN_REPORT), serde_json::to_vec_pretty(&report)?)?;
             let Some(out) = out else {
                 eprintln!("   {}: walks are timed as if flat", why.unwrap_or_default());
                 if slopes_path.exists() {
@@ -507,16 +451,7 @@ pub fn run(args: &Args) -> Result<()> {
                 .flatten()
                 .filter(|l| l.links.len() == tt.stops.len());
             let ix = match &links {
-                Some(l) => {
-                    let few_owned;
-                    let few: &Footpaths = if l.few.off.len() == tt.stops.len() + 1 {
-                        &l.few
-                    } else {
-                        few_owned = Footpaths::merge_few(&l.normal, &l.step_free);
-                        &few_owned
-                    };
-                    kante_raptor::Router::index_with_footpaths(&tt, &[&l.normal, &l.step_free, few])
-                }
+                Some(l) => kante_raptor::Router::index_with_footpaths(&tt, &[&l.normal, &l.step_free, &l.few]),
                 None => kante_raptor::Router::index(&tt),
             };
             eprintln!(
@@ -602,7 +537,7 @@ pub fn run(args: &Args) -> Result<()> {
             kante_search::save_stations(&search_path, &tt)
         })?;
     }
-    // (stream T) the app's platform tiles: crate::tiles
+    // the app's platform tiles: crate::tiles
     if b.wanted("tiles") {
         b.run("tiles", |m| crate::tiles::build(m, &built))?;
     }
