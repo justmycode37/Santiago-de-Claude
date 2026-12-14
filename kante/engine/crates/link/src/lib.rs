@@ -103,7 +103,7 @@ pub mod register;
 #[cfg(test)]
 mod test_world;
 
-use kante_core::geo::{planar, project_on_segment, BBox, CellGrid, LatLon};
+use kante_core::geo::{conformal, planar, project_on_segment, BBox, CellGrid, LatLon};
 use kante_core::*;
 use kante_walk::{SnapOptions, WalkCost, WalkRouter};
 use rayon::prelude::*;
@@ -125,22 +125,23 @@ const fn kind_bit(k: EdgeKind) -> u32 {
 }
 const VERTICAL: u32 = kind_bit(EdgeKind::Steps) | kind_bit(EdgeKind::Escalator) | kind_bit(EdgeKind::Lift);
 
-/// Points by cell of the national frame ([`LatLon::xy`]).
+/// Points by cell in the conformal grid frame ([`conformal::xy`]), queried with
+/// the local conformal radius bound so results are exact at any latitude.
 struct Grid(CellGrid<u32>);
 
 impl Grid {
     fn new(points: impl Iterator<Item = (u32, LatLon)>, cell: f32) -> Grid {
         let mut g = CellGrid::new(cell as f64);
         for (i, p) in points.filter(|(_, p)| !p.is_none()) {
-            let (x, y) = p.xy();
-            g.insert(x as f64, y as f64, i);
+            let (x, y) = conformal::xy(p);
+            g.insert(x, y, i);
         }
         Grid(g)
     }
     fn around(&self, p: &LatLon, radius: f32, f: impl FnMut(u32)) {
-        let (x, y) = p.xy();
-        let r = radius * 1.03 + 1.0; // planar frame is up to 2 % off
-        self.0.around(x as f64, y as f64, r as f64, f)
+        let (x, y) = conformal::xy(*p);
+        let r = conformal::radius_bound(*p, radius as f64) + 1.0;
+        self.0.around(x, y, r, f)
     }
 }
 
@@ -379,25 +380,31 @@ fn angle_between(a: f32, b: f32) -> f32 {
 /// keep a stop on its own side when snapping, and to describe that side.
 struct Lines<'a> {
     extract: &'a OsmExtract,
-    /// (carriageway index, segment index) by cell of the national frame, only in cells near a stop
+    /// (carriageway index, segment index) by cell of the conformal frame, only in cells near a stop
     map: CellGrid<(u32, u16)>,
 }
 
 impl<'a> Lines<'a> {
-    /// Cells indexed around each stop, in each direction.
-    const MARGIN: i32 = 2;
+    /// Metres indexed around each stop (about 128 m at 46.8°N = 2 cells of 64 m; 3 cells at 54°N).
+    const RADIUS_M: f64 = 128.0;
+    const CELL_M: f64 = 64.0;
+
+    fn margin(p: LatLon) -> i32 {
+        (conformal::scale_at(p.lat_deg()) * Self::RADIUS_M / Self::CELL_M).ceil().max(2.0) as i32
+    }
 
     fn new(extract: &'a OsmExtract, stops: &[Stop]) -> Self {
-        let mut map = CellGrid::new(64.0);
+        let mut map = CellGrid::new(Self::CELL_M);
         let mut wanted: FxHashSet<(i32, i32)> = FxHashSet::default();
         for s in stops {
             if s.pos.is_none() {
                 continue;
             }
-            let (x, y) = s.pos.xy();
-            let (cx, cy) = map.cell_of(x as f64, y as f64);
-            for dx in -Self::MARGIN..=Self::MARGIN {
-                for dy in -Self::MARGIN..=Self::MARGIN {
+            let (x, y) = conformal::xy(s.pos);
+            let (cx, cy) = map.cell_of(x, y);
+            let m = Self::margin(s.pos);
+            for dx in -m..=m {
+                for dy in -m..=m {
                     wanted.insert((cx + dx, cy + dy));
                 }
             }
@@ -412,9 +419,9 @@ impl<'a> Lines<'a> {
                 let geom = &extract.carriageway_geom[cw.geom_off as usize..cw.geom_off as usize + cw.geom_len as usize];
                 let mut out = Vec::new();
                 for (si, w) in geom.windows(2).enumerate() {
-                    let (ax, ay) = w[0].xy();
-                    let (bx, by) = w[1].xy();
-                    seg_cells(map.size(), (ax as f64, ay as f64), (bx as f64, by as f64), |c| {
+                    let (ax, ay) = conformal::xy(w[0]);
+                    let (bx, by) = conformal::xy(w[1]);
+                    seg_cells(map.size(), (ax, ay), (bx, by), |c| {
                         if wanted.contains(&c) {
                             out.push((c, (ci as u32, si as u16)));
                         }
@@ -431,18 +438,19 @@ impl<'a> Lines<'a> {
         Lines { extract, map }
     }
 
-    /// Every indexed segment around `p` (about 130 m each way), in `p`'s local frame.
+    /// Every indexed segment around `p` (at least 128 m each way at any latitude), in `p`'s local frame.
     fn around(&self, p: &LatLon) -> (LocalFrame, Vec<Seg>) {
         let frame = LocalFrame::new(*p);
         let mut out: Vec<Seg> = Vec::new();
         if p.is_none() {
             return (frame, out);
         }
-        let (x, y) = p.xy();
-        let (cx, cy) = self.map.cell_of(x as f64, y as f64);
+        let (x, y) = conformal::xy(*p);
+        let (cx, cy) = self.map.cell_of(x, y);
+        let m = Self::margin(*p);
         let mut seen: FxHashSet<(u32, u16)> = FxHashSet::default();
-        for dx in -Self::MARGIN..=Self::MARGIN {
-            for dy in -Self::MARGIN..=Self::MARGIN {
+        for dx in -m..=m {
+            for dy in -m..=m {
                 for &(ci, si) in self.map.cell((cx + dx, cy + dy)) {
                     if !seen.insert((ci, si)) {
                         continue;
@@ -1208,5 +1216,117 @@ mod tests {
         let q = project((60.0, -5.0), &road[0]);
         assert!(!q.left && !q.inside && angle_between(q.side_bearing(), 180.0) < 0.1);
         assert!((angle_between(350.0, 10.0) - 20.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn grid_and_lines_are_exact_at_flensburg_latitude() {
+        let f = LocalFrame::at_deg(54.7836, 9.4321);
+        let p0 = f.ll((0.0, 0.0));
+        // 920 m east: within 936 m (720 s * 1.3 m/s), but in legacy Swiss xy() it looked like 1093 m and was missed.
+        let p1 = f.ll((920.0, 0.0));
+        let g = Grid::new([(0u32, p0), (1u32, p1)].into_iter(), 300.0);
+        let mut found = Vec::new();
+        g.around(&p0, 936.0, |i| found.push(i));
+        assert!(found.contains(&1), "920 m east stop must be found within 936 m at 54.8°N: {found:?}");
+    }
+
+    /// Real-extract proof at Bremen (53.08°N) and shifted north to Flensburg (54.78°N):
+    /// indexed WalkRouter::snap_candidates matches brute force over all edges on every query.
+    #[test]
+    #[ignore]
+    fn bremen_and_flensburg_snap_matches_brute_force() {
+        let path = std::env::var("KANTE_BREMEN_PBF")
+            .unwrap_or_else(|_| r"C:\Users\samue\dach-data\raw\osm\bremen-latest.osm.pbf".to_string());
+        let pbf = std::path::PathBuf::from(&path);
+        assert!(pbf.exists(), "missing real extract at {}", pbf.display());
+        let (g, _extract) = kante_osm::import(&kante_osm::OsmOptions { pbfs: vec![pbf], bbox: None }).unwrap();
+        let n_edges = g.edges.len();
+        assert!(n_edges > 50_000, "expected full Bremen walk graph, got {n_edges} edges");
+
+        let check_graph = |label: &str, graph: WalkGraph| {
+            let t0 = std::time::Instant::now();
+            let router = WalkRouter::new(Arc::new(graph));
+            let build_s = t0.elapsed().as_secs_f32();
+            let stats = router.index_stats();
+            let g = router.graph();
+            // Pick 200 query points: deterministic spread over nodes + random offsets up to 300 m.
+            let mut seed = 0x5478_1234u64;
+            let mut next_f = || -> f64 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                ((seed >> 11) as f64) / ((1u64 << 53) as f64)
+            };
+            let t_snap = std::time::Instant::now();
+            let mut checked = 0usize;
+            for i in 0..200usize {
+                let base = g.nodes[(i * 997) % g.nodes.len()];
+                let lf = LocalFrame::new(base);
+                let ang = next_f() * std::f64::consts::TAU;
+                let dist = next_f() * 300.0;
+                let p = lf.ll((dist * ang.cos(), dist * ang.sin()));
+                let max_dist_m = [60.0, 250.0, 600.0, 1000.0][i % 4];
+                let opts = SnapOptions { max_dist_m, level: None, profile: None, exclude_kinds: 0 };
+                let got = router.snap_candidates(p, &opts, 6);
+
+                let pf = LocalFrame::new(p);
+                let mut bf: Vec<(f32, u32)> = Vec::new();
+                for e in 0..g.edges.len() as u32 {
+                    let pts = g.edge_geom(e);
+                    let mut best = f32::INFINITY;
+                    let (mut ax, mut ay) = pf.xy32(pts[0]);
+                    if pts.len() == 1 {
+                        best = (ax * ax + ay * ay).sqrt();
+                    } else {
+                        for q in &pts[1..] {
+                            let (bx, by) = pf.xy32(*q);
+                            let t = planar::seg_t((0.0, 0.0), (ax, ay), (bx, by));
+                            let (qx, qy) = planar::lerp((ax, ay), (bx, by), t);
+                            best = best.min((qx * qx + qy * qy).sqrt());
+                            ax = bx;
+                            ay = by;
+                        }
+                    }
+                    if best <= max_dist_m {
+                        bf.push((best, e));
+                    }
+                }
+                bf.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                bf.truncate(6);
+                assert_eq!(got.len(), bf.len(), "{label} query {i}: got {} vs bf {}", got.len(), bf.len());
+                for (a, b) in got.iter().zip(&bf) {
+                    assert!(
+                        (a.dist_m - b.0).abs() < 1e-3,
+                        "{label} query {i} at ({:.5},{:.5}) r={max_dist_m}: indexed edge {} dist {} vs brute force edge {} dist {}",
+                        p.lat_deg(),
+                        p.lon_deg(),
+                        a.edge,
+                        a.dist_m,
+                        b.1,
+                        b.0
+                    );
+                }
+                checked += 1;
+            }
+            eprintln!(
+                "{label}: {n_edges} edges, index build {build_s:.2}s, cell={:.1}m, cells={}, entries={}, {checked} queries 0 mismatches ({:.2}s incl brute-force)",
+                stats.grid_cell_m,
+                stats.grid_cells,
+                stats.grid_entries,
+                t_snap.elapsed().as_secs_f32()
+            );
+        };
+
+        // 1. Bremen at its real latitude (~53.08°N)
+        check_graph("Bremen (53.1N)", g.clone());
+
+        // 2. Same graph shifted north by +1.7° to Flensburg latitude (~54.78°N)
+        let mut g_flensburg = g;
+        let shift = 17_000_000i32; // +1.7°
+        for p in g_flensburg.nodes.to_mut() {
+            p.lat += shift;
+        }
+        for p in g_flensburg.geom.to_mut() {
+            p.lat += shift;
+        }
+        check_graph("Flensburg-shifted (54.8N)", g_flensburg);
     }
 }

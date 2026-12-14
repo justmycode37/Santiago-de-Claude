@@ -19,7 +19,7 @@
 //! any relation of the mode are slightly cheaper (`ON_MODE`). Without a relation that fits, the network alone.
 
 use crate::net::*;
-use kante_core::geo::LatLon;
+use kante_core::geo::{planar, LatLon, LocalFrame};
 use kante_core::{Mode, Precision, Stop};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -256,8 +256,8 @@ pub const HOP_LINE: u8 = 1;
 pub const HOP_STRAIGHT: u8 = 2;
 
 pub struct Matched {
-    /// Planar metres.
-    pub pts: Vec<[f32; 2]>,
+    /// WGS84 coordinates.
+    pub pts: Vec<LatLon>,
     /// Per stop: its vertex in `pts` (where the vehicle stands there).
     pub at: Vec<u32>,
     /// Per hop (stop k → k + 1): HOP_*.
@@ -277,7 +277,7 @@ struct Cand {
     dir: u8,
     /// Metres from the edge's node a.
     off: f32,
-    pt: [f32; 2],
+    pt: LatLon,
     emis: f32,
     d: f32,
 }
@@ -385,16 +385,16 @@ impl<'a> Ctx<'a> {
 fn candidates(ctx: &Ctx, s: &Scratch, st: &StopIn) -> Vec<Cand> {
     let net = ctx.net;
     let p = ctx.p;
-    let at = xy(&st.pos);
+    let frame = LocalFrame::new(st.pos);
     let r = if st.precision == Precision::Edge { p.radius } else { p.radius_far };
     let mut best: Vec<(u32, u32, f32, f32)> = Vec::new(); // (edge, seg, t, d)
-    net.grid.around(at, r, |e, seg| {
+    net.grid.around(st.pos, r, |e, seg| {
         let eu = e as usize;
         if p.speed[net.e_class[eu] as usize] <= 0.0 {
             return;
         }
         let g = net.geom(eu);
-        let (d, t) = project(at, g[seg as usize], g[seg as usize + 1]);
+        let (t, _, d) = planar::project((0.0, 0.0), frame.xy32(g[seg as usize]), frame.xy32(g[seg as usize + 1]));
         if d > r {
             return;
         }
@@ -414,8 +414,7 @@ fn candidates(ctx: &Ctx, s: &Scratch, st: &StopIn) -> Vec<Cand> {
     for (e, seg, t, d) in best {
         let eu = e as usize;
         let g = net.geom(eu);
-        let (a, b) = (g[seg as usize], g[seg as usize + 1]);
-        let pt = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        let pt = g[seg as usize].lerp(&g[seg as usize + 1], t);
         let off = net.offset_of(eu, seg as usize, t);
         // the track's platform number: the same as the stop's makes it the likely one, another number less likely
         let mut de = d;
@@ -435,7 +434,7 @@ fn candidates(ctx: &Ctx, s: &Scratch, st: &StopIn) -> Vec<Cand> {
             }
         }
     }
-    out.push(Cand { edge: NONE, dir: 0, off: 0.0, pt: at, emis: 0.0, d: f32::NAN });
+    out.push(Cand { edge: NONE, dir: 0, off: 0.0, pt: st.pos, emis: 0.0, d: f32::NAN });
     out
 }
 
@@ -459,17 +458,17 @@ pub fn pick_relation(net: &Net, p: &Profile, line_ref: &str, stops: &[StopIn]) -
     let mut per_stop: Vec<Vec<(u32, u32)>> = Vec::with_capacity(stops.len());
     let mut rels: Vec<u32> = Vec::new();
     for st in stops {
-        let at = xy(&st.pos);
+        let frame = LocalFrame::new(st.pos);
         let r = if st.precision == Precision::Edge { p.cover_r } else { p.cover_r * 3.0 };
         let mut v: Vec<(u32, u32)> = Vec::new();
-        net.grid.around(at, r, |e, seg| {
+        net.grid.around(st.pos, r, |e, seg| {
             let eu = e as usize;
             let w = net.e_way[eu] as usize;
             if net.way_kinds[w] & p.rel_kinds == 0 {
                 return;
             }
             let g = net.geom(eu);
-            if project(at, g[seg as usize], g[seg as usize + 1]).0 > r {
+            if planar::seg_dist((0.0, 0.0), frame.xy32(g[seg as usize]), frame.xy32(g[seg as usize + 1])) > r {
                 return;
             }
             for &(ri, pos) in &net.way_rel[net.way_rel_off[w] as usize..net.way_rel_off[w + 1] as usize] {
@@ -588,10 +587,10 @@ pub fn match_pattern(net: &Net, p: &Profile, s: &mut Scratch, stops: &[StopIn], 
     }
 
     // the geometry
-    let mut pts: Vec<[f32; 2]> = Vec::new();
+    let mut pts: Vec<LatLon> = Vec::new();
     let mut at = Vec::with_capacity(n);
     let mut hops = Vec::with_capacity(n.saturating_sub(1));
-    let push = |pts: &mut Vec<[f32; 2]>, q: [f32; 2]| {
+    let push = |pts: &mut Vec<LatLon>, q: LatLon| {
         if pts.last().is_none_or(|l| dist(*l, q) > 0.01) {
             pts.push(q);
         }
@@ -730,20 +729,20 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
         s.tgt[de as usize] = cur;
     }
     let goal = {
-        let mut c = [0.0f32; 2];
-        let mut k = 0.0;
+        let (mut sla, mut slo) = (0i64, 0i64);
+        let mut k = 0i64;
         for b in cb {
-            c[0] += b.pt[0];
-            c[1] += b.pt[1];
-            k += 1.0;
+            sla += b.pt.lat as i64;
+            slo += b.pt.lon as i64;
+            k += 1;
         }
-        [c[0] / k, c[1] / k]
+        LatLon { lat: (sla / k) as i32, lon: (slo / k) as i32 }
     };
     let goal_r = cb.iter().map(|b| dist(b.pt, goal)).fold(0.0, f32::max);
     let min_per_m = ON_LINE / p.vmax;
     let h = |net: &Net, de: u32| -> f32 {
         let (_, end) = net.de_nodes(de);
-        (dist(net.node_xy[end as usize], goal) - goal_r).max(0.0) * min_per_m
+        (dist(net.node_pos[end as usize], goal) * 0.995 - goal_r).max(0.0) * min_per_m
     };
     let budget = vmin + (3.0 * straight + 3000.0) / p.v_typ + SEARCH_MARGIN;
     let mut heap: BinaryHeap<Reverse<(u32, u32, u32)>> = BinaryHeap::new();
@@ -846,9 +845,9 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
     (v, how)
 }
 
-/// Douglas–Peucker per hop (tolerance in metres), keeping every stop's vertex.
-fn simplify_hops(pts: &[[f32; 2]], at: &[u32], tol: f32) -> (Vec<[f32; 2]>, Vec<u32>) {
-    let mut out: Vec<[f32; 2]> = Vec::with_capacity(pts.len());
+/// Douglas–Peucker per hop (tolerance in true local metres), keeping every stop's vertex.
+fn simplify_hops(pts: &[LatLon], at: &[u32], tol: f32) -> (Vec<LatLon>, Vec<u32>) {
+    let mut out: Vec<LatLon> = Vec::with_capacity(pts.len());
     let mut new_at = Vec::with_capacity(at.len());
     out.push(pts[0]);
     new_at.push(0);
@@ -856,6 +855,8 @@ fn simplify_hops(pts: &[[f32; 2]], at: &[u32], tol: f32) -> (Vec<[f32; 2]>, Vec<
         let (a, b) = (w[0] as usize, w[1] as usize);
         if b > a {
             let seg = &pts[a..=b];
+            let frame = LocalFrame::new(seg[0]);
+            let xy: Vec<(f32, f32)> = seg.iter().map(|&p| frame.xy32(p)).collect();
             let mut keep = vec![false; seg.len()];
             keep[0] = true;
             keep[seg.len() - 1] = true;
@@ -866,7 +867,7 @@ fn simplify_hops(pts: &[[f32; 2]], at: &[u32], tol: f32) -> (Vec<[f32; 2]>, Vec<
                 }
                 let (mut worst, mut wi) = (0.0, i);
                 for m in i + 1..j {
-                    let d = project(seg[m], seg[i], seg[j]).0;
+                    let d = planar::seg_dist(xy[m], xy[i], xy[j]);
                     if d > worst {
                         worst = d;
                         wi = m;

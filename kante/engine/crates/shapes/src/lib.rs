@@ -354,7 +354,7 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
         });
         for (k, (m, own)) in results.iter().enumerate() {
             let (mode, line, stop_ix) = &groups[c * CHUNK + k];
-            let ll: Vec<LatLon> = m.pts.iter().map(|q| LatLon::from_xy(q[0], q[1])).collect();
+            let ll = &m.pts;
             for (h, &kind) in m.hops.iter().enumerate() {
                 let (a, b) = (m.at[h] as usize, m.at[h + 1] as usize);
                 let len: f64 = m.pts[a..=b].windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();

@@ -1,10 +1,10 @@
 use crate::matcher::*;
 use crate::net::*;
-use kante_core::geo::LatLon;
+use kante_core::geo::{LatLon, LocalFrame};
 use kante_core::{Mode, Precision};
 
 fn stop(x: f32, y: f32, label: &'static str) -> (LatLon, &'static str) {
-    (LatLon::from_xy(x, y), label)
+    (LocalFrame::swiss().ll((x as f64, y as f64)), label)
 }
 
 fn run(net: &Net, mode: Mode, line: &str, stops: &[(LatLon, &'static str)]) -> Matched {
@@ -15,9 +15,14 @@ fn run(net: &Net, mode: Mode, line: &str, stops: &[(LatLon, &'static str)]) -> M
     match_pattern(net, &p, &mut s, &st, rel)
 }
 
-/// Largest distance of the path's points from the line y = `y` between x0 and x1.
+/// Largest distance of the path's points from the line y = `y` in `frame`.
+fn off_line_in(frame: LocalFrame, m: &Matched, y: f32) -> f32 {
+    m.pts.iter().map(|&q| (frame.xy32(q).1 - y).abs()).fold(0.0, f32::max)
+}
+
+/// Largest distance of the path's points from the line y = `y` in the Swiss frame.
 fn off_line(m: &Matched, y: f32) -> f32 {
-    m.pts.iter().map(|q| (q[1] - y).abs()).fold(0.0, f32::max)
+    off_line_in(LocalFrame::swiss(), m, y)
 }
 
 const BOTH: u8 = F_FWD | F_BWD;
@@ -64,7 +69,8 @@ fn no_kink_through_a_switch() {
     assert_eq!(m.hops, vec![HOP_STRAIGHT], "no way from branch to branch: a straight line, not a kink");
     let m = run(&net, Mode::Rail, "", &[a, stop(ox + 300.0, oy + 3.0, ""), b]);
     assert_eq!(m.hops, vec![HOP_NET, HOP_NET], "turning back at the stop on the stem");
-    assert!(m.pts.iter().any(|q| q[0] < ox + 400.0));
+    let f = LocalFrame::swiss();
+    assert!(m.pts.iter().any(|&q| f.xy32(q).0 < ox + 400.0));
 }
 
 /// A one-way street pair: the bus drives each street its own way and stays on the one its stops are on.
@@ -84,14 +90,15 @@ fn buses_keep_to_one_way_streets() {
     ];
     let net = from_parts(&pts, &ways, &[]);
     // eastwards: stops by the lower street (the middle one a little nearer the upper one would not change it)
+    let f = LocalFrame::swiss();
     let m = run(&net, Mode::Bus, "", &[stop(ox + 50.0, oy - 5.0, ""), stop(ox + 500.0, oy + 16.0, ""), stop(ox + 950.0, oy - 5.0, "")]);
-    assert!(off_line(&m, oy) < 0.01, "eastwards on the eastbound street: {:?}", m.pts);
+    assert!(off_line(&m, oy) < 0.05, "eastwards on the eastbound street: {:?}", m.pts);
     // westwards
     let m = run(&net, Mode::Bus, "", &[stop(ox + 950.0, oy + 35.0, ""), stop(ox + 50.0, oy + 35.0, "")]);
-    assert!(m.pts.iter().all(|q| (q[1] - (oy + 30.0)).abs() < 0.01), "westwards on the westbound street: {:?}", m.pts);
+    assert!(m.pts.iter().all(|&q| (f.xy32(q).1 - (oy + 30.0)).abs() < 0.05), "westwards on the westbound street: {:?}", m.pts);
     // westwards with its stops by the eastbound street: round by the westbound one, not 900 m against the one-way
     let m = run(&net, Mode::Bus, "", &[stop(ox + 950.0, oy - 5.0, ""), stop(ox + 50.0, oy - 5.0, "")]);
-    assert!(m.pts.iter().any(|q| (q[1] - (oy + 30.0)).abs() < 0.01), "round by the westbound street: {:?}", m.pts);
+    assert!(m.pts.iter().any(|&q| (f.xy32(q).1 - (oy + 30.0)).abs() < 0.05), "round by the westbound street: {:?}", m.pts);
 }
 
 /// In a station with four parallel tracks, the stop's platform number picks the track.
@@ -221,4 +228,22 @@ fn a_repeated_end_point_keeps_the_heading() {
     assert_eq!(net.de_heading(0, true), [1.0, 0.0]);
     assert_eq!(net.de_heading(1, false), [-1.0, 0.0]);
     assert_eq!(net.de_heading(1, true), [-1.0, 0.0]);
+}
+
+/// At Flensburg latitude (54.78°N), true east-west distances and snap radii hold without the 19 % Swiss-frame distortion.
+#[test]
+fn matching_is_metric_at_flensburg_latitude() {
+    let f = LocalFrame::at_deg(54.7836, 9.4321);
+    let st = |x: f32, y: f32| (f.ll((x as f64, y as f64)), "");
+    // A north-south road with a bus stop 65 m east of it (within Bus's 70 m radius in true metres,
+    // which the legacy Swiss frame would distort to 77.6 m and reject!).
+    let pts = vec![[0.0, 0.0], [0.0, 1000.0]];
+    let net = from_parts_at(f, &pts, &[(SECONDARY, BOTH, "", vec![0, 1])], &[]);
+    let m = run(&net, Mode::Bus, "", &[st(65.0, 100.0), st(65.0, 900.0)]);
+    assert_eq!(m.hops, vec![HOP_NET], "65 m east of road must snap within 70 m radius at 54.8°N");
+    assert!((m.snap_m[0] - 65.0).abs() < 0.2, "true east-west snap distance: {}", m.snap_m[0]);
+    // And an east-west edge 1000 m long has true length ~1000 m, not ~1190 m.
+    let net_ew = from_parts_at(f, &[[0.0, 0.0], [1000.0, 0.0]], &[(RAIL, BOTH, "", vec![0, 1])], &[]);
+    assert!((net_ew.e_len[0] - 1000.0).abs() < 1.0, "east-west edge length: {}", net_ew.e_len[0]);
+    assert!(off_line_in(f, &run(&net_ew, Mode::Rail, "", &[st(100.0, 5.0), st(900.0, 5.0)]), 0.0) < 0.05);
 }

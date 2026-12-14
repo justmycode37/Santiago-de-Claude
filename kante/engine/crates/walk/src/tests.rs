@@ -2060,3 +2060,109 @@ fn index_read_in_place_routes_as_built() {
     assert!(found > 20);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn snap_exact_at_flensburg_latitude() {
+    // At 54.78°N (Flensburg), the legacy Swiss frame overstates east-west distances by ~18.8%,
+    // which caused ring pruning with FRAME_SLACK=1.03 to miss the nearest edge east/west of a point.
+    // Build a sparse grid of north-south ways plus a 2.2 km diagonal way at 54.7836°N, 9.4321°E,
+    // and check indexed snap_candidates against brute force over all edges.
+    let frame = LocalFrame::at_deg(54.7836, 9.4321);
+    let ll = |x: f64, y: f64| frame.ll((x, y));
+    let mut nodes: Vec<LatLon> = Vec::new();
+    let mut edges: Vec<WalkEdge> = Vec::new();
+    let mut geom: Vec<LatLon> = Vec::new();
+    let mut add_edge = |a_pt: LatLon, b_pt: LatLon| {
+        let a = nodes.len() as u32;
+        nodes.push(a_pt);
+        let b = nodes.len() as u32;
+        nodes.push(b_pt);
+        let off = geom.len() as u32;
+        geom.push(a_pt);
+        geom.push(b_pt);
+        edges.push(WalkEdge {
+            a,
+            b,
+            geom_off: off,
+            geom_len: 2,
+            kind: EdgeKind::Footway,
+            level_a: LEVEL_NONE,
+            level_b: LEVEL_NONE,
+            steps: 0,
+            flags: 0,
+            len_dm: (a_pt.dist_m(&b_pt) * 10.0).round() as u32,
+            name: 0,
+        });
+    };
+    // North-south ways every 120 m east-west, and east-west ways every 180 m north-south.
+    for ix in -6..=6 {
+        let x = ix as f64 * 120.0;
+        add_edge(ll(x, -900.0), ll(x, 900.0));
+    }
+    for iy in -4..=4 {
+        let y = iy as f64 * 180.0;
+        add_edge(ll(-800.0, y), ll(800.0, y));
+    }
+    // A 2.2 km diagonal segment spanning > 0.01° latitude to exercise segment subdivision.
+    add_edge(ll(-1000.0, -1100.0), ll(1000.0, 1100.0));
+    let n = nodes.len();
+    let mut adj_off = vec![0u32; n + 1];
+    for ed in &edges {
+        adj_off[ed.a as usize + 1] += 1;
+        adj_off[ed.b as usize + 1] += 1;
+    }
+    for i in 1..=n {
+        adj_off[i] += adj_off[i - 1];
+    }
+    let mut adj = vec![0u32; adj_off[n] as usize];
+    let mut cur = adj_off.clone();
+    for (e, ed) in edges.iter().enumerate() {
+        for v in [ed.a, ed.b] {
+            adj[cur[v as usize] as usize] = e as u32;
+            cur[v as usize] += 1;
+        }
+    }
+    let g = WalkGraph {
+        nodes: nodes.into(),
+        node_flags: vec![0u8; n].into(),
+        adj_off: adj_off.into(),
+        adj: adj.into(),
+        edges: edges.into(),
+        edge_way: vec![1i64; cur.len()].into(),
+        geom: geom.into(),
+        names: [String::new()].into_iter().collect(),
+        ..Default::default()
+    };
+    let r = WalkRouter::new(Arc::new(g));
+    let mut rng = Rng(5478);
+    for round in 0..300 {
+        let x = (rng.next() as f64 * 2.0 - 1.0) * 1100.0;
+        let y = (rng.next() as f64 * 2.0 - 1.0) * 1100.0;
+        let p = ll(x, y);
+        let max_dist_m = [40.0, 120.0, 400.0, 1000.0][round % 4];
+        let opts = SnapOptions { max_dist_m, level: None, profile: None, exclude_kinds: 0 };
+        let got = r.snap_candidates(p, &opts, 5);
+        // Brute-force projection over every edge in LocalFrame::new(p).
+        let pf = LocalFrame::new(p);
+        let mut bf: Vec<(f32, u32)> = r
+            .graph()
+            .edges
+            .iter()
+            .enumerate()
+            .filter_map(|(e, _)| {
+                let pts = r.graph().edge_geom(e as u32);
+                let d = pts
+                    .windows(2)
+                    .map(|w| kante_core::geo::planar::seg_dist((0.0, 0.0), pf.xy32(w[0]), pf.xy32(w[1])))
+                    .fold(f32::INFINITY, f32::min);
+                (d <= max_dist_m).then_some((d, e as u32))
+            })
+            .collect();
+        bf.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        bf.truncate(5);
+        assert_eq!(got.len(), bf.len(), "round {round} at ({x:.1},{y:.1}) max_dist={max_dist_m}: got {got:?} vs bf {bf:?}");
+        for (a, b) in got.iter().zip(&bf) {
+            assert!((a.dist_m - b.0).abs() < 1e-3, "round {round}: got dist {} (edge {}) vs bf {} (edge {})", a.dist_m, a.edge, b.0, b.1);
+        }
+    }
+}

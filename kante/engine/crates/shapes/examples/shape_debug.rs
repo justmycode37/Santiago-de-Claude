@@ -65,8 +65,7 @@ fn main() -> anyhow::Result<()> {
         );
     }
     if std::env::var_os("PTS").is_some() {
-        for q in &m.pts {
-            let l = LatLon::from_xy(q[0], q[1]);
+        for l in &m.pts {
             print!("[{:.6},{:.6}],", l.lon_deg(), l.lat_deg());
         }
         println!();

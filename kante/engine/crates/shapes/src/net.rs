@@ -3,11 +3,12 @@
 //! `route=bus|tram|train|…`, `ref`=the line) whose ways they are.
 //!
 //! An edge is a piece of one way between two junctions (a node more than one way uses, or a way's end), with its
-//! polyline. Coordinates are planar metres ([`LatLon::xy`]). Only the build uses this: the server loads the
-//! finished paths ([`crate::Shapes`]), not the network.
+//! polyline. Coordinates are WGS84 ([`LatLon`]); distances and headings are measured in true local metres
+//! ([`LatLon::dist_m`], [`LocalFrame`]), and the spatial grid uses conformal cells ([`conformal`]). Only the build
+//! uses this: the server loads the finished paths ([`crate::Shapes`]), not the network.
 
 use anyhow::{Context, Result};
-use kante_core::geo::{planar, LatLon};
+use kante_core::geo::{conformal, LatLon, LocalFrame};
 use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -89,11 +90,11 @@ pub struct RouteRel {
 pub const NO_TRACK: u32 = u32::MAX;
 
 pub struct Net {
-    /// Junction positions, planar metres.
-    pub node_xy: Vec<[f32; 2]>,
+    /// Junction positions, WGS84.
+    pub node_pos: Vec<LatLon>,
     pub ea: Vec<u32>,
     pub eb: Vec<u32>,
-    /// Metres.
+    /// True metres.
     pub e_len: Vec<f32>,
     pub e_class: Vec<u8>,
     pub e_flags: Vec<u8>,
@@ -101,7 +102,7 @@ pub struct Net {
     pub e_way: Vec<u32>,
     /// Edge `e`'s polyline is `pts[e_geom[e]..e_geom[e + 1]]`, from `ea` to `eb`.
     pub e_geom: Vec<u32>,
-    pub pts: Vec<[f32; 2]>,
+    pub pts: Vec<LatLon>,
     /// Directed edges (`e * 2 + dir`, dir 0 = from a to b) leaving each node.
     pub adj_off: Vec<u32>,
     pub adj: Vec<u32>,
@@ -120,11 +121,11 @@ pub struct Net {
     pub grid: Grid,
 }
 
-/// Segments by 100 m cells.
+/// Segments by 100 conformal-metre cells ([`conformal`]).
 pub struct Grid {
-    pub x0: f32,
-    pub y0: f32,
-    pub cell: f32,
+    pub x0: f64,
+    pub y0: f64,
+    pub cell: f64,
     pub nx: usize,
     pub ny: usize,
     pub off: Vec<u32>,
@@ -134,19 +135,21 @@ pub struct Grid {
 
 impl Grid {
     #[inline]
-    pub fn cx(&self, x: f32) -> usize {
+    pub fn cx(&self, x: f64) -> usize {
         (((x - self.x0) / self.cell).floor().max(0.0) as usize).min(self.nx - 1)
     }
     #[inline]
-    pub fn cy(&self, y: f32) -> usize {
+    pub fn cy(&self, y: f64) -> usize {
         (((y - self.y0) / self.cell).floor().max(0.0) as usize).min(self.ny - 1)
     }
-    /// Every (edge, segment) in the cells around `p` within `r` metres (a segment may come more than once).
-    pub fn around(&self, p: [f32; 2], r: f32, mut f: impl FnMut(u32, u32)) {
+    /// Every (edge, segment) in the cells around `p` within `r` true metres (a segment may come more than once).
+    pub fn around(&self, p: LatLon, r: f32, mut f: impl FnMut(u32, u32)) {
         if self.nx == 0 {
             return;
         }
-        let (x0, x1, y0, y1) = (self.cx(p[0] - r), self.cx(p[0] + r), self.cy(p[1] - r), self.cy(p[1] + r));
+        let (px, py) = conformal::xy(p);
+        let rc = conformal::radius_bound(p, r as f64) + 1.0;
+        let (x0, x1, y0, y1) = (self.cx(px - rc), self.cx(px + rc), self.cy(py - rc), self.cy(py + rc));
         for y in y0..=y1 {
             for x in x0..=x1 {
                 let c = y * self.nx + x;
@@ -158,21 +161,9 @@ impl Grid {
     }
 }
 
-/// The point of segment `a`–`b` nearest to `p`: (distance, fraction along the segment).
 #[inline]
-pub fn project(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
-    let (t, _, d) = planar::project(p.into(), a.into(), b.into());
-    (d, t)
-}
-
-#[inline]
-pub fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
-    planar::dist(a.into(), b.into())
-}
-
-pub fn xy(p: &LatLon) -> [f32; 2] {
-    let (x, y) = p.xy();
-    [x, y]
+pub fn dist(a: LatLon, b: LatLon) -> f32 {
+    a.dist_m(&b)
 }
 
 impl Net {
@@ -180,7 +171,7 @@ impl Net {
         self.ea.len()
     }
     #[inline]
-    pub fn geom(&self, e: usize) -> &[[f32; 2]] {
+    pub fn geom(&self, e: usize) -> &[LatLon] {
         &self.pts[self.e_geom[e] as usize..self.e_geom[e + 1] as usize]
     }
     #[inline]
@@ -197,7 +188,7 @@ impl Net {
             (self.eb[e], self.ea[e])
         }
     }
-    /// The direction (unit vector) a vehicle on directed edge `de` leaves its start / reaches its end with.
+    /// The direction (unit vector in local east/north metres) a vehicle on directed edge `de` leaves its start / reaches its end with.
     pub fn de_heading(&self, de: u32, at_end: bool) -> [f32; 2] {
         let g = self.geom((de >> 1) as usize);
         let n = g.len();
@@ -208,11 +199,11 @@ impl Net {
         let k = (1..n).find(|&k| g[other(k)] != g[end]).unwrap_or(1);
         let (near, far) = (g[end], g[other(k)]);
         let (p, q) = if at_end { (far, near) } else { (near, far) };
-        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let (dx, dy) = LocalFrame::new(p).xy32(q);
         let l = (dx * dx + dy * dy).sqrt().max(1e-6);
         [dx / l, dy / l]
     }
-    /// Metres from `a` along edge `e` to the point at fraction `t` of segment `seg`.
+    /// True metres from `a` along edge `e` to the point at fraction `t` of segment `seg`.
     pub fn offset_of(&self, e: usize, seg: usize, t: f32) -> f32 {
         let g = self.geom(e);
         let mut m = 0.0;
@@ -222,15 +213,15 @@ impl Net {
         m + t * dist(g[seg], g[seg + 1])
     }
     /// The polyline of edge `e` between offsets `from` and `to` (metres from `a`; `from > to` runs backwards).
-    pub fn cut(&self, e: usize, from: f32, to: f32, out: &mut Vec<[f32; 2]>) {
+    pub fn cut(&self, e: usize, from: f32, to: f32, out: &mut Vec<LatLon>) {
         let g = self.geom(e);
-        let point_at = |m: f32| -> [f32; 2] {
+        let point_at = |m: f32| -> LatLon {
             let mut acc = 0.0;
             for k in 0..g.len() - 1 {
                 let l = dist(g[k], g[k + 1]);
                 if acc + l >= m || k == g.len() - 2 {
                     let t = if l > 0.0 { ((m - acc) / l).clamp(0.0, 1.0) } else { 0.0 };
-                    return [g[k][0] + t * (g[k + 1][0] - g[k][0]), g[k][1] + t * (g[k + 1][1] - g[k][1])];
+                    return g[k].lerp(&g[k + 1], t);
                 }
                 acc += l;
             }
@@ -437,10 +428,10 @@ fn first_file_ways(mut v: Vec<(usize, WayRec)>) -> Vec<WayRec> {
 
 /// Node positions (index into the node table, position) of every file, in the files' order: each node where the
 /// first file that has it puts it.
-fn first_file_pos(n: usize, found: impl IntoIterator<Item = (u32, [f32; 2])>) -> Vec<[f32; 2]> {
-    let mut pos = vec![[f32::NAN; 2]; n];
+fn first_file_pos(n: usize, found: impl IntoIterator<Item = (u32, LatLon)>) -> Vec<LatLon> {
+    let mut pos = vec![LatLon::NONE; n];
     for (i, p) in found {
-        if pos[i as usize][0].is_nan() {
+        if pos[i as usize].is_none() {
             pos[i as usize] = p;
         }
     }
@@ -533,12 +524,12 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         for g in block.groups() {
             for nd in g.dense_nodes() {
                 if let Ok(i) = ids_ref.binary_search(&nd.id()) {
-                    v.push((i as u32, xy(&LatLon::from_deg(nd.lat(), nd.lon()))));
+                    v.push((i as u32, LatLon::from_deg(nd.lat(), nd.lon())));
                 }
             }
             for nd in g.nodes() {
                 if let Ok(i) = ids_ref.binary_search(&nd.id()) {
-                    v.push((i as u32, xy(&LatLon::from_deg(nd.lat(), nd.lon()))));
+                    v.push((i as u32, LatLon::from_deg(nd.lat(), nd.lon())));
                 }
             }
         }
@@ -558,11 +549,11 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         uses[wi[wi.len() - 1] as usize] = uses[wi[wi.len() - 1] as usize].saturating_add(1);
     }
     let mut node_of = vec![u32::MAX; n];
-    let mut node_xy: Vec<[f32; 2]> = Vec::new();
-    let mut junction = |i: u32, node_xy: &mut Vec<[f32; 2]>| -> u32 {
+    let mut node_pos: Vec<LatLon> = Vec::new();
+    let mut junction = |i: u32, node_pos: &mut Vec<LatLon>| -> u32 {
         if node_of[i as usize] == u32::MAX {
-            node_of[i as usize] = node_xy.len() as u32;
-            node_xy.push(pos[i as usize]);
+            node_of[i as usize] = node_pos.len() as u32;
+            node_pos.push(pos[i as usize]);
         }
         node_of[i as usize]
     };
@@ -584,15 +575,15 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     for (wn, wi) in idx.iter().enumerate() {
         let w = &ways[wn];
         let mut start: Option<u32> = None; // raw node index where the current edge began
-        let mut chain: Vec<[f32; 2]> = Vec::new();
+        let mut chain: Vec<LatLon> = Vec::new();
         let mut len = 0.0f32;
         for (k, &i) in wi.iter().enumerate() {
             let p = pos[i as usize];
-            if p[0].is_nan() {
+            if p.is_none() {
                 // a node outside the extract: the edge ends at the node before
                 if let (Some(s), true) = (start, chain.len() >= 2) {
                     let last = wi[k - 1];
-                    let (a, b) = (junction(s, &mut node_xy), junction(last, &mut node_xy));
+                    let (a, b) = (junction(s, &mut node_pos), junction(last, &mut node_pos));
                     ea.push(a);
                     eb.push(b);
                     e_len.push(len);
@@ -618,7 +609,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
             if chain.len() >= 2 && (uses[i as usize] >= 2 || is_end) {
                 let s = start.unwrap();
                 if s != i || len > 0.0 {
-                    let (a, b) = (junction(s, &mut node_xy), junction(i, &mut node_xy));
+                    let (a, b) = (junction(s, &mut node_pos), junction(i, &mut node_pos));
                     ea.push(a);
                     eb.push(b);
                     e_len.push(len.max(0.01));
@@ -638,7 +629,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     drop(idx);
     drop(pos);
     let ne = ea.len();
-    let nn = node_xy.len();
+    let nn = node_pos.len();
 
     let mut adj_off = vec![0u32; nn + 1];
     for e in 0..ne {
@@ -699,19 +690,24 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     }
     drop(ways);
 
-    // the grid over segments
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for p in &pts {
-        x0 = x0.min(p[0]);
-        y0 = y0.min(p[1]);
-        x1 = x1.max(p[0]);
-        y1 = y1.max(p[1]);
+    // the grid over segments (conformal coordinates)
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &p in &pts {
+        let (x, y) = conformal::xy(p);
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
     }
     let cell = 100.0;
     let (nx, ny) = if pts.is_empty() { (0, 0) } else { (((x1 - x0) / cell) as usize + 1, ((y1 - y0) / cell) as usize + 1) };
     let mut grid = Grid { x0, y0, cell, nx, ny, off: vec![0u32; nx * ny + 1], items: Vec::new() };
     if nx > 0 {
-        let cells = |g: &Grid, a: [f32; 2], b: [f32; 2]| (g.cx(a[0].min(b[0])), g.cx(a[0].max(b[0])), g.cy(a[1].min(b[1])), g.cy(a[1].max(b[1])));
+        let cells = |g: &Grid, a: LatLon, b: LatLon| {
+            let (ax, ay) = conformal::xy(a);
+            let (bx, by) = conformal::xy(b);
+            (g.cx(ax.min(bx)), g.cx(ax.max(bx)), g.cy(ay.min(by)), g.cy(ay.max(by)))
+        };
         for e in 0..ne {
             let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
             for s in 0..g.len() - 1 {
@@ -752,7 +748,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         t0.elapsed().as_secs_f32()
     );
     Ok(Net {
-        node_xy,
+        node_pos,
         ea,
         eb,
         e_len,
@@ -777,10 +773,17 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
 
 
 /// A network made by hand, for tests: `ways` are (class, flags, track_ref, point indices), `rels` (kind, ref, way
-/// indices in order).
+/// indices in order). Points are metres in the Swiss frame; use [`from_parts_at`] for another latitude.
 #[cfg(test)]
 pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels: &[(u8, &str, Vec<usize>)]) -> Net {
-    let mut uses = vec![0u8; points.len()];
+    from_parts_at(LocalFrame::swiss(), points, ways, rels)
+}
+
+/// [`from_parts`] with points given in `frame` (metres east/north of `frame.origin`).
+#[cfg(test)]
+pub fn from_parts_at(frame: LocalFrame, points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels: &[(u8, &str, Vec<usize>)]) -> Net {
+    let ll_points: Vec<LatLon> = points.iter().map(|p| frame.ll((p[0] as f64, p[1] as f64))).collect();
+    let mut uses = vec![0u8; ll_points.len()];
     for w in ways {
         for &i in &w.3 {
             uses[i] += 1;
@@ -788,8 +791,8 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
         uses[w.3[0]] += 1;
         uses[*w.3.last().unwrap()] += 1;
     }
-    let mut node_of = vec![u32::MAX; points.len()];
-    let mut node_xy = Vec::new();
+    let mut node_of = vec![u32::MAX; ll_points.len()];
+    let mut node_pos = Vec::new();
     let (mut ea, mut eb, mut e_len, mut e_class, mut e_flags, mut e_way, mut e_geom, mut pts) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![0u32], Vec::new());
     let mut tracks = Vec::new();
@@ -801,20 +804,20 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
             tracks.push(norm_track(w.2));
             tracks.len() as u32 - 1
         });
-        let mut j = |i: usize, node_xy: &mut Vec<[f32; 2]>| {
+        let mut j = |i: usize, node_pos: &mut Vec<LatLon>| {
             if node_of[i] == u32::MAX {
-                node_of[i] = node_xy.len() as u32;
-                node_xy.push(points[i]);
+                node_of[i] = node_pos.len() as u32;
+                node_pos.push(ll_points[i]);
             }
             node_of[i]
         };
         let mut start = w.3[0];
-        let mut chain = vec![points[start]];
+        let mut chain = vec![ll_points[start]];
         for (k, &i) in w.3.iter().enumerate().skip(1) {
-            chain.push(points[i]);
+            chain.push(ll_points[i]);
             if uses[i] >= 2 || k + 1 == w.3.len() {
-                ea.push(j(start, &mut node_xy));
-                eb.push(j(i, &mut node_xy));
+                ea.push(j(start, &mut node_pos));
+                eb.push(j(i, &mut node_pos));
                 e_len.push(chain.windows(2).map(|s| dist(s[0], s[1])).sum());
                 e_class.push(w.0);
                 e_flags.push(w.1);
@@ -822,12 +825,12 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
                 pts.extend_from_slice(&chain);
                 e_geom.push(pts.len() as u32);
                 start = i;
-                chain = vec![points[i]];
+                chain = vec![ll_points[i]];
             }
         }
     }
     let ne = ea.len();
-    let nn = node_xy.len();
+    let nn = node_pos.len();
     let mut adj_off = vec![0u32; nn + 1];
     for e in 0..ne {
         adj_off[ea[e] as usize + 1] += 1;
@@ -865,12 +868,13 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
         way_rel.extend(l);
         way_rel_off.push(way_rel.len() as u32);
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for p in &pts {
-        x0 = x0.min(p[0]);
-        y0 = y0.min(p[1]);
-        x1 = x1.max(p[0]);
-        y1 = y1.max(p[1]);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &p in &pts {
+        let (x, y) = conformal::xy(p);
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
     }
     let cell = 100.0;
     let (nx, ny) = (((x1 - x0) / cell) as usize + 1, ((y1 - y0) / cell) as usize + 1);
@@ -879,9 +883,10 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
     for e in 0..ne {
         let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
         for s in 0..g.len() - 1 {
-            let (a, b) = (g[s], g[s + 1]);
-            for y in grid.cy(a[1].min(b[1]))..=grid.cy(a[1].max(b[1])) {
-                for x in grid.cx(a[0].min(b[0]))..=grid.cx(a[0].max(b[0])) {
+            let (ax, ay) = conformal::xy(g[s]);
+            let (bx, by) = conformal::xy(g[s + 1]);
+            for y in grid.cy(ay.min(by))..=grid.cy(ay.max(by)) {
+                for x in grid.cx(ax.min(bx))..=grid.cx(ax.max(bx)) {
                     cells[y * nx + x].push((e as u32, s as u32));
                 }
             }
@@ -892,7 +897,7 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
         grid.off[c + 1] = grid.items.len() as u32;
     }
     Net {
-        node_xy,
+        node_pos,
         ea,
         eb,
         e_len,
@@ -947,9 +952,12 @@ mod first_file_tests {
 
     #[test]
     fn nodes_where_the_first_file_puts_them() {
-        let pos = first_file_pos(3, [(1, [1.0, 1.0]), (2, [2.0, 2.0]), (1, [9.0, 9.0])]);
-        assert_eq!(pos[1], [1.0, 1.0]);
-        assert_eq!(pos[2], [2.0, 2.0]);
-        assert!(pos[0][0].is_nan());
+        let p1 = LatLon::from_deg(47.0, 8.0);
+        let p2 = LatLon::from_deg(47.1, 8.1);
+        let p9 = LatLon::from_deg(48.0, 9.0);
+        let pos = first_file_pos(3, [(1, p1), (2, p2), (1, p9)]);
+        assert_eq!(pos[1], p1);
+        assert_eq!(pos[2], p2);
+        assert!(pos[0].is_none());
     }
 }

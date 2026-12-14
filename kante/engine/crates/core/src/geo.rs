@@ -72,10 +72,14 @@ impl LatLon {
         (if b < 0.0 { b + 360.0 } else { b }) as f32
     }
 
-    /// Planar metres in one national frame (x east, y north) relative to
-    /// (REF_LAT, REF_LON). Scale error east–west is below 2 % anywhere in
-    /// Switzerland, so use it for grids and nearest-neighbour search, and
-    /// [`LatLon::dist_m`] for reported distances.
+    /// Planar metres in the legacy Swiss national frame (x east, y north) relative
+    /// to `(REF_LAT, REF_LON)` (46.8°N, 8.2°E).
+    ///
+    /// East–west scale error is below 2 % inside Switzerland, but reaches 17–19 %
+    /// at 54–55°N (Hamburg/Flensburg). Keep only for Swiss-specific code that must
+    /// match legacy constants; new or DACH-wide code should use [`LocalFrame`] for
+    /// local metres (distances, projections, tolerances) and [`conformal`] for
+    /// wide-area spatial grids.
     #[inline]
     pub fn xy(&self) -> (f32, f32) {
         let x = (self.lon_deg() - REF_LON) * M_PER_DEG_LAT * REF_LAT.to_radians().cos();
@@ -102,6 +106,7 @@ impl LatLon {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[repr(C)]
 pub struct BBox {
     pub min: LatLon,
     pub max: LatLon,
@@ -157,6 +162,16 @@ impl LocalFrame {
     pub fn at_deg(lat: f64, lon: f64) -> Self {
         Self::new(LatLon::from_deg(lat, lon))
     }
+    /// The Swiss national frame at (`REF_LAT`, `REF_LON`): same scale and origin as [`LatLon::xy`].
+    pub fn swiss() -> Self {
+        Self::at_deg(REF_LAT, REF_LON)
+    }
+    /// A local frame centred on the midpoint of `b`.
+    pub fn for_bbox(b: &BBox) -> Self {
+        let lat = ((b.min.lat as i64 + b.max.lat as i64) / 2) as i32;
+        let lon = ((b.min.lon as i64 + b.max.lon as i64) / 2) as i32;
+        Self::new(LatLon { lat, lon })
+    }
     /// `p` in metres east and north of the origin.
     #[inline]
     pub fn xy(&self, p: LatLon) -> (f64, f64) {
@@ -203,6 +218,154 @@ pub fn compass8(bearing: f32) -> &'static str {
     N[(((bearing.rem_euclid(360.0)) + 22.5) / 45.0) as usize % 8]
 }
 
+/// Conformal (spherical Mercator) planar coordinates scaled to true metres at
+/// [`REF_LAT`], with origin at (`REF_LAT`, `REF_LON`).
+///
+/// Unlike [`LatLon::xy`] (which stretches east–west by 17–19 % at 54–55°N),
+/// east–west and north–south scale identically everywhere by
+/// `scale_at(lat) = cos(REF_LAT) / cos(lat)`: square grid cells are true squares
+/// on the ground with 0° angular distortion (1 conformal unit = 1.000 m at
+/// 46.8°N, 0.869 m at 53.5°N Hamburg, 0.838 m at 55.0°N Flensburg).
+///
+/// Use this for wide-area spatial grids (with [`radius_bound`] / [`scale_bound`]
+/// for exact pruning), and [`LocalFrame`] for local metric geometry.
+pub mod conformal {
+    use super::{LatLon, M_PER_DEG_LAT, REF_LON};
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+
+    /// Mean Earth radius matching [`M_PER_DEG_LAT`].
+    pub const EARTH_R: f64 = M_PER_DEG_LAT * 180.0 / PI;
+    /// `cos(REF_LAT.to_radians())`.
+    const REF_COS: f64 = 0.684_547_105_928_688_7;
+    /// `ln(tan(PI/4 + REF_LAT.to_radians() / 2))`.
+    const REF_MERC: f64 = 0.926_522_880_219_896;
+    /// Conformal units per radian (`EARTH_R * REF_COS`).
+    const R_SCALED: f64 = EARTH_R * REF_COS;
+    /// Maximum absolute latitude clamped in Mercator projection.
+    const MAX_LAT: f64 = 85.0;
+    /// Small safety factor for floating-point rounding in radius bounds.
+    const BOUND_EPS: f64 = 1.001;
+
+    /// Conformal (x east, y north) in metres at [`REF_LAT`], relative to (`REF_LAT`, `REF_LON`).
+    #[inline]
+    pub fn xy(p: LatLon) -> (f64, f64) {
+        let x = (p.lon_deg() - REF_LON) * (M_PER_DEG_LAT * REF_COS);
+        let lat_rad = p.lat_deg().clamp(-MAX_LAT, MAX_LAT).to_radians();
+        let y = R_SCALED * ((FRAC_PI_4 + 0.5 * lat_rad).tan().ln() - REF_MERC);
+        (x, y)
+    }
+
+    /// Inverse of [`xy`].
+    #[inline]
+    pub fn ll(x: f64, y: f64) -> LatLon {
+        let lon = x / (M_PER_DEG_LAT * REF_COS) + REF_LON;
+        let lat_rad = 2.0 * (y / R_SCALED + REF_MERC).exp().atan() - FRAC_PI_2;
+        LatLon::from_deg(lat_rad.to_degrees(), lon)
+    }
+
+    /// Conformal units per true metre at `lat_deg`: `cos(REF_LAT) / cos(lat_deg)`.
+    #[inline]
+    pub fn scale_at(lat_deg: f64) -> f64 {
+        REF_COS / lat_deg.clamp(-MAX_LAT, MAX_LAT).to_radians().cos()
+    }
+
+    /// True metres per conformal unit at `lat_deg`: `cos(lat_deg) / cos(REF_LAT)`.
+    #[inline]
+    pub fn inv_scale_at(lat_deg: f64) -> f64 {
+        lat_deg.clamp(-MAX_LAT, MAX_LAT).to_radians().cos() / REF_COS
+    }
+
+    /// Upper bound on the conformal-to-true scale factor across a disc of radius
+    /// `max_radius_m` metres around `p`. Multiplying any true distance `d <= max_radius_m`
+    /// by this factor gives a guaranteed upper bound on the conformal distance between
+    /// `p` and any point at true distance `d` (under both [`super::LocalFrame::new`] and
+    /// [`LatLon::dist_m`]).
+    #[inline]
+    pub fn scale_bound(p: LatLon, max_radius_m: f64) -> f64 {
+        let dlat = max_radius_m.max(0.0) / M_PER_DEG_LAT;
+        let max_abs_lat = (p.lat_deg().abs() + dlat).min(MAX_LAT);
+        scale_at(max_abs_lat) * BOUND_EPS
+    }
+
+    /// Upper bound in conformal units on the conformal distance from `p` to any
+    /// point within `radius_m` true metres of `p`.
+    #[inline]
+    pub fn radius_bound(p: LatLon, radius_m: f64) -> f64 {
+        radius_m.max(0.0) * scale_bound(p, radius_m)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::geo::{LocalFrame, REF_LAT};
+
+        #[test]
+        fn constants_are_exact() {
+            let r = REF_LAT.to_radians();
+            assert!((REF_COS - r.cos()).abs() < 1e-15, "REF_COS mismatch: {}", r.cos());
+            let m = (FRAC_PI_4 + 0.5 * r).tan().ln();
+            assert!((REF_MERC - m).abs() < 1e-15, "REF_MERC mismatch: {m}");
+        }
+
+        #[test]
+        fn roundtrip_and_conformality_across_dach() {
+            for (name, lat, lon) in [
+                ("Milan", 45.4642, 9.1900),
+                ("Bern", 46.9480, 7.4474),
+                ("Ref", REF_LAT, REF_LON),
+                ("Munich", 48.1351, 11.5820),
+                ("Berlin", 52.5200, 13.4050),
+                ("Bremen", 53.0793, 8.8017),
+                ("Hamburg", 53.5511, 9.9937),
+                ("Flensburg", 54.7836, 9.4321),
+                ("Sylt", 55.0500, 8.4100),
+            ] {
+                let p = LatLon::from_deg(lat, lon);
+                let (x, y) = xy(p);
+                let back = ll(x, y);
+                assert!(p.dist_m(&back) < 0.02, "{name}: roundtrip error {}", p.dist_m(&back));
+
+                // East-west and north-south 100 m steps must have the same conformal length.
+                let f = LocalFrame::new(p);
+                let pe = f.ll((100.0, 0.0));
+                let pn = f.ll((0.0, 100.0));
+                let (xe, ye) = xy(pe);
+                let (xn, yn) = xy(pn);
+                let de = (xe - x).hypot(ye - y);
+                let dn = (xn - x).hypot(yn - y);
+                let want = 100.0 * scale_at(lat);
+                assert!((de - want).abs() / want < 1e-3, "{name} east: {de} vs {want}");
+                assert!((dn - want).abs() / want < 1e-3, "{name} north: {dn} vs {want}");
+                assert!((de - dn).abs() / want < 1e-3, "{name} aspect: {de} vs {dn}");
+            }
+        }
+
+        #[test]
+        fn radius_bound_holds_everywhere() {
+            for lat in [45.0, 46.8, 50.0, 53.5, 55.5, -45.0] {
+                let p = LatLon::from_deg(lat, 9.5);
+                let (px, py) = xy(p);
+                let f = LocalFrame::new(p);
+                for &r in &[1.0, 25.0, 100.0, 500.0, 1000.0, 5000.0, 20_000.0] {
+                    for deg in (0..360).step_by(15) {
+                        let a = (deg as f64).to_radians();
+                        let q = f.ll((r * a.cos(), r * a.sin()));
+                        let (lx, ly) = f.xy(q);
+                        let d_local = lx.hypot(ly);
+                        let (qx, qy) = xy(q);
+                        let dc = (qx - px).hypot(qy - py);
+                        let b_local = radius_bound(p, d_local);
+                        assert!(dc <= b_local, "lat {lat} r {r} deg {deg}: dc={dc} > b_local={b_local} (d_local={d_local})");
+                        let dm = p.dist_m(&q) as f64;
+                        let b_dist = radius_bound(p, dm);
+                        assert!(dc <= b_dist, "dist_m bound failed at lat {lat} r {r} deg {deg}: dc={dc} > {b_dist} (dm={dm})");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,3 +402,4 @@ mod tests {
     }
 }
 crate::flat_struct!(LatLon: i32, i32);
+crate::flat_struct!(BBox: LatLon, LatLon);
