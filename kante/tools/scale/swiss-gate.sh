@@ -120,6 +120,22 @@ if [[ -z "$REF_PID" ]]; then
 fi
 echo "Reference engine OK at $REF_URL (PID=${REF_PID:-unknown})"
 
+# 1b. Verify origin/main has not drifted in kante/ since the reference engine commit (31b4cd9f)
+REF_MAIN_SHA="${KANTE_REF_MAIN_SHA:-31b4cd9f}"
+if git_cmd rev-parse --verify "${REF_MAIN_SHA}^{commit}" >/dev/null 2>&1 && git_cmd rev-parse --verify "origin/main^{commit}" >/dev/null 2>&1; then
+    main_kante_diff="$(git_cmd diff --stat "$REF_MAIN_SHA" origin/main -- kante || true)"
+    if [[ -n "$main_kante_diff" ]]; then
+        echo "WARNING: origin/main moved in kante/ since reference $REF_MAIN_SHA:" >&2
+        echo "$main_kante_diff" >&2
+        if [[ "${KANTE_ALLOW_MAIN_DRIFT:-0}" != "1" ]]; then
+            echo "ERROR: rebuild the reference engine from origin/main before running the Swiss gate (or set KANTE_ALLOW_MAIN_DRIFT=1)." >&2
+            exit 1
+        fi
+    else
+        echo "Reference parity check: git diff $REF_MAIN_SHA origin/main -- kante is empty (reference still exact)."
+    fi
+fi
+
 # 2. Enforce cache-set budget under $WORK_ROOT/runs (keep at most KEEP_RUNS built dirs besides this one)
 mkdir -p "$WORK_ROOT/runs" "$TARGET_DIR"
 prune_old_caches() {
