@@ -291,13 +291,14 @@ pub const FLAG_DROPOFF_ON_REQUEST: u8 = 8;
 /// The upper four bits of a call's flags ([`inland_of`]): the call is inside a region that keeps the rides wholly
 /// inside it for its own feeds' trips (`region::Region::inland`), and the trip is of another region's feed. The
 /// number is the region's (`region::inland_code`, from 1); zero everywhere else, and in every timetable of one
-/// region. A ride is not offered from such a call to another of the same number ([`inland_ride`]): whoever gets
-/// on another feed's trip inside gets off it outside, or on a trip of the region's own.
+/// region. The rule is per trip ([`inland_ride`]): a traveller who boards such a trip at a call with a number
+/// does not leave that trip at a call with the same number, neither by getting off nor by staying seated into the
+/// trip it continues as. They leave it outside.
 ///
-/// Staying seated into the trip a trip continues as is one ride: it is held against the call it began at, in
-/// whichever trip it ends. So a traveller who got on abroad stays free where the feed goes on under another trip
-/// id at the border station, and one who got on a train of the region's own feed stays free on the stretch of
-/// that train the join left to another feed.
+/// A trip the traveller stays seated into is not boarded: nothing holds them in it. So a traveller who got on
+/// abroad stays free where the feed goes on under another trip id at the border station, and one who got on a
+/// train of the region's own feed stays free on the stretch of that train the join left to another feed. One who
+/// got on another feed's trip inside does not stay seated into the next trip at a call inside.
 pub const FLAG_INLAND_SHIFT: u8 = 4;
 /// `Pattern::marks`: some call of the pattern has an inland number. The router's scan of a pattern without the
 /// mark is as it always was.
@@ -309,18 +310,20 @@ pub const fn inland_of(flags: u8) -> u8 {
     flags >> FLAG_INLAND_SHIFT
 }
 
-/// Whether a ride from a call with flags `board` to a call with flags `alight` (of the same trip, or of one the
-/// traveller stays seated into) is one the timetable does not offer: both inside the same region, on trips whose
-/// rides inside it are not theirs to carry.
+/// The rule of the rides inside a region, the one place it is said: whether a traveller who boarded a trip at a
+/// call with flags `board` may not leave that trip at its call with flags `leave` (get off there, or stay seated
+/// there into the trip it continues as). Both calls are of the same trip: one stayed seated into was not boarded,
+/// and is left freely.
 #[inline(always)]
-pub const fn inland_ride(board: u8, alight: u8) -> bool {
-    inland_refuses(inland_of(board), alight)
+pub const fn inland_ride(board: u8, leave: u8) -> bool {
+    inland_refuses(inland_of(board), leave)
 }
 
-/// [`inland_ride`] for a traveller who got on at a call with inland number `entry`.
+/// [`inland_ride`] for a traveller who boarded the trip at a call with inland number `entry` (0: none, or the trip
+/// was not boarded).
 #[inline(always)]
-pub const fn inland_refuses(entry: u8, alight: u8) -> bool {
-    entry != 0 && entry == inland_of(alight)
+pub const fn inland_refuses(entry: u8, leave: u8) -> bool {
+    entry != 0 && entry == inland_of(leave)
 }
 
 /// Trip materialised from a `frequencies.txt` template (cableways etc.):
@@ -838,8 +841,8 @@ impl Timetable {
     }
 
     /// Whether a ride on a trip of pattern `p` from position `from` to position `to` is one the timetable offers:
-    /// not one wholly inside a region that keeps those for its own feeds' trips ([`inland_ride`], which also
-    /// judges a ride that ends in another trip, by the flags of its two calls).
+    /// not one wholly inside a region that keeps those for its own feeds' trips ([`inland_ride`]). Staying seated
+    /// at `to` into the next trip is leaving the trip there too.
     #[inline]
     pub fn ride_offered(&self, p: PatternIdx, from: usize, to: usize) -> bool {
         let pat = &self.patterns[p as usize];

@@ -255,11 +255,16 @@ on and off inside. Nothing in the importer or the router names a region: they re
 - **What the import writes** ([contracts.md](contracts.md), "Rides inside a region"): the region's number on each
   such call, a mark on the pattern. No trip or pattern is made twice: departures, vehicles, live matching and ids
   see what they saw.
-- **Staying seated is one ride**, held against the call where it began. Whoever got on abroad stays free where
-  the feed goes on under another trip id at the border station (DELFI cuts a train by operator: Hamburg to Basel
-  SBB is DB's trip, Basel SBB to Zürich SBB's). Whoever got on a train of the region's own feed stays free on the
-  stretch of that train the join left to another feed (a piece, tied to it in-seat: that is the same train).
-  Whoever got on another feed's trip inside does not get off inside, in whichever trip.
+- **The rule, per trip**: a traveller who boards a trip of another region's feed at a call inside the region
+  does not leave that trip at a call inside the same region, neither by getting off nor by staying seated into
+  the trip it continues as (`kante_core::inland_ride(board, leave)`, the one place it is said). A trip stayed
+  seated into was not boarded, and is left freely. So whoever got on abroad stays
+  free where the feed goes on under another trip id at the border station (DELFI cuts a train by operator: Hamburg
+  to Basel SBB is DB's trip, Basel SBB to Zürich SBB's). Whoever got on a train of the region's own feed stays free
+  on the stretch of that train the join left to another feed (a piece, tied to it in-seat: that is the same train).
+  Whoever got on another feed's trip inside does not get off inside, and does not stay seated into the next trip
+  at a call inside: on at Basel Bad Bf in DELFI's train, not off at Basel SBB, nor seated on there into the Swiss
+  trip to Zürich.
 - **A traveller found in a vehicle** (a plan from on board): nobody knows where they got on, so the ride they sit
   in is not judged. Every ride after it is.
 - **A duplicate the join did not pair is harmless inside**: the Swiss feed's trips always win ("Who carries

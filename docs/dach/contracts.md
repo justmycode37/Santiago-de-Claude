@@ -221,10 +221,12 @@ is. The timetable says it in bits that were zero, and no array is new:
 | A call inside such a region, of a trip of another region's feed | the upper four bits of the call's byte in `pattern_flags` (`FLAG_INLAND_SHIFT`, read with `inland_of(flags)`): the region's number, `region::inland_code` (its place in the table, from 1: `ch` is 1) | 0 |
 | A pattern with such a call | `Pattern::marks & PATTERN_INLAND`. `marks` is the record's `pad`, renamed: same bytes | 0 |
 
-- **A ride is not offered from a call with a number to a call with the same number** (`inland_ride(board, alight)`
-  on the two calls' flags; `Timetable::ride_offered(pattern, from, to)` for one trip). From a call without a number,
-  or to one, it is. Staying seated into the trip a trip continues as is one ride, held against the call it began
-  at.
+- **The rule, per trip**: a traveller who boards a trip of another region's feed at a call inside the region
+  does not leave that trip at a call inside the same region, neither by getting off nor by staying seated into
+  the trip it continues as (`kante_core::inland_ride(board, leave)`, the one place it is said). A trip stayed
+  seated into was not boarded, and is left freely. On the calls' flags: a trip
+  boarded at a call with a number is not left at a call with the same number (`Timetable::ride_offered(pattern,
+  from, to)` for one trip, `to` being where it is left). Boarded at a call without a number, or left at one, it is.
 - **The low four bits are what they were** (`FLAG_NO_PICKUP`, `FLAG_NO_DROPOFF`, the two on request): test them as
   bits. Nobody may compare a call's flags byte with a constant.
 - **The router keeps the rule** in every search (`K/raptor/src/plan.rs`, "Rides inside a region"); so do the

@@ -47,8 +47,9 @@
 //!
 //! A region may keep the rides wholly inside it for its own feeds' trips (`kante_core::region::Region::inland`).
 //! The timetable says where that bites: a pattern with the mark `PATTERN_INLAND` has calls with an inland number
-//! (`inland_of`), and a ride is not offered from one such call to another of the same number. Staying seated
-//! into the next trip is the same ride: the traveller keeps the number of the call they got on at (`Cur::code`).
+//! (`inland_of`), and whoever boards a trip at such a call does not leave that trip at another of the same number,
+//! by getting off or by staying seated into the trip it continues as (`kante_core::inland_ride`; `Cur::code` is the
+//! number they boarded with). A trip stayed seated into was not boarded: it carries no number (`follow`).
 //! A pattern without the mark is scanned as ever (`scan_pattern`, `ride`): one test of a field already read.
 //!
 //! In a marked pattern the earliest vehicle no longer stands for all later ones. Who got on outside may get off
@@ -594,9 +595,6 @@ struct Scratch {
     seeds: Vec<Seed>,
     /// (trip, day) of continuation trips already ridden → lowest round.
     cont_done: FxHashMap<(TripIdx, i8), u8>,
-    /// The same for those ridden by a traveller with an inland number (trip, day, number): they may get off at
-    /// fewer stops than one without (`cont_done`), who makes their ride needless.
-    cont_inland: FxHashMap<(TripIdx, i8, u8), u8>,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
 
@@ -684,8 +682,8 @@ struct Cur<'a> {
     pos: u16,
     day: i8,
     onboard: bool,
-    /// The inland number of the call the traveller got on at (`kante_core::inland_of`), in this trip or in one
-    /// they stayed seated from: they do not get off at a call with the same one. 0: none.
+    /// The inland number of the call the traveller boarded this trip at (`kante_core::inland_of`): they do not
+    /// leave it at a call with the same one. 0: none, or not boarded (stayed seated into, or found in it).
     code: u8,
 }
 
@@ -883,7 +881,6 @@ impl<'a> Engine<'a> {
         s.boards.clear();
         s.seeds.clear();
         s.cont_done.clear();
-        s.cont_inland.clear();
         if s.touched.capacity() > MAX_KEEP_SLOTS * 2 {
             s.touched.shrink_to(MAX_KEEP_SLOTS);
         }
@@ -1261,8 +1258,7 @@ impl<'a> Engine<'a> {
         let flags = &self.pattern_flags[off..off + n];
         let times = self.times;
         if cur.prev == NONE && !cur.onboard {
-            // got on here (not seated from the trip before, whose number they keep; nor found in the vehicle, where
-            // nobody knows: that ride is not judged)
+            // boarded here (not stayed seated into, nor found in the vehicle, where nobody knows: those are free)
             cur.code = inland_of(flags[from]);
         }
         count!(7, n - from - 1);
@@ -1309,6 +1305,10 @@ impl<'a> Engine<'a> {
         if cur.skipped(n - 1) {
             return;
         }
+        // Staying seated is leaving this trip at its last call (`kante_core::inland_ride`).
+        if inland_refuses(cur.code, tt.pattern_flags(tt.trips[cur.trip as usize].pattern)[n - 1]) {
+            return;
+        }
         let date_a = self.q.date + cur.day as Date;
         let sched_arr = tt.times[cur.base + 2 * (n - 1)] + cur.t0;
         for c in tt.continuations_from(cur.trip) {
@@ -1350,27 +1350,17 @@ impl<'a> Engine<'a> {
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
-            // Staying seated is one ride: the traveller keeps the inland number they got on with.
-            let code = cur.code;
             // A continuation trip is ridden from its first stop whoever feeds
-            // it, so once per trip instance and round is enough: once without
-            // a number, or once with each number while none has been without.
+            // it, so once per trip instance and round is enough. (Stayed seated
+            // into, it is not boarded: no inland number.)
             match self.s.cont_done.get(&(b, day)) {
                 Some(&done) if done as usize <= k => continue,
                 _ => {}
             }
-            if code == 0 {
-                self.s.cont_done.insert((b, day), k as u8);
-            } else {
-                match self.s.cont_inland.get(&(b, day, code)) {
-                    Some(&done) if done as usize <= k => continue,
-                    _ => {}
-                }
-                self.s.cont_inland.insert((b, day, code), k as u8);
-            }
+            self.s.cont_done.insert((b, day), k as u8);
             let prev = self.rec(cur);
             let shift = self.days.shift(day as i32);
-            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code };
+            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code: 0 };
             self.ride(k, &mut child, 0);
         }
     }
@@ -1549,7 +1539,7 @@ impl<'a> Engine<'a> {
                             self.ride_alternatives(k, &mut h, p, i, &nc, bound);
                         }
                         // It stands for every vehicle that leaves no earlier and lets off nowhere it does not.
-                        // What those continue as is theirs still (and with their number).
+                        // What those continue as is theirs still (if their number lets them stay seated).
                         let nd = nc.dep(times, i);
                         let mut j = 0;
                         while j < on.len() {

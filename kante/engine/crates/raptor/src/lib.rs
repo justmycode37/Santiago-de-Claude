@@ -28,8 +28,10 @@
 //! - **Rides inside a region** that keeps them for its own feeds' trips
 //!   (`kante_core::region::Region::inland`): no ride from a call with an
 //!   inland number to a call with the same number (`kante_core::inland_ride`).
-//!   Staying seated from trip to trip is one ride, held against the call it
-//!   began at. The ride of an on-board start is not judged (nobody knows where
+//!   The rule is per trip: a trip boarded at such a call is not left at one
+//!   with the same number, by getting off or by staying seated into the next
+//!   trip; a trip stayed seated into was not boarded. The ride of an on-board
+//!   start is not judged (nobody knows where
 //!   it began); the rides after it are. In every search: one departure, a
 //!   range, a latest arrival. The lower bounds leave the rule out: it only
 //!   takes rides away, so they stay bounds. Past an access stop a ride goes on

@@ -92,22 +92,13 @@ fn sends_change_stops(all: &[Shared], sa: &[StopIdx], sb: &[StopIdx]) -> bool {
 }
 
 /// What a ride is held against where a region keeps the rides inside it for its own feeds' trips
-/// (`kante_core::inland_ride`): the flags of the call where the traveller got on for the ride that leg `i` of `legs`
-/// is part of (staying seated from trip to trip is one ride; none where it begins on board: that one is not
-/// judged), and of the call where they get off it.
+/// (`kante_core::inland_ride`, per trip): the flags of the call where the traveller boarded the trip of leg `i` of
+/// `legs` (none where they stayed seated into it or were found on board: they were not boarded there), and of the
+/// call where they leave it (get off, or stay seated into the next trip).
 fn ride_ends(tt: &Timetable, legs: &[Leg], i: usize) -> (Option<u8>, u8) {
-    let flags = |l: &Leg, end: bool| match *l {
-        Leg::Ride { trip, from_pos, to_pos, .. } => tt.pattern_flags(tt.trips[trip as usize].pattern)[if end { to_pos } else { from_pos } as usize],
-        _ => 0,
-    };
-    let (mut a, mut b) = (i, i);
-    while a > 0 && matches!(legs[a], Leg::Ride { stay_seated: true, .. }) {
-        a -= 1;
-    }
-    while matches!(legs.get(b + 1), Some(Leg::Ride { stay_seated: true, .. })) {
-        b += 1;
-    }
-    ((!matches!(legs[a], Leg::Ride { onboard: true, .. })).then(|| flags(&legs[a], false)), flags(&legs[b], true))
+    let Leg::Ride { trip, from_pos, to_pos, stay_seated, onboard, .. } = legs[i] else { return (None, 0) };
+    let flags = tt.pattern_flags(tt.trips[trip as usize].pattern);
+    ((!stay_seated && !onboard).then(|| flags[from_pos as usize]), flags[to_pos as usize])
 }
 
 /// A way considered: when you are where the journey goes on, when you set off, and what it is.
@@ -660,7 +651,7 @@ mod tests {
     // A coach of another feed (calls 1 and 2 inside a region that keeps its inland rides) that goes on as a second
     // trip (call 1 inside); a train of the region's own.
     #[test]
-    fn a_ride_is_held_against_where_it_began_and_where_it_ends() {
+    fn a_trip_is_held_against_where_it_was_boarded_and_where_it_is_left() {
         const IN: u8 = 1 << FLAG_INLAND_SHIFT;
         let mut tt = Timetable::default();
         tt.patterns = vec![
@@ -674,16 +665,19 @@ mod tests {
         tt.trips = vec![trip(0), trip(1), trip(2)].into();
         let ride = |trip, from_pos, to_pos, stay_seated, onboard| Leg::Ride { trip, date: 0, from_pos, to_pos, dep: 0, arr: 0, stay_seated, onboard };
         let walk = Leg::Transfer { from: 0, to: 0, dep: 0, arr: 0, var_m: 0, fix_s: 0 };
-        // on abroad, seated into the second trip, off inside; then the train
+        // on abroad, seated into the second trip (not boarded: free), off inside; then the train
         let legs = [ride(0, 0, 2, false, false), ride(1, 0, 1, true, false), walk, ride(2, 0, 1, false, false)];
         assert_eq!(ride_ends(&tt, &legs, 0), (Some(0), IN));
-        assert_eq!(ride_ends(&tt, &legs, 1), (Some(0), IN));
+        assert_eq!(ride_ends(&tt, &legs, 1), (None, IN));
         assert_eq!(ride_ends(&tt, &legs, 3), (Some(0), 0));
-        // on inside, off abroad in the second trip: no getting off at its call 1 instead
-        let legs = [ride(0, 1, 2, false, false), ride(1, 0, 2, true, false)];
-        let (on, off) = ride_ends(&tt, &legs, 1);
+        // on inside: the first trip is not left inside, neither off nor seated into the second at its call 2
+        let (on, off) = ride_ends(&tt, &[ride(0, 1, 2, false, false), ride(1, 0, 2, true, false)], 0);
+        assert_eq!((on, off), (Some(IN), IN));
+        assert!(inland_ride(on.unwrap(), off));
+        // on inside the second trip, off abroad: no getting off at its call 1 instead
+        let (on, off) = ride_ends(&tt, &[ride(1, 0, 2, false, false)], 0);
         assert_eq!((on, off), (Some(IN), 0));
-        assert!(on.is_some_and(|f| inland_ride(f, tt.pattern_flags(1)[1])) && !inland_ride(on.unwrap(), off));
+        assert!(inland_ride(on.unwrap(), tt.pattern_flags(1)[1]) && !inland_ride(on.unwrap(), off));
         // found in the vehicle: not judged
         assert_eq!(ride_ends(&tt, &[ride(0, 1, 2, false, true)], 0), (None, IN));
     }
