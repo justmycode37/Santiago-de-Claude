@@ -25,7 +25,7 @@ pub static DE: Region = Region {
     // stream F: a folder, a file a state
     registers: &[Source { id: "hauskoordinaten", path: "raw/de/register", format: "de-register", credit: "" }],
     terrain: &[],
-    search: &[],
+    search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", credit: "" }],
     // no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
     features: &[feature::LIVE, feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
     credits: &["Walking network: © OpenStreetMap contributors (ODbL)"],

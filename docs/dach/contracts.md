@@ -109,6 +109,18 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
   in the region table. A failing part is a warning (an error with `KANTE_REQUIRE_REGIONS=1`).
   `kante/scripts/fetch/README.md` has the rules.
 
+### Search inputs (F and F2)
+
+- The places step reads the selected regions' `pbf` extracts and registers. It skips Swiss border cuts.
+  The Swiss directory and names stay in `ch.search`. Optional Wikidata pictures use the same TSV format
+  everywhere, at `raw/de/search/pictures.tsv` and `raw/at/search/pictures.tsv` for the new regions.
+- Walk ends and search share `kante_link::register::for_each_of` and the paths in `Region.registers`.
+  F2 owns the readers, projections, paths and register fetches. Search takes WGS84 positions, street,
+  number, postcode, locality, municipality and ISO state code from each Austrian or German row.
+  Without a register, search uses the map's addresses.
+- The timetable step feeds the station index through `timetable.bin`. The station build also maps
+  `search-places.bin` for town names and duplicate cable stations. It opens no raw maps or registers.
+
 ## 3. The API
 
 Additive; no field renamed or renumbered. "Swiss time" stays the word (Germany and Austria keep the same clock).
@@ -225,7 +237,7 @@ above (X does not edit their files):
   per feed; ids and aliases in the id maps.
 - **D**: `manifest.rs` / `build.rs` reading `extracts` of further regions (`reads_region`); whether the map's parts
   (plan, 7) are inputs of the table or derived.
-- **F**: `registers`, `terrain`, `search` lines for `de` and `at`.
+- **F2**: `registers`, `terrain` lines for `de` and `at`.
 - **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
 - **T / H**: the `pf1` message; listing the set in `Meta.tiles` (`wire.rs` sends none).
 - **G**: an outline finer than a box, if the boxes prove too coarse (a field in `Region`, G's band).
