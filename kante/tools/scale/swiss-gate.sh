@@ -309,6 +309,32 @@ pin_engines() {
     fi
 }
 
+pin_engines "$PIN_A" "$PIN_B"
+echo "Warming both engines equally before paired latency occasions (fast methods + 10 Plan requests) ..."
+"$VENV_PY" -B "$SAME_PY" \
+    --a "$REF_URL" --b "$CAND_URL" \
+    --requests "$REQS" \
+    --out "$WORK/warmup-fast" \
+    --only GetMeta,Search,Reverse,PlanWalk,Reach,Departures,Due,GetTrip,Vehicles,Identify,Match \
+    --interleaved --ignore-build >/dev/null 2>&1 || true
+"$VENV_PY" - "$REQS" "$WORK/warmup-plans.jsonl" <<'PY'
+import json, sys
+out = []
+with open(sys.argv[1], encoding='utf-8') as f:
+    for line in f:
+        r = json.loads(line)
+        if r['method'] == 'Plan':
+            out.append(line)
+            if len(out) >= 15:
+                break
+open(sys.argv[2], 'w', encoding='utf-8').writelines(out)
+PY
+"$VENV_PY" -B "$SAME_PY" \
+    --a "$REF_URL" --b "$CAND_URL" \
+    --requests "$WORK/warmup-plans.jsonl" \
+    --out "$WORK/warmup-plan" \
+    --interleaved --ignore-build >/dev/null 2>&1 || true
+
 for run in $(seq 1 "$RUNS"); do
     out_dir="$WORK/same-run-$run"
     rm -rf "$out_dir"

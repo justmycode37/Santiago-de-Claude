@@ -181,17 +181,18 @@ for k in ks:
 (work / 'synthetic-curve.json').write_text(json.dumps(rows, indent=2), encoding='utf-8')
 
 md = []
-md.append('| k | Trips | Router::new + warm (ms) | Router+warm heap (MB) | Private after queries (MB) | Max RSS (MB) | lb_graph (MB) | Plan EA p50/p95 (ms) | Plan 4h4c p50/p95 (ms) | Depart p50/p95 (ms) | Vehicles p50/p95 (ms) | Scratch |')
-md.append('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|')
+md.append('| k | Trips | Router::new + warm (ms) | Router+warm heap (MB) | Private after start (MB) | Private after queries (MB) | Max RSS (MB) | lb_graph (MB) | Plan EA p50/p95 (ms) | Plan 4h4c p50/p95 (ms) | Depart p50/p95 (ms) | Vehicles p50/p95 (ms) | Scratch |')
+md.append('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|')
 for r in rows:
     if r.get('exit') != 0:
-        md.append(f"| {r['k']} | FAIL (exit {r.get('exit')}) | - | - | - | {r.get('max_rss_mb', '-')} | - | - | - | - | - | - |")
+        md.append(f"| {r['k']} | FAIL (exit {r.get('exit')}) | - | - | - | - | {r.get('max_rss_mb', '-')} | - | - | - | - | - | - |")
         continue
     hp = round((r.get('router_new_heap_mb') or 0) + (r.get('warm_up_heap_mb') or 0), 1)
+    priv_start = r.get('start_mem', {}).get('private_mb', '-')
     priv = r.get('after_mem', {}).get('private_mb', '-')
     fmt = lambda k: f"{r[k]['p50']:.2f}/{r[k]['p95']:.2f}" if k in r else '-'
     md.append(
-        f"| {r['k']} | {r.get('trips', '-'):,} | {r.get('start_total_ms', '-')} | {hp} | {priv} | "
+        f"| {r['k']} | {r.get('trips', '-'):,} | {r.get('start_total_ms', '-')} | {hp} | {priv_start} | {priv} | "
         f"{r.get('max_rss_mb', '-')} | {r.get('lb_graph_mb', '-')} | {fmt('plan_ea')} | {fmt('plan_4h4c')} | "
         f"{fmt('depart')} | {fmt('vehicles')} | `{r.get('after_scratch', '-')}` |"
     )

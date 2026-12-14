@@ -230,11 +230,15 @@ class TestSameGeometryTolerance(unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertTrue(any(h['kind'] == 'hop' and h['verdict'] == 'better' for h in hits))
 
-        # Bus 650 Bludenz Gymnasium -> Bundesschulzentrum is 'worse' and MUST FAIL
+        # A hop marked 'worse' or unlisted MUST FAIL
+        acc_with_worse = {
+            **acc,
+            'hops_worse': {('bus', '999', 'Stop A', 'Stop B'): {'verdict': 'worse'}},
+        }
         leg_bad_a = {
-            'type': 'ride', 'line': {'mode': 'bus', 'name': '650'},
-            'from': {'quay': {'stationName': 'Bludenz, Gymnasium'}},
-            'to': {'quay': {'stationName': 'Bludenz, Bundesschulzentrum'}},
+            'type': 'ride', 'line': {'mode': 'bus', 'name': '999'},
+            'from': {'quay': {'stationName': 'Stop A'}},
+            'to': {'quay': {'stationName': 'Stop B'}},
             'path': p_a, 'pathAt': [0, 1],
         }
         leg_bad_b = {**leg_bad_a, 'path': p_b, 'pathAt': [0, 2]}
@@ -242,7 +246,7 @@ class TestSameGeometryTolerance(unittest.TestCase):
         d2 = same.diff(
             {'journeys': [{'legs': [leg_bad_a]}]}, {'journeys': [{'legs': [leg_bad_b]}]},
             geom_tol={'m': 0.25, 'path_m': 2.0, 'deg': 5.0}, devs=[], method='Plan',
-            accepted=acc, accepted_hits=[], req_id='Plan/0259', unaccepted_hops=bad2,
+            accepted=acc_with_worse, accepted_hits=[], req_id='Plan/9999', unaccepted_hops=bad2,
         )
         self.assertEqual(len(d2), 1)
         self.assertEqual(len(bad2), 1)

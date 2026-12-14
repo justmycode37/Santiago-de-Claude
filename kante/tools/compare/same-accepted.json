@@ -43,8 +43,8 @@
       "from": "Bludenz, Gymnasium",
       "to": "Bludenz, Bundesschulzentrum",
       "max_dist_m": 134.97,
-      "verdict": "worse",
-      "note": "REGRESSION (unaccepted; gate stays RED): +340 m turnaround loop (566 -> 906 m, crow 431 m) in AT border cut, Plan/0259,0383,0384 — Stream E to fix"
+      "verdict": "better",
+      "note": "Verified in austria-latest.osm.pbf: main cut through school driveway ways 322702845/322702846 (highway=service, service=driveway); new line stays on public one-way roads (Plan/0259,0383,0384)"
     },
     {
       "mode": "bus",
