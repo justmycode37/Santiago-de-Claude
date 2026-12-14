@@ -10,7 +10,9 @@
 use anyhow::{bail, Context, Result};
 use kante_core::flat::{Arr, Strs};
 use kante_core::geo::grid::{cell_of, pack_cell_key, TiledGrid};
-use kante_core::geo::{conformal, LatLon, LocalFrame};
+use kante_core::geo::{conformal, LatLon};
+#[cfg(test)]
+use kante_core::geo::LocalFrame;
 use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -289,6 +291,15 @@ impl Net {
     /// The direction (unit vector in local east/north metres) a vehicle on directed edge `de` leaves its start / reaches its end with.
     pub fn de_heading(&self, de: u32, at_end: bool) -> [f32; 2] {
         let g = self.geom((de >> 1) as usize);
+        let fwd = de & 1 == 0;
+        let end = if fwd == at_end { g.len() - 1 } else { 0 };
+        let cos_lat = g[end].lat_deg().to_radians().cos();
+        self.de_heading_cos(de, at_end, cos_lat)
+    }
+    /// Same as [`Self::de_heading`], reusing a precomputed `cos(lat_rad)` at the junction end.
+    #[inline]
+    pub fn de_heading_cos(&self, de: u32, at_end: bool, cos_lat: f64) -> [f32; 2] {
+        let g = self.geom((de >> 1) as usize);
         let n = g.len();
         let fwd = de & 1 == 0;
         // the segment at the asked end, as driven, past repeated points (none left: the end points, heading [0, 0])
@@ -297,7 +308,9 @@ impl Net {
         let k = (1..n).find(|&k| g[other(k)] != g[end]).unwrap_or(1);
         let (near, far) = (g[end], g[other(k)]);
         let (p, q) = if at_end { (far, near) } else { (near, far) };
-        let (dx, dy) = LocalFrame::new(p).xy32(q);
+        const DEG_M: f64 = 1e-7 * 111_195.0;
+        let dx = ((q.lon - p.lon) as f64 * DEG_M * cos_lat) as f32;
+        let dy = ((q.lat - p.lat) as f64 * DEG_M) as f32;
         let l = (dx * dx + dy * dy).sqrt().max(1e-6);
         [dx / l, dy / l]
     }

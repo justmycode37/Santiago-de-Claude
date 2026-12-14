@@ -369,3 +369,40 @@ fn shapes_net_cache_and_incremental_build_are_byte_identical() {
     assert_eq!(std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap(), "incremental shapes must be byte-for-byte identical to clean build");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn hop_max_pops_scales_for_long_dach_hops() {
+    assert_eq!(hop_max_pops(1_000.0), 3_000_000);
+    assert_eq!(hop_max_pops(150_000.0), 3_000_000);
+    let berlin_hannover = hop_max_pops(250_000.0);
+    assert!(berlin_hannover > 7_000_000 && berlin_hannover < 8_000_000, "250 km ICE hop pops={berlin_hannover}");
+    assert_eq!(hop_max_pops(300_000.0), 10_000_000);
+    assert_eq!(hop_max_pops(600_000.0), 10_000_000);
+
+    // Match a 250 km non-stop rail corridor at Berlin–Hannover latitude (52.4°N): 250 edges of 1 km each.
+    let f = LocalFrame::at_deg(52.376, 9.741);
+    let mut pts: Vec<[f32; 2]> = (0..=250).map(|i| [i as f32 * 1000.0, 0.0]).collect();
+    // Add one dead-end branch halfway to ensure the search navigates junctions cleanly.
+    let branch_idx = pts.len();
+    pts.push([125_000.0, 5_000.0]);
+    let main_chain: Vec<usize> = (0..=250).collect();
+    let branch_chain: Vec<usize> = vec![125, branch_idx];
+    let net = from_parts_at(f, &pts, &[(RAIL, BOTH, "", main_chain), (RAIL, BOTH, "", branch_chain)], &[]);
+    let st = |x: f32, y: f32| (f.ll((x as f64, y as f64)), "");
+    let m = run(&net, Mode::Rail, "", &[st(0.0, 0.0), st(250_000.0, 0.0)]);
+    assert_eq!(m.hops, vec![HOP_NET]);
+    let d_m: f32 = m.pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
+    assert!((d_m - 250_000.0).abs() < 500.0, "expected ~250 km matched corridor, got {d_m} m");
+
+    // ModeComps gives identical answers on connected and disconnected components.
+    let prof = profile(Mode::Rail).unwrap();
+    let comps = ModeComps::build(&net, ModeComps::class_mask(&prof));
+    let mut s = Scratch::new(&net);
+    let ins = vec![
+        StopIn { pos: st(0.0, 0.0).0, label: "", precision: Precision::Edge },
+        StopIn { pos: st(250_000.0, 0.0).0, label: "", precision: Precision::Edge },
+    ];
+    let m2 = match_pattern_with_comps(&net, &prof, &mut s, &ins, None, Some(&comps));
+    assert_eq!(m.hops, m2.hops);
+    assert_eq!(m.pts, m2.pts);
+}

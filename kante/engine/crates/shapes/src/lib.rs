@@ -448,6 +448,25 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
     };
     let reused_count = keys.iter().filter(|k| prev_map.contains_key(*k)).count();
     eprintln!("   {} patterns, {} to lay out ({} reused from previous shapes)", group_of.len(), groups.len(), reused_count);
+    // Precompute undirected connected components once per distinct mode class-mask needed by non-reused patterns.
+    let mut comps_by_mask: FxHashMap<u32, matcher::ModeComps> = FxHashMap::default();
+    if reused_count < groups.len() {
+        let mut needed_masks: Vec<u32> = Vec::new();
+        for (gi, (mode, _, _)) in groups.iter().enumerate() {
+            if prev_map.contains_key(&keys[gi]) {
+                continue;
+            }
+            if let Some(prof) = matcher::profile(*mode) {
+                let m = matcher::ModeComps::class_mask(&prof);
+                if !needed_masks.contains(&m) {
+                    needed_masks.push(m);
+                }
+            }
+        }
+        for m in needed_masks {
+            comps_by_mask.insert(m, matcher::ModeComps::build(net, m));
+        }
+    }
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build()?;
     let scratches: Mutex<Vec<matcher::Scratch>> = Mutex::new(Vec::new());
     let mut out = Shapes {
@@ -485,7 +504,8 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
                         })
                         .collect();
                     let rel = matcher::pick_relation(net, &prof, &net::norm_ref(line), &ins).map(|r| r.0);
-                    let m = matcher::match_pattern(net, &prof, &mut s, &ins, rel);
+                    let comps = comps_by_mask.get(&matcher::ModeComps::class_mask(&prof));
+                    let m = matcher::match_pattern_with_comps(net, &prof, &mut s, &ins, rel, comps);
                     let own = ins.iter().map(|s| s.precision == kante_core::Precision::Edge).collect();
                     scratches.lock().unwrap().push(s);
                     Some((m, own))

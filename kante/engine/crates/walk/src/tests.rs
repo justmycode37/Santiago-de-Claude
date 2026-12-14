@@ -2260,3 +2260,28 @@ fn walkislands_and_closed_among_work_in_place() {
     assert_eq!(r.closed_among(&[], closed), Vec::<u32>::new());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn snap_tie_breaks_canonically_by_edge_id() {
+    // Four edges meeting at a shared junction node (0, 0), heading into different cells:
+    // querying from (0, -10) yields identical exact distance to the shared endpoint for all four,
+    // and snap_candidates must order them canonically by ascending edge id independent of cell order.
+    let mut b = Gb::new();
+    let c = b.node(0.0, 0.0);
+    let n_north = b.node(0.0, 120.0);
+    let n_east = b.node(120.0, 0.0);
+    let n_west = b.node(-120.0, 0.0);
+    let n_ne = b.node(100.0, 100.0);
+    let e0 = b.edge(c, n_north, EdgeKind::Footway);
+    let e1 = b.edge(c, n_east, EdgeKind::Footway);
+    let e2 = b.edge(c, n_west, EdgeKind::Footway);
+    let e3 = b.edge(c, n_ne, EdgeKind::Footway);
+    let r = b.build();
+    let opts = SnapOptions { max_dist_m: 80.0, level: None, profile: None, exclude_kinds: 0 };
+    let cands = r.snap_candidates(pt(0.0, -10.0), &opts, 4);
+    let edges: Vec<u32> = cands.iter().map(|s| s.edge).collect();
+    assert_eq!(edges, vec![e0, e1, e2, e3], "tied-distance snaps must order by ascending edge id: {cands:?}");
+    for w in cands.windows(2) {
+        assert_eq!(w[0].dist_m, w[1].dist_m);
+    }
+}
