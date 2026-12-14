@@ -1,0 +1,220 @@
+# Contracts
+
+The small shared interfaces the streams of [plan.md](plan.md) build on side by side. Binding: change one here first
+(a small hand-in of its own, by its owner or with the owner's word), then the code. Everything is additive: an engine
+built for Switzerland alone answers as before (only `GetMeta` says more), and the app does nothing new yet.
+
+| # | Contract | Where | Owner | Built on by |
+|---|---|---|---|---|
+| 1 | Feed table, feed of a trip, stop and station | `K/core/src/timetable.rs` | X | A fills; B, C, T read |
+| 2 | Ids across feeds; aliases | `K/core/src/timetable.rs` | X (rule), A (fills), C (resolves) | C, H |
+| 3 | Station key and country; a boarding point's precision and provenance | `K/core/src/timetable.rs` | X | A fills; T, C read |
+| 4 | Regions and the raw layout | `K/core/src/region.rs`, `region/{ch,de,at}.rs` | X (types), each stream its lists | A, C, D, F, J |
+| 5 | Build steps' inputs, `--regions` | `K/server/src/{manifest,build}.rs` | D (X added the skeleton) | A, D, F |
+| 6 | Fetching per region | `kante/scripts/fetch-data.sh`, `kante/scripts/fetch/` | A | A, D, F, J |
+| 7 | API additions and field numbers | `kante/proto/kante/v1/engine.proto` | X | all |
+| 8 | Regions in the app | `src/regions.ts` | X; G uses | G, H, I |
+| 9 | Station identity in the app | `src/station-id.ts` | X; H uses | H, I, G |
+| 10 | Platform source and tiles | `src/platform-source.ts`, this file | X (interface), T (engine), H (app) | T, H, G |
+
+`K/` is `kante/engine/crates/`.
+
+## 1. The timetable of several feeds
+
+`TIMETABLE_SCHEMA` is `timetable-v3` (new fields in the header; `kante build` makes `timetable.bin` again, and with it
+the links, shapes and search index, once). The arrays that were there have the layout they had.
+
+| What | How | Swiss feed today |
+|---|---|---|
+| Feed table | new `Timetable::feeds: Vec<Feed>`: `id`, `name`, `version`, `countries`, `start_date`, `end_date`, `attribution`, `timezone` | one entry, `id` "ch", from `region::CH.feeds[0]` and the feed's own days |
+| Feed of a trip | `Trip::feed: FeedIdx` (u8): the record's padding byte, always zero until now, renamed. Same bytes, no change to `Arr<Trip>` | 0 |
+| Feed of a stop | new side array `stop_feed: Arr<u8>` | all 0 |
+| Feed of a station | new side array `station_feed: Arr<u8>`: the feed whose station it is | all 0 |
+| Station key | new side `station_keys: Strs`: the registry id as delivered (`ch:1:sloid:7000`; the first three fields of a DHID or IFOPT), "" where none. `Station::didok` stays beside it | the row's SLOID, else its id's, else the one its Swiss DiDok number is; "" for a station abroad known by number |
+| Station country | new side array `station_country: Arr<[u8; 2]>`, lowercase ISO 3166-1 alpha-2, `[0, 0]` unknown | the key's prefix, else the UIC number's country code |
+| Boarding point's registry id | existing `Stop::sloid` reused, not renamed: SLOID, quay DHID, IFOPT, "" | as before |
+| Precision | existing `Stop::precision` (`Edge`, `EdgeAtStation`, `Station`), unchanged | as before |
+| Provenance of the position | new side array `stop_source: Arr<PosSource>`: `Unknown`, `Feed`, `Atlas`, `ZhvQuay`, `Osm`, `Override` | `Atlas` (edge or sector centroid), else `Feed` |
+| A losing duplicate's trip id | new `trip_aliases: Arr<TripAlias>` (`id` raw, `trip` kept, `service` days or `NONE`, `feed`), sorted by `(trip, feed)` | empty |
+| A station's other ids | new `station_aliases: Arr<StationAlias>` (`id`, `station`, `feed`), sorted by `(station, feed)` | empty |
+
+Rules:
+
+- **Read through the methods** (`trip_feed`, `stop_feed`, `stop_source`, `station_feed`, `station_key`,
+  `station_country`, `feed`, `aliases_of_trip`, `aliases_of_station`, `trip_raw_id`): a side array left empty (tests,
+  hand-made timetables) answers as one feed does. Do not index the side arrays directly.
+- **Feed 0 is the Swiss feed** wherever Switzerland is loaded; its stops, stations and trips come first and keep
+  their indices and ids (plan, 1). `FeedIdx` is a u8: at most 255 feeds.
+- **Ids** (`Timetable::feed_scoped_id`, `trip_raw_id`): feed 0's ids are as delivered. In every other feed, a trip,
+  line, agency or stop id is `<feed id>:<id as delivered>`, except a stop or station id that is a registry id (starts
+  with a country and a colon: `de:…`, `at:…`), which is kept as delivered so that the same quay in two feeds is one
+  stop. A station's `gtfs_id` is its registry key where it has one (`de:11000:900003201`), so the API's id is
+  `st:de:11000:900003201`. `Feed::id` is `[a-z0-9-]+`, never two letters followed by nothing else for a non-Swiss
+  feed (so a feed prefix cannot be taken for a country: "delfi", "oebb", "wl").
+- **Aliases** hold ids *as the losing feed gives them* (no prefix), in `strings`. C's id maps index trips, trip aliases
+  and station aliases together; a link or a saved journey that holds a losing station id keeps resolving.
+- `Timetable::start_date` / `n_days` span every feed; `Feed::start_date` / `end_date` are each feed's own.
+  `feed_version` stays the first feed's.
+- Not decided here, A's: where non-Swiss stops are laid out (the side arrays are per item, so any order works), the
+  join's override file, the report.
+- Later moves of `stations` / `stops` into mapped arrays (B, C: plan, 5) keep these fields' meaning; the side arrays
+  are mapped already.
+
+## 2. Regions and the raw layout
+
+`kante_core::region`: a table in code, one file a region (`region/ch.rs`, `de.rs`, `at.rs`), no parsing dependency.
+A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), and lists, each with its owner:
+
+| List | Type | Owner | Read by the step |
+|---|---|---|---|
+| `feeds` | `FeedSource` (`id`, `name`, `path`, `countries`, `timezone`, `credit`) | A | timetable |
+| `registries` | `Source` (`id`, `path`, `format`, `credit`) | A | timetable |
+| `live` | `LiveSource` (`id`, `feed`, `format`, `url`, `credit`) | C | (the running engine) |
+| `extracts` | `Source` | D | osm, doors, shapes, search-places |
+| `registers` | `Source` | F | doors, search-places |
+| `terrain` | `Source` | F | elevation |
+| `search` | `Source` | F | search-places (`search` itself joins caches: plan, 8) |
+| `features`, `credits` | names, lines | X; the stream that brings a feature adds it | `GetMeta` |
+
+- **To add an input: add a line to the region's list.** The manifest then counts it as an input of the steps that
+  read its kind (`manifest::region_kinds`, the one place that maps kinds to steps; `manifest::step_for`), and
+  `kante regions` prints it. The step still has to be taught to read it: `build.rs`'s `reads_region` names the steps
+  that do, and until a step is named the build warns that it does not read a further region's files.
+- **Paths.** Switzerland: exactly where they are (`raw/gtfs/gtfs.zip`, `raw/atlas`, `raw/osm/…`, `raw/register/…`,
+  `raw/dem/…`, `raw/localities/…`, `raw/names/…`, `raw/wikidata/…`); nothing moves. Every other region:
+  `raw/<region>/<kind>/…` with the kinds `gtfs`, `registry`, `osm`, `register`, `dem`, `search`. A path may be a
+  folder, read as its files (`raw/de/osm/`). Tests hold the table to this and Switzerland's lines to `manifest.rs`'s
+  constants.
+- **Selecting.** `kante build --regions ch,de,at`, else `KANTE_REGIONS`, else `ch`. The order is the table's (ch, de,
+  at) whatever is typed. Built for `ch` alone, every step and the manifest are exactly what they were. Changing the
+  regions makes the steps that read a kind of theirs stale. `ch` need not be among them (tests of one country); its
+  files are then absent like any optional input, which the timetable step does not accept yet (A).
+- **The running engine does not read the option**: it covers the regions whose feeds its timetable holds
+  (`region::of_feed`). The lines of `de` and `at` are where files are expected, from
+  [data-sources.md](data-sources.md); their owners change them freely.
+- **Fetching.** `KANTE_REGIONS=ch,de,at kante/scripts/fetch-data.sh` runs, after Switzerland's own fetch,
+  `kante/scripts/fetch/<region>.sh` for each further region, in a shell of its own with `fetch`, `young`, `$RAW`,
+  `$UA`, `$refresh`, `$REGION`, `$REGION_RAW`. Each part has a section a stream: add your download there and the line
+  in the region table. A failing part is a warning (an error with `KANTE_REQUIRE_REGIONS=1`).
+  `kante/scripts/fetch/README.md` has the rules.
+
+## 3. The API
+
+Additive; no field renamed or renumbered. "Swiss time" stays the word (Germany and Austria keep the same clock).
+
+| Message | Added | Swiss engine today |
+|---|---|---|
+| `Meta` | `regions = 100` (`Region`: `id`, `name`, `countries`, `bounds`, `valid_from`, `valid_to`, `features`, `attribution`, `feeds`), `tiles = 101` (`TileSet`) | one region `ch` with the feed `ch`; no tiles |
+| `FeedInfo` (in `Region.feeds`) | `id`, `name`, `version`, `valid_from`, `valid_to`, `realtime` (absent: the feed has no live data) | the Swiss feed, `realtime` = `Meta.realtime` |
+| `Trip`, `RideLeg`, `Departure` | `feed = 100`: the feed's id; **empty means the engine's first feed** | empty |
+| `Place` | `country = 100`, `station_key = 101`: **set only where the id does not say them** | unset |
+| `Quay` | nothing; `sloid` is the boarding point's registry id in any country (comment) | as before |
+
+- **A Swiss answer is byte for byte what it was**, except `GetMeta`: that is why `feed` is empty for the first feed
+  and a station's country and key are read from its id (below). `kante/tools/compare/same.py` leaves `GetMeta`'s
+  `regions` and `tiles` out (`ADDED`); nothing else may need that. Keep to it: a new field is unset or empty for a
+  Swiss-only engine, or it goes into `ADDED` with J's word.
+- **Region features** (names, `kante_core::region::feature`, `src/regions.ts`): `live`, `platforms`, `formation`,
+  `occupancy`, `fare`, `walk`, `addresses`, `hills`, `search`. Listed for a region when the region can have it (its
+  table) *and* the engine has the data loaded. "This region has no live data / no coach order" is the name missing;
+  per feed, `FeedInfo.realtime` absent. `Meta.features` stays the engine's parts, as before. Today everything loaded
+  counts for the first region only (`api.rs`, `regions_of`): the stream that loads a part for another region says so
+  there (C: live per feed; D, F: walk, addresses, hills, search; A: platforms).
+- **Station ids**: `st:` and the station's `gtfs_id`: `st:Parentch:1:sloid:7000`, `st:de:11000:900003201`,
+  `st:at:49:1349`, `st:Parent8014584` (a station abroad in the Swiss feed, by UIC number). The engine also takes the
+  ids in `station_aliases` (C).
+- Open, C's: fill `feed` on `Trip`, `RideLeg`, `Departure` (`wire.rs` sets it empty; the models do not carry it yet).
+
+### Field numbers
+
+In an **existing** message, every field added for this work has a number from 100, in the adder's band. New messages
+and enums number from 1 and belong to the stream that adds them; put them, and new calls, in a block of your own at
+the end of the section they belong to, so that two streams do not edit the same lines. New values of an existing
+enum take the band's numbers too.
+
+| Stream | Band | Stream | Band | Stream | Band |
+|---|---|---|---|---|---|
+| X | 100–119 | D | 180–189 | H | 250–259 |
+| A | 120–139 | E | 190–199 | I | 260–269 |
+| B | 140–159 | F | 200–219 | J | 270–279 |
+| C | 160–179 | T | 220–239 | L | 280–299 |
+| | | G | 240–249 | | |
+
+Used so far: `Meta` 100, 101; `Place` 100, 101; `Trip`, `RideLeg`, `Departure` 100. After a change run
+`npm run proto` and commit `src/gen/` and `kante/tools/pb/` (on Windows `buf.gen.yaml`'s plugin path does not run
+under cmd: run `buf generate` with the plugin as `["node", "../../node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]`,
+same options, then `node scripts/proto-enums.mts` and `npm run proto:py`).
+
+## 4. The app
+
+No use is replaced yet; each module has its tests (`tools/test_regions.mts`, `test_station_id.mts`,
+`test_platform_source.mts`).
+
+- **`src/regions.ts`** (G replaces `CH_BOUNDS` / `inSwitzerland` with it; H, I read features). The regions are the
+  meta's (`setRegions(regionsOfMeta(meta))`), else the built-in Switzerland and Liechtenstein with the box of old and
+  every feature. `inCoverage(ll)` for `inSwitzerland`, `coverageBounds()` for `CH_BOUNDS` (equal to it by default),
+  `coveredLocation(v)` for `cleanLocation`, `regionAt` / `regionsAt` (boxes of neighbours overlap; the engine's order,
+  Switzerland first), `regionOfFeed(feed)` (empty: the first region), `regionHas`, `feedHas(feed, 'formation')`,
+  `hasAt(ll, 'live')`, `creditLines()`, `onRegions`. `toStored` / `fromStored` are the plain form to keep between
+  visits (the early script needs the box before any meta; where it is kept is G's). No imports: usable from
+  `src/inline/early.ts`.
+- **`src/station-id.ts`** (H). `StationId` is the engine's id string. `stationId(x)` takes an engine id, a stored
+  `st:8507000`, a UIC number, a registry key or a boarding point's (`de:11000:900003201:2:8`) to it; `sameStation`,
+  `uicOf` (Swiss stations only, as `src/engine.ts`'s, which it will replace), `stationOfUic`, `registryKeyOf`,
+  `countryOf`, `spellingsOf` (what an older build may hold). Stored links and journeys keep resolving because every
+  old spelling maps to the id the engine takes.
+- **`src/platform-source.ts`** (H implements twice; G draws from it). `PlatformSource`: `covers(id, ll)`,
+  `station(id, ll)`, `stationNow`, `area(box)`, `areaNow`, `onLoaded`; a station is always whole. `sourceFor` picks
+  the first source that covers a station: the tiles where an engine lists them, the Swiss file (`platforms.bin`) for
+  stations with a Swiss UIC number otherwise.
+
+### Stand-ins already on the branch
+
+G and I started before this landed and wrote stand-ins with the same intent; their owners swap them for the modules
+above (X does not edit their files):
+
+| Stand-in | Becomes |
+|---|---|
+| `src/map-regions.ts` (G): `coverage()`, `setCoverage()`, `cleanRegions()`, `REGIONS_KEY` | `regions()`, `setRegions(regionsOfMeta(meta))`, `fromStored()` / `toStored()` under the same key; its boxes are `[w, s, e, n]`, `Region.bounds` is `[[w, s], [e, n]]` as `CH_BOUNDS` |
+| `src/region-standin.ts` (I): `countryOfId()` ("CH") | `countryOf()` of `src/station-id.ts` ("ch", lowercase as in ids and in `Region.countries`) |
+| `capsOf(country).live` / `.formation` / `.occupancy` / `.farePerJourney` | `regionHas(regionOfCountry(c), 'live' / 'formation' / 'occupancy' / 'fare')`, or by the trip: `feedHas(ride.feed, …)` |
+| `countryOfCall()` reading `quay.country` | the API has no `Quay.country`: the country is read from `quay.stationId` (`countryOf`), as the stand-in's fallback does |
+| `coveredCountries()` | `regions().flatMap((r) => r.countries)` |
+| `evaOf()` | stays where it is (ticket links) until A says where German and Austrian stations' numbers come from |
+| `?regions=ch,de,at` in the address (development) | `setRegions()` with regions of the caller's making; `src/regions.ts` reads no address |
+
+### Tiles (T writes and serves, H reads)
+
+- **Listed** in `Meta.tiles` as `TileSet { kind, path, zoom, format, bounds }`. Kind `platforms` first; `places`,
+  `lines` later (L, I). No set listed for a kind: the app keeps its own files (plan, 10).
+- **Address**: `<engine><path>/<zoom>/<x>/<y>.<format>`, x and y of the web map's grid (Web Mercator, as the base
+  map's tiles) at the set's **one** zoom: 12 for platforms (about 7 km across at 47° N). `path` is
+  `/tiles/<kind>/<hash>`, the hash being the first 16 hex digits of the SHA-256 over the set's tiles in grid order
+  (z, x, y, bytes): a new build with the same stops gives the same path; anything under a path never changes
+  (`Cache-Control: immutable`, a year), and the service worker may keep it (G: `src/sw/sw.ts`).
+- **Empty tile**: 204, no body. No index file, nothing that lists a country.
+- **What is in a tile**: every station whose own position (`Station::pos`) is in it, **whole**: all its boarding
+  points wherever they lie. So a station is one request (`tileOfStation`), and an area is the tiles its box touches
+  once widened by 1 km (`tilesOfBox`, `STATION_REACH_M`). Written by `kante build` from the timetable's own stops
+  (the map shows what the planner uses), as a build step of T's with `timetable.bin` as its input.
+- **Format `pf1`**: one protobuf message, T's to define in `engine.proto` (its own block): stations with `id`
+  (`st:…`), `name`, position, mode; per boarding point `id` (`Quay.id`), registry id (`Quay.sloid`), label, sectors,
+  position, bearing, level, precision (`QuayPrecision`), provenance (`PosSource`'s names). `SourceStation` /
+  `SourceEdge` in `src/platform-source.ts` are what H turns it into. The engine compresses on the way out; a
+  changed format is a new extension (`pf2`), which an older app passes over.
+- Open for T and H: sector signs and tram marks (in `platforms.bin`'s head today); whether Swiss stations keep the
+  file beside the tiles for them.
+
+## Left open, by stream
+
+- **A**: the multi-feed importer filling contract 1 (today's fills it for the Swiss feed); the id rule's edge cases
+  (stops without registry ids); Austria's national feed lines (`region/at.rs`); UIC / EVA numbers of German and
+  Austrian stations (`Station::didok` "where the join found it") for I's ticket links.
+- **C**: `feed` in the answers; live sources from `Region::live` (`kante-rt` still has its own constants); `realtime`
+  per feed; ids and aliases in the id maps.
+- **D**: `manifest.rs` / `build.rs` reading `extracts` of further regions (`reads_region`); whether the map's parts
+  (plan, 7) are inputs of the table or derived.
+- **F**: `registers`, `terrain`, `search` lines for `de` and `at`.
+- **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
+- **T / H**: the `pf1` message; listing the set in `Meta.tiles` (`wire.rs` sends none).
+- **G**: an outline finer than a box, if the boxes prove too coarse (a field in `Region`, G's band).
