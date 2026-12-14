@@ -24,6 +24,8 @@ const VIEW_KEY = defineKey<MapView>('mapView', {
 });
 export let mapView: MapView = VIEW_KEY.get();
 let viewRequest = 0;
+let preview: MapView | null = null;
+let previewTimer = 0;
 // The satellite style is the same in light and dark (photos); fetched the first time it is shown
 let satelliteStyle: maplibregl.StyleSpecification | null = null;
 let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
@@ -53,21 +55,44 @@ function showView() {
   viewsBtn.classList.toggle('active', mapView === 'satellite');
   viewOptions.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mapView)));
 }
+
+// Use the live map (including its route and camera) for a preview. Passing through a tab quickly
+// should not rebuild a style. A late network response can only draw while its tab is still under the finger.
+function drawIfChanged() {
+  const want = wanted();
+  if (want && (want.base !== shown?.base || want.theme !== shown.theme)) restyle();
+}
+export function previewMapView(view: MapView | null) {
+  const next = view === mapView ? null : view;
+  if (next === preview) return;
+  clearTimeout(previewTimer);
+  preview = next;
+  if (!next) { drawIfChanged(); return; }
+  // Give the style a head start, but leave failures to the actual selection (which can retry).
+  const ready = (next === 'satellite' ? loadSatellite() : loadNormal()).then(() => true, () => false);
+  previewTimer = window.setTimeout(() => {
+    ready.then((ok) => { if (ok && preview === next) drawIfChanged(); });
+  }, 65);
+}
+
 /** Switches between the plain map and the satellite view and remembers the choice once it is shown. When its
  *  style cannot be loaded, the view stays as it was (and the promise is rejected). */
 export function setMapView(view: MapView): Promise<void> {
   const request = ++viewRequest;
   const before = mapView;
+  clearTimeout(previewTimer);
+  preview = null;
   mapView = view;
   showView();
   return (view === 'satellite' ? loadSatellite() : loadNormal()).then(() => {
     if (request !== viewRequest) return; // rapid toggles can share a single in-flight style load
     VIEW_KEY.set(view);
-    restyle();
+    drawIfChanged();
   }, (e: unknown) => {
     if (request !== viewRequest) return;
     mapView = before;
     showView();
+    drawIfChanged();
     throw e;
   });
 }
@@ -86,7 +111,7 @@ let shown: { base: maplibregl.StyleSpecification; theme: Theme } | null = null;
 /** The base map and theme the style should have now. */
 function wanted(): { base: maplibregl.StyleSpecification; theme: Theme } | null {
   const theme = currentTheme();
-  const base = mapView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
+  const base = (preview ?? mapView) === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
   return base ? { base, theme } : null;
 }
 /** Adds the sources and layers of the style for now that the map's style lacks (true when it could): only onto the

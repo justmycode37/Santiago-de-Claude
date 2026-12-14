@@ -245,7 +245,7 @@
     .menu.open .menu-main .ic-dots { opacity: 0; transform: rotate(90deg) scale(.5); }
     .menu.open .menu-main .ic-close { opacity: 1; transform: none; }
 
-    /* The opt-in bottom bar uses the same Maps menu and Settings button. Only the highlight moves under a drag. */
+    /* The opt-in bar stays above the main Settings page, below its subpages. */
     .bar-cursor, :where(#barSatellite), .menu-main .ic-map { display: none; }
     body.map-bar { --bar-space: 78px; }
     body.map-bar .menu {
@@ -255,6 +255,8 @@
       touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     }
     body.map-bar.searching .menu { visibility: hidden; }
+    body.map-bar:has(.set-page:is(.bar-preview, [aria-owns="menu"])) .menu { z-index: 46; }
+    body.map-bar:has(.lang-page.open) .menu { visibility: hidden; }
     body.map-bar:not(.plan-open) .trip { margin-right: 0; }
     body.map-bar.plan-open:not(.following) .locate-btn { top: calc(env(safe-area-inset-top) + 12px); }
     body.map-bar.plan-open:not(.following) .north-btn { top: calc(env(safe-area-inset-top) + 66px); }
@@ -277,13 +279,15 @@
       width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8;
       stroke-linejoin: round; stroke-linecap: round; transition: transform .2s var(--spring);
     }
-    .map-bar .menu .ic-map { display: block; }
+    .map-bar .menu svg.ic-map { display: block; width: 25px; height: 34px; }
+    .ic-map .pin-chevron { transform-origin: 12px 4px; transition: transform .2s var(--spring); }
+    .menu.open .pin-chevron, .menu.pulling .pin-chevron { transform: rotate(180deg); }
     .map-bar .menu :is(.ic-dots, .ic-close, #settingsBtn .menu-label) { display: none; }
     .map-bar .menu .bar-tab:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -4px; }
     .map-bar .menu .bar-tab:active svg { transform: scale(.92); }
     .map-bar .menu .bar-tab.selected { color: var(--bar-text); }
-    .map-bar .menu .selected .ic-map, .map-bar .menu .selected#barSatellite svg path:first-child { fill: currentColor; }
-    .map-bar .menu .selected .ic-map path + path { stroke: var(--row-bg); stroke-width: 1.5; }
+    .map-bar .menu .selected .pin-shape, .map-bar .menu .selected#barSatellite svg path:first-child { fill: currentColor; }
+    .map-bar .menu .selected .ic-map circle { fill: var(--row-bg); stroke: none; }
     .map-bar .menu .bar-cursor {
       left: 0; pointer-events: none; transform: translate3d(var(--bar-x, 100%), 0, 0);
       transition: transform .32s cubic-bezier(.22,1.14,.34,1);
@@ -293,14 +297,14 @@
       background: var(--row-bg); transition: transform .2s var(--spring);
     }
     .bar-hint {
-      position: absolute; bottom: calc(100% + 6px); max-width: 100%; padding: 8px 12px;
+      position: absolute; bottom: calc(100% + 6px); width: max-content; max-width: calc(100% + 18px); padding: 8px 12px;
       font-size: 13px; font-weight: 600; color: var(--bar-bg); background: var(--bar-text); border-radius: 20px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: var(--shadow);
       opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .18s var(--spring);
     }
     .map-bar .menu.dragging .bar-cursor { transition: none; }
     .menu.dragging .bar-cursor::before { transform: scale(1.09, 1.04); }
-    .menu:has(.bar-tab:active) .bar-hint { opacity: 1; transform: none; transition-delay: .32s; }
+    .menu:not(.dragging, .pulling, .open):has(.bar-tab:active) .bar-hint { opacity: 1; transform: none; transition-delay: .32s; }
     .menu.dragging .bar-hint { opacity: 1; transform: none; transition-delay: 0s; }
     /* Tapping Maps still offers the overlay controls and Add-ons. They open above the bar. */
     .map-bar .menu-extras {
@@ -313,12 +317,17 @@
       transform-origin: bottom; transform: translateY(8px) scale(.95);
     }
     .map-bar .menu.open .menu-item[data-slot] { transform: none; }
+    .map-bar .menu.dragging .menu-extras { visibility: hidden; }
+    .map-bar .menu.pulling:not(.open) .menu-item {
+      opacity: var(--pull); transform: translateY(calc((1 - var(--pull)) * 24px)); transition: none;
+    }
     .map-bar .menu-item .menu-label {
       position: static; transform: none; color: inherit; background: none; padding: 0; box-shadow: none;
       justify-self: start; white-space: normal; overflow-wrap: anywhere; text-align: start;
     }
     @media (prefers-reduced-motion: reduce) {
-      .map-bar .menu .bar-cursor, .map-bar .menu .bar-tab svg, .bar-cursor::before, .bar-hint { transition: none; }
+      .map-bar .menu .bar-cursor, .map-bar .menu .bar-tab svg, .bar-cursor::before, .bar-hint, .ic-map .pin-chevron { transition: none; }
+      .map-bar .menu.pulling:not(.open) .menu-item { transform: none; }
       .map-bar .menu .bar-tab:active svg, .menu.dragging .bar-cursor::before, .map-bar .menu .menu-item { transform: none; }
     }
 
@@ -2006,6 +2015,19 @@
     :root[data-theme="dark"] .set-page { --sp-bg: #000000; --sp-card: #1c1c1e; --sp-fill: rgba(120,120,128,.24); --sp-off: rgba(120,120,128,.32); }
     .set-page::-webkit-scrollbar { display: none; }
     .set-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
+    /* The same page previews under the finger and becomes interactive only on release. */
+    .map-bar .set-page {
+      --bar-inset: calc(env(safe-area-inset-bottom, 0px) + var(--bar-space));
+      bottom: var(--bar-inset); padding-bottom: 20px;
+      box-shadow: 0 var(--bar-inset) 0 var(--sp-bg), -6px 0 24px rgba(0,0,0,.08);
+      transform: translateX(100%); opacity: 0;
+      transition: transform .25s var(--spring), opacity .18s, visibility 0s .25s;
+    }
+    .map-bar .set-page.open { transform: none; opacity: 1; transition: transform .25s var(--spring), opacity .18s; }
+    .map-bar .set-page.bar-preview {
+      visibility: visible; pointer-events: none; transition: none;
+      opacity: min(1, calc(var(--reveal) * 8)); transform: translate3d(calc((1 - var(--reveal)) * 100%), 0, 0);
+    }
     .set-inner { max-width: 600px; margin: 0 auto; }
     /* stays at the top while the page scrolls, so its × is always in reach */
     /* (the page's 10 px above it are its own: under a 10 px shadow, what scrolled past could be tapped there) */
@@ -2378,9 +2400,10 @@
       </svg>
     </button>
     <button class="fab menu-main bar-tab" id="menuBtn" type="button" aria-label="More" aria-expanded="false">
-      <svg class="ic-map" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m2 5 6.5-2.6 7 2.6L22 2.4V19l-6.5 2.6-7-2.6L2 21.6Z" />
-        <path d="M8.5 2.4V19m7-14v16.6" />
+      <svg class="ic-map" viewBox="0 0 24 34" aria-hidden="true">
+        <path class="pin-chevron" d="m7 6 5-3.5L17 6" stroke-width="2.1" />
+        <path class="pin-shape" d="M20 18c0 5.5-8 13-8 13s-8-7.5-8-13a8 8 0 1 1 16 0Z" />
+        <circle cx="12" cy="18" r="3" />
       </svg>
       <svg class="ic-dots" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <circle cx="4.8" cy="12" r="2.4" />
@@ -2692,7 +2715,7 @@
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6" /><path d="M7 12h.01M11 12h2M17 12h.01" /></svg></span>
-          <span class="set-text"><b id="setBarT">Experimental alternative settings</b><small id="setBarD">Move the menu to the bottom. Tap the left icon or swipe left or right from Maps to switch satellite view on or off.</small></span>
+          <span class="set-text"><b id="setBarT">Experimental alternative settings</b><small id="setBarD">Drag along the bottom bar to preview Satellite, Maps or Settings. Swipe up on the pin for more options.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="alternativeSettings" aria-labelledby="setBarT" aria-describedby="setBarD" />
         </label>
       </div>

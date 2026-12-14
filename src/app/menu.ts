@@ -1,7 +1,7 @@
 // ---------- Top-right menu, or the optional bottom bar ----------
 // Events and places (app/overlays.ts; there while an add-on that draws on the map is on), Add-ons, Settings, Views.
 import { showToast } from '../toast.ts';
-import { mapView, setMapView, type MapView } from './map-view.ts';
+import { mapView, previewMapView, setMapView, type MapView } from './map-view.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
@@ -48,17 +48,26 @@ export function layoutMenu() {
 }
 
 function chooseView(view: MapView) {
-  setMenu(false);
   setMapView(view).catch(() => showToast(view === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.'));
 }
 
 export function start() {
-  const settle = startMapBar(() => chooseView(mapView === 'satellite' ? 'map' : 'satellite'));
+  const settle = startMapBar({
+    preview: previewMapView,
+    select(target) {
+      if (target === 'settings') { setMenu(false); SETTINGS.open(); return; }
+      if (target !== 'topics' && target !== mapView) chooseView(target);
+      SETTINGS.close();
+      setMenu(target === 'topics');
+    },
+  });
   function layout() {
     const bar = SETTINGS.prefs().alternativeSettings;
     settle();
     document.body.classList.toggle('map-bar', bar);
     menuBtn.setAttribute('aria-label', bar ? 'Maps' : 'More');
+    if (bar) menuBtn.setAttribute('aria-describedby', 'setBarD');
+    else menuBtn.removeAttribute('aria-describedby');
     viewsBtn.hidden = bar;
     settingsBtn.classList.toggle('menu-item', !bar);
     settingsBtn.tabIndex = bar ? 0 : -1;
@@ -67,7 +76,13 @@ export function start() {
     setMenu(false);
   }
   layout();
-  menuBtn.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
+  menuBtn.addEventListener('click', () => {
+    if (menu.classList.contains('open')) { setMenu(false); return; }
+    if (document.body.classList.contains('map-bar') && (LAYERS.top() === 'settings' || mapView === 'satellite')) {
+      if (mapView === 'satellite') chooseView('map');
+      SETTINGS.close();
+    } else setMenu(true);
+  });
   settingsBtn.addEventListener('click', () => {
     setMenu(false);
     SETTINGS.open();
@@ -81,8 +96,10 @@ export function start() {
     if ('alternativeSettings' in patch) layout();
     vehUpdate();
   });
+  SETTINGS.onOpen(settle);
   // Accessibility options changed during a journey → plan it again with them
   SETTINGS.onClose((journeyChanged) => {
+    settle();
     if (journey.conn) renderFoot();
     if (journeyChanged && journey.dest) { planChanged(); startJourney(journey.dest, true); }
     else (SETTINGS.prefs().alternativeSettings ? settingsBtn : menuBtn).focus();
@@ -94,6 +111,7 @@ export function start() {
     if (open) viewOptions[0].focus();
   });
   viewOptions.forEach((b) => b.addEventListener('click', () => {
+    setMenu(false);
     chooseView(b.dataset.view as MapView);
     menuBtn.focus();
   }));

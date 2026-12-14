@@ -6,56 +6,90 @@ class Button extends EventTarget {
   classList = {
     contains: (s: string) => this.classes.has(s),
     add: (s: string) => this.classes.add(s),
-    remove: (s: string) => this.classes.delete(s),
+    remove: (...names: string[]) => names.forEach((s) => this.classes.delete(s)),
     toggle: (s: string, on: boolean) => on ? this.classes.add(s) : this.classes.delete(s),
   };
-  style = { setProperty() {} };
+  style = { setProperty() {}, removeProperty() {} };
   attrs = new Map<string, string>();
   getAttribute(k: string) { return this.attrs.get(k); }
   setAttribute(k: string, v: string) { this.attrs.set(k, v); }
   querySelector() { return new Button(); }
-  getBoundingClientRect() { return { width: 100 }; }
+  getBoundingClientRect() { return { left: 20, width: 300 }; }
   setPointerCapture() {}
-  send(type: string, x = 0, y = 0, detail = 1) {
-    this.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: y, detail }));
+  click() { this.send('click', 0, 0, 0); }
+  send(type: string, x = 0, y = 0, detail = 1, pointerType = 'mouse') {
+    this.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, pointerType, isPrimary: true, button: 0, clientX: x, clientY: y, detail }));
   }
 }
 const body = new Button(), menu = new Button(), barSatellite = new Button(), menuBtn = new Button(), settingsBtn = new Button();
-const buttons = { menu, barSatellite, menuBtn, settingsBtn };
+const settingsPage = new Button();
+const buttons = { menu, barSatellite, menuBtn, settingsBtn, settingsPage };
 Object.assign(globalThis, { document: { body, getElementById: (id: keyof typeof buttons) => buttons[id] } });
 const { startMapBar, showBarView } = await import('../src/app/map-bar.ts');
-let toggles = 0, clicks = 0;
-startMapBar(() => showBarView(++toggles % 2 === 1));
+const choices: string[] = [];
+let preview: string | null = null, clicks = 0;
+startMapBar({
+  preview: (view) => { preview = view; },
+  select: (target) => {
+    choices.push(target);
+    settingsPage.classList.toggle('open', target === 'settings');
+    if (target !== 'settings' && target !== 'topics') showBarView(target === 'satellite');
+  },
+});
 menuBtn.addEventListener('click', () => clicks++);
 settingsBtn.addEventListener('click', () => clicks++);
 body.classList.add('map-bar');
 showBarView(false);
 
 function drag(tab: Button, dx: number, dy = 0, cancel = false) {
-  const before = toggles;
-  tab.send('pointerdown');
-  tab.send('pointermove', dx, dy);
-  assert.equal(toggles, before, 'no style load during a drag');
-  tab.send(cancel ? 'pointercancel' : 'pointerup', dx, dy);
+  const before = choices.length;
+  const x = tab === barSatellite ? 70 : tab === menuBtn ? 170 : 270;
+  tab.send('pointerdown', x);
+  tab.send('pointermove', x + dx, dy);
+  assert.equal(choices.length, before, 'a preview cannot commit');
+  tab.send(cancel ? 'pointercancel' : 'pointerup', x + dx, dy);
   if (!cancel) tab.send('click'); // the browser also delivers a click to the captured button
   assert.ok(!menu.classes.has('dragging'));
+  assert.ok(!menu.classes.has('pulling'));
+  assert.ok(!settingsPage.classes.has('bar-preview'));
+  assert.equal(preview, null);
 }
+menuBtn.send('pointerdown', 170);
+menuBtn.send('pointermove', 70);
+assert.equal(preview, 'satellite');
+menuBtn.send('pointermove', 160);
+assert.equal(preview, 'map');
+assert.ok(menuBtn.classes.has('selected'));
+menuBtn.send('pointerup', 170);
+menuBtn.send('click');
+assert.deepEqual(choices, ['map'], 'left and back ends on Maps');
 drag(menuBtn, -64);
 assert.equal(barSatellite.getAttribute('aria-pressed'), 'true');
 drag(barSatellite, 64);
 assert.equal(barSatellite.getAttribute('aria-pressed'), 'false');
 drag(menuBtn, 64);
-assert.equal(toggles, 3);
-drag(menuBtn, -12);
+assert.ok(settingsBtn.classes.has('selected'));
+drag(settingsBtn, -190);
+drag(barSatellite, 210);
+drag(settingsBtn, -95);
+assert.deepEqual(choices, ['map', 'satellite', 'map', 'settings', 'satellite', 'settings', 'map']);
+drag(menuBtn, 2, -55);
+assert.equal(choices.at(-1), 'topics');
+drag(menuBtn, 3, -16);
 drag(menuBtn, 35, 60);
 drag(menuBtn, -64, 0, true);
-drag(settingsBtn, -64);
-assert.equal(toggles, 3);
+drag(menuBtn, 95, 0, true);
+assert.equal(choices.length, 8);
 assert.equal(clicks, 0, 'a swipe cannot also open Maps or Settings');
-assert.ok(barSatellite.classes.has('selected'), 'cancelled gestures restore the highlight');
+assert.ok(menuBtn.classes.has('selected'), 'cancelled gestures restore the highlight');
 barSatellite.send('click', 0, 0, 0); // keyboard
-assert.equal(toggles, 4);
+assert.equal(choices.at(-1), 'satellite');
 drag(menuBtn, 2);
 drag(settingsBtn, 0);
 assert.equal(clicks, 2, 'taps still reach both buttons');
+settingsBtn.send('pointerdown', 270, 0, 1, 'touch');
+settingsBtn.send('pointerup', 270, 0, 1, 'touch');
+assert.equal(clicks, 3, 'a touch tap activates on release even without a compatibility click');
+settingsBtn.send('click');
+assert.equal(clicks, 3, 'the following compatibility click does not trigger it twice');
 console.log('Map bar swipes, cancellation, taps and keyboard passed');
