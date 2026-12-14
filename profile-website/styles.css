@@ -185,6 +185,9 @@ body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", 
 .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
 .pic canvas { position: absolute; inset: -12%; width: 124%; height: 124%; display: block; pointer-events: none; }
 .pic.sand img { visibility: hidden; }
+/* A photograph stays a photograph. */
+.pic.photo { max-width: 520px; aspect-ratio: auto; }
+.pic.photo img { position: static; height: auto; }
 
 .proj h3 {
   font-size: clamp(30px, 3.6vw, 48px);
@@ -278,6 +281,7 @@ body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", 
 @media (max-width: 760px) {
   .proj, .project-top { grid-template-columns: minmax(0, 1fr); }
   .pic { max-width: 300px; }
+  .pic.photo { max-width: 100%; }
   .proj:nth-child(even) .pic { order: 0; }
   .project-top .pic { order: -1; }
   .does { grid-template-columns: minmax(0, 1fr); }
