@@ -176,7 +176,8 @@ export const overSearch = () => window.innerHeight < 520
 function sheetPositions(): SheetPositions {
   const hgt = window.innerHeight;
   // (low and middle stay below the card in any case: only the raised sheet covers it)
-  const below = Math.round(Math.max(topUiBottom(), menu.getBoundingClientRect().bottom, 0) + 8);
+  const menuBottom = document.body.classList.contains('map-bar') ? 0 : menu.getBoundingClientRect().bottom;
+  const below = Math.round(Math.max(topUiBottom(), menuBottom, 0) + 8);
   const over = overSearch(), full = over ? wrap.offsetTop : below;
   const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
   const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - headH - footH);
@@ -360,6 +361,7 @@ export function start() {
       });
       ro.observe(jHead);
       ro.observe(jFoot);
+      ro.observe(menu); // the menu moved between the top of the map and the bottom
     }
   })();
 }

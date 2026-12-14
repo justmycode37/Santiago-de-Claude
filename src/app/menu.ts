@@ -1,7 +1,7 @@
-// ---------- Top-right menu: the ••• button fans out into the buttons below it ----------
+// ---------- Top-right menu, or the optional bottom bar ----------
 // Events and places (app/overlays.ts; there while an add-on that draws on the map is on), Add-ons, Settings, Views.
 import { showToast } from '../toast.ts';
-import { setMapView, type MapView } from './map-view.ts';
+import { mapView, previewMapView, setMapView, type MapView } from './map-view.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
@@ -9,8 +9,11 @@ import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { LAYERS } from '../layers.ts';
 import { planChanged } from './journey-copy.ts';
+import { startMapBar } from './map-bar.ts';
 export const menu = document.getElementById('menu')!;
 export const menuBtn = document.getElementById('menuBtn')!;
+const settingsBtn = document.getElementById('settingsBtn')!;
+const topics = document.getElementById('mapTopics')!;
 const menuItems = () => [...menu.querySelectorAll<HTMLElement>('.menu-item')];
 // Closed, its buttons are only faded out (they fly back in): inert takes them out of what a screen reader reads too.
 // TalkBack's swipe goes to every button there is, also one out of the tab order, and would read four buttons no one
@@ -19,6 +22,7 @@ export function setMenu(open: boolean) {
   if (open) menuLayer.open(); else menuLayer.closed();
   menu.classList.toggle('open', open);
   menuBtn.setAttribute('aria-expanded', String(open));
+  topics.inert = !open || !document.body.classList.contains('map-bar');
   menuItems().forEach((b) => { b.tabIndex = open && !b.hidden ? 0 : -1; b.inert = !open; });
   if (!open) setViewPick(false);
 }
@@ -45,27 +49,73 @@ export function layoutMenu() {
   }
 }
 
+function chooseView(view: MapView) {
+  setMapView(view).catch(() => showToast(view === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.'));
+}
 
 export function start() {
-  layoutMenu();
-  menuItems().forEach((b) => (b.inert = true)); // closed (setMenu())
-  viewPick.inert = true;
-  menuBtn.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
-  document.getElementById('settingsBtn')!.addEventListener('click', () => {
+  const settle = startMapBar({
+    preview: previewMapView,
+    dismissTopics: () => setMenu(false),
+    select(target) {
+      if (target === 'settings') { setMenu(false); SETTINGS.open(); return; }
+      if (target !== 'topics' && target !== mapView) chooseView(target);
+      SETTINGS.close();
+      setMenu(target === 'topics');
+    },
+  });
+  function layout() {
+    const bar = SETTINGS.prefs().alternativeSettings;
+    settle();
+    document.body.classList.toggle('map-bar', bar);
+    menuBtn.setAttribute('aria-label', bar ? 'Maps' : 'More');
+    if (bar) {
+      menuBtn.setAttribute('aria-describedby', 'setBarD');
+      menuBtn.setAttribute('aria-controls', topics.id);
+    } else {
+      menuBtn.removeAttribute('aria-describedby');
+      menuBtn.removeAttribute('aria-controls');
+    }
+    viewsBtn.hidden = bar;
+    settingsBtn.classList.toggle('menu-item', !bar);
+    settingsBtn.tabIndex = bar ? 0 : -1;
+    settingsBtn.inert = !bar;
+    layoutMenu();
+    setMenu(false);
+  }
+  layout();
+  menuBtn.addEventListener('click', () => {
+    if (menu.classList.contains('open')) { setMenu(false); return; }
+    if (document.body.classList.contains('map-bar') && (LAYERS.top() === 'settings' || mapView === 'satellite')) {
+      if (mapView === 'satellite') chooseView('map');
+      SETTINGS.close();
+    } else setMenu(true);
+  });
+  settingsBtn.addEventListener('click', () => {
     setMenu(false);
     SETTINGS.open();
   });
   // Add-ons: Settings › Add-ons (src/extensions/addons-page.ts)
-  document.getElementById('addonsBtn')!.addEventListener('click', () => {
+  const addons = document.getElementById('addonsBtn')!;
+  const manage = document.getElementById('topicAddons')!;
+  manage.append(addons.querySelector('svg')!.cloneNode(true));
+  function openAddons() {
     setMenu(false);
     SETTINGS.open('', 'addons');
+  }
+  addons.addEventListener('click', openAddons);
+  manage.addEventListener('click', openAddons);
+  SETTINGS.onChange((patch) => {
+    if ('alternativeSettings' in patch) layout();
+    vehUpdate();
   });
-  SETTINGS.onChange(() => { vehUpdate(); });
+  SETTINGS.onOpen(settle);
   // Accessibility options changed during a journey → plan it again with them
   SETTINGS.onClose((journeyChanged) => {
+    settle();
     if (journey.conn) renderFoot();
     if (journeyChanged && journey.dest) { planChanged(); startJourney(journey.dest, true); }
-    else menuBtn.focus();
+    else (SETTINGS.prefs().alternativeSettings ? settingsBtn : menuBtn).focus();
   });
   // Views: Normal (the plain map) or Satellite (aerial photos with roads and names)
   viewsBtn.addEventListener('click', () => {
@@ -75,8 +125,7 @@ export function start() {
   });
   viewOptions.forEach((b) => b.addEventListener('click', () => {
     setMenu(false);
+    chooseView(b.dataset.view as MapView);
     menuBtn.focus();
-    const view = b.dataset.view as MapView;
-    setMapView(view).catch(() => showToast(view === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.'));
   }));
 }

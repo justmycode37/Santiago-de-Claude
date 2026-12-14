@@ -127,6 +127,10 @@ console.log('settings kept by an older version');
   s.setItem('app-settings', JSON.stringify({ extraChangeMin: 2, walkKmh: 5 }));
   const before = settingsCopy().get();
   check(before.extraChangeMin === 0 && before.walkKmh === 4.7 && !before.women, 'the old two minutes at a change go, a speed snaps to a stop');
+  check(before.alternativeSettings === false, 'updating keeps the original map menu');
+  settingsCopy().set({ alternativeSettings: true });
+  const after = settingsCopy().get();
+  check(after.alternativeSettings && after.walkKmh === before.walkKmh, 'the bottom bar persists alongside existing settings');
   s.setItem('app-settings', '{not json');
   check(JSON.stringify(settingsCopy().get()) === JSON.stringify(DEFAULTS), 'unreadable: the defaults');
 }
