@@ -30,8 +30,13 @@ export interface JourneyPlanned { req: number; steps: JourneyStep[] }
 export interface FareTrip { from: string; to: string; departure: string | null; rides: (string | null)[][] }
 /** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote. `shop`:
  *  the ticket's shop as named ("sbb.ch", "bahn.de", "ÖBB"); `priced`: every ride lies where a price per journey can
- *  be had (Switzerland: the quote may come; Germany and Austria: never, so no price field is offered there). */
-export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promise<TicketFare | null>; shop?: string | null; priced?: boolean }
+ *  be had (Switzerland: the quote may come; Germany and Austria: never). `euro`: the journey starts in Germany or
+ *  Austria and has no price per journey: its country, and whether every ride is regional or local (what a
+ *  Deutschlandticket covers); the price paid is entered in euros. */
+export interface FareRowArgs {
+  trip: FareTrip; hasTicket: boolean; quote: Promise<TicketFare | null>; shop?: string | null; priced?: boolean;
+  euro?: { country: string; regional: boolean } | null;
+}
 /** The trip whose journeys the list shows (sheet-content.ts listBody()): the plan's start and end, its time, and the
  *  journeys on offer (one object for as long as the list is that plan's). */
 export interface JourneyTrip { origin: JourneyOrigin; dest: JourneyDest; query: JourneyQuery; options: JourneyOptions }

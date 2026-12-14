@@ -4,7 +4,7 @@
 //   node tools/test_passes.mts
 import assert from 'node:assert/strict';
 import { useBackend } from '../src/store.ts';
-import { PASS_PRICES, PASS_PRICES_AS_OF, covers, coveringPasses, heldPasses, holdPass, passPrice, type PassRide } from '../src/passes.ts';
+import { PASS_PRICES, PASS_PRICES_AS_OF, covers, coveringPasses, heldPasses, holdPass, passAdvice, passPrice, type PassRide } from '../src/passes.ts';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log(`  ok    ${name}`); };
@@ -47,6 +47,26 @@ test('the price table: dated, euros, the next price from its day', () => {
   assert.equal(passPrice('klimaticket', '2027-03-01'), 1428);
   assert.equal(passPrice('bahncard50', '2027-03-01'), 244);
   for (const p of Object.values(PASS_PRICES)) assert.ok(p.eur > 0 && (p.kind === 'discount') === (p.off != null), p.name);
+});
+
+test('advice: what would have paid off over the last 30 days', () => {
+  const days = new Set(['2026-12-01', '2026-12-02', '2026-12-03']);
+  const trips = [
+    { date: '2026-12-01', country: 'de', regional: true, fare: 40 },
+    { date: '2026-12-02', country: 'de', regional: true, fare: 30 },
+    { date: '2026-11-01', country: 'de', regional: true, fare: 500 }, // (not in the 30 days)
+    { date: '2026-12-03', country: 'at', fare: 20 },
+  ];
+  const a = passAdvice(trips, days, [], '2026-12-14');
+  // saving a month: BahnCard 50 (420 − 244) / 12, BahnCard 25 (210 − 62.90) / 12, Deutschlandticket 70 − 63,
+  // Vorteilscard (120 − 73) / 12; not the BahnCard 100 (840 a year) or the KlimaTicket Ö (240)
+  assert.deepEqual(a.map((x) => x.pass), ['bahncard50', 'bahncard25', 'deutschlandticket', 'vorteilscard']);
+  const dt = a.find((x) => x.pass === 'deutschlandticket')!;
+  assert.deepEqual([dt.cost, dt.worth, dt.per], [63, 70, 'month']);
+  assert.equal(a.find((x) => x.pass === 'bahncard25')!.worth, 210, '12 months × €70 × 25 %');
+  assert.equal(passAdvice(trips, days, ['deutschlandticket'], '2026-12-14').some((x) => x.pass === 'deutschlandticket'), false, 'not a pass held');
+  assert.equal(passAdvice(trips, days, [], '2027-01-14').some((x) => x.pass === 'deutschlandticket'), true, '€66.80 in 2027, still less');
+  assert.deepEqual(passAdvice([{ date: '2026-12-01', country: 'de', regional: true, fare: 5 }], days, [], '2026-12-14'), []);
 });
 
 test('the passes held: kept, one BahnCard at a time, junk ignored', () => {

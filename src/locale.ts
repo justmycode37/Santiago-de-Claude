@@ -6,6 +6,13 @@
 export const appLocale = (): string =>
   (globalThis as { APP_LANG?: { locale?: string } }).APP_LANG?.locale || 'de-CH';
 
+/** The locale money was written in where it was written in English ("CHF 3,860.00": the fare suggestions): the app's
+ *  own languages' (German, French, Italian), else en-CH as before. */
+export function moneyLocale(): string {
+  const code = (globalThis as { APP_LANG?: { code?: string } }).APP_LANG?.code || 'en';
+  return /^(de|fr|it)\b/.test(code) ? appLocale() : 'en-CH';
+}
+
 const moneyFormats = new Map<string, Intl.NumberFormat>();
 /** An amount of `currency` as the locale writes it: "CHF 20.80", "63,00 €", "€ 1.400,00"; whole amounts without cents
  *  where `whole` ("€ 63" in a list of passes). */

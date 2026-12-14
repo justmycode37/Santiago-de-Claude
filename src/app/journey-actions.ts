@@ -25,7 +25,7 @@ import { focusOn } from '../announce.ts';
 import type { StopCall } from '../kante-api.ts';
 import { ticketLinkFor, ticketTime, type TicketLink } from '../ticket-links.ts';
 import { countryOfCall, hasAtStop } from '../stop-region.ts';
-import { PASS_PRICES, coveringPasses, heldPasses } from '../passes.ts';
+import { PASS_PRICES, covers, coveringPasses, heldPasses } from '../passes.ts';
 
 // Keeps the highlighted walking direction visible in jBody above #jFoot while stepping through directions (also at mid,
 // where the bottom of #journey sits under #jFoot and extra bottom padding lets the last steps scroll into view).
@@ -333,22 +333,26 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     departure: iso(rides[0].from),
     rides: rides.map((ride) => [lineLabel(ride.line), stopName(ride.from), stopName(ride.to), iso(ride.from)]),
   };
-  // a price per journey only where one can be had (Switzerland): no request for a journey in Germany or Austria,
-  // whose rides no open source prices (docs/dach/data-sources.md, section 10)
   // a journey a pass the traveller holds covers in full (Germany, Austria: src/passes.ts) needs no ticket: said so,
   // in place of a price or a fare form
-  const covering = coveringPasses(rides.map((ride) => ({ from: countryOfCall(ride.from), to: countryOfCall(ride.to),
-    category: ride.line.category, operator: ride.line.operator })), heldPasses());
+  const passRides = rides.map((ride) => ({ from: countryOfCall(ride.from), to: countryOfCall(ride.to),
+    category: ride.line.category, operator: ride.line.operator }));
+  const covering = coveringPasses(passRides, heldPasses());
   if (covering) {
     const names = covering.map((p) => PASS_PRICES[p].name);
     const summary = h('span', 'ticket-fare-summary', `Covered by your ${names.join(' and ')}`);
     summary.id = 'journeyFareSummary';
     return { row: h('div', 'ticket-fare-row aside', summary) };
   }
+  // a price per journey only where one can be had (Switzerland): no request for a journey in Germany or Austria,
+  // whose rides no open source prices (docs/dach/data-sources.md, section 10); one starting there is entered in euros
   const priced = rides.every((ride) => hasAtStop(ride.from, 'fare') && hasAtStop(ride.to, 'fare'));
+  const start = passRides[0].from;
+  const euro = !priced && (start === 'de' || start === 'at')
+    ? { country: start, regional: passRides.every((r) => covers('deutschlandticket', r)) } : null;
   const shop = journeyTicket();
   const quote = hasTicket && priced && shop?.shop === 'sbb' ? quoteTicket(conn) : Promise.resolve(null);
-  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, shop: shop?.label ?? null, priced }))[0];
+  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, shop: shop?.label ?? null, priced, euro }))[0];
   if (theirs) return theirs;
   if (!hasTicket) return null;
   const summary = h('span', 'ticket-fare-summary');

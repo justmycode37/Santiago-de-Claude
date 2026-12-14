@@ -1,4 +1,6 @@
 import type { PricingProfile, SavedPricingTrip, TicketFare, PRICING_HISTORY } from '../../pricing-history.ts';
+import { money as moneyIn, moneyLocale } from '../../locale.ts';
+import { PASS_PRICES, PASS_PRICES_AS_OF, heldPasses, passAdvice } from '../../passes.ts';
 
 const offers = {
   tickets: 'https://www.sbb.ch/en/tickets-offers/tickets.html',
@@ -207,7 +209,8 @@ export function recommendFromHistory(trips: SavedPricingTrip[] | null | undefine
   const seen = new Set<string>();
   let tripCount = 0;
   for (const trip of trips ?? []) {
-    if (!trip || trip.confirmed === false || !recentDates.has(trip.date) || Date.parse(trip.departure!) > now.getTime()) continue;
+    // (a trip in Germany or Austria, in euros, is not one of these: euroAdvice() below)
+    if (!trip || trip.confirmed === false || trip.currency === 'EUR' || !recentDates.has(trip.date) || Date.parse(trip.departure!) > now.getTime()) continue;
     if (typeof trip.id === 'string') {
       if (seen.has(trip.id)) continue;
       seen.add(trip.id);
@@ -264,7 +267,9 @@ export interface FareSuggestionsOptions {
 /** The fields of a form of the window, by name. */
 type FareFields<K extends string> = HTMLFormControlsCollection & Record<K, HTMLInputElement>;
 
-const money = new Intl.NumberFormat('en-CH', { style: 'currency', currency: 'CHF' });
+// francs and euros as the app's language writes them (src/locale.ts); in English "CHF 20.80", as before
+const money = { format: (amount: number) => moneyIn(amount, 'CHF', false, moneyLocale()) };
+const eur = (amount: number, whole = false) => moneyIn(amount, 'EUR', whole, moneyLocale());
 const numeric = (input: HTMLInputElement) => input.value === '' ? null : input.valueAsNumber;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string) {
@@ -318,6 +323,43 @@ function offerLink(offer: FareOffer) {
   return link;
 }
 
+/** Germany and Austria: what the confirmed trips in euros of the last 30 days cost, and the passes that would have
+ *  paid off (src/passes.ts passAdvice). No price is known per journey there: this rests on the prices entered, and
+ *  says so. null: no such trip. */
+function euroAdvice(trips: readonly SavedPricingTrip[], now = new Date()): HTMLElement | null {
+  const { year, month, day } = Object.fromEntries(swissDate.formatToParts(now).map(({ type, value }) => [type, value]));
+  const today = `${year}-${month}-${day}`;
+  const days = new Set<string>();
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 29);
+  for (let i = 0; i < 30; i++, d.setUTCDate(d.getUTCDate() + 1)) days.add(d.toISOString().slice(0, 10));
+  const euro = trips.filter((t) => t.currency === 'EUR' && t.confirmed !== false && days.has(t.date) && !(Date.parse(t.departure!) > now.getTime()));
+  if (!euro.length) return null;
+  const priced = euro.filter((t) => isFare(t.fare));
+  const spent = priced.reduce((sum, t) => sum + t.fare!, 0);
+  const advice = passAdvice(priced, days, heldPasses(), today);
+  const card = el('div', undefined, 'fare-card');
+  card.append(el('p', 'Germany and Austria', 'fare-eyebrow'));
+  const per = (p: 'month' | 'year') => (p === 'month' ? 'a month' : 'a year');
+  const [best, ...more] = advice;
+  if (best) {
+    const p = PASS_PRICES[best.pass];
+    card.append(el('h3', p.name), personal('p', `${eur(best.cost)} ${per(best.per)}`, 'fare-price'),
+      personal('p', p.kind === 'covers'
+        ? `Your tickets like these: about ${eur(best.worth)} ${per(best.per)}.`
+        : `It would take about ${eur(best.worth)} ${per(best.per)} off tickets like these.`));
+    for (const a of more) {
+      card.append(personal('p', `${PASS_PRICES[a.pass].name}: ${eur(a.cost)} ${per(a.per)}, worth about ${eur(a.worth)}.`, 'fare-note'));
+    }
+  } else {
+    card.append(el('h3', priced.length ? 'No pass would have cost less' : 'Add the prices you paid'));
+  }
+  const basis = `Last 30 days · ${euro.length} ${euro.length === 1 ? 'trip' : 'trips'} · ${eur(spent)} entered.`;
+  card.append(personal('p', basis, 'fare-note'),
+    el('p', `Estimated from the prices you entered: no price per journey is published for Germany or Austria. Pass prices as of ${PASS_PRICES_AS_OF}.`, 'fare-note'));
+  return card;
+}
+
 let currentWindow: { dialog: HTMLDialogElement; cleanup: () => void } | undefined;
 export function openSuggestions({ history, trigger = document.activeElement as HTMLElement | null, onChange, onClosed }: FareSuggestionsOptions) {
   if (currentWindow?.dialog.open) return currentWindow.dialog;
@@ -359,6 +401,8 @@ export function openSuggestions({ history, trigger = document.activeElement as H
     const [best, ...alternatives] = ranked;
     const alternativesOpen = results.querySelector('details')?.open;
     results.replaceChildren();
+    const euro = euroAdvice(trips);
+    if (euro) results.append(euro);
     function appendCommuterSuggestion() {
       if (!repeatedRoute) return;
       const { from, to, dayCount } = repeatedRoute;
@@ -369,6 +413,7 @@ export function openSuggestions({ history, trigger = document.activeElement as H
       results.append(note);
     }
     if (!best) {
+      if (euro && !tripCount) return; // (only trips in Germany or Austria: their card says it all)
       const card = el('div', undefined, 'fare-card');
       card.append(el('h3', tripCount ? 'Add fares to compare tickets' : 'No recent trips'),
         el('p', tripCount ? 'Enter ticket prices for your recent trips in Trip history.' :
@@ -517,8 +562,11 @@ export function openSuggestions({ history, trigger = document.activeElement as H
       const form = el('form', undefined, 'fare-form fare-trip');
       form.setAttribute('translate', 'no');
       const fares = el('div', undefined, 'fare-fields');
-      fares.append(numberField('Full fare (CHF)', 'fare', trip.fare, 0, undefined, 0.01),
-        numberField('Half Fare (CHF)', 'halfFare', trip.halfFare, 0, undefined, 0.01));
+      // a trip in Germany or Austria: the price paid in euros, and no Half Fare (kept hidden, so the form reads the same)
+      const inEuros = trip.currency === 'EUR';
+      const half = numberField('Half Fare (CHF)', 'halfFare', trip.halfFare, 0, undefined, 0.01);
+      half.hidden = inEuros;
+      fares.append(numberField(inEuros ? 'Price paid (EUR)' : 'Full fare (CHF)', 'fare', trip.fare, 0, undefined, 0.01), half);
       const actions = el('div', undefined, 'fare-actions');
       const remove = button('Remove', () => {
         if (!history.remove(trip.id)) {

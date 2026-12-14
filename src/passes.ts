@@ -113,6 +113,48 @@ export function covers(id: PassId, ride: PassRide): boolean {
   }
 }
 
+// ---- Advice: which pass would have paid off, from the prices the traveller entered ----
+/** A trip kept in euros (pricing-history.ts: currency 'EUR'). */
+export interface EuroSpend { date: string; country?: string; regional?: boolean; fare?: number | null }
+export interface PassAdvice {
+  pass: PassId;
+  /** What the pass costs for the period it is compared over (a month, or a year), euros. */
+  cost: number;
+  per: 'month' | 'year';
+  /** What the trips cost over that period, or what the card would have taken off them, euros. */
+  worth: number;
+}
+/**
+ * The passes not held that would have cost less than the tickets of the trips of the last 30 days (`days`, the
+ * dates "2026-12-01"), each with what it costs and what it would have been worth, the best saving first. A yearly
+ * pass is compared with twelve such months. Discount cards: what they take off (BahnCard 25 a quarter; BahnCard 50
+ * and Vorteilscard half, at most: Flexpreis and Standard-Ticket only). Without per-journey prices this is all that
+ * can be said: it rests on the prices entered.
+ */
+export function passAdvice(trips: readonly EuroSpend[], days: ReadonlySet<string>, held: readonly PassId[], today: string): PassAdvice[] {
+  let de = 0, deRegional = 0, at = 0;
+  for (const t of trips) {
+    if (!days.has(t.date) || !(Number.isFinite(t.fare) && t.fare! > 0)) continue;
+    if (t.country === 'de') { de += t.fare!; if (t.regional) deRegional += t.fare!; } else if (t.country === 'at') at += t.fare!;
+  }
+  const out: PassAdvice[] = [];
+  const offer = (pass: PassId, worth: number) => {
+    const p = PASS_PRICES[pass], cost = passPrice(pass, today);
+    if (!held.includes(pass) && worth > cost) out.push({ pass, cost, per: p.per, worth: Math.round(worth * 100) / 100 });
+  };
+  if (deRegional) offer('deutschlandticket', deRegional);
+  if (de) {
+    offer('bahncard25', 12 * de * 0.25);
+    offer('bahncard50', 12 * de * 0.5);
+    offer('bahncard100', 12 * de);
+  }
+  if (at) {
+    offer('klimaticket', 12 * at);
+    offer('vorteilscard', 12 * at * 0.5);
+  }
+  return out.sort((a, b) => (b.worth - b.cost) / (b.per === 'year' ? 12 : 1) - (a.worth - a.cost) / (a.per === 'year' ? 12 : 1));
+}
+
 /** The passes of `held` that together cover every ride (the fewest, in the table's order), or null: some ride
  *  needs a ticket. */
 export function coveringPasses(rides: readonly PassRide[], held: readonly PassId[]): PassId[] | null {

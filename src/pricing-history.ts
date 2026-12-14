@@ -10,13 +10,17 @@ export interface TicketFare {
   fare?: number | null;
   halfFare?: number | null;
 }
-interface PricingTrip extends TicketFare {
+/** A trip in Germany or Austria (stream I, src/passes.ts): its price in euros (in `fare`; no Half Fare), the country
+ *  it starts in, and whether every ride is regional or local (what a Deutschlandticket would cover). Absent: a Swiss
+ *  trip in CHF, as before. */
+export interface EuroTrip { currency?: 'EUR'; country?: string; regional?: boolean }
+interface PricingTrip extends TicketFare, EuroTrip {
   from: string;
   to: string;
   departure?: string | null;
   rides: (string | null | undefined)[][];
 }
-export interface SavedPricingTrip extends TicketFare {
+export interface SavedPricingTrip extends TicketFare, EuroTrip {
   id: string;
   from: string;
   to: string;
@@ -159,7 +163,9 @@ function confirm(trip: Partial<PricingTrip> = {}) {
   }
   const date = dateKey(new Date(trip.departure!));
   const departure = new Date(trip.departure!).toISOString();
-  return save([{ id, from: trip.from!, to: trip.to!, date, departure, fare, halfFare }, ...trips]) ? 'saved' : 'unavailable';
+  const euro: EuroTrip = trip.currency === 'EUR'
+    ? { currency: 'EUR', ...(typeof trip.country === 'string' ? { country: trip.country } : {}), regional: trip.regional === true } : {};
+  return save([{ id, from: trip.from!, to: trip.to!, date, departure, fare, halfFare, ...euro }, ...trips]) ? 'saved' : 'unavailable';
 }
 
 function routeFare(from: string, to: string): (TicketFare & { date: string }) | null {
