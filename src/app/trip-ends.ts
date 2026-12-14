@@ -152,7 +152,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   else if (r && fly) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 });
   return true;
 }
-// The station the trip goes through, as the SBB app's "Via": a station (the engine's, 'st:â€¦'), neither end, with the
+// The station the trip goes through, as the SBB app's "Via": a station (the engine's, 'st:…'), neither end, with the
 // least time to stay there (0: you may stay seated through it). null: none, its row closed. plan: the trip planned
 // again with it (not as a trip is opened anew, which plans by itself).
 const viaStay = document.getElementById('viaStay') as HTMLSelectElement;
@@ -170,7 +170,7 @@ export function setVia(v: JourneyVia | null, plan = true): boolean {
   document.body.classList.toggle('via-open', !!v);
   viaStay.value = String(v ? v.stayS : 0);
   if (v && viaStay.selectedIndex < 0) viaStay.add(new Option(kDur(v.stayS), String(v.stayS))); // (a link's own stay)
-  document.getElementById('viaStayText')!.textContent = v && v.stayS ? kDur(v.stayS) : 'No stay';
+  document.getElementById('viaStayText')!.textContent = v && v.stayS ? `Stay ${kDur(v.stayS)}` : 'No stay';
   viaStay.closest('label')!.hidden = !v;
   if (v) viaMarker.setLngLat(v.lngLat).addTo(map);
   else viaMarker.remove();

@@ -93,13 +93,13 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 As the SBB app's "Via": with a destination chosen, **+ Via** under the fields (beside the time) opens a row between
 start and destination, with its own pin. Typing there lists the engine's stations only (no places, categories or
 recent searches); a tap or Enter takes one, and the trip is planned again through it (`PlanRequest.via`). The start
-or the destination itself is refused. Beside the station, a chip with the **least stay** there ("No stay", 5 min â€¦ 3 h:
+or the destination itself is refused. Below, in the place of "+ Via", a chip with the **least stay** there ("No stay", 5 min … 3 h:
 the phone's own picker) plans again as it changes. "No stay" lets the journey stay seated through the station; a stay
-makes it get off there and board again at least that much later. The row's âœ• takes the via away and plans without
-it; Close ends it with the trip, while â‡…, another destination and another time keep it. Leaving the field with no
+makes it get off there and board again at least that much later. The row's ✕ takes the via away and plans without
+it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
 station picked closes the row again.
 
-The sheet shows the station as a stop of its own before the change there, with the stay ("Via Â· stay at least 30 min");
+The sheet shows the station as a stop of its own before the change there, with the stay ("Via · stay at least 30 min");
 passed seated, it is said under the ride ("Via Olten 10:02"), and its row stands out among the ride's stops
 (`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin there. Walking all the way is not offered
 (it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,

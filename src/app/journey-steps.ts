@@ -246,7 +246,7 @@ export { kDur, kDurExact };
 export type StopTime = 'arr' | 'dep';
 const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const stopName = (c: StopCall) => c.quay?.stationName || '';
-/** Where the journey goes through its via station (journey.via, its 'st:â€¦' id): the change there, else the ride that
+/** Where the journey goes through its via station (journey.via, its 'st:…' id): the change there, else the ride that
  *  passes it seated, with the stop's place in that ride's `stops` (`k`). null: it does neither. */
 export function viaStep(steps: JourneyStep[], station: string): { i: number; k?: number } | null {
   const at = (c: StopCall | undefined) => !!c && c.quay?.stationId === station;

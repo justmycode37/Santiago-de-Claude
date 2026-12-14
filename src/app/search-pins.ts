@@ -539,7 +539,7 @@ function draw(emptyText: string) {
       img.src = r.photo;
       li.append(img);
     }
-    // (a via station is only picked: no â˜†, no Departures)
+    // (a via station is only picked: no ☆, no Departures)
     const via = searchState.field === 'via', star = via ? null : starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
     if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind, r.subtitle)); }

@@ -2599,5 +2599,8 @@
 "Via stops aren't available right now": "Via-Halte sind gerade nicht verfügbar",
 "Via · stay at least {1} min": "Via · mindestens {1} min Aufenthalt",
 "Via · stay at least {1} h": "Via · mindestens {1} h Aufenthalt",
-"Via · stay at least {1} h {2} min": "Via · mindestens {1} h {2} min Aufenthalt"
+"Via · stay at least {1} h {2} min": "Via · mindestens {1} h {2} min Aufenthalt",
+"Stay {1} min": "Aufenthalt {1} min",
+"Stay {1} h": "Aufenthalt {1} h",
+"Stay {1} h {2} min": "Aufenthalt {1} h {2} min"
 }

@@ -1115,7 +1115,7 @@ function buildBody() {
   const via = journey.via, vs = viaAt();
   journey.steps.forEach((st, i) => {
     // the via station: before the change there, with the least stay asked for
-    if (via && vs && vs.k == null && vs.i === i) tl.append(placeRow(st.t0, via.title, 'via', via.stayS ? `Via Â· stay at least ${kDur(via.stayS)}` : 'Via'));
+    if (via && vs && vs.k == null && vs.i === i) tl.append(placeRow(st.t0, via.title, 'via', via.stayS ? `Via · stay at least ${kDur(via.stayS)}` : 'Via'));
     if (st.type === 'ride') tl.append(rideBlock(st, i));
     else if (st.type === 'change' && ladderOf(st).length) tl.append(ladder(st, i));
     else if (st.type === 'walk' || st.type === 'change') tl.append(walkBlock(st, i));

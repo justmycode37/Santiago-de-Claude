@@ -579,15 +579,13 @@
     body.plan-open .trip-row.from { display: flex; }
     body.plan-open .trip-row.to { margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
     body.plan-open .trip-row.to .pin-tok { margin-left: -43px; }
-    /* The via station's row, between the two (trip-ends.ts setVia()): as the destination's, its pin only a picture; the
-       âœ• always there (it takes the row away); the stay's chip a native picker over it, and out of the way while you type */
+    /* The via station's row, between the two (trip-ends.ts setVia()): as the destination's, its pin only a picture, its
+       ✕ always there (it takes the row away). The least stay there is a chip below, in the place of "+ Via": a native
+       picker laid over it */
     .trip-row.via { display: none; }
     body.plan-open.via-open .trip-row.via { display: flex; margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
     .trip-row.via .pin-tok { margin-left: -43px; cursor: default; }
     .trip-row.via .clear { display: grid; }
-    .via-stay { flex: none; padding: 4px 8px; }
-    .via-stay svg.big { margin-left: 0; }
-    #qVia:focus ~ .via-stay { display: none; }
     .via-stay select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; } /* (16 px: iOS does not zoom) */
     .via-stay:has(select:focus-visible) { outline: 3px solid var(--you); }
     /* The pin left of each field: drag it onto the map, or tap it and then tap the map */
@@ -2285,12 +2283,6 @@
         <div class="trip-row via">
           <span class="pin-tok"><span><svg class="pin-art via" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></span>
           <input id="qVia" type="search" placeholder="Via station" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Via: search stations" />
-          <label class="chip via-stay" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg><span id="viaStayText">No stay</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg>
-            <select id="viaStay" aria-label="Minimum stay at the via stop">
-              <option value="0">No stay</option><option value="300">5 min</option><option value="600">10 min</option><option value="900">15 min</option>
-              <option value="1200">20 min</option><option value="1800">30 min</option><option value="2700">45 min</option><option value="3600">1 h</option>
-              <option value="5400">1 h 30 min</option><option value="7200">2 h</option><option value="10800">3 h</option>
-            </select></label>
           <button class="clear" type="button" data-clear="via" aria-label="Remove the via stop"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>
         <div class="trip-row to">
@@ -2306,6 +2298,12 @@
       <div class="trip-chips">
         <button class="chip" id="whenChip" type="button" aria-haspopup="dialog" hidden><span id="whenText">Leave now</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg></button>
         <button class="chip" id="viaChip" type="button" aria-label="Add a via stop" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Via</button>
+        <label class="chip via-stay" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg><span id="viaStayText">No stay</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg>
+          <select id="viaStay" aria-label="Minimum stay at the via stop">
+            <option value="0">No stay</option><option value="300">5 min</option><option value="600">10 min</option><option value="900">15 min</option>
+            <option value="1200">20 min</option><option value="1800">30 min</option><option value="2700">45 min</option><option value="3600">1 h</option>
+            <option value="5400">1 h 30 min</option><option value="7200">2 h</option><option value="10800">3 h</option>
+          </select></label>
         <button class="chip toggle" id="outsideChip" type="button" aria-pressed="false" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg>Less outside</button>
         <button class="chip quiet" id="tripClose" type="button">Close</button>
       </div>

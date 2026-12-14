@@ -48,7 +48,7 @@ const olten = { title: 'Olten', subtitle: 'Train', lngLat: [7.9077161, 47.351935
 const withVia = { ...full, via: olten };
 assert.deepEqual(plain(sharedFromRecord(kept(shareRecord(withVia)))), plain(withVia));
 assert.equal(sharedFromRecord(kept(record)).via, undefined, 'no via: none');
-// â€¦checked as the ends are: a station of the engine's, a stay of whole seconds up to 12 h
+// …checked as the ends are: a station of the engine's, a stay of whole seconds up to 12 h
 assert.deepEqual(plain(valid(withVia)), plain(withVia));
 for (const via of [{ ...olten, kanteId: 'poi:1' }, { ...olten, kanteId: undefined }, { ...olten, stayS: -60 }, { ...olten, stayS: 90.5 },
   { ...olten, stayS: 43260 }, { ...olten, stayS: '600' }, { ...olten, lngLat: [200, 95] }, { ...olten, title: ' ' }, null]) {
