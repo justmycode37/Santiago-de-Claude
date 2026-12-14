@@ -1,6 +1,9 @@
 // Start the two slow things before the map library and the event data (about 1.5 MB) have downloaded:
 // finding the user's location and fetching the base map style. On a phone each takes a second or more.
-import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejson.ts';
+import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles, viewTiles } from '../tilejson.ts';
+import { swissTileBox } from '../map-border.ts';
+import { OUTSIDE } from '../map-outside-source.ts';
+import { swissOnly } from '../map-regions.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { hiddenInDark } from '../map-style.ts';
@@ -83,11 +86,24 @@ const MAPLIBRE_WAIT = 4000;
   // Not when the service worker answers the map's files (a later visit: src/sw/sw.ts): it has them on the device, and
   // each fetch of a font or the icons makes it fetch that file again in the background (measured: no faster with them)
   // (resolves with whether the first tiles were fetched ahead)
+  // swisstopo's tiles end at the border, and beyond it the other base map draws (src/map-outside.ts): each one's first
+  // tiles on its own side. Roughly, by the box round swisstopo's data (the table of the border itself is the page's:
+  // src/map-border.ts): a tile in the box of swisstopo, any other of the outside source, whose tiles' address is read
+  // from its TileJSON first (it changes weekly). The map asks for the same addresses (src/map-tiles.ts).
+  const inBox = (z: number, x: number, y: number) => { const b = swissTileBox(z); return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; };
+  const outsideFirst = (view: { center: LngLat; zoom: number }): Promise<string[]> => {
+    if (swissOnly() || viewTiles({ tiles: '', maxzoom: OUTSIDE.maxzoom }, view.center, view.zoom, innerWidth, innerHeight, (z, x, y) => !inBox(z, x, y)).length === 0) return Promise.resolve([]);
+    return fetch(OUTSIDE.tilejson).then((r) => r.json() as Promise<{ tiles?: string[] }>)
+      .then((tj) => (tj.tiles?.[0] ? viewTiles({ tiles: tj.tiles[0], maxzoom: OUTSIDE.maxzoom }, view.center, view.zoom, innerWidth, innerHeight, (z, x, y) => !inBox(z, x, y)) : []))
+      .catch(() => []);
+  };
   const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
-    const view = firstView();
-    const tiles = view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : [];
-    return prefetch([...tiles, ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared })])
-      .then(() => tiles.length > 0);
+    const view = firstView(), ahead = view && !satellite && shared;
+    const tiles = ahead ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined, inBox) : [];
+    return Promise.all([
+      prefetch([...tiles, ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared })]),
+      ahead ? outsideFirst(view).then(prefetch) : null,
+    ]).then(() => tiles.length > 0);
   }).catch(() => false);
 
   // The platforms' data (~470 kB, src/app/platforms.ts) is read once the first map view has drawn. Its download starts

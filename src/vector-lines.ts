@@ -150,3 +150,163 @@ function clipSeg(a: [number, number], b: [number, number], e: number): [[number,
   if (t1 - t0 <= 0) return null;
   return [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1]];
 }
+
+/** The rings of the polygons of layer `layer` whose property `key` is one of `values`, in the tile's own units (the
+ *  layer's `extent` a tile side; a tile's polygons reach a little beyond it), each ring flat: x0, y0, x1, y1, …
+ *  For the base map's border (swisstopo's tiles carry the polygons of Switzerland and Liechtenstein, in its layer
+ *  `administrative_unit`: src/map-tiles.ts). */
+export function tileRings(buf: Uint8Array, layer: string, key: string, values: Set<string>): { extent: number; rings: number[][] } {
+  const p = new Pbf(buf);
+  const rings: number[][] = [];
+  let extent = 4096;
+  while (p.pos < p.end) {
+    const tag = p.varint();
+    if (tag >> 3 !== 3 || (tag & 7) !== 2) { p.skip(tag & 7); continue; }
+    const end = p.varint() + p.pos;
+    let name = '';
+    const keys: string[] = [], vals: (string | number | boolean | null)[] = [], feats: [number, number][] = [];
+    const lp = new Pbf(buf, p.pos, end);
+    while (lp.pos < end) {
+      const t = lp.varint(), f = t >> 3, w = t & 7;
+      if (f === 1) { name = lp.string(); if (name !== layer) break; }
+      else if (f === 2) { const n = lp.varint(); feats.push([lp.pos, lp.pos + n]); lp.pos += n; }
+      else if (f === 3) keys.push(lp.string());
+      else if (f === 4) vals.push(readValue(lp));
+      else if (f === 5) extent = lp.varint();
+      else lp.skip(w);
+    }
+    p.pos = end;
+    if (name !== layer) continue;
+    const kKey = keys.indexOf(key);
+    for (const [s, e] of feats) {
+      const fp = new Pbf(buf, s, e);
+      let type = 0, wanted = false, gs = -1, ge = -1;
+      while (fp.pos < e) {
+        const t = fp.varint(), f = t >> 3, w = t & 7;
+        if (f === 2 && w === 2) {
+          const te = fp.varint() + fp.pos;
+          while (fp.pos < te) { const k = fp.varint(), v = vals[fp.varint()]; if (k === kKey && values.has(String(v))) wanted = true; }
+        } else if (f === 3) type = fp.varint();
+        else if (f === 4 && w === 2) { const n2 = fp.varint(); gs = fp.pos; ge = fp.pos + n2; fp.pos = ge; }
+        else fp.skip(w);
+      }
+      if (type !== 3 || gs < 0 || !wanted) continue;
+      // MoveTo starts a ring, LineTo goes on, ClosePath ends it (zigzag deltas in tile units)
+      const gp = new Pbf(buf, gs, ge);
+      let cx = 0, cy = 0, cmd = 0, cnt = 0, ring: number[] = [];
+      while (gp.pos < ge) {
+        if (!cnt) {
+          const c = gp.varint(); cmd = c & 7; cnt = c >> 3;
+          if (cmd === 7) { if (ring.length >= 6) rings.push(ring); ring = []; cnt = 0; continue; }
+        }
+        cnt--;
+        cx += zigzag(gp.varint()); cy += zigzag(gp.varint());
+        if (cmd === 1 && ring.length) { if (ring.length >= 6) rings.push(ring); ring = []; }
+        ring.push(cx, cy);
+      }
+      if (ring.length >= 6) rings.push(ring);
+    }
+  }
+  return { extent, rings };
+}
+
+/** Whether (x, y) lies inside the rings (even–odd: a ring inside another is a hole, as an enclave is). */
+export function inRings(rings: number[][], x: number, y: number): boolean {
+  let inside = false;
+  for (const r of rings) {
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      const yi = r[i + 1], yj = r[j + 1];
+      if ((yi > y) !== (yj > y) && x < ((r[j] - r[i]) * (y - yi)) / (yj - yi) + r[i]) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** The layers of a tile whose lines and polygons are names or stand up from the map (a road's name along it, a lake's,
+ *  a building): what a fill laid over the ground does not hide. */
+const NAMED_SHAPES = new Set(['transportation_name', 'water_name', 'building']);
+/**
+ * A tile without what lies inside `rings` (in units of `extent` a tile side: tileRings()) and would show through a
+ * fill laid over them: every point (a name, an icon, a house number), and the lines and polygons of NAMED_SHAPES, by a
+ * point of theirs (a line's middle vertex, a polygon's first). Everything else is kept as it is: the tile's bytes, with
+ * those features left out. For the tiles of the base map outside Switzerland that cross the border (src/map-tiles.ts):
+ * swisstopo's map lies over them inside it, and its own names are there.
+ */
+export function withoutInside(tile: Uint8Array, rings: number[][], extent: number): Uint8Array {
+  if (!rings.length) return tile;
+  const p = new Pbf(tile);
+  const parts: Uint8Array[] = [];
+  let kept = 0, changed = false; // (kept: up to where the tile's bytes are taken as they are)
+  while (p.pos < p.end) {
+    const start = p.pos, tag = p.varint();
+    if (tag >> 3 !== 3 || (tag & 7) !== 2) { p.skip(tag & 7); continue; }
+    const end = p.varint() + p.pos, body = p.pos;
+    // the layer's fields, in their order; a feature's with its kind and the point it is judged by
+    const fields: [from: number, to: number, feature: boolean][] = [];
+    let name = '', own = 4096;
+    const lp = new Pbf(tile, body, end);
+    while (lp.pos < end) {
+      const at = lp.pos, t = lp.varint(), f = t >> 3, w = t & 7;
+      if (f === 1) name = lp.string();
+      else if (f === 5) own = lp.varint();
+      else lp.skip(w);
+      fields.push([at, lp.pos, f === 2 && w === 2]);
+    }
+    p.pos = end;
+    const shapes = NAMED_SHAPES.has(name), scale = extent / own;
+    const drop = new Set<number>();
+    fields.forEach(([from, to, feature], i) => {
+      if (!feature) return;
+      const fp = new Pbf(tile, from, to);
+      fp.varint(); // (its tag)
+      const fe = fp.varint() + fp.pos;
+      let type = 0, gs = -1, ge = -1;
+      while (fp.pos < fe) {
+        const t = fp.varint(), f = t >> 3, w = t & 7;
+        if (f === 3) type = fp.varint();
+        else if (f === 4 && w === 2) { const n = fp.varint(); gs = fp.pos; ge = fp.pos + n; fp.pos = ge; }
+        else fp.skip(w);
+      }
+      if (gs < 0 || !(type === 1 || (shapes && (type === 2 || type === 3)))) return;
+      // its first part's points (MoveTo, then LineTo): the first, or a line's middle one
+      const gp = new Pbf(tile, gs, ge), xs: number[] = [], ys: number[] = [];
+      let cx = 0, cy = 0, cmd = 0, cnt = 0;
+      while (gp.pos < ge) {
+        if (!cnt) { const c = gp.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7 || (cmd === 1 && xs.length)) break; }
+        cnt--;
+        cx += zigzag(gp.varint()); cy += zigzag(gp.varint());
+        xs.push(cx); ys.push(cy);
+        if (type !== 2) break;
+      }
+      if (!xs.length) return;
+      const k = type === 2 ? xs.length >> 1 : 0;
+      if (inRings(rings, xs[k] * scale, ys[k] * scale)) drop.add(i);
+    });
+    if (!drop.size) continue;
+    // the layer again, without those features: its tag, its new length, its fields
+    changed = true;
+    parts.push(tile.subarray(kept, start));
+    const keep = fields.filter((_, i) => !drop.has(i));
+    let size = 0;
+    for (const [from, to] of keep) size += to - from;
+    const head = [0x1a];
+    for (let n = size; ; n = Math.floor(n / 128)) { if (n > 127) head.push((n & 127) | 128); else { head.push(n); break; } }
+    parts.push(Uint8Array.from(head));
+    // (fields next to each other in the tile as one piece)
+    for (let i = 0; i < keep.length;) {
+      let j = i;
+      while (j + 1 < keep.length && keep[j + 1][0] === keep[j][1]) j++;
+      parts.push(tile.subarray(keep[i][0], keep[j][1]));
+      i = j + 1;
+    }
+    kept = end;
+  }
+  if (!changed) return tile;
+  parts.push(tile.subarray(kept));
+  let total = 0;
+  for (const part of parts) total += part.length;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.length; }
+  return out;
+}

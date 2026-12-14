@@ -2,7 +2,8 @@
 // as MapLibre asks for them, and the icon sheet and fonts of the style.
 //
 //   node tools/test_tilejson.mts
-import { firstTiles, styleFiles } from '../src/tilejson.ts';
+import { firstTiles, styleFiles, viewTiles } from '../src/tilejson.ts';
+import { swissTileBox } from '../src/map-border.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -54,6 +55,22 @@ check(styleFiles(style, { from: 6, to: 6, pixelRatio: 1, sprite: true }).include
   'a list of fonts is one request, the fonts joined by commas');
 check(styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: false }).every((u) => u.includes('/fonts/')), 'no icon sheet when not asked for');
 check(styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: true })[0] === 'https://example.ch/sprite/sprite.json', 'the plain icon sheet at a pixel ratio of 1');
+
+// ---- each base map's first tiles on its own side of the border (src/inline/early.ts) ----
+{
+  const inBox = (z: number, x: number, y: number) => { const b = swissTileBox(z); return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; };
+  const set = { tiles: 'https://o/{z}/{x}/{y}.pbf', maxzoom: 14 };
+  const all = (ll: [number, number], zoom = 13) => viewTiles(set, ll, zoom, 390, 844);
+  const outside = (ll: [number, number], zoom = 13) => viewTiles(set, ll, zoom, 390, 844, (z, x, y) => !inBox(z, x, y));
+  check(all([7.4474, 46.948]).length === 2 && outside([7.4474, 46.948]).length === 0, 'Bern: no tile of the outside base map');
+  check(firstTiles(style, [7.4474, 46.948], 13, 390, 844, undefined, inBox).length === bern.length, '… and swisstopo\'s as before');
+  check(outside([13.405, 52.52]).length === all([13.405, 52.52]).length && all([13.405, 52.52]).length > 0 && outside([13.405, 52.52])[0].startsWith('https://o/13/'),
+    'Berlin: every tile of the outside base map');
+  check(firstTiles(style, [13.405, 52.52], 13, 390, 844, undefined, inBox).length === 0 && firstTiles(style, [16.373, 48.208], 13, 390, 844, undefined, inBox).length === 0,
+    '… and none of swisstopo\'s, nor in Vienna');
+  check(outside([9.99, 53.55], 16.4)[0].startsWith('https://o/14/'), 'a set\'s tiles go no further in than its last zoom');
+  check(outside([8.2, 46.8], 5).length > 0 && firstTiles(style, [8.2, 46.8], 5, 390, 844, undefined, inBox).length > 0, 'the whole country at once: tiles of both');
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

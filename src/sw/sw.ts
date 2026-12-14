@@ -30,6 +30,8 @@
 // The browser may still clear all of it (Safari does after some weeks without a visit): it is only a speed-up.
 
 /// <reference lib="webworker" />
+import { OUTSIDE } from '../map-outside-source.ts';
+
 declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
@@ -38,6 +40,11 @@ const PREFIX = 'santiago-map-';
 interface Store { name: string; max: number; maxAgeMs: number }
 /** Vector tiles: up to ~0.5 MB each in city centres as stored (the cache keeps them unzipped). */
 const VECTOR: Store = { name: `${PREFIX}vector-v${VERSION}`, max: 400, maxAgeMs: 7 * 864e5 };
+/** The base map outside Switzerland (src/map-outside-source.ts): up to ~0.7 MB each in a city as stored, most of it
+ *  the places' names in every language. A cache of its own, so a journey abroad does not push the Swiss tiles out.
+ *  Their address names the week they were made: a tile kept under an older week is never asked for again and goes as
+ *  the cache fills. */
+const VECTOR_OUT: Store = { name: `${PREFIX}vector-out-v${VERSION}`, max: 250, maxAgeMs: 14 * 864e5 };
 /** Satellite photos: ~20–40 kB each. */
 const RASTER: Store = { name: `${PREFIX}raster-v${VERSION}`, max: 3000, maxAgeMs: 7 * 864e5 };
 /** The terrain model of the tilted map (Mapterhorn, ~100 kB each): the ground's shape changes slowly. */
@@ -63,7 +70,9 @@ const LIBS: Store = { name: `${PREFIX}libs-v${VERSION}`, max: 24, maxAgeMs: Infi
 const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 10, maxAgeMs: Infinity };
 /** The last copy of the page, for a start without a connection (keepPage(), offlinePage()). */
 const PAGE: Store = { name: `${PREFIX}page-v${VERSION}`, max: 1, maxAgeMs: 0 };
-const STORES = [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE];
+const STORES = [VECTOR, VECTOR_OUT, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE];
+/** The outside base map's TileJSON (its host is the tiles' too). */
+const OUTSIDE_URL = new URL(OUTSIDE.tilejson);
 /** The stores whose files never change: a name is only ever that content. */
 const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]);
 
@@ -112,6 +121,12 @@ function storeFor(url: URL): Store | null {
     if (/^\/(styles|fonts|tiles)\//.test(url.pathname)) return STATIC;
     return null;
   }
+  // the base map outside Switzerland: its tiles, and the small file that says where they are this week (refreshed in
+  // the background on every use; asked for with a query when a tile was gone, which is not answered from here)
+  if (url.hostname === OUTSIDE_URL.hostname) {
+    if (/\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname)) return VECTOR_OUT;
+    return url.pathname === OUTSIDE_URL.pathname && !url.search ? STATIC : null;
+  }
   if (url.hostname === 'wmts.geo.admin.ch' && url.pathname.startsWith('/1.0.0/ch.swisstopo.swissimage/')) return RASTER;
   if (url.hostname === 'tiles.mapterhorn.com' && /^\/\d+\/\d+\/\d+\.webp$/.test(url.pathname)) return TERRAIN;
   // the buildings in 3D: a cell, or one of the small tilesets that say where the cells are (the root's names the
@@ -128,7 +143,7 @@ const cacheKey = (url: URL) => url.href.replace(/^https:\/\/vectortiles\d\./, 'h
 self.addEventListener('install', () => { void self.skipWaiting(); });
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = new Set((LOCAL_APK ? [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC] : STORES).map((s) => s.name));
+    const keep = new Set((LOCAL_APK ? [VECTOR, VECTOR_OUT, RASTER, TERRAIN, BUILDINGS, STATIC] : STORES).map((s) => s.name));
     for (const name of await caches.keys()) if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
     await self.clients.claim();
   })());

@@ -4,6 +4,7 @@ import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
 import { mapLimits, onCoverage } from '../map-regions.ts';
+import { answerBaseTiles } from '../map-tiles.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
 // ---------- Map ----------
 // Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
@@ -30,6 +31,8 @@ declare const __CHECK_STYLES__: boolean | undefined;
 /** MapLibre checks the styles, layers and filters the app gives it against the style spec: only in a build that is not
  *  a release (npm run dev), where a mistake should show. In a release the check only costs time. */
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
+// The two base maps' tiles are asked for through the app (src/map-tiles.ts): before any style that names them is set
+answerBaseTiles(maplibregl.addProtocol);
 // How far the map goes: the area the app covers, with some room round it (src/map-regions.ts)
 const LIMITS = mapLimits();
 export const map = new maplibregl.Map({

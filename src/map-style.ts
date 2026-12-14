@@ -1,5 +1,8 @@
 // The map's base style: swisstopo's light base map, and the dark variant made of it. For the page's map (it fills
 // STYLES once the light one has loaded: src/app/map-view.ts) and for the introduction's map (src/onboarding.ts).
+// Where the app covers more than Switzerland, the style is swisstopo's with the map beyond the border put in
+// (src/map-outside.ts): those layers are swisstopo's own under another id (OUTSIDE_PREFIX), so every rule here that
+// goes by a layer's id holds for them too.
 import type { Theme } from './theme.ts';
 
 /** A colour as parseColor() reads it: red, green, blue 0–255 and alpha 0–1. */
@@ -76,9 +79,14 @@ function remapColors(v: unknown, f: HslRemap): unknown {
   }
   return v;
 }
+/** What the id of a layer drawn outside Switzerland starts with: swisstopo's layer of the id after it, drawn from the
+ *  other source (src/map-outside.ts). */
+export const OUTSIDE_PREFIX = 'out_';
+/** A layer's id as swisstopo names it (the same layer outside Switzerland: without its prefix). */
+export const swissId = (layerId: string): string => (layerId.startsWith(OUTSIDE_PREFIX) ? layerId.slice(OUTSIDE_PREFIX.length) : layerId);
 const DARK_HIDE = /^(hillshade|scree|hachure|pattern_landcover|contour_line)/;
 /** The layers of the base map the dark map does not show (the relief: its source is then not loaded at all). */
-export const hiddenInDark = (layerId: string): boolean => DARK_HIDE.test(layerId);
+export const hiddenInDark = (layerId: string): boolean => DARK_HIDE.test(swissId(layerId));
 export function makeDarkStyle(base: maplibregl.StyleSpecification): maplibregl.StyleSpecification {
   const style = structuredClone(base);
   for (const layer of style.layers) {
@@ -88,8 +96,10 @@ export function makeDarkStyle(base: maplibregl.StyleSpecification): maplibregl.S
     }
     const paint = layer.paint as Record<string, unknown> | undefined;
     if (!paint) continue;
-    const isRoadFill = /(^|_)fill$/.test(layer.id) && layer.type === 'line';
-    const isRoadCasing = /road_casing|tunnel_road|pedestrian|footway|parking/.test(layer.id);
+    // (by swisstopo's ids: road_fill, l1_fill, l2_fill; road_casing, tunnel_road, … and the same layers outside)
+    const id = swissId(layer.id);
+    const isRoadFill = /(^|_)fill$/.test(id) && layer.type === 'line';
+    const isRoadCasing = /road_casing|tunnel_road|pedestrian|footway|parking/.test(id);
     for (const key of Object.keys(paint)) {
       if (!key.endsWith('-color')) continue;
       const f = key === 'text-halo-color' || key === 'icon-halo-color' ? darkHalo
@@ -98,8 +108,8 @@ export function makeDarkStyle(base: maplibregl.StyleSpecification): maplibregl.S
       paint[key] = remapColors(paint[key], f);
     }
   }
-  const plates = style.layers.find((l) => l.id === 'road_number') as maplibregl.SymbolLayerSpecification | undefined;
-  if (plates) { // swisstopo's road number plates are white rasters: drawn dark instead (roadNumberPlate)
+  // swisstopo's road number plates are white rasters: drawn dark instead (roadNumberPlate)
+  for (const plates of style.layers.filter((l) => swissId(l.id) === 'road_number') as maplibregl.SymbolLayerSpecification[]) {
     plates.layout = { ...(plates.layout || {}), 'icon-image': 'rn|{ref_length}|dark' };
     plates.paint = { ...(plates.paint || {}), 'text-color': '#D6DCEC' };
   }

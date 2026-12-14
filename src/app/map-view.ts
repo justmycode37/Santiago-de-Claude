@@ -4,6 +4,8 @@
 import { map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
+import { OUTSIDE, withOutside } from '../map-outside.ts';
+import { onCoverage, swissOnly } from '../map-regions.ts';
 import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
@@ -22,10 +24,31 @@ const VIEW_KEY = defineKey<MapView>('mapView', {
   default: () => 'map',
 });
 let mapView: MapView = VIEW_KEY.get();
-// The satellite style is the same in light and dark (photos); fetched the first time it is shown
-let satelliteStyle: maplibregl.StyleSpecification | null = null;
+// The satellite style, fetched the first time it is shown: the same in light and dark (photos) while the app covers
+// Switzerland alone; with more, the plain map of the theme shows beyond the photos (src/map-outside.ts)
+const SATELLITE: Record<Theme, maplibregl.StyleSpecification | null> = { light: null, dark: null };
 let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
 let normalLoad: Promise<void> | null = null;
+// swisstopo's two styles as they came. The map's styles are made of them: as they are while the app covers
+// Switzerland alone, with the map beyond the border put in once it covers more (src/map-outside.ts).
+let swissNormal: maplibregl.StyleSpecification | null = null, swissSatellite: maplibregl.StyleSpecification | null = null;
+const whole = (style: maplibregl.StyleSpecification) => (swissOnly() ? style : withOutside(style));
+function makeStyles() {
+  if (swissNormal) {
+    STYLES.light = whole(swissNormal);
+    STYLES.dark = makeDarkStyle(STYLES.light);
+  }
+  for (const theme of ['light', 'dark'] as const) {
+    SATELLITE[theme] = swissSatellite && (swissOnly() ? swissSatellite : withOutside(swissSatellite, STYLES[theme]));
+  }
+  // the credit line under the map names the outside source where it is drawn
+  const credit = swissOnly() ? '' : ' · ' + OUTSIDE.credit;
+  document.querySelectorAll('.map-attrib').forEach((el) => {
+    let more = el.querySelector('.map-attrib-outside');
+    if (!more) { more = document.createElement('span'); more.className = 'map-attrib-outside'; el.append(more); }
+    if (more.innerHTML !== credit) more.innerHTML = credit;
+  });
+}
 /** The normal view's style (light, and the dark variant made of it): the first time the one on its way since the
  *  <head> (EARLY_STYLE), else fetched; tried again on the next call when it fails. */
 function loadNormal(): Promise<void> {
@@ -33,15 +56,17 @@ function loadNormal(): Promise<void> {
   const early = window.EARLY_STYLE;
   window.EARLY_STYLE = undefined;
   normalLoad ||= (early || fetchStyleWithTiles(STYLE_URL)).then((style) => {
-    STYLES.light = style;
-    STYLES.dark = makeDarkStyle(style);
+    swissNormal = style;
+    makeStyles();
+    // (the satellite view was shown first, without the plain map beyond its photos: with it now)
+    if (shown && mapView === 'satellite' && !swissOnly()) applyMapTheme(true);
   }).catch((e: unknown) => { normalLoad = null; throw e; });
   return normalLoad;
 }
 function loadSatellite(): Promise<maplibregl.StyleSpecification> {
   // the same tile addresses as the normal view's base map (tilejson.ts): switching view reuses its tiles
   satelliteLoad ||= fetchStyleWithTiles(SATELLITE_STYLE_URL)
-    .then((st) => (satelliteStyle = st))
+    .then((st) => { swissSatellite = st; makeStyles(); return st; })
     .catch((e: unknown) => { satelliteLoad = null; throw e; }); // try again on the next tap
   return satelliteLoad;
 }
@@ -80,7 +105,7 @@ let shown: { base: maplibregl.StyleSpecification; theme: Theme } | null = null;
 /** The base map and theme the style should have now. */
 function wanted(): { base: maplibregl.StyleSpecification; theme: Theme } | null {
   const theme = currentTheme();
-  const base = mapView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
+  const base = (mapView === 'satellite' && SATELLITE[theme]) || STYLES[theme];
   return base ? { base, theme } : null;
 }
 /** Adds the sources and layers of the style for now that the map's style lacks (true when it could): only onto the
@@ -129,7 +154,7 @@ function styleNow(): maplibregl.StyleSpecification | null {
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
   style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
-  terrainStyle(style, theme === 'dark', base === satelliteStyle);
+  terrainStyle(style, theme === 'dark', base === SATELLITE[theme]);
   return style;
 }
 
@@ -140,6 +165,8 @@ export const firstView = new Promise<void>((resolve) => { drawn = resolve; });
 
 export function start() {
   onThemeChange(() => applyMapTheme(true)); // a new theme from Settings or the system: the map's style follows
+  // the engine names more regions than the page started with (or fewer): the map beyond the border comes (or goes)
+  onCoverage(() => { makeStyles(); if (shown) applyMapTheme(true); });
   showView();
   // The normal style, also when the map opens in satellite view (for switching to it later)
   const normal = loadNormal();

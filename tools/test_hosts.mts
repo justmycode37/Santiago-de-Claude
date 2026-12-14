@@ -17,6 +17,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const CONTACTED: Record<string, string> = {
   'kante.omniroute.app': 'the Kante engine (ours)',
   'vectortiles.geo.admin.ch': 'swisstopo base map: style, tiles, fonts, icons',
+  'tiles.openfreemap.org': 'OpenFreeMap: the base map outside Switzerland (its tiles and the file that says where they are), once the app covers more than Switzerland',
   'tiles.mapterhorn.com': 'terrain for the tilted map',
   '3d.geo.admin.ch': 'swisstopo swissBUILDINGS3D: the buildings in 3D on the tilted map',
   'translate.googleapis.com': 'page translation',
@@ -36,7 +37,7 @@ const CONTACTED: Record<string, string> = {
 /** Hosts named only as links the user may open, credits, licences or XML namespaces: never fetched by the app. */
 const NAMED = new Set([
   'www.w3.org', 'www.openstreetmap.org', 'www.swisstopo.admin.ch', 'mapterhorn.com', 'commons.wikimedia.org',
-  'creativecommons.org', 'api.panoramax.xyz', 'www.mapillary.com', 'github.com',
+  'creativecommons.org', 'api.panoramax.xyz', 'www.mapillary.com', 'github.com', 'openfreemap.org', 'www.openmaptiles.org',
   // operators and agencies the station and accessibility notes cite
   'www.sbb.ch', 'www.stadt-zuerich.ch', 'www.stadlerrail.com', 'www.bvb.ch', 'www.bernmobil.ch', 'sbv-fsa.ch',
   'www.vd.ch', 'www.tpg.ch', 'www.t-l.ch', 'www.speakout-zueri.ch', 'www.sob.ch', 'www.blt.ch', 'gz-zh.ch', 'aoz.ch',
