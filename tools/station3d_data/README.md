@@ -1644,3 +1644,60 @@ Made by `tools/station3d_sbb_layers.py muri-ag` (2026-12-13): 12 sector signs, 1
 1 ticket machine and BehiG platform kerbs on tracks 1, 3 and 4 (`platform_edges.geojson`). `av_objects.geojson` by
 `tools/station3d_av.py muri-ag` (Amtliche Vermessung Kanton Aargau): 4 measured underground walls (72 m), 3 floor fills
 (18 m²) and 1 canopy.
+
+## Oensingen (`oensingen/`)
+
+Made by `tools/station3d_sbb_layers.py oensingen` (2026-12-13): 10 sector signs, 8 sector centres on tracks 3–4, 3
+clocks, 1 ticket machine and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py oensingen` (Amtliche Vermessung Kanton Solothurn): 3 measured underground walls (67 m), 3 floor
+fills (10 m²) and 3 canopies.
+
+## Worblaufen (`worblaufen/`)
+
+RBS private station (0 SBB open-data layers). `av_objects.geojson` by `tools/station3d_av.py worblaufen` (Amtliche
+Vermessung Kanton Bern): 12 measured underground walls (208 m), 19 floor fills (113 m²) and 8 canopies.
+
+## Niederbipp (`niederbipp/`)
+
+Made by `tools/station3d_sbb_layers.py niederbipp` (2026-12-13): 3 clocks, 2 ticket machines and BehiG platform kerbs on
+tracks 3–4 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py niederbipp` (Amtliche Vermessung
+Kanton Bern): 1 measured underground wall (57 m), 1 floor fill (1 m²) and 1 canopy.
+
+## Romont FR (`romont/`)
+
+Made by `tools/station3d_sbb_layers.py romont` (2026-12-13): 19 sector signs, 11 sector centres on tracks 1–4, 5 clocks,
+2 ticket machines and BehiG platform kerbs on tracks 1–4 and 6 (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py romont` (Mensuration officielle Canton de Fribourg): 3 measured underground walls (60 m), 2 floor
+fills (25 m²) and 3 canopies.
+
+## Stein-Säckingen (`stein-saeckingen/`)
+
+Made by `tools/station3d_sbb_layers.py stein-saeckingen` (2026-12-13): 12 sector signs, 12 sector centres on tracks 2–5,
+7 clocks, 2 ticket machines and BehiG platform kerbs (`platform_edges.geojson`). `av_objects.geojson` by
+`tools/station3d_av.py stein-saeckingen` (Amtliche Vermessung Kanton Aargau): 3 measured underground walls (123 m), 2
+floor fills (25 m²) and 2 canopies.
+
+## St-Maurice (`st-maurice/`)
+
+Made by `tools/station3d_sbb_layers.py st-maurice` (2026-12-13): 19 sector signs, 12 sector centres on tracks 1–3, 4
+clocks, 1 ticket machine and BehiG platform kerbs on tracks 1–4 and 6 (`platform_edges.geojson`). `av_objects.geojson`
+by `tools/station3d_av.py st-maurice` (Mensuration officielle Canton du Valais): 1 measured underground wall (12 m), 1
+floor fill (13 m²) and 2 canopies.
+
+## Ins (`ins/`)
+
+Made by `tools/station3d_sbb_layers.py ins` (2026-12-13): 5 clocks, 1 BLS ticket machine and BehiG platform kerbs on
+tracks 3–4 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py ins` (Amtliche Vermessung Kanton
+Bern): 7 measured underground walls (66 m), 2 floor fills (11 m²) and 5 canopies.
+
+## Kerzers (`kerzers/`)
+
+Made by `tools/station3d_sbb_layers.py kerzers` (2026-12-13): 5 placed clocks, 1 BLS ticket machine and BehiG platform
+kerbs on tracks 1, 3, 4 and 6 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py kerzers`
+(Mensuration officielle Canton de Fribourg): 14 measured underground walls (134 m), 7 floor fills (50 m²) and 5 canopies.
+
+## Murten/Morat (`murten/`)
+
+Made by `tools/station3d_sbb_layers.py murten` (2026-12-13): 4 clocks, 2 BLS ticket machines and BehiG platform kerbs on
+tracks 1–4 (`platform_edges.geojson`). `av_objects.geojson` by `tools/station3d_av.py murten` (Mensuration officielle
+Canton de Fribourg): 2 canopies.
