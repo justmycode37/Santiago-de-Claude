@@ -23,7 +23,7 @@ const call = (k: number): StopCall => create(StopCallSchema, { seq: k, quay: qua
 const path: LngLat[] = [];
 for (let k = 0; k <= 50; k++) path.push([7.40 + k * 0.00066, 46.95 + (k % 10 === 5 ? 0.0002 : 0)]);
 const trip = create(TripSchema, { tripId: 'bus10', serviceDate: '2026-11-27', line: { name: '10', category: 'B', mode: Mode.BUS, operator: 'X' }, headsign: 'East',
-  calls: [0, 1, 2, 3, 4, 5].map(call), path: pathOf(path), pathAt: [0, 10, 20, 30, 40, 50], live: LiveState.OBSERVED,
+  calls: [0, 1, 2, 3, 4, 5].map(call), path: pathOf(path), pathAt: [0, 10, 20, 30, 40, 50], straightHops: [1, 4], live: LiveState.OBSERVED,
   liveInfo: { state: LiveState.OBSERVED } });
 // the engine's on-board leg: from the trip's next stop on
 const rideLeg = (from: number, to: number, extra: { cancelled?: boolean; tripId?: string; intermediate?: StopCall[]; path?: string; pathAt?: number[] } = {}): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, {
@@ -70,6 +70,7 @@ console.log('the first ride from the stop you passed last');
   check(r.type === 'ride' && r.from.seq === 2 && r.to.seq === 5 && r.stops.length === 4, `stops 2 to 5 (${r.from.seq}…${r.to.seq}, ${r.stops.length} stops)`);
   const way = lls(r.legs[0].path);
   check(way.length === 31 && r.legs[0].pathAt!.join() === '0,10,20,30', `its way from stop 2 on (${way.length} points, at ${r.legs[0].pathAt!.join()})`);
+  check(r.legs[0].straightHops.join() === '2', `its straight hops from stop 2 on (the trip's 4th: ${r.legs[0].straightHops.join()})`);
   check(!!KanteJourney.ridePath(r), 'its way read back as the ride’s (ridePath())');
   check(o.best.dep === t0 + 240 && o.best.t0 === (t0 + 240) * 1000, 'it starts when the bus left stop 2');
   check(r.live[0].trip === trip && r.live[0].at === 1234, 'the trip’s answer is its first live data');
