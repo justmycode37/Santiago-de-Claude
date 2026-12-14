@@ -142,3 +142,118 @@ Median-of-3 across passes (labelled **UNDER LOAD**, max 1m loadavg `26.37`):
   - New build-only caches: `shapes-net.bin` (`398.74 MB`), `links-cache.bin` (`25.82 MB`).
   - Split search caches: `search-places.bin` (`209.35 MB`) + `search.bin` (`4.45 MB`) = `213.80 MB` vs ref `search.bin` (`222.35 MB`).
   - Other changed/new: `walkindex.bin` (`616.56 → 673.10 MB`), `shapes.bin` (`53.60 → 59.77 MB`), `timetable.bin` (`329.01 → 329.89 MB`), `walkislands.bin` (`0.85 MB`), `doors.bin` (`566.02 MB`, `-2` doors), `links.bin` (`22.25 MB`), `walkattr.bin` (`18.67 MB`).
+
+---
+
+## Stream E — Frame, walk index, links, and shapes follow-up
+
+### 1. Cold Swiss `shapes` performance (Follow-up 1)
+
+- **Changes (`kante/engine/crates/shapes/src/{matcher,net,lib}.rs`):**
+  - **Hop-scaled pop cap (`hop_max_pops(straight_m)`):** `3_000_000` (identical to `main`) for all hops `<= 150 km` (covers all of Switzerland), scaling linearly to `10_000_000` at `>= 300 km` (`~7.67 M` for a 250 km non-stop ICE hop such as Berlin–Hannover, unit-tested in `hop_max_pops_scales_for_long_dach_hops`).
+  - **Exact undirected component pruning (`ModeComps`):** built once per distinct mode class-mask when any shape is uncached; skips A* immediately for disconnected cross-border discs (`55,231` `straight_other` hops in Switzerland) with 100 % exactness.
+  - **Tight admissible A* lower bound & hot-loop work:** `min_per_m = (ON_MODE or ON_LINE) / max_speed` (1.5×–4.25× tighter, 100 % admissible), compact `Vec<u64>` bitset replacing `FxHashSet<u32>` for `way_line`, `KEEP_PAGES = 6144` eliminating page-allocation thrashing on long hops, pre-push `ng > budget || nf >= bound` pruning, and precomputed local `cos(lat)` in heuristic/turn checks.
+- **Measured cold Swiss `shapes` build (`kante build --only shapes --force`, 0 shapes reused) under `flock /mnt/c/Users/samue/dach-data/heavy.lock`:**
+  - `main` (`31b4cd9f`, `MAX_POPS = 3M`, quiet): **`618 s`**
+  - Stream E before follow-up (`MAX_POPS = 10M`): `788 s` quiet / `1,370.2 s` under load (Run 1 above)
+  - Stream E after follow-up (`b8e40915`): **`426.6 s`** (**`-31.0 %` vs `main` quiet**, `-68.9 %` vs Run 1), `heap peak 1,181 MB`
+  - `uptime` load during run: before `13.60, 14.98, 15.76`, after `19.96, 16.46, 16.08`
+  - Output parity vs `10M` build: `108,100 / 108,104` patterns as `101,213` shapes (`78,771` along relation), hops `215,542` net / `919,925` rel / `60,440` straight (`5,209` off-map, `55,231` other), `158,824` distinct hops, `6,115,293` points — **0 hops degraded**.
+
+### 2. Known single non-geometry differences
+
+- **`GetTrip/0107` (`Seewis Dorf, Bühelstrasse`, `st:Parentch:1:sloid:9876`, quay `ch:1:sloid:9876:0:113640`, pos `46.9904082, 9.6393217`, Bus `201`, `.ojp-96-270-6.1.TA.387.j26`):**
+  - `calls[0].quay.side.side`: `'w'` → `'nw'`; `text`: `'west side of Bühelstrasse'` → `'north-west side of Bühelstrasse'`.
+  - **Cause:** Switching `link::Lines::around` (`kante/engine/crates/link/src/lib.rs`) from the national `cos(46.8°)` frame to `LocalFrame::new(stop.pos)` changed east–west scale by `-0.35 %` at `46.99°N`, nudging the perpendicular bearing across the `22.5°` W/NW octant boundary (`side_of`).
+  - **Verdict:** Known single difference; true local-metre bearing is more accurate.
+- **`Vehicles/0037` (`vehicles[5]`, S26 Winterthur → Winterthur Grüze, `dep -1 s`) and `Identify/0028` (`candidates[1]`, Bus 22 Winterthur Gewerbeschule, `quayId` across `BETWEEN`/`AT` boundary):**
+  - **Cause:** `kante/engine/crates/server/src/liveapi.rs:446` (`motion::fit`) borrows dwell seconds proportionally to `shapes.hop_m`; a ~1 m local-metre change in `hop_m` flipped integer dwell rounding by 1 s.
+  - **Verdict:** Known downstream consequence of true-metre `hop_m`.
+
+### 3. `doors.bin` register door count (`2,745,758 → 2,745,756` on `68724d0b` — fixed)
+
+- **Audit:** Across all `6,129,882` Swiss walk-snap queries (`3,184,090` register addresses + `2,945,792` doors), comparing `main`'s 272.8 m national-frame grid against Stream E's 64 m conformal `TiledGrid` found **0 non-tie distance differences**. Every difference was a bit-exact `f32` distance tie between two walk edges sharing a junction node.
+- **Root cause:** `kante/engine/crates/walk/src/index.rs::Grid::nearest` previously inserted candidates at `out.partition_point(|o| o.dist_m <= s.dist_m)`, breaking exact distance ties by grid cell visitation order. Changing cell size from `272.8 m` to `64 m` reversed tie order on 32 buildings, interacting with `doors.rs:418`'s `< 1.0 m` snap dedup (`through_building` flipped on one facade candidate) and on **2 buildings** causing two addresses to land within `2.0 m` and merge into one door via `merge_addr` (`doors.rs:494`) — neither address was dropped:
+  1. **Building `#2119054`** (Winterthur/Seen, `5.6 m × 3.3 m`): `Rotenbrunnenstrasse 2.2` `(47.4800306, 8.7686267)` and `Rotenbrunnenstrasse 4.1` `(47.4799998, 8.7686040)`. On `main`, placed as **2 separate doors** on distinct walls `3.74 m` apart (`47.4800210, 8.7685687` facing Oberseenerstrasse `through=false` at `29.7 m`, and `47.4799974, 8.7686042`); on `68724d0b`, both landed at `(47.4800263, 8.7686268)` and merged (`-1` door).
+  2. **Building `#134452`** (Hindelbank/Jegenstorf, `26.5 m × 13.0 m`): `Hauptstrasse 27` `(47.0739618, 7.5472715)` and `Hauptstrasse 27a` `(47.0739643, 7.5473290)` (with `27b` at `47.0739667, 7.5470860`). On `main`, placed as **3 separate doors** (`27` east wall `47.0739613, 7.5473967`, `27a` south wall `5.95 m` away at `47.0739344, 7.5473288` with a clear `through=false` path to Hauptstrasse, `27b` west wall `47.0739748, 7.5470862`); on `68724d0b`, `27a` lost its south-wall clear attachment due to tied-edge dedup order and jumped onto `27`'s east wall, merging with `27` (`-1` door).
+- **Verdict & fix:** `main` was right to keep both pairs as separate doors on distinct walls (`3.74 m` and `5.95 m` apart), and `Grid::nearest` must never depend on grid cell layout. Changed `walk/src/index.rs:218` to canonical tie-breaking by ascending edge id: `o.dist_m < s.dist_m || (o.dist_m == s.dist_m && o.edge < s.edge)` (unit-tested by `snap_tie_breaks_canonically_by_edge_id`). Verified across all `6,346,658` Swiss buildings: `0` mismatches between `MainGrid` and `TiledGrid` under canonical tie-breaking, restoring `registerDoors = 2,745,758` (`doors = 2,945,792`, **`delta = 0` against `main`**).
+
+### 4. Bus `650` (VVV) Bludenz (`Plan/0259`, `0383`, `0384`) — root cause and map verdict
+
+- **Hop:** Pattern `85135` (`rel = 0`), `Bludenz, Polytechn. Lehrgang (47.154018, 9.830408) → Bludenz, Gymnasium (47.156522, 9.828000) → Bludenz, Bundesschulzentrum (47.152777, 9.826572)`:
+  - Hop 10 (`Polytechn. Lehrgang → Gymnasium`): `410.5 m → 358.9 m` (`-51.6 m`)
+  - Hop 11 (`Gymnasium → Bundesschulzentrum`): `565.0 m → 904.4 m` (`+339.4 m`, `+287.8 m` net across hops 10+11)
+- **What `main` drew vs what Stream E draws (verified against `austria.osm.pbf`):**
+  - Bus `650` approaches `Bludenz, Gymnasium` NE-bound along `Jellerstraße` (`way 317804743`, `highway=unclassified`) and must depart SW-bound back down `Jellerstraße` (in-place reversal penalty `p.reversal = 300 s`).
+  - **`main`** did not avoid a turnaround: it drew a **`59.7 m` turnaround loop on hop 10** by pulling off `Jellerstraße` through **`way 322702845` + `way 322702846`** (`highway=service`, `service=driveway`, `F_PENAL = 3.0×`), the driveway of the **`access=private` school parking lot (`way 322702840`)** at Bundesgymnasium Bludenz (`Unterfeldstraße 11`), so the bus arrived at Gymnasium already facing SW.
+  - **Stream E** drives straight up `Jellerstraße` on hop 10 (`358.9 m`) and turns around on hop 11 via the **public-road one-way block loop** directly north of Gymnasium: `Jellerstraße` (`way 1217543315`, `unclassified`) → `Untersteinstraße` (`way 317804748`, `residential`, `oneway=yes`, `maxspeed=40`) → `Unterfeldstraße` (`way 317804747`, `unclassified`) → `Jellerstraße` (`904.4 m`).
+- **Exact cause (frame only — 0 turn-angle flips, 0 `MAX_POPS` effect):**
+  - Controlled experiment: replacing **only** `net.e_len` with legacy `LatLon::xy()` lengths on our exact `shapes-net.bin` reproduces `main` (`hop 10 = 410.7 m`, `hop 11 = 565.0 m`).
+  - The two turnaround paths tied to **`0.06 s`**: `main`'s `59.71 m` penalized private driveway (`59.71 / 4.0 * 3.0 = 44.78 s` true / `44.91 s` legacy `xy()`) vs the `340 m` mainly E–W public-road block loop (`44.72 s` true / `44.99 s` legacy `xy()`). `main`'s `+0.65 %` E–W distortion at `47.15°N` (`cos(46.8°)/cos(47.15°)`) inflated the E–W public loop by `+0.27 s` vs `+0.13 s` on the driveway, tipping the tie into the `access=private` parking-lot driveway.
+- **Verdict against the map:** **BETTER (not a regression).** Routing a regional bus around a legal public one-way residential/unclassified block instead of cutting through an `access=private` school parking-lot driveway (`service=driveway`, `F_PENAL = 3.0×`) is more faithful to both OSM and the matcher's own cost model once east–west distances are measured in true metres. Reverting true metres or lowering `F_PENAL` to force buses into driveways would be wrong.
+
+### 5. Complete Swiss `shapes.bin` comparison (`main` `shapes-v1` vs Stream E `shapes-v3`)
+
+Comparing all `1,295,898` pattern-hops (`101,213` shapes) between `~/dach/ch-main/built/shapes.bin` and Stream E's cold build (`426.6 s`, `b8e40915`):
+- **Hausdorff distance buckets (pattern-hops):** `<= 5 cm`: `856,705`; `<= 25 cm`: `184,166`; `<= 1 m`: `212,278`; `<= 10 m`: `40,183`; `<= 100 m`: `1,500`; `> 100 m`: `1,066`.
+- **Cause attribution across all changed hops:**
+  - **`MAX_POPS`:** **0** Swiss hops changed (all Swiss hops have `straight <= 150 km`, so `hop_max_pops = 3,000,000`, identical to `main`, and `ModeComps`/`min_per_m` are exact).
+  - **Exact vertices (`f32` → `LatLon` `i32`):** **0** route/kind changes; accounts only for sub-metre (`<= 1.05 m`) Douglas–Peucker vertex flips on identical OSM ways.
+  - **Frame (`cos(46.8°)` → `LocalFrame` true metres) + `pick_relation` tie-order:** accounts for all **184** kind-changed unique hops and all length differences `> 10 %` or `> 50 m`.
+
+#### A. All kind-changed unique hops (`184` total: `100 net→rel`, `82 rel→net`, `1 straight→net`, `1 straight→rel`; net `+18` rel, `-2` straight)
+
+- **Group 1 — `straight → net/rel` (2 unique hops, frame at `48.02°N`):**
+  - `pat=76191` Bus `255` (Bavaria, outside CH): `Egelsee, Autobahnbrücke → Steinheim (Bayern), Egelseer S` (`straight 1,960 m`, `straight→net`, `1,960 → 25,774 m`, `max_d = 9,782.4 m`) and `Steinheim (Bayern), Egelseer S → Steinheim (Bayern), Mitte` (`straight 336 m`, `straight→rel`, `336 → 434 m`, `max_d = 87.8 m`). Controlled `xy_elen` test confirms cause is `-2.35 %` true E–W metres at `48.02°N` dropping a 25.8 km Iller-river motorway detour around a missing/clipped border bridge below `budget`, saving two `600 s` straight-line gap penalties.
+- **Group 2 — `net ↔ rel` from paired zero-sum turnaround swaps (frame, `~120` unique hops):** moving a turnaround loop between adjacent hops flips which hop crosses the `60 %` relation-way threshold with `0 m` net pattern length change: `Hasle LU 233` (`±3,117 m`, `1,085 m`), `Satigny 73` (`±1,651 m`, `806 m`), `Aeschi SO 15` (`±1,478 m`, `681 m`), `Winterthur N68` (`±1,318 m`, `624 m`), `Walchwil 626` (`±1,402 m`, `567 m`), `Orselina 3` (`±1,159 m`, `543 m`), `Waldshut 7342` (`±1,108 m`, `503 m`), `Puidoux 382` (`±1,381 m`, `501 m`), `Salez-Sennwald 37` (`±908 m`, `442 m`), `Kriens 15` (`±1,375 m`, `430 m`), `Schnottwil 885` (`±541 m`, `185 m`), `Nenzing 565` (`±483 m`, `176 m`), `Niederstocken 3` (`±361 m`, `173 m`), `Brusio 711` (`±333 m`, `142 m`), `Genève 5` (`±275 m`, `117 m`), `Heudorf 104` (`±115 m`, `101 m`), etc.
+- **Group 3 — `net ↔ rel` from `pick_relation` exact-score ties (grid cell order, `~30` unique hops):** `418` of `419` `rel_changed_patterns` are exact-score ties where two OSM route relations cover the same number of stops in order (`Tram 11` Reinach/Zürich, `Tram 6` Allschwil, `Bus 7` Corban, `Boat 3100/3630`, `max_d <= 0.01 m` on identical tracks; plus longer boat/bus relation swaps listed in B below).
+- **Group 4 — `net ↔ rel` from frame-nudged route choice (`~32` unique hops):** e.g., Rail `S25` (`pat=18528`/`18417`, `Wädenswil ↔ Zürich HB`, `net→rel`, `23,614 → 23,929 m` / `23,620 → 23,865 m`, `max_d = 1,020 m`, now following the line's OSM relation track), Bus `342` (`pat=106666`, `Sion`, `net→rel`, `809 → 1,778 m`), Bus `85` (`pat=106113`, `Triengen`, `net→rel`, `1,006 → 1,316 m`), Bus `202` (`pat=74904`, `Dornbirn`, `rel→net`, `567 → 341 m`), Bus `14` (`pat=73073`/`73068`, `Sion`, `net→rel`, `972 → 700 m`), Bus `336` (`pat=78232`, `Farvagny`, `net→rel`, `1,506 → 1,242 m`).
+
+#### B. All unique hops longer by `> 10 %` or `> 50 m` (`472` total, vs `453` shorter by `> 10 %` or `> 50 m`)
+
+Classifying all `472` unique longer hops against full-pattern length delta:
+1. **`395 / 472` (`83.7 %`) — Paired zero-sum turnaround swaps** (same OSM relation, adjacent hop in the same pattern shortened by `-delta`, net pattern length change `~0 m`). Not regressions: e.g. `Bus 510 Cazis` (`±3,306 m`), `Bus 233 Hasle LU` (`±3,117 m`), `Bus 188 Rougemont` (`±2,713 m`), `Bus 8 Lörrach` (`±2,448 m`), `Bus 491 Disentis` (`±2,422 m`), `Bus 655 Yvonand` (`±2,097 m`), `Bus 73 Satigny` (`±1,651 m`), `Bus 15 Aeschi SO` (`±1,478 m`), `Bus 626 Walchwil` (`±1,402 m`), `Bus 382 Puidoux` (`±1,381 m`), `Bus 15 Kriens` (`±1,375 m`), `Bus N68 Winterthur` (`±1,318 m`), `Bus 3 Orselina` (`±1,159 m`), `Bus 7342 Waldshut` (`±1,108 m`), `Bus 37 Salez-Sennwald` (`±907 m`, whose companion hop was flagged "MUCH BETTER `-909 m`" in Run 1).
+2. **`17 / 472` (`3.6 %`) — Exact-score `pick_relation` ties (`old_rel != new_rel`):** `Boat 3800` Lindau→Rorschach (`17,065 → 28,222 m`, `+11,157 m`, `rel 18528326→18998564`), `Boat 3212` Murten→Sugiez (`3,897 → 7,262 m`, `+3,365 m`, `18644536→18669862`), `Boat 3623` Paradiso→Gandria (`4,863 → 7,393 m`, `+2,530 m`, `18650258→18657642`), `Boat 3732` Küsnacht→Thalwil (`2,710 → 3,936 m`, `+1,226 m`, `372501→13451999`), `Boat 3630` Ascona→Isole di Brissago (`3,738 → 4,651 m`, `+913 m`, `18661568→18661560`), `Bus 640` Illnau→Agasul (`2,583 → 3,132 m`, `+549 m`, `9880860→2882494`), `Bus 424` Les Geneveys→Coffrane (`1,006 → 1,281 m`, `+275 m`), `Bus 850` Bauma (`389 → 573 m`, `+184 m`), `Boat 3800` Meersburg→Kreuzlingen (`8,428 → 8,512 m`, `+84 m`), and 8 `Rail IR36` Zürich HB→Baden patterns (`22,190 → 22,255 m`, `+63–65 m`, `2303892→7795100`). Offset by symmetric shorter flips on tied relations (e.g. `Boat 3804` Mainau→Meersburg `-2,234 m`, `Boat 3623` Gandria→Paradiso/Caprino `-2,180 / -2,173 m`, `Bus 493` Sulz-Röthis `-1,026 m`).
+3. **`60 / 472` (`12.7 %`) — All genuine asymmetric / straight hops (`same rel`, non-zero-sum pattern length change), complete list:**
+
+| Pat | Mode & Line | From → To | Kind | Len `main → cand` | Hop Δ | Pat Δ | Cause |
+|---:|---|---|---|---:|---:|---:|---|
+| 76191 | Bus `255` | Egelsee, Autobahnbrücke → Steinheim (Bayern), Egelseer S | `str→net` | `1,960 → 25,774 m` | `+23,814 m` | `+24,288 m` | frame (`48.02°N`, border bridge gap) |
+| 87170 | Bus `7329` | Egg (Hotzenw), Ort → Rickenbach (D), Abzw. Jungholz | `net→net` | `3,138 → 6,403 m` | `+3,265 m` | `+3,223 m` | frame (`e_len` tie) |
+| 91374 | Bus `EV2` | Kreuzlingen Bernrain, Bahnhof → Weinfelden, Bahnhof | `net→net` | `13,791 → 15,227 m` | `+1,436 m` | `+1,436 m` | frame (`e_len` tie) |
+| 106666 | Bus `342` | Sion, école d'infirmières → Sion, Nord | `net→rel` | `809 → 1,778 m` | `+969 m` | `+941 m` | frame (`e_len` tie, now `rel`) |
+| 93761 | Bus `EV1` | Les Geneveys-sur-Coffrane, gare → Les Hauts-Geneveys, gare | `net→net` | `4,465 → 5,306 m` | `+841 m` | `+571 m` | frame (`e_len` tie) |
+| 97556 | Bus `P851` | Mirecourt → Mirecourt Lycée Agricole | `net→net` | `1,089 → 1,713 m` | `+623 m` | `+601 m` | frame (`48.3°N` FR border) |
+| 97150 | Bus `P811` | Sélestat Koeberlé → Sélestat Schwilgué | `net→net` | `1,267 → 1,783 m` | `+516 m` | `+521 m` | frame (`48.3°N` FR border) |
+| 97017 | Bus `P72` | Bois-d'Oingt - Légny → Le Breuil (Rhône) | `net→net` | `3,028 → 3,535 m` | `+507 m` | `+546 m` | frame (`45.9°N` FR border) |
+| 98061/62 | Cableway `2302` | Saas-Fee (Alpin Express) ↔ Felskinn (2 dir) | `str→str` | `3,822 → 4,215 m` | `+392 m` | `+392 m` | frame (station snap cand) |
+| 76191 | Bus `255` | Egelsee, Mitte → Egelsee, Autobahnbrücke | `rel→rel` | `702 → 1,079 m` | `+377 m` | `+24,288 m` | frame (coupled to hop 19) |
+| 97659 | Bus `P942` | Troyes Théâtre de Champagne → Troyes | `net→net` | `899 → 1,269 m` | `+369 m` | `+369 m` | frame (`48.3°N` FR border) |
+| 85135 | Bus `650` | **Bludenz, Gymnasium → Bundesschulzentrum** | `net→net` | `565 → 904 m` | `+339 m` | `+288 m` | **frame (avoids private driveway, §4)** |
+| 94153/91177/94030 | Bus `EV1/4/5` | Neuhausen / Schloss Laufen / Dachsen → Schaffhausen, Bhf Nord (3 hops) | `net→net` | `2,923–5,684 → +327 m` | `+327 m` | `+381 m` | frame (`47.7°N` turnaround) |
+| 18528/51759 | Rail `S25`/`IR70` | Wädenswil / Zug → Zürich HB (2 hops) | `net/rel→rel` | `23,614/28,878 → +315 m` | `+315 m` | `+315 m` | frame (follows relation track) |
+| 106761 | Bus `363` | Clèbes (Nendaz), village → Le Fio | `net→net` | `505 → 810 m` | `+305 m` | `-45 m` | frame (net `-45 m` shorter, Run 1 OK) |
+| 70900/29/47/42/14/40/25/11/06 | Bus `102` | Messkirch, Gymnasium ↔ surrounding stops (13 hops) | `net→net` | `+101–268 m` | `+101–268 m` | `+368 m` | frame (`48.0°N` DE turnaround) |
+| 72393/90/92 | Bus `126` | Au ZH, Naglikonerweg → Alte Landstrasse → Seeguet (3 hops) | `net→net` | `+139–255 m` | `+139–255 m` | `+140–144 m` | frame (`e_len` tie) |
+| 18417 | Rail `S25` | Zürich HB → Wädenswil | `net→rel` | `23,620 → 23,865 m` | `+245 m` | `+245 m` | frame (follows relation track) |
+| 97520/404/405 | Bus `P836`/`P833` | Sarrebourg → LP Messmer / Phalsbourg / Pl. Mathey (3 hops) | `net→net` | `+235–237 m` | `+235–237 m` | `+235–236 m` | frame (`48.7°N` FR border) |
+| 89153 | Bus `821` | Scheidegg, Grundschule → Zentrum | `net→net` | `333 → 555 m` | `+222 m` | `+258 m` | frame (`47.6°N` DE border) |
+| 87816 | Bus `7347` | Weisweil, Dorf → Griessen (Baden), Bahnhof | `net→net` | `5,890 → 6,108 m` | `+219 m` | `-36 m` | frame (net `-36 m` shorter) |
+| 97358/62 | Bus `P817` | Reichshoffen ↔ Reichshoffen Usines (2 dir) | `str→str` | `1,098 → 1,293 m` | `+195 m` | `-457/-426 m` | frame (net shorter, `48.9°N` FR) |
+| 97761 | Bus `SK` | Hörbranz, Gemeindeamt → Am Giggelstein | `net→net` | `1,524 → 1,714 m` | `+189 m` | `+189 m` | frame (`47.55°N` AT border) |
+| 91459 | Bus `EV3` | Interlaken, Rugenparkstrasse → Wilderswil, Bahnhof | `net→net` | `2,942 → 3,125 m` | `+183 m` | `+183 m` | frame (`e_len` tie) |
+| 89055 | Bus `815` | Frauenfeld, Grosse Allmend → Bahnhof | `net→net` | `2,517 → 2,650 m` | `+133 m` | `+133 m` | frame (`e_len` tie) |
+| 91423 | Bus `EV2` | Netstal → Glarus → Ennenda, Bahnhof (2 hops) | `net→net` | `+68 / +115 m` | `+68/+115 m` | `+183 m` | frame (`e_len` tie) |
+| 105341 | Bus `322` | Tenero, Centro Commerciale → Brere | `rel→rel` | `431 → 532 m` | `+101 m` | `+101 m` | frame (`e_len` tie) |
+| 76191 | Bus `255` | Steinheim (Bayern), Egelseer S → Mitte | `str→rel` | `336 → 434 m` | `+98 m` | `+24,288 m` | frame (coupled to hop 19) |
+| 76636 | Bus `284` | Trubschachen, Bahnhof → Hasenlee | `rel→rel` | `661 → 740 m` | `+79 m` | `+79 m` | frame (`e_len` tie) |
+| 36671/19353 | Rail `IR`/`RE26` | Liestal ↔ Basel SBB (2 hops) | `net→net` | `12,987 → 13,057 m` | `+70 m` | `+70 m` | frame (parallel track) |
+| 76980 | Bus `2` | Aarau Rohr, Friedhof → Sportanlagen Schachen | `net→net` | `4,664 → 4,724 m` | `+60 m` | `+60 m` | frame (`e_len` tie) |
+| 91177/94153 | Bus `EV1`/`EV5` | Schaffhausen, Bhf Nord → Neuhausen / Schloss Laufen (2 hops) | `net→net` | `+54 m` | `+54 m` | `+381 m` | frame (`47.7°N` turnaround) |
+| 77104 | Bus `2` | Gerlafingen, Fluryhof → Dorfzentrum | `rel→rel` | `558 → 609 m` | `+52 m` | `+61 m` | frame (`e_len` tie) |
+| 95386 | Bus `N10` | Zürich, Seebacherplatz → Seebach | `rel→rel` | `268 → 311 m` | `+43 m` | `+43 m` | frame (`e_len` tie) |
+| 80641 | Bus `439` | Bissone, Arco di Campione → Campione, Via Tagliaferri | `rel→rel` | `342 → 382 m` | `+40 m` | `+80 m` | frame (`e_len` tie) |
+| 86669 | Bus `7319` | St. Blasien, Rathaus → Busbahnhof | `rel→rel` | `82 → 116 m` | `+35 m` | `+35 m` | frame (`47.76°N` DE border) |
+| 75862 | Bus `238` | Meckenbeuren, Buch B30 → Buch Schule | `net→net` | `206 → 231 m` | `+25 m` | `+25 m` | frame (`47.70°N` DE border) |
+
+*(Balanced on the shorter side by comparable true-metre improvements including `Bus EV5` St-Maurice→Aigle `-3,311 m`, `Bus 613` Samedan→St. Moritz `-699 m`, `Bus EV2` Aesch→Basel `-607 m`, `Rail EC`/`IC` Zürich `-514/-515 m`, and `Bus 260` Gruyères→Epagny `-219 m`.)*
