@@ -829,3 +829,43 @@ fn common_street_still_finds_the_last_village() {
         assert!(hits.iter().any(|h| h.pos == p), "{q}: {hits:?}");
     }
 }
+
+#[test]
+fn split_cache_roundtrip_and_timetable_refresh() {
+    use kante_search::{save_places, save_stations, load, Official, Country, PLACES_FILE, build_from_raw_with};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("parts-{}", std::process::id()));
+    let stations = dir.join("search.bin");
+    let places = dir.join(PLACES_FILE);
+    let at = ll(48.2, 16.37);
+    let de = ll(52.51, 13.4);
+    save_places(&places, 2, |i| {
+        let (country, pos, pc, state) = if i == 0 { (Country::Germany, de, "10115", "DE-BE") } else { (Country::Austria, at, "1010", "AT-9") };
+        let mut raw = RawData::default();
+        raw.add_poi("Stern", "", "Pharmacy", 40, CLASS_POI, pc, "Neustadt", pos, 4 + 4 * i as u64);
+        raw.add_poi_tags("amenity:pharmacy", 10);
+        let mut off = Official::for_region(country, kante_core::BBox::around(pos, 10000.));
+        off.add_address("Dorfstraße", "5", pc, "Neustadt", "", state, ll(pos.lat_deg() + 0.001, pos.lon_deg()));
+        Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
+    }).unwrap();
+    let original = std::fs::read(&places).unwrap();
+    for name in ["Altstadt", "Altstadt Hbf"] {
+        let tt = Timetable { stations: vec![station("de:1:2", name, 52.51, 13.4, 100, true)], ..Timetable::default() };
+        save_stations(&stations, &tt).unwrap();
+        let ix = load(&stations).unwrap();
+        assert_eq!(ix.search("Altstadt", None, 1)[0].name, name);
+        assert_eq!(ix.search("Stern Österreich", None, 1)[0].pos, at);
+        assert_eq!(ix.search("Stern Deutschland", None, 1)[0].pos, de);
+        for pos in [de, at] {
+            assert_eq!(ix.search_tags(&["amenity:pharmacy"], "", pos, None, 500., 3)[0].pos, pos);
+            assert_eq!(ix.reverse(pos).unwrap().pos, pos);
+            let h = &ix.search("Dorfstr. 5", Some(pos), 1)[0];
+            assert!(h.pos.dist_m(&pos) < 200.);
+            assert_eq!(ix.resolve(&h.id).unwrap().pos, h.pos);
+        }
+    }
+    assert_eq!(std::fs::read(&places).unwrap(), original);
+    for p in [places, stations] {
+        std::fs::remove_file(p).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
+}

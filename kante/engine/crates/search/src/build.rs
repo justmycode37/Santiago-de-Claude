@@ -401,10 +401,11 @@ fn stat_u8(score: f32) -> u8 {
     (score * 2.0).round().clamp(0.0, 255.0) as u8
 }
 
-pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
+pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[SearchIndex], log: &mut dyn FnMut(String)) -> SearchIndex {
     let t0 = Instant::now();
     let mut ix = SearchIndex {
         country: off.country,
+        bounds: off.bounds,
         feed_version: tt.feed_version.clone(),
         n_stations: tt.stations.len() as u32,
         sources: off.sources.iter().map(|s| s.to_string()).collect(),
@@ -784,7 +785,10 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
                 // People say "Bern Bahnhof" and "Bern HB" for the station called "Bern".
                 if s.modes & kante_core::Mode::Rail.bit() != 0 && !s.name.contains(',') {
                     // (a town of more than one word, "St. Gallen", "La Chaux-de-Fonds", is still a town)
-                    let one_word = !s.name.trim().contains(' ') || s.name.ends_with(" SBB") || cities_k.keys.map.contains_key(normalize(s.name.trim()).as_str());
+                    let one_word = !s.name.trim().contains(' ') || s.name.ends_with(" SBB") || {
+                        let city = normalize(s.name.trim());
+                        cities_k.keys.map.contains_key(city.as_str()) || places.iter().any(|p| p.has_city(&city))
+                    };
                     keywords = if one_word { "bahnhof gare stazione station hb" } else { "bahnhof gare stazione station" };
                 }
                 pos = s.pos;
@@ -802,6 +806,9 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
                 let label = if is_exhibit(p) { "Exhibit" } else { raw.s(p.label) };
                 keywords = crate::cats::keywords(label);
                 serves = raw.s(p.kw);
+                if label == "Cable car station" && p.code & 3 == 3 {
+                    ix.cable.push(di as u32);
+                }
                 let id = match cat_ids.get(label) {
                     Some(&i) => i,
                     None if ix.cats.len() < 4000 && !label.is_empty() => {
@@ -942,6 +949,9 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut 
     }
     fwd_off.push(u32::try_from(fwd.len()).expect("too many search postings"));
     drop(poi_rank);
+    let mut keys = cities_k.keys.items;
+    keys.sort_unstable();
+    ix.city_keys = keys.into_iter().collect();
     log(format!("build: {} documents, {} distinct tokens, {} token occurrences ({:.1}s)", n_docs, vocab.items.len(), fwd.len(), t0.elapsed().as_secs_f32()));
 
     // Sorted vocabulary; remap ids.

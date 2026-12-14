@@ -105,6 +105,8 @@ mod country;
 mod official;
 mod osm;
 mod pictures;
+mod parts;
+pub use parts::{save_places, save_stations, PLACES_FILE, PLACES_SCHEMA};
 mod query;
 mod tags;
 mod text;
@@ -124,7 +126,7 @@ pub use pictures::Pictures;
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v7";
+pub const SEARCH_SCHEMA: &str = "search-v8";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -421,6 +423,21 @@ impl Grid {
 #[derive(Default, Serialize, Deserialize)]
 pub struct SearchIndex {
     country: Option<Country>,
+    bounds: Option<BBox>,
+    // Only a station cache refers to its sibling places file. Standalone indexes
+    // (including search-cli) remain self-contained.
+    split: bool,
+    #[serde(skip)]
+    parts: Vec<SearchIndex>,
+    #[serde(skip)]
+    address_base: u64,
+    // Derived during the map pass. The station pass reads just these small
+    // lists to recognise multi-word towns and avoid duplicate cable stations.
+    city_keys: kante_core::flat::Strs,
+    cable: Arr<u32>,
+    hidden: Vec<Arr<u32>>,
+    #[serde(skip)]
+    suppressed: Arr<u32>,
     /// `Timetable::feed_version` and station count the station part was built from.
     pub(crate) feed_version: String,
     pub(crate) n_stations: u32,
@@ -508,6 +525,9 @@ pub fn save(path: &Path, ix: &SearchIndex) -> anyhow::Result<()> {
 pub fn load(path: &Path) -> anyhow::Result<SearchIndex> {
     let (mut ix, more): (SearchIndex, tags::More) = kante_core::io::load(path, SEARCH_SCHEMA)?;
     ix.more = more;
+    if ix.split {
+        ix.attach_places(path)?;
+    }
     Ok(ix)
 }
 
@@ -581,7 +601,7 @@ pub fn build_with(
 }
 
 fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
-    let mut ix = build::assemble(tt, raw, off, log);
+    let mut ix = build::assemble(tt, raw, off, &[], log);
     tags::attach(&mut ix, raw, log);
     ix
 }
@@ -655,8 +675,8 @@ impl SearchIndex {
             + i4(&self.sp_lon)
             + v4(&self.sp_street)
             + self.dgrid.heap()
-            + self.more.heap();
-        Stats {
+            + self.more.heap() + self.city_keys.heap_bytes() + v4(&self.cable);
+        let mut total = Stats {
             stations: self.kind.iter().filter(|&&k| k == KIND_STATION).count(),
             places: self.poi_code.len(),
             streets: self.street_doc.len(),
@@ -666,7 +686,19 @@ impl SearchIndex {
             street_points: self.sp_lat.len(),
             heavy_prefixes: self.heavy_keys.len(),
             heap_bytes: heap,
+        };
+        for part in &self.parts {
+            let st = part.stats();
+            total.places += st.places;
+            total.streets += st.streets;
+            total.houses += st.houses;
+            total.tokens += st.tokens;
+            total.localities += st.localities;
+            total.street_points += st.street_points;
+            total.heavy_prefixes += st.heavy_prefixes;
+            total.heap_bytes += st.heap_bytes;
         }
+        total
     }
 
     /// Feed version of the timetable the station entries (and `Hit::station`
@@ -690,12 +722,18 @@ impl SearchIndex {
 
     /// Number of searchable documents (stations + places + streets).
     pub fn doc_count(&self) -> usize {
-        self.kind.len()
+        self.indexes().map(|ix| ix.kind.len()).sum()
     }
 
     /// Display name of document `i` (for benchmarks and debugging).
     pub fn doc_name(&self, i: usize) -> &str {
-        let s = self.strs.str(i);
-        s.split('\x1f').next().unwrap_or("")
+        let mut i = i;
+        for ix in self.indexes() {
+            if i < ix.kind.len() {
+                return ix.strs.str(i).split('\x1f').next().unwrap_or("");
+            }
+            i -= ix.kind.len();
+        }
+        ""
     }
 }

@@ -122,8 +122,13 @@ pub const STEPS: &[Step] = &[
     },
     Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(BORDER)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
     Step {
+        name: "search-places",
+        inputs: &[Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES), Raw(WIKIDATA)],
+        outputs: &[(kante_search::PLACES_FILE, kante_search::PLACES_SCHEMA)],
+    },
+    Step {
         name: "search",
-        inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES), Raw(WIKIDATA)],
+        inputs: &[Cache(TIMETABLE), Cache(kante_search::PLACES_FILE)],
         outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)],
     },
 ];
@@ -407,7 +412,7 @@ mod tests {
             assert!(stale(m.check(step(name), Some(&raw))).contains("another timetable.bin"), "{name}");
             assert!(!m.check(step(name), None).usable(), "the server does not use {name} either");
         }
-        for name in ["osm", "doors", "elevation"] {
+        for name in ["osm", "doors", "elevation", "search-places"] {
             assert_eq!(m.check(step(name), Some(&raw)), Check::Fresh, "{name}");
         }
         build(&mut m, "search", "x", &raw);
@@ -452,7 +457,7 @@ mod tests {
             build(&mut m, s.name, "x", &old);
         }
         let new_pbf = |i: &Input| if *i == Raw(PBF) { "new".to_string() } else { "old".to_string() };
-        for name in ["osm", "doors", "shapes", "search"] {
+        for name in ["osm", "doors", "shapes", "search-places"] {
             assert!(stale(m.check(step(name), Some(&new_pbf))).contains(PBF), "{name}");
             assert_eq!(m.check(step(name), None), Check::Fresh, "the server keeps {name}");
         }

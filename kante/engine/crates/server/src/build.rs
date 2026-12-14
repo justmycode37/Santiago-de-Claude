@@ -10,7 +10,8 @@
 //! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
 //! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
 //! | `shapes`    | `timetable.bin`, the extracts           | `shapes.bin`: each pattern's way on rails and roads |
-//! | `search`    | `timetable.bin`, the extracts of Switzerland and Liechtenstein, `raw/register/adr.csv.zip`, `raw/localities/plz.csv.zip`, `raw/names/swissnames3d.csv.zip`, `raw/wikidata/pictures.tsv` (each optional) | `search.bin` |
+//! | search-places | map extracts, registers, place names and pictures | search-places.bin |
+//! | search | timetable.bin and search-places.bin | search.bin (stations) |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -442,30 +443,29 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
-    // the search index names the timetable's stations by index: made again with every timetable
+    // Preserve --only search on a fresh data directory. A timetable change
+    // with an up-to-date places cache never opens a map or a register.
+    let places_step = step("search-places");
+    let requested = b.only.as_ref().is_some_and(|steps| steps.contains(&"search"));
+    if b.wanted("search-places") || (requested && !matches!(b.m.check(places_step, Some(&*b.outside)), Check::Fresh)) {
+        b.run("search-places", |_| {
+            let pictures = data.join(manifest::WIKIDATA);
+            let pictures = pictures.exists().then_some(pictures.as_path());
+            kante_search::save_places(&built.join(kante_search::PLACES_FILE), 1, |_| {
+                let off = official_inputs(&data);
+                let pbfs = extracts(&data, false);
+                eprintln!("   extracts: {}", names(&pbfs));
+                let ix = kante_search::build_with(&Timetable::default(), &pbfs, None, &off, pictures, &mut |l| eprintln!("   {l}"))?;
+                let st = ix.stats();
+                eprintln!("   {} places, {} streets, {} houses, {} tokens; {} MB", st.places, st.streets, st.houses, st.tokens, st.heap_bytes >> 20);
+                Ok(ix)
+            })
+        })?;
+    }
     if b.wanted("search") {
         b.run("search", |_| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-            let off = official_inputs(&data);
-            let pbfs = extracts(&data, false);
-            eprintln!("   extracts: {}", names(&pbfs));
-            // Wikidata's photos and logos, when fetched (kante/scripts/wikidata-pictures.py): optional
-            let pictures = data.join(manifest::WIKIDATA);
-            let pictures = pictures.exists().then_some(pictures.as_path());
-            let idx = kante_search::build_with(&tt, &pbfs, None, &off, pictures, &mut |l| eprintln!("   {l}"))?;
-            drop(off);
-            let st = idx.stats();
-            eprintln!(
-                "   {} stations, {} places, {} streets, {} houses, {} tokens; {} MB; built with: {}",
-                st.stations,
-                st.places,
-                st.streets,
-                st.houses,
-                st.tokens,
-                st.heap_bytes >> 20,
-                if idx.sources().is_empty() { "OpenStreetMap only".to_string() } else { idx.sources().join(", ") }
-            );
-            kante_search::save(&search_path, &idx)
+            kante_search::save_stations(&search_path, &tt)
         })?;
     }
     eprintln!("build complete: {}", built.display());

@@ -143,6 +143,7 @@ impl Spec {
 
 #[derive(Clone, Copy)]
 struct Res {
+    part: u16,
     score: f32,
     id: u32,
     house: bool,
@@ -181,7 +182,7 @@ fn lift_main_stations(res: &mut [Res]) {
 #[derive(Default)]
 struct Scratch {
     toks: Toks,
-    specs: Vec<Spec>,
+    specs: Vec<Vec<Spec>>,
     cand: Vec<u32>,
     res: Vec<Res>,
     streets: Vec<Res>,
@@ -258,7 +259,7 @@ impl SearchIndex {
     /// [`Self::search`], only what lies inside `within` (when given): the box is applied to every match before the
     /// best are taken, so a match inside it is not crowded out by better ones elsewhere.
     pub fn search_within(&self, query: &str, near: Option<LatLon>, within: Option<BBox>, limit: usize) -> Vec<Hit> {
-        if limit == 0 || self.kind.is_empty() {
+        if limit == 0 || self.indexes().all(|ix| ix.kind.is_empty()) {
             return Vec::new();
         }
         SCRATCH.with(|s| match s.try_borrow_mut() {
@@ -296,10 +297,11 @@ impl SearchIndex {
                     let mut more = Vec::new();
                     self.read(&rest, specs, near.as_ref(), cand, streets, tmp, true, &mut more);
                     for r in &mut more {
+                        let ix = self.part(r.part);
                         let i = r.id as usize;
-                        let pos = if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) };
-                        let station = (!r.house && self.kind[i] == KIND_STATION).then(|| &self.st_ids[self.ext[i] as usize]);
-                        r.score -= if country::region(self.country, station, pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
+                        let pos = if r.house { LatLon { lat: ix.h_lat[i], lon: ix.h_lon[i] } } else { ix.doc_pos(i) };
+                        let station = (!r.house && ix.kind[i] == KIND_STATION).then(|| &ix.st_ids[ix.ext[i] as usize]);
+                        r.score -= if country::region(ix.country, station, pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
                     }
                     // the whole name typed, the country's name in it ("Hotel Schweiz"), still comes first
                     let floor = more.iter().filter(|r| !r.weak).map(|r| r.score).fold(f32::NEG_INFINITY, f32::max);
@@ -313,23 +315,33 @@ impl SearchIndex {
 
         if let Some(b) = within {
             res.retain(|r| {
+                let ix = self.part(r.part);
                 let i = r.id as usize;
-                b.contains(&if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) })
+                b.contains(&if r.house { LatLon { lat: ix.h_lat[i], lon: ix.h_lon[i] } } else { ix.doc_pos(i) })
             });
         }
 
         // Best `limit`, without sorting everything.
         let want = (limit * 2 + 8).min(res.len());
-        let by_score = |a: &Res, b: &Res| b.score.total_cmp(&a.score).then(a.house.cmp(&b.house)).then(a.id.cmp(&b.id));
+        let by_score = |a: &Res, b: &Res| b.score.total_cmp(&a.score).then(a.house.cmp(&b.house)).then_with(|| {
+            // The combined index sorted documents by prominence, kind and original order.
+            if !a.house && a.part != b.part {
+                let stat = |r: &Res| self.part(r.part).stat[r.id as usize];
+                stat(b).cmp(&stat(a)).then(a.part.cmp(&b.part))
+            } else {
+                (a.part, a.id).cmp(&(b.part, b.id))
+            }
+        });
         if res.len() > want {
             res.select_nth_unstable_by(want, by_score);
             res.truncate(want);
         }
         res.sort_unstable_by(by_score);
-        res.dedup_by(|b, a| a.house == b.house && a.id == b.id);
+        res.dedup_by(|b, a| a.part == b.part && a.house == b.house && a.id == b.id);
         let mut hits: Vec<Hit> = Vec::with_capacity(limit);
         for r in res.iter() {
-            let h = if r.house { self.house_hit(r.id, r.score) } else { self.doc_hit(r.id, r.score) };
+            let ix = self.part(r.part);
+            let h = if r.house { ix.house_hit(r.id, r.score) } else { ix.doc_hit(r.id, r.score) };
             // The same thing mapped twice (a node and its building) shows once.
             if hits.iter().any(|o| o.kind == h.kind && o.name == h.name && o.detail == h.detail && o.pos.dist_m(&h.pos) < 200.0) {
                 continue;
@@ -345,48 +357,57 @@ impl SearchIndex {
     /// The results for the words `toks` into `res` (empty): as typed, then with typos allowed when that finds next to
     /// nothing, then (`relax`) without the words that stop it from matching.
     #[allow(clippy::too_many_arguments)]
-    fn read(&self, toks: &Toks, specs: &mut Vec<Spec>, near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
+    fn read(&self, toks: &Toks, specs: &mut Vec<Vec<Spec>>, near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
         let n = toks.len().min(MAX_Q);
-        while specs.len() < n {
-            specs.push(Spec::default());
+        // Independent vocabularies and candidate budgets, one decision about
+        // typos and relaxed words across all parts.
+        specs.resize_with(1 + self.parts.len(), Vec::new);
+        for (ix, local) in self.indexes().zip(specs.iter_mut()) {
+            local.resize_with(n, Spec::default);
+            for (i, spec) in local.iter_mut().enumerate() {
+                ix.make_spec(toks.get(i), i + 1 == n, spec);
+            }
         }
-        for (i, spec) in specs.iter_mut().enumerate().take(n) {
-            self.make_spec(toks.get(i), i + 1 == n, spec);
-        }
-        self.run_all(toks, &specs[..n], near, cand, streets, res);
-
-        // Typo fallback: only when the plain search found next to nothing.
+        let all: Vec<u8> = (0..n as u8).collect();
+        self.run_parts(toks, specs, &all, near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
         if strong(res) < 3 {
-            let empty: Vec<bool> = specs[..n].iter().map(|s| s.ranges.is_empty()).collect();
-            let any_empty = empty.iter().any(|&e| e);
+            let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|local| local[i].ranges.is_empty())).collect();
+            let any_empty = empty.contains(&true);
             let mut changed = false;
             for i in 0..n {
                 let t = toks.get(i);
                 if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !empty[i]) {
                     continue;
                 }
-                changed |= self.add_fuzzy(t, i + 1 == n, &mut specs[i], tmp);
+                for (ix, local) in self.indexes().zip(specs.iter_mut()) {
+                    changed |= ix.add_fuzzy(t, i + 1 == n, &mut local[i], tmp);
+                }
             }
             if changed {
-                self.run_all(toks, &specs[..n], near, cand, streets, res);
+                self.run_parts(toks, specs, &all, near, cand, streets, res);
             }
         }
-        // Still next to nothing: read without the words that stop it from matching.
         if relax && strong(res) < 3 && n >= 2 {
-            self.relax(toks, &specs[..n], near, cand, streets, res);
+            self.relax(toks, specs, near, cand, streets, res);
         }
         lift_main_stations(res);
         lift_towns(res);
     }
 
     /// Every reading of the query: all words as text, and each number as a house number.
-    fn run_all(&self, toks: &Toks, specs: &[Spec], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
-        let all: Vec<u8> = (0..specs.len() as u8).collect();
-        self.run_kept(toks, specs, &all, near, cand, streets, res);
+    #[allow(clippy::too_many_arguments)]
+    fn run_parts(&self, toks: &Toks, specs: &[Vec<Spec>], keep: &[u8], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
+        for (i, (ix, local)) in self.indexes().zip(specs).enumerate() {
+            let at = res.len();
+            ix.run_kept(toks, local, keep, near, cand, streets, res);
+            for r in &mut res[at..] {
+                r.part = i as u16;
+            }
+        }
     }
 
-    /// [`Self::run_all`] with only the words `keep` (indices into `specs`, in order).
+    /// Run one reading in this part.
     #[allow(clippy::too_many_arguments)]
     fn run_kept(&self, toks: &Toks, specs: &[Spec], keep: &[u8], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
         let n = keep.len();
@@ -422,20 +443,23 @@ impl SearchIndex {
     /// say where or what kind (`text::is_filler`) and those that match nothing at all, then without any one more
     /// word, then any two. Of the others, the more common a word, the less it said: leaving it out costs least
     /// ("talstation" before "mörlialp"). Each step ranks below everything found before it.
-    fn relax(&self, toks: &Toks, specs: &[Spec], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
-        let n = specs.len();
+    fn relax(&self, toks: &Toks, specs: &[Vec<Spec>], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
+        let n = specs[0].len();
         let mut base: Vec<(usize, u8)> = Vec::with_capacity(n);
         let mut base_cost = 0.0;
-        for (i, sp) in specs.iter().enumerate() {
-            let (nn, l) = self.counts(sp);
+        for i in 0..n {
+            let count = self.indexes().zip(specs).map(|(ix, local)| {
+                let (nn, l) = ix.counts(&local[i]);
+                nn + l
+            }).sum::<usize>();
             let t = toks.get(i);
             // (a house number has no postings of its own: it is looked for in the streets the other words find)
-            if nn + l == 0 && !text::is_house_number(t) {
+            if count == 0 && !text::is_house_number(t) {
                 base_cost += P_NO_MATCH;
             } else if text::is_filler(t) {
                 base_cost += P_FILLER;
             } else {
-                base.push((nn + l, i as u8));
+                base.push((count, i as u8));
             }
         }
         // the cost of leaving out each word: least for the most common
@@ -453,7 +477,7 @@ impl SearchIndex {
             let at = res.len();
             for (keep, penalty) in readings {
                 let a = res.len();
-                self.run_kept(toks, specs, keep, near, cand, streets, res);
+                self.run_parts(toks, specs, keep, near, cand, streets, res);
                 for r in &mut res[a..] {
                     r.score -= penalty;
                     r.full = 0;
@@ -701,7 +725,7 @@ impl SearchIndex {
                 continue;
             }
             if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name) {
-                out.push(Res { score, id: d, house: false, weak, full });
+                out.push(Res { part: 0, score, id: d, house: false, weak, full });
             }
         }
 
@@ -721,7 +745,7 @@ impl SearchIndex {
                             continue;
                         }
                         if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name) {
-                            out.push(Res { score, id: d, house: false, weak, full });
+                            out.push(Res { part: 0, score, id: d, house: false, weak, full });
                             found += 1;
                         }
                     }
@@ -757,6 +781,9 @@ impl SearchIndex {
     /// Does document `d` match all tokens, and how well?
     fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool) -> Option<(f32, bool, u8)> {
         let di = d as usize;
+        if self.kind[di] == KIND_POI && self.stat[di] == 36 && self.suppressed.binary_search(&d).is_ok() {
+            return None;
+        }
         let f = &self.fwd[self.fwd_off[di] as usize..self.fwd_off[di + 1] as usize];
         let n_name = f.iter().take_while(|&&e| e >> CLS_SHIFT == CLS_NAME).count();
         let n_alt = f[n_name..].iter().take_while(|&&e| e >> CLS_SHIFT == CLS_ALT).count();
@@ -990,7 +1017,7 @@ impl SearchIndex {
             let base = st.score - near.map_or(0.0, |n| n.boost(self.lat[di], self.lon[di]));
             let mut push = |h: usize, bonus: f32| {
                 let prox = near.map_or(0.0, |n| n.boost(self.h_lat[h], self.h_lon[h]));
-                out.push(Res { score: base + bonus + prox, id: h as u32, house: true, weak: false, full: 0 });
+                out.push(Res { part: 0, score: base + bonus + prox, id: h as u32, house: true, weak: false, full: 0 });
             };
             let mut exact = false;
             let mut extra = 0.0f32;
@@ -1036,7 +1063,7 @@ impl SearchIndex {
         // the "number" has four digits and is far more likely a postcode.
         if !any_exact && num.len() < 4 {
             for st in streets.iter().filter(|s| !s.house) {
-                out.push(Res { score: st.score - 6.0, id: st.id, house: false, weak: st.weak, full: 0 });
+                out.push(Res { part: 0, score: st.score - 6.0, id: st.id, house: false, weak: st.weak, full: 0 });
             }
         }
     }
@@ -1148,7 +1175,7 @@ impl SearchIndex {
                 let detail = if self.cat[di] == 1 { self.loc_parts(self.loc[di]).1.to_string() } else { self.loc_label(self.loc[di]) };
                 Hit {
                     kind: HitKind::Address,
-                    id: format!("addr:{}", (self.ext[di] as u64) * 2 + 1),
+                    id: format!("addr:{}", self.address_base + (self.ext[di] as u64) * 2 + 1),
                     name: name.to_string(),
                     detail,
                     pos,
@@ -1173,7 +1200,7 @@ impl SearchIndex {
         let hn = text::outbuilding_of(self.hn_raw.str(self.h_hn[hi] as usize));
         Hit {
             kind: HitKind::Address,
-            id: format!("addr:{}", h as u64 * 2),
+            id: format!("addr:{}", self.address_base + h as u64 * 2),
             name: format!("{sname} {hn}"),
             detail: self.loc_label(self.h_loc[hi]),
             pos: LatLon { lat: self.h_lat[hi], lon: self.h_lon[hi] },
@@ -1189,6 +1216,10 @@ impl SearchIndex {
 
     /// The hit for an id returned earlier by `search` or `reverse` of this index.
     pub fn resolve(&self, id: &str) -> Option<Hit> {
+        self.indexes().find_map(|ix| ix.resolve_local(id))
+    }
+
+    fn resolve_local(&self, id: &str) -> Option<Hit> {
         if let Some(g) = id.strip_prefix("st:") {
             let i = self.st_sorted.binary_search_by(|&s| self.st_ids[s as usize].cmp(g)).ok()?;
             let d = self.st_doc[self.st_sorted[i] as usize];
@@ -1203,7 +1234,7 @@ impl SearchIndex {
             let d = self.poi_doc[i];
             return Some(self.doc_hit(d, self.stat[d as usize] as f32 * 0.5));
         }
-        let n: u64 = id.strip_prefix("addr:")?.parse().ok()?;
+        let n = id.strip_prefix("addr:")?.parse::<u64>().ok()?.checked_sub(self.address_base)?;
         if n & 1 == 1 {
             let d = *self.street_doc.get((n >> 1) as usize)?;
             (d != NONE).then(|| self.doc_hit(d, self.stat[d as usize] as f32 * 0.5))
@@ -1227,6 +1258,14 @@ impl SearchIndex {
         if pos.is_none() {
             return None;
         }
+        let area = BBox::around(pos, 8500.);
+        self.indexes()
+            .filter(|ix| !ix.split && ix.bounds.is_none_or(|b| b.intersects(&area)))
+            .filter_map(|ix| ix.reverse_local(pos))
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|(_, _, hit)| hit)
+    }
+
+    fn reverse_local(&self, pos: LatLon) -> Option<(u8, f32, Hit)> {
         let nr = Near::new(pos);
         let n_houses = self.h_lat.len() as u32;
         let (cx, cy) = self.fine.xy(pos);
@@ -1253,17 +1292,17 @@ impl SearchIndex {
         // the nearest of the two, as the app's labels had it from Photon (a car park entrance next door does not
         // name the house the pin is on)
         if let Some((d, dist)) = self.place_at(pos, house.0.min(30.0)) {
-            return Some(self.doc_hit(d, dist));
+            return Some((0, dist, self.doc_hit(d, dist)));
         }
         if house.1 != NONE {
-            return Some(self.house_hit(house.1, house.0));
+            return Some((0, house.0, self.house_hit(house.1, house.0)));
         }
         if street.1 != NONE {
             let d = self.street_doc[street.1 as usize];
             if d != NONE {
                 let mut h = self.doc_hit(d, street.0);
                 h.pos = pos;
-                return Some(h);
+                return Some((1, street.0, h));
             }
         }
         // Open country: the nearest named place, localities preferred.
@@ -1273,7 +1312,7 @@ impl SearchIndex {
             let mut visit = |x: i32, y: i32| {
                 for &d in self.dgrid.cell(x, y) {
                     let di = d as usize;
-                    if self.kind[di] != KIND_POI {
+                    if self.kind[di] != KIND_POI || self.suppressed.binary_search(&d).is_ok() {
                         continue;
                     }
                     let class = (self.cat[di] >> 12) as u8;
@@ -1304,7 +1343,7 @@ impl SearchIndex {
         }
         (best.1 != NONE).then(|| {
             let di = best.1 as usize;
-            self.doc_hit(best.1, nr.dist(self.lat[di], self.lon[di]))
+            (2, best.0, self.doc_hit(best.1, nr.dist(self.lat[di], self.lon[di])))
         })
     }
 }

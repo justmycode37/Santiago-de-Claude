@@ -167,7 +167,7 @@ pub(crate) const NAME_KINDS: &[NameKind] = &[
 /// swissNAMES3D's stations of cable cars and other railways ("Uebrige Bahnen"): left out where the timetable has a
 /// stop within [`STOP_SAME_M`].
 const CABLEWAY_STATION: &str = "Uebrige Bahnen";
-const STOP_SAME_M: f32 = 150.0;
+pub(crate) const STOP_SAME_M: f32 = 150.0;
 
 /// The cantons: code and names in the national languages, as people type them after a place ("Wil SG", "Brienz BE",
 /// "Riehen Basel-Stadt").
