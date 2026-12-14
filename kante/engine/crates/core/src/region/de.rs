@@ -22,9 +22,16 @@ pub static DE: Region = Region {
     live: &[LiveSource { id: "delfi-rt", feed: "delfi", format: "gtfs-rt", url: "https://germany.motis-project.org/gtfsrt", credit: "Real-time data: DELFI e.V. (CC BY-SA 4.0)" }],
     // stream D: a folder of Geofabrik extracts (the states, or parts of them), read as its files
     extracts: &[Source { id: "osm", path: "raw/de/osm", format: "pbf", credit: "" }],
-    // stream F: a folder of the states' house coordinates, a zip a state named by its code ("nw.zip", "be.zip";
-    // kante_link::register_de); North Rhine-Westphalia's and Berlin's are dl-de/zero-2-0 (no credit asked)
-    registers: &[Source { id: "hauskoordinaten", path: "raw/de/register", format: "de-register", credit: "" }],
+    // stream F: a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,
+    // mv, nw, rp, sh, sl, sn, st; kante_link::register_de, scripts/fetch/de.sh). Bavaria, Lower Saxony and Thuringia
+    // publish none: OpenStreetMap's doors and addresses there (docs/dach/data-sources.md, 5). North Rhine-Westphalia's
+    // and Berlin's are dl-de/zero-2-0 and Hesse's free of licence; the others ask to be named.
+    registers: &[Source {
+        id: "hauskoordinaten",
+        path: "raw/de/register",
+        format: "de-register",
+        credit: "Addresses: © GeoBasis-DE / LGL BW, LVermGeo RP, GeoSN, LVermGeo LSA, LGV HH, GeoInformation Bremen, LAiV MV, LVermGeo SH, LGB, LVGL (dl-de/by-2-0, CC BY 4.0)",
+    }],
     // Mapterhorn's Terrarium tiles: the file holds the archive's URL; the heights the walks read are kept beside it
     // (terrain.bin; kante_elevation::step)
     terrain: &[Source { id: "mapterhorn", path: "raw/de/dem/URL", format: "pmtiles-terrarium-url", credit: "Heights: Mapterhorn, from the states' terrain models (© GeoBasis-DE)" }],

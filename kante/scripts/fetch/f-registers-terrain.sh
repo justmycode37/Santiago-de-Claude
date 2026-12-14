@@ -25,30 +25,127 @@ for row in r:
 sys.exit(1)' "$1"
 }
 
-# a state's house coordinates as register_de.rs reads them: a text file of over 50 000 rows in ETRS89 / UTM
+# a state's house coordinates as register_de.rs reads them, over 50 000 addresses in ETRS89 / UTM 32 or 33: the HK-DE
+# text (';', or ',' with quotes), Hamburg's GML, or Bremen's shapefile in a zip inside the zip
 de_register_ok() {
   python3 -I -c '
+import csv, io, re, struct, sys, zipfile
+def text(z):
+    names = [i for i in z.infolist() if i.filename.lower().endswith((".txt", ".csv"))]
+    if not names: return False
+    f = io.TextIOWrapper(z.open(max(names, key=lambda i: i.file_size)), encoding="utf-8", errors="replace", newline="")
+    first = f.readline()
+    sep = ";" if first.count(";") >= 10 else ","
+    ok = 0
+    for r in csv.reader(f, delimiter=sep):
+        if len(r) < 20 or not r[3].strip().isdigit() or not 1 <= int(r[3]) <= 16 or not r[15].strip(): continue
+        e = r[18].strip().replace(",", ".")
+        zone = r[17].strip() or e[:2]
+        if zone not in ("32", "33"): continue
+        try: float(e); float(r[19].replace(",", "."))
+        except ValueError: continue
+        ok += 1
+        if ok >= 50000: return True
+    return False
+def gml(z):
+    names = [n for n in z.namelist() if n.lower().endswith((".gml", ".xml"))]
+    if not names: return False
+    head = z.open(names[0]).read(1 << 16).decode("utf-8", "replace")
+    if not re.search(r"EPSG(::|/0/|:)2583[23]", head): return False
+    n = 0
+    for line in z.open(names[0]):
+        n += line.count(b"<fme:adressen")
+        if n >= 50000: return True
+    return False
+def shape(z):
+    inner = [n for n in z.namelist() if n.lower().endswith(".zip")]
+    if inner and not any(n.lower().endswith(".shp") for n in z.namelist()):
+        z = zipfile.ZipFile(io.BytesIO(z.read(inner[0])))
+    names = {n.lower().rsplit(".", 1)[-1]: n for n in z.namelist()}
+    if not {"shp", "dbf", "prj"} <= set(names): return False
+    if "UTM" not in z.read(names["prj"]).decode("latin-1") or not re.search(r"3[23]N", z.read(names["prj"]).decode("latin-1")): return False
+    return struct.unpack("<I", z.open(names["dbf"]).read(8)[4:8])[0] >= 50000
+z = zipfile.ZipFile(sys.argv[1])
+sys.exit(0 if gml(z) or shape(z) or text(z) else 1)' "$1"
+}
+
+# A state whose file's address changes (a date in it): the newest, looked up first; <dest> kept when the lookup fails.
+# Hamburg: the newest "ALKIS Adressen Hamburg" in the city's open-data catalogue (CKAN), its GML zip of the latest date
+hh_register_url() {
+  curl -fsSL --retry 3 --max-time 60 -A "$UA" 'https://suche.transparenz.hamburg.de/api/3/action/package_search?q=name:alkis-adressen-hamburg*&sort=metadata_modified%20desc&rows=5' |
+    python3 -I -c '
+import json, re, sys
+urls = [r.get("url", "") for p in json.load(sys.stdin)["result"]["results"] for r in p.get("resources", [])]
+urls = sorted(u for u in urls if re.fullmatch(r"https://(www\.)?daten-hamburg\.de/opendata/ALKIS_Adressen/ALKIS_Adressen_HH_\d{4}-\d\d-\d\d\.zip", u))
+print(urls[-1]) if urls else sys.exit(1)'
+}
+# Hesse: the download centre's current file of "Hauskoordinaten ohne postalische Angaben (txt)"
+he_register_url() {
+  curl -fsSL --retry 3 --max-time 60 -A "$UA" 'https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter?path=Liegenschaftskataster%2FHauskoordinaten+ohne+Postalische+Angaben+%28txt%29' |
+    python3 -I -c '
+import json, sys, urllib.parse
+d = json.load(sys.stdin)
+u = [x["downloadLink"]["uri"] for x in d["searchresult"]["downloads"] if x.get("downloadLink", {}).get("uri", "").endswith(".zip")]
+if not u: sys.exit(1)
+print("https://gds.hessen.de/" + urllib.parse.quote(u[0].lstrip("/"), safe="/-_.~"))'
+}
+
+# Schleswig-Holstein: the newest set of house coordinates in UTM 32 from the state's download service, which packs
+# it on request (a job: start, ask until done, fetch); the zip it gives holds the published zip, which is kept
+sh_register() {
+  local dest=$1 base=https://geodaten.schleswig-holstein.de/gaialight-sh/_apps/dladownload
+  if [[ -s $dest && $refresh -eq 0 ]]; then echo "have  $dest"; return 0; fi
+  local set job i status tmp
+  set=$(curl -fsSL --retry 3 --max-time 60 -A "$UA" "$base/_ajax/overview.php?type=hk_alkis&crs=EPSG:25832" | python3 -I -c '
+import json, re, sys
+d = json.load(sys.stdin)
+rows = [f.get("properties") or {} for f in (d.get("result") or {}).get("features") or []]
+best = max((r for r in rows if re.fullmatch(r"\d{6}_HK_\w+", str(r.get("bestand", "")))), key=lambda r: (str(r["bestand"]), int(r["ogc_fid"])), default=None)
+print(best["bestand"], best["ogc_fid"]) if best else sys.exit(1)') || { register_kept "$dest"; return 0; }
+  set -- "$dest" $set
+  job=$(curl -fsSL --retry 3 --max-time 60 -A "$UA" --data-urlencode "file[]=$2.zip" --data-urlencode "id[]=$3" -d action=start \
+    -d type=hk_alkis -d username= -d buttonClass= "$base/multi.php" |
+    python3 -I -c 'import json, re, sys; j = str(json.load(sys.stdin).get("id", "")); print(j) if re.fullmatch(r"[\w-]+", j) else sys.exit(1)') || { register_kept "$dest"; return 0; }
+  for i in $(seq 60); do
+    sleep 10
+    status=$(curl -fsSL --max-time 60 -A "$UA" "$base/multi.php?action=status&job=$job" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))') || continue
+    [[ $status == done ]] && break
+  done
+  [[ $status == done ]] || { register_kept "$dest"; return 0; }
+  tmp=$(mktemp -d)
+  if curl -fSL --retry 3 --max-time 1200 -A "$UA" -o "$tmp/job.zip" "$base/multi.php?action=download&job=$job" &&
+    python3 -I -c '
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
-texts = [i for i in z.infolist() if i.filename.lower().endswith((".txt", ".csv"))]
-if not texts: sys.exit(1)
-f = z.open(max(texts, key=lambda i: i.file_size))
-ok = 0
-for line in f:
-    r = line.decode("utf-8", "replace").rstrip("\r\n").split(";")
-    if len(r) < 20 or not r[3].strip().isdigit() or not (1 <= int(r[3]) <= 16) or r[17].strip() not in ("32", "33") or not r[15].strip(): continue
-    try: float(r[18].replace(",", ".")); float(r[19].replace(",", "."))
-    except ValueError: continue
-    ok += 1
-    if ok >= 50000: sys.exit(0)
-sys.exit(1)' "$1"
+n = [i for i in z.infolist() if i.filename.lower().endswith(".zip")]
+if not n: sys.exit(1)
+open(sys.argv[2], "wb").write(z.read(max(n, key=lambda i: i.file_size)))' "$tmp/job.zip" "$dest.part" && de_register_ok "$dest.part"; then
+    mkdir -p "$(dirname "$dest")" && mv "$dest.part" "$dest" && echo "wrote $dest"
+  else
+    rm -f "$dest.part"; register_kept "$dest"
+  fi
+  rm -rf "$tmp"
+}
+
+# Brandenburg, Saarland: only an OGC API Features service; read page by page into the HK-DE text (f_ogc_hk.py),
+# within an hour
+ogc_register() {
+  local state=$1 dest=$2
+  if [[ -s $dest && $refresh -eq 0 ]]; then echo "have  $dest"; return 0; fi
+  mkdir -p "$(dirname "$dest")"
+  echo "fetch $dest (page by page)"
+  python3 -I scripts/fetch/f_ogc_hk.py "$state" "$dest" --user-agent "$UA" --max-seconds 3600 || register_kept "$dest"
+}
+
+register_kept() {
+  if [[ -s $1 ]]; then echo "keep  $1 (could not fetch a new one)"
+  else echo "warning: no $1: $REGION has OpenStreetMap's doors and addresses only there" >&2; fi
 }
 
 # register <url> <dest> <check>: a register, within 20 minutes; a failed download keeps the file there is
 register_part() {
   fetch "$1" "$2" "$3" 1200 && return 0
-  if [[ -s $2 ]]; then echo "keep  $2 (could not fetch a new one)"
-  else echo "warning: no $2: $REGION has OpenStreetMap's doors and addresses only there" >&2; fi
+  register_kept "$2"
   return 0
 }
 

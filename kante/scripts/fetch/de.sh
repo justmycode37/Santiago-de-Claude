@@ -10,10 +10,30 @@
 
 # ---- stream F: address registers ($REGION_RAW/register/), terrain ($REGION_RAW/dem/), search inputs ($REGION_RAW/search/)
 source scripts/fetch/f-registers-terrain.sh
-# The states whose house coordinates are open at a stable URL in the AdV's HK-DE text (docs/dach/data-sources.md, 5):
-# $REGION_RAW/register/<state code>.zip, the zip as published. Others (Baden-Wuerttemberg, Rhineland-Palatinate,
-# Saxony, Saxony-Anhalt, Hamburg, Bremen) go here once their files are checked to read the same way.
-register_part https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip "$REGION_RAW/register/nw.zip" de_register_ok
-sleep 2
-register_part https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip "$REGION_RAW/register/be.zip" de_register_ok
+# The states' house coordinates where they are open (docs/dach/data-sources.md, 5): $REGION_RAW/register/<state>.zip,
+# the zip as published (Brandenburg's and Saarland's written from their services), each read by
+# kante_link::register_de. Bavaria, Lower Saxony and Thuringia publish none: OpenStreetMap's doors and addresses there.
+# Within 20 minutes each (an hour for a service read page by page); a failed one keeps the file there is.
+R=$REGION_RAW/register
+for state_url in \
+  nw=https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip \
+  be=https://gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip \
+  bw=https://opengeodata.lgl-bw.de/data/hk/hk_bw.zip \
+  rp=https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip \
+  sn=https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/B3HnXbDDgAkw69a/hk_sn_ascii.zip \
+  st=https://www.lvermgeo.sachsen-anhalt.de/datei/anzeigen/id/258997,501/gebaeudereferenzen.zip \
+  hb=https://gdi2.geo.bremen.de/inspire/download/ALKIS_Gebaeudeadressen/data/GEBAEUDEADRESSEN_SHP_FHB.zip \
+  mv='https://www.geodaten-mv.de/dienste/alkis_hklight_download?index=0&dataset=b0828575-fe32-49bb-a703-d74e415a979c&file=HKlight.zip'; do
+  register_part "${state_url#*=}" "$R/${state_url%%=*}.zip" de_register_ok
+  sleep 2
+done
+# (their files' names change: looked up first, unless the file is there)
+for state in hh he; do
+  if [[ -s $R/$state.zip && $refresh -eq 0 ]]; then echo "have  $R/$state.zip"; continue; fi
+  if url=$(${state}_register_url); then register_part "$url" "$R/$state.zip" de_register_ok; else register_kept "$R/$state.zip"; fi
+  sleep 2
+done
+sh_register "$R/sh.zip"
+ogc_register bb "$R/bb.zip"
+ogc_register sl "$R/sl.zip"
 dem_tiles
