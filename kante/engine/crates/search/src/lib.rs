@@ -123,14 +123,15 @@ pub use official::{Official, PlaceStats};
 pub use osm::{read_parts, RawData};
 pub use pictures::Pictures;
 
-/// Schema tag of the index file ([`save`], [`load`]). `search-v12` routes postcodes by locality.
+/// Schema tag of the index file ([`save`], [`load`]). `search-v13` uses a fixed station prominence scale.
+/// `search-v12` routes postcodes by locality.
 /// `search-v11` stores the station
 /// name masks, separate feed vocabularies and a regional word directory.
 /// `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v12";
+pub const SEARCH_SCHEMA: &str = "search-v13";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {

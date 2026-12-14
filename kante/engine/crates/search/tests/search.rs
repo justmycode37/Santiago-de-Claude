@@ -1033,3 +1033,65 @@ fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
     drop(ix);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
+    use kante_search::{build_from_raw_with, load, save_places, save_stations, Country, Official, PLACES_FILE};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("named-town-{}", std::process::id()));
+    let station_file = dir.join("search.bin");
+    // Multiple regions have a town called Berg and the street Am Berg.
+    // The nearest one has a town beginning with the requested name.
+    let near = ll(47.4, 8.5);
+    save_places(&dir.join(PLACES_FILE), 6, |i| {
+        let p = ll(47.4 + i as f64 * 0.3, 8.5);
+        let (country, pc) = if i == 0 { (Country::Switzerland, "8001") } else { (Country::Germany, "77777") };
+        let mut raw = RawData::default();
+        raw.add_addr("Am Berg", "7", pc, if i == 5 { "Sonnenau" } else { "Sonnenauwald" }, p);
+        raw.add_addr("Andere Straße", "3", pc, "Berg", ll(p.lat_deg() + 0.001, 8.5));
+        raw.add_addr("Andere Straße", "4", pc, "Sonnenau", ll(p.lat_deg() + 0.002, 8.5));
+        let off = Official::for_region(country, kante_core::BBox::around(p, 1000.));
+        Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
+    }).unwrap();
+    save_stations(&station_file, &Timetable::default()).unwrap();
+    let ix = load(&station_file).unwrap();
+    for q in ["Am Berg 7 Sonnenau", "Sonnenau Am Berg 7"] {
+        for at in [None, Some(near)] {
+            let hit = &ix.search(q, at, 3)[0];
+            assert_eq!(hit.detail, "77777 Sonnenau", "{q} {at:?}");
+        }
+    }
+    drop(ix);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn unrelated_foreign_departures_do_not_rescale_swiss_stations() {
+    use kante_core::Feed;
+    use kante_search::{load, save_places, save_stations, PLACES_FILE};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("weights-{}", std::process::id()));
+    save_places(&dir.join(PLACES_FILE), 1, |_| Ok(SearchIndex::default())).unwrap();
+    let st = dir.join("search.bin");
+    let rows = [
+        ("ch:1", "Ortsplatz West", 47.2, 8.5, 100, true),
+        ("ch:2", "Ortsplatz Nord", 47.3, 8.5, 100, true),
+        ("ch:3", "Knoten", 47.4, 8.5, 1000, true),
+        ("de:4", "Hafen", 53.5, 10.0, 50000, true),
+    ];
+    let ranked = |tt: &Timetable| {
+        save_stations(&st, tt).unwrap();
+        load(&st).unwrap().search("Ortsplatz", None, 2).into_iter()
+            .map(|h| (h.station, h.score)).collect::<Vec<_>>()
+    };
+    let before = ranked(&tt_with_stations("", &rows[..3]));
+    assert_eq!(before.len(), 2);
+    assert_eq!(before[0].0, Some(0));
+    assert_eq!(before[1], (Some(1), before[0].1));
+    let mut rows = rows;
+    // Joining also adds departures at a Swiss hub.
+    rows[2].4 += 500;
+    let mut joined = tt_with_stations("", &rows);
+    joined.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "de".into(), ..Default::default() }];
+    joined.station_feed = vec![0, 0, 0, 1].into();
+    assert_eq!(ranked(&joined), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}

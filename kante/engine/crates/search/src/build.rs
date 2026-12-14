@@ -712,19 +712,23 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     drop(poi_fill);
 
     // ---- 5. documents in prominence order ------------------------------------
-    let max_w = tt.stations.iter().map(|s| s.weight).max().unwrap_or(0).max(1) as f32;
     let mut docs: Vec<DocB> = Vec::with_capacity(tt.stations.len() + raw.pois.len() + streets.len());
     // Keep timetable indices stable across the two vocabularies. The
     // timetable's first feed is Swiss whenever Switzerland is selected.
     let included = |i| swiss_feed.is_none_or(|ch| (tt.station_feed(i) == 0) == ch);
+    // Calibrate once against the busiest stop in the Swiss 2026
+    // reference feed (mode-weighted departures/day). Recomputing this
+    // from the index, even per country, lets extra services at a single
+    // hub reorder unrelated stops against each other and against POIs.
+    const REFERENCE_DEPARTURES: f32 = 16_134.0;
     for (i, s) in tt.stations.iter().enumerate() {
         if !included(i as u32) || tt.station_name(i as u32).trim().is_empty() {
             continue;
         }
-        // 45 for a stop nobody serves … 100 for the busiest station in the feed.
+        // 45 for an unserved stop, 100 at the reference volume.
         // Weights span four orders of magnitude; the cube-root-ish curve keeps
         // the big stations apart (a logarithm squeezes them all into 90…100).
-        let score = 45.0 + 55.0 * (s.weight as f32 / max_w).powf(0.3);
+        let score = 45.0 + 55.0 * (s.weight as f32 / REFERENCE_DEPARTURES).powf(0.3);
         docs.push(DocB { stat: stat_u8(score), kind: KIND_STATION, src: i as u32 });
     }
     // Unlinked "attractions" inside a theme park or zoo, or eight of them

@@ -76,8 +76,16 @@ impl Directory {
             // Localities are postcode + unit separator + town. Index only
             // these postcodes here. A four-digit year or route number
             // elsewhere in the vocabulary must not steal an Austrian query.
+            // The Swiss extract extends over the border. A German
+            // locality in its fringe is not a Swiss town completion.
+            let home = part.country == Some(crate::Country::Switzerland);
+            let add_prefixes = |cities: &mut Vec<u64>, town: &[u8]| {
+                for n in 4..=PREFIX.min(town.len()) {
+                    cities.push(key(&town[..n], true) | mask);
+                }
+            };
             for j in 0..part.locs.len() {
-                let Some((pc, _)) = part.locs.str(j).split_once('\x1f') else {
+                let Some((pc, city)) = part.locs.str(j).split_once('\x1f') else {
                     continue;
                 };
                 let valid = match part.country {
@@ -86,13 +94,24 @@ impl Directory {
                 };
                 if valid {
                     cities.push(key(pc.as_bytes(), false) | mask);
+                    if home {
+                        let mut tokens = text::Toks::default();
+                        text::tokenize_into(city, &mut tokens);
+                        if tokens.len() == 1 {
+                            add_prefixes(&mut cities, tokens.get(0).as_bytes());
+                        }
+                    }
                 }
             }
             for city in part.city_keys.iter() {
                 let mut tokens = text::Toks::default();
                 text::tokenize_into(city, &mut tokens);
                 if tokens.len() == 1 && !tokens.get(0).bytes().all(|b| b.is_ascii_digit()) {
-                    cities.push(key(tokens.get(0).as_bytes(), false) | mask);
+                    let town = tokens.get(0).as_bytes();
+                    cities.push(key(town, false) | mask);
+                    if !home {
+                        add_prefixes(&mut cities, town);
+                    }
                 }
             }
             for j in 0..part.vocab.len() {
@@ -152,6 +171,17 @@ impl Directory {
 }
 
 impl SearchIndex {
+    /// The default map for an ambiguous query, if the centre is on it.
+    pub(crate) fn local_map(&self, near: Option<LatLon>) -> Option<u16> {
+        let swiss = self.directory.swiss;
+        if swiss == 0 {
+            return None;
+        }
+        let i = swiss.trailing_zeros() as usize;
+        near.is_none_or(|p| self.parts[i].bounds.is_some_and(|b| b.contains(&p)))
+            .then_some(i as u16 + 1)
+    }
+
     pub(crate) fn selected(
         &self,
         toks: &text::Toks,
@@ -175,8 +205,10 @@ impl SearchIndex {
         let mut postcodes = 0;
         let mut rail = false;
         let mut towns = 0;
+        let mut town_prefix = 0;
+        let mut house = false;
         let mut exact = all;
-        for word in toks.iter().take(n) {
+        for (i, word) in toks.iter().take(n).enumerate() {
             rail |= matches!(
                 word,
                 "hbf"
@@ -200,16 +232,24 @@ impl SearchIndex {
                 postcodes |= Directory::mask(&self.directory.cities, key(b, false));
                 continue;
             }
-            if text::is_house_number(word) || text::is_filler(word) {
+            if text::is_house_number(word) {
+                house = true;
+                continue;
+            }
+            if text::is_filler(word) {
                 continue;
             }
             if b.len() >= 4 && !word.ends_with("strasse") {
                 towns |= Directory::mask(&self.directory.cities, key(b, false));
+                if n == 1 {
+                    town_prefix = Directory::mask(&self.directory.cities, key(&b[..b.len().min(PREFIX)], true));
+                }
             }
             let mut mask = self.directory.lookup(b, false);
             exact &= mask;
-            // Fall back to prefix membership for words still being typed.
-            if mask == 0 {
+            // The last word is always a prefix in the posting lists.
+            // An unrelated exact word in another region must not disable it.
+            if mask == 0 || i + 1 == n {
                 mask |= self.directory.lookup(&b[..b.len().min(PREFIX)], true);
             }
             if mask == 0 {
@@ -220,8 +260,6 @@ impl SearchIndex {
                 best = mask;
             }
         }
-        let station_match =
-            exact & self.directory.stations != 0 && exact & self.directory.swiss == 0;
         if candidates == 0 {
             candidates = best;
         }
@@ -238,7 +276,7 @@ impl SearchIndex {
         // in a restaurant name. Keep a matching station in either case.
         if towns != 0 && postcodes == 0 {
             let local = towns & candidates;
-            if local != 0 {
+            if local != 0 && !house {
                 candidates = local | (station_mask & candidates);
             } else {
                 // A typo elsewhere can leave a rarer word in the wrong part.
@@ -262,27 +300,38 @@ impl SearchIndex {
                 };
             }
         }
+        // A named town is an explicit location. A street word can also
+        // name a different town (Am Berg, Unter den Linden). Let the
+        // street documents verify the combination in every matching
+        // region, before any locality is discarded by the default or cap.
+        let named_address = house && towns != 0 && n >= 3;
         // The map centre breaks ties on common terms. A specific term or
         // postcode pointing abroad always wins over this default.
-        let local = swiss != 0
-            && near.is_some_and(|p| {
-                self.parts[swiss.trailing_zeros() as usize]
-                    .bounds
-                    .is_some_and(|b| b.contains(&p))
-            });
-        if swiss != 0
-            && !rail
-            && country.is_none()
-            && postcodes == 0
-            && ((towns == swiss && n >= 2)
-                || (near.is_none() && n >= 2 && candidates & swiss != 0 && towns & swiss != 0)
-                || (local && (towns & swiss != 0 || (towns == 0 && candidates & swiss != 0))))
-        {
-            candidates = swiss;
+        let local = self.local_map(near).is_some();
+        // Keep station completions for a town across the border even
+        // when the local map also contains its name (e.g. as a road).
+        let foreign_town = towns == 0 && town_prefix != 0 && town_prefix & swiss == 0;
+        if swiss != 0 && !rail && country.is_none() && !named_address {
+            if postcodes != 0 {
+                if local && postcodes & swiss != 0 && !house && (towns == 0 || towns & swiss != 0) {
+                    candidates = swiss;
+                }
+            } else if (towns == swiss && n >= 2)
+                || (local && (towns & swiss != 0 || (exact & swiss != 0 && towns & exact == 0 && n > 1))) {
+                candidates = swiss;
+            } else if local && towns == 0 && !foreign_town {
+                // No named location. Prefer local completions of a
+                // common prefix. On a miss include the local vocabulary
+                // in typo correction even if another region has a hit.
+                if candidates & swiss != 0 {
+                    candidates = swiss;
+                } else {
+                    candidates |= swiss;
+                }
+            }
         }
         if station_mask != 0
-            && (rail
-                || (postcodes == 0 && (station_match || candidates & !swiss != 0 || swiss == 0)))
+            && (rail || (postcodes == 0 && (candidates & !swiss != 0 || swiss == 0)))
         {
             selected.push(1 + station_mask.trailing_zeros() as u16);
         }
@@ -317,7 +366,7 @@ impl SearchIndex {
                 candidates &= !(1 << closest.1);
             }
         }
-        while candidates != 0 && selected.len() <= MAX_LOOKUPS {
+        while candidates != 0 && (named_address || selected.len() <= MAX_LOOKUPS) {
             selected.push(1 + candidates.trailing_zeros() as u16);
             candidates &= candidates - 1;
         }
@@ -328,6 +377,34 @@ impl SearchIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_prefixes_and_foreign_border_towns_survive_regional_routing() {
+        let mut ch = SearchIndex::default();
+        ch.country = Some(crate::Country::Switzerland);
+        ch.locs.push(b"8001\x1fSeedorf");
+        ch.locs.push(b"79798\x1fGrenzort");
+        ch.vocab.push(b"grenzorter");
+        ch.vocab.push(b"seedorf");
+        ch.vocab.push(b"spielplatz");
+        let mut de = SearchIndex::default();
+        de.country = Some(crate::Country::Germany);
+        de.city_keys = ["grenzort", "seedorf"].into_iter().map(String::from).collect();
+        de.vocab.push(b"grenzort");
+        de.vocab.push(b"seedorf");
+        de.vocab.push(b"spielpl");
+        let mut ix = SearchIndex::default();
+        ix.parts = vec![ch, de];
+        ix.directory = Directory::build(&ix.parts, None).unwrap();
+        let selected = |s| {
+            let mut t = text::Toks::default();
+            text::tokenize_query(s, &mut t);
+            ix.selected(&t, t.len(), None, None, None)
+        };
+        assert_eq!(selected("spielpl"), [0, 1]);
+        assert_eq!(selected("seedo"), [0, 1]);
+        assert!(selected("grenzo").contains(&2));
+    }
 
     #[test]
     fn rare_word_and_postcode_reach_the_last_part_but_common_queries_are_bounded() {

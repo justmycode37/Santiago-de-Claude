@@ -101,6 +101,9 @@ const TOWN_STOP: u8 = 3;
 /// The same, for a stop whose name after the town only says it is the station ("Lörrach Hbf", "Bern, Bahnhof"):
 /// the town's main station, which comes before the town's other stops however near those are ([`lift_main_stations`]).
 const MAIN_STATION: u8 = 4;
+/// A complete street name qualified by its own town or postcode, as
+/// opposed to a prefix, a state, or a match after dropping the town.
+const FULL_ADDRESS: u8 = 5;
 /// The words of such a name: a town's station, in the languages of the timetable's names.
 const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
 
@@ -337,14 +340,18 @@ impl SearchIndex {
 
         // Best `limit`, without sorting everything.
         let want = (limit * 2 + 8).min(res.len());
-        let by_score = |a: &Res, b: &Res| b.score.total_cmp(&a.score).then(a.house.cmp(&b.house)).then_with(|| {
-            // The combined index sorted documents by prominence, kind and original order.
-            if !a.house && a.part != b.part {
-                let stat = |r: &Res| self.part(r.part).stat[r.id as usize];
-                stat(b).cmp(&stat(a)).then(a.part.cmp(&b.part))
-            } else {
-                (a.part, a.id).cmp(&(b.part, b.id))
-            }
+        let by_score = |a: &Res, b: &Res| (b.full == FULL_ADDRESS).cmp(&(a.full == FULL_ADDRESS))
+            .then_with(|| b.score.total_cmp(&a.score)).then(a.house.cmp(&b.house)).then_with(|| {
+            // Within a part document ids already order by prominence,
+            // kind and source order. Compare those same keys across
+            // parts, then break ties by configured order and local id.
+            let key = |r: &Res| {
+                let ix = self.part(r.part);
+                let i = r.id as usize;
+                (std::cmp::Reverse(ix.stat[i]), ix.kind[i])
+            };
+            let order = if a.house { std::cmp::Ordering::Equal } else { key(a).cmp(&key(b)) };
+            order.then((a.part, a.id).cmp(&(b.part, b.id)))
         });
         if res.len() > want {
             res.select_nth_unstable_by(want, by_score);
@@ -419,6 +426,21 @@ impl SearchIndex {
         self.run_parts(toks, specs, &all, near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
         if strong(res) < 3 {
+            // A rare word elsewhere may be a literal occurrence of a
+            // typo or just a street prefix. When routing included the
+            // home map, do not let such words change which local words
+            // are corrected or dropped. Keep every strict match.
+            if country.is_none() && within.is_none() {
+                if let Some(home) = self.local_map(near.map(|p| p.0.origin)) {
+                    let local = |id| id == 0 || id == home;
+                    let address = toks.iter().take(n).any(text::is_house_number);
+                    if specs.iter().any(|&(id, _)| id == home)
+                        && (!address || res.iter().any(|r| r.full == FULL_ADDRESS))
+                        && res.iter().all(|r| r.weak || local(r.part)) {
+                        specs.retain(|&(id, _)| local(id));
+                    }
+                }
+            }
             let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|(_, local)| local[i].ranges.is_empty())).collect();
             let any_empty = empty.contains(&true);
             let mut changed = false;
@@ -784,7 +806,7 @@ impl SearchIndex {
             if streets_only && self.kind[d as usize] != KIND_STREET {
                 continue;
             }
-            if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name) {
+            if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name, streets_only) {
                 out.push(Res { part: 0, score, id: d, house: false, weak, full });
             }
         }
@@ -804,7 +826,7 @@ impl SearchIndex {
                         if cand.binary_search(&d).is_ok() {
                             continue;
                         }
-                        if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name) {
+                        if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name, streets_only) {
                             out.push(Res { part: 0, score, id: d, house: false, weak, full });
                             found += 1;
                         }
@@ -839,7 +861,7 @@ impl SearchIndex {
     }
 
     /// Does document `d` match all tokens, and how well?
-    fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool) -> Option<(f32, bool, u8)> {
+    fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool, streets_only: bool) -> Option<(f32, bool, u8)> {
         let di = d as usize;
         if !self.suppressed.is_empty() && self.suppressed.binary_search(&d).is_ok() {
             return None;
@@ -1053,7 +1075,10 @@ impl SearchIndex {
         }
         let whole = feed_name || (!minor_only && !shared && in_name == m && covered == n_name && name_exact);
         let town_stop = sub > 0 && !shared && in_name == m && name_exact && used == (1u32 << sub) - 1;
-        let full = if town_stop {
+        let full = if streets_only && covered == n_name && !shared && in_loc > 0
+            && n_region == 0 && qual[..m].iter().all(|&q| q >= Q_ALIAS) {
+            FULL_ADDRESS
+        } else if town_stop {
             if name[sub..].iter().all(|&e| {
                 let word = self.vocab.get((e & ID_MASK) as usize);
                 STATION_WORDS.contains(&word) || (word == b"hauptbahnhof" && self.extended())
@@ -1085,7 +1110,8 @@ impl SearchIndex {
         }
         const TOP: usize = 40;
         if streets.len() > TOP {
-            streets.select_nth_unstable_by(TOP, |a, b| b.score.total_cmp(&a.score));
+            streets.select_nth_unstable_by(TOP, |a, b| (b.full == FULL_ADDRESS).cmp(&(a.full == FULL_ADDRESS))
+                .then_with(|| b.score.total_cmp(&a.score)).then(a.id.cmp(&b.id)));
             streets.truncate(TOP);
         }
         let pure_digits = num.bytes().all(|b| b.is_ascii_digit());
@@ -1101,7 +1127,8 @@ impl SearchIndex {
             let base = st.score - near.map_or(0.0, |n| n.boost(self.lat[di], self.lon[di]));
             let mut push = |h: usize, bonus: f32| {
                 let prox = near.map_or(0.0, |n| n.boost(self.h_lat[h], self.h_lon[h]));
-                out.push(Res { part: 0, score: base + bonus + prox, id: h as u32, house: true, weak: false, full: 0 });
+                let full = if bonus == B_HOUSE && st.full == FULL_ADDRESS { FULL_ADDRESS } else { 0 };
+                out.push(Res { part: 0, score: base + bonus + prox, id: h as u32, house: true, weak: false, full });
             };
             let mut exact = false;
             let mut extra = 0.0f32;
