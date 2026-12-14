@@ -288,9 +288,9 @@ impl SearchIndex {
         let last = |i: usize| i + 1 == toks.len();
         let country = if n >= 2 { (0..n).find_map(|i| country::named(toks.get(i), last(i))) } else { None };
         match country {
-            None => self.read(toks, specs, near.as_ref(), within, cand, streets, tmp, true, res),
+            None => self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, true, res),
             Some(c) => {
-                self.read(toks, specs, near.as_ref(), within, cand, streets, tmp, false, res);
+                self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, false, res);
                 let mut rest = Toks::default();
                 for i in 0..n {
                     if country::named(toks.get(i), last(i)).is_none() {
@@ -299,7 +299,7 @@ impl SearchIndex {
                 }
                 if rest.len() > 0 {
                     let mut more = Vec::new();
-                    self.read(&rest, specs, near.as_ref(), within, cand, streets, tmp, true, &mut more);
+                    self.read(&rest, specs, near.as_ref(), within, Some(c), cand, streets, tmp, true, &mut more);
                     for r in &mut more {
                         let ix = self.part(r.part);
                         let i = r.id as usize;
@@ -324,7 +324,7 @@ impl SearchIndex {
             if raw != toks.get(0) && !raw.contains(' ') && !raw.is_empty() {
                 toks.clear();
                 toks.push(&raw);
-                self.read(toks, specs, near.as_ref(), within, cand, streets, tmp, false, res);
+                self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, false, res);
             }
         }
         if let Some(b) = within {
@@ -371,11 +371,11 @@ impl SearchIndex {
     /// The results for the words `toks` into `res` (empty): as typed, then with typos allowed when that finds next to
     /// nothing, then (`relax`) without the words that stop it from matching.
     #[allow(clippy::too_many_arguments)]
-    fn read(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
+    fn read(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, country: Option<Country>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
         let n = toks.len().min(MAX_Q);
         // Independent vocabularies and candidate budgets, one decision about
         // typos and relaxed words across all parts.
-        let parts = self.selected(toks, n, near.map(|p| p.0.origin), within);
+        let parts = self.selected(toks, n, near.map(|p| p.0.origin), within, country);
         specs.resize_with(parts.len(), Default::default);
         for (id, (part, local)) in parts.into_iter().zip(specs.iter_mut()) {
             *part = id;
@@ -828,6 +828,7 @@ impl SearchIndex {
         let mut at = [0u8; MAX_Q];
         let mut shared = false;
         let mut plain_alt = false;
+        let mut alt_used = 0u32;
         let mut n_region = 0usize;
         for (i, &si) in sel.iter().enumerate() {
             let sp = &specs[si as usize];
@@ -845,6 +846,12 @@ impl SearchIndex {
                     }
                 }
             }
+            // "Hbf" in the other feed's name can be exact even though
+            // the owner's "Hauptbahnhof" matched it as an abbreviation.
+            if m > 1 && bq > 0 && bq < Q_EXACT && sp.exact != NONE && self.kind[di] == KIND_STATION
+                && alt.iter().any(|&e| e & MINOR == 0 && e & ID_MASK == sp.exact) {
+                bq = 0;
+            }
             if bq > 0 {
                 used |= 1 << bj;
                 qual[i] = bq;
@@ -852,7 +859,7 @@ impl SearchIndex {
                 at[i] = bj as u8;
                 continue;
             }
-            for &e in alt {
+            for (j, &e) in alt.iter().enumerate() {
                 let q = sp.quality(e & ID_MASK);
                 // A category keyword must be typed (nearly) in full: "b" is not "bahnhof".
                 if e & MINOR != 0 && q < Q_ALIAS && (q < Q_PREFIX || sp.len < KEYWORD_MIN_PREFIX) {
@@ -860,13 +867,16 @@ impl SearchIndex {
                 }
                 if q > bq {
                     bq = q;
-                    bj = (e & MINOR == 0) as usize;
+                    bj = j;
                 }
             }
             if bq > 0 {
                 qual[i] = bq;
                 wher[i] = 2;
-                plain_alt |= bj == 1;
+                plain_alt |= alt[bj] & MINOR == 0;
+                if n_name + bj < 32 {
+                    alt_used |= 1 << (n_name + bj);
+                }
                 continue;
             }
             // (a word of the municipality or canton only, marked minor, counts for less)
@@ -929,7 +939,11 @@ impl SearchIndex {
         let main = self.kind[di] == KIND_STATION && m == 1 && in_name == 1 && name_exact
             && matches!(self.vocab.get((name[at[0] as usize] & ID_MASK) as usize), b"hbf" | b"hauptbahnhof")
             && self.extended();
-        let bonus = if main {
+        let feed_name = !self.forms.is_empty() && self.kind[di] == KIND_STATION
+            && in_loc == 0 && !shared && (used | alt_used).count_ones() as usize == m
+            && qual[..m].iter().all(|&q| q >= Q_ALIAS)
+            && self.forms.binary_search(&(((di as u64) << 32) | (used | alt_used) as u64)).is_ok();
+        let bonus = if main || feed_name {
             B_FULL
         } else if minor_only {
             B_LOC_ONLY
@@ -991,7 +1005,7 @@ impl SearchIndex {
         };
 
         let mut s = self.stat[di] as f32 * 0.5 + bonus - P_REGION * n_region as f32;
-        if in_name > 0 {
+        if in_name > 0 && !feed_name {
             s -= (P_UNCOVERED * (sig - sig_cov.min(sig)) as f32).min(6.0);
         }
         for (i, &si) in sel.iter().enumerate() {
@@ -1007,7 +1021,7 @@ impl SearchIndex {
         if let Some(nr) = near {
             s += nr.boost(self.lat[di], self.lon[di]);
         }
-        let whole = !minor_only && !shared && in_name == m && covered == n_name && name_exact;
+        let whole = feed_name || (!minor_only && !shared && in_name == m && covered == n_name && name_exact);
         let town_stop = sub > 0 && !shared && in_name == m && name_exact && used == (1u32 << sub) - 1;
         let full = if town_stop {
             if name[sub..].iter().all(|&e| {

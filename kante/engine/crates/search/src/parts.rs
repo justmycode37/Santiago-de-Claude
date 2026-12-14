@@ -68,15 +68,22 @@ fn places(path: &Path, for_query: bool) -> Result<Vec<SearchIndex>> {
 /// A timetable refresh needs only the mapped places cache beside path.
 pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
     let parts = places(path, false)?;
-    let mut ix = build::assemble(
-        tt,
-        &RawData::default(),
-        &Official::default(),
-        &parts,
-        &mut |line| eprintln!("   {line}"),
-    );
-    ix.split = true;
-    ix.directory = crate::route::Directory::build(&parts)?;
+    let separate = tt.feeds.len() > 1 && tt.feeds[0].id == "ch";
+    let make = |swiss_feed| {
+        let mut ix = build::assemble(
+            tt,
+            &RawData::default(),
+            &Official::default(),
+            &parts,
+            swiss_feed,
+            &mut |line| eprintln!("   {line}"),
+        );
+        ix.split = true;
+        ix
+    };
+    let mut ix = make(separate.then_some(true));
+    let other = separate.then(|| make(Some(false)));
+    ix.directory = crate::route::Directory::build(&parts, other.as_ref())?;
     for part in &parts {
         for source in &part.sources {
             if !ix.sources.contains(source) {
@@ -92,7 +99,7 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
                         lat: part.lat[d as usize],
                         lon: part.lon[d as usize],
                     };
-                    ix.near_station(p)
+                    ix.near_station(p) || other.as_ref().is_some_and(|part| part.near_station(p))
                 })
                 .collect(),
         );
@@ -103,6 +110,7 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
     {
         ix.sources.retain(|s| s != "pictures");
     }
+    ix.parts.extend(other);
     crate::save(path, &ix)
 }
 

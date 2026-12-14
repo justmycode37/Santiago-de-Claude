@@ -123,11 +123,13 @@ pub use official::{Official, PlaceStats};
 pub use osm::{read_parts, RawData};
 pub use pictures::Pictures;
 
-/// Schema tag of the index file ([`save`], [`load`]). `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
+/// Schema tag of the index file ([`save`], [`load`]). `search-v11` stores the station
+/// name masks, separate feed vocabularies and a regional word directory.
+/// `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v10";
+pub const SEARCH_SCHEMA: &str = "search-v11";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -432,6 +434,9 @@ pub struct SearchIndex {
     parts: Vec<SearchIndex>,
     #[serde(skip)]
     directory: route::Directory,
+    // (document, forward token mask) of each complete station alias.
+    #[serde(skip)]
+    forms: Arr<u64>,
     #[serde(skip)]
     extended: bool,
     #[serde(skip)]
@@ -523,17 +528,25 @@ pub struct SearchIndex {
 
 /// Write `ix` to `path` ([`SEARCH_SCHEMA`]).
 pub fn save(path: &Path, ix: &SearchIndex) -> anyhow::Result<()> {
-    kante_core::io::save(path, SEARCH_SCHEMA, &(ix, &ix.more, &ix.directory, ix.extended))
+    let other = ix.parts.iter().find(|p| p.split).map(|p| (p, &p.forms));
+    kante_core::io::save(path, SEARCH_SCHEMA, &(ix, &ix.more, &ix.directory, ix.extended, &ix.forms, other))
 }
 
 /// Read an index [`save`] wrote.
 pub fn load(path: &Path) -> anyhow::Result<SearchIndex> {
-    let (mut ix, more, directory, extended): (SearchIndex, tags::More, route::Directory, bool) = kante_core::io::load(path, SEARCH_SCHEMA)?;
+    type Stored = (SearchIndex, tags::More, route::Directory, bool, Arr<u64>, Option<(SearchIndex, Arr<u64>)>);
+    let (mut ix, more, directory, extended, forms, other): Stored = kante_core::io::load(path, SEARCH_SCHEMA)?;
+    ix.forms = forms;
     ix.more = more;
     ix.directory = directory;
     ix.extended = extended;
     if ix.split {
         ix.attach_places(path)?;
+        if let Some((mut part, forms)) = other {
+            part.forms = forms;
+            part.extended = true;
+            ix.parts.push(part);
+        }
     }
     Ok(ix)
 }
@@ -613,7 +626,7 @@ pub fn build_with(
 }
 
 fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
-    let mut ix = build::assemble(tt, raw, off, &[], log);
+    let mut ix = build::assemble(tt, raw, off, &[], None, log);
     tags::attach(&mut ix, raw, log);
     ix
 }
@@ -687,7 +700,8 @@ impl SearchIndex {
             + i4(&self.sp_lon)
             + v4(&self.sp_street)
             + self.dgrid.heap()
-            + self.more.heap() + self.city_keys.heap_bytes() + v4(&self.cable);
+            + self.more.heap() + self.city_keys.heap_bytes() + v4(&self.cable)
+            + self.forms.len() * 8 + self.directory.bytes();
         let mut total = Stats {
             stations: self.kind.iter().filter(|&&k| k == KIND_STATION).count(),
             places: self.poi_code.len(),
@@ -701,6 +715,7 @@ impl SearchIndex {
         };
         for part in &self.parts {
             let st = part.stats();
+            total.stations += st.stations;
             total.places += st.places;
             total.streets += st.streets;
             total.houses += st.houses;

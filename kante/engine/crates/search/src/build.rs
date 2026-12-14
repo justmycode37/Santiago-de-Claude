@@ -433,7 +433,7 @@ fn stat_u8(score: f32) -> u8 {
     (score * 2.0).round().clamp(0.0, 255.0) as u8
 }
 
-pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[SearchIndex], log: &mut dyn FnMut(String)) -> SearchIndex {
+pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[SearchIndex], swiss_feed: Option<bool>, log: &mut dyn FnMut(String)) -> SearchIndex {
     let t0 = Instant::now();
     let mut ix = SearchIndex {
         country: off.country,
@@ -714,8 +714,11 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     // ---- 5. documents in prominence order ------------------------------------
     let max_w = tt.stations.iter().map(|s| s.weight).max().unwrap_or(0).max(1) as f32;
     let mut docs: Vec<DocB> = Vec::with_capacity(tt.stations.len() + raw.pois.len() + streets.len());
+    // Keep timetable indices stable across the two vocabularies. The
+    // timetable's first feed is Swiss whenever Switzerland is selected.
+    let included = |i| swiss_feed.is_none_or(|ch| (tt.station_feed(i) == 0) == ch);
     for (i, s) in tt.stations.iter().enumerate() {
-        if tt.station_name(i as u32).trim().is_empty() {
+        if !included(i as u32) || tt.station_name(i as u32).trim().is_empty() {
             continue;
         }
         // 45 for a stop nobody serves … 100 for the busiest station in the feed.
@@ -795,7 +798,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     }
     drop(poi_sorted);
 
-    ix.st_ids = (0..tt.stations.len() as u32).map(|i| tt.station_gtfs_id(i)).collect();
+    ix.st_ids = (0..tt.stations.len() as u32).map(|i| if included(i) { tt.station_gtfs_id(i) } else { "" }).collect();
     ix.st_doc = vec![NONE; tt.stations.len()].into();
     ix.street_doc = vec![NONE; streets.len()].into();
     ix.strs = Pool::new();
@@ -824,6 +827,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
             KIND_STATION => {
                 let s = &tt.stations[d.src as usize];
                 let sname = tt.station_name(d.src);
+                extra_loc = tt.station_town(d.src);
                 name_buf.push_str(sname.trim());
                 // People say "Bern Bahnhof" and "Bern HB" for the station called "Bern".
                 if s.modes & kante_core::Mode::Rail.bit() != 0 && !sname.contains(',') {
@@ -878,7 +882,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         // Name tokens, in order.
         toks.clear();
         text::tokenize_into(&name_buf, &mut toks);
-        let mut add = |fwd: &mut Vec<u32>, t: &str, cls: u32, keyword: bool, cap: usize| {
+        let add = |vocab: &mut Interner, fwd: &mut Vec<u32>, t: &str, cls: u32, keyword: bool, cap: usize| {
             if t.len() > 40 || fwd.len() - start >= cap {
                 return;
             }
@@ -890,13 +894,19 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
             }
         };
         // "Bern, Bahnhof": how many of the name tokens are the town's, counted as `add` keeps them (once, not too long).
-        let town_toks = if d.kind == KIND_STATION { name_buf.find(',').map(|c| text::tokens(&name_buf[..c]).len()) } else { None };
+        let town_toks = if d.kind != KIND_STATION {
+            None
+        } else if !extra_loc.is_empty() && name_buf.strip_prefix(extra_loc).is_some_and(|r| r.starts_with([' ', ','])) {
+            Some(text::tokens(extra_loc).len())
+        } else {
+            name_buf.find(',').map(|c| text::tokens(&name_buf[..c]).len())
+        };
         let mut town_n = None;
         for (i, t) in toks.iter().enumerate() {
             if town_toks == Some(i) {
                 town_n = Some(fwd.len() - start);
             }
-            add(&mut fwd, t, CLS_NAME, false, 12);
+            add(&mut vocab, &mut fwd, t, CLS_NAME, false, 12);
         }
         let n_name = fwd.len() - start;
         n_name_of.push(n_name as u8);
@@ -913,17 +923,47 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
             cat = crate::country::station_bits(tt.station_country(d.src))
                 | if sub < n_name { sub as u16 } else { 0 };
         }
+        if d.kind == KIND_STATION {
+            for a in tt.station_alt_names(d.src) {
+                // NAME_AS_WRITTEN is already in the display name after the town.
+                // A different feed's complete name deserves a full match, even
+                // if it shares only some words with the display name. Store its
+                // positions in the deduplicated forward row, not another hit.
+                if a.kind != kante_core::NAME_OTHER_FEED {
+                    continue;
+                }
+                toks.clear();
+                text::tokenize_into(tt.str(a.name), &mut toks);
+                let mut mask = 0u32;
+                for t in toks.iter() {
+                    add(&mut vocab, &mut fwd, t, CLS_ALT, false, 32);
+                    if t.len() > 40 {
+                        mask = 0;
+                        break;
+                    }
+                    let id = vocab.get(t);
+                    let Some(j) = fwd[start..].iter().position(|&e| e & ID_MASK == id) else {
+                        mask = 0;
+                        break;
+                    };
+                    mask |= 1 << j;
+                }
+                if mask != 0 && mask != (1 << n_name) - 1 {
+                    ix.forms.push(((di as u64) << 32) | mask as u64);
+                }
+            }
+        }
         if !alt.is_empty() || !keywords.is_empty() || !serves.is_empty() {
             toks.clear();
             text::tokenize_into(alt, &mut toks);
             for t in toks.iter() {
-                add(&mut fwd, t, CLS_ALT, false, 20);
+                add(&mut vocab, &mut fwd, t, CLS_ALT, false, 20);
             }
             toks.clear();
             text::tokenize_into(keywords, &mut toks);
             text::tokenize_into(serves, &mut toks);
             for t in toks.iter() {
-                add(&mut fwd, t, CLS_ALT, true, 36);
+                add(&mut vocab, &mut fwd, t, CLS_ALT, true, 36);
             }
         }
         if loc != NONE {
@@ -946,7 +986,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
             text::tokenize_into(extra_loc, &mut toks);
         }
         for t in toks.iter() {
-            add(&mut fwd, t, CLS_LOC, false, 44);
+            add(&mut vocab, &mut fwd, t, CLS_LOC, false, 44);
         }
         // Its municipality and canton ("Wil SG", "Riehen Basel-Stadt"), marked minor: a word that matches only
         // those counts for less (query.rs).
@@ -970,7 +1010,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                     text::tokenize_into(official::canton_names(off.s(canton)), &mut toks);
                 }
                 for t in toks.iter() {
-                    add(&mut fwd, t, CLS_LOC, true, 56);
+                    add(&mut vocab, &mut fwd, t, CLS_LOC, true, 56);
                 }
             }
         }
@@ -1109,6 +1149,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let mut st_sorted: Vec<u32> = (0..tt.stations.len() as u32).filter(|&i| ix.st_doc[i as usize] != NONE).collect();
     st_sorted.sort_by(|&a, &b| ix.st_ids[a as usize].cmp(&ix.st_ids[b as usize]));
     ix.st_sorted = st_sorted.into();
+    ix.forms.sort_unstable();
 
     // ---- 7. houses and space -------------------------------------------------
     ix.h_lat = houses.iter().map(|h| h.pos.lat).collect();

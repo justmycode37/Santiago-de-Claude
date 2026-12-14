@@ -990,3 +990,43 @@ fn short_street_without_postcode_keeps_map_number_and_loses_administrative_title
     assert_eq!(hit.detail, "18055 Rostock");
     assert!(hit.name.ends_with(" 5a"));
 }
+
+#[test]
+fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
+    use kante_core::{Feed, StationName, NAME_OTHER_FEED};
+    use kante_search::{save_places, save_stations, load, PLACES_FILE};
+    let mut tt = tt_with_stations("", &[
+        ("ch:1", "Bern", 46.95, 7.4, 1000, true),
+        ("de:2", "Hauptbahnhof", 48.784, 9.18, 300, true),
+        ("de:3", "S+U Berlin Hauptbahnhof", 52.52, 13.37, 100, true),
+        ("de:4", "Berlin Hbf Nord", 52.52, 13.37, 120, true),
+    ]);
+    tt.feeds = vec![
+        Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() },
+        Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() },
+    ];
+    tt.station_feed = vec![0,1,1,1].into();
+    tt.station_towns = ["", "Stuttgart", "Berlin", "Berlin"].into_iter().collect();
+    tt.strings.push("Berlin Hbf");
+    tt.strings.push("Lehrter Bahnhof");
+    for name in 0..2 {
+        tt.station_names.push(StationName { name, station: 2, kind: NAME_OTHER_FEED, feed: 0, pad: [0; 2] });
+    }
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("feed-names-{}", std::process::id()));
+    let path = dir.join("search.bin");
+    save_places(&dir.join(PLACES_FILE), 1, |_| Ok(SearchIndex::default())).unwrap();
+    save_stations(&path, &tt).unwrap();
+    let ix = load(&path).unwrap();
+    for q in ["Stuttgart Hbf", "Hbf Stuttgart", "Hauptbahnhof Stuttgart"] {
+        assert_eq!(first(&ix, q).station, Some(1), "{q}");
+    }
+    for q in ["Berlin Hbf", "Lehrter Bahnhof"] {
+        let h = first(&ix, q);
+        assert_eq!(h.name, "S+U Berlin Hauptbahnhof", "{q}");
+        assert_eq!(ix.resolve(&h.id).unwrap().station, Some(2));
+    }
+    assert_eq!(ix.search("Hauptbahnhof", Some(ll(48.78,9.18)), 1)[0].station, Some(1));
+    assert_eq!(first(&ix, "Bern").station, Some(0));
+    drop(ix);
+    std::fs::remove_dir_all(dir).unwrap();
+}
