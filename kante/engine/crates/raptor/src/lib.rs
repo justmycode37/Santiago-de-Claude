@@ -2,10 +2,10 @@
 //! journey search (range RAPTOR), departure boards, vehicles under way.
 //! The public API is fixed in `docs/ARCHITECTURE.md`.
 //!
-//! Per-date data (trips of the day, departure columns, stop departure lists;
-//! ~30 MB and a few tens of milliseconds per date on the national feed) is
-//! built on first use and kept for the most recently used dates; see
-//! [`Router::warm_up`].
+//! Precomputed routing tables (`raptorindex.bin`: per-pattern and per-stop day
+//! variants, spatial vehicle grid, lower-bound station graph, ALT landmarks,
+//! and station footpath graphs) are built once by `kante build` and read in
+//! place from disk with zero per-date heap memory and no cold-date stall.
 //!
 //! # Semantics worth knowing
 //!

@@ -19,3 +19,11 @@
 - Swiss-map slopes made from the wider Swiss store written on DACH differ from those made from Switzerland's own store (same size, different bytes). The binary before the bands does the same; not yet explained.
 - Thuringia's address register is not read: its portal is behind a bot challenge. The 13 states' files fetched are in `dach-data\f2\de\register`.
 - Hills per region in meta: done (69738530). Nothing missing.
+
+## Routing
+
+- **Stream `raptorindex.bin` build:** Current in-memory `RaptorIndex::build_with_footpaths` peaks at ~1.49 GB heap on CH and ~5.2 GB heap on 3-country DACH; streaming pattern/stop chunks into temporal/regime bucket files and transposing day matrices in stripes cuts peak heap to ~226 MB (CH) / ~558 MB (DACH, 18.4 s wall, 2.19 GB file).
+- **Scale ALT landmarks (`LmRow`) beyond 18.2 h:** `LmRow` stores 1-second `u16` distances (`u16::MAX = 65,535 s`); on CH `LM[0]` already reaches `65,280 s` and 3 of 8 landmarks are one-way terminal stops (`from = u16::MAX`). Storing 4-second units (`LM_SHIFT = 2`, 72.8 h range, still 32 B/station) and picking landmarks from the main strongly-connected component avoids saturating `walk_alt_max_speeds` across full DACH.
+- **Long cross-network journeys (e.g. Zürich HB → Wien Hauptbahnhof):** Single-threaded 4 h range on full DACH (with Austria's feeds) takes 530–685 ms (8 journeys via Arlberg RJX / München); check ALT admissibility on DACH and pre-first-journey pruning, and benchmark `de-requests.jsonl` / `at-requests.jsonl` by distance class against Swiss queries of the same class.
+- **3-country Swiss `RssFile` and `k = 8` synthetic curve:** Measure file-backed pages touched by Swiss queries on full DACH vs Swiss-only (synthetic `k = 1 → 4` is `327 → 356 MB`, `1.09×`; target `<= 1.15×`) and re-run `k = 8` on the 16 GB Linux box.
+- **Drop legacy `Router::set_shape_boxes` / `HopBoxes` shim:** Once `server/src/state.rs` removes its pre-`shapes-v3` fallback branch, remove `legacy_pat_bbox` and `hop_bbox` from `kante-raptor`.

@@ -1,7 +1,7 @@
 //! Zero-heap, lock-free per-query date view over the prebuilt mapped [`crate::RaptorIndex`].
 //!
 //! Every routing array (`day_pat_bits`, `pat_meta`, `day_pat_var`, `pat_vars`,
-//! `var_trips`, `var_deps`, `static_board`, `static_sd`) is read in place from
+//! `var_trips`, `var_deps`, `stop_var_board`, `stop_var_sd`) is read in place from
 //! `raptorindex.bin` with no per-date heap allocation, no lock contention across
 //! concurrent queries, and no cold-date stall.
 

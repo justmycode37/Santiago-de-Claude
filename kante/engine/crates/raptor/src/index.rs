@@ -1095,33 +1095,6 @@ impl RaptorIndex {
         sv.sd_overflow()
     }
 
-    /// Resolve `(col_off, trip_off, n_trips)` of pattern `p` on `day_idx`.
-    #[inline]
-    pub(crate) fn pat_var_on(&self, day_idx: usize, p: PatternIdx) -> (u64, u32, u32) {
-        let lv = self.day_pat_var[day_idx * self.n_patterns as usize + p as usize];
-        if lv == u16::MAX {
-            return (0, 0, 0);
-        }
-        let meta = self.pat_meta[p as usize];
-        if lv == 0 {
-            (meta.v0_col, meta.v0_trip, meta.v0_n)
-        } else {
-            let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
-            (v.col_off, v.trip_off, v.n_trips)
-        }
-    }
-
-    /// Active trips of pattern `p` on day index `day_idx`.
-    #[allow(dead_code)]
-    #[inline]
-    pub(crate) fn pattern_day_trips(&self, day_idx: usize, p: PatternIdx) -> &[TripIdx] {
-        let (_, trip_off, n_trips) = self.pat_var_on(day_idx, p);
-        if n_trips == 0 {
-            return &[];
-        }
-        &self.var_trips[trip_off as usize..trip_off as usize + n_trips as usize]
-    }
-
     /// Total number of distinct non-empty pattern day variants (including inline v0).
     pub fn variant_count(&self) -> usize {
         self.pat_meta.iter().filter(|m| m.v0_n > 0).count() + self.pat_vars.len()
