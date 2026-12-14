@@ -586,7 +586,7 @@
     body.plan-open.via-open .trip-row.via { display: flex; margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
     .trip-row.via .pin-tok { margin-left: -43px; cursor: default; }
     .trip-row.via .clear { display: grid; }
-    .via-stay select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; } /* (16 px: iOS does not zoom) */
+    .via-stay select { position: absolute; inset: -3px 0 -11px; z-index: 1; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; } /* (16 px: iOS does not zoom; over the chip's whole ::after tap area, which would take the tap) */
     .via-stay:has(select:focus-visible) { outline: 3px solid var(--you); }
     /* The pin left of each field: drag it onto the map, or tap it and then tap the map */
     .pin-tok {
