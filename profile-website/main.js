@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=24';
+import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=26';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -347,8 +347,10 @@ function measure() {
   const hh = headline.offsetHeight;
   const top = tall ? Math.max(H * 0.25, margin + rocketPx * 1.15) : clamp((H - hh) / 2 + H * 0.02, margin + rocketPx * 0.9, H - hh - margin);
   headline.style.top = `${top}px`;
+  const sb = stage.getBoundingClientRect(); // the stage scrolls with the page: positions are within it
   const wd = words.map((el) => {
-    const r = el.getBoundingClientRect(), bl = el.querySelector('.bl').getBoundingClientRect().top;
+    const q = el.getBoundingClientRect(), bl = el.querySelector('.bl').getBoundingClientRect().top - sb.top;
+    const r = { left: q.left - sb.left, top: q.top - sb.top, width: q.width, height: q.height };
     const wfs = parseFloat(getComputedStyle(el).fontSize);
     return { x0: r.left, y0: r.top, w: r.width, h: r.height, fs: wfs, bl, cx: r.left + r.width / 2, cy: bl - wfs * 0.3, tAt: 1e9, on: 0 };
   });
@@ -1039,7 +1041,7 @@ let onScreen = true, looping = false;
 
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=24';
+  img.src = './assets/bulb.jpg?v=26';
   const fonts = Promise.all([
     document.fonts.load('700 80px Inter'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
@@ -1061,7 +1063,7 @@ async function boot() {
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
-      if (!force && stage.clientWidth === W && stage.clientHeight === H) return; // a phone's toolbar sliding away
+      if (!force && stage.clientWidth === W && stage.clientHeight === H && Math.min(devicePixelRatio || 1, 2) === DPR) return; // a phone's toolbar sliding away
       force = false;
       measure();
       if (STILL) render(still, 0);
