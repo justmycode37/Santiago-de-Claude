@@ -12,7 +12,9 @@ import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime, icon } from './journey-steps.ts';
 import { lateMark, mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
-import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
+import { badge, levelShort, vehicleUnder } from './live-vehicles.ts';
+import { kindWord, platformWordOf, type PlatformWord } from '../platform-word.ts';
+import { categoryMode } from '../line-colors.ts';
 import { placeView, popup } from './state.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
@@ -449,12 +451,14 @@ export async function openPlatform(f: PlatformTap) {
   if (!edge) return;
   const req = ++popup.req;
   // (the stop as a whole: a railway's is a station, as its signs say)
-  const word = edge.ref ? nounOf(st!.mode) : st!.mode === 'train' || st!.mode === 'cable' ? 'Station' : 'Stop';
+  // (a platform by what the stop is, until a departure from it says what the boarding point is: draw() below)
+  let word: PlatformWord | 'Station' | 'Stop' = edge.ref ? kindWord(st!.mode) : st!.mode === 'train' || st!.mode === 'cable' ? 'Station' : 'Stop';
   const dot = mk('span', 'pf-dot', edge.ref);
   if (!edge.ref) dot.innerHTML = icon(st!.mode); // (the stop as a whole: what stops there, not an empty disc)
   const name = mk('div', 'pf-name');
-  const kind = (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : '');
-  name.append(mk('b', null, st!.name), mk('small', null, kind));
+  const kindOf = () => (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : '');
+  const kind = mk('small', null, kindOf());
+  name.append(mk('b', null, st!.name), kind);
   const head = mk('div', 'pf-head');
   head.append(dot, name);
   // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
@@ -476,7 +480,8 @@ export async function openPlatform(f: PlatformTap) {
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
   let drawn = '';
   let askedAt = nowMs(); // (when the departures shown were answered: refresh() below)
-  const noun = nounOf(st!.mode);
+  // the word for a departure's boarding point: what the engine says it is, else by its line (src/platform-word.ts)
+  const nounOf = (d: BoardDeparture) => platformWordOf(d, categoryMode(d.shown.category));
   // a platform changed today: another number or letter ("12, not 7"), not just other sectors of the same platform
   // (the engine names each sector's quay by its platform alone: 12 A–C → 12 D–F comes as "12", planned "12")
   const changed = (d: BoardDeparture) => !!d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label);
@@ -500,9 +505,9 @@ export async function openPlatform(f: PlatformTap) {
       const chip = mk('span', isChanged ? 'pf-pl changed' : 'pf-pl');
       if (isChanged) {
         chip.innerHTML = '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
-        chip.title = `${noun} ${place}, not ${d.plannedLabel}`;
+        chip.title = `${nounOf(d)} ${place}, not ${d.plannedLabel}`;
       }
-      chip.append(mk('span', 'sr-only', `${noun} `), place);
+      chip.append(mk('span', 'sr-only', `${nounOf(d)} `), place);
       if (isChanged) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
       row.append(chip);
     }
@@ -535,6 +540,10 @@ export async function openPlatform(f: PlatformTap) {
     const all = board.filter((d) => d.time >= nowMs()); // (one that has left goes, while the card stays open too)
     const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
     const pool = here.length ? here : all, rows = pool.slice(0, limit);
+    // the platform tapped is what its departures' boarding point is: an underground's is a platform, a bus's bay at a
+    // railway station a bay
+    const from = edge.ref ? here.find((d) => d.edges.includes(f.properties.i!)) : null;
+    if (from && nounOf(from) !== word) { word = nounOf(from); kind.textContent = kindOf(); }
     const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
     // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
     const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '');

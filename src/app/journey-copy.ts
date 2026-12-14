@@ -46,7 +46,7 @@ const KEPT = jsonKey<JourneyCopy | null>('journey-copy', {
 /** "Platform 49", "Bay B"; '' where the stop names none. */
 function at(st: JourneyRideStep, end: 'from' | 'to') {
   const p = platformOf(st.s[end]);
-  return p === '–' ? '' : `${platformWord(st.s.line)} ${p}`;
+  return p === '–' ? '' : `${platformWord(st.s.line, st.s[end].quay)} ${p}`;
 }
 /** The line as the badge reads it, with what it is where that is only a number ("Bus 8", "Tram 6", "S1", "IC 8"). */
 function lineName(st: JourneyRideStep) {

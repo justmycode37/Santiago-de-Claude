@@ -39,7 +39,7 @@ interface LiveLine {
 function boardName(r: JourneyRideStep) {
   const raw = platformOf(r.s.from), edge = r.depAt && r.depAt.edge;
   const num = splitPlatform(raw === '–' ? '' : raw).num || (edge && edge.ref) || '';
-  return num ? `${platformWord(r.s.line)} ${num}` : stopName(r.s.from);
+  return num ? `${platformWord(r.s.line, r.s.from.quay)} ${num}` : stopName(r.s.from);
 }
 // r: the ride, when it has only "left" once that was measured (rideGone()): before, it was due, and may just be late
 const leaves = (t: number, now: number, r?: JourneyRide) => {

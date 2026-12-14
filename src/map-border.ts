@@ -56,6 +56,28 @@ export function allInside(w: number, s: number, e: number, n: number, z: number)
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (tileSide(zoom, x, y) !== 'in') return false;
   return true;
 }
+/**
+ * What the box [west, south, east, north] has of the two base maps, by the table's own tiles (zoom 14, whatever the
+ * zoom the box is looked at: a view of Bern from far up is still a view of Switzerland): `inside` some of
+ * swisstopo's data (a tile 'in' or on the border), `beyond` ground outside it (a tile 'out' or on the border, or
+ * past the table). Both of a box turned round.
+ */
+export function sidesIn(w: number, s: number, e: number, n: number): { inside: boolean; beyond: boolean } {
+  const [x0, y0] = tileOf([w, n], BORDER_ZOOM), [x1, y1] = tileOf([e, s], BORDER_ZOOM);
+  if (!(x1 >= x0 && y1 >= y0)) return { inside: true, beyond: true };
+  // the tiles of the box that the table has: any other is outside
+  const ax = Math.max(0, x0 - BORDER_X), ay = Math.max(0, y0 - BORDER_Y), bx = Math.min(BORDER_W - 1, x1 - BORDER_X), by = Math.min(BORDER_H - 1, y1 - BORDER_Y);
+  let inside = false, beyond = x0 < BORDER_X || y0 < BORDER_Y || x1 >= BORDER_X + BORDER_W || y1 >= BORDER_Y + BORDER_H;
+  const g = grid();
+  for (let r = ay; r <= by && !(inside && beyond); r++) {
+    for (let c = ax; c <= bx && !(inside && beyond); c++) {
+      const side = g[r * BORDER_W + c]; // (0 out, 1 on the border, 2 in)
+      if (side !== 0) inside = true;
+      if (side !== 2) beyond = true;
+    }
+  }
+  return { inside, beyond };
+}
 /** The side of the zoom-14 tile a point is in: 'edge' within a tile or so of the border. */
 export function sideAt(ll: readonly [number, number]): Side {
   const [x, y] = tileOf(ll as [number, number], BORDER_ZOOM);

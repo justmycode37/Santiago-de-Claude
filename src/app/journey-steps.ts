@@ -498,7 +498,7 @@ function signId(st: JourneyRideStep) {
   const j = st.s.line, raw = platformOf(st.s.from);
   const edge = st.depAt && st.depAt.edge;
   const label = splitPlatform(raw === '–' ? '' : raw).num || (edge && edge.ref) || '';
-  return `sg|l|${label}|${label ? platformWord(j) : ''}`;
+  return `sg|l|${label}|${label ? platformWord(j, st.s.from.quay) : ''}`;
 }
 
 /** The routed points a..b of a walk's line of n points; before a and after b its guessed ends (approxTo / approxFrom). */

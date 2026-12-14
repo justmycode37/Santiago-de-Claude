@@ -2,7 +2,7 @@
 // (src/vector-lines.ts tileRings(), inRings()). Offline; exit code 1 on any failure.
 //
 //   node tools/test_map_border.mts
-import { allInside, sideAt, swissTileBox, tileSide } from '../src/map-border.ts';
+import { allInside, sideAt, sidesIn, swissTileBox, tileSide } from '../src/map-border.ts';
 import { inRings, tileRings } from '../src/vector-lines.ts';
 import { mock } from 'node:test';
 import { OUTSIDE_ADDRESS_WAIT_MS, OUTSIDE_RETRY_MS, baseRequests, inSwissData, outsideTiles, partsOutside } from '../src/map-tiles.ts';
@@ -98,6 +98,19 @@ check(inSwissData(EDGE['Kreuzlingen/Konstanz']) === null, 'on the border it is n
   check(!box(OUT.Berlin, 2, 15) && !box(OUT.Innsbruck, 2, 15), 'nor one beyond the border');
   check(!box(IN['Zürich HB'], 30, 10) && box(IN['Zürich HB'], 8, 12), 'Zürich: not once the Rhine is within reach');
   check(!allInside(-170, -80, 170, 80, 14) && !allInside(8, 47, 7, 46, 14), 'a box of very many tiles, or one turned round, is not said to be inside');
+}
+
+// ---- whose map a view shows: the credit line names swisstopo, the outside source, or both (src/app/map-view.ts) ----
+{
+  const view = (ll: [number, number], km: number) => { const dx = km / 75, dy = km / 111, has = sidesIn(ll[0] - dx, ll[1] - dy, ll[0] + dx, ll[1] + dy); return (has.inside ? 'swiss' : '') + (has.beyond ? '+outside' : ''); };
+  check(view(IN.Bern, 2) === 'swiss' && view(IN['Zürich HB'], 2) === 'swiss' && view(IN.Luzern, 2) === 'swiss' && view(IN.Sion, 2) === 'swiss', 'a view of Bern, Zürich, Luzern or Sion: swisstopo alone');
+  check(view(IN.Bern, 30) === 'swiss' && view(IN.Luzern, 40) === 'swiss', 'Bern or Luzern from far up, with the border not in the view: still swisstopo alone');
+  check(view(OUT.Berlin, 2) === '+outside' && view(OUT.Innsbruck, 2) === '+outside' && view(OUT.Berlin, 40) === '+outside', 'a view of Berlin or Innsbruck: the outside map alone');
+  check(view(EDGE['Kreuzlingen/Konstanz'], 2) === 'swiss+outside' && view(EDGE['Basel Badischer Bahnhof'], 2) === 'swiss+outside', 'a view of Konstanz or Basel: both');
+  check(view(IN.Bern, 150) === 'swiss+outside' && view(OUT.Berlin, 700) === 'swiss+outside', 'Bern zoomed out to the country, and Berlin to the continent: both');
+  for (const [name, ll] of Object.entries(IN) as [string, [number, number]][]) check(allInside(ll[0] - 0.75 / 75, ll[1] - 0.75 / 111, ll[0] + 0.75 / 75, ll[1] + 0.75 / 111, 15) === (view(ll, 0.75) === 'swiss'), name + ': swisstopo alone exactly where the view is whole inside');
+  const world = sidesIn(-170, -80, 170, 80), turned = sidesIn(8, 47, 7, 46), sea = sidesIn(-30, 40, -20, 45);
+  check(world.inside && world.beyond && turned.inside && turned.beyond && !sea.inside && sea.beyond, 'the whole world, or a box turned round: both are named; the Atlantic: the outside map');
 }
 
 // ---- which of swisstopo's tiles go through the app (MapLibre's transformRequest) ----

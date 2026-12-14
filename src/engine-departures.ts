@@ -12,6 +12,7 @@ import { engineIdsOf } from './station-id.ts';
 import type { ShownLine } from './engine-journey.ts';
 import { nowMs, nowS } from './now.ts';
 import { Mode, QuayPrecision, engineLineColor, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
+import { QuayNoun } from './gen/kante/v1/engine_api.js';
 import { modeOf } from './platform-tile.ts';
 import { lineParts } from './shown-line.ts';
 import type { PlatformStationMode } from './platform-source.ts';
@@ -40,6 +41,8 @@ export interface BoardDeparture extends Departure {
   /** The name of the boarding point it leaves from ("12", "A"): today's, when it has changed (its `plannedLabel` then
    *  the one planned); '' when the engine names none. */
   label: string;
+  /** What that boarding point is (its `Quay.noun`: src/platform-word.ts); UNSPECIFIED when the engine does not say. */
+  noun: QuayNoun;
 }
 
 const LIMIT = 200;      // one board for the whole stop: ~80 min at Bern Bahnhof, a day at a street stop
@@ -110,7 +113,7 @@ function edgesOfQuays(st: KanteBoardStop, quays: Quay[]) {
  *  leave out the train you were waiting for; Scan leaves it out (stopvision.ts). */
 function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[] {
   const where = edgesOfQuays(st, data.quays || []);
-  const labels = new Map((data.quays || []).map((q) => [q.id, q.label]));
+  const quays = new Map((data.quays || []).map((q) => [q.id, q]));
   const real = (d: Departure) => d.dep;
   return (data.departures || [])
     .sort((a, b) => real(a) - real(b))
@@ -123,7 +126,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
       const shown = { category, number: number || (road ? '' : d.number) || '', ...(label ? { label } : {}), name: d.number || '', operator: line.operator || '', to: d.headsign || '', ...engineLineColor(d.line) };
       // whole minutes late, rounded down so that planned time + delay is the time shown
       const late = d.live && d.aimedDep != null ? Math.max(0, Math.floor((d.dep - d.aimedDep) / 60)) : 0;
-      return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [], label: labels.get(d.quayId) || '' };
+      return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [], label: quays.get(d.quayId)?.label || '', noun: quays.get(d.quayId)?.noun ?? QuayNoun.UNSPECIFIED };
     });
 }
 

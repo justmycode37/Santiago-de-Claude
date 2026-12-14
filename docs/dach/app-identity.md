@@ -440,9 +440,29 @@ Two faults were the app's:
 - **The symbol of a railway station** opened another kind of stop (section 5: "Konstanz Hafen" for Konstanz; by the
   engine's answers also "Bregenz bus station" for Bregenz and a bus stop for Lindau-Insel).
 
-Left to stream I, whose wording it is: an underground's platform is a "Bay" ("Steig"), as a tram's is: the word
-comes from the line's kind of vehicle (`platformWord()`), not from the quay's noun, which the engine gives as a track
-(Wien Hbf, U1: `noun: TRACK`, label "2"; the page: "Bay 2").
+### The word for a boarding point
+
+An underground's platform was a "Bay" ("Bay 2" at Wien Hauptbahnhof, U1), as a tram's is: the word came from the
+line's kind of vehicle, while the engine says what the boarding point is (`Quay.noun`: there a track, label "2").
+Now one rule, in one place (`src/platform-word.ts`, `platformWordOf()`): a track is a "Platform", a bay a "Bay", a
+pier a "Pier", in every country; where the engine gives no such noun (a boarding point it knows only as the stop, an
+edge without a name, no quay at all), the kind of vehicle says it as before. Everything that writes the word goes
+through it with the call's quay: a journey's stops (`quayOf()` in `src/app/sheet.ts`), what is copied, said and
+notified of it (`journey-copy.ts`, `live-say.ts`, `live-line.ts`, `trip-reminders.ts`), the sign of a walk
+(`journey-steps.ts`), and a board's rows (`BoardDeparture.noun`). The card of a platform tapped on the map says
+what its stop is at first (the Swiss file and the tiles' edges have no noun), and what its departures' boarding
+point is once the board has come.
+
+Swiss boards and journeys read as before but in two places. Measured on the three-country engine's Swiss timetable
+(2027): every Swiss stop of `platforms.js` with a named edge that the engine knows (5151; 240 more it does not know),
+its departures from 2026-12-15 08:30, each line at each named boarding point once (17 759): the word of a journey
+differs at Zürich, Hegibachplatz "A" and "B" (trams 4 and 5: "Platform A", was "Bay A": the Forchbahn's trains stop
+at those edges too, so the engine calls them tracks) and at Renens VD, gare "61/62" (metro M1: "Platform", was "Bay"). On a board
+the unseen word of a row (a screen reader's) was the stop's kind and is now the boarding point's: "Bay" for the
+trams and the bus at Zürich Stadelhofen, Bahnhof, at Zürich, Römerhof and Hegibachplatz, and at Worb Dorf, stops the
+Swiss file has as railway stations (15 of the 17 759), as their journeys always said.
+`tools/test_platform_word.mts` (61 checks). Not changed: the words of the station models and the scanner
+(`src/station-route.ts`, `src/stopvision.ts`), which have a stop of the Swiss file and no quay.
 
 What is the engine's and shows in the app (reported to the streams that own it, not worked around): a Swiss train
 at Konstanz has no platform though the tiles have the tracks, a night train of DELFI is on a board twice where two

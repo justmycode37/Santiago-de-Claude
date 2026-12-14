@@ -68,8 +68,18 @@ sources, their tiles fetched by MapLibre's worker from swisstopo's addresses. Th
 the mask come into the style when the view, with half a view more on every side, touches a tile that is not whole
 inside swisstopo's data (`nearBorder()` and `reach()` in `src/app/map-view.ts`, by the border table: `allInside()`
 in `src/map-border.ts`). That is looked at for the first view, ten times a second while the map moves, at the end of
-a move, and when the regions change. From then on the outside map stays in for the visit, and the credit line
-names OpenFreeMap from then on.
+a move, and when the regions change. From then on the outside map stays in for the visit.
+
+The credit line under the map names the sources of what the view shows, of those the style has (`credit()` and
+`basesInView()` in `src/app/map-view.ts`, looked at with the same moves): swisstopo where the view has a tile of
+its data (its base map, and its photos in the satellite view, which are shown in those same tiles), the outside
+source's credit (OpenFreeMap, OpenMapTiles) where that source is in the style and the view has ground beyond
+swisstopo's data, and OpenStreetMap with either (both base maps are made of its data). By the border table's own
+tiles, whatever the zoom (`sidesIn()` in `src/map-border.ts`): a view of Bern, from near or far, reads
+"© swisstopo · © OpenStreetMap" (the line `index.html` has, which is then left as it is), one of Konstanz or of the
+whole country names all, one of Berlin "© OpenStreetMap · OpenFreeMap · © OpenMapTiles". Until stream H's change
+after the run against the three-country engine, the line kept swisstopo everywhere and added the outside source
+for the rest of the visit.
 
 It joins in place: the source and the layers are added to the style that is shown, each layer where the whole
 style has it (`join()`). swisstopo's sources are untouched, so none of their tiles is fetched or laid out again.

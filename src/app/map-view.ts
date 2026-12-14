@@ -5,7 +5,7 @@ import { CHECK_STYLES, map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
 import { OUTSIDE, withOutside } from '../map-outside.ts';
-import { allInside } from '../map-border.ts';
+import { allInside, sidesIn } from '../map-border.ts';
 import { onCoverage, swissOnly } from '../map-regions.ts';
 import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
@@ -66,14 +66,33 @@ function satelliteStyle(theme: Theme): maplibregl.StyleSpecification | null {
   WHOLE_SATELLITE[theme] = { style, plain };
   return style;
 }
-/** The credit line under the map names the outside source while it is drawn. */
-function credit() {
-  const text = outsideIn() ? ' · ' + OUTSIDE.credit : '';
-  document.querySelectorAll('.map-attrib').forEach((el) => {
-    let more = el.querySelector('.map-attrib-outside');
-    if (!more) { if (!text) return; more = document.createElement('span'); more.className = 'map-attrib-outside'; el.append(more); }
-    if (more.innerHTML !== text) more.innerHTML = text;
-  });
+// ---- whose map it is: the credit line under the map ----
+// It names the sources of what the view shows, of those the style has (plainStyle() and satelliteStyle() above):
+// swisstopo where the view has a tile of its data (its base map, and in the satellite view its photos, which are
+// shown in those same tiles), the outside source where it is in the style and the view has ground beyond that data.
+// So a view of Bern names swisstopo, one of Konstanz both, one of Berlin the outside source alone. Both base maps are
+// made of OpenStreetMap's data, which is named with either. A view of Switzerland gets the line index.html has.
+const SWISS_CREDIT = '© <a translate="no" href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a>';
+const OSM_CREDIT = '© <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
+/** Which of the two base maps the view shows (the style without the outside map: swisstopo's, whatever the view). */
+function basesInView(): { swiss: boolean; outside: boolean } {
+  if (!outsideIn()) return { swiss: true, outside: false };
+  const b = map.getBounds();
+  const { inside, beyond: outside } = sidesIn(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+  return { swiss: inside || !outside, outside };
+}
+let credited = '', creditedAt = 0;
+/** The credit line for the style and the view of now. `now`: looked at whenever asked (else five times a second,
+ *  while the map moves). */
+function credit(now = true) {
+  const t = performance.now();
+  if (!now && t - creditedAt < 200) return;
+  creditedAt = t;
+  const { swiss, outside } = basesInView();
+  const text = [swiss ? SWISS_CREDIT : '', OSM_CREDIT, outside ? OUTSIDE.credit : ''].filter(Boolean).join(' · ');
+  if (text === credited) return;
+  credited = text;
+  document.querySelectorAll('.map-attrib').forEach((el) => { if (el.innerHTML !== text) el.innerHTML = text; });
 }
 /** Whether the view, and half as much again on every side, has a tile in it that is not whole inside swisstopo's data. */
 function nearBorder(): boolean {
@@ -335,8 +354,8 @@ export function start() {
   // the engine names more regions than the page started with (or fewer): the map beyond the border may come where
   // the view is (or goes)
   onCoverage(() => { const set = reach(true); credit(); if (shown && !set) applyMapTheme(true); });
-  map.on('move', () => reach());
-  map.on('moveend', () => reach(true));
+  map.on('move', () => { reach(); credit(false); });
+  map.on('moveend', () => { reach(true); credit(); });
   showView();
   // The normal style, also when the map opens in satellite view (for switching to it later)
   const normal = loadNormal();

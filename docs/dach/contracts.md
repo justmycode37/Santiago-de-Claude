@@ -369,6 +369,11 @@ No use is replaced yet; each module has its tests (`tools/test_regions.mts`, `te
   and none where the engine's regions (`inCoverage`) do not reach. What G must keep: those layers keep `name`,
   `class` and `subclass` on their features, and their ids keep the prefix. What the engine must keep: `modes` on
   the stations of a `Search` answer.
+- **The word for a boarding point** (H: `src/platform-word.ts`): "Platform", "Bay" or "Pier" by `Quay.noun` (TRACK,
+  BAY, PIER) of the call's or the departure's quay, in every country; by the line's kind of vehicle only where the
+  noun is another (STOP, EDGE, unspecified). What the engine must keep: the noun on the quays of `Plan`, `GetTrip`
+  and `Departures`. The tiles' `PlatformEdge` has no noun: a platform tapped on the map is named by its stop's kind
+  until its departures have come.
 - **A line's name on the page** (H: `src/shown-line.ts`, `lineParts()` and `lineLabel()`; the boards, the journeys
   and the live vehicles all go through it). The page writes a line as a category and a number ("IC 8", "S3", a bus's
   "31"), and takes the category's kind of vehicle from I's `categoryMode()`. The engine's `Line.category` of a

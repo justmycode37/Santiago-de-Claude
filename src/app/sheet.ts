@@ -15,6 +15,7 @@ import { vehicleFollowing } from './vehicle-follow.ts';
 import { journey, sheet } from './state.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
 import { countryOfCall } from '../stop-region.ts';
+import type { PlatformWord } from '../platform-word.ts';
 
 /** A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
  *  and '' are skipped; arrays are flattened, however deep. */
@@ -37,7 +38,7 @@ export interface Quay {
   /** "A–D"; '' when the platform is given without sectors. */
   sectors: string;
   /** Its noun, and the noun as it is written in the narrow column. */
-  word: 'Platform' | 'Bay' | 'Pier';
+  word: PlatformWord;
   short: 'Pl.' | 'Bay' | 'Pier';
   /** The edge on the map; null when only the stop is known. */
   edge: JourneyEdge | null;
@@ -145,7 +146,7 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
   const num = stop.quay?.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
   const edge = at.edge || null;
   const label = num || (edge && edge.ref) || '';
-  const word = platformWord(s.line); // Platform · Bay · Pier
+  const word = platformWord(s.line, stop.quay); // Platform · Bay · Pier
   return { label, sectors, word, short: word === 'Platform' ? 'Pl.' : word, edge, travel: at.travel,
     planned: plan && splitPlatform(plan).num !== num ? splitPlatform(plan).num : null, station: stopName(stop),
     country: countryOfCall(stop) };

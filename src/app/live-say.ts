@@ -47,7 +47,7 @@ export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: num
     const name = rideName(s);
     if (off && !last.cancelled) news.push(`${name} is cancelled.`);
     else if (!off && !(unsure && last.cancelled)) { // (a ride said to be cancelled, with no answer now: nothing else of it)
-      if (plat !== last.plat && plat !== '–' && last.plat !== '–') news.push(`${name} now leaves from ${platformWord(s.line).toLowerCase()} ${plat}.`);
+      if (plat !== last.plat && plat !== '–' && last.plat !== '–') news.push(`${name} now leaves from ${platformWord(s.line, s.from.quay).toLowerCase()} ${plat}.`);
       if (Math.abs(late - last.late) >= 2) {
         news.push(late >= 1 ? `${name} is ${late} min late, leaves at ${fmtTime(dep)}.`
           : late <= -1 ? `${name} leaves ${-late} min early, at ${fmtTime(dep)}.` : `${name} is on time again, leaves at ${fmtTime(dep)}.`);

@@ -17,6 +17,7 @@ import { jsonKey } from '../store.ts';
 import { journey, tracking } from './state.ts';
 import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 import { categoryMode } from '../line-colors.ts';
+import { platformWordOf } from '../platform-word.ts';
 import { LAYERS } from '../layers.ts';
 
 interface RemindPlugin {
@@ -273,8 +274,8 @@ const told = new Map<string, { i: number; text: string; cancelled: boolean }>();
 const rideKey = (st: JourneyRideStep) => { const l = st.s.legs[0]; return l ? `${l.tripId}@${l.serviceDate}` : `${st.t0}`; };
 /** Cancelled as planned, or by the live data last heard for it (live-engine.ts). */
 const isCancelled = (st: JourneyRideStep) => st.s.legs.some((l, n) => l.cancelled || st.s.live[n]?.trip?.cancelled);
-/** Platform (trains, cable cars), Pier (boats), Bay (buses and trams): as live-vehicles.ts nounOf(). */
-const noun = (st: JourneyRideStep) => { const m = categoryMode(st.s.line.category); return m === 'train' || m === 'cable' ? 'Platform' : m === 'boat' ? 'Pier' : 'Bay'; };
+/** Platform, Bay or Pier: what the ride's boarding point is (src/platform-word.ts). */
+const noun = (st: JourneyRideStep) => platformWordOf(st.s.from.quay, categoryMode(st.s.line.category));
 /** A ride as it is now; a platform the live data leaves out keeps the one known (not a change when it comes back). */
 const stateOf = (st: JourneyRideStep, was?: { plat: string }) => ({ plat: st.s.from.quay?.label || was?.plat || '', cancelled: isCancelled(st) });
 /** A ride is still ahead until this long after its departure (live, else as planned): a train not come yet at its
