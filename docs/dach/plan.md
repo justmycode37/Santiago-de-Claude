@@ -47,6 +47,14 @@ two differ, this file holds). Read [problem.md](problem.md) first. Working notes
 
 ## Gates
 
+> **Changed on 14 Dec 2026 (the owner's decision):** finish a working, cleanly integrated three-country system first.
+> Extra memory, disk, build time and latency are accepted during development and optimized afterwards, so the
+> scale gate below and the 5 % memory and latency limits of the Swiss gate no longer block; what is known to need
+> optimizing is listed in `docs/dach/later.md`. What still blocks: Swiss answers unchanged (the Swiss gate's
+> answer comparison), the three-country engine building, serving and answering sanely (`docs/dach/status.md`),
+> the app working against it, and clean integration — one way to do each thing, no workaround in place of a
+> proper fix, no stand-in left beside what replaced it.
+
 - **Swiss gate** (every merge that touches the engine): the Swiss-only configuration gives 0 differences in
   `kante/tools/compare/same.py` against `main`, private memory and Plan latency within 5 %.
   One class of difference is allowed since stream E's frame change (41898a42: track geometry in exact
