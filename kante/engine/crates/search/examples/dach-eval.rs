@@ -25,7 +25,8 @@ fn main() -> Result<()> {
     }
     let places = dir.join(PLACES_FILE);
     if !pbfs.is_empty() {
-        let country = if tt.stations[0].gtfs_id.starts_with("de:") {
+        let first = tt.stations.first().context("need a station id to identify the region")?;
+        let country = if first.gtfs_id.starts_with("de:") {
             Country::Germany
         } else {
             Country::Austria
@@ -67,6 +68,17 @@ fn main() -> Result<()> {
             let (group, q, expected) = (fields[0], fields[1], fields[2]);
             let p = LatLon::from_deg(fields[3].parse()?, fields[4].parse()?);
             let near = LatLon::from_deg(p.lat_deg() + 0.001, p.lon_deg() + 0.001);
+            if group == "address" {
+                // Same words and station fixture for single and multiple regions.
+                let area = BBox::around(near, 1500.);
+                let start = Instant::now();
+                let local = ix.search_within(q, Some(near), Some(area), 10);
+                let elapsed = start.elapsed().as_micros();
+                if pass != 0 {
+                    times.entry("bounded address").or_default().push(elapsed);
+                }
+                ensure!(local.iter().all(|h| area.contains(&h.pos)), "hit outside search area");
+            }
             let start = Instant::now();
             let hits = match group {
                 "kind" => ix.search_tags(&[q], "", near, None, 1500., 10),
