@@ -53,7 +53,7 @@ pub struct Row<'a> {
 /// The real addresses of the register (zipped CSV as published), within `bbox` if given.
 pub fn read(zip_path: &Path, bbox: Option<&BBox>) -> Result<Vec<Address>> {
     let mut out = Vec::new();
-    for_each(zip_path, bbox, |r| out.push(Address { pos: r.pos, label: format!("{} {}", r.street, r.number).trim().to_string() }))?;
+    for_each(zip_path, bbox, |r| out.push(Address { pos: r.pos, label: r.label() }))?;
     Ok(out)
 }
 
@@ -159,8 +159,32 @@ pub fn for_each_of(kind: Kind, path: &Path, bbox: Option<&BBox>, f: impl FnMut(&
 /// [`read`] for any register.
 pub fn read_of(kind: Kind, path: &Path, bbox: Option<&BBox>) -> Result<Vec<Address>> {
     let mut out = Vec::new();
-    for_each_of(kind, path, bbox, |r| out.push(Address { pos: r.pos, label: format!("{} {}", r.street, r.number).trim().to_string() }))?;
+    for_each_of(kind, path, bbox, |r| out.push(Address { pos: r.pos, label: r.label() }))?;
     Ok(out)
+}
+
+/// [`read_of`] into the doors' tiles as it reads ([`crate::register_tiles`]), not into a list: how many addresses;
+/// nothing of a register that fails is kept.
+pub fn tile_of(kind: Kind, path: &Path, bbox: Option<&BBox>, tiles: &mut crate::register_tiles::RegisterTiles) -> Result<usize> {
+    let (mark, before) = (tiles.mark(), tiles.len());
+    let mut failed = None;
+    let read = for_each_of(kind, path, bbox, |r| {
+        if failed.is_none() {
+            failed = tiles.add(r.pos, &r.label()).err();
+        }
+    });
+    if let Some(e) = failed.map(Err).unwrap_or(read.map(|_| ())).err() {
+        tiles.rollback(&mark)?;
+        return Err(e);
+    }
+    Ok(tiles.len() - before)
+}
+
+impl Row<'_> {
+    /// What a door of the address says: "Bundesgasse 3" ([`Address::label`]).
+    pub fn label(&self) -> String {
+        format!("{} {}", self.street, self.number).trim().to_string()
+    }
 }
 
 impl Kind {

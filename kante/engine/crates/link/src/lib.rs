@@ -102,6 +102,7 @@ pub mod ends;
 pub mod register;
 pub mod register_at;
 pub mod register_de;
+pub mod register_tiles;
 #[cfg(test)]
 mod test_world;
 

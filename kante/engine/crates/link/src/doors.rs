@@ -1054,9 +1054,18 @@ fn read_finished_building(r: &mut impl Read) -> Result<Option<FinishedBuilding>>
 /// into global `(rel, way, inner)` building order, staying well under 12 GB on all of DACH
 /// while reproducing whole-map [`build`] + [`DoorIndex::new`] byte for byte.
 pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &WalkGraph, extract: &OsmExtract) -> Result<(DoorIndex, DoorStats)> {
+    let mut reg = crate::register_tiles::RegisterTiles::new(tiles.spec, &tiles.tile_keys());
+    for a in register {
+        reg.add(a.pos, &a.label)?;
+    }
+    build_tiled_from(tiles, &mut reg, graph, extract)
+}
+
+/// [`build_tiled`] with the register addresses already sorted into the tiles as they were read
+/// ([`crate::register_tiles`], stream F2): one tile's addresses held at a time.
+pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::register_tiles::RegisterTiles, graph: &WalkGraph, extract: &OsmExtract) -> Result<(DoorIndex, DoorStats)> {
     let spec = tiles.spec;
     let tile_keys = tiles.tile_keys();
-    let key_set: rustc_hash::FxHashSet<(i32, i32)> = tile_keys.iter().copied().collect();
 
     // Extract ground railway segments once (~24 MB on DACH).
     let mut all_rails: Vec<[LatLon; 2]> = Vec::new();
@@ -1065,12 +1074,12 @@ pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &Walk
         all_rails.extend(g.windows(2).map(|w| [w[0], w[1]]));
     }
 
-    // Bucket walk edges, ground rails, and register addresses into tiles in one pass each.
+    // Bucket walk edges and ground rails into tiles in one pass each (the register addresses are
+    // in theirs already).
     // Overlap padding for edges/rails around each tile's owned buildings: building radius + 100 m
     // (spec.pad is already > 550 m, plus 120 m margin here).
     let mut tile_edges: BTreeMap<(i32, i32), Vec<u32>> = tile_keys.iter().map(|&k| (k, Vec::new())).collect();
     let mut tile_rails: BTreeMap<(i32, i32), Vec<(P, P)>> = tile_keys.iter().map(|&k| (k, Vec::new())).collect();
-    let mut tile_reg: BTreeMap<(i32, i32), Vec<usize>> = tile_keys.iter().map(|&k| (k, Vec::new())).collect();
 
     if spec.size.is_none() {
         if let Some(v) = tile_edges.get_mut(&(0, 0)) {
@@ -1078,9 +1087,6 @@ pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &Walk
         }
         if let Some(v) = tile_rails.get_mut(&(0, 0)) {
             *v = all_rails.iter().map(|r| (r[0].xy(), r[1].xy())).collect();
-        }
-        if let Some(v) = tile_reg.get_mut(&(0, 0)) {
-            *v = (0..register.len()).collect();
         }
     } else {
         let edge_spec = kante_osm::buildings::TileSpec {
@@ -1113,23 +1119,6 @@ pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &Walk
                 }
             }
         }
-        // Register addresses within ~25 m of a tile seam go to both tiles; only the owner tile
-        // of the winning building emits a door.
-        let reg_spec = kante_osm::buildings::TileSpec {
-            size: spec.size,
-            pad: (spec.pad.0, spec.pad.1),
-        };
-        for (ri, a) in register.iter().enumerate() {
-            let bb = BBox { min: a.pos, max: a.pos };
-            reg_spec.touched_by(&bb, &mut touched);
-            for &tk in &touched {
-                if key_set.contains(&tk) {
-                    if let Some(v) = tile_reg.get_mut(&tk) {
-                        v.push(ri);
-                    }
-                }
-            }
-        }
     }
 
     let mut st = DoorStats::default();
@@ -1140,7 +1129,9 @@ pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &Walk
         let recs = tiles.take_tile(tk)?;
         let edges = tile_edges.remove(&tk).unwrap_or_default();
         let rails_segs = tile_rails.remove(&tk).unwrap_or_default();
-        let reg_ids = tile_reg.remove(&tk).unwrap_or_default();
+        // (register addresses within the pad of a tile seam are in both tiles; only the owner tile
+        // of the winning building emits a door)
+        let reg = register.take(tk)?;
         if recs.is_empty() {
             continue;
         }
@@ -1177,10 +1168,9 @@ pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &Walk
             .map_init(Vec::new, |scratch, d| attach_door(&snap, &plan, &rails, d.pos, scratch))
             .collect();
 
-        let placed: Vec<Option<(u32, P, &str, Vec<DoorAttach>)>> = reg_ids
+        let placed: Vec<Option<(u32, P, &str, Vec<DoorAttach>)>> = reg
             .par_iter()
-            .map_init(Vec::new, |scratch, &ri| {
-                let a = &register[ri];
+            .map_init(Vec::new, |scratch, a| {
                 let q = a.pos.xy();
                 plan.grid.around(q.0, q.1, 8.0, scratch);
                 let mut owner: Option<(u8, f32, u32)> = None;

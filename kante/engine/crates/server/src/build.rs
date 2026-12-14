@@ -386,29 +386,25 @@ pub fn run(args: &Args) -> Result<()> {
                 eprintln!("   {} buildings, {} mapped entrances ({} tiles)", t.total_owned, t.total_entrances, t.tile_keys().len());
                 Ok(t)
             })?;
-            // the official address register gives the buildings without a mapped door theirs; without it, OSM's doors only
+            // the official address register gives the buildings without a mapped door theirs; without it, OSM's doors only.
+            // The registers are read into the tiles' temporary files as they are read (kante_link::register_tiles):
+            // the step holds one tile's addresses at a time, not every register's.
+            let mut register = kante_link::register_tiles::RegisterTiles::new(tiles.spec, &tiles.tile_keys());
             let reg_path = data.join(manifest::REGISTER);
-            let register = if !has_ch {
-                Vec::new()
-            } else if reg_path.exists() {
-                match kante_link::register::read(&reg_path, bbox.as_ref()) {
-                    Ok(r) => r,
-                    Err(e) if without_register => {
-                        eprintln!("   warning: {e:#}; doors from OpenStreetMap only (--without-register)");
-                        Vec::new()
-                    }
+            if has_ch && reg_path.exists() {
+                match kante_link::register::tile_of(kante_link::register::Kind::Swiss, &reg_path, bbox.as_ref(), &mut register) {
+                    Ok(_) => {}
+                    Err(e) if without_register => eprintln!("   warning: {e:#}; doors from OpenStreetMap only (--without-register)"),
                     Err(e) => bail!("the building address register {} cannot be read: {e:#} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display()),
                 }
-            } else if without_register {
+            } else if has_ch && without_register {
                 eprintln!("   no {}: doors from OpenStreetMap only (--without-register)", reg_path.display());
-                Vec::new()
-            } else {
+            } else if has_ch {
                 bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display());
-            };
+            }
             // the other regions' registers, where they have one (Austria's, the German states': kante_core::region's
             // `registers`): a region without one has OpenStreetMap's doors; one that is there but cannot be read stops
             // the build
-            let mut register = register;
             for r in picked.iter().filter(|r| r.id != region::DEFAULT) {
                 for src in r.registers {
                     let Some(kind) = kante_link::register::Kind::of_format(src.format) else { bail!("{}: register {} of a format no reader knows ({})", r.id, src.id, src.format) };
@@ -417,10 +413,8 @@ pub fn run(args: &Args) -> Result<()> {
                         eprintln!("   {}: no {} at {}: doors from OpenStreetMap only there", r.id, src.id, src.path);
                     }
                     for path in files {
-                        let before = register.len();
-                        let mut more = kante_link::register::read_of(kind, &path, bbox.as_ref()).with_context(|| format!("the address register {} cannot be read (scripts/fetch/{}.sh)", path.display(), r.id))?;
-                        register.append(&mut more);
-                        eprintln!("   {}: {} addresses from {}", r.id, register.len() - before, path.display());
+                        let n = kante_link::register::tile_of(kind, &path, bbox.as_ref(), &mut register).with_context(|| format!("the address register {} cannot be read (scripts/fetch/{}.sh)", path.display(), r.id))?;
+                        eprintln!("   {}: {} addresses from {}", r.id, n, path.display());
                     }
                 }
             }
@@ -428,7 +422,7 @@ pub fn run(args: &Args) -> Result<()> {
             // the attributes say which carriageways are busy (a door's way out across one counts more)
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
-            let (ix, st) = kante_link::doors::build_tiled(&mut tiles, &register, &graph, &extract)?;
+            let (ix, st) = kante_link::doors::build_tiled_from(&mut tiles, &mut register, &graph, &extract)?;
             let doors = &ix.doors;
             eprintln!(
                 "   {} addresses; {} doors from the register; {} doors, {} buildings ({} doors too far from any way, {} joined only through a building)",
