@@ -120,11 +120,4 @@ impl FeedKind {
             FeedKind::GtfsRt => "gtfs-rt",
         }
     }
-    /// Path below the API base URL.
-    pub fn path(self) -> &'static str {
-        match self {
-            FeedKind::SiriEt => "/la/siri-et",
-            FeedKind::GtfsRt => "/la/gtfs-rt",
-        }
-    }
 }

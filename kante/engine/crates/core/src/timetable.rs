@@ -382,8 +382,11 @@ pub struct TripAlias {
     pub to: u16,
     /// The losing trip's feed.
     pub feed: FeedIdx,
+    /// Where the two feeds put the run on different operating days: the kept trip's service date is the losing
+    /// trip's (the day its feed's live data names) plus this many days. `service` counts the kept trip's days.
+    pub days: i8,
     /// Zero.
-    pub pad: [u8; 3],
+    pub pad: [u8; 2],
 }
 
 impl TripAlias {
@@ -1140,7 +1143,7 @@ crate::flat_struct!(Pattern: u32, u32, u32, u32, u16, u16);
 crate::flat_struct!(StopPattern: u32, u16, u16);
 crate::flat_struct!(OfficialTransfer: u32, u32, u16, u16);
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
-crate::flat_struct!(TripAlias: u32, u32, u32, u16, u16, u8, [u8; 3]);
+crate::flat_struct!(TripAlias: u32, u32, u32, u16, u16, u8, i8, [u8; 2]);
 crate::flat_struct!(StationAlias: u32, u32, u8, [u8; 3]);
 crate::flat_struct!(StationName: u32, u32, u8, u8, [u8; 2]);
 crate::flat_struct!(CallStop: u32, u32, u32, u16, u8, u8);
@@ -1202,7 +1205,7 @@ mod tests {
         tt.station_country = vec![*b"ch", [0, 0]].into();
         tt.station_keys = ["ch:1:sloid:7000", ""].into_iter().collect();
         assert_eq!((tt.station_country(0), tt.station_country(1), tt.station_key(0), tt.station_key(1)), ("ch", "", "ch:1:sloid:7000", ""));
-        tt.trip_aliases = vec![TripAlias { id: 2, trip: 0, service: NONE, from: 0, to: TripAlias::WHOLE, feed: 1, pad: [0; 3] }].into();
+        tt.trip_aliases = vec![TripAlias { id: 2, trip: 0, service: NONE, from: 0, to: TripAlias::WHOLE, feed: 1, days: 0, pad: [0; 2] }].into();
         assert_eq!(tt.aliases_of_trip(0).len(), 1);
         assert!(tt.aliases_of_trip(1).is_empty());
     }

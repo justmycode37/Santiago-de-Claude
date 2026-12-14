@@ -56,17 +56,6 @@ pub(crate) trait Ends {
     fn ends(&self, row: u32, out: &mut Vec<(TripIdx, DaySet)>);
 }
 
-impl Ends for Added {
-    fn starts(&self, row: u32, out: &mut Vec<(TripIdx, DaySet)>) {
-        if self.final_of_src[row as usize] != NONE {
-            out.push((self.final_of_src[row as usize], None));
-        }
-    }
-    fn ends(&self, row: u32, out: &mut Vec<(TripIdx, DaySet)>) {
-        self.starts(row, out)
-    }
-}
-
 struct Pool<'a> {
     strings: &'a mut Vec<String>,
     map: FxHashMap<&'a [u8], u32>,
@@ -382,8 +371,9 @@ impl Builder {
     // ---- transfers
 
     /// Adds what a feed's `transfers.txt` says: minimum transfer times between stops, and in-seat continuations.
-    /// `extra`: further continuations, as rows of the file would give them (a feed's blocks: [`block_links`]).
-    pub fn add_transfers(&mut self, data: &FeedData, stop_of_row: &[u32], svc_base: u32, ends: &dyn Ends, extra: &[(u32, u32, u32, u32, u32)], rep: &mut ImportReport) {
+    /// `extra`: further continuations, from trip row to trip row on the days of a service of the timetable (a feed's
+    /// blocks: [`block_links`]).
+    pub fn add_transfers(&mut self, data: &FeedData, stop_of_row: &[u32], svc_base: u32, ends: &dyn Ends, extra: &[(u32, u32, ServiceIdx)], rep: &mut ImportReport) {
         let raw_tf: &RawTransfers = &data.raw_tf;
         rep.transfer_rows = raw_tf.rows;
         rep.transfers_type1 = raw_tf.type1;
@@ -453,7 +443,8 @@ impl Builder {
         let mut continuations: Vec<Continuation> = Vec::with_capacity(raw_tf.continuations.len());
         let mut notes: Vec<String> = Vec::new();
         let mut examples = [0usize; 3];
-        for &(a, b, svc, from_stop, to_stop) in raw_tf.continuations.iter().chain(extra) {
+        let rows = raw_tf.continuations.iter().map(|&(a, b, svc, f, t)| (a, b, if svc == NONE { NONE } else { svc + svc_base }, f, t));
+        for (a, b, svc, from_stop, to_stop) in rows.chain(extra.iter().map(|&(a, b, svc)| (a, b, svc, NONE, NONE))) {
             from.clear();
             to.clear();
             ends.ends(a, &mut from);
@@ -463,7 +454,6 @@ impl Builder {
                 rep.continuations_unknown_trip += 1;
                 continue;
             }
-            let svc = if svc == NONE { NONE } else { svc + svc_base };
             for (a, sa_days) in &from {
                 for (b, sb_days) in &to {
                     let (a, b) = (*a, *b);
@@ -701,7 +691,7 @@ impl Builder {
         let aliases = res.aliases();
         let n_aliases = aliases.len() as u64;
         let mut ids: FxHashMap<crate::join::Tk, StrIdx> = FxHashMap::default();
-        for (t, trip, from, to, days) in aliases {
+        for (t, trip, from, to, days, shift) in aliases {
             let id = *ids.entry(t).or_insert_with(|| {
                 self.strings.push(res.feeds[t.feed as usize].raw_id(t.row));
                 self.strings.len() as u32 - 1
@@ -713,7 +703,7 @@ impl Builder {
                 _ => NONE,
             };
             let to = if to >= last { TripAlias::WHOLE } else { to };
-            self.trip_aliases.push(TripAlias { id, trip, service, from, to, feed: t.feed, pad: [0; 3] });
+            self.trip_aliases.push(TripAlias { id, trip, service, from, to, feed: t.feed, days: shift, pad: [0; 2] });
         }
         (n_conts, n_aliases)
     }
@@ -788,11 +778,14 @@ impl Builder {
     }
 
     /// A train given in parts, end to end: by two feeds (the Swiss feed to the border station, the other feed
-    /// from there), or by one that is not the Swiss feed (ÖBB gives RJX 162 as Hegyeshalom to Kufstein and
-    /// Kufstein to Buchs, and its blocks do not always tie the two). The same number, the one ends where and when
-    /// the other begins (up to [`CHAIN_WAIT`] later), on a common day: they are tied by an in-seat continuation.
-    /// The Swiss feed's own trips are tied as that feed says, and no further. Returns how many.
-    pub fn chain_trains(&mut self) -> u64 {
+    /// from there), or by one feed (ÖBB gives RJX 162 as Hegyeshalom to Kufstein and Kufstein to Buchs, and its
+    /// blocks do not always tie the two). The same number, the one ends where and when the other begins (up to
+    /// [`CHAIN_WAIT`] later), on a common day: they are tied by an in-seat continuation. `infer`: per feed, whether
+    /// its continuations may be inferred (`FeedSource::infer_continuations` of the region table); a pair is tied
+    /// when one of its two trips is of such a feed, whatever the number or order of the feeds. A feed that may
+    /// not (the Swiss feed) has its own trips tied as it says, and no further. Returns how many.
+    pub fn chain_trains(&mut self, infer: &[bool]) -> u64 {
+        let infers: Vec<bool> = self.trips.iter().map(|t| infer.get(t.feed as usize).copied().unwrap_or(false)).collect();
         // rail trips by number, with their ends
         let mut by_num: FxHashMap<u64, Vec<TripIdx>> = FxHashMap::default();
         for t in 0..self.trips.len() as u32 {
@@ -806,7 +799,7 @@ impl Builder {
             }
         }
         let mut linked: rustc_hash::FxHashSet<(TripIdx, TripIdx)> = self.continuations.iter().map(|c| (c.from, c.to)).collect();
-        let mut groups: Vec<Vec<TripIdx>> = by_num.into_values().filter(|g| g.len() > 1 && g.iter().any(|&t| self.trips[t as usize].feed != 0)).collect();
+        let mut groups: Vec<Vec<TripIdx>> = by_num.into_values().filter(|g| g.len() > 1 && g.iter().any(|&t| infers[t as usize])).collect();
         groups.sort_unstable();
         let mut made = 0;
         let mut begins: FxHashMap<u32, Vec<TripIdx>> = FxHashMap::default();
@@ -819,7 +812,7 @@ impl Builder {
                 let sx = self.trip_stops(x);
                 let Some(next) = begins.get(&self.stops[sx[sx.len() - 1] as usize].station) else { continue };
                 for &y in next {
-                    if x == y || (self.trips[x as usize].feed == 0 && self.trips[y as usize].feed == 0) || linked.contains(&(x, y)) {
+                    if x == y || !(infers[x as usize] || infers[y as usize]) || linked.contains(&(x, y)) {
                         continue;
                     }
                     let ((rx, x0), (ry, y0)) = (self.trip_run(x), self.trip_run(y));
@@ -904,7 +897,7 @@ impl Builder {
             self.continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
             self.continuations.dedup_by_key(|c| (c.from, c.to, c.service));
         }
-        self.trip_aliases.sort_unstable_by_key(|a| (a.trip, a.feed, a.from, a.to, a.service, a.id));
+        self.trip_aliases.sort_unstable_by_key(|a| (a.trip, a.feed, a.from, a.to, a.service, a.id, a.days));
         self.trip_aliases.dedup();
         self.station_aliases.sort_unstable_by_key(|a| (a.station, a.feed, a.id));
         self.station_aliases.dedup();
@@ -1010,11 +1003,12 @@ pub(crate) fn category_of(name: &str, route_type: u16, mode: Mode) -> String {
     .to_string()
 }
 
-/// A feed's blocks (`block_id`: the trips one vehicle runs one after the other) as continuations: where a trip
-/// ends at the station the block's next trip begins at within [`BLOCK_WAIT`] and both run on a common day, the
-/// traveller may stay seated. As rows of `transfers.txt` with type 4 would say it: (from trip row, to trip row,
-/// `NONE`, `NONE`, `NONE`).
-pub(crate) fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Vec<u64>) -> Vec<(u32, u32, u32, u32, u32)> {
+/// A feed's blocks (`block_id`: the trips one vehicle runs one after the other) as continuations: on each day a trip
+/// runs, the vehicle's next trip is the block's first one to leave after it arrives that day; where that one begins
+/// at the station the trip ends at within [`BLOCK_WAIT`], the traveller may stay seated. One block can hold several
+/// trips leaving within that time on days they share (DELFI's do: other vehicles' or other weeks' runs), but on a
+/// day the vehicle goes on as one of them. `(from trip row, to trip row, the days)`.
+pub(crate) fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Vec<u64>) -> Vec<(u32, u32, Vec<u64>)> {
     let runs = &data.runs;
     let mut blocks: FxHashMap<&[u8], Vec<u32>> = FxHashMap::default();
     for (t, tr) in data.trip_rows.iter().enumerate() {
@@ -1036,17 +1030,28 @@ pub(crate) fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn
             let arr = runs.start[a as usize] + rel[rel.len() - 2];
             let end = station_of_row[call_stop(calls[calls.len() - 1]) as usize];
             let from = deps.partition_point(|&d| d < arr);
-            let mut days_a: Option<Vec<u64>> = None;
+            // the days on which the vehicle's next trip after `a` is not known yet
+            let mut open: Option<Vec<u64>> = None;
             for (i, &b) in trips.iter().enumerate().skip(from) {
                 if deps[i] > arr + BLOCK_WAIT {
                     break;
                 }
-                if b == a || station_of_row[call_stop(runs.calls(b)[0]) as usize] != end {
+                if b == a {
                     continue;
                 }
-                let da = days_a.get_or_insert_with(|| days(a));
-                if days(b).iter().zip(da.iter()).any(|(x, y)| x & y != 0) {
-                    out.push((a, b, NONE, NONE, NONE));
+                let rest = open.get_or_insert_with(|| days(a));
+                let next: Vec<u64> = days(b).iter().zip(rest.iter()).map(|(x, y)| x & y).collect();
+                if next.iter().all(|&w| w == 0) {
+                    continue;
+                }
+                for (r, n) in rest.iter_mut().zip(&next) {
+                    *r &= !n;
+                }
+                if station_of_row[call_stop(runs.calls(b)[0]) as usize] == end {
+                    out.push((a, b, next));
+                }
+                if rest.iter().all(|&w| w == 0) {
+                    break;
                 }
             }
         }

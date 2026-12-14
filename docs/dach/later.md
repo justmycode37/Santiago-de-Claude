@@ -72,3 +72,13 @@ Numbers from Swiss gate runs (`docs/dach/gate-log.md`), synthetic/memory-limit b
 - **The search's own outline of Liechtenstein** (`search/src/country.rs`, a hand polygon to 100 m) could be the region's ground (`kante_core::region::Territory`, swisstopo's outline to a metre), which the timetable step now has for the rides inside a region.
 - **Rides inside a region, left open:** the 54 trips that are pieces with two calls inside Switzerland ([join.md](join.md), "Rides inside a region") are stretches of Swiss trains and buses the Swiss feed does not have itself; and a vehicle that goes out of the region and in again (438 trips, none a coach) can be left abroad and caught again there, as two rides. The router could refuse to board the vehicle a traveller has just left.
 - **Timed connections in Austria's sets** (`transfers.txt` type 1: 115,986 in the Eastern Region's, 157,292 in Styria's) are counted, not read.
+
+## Live data
+
+- **A cancelled stretch of an alias does not end the ride** (stream A's live-data round, finding 4). A losing feed's
+  trip that is an alias of a stretch of a kept trip can be cancelled alone: DELFI cancels its B-C train while the
+  Swiss feed's A-B-C-D train, which stands for it from B to C, is kept. The matcher turns that into skipped calls B
+  and C on the kept trip, and the router rides past a skipped call: A-D stays on offer though the vehicle does not
+  run from B to C. What it needs: a hop that does not run, as live data, read by every scan that rides a trip
+  (`ride`, `ride_inland`, `scan_pattern`, `scan_inland`, alternatives, the lower bounds), so that a ride ends at the
+  first hop that does not run; skipped calls stay what they are (the vehicle passes without stopping).

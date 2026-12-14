@@ -1125,6 +1125,7 @@ pub(crate) fn swiss_input(opts: &ImportOptions) -> FeedInput {
         kind: FeedKind::Swiss,
         registry: opts.atlas_dir.clone(),
         min_headway_s: opts.min_headway_s,
+        infer_continuations: source.infer_continuations,
     }
 }
 
@@ -1510,13 +1511,14 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         let ctxs: Vec<FeedCtx> = parts.into_iter().enumerate().map(|(f, p)| p.with(&inputs[f].id, &feeds[f])).collect();
         let res = Resolver::new(&b, &decided, &ctxs, &added);
         for f in 0..n {
-            let links = match inputs[f].kind {
-                FeedKind::Swiss => Vec::new(),
-                FeedKind::Ifopt => {
+            let links = match inputs[f].infer_continuations {
+                false => Vec::new(),
+                true => {
                     let ctx = &ctxs[f];
                     assemble::block_links(&feeds[f], &ctx.station_of_row, &|row| b.days(ctx.service(row)).to_vec())
                 }
             };
+            let links: Vec<(u32, u32, ServiceIdx)> = links.into_iter().map(|(x, y, days)| (x, y, b.service_of(&days))).collect();
             jr.feeds[f].block_links = links.len() as u64;
             b.add_transfers(&feeds[f], &stop_of_row[f], svc_base[f], &FeedEnds { res: &res, feed: f as FeedIdx }, &links, &mut reps[f]);
             ph.mark(&mut reps[f], "transfers, continuations");
@@ -1524,7 +1526,11 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         if n > 1 {
             (jr.continuations, jr.aliases) = b.add_join(&res);
             jr.call_stops = b.add_call_stops(&res, &stop_of_row);
-            jr.chain_links = b.chain_trains();
+        }
+        // (after the join's own continuations, which it does not make twice)
+        let infer: Vec<bool> = inputs.iter().map(|i| i.infer_continuations).collect();
+        jr.chain_links = b.chain_trains(&infer);
+        if n > 1 {
             let name = |f: u8| inputs[f as usize].id.clone();
             jr.joined = crate::join::report::by_pair_lines(&decided.joined, &name);
             jr.unclean = crate::join::report::by_pair_lines(&decided.unclean, &name);

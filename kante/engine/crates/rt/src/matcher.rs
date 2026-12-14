@@ -2,7 +2,7 @@
 //!
 //! A feed names a journey by an id and an operating day, and its stops by
 //! references that are sometimes a boarding point, sometimes the whole stop.
-//! [`Matcher::apply`] turns one [`RtJourney`] into a [`MatchedTrip`]:
+//! [`Matcher::match_journey`] turns one [`RtJourney`] of a feed into [`MatchedTrip`]s:
 //!
 //! 1. **Find the trip.**
 //!    - GTFS-RT: `trip_id` is the static trip id.
@@ -27,7 +27,7 @@
 use crate::model::{RtCall, RtJourney};
 use kante_core::index::TimetableIndex;
 use kante_core::time::{self, Date};
-use kante_core::{ExtraCall, ExtraTrip, Mode, Precision, StationIdx, StopIdx, Timetable, TripIdx, TripLive, NONE};
+use kante_core::{ExtraCall, ExtraTrip, FeedIdx, Mode, Precision, StationIdx, StopIdx, Timetable, TripIdx, TripLive, NONE};
 use std::sync::Arc;
 
 /// How a journey was tied to its trip.
@@ -162,6 +162,42 @@ fn is_foreign_registry_id(s: &str) -> bool {
 }
 
 #[inline]
+/// A registry id (`ch:1:sloid:…`, `de:08111:6115:1:9`): two lowercase letters and a colon, as the import tells them
+/// (`kante_gtfs`'s `is_registry_id`).
+fn is_registry_id(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() > 3 && b[2] == b':' && b[0].is_ascii_lowercase() && b[1].is_ascii_lowercase()
+}
+
+/// How one feed's live data names trips and stops: by the ids that feed gives them. The timetable keeps the first
+/// feed's as they are and every other's as `<feed id>:<id>` ([`Timetable::feed_scoped_id`]), but for registry ids,
+/// which all feeds share. A bare number is a DiDok number only in the feed that has Switzerland's stations.
+#[derive(Clone, Copy)]
+struct Scope<'a> {
+    feed: FeedIdx,
+    /// The feed's id where its ids carry it (every feed but the first).
+    prefix: Option<&'a str>,
+    didok: bool,
+}
+
+impl<'a> Scope<'a> {
+    /// `None`: no such feed.
+    fn of(tt: &'a Timetable, feed: FeedIdx) -> Option<Self> {
+        let f = tt.feed(feed);
+        if feed > 0 && f.is_none() {
+            return None;
+        }
+        Some(Scope { feed, prefix: f.filter(|_| feed > 0).map(|f| f.id.as_str()), didok: f.is_some_and(|f| f.countries.iter().any(|c| c == "ch")) })
+    }
+
+    fn local<'r>(&self, r: &'r str) -> std::borrow::Cow<'r, str> {
+        match self.prefix {
+            Some(p) => std::borrow::Cow::Owned(Timetable::feed_scoped_id(self.feed, p, r)),
+            None => std::borrow::Cow::Borrowed(r),
+        }
+    }
+}
+
 fn eq_label(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
@@ -343,24 +379,34 @@ impl Matcher {
         Matcher { idx, options }
     }
 
-    pub fn index(&self) -> &Arc<TimetableIndex> {
-        &self.idx
+    /// Stops of feed `feed` that its live data names `r` (ASCII case-insensitive): its own stop id, as the import
+    /// scoped it, else a registry id (SLOID, DHID, IFOPT) as it is.
+    pub fn stops_of_ref(&self, tt: &Timetable, feed: FeedIdx, r: &str) -> Vec<StopIdx> {
+        Scope::of(tt, feed).map(|sc| self.scoped_stops(tt, sc, r)).unwrap_or_default()
     }
 
-    /// Stops whose SLOID or GTFS id is `r` (ASCII case-insensitive).
-    pub fn stops_of_ref<'a>(&'a self, tt: &'a Timetable, r: &'a str) -> impl Iterator<Item = StopIdx> + 'a {
-        self.idx.stops_of_ref_ci(tt, r)
+    fn scoped_stops(&self, tt: &Timetable, sc: Scope, r: &str) -> Vec<StopIdx> {
+        let own = sc.local(r);
+        let found: Vec<StopIdx> = self.idx.stops_of_ref_ci(tt, &own).collect();
+        if found.is_empty() && own != r && is_registry_id(r) {
+            return self.idx.stops_of_ref_ci(tt, r).collect();
+        }
+        found
     }
 
-    /// The station a stop reference belongs to: a boarding point's or a stop's
-    /// registry id (SLOID, DHID, IFOPT), a GTFS stop id, a station registry key
-    /// (first 3 DHID/IFOPT fields), a station alias id, or a Swiss DiDok number /
+    /// The station a stop reference of feed `feed`'s live data belongs to: a boarding point's or a stop's
+    /// registry id (SLOID, DHID, IFOPT), the feed's own stop or station id, a station registry key (first 3
+    /// DHID/IFOPT fields), a station alias id, or, in the feed that has Switzerland's stations, a DiDok number /
     /// `…:ScheduledStopPoint:<didok>`.
-    pub fn station_of_ref(&self, tt: &Timetable, r: &str) -> Option<StationIdx> {
+    pub fn station_of_ref(&self, tt: &Timetable, feed: FeedIdx, r: &str) -> Option<StationIdx> {
+        self.scoped_station(tt, Scope::of(tt, feed)?, r)
+    }
+
+    fn scoped_station(&self, tt: &Timetable, sc: Scope, r: &str) -> Option<StationIdx> {
         if r.is_empty() {
             return None;
         }
-        if let Some(s) = self.stops_of_ref(tt, r).next() {
+        if let Some(&s) = self.scoped_stops(tt, sc, r).first() {
             return Some(tt.stops[s as usize].station);
         }
         if let Some(st) = self.idx.find_station_key(tt, r) {
@@ -372,7 +418,7 @@ impl Matcher {
                 return Some(st);
             }
         }
-        if let Some(st) = self.idx.find_station(tt, r) {
+        if let Some(st) = self.idx.find_station(tt, &sc.local(r)) {
             return Some(st);
         }
         if let Some(n) = sloid_number(r) {
@@ -380,20 +426,23 @@ impl Matcher {
             // without the country prefix 85.
             return self.idx.station_by_sloid_num(n).or_else(|| self.idx.station_by_didok(8_500_000 + n));
         }
-        if is_foreign_registry_id(r) {
+        if !sc.didok || is_foreign_registry_id(r) {
             return None;
         }
         let n = trailing_number(r)?;
         self.idx.station_by_didok(n)
     }
 
-    /// Trips carrying this Swiss journey id.
-    pub fn trips_of_journey<'a>(&'a self, tt: &'a Timetable, journey_ref: &'a str) -> impl Iterator<Item = TripIdx> + 'a {
-        self.idx.find_sjyid_ci(tt, journey_ref)
+    /// Trips of feed `feed` carrying this Swiss journey id.
+    pub fn trips_of_journey<'a>(&'a self, tt: &'a Timetable, feed: FeedIdx, journey_ref: &'a str) -> impl Iterator<Item = TripIdx> + 'a {
+        self.idx.find_sjyid_ci(tt, journey_ref).filter(move |&t| tt.trip_feed(t) == feed)
     }
 
-    pub fn trip_of_gtfs_id(&self, tt: &Timetable, trip_id: &str) -> Option<TripIdx> {
-        self.idx.find_trip_ci(tt, trip_id)
+    /// The trip of feed `feed` that the feed's own id `raw` names (not one of another feed: that is reached
+    /// through an alias, [`kante_core::TripAlias`]).
+    pub fn trip_of_id(&self, tt: &Timetable, feed: FeedIdx, raw: &str) -> Option<TripIdx> {
+        let sc = Scope::of(tt, feed)?;
+        self.idx.find_trip_ci(tt, &sc.local(raw)).filter(|&t| tt.trip_feed(t) == feed)
     }
 
     /// Align the calls to the stop positions of `trip` running on `date`.
@@ -478,11 +527,11 @@ impl Matcher {
         Candidate { trip, date, score, pos_call }
     }
 
-    fn call_infos(&self, tt: &Timetable, rt_calls: &[RtCall]) -> Vec<CallInfo> {
+    fn call_infos(&self, tt: &Timetable, sc: Scope, rt_calls: &[RtCall]) -> Vec<CallInfo> {
         rt_calls
             .iter()
             .map(|c| {
-                let station = self.station_of_ref(tt, &c.stop_ref).unwrap_or(NONE);
+                let station = self.scoped_station(tt, sc, &c.stop_ref).unwrap_or(NONE);
                 let (aimed, aimed_is_dep) = match (c.aimed_dep, c.aimed_arr) {
                     (Some(t), _) => (t, true),
                     (None, Some(t)) => (t, false),
@@ -493,8 +542,8 @@ impl Matcher {
             .collect()
     }
 
-    /// Trips that call at the station of call `anchor` at its aimed time.
-    fn fallback_candidates(&self, tt: &Timetable, calls: &[CallInfo], anchor: usize, out: &mut Vec<(TripIdx, Date)>) {
+    /// Trips of feed `feed` that call at the station of call `anchor` at its aimed time.
+    fn fallback_candidates(&self, tt: &Timetable, feed: FeedIdx, calls: &[CallInfo], anchor: usize, out: &mut Vec<(TripIdx, Date)>) {
         let c = &calls[anchor];
         let (day, _) = time::from_unix(c.aimed);
         let tol = self.options.time_tolerance as i32;
@@ -508,6 +557,10 @@ impl Matcher {
                 for sp in tt.stop_patterns(stop) {
                     let (pat, pos) = (sp.pattern, sp.pos);
                     let p = &tt.patterns[pat as usize];
+                    // (a pattern's trips are of one feed)
+                    if p.n_trips == 0 || tt.trip_feed(p.trips_off) != feed {
+                        continue;
+                    }
                     let col = 2 * pos as usize + c.aimed_is_dep as usize;
                     // Trips of a pattern do not overtake: the column is sorted.
                     let at = |k: usize| tt.trip_times(p.trips_off + k as u32).get(col);
@@ -533,59 +586,50 @@ impl Matcher {
         }
     }
 
-    /// Match one journey and build its overlay; `None` when it cannot be tied
-    /// to a trip of the timetable (see [`Matcher::explain`] for the reason).
-    pub fn apply(&self, tt: &Timetable, j: &RtJourney) -> Option<MatchedTrip> {
-        self.explain(tt, j).ok()
-    }
-
-    /// Match one journey belonging to timetable feed `feed` (handling `<feed>:<trip_id>` scoping
-    /// for non-zero feeds and `Timetable::trip_aliases` stretches when another feed won a
-    /// duplicate or cut trip). Appends all matched trip overlays to `out` (a split alias can
-    /// produce overlays on more than one kept trip) and returns whether anything matched.
-    pub fn apply_for_feed(&self, tt: &Timetable, feed: kante_core::FeedIdx, j: &RtJourney, out: &mut Vec<MatchedTrip>) -> bool {
-        if feed == 0 && tt.trip_aliases.is_empty() {
-            if let Some(m) = self.apply(tt, j) {
-                out.push(m);
-                return true;
-            }
-            return false;
-        }
-        let Some(day) = time::parse_date(&j.operating_day) else { return false };
+    /// Match one journey that a live source of timetable feed `feed` reports, and append its overlays to `out`.
+    ///
+    /// Ids and stop references are that feed's own, scoped as the import scoped them
+    /// ([`Timetable::feed_scoped_id`]); another feed's trip is reached only through an alias the join wrote
+    /// ([`kante_core::TripAlias`]). In this order, the first that finds something:
+    ///
+    /// 1. the trip id: the feed's trip with that id, and the trips the join kept for it (a stretch of another feed's
+    ///    trip, a piece of the cut trip), each on its own service date: an overlay each;
+    /// 2. the Swiss journey id: the feed's trip with that id that fits the calls best (± 1 day);
+    /// 3. the stops and aimed times: the feed's trip that fits them.
+    pub fn match_journey(&self, tt: &Timetable, feed: FeedIdx, j: &RtJourney, out: &mut Vec<MatchedTrip>) -> Result<(), Unmatched> {
+        let sc = Scope::of(tt, feed).ok_or(Unmatched::NotFound)?;
+        let day = time::parse_date(&j.operating_day).ok_or(Unmatched::BadDay)?;
         if day < tt.start_date - 1 || day > tt.end_date() + 1 {
-            return false;
+            return Err(Unmatched::BadDay);
         }
         let merged = merge_split_calls(&j.calls);
         let rt_calls: &[RtCall] = merged.as_deref().unwrap_or(&j.calls);
-        let calls = self.call_infos(tt, rt_calls);
+        let calls = self.call_infos(tt, sc, rt_calls);
         let n_calls = calls.len() as u32;
-        let before = out.len();
+        let n_known = calls.iter().filter(|c| !c.extra && c.station != NONE).count() as u32;
+        let has_times = calls.iter().any(|c| c.aimed != 0);
 
-        // 1a. Feed-scoped static GTFS trip id (feed > 0 uses "<feed_id>:<raw>").
+        // 1. Static trip id (GTFS-RT), and the trips that stand for it.
         if !j.trip_id.is_empty() {
-            let scoped = (feed > 0).then(|| tt.feed(feed).map(|f| format!("{}:{}", f.id, j.trip_id))).flatten();
-            let direct = scoped
-                .as_deref()
-                .and_then(|s| self.trip_of_gtfs_id(tt, s))
-                .or_else(|| self.trip_of_gtfs_id(tt, &j.trip_id));
-            if let Some(t) = direct {
+            let before = out.len();
+            if let Some(t) = self.trip_of_id(tt, feed, &j.trip_id) {
                 if tt.trip_active(t, day) {
                     let cand = self.align(tt, t, day, &calls);
                     if n_calls == 0 || cand.score.aligned > 0 {
-                        out.push(self.overlay(tt, j, rt_calls, &cand, MatchMethod::TripId, n_calls));
+                        out.push(self.overlay(tt, sc, j, rt_calls, &cand, MatchMethod::TripId, n_calls));
                     }
                 }
             }
-            // 1b. Alias stretches: where the join kept another feed's trip (or split a cut trip)
-            // for part or all of this feed's trip id.
             for alias in self.idx.find_trip_aliases(tt, feed, &j.trip_id) {
                 if alias.feed != feed {
                     continue;
                 }
-                if alias.service != NONE && !tt.service_active(alias.service, day) {
+                // the kept trip's service date: the day the feed names, plus the days it counts the run later
+                let date = day + alias.days as Date;
+                if alias.service != NONE && !tt.service_active(alias.service, date) {
                     continue;
                 }
-                if !tt.trip_active(alias.trip, day) {
+                if !tt.trip_active(alias.trip, date) {
                     continue;
                 }
                 let n = tt.pattern_stops(tt.trips[alias.trip as usize].pattern).len();
@@ -594,9 +638,9 @@ impl Matcher {
                 if lo >= hi {
                     continue;
                 }
-                let cand = self.align_range(tt, alias.trip, day, &calls, lo, hi);
+                let cand = self.align_range(tt, alias.trip, date, &calls, lo, hi);
                 if n_calls == 0 || cand.score.aligned > 0 {
-                    let mut m = self.overlay(tt, j, rt_calls, &cand, MatchMethod::TripId, n_calls);
+                    let mut m = self.overlay(tt, sc, j, rt_calls, &cand, MatchMethod::TripId, n_calls);
                     // On a partial stretch, scope cancellation to the aliased stretch only.
                     if j.cancelled && (lo > 0 || hi < n) {
                         m.live.cancelled = false;
@@ -605,45 +649,14 @@ impl Matcher {
                         }
                         for p in lo..hi {
                             m.live.skipped[p] = true;
+                            m.reported[p] |= REPORTED_SKIP;
                         }
                     }
                     out.push(m);
                 }
             }
-        }
-        if out.len() > before {
-            return true;
-        }
-        // 2 & 3. Journey id and stops/times fallback (as `explain`).
-        if let Ok(m) = self.explain(tt, j) {
-            out.push(m);
-            return true;
-        }
-        false
-    }
-
-    /// Like [`Matcher::apply`], with the reason for a miss.
-    pub fn explain(&self, tt: &Timetable, j: &RtJourney) -> Result<MatchedTrip, Unmatched> {
-        let day = time::parse_date(&j.operating_day).ok_or(Unmatched::BadDay)?;
-        if day < tt.start_date - 1 || day > tt.end_date() + 1 {
-            return Err(Unmatched::BadDay);
-        }
-        let merged = merge_split_calls(&j.calls);
-        let rt_calls: &[RtCall] = merged.as_deref().unwrap_or(&j.calls);
-        let calls = self.call_infos(tt, rt_calls);
-        let n_calls = calls.len() as u32;
-        let n_known = calls.iter().filter(|c| !c.extra && c.station != NONE).count() as u32;
-        let has_times = calls.iter().any(|c| c.aimed != 0);
-
-        // 1. Static trip id (GTFS-RT).
-        if !j.trip_id.is_empty() {
-            if let Some(t) = self.trip_of_gtfs_id(tt, &j.trip_id) {
-                if tt.trip_active(t, day) {
-                    let cand = self.align(tt, t, day, &calls);
-                    if n_calls == 0 || cand.score.aligned > 0 {
-                        return Ok(self.overlay(tt, j, rt_calls, &cand, MatchMethod::TripId, n_calls));
-                    }
-                }
+            if out.len() > before {
+                return Ok(());
             }
         }
 
@@ -652,7 +665,7 @@ impl Matcher {
         if !j.journey_ref.is_empty() && (has_times || !j.extra) {
             let mut best: Option<Candidate> = None;
             let mut on_day = (0u32, NONE);
-            for t in self.trips_of_journey(tt, &j.journey_ref) {
+            for t in self.trips_of_journey(tt, feed, &j.journey_ref) {
                 id_known = true;
                 for date in [day, day - 1, day + 1] {
                     if !tt.trip_active(t, date) {
@@ -671,14 +684,16 @@ impl Matcher {
             if let Some(b) = best {
                 let fits = if has_times { b.score.on_schedule > 0 } else { b.score.aligned > 0 };
                 if fits {
-                    return Ok(self.overlay(tt, j, rt_calls, &b, MatchMethod::JourneyId, n_calls));
+                    out.push(self.overlay(tt, sc, j, rt_calls, &b, MatchMethod::JourneyId, n_calls));
+                    return Ok(());
                 }
                 // A journey without usable calls (typically a cancellation
                 // without stop list): unambiguous when exactly one trip with
                 // this id runs that day.
                 if n_known == 0 && on_day.0 == 1 {
                     let cand = self.align(tt, on_day.1, day, &calls);
-                    return Ok(self.overlay(tt, j, rt_calls, &cand, MatchMethod::JourneyId, n_calls));
+                    out.push(self.overlay(tt, sc, j, rt_calls, &cand, MatchMethod::JourneyId, n_calls));
+                    return Ok(());
                 }
             }
         }
@@ -701,7 +716,7 @@ impl Matcher {
             let mut pairs: Vec<(TripIdx, Date)> = Vec::new();
             for anchor in anchors.into_iter().flatten() {
                 pairs.clear();
-                self.fallback_candidates(tt, &calls, anchor, &mut pairs);
+                self.fallback_candidates(tt, feed, &calls, anchor, &mut pairs);
                 pairs.sort_unstable();
                 pairs.dedup();
                 let mut best: Option<(bool, Candidate)> = None;
@@ -721,7 +736,8 @@ impl Matcher {
                     }
                 }
                 if let Some((_, b)) = best {
-                    return Ok(self.overlay(tt, j, rt_calls, &b, MatchMethod::Fallback, n_calls));
+                    out.push(self.overlay(tt, sc, j, rt_calls, &b, MatchMethod::Fallback, n_calls));
+                    return Ok(());
                 }
             }
         }
@@ -732,21 +748,22 @@ impl Matcher {
     /// and stops fit no trip) as an [`ExtraTrip`], with its calls at known
     /// stops. `None` without a journey reference, an operating day or at least
     /// two calls at known stops.
-    pub fn extra_trip(&self, tt: &Timetable, j: &RtJourney) -> Option<ExtraTrip> {
+    pub fn extra_trip(&self, tt: &Timetable, feed: FeedIdx, j: &RtJourney) -> Option<ExtraTrip> {
         if j.journey_ref.is_empty() {
             return None;
         }
+        let sc = Scope::of(tt, feed)?;
         let date = time::parse_date(&j.operating_day)?;
         let merged = merge_split_calls(&j.calls);
         let rt_calls: &[RtCall] = merged.as_deref().unwrap_or(&j.calls);
         let mut calls = Vec::new();
         let (mut observed_pos, mut observed_kind) = (-1i16, 0u8);
         for c in rt_calls {
-            let Some(station) = self.station_of_ref(tt, &c.stop_ref) else { continue };
+            let Some(station) = self.scoped_station(tt, sc, &c.stop_ref) else { continue };
             let first = *tt.station_stops(station).first()?;
-            let named = if c.quay_ref.is_empty() { None } else { self.stops_of_ref(tt, &c.quay_ref).next() };
+            let named = if c.quay_ref.is_empty() { None } else { self.scoped_stops(tt, sc, &c.quay_ref).first().copied() };
             let stop = named
-                .or_else(|| self.stops_of_ref(tt, &c.stop_ref).next())
+                .or_else(|| self.scoped_stops(tt, sc, &c.stop_ref).first().copied())
                 .or_else(|| (!c.platform.is_empty()).then(|| self.stop_by_label(tt, station, first, &c.platform)).flatten())
                 .filter(|&s| tt.stops[s as usize].station == station)
                 .unwrap_or(first);
@@ -797,6 +814,8 @@ impl Matcher {
             observed_pos,
             observed_kind,
             updated_at: j.recorded_at,
+            // (the source's bit: whoever reads its documents knows it)
+            sources: 0,
             inaccurate: j.prediction_inaccurate,
             congestion: j.in_congestion,
         })
@@ -851,7 +870,7 @@ impl Matcher {
     /// reference to another boarding point of the station is a change. Only
     /// where the reference is at stop level (all of rail) does the platform
     /// name decide, looked up among the labels of the station.
-    fn platform_change(&self, tt: &Timetable, planned: StopIdx, c: &RtCall) -> Option<(StopIdx, String, String)> {
+    fn platform_change(&self, tt: &Timetable, sc: Scope, planned: StopIdx, c: &RtCall) -> Option<(StopIdx, String, String)> {
         let ps = &tt.stops[planned as usize];
         let plabel = tt.stop_label(planned);
         let psectors = tt.stop_sectors(planned);
@@ -859,7 +878,7 @@ impl Matcher {
         let r = if c.quay_ref.is_empty() { c.stop_ref.as_str() } else { c.quay_ref.as_str() };
         let mut confirmed = false;
         let mut other = None;
-        for s in self.stops_of_ref(tt, r) {
+        for s in self.scoped_stops(tt, sc, r) {
             let st = &tt.stops[s as usize];
             // A stop-level reference says nothing about the boarding point.
             if st.precision == Precision::Station || st.station != ps.station {
@@ -903,7 +922,8 @@ impl Matcher {
         Some((found.unwrap_or(NONE), planned_text(tt, planned), name.to_string()))
     }
 
-    fn overlay(&self, tt: &Timetable, j: &RtJourney, rt_calls: &[RtCall], cand: &Candidate, method: MatchMethod, n_calls: u32) -> MatchedTrip {
+    #[allow(clippy::too_many_arguments)]
+    fn overlay(&self, tt: &Timetable, sc: Scope, j: &RtJourney, rt_calls: &[RtCall], cand: &Candidate, method: MatchMethod, n_calls: u32) -> MatchedTrip {
         let trip = cand.trip;
         let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
         let times = tt.trip_times(trip);
@@ -1047,7 +1067,7 @@ impl Matcher {
             if cand.pos_call[p] != u32::MAX {
                 let c = &rt_calls[cand.pos_call[p] as usize];
                 if !c.cancelled && !j.cancelled {
-                    if let Some((stop, planned, current)) = self.platform_change(tt, stops[p], c) {
+                    if let Some((stop, planned, current)) = self.platform_change(tt, sc, stops[p], c) {
                         if stop != NONE {
                             if live.quay.is_empty() {
                                 live.quay = vec![NONE; n];
@@ -1110,6 +1130,7 @@ pub(crate) mod testkit {
     impl Tb {
         pub fn new() -> Self {
             let mut tt = Timetable { feed_version: "test".into(), start_date: day("2026-11-01"), n_days: 60, service_words: 1, ..Default::default() };
+            tt.feeds = vec![Feed { id: "ch".into(), name: "CH".into(), countries: vec!["ch".into(), "li".into()], ..Default::default() }];
             tt.strings.push(String::new());
             let ag = tt.push_meta_str("11");
             let an = tt.push_meta_str("SBB");
@@ -1298,6 +1319,14 @@ mod tests {
     use super::testkit::*;
     use super::*;
     use crate::siri::parse_time;
+    use kante_core::{Feed, TripAlias};
+
+    /// The first overlay of a journey of the Swiss feed (feed 0).
+    fn first(m: &Matcher, tt: &Timetable, j: &RtJourney) -> Result<MatchedTrip, Unmatched> {
+        let mut out = Vec::new();
+        m.match_journey(tt, 0, j, &mut out)?;
+        Ok(out.remove(0))
+    }
 
     fn t(s: &str) -> Option<i64> {
         // Local wall-clock time in Zurich (CET in November).
@@ -1336,11 +1365,93 @@ mod tests {
         }
     }
 
+    /// A Swiss trip `T1` Bern → Zürich and a DELFI trip `T2` Basel Bad Bf → Freiburg, both on Friday 2026-11-20. DELFI
+    /// gives Basel Bad Bf a bare number for an id, the one that is Bern's DiDok number.
+    fn two_feeds() -> (Timetable, TripIdx, TripIdx, StationIdx, StationIdx) {
+        let mut b = Tb::new();
+        let fri = b.service(&["2026-11-20"]);
+        let bern = b.station("Bern", 8507000);
+        let zurich = b.station("Zürich HB", 8503000);
+        let bern7 = b.stop(bern, "ch:1:sloid:7000:4:7", "7", "", Precision::Edge);
+        let zh33 = b.stop(zurich, "ch:1:sloid:3000:501:33", "33", "", Precision::Edge);
+        let bad = b.station("Basel Bad Bf", 0);
+        let freiburg = b.station("Freiburg (Breisgau) Hbf", 0);
+        let bad0 = b.stop(bad, "delfi:8507000", "", "", Precision::Station);
+        let fr1 = b.stop(freiburg, "de:08311:6508:0:1", "1", "", Precision::Edge);
+        let ic = b.line("IC 1", Mode::Rail);
+        let re = b.line("RE 7", Mode::Rail);
+        let t_ch = b.pattern(ic, &[bern7, zh33], &[("T1", "", fri, &["10:00", "11:00"])]);
+        let t_de = b.pattern(re, &[bad0, fr1], &[("delfi:T2", "", fri, &["10:00", "10:45"])]);
+        let mut tt = b.finish();
+        tt.feeds.push(Feed { id: "delfi".into(), name: "DELFI".into(), countries: vec!["de".into()], ..Default::default() });
+        tt.trips.to_mut()[t_de as usize].feed = 1;
+        (tt, t_ch, t_de, bern, bad)
+    }
+
+    #[test]
+    fn another_feeds_trip_id_does_not_reach_this_feeds_trip() {
+        let (tt, t_ch, _, _, _) = two_feeds();
+        let m = Matcher::new(&tt);
+        // DELFI cancels a trip of its own named T1, without calls: the Swiss T1 is not it
+        let j = RtJourney { trip_id: "T1".into(), operating_day: "2026-11-20".into(), cancelled: true, ..Default::default() };
+        let mut out = Vec::new();
+        assert_eq!(m.match_journey(&tt, 1, &j, &mut out), Err(Unmatched::NotFound));
+        assert!(out.is_empty());
+        // the Swiss feed's report of it is
+        m.match_journey(&tt, 0, &j, &mut out).unwrap();
+        assert_eq!((out.len(), out[0].trip, out[0].live.cancelled), (1, t_ch, true));
+        // and the Swiss feed does not reach DELFI's trip by DELFI's id either
+        let de = RtJourney { trip_id: "T2".into(), ..j.clone() };
+        assert!(m.match_journey(&tt, 0, &de, &mut Vec::new()).is_err());
+        assert_eq!(m.trip_of_id(&tt, 1, "T2"), Some(1));
+        assert_eq!(m.trip_of_id(&tt, 1, "T1"), None);
+    }
+
+    #[test]
+    fn a_number_is_the_feeds_own_stop() {
+        let (tt, _, t_de, bern, bad) = two_feeds();
+        let m = Matcher::new(&tt);
+        // DELFI's number is its own stop's id (the import wrote it `delfi:8507000`), not a DiDok number
+        assert_eq!(m.station_of_ref(&tt, 1, "8507000"), Some(bad));
+        assert_eq!(m.station_of_ref(&tt, 0, "8507000"), Some(bern));
+        assert_eq!(m.station_of_ref(&tt, 1, "ch:1:sloid:7000"), Some(bern), "a registry id is every feed's");
+        // a DELFI journey known only by its stops and times finds DELFI's trip
+        let j = RtJourney {
+            operating_day: "2026-11-20".into(),
+            line_name: "RE 7".into(),
+            calls: vec![call("8507000", "", "2026-11-20T10:00:00"), call("de:08311:6508:0:1", "2026-11-20T10:45:00", "")],
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        m.match_journey(&tt, 1, &j, &mut out).unwrap();
+        assert_eq!((out[0].trip, out[0].method, out[0].aligned), (t_de, MatchMethod::Fallback, 2));
+    }
+
+    #[test]
+    fn an_alias_on_the_kept_trips_day() {
+        let (mut tt, t_ch, _, _, _) = two_feeds();
+        // DELFI counts the run to Thursday, the Swiss feed to Friday
+        tt.strings.push("D480");
+        let id = tt.strings.len() as u32 - 1;
+        tt.trip_aliases = vec![TripAlias { id, trip: t_ch, service: NONE, from: 0, to: TripAlias::WHOLE, feed: 1, days: 1, pad: [0; 2] }].into();
+        let m = Matcher::new(&tt);
+        let mut bern = call("ch:1:sloid:7000:4:7", "", "2026-11-20T10:00:00");
+        bern.expected_dep = t("2026-11-20T10:05:00");
+        let j = RtJourney { trip_id: "D480".into(), operating_day: "2026-11-19".into(), calls: vec![bern], ..Default::default() };
+        let mut out = Vec::new();
+        m.match_journey(&tt, 1, &j, &mut out).unwrap();
+        assert_eq!((out.len(), out[0].trip, out[0].date, out[0].live.dep_delay[0]), (1, t_ch, day("2026-11-20"), 300));
+        // the day the feed names is not the kept trip's
+        let wrong = RtJourney { operating_day: "2026-11-20".into(), ..j };
+        out.clear();
+        assert!(m.match_journey(&tt, 1, &wrong, &mut out).is_err());
+    }
+
     #[test]
     fn journey_id_picks_the_variant_of_the_day() {
         let (tt, ids) = bern();
         let m = Matcher::new(&tt);
-        let got = m.explain(&tt, &ic733()).unwrap();
+        let got = first(&m, &tt, &ic733()).unwrap();
         // Two static trips share the id (and one is spelled `CH:`): Friday's runs today.
         assert_eq!((got.trip, got.date, got.method), (ids.ic, day("2026-11-20"), MatchMethod::JourneyId));
         assert_eq!((got.calls, got.aligned, got.on_schedule), (4, 4, 4));
@@ -1362,27 +1473,27 @@ mod tests {
         let m = Matcher::new(&tt);
         let mut j = ic733();
         j.calls[2].platform = "5".into();
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.live.quay, vec![NONE, NONE, ids.bern5, NONE]);
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "5".to_string())]);
 
         // A name the station does not have stays textual.
         j.calls[2].platform = "49".into();
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert!(got.live.quay.is_empty());
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "49".to_string())]);
 
         // Track and sectors: "12D-F" picks that sector variant, not 12A-C.
         j.calls[2].platform = "12D-F".into();
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.live.quay[2], ids.bern12df);
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "12D-F".to_string())]);
         j.calls[2].platform = "12".into();
-        assert_eq!(m.apply(&tt, &j).unwrap().live.quay[2], ids.bern12ac);
+        assert_eq!(first(&m, &tt, &j).ok().unwrap().live.quay[2], ids.bern12ac);
 
         // Same track with sectors appended is no change.
         j.calls[2].platform = "7A".into();
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert!(got.live.quay.is_empty() && got.platform_changes.is_empty());
     }
 
@@ -1398,7 +1509,7 @@ mod tests {
                 ..Default::default()
             };
             j.calls[0].platform = platform.into();
-            m.apply(&tt, &j).unwrap()
+            first(&m, &tt, &j).ok().unwrap()
         };
         // The planned bay by reference: confirmed, even if the operator calls it "1".
         let got = bus("ch:1:sloid:76646:0:1", "1");
@@ -1417,9 +1528,9 @@ mod tests {
             calls: vec![call("ch:1:sloid:76646:0:3", "", "2026-11-20T23:00:00")],
             ..Default::default()
         };
-        assert!(cautious.apply(&tt, &j).unwrap().live.quay.is_empty());
+        assert!(first(&cautious, &tt, &j).ok().unwrap().live.quay.is_empty());
         j.calls[0].platform = "C".into();
-        assert_eq!(cautious.apply(&tt, &j).unwrap().live.quay[0], ids.bay_c);
+        assert_eq!(first(&cautious, &tt, &j).ok().unwrap().live.quay[0], ids.bay_c);
         // Stop-level reference: the name decides.
         let got = bus("ch:1:sloid:76646", "C");
         assert_eq!(got.live.quay[0], ids.bay_c);
@@ -1434,7 +1545,7 @@ mod tests {
             ..Default::default()
         };
         j.calls[1].platform = "B".into();
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert!(got.live.quay.is_empty());
         assert_eq!(got.platform_changes, vec![(1, String::new(), "B".to_string())]);
 
@@ -1461,7 +1572,7 @@ mod tests {
         j.calls.insert(2, extra);
         j.calls[3].expected_arr = None;
         j.calls[3].expected_dep = None;
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.trip, ids.ic);
         assert_eq!((got.calls, got.aligned), (5, 4));
         let l = &got.live;
@@ -1475,12 +1586,12 @@ mod tests {
         // Whole journey cancelled.
         let mut j = ic733();
         j.cancelled = true;
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert!(got.live.cancelled && got.live.is_skipped(0));
 
         // Cancelled with no stop list at all: still unambiguous on that day.
         j.calls.clear();
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!((got.trip, got.live.cancelled, got.calls), (ids.ic, true, 0));
         assert_eq!(got.live.dep_delay, vec![0; 4]);
     }
@@ -1496,7 +1607,7 @@ mod tests {
         j.calls[1].actual_dep = t("2026-11-20T22:20:00");
         j.calls[2].expected_arr = t("2026-11-20T23:24:30");
         j.calls[2].expected_dep = None;
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.live.arr_delay[2], -90);
         assert_eq!(got.live.dep_delay[2], 0);
         assert_eq!(got.live.arr_delay[3], -90);
@@ -1504,7 +1615,7 @@ mod tests {
         // A forecast that would arrive before the previous departure is no forecast: the delay measured is carried.
         j.calls[1].actual_dep = t("2026-11-20T23:22:00");
         j.calls[2].expected_arr = t("2026-11-20T23:20:00");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         // Lausanne left at 23:22 → Bern (66 minutes on) cannot be reached at 23:20.
         assert_eq!(got.live.dep_delay[1], 62 * 60);
         assert_eq!(got.live.arr_delay[2], 62 * 60);
@@ -1536,7 +1647,7 @@ mod tests {
         j.calls[1].actual_dep = t("2026-11-20T21:50:00");
         j.calls[2].expected_arr = t("2026-11-20T22:56:00");
         j.calls[2].expected_dep = t("2026-11-20T23:02:00");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.implausible, 4);
         // Only Genève's departure is left, carried on.
         assert_eq!(got.live.dep_delay, vec![72, 72, 72, 72]);
@@ -1554,7 +1665,7 @@ mod tests {
         j.calls[1].actual_dep = t("2026-11-20T22:00:00");
         j.calls[2].expected_arr = t("2026-11-20T23:06:00");
         j.calls[2].expected_dep = t("2026-11-20T23:12:00");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.implausible, 0);
         assert_eq!(&got.live.dep_delay[..3], &[72, -1200, -1200]);
         assert_no_time_travel(&tt, &got);
@@ -1572,7 +1683,7 @@ mod tests {
         j.calls[2].expected_arr = t("2026-11-20T21:43:13");
         j.calls[2].expected_dep = t("2026-11-20T21:43:13");
         j.calls[3].expected_arr = t("2026-11-21T00:30:00");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         // Lausanne's and Bern's times are early beyond belief, or frozen; Zürich's forecast stands.
         assert_eq!(got.implausible, 4);
         assert_eq!(got.live.arr_delay[3], 120);
@@ -1625,7 +1736,7 @@ mod tests {
         let mut j = ic733();
         j.calls[1].actual_arr = t("2026-11-20T22:25:00");
         j.calls[1].actual_dep = t("2026-11-20T22:24:00");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_no_time_travel(&tt, &got);
         assert_eq!((got.live.arr_delay[1], got.live.dep_delay[1]), (420, 300));
 
@@ -1642,7 +1753,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.trip, ids.bus);
         assert_no_time_travel(&tt, &got);
         assert_eq!(got.live.dep_delay[0], -60);
@@ -1672,7 +1783,7 @@ mod tests {
         };
         j.calls[0].expected_dep = t("2026-11-20T23:02:30");
         j.calls[0].platform = "C".into();
-        let got = m.explain(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).unwrap();
         assert_eq!((got.trip, got.method), (ids.bus + 1, MatchMethod::Fallback));
         assert_eq!((got.aligned, got.on_schedule), (3, 3));
         assert_eq!(got.live.dep_delay, vec![150, 150, 150]);
@@ -1684,26 +1795,26 @@ mod tests {
         let mut other = j.clone();
         other.line_name = "102".into();
         other.calls.pop();
-        assert_eq!(m.explain(&tt, &other).unwrap_err(), Unmatched::NotFound);
+        assert_eq!(first(&m, &tt, &other).unwrap_err(), Unmatched::NotFound);
         // … nor are times that belong to no run of the line …
         let mut off = j.clone();
         for c in &mut off.calls {
             c.aimed_dep = c.aimed_dep.map(|x| x + 600);
             c.aimed_arr = c.aimed_arr.map(|x| x + 600);
         }
-        assert_eq!(m.explain(&tt, &off).unwrap_err(), Unmatched::NotFound);
+        assert_eq!(first(&m, &tt, &off).unwrap_err(), Unmatched::NotFound);
         // … nor extra journeys or journeys at unknown stops.
         let mut extra = j.clone();
         extra.extra = true;
-        assert_eq!(m.explain(&tt, &extra).unwrap_err(), Unmatched::Extra);
+        assert_eq!(first(&m, &tt, &extra).unwrap_err(), Unmatched::Extra);
         let mut nowhere = j.clone();
         for c in &mut nowhere.calls {
             c.stop_ref = "ch:1:sloid:999999".into();
         }
-        assert_eq!(m.explain(&tt, &nowhere).unwrap_err(), Unmatched::NoStops);
+        assert_eq!(first(&m, &tt, &nowhere).unwrap_err(), Unmatched::NoStops);
         let mut noday = j.clone();
         noday.operating_day.clear();
-        assert_eq!(m.explain(&tt, &noday).unwrap_err(), Unmatched::BadDay);
+        assert_eq!(first(&m, &tt, &noday).unwrap_err(), Unmatched::BadDay);
     }
 
     #[test]
@@ -1720,7 +1831,7 @@ mod tests {
         let mut gone = call("ch:1:sloid:4242", "2026-11-20T22:50:00", "2026-11-20T22:51:00");
         gone.cancelled = true;
         j.calls.insert(2, gone);
-        let got = m.explain(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).unwrap();
         assert_eq!((got.trip, got.method), (ids.ic, MatchMethod::JourneyId));
         assert_eq!((got.calls, got.aligned, got.on_schedule), (5, 4, 4));
         assert_eq!(got.live.dep_delay, vec![72, 270, 60, 60]);
@@ -1732,7 +1843,7 @@ mod tests {
         extra.extra_call = true;
         extra.expected_dep = t("2026-11-20T22:31:00");
         j.calls.insert(1, extra);
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!((got.calls, got.aligned), (5, 4));
         assert_eq!(got.live.dep_delay, vec![72, 270, 60, 60]);
     }
@@ -1747,7 +1858,7 @@ mod tests {
         j.calls[2].expected_dep = t("2026-11-21T07:32:00");
         j.calls[1].actual_dep = None;
         j.calls[1].actual_arr = t("2026-11-20T15:00:00");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.implausible, 3);
         // Only Genève's measured departure is left; it is carried forward.
         assert_eq!(got.live.dep_delay, vec![72, 72, 72, 72]);
@@ -1756,7 +1867,7 @@ mod tests {
 
         // 2.5 h late is rare but real.
         j.calls[2].expected_dep = t("2026-11-21T02:02:00");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.live.dep_delay[2], 9000);
     }
 
@@ -1781,9 +1892,9 @@ mod tests {
             ..Default::default()
         };
         // 3 of the 5 known calls fit: below the 80 % bar.
-        assert_eq!(m.explain(&tt, &j).unwrap_err(), Unmatched::NotFound);
+        assert_eq!(first(&m, &tt, &j).unwrap_err(), Unmatched::NotFound);
         let lenient = Matcher::with_options(&tt, MatchOptions { fallback_min_share: 0.6, ..Default::default() });
-        let got = lenient.explain(&tt, &j).unwrap();
+        let got = first(&lenient, &tt, &j).unwrap();
         assert_eq!((got.trip, got.method, got.on_schedule), (ids.bus, MatchMethod::Fallback, 3));
     }
 
@@ -1794,7 +1905,7 @@ mod tests {
         let mut j = ic733();
         // Left Genève 30 s early: earlier than the (timetable) arrival there.
         j.calls[0].actual_dep = t("2026-11-20T21:41:30");
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!(got.trip, ids.ic);
         assert_eq!(got.live.dep_delay[0], -30, "kept as measured, not raised to the timetable");
         assert_eq!(got.reported[0] & REPORTED_DEP, REPORTED_DEP);
@@ -1818,7 +1929,7 @@ mod tests {
         est.expected_dep = t("2026-11-20T22:23:00");
         est.platform = "6".into();
         j.calls.insert(2, est);
-        let got = m.apply(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).ok().unwrap();
         assert_eq!((got.trip, got.calls, got.aligned), (ids.ic, 4, 4));
         assert_eq!(got.live.arr_delay[1], 180);
         assert_eq!(got.live.dep_delay[1], 180);
@@ -1841,18 +1952,18 @@ mod tests {
             ..Default::default()
         };
         j.calls[1].expected_arr = t("2026-11-21T00:33:00");
-        let got = m.explain(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).unwrap();
         assert_eq!((got.trip, got.date, got.method), (ids.night, day("2026-11-20"), MatchMethod::JourneyId));
         assert_eq!(got.live.arr_delay, vec![0, 120]);
 
         // A feed that stamps the calendar date instead still lands on Friday's trip.
         j.operating_day = "2026-11-21".into();
-        let got = m.explain(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).unwrap();
         assert_eq!((got.trip, got.date), (ids.night, day("2026-11-20")));
 
         // And so does the fallback when the id is unknown.
         j.journey_ref = "ch:1:ServiceJourney:801:1-2".into();
-        let got = m.explain(&tt, &j).unwrap();
+        let got = first(&m, &tt, &j).unwrap();
         assert_eq!((got.trip, got.date, got.method), (ids.night, day("2026-11-20"), MatchMethod::Fallback));
     }
 
@@ -1879,7 +1990,7 @@ mod tests {
         let mut js = Vec::new();
         crate::parse_gtfs_rt(&feed, |j| js.push(j)).unwrap();
 
-        let got = m.explain(&tt, &js[0]).unwrap();
+        let got = first(&m, &tt, &js[0]).unwrap();
         assert_eq!((got.trip, got.date, got.method), (ids.ic, day("2026-11-20"), MatchMethod::TripId));
         let l = &got.live;
         assert_eq!(l.skipped, vec![false, true, false, false]);
@@ -1890,11 +2001,11 @@ mod tests {
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "5".to_string())]);
         assert_eq!((l.observed_pos, l.updated_at), (-1, 1_795_211_721));
 
-        let got = m.explain(&tt, &js[1]).unwrap();
+        let got = first(&m, &tt, &js[1]).unwrap();
         assert_eq!((got.trip, got.live.cancelled), (ids.bus + 1, true));
-        assert_eq!(m.explain(&tt, &js[2]).unwrap_err(), Unmatched::Extra);
+        assert_eq!(first(&m, &tt, &js[2]).unwrap_err(), Unmatched::Extra);
         // Known trip id, but the trip does not run on the stated day.
-        assert!(m.apply(&tt, &js[3]).is_none());
+        assert!(first(&m, &tt, &js[3]).ok().is_none());
     }
 
     #[test]
@@ -1903,17 +2014,17 @@ mod tests {
         let m = Matcher::new(&tt);
         let bern = tt.stops[ids.bern7 as usize].station;
         for r in ["ch:1:sloid:7000:4:7", "ch:1:sloid:7000", "CH:1:SLOID:7000:99:99", "8507000", "ch:1:ScheduledStopPoint:8507000", "ch:1:sloid:7000:7:12_gen:ch:1:sloid:7000:7:12_pf:12A-C"] {
-            assert_eq!(m.station_of_ref(&tt, r), Some(bern), "{r}");
+            assert_eq!(m.station_of_ref(&tt, 0, r), Some(bern), "{r}");
         }
-        assert_eq!(m.station_of_ref(&tt, "ch:1:sloid:76646::9"), Some(tt.stops[ids.bay_a as usize].station));
+        assert_eq!(m.station_of_ref(&tt, 0, "ch:1:sloid:76646::9"), Some(tt.stops[ids.bay_a as usize].station));
         for r in ["", "ch:1:sloid:", "ch:1:sloid:123456", "Bern", "ch:1:Line:11:IC1x"] {
-            assert_eq!(m.station_of_ref(&tt, r), None, "{r}");
+            assert_eq!(m.station_of_ref(&tt, 0, r), None, "{r}");
         }
-        assert_eq!(m.stops_of_ref(&tt, "ch:1:sloid:7000:7:12").collect::<Vec<_>>(), vec![ids.bern12ac, ids.bern12df]);
-        let mut sj_got: Vec<_> = m.trips_of_journey(&tt, "ch:1:sjyid:100001:733-001").collect();
+        assert_eq!(m.stops_of_ref(&tt, 0, "ch:1:sloid:7000:7:12"), vec![ids.bern12ac, ids.bern12df]);
+        let mut sj_got: Vec<_> = m.trips_of_journey(&tt, 0, "ch:1:sjyid:100001:733-001").collect();
         sj_got.sort_unstable();
         assert_eq!(sj_got, vec![ids.ic_sat, ids.ic]);
-        assert_eq!(m.trip_of_gtfs_id(&tt, "m1.night"), Some(ids.night));
+        assert_eq!(m.trip_of_id(&tt, 0, "m1.night"), Some(ids.night));
         assert_eq!(split_platform("12A-C"), ("12", "A-C"));
         assert_eq!(split_platform("2CD"), ("2", "CD"));
         assert_eq!(split_platform("41/42"), ("41/42", ""));
@@ -1932,7 +2043,7 @@ mod tests {
         j.calls[1].actual_arr = t("2026-11-20T21:43:00");
         j.calls[1].actual_dep = t("2026-11-20T22:21:00");
         j.calls[2].expected_arr = t("2026-11-20T22:15:00");
-        let e = m.extra_trip(&tt, &j).unwrap();
+        let e = m.extra_trip(&tt, 0, &j).unwrap();
         assert_eq!(e.calls[1].arr, t("2026-11-20T22:18:00"), "the aimed time, not another run's");
         assert_eq!((e.observed_pos, e.observed_kind), (1, kante_core::OBSERVED_DEP), "measured: the departure, not the arrival");
         let times: Vec<i64> = e.calls.iter().flat_map(|c| [c.arr, c.dep]).flatten().collect();

@@ -54,9 +54,13 @@ pub struct FeedSource {
     pub countries: &'static [&'static str],
     pub timezone: &'static str,
     pub credit: &'static str,
+    /// Its in-seat continuations may be inferred where it does not state them: from its blocks (`block_id`) and
+    /// from a train it gives in parts, end to end (docs/dach/join.md, "Staying seated"). `false` for a feed whose
+    /// continuations are all in its `transfers.txt` (the Swiss one): it is tied as it says, and no further.
+    pub infer_continuations: bool,
 }
 
-/// A live feed: where the running engine polls it. Not an input of the build.
+/// A live feed: where the running engine polls it, and how. Not an input of the build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveSource {
     /// Names it in `Meta` and in logs: "siri-et", "gtfs-rt", "delfi-rt".
@@ -65,9 +69,44 @@ pub struct LiveSource {
     pub feed: &'static str,
     /// "siri-et" or "gtfs-rt".
     pub format: &'static str,
-    /// Its address; empty where the engine's configuration gives it (a key, another host).
+    /// Its address.
     pub url: &'static str,
     pub credit: &'static str,
+    /// Where its key comes from, tried in this order: `(environment variable, field of <data>/secrets/otd.json)`.
+    /// Empty: it needs none. A source that needs a key and has none is not polled.
+    pub key: &'static [(&'static str, &'static str)],
+    /// How often it may be asked.
+    pub poll: PollLimits,
+    /// Its documents name the static timetable version they refer to (GTFS-RT `FeedHeader.feed_version`); where it
+    /// is not the loaded timetable's, its trip ids are not used.
+    pub check_version: bool,
+    /// Environment variables of the running engine for this source, each empty where it has none: a document to
+    /// replay instead of polling, another address, and `0` to switch it off.
+    pub replay_env: &'static str,
+    pub url_env: &'static str,
+    pub off_env: &'static str,
+}
+
+/// The polling limits of a live source ([`LiveSource::poll`]): what its publisher allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PollLimits {
+    /// Seconds between the starts of two successful polls.
+    pub interval_s: u32,
+    /// Seconds at least between any two requests.
+    pub min_interval_s: u32,
+    /// Requests in any 24 hours.
+    pub per_day: u32,
+}
+
+/// Every live source of the table, in its order: what the bits of `TripLive::sources` stand for ([`live_bit`]).
+pub fn live_sources() -> impl Iterator<Item = &'static LiveSource> {
+    ALL.iter().flat_map(|r| r.live.iter())
+}
+
+/// The bit of `TripLive::sources` that says live source `id` reported (its place in [`live_sources`]): the Swiss
+/// SIRI-ET 1 (`SOURCE_SIRI_ET`), the Swiss GTFS-RT 2 (`SOURCE_GTFS_RT`), then the others. `0`: no such source.
+pub fn live_bit(id: &str) -> u8 {
+    live_sources().position(|l| l.id == id).filter(|&i| i < 8).map_or(0, |i| 1 << i)
 }
 
 /// What a region can have (`Region::features`, and per region in the API's `Meta.regions[].features`): the engine
@@ -294,6 +333,23 @@ mod tests {
         assert!(ids("ch,fr").unwrap_err().contains("\"fr\""));
         assert!(ids(" , ").is_err());
         assert!(!is_default(&parse("ch,de").unwrap()));
+    }
+
+    /// Each live source has a bit of its own, the Swiss ones those `TripLive::sources` has always given them; each
+    /// reports on a feed of its own region, in a format the engine reads, within its publisher's limits.
+    #[test]
+    fn live_sources_are_well_formed() {
+        assert_eq!((live_bit("siri-et"), live_bit("gtfs-rt"), live_bit("delfi-rt"), live_bit("nope")), (crate::SOURCE_SIRI_ET, crate::SOURCE_GTFS_RT, 4, 0));
+        let ids: Vec<&str> = live_sources().map(|l| l.id).collect();
+        assert!(ids.len() <= 8);
+        for (i, l) in live_sources().enumerate() {
+            assert!(!ids[..i].contains(&l.id), "{} twice", l.id);
+            assert!(ALL.iter().any(|r| r.live.contains(l) && r.feeds.iter().any(|f| f.id == l.feed)), "{}", l.id);
+            assert!(["siri-et", "gtfs-rt"].contains(&l.format) && l.url.starts_with("https://"), "{}", l.id);
+            assert!(l.poll.interval_s >= l.poll.min_interval_s && l.poll.min_interval_s >= 30 && l.poll.per_day > 0, "{}", l.id);
+        }
+        // the feed that states its continuations is not given more
+        assert!(!CH.feeds[0].infer_continuations && DE.feeds[0].infer_continuations && AT.feeds.iter().all(|f| f.infer_continuations));
     }
 
     /// Ids are unique, and a path belongs to one region: Switzerland's straight under `raw/`, the others' under

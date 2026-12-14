@@ -1,7 +1,7 @@
 //! Switzerland and Liechtenstein: the paths every host has had its data at (`kante-server`'s `manifest.rs` names the
 //! same ones, and a test there holds the two together). Not under `raw/ch/`: nothing is moved.
 
-use super::{feature, FeedSource, LiveSource, Region, SearchPolicy, Source, Territory};
+use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source, Territory};
 
 /// The ground of Switzerland and of Liechtenstein: swisstopo's swissBOUNDARIES3D, edition 2026-01, every vertex
 /// (`kante/scripts/territory.py` wrote the file).
@@ -20,12 +20,40 @@ pub static CH: Region = Region {
         countries: &["ch", "li"],
         timezone: "Europe/Zurich",
         credit: "Timetable and real-time data: opentransportdata.swiss",
+        // (its transfers.txt states them all)
+        infer_continuations: false,
     }],
     registries: &[Source { id: "atlas", path: "raw/atlas", format: "atlas", credit: "" }],
-    // (kante-rt's fetch.rs holds the addresses and the limits; the keys are the host's)
+    // (each source states its address, key variables and polling limits; the key values are the host's)
     live: &[
-        LiveSource { id: "siri-et", feed: "ch", format: "siri-et", url: "https://api.opentransportdata.swiss/la/siri-et", credit: "" },
-        LiveSource { id: "gtfs-rt", feed: "ch", format: "gtfs-rt", url: "https://api.opentransportdata.swiss/la/gtfs-rt", credit: "" },
+        LiveSource {
+            id: "siri-et",
+            feed: "ch",
+            format: "siri-et",
+            url: "https://api.opentransportdata.swiss/la/siri-et",
+            credit: "",
+            key: &[("KANTE_OTD_KEY", "siri-et")],
+            // 2 requests a minute and 3,000 a day: one a minute (1,440 a day) leaves room for restarts and retries
+            poll: PollLimits { interval_s: 60, min_interval_s: 30, per_day: 3000 },
+            check_version: false,
+            replay_env: "KANTE_RT_FILE",
+            url_env: "",
+            off_env: "",
+        },
+        LiveSource {
+            id: "gtfs-rt",
+            feed: "ch",
+            format: "gtfs-rt",
+            url: "https://api.opentransportdata.swiss/la/gtfs-rt",
+            credit: "",
+            key: &[("KANTE_OTD_GTFS_RT_KEY", "gtfs-rt"), ("KANTE_OTD_KEY", "siri-et")],
+            // regenerated every 30 s; 32 s keeps to both documented limits
+            poll: PollLimits { interval_s: 32, min_interval_s: 30, per_day: 2800 },
+            check_version: true,
+            replay_env: "KANTE_RT_GTFS_FILE",
+            url_env: "",
+            off_env: "",
+        },
     ],
     extracts: &[
         Source { id: "switzerland", path: "raw/osm/switzerland-latest.osm.pbf", format: "pbf", credit: "" },

@@ -232,13 +232,13 @@ pub fn decode_trip_update(raw: &[u8], feed_ts: i64) -> Result<RtJourney> {
     trip_update(raw, feed_ts)
 }
 
-/// Stream a GTFS-RT `FeedMessage` without decoding `TripUpdate` bodies up front:
-/// `on_entity` is called for each non-deleted `FeedEntity` with a `TripUpdate`,
-/// passing `(&header_meta, entity_id_hash, content_hash, raw_trip_update_bytes)` so
-/// unchanged updates across polls can skip protobuf decoding and timetable matching.
+/// Stream a GTFS-RT `FeedMessage` without decoding `TripUpdate` bodies up front: `on_entity` is called for each
+/// non-deleted `FeedEntity` with a `TripUpdate`, passing `(&header_meta, content_hash, raw_trip_update_bytes)` so
+/// unchanged updates across polls can skip protobuf decoding and timetable matching. The header is read before any
+/// entity, wherever the document puts it: every entity is judged by its document's time and timetable version.
 pub fn parse_gtfs_rt_streaming<E>(bytes: &[u8], mut on_entity: E) -> Result<FeedMeta>
 where
-    E: FnMut(&FeedMeta, u64, u64, &[u8]) -> Result<()>,
+    E: FnMut(&FeedMeta, u64, &[u8]) -> Result<()>,
 {
     let bytes: Cow<[u8]> = if crate::siri::is_gzip(bytes) {
         let mut out = Vec::with_capacity(bytes.len() * 4);
@@ -250,38 +250,34 @@ where
     let mut meta = FeedMeta { source: "gtfs-rt", ..Default::default() };
     let mut pb = Pb::new(&bytes);
     while let Some((f, v)) = pb.next()? {
-        match (f, v) {
-            (1, Val::Bytes(m)) => {
-                let mut h = Pb::new(m);
-                while let Some((f, v)) = h.next()? {
-                    match (f, v) {
-                        (3, Val::Varint(x)) => meta.timestamp = x as i64,
-                        (4, Val::Bytes(s)) => meta.feed_version = string(s),
-                        _ => {}
-                    }
+        if let (1, Val::Bytes(m)) = (f, v) {
+            let mut h = Pb::new(m);
+            while let Some((f, v)) = h.next()? {
+                match (f, v) {
+                    (3, Val::Varint(x)) => meta.timestamp = x as i64,
+                    (4, Val::Bytes(s)) => meta.feed_version = string(s),
+                    _ => {}
                 }
             }
-            (2, Val::Bytes(m)) => {
-                let mut e = Pb::new(m);
-                let mut deleted = false;
-                let mut eid: &[u8] = &[];
-                let mut raw_tu: Option<&[u8]> = None;
-                while let Some((f, v)) = e.next()? {
-                    match (f, v) {
-                        (1, Val::Bytes(id)) => eid = id,
-                        (2, Val::Varint(x)) => deleted = x != 0,
-                        (3, Val::Bytes(tu)) => raw_tu = Some(tu),
-                        _ => {}
-                    }
-                }
-                if let (Some(tu), false) = (raw_tu, deleted) {
-                    meta.journeys += 1;
-                    let content_hash = hash_bytes(tu);
-                    let id_hash = if eid.is_empty() { content_hash } else { hash_bytes(eid) };
-                    on_entity(&meta, id_hash, content_hash, tu)?;
+        }
+    }
+    let mut pb = Pb::new(&bytes);
+    while let Some((f, v)) = pb.next()? {
+        if let (2, Val::Bytes(m)) = (f, v) {
+            let mut e = Pb::new(m);
+            let mut deleted = false;
+            let mut raw_tu: Option<&[u8]> = None;
+            while let Some((f, v)) = e.next()? {
+                match (f, v) {
+                    (2, Val::Varint(x)) => deleted = x != 0,
+                    (3, Val::Bytes(tu)) => raw_tu = Some(tu),
+                    _ => {}
                 }
             }
-            _ => {}
+            if let (Some(tu), false) = (raw_tu, deleted) {
+                meta.journeys += 1;
+                on_entity(&meta, hash_bytes(tu), tu)?;
+            }
         }
     }
     Ok(meta)
@@ -297,7 +293,7 @@ where
 /// `expected_*` = absolute `time` where given, `arr_delay`/`dep_delay` =
 /// `delay` where given, `cancelled` = SKIPPED, `no_data` = NO_DATA.
 pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<FeedMeta> {
-    parse_gtfs_rt_streaming(bytes, |meta, _, _, raw| {
+    parse_gtfs_rt_streaming(bytes, |meta, _, raw| {
         sink(trip_update(raw, meta.timestamp)?);
         Ok(())
     })
@@ -438,6 +434,24 @@ mod tests {
 
         let j = &js[2];
         assert!(j.cancelled && j.journey_ref.is_empty() && j.calls.is_empty());
+    }
+
+    /// The header is the document's wherever it stands: an entity before it is judged by the document's time and
+    /// timetable version, not by none.
+    #[test]
+    fn the_header_after_the_entities() {
+        let f = feed();
+        let head = header(1_795_211_721, "20261118");
+        let mut late = f[head.len()..].to_vec();
+        late.extend(&head);
+        let mut seen = Vec::new();
+        let meta = parse_gtfs_rt_streaming(&late, |m, _, raw| {
+            seen.push((m.timestamp, m.feed_version.clone(), decode_trip_update(raw, m.timestamp)?.recorded_at));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((meta.timestamp, meta.journeys), (1_795_211_721, 3));
+        assert!(seen.iter().all(|s| *s == (1_795_211_721, "20261118".to_string(), 1_795_211_721)), "{seen:?}");
     }
 
     #[test]

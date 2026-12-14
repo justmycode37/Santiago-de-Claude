@@ -11,7 +11,7 @@ use super::{feature, FeedSource, Region, SearchPolicy, Source};
 const MVO: &str = "Timetable: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at";
 
 const fn mvo(id: &'static str, name: &'static str, path: &'static str) -> FeedSource {
-    FeedSource { id, name, path, countries: &["at"], timezone: "Europe/Vienna", credit: MVO }
+    FeedSource { id, name, path, countries: &["at"], timezone: "Europe/Vienna", credit: MVO, infer_continuations: true }
 }
 
 pub static AT: Region = Region {

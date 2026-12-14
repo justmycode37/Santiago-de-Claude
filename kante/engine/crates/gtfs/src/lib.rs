@@ -117,6 +117,9 @@ pub struct FeedInput {
     pub registry: Option<PathBuf>,
     /// Frequency templates are materialised with at least this headway.
     pub min_headway_s: u32,
+    /// Its in-seat continuations may be inferred where it does not state them
+    /// (`kante_core::region::FeedSource::infer_continuations`).
+    pub infer_continuations: bool,
 }
 
 /// Import the feed. Rows that reference unknown ids are skipped; a missing
@@ -175,6 +178,7 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 kind: if swiss { FeedKind::Swiss } else { FeedKind::Ifopt },
                 registry: registry.clone(),
                 min_headway_s,
+                infer_continuations: source.infer_continuations,
             });
         }
         // (one line a region, not one a feed: Austria's table lists nine)

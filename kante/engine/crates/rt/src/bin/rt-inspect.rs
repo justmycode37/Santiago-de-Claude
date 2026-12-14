@@ -1,20 +1,24 @@
 //! Inspect saved SIRI-ET / GTFS-RT documents offline.
 //!
 //! ```text
-//! rt-inspect <feed file>... [--timetable data/built/timetable.bin]
+//! rt-inspect <feed file>... [--timetable data/built/timetable.bin] [--feed ch]
 //!            [--station "Bern"]... [--examples 12] [--runs 3]
 //! ```
 //!
 //! Prints feed statistics for every file (format and gzip are detected) and,
 //! with a timetable, how the journeys match it: by id, by fallback, unmatched
 //! per operator, calls aligned, platform changes, and a live departure board
-//! for each `--station` (default: "Bern" and "Bern, Bahnhof").
+//! for each `--station` (default: "Bern" and "Bern, Bahnhof"). The documents are
+//! read as the server reads those of a live source of timetable feed `--feed`
+//! (default: the timetable's first): with that feed's ids and stop references.
+//! A journey can reach more than one trip (an id the join kept for another feed's
+//! trip, a piece of a cut one): the statistics count each trip it reaches.
 
 use anyhow::{bail, Context, Result};
 use kante_core::time::{self, Date};
-use kante_core::{LiveView, Timetable, NONE, TIMETABLE_SCHEMA};
+use kante_core::{FeedIdx, LiveView, Timetable, NONE, TIMETABLE_SCHEMA};
 use kante_rt::{
-    parse_gtfs_rt, parse_siri_et_auto, FeedMeta, LiveSnapshotBuilder, MatchMethod, MatchedTrip, Matcher, RtJourney, Unmatched,
+    combine_per_trip, parse_gtfs_rt, parse_siri_et_auto, FeedMeta, LiveSnapshotBuilder, MatchMethod, MatchedTrip, Matcher, RtJourney, SharedMatched, SourceReports, Unmatched,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -28,10 +32,11 @@ struct Args {
     runs: usize,
     why: Vec<String>,
     unmatched: usize,
+    feed: Option<String>,
 }
 
 fn args() -> Result<Args> {
-    let mut a = Args { files: vec![], timetable: None, stations: vec![], examples: 12, runs: 3, why: vec![], unmatched: 0 };
+    let mut a = Args { files: vec![], timetable: None, stations: vec![], examples: 12, runs: 3, why: vec![], unmatched: 0, feed: None };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let mut val = |name: &str| it.next().with_context(|| format!("{name} needs a value"));
@@ -41,9 +46,10 @@ fn args() -> Result<Args> {
             "--examples" | "-n" => a.examples = val("--examples")?.parse()?,
             "--unmatched" => a.unmatched = val("--unmatched")?.parse()?,
             "--why" => a.why.push(val("--why")?),
+            "--feed" | "-f" => a.feed = Some(val("--feed")?),
             "--runs" => a.runs = val("--runs")?.parse::<usize>()?.max(1),
             "--help" | "-h" => {
-                println!("usage: rt-inspect <feed file>... [--timetable timetable.bin] [--station NAME]... [--examples N] [--runs N]");
+                println!("usage: rt-inspect <feed file>... [--timetable timetable.bin] [--feed ID] [--station NAME]... [--examples N] [--runs N]");
                 std::process::exit(0);
             }
             s if s.starts_with("--") => bail!("unknown option {s}"),
@@ -51,7 +57,7 @@ fn args() -> Result<Args> {
         }
     }
     if a.files.is_empty() {
-        bail!("usage: rt-inspect <feed file>... [--timetable timetable.bin] [--station NAME]... [--examples N]");
+        bail!("usage: rt-inspect <feed file>... [--timetable timetable.bin] [--feed ID] [--station NAME]... [--examples N]");
     }
     if a.stations.is_empty() {
         a.stations = vec!["Bern".into(), "Bern, Bahnhof".into()];
@@ -237,7 +243,7 @@ fn operator_key(j: &RtJourney) -> String {
     }
 }
 
-fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<MatchedTrip, Unmatched>]) {
+fn match_stats(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], results: &[Result<MatchedTrip, Unmatched>]) {
     let n = js.len();
     let count = |f: &dyn Fn(&Result<MatchedTrip, Unmatched>) -> bool| results.iter().filter(|r| f(r)).count();
     let by = |method: MatchMethod| count(&|r| matches!(r, Ok(x) if x.method == method));
@@ -274,7 +280,7 @@ fn match_stats(tt: &Timetable, m: &Matcher, js: &[RtJourney], results: &[Result<
     let mut unknown_station = 0usize;
     for (j, r) in js.iter().zip(results) {
         all_calls += j.calls.len();
-        unknown_station += j.calls.iter().filter(|c| m.station_of_ref(tt, &c.stop_ref).is_none()).count();
+        unknown_station += j.calls.iter().filter(|c| m.station_of_ref(tt, feed, &c.stop_ref).is_none()).count();
         if let Ok(x) = r {
             calls += x.calls as usize;
             aligned += x.aligned as usize;
@@ -584,19 +590,24 @@ fn board(tt: &Timetable, station_name: &str, js: &[RtJourney], results: &[Result
 }
 
 /// Explain the matching of every journey whose reference contains `needle`.
-fn why(tt: &Timetable, m: &Matcher, js: &[RtJourney], needle: &str) {
+fn why(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], needle: &str) {
     let local = |t: Option<i64>| t.map(|t| time::fmt_iso(t)[11..19].to_string()).unwrap_or_else(|| "--:--:--".into());
     for j in js.iter().filter(|j| j.journey_ref.contains(needle) || j.trip_id.contains(needle)).take(3) {
         println!("\n--- {} / {:?} day {} line {} → {} (cancelled {}, extra {})", j.journey_ref, j.trip_id, j.operating_day, j.line_name, j.destination, j.cancelled, j.extra);
-        match m.explain(tt, j) {
-            Ok(x) => println!(
-                "    MATCHED {:?} trip {} ({}) on {} aligned {}/{} on schedule {}; delays dep {:?}; changes {:?}",
-                x.method, x.trip, tt.trip_gtfs_id(x.trip), time::fmt_date(x.date), x.aligned, x.calls, x.on_schedule, x.live.dep_delay, x.platform_changes
-            ),
+        let mut found = Vec::new();
+        match m.match_journey(tt, feed, j, &mut found) {
+            Ok(()) => {
+                for x in &found {
+                    println!(
+                        "    MATCHED {:?} trip {} ({}) on {} aligned {}/{} on schedule {}; delays dep {:?}; changes {:?}",
+                        x.method, x.trip, tt.trip_gtfs_id(x.trip), time::fmt_date(x.date), x.aligned, x.calls, x.on_schedule, x.live.dep_delay, x.platform_changes
+                    )
+                }
+            }
             Err(e) => println!("    UNMATCHED: {e:?}"),
         }
         for c in &j.calls {
-            let st = m.station_of_ref(tt, &c.stop_ref);
+            let st = m.station_of_ref(tt, feed, &c.stop_ref);
             println!(
                 "    call {:>3} {:<28} {:<26} station {:<24} aimed {} / {}  exp {} / {}  act {} / {}  pf {:?}{}{}",
                 c.order,
@@ -610,8 +621,8 @@ fn why(tt: &Timetable, m: &Matcher, js: &[RtJourney], needle: &str) {
             );
         }
         let Some(day) = time::parse_date(&j.operating_day) else { continue };
-        let mut cands: Vec<u32> = m.trips_of_journey(tt, &j.journey_ref).collect();
-        cands.extend(m.trip_of_gtfs_id(tt, &j.trip_id));
+        let mut cands: Vec<u32> = m.trips_of_journey(tt, feed, &j.journey_ref).collect();
+        cands.extend(m.trip_of_id(tt, feed, &j.trip_id));
         println!("    {} static trips with this id", cands.len());
         for t in cands.into_iter().take(6) {
             let act: Vec<String> = (-1..=1).filter(|d| tt.trip_active(t, day + d)).map(|d| time::fmt_date(day + d)).collect();
@@ -682,22 +693,50 @@ fn main() -> Result<()> {
         feed_stats(&meta, &js, data.len());
 
         let Some((tt, m)) = &tt else { continue };
+        let feed = match &a.feed {
+            Some(id) => tt.feed_by_id(id).with_context(|| format!("no feed {id} in the timetable"))?,
+            None => 0,
+        };
+        let format = if siri { "siri-et" } else { "gtfs-rt" };
+        let source = tt.feed(feed).and_then(|f| kante_core::region::live_sources().find(|l| l.feed == f.id && l.format == format));
         // Match only (best of N).
         let mut best = f64::MAX;
-        let mut results = Vec::new();
+        let mut per_journey: Vec<Result<Vec<MatchedTrip>, Unmatched>> = Vec::new();
         for _ in 0..a.runs {
             let t = Instant::now();
-            results = js.iter().map(|j| m.explain(tt, j)).collect();
+            per_journey = js
+                .iter()
+                .map(|j| {
+                    let mut found = Vec::new();
+                    m.match_journey(tt, feed, j, &mut found).map(|()| found)
+                })
+                .collect();
             best = best.min(t.elapsed().as_secs_f64());
         }
         println!("  match            {:.1} ms for {} journeys ({:.1} µs each)", best * 1e3, js.len(), best * 1e6 / js.len().max(1) as f64);
+        let reached: usize = per_journey.iter().flatten().map(Vec::len).sum();
+        let other_feed = per_journey.iter().flatten().flatten().filter(|x| tt.trip_feed(x.trip) != feed).count();
+        println!("  overlays         {} journeys matched reach {} trips, {} of them another feed's", per_journey.iter().filter(|r| r.is_ok()).count(), reached, other_feed);
+        // (from here on: each trip a journey reaches)
+        let (js, results): (Vec<RtJourney>, Vec<Result<MatchedTrip, Unmatched>>) = js
+            .into_iter()
+            .zip(per_journey)
+            .flat_map(|(j, r)| match r {
+                Ok(found) => found.into_iter().map(|x| (j.clone(), Ok(x))).collect::<Vec<_>>(),
+                Err(e) => vec![(j, Err(e))],
+            })
+            .unzip();
         // What the server does per poll: parse + match + build, streaming.
         let mut best = f64::MAX;
         let mut snap_info = String::new();
         for _ in 0..a.runs {
+            let Some(source) = source else {
+                snap_info = format!("(no live source of feed {feed} reads {format} documents)");
+                break;
+            };
             let t = Instant::now();
             let mut b = LiveSnapshotBuilder::with_capacity(8192);
-            let counts = if siri { b.add_siri_et(tt, m, &data[..])? } else { b.add_gtfs_rt(tt, m, &data)? };
+            let counts = if siri { b.add_siri_et(tt, m, source, &data[..])? } else { b.add_gtfs_rt(tt, m, source, &data)? };
             let dup = b.duplicates;
             let snap = b.build();
             best = best.min(t.elapsed().as_secs_f64());
@@ -721,7 +760,7 @@ fn main() -> Result<()> {
         }
         println!("  snapshot         parse + match + build: {:.1} ms (best of {})", best * 1e3, a.runs);
         println!("                   {snap_info}");
-        match_stats(tt, m, &js, &results);
+        match_stats(tt, m, feed, &js, &results);
 
         if a.unmatched > 0 {
             println!("  unmatched journeys (extra ones left out):");
@@ -731,12 +770,12 @@ fn main() -> Result<()> {
                     "    {:?} {} day {} line {} → {} [{}] cancelled {} calls {} first {} ({}), static trips with id: {}",
                     r.as_ref().err().unwrap(), j.journey_ref, j.operating_day, j.line_name, trunc(&j.destination, 24), j.mode, j.cancelled, j.calls.len(), first,
                     j.calls.first().map(|c| c.stop_name.as_str()).unwrap_or(""),
-                    m.trips_of_journey(tt, &j.journey_ref).map(|t| format!("{:?}", (-1..=1).filter(|d| tt.trip_active(t, time::parse_date(&j.operating_day).unwrap_or(0) + d)).collect::<Vec<_>>())).collect::<Vec<_>>().join(" ")
+                    m.trips_of_journey(tt, feed, &j.journey_ref).map(|t| format!("{:?}", (-1..=1).filter(|d| tt.trip_active(t, time::parse_date(&j.operating_day).unwrap_or(0) + d)).collect::<Vec<_>>())).collect::<Vec<_>>().join(" ")
                 );
             }
         }
         for needle in &a.why {
-            why(tt, m, &js, needle);
+            why(tt, m, feed, &js, needle);
         }
         let now = meta.timestamp;
         println!("  examples (feed time {}):", hm(now));
@@ -779,20 +818,15 @@ fn main() -> Result<()> {
                 println!("    SIRI-ET matched by {:?}: {} compared, {} the same trip and day ({})", method, n, same, pct(*same, *n));
             }
         }
-        for r in results.into_iter().flatten() {
-            if siri {
-                combined.push(r);
-            } else {
-                combined.push_if_absent(r);
-            }
-        }
+        let trips = combine_per_trip(tt, results.into_iter().flatten().map(SharedMatched::from).collect());
+        combined.add_source(tt, &SourceReports { feed, primary: siri, trips: &trips, extras: &[] });
         combined.feed(meta);
     }
     if tt.is_some() && a.files.len() > 1 {
         let dup = combined.duplicates;
         let snap = combined.build();
         println!(
-            "\n== combined snapshot (SIRI-ET first, GTFS-RT fills gaps): {} trips, {} journeys overlapped, max_delay {} s, newest feed {}",
+            "\n== combined snapshot (each trip's own feed first; SIRI-ET's reports, GTFS-RT's newer ones merged over them): {} trips, {} journeys overlapped, max_delay {} s, newest feed {}",
             snap.len(),
             dup,
             snap.max_delay(),

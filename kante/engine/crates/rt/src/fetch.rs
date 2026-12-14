@@ -1,27 +1,17 @@
-//! Polling opentransportdata.swiss.
+//! Polling the live sources.
 //!
-//! Both feeds are plain `GET`s with `Authorization: Bearer <key>`; the key is
-//! personal (one per subscribed API in the API manager) and must be supplied
-//! by the operator of the server. Limits of the free plan (2026-11):
-//!
-//! | Feed | Path | Limit | Default here |
-//! |---|---|---|---|
-//! | SIRI-ET | `/la/siri-et` | 2 requests/minute, 3,000/day; data up to 90 s old | every 60 s |
-//! | GTFS-RT | `/la/gtfs-rt` | 2/minute (cookbook) or 5/minute (limits page); cached 30 s | every 32 s |
-//!
-//! [`Poller`] keeps to these limits and backs off on errors; it is a small
-//! state machine with an injected clock so that the server can drive it from a
-//! background thread (`Poller::run`) and tests can drive it without sleeping.
+//! Each source of the region table (`kante_core::region::LiveSource`) is a plain `GET` of its address, with
+//! `Authorization: Bearer <key>` where it needs a key (the host's: opentransportdata.swiss gives one per subscribed
+//! API in its API manager). How often it may be asked is the source's too (`LiveSource::poll`): [`Poller`] keeps to
+//! it and backs off on errors; it is a small state machine with an injected clock so that the server can drive it
+//! from a background thread ([`Poller::run`]) and tests can drive it without sleeping.
 
 use crate::model::FeedKind;
 use std::collections::VecDeque;
 use std::fmt;
-use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_BASE_URL: &str = "https://api.opentransportdata.swiss";
 pub const USER_AGENT: &str = "kante-prototype/0.1";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +35,7 @@ pub enum FetchError {
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FetchError::MissingKey => write!(f, "no API key configured for opentransportdata.swiss; real-time data is off"),
+            FetchError::MissingKey => write!(f, "no API key configured for this source; its real-time data is off"),
             FetchError::InvalidKey => write!(f, "the API key contains characters that are not allowed in an HTTP header"),
             FetchError::Unauthorized => {
                 write!(f, "HTTP 401 Unauthorized: the API key was rejected (missing, mistyped or expired)")
@@ -73,11 +63,10 @@ impl FetchError {
     }
 }
 
-/// HTTP client for the two feeds. Cheap to clone (shares the connection pool).
+/// HTTP client for the live sources. Cheap to clone (shares the connection pool).
 #[derive(Clone)]
 pub struct Fetcher {
     agent: ureq::Agent,
-    base_url: String,
     max_body: u64,
 }
 
@@ -89,11 +78,6 @@ impl Default for Fetcher {
 
 impl Fetcher {
     pub fn new() -> Self {
-        Self::with_base_url(DEFAULT_BASE_URL)
-    }
-
-    /// Use another host (tests, a caching proxy). No trailing slash needed.
-    pub fn with_base_url(base_url: &str) -> Self {
         let config = ureq::Agent::config_builder()
             .user_agent(USER_AGENT)
             // We map statuses ourselves to keep `Retry-After`.
@@ -105,14 +89,15 @@ impl Fetcher {
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_global(Some(Duration::from_secs(180)))
             .build();
-        Fetcher { agent: ureq::Agent::new_with_config(config), base_url: base_url.trim_end_matches('/').to_string(), max_body: 1 << 30 }
+        Fetcher { agent: ureq::Agent::new_with_config(config), max_body: 1 << 30 }
     }
 
-    pub fn url(&self, kind: FeedKind) -> String {
-        format!("{}{}", self.base_url, kind.path())
-    }
-
-    fn request_url(&self, url: &str, accept: &str, api_key: Option<&str>) -> Result<ureq::Body, FetchError> {
+    /// Download one document of a source completely (already un-gzipped): `url`, with its key where it has one.
+    pub fn fetch(&self, url: &str, kind: FeedKind, api_key: Option<&str>) -> Result<Vec<u8>, FetchError> {
+        let accept = match kind {
+            FeedKind::SiriEt => "application/xml",
+            FeedKind::GtfsRt => "application/octet-stream",
+        };
         let mut req = self.agent.get(url).header("Accept", accept);
         if let Some(raw_key) = api_key {
             let key = raw_key.trim();
@@ -126,11 +111,10 @@ impl Fetcher {
         }
         // `Accept-Encoding: gzip` is added by ureq, which also unpacks the body.
         let resp = req.call().map_err(|e| FetchError::Transport(e.to_string()))?;
-        let status = resp.status().as_u16();
-        match status {
-            200..=299 => Ok(resp.into_body()),
-            401 => Err(FetchError::Unauthorized),
-            403 => Err(FetchError::Forbidden),
+        let body = match resp.status().as_u16() {
+            200..=299 => resp.into_body(),
+            401 => return Err(FetchError::Unauthorized),
+            403 => return Err(FetchError::Forbidden),
             429 => {
                 let retry_after = resp
                     .headers()
@@ -138,54 +122,12 @@ impl Fetcher {
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.trim().parse::<u64>().ok())
                     .map(Duration::from_secs);
-                Err(FetchError::RateLimited { retry_after })
+                return Err(FetchError::RateLimited { retry_after });
             }
-            code => Err(FetchError::Status(code)),
-        }
-    }
-
-    fn request(&self, kind: FeedKind, api_key: &str) -> Result<ureq::Body, FetchError> {
-        let accept = match kind {
-            FeedKind::SiriEt => "application/xml",
-            FeedKind::GtfsRt => "application/octet-stream",
+            code => return Err(FetchError::Status(code)),
         };
-        self.request_url(&self.url(kind), accept, Some(api_key))
-    }
-
-    /// Download one feed document completely (already un-gzipped) from any URL, with optional Bearer key.
-    pub fn fetch_url(&self, url: &str, kind: FeedKind, api_key: Option<&str>) -> Result<Vec<u8>, FetchError> {
-        let accept = match kind {
-            FeedKind::SiriEt => "application/xml",
-            FeedKind::GtfsRt => "application/octet-stream",
-        };
-        let body = self.request_url(url, accept, api_key)?;
         body.into_with_config().limit(self.max_body).read_to_vec().map_err(|e| FetchError::Transport(e.to_string()))
     }
-
-    /// Download one feed document completely (already un-gzipped).
-    pub fn fetch(&self, kind: FeedKind, api_key: &str) -> Result<Vec<u8>, FetchError> {
-        let body = self.request(kind, api_key)?;
-        body.into_with_config().limit(self.max_body).read_to_vec().map_err(|e| FetchError::Transport(e.to_string()))
-    }
-
-    /// Open one feed document as a stream (already un-gzipped), so that the
-    /// 60–150 MB of SIRI-ET can be parsed while they arrive:
-    /// `parse_siri_et(BufReader::new(fetcher.open(..)?), sink)`.
-    pub fn open(&self, kind: FeedKind, api_key: &str) -> Result<Box<dyn Read + Send + Sync>, FetchError> {
-        let body = self.request(kind, api_key)?;
-        Ok(Box::new(body.into_with_config().limit(self.max_body).reader()))
-    }
-}
-
-fn default_fetcher() -> &'static Fetcher {
-    static F: OnceLock<Fetcher> = OnceLock::new();
-    F.get_or_init(Fetcher::new)
-}
-
-/// Blocking fetch with gzip; `kind` selects the endpoint. The error is a
-/// [`FetchError`] (downcast to tell 401/403/429 apart).
-pub fn fetch(kind: FeedKind, api_key: &str) -> anyhow::Result<Vec<u8>> {
-    Ok(default_fetcher().fetch(kind, api_key)?)
 }
 
 /// How often a feed may be polled.
@@ -206,34 +148,13 @@ pub struct PollPolicy {
 }
 
 impl PollPolicy {
-    pub fn for_kind(kind: FeedKind) -> Self {
-        match kind {
-            // 2 requests/minute and 3,000/day → never closer than 30 s; one
-            // poll a minute (1,440/day) leaves room for restarts and retries.
-            FeedKind::SiriEt => PollPolicy {
-                interval: Duration::from_secs(60),
-                min_interval: Duration::from_secs(30),
-                max_per_day: 3000,
-                max_backoff: Duration::from_secs(900),
-                max_transient_backoff: Duration::from_secs(120),
-            },
-            // The feed is regenerated every 30 s; 32 s respects both documented limits.
-            FeedKind::GtfsRt => PollPolicy {
-                interval: Duration::from_secs(32),
-                min_interval: Duration::from_secs(30),
-                max_per_day: 2800,
-                max_backoff: Duration::from_secs(900),
-                max_transient_backoff: Duration::from_secs(120),
-            },
-        }
-    }
-
-    /// Polite cadence for keyless community GTFS-RT mirrors (e.g. Germany's DELFI mirror).
-    pub fn community_gtfs_rt() -> Self {
+    /// What a source's publisher allows ([`kante_core::region::LiveSource::poll`]); after errors it waits up to
+    /// 15 minutes (a rejected key), or 2 after a passing error.
+    pub fn of(limits: &kante_core::region::PollLimits) -> Self {
         PollPolicy {
-            interval: Duration::from_secs(60),
-            min_interval: Duration::from_secs(30),
-            max_per_day: 1800,
+            interval: Duration::from_secs(limits.interval_s as u64),
+            min_interval: Duration::from_secs(limits.min_interval_s as u64),
+            max_per_day: limits.per_day,
             max_backoff: Duration::from_secs(900),
             max_transient_backoff: Duration::from_secs(120),
         }
@@ -245,10 +166,11 @@ const DAY: Duration = Duration::from_secs(86_400);
 /// Rate limiter and backoff for one feed.
 ///
 /// ```no_run
-/// # use kante_rt::{FeedKind, Fetcher, Poller};
+/// # use kante_rt::{FeedKind, Fetcher, PollPolicy, Poller};
 /// # let stop = std::sync::atomic::AtomicBool::new(false);
-/// let mut poller = Poller::new(FeedKind::SiriEt);
-/// poller.run(&Fetcher::new(), "key", &stop, |bytes| { /* parse, match, swap snapshot */ }, |err| eprintln!("{err}"));
+/// let source = &kante_core::region::CH.live[0];
+/// let mut poller = Poller::new(FeedKind::SiriEt, PollPolicy::of(&source.poll));
+/// poller.run(&Fetcher::new(), source.url, Some("key"), &stop, |bytes| { /* parse, match, swap snapshot */ }, |err| eprintln!("{err}"));
 /// ```
 #[derive(Debug)]
 pub struct Poller {
@@ -263,11 +185,7 @@ pub struct Poller {
 }
 
 impl Poller {
-    pub fn new(kind: FeedKind) -> Self {
-        Self::with_policy(kind, PollPolicy::for_kind(kind))
-    }
-
-    pub fn with_policy(kind: FeedKind, mut policy: PollPolicy) -> Self {
+    pub fn new(kind: FeedKind, mut policy: PollPolicy) -> Self {
         policy.interval = policy.interval.max(policy.min_interval);
         policy.max_backoff = policy.max_backoff.max(policy.interval);
         Poller { kind, policy, sent: VecDeque::new(), next_at: None, failures: 0, last_error: None }
@@ -344,9 +262,9 @@ impl Poller {
         }
     }
 
-    /// Wait until a request is allowed (checking `stop` four times a second),
-    /// fetch once and record the outcome. `None` when stopped while waiting.
-    pub fn poll_once(&mut self, fetcher: &Fetcher, api_key: &str, stop: &AtomicBool) -> Option<Result<Vec<u8>, FetchError>> {
+    /// Wait until a request is allowed (checking `stop` four times a second), fetch `url` once (with `api_key` where
+    /// the source has one) and record the outcome. `None` when stopped while waiting.
+    pub fn poll_once(&mut self, fetcher: &Fetcher, url: &str, api_key: Option<&str>, stop: &AtomicBool) -> Option<Result<Vec<u8>, FetchError>> {
         loop {
             if stop.load(Ordering::Relaxed) {
                 return None;
@@ -359,32 +277,13 @@ impl Poller {
         }
         let started = Instant::now();
         self.on_request(started);
-        let res = fetcher.fetch(self.kind, api_key);
+        let res = fetcher.fetch(url, self.kind, api_key);
         self.on_result(started, Instant::now(), res.as_ref().map(|_| ()));
         Some(res)
     }
 
-    /// Poll an explicit URL (with optional Bearer key) once; `None` when stopped while waiting.
-    pub fn poll_once_url(&mut self, fetcher: &Fetcher, url: &str, api_key: Option<&str>, stop: &AtomicBool) -> Option<Result<Vec<u8>, FetchError>> {
-        loop {
-            if stop.load(Ordering::Relaxed) {
-                return None;
-            }
-            let wait = self.wait(Instant::now());
-            if wait.is_zero() {
-                break;
-            }
-            std::thread::sleep(wait.min(Duration::from_millis(250)));
-        }
-        let started = Instant::now();
-        self.on_request(started);
-        let res = fetcher.fetch_url(url, self.kind, api_key);
-        self.on_result(started, Instant::now(), res.as_ref().map(|_| ()));
-        Some(res)
-    }
-
-    /// Poll an explicit URL (keyless or Bearer-keyed) until `stop` is set.
-    pub fn run_url(
+    /// Poll until `stop` is set. Meant to be the body of a background thread.
+    pub fn run(
         &mut self,
         fetcher: &Fetcher,
         url: &str,
@@ -393,24 +292,7 @@ impl Poller {
         mut on_data: impl FnMut(Vec<u8>),
         mut on_error: impl FnMut(&FetchError),
     ) {
-        while let Some(res) = self.poll_once_url(fetcher, url, api_key, stop) {
-            match res {
-                Ok(bytes) => on_data(bytes),
-                Err(e) => on_error(&e),
-            }
-        }
-    }
-
-    /// Poll until `stop` is set. Meant to be the body of a background thread.
-    pub fn run(
-        &mut self,
-        fetcher: &Fetcher,
-        api_key: &str,
-        stop: &AtomicBool,
-        mut on_data: impl FnMut(Vec<u8>),
-        mut on_error: impl FnMut(&FetchError),
-    ) {
-        while let Some(res) = self.poll_once(fetcher, api_key, stop) {
+        while let Some(res) = self.poll_once(fetcher, url, api_key, stop) {
             match res {
                 Ok(bytes) => on_data(bytes),
                 Err(e) => on_error(&e),
@@ -479,10 +361,8 @@ mod tests {
             response("200 OK", &[("Content-Encoding", "gzip"), ("Content-Type", "application/xml")], &gz),
             response("200 OK", &[], b"\x0a\x00"),
         ]);
-        let f = Fetcher::with_base_url(&format!("{base}/"));
-        assert_eq!(f.url(FeedKind::SiriEt), format!("{base}/la/siri-et"));
-
-        let body = f.fetch(FeedKind::SiriEt, " secret-key-123\n").unwrap();
+        let f = Fetcher::new();
+        let body = f.fetch(&format!("{base}/la/siri-et"), FeedKind::SiriEt, Some(" secret-key-123\n")).unwrap();
         assert_eq!(body, xml, "gzip body is unpacked");
         let head = rx.recv().unwrap();
         assert!(head.starts_with("GET /la/siri-et HTTP/1.1\r\n"), "{head}");
@@ -490,10 +370,10 @@ mod tests {
         assert_eq!(header(&head, "user-agent"), Some(USER_AGENT));
         assert!(header(&head, "accept-encoding").unwrap().contains("gzip"));
 
-        let mut body = Vec::new();
-        f.open(FeedKind::GtfsRt, "k").unwrap().read_to_end(&mut body).unwrap();
-        assert_eq!(body, b"\x0a\x00");
-        assert!(rx.recv().unwrap().starts_with("GET /la/gtfs-rt HTTP/1.1\r\n"));
+        // a source without a key: no Authorization header
+        assert_eq!(f.fetch(&format!("{base}/gtfsrt"), FeedKind::GtfsRt, None).unwrap(), b"\x0a\x00");
+        let head = rx.recv().unwrap();
+        assert!(head.starts_with("GET /gtfsrt HTTP/1.1\r\n") && header(&head, "authorization").is_none(), "{head}");
     }
 
     #[test]
@@ -505,8 +385,8 @@ mod tests {
             response("429 Too Many Requests", &[], b""),
             response("503 Service Unavailable", &[], b""),
         ]);
-        let f = Fetcher::with_base_url(&base);
-        let get = || f.fetch(FeedKind::SiriEt, "k").unwrap_err();
+        let f = Fetcher::new();
+        let get = || f.fetch(&base, FeedKind::SiriEt, Some("k")).unwrap_err();
         assert_eq!(get(), FetchError::Unauthorized);
         assert_eq!(get(), FetchError::Forbidden);
         assert_eq!(get(), FetchError::RateLimited { retry_after: Some(Duration::from_secs(17)) });
@@ -522,8 +402,8 @@ mod tests {
     #[test]
     fn redirect_keeps_the_token_on_the_same_host() {
         let (base, rx) = serve(vec![response("302 Found", &[("Location", "/v2/siri-et")], b""), response("200 OK", &[], b"ok")]);
-        let f = Fetcher::with_base_url(&base);
-        assert_eq!(f.fetch(FeedKind::SiriEt, "k").unwrap(), b"ok");
+        let f = Fetcher::new();
+        assert_eq!(f.fetch(&format!("{base}/la/siri-et"), FeedKind::SiriEt, Some("k")).unwrap(), b"ok");
         assert!(rx.recv().unwrap().starts_with("GET /la/siri-et "));
         let second = rx.recv().unwrap();
         assert!(second.starts_with("GET /v2/siri-et "), "{second}");
@@ -533,16 +413,15 @@ mod tests {
     #[test]
     fn no_request_without_a_usable_key() {
         // Port 9 on localhost is closed: a request would give Transport.
-        let f = Fetcher::with_base_url("http://127.0.0.1:9");
-        assert_eq!(f.fetch(FeedKind::SiriEt, "  ").unwrap_err(), FetchError::MissingKey);
-        assert_eq!(f.fetch(FeedKind::SiriEt, "a b").unwrap_err(), FetchError::InvalidKey);
-        assert_eq!(f.fetch(FeedKind::SiriEt, "a\r\nX-Evil: 1").unwrap_err(), FetchError::InvalidKey);
-        let err = fetch_with(&f, FeedKind::GtfsRt, "").unwrap_err();
-        assert_eq!(err.downcast_ref::<FetchError>(), Some(&FetchError::MissingKey));
+        let (f, url) = (Fetcher::new(), "http://127.0.0.1:9");
+        assert_eq!(f.fetch(url, FeedKind::SiriEt, Some("  ")).unwrap_err(), FetchError::MissingKey);
+        assert_eq!(f.fetch(url, FeedKind::SiriEt, Some("a b")).unwrap_err(), FetchError::InvalidKey);
+        assert_eq!(f.fetch(url, FeedKind::SiriEt, Some("a\r\nX-Evil: 1")).unwrap_err(), FetchError::InvalidKey);
     }
 
-    fn fetch_with(f: &Fetcher, kind: FeedKind, key: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(f.fetch(kind, key)?)
+    /// The region table's limits of a source.
+    fn policy(id: &str) -> PollPolicy {
+        PollPolicy::of(&kante_core::region::live_sources().find(|l| l.id == id).unwrap().poll)
     }
 
     const S: Duration = Duration::from_secs(1);
@@ -550,7 +429,7 @@ mod tests {
     #[test]
     fn poller_cadence_and_backoff() {
         let t0 = Instant::now();
-        let mut p = Poller::new(FeedKind::SiriEt);
+        let mut p = Poller::new(FeedKind::SiriEt, policy("siri-et"));
         assert_eq!(p.wait(t0), Duration::ZERO, "first poll is immediate");
         p.on_request(t0);
         // The download took 8 s; the period still counts from the start.
@@ -588,7 +467,7 @@ mod tests {
     #[test]
     fn poller_rate_limit_and_auth() {
         let t0 = Instant::now();
-        let mut p = Poller::new(FeedKind::GtfsRt);
+        let mut p = Poller::new(FeedKind::GtfsRt, policy("gtfs-rt"));
         p.on_request(t0);
         p.on_result(t0, t0, Err(&FetchError::RateLimited { retry_after: Some(300 * S) }));
         assert_eq!(p.wait(t0), 300 * S, "Retry-After is honoured");
@@ -608,7 +487,7 @@ mod tests {
         // floor and the daily budget.
         let policy =
             PollPolicy { interval: S, min_interval: 30 * S, max_per_day: 3, max_backoff: 900 * S, max_transient_backoff: 120 * S };
-        let mut p = Poller::with_policy(FeedKind::SiriEt, policy);
+        let mut p = Poller::new(FeedKind::SiriEt, policy);
         assert_eq!(p.policy().interval, 30 * S);
         let t0 = Instant::now();
         let mut now = t0;
@@ -621,9 +500,9 @@ mod tests {
         }
         assert_eq!(times, vec![0, 30, 60, 86_400, 86_430]);
 
-        // The defaults: never two requests within 30 s, at most 3,000 a day.
-        for kind in [FeedKind::SiriEt, FeedKind::GtfsRt] {
-            let mut p = Poller::new(kind);
+        // Every source of the table: never two requests within 30 s, at most 3,000 a day.
+        for l in kante_core::region::live_sources() {
+            let mut p = Poller::new(FeedKind::GtfsRt, PollPolicy::of(&l.poll));
             let (mut now, mut n) = (t0, 0u32);
             let mut last: Option<Instant> = None;
             while now.duration_since(t0) < DAY {
@@ -636,20 +515,21 @@ mod tests {
                 p.on_result(now, now, Ok(()));
                 n += 1;
             }
-            assert!(n <= 3000, "{kind:?}: {n} requests in a day");
+            assert!(n <= 3000 && n <= l.poll.per_day, "{}: {n} requests in a day", l.id);
         }
     }
 
     #[test]
     fn poller_run_stops() {
         let (base, _rx) = serve(vec![response("200 OK", &[], b"one")]);
-        let f = Fetcher::with_base_url(&base);
+        let f = Fetcher::new();
         let stop = AtomicBool::new(false);
-        let mut p = Poller::new(FeedKind::SiriEt);
+        let mut p = Poller::new(FeedKind::SiriEt, policy("siri-et"));
         let mut got = Vec::new();
         p.run(
             &f,
-            "k",
+            &base,
+            Some("k"),
             &stop,
             |b| {
                 got.push(b);

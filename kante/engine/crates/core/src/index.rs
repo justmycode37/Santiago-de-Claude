@@ -551,7 +551,7 @@ mod tests {
         ]
         .into();
         tt.station_aliases = vec![StationAlias { id: 4, station: 1, feed: 0, pad: [0; 3] }].into();
-        tt.trip_aliases = vec![TripAlias { id: 5, trip: 0, service: NONE, from: 0, to: 5, feed: 1, pad: [0; 3] }].into();
+        tt.trip_aliases = vec![TripAlias { id: 5, trip: 0, service: NONE, from: 0, to: 5, feed: 1, days: 0, pad: [0; 2] }].into();
 
         let ix = TimetableIndex::build(&tt);
         assert!(ix.fits(&tt));

@@ -28,7 +28,8 @@ pub struct TripLive {
     pub first_live: i16,
     /// Unix time the source last updated this trip.
     pub updated_at: i64,
-    /// Feeds that contributed: [`SOURCE_SIRI_ET`] | [`SOURCE_GTFS_RT`].
+    /// The live sources that reported it, a bit each ([`crate::region::live_bit`]): Switzerland's
+    /// [`SOURCE_SIRI_ET`] | [`SOURCE_GTFS_RT`], then the other regions'. Its freshness is theirs.
     pub sources: u8,
     /// The operator flags the forecast as unreliable (SIRI `PredictionInaccurate`).
     pub inaccurate: bool,
@@ -82,6 +83,8 @@ pub struct ExtraTrip {
     pub observed_pos: i16,
     pub observed_kind: u8,
     pub updated_at: i64,
+    /// The live source that reported it (a bit, as [`TripLive::sources`]).
+    pub sources: u8,
     pub inaccurate: bool,
     pub congestion: bool,
 }

@@ -85,6 +85,13 @@ fn gtfs_rt_sample_decodes() {
     assert!(js.iter().flat_map(|j| &j.calls).any(|c| c.arr_delay.is_some_and(|d| d < 0)));
 }
 
+/// The trip a Swiss journey reaches (the Swiss feed's journeys reach one).
+fn first(matcher: &Matcher, tt: &kante_core::Timetable, j: &RtJourney) -> Option<kante_rt::MatchedTrip> {
+    let mut found = Vec::new();
+    matcher.match_journey(tt, 0, j, &mut found).ok()?;
+    found.into_iter().next()
+}
+
 #[test]
 fn samples_match_the_timetable() {
     let (Some(siri), Some(pb)) = (read("otd-siriet/siri-et.xml"), read("otd-gtfsrt/gtfs_rt.pb")) else { return };
@@ -94,7 +101,7 @@ fn samples_match_the_timetable() {
     // What the server does per poll.
     let t = Instant::now();
     let mut b = LiveSnapshotBuilder::with_capacity(8192);
-    let c = b.add_siri_et(&tt, &matcher, &siri[..]).unwrap();
+    let c = b.add_siri_et(&tt, &matcher, &kante_core::region::CH.live[0], &siri[..]).unwrap();
     let dt = t.elapsed();
     eprintln!("SIRI-ET parse + match + build: {:.0} ms, {:?}", dt.as_secs_f64() * 1e3, c);
     assert_eq!(c.journeys, 6812);
@@ -103,7 +110,7 @@ fn samples_match_the_timetable() {
     if !cfg!(debug_assertions) {
         assert!(dt.as_secs_f64() < 3.0, "took {dt:?}");
     }
-    let g = b.add_gtfs_rt(&tt, &matcher, &pb).unwrap();
+    let g = b.add_gtfs_rt(&tt, &matcher, &kante_core::region::CH.live[1], &pb).unwrap();
     assert_eq!((g.journeys, g.by_trip_id), (6699, 6347), "every trip that is not ADDED matches by its id");
     let snap = b.build();
     assert!(snap.len() > 7000);
@@ -115,7 +122,7 @@ fn samples_match_the_timetable() {
     parse_siri_et(&siri[..], |j| js.push(j)).unwrap();
     for (journey_ref, from, to) in [("ch:1:sjyid:100001:377-002", "7", "5"), ("ch:1:sjyid:100015:16484-001", "5", "7")] {
         let j = js.iter().find(|j| j.journey_ref == journey_ref).unwrap();
-        let m = matcher.apply(&tt, j).unwrap();
+        let m = first(&matcher, &tt, j).unwrap();
         assert_eq!(m.method, MatchMethod::JourneyId);
         let stops = tt.pattern_stops(tt.trips[m.trip as usize].pattern);
         let (p, planned, current) = m.platform_changes.iter().find(|c| tt.station_name(tt.stops[stops[c.0 as usize] as usize].station) == "Bern").unwrap();
@@ -143,7 +150,7 @@ fn samples_match_the_timetable() {
     let (mut compared, mut same) = (0, 0);
     parse_siri_et(&siri[..], |j| {
         let Some(trip_id) = by_ref.get(&(j.journey_ref.clone(), j.operating_day.clone())) else { return };
-        if let Some(m) = matcher.apply(&tt, &j) {
+        if let Some(m) = first(&matcher, &tt, &j) {
             if m.method == MatchMethod::Fallback {
                 compared += 1;
                 same += (tt.trip_gtfs_id(m.trip) == trip_id) as usize;

@@ -182,6 +182,7 @@ fn inputs_of(dir: &Path, swiss: &[(&str, String)], german: &[(&str, String)]) ->
         kind,
         registry: None,
         min_headway_s: 300,
+        infer_continuations: kind == FeedKind::Ifopt,
     };
     vec![input("ch", "ch", ch, FeedKind::Swiss), input("delfi", "de", de, FeedKind::Ifopt)]
 }
@@ -336,6 +337,36 @@ fn two_feeds_cut_one_train_differently() {
     assert!(runs(tt, c, MON) && runs(tt, piece, MON));
     assert!(runs(tt, c, SAT) && !runs(tt, piece, SAT));
     assert!(tt.continuations_from(c).iter().all(|x| !tt.service_active(x.service, parse_date(SAT).unwrap())));
+}
+
+/// Germany's feed counts IC 480 to the day before (its times past 24:00): its live data names that day, and the
+/// alias says how many days later the Swiss trip that stands for it counts the run.
+#[test]
+fn a_train_one_feed_counts_to_the_day_before() {
+    let dir = temp_dir("daybefore");
+    let de: Vec<(&str, String)> = german()
+        .into_iter()
+        .map(|(name, text)| {
+            let mut text = text.replace("\"IC\",\"WK\",\"d480\"", "\"IC\",\"DAILY\",\"d480\"");
+            for (a, b) in [("08:40:00", "32:40:00"), ("08:55:00\",\"08:58:00", "32:55:00\",\"32:58:00"), ("10:30:00\",\"10:30:00\",\"de:08111", "34:30:00\",\"34:30:00\",\"de:08111")] {
+                text = text.replace(&format!("\"d480\",\"{a}"), &format!("\"d480\",\"{b}"));
+            }
+            (name, text)
+        })
+        .collect();
+    let imp = import_feeds(&inputs_of(&dir, &swiss(), &de), None).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let tt = &imp.timetable;
+    let c = trip(tt, "c480");
+    let piece = trip(tt, "delfi:d480#1-2");
+    let shifted = |t| tt.aliases_of_trip(t).iter().map(|a| (tt.str(a.id), a.from, a.to, a.days)).collect::<Vec<_>>();
+    assert_eq!(shifted(c), [("d480", 1, TripAlias::WHOLE, 1)]);
+    assert_eq!(shifted(piece), [("d480", 0, TripAlias::WHOLE, 0)]);
+    // the Swiss trip runs on Monday, Germany's live data names Sunday
+    let a = tt.aliases_of_trip(c)[0];
+    let monday = parse_date(MON).unwrap();
+    assert!(a.service == NONE || tt.service_active(a.service, monday));
+    assert!(runs(tt, c, MON) && runs(tt, piece, "2026-01-04"));
 }
 
 #[test]
@@ -816,4 +847,78 @@ fn another_feeds_calls_inside_switzerland() {
     assert!(imp.join.to_string().contains("rides inside ch are its own feeds' alone"), "{}", imp.join);
     // Switzerland alone: no mark, no number, nothing in the report
     assert!(alone.patterns.iter().all(|p| p.marks == 0) && alone.pattern_flags.iter().all(|&f| inland_of(f) == 0));
+}
+
+/// A feed imported alone, under the region table's word on inferred continuations.
+fn alone_of(name: &str, files: &[(&str, String)]) -> Imported {
+    let dir = temp_dir(name);
+    let input = inputs_of(&dir, &swiss_ec(), files).remove(1);
+    assert!(input.infer_continuations);
+    let imp = import_feeds(&[input], None).unwrap();
+    verify(&imp.timetable).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    imp
+}
+
+fn next_on<'a>(tt: &'a Timetable, t: TripIdx, date: &str) -> Vec<&'a str> {
+    let mut v: Vec<&str> = tt.continuations_from(t).iter().filter(|x| tt.service_active(x.service, parse_date(date).unwrap())).map(|x| tt.trip_gtfs_id(x.to)).collect();
+    v.sort();
+    v
+}
+
+/// A feed that may have its continuations inferred has its trains in parts tied whatever the number or order of the
+/// feeds: here alone, first in the table.
+#[test]
+fn a_feed_alone_has_its_trains_in_parts_tied() {
+    let imp = alone_of("alone-chain", &german_ec());
+    let tt = &imp.timetable;
+    assert_eq!(next_on(tt, trip(tt, "dA"), MON), ["dB1", "dB2"]);
+    assert_eq!((next_on(tt, trip(tt, "dB1"), MON), next_on(tt, trip(tt, "dB2"), MON)), (vec!["dC"], vec!["dC"]));
+    assert_eq!(imp.join.chain_links, 4);
+}
+
+/// A block is one vehicle: after a trip, it goes on as the block's next trip to leave that day, and no other.
+#[test]
+fn a_block_goes_on_as_its_next_trip_of_the_day() {
+    let mut de = files(
+        "DB-x",
+        &[&["B151", "DB-x", "151", "", "3"]],
+        "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\r\n",
+        &[
+            &["de:08999:2", "Xdorf", "47.4401", "9.4001", "", "", ""],
+            &["de:08999:3", "Ydorf", "47.4501", "9.4301", "", "", ""],
+            &["de:08999:4", "Zdorf", "47.4600", "9.4600", "", "", ""],
+            &["de:08999:5", "Wdorf", "47.4700", "9.4900", "", "", ""],
+        ],
+        &[
+            &["B151", "DAILY", "x1", "Ydorf", "", "K1"],
+            &["B151", "DAILY", "y1", "Zdorf", "", "K1"],
+            &["B151", "DAILY", "y2", "Wdorf", "", "K1"],
+            &["B151", "DAILY", "x2", "Ydorf", "", "K1"],
+            &["B151", "WK", "z1", "Zdorf", "", "K1"],
+            &["B151", "DAILY", "z2", "Wdorf", "", "K1"],
+        ],
+        &[
+            &["x1", "09:00:00", "09:00:00", "de:08999:2", "1"],
+            &["x1", "10:00:00", "10:00:00", "de:08999:3", "2"],
+            &["y1", "10:05:00", "10:05:00", "de:08999:3", "1"],
+            &["y1", "10:30:00", "10:30:00", "de:08999:4", "2"],
+            &["y2", "10:10:00", "10:10:00", "de:08999:3", "1"],
+            &["y2", "10:40:00", "10:40:00", "de:08999:5", "2"],
+            &["x2", "11:00:00", "11:00:00", "de:08999:2", "1"],
+            &["x2", "12:00:00", "12:00:00", "de:08999:3", "2"],
+            &["z1", "12:05:00", "12:05:00", "de:08999:3", "1"],
+            &["z1", "12:30:00", "12:30:00", "de:08999:4", "2"],
+            &["z2", "12:10:00", "12:10:00", "de:08999:3", "1"],
+            &["z2", "12:40:00", "12:40:00", "de:08999:5", "2"],
+        ],
+        "delfi",
+    );
+    de.iter_mut().find(|f| f.0 == "calendar.txt").unwrap().1.push_str(&q(&[&["WK", "1", "1", "1", "1", "1", "0", "0", "20260101", "20260131"]]));
+    let imp = alone_of("block", &de);
+    let tt = &imp.timetable;
+    // y2 leaves after y1 on every day x1 runs: the vehicle is y1's
+    assert_eq!((next_on(tt, trip(tt, "x1"), MON), next_on(tt, trip(tt, "x1"), SAT)), (vec!["y1"], vec!["y1"]));
+    // z1 runs on weekdays alone: on Saturday the vehicle goes on as z2
+    assert_eq!((next_on(tt, trip(tt, "x2"), MON), next_on(tt, trip(tt, "x2"), SAT)), (vec!["z1"], vec!["z2"]));
 }

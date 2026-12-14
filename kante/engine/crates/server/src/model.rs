@@ -567,6 +567,8 @@ pub struct RealtimeMeta {
 #[derive(Clone)]
 pub struct FeedStatus {
     pub name: &'static str,
+    /// The live source of the region table ("siri-et", "gtfs-rt", "delfi-rt"): its bit in `TripLive::sources`.
+    pub source: &'static str,
     /// The feed's own timestamp of its last document.
     pub updated_at: Option<i64>,
     /// When that document was fetched and parsed.

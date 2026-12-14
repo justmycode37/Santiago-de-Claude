@@ -38,7 +38,7 @@ and search index, once). The arrays that were there have the layout they had.
 | Boarding point's registry id | existing `Stop::sloid` reused, not renamed: SLOID, quay DHID, IFOPT, "" | as before |
 | Precision | existing `Stop::precision` (`Edge`, `EdgeAtStation`, `Station`), unchanged | as before |
 | Provenance of the position | new side array `stop_source: Arr<PosSource>`: `Unknown`, `Feed`, `Atlas`, `ZhvQuay`, `Osm`, `Override` | `Atlas` (edge or sector centroid), else `Feed` |
-| A losing duplicate's trip id | new `trip_aliases: Arr<TripAlias>` (`id` raw, `trip` kept, `service` days or `NONE`, `from`..`to` the stretch of the kept trip, `feed`), sorted by `(trip, feed, from)` | empty |
+| A losing duplicate's trip id | new `trip_aliases: Arr<TripAlias>` (`id` raw, `trip` kept, `service` days or `NONE`, `from`..`to` the stretch of the kept trip, `feed`, `days`: the losing trip's service date minus the kept trip's, added by A in stream A's live-data round), sorted by `(trip, feed, from)` | empty |
 | A station's other ids | new `station_aliases: Arr<StationAlias>` (`id`, `station`, `feed`), sorted by `(station, feed)` | empty |
 
 Rules:
@@ -82,7 +82,8 @@ What A's importer fills in, and the two things it added to X's file ([join.md](j
   days its twin does not, has the id it always had.
 - **Aliases**: the losing id is on the kept trip for the stretch it stands for (`from`..`to` in the *kept* trip's
   calls, `TripAlias::WHOLE` to its end) and on every piece (`0..WHOLE`). `service` is the days it holds as the kept
-  trip counts them (its service date), `NONE` for every day the kept trip runs. One losing id can have several
+  trip counts them (its service date), `NONE` for every day the kept trip runs; `days` is what a date of the losing
+  feed is shifted by to be the kept trip's (a train one feed counts to the day before: −1). One losing id can have several
   aliases on a day (the Swiss trip to the border, the piece beyond): C picks by stretch.
 - **Station records** follow the rule above: a joined station has the id, name, place and key of the feed that owns
   its country, and `Station::didok` of whichever feed gave one. Swiss-feed stations abroad therefore change name and
@@ -243,9 +244,9 @@ A `Region` has `id`, `name`, `countries`, `bounds` (west, south, east, north), a
 
 | List | Type | Owner | Read by the step |
 |---|---|---|---|
-| `feeds` | `FeedSource` (`id`, `name`, `path`, `countries`, `timezone`, `credit`) | A | timetable |
+| `feeds` | `FeedSource` (`id`, `name`, `path`, `countries`, `timezone`, `credit`, `infer_continuations`: whether the importer may infer continuations of its trips from blocks and train numbers; added by A) | A | timetable |
 | `registries` | `Source` (`id`, `path`, `format`, `credit`) | A | timetable |
-| `live` | `LiveSource` (`id`, `feed`, `format`, `url`, `credit`) | C | (the running engine) |
+| `live` | `LiveSource` (`id`, `feed`, `format`, `url`, `credit`, and, added by A: `key` (variables holding the key, in order), `poll: PollLimits` (`interval_s`, `min_interval_s`, `per_day`), `check_version`, `replay_env`, `url_env`, `off_env`); `region::live_sources()` lists them all, `region::live_bit(id)` is the source's bit in `TripLive::sources` and `ExtraTrip::sources` | C | (the running engine) |
 | `extracts` | `Source` | D | osm, doors, shapes-net, search-places |
 | `registers` | `Source` | F | doors, search-places |
 | `terrain` | `Source` | F | elevation |

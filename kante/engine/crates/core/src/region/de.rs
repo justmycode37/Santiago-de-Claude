@@ -1,7 +1,7 @@
 //! Germany. The sources are those of docs/dach/data-sources.md; each list is its stream's to fill and to change
 //! (docs/dach/contracts.md): a line here is where a file is expected, not a promise that a step reads it yet.
 
-use super::{feature, FeedSource, LiveSource, Region, SearchPolicy, Source};
+use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source};
 
 pub static DE: Region = Region {
     id: "de",
@@ -16,10 +16,24 @@ pub static DE: Region = Region {
         countries: &["de"],
         timezone: "Europe/Berlin",
         credit: "Timetable: DELFI e.V. (CC BY 4.0)",
+        infer_continuations: true,
     }],
     registries: &[Source { id: "zhv", path: "raw/de/registry/zhv.zip", format: "zhv", credit: "Stops and platforms: zHV, DELFI e.V. (CC BY 4.0)" }],
     // stream C
-    live: &[LiveSource { id: "delfi-rt", feed: "delfi", format: "gtfs-rt", url: "https://germany.motis-project.org/gtfsrt", credit: "Real-time data: DELFI e.V. (CC BY-SA 4.0)" }],
+    live: &[LiveSource {
+        id: "delfi-rt",
+        feed: "delfi",
+        format: "gtfs-rt",
+        url: "https://germany.motis-project.org/gtfsrt",
+        credit: "Real-time data: DELFI e.V. (CC BY-SA 4.0)",
+        key: &[],
+        // a keyless community mirror: politely
+        poll: PollLimits { interval_s: 60, min_interval_s: 30, per_day: 1800 },
+        check_version: false,
+        replay_env: "KANTE_RT_DELFI_FILE",
+        url_env: "KANTE_RT_DELFI_URL",
+        off_env: "KANTE_RT_DELFI",
+    }],
     // stream D: a folder of Geofabrik extracts (the states, or parts of them), read as its files
     extracts: &[Source { id: "osm", path: "raw/de/osm", format: "pbf", credit: "" }],
     // stream F: a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,

@@ -449,13 +449,14 @@ impl<'a> Resolver<'a> {
     }
 
     /// The trips that carry the calls `from..=to` of trip row `t` on `days`: each with the stretch of it that
-    /// does (positions in that trip) and its days (as it counts them).
-    fn holders(&self, t: Tk, from: u16, to: u16, days: &[u64], depth: u32, out: &mut Vec<(TripIdx, u16, u16, Vec<u64>)>) {
+    /// does (positions in that trip), its days (as it counts them) and how many days later it counts the run than
+    /// `t` does.
+    fn holders(&self, t: Tk, from: u16, to: u16, days: &[u64], depth: u32, k: i32, out: &mut Vec<(TripIdx, u16, u16, Vec<u64>, i32)>) {
         let Some(cut) = self.decided.cuts.get(&t) else {
             let trip = self.added[t.feed as usize].final_of_src[t.row as usize];
             let d = and_days(days, self.days(t));
             if trip != NONE && any_day(&d) {
-                out.push((trip, from, to, d));
+                out.push((trip, from, to, d, k));
             }
             return;
         };
@@ -473,12 +474,12 @@ impl<'a> Resolver<'a> {
                     Seg::Kept { piece, .. } => {
                         let trip = self.kept(t, piece);
                         if trip != NONE {
-                            out.push((trip, from.max(s0) - s0, to.min(s1) - s0, d.clone()));
+                            out.push((trip, from.max(s0) - s0, to.min(s1) - s0, d.clone(), k));
                         }
                     }
                     Seg::Lost { cover, .. } if depth < MAX_DEPTH => {
                         let c = &cut.covers[cover as usize];
-                        self.holders(c.winner, c.wfrom, c.wto, &shift_days(&d, c.k as i32, self.n_days), depth + 1, out);
+                        self.holders(c.winner, c.wfrom, c.wto, &shift_days(&d, c.k as i32, self.n_days), depth + 1, k + c.k as i32, out);
                     }
                     Seg::Lost { .. } => {}
                 }
@@ -558,15 +559,16 @@ impl<'a> Resolver<'a> {
         out
     }
 
-    /// The aliases of the cut trips: `(the trip's feed and row, the trip that stands for it, from, to, days)`;
-    /// days `None`: whenever that trip runs (a piece of the trip itself).
-    pub fn aliases(&self) -> Vec<(Tk, TripIdx, u16, u16, Option<Vec<u64>>)> {
+    /// The aliases of the cut trips: `(the trip's feed and row, the trip that stands for it, from, to, days, how
+    /// many days later that trip counts the run)`; days `None`: whenever that trip runs (a piece of the trip itself,
+    /// which counts the days as the trip does).
+    pub fn aliases(&self) -> Vec<(Tk, TripIdx, u16, u16, Option<Vec<u64>>, i8)> {
         let mut keys: Vec<Tk> = self.decided.cuts.keys().copied().collect();
         keys.sort_unstable();
         let mut out = Vec::new();
         for t in keys {
             let cut = &self.decided.cuts[&t];
-            let mut held: BTreeMap<(TripIdx, u16, u16), Vec<u64>> = BTreeMap::new();
+            let mut held: BTreeMap<(TripIdx, u16, u16, i32), Vec<u64>> = BTreeMap::new();
             let mut own: Vec<TripIdx> = Vec::new();
             for g in &cut.groups {
                 for seg in &g.segs {
@@ -576,9 +578,9 @@ impl<'a> Resolver<'a> {
                         Seg::Lost { cover, .. } => {
                             let c = &cut.covers[cover as usize];
                             let mut found = Vec::new();
-                            self.holders(c.winner, c.wfrom, c.wto, &shift_days(&g.days, c.k as i32, self.n_days), 1, &mut found);
-                            for (trip, from, to, days) in found {
-                                or_into(held.entry((trip, from, to)).or_insert_with(|| vec![0; self.words]), &days);
+                            self.holders(c.winner, c.wfrom, c.wto, &shift_days(&g.days, c.k as i32, self.n_days), 1, c.k as i32, &mut found);
+                            for (trip, from, to, days, k) in found {
+                                or_into(held.entry((trip, from, to, k)).or_insert_with(|| vec![0; self.words]), &days);
                             }
                         }
                     }
@@ -586,8 +588,9 @@ impl<'a> Resolver<'a> {
             }
             own.sort_unstable();
             own.dedup();
-            out.extend(own.into_iter().filter(|&p| p != NONE).map(|p| (t, p, 0, TripAlias::WHOLE, None)));
-            out.extend(held.into_iter().map(|((trip, from, to), days)| (t, trip, from, to, Some(days))));
+            out.extend(own.into_iter().filter(|&p| p != NONE).map(|p| (t, p, 0, TripAlias::WHOLE, None, 0)));
+            // (a run is joined within a day or two of where each feed puts it: `pairs` tries -1, 0 and 1 a pair)
+            out.extend(held.into_iter().map(|((trip, from, to, k), days)| (t, trip, from, to, Some(days), k.clamp(i8::MIN as i32, i8::MAX as i32) as i8)));
         }
         out
     }
