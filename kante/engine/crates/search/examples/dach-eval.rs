@@ -5,6 +5,14 @@ use kante_core::{BBox, LatLon, Station, Timetable};
 use kante_search::{Country, HitKind, Official, PLACES_FILE};
 use std::{collections::BTreeMap, fs, path::PathBuf, time::Instant};
 
+// Preserve the strict spelling metric and report a second one for register
+// typography, e.g. 7a vs 7A and 4-8 vs 4 - 8. Keep the number boundary.
+fn same_number(name: &str, expected: &str) -> bool {
+    let compact = |s: &str| s.split_whitespace().collect::<String>().to_lowercase();
+    let wanted = compact(expected);
+    name.rmatch_indices(' ').any(|(i, _)| compact(&name[i + 1..]) == wanted)
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let dir = PathBuf::from(args.next().context("missing case directory")?);
@@ -61,6 +69,7 @@ fn main() -> Result<()> {
     let cases = fs::read_to_string(dir.join("cases.tsv"))?;
     let mut times = BTreeMap::<&str, Vec<u128>>::new();
     let mut scores = BTreeMap::<&str, [usize; 3]>::new();
+    let mut equivalent = BTreeMap::<&str, usize>::new();
     for pass in 0..4 {
         for line in cases.lines() {
             let fields: Vec<_> = line.split('\t').collect();
@@ -110,6 +119,16 @@ fn main() -> Result<()> {
                     _ => h.id == expected,
                 })
                 .unwrap_or(100);
+            if matches!(group, "address" | "variant" | "reverse") {
+                let hit = hits.iter().take(3).any(|h| {
+                    h.kind == HitKind::Address && h.pos.dist_m(&p) < 60. && same_number(&h.name, expected)
+                });
+                *equivalent.entry(group).or_default() += hit as usize;
+            }
+            if rank >= 3 && std::env::var_os("KANTE_EVAL_MISSES").is_some() {
+                let first = hits.first().map(|h| (&h.name, &h.detail, h.pos.dist_m(&p)));
+                eprintln!("miss {group} {q:?}, expected {expected:?}, first {first:?}");
+            }
             let s = scores.entry(group).or_default();
             s[0] += 1;
             s[1] += (rank == 0) as usize;
@@ -118,6 +137,9 @@ fn main() -> Result<()> {
     }
     for (group, [n, first, three]) in scores {
         println!("{group}: {n} cases, top1 {first}, top3 {three}");
+    }
+    for (group, n) in equivalent {
+        println!("{group} ignoring number case and spaces: top3 {n}");
     }
     for (op, mut t) in times {
         t.sort_unstable();
@@ -129,4 +151,12 @@ fn main() -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn same_number_preserves_boundary_and_unit() {
+    assert!(same_number("Molitorgasse 4 - 8", "4-8"));
+    assert!(same_number("Dorfstraße 7A", "7a"));
+    assert!(!same_number("Dorfstraße 17A", "7a"));
+    assert!(!same_number("Dorfstraße 19-21", "19-21/7"));
 }

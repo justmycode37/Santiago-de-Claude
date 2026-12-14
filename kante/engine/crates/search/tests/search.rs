@@ -896,3 +896,18 @@ fn house_coordinates_without_postcodes_keep_osm_postcode() {
     assert_eq!(ix.stats().houses, 1);
     assert_eq!(ix.search("Hauptstr. 4 40213", None, 1)[0].detail, "40213 Düsseldorf");
 }
+
+#[test]
+fn ranges_and_staircases_are_one_house_number() {
+    use kante_search::{build_from_raw_with, Country, Official};
+    let mut raw = RawData::default();
+    let p = ll(48.22, 16.42);
+    raw.add_addr("Dorfstraße", "19", "1220", "Wien", p);
+    raw.add_addr("Dorfstraße", "19 - 21", "1220", "Wien", p);
+    raw.add_addr("Dorfstraße", "19-21/7", "1220", "Wien", p);
+    let off = Official::for_region(Country::Austria, kante_core::BBox::around(p, 500.));
+    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+    assert_eq!(ix.search("Dorfstr. 19-21/7 1220", None, 1)[0].name, "Dorfstraße 19-21/7");
+    assert_eq!(ix.search("Dorfstr. 19–21 1220", None, 1)[0].name, "Dorfstraße 19 - 21");
+    assert_eq!(ix.search("Dorfstr. 19 1220", None, 1)[0].name, "Dorfstraße 19");
+}

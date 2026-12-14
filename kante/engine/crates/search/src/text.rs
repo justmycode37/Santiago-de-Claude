@@ -163,6 +163,27 @@ pub fn tokenize_query(s: &str, out: &mut Toks) {
     }
 }
 
+/// Keep a slash number or range together in a DE/AT address. The house
+/// index uses the normalized spelling ("19-21/7" and "19 - 21/7" both
+/// become "19 21 7"). An ordinary space still separates number and postcode.
+pub fn tokenize_address_query(s: &str, out: &mut Toks) {
+    let mut words = s.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        if word.starts_with(|c: char| c.is_ascii_digit()) && word.contains(['/', '-', '–']) {
+            let n = normalize(word);
+            if n.contains(' ') && is_house_number(&n) {
+                out.push(&n);
+                continue;
+            }
+        }
+        if words.peek().is_some() {
+            tokenize_into(word, out);
+        } else {
+            tokenize_query(word, out);
+        }
+    }
+}
+
 pub fn tokens(s: &str) -> Vec<String> {
     let mut t = Toks::default();
     tokenize_into(s, &mut t);
@@ -298,6 +319,9 @@ pub fn within1(q: &[u8], t: &[u8], prefix: bool) -> bool {
 /// Does this canonical token look like a house number ("3", "12a", "7bis")?
 pub fn is_house_number(t: &str) -> bool {
     let b = t.as_bytes();
+    if b.len() <= 24 && t.contains(' ') {
+        return t.split(' ').all(is_house_number);
+    }
     if b.is_empty() || b.len() > 7 || !b[0].is_ascii_digit() {
         return false;
     }

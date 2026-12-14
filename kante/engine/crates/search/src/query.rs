@@ -271,7 +271,11 @@ impl SearchIndex {
     fn search_in(&self, sc: &mut Scratch, query: &str, near: Option<LatLon>, within: Option<&BBox>, limit: usize) -> Vec<Hit> {
         let Scratch { toks, specs, cand, res, streets, tmp } = sc;
         toks.clear();
-        text::tokenize_query(query, toks);
+        if query.contains(['/', '-', '–']) && self.extended() {
+            text::tokenize_address_query(query, toks);
+        } else {
+            text::tokenize_query(query, toks);
+        }
         let n = toks.len().min(MAX_Q);
         if n == 0 {
             return Vec::new();
