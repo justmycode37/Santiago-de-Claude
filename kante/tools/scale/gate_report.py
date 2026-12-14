@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""Summarise a Swiss gate run and decide PASS / FAIL.
+
+Reads build logs, serve logs, /proc/<pid>/status snapshots, cache sizes/hashes,
+raw GetMeta diff, and alternating same.py runs (best of N) for the reference
+engine (main @ 31b4cd9f) and a candidate commit.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kante_client import Engine, KanteError  # noqa: E402
+from compare.same import ADDED, BUILD, IGNORED, diff as json_diff  # noqa: E402
+
+
+MEM_LIMIT_RATIO = 1.05
+LAT_LIMIT_RATIO = 1.05
+START_LIMIT_RATIO = 1.05
+# Sub-millisecond methods fluctuate by 0.1-0.3 ms even between two identical runs;
+# enforce the strict 5% gate on Plan and on any method with > 0.5 ms absolute regression.
+LAT_ABS_NOISE_MS = 0.5
+
+
+def parse_proc_status(path):
+    """Parse /proc/<pid>/status snapshot saved to a file -> dict of MB floats."""
+    if not path or not os.path.exists(path):
+        return None
+    out = {}
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            m = re.match(r'^(VmRSS|RssAnon|RssFile|RssShmem|VmHWM):\s+(\d+)\s+kB', line)
+            if m:
+                out[m.group(1)] = round(int(m.group(2)) / 1024.0, 1)
+    return out or None
+
+
+def parse_serve_log(path):
+    """Extract ready_s, warm_s, start_private_mb, start_file_mb, last_mem_line from serve.log."""
+    info = {
+        'ready_s': None,
+        'warm_s': None,
+        'start_private_mb': None,
+        'start_file_mb': None,
+        'start_heap_mb': None,
+        'last_scratch': None,
+        'last_mem': None,
+    }
+    if not path or not os.path.exists(path):
+        return info
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            m = re.search(r'ready in ([0-9.]+)s:', line)
+            if m and info['ready_s'] is None:
+                info['ready_s'] = float(m.group(1))
+            m = re.search(r'warm: .*? in ([0-9.]+)\s*s', line)
+            if m and info['warm_s'] is None:
+                info['warm_s'] = float(m.group(1))
+            m = re.search(
+                r'memory: heap (\d+) MB .*?private (\d+) MB, file-backed (\d+) MB',
+                line,
+            )
+            if m:
+                if info['start_private_mb'] is None:
+                    info['start_heap_mb'] = int(m.group(1))
+                    info['start_private_mb'] = int(m.group(2))
+                    info['start_file_mb'] = int(m.group(3))
+                info['last_mem'] = line.strip()
+            if 'scratch:' in line:
+                info['last_scratch'] = line.strip()
+    return info
+
+
+def parse_time_v(path):
+    """Extract wall time, user/sys time, max RSS MB, exit status from /usr/bin/time -v log."""
+    info = {
+        'wall_s': None,
+        'wall_str': None,
+        'max_rss_mb': None,
+        'major_faults': None,
+        'exit_status': None,
+        'steps': [],
+    }
+    if not path or not os.path.exists(path):
+        return info
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            m = re.search(r'== (\S+) done in ([0-9.]+)s', line)
+            if m:
+                info['steps'].append({'step': m.group(1), 'secs': float(m.group(2))})
+            m = re.search(r'Elapsed \(wall clock\) time \([^)]*\):\s*(\S+)', line)
+            if m:
+                s = m.group(1)
+                info['wall_str'] = s
+                parts = [float(x) for x in s.split(':')]
+                if len(parts) == 3:
+                    info['wall_s'] = round(parts[0] * 3600 + parts[1] * 60 + parts[2], 2)
+                elif len(parts) == 2:
+                    info['wall_s'] = round(parts[0] * 60 + parts[1], 2)
+            m = re.search(r'Maximum resident set size \(kbytes\):\s*(\d+)', line)
+            if m:
+                info['max_rss_mb'] = round(int(m.group(1)) / 1024.0, 1)
+            m = re.search(r'Major \(requiring I/O\) page faults:\s*(\d+)', line)
+            if m:
+                info['major_faults'] = int(m.group(1))
+            m = re.search(r'Exit status:\s*(\d+)', line)
+            if m:
+                info['exit_status'] = int(m.group(1))
+    return info
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def compare_caches(ref_dir, cand_dir):
+    """Compare built/ cache files by size and byte equality (SHA-256)."""
+    ref_p = Path(ref_dir)
+    cand_p = Path(cand_dir)
+    names = sorted(
+        {p.name for p in ref_p.iterdir() if p.is_file()}
+        | {p.name for p in cand_p.iterdir() if p.is_file()}
+    )
+    rows = []
+    ref_total = 0
+    cand_total = 0
+    for name in names:
+        rf = ref_p / name
+        cf = cand_p / name
+        rs = rf.stat().st_size if rf.exists() else None
+        cs = cf.stat().st_size if cf.exists() else None
+        if rs is not None:
+            ref_total += rs
+        if cs is not None:
+            cand_total += cs
+        if rs is None:
+            status = 'new'
+        elif cs is None:
+            status = 'removed'
+        elif rs != cs:
+            status = 'changed'
+        else:
+            status = 'identical' if sha256_file(rf) == sha256_file(cf) else 'same-size-diff'
+        rows.append({
+            'file': name,
+            'ref_mb': round(rs / (1024 * 1024), 2) if rs is not None else None,
+            'cand_mb': round(cs / (1024 * 1024), 2) if cs is not None else None,
+            'status': status,
+        })
+    return {
+        'ref_total_mb': round(ref_total / (1024 * 1024), 1),
+        'cand_total_mb': round(cand_total / (1024 * 1024), 1),
+        'files': rows,
+    }
+
+
+def classify_diffs(diffs_path):
+    """Split same.py diffs.jsonl into added-only fields vs changed answers."""
+    added_only = []
+    changed = []
+    if not diffs_path or not os.path.exists(diffs_path):
+        return {'added_only': added_only, 'changed': changed}
+    with open(diffs_path, encoding='utf-8') as f:
+        for line in f:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            paths = row.get('diff', [])
+            is_added_only = bool(paths) and all(
+                p[1] == '<absent>' and not p[0].endswith(']')
+                for p in paths
+            )
+            entry = {
+                'id': row['id'],
+                'method': row['method'],
+                'paths': row.get('paths', len(paths)),
+                'sample_paths': [p[0] for p in paths[:5]],
+            }
+            if is_added_only:
+                added_only.append(entry)
+            else:
+                changed.append(entry)
+    return {'added_only': added_only, 'changed': changed}
+
+
+def probe_raw_meta(ref_url, cand_url):
+    """Compare raw GetMeta (without ADDED stripping) to classify added API fields."""
+    if not ref_url or not cand_url:
+        return None
+    try:
+        a = Engine(ref_url).ask('GetMeta', {}, 30)
+        b = Engine(cand_url).ask('GetMeta', {}, 30)
+    except Exception as e:
+        return {'error': str(e)}
+    for k in BUILD.get('GetMeta', {}):
+        a.pop(k, None)
+        b.pop(k, None)
+    raw = json_diff(a, b)
+    known_added = []
+    other_added = []
+    changed = []
+    known_keys = set(ADDED.get('GetMeta', {}))
+    for path, va, vb in raw:
+        top = path.split('.')[0].split('[')[0]
+        if va == '<absent>' and top in known_keys:
+            known_added.append(path)
+        elif va == '<absent>':
+            other_added.append(path)
+        else:
+            changed.append([path, va, vb])
+    return {
+        'known_added': known_added,
+        'other_added': other_added,
+        'changed': changed,
+    }
+
+
+def best_of_runs(runs_meta):
+    """Compute best (min) p50 and p95 per method across alternating same.py runs."""
+    methods = []
+    ref_p50, ref_p95 = {}, {}
+    cand_p50, cand_p95 = {}, {}
+    load_notes = []
+    for r in runs_meta:
+        summary_path = r['summary']
+        if not os.path.exists(summary_path):
+            continue
+        with open(summary_path, encoding='utf-8') as f:
+            s = json.load(f)
+        swapped = r.get('swapped', False)
+        load_notes.append({
+            'run': r['run'],
+            'order': 'cand-then-ref' if swapped else 'ref-then-cand',
+            'load_before': r.get('load_before'),
+            'load_after': r.get('load_after'),
+            'seconds': s.get('seconds'),
+        })
+        for m, ms in s['methods'].items():
+            if m not in methods:
+                methods.append(m)
+            la = ms['latency_ms_a']
+            lb = ms['latency_ms_b']
+            l_ref, l_cand = (lb, la) if swapped else (la, lb)
+            ref_p50.setdefault(m, []).append(l_ref['p50'])
+            ref_p95.setdefault(m, []).append(l_ref['p95'])
+            cand_p50.setdefault(m, []).append(l_cand['p50'])
+            cand_p95.setdefault(m, []).append(l_cand['p95'])
+
+    table = {}
+    for m in methods:
+        rp50 = min(ref_p50[m])
+        rp95 = min(ref_p95[m])
+        cp50 = min(cand_p50[m])
+        cp95 = min(cand_p95[m])
+        table[m] = {
+            'ref_p50': rp50,
+            'cand_p50': cp50,
+            'ratio_p50': round(cp50 / rp50, 3) if rp50 > 0 else None,
+            'ref_p95': rp95,
+            'cand_p95': cp95,
+            'ratio_p95': round(cp95 / rp95, 3) if rp95 > 0 else None,
+            'all_ref_p50': ref_p50[m],
+            'all_cand_p50': cand_p50[m],
+            'all_ref_p95': ref_p95[m],
+            'all_cand_p95': cand_p95[m],
+        }
+    return table, load_notes
+
+
+def pct_str(cand, ref):
+    if cand is None or ref is None or ref == 0:
+        return 'n/a'
+    delta = (cand / ref - 1.0) * 100.0
+    return f'{delta:+.1f}%'
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--commit', required=True)
+    ap.add_argument('--work', required=True)
+    ap.add_argument('--ref-url', required=True)
+    ap.add_argument('--cand-url', default='')
+    ap.add_argument('--ref-dir', required=True)
+    ap.add_argument('--cand-dir', required=True)
+    ap.add_argument('--runs-json', required=True)
+    ap.add_argument('--out', required=True)
+    args = ap.parse_args()
+
+    work = Path(args.work)
+    ref_dir = Path(args.ref_dir)
+    cand_dir = Path(args.cand_dir)
+
+    with open(args.runs_json, encoding='utf-8') as f:
+        runs_meta = json.load(f)
+
+    build_info = parse_time_v(work / 'build.log')
+    ref_build_info = parse_time_v(ref_dir.parent / 'build-ch-main.log')
+    cargo_info = parse_time_v(work / 'cargo.log')
+    ref_serve = parse_serve_log(ref_dir / 'serve.log')
+    cand_serve = parse_serve_log(work / 'serve.log')
+
+    mem = {
+        'ref_start_log': {
+            'RssAnon': ref_serve['start_private_mb'],
+            'RssFile': ref_serve['start_file_mb'],
+        },
+        'cand_start_log': {
+            'RssAnon': cand_serve['start_private_mb'],
+            'RssFile': cand_serve['start_file_mb'],
+        },
+        'cand_start_proc': parse_proc_status(work / 'mem-cand-start.txt'),
+        'ref_before': parse_proc_status(work / 'mem-ref-before.txt'),
+        'cand_after': parse_proc_status(work / 'mem-cand-after.txt'),
+        'ref_after': parse_proc_status(work / 'mem-ref-after.txt'),
+        'cand_idle': parse_proc_status(work / 'mem-cand-idle.txt'),
+        'ref_idle': parse_proc_status(work / 'mem-ref-idle.txt'),
+    }
+
+    first_run = runs_meta[0]
+    first_summary = json.load(open(first_run['summary'], encoding='utf-8'))
+    diffs = classify_diffs(first_run['diffs'])
+    meta_diff = probe_raw_meta(args.ref_url, args.cand_url) if args.cand_url else None
+    lat_table, load_notes = best_of_runs(runs_meta)
+    caches = compare_caches(ref_dir / 'built', cand_dir / 'built')
+
+    # Gate checks
+    failures = []
+    warnings = []
+
+    if len(diffs['changed']) > 0:
+        failures.append(f"{len(diffs['changed'])} requests have changed answers")
+    if len(diffs['added_only']) > 0:
+        failures.append(
+            f"{len(diffs['added_only'])} requests have unexpected added-only fields (not in same.py ADDED)"
+        )
+    if meta_diff and meta_diff.get('other_added'):
+        failures.append(f"GetMeta has unlisted added fields: {meta_diff['other_added']}")
+    if meta_diff and meta_diff.get('changed'):
+        failures.append(f"GetMeta has changed fields: {[c[0] for c in meta_diff['changed']]}")
+
+    # Check private memory (RssAnon): start, after request set, idle
+    def check_mem(label, c_val, r_val):
+        if c_val is None or r_val is None or r_val <= 0:
+            warnings.append(f'missing memory sample for {label}')
+            return
+        if c_val > r_val * MEM_LIMIT_RATIO:
+            failures.append(
+                f'private memory ({label}) {c_val:.1f} MB vs ref {r_val:.1f} MB ({pct_str(c_val, r_val)} > +5%)'
+            )
+
+    check_mem('start', mem['cand_start_log']['RssAnon'], mem['ref_start_log']['RssAnon'])
+    if mem['cand_after'] and mem['ref_after']:
+        check_mem('after', mem['cand_after']['RssAnon'], mem['ref_after']['RssAnon'])
+    if mem['cand_idle'] and mem['ref_idle']:
+        check_mem('idle', mem['cand_idle']['RssAnon'], mem['ref_idle']['RssAnon'])
+
+    # Start time
+    if cand_serve['ready_s'] is not None and ref_serve['ready_s'] is not None:
+        if cand_serve['ready_s'] > ref_serve['ready_s'] * START_LIMIT_RATIO and (
+            cand_serve['ready_s'] - ref_serve['ready_s'] > 0.25
+        ):
+            failures.append(
+                f"start time {cand_serve['ready_s']:.2f}s vs ref {ref_serve['ready_s']:.2f}s "
+                f"({pct_str(cand_serve['ready_s'], ref_serve['ready_s'])} > +5%)"
+            )
+
+    # Latency
+    max_load = 0.0
+    for ln in load_notes:
+        for k in ('load_before', 'load_after'):
+            v = ln.get(k) or ''
+            if v:
+                try:
+                    max_load = max(max_load, float(v.split()[0]))
+                except ValueError:
+                    pass
+    under_load = max_load >= 4.0
+
+    for m, row in lat_table.items():
+        for stat in ('p50', 'p95'):
+            r_v = row[f'ref_{stat}']
+            c_v = row[f'cand_{stat}']
+            if r_v > 0 and c_v > r_v * LAT_LIMIT_RATIO:
+                delta_ms = c_v - r_v
+                if m == 'Plan' or delta_ms > LAT_ABS_NOISE_MS:
+                    msg = (
+                        f'latency {m} {stat} {c_v:.1f} ms vs ref {r_v:.1f} ms '
+                        f'({pct_str(c_v, r_v)}, +{delta_ms:.1f} ms)'
+                    )
+                    if under_load:
+                        msg += f' [under load: 1m loadavg peak {max_load:.2f}]'
+                    failures.append(msg)
+                else:
+                    warnings.append(
+                        f'latency {m} {stat} {c_v:.1f} vs {r_v:.1f} ms (+{delta_ms:.1f} ms, sub-ms noise)'
+                    )
+
+    report = {
+        'commit': args.commit,
+        'pass': len(failures) == 0,
+        'failures': failures,
+        'warnings': warnings,
+        'under_load': under_load,
+        'max_load_1m': max_load,
+        'answers': {
+            'total': first_summary['total'],
+            'changed_count': len(diffs['changed']),
+            'added_only_count': len(diffs['added_only']),
+            'changed_by_method': {},
+            'added_only_by_method': {},
+            'meta_raw': meta_diff,
+            'sample_changed': diffs['changed'][:20],
+            'sample_added_only': diffs['added_only'][:20],
+        },
+        'memory_mb': mem,
+        'start_time_s': {
+            'ref_ready': ref_serve['ready_s'],
+            'cand_ready': cand_serve['ready_s'],
+            'ref_warm': ref_serve['warm_s'],
+            'cand_warm': cand_serve['warm_s'],
+            'cand_last_scratch': cand_serve['last_scratch'],
+        },
+        'latency_ms': lat_table,
+        'runs': load_notes,
+        'build': {
+            'cargo': cargo_info,
+            'cand': build_info,
+            'ref': ref_build_info,
+        },
+        'caches': caches,
+    }
+    for d in diffs['changed']:
+        report['answers']['changed_by_method'][d['method']] = (
+            report['answers']['changed_by_method'].get(d['method'], 0) + 1
+        )
+    for d in diffs['added_only']:
+        report['answers']['added_only_by_method'][d['method']] = (
+            report['answers']['added_only_by_method'].get(d['method'], 0) + 1
+        )
+
+    with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+
+    # Human-readable summary
+    print('=' * 78)
+    print(f"SWISS GATE: {args.commit}  ->  {'PASS' if report['pass'] else 'FAIL'}")
+    print('=' * 78)
+
+    tot = first_summary['total']
+    print(
+        f"Answers ({tot['count']} requests): "
+        f"changed={len(diffs['changed'])}, "
+        f"unexpected_added_only={len(diffs['added_only'])}, "
+        f"errors ref/cand={tot['errors_a']}/{tot['errors_b']}"
+    )
+    if meta_diff:
+        print(
+            f"  GetMeta known added fields (same.py ADDED): {meta_diff.get('known_added', [])}"
+        )
+        if meta_diff.get('other_added'):
+            print(f"  GetMeta UNLISTED added fields: {meta_diff['other_added']}")
+        if meta_diff.get('changed'):
+            print(f"  GetMeta changed fields: {meta_diff['changed']}")
+    if diffs['changed']:
+        print(f"  Changed by method: {report['answers']['changed_by_method']}")
+        for s in diffs['changed'][:10]:
+            print(f"    {s['id']} ({s['paths']} paths): {s['sample_paths']}")
+    if diffs['added_only']:
+        print(f"  Unexpected added-only by method: {report['answers']['added_only_by_method']}")
+
+    print('\nStart time & memory (MB):')
+    print(
+        f"  ready:      ref={ref_serve['ready_s']}s  cand={cand_serve['ready_s']}s  "
+        f"({pct_str(cand_serve['ready_s'], ref_serve['ready_s'])})"
+    )
+    print(
+        f"  warm:       ref={ref_serve['warm_s']}s  cand={cand_serve['warm_s']}s"
+    )
+    print(
+        f"  start:      RssAnon ref={mem['ref_start_log']['RssAnon']} cand={mem['cand_start_log']['RssAnon']} "
+        f"({pct_str(mem['cand_start_log']['RssAnon'], mem['ref_start_log']['RssAnon'])})  "
+        f"RssFile ref={mem['ref_start_log']['RssFile']} cand={mem['cand_start_log']['RssFile']}"
+    )
+    for phase in ('after', 'idle'):
+        rm = mem[f'ref_{phase}']
+        cm = mem[f'cand_{phase}']
+        if rm and cm:
+            print(
+                f"  {phase:<10}  RssAnon ref={rm['RssAnon']} cand={cm['RssAnon']} "
+                f"({pct_str(cm['RssAnon'], rm['RssAnon'])})  "
+                f"RssFile ref={rm['RssFile']} cand={cm['RssFile']} "
+                f"({pct_str(cm['RssFile'], rm['RssFile'])})"
+            )
+    if cand_serve['last_scratch']:
+        print(f"  {cand_serve['last_scratch']}")
+
+    print(
+        f"\nLatency best-of-{len(load_notes)} alternating runs (ms)"
+        + (f"  [TAKEN UNDER LOAD: max 1m loadavg {max_load:.2f}]" if under_load else f"  [max 1m loadavg {max_load:.2f}]")
+        + ':'
+    )
+    print(f"  {'Method':<12} {'Ref p50':>8} {'Cand p50':>9} {'Delta':>7}   {'Ref p95':>8} {'Cand p95':>9} {'Delta':>7}")
+    for m, row in lat_table.items():
+        print(
+            f"  {m:<12} {row['ref_p50']:8.1f} {row['cand_p50']:9.1f} {pct_str(row['cand_p50'], row['ref_p50']):>7}   "
+            f"{row['ref_p95']:8.1f} {row['cand_p95']:9.1f} {pct_str(row['cand_p95'], row['ref_p95']):>7}"
+        )
+
+    print('\nBuild & caches:')
+    print(
+        f"  cargo build: wall={cargo_info['wall_str']} max_rss={cargo_info['max_rss_mb']} MB"
+    )
+    print(
+        f"  kante build: wall={build_info['wall_str']} (ref {ref_build_info['wall_str']})  "
+        f"max_rss={build_info['max_rss_mb']} MB (ref {ref_build_info['max_rss_mb']} MB)"
+    )
+    if build_info['steps']:
+        steps_s = ', '.join(f"{x['step']} {x['secs']:.1f}s" for x in build_info['steps'])
+        print(f"  steps:       {steps_s}")
+    print(
+        f"  built/ size: ref={caches['ref_total_mb']} MB  cand={caches['cand_total_mb']} MB "
+        f"({pct_str(caches['cand_total_mb'], caches['ref_total_mb'])})"
+    )
+    for c in caches['files']:
+        if c['status'] != 'identical':
+            print(
+                f"    {c['file']:<22} {c['status']:<15} ref={c['ref_mb']} MB  cand={c['cand_mb']} MB"
+            )
+    same_cnt = sum(1 for c in caches['files'] if c['status'] == 'identical')
+    print(f"    ({same_cnt} cache files byte-identical to reference)")
+
+    if warnings:
+        print('\nWarnings:')
+        for w in warnings:
+            print(f'  - {w}')
+    if failures:
+        print('\nFAILURES:')
+        for fail in failures:
+            print(f'  * {fail}')
+
+    sys.exit(0 if report['pass'] else 1)
+
+
+if __name__ == '__main__':
+    main()
