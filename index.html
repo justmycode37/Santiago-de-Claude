@@ -148,13 +148,16 @@
       overscroll-behavior: none;
     }
     #map { position: fixed; inset: 0; }
-    #map.satellite-loading { filter: grayscale(1); }
+    /* Keep labels and route colours readable while the imagery is on its way. */
     #map.satellite-loading::after {
-      content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; background: var(--page-bg);
-      opacity: .32; animation: satellite-pulse 1.35s ease-in-out infinite alternate;
+      content: ""; position: absolute; inset: var(--margin, 0px); z-index: 6; pointer-events: none;
+      background: linear-gradient(110deg, transparent 23%, rgba(110,170,231,.13) 48%, rgba(171,217,255,.23) 54%, transparent 77%);
+      animation: satellite-sweep 1.85s ease-in-out infinite;
     }
-    @keyframes satellite-pulse { from { opacity: .18; } to { opacity: .55; } }
-    @media (prefers-reduced-motion: reduce) { #map.satellite-loading::after { animation: none; } }
+    @keyframes satellite-sweep {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(100%); }
+    }
     #map.satellite-margin { --margin: 48px; inset: calc(-1 * var(--margin)); }
     .satellite-cover {
       position: absolute; inset: var(--margin, 0px); background: var(--page-bg);
@@ -318,6 +321,24 @@
     .menu.dragging .bar-cursor::before { transform: scale(1.09, 1.04); }
     .menu:not(.dragging, .pulling, .open):has(.bar-tab:active) .bar-hint { opacity: 1; transform: none; transition-delay: .32s; }
     .menu.dragging .bar-hint { opacity: 1; transform: none; transition-delay: 0s; }
+    .satellite-status { display: none; }
+    .map-bar #map.satellite-loading ~ .menu:has(#barSatellite.selected) .satellite-status {
+      position: absolute; bottom: calc(100% + 32px); left: 50%; transform: translateX(-50%);
+      width: max-content; max-width: 100%; pointer-events: none;
+      display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 20px;
+      font-size: 13px; font-weight: 600; color: var(--bar-bg); background: var(--bar-text); box-shadow: var(--shadow);
+    }
+    .map-bar #map.satellite-loading ~ .menu:has(#barSatellite.selected) .bar-hint { visibility: hidden; }
+    .satellite-tiles { flex: none; display: grid; grid-template-columns: repeat(2, 6px); gap: 2px; }
+    .satellite-tiles i { height: 6px; border-radius: 1.5px; background: currentColor; }
+    @media (prefers-reduced-motion: no-preference) {
+      .satellite-tiles i { animation: satellite-tile 1.2s ease-in-out infinite; }
+      .satellite-tiles i:nth-child(2) { animation-delay: -.9s; }
+      .satellite-tiles i:nth-child(3) { animation-delay: -.75s; }
+      .satellite-tiles i:nth-child(4) { animation-delay: -.45s; }
+    }
+    @keyframes satellite-tile { 0%, 100% { opacity: .32; } 45%, 60% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { #map.satellite-loading::after { content: none; } }
     .map-bar .menu-extras, .map-topics { display: none; }
     .map-bar .map-topics {
       --sp-off: color-mix(in srgb, var(--bar-text) 18%, transparent);
@@ -2411,6 +2432,10 @@
   <div class="edge-shade" aria-hidden="true"></div>
 
   <div class="menu" id="menu">
+    <div class="satellite-status" role="status">
+      <span class="satellite-tiles" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>Loading satellite imagery…</span>
+    </div>
     <div class="bar-cursor" aria-hidden="true">
       <span class="bar-hint" translate="no"></span>
     </div>
