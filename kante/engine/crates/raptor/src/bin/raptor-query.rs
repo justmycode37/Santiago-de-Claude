@@ -25,6 +25,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+#[global_allocator]
+static ALLOC: kante_core::mem::CountingAlloc = kante_core::mem::CountingAlloc;
+
 fn hhmm(s: Secs) -> String {
     let day = s.div_euclid(86_400);
     let r = s.rem_euclid(86_400);
@@ -186,13 +189,22 @@ fn main() -> Result<()> {
     let tt_path = args.opt.get("tt").map(PathBuf::from).unwrap_or_else(|| root.join("timetable.bin"));
     let t0 = Instant::now();
     let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-    let tt = Arc::new(tt);
     let t_load = t0.elapsed();
+    let links = args.opt.get("links").map(PathBuf::from).unwrap_or_else(|| root.join("links.bin"));
+    if args.at(0)? == "scale" {
+        let k: usize = args.pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
+        let pairs: usize = args.pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(50);
+        let fp = match io::load::<LinkData>(&links, LINKS_SCHEMA) {
+            Ok(l) if l.normal.off.len() == tt.stops.len() + 1 => l.normal,
+            _ => crowfly_footpaths(&tt, 400.0, 1.35),
+        };
+        return scale::run(&tt, &fp, k, pairs);
+    }
+    let tt = Arc::new(tt);
     let t0 = Instant::now();
     let rt = Router::new(tt.clone());
     let t_new = t0.elapsed();
     let t0 = Instant::now();
-    let links = args.opt.get("links").map(PathBuf::from).unwrap_or_else(|| root.join("links.bin"));
     let (fp, fp_src) = match io::load::<LinkData>(&links, LINKS_SCHEMA) {
         Ok(l) if l.normal.off.len() == tt.stops.len() + 1 => (l.normal, "links.bin"),
         _ => (crowfly_footpaths(&tt, 400.0, 1.35), "crow-fly 400 m × 1.35"),
@@ -859,6 +871,318 @@ mod bench {
                 report(&format!("vehicles({name}{tag})"), &mut ms, n);
             }
         }
+        Ok(())
+    }
+}
+
+mod scale {
+    use super::*;
+    use rayon::prelude::*;
+
+    fn shift_pos(p: LatLon, r: usize) -> LatLon {
+        if r == 0 || p.is_none() {
+            return p;
+        }
+        let dlat = ((r / 4) as i32) * 22_000_000;
+        let dlon = ((r % 4) as i32) * 40_000_000;
+        LatLon { lat: p.lat + dlat, lon: p.lon + dlon }
+    }
+
+    /// Replicate `tt` and `fp` `k` times: replica 0 is Switzerland verbatim (same indices and coordinates);
+    /// replicas 1..k have shifted coordinates and prefixed ids, sharing `times` and `service_bits`.
+    pub fn replicate(tt: &Timetable, fp: &Footpaths, k: usize) -> (Timetable, Footpaths) {
+        if k <= 1 {
+            return (tt.clone(), fp.clone());
+        }
+        let (na, nl, nst, ns, np, nt, nps) = (
+            tt.agencies.len(),
+            tt.lines.len(),
+            tt.stations.len(),
+            tt.stops.len(),
+            tt.patterns.len(),
+            tt.trips.len(),
+            tt.pattern_stops.len(),
+        );
+        let mut out = Timetable {
+            feed_version: format!("{}x{k}", tt.feed_version),
+            start_date: tt.start_date,
+            n_days: tt.n_days,
+            agencies: Vec::with_capacity(na * k),
+            lines: Vec::with_capacity(nl * k),
+            stations: Vec::with_capacity(nst * k),
+            stops: Vec::with_capacity(ns * k),
+            patterns: Vec::with_capacity(np * k),
+            pattern_stops: Vec::with_capacity(nps * k).into(),
+            pattern_flags: Vec::with_capacity(nps * k).into(),
+            trips: Vec::with_capacity(nt * k).into(),
+            trip_times: Vec::with_capacity(nt * k).into(),
+            times: tt.times.clone(),
+            strings: tt.strings.clone(),
+            service_words: tt.service_words,
+            service_bits: tt.service_bits.clone(),
+            stop_pattern_off: Vec::with_capacity(ns * k + 1).into(),
+            stop_patterns: Vec::with_capacity(tt.stop_patterns.len() * k),
+            continuations: Vec::with_capacity(tt.continuations.len() * k).into(),
+            official_transfers: Vec::with_capacity(tt.official_transfers.len() * k),
+        };
+        let mut pat_stops = Vec::with_capacity(nps * k);
+        let mut pat_flags = Vec::with_capacity(nps * k);
+        let mut trips = Vec::with_capacity(nt * k);
+        let mut trip_times = Vec::with_capacity(nt * k);
+        let mut sp_off = Vec::with_capacity(ns * k + 1);
+        let mut conts = Vec::with_capacity(tt.continuations.len() * k);
+        sp_off.push(0u32);
+
+        for r in 0..k {
+            let ao = (r * na) as u32;
+            let lo = (r * nl) as LineIdx;
+            let sto = (r * nst) as StationIdx;
+            let so = (r * ns) as StopIdx;
+            let po = (r * np) as PatternIdx;
+            let to = (r * nt) as TripIdx;
+            let pso = (r * nps) as u32;
+
+            for a in &tt.agencies {
+                out.agencies.push(if r == 0 {
+                    a.clone()
+                } else {
+                    Agency { gtfs_id: format!("r{r}:{}", a.gtfs_id), name: a.name.clone() }
+                });
+            }
+            for l in &tt.lines {
+                out.lines.push(if r == 0 {
+                    l.clone()
+                } else {
+                    Line { gtfs_route_id: format!("r{r}:{}", l.gtfs_route_id), agency: l.agency + ao, ..l.clone() }
+                });
+            }
+            for st in &tt.stations {
+                out.stations.push(if r == 0 {
+                    st.clone()
+                } else {
+                    Station {
+                        gtfs_id: format!("r{r}:{}", st.gtfs_id),
+                        name: format!("r{r}:{}", st.name),
+                        pos: shift_pos(st.pos, r),
+                        didok: 0,
+                        stops: st.stops.iter().map(|&s| s + so).collect(),
+                        weight: st.weight,
+                        modes: st.modes,
+                    }
+                });
+            }
+            for s in &tt.stops {
+                out.stops.push(if r == 0 {
+                    s.clone()
+                } else {
+                    Stop {
+                        gtfs_id: format!("r{r}:{}", s.gtfs_id),
+                        sloid: if s.sloid.is_empty() { String::new() } else { format!("r{r}:{}", s.sloid) },
+                        station: s.station + sto,
+                        pos: shift_pos(s.pos, r),
+                        ..s.clone()
+                    }
+                });
+            }
+            for p in &tt.patterns {
+                out.patterns.push(Pattern {
+                    line: p.line + lo,
+                    stops_off: p.stops_off + pso,
+                    n_stops: p.n_stops,
+                    trips_off: p.trips_off + to,
+                    n_trips: p.n_trips,
+                });
+            }
+            pat_stops.extend(tt.pattern_stops.iter().map(|&s| s + so));
+            pat_flags.extend_from_slice(&tt.pattern_flags);
+            for (ti, tr) in tt.trips.iter().enumerate() {
+                if r == 0 {
+                    trips.push(*tr);
+                } else {
+                    let gi = out.strings.len() as StrIdx;
+                    out.strings.push(format!("r{r}:{ti}"));
+                    let sj = if tr.sjyid == 0 {
+                        0
+                    } else {
+                        let idx = out.strings.len() as StrIdx;
+                        out.strings.push(format!("r{r}:s{ti}"));
+                        idx
+                    };
+                    trips.push(Trip { pattern: tr.pattern + po, gtfs_id: gi, sjyid: sj, ..*tr });
+                }
+            }
+            trip_times.extend_from_slice(&tt.trip_times);
+            for s in 0..ns {
+                for &(p, pos) in tt.stop_patterns(s as StopIdx) {
+                    out.stop_patterns.push((p + po, pos));
+                }
+                sp_off.push(out.stop_patterns.len() as u32);
+            }
+            for c in tt.continuations.iter() {
+                conts.push(Continuation { from: c.from + to, to: c.to + to, service: c.service });
+            }
+            for o in &tt.official_transfers {
+                out.official_transfers.push(OfficialTransfer { from: o.from + so, to: o.to + so, secs: o.secs });
+            }
+        }
+        out.pattern_stops = pat_stops.into();
+        out.pattern_flags = pat_flags.into();
+        out.trips = trips.into();
+        out.trip_times = trip_times.into();
+        out.stop_pattern_off = sp_off.into();
+        out.continuations = conts.into();
+
+        // Replicate footpaths identically per replica.
+        let mut f_off = Vec::with_capacity(ns * k + 1);
+        let mut f_to = Vec::with_capacity(fp.to.len() * k);
+        let mut f_var = Vec::with_capacity(fp.var_m.len() * k);
+        let mut f_fix = Vec::with_capacity(fp.fix_s.len() * k);
+        f_off.push(0u32);
+        for r in 0..k {
+            let so = (r * ns) as StopIdx;
+            for s in 0..ns {
+                let a = fp.off[s] as usize;
+                let b = fp.off[s + 1] as usize;
+                for e in a..b {
+                    f_to.push(fp.to[e] + so);
+                    f_var.push(fp.var_m[e]);
+                    f_fix.push(fp.fix_s[e]);
+                }
+                f_off.push(f_to.len() as u32);
+            }
+        }
+        let out_fp = Footpaths { off: f_off.into(), to: f_to.into(), var_m: f_var.into(), fix_s: f_fix.into(), ..Default::default() };
+        (out, out_fp)
+    }
+
+    fn pct(v: &mut [f64], p: f64) -> f64 {
+        v.sort_by(|a, b| a.total_cmp(b));
+        v[((v.len() - 1) as f64 * p).round() as usize]
+    }
+
+    pub fn run(base_tt: &Timetable, base_fp: &Footpaths, k: usize, pairs: usize) -> Result<()> {
+        let base_stations = base_tt.stations.len();
+        let t_rep = Instant::now();
+        let (tt, fp) = replicate(base_tt, base_fp, k);
+        let tt = Arc::new(tt);
+        println!(
+            "=== scale k={k} ({} stops, {} stations, {} patterns, {} trips; replicated in {:.2?}) ===",
+            tt.stops.len(),
+            tt.stations.len(),
+            tt.patterns.len(),
+            tt.trips.len(),
+            t_rep.elapsed()
+        );
+        // Pick a date inside the timetable's range (a Wednesday ~20 days after start_date).
+        let date = tt.start_date + 20;
+
+        let h0 = kante_core::mem::heap();
+        let t0 = Instant::now();
+        let rt = Router::new(tt.clone());
+        let dt_new = t0.elapsed();
+        let h_new = kante_core::mem::heap().saturating_sub(h0);
+
+        let h0 = kante_core::mem::heap();
+        let t0 = Instant::now();
+        rt.warm_up(date);
+        rt.prepare_footpaths(&fp);
+        let dt_warm = t0.elapsed();
+        let h_warm = kante_core::mem::heap().saturating_sub(h0);
+
+        println!(
+            "  Router::new: {:.1?} (+{:.1} MB heap) | warm_up+fp: {:.1?} (+{:.1} MB heap)",
+            dt_new,
+            h_new as f64 / 1e6,
+            dt_warm,
+            h_warm as f64 / 1e6
+        );
+        println!("  after start: {} | {}", kante_core::mem::line(), kante_core::mem::scratch_line());
+
+        // Fixed Swiss station pairs (indices < base_stations).
+        let mut rng = bench::Rng(0x9E3779B97F4A7C15);
+        let served: Vec<StationIdx> = (0..base_stations as StationIdx)
+            .filter(|&s| tt.stations[s as usize].weight > 0 && !tt.stations[s as usize].stops.is_empty())
+            .collect();
+        let mut cum = Vec::with_capacity(served.len());
+        let mut total = 0u64;
+        for &s in &served {
+            total += tt.stations[s as usize].weight as u64;
+            cum.push(total);
+        }
+        let mut qset = Vec::new();
+        while qset.len() < pairs {
+            let mut next_u64 = || {
+                rng.0 ^= rng.0 << 13;
+                rng.0 ^= rng.0 >> 7;
+                rng.0 ^= rng.0 << 17;
+                rng.0
+            };
+            let a = served[cum.partition_point(|&c| c <= next_u64() % total)];
+            let b = served[cum.partition_point(|&c| c <= next_u64() % total)];
+            if a != b {
+                let t = (6 + (next_u64() % 14)) as Secs * 3600 + (next_u64() % 60) as Secs * 60;
+                qset.push((a, b, t));
+            }
+        }
+
+        // 1) Earliest arrival (single thread)
+        let mut ms_ea = Vec::with_capacity(pairs);
+        let mut j_ea = 0usize;
+        for &(a, b, t) in &qset {
+            let acc: Vec<_> = tt.stations[a as usize].stops.iter().map(|&s| (s, 0)).collect();
+            let egr: Vec<_> = tt.stations[b as usize].stops.iter().map(|&s| (s, 0)).collect();
+            let q = Query::new(date, t, &acc, &egr, &fp);
+            let t0 = Instant::now();
+            j_ea += rt.plan(&q).len();
+            ms_ea.push(t0.elapsed().as_secs_f64() * 1e3);
+        }
+
+        // 2) 4-chunk parallel 4h range (as server/src/plan.rs runs a Plan)
+        let mut ms_r4 = Vec::with_capacity(pairs);
+        let mut j_r4 = 0usize;
+        for &(a, b, t) in &qset {
+            let acc: Vec<_> = tt.stations[a as usize].stops.iter().map(|&s| (s, 0)).collect();
+            let egr: Vec<_> = tt.stations[b as usize].stops.iter().map(|&s| (s, 0)).collect();
+            let base = Query::new(date, t, &acc, &egr, &fp);
+            let step = 3600;
+            let t0 = Instant::now();
+            let n: usize = (0..4)
+                .into_par_iter()
+                .map(|c| {
+                    let start = t + c * step + (c > 0) as i32;
+                    let q = Query { from: start, window: step - (c > 0) as i32, ..base };
+                    rt.plan(&q).len()
+                })
+                .sum();
+            ms_r4.push(t0.elapsed().as_secs_f64() * 1e3);
+            j_r4 += n;
+        }
+
+        // 3) Departures
+        let mut ms_dep = Vec::with_capacity(pairs);
+        for &(a, _, t) in &qset {
+            let stops = &tt.stations[a as usize].stops;
+            let t0 = Instant::now();
+            std::hint::black_box(rt.departures(stops, date, t, 30, None));
+            ms_dep.push(t0.elapsed().as_secs_f64() * 1e3);
+        }
+
+        // 4) Vehicles (Bern city 4 km)
+        let bern = BBox::around(LatLon::from_deg(46.948, 7.44), 4000.0);
+        let mut ms_veh = Vec::with_capacity(50);
+        let mut n_veh = 0usize;
+        for i in 0..50 {
+            let t0 = Instant::now();
+            n_veh += rt.vehicles(&bern, date, 7 * 3600 + i * 300, None).len();
+            ms_veh.push(t0.elapsed().as_secs_f64() * 1e3);
+        }
+
+        println!("  plan EA  (n={pairs}): p50 {:>6.2} ms  p95 {:>6.2} ms  ({j_ea} j)", pct(&mut ms_ea, 0.5), pct(&mut ms_ea, 0.95));
+        println!("  plan 4h4c(n={pairs}): p50 {:>6.2} ms  p95 {:>6.2} ms  ({j_r4} j)", pct(&mut ms_r4, 0.5), pct(&mut ms_r4, 0.95));
+        println!("  depart   (n={pairs}): p50 {:>6.2} ms  p95 {:>6.2} ms", pct(&mut ms_dep, 0.5), pct(&mut ms_dep, 0.95));
+        println!("  vehicles (n=50):     p50 {:>6.2} ms  p95 {:>6.2} ms  ({n_veh} segs)", pct(&mut ms_veh, 0.5), pct(&mut ms_veh, 0.95));
+        println!("  after queries: {} | {}", kante_core::mem::line(), kante_core::mem::scratch_line());
+        println!("  lb_graph heap: {:.1} MB", rt.target_bounds_bytes() as f64 / 1e6);
         Ok(())
     }
 }

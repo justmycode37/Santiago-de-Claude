@@ -327,15 +327,106 @@ impl Radix {
     }
 }
 
-/// Per-thread arrays of the distance search, reused across queries.
+/// 4 kB page of `(tentative distance, stamp)` for the backward Dijkstra:
+/// `stamp == st` is tentative, `stamp == st + 1` is settled, `< st` is unvisited.
+const LB_PAGE_BITS: u32 = 9;
+const LB_PAGE: usize = 1 << LB_PAGE_BITS; // 512 * 8 B = 4096 B
+const LB_PAGE_MASK: usize = LB_PAGE - 1;
+const KEEP_LB_PAGES: usize = 128; // 512 kB
+
+/// Per-search working memory of the distance search, paged by station so it
+/// scales with settled stations rather than the whole network.
 #[derive(Default)]
 struct Work {
     stamp: u32,
-    /// (tentative distance, stamp) and settled stamp per node.
-    d: Vec<(Secs, u32)>,
-    done: Vec<u32>,
+    dir: Vec<u32>,
+    mapped: Vec<u32>,
+    pool: Vec<(Secs, u32)>,
     heap: Radix,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
+}
+
+impl Work {
+    fn start(&mut self, n_nodes: usize) -> u32 {
+        let pages = n_nodes.div_ceil(LB_PAGE);
+        let mut need_clear = false;
+        if self.dir.len() != pages {
+            self.mapped.clear();
+            self.dir = vec![u32::MAX; pages];
+            need_clear = true;
+        } else if self.mapped.len() > KEEP_LB_PAGES {
+            for &p in &self.mapped {
+                self.dir[p as usize] = u32::MAX;
+            }
+            self.mapped.clear();
+            self.pool.truncate(KEEP_LB_PAGES << LB_PAGE_BITS);
+            self.pool.shrink_to_fit();
+        }
+        if need_clear || self.stamp >= u32::MAX - 2 {
+            self.pool.fill((INF, 0));
+            self.stamp = 2;
+        } else {
+            self.stamp += 2;
+        }
+        self.heap.clear();
+        let bytes = self.heap_bytes();
+        self.kept.set(bytes);
+        self.stamp
+    }
+
+    #[inline]
+    fn get(&self, v: Node) -> (Secs, u32) {
+        let pi = self.dir[v as usize >> LB_PAGE_BITS];
+        if pi == u32::MAX {
+            (INF, 0)
+        } else {
+            self.pool[((pi as usize) << LB_PAGE_BITS) | (v as usize & LB_PAGE_MASK)]
+        }
+    }
+
+    #[inline]
+    fn get_mut(&mut self, v: Node) -> &mut (Secs, u32) {
+        let p = v as usize >> LB_PAGE_BITS;
+        let mut pi = self.dir[p];
+        if pi == u32::MAX {
+            pi = self.alloc_page(p);
+        }
+        &mut self.pool[((pi as usize) << LB_PAGE_BITS) | (v as usize & LB_PAGE_MASK)]
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn alloc_page(&mut self, p: usize) -> u32 {
+        let pi = self.mapped.len() as u32;
+        let need = (pi as usize + 1) << LB_PAGE_BITS;
+        if self.pool.len() < need {
+            self.pool.resize(need, (INF, 0));
+        }
+        self.dir[p] = pi;
+        self.mapped.push(p as u32);
+        pi
+    }
+
+    fn finish(&mut self) {
+        if self.mapped.len() > KEEP_LB_PAGES {
+            for &p in &self.mapped {
+                self.dir[p as usize] = u32::MAX;
+            }
+            self.mapped.clear();
+            self.pool.truncate(KEEP_LB_PAGES << LB_PAGE_BITS);
+            self.pool.shrink_to_fit();
+        }
+        self.heap.clear();
+        let bytes = self.heap_bytes();
+        self.kept.set(bytes);
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.dir.capacity() * 4
+            + self.mapped.capacity() * 4
+            + self.pool.capacity() * std::mem::size_of::<(Secs, u32)>()
+            + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>()
+    }
 }
 
 /// Working memory of the distance searches running at once ([`kante_core::pool`]).
@@ -382,23 +473,12 @@ impl<'a> TargetBounds<'a> {
         self.walks = self.fp.map(|f| Walks::get(g, f));
         let n = g.nodes();
         let mut w = WORK.take();
-        if w.d.len() != n {
-            *w = Work { d: vec![(INF, 0); n], done: vec![0; n], ..Default::default() };
-            w.kept.set(n * (std::mem::size_of::<(Secs, u32)>() + 4));
-        }
-        w.stamp = w.stamp.wrapping_add(1);
-        if w.stamp == 0 {
-            w.d.fill((INF, 0));
-            w.done.fill(0);
-            w.stamp = 1;
-        }
-        w.heap.clear();
-        let st = w.stamp;
+        let st = w.start(n);
         for &(s, secs) in self.q.egress {
             if (s as usize) < g.st.len() && secs >= 0 {
                 let v = g.st[s as usize];
-                let e = &mut w.d[v as usize];
-                if e.1 != st || secs < e.0 {
+                let e = w.get_mut(v);
+                if e.1 < st || secs < e.0 {
                     *e = (secs, st);
                     w.heap.push(secs as u32, v);
                 }
@@ -449,14 +529,17 @@ impl<'a> TargetBounds<'a> {
         let (rt, walks, fold, speed, max_walk) = (self.rt, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
         let w = self.w.as_deref_mut().unwrap();
         let st = w.stamp;
-        if w.done[v as usize] == st {
-            return w.d[v as usize].0;
+        let done_st = st + 1;
+        let cur_v = w.get(v);
+        if cur_v.1 == done_st {
+            return cur_v.0;
         }
         #[cfg(feature = "stats")]
         let t0 = std::time::Instant::now();
         let r = loop {
-            if w.done[v as usize] == st {
-                break w.d[v as usize].0;
+            let cur_v = w.get(v);
+            if cur_v.1 == done_st {
+                break cur_v.0;
             }
             let Some(k) = w.heap.peek() else { break INF };
             let k = k as Secs;
@@ -465,17 +548,34 @@ impl<'a> TargetBounds<'a> {
             }
             self.budget -= 1.0;
             let x = w.heap.pop().unwrap().1;
-            if w.done[x as usize] == st || w.d[x as usize].0 != k {
-                continue;
+            {
+                let ex = w.get_mut(x);
+                if ex.1 == done_st || ex.0 != k {
+                    continue;
+                }
+                ex.1 = done_st;
             }
-            w.done[x as usize] = st;
             #[cfg(feature = "stats")]
             crate::plan::stats::add(20, 1);
-            let (d, heap) = (&mut w.d, &mut w.heap);
+            let (dir, mapped, pool, heap) = (&mut w.dir, &mut w.mapped, &mut w.pool, &mut w.heap);
             for_each_in(rt, fold, walks, speed, max_walk, x, |u, c| {
                 let nd = k.saturating_add(c);
-                let e = &mut d[u as usize];
-                if nd != INF && (e.1 != st || nd < e.0) {
+                if nd == INF {
+                    return;
+                }
+                let p = u as usize >> LB_PAGE_BITS;
+                let mut pi = dir[p];
+                if pi == u32::MAX {
+                    pi = mapped.len() as u32;
+                    let need = (pi as usize + 1) << LB_PAGE_BITS;
+                    if pool.len() < need {
+                        pool.resize(need, (INF, 0));
+                    }
+                    dir[p] = pi;
+                    mapped.push(p as u32);
+                }
+                let e = &mut pool[((pi as usize) << LB_PAGE_BITS) | (u as usize & LB_PAGE_MASK)];
+                if e.1 < st || (e.1 == st && nd < e.0) {
                     *e = (nd, st);
                     heap.push(nd as u32, u);
                 }
@@ -489,7 +589,8 @@ impl<'a> TargetBounds<'a> {
 
 impl Drop for TargetBounds<'_> {
     fn drop(&mut self) {
-        if let Some(w) = self.w.take() {
+        if let Some(mut w) = self.w.take() {
+            w.finish();
             WORK.give(w);
         }
     }

@@ -98,11 +98,161 @@ const R: usize = MAX_RIDES + 1;
 /// previous trip reached it (scheduled times).
 const MAX_CONT_GAP: Secs = 3 * 3600;
 
-const F_TOUCHED: u8 = 1;
-const F_IMPROVED: u8 = 2;
-const F_MARKED: u8 = 4;
-const F_EGRESS: u8 = 8;
-const F_ACCESS: u8 = 16;
+const F_IMPROVED: u8 = 1;
+const F_MARKED: u8 = 2;
+const F_EGRESS: u8 = 4;
+const F_ACCESS: u8 = 8;
+
+/// 4 kB page of `u32` (stop → dense slot index).
+const STOP_PAGE_BITS: u32 = 10;
+const STOP_PAGE: usize = 1 << STOP_PAGE_BITS;
+const STOP_PAGE_MASK: usize = STOP_PAGE - 1;
+const KEEP_STOP_PAGES: usize = 128;
+
+/// 4 kB page of `u16` (pattern → queue start position).
+const PAT_PAGE_BITS: u32 = 11;
+const PAT_PAGE: usize = 1 << PAT_PAGE_BITS;
+const PAT_PAGE_MASK: usize = PAT_PAGE - 1;
+const KEEP_PAT_PAGES: usize = 64;
+
+/// Dense per-touched-stop slots kept unconditionally between queries (~2.5 MB).
+/// Above this, slots used by the last two queries are kept so consecutive large
+/// queries do not thrash the allocator, then trimmed when smaller queries run.
+const KEEP_SLOTS: usize = 8192;
+
+#[derive(Default)]
+struct PagedU32 {
+    dir: Vec<u32>,
+    mapped: Vec<u32>,
+    pool: Vec<u32>,
+}
+
+impl PagedU32 {
+    fn ensure(&mut self, n: usize) {
+        let pages = n.div_ceil(STOP_PAGE);
+        if self.dir.len() != pages {
+            self.mapped.clear();
+            self.dir = vec![NONE; pages];
+        }
+    }
+    #[inline]
+    fn get(&self, i: u32) -> u32 {
+        let pi = self.dir[i as usize >> STOP_PAGE_BITS];
+        if pi == NONE {
+            NONE
+        } else {
+            self.pool[((pi as usize) << STOP_PAGE_BITS) | (i as usize & STOP_PAGE_MASK)]
+        }
+    }
+    #[inline]
+    fn set(&mut self, i: u32, v: u32) {
+        let p = i as usize >> STOP_PAGE_BITS;
+        let mut pi = self.dir[p];
+        if pi == NONE {
+            pi = self.alloc_page(p);
+        }
+        self.pool[((pi as usize) << STOP_PAGE_BITS) | (i as usize & STOP_PAGE_MASK)] = v;
+    }
+    #[cold]
+    #[inline(never)]
+    fn alloc_page(&mut self, p: usize) -> u32 {
+        let pi = self.mapped.len() as u32;
+        let need = (pi as usize + 1) << STOP_PAGE_BITS;
+        if self.pool.len() < need {
+            self.pool.resize(need, NONE);
+        }
+        self.dir[p] = pi;
+        self.mapped.push(p as u32);
+        pi
+    }
+    #[inline]
+    fn clear_entry(&mut self, i: u32) {
+        let pi = self.dir[i as usize >> STOP_PAGE_BITS];
+        debug_assert!(pi != NONE);
+        self.pool[((pi as usize) << STOP_PAGE_BITS) | (i as usize & STOP_PAGE_MASK)] = NONE;
+    }
+    fn trim(&mut self) {
+        if self.mapped.len() > KEEP_STOP_PAGES {
+            for &p in &self.mapped {
+                self.dir[p as usize] = NONE;
+            }
+            self.mapped.clear();
+            self.pool.truncate(KEEP_STOP_PAGES << STOP_PAGE_BITS);
+            self.pool.shrink_to_fit();
+        }
+    }
+    fn heap_bytes(&self) -> usize {
+        self.dir.capacity() * 4 + self.mapped.capacity() * 4 + self.pool.capacity() * 4
+    }
+}
+
+#[derive(Default)]
+struct PagedU16 {
+    dir: Vec<u32>,
+    mapped: Vec<u32>,
+    pool: Vec<u16>,
+}
+
+impl PagedU16 {
+    fn ensure(&mut self, n: usize) {
+        let pages = n.div_ceil(PAT_PAGE);
+        if self.dir.len() != pages {
+            self.mapped.clear();
+            self.dir = vec![NONE; pages];
+        }
+    }
+    #[inline]
+    fn get_mut(&mut self, i: u32) -> &mut u16 {
+        let p = i as usize >> PAT_PAGE_BITS;
+        let mut pi = self.dir[p];
+        if pi == NONE {
+            pi = self.alloc_page(p);
+        }
+        &mut self.pool[((pi as usize) << PAT_PAGE_BITS) | (i as usize & PAT_PAGE_MASK)]
+    }
+    #[cold]
+    #[inline(never)]
+    fn alloc_page(&mut self, p: usize) -> u32 {
+        let pi = self.mapped.len() as u32;
+        let need = (pi as usize + 1) << PAT_PAGE_BITS;
+        if self.pool.len() < need {
+            self.pool.resize(need, u16::MAX);
+        }
+        self.dir[p] = pi;
+        self.mapped.push(p as u32);
+        pi
+    }
+    fn trim(&mut self) {
+        if self.mapped.len() > KEEP_PAT_PAGES {
+            for &p in &self.mapped {
+                self.dir[p as usize] = NONE;
+            }
+            self.mapped.clear();
+            self.pool.truncate(KEEP_PAT_PAGES << PAT_PAGE_BITS);
+            self.pool.shrink_to_fit();
+        }
+    }
+    fn heap_bytes(&self) -> usize {
+        self.dir.capacity() * 4 + self.mapped.capacity() * 4 + self.pool.capacity() * 2
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SlotHot {
+    star_ride: Star,
+    star_ready: Star,
+    bound: Secs,
+    sflags: u8,
+}
+
+#[derive(Clone, Copy)]
+struct SlotPar {
+    board: [u32; R],
+    from: [StopIdx; R],
+    pos: [u16; R],
+}
+
+const NO_PAR: SlotPar = SlotPar { board: [NONE; R], from: [NONE; R], pos: [0; R] };
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -141,37 +291,32 @@ struct Seed {
     day: i8,
 }
 
-/// Per-thread working memory, reused across queries. Everything is reset by
-/// walking the lists of touched entries.
+/// Per-search working memory, reused across queries and sized by the stops
+/// and patterns touched rather than by the whole network.
 #[derive(Default)]
 struct Scratch {
     n_stops: usize,
     n_patterns: usize,
-    lab: Vec<Label>,
-    par_board: Vec<u32>,
-    par_pos: Vec<u16>,
-    par_from: Vec<StopIdx>,
-    sflags: Vec<u8>,
-    /// Valid while a stop is marked: trips leaving at or after this were
-    /// already tried from the stop.
-    bound: Vec<Secs>,
-    /// Per stop, the best `ride` (`ready`) label over rounds `0..=k` for the
-    /// phase that is running, filled on first use in that phase. Most
-    /// candidates fail against it, and it is sixteen times denser than `lab`.
-    star_ride: Vec<Star>,
-    star_ready: Vec<Star>,
-    /// Phase counter for the `Star` caches.
+    /// Paged `StopIdx -> dense slot index` (`NONE` when untouched in this query).
+    stop_slot: PagedU32,
+    /// Dense per-touched-stop arrays, indexed by slot (`0 .. touched.len()`).
+    hot: Vec<SlotHot>,
+    lab: Vec<[Label; R]>,
+    par: Vec<SlotPar>,
+    /// Touched count of the previous query, to avoid shrinking while large queries run back to back.
+    prev_touched: usize,
+    /// Phase counter for the `Star` caches (never 0 once running).
     stamp: u32,
-    access: Vec<Secs>,
+    /// Egress walking seconds for the egress stops, which occupy slots `0 .. egress.len()`.
     egress: Vec<Secs>,
-    queue_pos: Vec<u16>,
+    /// Paged `PatternIdx -> earliest marked stop position` (`u16::MAX` when not queued).
+    queue_pos: PagedU16,
     touched: Vec<StopIdx>,
-    marked: Vec<StopIdx>,
-    improved: Vec<StopIdx>,
+    marked: Vec<(StopIdx, u32)>,
+    improved: Vec<(StopIdx, u32)>,
     queue: Vec<PatternIdx>,
-    acc_stops: Vec<StopIdx>,
-    /// `Query::access_late` of each of `acc_stops`.
-    acc_late: Vec<Secs>,
+    /// `(stop, slot, access_secs + late_secs, late_secs)` for each distinct access stop.
+    acc_stops: Vec<(StopIdx, u32, Secs, Secs)>,
     boards: Vec<Board>,
     seeds: Vec<Seed>,
     /// (trip, day) of continuation trips already ridden → lowest round.
@@ -181,28 +326,66 @@ struct Scratch {
 
 impl Scratch {
     fn ensure(&mut self, n_stops: usize, n_patterns: usize) {
-        if self.n_stops == n_stops && self.n_patterns == n_patterns {
-            return;
+        self.n_stops = n_stops;
+        self.n_patterns = n_patterns;
+        self.stop_slot.ensure(n_stops);
+        self.queue_pos.ensure(n_patterns);
+    }
+
+    #[inline]
+    fn alloc_slot(&mut self, stop: StopIdx) -> u32 {
+        let id = self.touched.len() as u32;
+        self.touched.push(stop);
+        self.stop_slot.set(stop, id);
+        let idx = id as usize;
+        if idx >= self.hot.len() {
+            self.grow_slots(idx + 1);
         }
-        *self = Scratch {
-            n_stops,
-            n_patterns,
-            lab: vec![NO_LABEL; n_stops * R],
-            par_board: vec![NONE; n_stops * R],
-            par_pos: vec![0; n_stops * R],
-            par_from: vec![NONE; n_stops * R],
-            sflags: vec![0; n_stops],
-            bound: vec![INF; n_stops],
-            star_ride: vec![Star::default(); n_stops],
-            star_ready: vec![Star::default(); n_stops],
-            stamp: 0,
-            access: vec![INF; n_stops],
-            egress: vec![INF; n_stops],
-            queue_pos: vec![u16::MAX; n_patterns],
-            ..Default::default()
+        self.hot[idx] = SlotHot {
+            star_ride: Star { v: INF, stamp: 0 },
+            star_ready: Star { v: INF, stamp: 0 },
+            bound: INF,
+            sflags: 0,
         };
-        let per_stop = R * (std::mem::size_of::<Label>() + 4 + 2 + std::mem::size_of::<StopIdx>()) + 1 + 4 + 2 * std::mem::size_of::<Star>() + 8;
-        self.kept.set(n_stops * per_stop + n_patterns * 2);
+        self.lab[idx] = [NO_LABEL; R];
+        id
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow_slots(&mut self, need: usize) {
+        let cur = self.hot.len();
+        let grown = if cur < 4096 { (cur * 2).max(1024) } else { cur + cur / 2 };
+        let new_len = ((grown.max(need) + 4095) & !4095).max(1024);
+        let fresh = SlotHot {
+            star_ride: Star { v: INF, stamp: 0 },
+            star_ready: Star { v: INF, stamp: 0 },
+            bound: INF,
+            sflags: 0,
+        };
+        let add = new_len - cur;
+        self.hot.reserve_exact(add);
+        self.lab.reserve_exact(add);
+        self.par.reserve_exact(add);
+        self.hot.resize(new_len, fresh);
+        self.lab.resize(new_len, [NO_LABEL; R]);
+        self.par.resize(new_len, NO_PAR);
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.stop_slot.heap_bytes()
+            + self.queue_pos.heap_bytes()
+            + self.hot.capacity() * std::mem::size_of::<SlotHot>()
+            + self.lab.capacity() * std::mem::size_of::<[Label; R]>()
+            + self.par.capacity() * std::mem::size_of::<SlotPar>()
+            + self.egress.capacity() * std::mem::size_of::<Secs>()
+            + self.touched.capacity() * std::mem::size_of::<StopIdx>()
+            + self.marked.capacity() * std::mem::size_of::<(StopIdx, u32)>()
+            + self.improved.capacity() * std::mem::size_of::<(StopIdx, u32)>()
+            + self.queue.capacity() * std::mem::size_of::<PatternIdx>()
+            + self.acc_stops.capacity() * std::mem::size_of::<(StopIdx, u32, Secs, Secs)>()
+            + self.boards.capacity() * std::mem::size_of::<Board>()
+            + self.seeds.capacity() * std::mem::size_of::<Seed>()
     }
 }
 
@@ -344,30 +527,30 @@ impl<'a> Engine<'a> {
         s.stamp = s.stamp.wrapping_add(1);
         if s.stamp == 0 {
             // Wrapped after 4 billion phases: forget all stamps.
-            s.star_ride.fill(Star::default());
-            s.star_ready.fill(Star::default());
+            for h in &mut s.hot[..s.touched.len()] {
+                h.star_ride = Star::default();
+                h.star_ready = Star::default();
+            }
             s.stamp = 1;
         }
         s.stamp
     }
 
-    #[inline]
-    fn touch(&mut self, s: StopIdx) {
-        let f = &mut self.s.sflags[s as usize];
-        if *f & F_TOUCHED == 0 {
-            *f |= F_TOUCHED;
-            self.s.touched.push(s);
-        }
-    }
-
     fn set_egress(&mut self) -> bool {
         let n = self.s.n_stops;
-        for &(s, secs) in self.q.egress {
-            if (s as usize) < n && secs >= 0 {
-                self.touch(s);
-                self.s.sflags[s as usize] |= F_EGRESS;
-                let e = &mut self.s.egress[s as usize];
-                *e = (*e).min(secs);
+        self.s.egress.clear();
+        for &(st, secs) in self.q.egress {
+            if (st as usize) < n && secs >= 0 {
+                let slot = self.s.stop_slot.get(st);
+                if slot == NONE {
+                    let slot = self.s.alloc_slot(st);
+                    debug_assert_eq!(slot as usize, self.s.egress.len());
+                    self.s.egress.push(secs);
+                    self.s.hot[slot as usize].sflags |= F_EGRESS;
+                } else {
+                    let e = &mut self.s.egress[slot as usize];
+                    *e = (*e).min(secs);
+                }
                 self.min_egress = self.min_egress.min(secs);
             }
         }
@@ -376,26 +559,43 @@ impl<'a> Engine<'a> {
 
     fn reset(&mut self) {
         let s = &mut *self.s;
+        let touched_n = s.touched.len();
         for &st in &s.touched {
-            let b = st as usize * R;
-            s.lab[b..b + R].fill(NO_LABEL);
-            s.sflags[st as usize] = 0;
+            s.stop_slot.clear_entry(st);
         }
         s.touched.clear();
-        for &(st, _) in self.q.egress {
-            if (st as usize) < s.n_stops {
-                s.egress[st as usize] = INF;
-            }
+        s.stop_slot.trim();
+        s.queue_pos.trim();
+        // Keep enough slots for the last two queries (at least KEEP_SLOTS), shrinking
+        // back when a large search is followed by smaller ones.
+        let keep = (touched_n.max(s.prev_touched).max(KEEP_SLOTS) + 4095) & !4095;
+        s.prev_touched = touched_n;
+        if s.hot.len() > keep + 4096 {
+            s.hot.truncate(keep);
+            s.hot.shrink_to_fit();
+            s.lab.truncate(keep);
+            s.lab.shrink_to_fit();
+            s.par.truncate(keep);
+            s.par.shrink_to_fit();
         }
-        for &st in &s.acc_stops {
-            s.access[st as usize] = INF;
-        }
+        s.egress.clear();
         s.acc_stops.clear();
         s.marked.clear();
         s.improved.clear();
         s.boards.clear();
         s.seeds.clear();
         s.cont_done.clear();
+        if s.touched.capacity() > keep * 2 {
+            s.touched.shrink_to(keep);
+        }
+        if s.boards.capacity() > 16384 {
+            s.boards.shrink_to(4096);
+        }
+        if s.cont_done.capacity() > 1024 {
+            s.cont_done.shrink_to(256);
+        }
+        let bytes = s.heap_bytes();
+        s.kept.set(bytes);
     }
 
     /// Trip instance `trip` on `q.date + day`, boarded at `pos`.
@@ -601,43 +801,45 @@ impl<'a> Engine<'a> {
     }
 
     /// A vehicle boarded as `cur` reaches `stop` (position `pos`) at `a` in round `k`.
+    /// Returns the stop's slot index (allocated if accepted).
     #[inline]
-    fn arrive(&mut self, k: usize, stop: StopIdx, a: Secs, cur: &mut Cur<'a>, pos: usize) {
+    fn arrive(&mut self, k: usize, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
         if a.saturating_add(self.min_egress) >= self.target_best[k] {
-            return;
+            return slot;
         }
-        let b = stop as usize * R;
-        {
+        if slot != NONE {
             let s = &mut *self.s;
-            let st = &mut s.star_ride[stop as usize];
+            let si = slot as usize;
+            let st = &mut s.hot[si].star_ride;
             if st.stamp != self.ride_stamp {
-                *st = Star { v: s.lab[b..=b + k].iter().map(|l| l.ride).min().unwrap(), stamp: self.ride_stamp };
+                *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ride).min().unwrap(), stamp: self.ride_stamp };
             }
             if a >= st.v {
-                return;
+                return slot;
             }
         }
         if self.lb.prune(stop, a, self.target_best[k]) {
-            return;
+            return slot;
         }
-        self.s.star_ride[stop as usize].v = a;
+        if slot == NONE {
+            slot = self.s.alloc_slot(stop);
+        }
+        let si = slot as usize;
+        self.s.hot[si].star_ride = Star { v: a, stamp: self.ride_stamp };
         count!(8);
         let rec = self.rec(cur);
         let s = &mut *self.s;
-        s.lab[b + k].ride = a;
-        s.par_board[b + k] = rec;
-        s.par_pos[b + k] = pos as u16;
-        let f = &mut s.sflags[stop as usize];
+        s.lab[si][k].ride = a;
+        s.par[si].board[k] = rec;
+        s.par[si].pos[k] = pos as u16;
+        let f = &mut s.hot[si].sflags;
         let fl = *f;
         if fl & F_IMPROVED == 0 {
-            *f = fl | F_IMPROVED | F_TOUCHED;
-            s.improved.push(stop);
-            if fl & F_TOUCHED == 0 {
-                s.touched.push(stop);
-            }
+            *f = fl | F_IMPROVED;
+            s.improved.push((stop, slot));
         }
         if fl & F_EGRESS != 0 {
-            let at = a + s.egress[stop as usize];
+            let at = a + s.egress[si];
             if at < self.target_best[k] {
                 for t in &mut self.target_best[k..] {
                     *t = (*t).min(at);
@@ -645,44 +847,45 @@ impl<'a> Engine<'a> {
                 self.hits[k] = stop;
             }
         }
+        slot
     }
 
-    /// Best `ready` label of `to` over rounds `0..=k` in the running transfer phase.
+    /// Best `ready` label of slot `slot` over rounds `0..=k` in the running transfer phase.
     #[inline]
-    fn ready_star(&mut self, k: usize, to: StopIdx) -> Secs {
+    fn ready_star(&mut self, k: usize, slot: u32) -> Secs {
         let s = &mut *self.s;
-        let st = &mut s.star_ready[to as usize];
+        let si = slot as usize;
+        let st = &mut s.hot[si].star_ready;
         if st.stamp != self.ready_stamp {
-            let b = to as usize * R;
-            *st = Star { v: s.lab[b..=b + k].iter().map(|l| l.ready).min().unwrap(), stamp: self.ready_stamp };
+            *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ready).min().unwrap(), stamp: self.ready_stamp };
         }
         st.v
     }
 
     /// Boarding at `to` becomes possible at `cand` after `k` rides, coming
-    /// from `from`. `best` is `ready_star(k, to)`.
+    /// from `from`. `best` is `ready_star(k, to_slot)` (or `INF` if untouched).
     #[inline]
-    fn set_ready(&mut self, k: usize, to: StopIdx, cand: Secs, from: StopIdx, best: Secs) {
+    fn set_ready(&mut self, k: usize, to: StopIdx, mut to_slot: u32, cand: Secs, from: StopIdx, best: Secs) {
         if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(to, cand, self.target_best[k + 1]) {
             return;
         }
         count!(10);
-        let b = to as usize * R;
+        if to_slot == NONE {
+            to_slot = self.s.alloc_slot(to);
+        }
+        let ti = to_slot as usize;
         let s = &mut *self.s;
-        s.star_ready[to as usize].v = cand;
-        s.lab[b + k].ready = cand;
-        s.par_from[b + k] = from;
-        let f = &mut s.sflags[to as usize];
+        s.hot[ti].star_ready = Star { v: cand, stamp: self.ready_stamp };
+        s.lab[ti][k].ready = cand;
+        s.par[ti].from[k] = from;
+        let f = &mut s.hot[ti].sflags;
         let fl = *f;
         if fl & F_MARKED == 0 {
-            *f = fl | F_MARKED | F_TOUCHED;
-            s.marked.push(to);
+            *f = fl | F_MARKED;
+            s.marked.push((to, to_slot));
             // First improvement in this phase: `best` is still the value from
             // before it, i.e. what earlier iterations and lower rounds had.
-            s.bound[to as usize] = best;
-            if fl & F_TOUCHED == 0 {
-                s.touched.push(to);
-            }
+            s.hot[ti].bound = best;
         }
     }
 
@@ -695,11 +898,13 @@ impl<'a> Engine<'a> {
         let flags = &tt.pattern_flags[off..off + n];
         count!(7, n - from - 1);
         for i in from + 1..n {
+            let s = stops[i];
+            let mut slot = self.s.stop_slot.get(s);
             if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
                 let a = cur.arr(&tt.times, i);
-                self.arrive(k, stops[i], a, cur, i);
+                slot = self.arrive(k, s, slot, a, cur, i);
             }
-            if k >= 2 && self.walkable(stops[i], flags[i], cur, i, n) {
+            if k >= 2 && slot != NONE && self.walkable(slot, flags[i], cur, i, n) {
                 return;
             }
         }
@@ -711,12 +916,12 @@ impl<'a> Engine<'a> {
     /// rides and a later departure. (Inside the window that journey is found
     /// by its own seed; this also drops the detour when it lies outside.)
     #[inline]
-    fn walkable(&self, stop: StopIdx, flag: u8, cur: &Cur<'a>, i: usize, n: usize) -> bool {
-        self.s.sflags[stop as usize] & F_ACCESS != 0
+    fn walkable(&self, slot: u32, flag: u8, cur: &Cur<'a>, i: usize, n: usize) -> bool {
+        self.s.hot[slot as usize].sflags & F_ACCESS != 0
             && i + 1 < n
             && flag & FLAG_NO_PICKUP == 0
             && !cur.skipped(i)
-            && cur.dep(&self.tt.times, i) >= self.s.lab[stop as usize * R].ready
+            && cur.dep(&self.tt.times, i) >= self.s.lab[slot as usize][0].ready
     }
 
     /// Stay seated: at the last stop of `cur` keep riding the trips it continues as.
@@ -825,18 +1030,20 @@ impl<'a> Engine<'a> {
         for i in start..n {
             let s = stops[i];
             let f = flags[i];
+            let mut slot = self.s.stop_slot.get(s);
             if let Some(c) = cur.as_mut() {
                 if f & FLAG_NO_DROPOFF == 0 && !c.skipped(i) {
                     let a = c.arr(times, i);
-                    self.arrive(k, s, a, c, i);
+                    slot = self.arrive(k, s, slot, a, c, i);
                 }
-                if k >= 2 && self.walkable(s, f, c, i, n) {
+                if k >= 2 && slot != NONE && self.walkable(slot, f, c, i, n) {
                     cur = None;
                 }
             }
-            if i + 1 < n && self.s.sflags[s as usize] & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
-                let r = self.s.lab[s as usize * R + k - 1].ready;
-                let mut upper = self.s.bound[s as usize];
+            if i + 1 < n && slot != NONE && self.s.hot[slot as usize].sflags & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
+                let si = slot as usize;
+                let r = self.s.lab[si][k - 1].ready;
+                let mut upper = self.s.hot[si].bound;
                 if let Some(c) = &cur {
                     upper = upper.min(c.dep(times, i));
                 }
@@ -853,7 +1060,7 @@ impl<'a> Engine<'a> {
                             self.follow(k, &mut old);
                         }
                         count!(6);
-                        self.ride_alternatives(k, h, p, i, &nc, self.s.bound[s as usize]);
+                        self.ride_alternatives(k, h, p, i, &nc, self.s.hot[si].bound);
                         cur = Some(nc);
                     }
                 }
@@ -872,16 +1079,17 @@ impl<'a> Engine<'a> {
         count!(11, marked.len());
         let days: &'a DaySet = self.days;
         let tt = self.tt;
-        timed!(14, for &s in &marked {
+        timed!(14, for &(s, slot) in &marked {
             let all = days.boardable(s);
+            let si = slot as usize;
             // Only trips leaving in [ready, bound) can be boarded here. When
             // that interval is bounded and holds few departures, queue just
             // their patterns (read off the stop's departure list) instead of
             // every pattern that calls at the stop.
-            let bound = self.s.bound[s as usize];
+            let bound = self.s.hot[si].bound;
             let mut listed = bound != INF && all.len() > 1;
             if listed {
-                let ready = self.s.lab[s as usize * R + k - 1].ready;
+                let ready = self.s.lab[si][k - 1].ready;
                 let mut budget = 2 * all.len() + 8;
                 let list = tt.stop_patterns(s);
                 'days: for d in 0..3usize {
@@ -913,7 +1121,7 @@ impl<'a> Engine<'a> {
                         budget -= 1;
                         count!(2);
                         let (p, pos) = list[(x & ((1 << ENT_BITS) - 1)) as usize];
-                        let qp = &mut self.s.queue_pos[p as usize];
+                        let qp = self.s.queue_pos.get_mut(p);
                         if *qp == u16::MAX {
                             queue.push(p);
                             *qp = pos;
@@ -931,7 +1139,7 @@ impl<'a> Engine<'a> {
                 if mode & modes == 0 {
                     continue;
                 }
-                let qp = &mut self.s.queue_pos[p as usize];
+                let qp = self.s.queue_pos.get_mut(p);
                 if *qp == u16::MAX {
                     queue.push(p);
                     *qp = pos;
@@ -941,11 +1149,11 @@ impl<'a> Engine<'a> {
             }
         });
         timed!(15, for &p in &queue {
-            let start = std::mem::replace(&mut self.s.queue_pos[p as usize], u16::MAX);
+            let start = std::mem::replace(self.s.queue_pos.get_mut(p), u16::MAX);
             self.scan_pattern(k, p, start as usize);
         });
-        for &s in &marked {
-            self.s.sflags[s as usize] &= !F_MARKED;
+        for &(_, slot) in &marked {
+            self.s.hot[slot as usize].sflags &= !F_MARKED;
         }
         queue.clear();
         self.s.queue = queue;
@@ -962,17 +1170,18 @@ impl<'a> Engine<'a> {
         let onward = k < self.rounds;
         let n_stops = self.s.n_stops;
         self.ready_stamp = self.next_stamp();
-        for &s in &improved {
-            self.s.sflags[s as usize] &= !F_IMPROVED;
+        for &(s, slot) in &improved {
+            let si = slot as usize;
+            self.s.hot[si].sflags &= !F_IMPROVED;
             if !onward {
                 continue;
             }
-            let a = self.s.lab[s as usize * R + k].ride + self.margin;
+            let a = self.s.lab[si][k].ride + self.margin;
             if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, a, self.target_best[k + 1]) {
                 continue;
             }
-            let best = self.ready_star(k, s);
-            self.set_ready(k, s, a, s, best);
+            let best = self.ready_star(k, slot);
+            self.set_ready(k, s, slot, a, s, best);
             if let Some(fp) = self.fp {
                 for e in fp.off[s as usize] as usize..fp.off[s as usize + 1] as usize {
                     let to = fp.to[e];
@@ -981,7 +1190,8 @@ impl<'a> Engine<'a> {
                     }
                     count!(9);
                     // Cannot improve even with a zero-length walk: skip the division.
-                    let best = self.ready_star(k, to);
+                    let to_slot = self.s.stop_slot.get(to);
+                    let best = if to_slot != NONE { self.ready_star(k, to_slot) } else { INF };
                     if a >= best {
                         continue;
                     }
@@ -989,7 +1199,7 @@ impl<'a> Engine<'a> {
                     if w > self.q.max_walk {
                         continue;
                     }
-                    self.set_ready(k, to, a + w, s, best);
+                    self.set_ready(k, to, to_slot, a + w, s, best);
                 }
             }
         }
@@ -1023,28 +1233,29 @@ impl<'a> Engine<'a> {
         let q = self.q;
         let window = q.window.max(0);
         let n_stops = self.s.n_stops;
-        let mut acc = std::mem::take(&mut self.s.acc_stops);
-        // `access[s]` is the walk and the seconds the stop's departures count earlier by (`Query::access_late`):
-        // what a departure there is compared and reported with. The walk alone (`access[s] - late`) says which
+        self.s.acc_stops.clear();
+        // Each entry is `(stop, slot, walk + late, late)`: `walk + late` is what a departure
+        // there is compared and reported with (`Query::access_late`); the walk alone says which
         // departures can be caught, and when the traveller can be at the stop.
-        let mut late = std::mem::take(&mut self.s.acc_late);
-        late.clear();
         for (n, &(s, secs)) in q.access.iter().enumerate() {
             if (s as usize) < n_stops && secs >= 0 {
                 let h = q.access_late.get(n).copied().unwrap_or(0).clamp(0, DAY);
-                let a = &mut self.s.access[s as usize];
-                if *a == INF {
-                    acc.push(s);
-                    late.push(h);
-                    *a = secs.saturating_add(h);
-                } else if secs.saturating_add(h) < *a {
-                    *a = secs.saturating_add(h);
-                    if let Some(i) = acc.iter().position(|&x| x == s) {
-                        late[i] = h;
+                let total = secs.saturating_add(h);
+                let mut slot = self.s.stop_slot.get(s);
+                if slot != NONE && self.s.hot[slot as usize].sflags & F_ACCESS != 0 {
+                    if let Some(entry) = self.s.acc_stops.iter_mut().find(|x| x.0 == s) {
+                        if total < entry.2 {
+                            entry.2 = total;
+                            entry.3 = h;
+                        }
                     }
+                } else {
+                    if slot == NONE {
+                        slot = self.s.alloc_slot(s);
+                    }
+                    self.s.hot[slot as usize].sflags |= F_ACCESS;
+                    self.s.acc_stops.push((s, slot, total, h));
                 }
-                self.touch(s);
-                self.s.sflags[s as usize] |= F_ACCESS;
             }
         }
 
@@ -1052,9 +1263,9 @@ impl<'a> Engine<'a> {
         let mut seeds = std::mem::take(&mut self.s.seeds);
         #[cfg(feature = "stats")]
         let t_seeds = std::time::Instant::now();
-        for (n, &s) in acc.iter().enumerate() {
-            let a = self.s.access[s as usize];
-            let r0 = q.from.saturating_add(a - late[n]);
+        for n in 0..self.s.acc_stops.len() {
+            let (s, _, a, late) = self.s.acc_stops[n];
+            let r0 = q.from.saturating_add(a - late);
             for &Boardable { pattern: p, pos, mode } in self.days.boardable(s) {
                 if mode & q.modes == 0 {
                     continue;
@@ -1080,10 +1291,10 @@ impl<'a> Engine<'a> {
         #[cfg(feature = "stats")]
         stats::add(12, t_seeds.elapsed().as_nanos() as u64);
         if window == 0 {
-            for (n, &s) in acc.iter().enumerate() {
+            for i in 0..self.s.acc_stops.len() {
+                let (_, slot, a, late) = self.s.acc_stops[i];
                 // (not for a stop the traveller would rather not walk to: see the range iterations below)
-                self.s.lab[s as usize * R].ready = if late[n] > 0 { INF } else { q.from + self.s.access[s as usize] };
-                self.touch(s);
+                self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { q.from + a };
             }
             count!(0);
             count!(1, seeds.len());
@@ -1111,9 +1322,9 @@ impl<'a> Engine<'a> {
                 // the journey that walks there is another offer, not the same one made better. It is found by its
                 // own seed and compared as it is counted; and where its seed lies past the window, the journey
                 // through the stop must not go for one that is not in the answer.
-                for (n, &s) in acc.iter().enumerate() {
-                    self.s.lab[s as usize * R].ready = if late[n] > 0 { INF } else { tau.max(q.from) + self.s.access[s as usize] };
-                    self.touch(s);
+                for n in 0..self.s.acc_stops.len() {
+                    let (_, slot, a, late) = self.s.acc_stops[n];
+                    self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { tau.max(q.from) + a };
                 }
                 self.ride_stamp = self.next_stamp();
                 timed!(13, while i < seeds.len() && seeds[i].tau == tau {
@@ -1129,8 +1340,6 @@ impl<'a> Engine<'a> {
         }
         seeds.clear();
         self.s.seeds = seeds;
-        self.s.acc_stops = acc;
-        self.s.acc_late = late;
     }
 
     fn run_onboard(&mut self, ob: Onboard, out: &mut Vec<Journey>) {
@@ -1150,7 +1359,9 @@ impl<'a> Engine<'a> {
         for i in ob.next_pos as usize..n {
             if tt.pattern_flags[off + i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
                 let a = cur.arr(&tt.times, i).max(self.q.from);
-                self.arrive(0, tt.pattern_stops[off + i], a, &mut cur, i);
+                let st = tt.pattern_stops[off + i];
+                let slot = self.s.stop_slot.get(st);
+                self.arrive(0, st, slot, a, &mut cur, i);
             }
         }
         self.follow(0, &mut cur);
@@ -1166,15 +1377,19 @@ impl<'a> Engine<'a> {
         let q = self.q;
         let onboard_mode = q.onboard.is_some();
         let mut legs: Vec<Leg> = Vec::with_capacity(2 * k + 3);
-        let a = s.lab[stop as usize * R + k].ride;
-        let arr = a + s.egress[stop as usize];
+        let egr_slot = s.stop_slot.get(stop);
+        if egr_slot == NONE {
+            return None;
+        }
+        let a = s.lab[egr_slot as usize][k].ride;
+        let arr = a + s.egress[egr_slot as usize];
         legs.push(Leg::Egress { from: stop, dep: a, arr });
-        let (mut k, mut stop) = (k, stop);
+        let (mut k, mut slot) = (k, egr_slot);
         let dep;
         loop {
-            let li = stop as usize * R + k;
-            let mut rec = *s.boards.get(s.par_board[li] as usize)?;
-            let mut to_pos = s.par_pos[li] as usize;
+            let si = slot as usize;
+            let mut rec = *s.boards.get(s.par[si].board[k] as usize)?;
+            let mut to_pos = s.par[si].pos[k] as usize;
             let (first_dep, board_stop);
             loop {
                 let c = self.inst(rec.trip, rec.day, rec.pos);
@@ -1210,20 +1425,25 @@ impl<'a> Engine<'a> {
                 return None;
             }
             if k == 1 && !onboard_mode {
-                let acc = s.access[board_stop as usize];
-                if acc == INF {
-                    return None;
-                }
+                let acc = s.acc_stops.iter().find(|x| x.0 == board_stop)?.2;
                 dep = first_dep - acc;
                 legs.push(Leg::Access { to: board_stop, dep, arr: first_dep });
                 break;
             }
             k -= 1;
-            let from = s.par_from[board_stop as usize * R + k];
+            let b_slot = s.stop_slot.get(board_stop);
+            if b_slot == NONE {
+                return None;
+            }
+            let from = s.par[b_slot as usize].from[k];
             if from == NONE {
                 return None;
             }
-            let t_dep = s.lab[from as usize * R + k].ride;
+            let from_slot = s.stop_slot.get(from);
+            if from_slot == NONE {
+                return None;
+            }
+            let t_dep = s.lab[from_slot as usize][k].ride;
             let (var_m, fix_s, walk) = if from == board_stop {
                 (0, 0, 0)
             } else {
@@ -1231,7 +1451,7 @@ impl<'a> Engine<'a> {
                 (v, f, walk_secs(v as f32, f as f32, self.speed).ceil() as Secs)
             };
             legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s });
-            stop = from;
+            slot = from_slot;
         }
         legs.reverse();
         let rides = legs.iter().filter(|l| matches!(l, Leg::Ride { stay_seated: false, .. })).count();
