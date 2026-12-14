@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DACH ~66-request smoke & sanity suite for a live 3-country Kante engine.
+"""Smoke and sanity check (72 requests) for a live 3-country Kante engine.
 
 Tests:
   - GetMeta (regions ch, de, at + platform tiles)
@@ -22,13 +22,11 @@ import datetime
 import gzip
 import json
 import math
-import os
 import sys
 import time
 import urllib.request
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "compare")))
-import same  # noqa: E402
+import same
 
 
 def haversine_km(lat1, lon1, lat2, lon2):

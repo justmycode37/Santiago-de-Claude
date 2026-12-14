@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Classify differences in same.py's diffs.jsonl when comparing a Swiss-only
-engine (A) against a DACH-loaded engine (B) on Swiss requests (plan.md scale gate).
+engine (A) against a DACH-loaded engine (B) on Swiss requests.
 
 A difference in a Swiss request is allowed ONLY if:
   1. It is a known additive API field listed in same.py's ADDED (GetMeta.regions/tiles), or
@@ -13,10 +13,8 @@ import argparse
 import json
 import re
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from compare.same import ADDED  # noqa: E402
+from same import ADDED
 
 # Approximate outer bounding box of Switzerland + Liechtenstein (with ~2 km margin).
 # Coordinates outside this box are unambiguously in DE/AT/FR/IT.

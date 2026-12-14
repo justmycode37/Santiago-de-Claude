@@ -1,5 +1,5 @@
 {
-  "description": "Accepted Swiss-gate differences since Stream E's local-metre frame change (docs/dach/plan.md commit 437c9638; docs/dach/gate-log.md). Only hops with verdict 'better' or 'equal' pass; any hop with verdict 'worse' or unlisted fails.",
+  "description": "Accepted Swiss differences against main since walking geometry moved to a local metre frame (commit 437c9638). Only hops with verdict 'better' or 'equal' pass; any hop with verdict 'worse' or unlisted fails.",
   "hops": [
     {
       "mode": "bus",
