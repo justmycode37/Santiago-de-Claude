@@ -201,7 +201,6 @@ whose long trails do not); per node it varies sixfold and per km² threefold. Ge
 way references (stream D's counts in map-build.md: 117.59 M; Oberbayern's 7.50 M and Austria's 28.20 M make 18.0 and
 17.9 m of edge a reference), come to about 2.1 million km; at 503–759 B/km (flat Berlin to Oberbayern) that is
 **1.1–1.6 GB, about 1.4 GB for Germany**, and with Austria's measured 0.41 GB **about 1.8 GB (1.5–2.0 GB) for both**.
-The step holds the store in memory while it runs (one `f32` and the block arrays, as on disk).
 
 **Measured** once stream D's DACH walk graph was built (`~/dach/d/dach-built/built/walkgraph.bin`: 29,193,414 nodes,
 3,313,323 km of walk edge; `kept_estimate … 0 /mnt/c/Users/samue/dach-data/ch/raw/dem/terrain.bin`, the Swiss model's
@@ -209,11 +208,22 @@ kept heights answering first as in the step): **476,247,270 pixels in 25,202,217
 edge, 82.5 per node); without the Swiss model 2,679.7 MB. Less Austria's 407.5 MB that leaves about 2.0 GB for
 Germany and the border cuts: the four-region estimate was low because Germany's walk edges are longer (some 2.3 million
 km once Switzerland's and Austria's are taken off) and cost more a km (about 860 B) than the flat-north-to-Oberbayern
-range assumed. The collecting pass
-peaked at 11.9 GB resident (`/usr/bin/time -v`, with the 3.5 GB graph mapped; the estimate under the heavy lock and a
-12 GB cap), and the elevation step collects the same way: on DACH it is at the 12 GB cap and needs watching (stream D,
-J). Stream J's check at the scale gate: the sizes of `raw/de/dem/terrain.bin` and `raw/at/dem/terrain.bin` after
-the first DACH build.
+range assumed. The collecting pass of the time peaked at 11.9 GB resident (`/usr/bin/time -v`, with the 3.5 GB graph
+mapped), as the elevation step did (13.9-14.1 GB, 9 GB of it anonymous, 1:50-2:15 warm).
+
+**The step in bands** (`kante/engine/crates/elevation/src/bands.rs`, 23d3d425): each model's grid is cut into bands of
+block rows about 5 km high; walk nodes and ground edges are bucketed by band, and band after band the pixels are
+collected, filled from the store kept or the tiles, and appended to part files copied into the store at the end (the
+same bytes as the store made whole); the mapped graph's and stores' pages are let go as they are read (`MADV_DONTNEED`).
+On D's DACH graph (`flock heavy.lock`, `MemoryMax=12G`, warm): 1:29-1:57 and 3.8 GB resident, 1.2 GB anonymous (the
+first version; the last fixes measured 1.6 GB with a trial store format, not re-measured with this one). `slopes.bin`
+and the Swiss store the same bytes on DACH, and `slopes.bin`/`terrain.bin` on the Swiss map (7.0 s and 0.6 GB there
+against 7.8 s and 2.7 GB).
+
+**What a serving engine touches** (stream J's file-backed check): the kept heights are build input only (0 pages).
+`slopes.bin` (16 B an edge, 627 MB for DACH) is not read by walk routing (the slope costs are in `walkindex.bin`'s
+arcs); it is read for the edges of the path chosen (a few pages a query) and once whole at the first `GetMeta`
+(`sloped_edges` in `server/src/api.rs`).
 
 ## 7. Web map tiles (all keyless; CORS checked with an `Origin` header)
 
