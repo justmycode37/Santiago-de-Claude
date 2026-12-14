@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=21';
+import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=22';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -44,7 +44,6 @@ const words = [...headline.querySelectorAll('.w')];
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
 const hctx = hudCanvas.getContext('2d');
-const replayBtn = document.getElementById('replay');
 const hudEls = [...document.querySelectorAll('.hud')];
 // "scalable" grows letter by letter once it is lit: from 0.8 em each to 0.6 em (s) ... 1.6 em (e).
 const SCALABLE = 4;
@@ -54,7 +53,7 @@ for (const el of words) el.insertAdjacentHTML('beforeend', '<i class="bl" aria-h
 
 const query = new URLSearchParams(location.search);
 const FIXED_T = Number.isFinite(parseFloat(query.get('t'))) ? parseFloat(query.get('t')) : null; // ?t=9.5 freezes the animation at 9.5 s
-let STILL = false; // a single frame (?t= or reduced motion): no stirring, no replay
+let STILL = false; // a single frame (?t= or reduced motion): no stirring
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Sand that leaves a shape drifts this way (right and a little up); sand that gathers comes back against it.
@@ -938,7 +937,6 @@ let t0 = performance.now(), lastNow = t0, frame = 0;
 function render(t, dt) {
   np = 0;
   prepareWind(performance.now() / 1000);
-  replayBtn.classList.toggle('visible', t > T.done && !STILL);
   for (const el of hudEls) el.classList.toggle('visible', t > 0.3);
 
   const p = bulbPower(t);
@@ -1003,13 +1001,9 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-function replay() {
-  t0 = performance.now();
-}
-
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=21';
+  img.src = './assets/bulb.jpg?v=22';
   const fonts = Promise.all([
     document.fonts.load('500 80px "Space Grotesk"'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
@@ -1034,8 +1028,6 @@ async function boot() {
   if (STILL) { render(still, 0); return; }
   addEventListener('pointermove', onPointerMove, { passive: true });
   document.documentElement.addEventListener('pointerleave', () => { mouse.on = false; mouse.last = null; });
-  replayBtn.addEventListener('click', replay);
-  addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') replay(); });
   t0 = lastNow = performance.now();
   requestAnimationFrame(loop);
 }
