@@ -11,7 +11,8 @@
 //!   |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 //!   | NBA | object id | quality | state code | state | district, county (codes, names) | municipality code | municipality | Ortsteil code | Ortsteil | street code | street | number | addition | UTM zone | east | north | postcode | postal locality | … |
 //!
-//!   Columns 20 on are there only where the state gives postal data (Berlin, Saxony, Schleswig-Holstein); NRW ends with
+//!   Quality A and B are official addresses; C, the cadastre's own numbers, are not read. Columns 20 on are there only
+//!   where the state gives postal data (Berlin, Saxony, Schleswig-Holstein); NRW ends with
 //!   a date there. The coordinates are ETRS89 / UTM in the zone column (32 or 33; an easting with the zone before it,
 //!   as some states write it, is read too).
 //! - **Bremen**: ALKIS building addresses as a shapefile (points, UTM 32), in a zip inside the zip; the fields `lan`,
@@ -90,9 +91,15 @@ fn emit(a: &Addr, number: &mut String, f: &mut dyn FnMut(&Row)) -> bool {
     if hnr.is_empty() || a.street.trim().is_empty() {
         return false;
     }
+    // the addition after the number: a letter joined ("16a"), a sub-number after a slash ("13/1", Baden-Württemberg's
+    // way of numbering the buildings behind one), a fraction or a bracket after a space ("32 1/2", "13 (134)")
+    let addition = a.addition.trim();
     number.clear();
     number.push_str(hnr);
-    number.push_str(a.addition.trim());
+    if addition.starts_with(|c: char| c.is_ascii_digit() || c == '(') {
+        number.push(if addition.bytes().all(|b| b.is_ascii_digit()) { '/' } else { ' ' });
+    }
+    number.push_str(addition);
     let postcode = Some(a.postcode.trim()).filter(|s| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit())).unwrap_or("");
     let locality = Some(a.locality.trim()).filter(|s| !s.is_empty()).unwrap_or(a.municipality.trim());
     f(&Row { pos, street: a.street.trim(), number, postcode, locality, municipality: a.municipality.trim(), canton: "", district: a.district.trim(), state: a.state, country: "DE" });
@@ -101,7 +108,9 @@ fn emit(a: &Addr, number: &mut String, f: &mut dyn FnMut(&Row)) -> bool {
 
 /// One HK-DE text row as an [`Addr`].
 fn text_row(v: &[String]) -> Option<Addr<'_>> {
-    if v.len() < 20 {
+    // quality C: a number the cadastre keeps for itself (a farmstead, a shed), not an address; Baden-Württemberg's are
+    // eight digits made of the coordinates' last four (HK-DE's description, "Qualität C: katasterinterne Hausnummern")
+    if v.len() < 20 || v[2].trim() == "C" {
         return None;
     }
     let state = state_iso(v[3].trim())?;
@@ -378,6 +387,26 @@ mod tests {
         let r = rows(he);
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].0.as_str(), r[0].1.as_str(), r[0].3.as_str(), r[0].6.as_str()), ("Akazienweg", "3A", "Kassel", "DE-HE"));
+    }
+
+    #[test]
+    fn a_cadastres_own_number_is_no_address_and_a_numbered_addition_stays_apart() {
+        // Baden-Württemberg's rows as published: quality C, the cadastre's own number for a building without an address
+        // (here the easting's and northing's last four digits), and a number with its sub-number ("13/1")
+        let bw = |qua: &str, street: &str, hnr: &str, adz: &str| format!("N;DEBWhk010007p60w;{qua};08;Baden-Württemberg;3;Freiburg;15;Breisgau-Hochschwarzwald;064;Kirchzarten;0000;;22928;{street};{hnr};{adz};32;423975.415;5313003.363;;;;;;2026-10-08");
+        let text = [
+            bw("C", "Keltenring", "39753003", ""),
+            bw("C", "Keltenring", "4", ""),
+            bw("A", "Keltenring", "14", ""),
+            bw("A", "Eisinger Straße", "13", "1"),
+            bw("A", "Am Grün", "32", "1/2"),
+            bw("B", "Keltenring", "16", "a"),
+            bw("A", "Strandstraße", "13", "(134)"),
+            bw("A", "Jakobstraße", "156", "/158"),
+        ]
+        .join("\n");
+        let numbers: Vec<String> = rows(&text).into_iter().map(|r| format!("{} {}", r.0, r.1)).collect();
+        assert_eq!(numbers, ["Keltenring 14", "Eisinger Straße 13/1", "Am Grün 32 1/2", "Keltenring 16a", "Strandstraße 13 (134)", "Jakobstraße 156/158"]);
     }
 
     #[test]

@@ -155,6 +155,16 @@ Römerberg 23 lies in the Römer's neighbouring house (Römerberg 25 in OpenStre
 
 OSM `addr:*` remains the uniform fallback.
 
+**Read as addresses: quality A and B only** (`kante_link::register_de`). HK-DE's quality C is the cadastre's own
+numbering ("katasterinterne Hausnummern", farmsteads and sheds without an address; HK-DE's description), not an
+address: Baden-Württemberg's are eight digits made of the UTM easting's and northing's last four (the file's row
+`…;C;08;…;Kirchzarten;0000;;22928;Keltenring;39753003;;32;423975.…;5313003.…`). Left out in the files of 14 Dec 2026:
+BW 291,936 (291,919 of them five digits or more), NW 49,570, RP 2,079, SL 713 (number "0"), MV 127; none in the other
+states (Bremen's shapefile has A and B; Hamburg's GML and Brandenburg's gazetteer are official addresses only). An
+addition is kept apart from the number where gluing would make another one: a sub-number after a slash
+(Baden-Württemberg's "13/1", 267,583 rows), a fraction or a bracket after a space ("32 1/2", "13 (134)": HE 508,
+SH 237, RP 169, SN 71, NW 10, SL 2); letters stay joined ("16a").
+
 ## 6. Elevation
 
 | Source | URL | Verified | Licence | Notes |
