@@ -3,10 +3,10 @@
 // the sentence; each word gathers out of the sand as the light reaches it, then settles into crisp type.
 // A rocket climbs in from below, flies into the thread, and the thread winds around it as it lands in the
 // top-right corner. Moving the mouse blows the sand aside; it drifts back.
-// Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers and cursor (canvas).
+// Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=18';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=19';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -53,9 +53,8 @@ for (const el of words) el.insertAdjacentHTML('beforeend', '<i class="bl" aria-h
 
 const query = new URLSearchParams(location.search);
 const FIXED_T = Number.isFinite(parseFloat(query.get('t'))) ? parseFloat(query.get('t')) : null; // ?t=9.5 freezes the animation at 9.5 s
-let STILL = false; // a single frame (?t= or reduced motion): no cursor, no replay
+let STILL = false; // a single frame (?t= or reduced motion): no stirring, no replay
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const FINE = matchMedia('(pointer: fine)').matches;
 
 // Sand that leaves a shape drifts this way (right and a little up); sand that gathers comes back against it.
 const WIND = { x: 0.92, y: -0.39 };
@@ -118,21 +117,18 @@ try {
 // A quick stroke of the mouse leaves gusts behind it; each blows the grains near it along the stroke and
 // dies away, and the grains drift back home. The pointer itself parts the sand a little.
 const gusts = [];
-const mouse = { x: -1e4, y: -1e4, on: false, last: null, speed: 0, rx: -1e4, ry: -1e4, rr: 9, over: false };
+const mouse = { x: -1e4, y: -1e4, on: false, last: null };
 const G = []; // this frame's live gusts
 let repel = 0;
 
 function onPointerMove(e) {
   const now = performance.now() / 1000, x = e.clientX, y = e.clientY;
   mouse.x = x; mouse.y = y;
-  if (!mouse.on) { mouse.rx = x; mouse.ry = y; }
   mouse.on = true;
-  mouse.over = !!e.target.closest?.('button');
   const a = mouse.last;
   mouse.last = { x, y, t: now };
   if (!a || now - a.t > 0.2 || now <= a.t) return;
   const vx = (x - a.x) / (now - a.t), vy = (y - a.y) / (now - a.t), sp = Math.hypot(vx, vy);
-  mouse.speed = lerp(mouse.speed, sp, 0.3);
   const g = gusts[gusts.length - 1];
   if (sp < 140 || (g && now - g.t < 0.035 && Math.hypot(x - g.x, y - g.y) < 24)) return;
   gusts.push({ x, y, dx: vx / sp, dy: vy / sp, amp: clamp(sp * 0.03, 6, 64), t: now });
@@ -834,7 +830,7 @@ function drawFlame(t) {
   }
 }
 
-// ---- Trackers and cursor (canvas) ----------------------------------------------------------------------
+// ---- Trackers (canvas) ----------------------------------------------------------------------
 function tracker(x, y, w, h, since, t, label, sub) {
   const lk = outExpo(prog(since, since + 0.7, t));
   if (lk <= 0) return;
@@ -861,7 +857,7 @@ function tracker(x, y, w, h, since, t, label, sub) {
 
 const sgn = (v) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
 
-function drawHud(t, r, dt) {
+function drawHud(t, r) {
   hctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   hctx.clearRect(0, 0, W, H);
   hctx.strokeStyle = '#ecece8';
@@ -882,23 +878,6 @@ function drawHud(t, r, dt) {
     tracker(c.x, c.y, L.rocketPx * 0.62, L.rocketPx * 0.62, T.rocketGo + 0.5, t, '05  LAUNCH', `${sgn((c.x / W) * 2 - 1)} ${sgn(1 - (c.y / H) * 2)}`);
   }
 
-  // The cursor: a dot on the pointer and a ring that trails it, widening with speed.
-  if (FINE && mouse.on && !STILL) {
-    const f = 1 - Math.exp(-dt * 16);
-    mouse.rx += (mouse.x - mouse.rx) * f;
-    mouse.ry += (mouse.y - mouse.ry) * f;
-    mouse.speed *= Math.exp(-dt * 5);
-    mouse.rr += ((mouse.over ? 17 : 9 + Math.min(9, mouse.speed * 0.006)) - mouse.rr) * (1 - Math.exp(-dt * 10));
-    hctx.globalAlpha = 0.9;
-    hctx.lineWidth = 1.3;
-    hctx.beginPath();
-    hctx.arc(mouse.rx, mouse.ry, mouse.rr, 0, TAU);
-    hctx.stroke();
-    hctx.fillStyle = `rgb(${SUN.map((v) => Math.round(v * 255)).join(',')})`;
-    hctx.beginPath();
-    hctx.arc(mouse.x, mouse.y, 2.4, 0, TAU);
-    hctx.fill();
-  }
   hctx.globalAlpha = 1;
 }
 
@@ -958,7 +937,7 @@ function render(t, dt) {
     pgeom.setDrawRange(0, np);
     renderer.render(pscene, pcam);
   }
-  drawHud(t, r, dt);
+  drawHud(t, r);
   if (frame++ % 12 === 0) ptsEl.textContent = np.toLocaleString('en-US');
 }
 
@@ -975,7 +954,7 @@ function replay() {
 
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=18';
+  img.src = './assets/bulb.jpg?v=19';
   const fonts = Promise.all([
     document.fonts.load('500 80px "Space Grotesk"'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
@@ -998,8 +977,6 @@ async function boot() {
   addEventListener('resize', relayout);
   document.fonts?.addEventListener?.('loadingdone', relayout);
   if (STILL) { render(still, 0); return; }
-  // Only an animated page with a mouse swaps the system cursor for the drawn one.
-  if (FINE) document.documentElement.classList.add('own-cursor');
   addEventListener('pointermove', onPointerMove, { passive: true });
   document.documentElement.addEventListener('pointerleave', () => { mouse.on = false; mouse.last = null; });
   replayBtn.addEventListener('click', replay);
