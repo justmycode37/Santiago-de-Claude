@@ -21,13 +21,24 @@
 //! St. Margrethen. What the two share ends at St. Gallen, where neither ends. For trains with the same number the end
 //! of the losing trip beyond what they share is the winner's too when the winner runs through that time and the
 //! stations lie on its way ([`spans`]): the trip is not cut there, it is gone to its end, and the call the winner
-//! does not make goes with it.
+//! does not make goes with it. Journeys found by their times (buses mostly) have no number that says they are one:
+//! there the end is the winner's only when every call of it is at a place the winner calls at beyond what they share
+//! ([`SAME_PLACE_M`]). That is the bus two feeds end at two stops of one station ("Bregenz, Bahnhof" and "Bregenz
+//! Bahnhof", a minute apart) or have a few minutes apart at its first stops. Two buses that come from two villages
+//! and run the last stops together stay two.
+//!
+//! **The loser's platforms.** A trip that wins abroad often does not say where it stops there: the Swiss feed's
+//! train calls at "München Hbf", and DELFI's copy of it, which is gone, said "Gleis 12". The calls two trips share
+//! on a stretch one of them lost are remembered with the stretch, and the platform the loser names goes with the
+//! winner's call ([`Resolver::platforms`], `Timetable::call_stops`): only where the winner names none, the loser's
+//! feed is the country's own and the winner's is not. The trip's own stop stays what it is.
 //!
 //! **More than one winner.** A trip may lose stretches to several trips (the Swiss feed's to the border, Austria's
 //! beyond). They are applied in order: the Swiss feed first, then by feed, then the one that shares more calls. A
 //! stretch already given away is not given again; the cover that wanted it is dropped for those days as a whole.
 
 use super::pairs::{common_days, Pair, Rule};
+use super::stations::SAME_PLACE_M;
 use super::{and_days, any_day, days_of, or_into, shift_days, FeedCtx, Tk};
 use crate::assemble::{Added, Builder, DaySet, Ends, Piece};
 use crate::FeedKind;
@@ -49,6 +60,8 @@ pub(crate) struct Cover {
     pub k: i8,
     /// The days it holds, as the loser counts them.
     pub days: Vec<u64>,
+    /// The calls the two share on the stretch: (the loser's position, the winner's).
+    pub calls: Vec<(u16, u16)>,
     /// Calls the two share on the stretch, and how far their times are apart.
     shared: u16,
     dev: u32,
@@ -122,10 +135,23 @@ const SPAN_TOL: i32 = 120;
 /// `shared` (the position in `w`, in `l`), and past them: every such station lies between the two calls of `w`
 /// around its time (the way by it is no more than half as long again, and 5 km). `shift`: what to add to `l`'s
 /// times to have them as `w` counts. The calls of `w` that span them.
-fn spans(b: &Builder, w: Run, l: Run, shift: i32, shared: (u16, u16), start: bool) -> Option<(u16, u16)> {
+///
+/// `at_calls` (journeys found by their times): every such call of `l` is instead at a place `w` calls at on that
+/// side of what they share ([`SAME_PLACE_M`]), whatever the time; the calls of `w` from the first (to the last)
+/// that is at one of them.
+fn spans(b: &Builder, w: Run, l: Run, shift: i32, shared: (u16, u16), start: bool, at_calls: bool) -> Option<(u16, u16)> {
     let ((sw, (rw, w0)), (sl, (rl, l0))) = (w, l);
     let (iw, il) = (shared.0 as usize, shared.1 as usize);
     let pos = |st: u32| Some(b.stations[st as usize].pos).filter(|p| !p.is_none());
+    if at_calls {
+        let (of_l, of_w) = if start { (0..il, 0..iw + 1) } else { (il + 1..sl.len(), iw..sw.len()) };
+        let at = |i: usize, j: usize| sw[i] == sl[j] || matches!((pos(sw[i]), pos(sl[j])), (Some(p), Some(q)) if p.dist_m(&q) <= SAME_PLACE_M);
+        if !of_l.clone().all(|j| of_w.clone().any(|i| at(i, j))) {
+            return None;
+        }
+        let mut reached = of_w.filter(|&i| of_l.clone().any(|j| at(i, j)));
+        return if start { reached.next().map(|i| (i as u16, iw as u16)) } else { reached.last().map(|i| (iw as u16, i as u16)) };
+    }
     let on_the_way = |u: usize, v: usize, s: u32| -> bool {
         let (Some(pu), Some(pv), Some(ps)) = (pos(sw[u]), pos(sw[v]), pos(s)) else { return false };
         pu.dist_m(&ps) + ps.dist_m(&pv) <= 1.5 * pu.dist_m(&pv) + 5000.0
@@ -177,20 +203,18 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
         // an end only one of the two has beyond what they share, within the other's run: (a is the one that
         // runs through, its calls that span it)
         let beyond = |start: bool| -> Option<(bool, (u16, u16))> {
-            if p.rule != Rule::Number {
-                return None;
-            }
+            let at_calls = p.rule != Rule::Number;
             let (ra, rb) = ((sa, fa.times(p.a.row)), (sb, fb.times(p.b.row)));
             let shared = if start { first } else { last };
             let hops = |s: &[u32], at: u16| if start { 0..at as usize } else { at as usize..s.len() - 1 };
             let shift = p.k as i32 * 86_400;
             if hops(sb, shared.1).all(|h| wins(country(sb[h]), country(sb[h + 1]))) {
-                if let Some(w) = spans(b, ra, rb, -shift, shared, start) {
+                if let Some(w) = spans(b, ra, rb, -shift, shared, start, at_calls) {
                     return Some((true, w));
                 }
             }
             if hops(sa, shared.0).all(|h| !wins(country(sa[h]), country(sa[h + 1]))) {
-                return spans(b, rb, ra, shift, (shared.1, shared.0), start).map(|w| (false, w));
+                return spans(b, rb, ra, shift, (shared.1, shared.0), start, at_calls).map(|w| (false, w));
             }
             None
         };
@@ -234,9 +258,9 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
         let dev = p.dev / p.m.len() as u32;
         let cover = |w: bool, x: (u16, u16), y: (u16, u16), shared: u16| {
             if w {
-                Cover { from: x.1, to: y.1, winner: p.a, wfrom: x.0, wto: y.0, k: p.k, days: days_b.clone(), shared, dev }
+                Cover { from: x.1, to: y.1, winner: p.a, wfrom: x.0, wto: y.0, k: p.k, days: days_b.clone(), calls: Vec::new(), shared, dev }
             } else {
-                Cover { from: x.0, to: y.0, winner: p.b, wfrom: x.1, wto: y.1, k: -p.k, days: days_a.clone(), shared, dev }
+                Cover { from: x.0, to: y.0, winner: p.b, wfrom: x.1, wto: y.1, k: -p.k, days: days_a.clone(), calls: Vec::new(), shared, dev }
             }
         };
         let mut runs: Vec<(bool, Cover)> = Vec::new();
@@ -265,7 +289,8 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
                 _ => runs.push((w, cover(w, if w { (wfrom, last.1) } else { (last.0, wfrom) }, if w { (wto, lb) } else { (la, wto) }, 1))),
             }
         }
-        for (w, c) in runs {
+        for (w, mut c) in runs {
+            c.calls = p.m.iter().map(|&(ia, ib)| if w { (ib, ia) } else { (ia, ib) }).filter(|&(l, _)| c.from <= l && l <= c.to).collect();
             covers.entry(if w { p.b } else { p.a }).or_default().push(c);
         }
     }
@@ -501,6 +526,32 @@ impl<'a> Resolver<'a> {
                             }
                         }
                     }
+                }
+            }
+        }
+        out
+    }
+
+    /// The stops the cut trips name at the calls another trip carries for them: `(that trip, the call's position
+    /// in it, the cut trip's feed, its stop row there, the days as that trip counts them)`. Only where the trip
+    /// that carries the call is a whole trip of its feed (the Swiss feed's all are): a piece has positions of its
+    /// own.
+    pub fn platforms(&self) -> Vec<(TripIdx, u16, FeedIdx, u32, Vec<u64>)> {
+        let mut keys: Vec<Tk> = self.decided.cuts.keys().copied().collect();
+        keys.sort_unstable();
+        let mut out = Vec::new();
+        for t in keys {
+            let cut = &self.decided.cuts[&t];
+            for g in &cut.groups {
+                for seg in &g.segs {
+                    let Seg::Lost { cover, .. } = *seg else { continue };
+                    let c = &cut.covers[cover as usize];
+                    let trip = self.added[c.winner.feed as usize].final_of_src[c.winner.row as usize];
+                    if trip == NONE || self.decided.cuts.contains_key(&c.winner) {
+                        continue;
+                    }
+                    let days = shift_days(&g.days, c.k as i32, self.n_days);
+                    out.extend(c.calls.iter().map(|&(l, w)| (trip, w, t.feed, self.feeds[t.feed as usize].stop_row(t.row, l), days.clone())));
                 }
             }
         }

@@ -310,6 +310,14 @@ impl App {
         leg
     }
 
+    /// The boarding point to show at call `pos` of `trip`: the trip's own, or, where its feed names no platform
+    /// there and another feed's copy of the same journey does, that one (`Timetable::call_stops`: a Swiss-feed train
+    /// at "München Hbf", which DELFI has on track 12). The route still begins and ends at the trip's own stop.
+    pub fn call_quay(&self, trip: TripIdx, date: Date, pos: usize) -> StopIdx {
+        let tt = &self.tt;
+        tt.call_stop_on(trip, pos, date).map_or_else(|| tt.pattern_stops(tt.trips[trip as usize].pattern)[pos], |c| c.stop)
+    }
+
     pub fn stop_call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&TripLive>) -> model::StopCall {
         let tt = &self.tt;
         let pat = tt.trips[trip as usize].pattern;
@@ -320,7 +328,7 @@ impl App {
         let n = stops.len();
         model::StopCall {
             seq: pos as u16,
-            quay: self.quay(actual.unwrap_or(planned)),
+            quay: self.quay(actual.unwrap_or_else(|| self.call_quay(trip, date, pos))),
             arr: (pos > 0).then(|| time::to_unix(date, tt.arr(trip, pos))),
             dep: (pos + 1 < n).then(|| time::to_unix(date, tt.dep(trip, pos))),
             // only where the time is live: before the feed's first report it is the timetable's

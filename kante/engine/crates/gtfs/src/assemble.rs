@@ -124,6 +124,8 @@ pub(crate) struct Builder {
     pub continuations: Vec<Continuation>,
     pub official: Vec<OfficialTransfer>,
     pub trip_aliases: Vec<TripAlias>,
+    /// The platforms other feeds name at calls (`Timetable::call_stops`).
+    pub call_stops: Vec<CallStop>,
     pub station_aliases: Vec<StationAlias>,
     pub sector_points: Vec<SectorPoint>,
     /// The stops whose feed says which floor they are on, and the floor (`Timetable::stop_levels`).
@@ -167,6 +169,7 @@ impl Builder {
             continuations: Vec::new(),
             official: Vec::new(),
             trip_aliases: Vec::new(),
+            call_stops: Vec::new(),
             station_aliases: Vec::new(),
             sector_points: Vec::new(),
             stop_levels: Vec::new(),
@@ -653,6 +656,41 @@ impl Builder {
     // ---- the join
 
     /// What the join made of the cut trips: the in-seat continuations at the cuts, and the aliases.
+    /// The platform a trip's copy in another feed names at a call where the trip itself names none
+    /// (`Timetable::call_stops`; [`crate::join::cut`]: the loser's platforms). `stop_of_row`: per feed, its stop
+    /// rows as stops of the timetable. Returns how many calls got one.
+    pub fn add_call_stops(&mut self, res: &crate::join::cut::Resolver, stop_of_row: &[Vec<u32>]) -> u64 {
+        let mut offers: std::collections::BTreeMap<(TripIdx, u16, StopIdx, FeedIdx), Vec<u64>> = Default::default();
+        for (trip, pos, feed, row, days) in res.platforms() {
+            let (stop, own) = (stop_of_row[feed as usize][row as usize], self.trip_stops(trip).get(pos as usize).copied().unwrap_or(NONE));
+            if stop == NONE || own == NONE || stop == own {
+                continue;
+            }
+            let (theirs, ours) = (&self.stops[stop as usize], &self.stops[own as usize]);
+            let country = self.station_keys[ours.station as usize].1;
+            let owns = |f: FeedIdx| res.feeds[f as usize].owns(country);
+            if theirs.station != ours.station || !ours.label.is_empty() || theirs.label.is_empty() || !owns(feed) || owns(self.trips[trip as usize].feed) {
+                continue;
+            }
+            crate::join::or_into(offers.entry((trip, pos, stop, feed)).or_insert_with(|| vec![0; self.words]), &days);
+        }
+        for ((trip, pos, stop, feed), days) in offers {
+            let runs = self.days(self.trips[trip as usize].service);
+            let days: Vec<u64> = days.iter().zip(runs).map(|(d, r)| d & r).collect();
+            if days.iter().all(|&w| w == 0) {
+                continue;
+            }
+            // (every day the trip runs says the same with less)
+            let every_day = days.as_slice() == runs;
+            let service = if every_day { NONE } else { self.service_of(&days) };
+            self.call_stops.push(CallStop { trip, stop, service, pos, feed, pad: 0 });
+        }
+        // one stop for a call and its days: the first feed's word, where two feeds name one
+        self.call_stops.sort_by_key(|c| (c.trip, c.pos, c.service, c.feed, c.stop));
+        self.call_stops.dedup_by_key(|c| (c.trip, c.pos, c.service));
+        self.call_stops.len() as u64
+    }
+
     pub fn add_join(&mut self, res: &crate::join::cut::Resolver) -> (u64, u64) {
         let conts = res.continuations();
         let n_conts = conts.len() as u64;
@@ -858,7 +896,7 @@ impl Builder {
             stop_levels: stop_levels.into(),
             station_names: station_names.into(),
             station_towns: station_towns.iter().map(|t| t.as_str()).collect(),
-            call_stops: Default::default(),
+            call_stops: self.call_stops.into(),
             stop_change_secs: stop_change_secs.into(),
         };
         tt.set_station_stops(&flat.station_stops);

@@ -407,6 +407,28 @@ fn a_swiss_trip_in_germany_wins() {
     assert_eq!(on(tt, SAT), ["c480", "c600", "c800", "delfi:d600#1-2", "delfi:d800", "delfi:dbus"]);
 }
 
+/// The Swiss feed's trains name no platform in Germany. DELFI's copies of them, which are gone, did: their word goes
+/// with the Swiss trip's call, on the days they ran.
+#[test]
+fn the_other_feeds_platform_at_a_call() {
+    let (imp, _) = joined("platform", None);
+    let tt = &imp.timetable;
+    let shown = |id: &str, pos: usize, date: &str| tt.call_stop_on(trip(tt, id), pos, parse_date(date).unwrap()).map(|x| (tt.stop_label(x.stop), x.feed));
+    // S6 600, Singen to Radolfzell: tracks 3 and 1, as DELFI's 600 has them
+    assert_eq!((shown("c600", 0, MON), shown("c600", 1, MON)), (Some(("3", 1)), Some(("1", 1))));
+    // … in January: DELFI's feed ends there, the Swiss one runs on
+    assert_eq!(shown("c600", 0, "2026-02-02"), None);
+    // IC 480 at Singen on the days DELFI's runs (Monday to Friday); nothing at Schaffhausen, where it names its own
+    assert_eq!((shown("c480", 2, MON), shown("c480", 2, SAT), shown("c480", 1, MON)), (Some(("3", 1)), None, None));
+    // the trip's own stop stays what it was, and nothing is said of a call in Switzerland
+    for c in tt.call_stops.iter() {
+        let own = tt.pattern_stops(tt.trips[c.trip as usize].pattern)[c.pos as usize];
+        assert!(tt.stop_label(own).is_empty() && tt.stops[own as usize].station == tt.stops[c.stop as usize].station);
+        assert_eq!((tt.trip_feed(c.trip), &tt.station_country[tt.stops[own as usize].station as usize]), (0, b"de"));
+    }
+    assert_eq!(imp.join.call_stops, tt.call_stops.len() as u64);
+}
+
 #[test]
 fn trains_that_share_only_their_middle_are_left() {
     let (imp, _) = joined("middle", None);
@@ -660,4 +682,72 @@ fn stations_that_are_one_place() {
     assert!(no_trip(tt, "delfi:dbus"));
     assert_eq!(next(tt, trip(tt, "cbus")), ["delfi:dbus#2-3"]);
     assert!(imp.join.unclean.is_empty(), "{:?}", imp.join.unclean);
+}
+
+/// Two feeds end one bus at two stops of one station, minutes apart: one bus. Two buses that come from two villages
+/// and run the last stops together: two.
+#[test]
+fn a_bus_two_feeds_end_at_two_stops_of_one_place() {
+    let dir = temp_dir("bus-ends");
+    let (mut swiss, mut german) = (swiss_ec(), german_ec());
+    let add = |feed: &mut Vec<(&'static str, String)>, file: &str, rows: &[&[&str]]| feed.iter_mut().find(|f| f.0 == file).unwrap().1 += &q(rows);
+    let mut stops: Vec<[String; 9]> = Vec::new();
+    for (n, name, lat, lon) in [("89010", "Wdorf, Post", "47.5000", "9.5000"), ("89011", "Wdorf, Mitte", "47.5050", "9.5050"), ("89012", "Wdorf, Bahnhof", "47.5100", "9.5100"), ("89013", "Vdorf", "47.5300", "9.5000")] {
+        let (parent, sloid) = (format!("Parent85{n}"), format!("ch:1:sloid:{n}"));
+        stops.push([parent.clone(), name.into(), lat.into(), lon.into(), "1".into(), String::new(), String::new(), sloid.clone(), format!("85{n}")]);
+        stops.push([format!("{sloid}:0:1"), name.into(), lat.into(), lon.into(), String::new(), parent, String::new(), format!("{sloid}:0:1"), format!("85{n}")]);
+    }
+    let rows: Vec<Vec<&str>> = stops.iter().map(|r| r.iter().map(|f| f.as_str()).collect()).collect();
+    add(&mut swiss, "stops.txt", &rows.iter().map(|r| &r[..]).collect::<Vec<_>>());
+    add(&mut swiss, "trips.txt", &[&["B151", "DAILY", "cw1", "Wdorf", "", ""], &["B151", "DAILY", "cw2", "Wdorf", "", ""]]);
+    add(
+        &mut swiss,
+        "stop_times.txt",
+        &[
+            &["cw1", "10:00:00", "10:00:00", "ch:1:sloid:89010:0:1", "1"],
+            &["cw1", "10:05:00", "10:05:00", "ch:1:sloid:89011:0:1", "2"],
+            &["cw1", "10:10:00", "10:10:00", "ch:1:sloid:89012:0:1", "3"],
+            &["cw2", "11:00:00", "11:00:00", "ch:1:sloid:89013:0:1", "1"],
+            &["cw2", "11:05:00", "11:05:00", "ch:1:sloid:89010:0:1", "2"],
+            &["cw2", "11:10:00", "11:10:00", "ch:1:sloid:89011:0:1", "3"],
+        ],
+    );
+    add(
+        &mut german,
+        "stops.txt",
+        &[
+            &["de:08999:10", "Wdorf, Post", "47.5001", "9.5001", "", "", ""],
+            &["de:08999:11", "Wdorf, Mitte", "47.5051", "9.5051", "", "", ""],
+            // 110 m from the Swiss feed's "Wdorf, Bahnhof"
+            &["de:08999:12", "Wdorf Busbahnhof", "47.5110", "9.5100", "", "", ""],
+            &["de:08999:14", "Udorf", "47.4800", "9.5200", "", "", ""],
+        ],
+    );
+    add(&mut german, "trips.txt", &[&["B151", "DAILY", "dw1", "Wdorf", "", ""], &["B151", "DAILY", "dw2", "Wdorf", "", ""]]);
+    add(
+        &mut german,
+        "stop_times.txt",
+        &[
+            &["dw1", "10:00:00", "10:00:00", "de:08999:10", "1"],
+            &["dw1", "10:05:00", "10:05:00", "de:08999:11", "2"],
+            &["dw1", "10:13:00", "10:13:00", "de:08999:12", "3"],
+            &["dw2", "11:00:00", "11:00:00", "de:08999:14", "1"],
+            &["dw2", "11:05:00", "11:05:00", "de:08999:10", "2"],
+            &["dw2", "11:10:00", "11:10:00", "de:08999:11", "3"],
+        ],
+    );
+    let imp = import_feeds(&inputs_of(&dir, &swiss, &german), None).unwrap();
+    let tt = &imp.timetable;
+    verify(tt).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    // DELFI's bus is the Swiss feed's to its end, three minutes later at another stop of the station
+    let c = trip(tt, "cw1");
+    assert_eq!(calls(tt, c), ["Wdorf, Post", "Wdorf, Mitte", "Wdorf, Bahnhof"]);
+    assert!(no_trip(tt, "delfi:dw1") && no_trip(tt, "delfi:dw1#2-3"));
+    assert_eq!(aliases(tt, c), [("dw1", 0, TripAlias::WHOLE)]);
+    // the two that come from Vdorf and from Udorf are left as they are
+    assert_eq!(calls(tt, trip(tt, "cw2"))[0], "Vdorf");
+    assert_eq!(calls(tt, trip(tt, "delfi:dw2"))[0], "Udorf");
+    assert_eq!(imp.join.unclean, [("ch / delfi by time, bus".to_string(), 1)]);
+    assert_eq!(imp.join.ends_given, 4, "the train's three, and the bus's end");
 }

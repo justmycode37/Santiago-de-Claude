@@ -408,7 +408,7 @@ fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) 
                 live: tl.is_some(),
                 delay_s: tl.map(|_| e.live_dep - e.dep),
                 cancelled: e.cancelled,
-                quay_id: tt.stop_gtfs_id(actual.unwrap_or(e.stop)).to_string(),
+                quay_id: tt.stop_gtfs_id(actual.unwrap_or_else(|| app.call_quay(e.trip, e.date, e.pos as usize))).to_string(),
                 planned_label: actual.map(|_| tt.stop_label(e.stop).to_string()),
                 towards: pstops.get(e.pos as usize + 1).map(|&n| tt.station_name(tt.stops[n as usize].station).to_string()),
                 bearing: pstops.get(e.pos as usize + 1).map(|&n| tt.stops[e.stop as usize].pos.bearing_deg(&tt.stops[n as usize].pos).round()),
@@ -803,7 +803,7 @@ mod region_tests {
         // a second feed's region (Germany) is listed after it with its own live feed entry (disabled here);
         // Austria has no live feeds at all (`realtime: None`).
         tt.feeds.push(Feed { id: "delfi".into(), start_date: 20_100, end_date: 20_200, ..Default::default() });
-        tt.feeds.push(Feed { id: "oebb".into(), start_date: 20_100, end_date: 20_200, ..Default::default() });
+        tt.feeds.push(Feed { id: "mvo-rail".into(), start_date: 20_100, end_date: 20_200, ..Default::default() });
         let r = regions_of(&tt, &["formation"], &rt, None);
         assert_eq!(r.iter().map(|r| r.id).collect::<Vec<_>>(), ["ch", "de", "at"]);
         assert!(r[1].features.is_empty() && r[1].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
@@ -816,7 +816,7 @@ mod region_tests {
         tt.feeds = vec![
             Feed { id: "ch".into(), name: "CH".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
             Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
-            Feed { id: "oebb".into(), name: "AT".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
+            Feed { id: "mvo-rail".into(), name: "AT".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
         ];
         let mut ms = kante_core::flat::Strs::new();
         ms.push("");

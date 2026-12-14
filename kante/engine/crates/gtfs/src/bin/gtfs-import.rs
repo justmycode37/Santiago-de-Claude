@@ -308,8 +308,10 @@ fn train(tt: &Timetable, n: u64, date: Date) {
         let stops = tt.pattern_stops(trip.pattern);
         for (i, &s) in stops.iter().enumerate() {
             let stop = &tt.stops[s as usize];
+            // (the platform another feed's copy of the train names, where this one names none)
+            let theirs = tt.call_stop_on(t, i, date).map(|c| format!("  pl. {} says {}", tt.stop_label(c.stop), tt.feed(c.feed).map_or("?", |f| f.id.as_str()))).unwrap_or_default();
             println!(
-                "   {:>2} {} {}  {:<34} pl. {:<5} {:<8} {}  [{}]",
+                "   {:>2} {} {}  {:<34} pl. {:<5} {:<8} {}  [{}]{theirs}",
                 i,
                 hms(times.arr(i)),
                 hms(times.dep(i)),

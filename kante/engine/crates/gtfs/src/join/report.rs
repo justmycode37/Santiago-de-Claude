@@ -78,6 +78,8 @@ pub struct JoinReport {
     pub ends_given: u64,
     pub continuations: u64,
     pub aliases: u64,
+    /// Calls that show the platform another feed's copy of the trip names (`Timetable::call_stops`).
+    pub call_stops: u64,
     pub chain_links: u64,
     pub secs: f64,
 }
@@ -203,6 +205,7 @@ impl fmt::Display for JoinReport {
         writeln!(f, "  ends of a train only one feed calls at, within the other's run and gone to it: {}", self.ends_given)?;
         writeln!(f, "  covers dropped for a stretch already given away: {}; trips with too many covers: {}", self.conflicts, self.too_many_covers)?;
         writeln!(f, "  in-seat continuations at cuts: {}; trip aliases: {}; trains chained end to end: {}", self.continuations, self.aliases, self.chain_links)?;
+        writeln!(f, "  calls with the platform the other feed's copy of the trip names: {}", self.call_stops)?;
         writeln!(f, "\nstations left unjoined in another feed's country with {BUSY_PER_DAY} or more train departures a day: {}", self.unjoined_busy)?;
         for u in &self.unjoined {
             writeln!(f, "  {:7.1}  {}  {}  ({}, {})", u.per_day, u.id, u.name, u.feed, u.country)?;

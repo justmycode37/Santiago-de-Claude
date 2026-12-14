@@ -152,6 +152,10 @@ impl<'a> FeedCtx<'a> {
     pub fn service(&self, row: u32) -> ServiceIdx {
         self.svc_base + self.data.trip_rows[row as usize].service
     }
+    /// The stop row of the trip's call at `pos`.
+    pub fn stop_row(&self, row: u32, pos: u16) -> u32 {
+        call_stop(self.data.runs.seqs.get(self.data.runs.seq[row as usize])[pos as usize])
+    }
     pub fn owns(&self, country: [u8; 2]) -> bool {
         country[0] != 0 && self.owns.contains(&country)
     }

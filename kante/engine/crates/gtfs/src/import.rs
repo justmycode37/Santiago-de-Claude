@@ -1523,6 +1523,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         }
         if n > 1 {
             (jr.continuations, jr.aliases) = b.add_join(&res);
+            jr.call_stops = b.add_call_stops(&res, &stop_of_row);
             jr.chain_links = b.chain_trains();
             let name = |f: u8| inputs[f as usize].id.clone();
             jr.joined = crate::join::report::by_pair_lines(&decided.joined, &name);
