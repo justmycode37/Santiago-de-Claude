@@ -45,6 +45,17 @@ export function tileSide(z: number, x: number, y: number): Side {
   known.set(key, side);
   return side;
 }
+/**
+ * Whether the box [west, south, east, north] lies whole inside swisstopo's data: every tile of zoom `z` (the table's
+ * zoom at most) it touches is 'in'. Not said of a box of very many tiles.
+ */
+export function allInside(w: number, s: number, e: number, n: number, z: number): boolean {
+  const zoom = Math.max(0, Math.min(BORDER_ZOOM, Math.floor(z)));
+  const [x0, y0] = tileOf([w, n], zoom), [x1, y1] = tileOf([e, s], zoom);
+  if (!(x1 >= x0 && y1 >= y0) || (x1 - x0 + 1) * (y1 - y0 + 1) > 4096) return false;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (tileSide(zoom, x, y) !== 'in') return false;
+  return true;
+}
 /** The side of the zoom-14 tile a point is in: 'edge' within a tile or so of the border. */
 export function sideAt(ll: readonly [number, number]): Side {
   const [x, y] = tileOf(ll as [number, number], BORDER_ZOOM);

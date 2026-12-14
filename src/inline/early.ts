@@ -98,8 +98,12 @@ const MAPLIBRE_WAIT = 4000;
     viewTiles({ tiles, maxzoom: OUTSIDE.maxzoom }, view.center, view.zoom, innerWidth, innerHeight, (z, x, y) => !inBox(z, x, y));
   const needsOutside = (view: { center: LngLat; zoom: number } | null): view is { center: LngLat; zoom: number } =>
     !!view && !swissOnly() && outsideOf(view, '').length > 0;
-  const outsideAddress = (): Promise<string | undefined> =>
-    fetch(OUTSIDE.tilejson).then((r) => r.json() as Promise<{ tiles?: string[] }>).then((tj) => tj.tiles?.[0]);
+  // (given three seconds: a host that takes the request and never answers must not hold swisstopo's first tiles up,
+  // which go out with these, nor the platforms' data, which waits for both)
+  const outsideAddress = (): Promise<string | undefined> => Promise.race([
+    fetch(OUTSIDE.tilejson).then((r) => r.json() as Promise<{ tiles?: string[] }>).then((tj) => tj.tiles?.[0]),
+    new Promise<undefined>((done) => setTimeout(done, 3000)),
+  ]);
   const viewNow = firstView();
   const addressNow = needsOutside(viewNow) && !satellite && shared && !navigator.serviceWorker?.controller ? outsideAddress() : null;
   addressNow?.catch(() => {}); // handled where it is used

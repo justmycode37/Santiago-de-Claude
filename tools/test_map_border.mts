@@ -2,9 +2,10 @@
 // (src/vector-lines.ts tileRings(), inRings()). Offline; exit code 1 on any failure.
 //
 //   node tools/test_map_border.mts
-import { sideAt, swissTileBox, tileSide } from '../src/map-border.ts';
+import { allInside, sideAt, swissTileBox, tileSide } from '../src/map-border.ts';
 import { inRings, tileRings } from '../src/vector-lines.ts';
-import { inSwissData, partsOutside } from '../src/map-tiles.ts';
+import { mock } from 'node:test';
+import { OUTSIDE_ADDRESS_WAIT_MS, OUTSIDE_RETRY_MS, baseRequests, inSwissData, outsideTiles, partsOutside } from '../src/map-tiles.ts';
 import { tileOf } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
@@ -85,6 +86,82 @@ check(inSwissData(EDGE['Kreuzlingen/Konstanz']) === null, 'on the border it is n
   check(back.length === 2 && near(back[0].at(-1)![0], 0) && back[0].length === 3 && near(back[1][0][0], 0) && near(back[1][0][1], 30) && back[1].length === 3,
     'in and out again: two parts, each cut at the border');
   check(parts([[10, 10]]).length === 0 && parts([]).length === 0, 'no line: none');
+}
+
+// ---- a view wholly inside: the map has swisstopo's style alone there (src/app/map-view.ts) ----
+{
+  // a phone's view at zoom 14 is about 1.7 km by 3.6 km; the map asks for half as much again on every side
+  const box = (ll: [number, number], km: number, z: number) => { const dx = km / 75, dy = km / 111; return allInside(ll[0] - dx, ll[1] - dy, ll[0] + dx, ll[1] + dy, z); };
+  check(box(IN.Bern, 4, 14) && box(IN['Zürich HB'], 4, 14.7) && box(IN.Luzern, 4, 16) && box(IN.Sion, 3, 15), 'a view of Bern, Zürich, Luzern or Sion is whole inside');
+  check(box(IN.Bern, 20, 11) && !box(IN.Bern, 120, 8), 'Bern zoomed out to the country is not');
+  check(!box(EDGE['Kreuzlingen/Konstanz'], 2, 15) && !box(EDGE['Basel Badischer Bahnhof'], 2, 15) && !box([6.143, 46.205], 4, 14), 'a view of Kreuzlingen, Basel or Geneva is not');
+  check(!box(OUT.Berlin, 2, 15) && !box(OUT.Innsbruck, 2, 15), 'nor one beyond the border');
+  check(!box(IN['Zürich HB'], 30, 10) && box(IN['Zürich HB'], 8, 12), 'Zürich: not once the Rhine is within reach');
+  check(!allInside(-170, -80, 170, 80, 14) && !allInside(8, 47, 7, 46, 14), 'a box of very many tiles, or one turned round, is not said to be inside');
+}
+
+// ---- which of swisstopo's tiles go through the app (MapLibre's transformRequest) ----
+{
+  const V = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0', RELIEF = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.relief.vt/v1.0.0';
+  const P = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857';
+  let more = true;
+  const ask = baseRequests(() => more);
+  const [ex, ey] = tileOf(EDGE['Kreuzlingen/Konstanz'], 14), [ox, oy] = tileOf(OUT.Berlin, 14), [mx, my] = tileOf(OUT['München'], 14);
+  check(ask(`${V}/14/${bx}/${by}.pbf`, 'Tile') === undefined && ask(`${RELIEF}/13/${bx >> 1}/${by >> 1}.pbf`, 'Tile') === undefined && ask(`${P}/16/${bx * 4}/${by * 4}.jpeg`, 'Tile') === undefined,
+    'a tile inside Switzerland is asked for as it is: MapLibre fetches it in its worker');
+  check(ask(`${V}/14/${ex}/${ey}.pbf`, 'Tile')?.url === `swissbase://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/${ex}/${ey}.pbf`, 'a tile on the border goes through the app');
+  check(ask(`${V}/14/${mx}/${my}.pbf`, 'Tile')?.url.startsWith('swissbase://') === true && ask(`${RELIEF}/14/${ox}/${oy}.pbf`, 'Tile')?.url.startsWith('swissbase://') === true,
+    'and one beyond it (answered empty there: no request)');
+  check(ask(`${P}/14/${ex}/${ey}.jpeg`, 'Tile') === undefined && ask(`${P}/14/${ox}/${oy}.jpeg`, 'Tile')?.url === `swissphoto://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/14/${ox}/${oy}.jpeg`,
+    'a photo on the border as it is, one beyond through the app');
+  check(ask(`${P}/5/16/11.jpeg`, 'Tile')?.url.startsWith('swissphoto://') === true, 'and the photos of the coarsest zooms');
+  check(ask(`${V}/14/${ex}/${ey}.pbf`, 'Source') === undefined && ask('https://vectortiles.geo.admin.ch/fonts/Frutiger%20Neue%20Regular/0-255.pbf', 'Glyphs') === undefined
+    && ask('https://tiles.mapterhorn.com/14/8802/5373.webp', 'Tile') === undefined && ask(`https://tiles.openfreemap.org/planet/x/14/${ox}/${oy}.pbf`, 'Tile') === undefined, 'nothing else is touched');
+  more = false;
+  check(ask(`${V}/14/${ex}/${ey}.pbf`, 'Tile') === undefined && ask(`${P}/14/${ox}/${oy}.jpeg`, 'Tile') === undefined && ask(`${V}/14/${ox}/${oy}.pbf`, 'Tile') === undefined,
+    'while the app covers Switzerland alone, every request is as it is');
+}
+
+// ---- the outside source's host does not answer: it is not asked once for every tile ----
+{
+  const realFetch = globalThis.fetch, realNow = Date.now;
+  let up = false, now = 1e12;
+  const asked: string[] = [];
+  Date.now = () => now;
+  globalThis.fetch = ((url: string) => {
+    asked.push(String(url));
+    return up ? Promise.resolve(new Response(JSON.stringify({ tiles: ['https://tiles.example/planet/week1/{z}/{x}/{y}.pbf'] }))) : Promise.reject(new TypeError('Failed to fetch'));
+  }) as typeof fetch;
+  const fails = (p: Promise<unknown>) => p.then(() => false, () => true);
+  const error = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as Error);
+  check(await fails(outsideTiles()) && asked.length === 1, 'the TileJSON cannot be had: the tile fails');
+  check(await fails(outsideTiles()) && await fails(outsideTiles()) && asked.length === 1, 'the next tiles fail at once, without asking again');
+  now += OUTSIDE_RETRY_MS - 1;
+  check(await fails(outsideTiles()) && asked.length === 1, `… for ${OUTSIDE_RETRY_MS / 1000} s`);
+  now += 2;
+  check(await fails(outsideTiles()) && asked.length === 2, 'then it is asked for again');
+  up = true; now += OUTSIDE_RETRY_MS + 1;
+  check(await outsideTiles() === 'https://tiles.example/planet/week1/{z}/{x}/{y}.pbf' && asked.length === 3, 'the host is back: the tiles\' address');
+  check(await outsideTiles() === await outsideTiles() && asked.length === 3, 'read once from then on');
+  check((await outsideTiles(true)).includes('week1') && asked.length === 4 && asked[3].endsWith('?again'), 'a tile was gone: read anew, past any kept copy');
+  // a host that takes the request and never answers
+  mock.timers.enable({ apis: ['setTimeout'] });
+  let given = 0;
+  globalThis.fetch = ((url: string, init?: RequestInit) => {
+    asked.push(String(url));
+    return new Promise((_, fail) => init?.signal?.addEventListener('abort', () => { given++; fail(new DOMException('aborted', 'AbortError')); }));
+  }) as typeof fetch;
+  now += OUTSIDE_RETRY_MS + 1;
+  const hanging = error(outsideTiles(true));
+  mock.timers.tick(OUTSIDE_ADDRESS_WAIT_MS - 1);
+  check(given === 0, 'the host takes the request and does not answer: waited for');
+  mock.timers.tick(2);
+  const gave = await hanging;
+  check(!!gave && given === 1, `… ${OUTSIDE_ADDRESS_WAIT_MS / 1000} s, then given up: the tile fails`);
+  check(gave?.name !== 'AbortError', 'not as a request the map gave up itself (it would wait for that tile for ever): the map is done with its view');
+  check(await fails(outsideTiles()) && asked.length === 5, 'and not asked again at once');
+  mock.timers.reset();
+  globalThis.fetch = realFetch; Date.now = realNow;
 }
 
 console.log(`${passed} passed, ${failed} failed`);

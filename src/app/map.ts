@@ -3,9 +3,9 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
-import { mapLimits, metaRegions, onCoverage } from '../map-regions.ts';
+import { mapLimits, metaRegions, onCoverage, swissOnly } from '../map-regions.ts';
 import { KANTE } from '../engine.ts';
-import { answerBaseTiles } from '../map-tiles.ts';
+import { answerBaseTiles, baseRequests } from '../map-tiles.ts';
 import { OUTSIDE_SOURCE } from '../map-outside-source.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
 // ---------- Map ----------
@@ -33,7 +33,7 @@ declare const __CHECK_STYLES__: boolean | undefined;
 /** MapLibre checks the styles, layers and filters the app gives it against the style spec: only in a build that is not
  *  a release (npm run dev), where a mistake should show. In a release the check only costs time. */
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
-// The two base maps' tiles are asked for through the app (src/map-tiles.ts): before any style that names them is set
+// The base maps' tiles that are asked for through the app (src/map-tiles.ts): before the map asks for any
 answerBaseTiles(maplibregl.addProtocol);
 const sourcesOf = new Map<string, { id: string; outside: boolean }[]>();
 /**
@@ -86,6 +86,9 @@ export const map = new maplibregl.Map({
   // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.) Still
   // checked in a build that is not a release (npm run dev), so a mistake in a layer shows while working on it.
   validateStyle: CHECK_STYLES,
+  // While the app covers more than Switzerland: swisstopo's tiles on the border and beyond go through the app
+  // (src/map-tiles.ts); those inside, and everything while it covers Switzerland alone, as they are
+  transformRequest: baseRequests(() => !swissOnly()),
 });
 map.keyboard.disableRotation();
 // The engine names its regions after the map is made (a first visit knows only the default): the map's limits follow

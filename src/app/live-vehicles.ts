@@ -406,7 +406,7 @@ function vehFetch(bbox: BBox, id: number) {
   if (!document.hidden) vehFetchOne(bbox, id);
 }
 /** An empty line, for a vehicle the engine sent without one. */
-const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
+const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '', color: '', textColor: '' };
 function vehSet(data: VehiclesResponse) {
   const t = data && Number.isFinite(data.t) ? data.t : nowMs() / 1000;
   vehAt = Date.now();

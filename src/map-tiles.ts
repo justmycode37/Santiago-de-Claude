@@ -1,9 +1,15 @@
 // Which tiles of the two base maps are fetched (docs/dach/basemap-check.md): swisstopo's inside Switzerland and
-// Liechtenstein, the outside source's (src/map-outside.ts) beyond, both only where a tile crosses the border. The
-// style names both tile sets by schemes of the app's own; MapLibre asks the handlers here for every tile, and a tile
-// the other base map covers whole is answered empty at once, without a request (src/map-border.ts tells which).
-// The others are fetched from their real addresses, as MapLibre would: the browser's cache, the service worker
-// (src/sw/sw.ts) and the <head>'s first tiles (src/inline/early.ts) are the same as without the handlers.
+// Liechtenstein, the outside source's (src/map-outside.ts) beyond, both only where a tile crosses the border
+// (src/map-border.ts tells which). A tile the other base map covers whole is answered empty at once, without a
+// request; the others are fetched from their real addresses: the browser's cache, the service worker (src/sw/sw.ts)
+// and the <head>'s first tiles (src/inline/early.ts) are the same as without any of this.
+//
+// swisstopo's tiles keep their own addresses in the style, whatever the app covers. A tile of its that lies whole
+// inside Switzerland is fetched by MapLibre in its worker, as it always was: the page's thread has no part in it.
+// Only a tile on the border or beyond it is sent through the app (baseRequests(): MapLibre's transformRequest gives
+// it the app's scheme, and the handler here answers). The outside source's tiles all come through the app (its
+// address is read from its TileJSON, and a tile on the border is cut): that source is in the style only once the
+// view has come within reach of the border (src/app/map-view.ts), so a view inside Switzerland asks for none.
 // The satellite view's photos likewise (photoTile()): swisstopo's, in the tiles its data is in.
 //
 // What reads the base map's tiles itself asks here too: the lines of a tile of either base map, or of both on the
@@ -40,6 +46,22 @@ async function get(url: string, signal?: AbortSignal): Promise<Tile> {
   const r = await fetch(url, { signal });
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status });
   return { data: await r.arrayBuffer(), cacheControl: r.headers.get('Cache-Control'), expires: r.headers.get('Expires') };
+}
+/** How long the outside source's host is given to begin its answer: to a tile (its bytes may then take as long as
+ *  the connection needs), and to the TileJSON as a whole. A host that takes a request and never answers would
+ *  otherwise keep the map from ever being done with its view, and the page waits for that (src/app/map-view.ts). */
+export const OUTSIDE_WAIT_MS = 10000, OUTSIDE_ADDRESS_WAIT_MS = 6000;
+/**
+ * A signal that is `signal`'s, and gives up by itself after `ms` unless `begun()` was called by then. `failure(e)`
+ * is what the request then failed with: an error of its own when it was given up here (MapLibre takes an AbortError
+ * for a request it gave up itself, and would leave the tile waiting for ever).
+ */
+function within(ms: number, signal?: AbortSignal): { signal: AbortSignal; begun: () => void; failure: (e: unknown) => unknown } {
+  const all = new AbortController(), stop = () => all.abort();
+  let late = false;
+  const timer = setTimeout(() => { late = true; stop(); }, ms);
+  if (signal?.aborted) all.abort(); else signal?.addEventListener('abort', stop, { once: true });
+  return { signal: all.signal, begun: () => clearTimeout(timer), failure: (e) => (late ? new Error('outside tiles: no answer in time') : e) };
 }
 
 // ---- the border's polygons, by tile: from swisstopo's tile of that address (kept for the last few tiles) ----
@@ -82,28 +104,46 @@ export async function swissBorder(z: number, x: number, y: number): Promise<Ring
 
 // ---- the outside source's tiles: their address from its TileJSON (it changes weekly), read when first needed ----
 let outside: Promise<string> | null = null;
+/** When the TileJSON last could not be had, and how long it is then left alone: every tile of a view asks for it,
+ *  and a host that is down is not asked once for each. */
+let outsideFailed = -Infinity;
+export const OUTSIDE_RETRY_MS = 15000;
 /** The address of the outside source's tiles, with {z}, {x} and {y}. `again`: read anew (a tile was gone). */
 export function outsideTiles(again = false): Promise<string> {
   if (again) outside = null;
+  if (!outside && Date.now() - outsideFailed < OUTSIDE_RETRY_MS) return Promise.reject(new Error('outside tiles: their host did not answer'));
   // (read anew with a query, and not from the browser's cache: past the copy the service worker keeps of it, src/sw/sw.ts)
-  return outside ??= fetch(OUTSIDE.tilejson + (again ? '?again' : ''), again ? { cache: 'reload' } : undefined).then((r) => (r.ok ? r.json() as Promise<{ tiles?: unknown[] }> : Promise.reject(new Error(String(r.status))))).then((tj) => {
+  if (outside) return outside;
+  const wait = within(OUTSIDE_ADDRESS_WAIT_MS);
+  return outside = fetch(OUTSIDE.tilejson + (again ? '?again' : ''), { signal: wait.signal, ...(again ? { cache: 'reload' as const } : {}) }).then((r) => (r.ok ? r.json() as Promise<{ tiles?: unknown[] }> : Promise.reject(new Error(String(r.status))))).then((tj) => {
+    wait.begun();
     const t = tj.tiles?.[0];
     if (typeof t !== 'string' || !/^https:\/\/.*\{z\}.*\{x\}.*\{y\}/.test(t)) throw new Error('outside tiles: no address');
     return t;
-  }).catch((e: unknown) => { outside = null; throw e; });
+  }).catch((e: unknown) => { wait.begun(); outside = null; outsideFailed = Date.now(); throw wait.failure(e); });
 }
 
+/** The outside source's tile at an address, given up when its host does not begin to answer in time. */
+async function outsideGet(url: string, signal?: AbortSignal): Promise<Tile> {
+  const wait = within(OUTSIDE_WAIT_MS, signal);
+  try {
+    const r = await fetch(url, { signal: wait.signal });
+    wait.begun();
+    if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status });
+    return { data: await r.arrayBuffer(), cacheControl: r.headers.get('Cache-Control'), expires: r.headers.get('Expires') };
+  } catch (e) { throw wait.failure(e); } finally { wait.begun(); }
+}
 /** The outside source's tile z/x/y as it is. */
 async function outsideBytes(z: number, x: number, y: number, signal?: AbortSignal): Promise<Tile> {
-  try { return await get(at(await outsideTiles(), z, x, y), signal); } catch (e) {
+  try { return await outsideGet(at(await outsideTiles(), z, x, y), signal); } catch (e) {
     // gone: the tiles have a new address since it was read (a page open over the weekly change)
     if ((e as { status?: number }).status !== 404) throw e;
-    return get(at(await outsideTiles(true), z, x, y), signal);
+    return outsideGet(at(await outsideTiles(true), z, x, y), signal);
   }
 }
 
 const ADDRESS = /\/(\d+)\/(\d+)\/(\d+)(\.[a-z]+)?$/;
-/** A tile of swisstopo's: empty beyond the border, else fetched. */
+/** A tile of swisstopo's that is not whole inside its data (baseRequests()): empty beyond the border, else fetched. */
 async function swissTile(url: string, signal?: AbortSignal): Promise<Tile> {
   const real = 'https' + url.slice(SWISS_SCHEME.length), m = ADDRESS.exec(real);
   if (!m) return get(real, signal);
@@ -199,18 +239,37 @@ export async function baseLines(x: number, y: number, classes: Set<string>, swis
   const theirs = () => outsideBytes(z, x, y, signal).then((t) => new Uint8Array(t.data));
   if (side === 'in') return tileLines(await own(), z, x, y, layer, classes);
   if (side === 'out') return tileLines(await theirs(), z, x, y, layer, classes);
-  const [inside, outside] = await Promise.all([own(), theirs()]);
+  // (the outside source's host down: swisstopo's side of the tile alone, as when the app covers Switzerland alone)
+  const [inside, outside] = await Promise.all([own(), theirs().catch((e: unknown) => { if (signal?.aborted) throw e; return null; })]);
   const { rings, extent } = tileRings(inside, 'administrative_unit', 'iso_a2', SWISS_LANDS);
   const lines = tileLines(inside, z, x, y, layer, classes);
-  for (const l of tileLines(outside, z, x, y, layer, classes)) {
+  for (const l of outside ? tileLines(outside, z, x, y, layer, classes) : []) {
     if (!rings.length) lines.push(l);
     else for (const pts of partsOutside(l.pts, rings, extent, z, x, y)) lines.push({ ...l, pts });
   }
   return lines;
 }
 
+const SWISS_VECTOR = /^https:\/\/vectortiles\d*\.geo\.admin\.ch\/tiles\/.+\/(\d+)\/(\d+)\/(\d+)\.pbf$/;
+const SWISS_PHOTO = /^https:\/\/wmts\d*\.geo\.admin\.ch\/.+\/(\d+)\/(\d+)\/(\d+)\.(?:jpe?g|png)$/;
+/**
+ * MapLibre's `transformRequest` for the base maps' tiles, while the app covers more than Switzerland (`more`):
+ * a tile of swisstopo's that is not whole inside its data goes through the app (swissTile(), photoTile()), every
+ * other request as it is (undefined). Asked on the page's thread as a request is made: a look in the border's table.
+ */
+export function baseRequests(more: () => boolean): (url: string, type?: string) => { url: string } | undefined {
+  return (url, type) => {
+    if (type !== 'Tile' || !more()) return undefined;
+    let m = SWISS_VECTOR.exec(url);
+    if (m) return tileSide(+m[1], +m[2], +m[3]) === 'in' ? undefined : { url: SWISS_SCHEME + url.slice(5) };
+    m = SWISS_PHOTO.exec(url);
+    if (m && (+m[1] < PHOTO_MIN_ZOOM || tileSide(+m[1], +m[2], +m[3]) === 'out')) return { url: PHOTO_SCHEME + url.slice(5) };
+    return undefined;
+  };
+}
+
 type AddProtocol = (scheme: string, load: (request: { url: string }, abort: AbortController) => Promise<Tile>) => void;
-/** Tells MapLibre who answers the two schemes (once, before a style that names them is set). */
+/** Tells MapLibre who answers the app's schemes (once, before the map asks for a tile). */
 export function answerBaseTiles(addProtocol: AddProtocol): void {
   addProtocol(SWISS_SCHEME, (request, abort) => swissTile(request.url, abort.signal));
   addProtocol(OUTSIDE_SCHEME, (request, abort) => outsideTile(request.url, abort.signal));

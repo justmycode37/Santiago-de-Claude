@@ -9,6 +9,10 @@
 // (fills and lines); a fill in the shape of Switzerland and Liechtenstein in the background's colour (`swiss_ground`,
 // from the polygons swisstopo's own tiles carry: exactly where its data ends, no file of ours); swisstopo's fills
 // and lines; the outside names and icons; swisstopo's names and icons. Which tiles are fetched is src/map-tiles.ts.
+// swisstopo's sources are left as they are (their addresses, their bounds): a map that has swisstopo's style takes
+// this one by having the outside source and its layers added, and none of its tiles is fetched again. The page does
+// that when the view comes within reach of the border (src/app/map-view.ts): a view inside Switzerland has
+// swisstopo's style alone, and pays nothing for the map beyond.
 //
 // The satellite view is swisstopo's aerial photos, and those are of Switzerland and Liechtenstein (beyond the border
 // its tiles have a strip of photos, then a coarse satellite picture to about zoom 12, then white, and errors from
@@ -18,8 +22,6 @@
 //
 // Which tile set that is, is said in one place: src/map-outside-source.ts.
 import { OUTSIDE_PREFIX } from './map-style.ts';
-import { BORDER_H, BORDER_W, BORDER_X, BORDER_Y, BORDER_ZOOM } from './map-border-data.ts';
-import { tileLat, tileLng } from './geo.ts';
 import { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, PHOTO_SCHEME, SWISS_SCHEME } from './map-outside-source.ts';
 
 export { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, PHOTO_SCHEME, SWISS_SCHEME };
@@ -148,14 +150,10 @@ export function swissSource(style: maplibregl.StyleSpecification): string | null
   const roads = style.layers.find((l) => (l as SourceLayer)['source-layer'] === 'transportation') as SourceLayer | undefined;
   return roads ? roads.source : null;
 }
-/** The box round swisstopo's data [west, south, east, north], as a source's `bounds`: no tile beyond it is made at all. */
-export const SWISS_BOUNDS: [number, number, number, number] = [tileLng(BORDER_X, BORDER_ZOOM), tileLat(BORDER_Y + BORDER_H, BORDER_ZOOM),
-  tileLng(BORDER_X + BORDER_W, BORDER_ZOOM), tileLat(BORDER_Y, BORDER_ZOOM)];
-
 /**
  * A style of swisstopo's (with its tile sets written in: src/tilejson.ts) made into the map of the whole area:
- * swisstopo inside Switzerland and Liechtenstein exactly as it is, the outside source beyond. The style given is
- * not changed. A style without swisstopo's base tile set is returned as it is.
+ * swisstopo inside Switzerland and Liechtenstein exactly as it is (its sources and layers untouched), the outside
+ * source beyond. The style given is not changed. A style without swisstopo's base tile set is returned as it is.
  * `plain`: for the satellite style, the plain map made by this (of the theme shown): its outside layers are the
  * ones drawn beyond the photos (without it, the satellite style's own few lines and names).
  */
@@ -163,21 +161,10 @@ export function withOutside(style: maplibregl.StyleSpecification, plain?: maplib
   const base = swissSource(style);
   if (!base || style.sources[OUTSIDE_SOURCE]) return style;
   const out = structuredClone(style);
-  // swisstopo's tiles through the app's scheme (none fetched beyond the border), and none made beyond its box
-  for (const src of Object.values(out.sources)) {
-    if (src.type !== 'vector' || !src.tiles?.length || !/^https:\/\/vectortiles\./.test(src.tiles[0])) continue;
-    src.tiles = [src.tiles[0].replace(/^https:/, SWISS_SCHEME + ':')];
-    src.bounds = SWISS_BOUNDS;
-  }
   out.sources[OUTSIDE_SOURCE] = { type: 'vector', tiles: [`${OUTSIDE_SCHEME}://{z}/{x}/{y}`], minzoom: 0, maxzoom: OUTSIDE.maxzoom };
   // The satellite view: swisstopo's photos lie over the outside ground and hide it as the fill does in the plain map;
-  // beyond the tiles of the border they are see-through, and the plain map shows.
+  // beyond the tiles of the border they are see-through (src/map-tiles.ts), and the plain map shows.
   const photos = out.layers.some((l) => l.type === 'raster');
-  if (photos) {
-    for (const src of Object.values(out.sources)) {
-      if (src.type === 'raster' && src.tiles?.length && /^https:\/\/wmts\./.test(src.tiles[0])) src.tiles = [src.tiles[0].replace(/^https:/, PHOTO_SCHEME + ':')];
-    }
-  }
   const borrowed = photos && plain ? plain.layers.filter((l) => l.id.startsWith(OUTSIDE_PREFIX)).map((l) => structuredClone(l)) : null;
   const made = borrowed ?? style.layers.filter((l) => (l as SourceLayer).source === base).map(outsideLayer).filter((l): l is Layer => !!l);
   const ground = made.filter((l) => l.type !== 'symbol'), names = borrowed ? made.filter((l) => l.type === 'symbol') : stationsFirst(made.filter((l) => l.type === 'symbol'));

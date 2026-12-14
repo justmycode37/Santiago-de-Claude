@@ -3,7 +3,7 @@
 // (src/vector-lines.ts withoutInside()). Offline; exit code 1 on any failure.
 //
 //   node tools/test_map_outside.mts
-import { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, PHOTO_SCHEME, SWISS_BOUNDS, SWISS_GROUND, SWISS_SCHEME, outsideStopLayers, swissSource, withOutside } from '../src/map-outside.ts';
+import { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, SWISS_GROUND, outsideStopLayers, swissSource, withOutside } from '../src/map-outside.ts';
 import { OUTSIDE_PREFIX, hiddenInDark, makeDarkStyle, swissId } from '../src/map-style.ts';
 import { tileRings, withoutInside } from '../src/vector-lines.ts';
 
@@ -46,12 +46,12 @@ check(JSON.stringify(style) === before, 'the style given is not changed');
 check(swissSource(style) === BASE, 'swisstopo\'s base tile set: the source of its roads');
 // ---- sources ----
 const sw = whole.sources[BASE] as Any, out = whole.sources[OUTSIDE_SOURCE] as Any;
-check(sw.tiles[0] === `${SWISS_SCHEME}://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf` && same(sw.bounds, SWISS_BOUNDS),
-  'swisstopo\'s tiles by the app\'s scheme, with the box round its data as bounds');
-check((whole.sources.relief as Any).tiles[0].startsWith(SWISS_SCHEME + '://') && same((whole.sources.relief as Any).bounds, SWISS_BOUNDS), 'its relief tiles too');
+// (the map takes this style in place of swisstopo's when the view nears the border: a source that differed would be
+// taken out and put in again, and every tile of it fetched and laid out anew)
+check(same(sw, style.sources[BASE]) && same(whole.sources.relief, style.sources.relief), 'swisstopo\'s sources are as they were: their addresses, their bounds');
+check(Object.keys(whole.sources).length === Object.keys(style.sources).length + 1, 'one source more: the outside one');
+check(style.layers.every((l) => same(whole.layers.find((w) => w.id === l.id), l) || l.type === 'background'), 'swisstopo\'s layers are as they were');
 check(out.type === 'vector' && same(out.tiles, [`${OUTSIDE_SCHEME}://{z}/{x}/{y}`]) && out.maxzoom === OUTSIDE.maxzoom, 'the outside source by the app\'s scheme: no dated address in the style');
-check(SWISS_BOUNDS[0] > 5.8 && SWISS_BOUNDS[0] < 5.96 && SWISS_BOUNDS[1] > 45.7 && SWISS_BOUNDS[1] < 45.82 && SWISS_BOUNDS[2] > 10.49 && SWISS_BOUNDS[2] < 10.65 && SWISS_BOUNDS[3] > 47.8 && SWISS_BOUNDS[3] < 47.95,
-  `the box is round Switzerland and Liechtenstein (${SWISS_BOUNDS.map((v) => v.toFixed(2)).join(', ')})`);
 check(whole.glyphs === style.glyphs && whole.sprite === style.sprite, 'one font address and one icon sheet: swisstopo\'s');
 // ---- layers: their order ----
 check(same(ids, ['background', 'out_landcover', 'out_water', 'out_road_casing', 'out_road_fill', 'out_building', SWISS_GROUND,
@@ -99,8 +99,7 @@ check(same(satWhole.layers.map((l: { id: string }) => l.id), ['background', 'out
 check(same(satWhole.layers.find((l: { id: string }) => l.id === 'out_water'), layer('out_water')) && same(withOutside(sat as Style, makeDarkStyle(whole)).layers.find((l: { id: string }) => l.id === 'out_water'), makeDarkStyle(whole).layers.find((l) => l.id === 'out_water')),
   '… as the plain map has them, light or dark');
 check((satWhole.layers[0] as Any).paint['background-color'] === '#f8f8f8' && (withOutside(sat as Style).layers[0] as Any).paint['background-color'] === '#999', '… on the plain map\'s background');
-check((satWhole.sources.photos as Any).tiles[0] === PHOTO_SCHEME + '://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg' && (sat.sources.photos.tiles[0] as string).startsWith('https:'),
-  'the photos by the app\'s scheme: none asked for beyond the border');
+check(same(satWhole.sources.photos, sat.sources.photos), 'the photos\' source is as it was (which of its tiles are asked for: src/map-tiles.ts baseRequests())');
 
 // ---- the dark map ----
 check(swissId('out_road_fill') === 'road_fill' && swissId('road_fill') === 'road_fill' && swissId('outline') === 'outline', 'an outside layer\'s id without its prefix is swisstopo\'s');
