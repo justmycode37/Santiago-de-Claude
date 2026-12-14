@@ -551,7 +551,8 @@ impl SearchIndex {
             spec.exact = id;
         }
         if !digit && b.len() >= 2 {
-            for (src, dst) in text::aliases() {
+            let extended = self.indexes().any(|ix| matches!(ix.country, Some(Country::Germany | Country::Austria)));
+            for (src, dst) in text::aliases(extended) {
                 let q = if src == tok {
                     Q_ALIAS
                 } else if last && b.len() >= 3 && src.starts_with(tok) {

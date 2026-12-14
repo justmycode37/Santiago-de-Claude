@@ -180,20 +180,6 @@ const ALIASES: &[(&str, &str)] = &[
     ("hbf", "hb"),
     ("hauptbahnhof", "hb"),
     ("bhf", "bahnhof"),
-    ("bf", "bahnhof"),
-    ("bf", "bhf"),
-    ("bhf", "bf"),
-    ("bahnhof", "bhf"),
-    ("bahnhof", "bf"),
-    ("hb", "hauptbahnhof"),
-    ("hb", "hbf"),
-    ("hbf", "hauptbahnhof"),
-    ("hauptbahnhof", "hbf"),
-    ("vienna", "wien"),
-    ("vienne", "wien"),
-    ("munich", "munchen"),
-    ("cologne", "koln"),
-    ("nuremberg", "nurnberg"),
     ("airport", "flughafen"),
     ("airport", "aeroport"),
     ("airport", "aeroporto"),
@@ -243,11 +229,33 @@ const ALIASES: &[(&str, &str)] = &[
     ("imp", "impasse"),
 ];
 
-pub fn aliases() -> &'static [(String, String)] {
+// These expansions also match unrelated Swiss businesses ("Subway BHF").
+// Offer them in the German and Austrian vocabularies, and for their stations.
+const EXTRA: &[(&str, &str)] = &[
+    ("bf", "bahnhof"),
+    ("bf", "bhf"),
+    ("bhf", "bf"),
+    ("bahnhof", "bhf"),
+    ("bahnhof", "bf"),
+    ("hb", "hauptbahnhof"),
+    ("hb", "hbf"),
+    ("hbf", "hauptbahnhof"),
+    ("hauptbahnhof", "hbf"),
+    ("vienna", "wien"),
+    ("vienne", "wien"),
+    ("munich", "munchen"),
+    ("cologne", "koln"),
+    ("nuremberg", "nurnberg"),
+];
+
+pub fn aliases(extended: bool) -> &'static [(String, String)] {
     static T: OnceLock<Vec<(String, String)>> = OnceLock::new();
-    T.get_or_init(|| {
+    static DACH: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    let table = if extended { &DACH } else { &T };
+    table.get_or_init(|| {
         ALIASES
             .iter()
+            .chain(if extended { EXTRA } else { &[] })
             .filter(|(a, b)| a != b)
             .map(|(a, b)| {
                 let (mut x, mut y) = (String::new(), String::new());
