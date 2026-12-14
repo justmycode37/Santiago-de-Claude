@@ -20,6 +20,14 @@ pub enum Area {
 }
 
 impl Area {
+    /// Whether some point in `b` may be in it.
+    pub fn may_hold(&self, b: &BBox) -> bool {
+        match self {
+            Area::BBox(a) => a.intersects(b),
+            Area::Everywhere | Area::Lv95(..) => true,
+        }
+    }
+
     #[inline]
     pub fn contains(&self, p: &LatLon) -> bool {
         match self {
@@ -76,6 +84,12 @@ impl Terrain for Layered<'_> {
             open.retain(|&i| !out[i as usize].is_finite());
         }
         out
+    }
+
+    fn release(&self) {
+        for l in &self.layers {
+            l.terrain.release();
+        }
     }
 }
 

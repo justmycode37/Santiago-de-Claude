@@ -146,6 +146,12 @@ impl Tiles {
         Ok(Tiles { archive, grid, failed: AtomicUsize::new(0), first_error: Mutex::new(None) })
     }
 
+    /// The archive read as `grid` (tests: their archives say zoom 12).
+    #[cfg(test)]
+    pub(crate) fn as_grid(self, grid: MercGrid) -> Tiles {
+        Tiles { grid, ..self }
+    }
+
     /// What the model is, wherever it is read from.
     pub fn identity(&self) -> String {
         let h = &self.archive.header;
@@ -233,6 +239,20 @@ impl MercStore {
         self.get_key(self.grid.key(col, row))
     }
 
+    /// The store's file written from its parts ([`crate::bands::Parts`]), as [`kante_core::io::save`] writes it.
+    pub(crate) fn save_parts(path: &std::path::Path, source: &str, grid: MercGrid, parts: crate::bands::Parts) -> Result<()> {
+        #[derive(Serialize)]
+        struct Head<'a> {
+            source: &'a str,
+            grid: MercGrid,
+            blocks: (u64, u64),
+            masks: (u64, u64),
+            first: (u64, u64),
+            values: (u64, u64),
+        }
+        parts.save(path, MERC_SCHEMA, |at| Head { source, grid, blocks: at[0], masks: at[1], first: at[2], values: at[3] })
+    }
+
     fn from_keys(source: String, grid: MercGrid, keys: impl Iterator<Item = (u64, f32)>) -> MercStore {
         let mut s = MercStore { source, grid, ..Default::default() };
         for (k, v) in keys {
@@ -253,18 +273,31 @@ impl Terrain for MercStore {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         pts.par_iter().map(|p| self.grid.height(p, |c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
     }
+
+    /// Lets the pages of its file read so far go ([`kante_core::flat::Mapping::release`]).
+    fn release(&self) {
+        self.values.release();
+    }
 }
 
-/// Collects the pixels the heights asked for read.
+/// Collects the pixels the heights asked for read (those of them in `within`).
 pub struct Collect {
     pub grid: MercGrid,
     pub keys: Mutex<Vec<u64>>,
+    pub within: std::ops::Range<u64>,
+}
+
+impl Collect {
+    pub fn new(grid: MercGrid) -> Collect {
+        Collect { grid, keys: Mutex::new(Vec::new()), within: 0..u64::MAX }
+    }
 }
 
 impl Terrain for Collect {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         let g = self.grid;
-        let mut k: Vec<u64> = pts.par_iter().filter_map(|p| g.corners(g.pixel(p))).flat_map_iter(|px| px.map(|(c, r)| g.key(c, r))).collect();
+        let mut k: Vec<u64> =
+            pts.par_iter().filter_map(|p| g.corners(g.pixel(p))).flat_map_iter(|px| px.map(|(c, r)| g.key(c, r))).filter(|k| self.within.contains(k)).collect();
         k.par_sort_unstable();
         k.dedup();
         self.keys.lock().unwrap_or_else(|e| e.into_inner()).extend(k);
@@ -289,7 +322,40 @@ const TILES_AT_ONCE: usize = 256;
 /// A store of exactly the pixels `keys` (ascending): from `old` when it is of the same model, the others read from
 /// `tiles`.
 pub fn make(keys: &[u64], old: Option<&MercStore>, tiles: Option<&Tiles>) -> Result<Made> {
-    let old = old.filter(|o| tiles.is_none_or(|t| o.source == t.identity() && o.grid == t.grid));
+    let f = fill(keys, old, tiles)?;
+    let old = usable(old, tiles);
+    let changed = f.read > 0 || old.is_none_or(|o| o.len() != f.kept);
+    let store = MercStore::from_keys(f.source.clone(), f.grid, f.pairs(keys));
+    Ok(Made { store, kept: f.kept, read: f.read, tiles: f.tiles, missing: f.missing, changed })
+}
+
+/// The store kept, when it is of the model `tiles` are (or there are none).
+pub(crate) fn usable<'a>(old: Option<&'a MercStore>, tiles: Option<&Tiles>) -> Option<&'a MercStore> {
+    old.filter(|o| tiles.is_none_or(|t| o.source == t.identity() && o.grid == t.grid))
+}
+
+/// The heights of pixels `keys` (ascending), as [`make`] finds them.
+pub(crate) struct Filled {
+    pub source: String,
+    pub grid: MercGrid,
+    pub values: Vec<f32>,
+    pub have: Vec<bool>,
+    pub kept: usize,
+    pub read: usize,
+    pub tiles: usize,
+    pub missing: usize,
+}
+
+impl Filled {
+    /// The pixels found, with their heights.
+    pub fn pairs<'a>(&'a self, keys: &'a [u64]) -> impl Iterator<Item = (u64, f32)> + 'a {
+        keys.iter().zip(self.values.iter().zip(&self.have)).filter(|(_, (_, h))| **h).map(|(&k, (&v, _))| (k, v))
+    }
+}
+
+/// The heights of pixels `keys` (ascending): from `old` when it is of the same model, the others read from `tiles`.
+pub(crate) fn fill(keys: &[u64], old: Option<&MercStore>, tiles: Option<&Tiles>) -> Result<Filled> {
+    let old = usable(old, tiles);
     let Some(grid) = tiles.map(|t| t.grid).or(old.map(|o| o.grid)) else {
         bail!("no terrain tiles, and no heights kept of them");
     };
@@ -339,13 +405,11 @@ pub fn make(keys: &[u64], old: Option<&MercStore>, tiles: Option<&Tiles>) -> Res
         }
     }
     let missing = keys.len() - kept - read;
-    let changed = read > 0 || old.is_none_or(|o| o.len() != kept);
-    let store = MercStore::from_keys(source, grid, keys.iter().zip(values.iter().zip(&have)).filter(|(_, (_, h))| **h).map(|(&k, (&v, _))| (k, v)));
-    Ok(Made { store, kept, read, tiles: need.len(), missing, changed })
+    Ok(Filled { source, grid, values, have, kept, read, tiles: need.len(), missing })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -369,7 +433,7 @@ mod tests {
     }
 
     /// A lossless WebP of `h` (Terrarium), `size` wide.
-    fn webp(size: u32, h: impl Fn(u32, u32) -> f32) -> Vec<u8> {
+    pub(crate) fn webp(size: u32, h: impl Fn(u32, u32) -> f32) -> Vec<u8> {
         let mut rgb = Vec::new();
         for r in 0..size {
             for c in 0..size {
@@ -402,7 +466,7 @@ mod tests {
             LatLon::from_deg(lat, lon)
         };
         let pts: Vec<LatLon> = vec![at(16000.3 + 5.5, 11200.7 + 3.5), at(16016.0 + 1.2, 11205.0), at(16008.0, 11216.0 + 4.2), at(16020.0, 11220.0)];
-        let c = Collect { grid: g, keys: Mutex::new(Vec::new()) };
+        let c = Collect::new(g);
         c.heights(&pts);
         let mut keys = c.keys.into_inner().unwrap();
         keys.sort_unstable();

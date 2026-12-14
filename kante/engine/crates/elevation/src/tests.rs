@@ -5,7 +5,7 @@ use kante_core::geo::LocalFrame;
 const LAT0: f64 = 46.948;
 const LON0: f64 = 7.44;
 
-fn pt(x: f32, y: f32) -> LatLon {
+pub(crate) fn pt(x: f32, y: f32) -> LatLon {
     LocalFrame::at_deg(LAT0, LON0).ll((x as f64, y as f64))
 }
 
@@ -18,20 +18,20 @@ impl Terrain for Fn {
     }
 }
 
-struct Gb {
-    g: WalkGraph,
+pub(crate) struct Gb {
+    pub(crate) g: WalkGraph,
 }
 
 impl Gb {
-    fn new() -> Gb {
+    pub(crate) fn new() -> Gb {
         Gb { g: WalkGraph { names: [""].into_iter().collect(), ..Default::default() } }
     }
-    fn node(&mut self, x: f32, y: f32) -> u32 {
+    pub(crate) fn node(&mut self, x: f32, y: f32) -> u32 {
         self.g.nodes.push(pt(x, y));
         self.g.node_flags.push(0);
         self.g.nodes.len() as u32 - 1
     }
-    fn edge(&mut self, a: u32, b: u32, kind: EdgeKind, flags: u16) -> u32 {
+    pub(crate) fn edge(&mut self, a: u32, b: u32, kind: EdgeKind, flags: u16) -> u32 {
         let off = self.g.geom.len() as u32;
         self.g.geom.push(self.g.nodes[a as usize]);
         self.g.geom.push(self.g.nodes[b as usize]);
@@ -40,7 +40,7 @@ impl Gb {
         self.g.edge_way.push(0);
         self.g.edges.len() as u32 - 1
     }
-    fn done(mut self) -> WalkGraph {
+    pub(crate) fn done(mut self) -> WalkGraph {
         let n = self.g.nodes.len();
         let mut off = vec![0u32; n + 1];
         for ed in &self.g.edges {

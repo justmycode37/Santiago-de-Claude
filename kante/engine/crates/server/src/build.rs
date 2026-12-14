@@ -480,7 +480,9 @@ pub fn run(args: &Args) -> Result<()> {
                 st.clamped,
                 kante_elevation::MAX_GRADE * 100.0
             );
-            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes { graph: graph_fingerprint(&graph), source: out.source, edges: out.edges.into() })
+            // (the graph is mapped: its pages let go as they are read, as in the step)
+            let fp = kante_core::graph_fingerprint_with(&graph, &|| graph.nodes.release());
+            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes { graph: fp, source: out.source, edges: out.edges.into() })
         })?;
     }
 

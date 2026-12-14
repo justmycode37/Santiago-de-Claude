@@ -35,7 +35,7 @@ pub struct Store {
 
 /// A pixel as one number, in the order of the store: its block, then its bit.
 #[inline]
-fn key(g: &Grid, col: u32, row: u32) -> u64 {
+pub(crate) fn key(g: &Grid, col: u32, row: u32) -> u64 {
     let across = g.width.div_ceil(B) as u64;
     ((row / B) as u64 * across + (col / B) as u64) << 6 | ((row % B) * B + col % B) as u64
 }
@@ -70,8 +70,22 @@ impl Store {
         self.get_key(key(&self.grid, col, row))
     }
 
+    /// The store's file written from its parts ([`crate::bands::Parts`]), as [`kante_core::io::save`] writes it.
+    pub(crate) fn save_parts(path: &std::path::Path, source: &str, grid: Grid, parts: crate::bands::Parts) -> Result<()> {
+        #[derive(Serialize)]
+        struct Head<'a> {
+            source: &'a str,
+            grid: Grid,
+            blocks: (u64, u64),
+            masks: (u64, u64),
+            first: (u64, u64),
+            values: (u64, u64),
+        }
+        parts.save(path, TERRAIN_SCHEMA, |at| Head { source, grid, blocks: at[0], masks: at[1], first: at[2], values: at[3] })
+    }
+
     /// From pixels as [`key`]s, ascending, and their values.
-    fn from_keys(source: String, grid: Grid, keys: impl Iterator<Item = (u64, f32)>) -> Store {
+    pub(crate) fn from_keys(source: String, grid: Grid, keys: impl Iterator<Item = (u64, f32)>) -> Store {
         let mut s = Store { source, grid, ..Default::default() };
         for (k, v) in keys {
             let b = (k >> 6) as u32;
@@ -91,18 +105,29 @@ impl Terrain for Store {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         pts.par_iter().map(|p| self.grid.height(wgs84_to_lv95(p),|c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
     }
+
+    /// Lets the pages of its file read so far go ([`kante_core::flat::Mapping::release`]).
+    fn release(&self) {
+        self.values.release();
+    }
 }
 
-/// Collects the pixels the heights asked for read.
-struct Collect<'a> {
-    grid: &'a Grid,
-    keys: Mutex<Vec<u64>>,
+/// Collects the pixels the heights asked for read (those of them in `within`).
+pub(crate) struct Collect<'a> {
+    pub grid: &'a Grid,
+    pub keys: Mutex<Vec<u64>>,
+    pub within: std::ops::Range<u64>,
 }
 
 impl Terrain for Collect<'_> {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         let g = self.grid;
-        let mut k: Vec<u64> = pts.par_iter().filter_map(|p| g.pixels_at(wgs84_to_lv95(p))).flat_map_iter(|px| px.map(|(c, r)| key(g, c, r))).collect();
+        let mut k: Vec<u64> = pts
+            .par_iter()
+            .filter_map(|p| g.pixels_at(wgs84_to_lv95(p)))
+            .flat_map_iter(|px| px.map(|(c, r)| key(g, c, r)))
+            .filter(|k| self.within.contains(k))
+            .collect();
         k.par_sort_unstable();
         k.dedup();
         self.keys.lock().unwrap_or_else(|e| e.into_inner()).extend(k);
@@ -112,7 +137,7 @@ impl Terrain for Collect<'_> {
 
 /// The pixels of a model laid out as `grid` that the slopes of `g`'s edges read ([`crate::build`]), as keys.
 pub fn needed(g: &WalkGraph, grid: &Grid) -> Vec<u64> {
-    let c = Collect { grid, keys: Mutex::new(Vec::new()) };
+    let c = Collect { grid, keys: Mutex::new(Vec::new()), within: 0..u64::MAX };
     crate::build(g, &c);
     let mut k = c.keys.into_inner().unwrap_or_else(|e| e.into_inner());
     k.par_sort_unstable();
@@ -139,7 +164,41 @@ const TILES_AT_ONCE: usize = 512;
 /// A store of exactly the pixels `keys` (from [`needed`]): their values from `old` when it is of the same model as
 /// `dem` (or there is no `dem`), the others read from `dem`.
 pub fn make(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Made> {
-    let old = old.filter(|o| dem.is_none_or(|d| o.source == d.identity() && o.grid == d.grid));
+    let f = fill(keys, old, dem)?;
+    let old = usable(old, dem);
+    let changed = f.read > 0 || old.is_none_or(|o| o.len() != f.kept);
+    let store = Store::from_keys(f.source.clone(), f.grid, f.pairs(keys));
+    Ok(Made { store, kept: f.kept, read: f.read, tiles: f.tiles, missing: f.missing, changed })
+}
+
+/// The store kept, when it is of the model `dem` (or there is none).
+pub(crate) fn usable<'a>(old: Option<&'a Store>, dem: Option<&Dem>) -> Option<&'a Store> {
+    old.filter(|o| dem.is_none_or(|d| o.source == d.identity() && o.grid == d.grid))
+}
+
+/// The heights of pixels `keys` (ascending), as [`make`] finds them.
+pub(crate) struct Filled {
+    pub source: String,
+    pub grid: Grid,
+    pub values: Vec<f32>,
+    pub have: Vec<bool>,
+    pub kept: usize,
+    pub read: usize,
+    pub tiles: usize,
+    pub missing: usize,
+}
+
+impl Filled {
+    /// The pixels found, with their heights.
+    pub fn pairs<'a>(&'a self, keys: &'a [u64]) -> impl Iterator<Item = (u64, f32)> + 'a {
+        keys.iter().zip(self.values.iter().zip(&self.have)).filter(|(_, (_, h))| **h).map(|(&k, (&v, _))| (k, v))
+    }
+}
+
+/// The heights of pixels `keys` (ascending): from `old` when it is of the same model as `dem` (or there is no `dem`),
+/// the others read from `dem`.
+pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Filled> {
+    let old = usable(old, dem);
     let Some(grid) = dem.map(|d| d.grid).or(old.map(|o| o.grid)) else {
         anyhow::bail!("no terrain model, and no heights kept from one");
     };
@@ -188,9 +247,7 @@ pub fn make(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Made
         }
     }
     let missing = keys.len() - kept - read;
-    let changed = read > 0 || old.is_none_or(|o| o.len() != kept);
-    let store = Store::from_keys(source, grid, keys.iter().zip(values.iter().zip(&have)).filter(|(_, (_, h))| **h).map(|(&k, (&v, _))| (k, v)));
-    Ok(Made { store, kept, read, tiles: tiles.len(), missing, changed })
+    Ok(Filled { source, grid, values, have, kept, read, tiles: tiles.len(), missing })
 }
 
 #[cfg(test)]

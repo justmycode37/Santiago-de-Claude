@@ -910,22 +910,38 @@ pub const RING_BREAK: [i16; 2] = [i16::MIN, i16::MIN];
 /// Changes whenever the graph does: nodes, edges (ends, kind, levels, flags, length) and every point of their
 /// geometry. Ties caches that refer to edges by number to the graph they were made for.
 pub fn graph_fingerprint(g: &WalkGraph) -> u64 {
+    graph_fingerprint_with(g, &|| {})
+}
+
+/// [`graph_fingerprint`], calling `release` after each part of the graph read (to let the pages of a mapped graph
+/// go: [`crate::flat::Arr::release`]).
+pub fn graph_fingerprint_with(g: &WalkGraph, release: &dyn Fn()) -> u64 {
+    const PART: usize = 1 << 20;
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mix = |v: u64| {
         h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
     };
     mix(g.nodes.len() as u64);
     mix(g.edges.len() as u64);
-    for e in &g.edges {
-        mix(((e.a as u64) << 32) | e.b as u64);
-        mix(((e.len_dm as u64) << 32) | ((e.flags as u64) << 16) | ((e.kind as u64) << 8) | e.steps as u64);
-        mix(((e.level_a as u8 as u64) << 48) | ((e.level_b as u8 as u64) << 40) | ((e.geom_len as u64) << 32) | e.geom_off as u64);
+    for part in g.edges.chunks(PART) {
+        for e in part {
+            mix(((e.a as u64) << 32) | e.b as u64);
+            mix(((e.len_dm as u64) << 32) | ((e.flags as u64) << 16) | ((e.kind as u64) << 8) | e.steps as u64);
+            mix(((e.level_a as u8 as u64) << 48) | ((e.level_b as u8 as u64) << 40) | ((e.geom_len as u64) << 32) | e.geom_off as u64);
+        }
+        release();
     }
-    for n in &g.nodes {
-        mix(((n.lat as u32 as u64) << 32) | n.lon as u32 as u64);
+    for part in g.nodes.chunks(PART) {
+        for n in part {
+            mix(((n.lat as u32 as u64) << 32) | n.lon as u32 as u64);
+        }
+        release();
     }
-    for p in &g.geom {
-        mix(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
+    for part in g.geom.chunks(PART) {
+        for p in part {
+            mix(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
+        }
+        release();
     }
     h
 }

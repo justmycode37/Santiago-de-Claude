@@ -16,6 +16,8 @@ use tiff::tags::Tag;
 /// Heights in metres at points (WGS84), NaN where there is none.
 pub trait Terrain: Sync {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32>;
+    /// Lets the pages of the mapped files read so far go (heights kept: [`crate::store::Store::release`]).
+    fn release(&self) {}
 }
 
 /// WGS84 → Swiss LV95 (east, north), swisstopo's approximate formulas (about 1 m).
@@ -44,7 +46,7 @@ pub struct Grid {
 impl Grid {
     /// (column, row) of pixel centres: point (e, n) lies between pixels `floor` and `floor + 1`.
     #[inline]
-    fn pixel(&self, e: f64, n: f64) -> (f64, f64) {
+    pub(crate) fn pixel(&self, e: f64, n: f64) -> (f64, f64) {
         ((e - self.e0) / self.px - 0.5, (self.n0 - n) / self.px - 0.5)
     }
 

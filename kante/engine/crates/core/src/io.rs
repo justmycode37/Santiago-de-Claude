@@ -54,6 +54,47 @@ pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
     Ok(())
 }
 
+/// [`save`] for a value too large to hold, made a part at a time: its arrays, in the order the value serialises them,
+/// are copied from `arrays` (files of their items' raw bytes, `size` bytes an item), and `header` gives the value with
+/// each array as its place in the file, (offset, items): what an array serialises as when [`save`] writes it. The
+/// file is the one [`save`] writes for the value with those arrays, byte for byte; [`load`] reads it alike.
+pub fn save_from_files<H: Serialize>(path: &Path, schema: &str, arrays: &[(&Path, usize)], header: impl FnOnce(&[(u64, u64)]) -> H) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    {
+        let mut w = BufWriter::with_capacity(8 << 20, File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?);
+        w.write_all(MAGIC)?;
+        let s = schema.as_bytes();
+        w.write_all(&(s.len() as u32).to_le_bytes())?;
+        w.write_all(s)?;
+        let mut pos = (MAGIC.len() + 4 + s.len()) as u64;
+        let mut placed = Vec::with_capacity(arrays.len());
+        for &(file, size) in arrays {
+            let pad = (flat::ALIGN - pos % flat::ALIGN) % flat::ALIGN;
+            w.write_all(&[0u8; flat::ALIGN as usize][..pad as usize])?;
+            pos += pad;
+            let n = std::io::copy(&mut File::open(file).with_context(|| format!("open {}", file.display()))?, &mut w)?;
+            if size == 0 || n % size as u64 != 0 {
+                bail!("{}: {n} bytes, not items of {size}", file.display());
+            }
+            placed.push((pos, n / size as u64));
+            pos += n;
+        }
+        let head = bincode::serialize(&header(&placed))?;
+        w.write_all(&head)?;
+        let len = pos + head.len() as u64 + TRAILER as u64;
+        for v in [pos, head.len() as u64, len] {
+            w.write_all(&v.to_le_bytes())?;
+        }
+        w.write_all(END)?;
+        w.flush()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Read a file [`save`] wrote: the header decoded, the arrays in place in the file mapped into memory.
 pub fn load<T: DeserializeOwned>(path: &Path, schema: &str) -> Result<T> {
     let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
@@ -148,6 +189,40 @@ mod tests {
         drop(w);
         std::fs::write(&p, &all[..all.len() - 3]).unwrap();
         assert!(load::<S>(&p, "t-1").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arrays_from_files_are_the_file_save_writes() {
+        #[derive(Serialize, serde::Deserialize, PartialEq, Debug)]
+        struct T {
+            name: String,
+            a: Arr<u64>,
+            b: Arr<u32>,
+            c: Arr<f32>,
+        }
+        #[derive(Serialize)]
+        struct Head<'a> {
+            name: &'a str,
+            a: (u64, u64),
+            b: (u64, u64),
+            c: (u64, u64),
+        }
+        let dir = std::env::temp_dir().join(format!("kante-io-parts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let v = T { name: "parts".into(), a: (0..1001u64).map(|x| x * 3).collect(), b: Arr::new(), c: vec![1.5f32, -2.0, 7.25].into() };
+        save(&dir.join("whole.bin"), "t-1", &v).unwrap();
+        let raw = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        let a = raw("a", &v.a.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>());
+        let b = raw("b", &[]);
+        let c = raw("c", &v.c.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>());
+        save_from_files(&dir.join("parts.bin"), "t-1", &[(&a, 8), (&b, 4), (&c, 4)], |at| Head { name: "parts", a: at[0], b: at[1], c: at[2] }).unwrap();
+        assert_eq!(std::fs::read(dir.join("whole.bin")).unwrap(), std::fs::read(dir.join("parts.bin")).unwrap());
+        assert_eq!(load::<T>(&dir.join("parts.bin"), "t-1").unwrap(), v);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

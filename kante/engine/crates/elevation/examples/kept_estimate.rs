@@ -18,7 +18,7 @@ fn main() -> anyhow::Result<()> {
     let g: WalkGraph = io::load(&built.join("walkgraph.bin"), WALKGRAPH_SCHEMA)?;
     // Mapterhorn's planet.pmtiles: zoom 12, 512-pixel tiles (docs/dach/data-sources.md §6)
     let grid = MercGrid { zoom: 12, tile: 512 };
-    let collect = Collect { grid, keys: std::sync::Mutex::new(Vec::new()) };
+    let collect = Collect::new(grid);
     let mut layers = Vec::new();
     if let Some(s) = &swiss {
         let sg = &s.grid;
