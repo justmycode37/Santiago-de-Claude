@@ -7,7 +7,7 @@ import { map } from './map.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { setMenu } from './menu.ts';
 import { showToast } from '../toast.ts';
-import { inSwitzerland } from './location.ts';
+import { inCoverage, pinOutsideText } from './location.ts';
 import { FIELDS, PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchResult, type TripField } from './search.ts';
 import { pins } from './search-pins.ts';
 import { blurSearch, closeSearch, pointOf, setField, setPlanOpen, setStart, showDestinationJourney } from './trip-ends.ts';
@@ -43,7 +43,7 @@ export function armPin(f: TripField | null) {
   pickLayer.open();
 }
 
-/** The next tap on the map calls `fn` with its point (in Switzerland), with `text` in the hint, which can cancel it. */
+/** The next tap on the map calls `fn` with its point (in the area the app covers), with `text` in the hint, which can cancel it. */
 export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
   armPin(null);
   mapPick = fn;
@@ -57,7 +57,7 @@ export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
 // → false when the pin cannot go there. A pin with a name (a place shared with the app: shared-place-ui.ts) keeps it;
 // one without is named by the address at that point.
 export function dropPin(f: TripField, lngLat: LngLat, name?: string) {
-  if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return false; }
+  if (!inCoverage(lngLat)) { showToast(pinOutsideText()); return false; }
   const r: SearchResult = { title: name || 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
   if (!(f === 'from' ? setStart(r) : showDestinationJourney(r, true))) return false; // (where the other end is)
   if (!name) namePin(r);
@@ -157,10 +157,10 @@ let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long 
 function openPinMenu(lngLat: LngLat) {
   if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
   if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging')) return;
-  // the trip's two ends, in Switzerland, when no add-on answers or one leaves them to core ([]), then the add-ons'
+  // the trip's two ends, in the area the app covers, when no add-on answers or one leaves them to core ([]), then the add-ons'
   // buttons below (a ski area's: Start here · Ski here; a bike area's: Ride from here · Ride here; both where they overlap)
   const said = SLOTS.render('map.press', (fn) => fn(lngLat)), extra = said.flat();
-  const core = inSwitzerland(lngLat) && (!extra.length || said.some((x) => !x.length))
+  const core = inCoverage(lngLat) && (!extra.length || said.some((x) => !x.length))
     ? ([['from', 'From here'], ['to', 'To here']] as const).map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : [];
   const items = [...core, ...extra];
   if (!items.length) return;
@@ -185,7 +185,7 @@ function openPinMenu(lngLat: LngLat) {
 export function pinTap(lngLat: LngLat) {
   if (mapPick) {
     const fn = mapPick;
-    if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return true; }
+    if (!inCoverage(lngLat)) { showToast(pinOutsideText()); return true; }
     armPin(null);
     fn(lngLat);
     return true;

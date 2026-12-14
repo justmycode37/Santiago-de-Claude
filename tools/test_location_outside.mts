@@ -1,5 +1,5 @@
-// Tests for fixes outside Switzerland (src/app/location.ts onPosition()): "You are outside Switzerland" is said once
-// each time you go from inside to outside, not with every fix, and whenLocated() waiters are let go at once (no usable
+// Tests for fixes outside the area the app covers (src/app/location.ts onPosition(); Switzerland by default,
+// src/map-regions.ts): "You are outside Switzerland" is said once each time you go from inside to outside, not with every fix, and whenLocated() waiters are let go at once (no usable
 // location) instead of waiting out their time. location.ts is imported as it is, with the parts of the page it imports
 // stubbed. Offline; exit code 1 on any failure.
 //
@@ -20,7 +20,7 @@ const el = () => ({ style: {}, className: '', classList: { add: nothing, remove:
 const toasts: string[] = [];
 class Marker { _map: unknown = null; setLngLat() { return this; } addTo(m: unknown) { this._map = m; return this; } getLngLat() { return { toArray: () => [0, 0] }; } }
 fake('maplibre-gl', { Marker });
-fake('../src/app/map.ts', { CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, map: { getZoom: () => 15, isZooming: () => false, jumpTo: nothing } });
+fake('../src/app/map.ts', { LAST_LOCATION_KEY: { set: nothing }, map: { getZoom: () => 15, isZooming: () => false, jumpTo: nothing } });
 fake('../src/toast.ts', { showToast: (m: string) => toasts.push(m), appSettingsAction: () => null });
 fake('../src/app/search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } });
 fake('../src/app/live-line.ts', { scheduleProgress: nothing });
@@ -30,7 +30,8 @@ fake('../src/extensions/slots.ts', { SLOTS: { emit: nothing } });
 fake('../src/app/heading.ts', { startHeading: nothing });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
-const loc: { onPosition(p: object): void; whenLocated(ms: number): Promise<void>; isOutside(): boolean; userLngLat: unknown } =
+const loc: { onPosition(p: object): void; whenLocated(ms: number): Promise<void>; isOutside(): boolean; userLngLat: unknown; retake(): void;
+  outsideText(): string; pinOutsideText(): string; inCoverage(ll: readonly number[]): boolean } =
   await import(new URL('../src/app/location.ts', import.meta.url).href);
 
 let t = Date.now() - 60000;
@@ -88,6 +89,24 @@ check(Array.isArray(loc.userLngLat) && (loc.userLngLat as number[])[0] === 7.45,
 loc.onPosition(fix(...PARIS, true));
 loc.onPosition(fix(...PARIS, true));
 check(outside() === before + 1, `a simulated walk out of Switzerland says it once (${outside() - before})`);
+
+// ---- the engine names Germany and Austria too (src/map-regions.ts): a fix there is where you are ----
+const regions: { setCoverage(list: unknown): void } = await import(new URL('../src/map-regions.ts', import.meta.url).href);
+const BERLIN = [13.405, 52.52] as const, VIENNA = [16.373, 48.208] as const;
+loc.onPosition(fix(...BERN));
+loc.onPosition(fix(...BERLIN));
+check(loc.isOutside() && (loc.userLngLat as number[])[0] === BERN[0], 'Berlin is outside while only Switzerland is covered');
+check(loc.outsideText() === 'You are outside Switzerland' && /in Switzerland/.test(loc.pinOutsideText()), 'Switzerland alone: the messages name it');
+regions.setCoverage(['ch', 'de', 'at']);
+loc.retake(); // (what the page does when the regions change: start() listens)
+check(!loc.isOutside() && (loc.userLngLat as number[])[0] === BERLIN[0], 'once Germany is covered, the fix left out in Berlin is where you are');
+loc.onPosition(fix(...VIENNA));
+check(!loc.isOutside() && (loc.userLngLat as number[])[0] === VIENNA[0], 'a fix in Vienna is where you are');
+check(loc.inCoverage(BERLIN) && loc.inCoverage(VIENNA) && loc.inCoverage(BERN) && !loc.inCoverage(PARIS), 'pins: Berlin, Vienna and Bern are inside, Paris is not');
+const n = toasts.length;
+loc.onPosition(fix(...PARIS));
+check(toasts.length === n + 1 && toasts[n] === 'You are outside the area this app covers', `outside three countries the message names none ("${toasts[n]}")`);
+check(loc.pinOutsideText() === 'Pins can only be placed in the area this app covers.', 'nor does the pins\' message');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

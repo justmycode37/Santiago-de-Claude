@@ -1,6 +1,7 @@
 // ---------- Current location ----------
 import * as maplibregl from 'maplibre-gl';
-import { CH_BOUNDS, LAST_LOCATION_KEY, map } from './map.ts';
+import { LAST_LOCATION_KEY, map } from './map.ts';
+import { inCoverage, onCoverage, swissOnly } from '../map-regions.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
@@ -62,9 +63,14 @@ const fixListeners = new Set<FixListener>();
 /** fn() is called with every fix (FixListener); returns its remover. */
 export function onFix(fn: FixListener): () => void { fixListeners.add(fn); return () => { fixListeners.delete(fn); }; }
 
-export const inSwitzerland = ([lng, lat]: LngLat) =>
-  lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] &&
-  lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
+/** In the area the app covers (src/map-regions.ts: Switzerland with Liechtenstein, and the regions the engine names). */
+export { inCoverage };
+/** As inCoverage(): the name from when the app covered Switzerland alone (the events add-on still asks by it). */
+export const inSwitzerland = inCoverage;
+/** What is said for a location outside the area the app covers, and for a pin put there: by its name while that area
+ *  is Switzerland alone. */
+export const outsideText = () => (swissOnly() ? 'You are outside Switzerland' : 'You are outside the area this app covers');
+export const pinOutsideText = () => (swissOnly() ? 'Pins can only be placed in Switzerland.' : 'Pins can only be placed in the area this app covers.');
 
 // Size the accuracy ring in metres around the fix itself, as accurate as it says it is
 // (the dot is where you are made out to be; the halo, where GPS says)
@@ -82,14 +88,14 @@ function updateAccuracy() {
 // before it has come: startJourney() in pill.ts)
 let waiting: (() => void)[] = [];
 let failed = false, waitedOut = false; // location refused or failed; a wait for the first fix ran out
-let outside = false; // the last fix was outside Switzerland (said once, not with every fix)
-/** The newest fix was outside Switzerland (where you are, userLngLat, is then the last place inside it, or none). */
+let outside = false; // the last fix was outside the area the app covers (said once, not with every fix)
+/** The newest fix was outside the area the app covers (where you are, userLngLat, is then the last place inside it, or none). */
 export const isOutside = () => outside;
 const located = () => { const w = waiting; waiting = []; w.forEach((fn) => fn()); };
-/** Resolves with the first fix of this visit (at once when there is one, or location has failed or is outside
- *  Switzerland), when location fails or is outside Switzerland, or after `ms`. */
+/** Resolves with the first fix of this visit (at once when there is one, or location has failed or is outside the
+ *  area the app covers), when location fails or is outside that area, or after `ms`. */
 export function whenLocated(ms: number): Promise<void> {
-  if (userLngLat || failed || outside) return Promise.resolve(); // (outside Switzerland: no usable location to wait for)
+  if (userLngLat || failed || outside) return Promise.resolve(); // (outside the area the app covers: no usable location to wait for)
   return new Promise((ok) => { waiting.push(ok); setTimeout(() => { if (!userLngLat) waitedOut = true; ok(); }, ms); });
 }
 /** The first fix of this visit may still come: location asked for, and neither a fix nor a failure yet, nor has a
@@ -99,7 +105,7 @@ export const fixComing = () => !userLngLat && !failed && !outside && !waitedOut 
 let lastSavedAt = 0;
 let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
 let lastRealPos: PositionFix | null = null; // the newest fix from the phone itself, to come back to after a simulated walk
-let newestAt = 0; // when the newest fix taken was taken, inside Switzerland or out (raw: only those inside)
+let newestAt = 0; // when the newest fix taken was taken, inside the area the app covers or out (raw: only those inside)
 export function onPosition(pos: PositionFix) {
   const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
   // (a fix without a place or an accuracy says nothing)
@@ -113,13 +119,13 @@ export function onPosition(pos: PositionFix) {
     if (simulating) return; // or the next fix would take you straight back
   }
   // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one (also before
-  // it is told inside or outside Switzerland: an old fix says nothing about where you are now)
+  // it is told inside or outside the area the app covers: an old fix says nothing about where you are now)
   const now = Date.now();
   const takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
   if (takenAt < newestAt) return;
   newestAt = takenAt;
-  if (!inSwitzerland(lngLat)) {
-    if (!outside) showToast('You are outside Switzerland');
+  if (!inCoverage(lngLat)) {
+    if (!outside) showToast(outsideText());
     outside = true;
     located(); // no usable location: those waiting go on without it (as when location fails)
     return;
@@ -159,6 +165,13 @@ export function onPosition(pos: PositionFix) {
   }
   if (journey.conn) scheduleProgress(); // follow the trip with every fix
   located();
+}
+
+/** The area the app covers has changed: the newest fix, left out as outside it, is taken again. */
+export function retake() {
+  if (!outside || simulating || !lastRealPos) return;
+  newestAt = 0; // (the same fix again: not older than itself)
+  onPosition(lastRealPos);
 }
 
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -218,6 +231,9 @@ export function start() {
       }, () => {});
     });
   }
+  // The engine names a region you are in (after the page's start: a first visit knows only the default): the fix that
+  // was left out as outside is where you are
+  onCoverage(retake);
   // Developer options: walking a path drawn on the map puts your position at its end
   WALK_PACE.attach({
     map,

@@ -1,7 +1,7 @@
 // ---- Map controls: "Show my location"; the simulated clock's chip on the map and its controls in developer mode ----
 import { map, setTwoFingerTurn } from './map.ts';
 import { SETTINGS } from '../settings.ts';
-import { isOutside, onPosition, recoverWatch, sayBlocked, userLngLat } from './location.ts';
+import { isOutside, onPosition, outsideText, recoverWatch, sayBlocked, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { showToast } from '../toast.ts';
@@ -38,8 +38,8 @@ async function locate() {
     setAsking(false);
     recoverWatch(); // if an earlier PERMISSION_DENIED killed the live watch, start watching again
     onPosition(p);
-    // (outside Switzerland there is nothing to show: onPosition() says so only on the way out, a tap asks now)
-    if (isOutside()) showToast('You are outside Switzerland');
+    // (outside the area the app covers there is nothing to show: onPosition() says so only on the way out, a tap asks now)
+    if (isOutside()) showToast(outsideText());
     else if (userLngLat) centreOn(userLngLat);
   }, (e) => {
     setAsking(false);

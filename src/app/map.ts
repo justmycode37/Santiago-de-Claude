@@ -3,9 +3,9 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
+import { mapLimits, onCoverage } from '../map-regions.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
 // ---------- Map ----------
-export { CH_BOUNDS } from '../map-start.ts';
 // Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
 // and then jumping once GPS answers. Only kept on this device.
 // (app/location.ts keeps it, to about 10 m; the <head> reads it too, for the first tiles: src/map-start.ts)
@@ -30,6 +30,8 @@ declare const __CHECK_STYLES__: boolean | undefined;
 /** MapLibre checks the styles, layers and filters the app gives it against the style spec: only in a build that is not
  *  a release (npm run dev), where a mistake should show. In a release the check only costs time. */
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
+// How far the map goes: the area the app covers, with some room round it (src/map-regions.ts)
+const LIMITS = mapLimits();
 export const map = new maplibregl.Map({
   container: 'map',
   // iPhones have 3× screens: drawing the map at 2× is about half the pixels per frame and looks the same
@@ -38,9 +40,9 @@ export const map = new maplibregl.Map({
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': getComputedStyle(root).getPropertyValue('--page-bg').trim() } }] },
   center: SAVED_LOC || FALLBACK,
   zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM,
-  minZoom: 6,
+  minZoom: LIMITS.minZoom,
   maxZoom: 20,
-  maxBounds: [[4.5, 44.9], [12.2, 48.6]],
+  maxBounds: LIMITS.maxBounds,
   attributionControl: false,
   dragRotate: false,
   pitchWithRotate: false,
@@ -56,6 +58,12 @@ export const map = new maplibregl.Map({
   validateStyle: CHECK_STYLES,
 });
 map.keyboard.disableRotation();
+// The engine names its regions after the map is made (a first visit knows only the default): the map's limits follow
+onCoverage(() => {
+  const { maxBounds, minZoom } = mapLimits();
+  map.setMaxBounds(maxBounds);
+  map.setMinZoom(minZoom);
+});
 // Two fingers turn the map only on purpose (src/pinch-twist.ts): MapLibre's own test, which a pinch to zoom passes,
 // is replaced on its handler (a private part: maplibre-gl is pinned to one version in package.json; should the part
 // be gone, MapLibre's own test stays). Settings can switch turning off altogether (setTwoFingerTurn()).
