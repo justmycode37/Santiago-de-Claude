@@ -122,7 +122,11 @@ impl BBox {
     pub fn around(c: LatLon, radius_m: f32) -> Self {
         let dlat = (radius_m as f64 / M_PER_DEG_LAT * 1e7) as i32;
         let dlon = (radius_m as f64 / (M_PER_DEG_LAT * c.lat_deg().to_radians().cos()) * 1e7) as i32;
-        BBox { min: LatLon { lat: c.lat - dlat, lon: c.lon - dlon }, max: LatLon { lat: c.lat + dlat, lon: c.lon + dlon } }
+        // Saturating: a caller may pass any coordinate (a hostile request), and near a pole dlon is i32::MAX.
+        BBox {
+            min: LatLon { lat: c.lat.saturating_sub(dlat), lon: c.lon.saturating_sub(dlon) },
+            max: LatLon { lat: c.lat.saturating_add(dlat), lon: c.lon.saturating_add(dlon) },
+        }
     }
     #[inline]
     pub fn contains(&self, p: &LatLon) -> bool {
