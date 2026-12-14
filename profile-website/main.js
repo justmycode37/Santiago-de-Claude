@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=20';
+import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=23';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -14,7 +14,6 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const prog = (a, b, t) => clamp((t - a) / (b - a), 0, 1);
 const smooth = (a, b, t) => { const k = prog(a, b, t); return k * k * (3 - 2 * k); };
 const inOutSine = (k) => (1 - Math.cos(Math.PI * k)) / 2;
-const inOutSineInv = (y) => Math.acos(clamp(1 - 2 * y, -1, 1)) / Math.PI;
 const outCubic = (k) => 1 - (1 - k) ** 3;
 const outExpo = (k) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k));
 /** A fixed random number in [0, 1) for an integer. */
@@ -32,7 +31,7 @@ const T = {
   bulbIn: 0.1,
   bulbOn: 0.8,
   streamStart: 0.95,
-  rocketGo: 1.4, // the rocket climbs in from below and onto the thread's path, still dark...
+  rocketGo: 0.9, // the rocket climbs in from below and onto the thread's path, still dark...
   threadEnd: 6.6, // ...the light catches it mid-flight and winds up around it, then runs on off screen
   land: 7.0, // the rocket settles in the top-right corner
   done: 8.0,
@@ -45,7 +44,6 @@ const words = [...headline.querySelectorAll('.w')];
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
 const hctx = hudCanvas.getContext('2d');
-const replayBtn = document.getElementById('replay');
 const hudEls = [...document.querySelectorAll('.hud')];
 // "scalable" grows letter by letter once it is lit: from 0.8 em each to 0.6 em (s) ... 1.6 em (e).
 const SCALABLE = 4;
@@ -55,7 +53,7 @@ for (const el of words) el.insertAdjacentHTML('beforeend', '<i class="bl" aria-h
 
 const query = new URLSearchParams(location.search);
 const FIXED_T = Number.isFinite(parseFloat(query.get('t'))) ? parseFloat(query.get('t')) : null; // ?t=9.5 freezes the animation at 9.5 s
-let STILL = false; // a single frame (?t= or reduced motion): no stirring, no replay
+let STILL = false; // a single frame (?t= or reduced motion): no stirring
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Sand that leaves a shape drifts this way (right and a little up); sand that gathers comes back against it.
@@ -378,6 +376,20 @@ function measure() {
   const climbLen = flight.s[80];
 
   L = { k, wd, bulb, bulbH, rocketPx, U, rail, flight, climbLen, sMerge };
+  const { marks, anchors } = buildSpine();
+  // The rocket must be on the thread before the light gets near it, or the lit thread below it would be
+  // tugged about as the rocket settles: on layouts with a long climb, it sets off earlier.
+  T.rocketGo = ROCKET_GO;
+  L.pace = paceHead();
+  for (let pass = 0; pass < 2; pass++) {
+    const tNear = L.pace.tNear - 0.1;
+    if (mergedAt() <= tNear) break;
+    let lo = ROCKET_GO - 4, hi = T.rocketGo;
+    for (let j = 0; j < 20; j++) { T.rocketGo = (lo + hi) / 2; if (mergedAt() <= tNear) lo = T.rocketGo; else hi = T.rocketGo; }
+    T.rocketGo = lo;
+    L.pace = paceHead();
+  }
+  wd.forEach((d, i) => { d.tAt = TP[marks[anchors[i]]]; }); // when the light reaches each word
   sampleWords();
   headline.classList.remove('measuring');
 }
@@ -404,8 +416,8 @@ function bezier(P, k) {
 }
 
 /** Distance covered (0..1) with a steady cruise: a gentle 15% speed-up and a 25% settle. */
-function cruise(k) {
-  const a = 0.15, d = 0.25, v = 1 / (1 - a / 2 - d / 2);
+function cruise(k, a = 0.15, d = 0.25) {
+  const v = 1 / (1 - a / 2 - d / 2);
   if (k <= 0) return 0;
   if (k >= 1) return 1;
   if (k < a) return (v * k * k) / (2 * a);
@@ -443,9 +455,17 @@ function polyAt(P, s, out) {
  * The rocket at time t: on its climb, then on the rail. `railS` is its centre's distance along the rail
  * (negative-going before it merges); `m` (0..1) is how far it has flown into the thread.
  */
+const ROCKET_GO = T.rocketGo;
+/** When the rocket has fully merged onto the rail. */
+function mergedAt() {
+  let lo = T.rocketGo, hi = T.land;
+  for (let j = 0; j < 24; j++) { const mid = (lo + hi) / 2; if (rocketState(mid).m < 1) lo = mid; else hi = mid; }
+  return hi;
+}
+
 function rocketState(t) {
   const { flight, climbLen, sMerge, rocketPx } = L;
-  const s = cruise(prog(T.rocketGo, T.land, t)) * flight.s[flight.n - 1];
+  const s = cruise(prog(T.rocketGo, T.land, t), 0.12, 0.6) * flight.s[flight.n - 1];
   const q = polyAt(flight, s, {});
   let { x, y } = q;
   let rot = Math.atan2(q.tx, -q.ty);
@@ -464,38 +484,35 @@ function rocketState(t) {
   };
 }
 
-// ---- The thread: waypoints -> dense samples ------------------------------------------------------------
-// Waypoint: spine position; coil amplitude A and phase phi; base depth (1 in front, -1 behind); wrap (1 = the
-// coil's phase decides front/back); gap (the
-// stretch to the next waypoint hangs free and sways gently, like a real thread).
-const HELIX = [ // along the axis, coil radius (model units), turns: a loose turn and a bit, fins to nose
-  [-1.25, 0.9, 0], [-0.6, 0.84, 0.3], [0, 0.8, 0.6], [0.6, 0.74, 0.9], [1.15, 0.56, 1.15], [1.57, 0, 1.3],
-];
+// ---- The thread ----------------------------------------------------------------------------------------
+// The thread's path is laid once per layout (the spine): out of the bulb, through the sentence, up the rail
+// and off screen. It never moves, except right at the rocket, where it eases onto the rocket's own axis and
+// winds around the body: a smooth function of the distance along the rocket, so the coil travels with the
+// rocket as one piece. The light's head is paced so that its speed on screen follows one slow-in, slow-out
+// curve, whatever it happens to be winding around.
+const smoother = (a, b, t) => { const k = prog(a, b, t); return k * k * k * (k * (6 * k - 15) + 10); };
 
-/** HELIX column `c` (1 = radius, 2 = turns) at axis position ly, extended past both ends. */
-function helixAt(ly, c) {
-  const H0 = HELIX[0], Hn = HELIX[HELIX.length - 1];
-  // Below the fins: at fin radius, held to one side (a quarter turn back), clear of the exhaust.
-  if (ly <= H0[0]) return c === 1 ? H0[1] : H0[2] - 0.25 * (1 - smooth(H0[0] - 2.6, H0[0], ly));
-  if (ly >= Hn[0]) return c === 1 ? 0 : Hn[2] + (ly - Hn[0]) * 0.69;
-  let i = 1;
-  while (HELIX[i][0] < ly) i++;
-  const a = HELIX[i - 1], b = HELIX[i];
-  return lerp(a[c], b[c], (ly - a[0]) / (b[0] - a[0]));
+/** Coil radius (model units) at `ly` along the rocket (0 = its centre, nose up): out from the rail beside
+ *  the exhaust, widest at the fins, closing onto the nose tip. */
+function coilRadius(ly) {
+  return smoother(-4.6, -1.4, ly) * (0.88 - 0.14 * smooth(-1.3, 0.7, ly)) * (1 - smoother(0.3, 1.9, ly));
+}
+/** Turns wound by `ly`: held a quarter turn back (to one side) below the fins, then a steady pitch. */
+function coilTurns(ly) {
+  const x = (ly + 1.45) / 0.35;
+  return -0.25 + 0.42 * 0.35 * (x > 30 ? x : Math.log1p(Math.exp(x)));
 }
 
-function waypoints(r) {
+function spineWaypoints() {
   const wp = [];
-  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, af: 0, phi: 0, base: 1, wrap: 0, pin: 0, sig: 0, gap: false, ...o }); };
-  const gapNext = () => { wp[wp.length - 1].gap = true; };
+  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, pin: 0, ...o }); };
 
   // Out of the bulb's contact with a soft curl around the base, then up past the glass, free.
   for (const [lx, ly] of [[145, 366], [144, 392], [168, 416], [226, 404], [318, 280], [340, 140]]) add(bulbPt(lx, ly));
-  gapNext();
 
   // Through the sentence as one smooth S: along the first line, round its end and back along the
   // second (a ring around "scalable" on the way), round again and along the third, then up to the rocket.
-  // Each word is crossed along the way the thread is already travelling: in behind it, out in front.
+  // Each word is crossed along the way the thread is already travelling.
   const W5 = L.wd, anchors = [];
   const ringR = (d) => ({ rx: d.w / 2 + d.fs * 0.45, ry: d.fs * 0.7 });
   // A half circle at a line's end, from one height down to another, bulging out (dir 1 right, -1 left).
@@ -519,63 +536,47 @@ function waypoints(r) {
   const ROUTE = [0, 1, 2, turnR, SCALABLE, 3, turnL, 5, 6];
   const at = (k) => (k === undefined ? { x: L.rail.x[0], y: L.rail.y[0] } : typeof k === 'function' ? k()[0] : { x: W5[k].cx, y: W5[k].cy });
   ROUTE.forEach((k, ri) => {
-    if (typeof k === 'function') { for (const q of k()) add(q, { pin: 0.55 }); return; }
+    if (typeof k === 'function') { for (const q of k()) add(q, { pin: k === turnL ? 0.8 : 0.55 }); return; }
     const d = W5[k];
     if (k === SCALABLE) {
-      // One slow, widening ring around the word, in along its bottom going left (in front), up the left,
-      // behind across the top, down the right and along the bottom once more, out towards "into".
+      // One slow, widening ring around the word, in along its bottom going left, up the left,
+      // across the top, down the right and along the bottom once more, out towards "into".
       const { rx: rx0, ry: ry0 } = ringR(d), n = 24;
       for (let j = 0; j <= n; j++) {
         if (j === 3) anchors[k] = wp.length;
         const th = lerp(0.5 * Math.PI, 2.72 * Math.PI, j / n), grow = 1 + 0.08 * (j / n);
-        add({ x: d.cx + rx0 * grow * Math.cos(th), y: d.cy + ry0 * grow * Math.sin(th) }, { base: Math.sin(th), pin: 0.55 * smooth(n, n - 4, j) });
+        add({ x: d.cx + rx0 * grow * Math.cos(th), y: d.cy + ry0 * grow * Math.sin(th) }, { pin: 0.55 * smooth(n, n - 4, j) });
       }
-      gapNext();
       return;
     }
     const from = wp[wp.length - 1], to = at(ROUTE[ri + 1]);
     const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len;
     const half = Math.min(d.w * 0.16, len * 0.1);
-    const b0 = ri % 2 ? 1 : -1;
-    add({ x: d.cx - ux * half, y: d.cy - uy * half }, { base: b0, pin: 0.3 });
+    add({ x: d.cx - ux * half, y: d.cy - uy * half }, { pin: 0.3 });
     anchors[k] = wp.length - 1;
-    add({ x: d.cx + ux * half, y: d.cy + uy * half }, { base: -b0, pin: 0.3 });
-    gapNext();
+    add({ x: d.cx + ux * half, y: d.cy + uy * half }, { pin: 0.3 });
   });
 
-  // The rail, up to the corner and off screen. Where the rocket is on it, the thread follows the rocket's
-  // own straight axis and winds around its body (front or back by the coil's phase). Behind the rocket it
-  // runs alongside the exhaust, not through it, easing back onto the rail further down. All of it grows in
-  // as the rocket flies into the thread.
+  // The rail, up to the corner and off screen: fixed, so the rocket can fly along it.
   const rail = L.rail, total = rail.s[rail.n - 1], step = 0.16 * L.U, q = {};
-  let coilFrom = -1, coilTo = -1;
-  for (let sR = 0; sR <= total; sR += step) {
-    polyAt(rail, sR, q);
-    const ly = (sR - r.railS) / L.U;
-    const near = r.m * smooth(-4.4, -1.6, ly);
-    const onAxis = r.m * smooth(-3.6, -1.2, ly) * (1 - smooth(1.6, 3.0, ly));
-    const ax = rocketPt(r, 0, ly);
-    const coil = r.m * smooth(-1.75, -1.2, ly);
-    if (ly > -1.6 && coilFrom < 0) coilFrom = wp.length;
-    if (ly < 1.6) coilTo = wp.length;
-    add({ x: lerp(q.x, ax.x, onAxis), y: lerp(q.y, ax.y, onAxis) }, {
-      // Wound so the side it runs along behind the rocket is the side away from the exhaust trail.
-      A: -helixAt(ly, 1) * near * L.U, af: helixAt(ly, 1) * smooth(-4.4, -1.6, ly) * L.U, phi: helixAt(ly, 2) * TAU, base: 1, wrap: coil,
-      pin: smooth(0, L.rocketPx * 0.6, sR), sig: r.m * (0.42 * coil + 1.25 * smooth(-6, -3.2, ly) * (1 - coil)),
-    });
+  const n = Math.ceil(total / step);
+  for (let i = 0; i <= n; i++) {
+    const sR = (total * i) / n;
+    add(polyAt(rail, sR, q), { pin: smooth(0, L.rocketPx * 0.6, sR), sR });
   }
-  return { wp, anchors, coilFrom, coilTo };
+  return { wp, anchors };
 }
 
 const CAP = 12000;
-const SX = new Float32Array(CAP), SY = new Float32Array(CAP), SWAY = new Float32Array(CAP);
-const AMP = new Float32Array(CAP), PH = new Float32Array(CAP), BASE = new Float32Array(CAP);
-const WRAP = new Float32Array(CAP), PIN = new Float32Array(CAP), SIG = new Float32Array(CAP), AF = new Float32Array(CAP);
+// The spine (per layout): position, unit tangent, distance along it, distance along the rail (negative
+// before the rail starts), and when the light's head passes.
+const QX = new Float32Array(CAP), QY = new Float32Array(CAP), QTX = new Float32Array(CAP), QTY = new Float32Array(CAP);
+const QS = new Float64Array(CAP), QR = new Float64Array(CAP), TP = new Float32Array(CAP), PIN = new Float32Array(CAP);
 const TX = new Float32Array(CAP), TY = new Float32Array(CAP), AR = new Float32Array(CAP);
-const S0 = new Float64Array(CAP), ST = new Float64Array(CAP);
-const X = new Float32Array(CAP), Y = new Float32Array(CAP), D = new Float32Array(CAP), S = new Float64Array(CAP);
-let N = 0;
+// The drawn thread (per frame): the spine up to the head, with the coil wound on; its length; its visibility.
+const X = new Float32Array(CAP), Y = new Float32Array(CAP), AL = new Float32Array(CAP), S = new Float64Array(CAP), D = new Float64Array(CAP);
+let N = 0, M = 0;
 const tmp = { x: 0, y: 0 };
 
 function catmull(p0, p1, p2, p3, k, out) {
@@ -594,76 +595,43 @@ function catmull(p0, p1, p2, p3, k, out) {
   out.y = c[1];
 }
 
-function sampleThread(wp, t) {
+function buildSpine() {
+  const { wp, anchors } = spineWaypoints();
   N = 0;
   const marks = [0];
   for (let i = 0; i < wp.length - 1; i++) {
     const p1 = wp[i], p2 = wp[i + 1];
     const p0 = i > 0 ? wp[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
     const p3 = i + 2 < wp.length ? wp[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
-    const n = clamp(Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / 3.5), 2, 700);
-    for (let j = i === 0 ? 0 : 1; j <= n && N < CAP; j++) {
+    const n = clamp(Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / 3), 2, 700);
+    for (let j = i === 0 ? 0 : 1; j <= n && N < CAP - 1; j++) {
       const k = j / n;
       catmull(p0, p1, p2, p3, k, tmp);
-      SX[N] = tmp.x; SY[N] = tmp.y;
-      AMP[N] = lerp(p1.A, p2.A, k); PH[N] = lerp(p1.phi, p2.phi, k);
-      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k); PIN[N] = lerp(p1.pin, p2.pin, k); SIG[N] = lerp(p1.sig, p2.sig, k); AF[N] = lerp(p1.af, p2.af, k);
-      SWAY[N] = p1.gap ? Math.sin(Math.PI * k) : 0;
+      QX[N] = tmp.x; QY[N] = tmp.y; PIN[N] = lerp(p1.pin, p2.pin, k);
+      QR[N] = p2.sR === undefined ? NaN : p1.sR === undefined ? (j === n ? p2.sR : NaN) : lerp(p1.sR, p2.sR, k);
       N++;
     }
     marks.push(N - 1);
   }
-  // Let the free runs sway gently, then smooth everything so no bend is ever sharp.
-  arcLength(SX, SY);
-  const swayAmp = 14 * L.k;
-  for (let i = 0; i < N; i++) {
-    const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
-    const tx = SX[b] - SX[a], ty = SY[b] - SY[a], l = Math.hypot(tx, ty) || 1;
-    const off = SWAY[i] * swayAmp * Math.sin(S[i] * 0.0042 - t * 0.85);
-    TX[i] = SX[i] - (ty / l) * off;
-    TY[i] = SY[i] + (tx / l) * off;
-  }
-  SX.set(TX.subarray(0, N));
-  SY.set(TY.subarray(0, N));
-  // A wide kernel (twice, for a rounder one), pinned at the bulb and along the rail the rocket flies on
-  // (the coil is wound on afterwards).
+  // A wide kernel (twice, for a rounder one) so no bend is ever sharp, pinned at the bulb and along the
+  // rail the rocket flies on; then a light pass over everything.
   const sigFree = 90 * L.k, pinLen = sigFree * 1.2;
   const freeKeep = (i, a) => Math.max(PIN[i], 1 - smooth(0, pinLen, a));
-  smoothPath(SX, SY, N - 1, () => sigFree, freeKeep);
-  smoothPath(SX, SY, N - 1, () => sigFree, freeKeep);
-  // The head runs on a timing length: this un-coiled path plus the full coil's winding, so it keeps an even
-  // pace along what's drawn (no dash through the coil) and the coil growing in never jolts it.
-  arcLength(SX, SY);
-  S0.set(S.subarray(0, N));
-  ST[0] = 0;
-  for (let i = 1; i < N; i++) {
-    const ds = S0[i] - S0[i - 1], wind = 0.5 * (AF[i] + AF[i - 1]) * (PH[i] - PH[i - 1]);
-    ST[i] = ST[i - 1] + Math.sqrt(ds * ds + wind * wind);
-  }
-
-  // The helix around the rocket: the thread winds about the axis (A, phi), front or back by its phase.
+  smoothPath(QX, QY, N - 1, () => sigFree, freeKeep);
+  smoothPath(QX, QY, N - 1, () => sigFree, freeKeep);
+  smoothPath(QX, QY, N - 1, () => 18 * L.k, (i, a, len) => 1 - smooth(0, 30, Math.min(a, len - a)));
+  QS[0] = 0;
+  for (let i = 1; i < N; i++) QS[i] = QS[i - 1] + Math.hypot(QX[i] - QX[i - 1], QY[i] - QY[i - 1]);
+  // Distance along the rail: carried by the rail's own points; before the rail, counted back from its start.
+  let first = 0;
+  while (first < N - 1 && Number.isNaN(QR[first])) first++;
+  for (let i = 0; i < first; i++) QR[i] = QR[first] - (QS[first] - QS[i]);
   for (let i = 0; i < N; i++) {
     const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
-    const tx = SX[b] - SX[a], ty = SY[b] - SY[a], l = Math.hypot(tx, ty) || 1;
-    // Across the axis by the coil's phase, and a little along it, as if seen slightly from above: the
-    // turns read as soft rings instead of a flat zigzag.
-    const off = AMP[i] * Math.sin(PH[i]), along = -0.35 * Math.abs(AMP[i]) * Math.cos(PH[i]);
-    X[i] = SX[i] - (ty / l) * off + (tx / l) * along;
-    Y[i] = SY[i] + (tx / l) * off + (ty / l) * along;
-    D[i] = lerp(BASE[i], Math.cos(PH[i]), WRAP[i]);
+    const tx = QX[b] - QX[a], ty = QY[b] - QY[a], l = Math.hypot(tx, ty) || 1;
+    QTX[i] = tx / l; QTY[i] = ty / l;
   }
-  // Then the whole thread once more, with a kernel sized per stretch (tight on the coils, so they keep
-  // their shape), so the coils and where they meet the rail are one smooth piece.
-  const sigAt = (i) => Math.max(SIG[i] * L.U, 18 * L.k);
-  smoothPath(X, Y, N - 1, sigAt, (i, a) => 1 - smooth(0, 30, a));
-  smoothPath(X, Y, N - 1, sigAt, (i, a) => 1 - smooth(0, 30, a));
-  arcLength(X, Y);
-  return marks;
-}
-
-function arcLength(xs, ys) {
-  S[0] = 0;
-  for (let i = 1; i < N; i++) S[i] = S[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
+  return { marks, anchors };
 }
 
 /**
@@ -695,28 +663,109 @@ function smoothPath(xs, ys, end, sigmaAt, keepAt) {
   ys.set(TY.subarray(0, end + 1));
 }
 
-function indexIn(arr, s) {
-  if (s <= 0) return 0;
+/** The spine at distance `sig` along it: position, tangent, rail distance. */
+function spineAt(sig, o) {
   let lo = 0, hi = N - 1;
-  if (s >= arr[hi]) return hi;
-  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m] < s) lo = m; else hi = m; }
-  return hi;
+  if (sig <= 0) hi = 1;
+  else if (sig >= QS[hi]) lo = hi - 1;
+  else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (QS[m] < sig) lo = m; else hi = m; }
+  const q = clamp((sig - QS[lo]) / (QS[hi] - QS[lo] || 1), 0, 1);
+  o.x = lerp(QX[lo], QX[hi], q); o.y = lerp(QY[lo], QY[hi], q);
+  o.tx = lerp(QTX[lo], QTX[hi], q); o.ty = lerp(QTY[lo], QTY[hi], q);
+  o.r = lerp(QR[lo], QR[hi], q);
+  return o;
 }
 
-function indexAt(s) {
-  return indexIn(S, s);
-}
-function pointAt(s, out) {
-  const i = indexAt(s), j = Math.max(0, i - 1);
-  const q = S[i] > S[j] ? clamp((s - S[j]) / (S[i] - S[j]), 0, 1) : 1;
-  out.x = lerp(X[j], X[i], q);
-  out.y = lerp(Y[j], Y[i], q);
-  out.d = D[i];
+/**
+ * Where a spine point is drawn, given the rocket: untouched away from it; near it, eased onto the rocket's
+ * axis and wound around the body. `out.a` is how visible it is (dimmed where it passes behind the hull).
+ */
+function threadAt(px, py, tx, ty, sR, r, out) {
+  out.x = px; out.y = py; out.a = 1;
+  const U = L.U, ly = (sR - r.railS) / U;
+  if (r.m <= 0 || ly < -4.7 || ly > 3.3) return out;
+  const w = r.m * smooth(-3.4, -1.6, ly) * (1 - smooth(1.7, 3.2, ly));
+  const ax = Math.sin(r.rot), ay = -Math.cos(r.rot); // the rocket's axis, towards the nose
+  let x = px + (r.x + ax * ly * U - px) * w, y = py + (r.y + ay * ly * U - py) * w;
+  let ux = tx + (ax - tx) * w, uy = ty + (ay - ty) * w;
+  const ul = Math.hypot(ux, uy) || 1;
+  ux /= ul; uy /= ul;
+  const rad = coilRadius(ly) * r.m;
+  if (rad > 1e-4) {
+    // Across the axis by the coil's phase, and a little along it, as if seen slightly from above: the
+    // turns read as soft rings. Wound so that below the rocket it runs on the side away from the exhaust.
+    const ph = coilTurns(ly) * TAU, sn = Math.sin(ph), cs = Math.cos(ph);
+    const off = -rad * U * sn, along = -0.1 * rad * U * cs;
+    x += -uy * off + ux * along;
+    y += ux * off + uy * along;
+    const back = smooth(0, 0.4, -cs) * smooth(-1.5, -1.2, ly) * (1 - smooth(1.45, 1.62, ly));
+    if (back > 0) {
+      const hull = getRocketHullRadius(ly) + 0.3 * (1 - smooth(-0.9, -0.3, ly));
+      out.a = 1 - 0.8 * back * r.m * (1 - smooth(hull, hull + 0.15, Math.abs(rad * sn)));
+    }
+  }
+  out.x = x; out.y = y;
   return out;
 }
 
+const SP = {};
+function posAt(sig, r, out) {
+  spineAt(sig, SP);
+  return threadAt(SP.x, SP.y, SP.tx, SP.ty, SP.r, r, out);
+}
+
+/**
+ * Paces the light's head for this layout: how far along the spine it is at each moment, such that its
+ * speed on screen is one slow-in, slow-out arc from the bulb to off screen, including while it winds
+ * around the moving rocket. Also notes when it passes each spine sample.
+ */
+const PACE_DT = 1 / 120;
+function paceHead() {
+  const t0 = T.streamStart, n = Math.ceil((T.threadEnd - t0) / PACE_DT), len = QS[N - 1];
+  const rs = [];
+  for (let k = 0; k <= n; k++) rs.push(rocketState(t0 + k * PACE_DT));
+  const a = {}, b = {};
+  let tNear = T.threadEnd;
+  const run = (V, sig) => {
+    let s = 0;
+    tNear = T.threadEnd;
+    for (let k = 0; k < n; k++) {
+      if (sig) sig[k] = Math.min(s, len);
+      const want = V * Math.sin(Math.PI * (k + 0.5) / n) * PACE_DT;
+      posAt(s, rs[k], a);
+      if (tNear === T.threadEnd && SP.r > rs[k].railS - 4.8 * L.U) tNear = t0 + k * PACE_DT;
+      let lo = 0, hi = want * 1.6 + 0.01;
+      for (let j = 0; j < 6; j++) { posAt(s + hi, rs[k + 1], b); if (Math.hypot(b.x - a.x, b.y - a.y) >= want) break; hi *= 2; }
+      for (let j = 0; j < 14; j++) {
+        const mid = (lo + hi) / 2;
+        posAt(s + mid, rs[k + 1], b);
+        if (Math.hypot(b.x - a.x, b.y - a.y) < want) lo = mid; else hi = mid;
+      }
+      s += (lo + hi) / 2;
+    }
+    if (sig) sig[n] = len;
+    return s;
+  };
+  let lo = 0, hi = (len / (T.threadEnd - t0)) * 6;
+  for (let j = 0; j < 22; j++) { const mid = (lo + hi) / 2; if (run(mid, null) < len) lo = mid; else hi = mid; }
+  const sig = new Float64Array(n + 1);
+  run(hi, sig);
+  for (let i = 0, k = 0; i < N; i++) {
+    while (k < n - 1 && sig[k + 1] < QS[i]) k++;
+    TP[i] = t0 + (k + clamp((QS[i] - sig[k]) / (sig[k + 1] - sig[k] || 1), 0, 1)) * PACE_DT;
+  }
+  return { sig, n, tNear };
+}
+
+/** Distance along the spine the light's head has reached at time t (-1 before it leaves the bulb). */
+function headAt(t) {
+  if (t < T.streamStart) return -1;
+  const { sig, n } = L.pace, k = Math.min((t - T.streamStart) / PACE_DT, n), i = Math.min(Math.floor(k), n - 1);
+  return lerp(sig[i], sig[i + 1], k - i);
+}
+
 // ---- Drawing in sand -----------------------------------------------------------------------------------
-const head = { x: 0, y: 0, d: 1 };
+const head = { x: 0, y: 0 };
 
 function bulbPower(t) {
   // A real filament catching: a couple of stutters, then a steady burn with a faint shimmer.
@@ -777,49 +826,44 @@ function drawWords(t) {
   });
 }
 
-function drawThread(t, sHead, tAtS) {
-  if (sHead <= 0 || N < 2) return;
-  const k = L.k, sp = 0.55, wd = L.wd;
-  const rc = L.rocketState, rr2 = (L.rocketPx * 0.62) ** 2;
+function drawThread(t, sHead) {
+  if (sHead <= 0 || M < 2) return;
+  const k = L.k, sp = 0.55, dEnd = D[M - 1];
   let i = 1;
-  for (let n = 0, s = 0; s < sHead; n++, s = n * sp) {
-    while (i < N - 1 && S[i] < s) i++;
-    const j = i - 1, seg = S[i] - S[j] || 1, q = clamp((s - S[j]) / seg, 0, 1);
-    const x = lerp(X[j], X[i], q), y = lerp(Y[j], Y[i], q);
+  // Each grain belongs to one place on the spine, so the line never shimmers, even where the rocket bends
+  // it. Where the coil stretches the line, extra grains fade in between to keep it as dense.
+  for (let n = 0, d = 0; d < dEnd; n++, d = n * sp) {
+    while (i < M - 1 && D[i] < d) i++;
+    const j = i - 1, span = D[i] - D[j] || 1, seg = S[i] - S[j] || 1, stretch = seg / span;
     const nx = -(Y[i] - Y[j]) / seg, ny = (X[i] - X[j]) / seg;
-    const h1 = hash(n * 4 + 1), h2 = hash(n * 4 + 2), h3 = hash(n * 4 + 3), h4 = hash(n * 4 + 4);
-    const gauss = (h1 + h2 + h3 - 1.5) * 2;
-    // Behind the rocket's body, or behind a word that's already lit, the thread is mostly hidden.
-    let a = 1;
-    if (D[i] < 0) {
-      const dx = x - rc.x, dy = y - rc.y;
-      if (dx * dx + dy * dy < rr2) a = lerp(1, 0.22, -D[i]);
-      else {
-        for (let w = 0; w < wd.length; w++) {
-          const d = wd[w];
-          if (x > d.x0 && x < d.x0 + d.w && y > d.y0 && y < d.y0 + d.h) { a = lerp(1, 0.3, d.on * -D[i]); break; }
-        }
+    for (let e = 0; e < 4 && e < stretch; e++) {
+      const fill = e === 0 ? 1 : clamp(stretch - e, 0, 1);
+      const q = clamp((d + (e ? hash(n * 7 + e) * sp : 0) - D[j]) / span, 0, 1);
+      const x = lerp(X[j], X[i], q), y = lerp(Y[j], Y[i], q);
+      const m = n * 4 + e * 977;
+      const h1 = hash(m + 1), h2 = hash(m + 2), h3 = hash(m + 3), h4 = hash(m + 4);
+      const gauss = (h1 + h2 + h3 - 1.5) * 2;
+      let a = fill * lerp(AL[j], AL[i], q); // dimmed where it passes behind the rocket
+      // The head: a short run that brightens to the tip, where the grains are still settling onto the line.
+      const lead = sHead - lerp(S[j], S[i], q);
+      if (lead < 36) { const g = 1 - lead / 36; a *= 1 + 0.9 * g * g; }
+      const off = gauss * 0.6 * k;
+      const ca = 0.9 * a;
+      emit(x + nx * off, y + ny * off, INK[0] * ca, INK[1] * ca, INK[2] * ca, 1.35, h4);
+      // A looser sheath of grains around the line, so it reads as light, not as a hairline.
+      if (h3 < 0.4) {
+        const o2 = gauss * 2.6 * k, sa = 0.3 * a;
+        emit(x + nx * o2, y + ny * o2, INK[0] * sa, INK[1] * sa, INK[2] * sa, 1.2, h3);
       }
-    }
-    // The head: a short bright run where the grains are still settling onto the line.
-    const lead = sHead - s;
-    if (lead < 28) a *= 1 + 0.9 * (1 - lead / 28);
-    const off = gauss * 0.6 * k;
-    const ca = 0.9 * a;
-    emit(x + nx * off, y + ny * off, INK[0] * ca, INK[1] * ca, INK[2] * ca, 1.35, h4);
-    // A looser sheath of grains around the line, so it reads as light, not as a hairline.
-    if (h3 < 0.4) {
-      const o2 = gauss * 2.6 * k, sa = 0.3 * a;
-      emit(x + nx * o2, y + ny * o2, INK[0] * sa, INK[1] * sa, INK[2] * sa, 1.2, h3);
-    }
-    // Loose sand: lifted off the line once the light has passed and carried downwind, fading, again and again.
-    if (h4 < 0.55) {
-      const age = t - tAtS(i, q);
-      if (age > 0) {
-        const period = 2.4 + 2.2 * h2, u = (age % period) / period;
-        const dr = u ** 1.4 * (16 + 70 * h3) * k, spread = gauss * (1.5 + 14 * u) * k;
-        const la = 0.6 * a * smooth(0, 0.06, u) * (1 - u) ** 1.6;
-        if (la > 0.004) emit(x + WIND.x * dr + nx * spread, y + WIND.y * dr + ny * spread, INK[0] * la, INK[1] * la, INK[2] * la, 1.1, h1);
+      // Loose sand: lifted off the line once the light has passed and carried downwind, fading, again and again.
+      if (h4 < 0.55) {
+        const age = t - lerp(TP[j], i < M - 1 ? TP[i] : t, q);
+        if (age > 0) {
+          const period = 2.4 + 2.2 * h2, u = (age % period) / period;
+          const dr = u ** 1.4 * (16 + 70 * h3) * k, spread = gauss * (1.5 + 14 * u) * k;
+          const la = 0.6 * a * smooth(0, 0.06, u) * (1 - u) ** 1.6;
+          if (la > 0.004) emit(x + WIND.x * dr + nx * spread, y + WIND.y * dr + ny * spread, INK[0] * la, INK[1] * la, INK[2] * la, 1.1, h1);
+        }
       }
     }
   }
@@ -923,35 +967,33 @@ let t0 = performance.now(), lastNow = t0, frame = 0;
 function render(t, dt) {
   np = 0;
   prepareWind(performance.now() / 1000);
-  replayBtn.classList.toggle('visible', t > T.done && !STILL);
   for (const el of hudEls) el.classList.toggle('visible', t > 0.3);
 
   const p = bulbPower(t);
   drawBulb(t, p);
 
-  // Thread
+  // Thread: the spine up to the light's head, with the coil wound on where the rocket is.
   const r = rocketState(t);
-  L.rocketState = r;
-  const { wp, anchors, coilFrom, coilTo } = waypoints(r);
-  const marks = sampleThread(wp, t);
-  // One slow-in, slow-out sweep from the bulb to off screen past the corner, on the timing length.
-  const stEnd = ST[N - 1];
-  const tAtST = (st) => T.streamStart + inOutSineInv(clamp(st / stEnd, 0, 1)) * (T.threadEnd - T.streamStart);
-  const tAtS = (i, q) => tAtST(lerp(ST[i - 1], ST[i], q));
-  let sHead = -1;
-  if (t >= T.streamStart) {
-    const target = inOutSine(prog(T.streamStart, T.threadEnd, t)) * stEnd;
-    const i = clamp(indexIn(ST, target), 1, N - 1);
-    sHead = lerp(S[i - 1], S[i], clamp((target - ST[i - 1]) / (ST[i] - ST[i - 1] || 1), 0, 1));
+  const sig = headAt(t), o = {};
+  M = 0;
+  let sHead = -1, wound = 0;
+  if (sig > 0) {
+    for (; M < N && QS[M] < sig; M++) {
+      threadAt(QX[M], QY[M], QTX[M], QTY[M], QR[M], r, o);
+      X[M] = o.x; Y[M] = o.y; AL[M] = o.a; D[M] = QS[M];
+    }
+    posAt(sig, r, o);
+    X[M] = head.x = o.x; Y[M] = head.y = o.y; AL[M] = o.a; D[M] = sig;
+    M++;
+    S[0] = 0;
+    for (let i = 1; i < M; i++) S[i] = S[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]);
+    sHead = S[M - 1];
+    // How much of the coil around the rocket the light has wound so far (0..1).
+    wound = r.m * prog(-1.5, 1.6, (SP.r - r.railS) / L.U);
   }
-  if (sHead > 0) pointAt(sHead, head);
-  // How much of the coil around the rocket the light has wound so far (0..1).
-  const c0 = S[marks[Math.max(coilFrom, 0)]], c1 = S[marks[Math.max(coilTo, 0)]];
-  const wound = coilFrom >= 0 && c1 > c0 ? clamp((sHead - c0) / (c1 - c0), 0, 1) : 0;
 
   // Words: each gathers when the light reaches it, then the crisp type fades in.
   L.wd.forEach((d, i) => {
-    d.tAt = tAtST(ST[marks[anchors[i]]]);
     d.on = renderer ? smooth(d.tAt + 0.45, d.tAt + 1.05, t) : smooth(d.tAt - 0.3, d.tAt + 0.5, t);
     const v = d.on.toFixed(3);
     if (words[i]._o !== v) { words[i].style.opacity = v; words[i]._o = v; }
@@ -963,7 +1005,7 @@ function render(t, dt) {
     if (b._g !== g) { b.style.setProperty('--g', g); b._g = g; }
   });
   drawWords(t);
-  drawThread(t, sHead, tAtS);
+  drawThread(t, sHead);
   if (t > T.rocketGo - 0.3) {
     drawRocket(r, wound, sHead);
     drawFlame(t);
@@ -989,15 +1031,11 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-function replay() {
-  t0 = performance.now();
-}
-
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=20';
+  img.src = './assets/bulb.jpg?v=23';
   const fonts = Promise.all([
-    document.fonts.load('500 80px "Space Grotesk"'),
+    document.fonts.load('700 80px Inter'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
     document.fonts.load('500 10px Inter'),
   ]).catch(() => {});
@@ -1020,8 +1058,6 @@ async function boot() {
   if (STILL) { render(still, 0); return; }
   addEventListener('pointermove', onPointerMove, { passive: true });
   document.documentElement.addEventListener('pointerleave', () => { mouse.on = false; mouse.last = null; });
-  replayBtn.addEventListener('click', replay);
-  addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') replay(); });
   t0 = lastNow = performance.now();
   requestAnimationFrame(loop);
 }

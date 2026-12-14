@@ -52,8 +52,8 @@ body {
   z-index: 2;
   left: 0;
   top: 0;
-  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  font-weight: 500;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-weight: 700;
   line-height: 1.04;
   letter-spacing: -0.025em;
   color: var(--ink);
@@ -107,6 +107,10 @@ body {
 }
 
 .brand {
+  display: inline-block;
+  pointer-events: auto;
+  cursor: pointer;
+  text-decoration: none;
   font-size: 15px;
   letter-spacing: 0.42em;
   color: var(--ink);
@@ -114,41 +118,5 @@ body {
 
 .brand span { color: var(--hud); }
 
-.replay {
-  position: absolute;
-  z-index: 6;
-  left: 50%;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(255, 255, 255, 0.75);
-  cursor: pointer;
-  opacity: 0;
-  visibility: hidden;
-  transform: translate(-50%, 8px);
-  transition:
-    opacity 0.9s var(--ease-out),
-    transform 0.9s var(--ease-out),
-    visibility 0.9s linear,
-    background-color 0.25s ease,
-    border-color 0.25s ease;
-}
+.brand:focus-visible { outline: 1px solid var(--hud); outline-offset: 6px; }
 
-.replay.visible {
-  opacity: 0.4;
-  visibility: visible;
-  transform: translate(-50%, 0);
-}
-
-.replay.visible:hover,
-.replay.visible:focus-visible {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.4);
-  outline: none;
-}
