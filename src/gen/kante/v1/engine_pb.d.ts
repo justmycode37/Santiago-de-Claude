@@ -2617,6 +2617,14 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
    * @generated from field: optional string page = 7;
    */
   page?: string | undefined;
+
+  /**
+   * Stations the journey must go through, in order (at most 3; engines with the "via" feature). Every journey
+   * changes at or passes through each, and stays there at least its `stay_s`.
+   *
+   * @generated from field: repeated kante.v1.Via via = 8;
+   */
+  via: Via[];
 };
 
 /**
@@ -2624,6 +2632,33 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
  * Use `create(PlanRequestSchema)` to create a new message.
  */
 export declare const PlanRequestSchema: GenMessage<PlanRequest>;
+
+/**
+ * A station a journey goes through (PlanRequest.via).
+ *
+ * @generated from message kante.v1.Via
+ */
+export declare type Via = Message<"kante.v1.Via"> & {
+  /**
+   * The station's id ("st:…").
+   *
+   * @generated from field: string station = 1;
+   */
+  station: string;
+
+  /**
+   * The least time to spend there, from getting off to boarding again; 0: may stay seated through it.
+   *
+   * @generated from field: uint32 stay_s = 2;
+   */
+  stayS: number;
+};
+
+/**
+ * Describes the message kante.v1.Via.
+ * Use `create(ViaSchema)` to create a new message.
+ */
+export declare const ViaSchema: GenMessage<Via>;
 
 /**
  * @generated from message kante.v1.PlanResponse
@@ -3680,7 +3715,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
    * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"), and "via" (PlanRequest.via): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
@@ -3916,6 +3951,18 @@ export declare type SharedJourney = Message<"kante.v1.SharedJourney"> & {
    * @generated from field: optional string core = 8;
    */
   core?: string | undefined;
+
+  /**
+   * The station the journey was planned through, and the least stay there.
+   *
+   * @generated from field: kante.v1.ShareEnd via = 9;
+   */
+  via?: ShareEnd | undefined;
+
+  /**
+   * @generated from field: uint32 via_stay_s = 10;
+   */
+  viaStayS: number;
 };
 
 /**

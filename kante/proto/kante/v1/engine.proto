@@ -934,6 +934,17 @@ message PlanRequest {
   PlanOptions options = 6;
   // A page of earlier or later journeys: an answer's `earlier` or `later`.
   optional string page = 7;
+  // Stations the journey must go through, in order (at most 3; engines with the "via" feature). Every journey
+  // changes at or passes through each, and stays there at least its `stay_s`.
+  repeated Via via = 8;
+}
+
+// A station a journey goes through (PlanRequest.via).
+message Via {
+  // The station's id ("st:…").
+  string station = 1;
+  // The least time to spend there, from getting off to boarding again; 0: may stay seated through it.
+  uint32 stay_s = 2;
 }
 
 message PlanResponse {
@@ -1306,7 +1317,7 @@ message Meta {
   RealtimeMeta realtime = 5;
   // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
   // "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"), and "via" (PlanRequest.via): names, as add-ons and the app ask
   // for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
@@ -1382,6 +1393,9 @@ message SharedJourney {
   PlanOptions options = 7;
   // The rides that make the connection what it is, in the form of `rides`, when that is not all of them.
   optional string core = 8;
+  // The station the journey was planned through, and the least stay there.
+  ShareEnd via = 9;
+  uint32 via_stay_s = 10;
 }
 
 message ShareEnd {
