@@ -93,7 +93,7 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 As the SBB app's "Via": with a destination chosen, **+ Via** under the fields (beside the time) opens a row between
 start and destination, with its own pin. Typing there lists the engine's stations only (no places, categories or
 recent searches); a tap or Enter takes one, and the trip is planned again through it (`PlanRequest.via`). The start
-or the destination itself is refused. Below, in the place of "+ Via", a chip with the **least stay** there ("No stay", 5 min … 3 h:
+or the destination itself is refused, and so is where you are when the trip starts at "Your location". Below, in the place of "+ Via", a chip with the **least stay** there ("No stay", 5 min … 3 h:
 the phone's own picker) plans again as it changes. "No stay" lets the journey stay seated through the station; a stay
 makes it get off there and board again at least that much later. The row's ✕ takes the via away and plans without
 it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
@@ -103,11 +103,16 @@ The sheet shows the station as a stop of its own before the change there, with t
 passed seated, it is said under the ride ("Via Olten 10:02"), and its row stands out among the ride's stops
 (`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin there. Walking all the way is not offered
 (it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,
-`viaStayS`; a `#r=` link has five fields more), and a recent trip goes without one.
+`viaStayS`; a `#r=` link has five fields more), and a recent trip goes without one. A version of the app from before
+the via (a phone's cached copy) refuses a `#r=` link with them; the short `#s=` link opens there without the via.
+
+On the way, the via counts only while it is ahead (`viaAhead()` in `src/app/journey-steps.ts`: the change there not yet
+over, or, passed seated, its stop not yet reached). A journey from on board (below) goes through it while it is ahead;
+"Replan" once it is behind lets it go (the row closes), so the new journey does not lead back there.
 
 **+ Via** shows only with an engine that says it can (GetMeta's "via" feature); an older one does not know the field
 and would plan as if it were not there, so a link's or reload's via is let go there, with "Via stops aren't available
-right now".
+right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before them).
 
 ## Other ways and other change stops: `kante/engine/crates/server/src/alternatives.rs`, `src/app/leeway.ts`
 

@@ -13,7 +13,7 @@ import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from 
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, viaAhead, type JourneyRideStep } from './journey-steps.ts';
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
@@ -278,7 +278,7 @@ async function propose(trip: Trip, tripAt: number, m: RideMatch) {
   const key = tripKey(trip), req = journey.req, dest = journey.dest!;
   planning = true;
   let opts: JourneyOptions | null = null;
-  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000); } catch (e) { opts = null; }
+  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, viaAhead()); } catch (e) { opts = null; }
   planning = false;
   if (req !== journey.req || dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, m, key)) { failed.set(key, Date.now() + 120000); return; }
@@ -382,7 +382,7 @@ async function accept() {
     let at = o.tripAt;
     const fresh = await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null);
     if (fresh) { trip = fresh; at = Date.now(); tripCache.set(o.key, { trip, at }); }
-    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, nowMs() / 1000); }
+    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, nowMs() / 1000, viaAhead()); }
     catch (e) { down = true; }
   } finally { accepting = false; }
   if (o.req !== journey.req || o.dest !== journey.dest || !following()) return;
@@ -768,7 +768,9 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
-  // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so
+  // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so.
+  // (Its features are waited for: a link or a reload plans before the meta has answered.)
+  if (journey.via && !KANTE.ok()) { await KANTE.ready(true); if (id !== journey.req) return; }
   if (journey.via && KANTE.ok() && !KANTE.has('via')) { setVia(null, false); showToast("Via stops aren't available right now"); }
   const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   try {

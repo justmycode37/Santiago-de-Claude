@@ -92,7 +92,8 @@ interface Foot { type: string; lines: LngLat[][]; walked?: { coords: LngLat[]; g
 const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>; requay(steps: object[], changed: () => void): void } = (await load('../engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
-  syncEnds(steps: object[]): void; viaStep(steps: object[], station: string): { i: number; k?: number } | null } = await load('journey-steps.ts');
+  syncEnds(steps: object[]): void; viaStep(steps: object[], station: string): { i: number; k?: number } | null;
+  viaBehind(steps: object[], station: string, p: { i: number; kmIn: number } | null): boolean } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null; replan(): void } = await load('live-line.ts');
@@ -522,6 +523,17 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   check(JSON.stringify(JS.viaStep(steps, 'st:v')) === '{"i":1,"k":1}', 'passed seated: the ride, and the stop in it');
   check(JSON.stringify(JS.viaStep(steps, 'st:b')) === '{"i":2}', 'changed at: the change');
   check(JS.viaStep(steps, 'st:a') === null && JS.viaStep(steps, 'st:x') === null, 'where it is boarded, or not on it: none');
+
+  console.log('past the via station (a replan, a journey from on board, then go without it)');
+  // the seated ride's stops 1.1 km apart along its line (st:v the middle one: at 1.11 km)
+  const line: LngLat[] = [[0, 0], [0.01, 0], [0.02, 0]];
+  Object.assign(steps[1], { path: line, stops: line, stopIdx: [0, 1, 2], pathIdx: [0, 1, 2] });
+  const past = (station: string, i: number, kmIn = 0) => JS.viaBehind(steps, station, { i, kmIn });
+  check(!past('st:v', 0) && !past('st:v', 1, 0.5) && !past('st:v', 1, 1.0), 'passed seated: ahead before its stop');
+  check(past('st:v', 1, 1.1) && past('st:v', 1, 1.5) && past('st:v', 3), 'passed seated: behind from its stop on');
+  check(!past('st:b', 1, 2.2) && !past('st:b', 2, 0.1), 'changed at: ahead until the change there is over');
+  check(past('st:b', 3) && past('st:b', 4), 'changed at: behind on the ride on from it');
+  check(!past('st:x', 4) && !JS.viaBehind(steps, 'st:b', null), 'not on the journey, or no place on it: not behind');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -557,16 +557,16 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
 // where you are now and following it by GPS goes on at once; the trip's answer is its first live data.
 /** The journey to show from on board `trip` (an answer of GetTrip, taken at `tripAt`, ms) to `dest` (a search
  *  result), as plans() answers (that journey alone, no earlier or later ones); null when the engine finds none worth
- *  taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s). Throws a
- *  KanteError when the engine is off or down. */
+ *  taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s); via: the
+ *  via station still ahead (tracking.ts viaAhead()). Throws a KanteError when the engine is off or down. */
 async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: number | null,
-  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000): Promise<JourneyOptions | null> {
-  const base = request(dest.lngLat, dest);
+  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000, via?: ViaAsk): Promise<JourneyOptions | null> {
+  const base = request(dest.lngLat, dest, null, undefined, via);
   if (!base) return null;
   const calls = trip.calls || [], next = nextSeq == null ? null : calls.find((c) => c.seq === nextSeq);
   const nextArr = next ? next.arr ?? next.dep ?? null : null;
   const ahead = nextArr != null && nextArr >= nowS - 60;
-  const body: PlanBody = { to: base.to, options: base.options,
+  const body: PlanBody = { to: base.to, options: base.options, ...(base.via ? { via: base.via } : {}),
     start: { case: 'onboard', value: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(ahead ? { nextSeq: nextSeq! } : {}) } } };
   const res = await ask(body);
   if (!res) return null;

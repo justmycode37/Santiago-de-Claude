@@ -258,6 +258,17 @@ export function viaStep(steps: JourneyStep[], station: string): { i: number; k?:
   }
   return null;
 }
+/** Whether `p` (journeyProgress()) is past the via station: its change over, or, passed seated, its stop reached (as
+ *  the live line counts the stops ahead: within 30 m). A journey that does not go through it is not past it. */
+export function viaBehind(steps: JourneyStep[], station: string, p: { i: number; kmIn: number } | null): boolean {
+  const v = viaStep(steps, station);
+  if (!v || !p) return false;
+  if (p.i !== v.i || v.k == null) return p.i > v.i;
+  const st = steps[v.i] as JourneyRideStep, n = st.stopIdx.filter((x) => x <= v.k!).length - 1; // (its stop, or the last one before it with a position)
+  return n >= 0 && !(stopKms(st)[n] > p.kmIn + 0.03);
+}
+/** journey.via while it is still ahead (null once past it): what the trip planned again on the way goes through. */
+export const viaAhead = () => (journey.via && !viaBehind(journey.steps, journey.via.kanteId, journeyProgress()) ? journey.via : null);
 // The station's UIC number ("8507000"), as platforms.js and the 3D models know it; else the engine's own id
 export const stopUic = (c: StopCall) => (KANTE && KANTE.uicOf(c.quay?.stationId)) || c.quay?.stationId || '';
 // The timetable's time at a stop, ms (null where the ride has none: no arrival where it starts)

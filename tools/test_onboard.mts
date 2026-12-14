@@ -43,7 +43,8 @@ mock.module(new URL('../src/settings.ts', import.meta.url).href, { exports: { SE
 interface Ride { type: 'ride'; from: StopCall; to: StopCall; stops: StopCall[]; legs: RideLeg[]; live: { trip?: Trip; at: number }[] }
 interface Options { list: unknown[]; walk: unknown; best: { dep: number; t0: number; parts: Ride[] }; earlier: boolean; later: boolean }
 interface EngineJourneys {
-  onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: number | null, dest: { lngLat: LngLat }): Promise<Options | null>;
+  onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: number | null, dest: { lngLat: LngLat }, nowS?: number,
+    via?: { kanteId: string; stayS: number } | null): Promise<Options | null>;
   ridePath(r: Ride): { path: LngLat[]; idx: number[] } | null;
 }
 // (a specifier TypeScript does not follow: the app's modules are checked with the app, not with the tools)
@@ -60,6 +61,10 @@ console.log('what is asked');
   check(asked().nextSeq === undefined, 'a stop ahead whose arrival has passed by the times: left to the engine');
   await KanteJourney.onboard(trip, Date.now(), 2, null, dest);
   check(asked().nextSeq === undefined, 'no stop ahead known: left to the engine');
+  check(!sent!.via?.length, 'no via station: none asked');
+  await KanteJourney.onboard(trip, Date.now(), 2, 3, dest, undefined, { kanteId: 'st:v', stayS: 600 });
+  check(sent!.via?.length === 1 && sent!.via[0].station === 'st:v' && sent!.via[0].stayS === 600 && asked().tripId === 'bus10',
+    'the via station still ahead: asked through, with its stay');
 }
 
 console.log('the first ride from the stop you passed last');

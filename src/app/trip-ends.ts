@@ -158,7 +158,9 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
 const viaStay = document.getElementById('viaStay') as HTMLSelectElement;
 export function setVia(v: JourneyVia | null, plan = true): boolean {
   if (v && !v.kanteId.startsWith('st:')) return false;
-  if (v && (sameEnds(v, searchState.tripStart) || sameEnds(v, journey.dest))) {
+  // a trip from "Your location" starts where you are: for a station picked (not one kept: a reload's, its stay changed)
+  const here = !searchState.tripStart && plan && v && v.kanteId !== journey.via?.kanteId && userLngLat ? { title: '', lngLat: userLngLat } : null;
+  if (v && (sameEnds(v, searchState.tripStart || here) || sameEnds(v, journey.dest))) {
     searchDone();
     closeSearch();
     setField('via', journey.via ? journey.via.title : '');

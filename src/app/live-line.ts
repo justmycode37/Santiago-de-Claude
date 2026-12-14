@@ -1,7 +1,7 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
+import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
@@ -10,7 +10,7 @@ import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
 import { startJourney, updateProgress } from './pill.ts';
 import { journey, searchState, tracking } from './state.ts';
-import { setField } from './trip-ends.ts';
+import { setField, setVia } from './trip-ends.ts';
 import { startMarker } from './search.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
@@ -145,6 +145,7 @@ export function replan() {
     setField('from', '');
     startMarker.remove();
   }
+  if (journey.via && !viaAhead()) setVia(null, false); // (past the via station: planned again with it, it would lead back there)
   startJourney(journey.dest, true);
 }
 
