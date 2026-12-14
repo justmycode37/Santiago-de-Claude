@@ -36,9 +36,12 @@ export interface SourceEdge {
   source?: string;
   /** False when the edge is named but placed at its station (QuayPrecision EDGE_AT_STATION); absent: its own place. */
   placed?: boolean;
+  /** "AB": the sectors of the platform this boarding point is; absent: none, or not said (the Swiss file). */
+  sectors?: string;
 }
 
-/** A station with its edges (at least one). */
+/** A station with its edges: at least one in the Swiss file; none in a tile where the engine knows nothing but the
+ *  station (a stop of a feed without boarding points): the station is then its own point, `ll`. */
 export interface SourceStation {
   id: StationId;
   name: string;

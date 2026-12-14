@@ -110,3 +110,85 @@ and when the engine answers `unknown station` the trip is planned to the place's
 Not tested: a `#s=` link end to end (it needs the engine that kept the journey; its record is read in the test), and
 the Android widget's own code, which is not in this repository (it must write `#go=board&id=` with the stop's key
 and may escape it).
+
+## 3. Platforms from a source, not a file
+
+The platforms and stop edges come from a `PlatformSource` (`src/platform-source.ts`), of which there are two:
+
+| Source | Module | Covers | Loads |
+|---|---|---|---|
+| the Swiss file | `src/platform-file.ts` (over `platforms.bin`, read by `src/app/platforms.ts` as before) | a station with a Swiss UIC number | the whole country, once, after the first view |
+| the engine's tiles | `src/platform-tiles.ts` (a tile: `src/platform-tile.ts`) | any place inside the bounds of the set the engine's meta lists | the tile of a station, or the tiles of the view; at most 16 for an area, 48 kept |
+
+`src/app/platforms.ts` holds both and asks the first that covers (`platformSources()`, `platformsOf()`,
+`platformsNow()`). **An engine that lists no tiles gives the file alone, and the app does what it did**: the same
+requests in the same scripted session as before the change (below). Once an engine lists a set:
+
+- **The dots** come from the tiles inside the set's bounds and from the file outside them (a dot says which: `t`).
+  The tiles are asked for the view cut at 4 km from its centre plus half a view around, when the map is zoomed in far
+  enough for dots (from zoom 15.5); while they load a moving map does no more work per frame; what comes is drawn as
+  it comes. Tiles the map has left are let go (their requests cancelled, unless a station is waited for in one).
+- **A stop's card** takes its stop from the dot's source. A station of which the engine knows no boarding point
+  (`SourceStation.edges` empty) is one unlabelled dot at its own place and opens as a whole, as "Station" or "Stop".
+  A boarding point the feed names but places at the station (`EDGE_AT_STATION`) is not drawn: its label is on each
+  departure, where the engine says it.
+- **A board by key** (`openBoardById(key, at)`: the widget's link, a search result's "Departures", a stop of the
+  base map): the tile of `at` where the tiles cover it; a Swiss number from the file as ever; for any other station,
+  and for a Swiss number the file has not when tiles are listed, the engine's answer for that station
+  (`KANTE_BOARD.station()`: one `Departures` request that is also the board), which says its name, what stops there
+  and where it is, and so which tile it is in.
+- **The nearest stop** ("Departures" among the categories, the stops to switch to on a card) is the tiles' where
+  they cover and are loaded, else the file's.
+- **A path that is gone** (the engine restarted with another build while the app is open: 404): the meta is asked
+  again and the tile fetched under the path it lists; what was kept of the old set goes (`engineMeta()`).
+
+What stays on the file, by design: the sector signs and tram marks (the file's head, read by the live vehicles), and
+the features that go through every stop of the country or by a Swiss number: Scan (`src/stopvision.ts`), AR, the 3D
+stations and their walks (`station-3d`, `station-walk.ts`, `station-ghost.ts`). They are Swiss data keyed by UIC
+number; a German or Austrian station is none of theirs. So the file is still loaded when tiles are listed
+(`?platforms=tiles` leaves it out, `?platforms=file` leaves the tiles out: for measuring). Whether Swiss stations
+keep the file once T's tiles carry sectors is open between T and H (contracts.md, "Tiles").
+
+Readers moved: the dots, the card, the board by key, the nearest stop, the base map's stop (`src/app/platforms.ts`),
+the search's "bern 7" (`src/app/search-places.ts`: `platformsNow()`), the board's match of a departure's boarding
+point to an edge (`src/engine-departures.ts`: by the engine's id of the boarding point first, which a tile's edge
+carries, then by name and place as before).
+
+### Measured: the tiles against the file, on Swiss stations
+
+T has written no tiles yet, so the set is made from the file itself (`tools/dach/platform-tiles.mts`: the same
+27 433 stops and 52 248 edges in the proposed `pf1`, 908 tiles at zoom 12) and served by
+`tools/dach/mock-engine.mjs` in front of the reference engine, zipped on the way out. `tools/perf/platform-sources.mjs`
+opens the built app on a first visit (empty cache, no service worker) whose last location is Zürich HB and zooms in on
+the station as soon as the map is there. Medians, Chromium on this PC while it was busy (2026-12-14):
+
+| | file | tiles | both (the default when tiles are listed) |
+|---|---|---|---|
+| fetched for the platforms | 483 409 B (the file 481 876, its worker 1 533) | **14 539 B**, one tile | 497 948 B |
+| first platform drawn, from the navigation's start (5 runs) | 1 412 ms | 1 543 ms | 1 380 ms |
+| the same at 9 Mbit/s, 60 ms, CPU ÷ 4 (3 runs) | 4 165 ms | 3 740 ms | 3 869 ms |
+| held by the source | 27 433 stops, 52 248 edges; 1.6 MB of columns | 232 stations, 835 edges; 39 kB of tile | both |
+| the page's heap after a collection, same view | 43.9 MB | 30.3 MB | 44.1 MB |
+
+Read with care: the heap is the whole page's, and the difference includes what other parts build from the file once
+it is there (the edges by square, the tram stops of the live vehicles, the sector table). The first dot is no faster
+from a tile on a fast line, since both wait for the map; it does not depend on the country's size any more, which is
+the point: Germany and Austria as a file would be several times Switzerland's 482 kB, and a view of them is still one
+or two tiles. The whole Swiss set is 3.2 MB (1.34 MB zipped) across its 908 tiles, the largest 43 kB (15.7 kB
+zipped, Zürich).
+
+### Proof
+
+- `tools/test_platform_tiles.mts` (68 checks): a hand-made tile read back field by field; unknown fields passed
+  over, a tile cut short refused; station-level and at-station boarding points; the tile source against a fake
+  engine: one request per station, the cache and what it drops, cancelled requests, 204, 404 and the meta asked
+  again, the back-off after a failure, the limit of tiles for an area; the file source against the file's own data;
+  `sourceFor` with and without a listed set.
+- In a browser, the scripted Swiss session (`tools/dach/app-session.mjs`): against the reference engine (no tiles)
+  **the same requests as the build before stream H** (22 engine messages in 7 calls, and the same addresses of every
+  other host). Against the mock engine with the Swiss tile set: every step shows the same stops, platforms and
+  departures with tiles and file together, with the tiles alone (`--query platforms=tiles`), and when the first meta
+  lists a path that is gone (`--stale-first`: 404, `GetMeta`, the tile under the new path).
+
+Not tested: tiles written by the engine (none exist; the reader goes by the numbers proposed in contracts.md), and a
+service worker keeping tiles (G's `src/sw/sw.ts`).

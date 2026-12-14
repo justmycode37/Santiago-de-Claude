@@ -213,7 +213,21 @@ No use is replaced yet; each module has its tests (`tools/test_regions.mts`, `te
 - **`src/platform-source.ts`** (H implements twice; G draws from it). `PlatformSource`: `covers(id, ll)`,
   `station(id, ll)`, `stationNow`, `area(box)`, `areaNow`, `onLoaded`; a station is always whole. `sourceFor` picks
   the first source that covers a station: the tiles where an engine lists them, the Swiss file (`platforms.bin`) for
-  stations with a Swiss UIC number otherwise.
+  stations with a Swiss UIC number otherwise. Implemented by H: `src/platform-file.ts` (the file) and
+  `src/platform-tiles.ts` (the tiles; `src/platform-tile.ts` reads one); `src/app/platforms.ts` has both
+  (`platformSources()`, `platformsOf(id, ll)`, `platformsNow(id, ll)`). Added by H (additive): `SourceEdge.sectors`;
+  a `SourceStation` may have **no edges** (the engine knows the station and no boarding point of it: it is drawn and
+  opened at its own place, `ll`).
+- **A tap on a stop of the base map** (G draws it, H opens it). Inside Switzerland the base map's stops carry the
+  station's number (`station_id`), and nothing changes. Beyond the border the stops are the outside source's
+  (`src/map-outside.ts`: layers whose id starts with `OUTSIDE_PREFIX`, source layer `poi`, class `railway` with
+  subclass `station`, `halt`, `tram_stop` or `subway`, or class `bus` with `bus_stop`, and a `name`): no id the
+  engine knows. H takes the name and the place and asks the engine's search for that name around that place, inside
+  a box that reaches 400 m (`SearchRequest.q`, `near`, `within`), and opens the nearest **station** whose name is
+  the stop's (`src/stop-resolve.ts`: "Hbf" is "Hauptbahnhof", "Str." is "Straße", "(Tram)" and "S+U" are passed over;
+  "Rathaus" is not "Rathausstraße"); with no such name, a station within 40 m. One request, and none where the
+  engine's regions (`inCoverage`) do not reach. What G must keep: those layers keep `name`, `class` and `subclass`
+  on their features, and their ids keep the prefix.
 
 ### Stand-ins already on the branch
 
@@ -249,6 +263,34 @@ above (X does not edit their files):
   position, bearing, level, precision (`QuayPrecision`), provenance (`PosSource`'s names). `SourceStation` /
   `SourceEdge` in `src/platform-source.ts` are what H turns it into. The engine compresses on the way out; a
   changed format is a new extension (`pf2`), which an older app passes over.
+- **`pf1` as H reads it** (added by H; T had defined none when the reader was written, so these are the numbers the
+  app goes by: `src/platform-tile.ts`, which also writes one, for T's tests and `tools/dach/platform-tiles.mts`):
+
+  ```proto
+  message PlatformTile    { repeated PlatformStation stations = 1; }
+  message PlatformStation { string id = 1; string name = 2; Coord pos = 3; repeated Mode modes = 4;
+                            repeated PlatformEdge edges = 5; }
+  message PlatformEdge    { string id = 1; string sloid = 2; string label = 3; string sectors = 4; Coord pos = 5;
+                            optional float bearing = 6; optional float level = 7; QuayPrecision precision = 8;
+                            string source = 9; }
+  ```
+
+  `Coord`, `Mode` and `QuayPrecision` are the API's. `modes` as `Place.modes` (packed or not); `source` is a word
+  ("feed", "atlas", "zhv", "osm", "override"; empty: not said), not an enum, so a new source needs no new app. A
+  boarding point of precision `STATION` (the feed names none: the station stands for it) is **not an edge** to the
+  app, and one of `EDGE_AT_STATION` (named, placed at the station) is listed and not drawn; a station of which every
+  point is such is one unlabelled dot at `pos`. A station without an id that starts with `st:` is passed over, as
+  is every field the reader does not know. A tile cut short is a failed tile.
+- **What the app does with the set** (`src/platform-tiles.ts`): at most 16 tiles for one area (a view that needs
+  more is zoomed out too far for platforms: nothing is asked), at most 48 kept, the least recently used dropped
+  first and never those of the area on the map; a request for a tile the map has left is cancelled unless a station
+  is waited for in it; 204 is an empty tile and is kept; **404 or 410 means the path is gone** (another build):
+  `GetMeta` is asked once, the tile is asked again under the path it lists, and what was kept of the old path goes;
+  the same path again, or a network failure, is a failed tile, not asked again for 15 s. So T may serve 404 for
+  anything under a path that is not the current set's, and must serve 204 (not 404) inside it.
+- **Measured on tiles made from the Swiss file** (`tools/dach/platform-tiles.mts`: the same 27 433 stops and 52 248
+  edges): 908 tiles at zoom 12, 3.2 MB (1.34 MB zipped) for the country, the largest 43 kB (15.7 kB zipped), the
+  median view one or two tiles. The comparison with the file is in [app-identity.md](app-identity.md), 3.
 - Open for T and H: sector signs and tram marks (in `platforms.bin`'s head today); whether Swiss stations keep the
   file beside the tiles for them.
 
@@ -293,5 +335,7 @@ above (X does not edit their files):
 - **F2**: more German states' registers (only NRW's and Berlin's are read and checked); `hills` per region in
   `GetMeta` from `built/terrain.json` (whoever wires the meta's region features).
 - **J**: `KANTE_REGIONS` in `deploy/`; `same.py`'s `ADDED` (touched by X: two `GetMeta` fields).
-- **T / H**: the `pf1` message; listing the set in `Meta.tiles` (`wire.rs` sends none).
+- **T / H**: the `pf1` message in `engine.proto` (H's numbers above, unless T says otherwise before the first tile
+  is served); listing the set in `Meta.tiles` (`wire.rs` sends none); the provenance of a boarding point's place in
+  the API (`Quay` has none: the tiles carry `source`, a departure's quay does not).
 - **G**: an outline finer than a box, if the boxes prove too coarse (a field in `Region`, G's band).

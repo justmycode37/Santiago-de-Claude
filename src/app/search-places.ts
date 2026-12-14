@@ -13,9 +13,9 @@ import { searchState } from './state.ts';
 import { PlaceSearch, nearKey, picturesInEngine, splitOpenNow, wikidataImages, type PlaceBbox, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
-import { stopKeyOf } from '../station-id.ts';
+import type { StationId } from '../station-id.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
-import { PLATFORMS, platformKey } from './platforms.ts';
+import { platformKey, platformsNow } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import { nudgeNearYou, onceEach } from './search-rank.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
@@ -306,12 +306,12 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
   if (platform) {
     const key = platformKey(platform[2]);
     for (const p of (stopRes || results).filter((x) => x.kind === PlaceKind.STATION).slice(0, 2)) {
-      const st = PLATFORMS.get(stopKeyOf(p.id));
-      const e = st && st.edges.find((x) => x.key === key);
+      const st = platformsNow(p.id as StationId, p.pos ? ll(p.pos) : null);
+      const e = st && st.edges.find((x) => x.key === key && x.placed !== false);
       if (!st || !e) continue;
-      const km = distKm(from, e.ll);
+      const at: LngLat = [e.ll[0], e.ll[1]], km = distKm(from, at);
       platforms.push({ title: `${st.name}, platform ${e.ref}`, subtitle: [PLATFORM_MODE[st.mode] || 'Stop', fmtDist(km * 1000)].join(' · '),
-        kind: 'station', origin: 'kante', lngLat: e.ll, distance: km * 1000 });
+        kind: 'station', origin: 'kante', lngLat: at, distance: km * 1000 });
       break;
     }
   }
