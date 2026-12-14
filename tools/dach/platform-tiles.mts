@@ -2,7 +2,10 @@
 // measuring the app's tile source (src/platform-tiles.ts) before the engine writes tiles of its own (stream T). The
 // same stops and edges the page reads from platforms.bin, each station in the tile of its own place.
 //
-//   node tools/dach/platform-tiles.mts <out dir>
+//   node tools/dach/platform-tiles.mts <out dir> [--world tools/dach/world-dach.mjs]
+//
+// --world: the stations a module lists (`tileStations()`: hand-made ones of Germany and Austria) beside the Swiss
+// ones, and the set's bounds widened to them.
 //
 // Writes <out>/tiles/platforms/<hash>/<zoom>/<x>/<y>.pf1 and <out>/tileset.json: the set as an engine's meta lists
 // it ({ kind, path, zoom, format, bounds }), which tools/dach/mock-engine.mjs serves. Prints what it made.
@@ -16,6 +19,7 @@ import { PlatformIndex } from '../../src/platform-index.ts';
 import { writePlatformTile, PRECISION } from '../../src/platform-tile.ts';
 import { PLATFORM_TILE_FORMAT, tileOf } from '../../src/platform-source.ts';
 import { stationOfUic } from '../../src/station-id.ts';
+import { pathToFileURL } from 'node:url';
 
 const ZOOM = 12;
 // (the API's Mode: RAIL 1, TRAM 2, BUS 3, BOAT 5, CABLEWAY 7)
@@ -44,6 +48,18 @@ for (const [uic, stop] of index) {
     edges: stop.edges.map((e) => ({ label: e.ref, pos: e.ll, bearing: e.bearing, level: e.level, precision: PRECISION.EDGE, source: 'atlas' })) });
   stations++; edges += n;
   for (const e of stop.edges) { box[0] = Math.min(box[0], e.ll[0]); box[1] = Math.min(box[1], e.ll[1]); box[2] = Math.max(box[2], e.ll[0]); box[3] = Math.max(box[3], e.ll[1]); }
+}
+const worldAt = process.argv.indexOf('--world');
+if (worldAt > 0) {
+  const world = await import(pathToFileURL(path.resolve(process.argv[worldAt + 1])).href) as { tileStations(): Station[] };
+  for (const s of world.tileStations()) {
+    const t = tileOf(s.pos, ZOOM), key = `${t.z}/${t.x}/${t.y}`;
+    const list = tiles.get(key) ?? [];
+    if (!list.length) tiles.set(key, list);
+    list.push(s);
+    stations++; edges += s.edges?.length ?? 0;
+    for (const p of [s.pos, ...(s.edges ?? []).map((e) => e.pos)]) { box[0] = Math.min(box[0], p[0]); box[1] = Math.min(box[1], p[1]); box[2] = Math.max(box[2], p[0]); box[3] = Math.max(box[3], p[1]); }
+  }
 }
 const made = [...tiles].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, list]) => ({ key, bytes: writePlatformTile(list) }));
 const hash = crypto.createHash('sha256');

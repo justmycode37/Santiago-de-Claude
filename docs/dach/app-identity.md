@@ -192,3 +192,85 @@ zipped, Zürich).
 
 Not tested: tiles written by the engine (none exist; the reader goes by the numbers proposed in contracts.md), and a
 service worker keeping tiles (G's `src/sw/sw.ts`).
+
+## 4. A station outside Switzerland, in every view
+
+A station the app has no Swiss number for is known by the engine's id (`stopKeyOf()`), and every view takes what the
+engine says of it, at the precision the engine says it (`QuayPrecision`):
+
+| The engine knows | A stop's card and the map | A journey |
+|---|---|---|
+| boarding points with places of their own (`EDGE`) | a dot per platform, labelled; the card of a platform ("Platform 4 · Level −2") or of the station | "Pl. 1", the walk leads to the platform ("Walk to Platform 1 · down to level −2") |
+| platforms the feed names and places at the station (`EDGE_AT_STATION`) | one dot for the station (the platforms have no place of their own to draw); each departure says its platform | "Pl. 7" as the feed says; the walk leads to the station's point |
+| the station alone (`STATION`) | one dot without a label; the card says "Station"; no platform on any departure | "Get off at München Hbf" and nothing more; boarded there: "Walk to München Hbf", "Platform or bay unknown. Map pin shows the stop." |
+
+Nothing is made up: no platform, no sector, no floor that the engine did not give. Where it comes from:
+
+- **With platform tiles** the station is the tile's (`src/platform-tiles.ts`), opened by a tap on its dot, by the
+  search's "Departures", by the widget's link (`#go=board&id=st:at:49:1349`).
+- **Without tiles** (or for a station no tile has) the card is made from the engine's own answer for the station
+  (`KANTE_BOARD.station()` in `src/engine-departures.ts`: one `Departures` request, which is also the board that
+  opens): its name, what stops there and its place from `DeparturesResponse.station`, no edges. Before, such a
+  station (Konstanz, which the Swiss timetable has by its UIC number) had no card: "Departures" on its search row
+  opened the nearest Swiss stop within a kilometre, or nothing.
+- **No Swiss service for a train that is not the Swiss feed's.** The coach order (the engine's `GetFormation` and
+  transport.opendata.ch's `/v1/formation`) and the crowding forecast (transport.opendata.ch's station board) are
+  asked only where the station's region has them (`hasAtStation`, stream I) **and** the trip's feed has them
+  (`feedHas(ride.feed, …)`, added here: `Station3DTrain.feed` from `RideLeg.feed`). The session below found the
+  gap: a train of the German feed boarded at Bern asked both. The 3D stations, Scan and AR go by Swiss numbers and
+  find none for a foreign key, so they ask nothing.
+
+### Proof
+
+No engine serves Germany or Austria yet (stream A's joined timetable is not on the integration branch, and
+`docs/dach/gate-log.md` does not exist), so the stations are of two kinds:
+
+- **Real**: Konstanz (`st:Parent8014586`) and Basel Bad Bf (`st:Parentch:1:sloid:90`) as the reference engine of
+  `main` answers for them. Konstanz there has its own stop (`STATION`) and platforms placed at it (`EDGE_AT_STATION`).
+- **Constructed** (`tools/dach/world-dach.mjs`, served by `tools/dach/mock-engine.mjs --world` in front of the
+  reference engine): Berlin Hbf with placed platforms on two floors, München Hbf as a station alone, Wien Hbf with
+  platforms named and placed at the station; the meta lists three regions (Germany and Austria without coach order,
+  crowding or fares); a trip to one of them is the reference engine's trip to Zürich HB with its last stop, the
+  trip's feed (`delfi`, `oebb`) and `GetTrip` rewritten; a trip from a position near one of them is boarded there
+  after a walk to the boarding point. Their ids have the registries' form; the real ones come with A's timetable.
+
+`tools/dach/app-session.mjs run dist --session abroad --engine <the mock>` goes through, for each: found by the
+search, "Departures" on the search row, the widget's link, the platforms on the map and a tap on one (Berlin: 14
+labelled dots; München: one without a label), a trip there and its details, a trip boarded there after a walk; and
+lists the hosts each step asked. 35 steps, all as in the table above, with tiles (`--tiles`) and without
+(`--part no-tiles`), and **no Swiss service asked** in any of them, but for Konstanz by a Swiss train, where the
+Swiss boarding station's board and the Swiss trip's coach order are asked as they should be.
+Unit tests: `tools/test_station_requests.mts` (the engine's answer as a station: Konstanz, Wien, Berlin; one
+request, the board opened from it), `tools/test_train_formation.mts` (the feed's gate), `tools/test_platform_tiles.mts`
+(station-level and at-station boarding points of a tile).
+
+Not tested: any of this against an engine that has Germany or Austria (Berlin Hbf, München Hbf, Wien Hbf are
+constructed; when A's timetable is served, the same session runs against it with `--engine`); fares and ticket links
+(stream I's); a journey's map beyond what the sheet says (the constructed trip's line is the Swiss trip's).
+
+## 5. A stop of the map beyond the border
+
+The base map outside Switzerland is OpenStreetMap's (stream G: `src/map-outside.ts`), whose stops have a name and a
+place and no id. A tap on one (`openOutsideStop()` in `src/app/platforms.ts`) asks the engine's search for the name
+around the place, inside a box that reaches 400 m, and opens the nearest station whose name is the stop's
+(`src/stop-resolve.ts`); the seam with G is in contracts.md, 4. Inside Switzerland nothing changed: swisstopo's stops
+carry the station's number, and the Swiss session sends the same requests as before.
+
+- The names differ between a map and a timetable, so they are compared as words: lower case, without accents, "ß"
+  as "ss", "Hbf" as "Hauptbahnhof", "Bf" and "Bhf" as "Bahnhof", "Str." as "Straße"; marks of the kind of stop ("S",
+  "U", "S+U", "(Tram)", "ZOB") are passed over; the stop's words must all be the station's or the other way round,
+  and a word that says which place it is ("…straße", "…platz", "Bahnhof", "Haupt", "Ost", "tief") may not be the
+  difference: "Rathaus" is not "Rathausstraße", "Bahnhof" is not "Hauptbahnhof".
+- A station of another name is taken only within 40 m (the map's "ZOB" on the timetable's "Busbahnhof"); where the
+  platforms' tiles cover the place, the stop they have at that very spot is the fallback.
+- One `Search` request and the station's board; nothing where the engine's regions do not reach (`inCoverage`), and
+  the map draws no outside stops there in the first place.
+
+Proof: `tools/test_stop_resolve.mts` (31 checks: the names above, distances, which of several is taken, what is asked).
+In a browser (`--session abroad --part taps`), on the real OpenFreeMap tiles: the station's symbol tapped at Konstanz
+("Konstanz", a station: the reference engine's own Konstanz opens), Berlin ("Hauptbahnhof", a halt: S+U Berlin
+Hauptbahnhof), München ("München Hauptbahnhof": München Hbf) and Wien ("Hauptbahnhof", a tram stop: Wien
+Hauptbahnhof), each with two engine requests (`Search`, `Departures`).
+
+Not tested: bus stops (the engine behind the mock has none abroad), and names in an engine's German and Austrian
+timetable (the rules were written from OpenStreetMap's and DELFI's naming habits, not measured against A's data).

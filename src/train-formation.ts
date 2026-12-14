@@ -28,6 +28,7 @@ import { CODE } from './grpc-web.ts';
 import type { StationRouteEndpoint } from './station-route.ts';
 import type { Formation, FormationVehicle } from './gen/kante/v1/engine_pb.js';
 import { hasAtStation } from './stop-region.ts';
+import { feedHas } from './regions.ts';
 
 /** What is needed of the engine's client (KANTE, engine.ts): its GetFormation, which throws a KanteError (`code`:
  *  the gRPC status) when it has no answer; whether it has an optional part (its meta's features). */
@@ -56,6 +57,9 @@ export interface RideEnd {
 export interface Station3DTrain {
   /** The trip and its day, and the boarding stop: the same ride whichever end is shown. */
   id: string;
+  /** The timetable feed the trip is of (RideLeg.feed: "ch", "delfi"; '' or left out: the engine's first). A feed
+   *  whose region publishes no coach order or forecast is not asked for one, wherever the train is boarded. */
+  feed?: string;
   mode: 'train' | 'tram' | 'bus' | 'other';
   role: 'board' | 'alight';
   board: RideEnd;
@@ -523,17 +527,18 @@ const crowds = new Map<string, Promise<{ c: TrainShown['crowd']; failed: boolean
 /** fresh: "Try again": asked again, not answered from what was kept (it kept "not published yet" for minutes after the
  *  coach order was out). */
 export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false): Promise<TrainShown> {
-  const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.tripDate, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
+  const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.tripDate, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic, t.feed || ''].join('|');
   if (fresh) cache.delete(id);
   if (!cache.has(id)) {
     // Germany and Austria publish neither a coach order nor a crowding forecast in the open (plan decision 12): not
     // asked for there, so the page says so in one line or not at all. ÖBB's coach order is only on an unofficial web
     // backend (docs/dach/data-sources.md section 8), which the app does not use.
-    const formation = t.mode === 'train' && hasAtStation(t.uic, 'formation') ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
+    // (by the station and by the trip's feed: a train of a German feed is not in the Swiss services at a Swiss station either)
+    const formation = t.mode === 'train' && hasAtStation(t.uic, 'formation') && feedHas(t.feed, 'formation') ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     let crowdFailed = false;
     const crowdId = [t.board.uic, t.dep, t.role === 'board' || t.through ? t.number : '', t.line, JSON.stringify(t.occupancy || null)].join('|');
-    const crowd = !hasAtStation(t.board.uic, 'occupancy') ? Promise.resolve(null)
+    const crowd = !hasAtStation(t.board.uic, 'occupancy') || !feedHas(t.feed, 'occupancy') ? Promise.resolve(null)
       : memo(crowds, crowdId, () => crowdAt(t, engine).then((c) => ({ c, failed: false }), () => ({ c: null, failed: true })), (v) => (v.failed ? 0 : 180e3))
         .then((v) => { crowdFailed = v.failed; return v.c; });
     const p = Promise.all([formation, crowd]).then(([f, crowd]) => {

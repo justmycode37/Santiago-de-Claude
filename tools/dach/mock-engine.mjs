@@ -19,7 +19,7 @@ import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import * as pb from '../../src/gen/kante/v1/engine_pb.js';
-import { CALLS, answer, asked, frame, frames, refusal } from './grpc-web.mjs';
+import { CALLS, answer, asked, call as ask, frame, frames, refusal } from './grpc-web.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf('--' + name); return i < 0 ? null : args[i + 1]; };
@@ -28,6 +28,7 @@ const upstream = flag('no-upstream') ? null : (opt('engine') || 'http://127.0.0.
 const port = Number(opt('port') || 8111);
 const tilesDir = opt('tiles');
 const set = tilesDir ? JSON.parse(fs.readFileSync(path.join(tilesDir, 'tileset.json'), 'utf8')) : null;
+if (flag('no-upstream') && opt('world')) console.error('(a world that rewrites the engine\'s own answers needs the engine: its trips are refused)');
 const world = opt('world') ? await import(pathToFileURL(path.resolve(opt('world'))).href) : null;
 const log = flag('log') ? (o) => console.log(JSON.stringify(o)) : () => {};
 let metas = 0;
@@ -68,7 +69,7 @@ async function rpc(req, res, name) {
   let request = null;
   try { request = call ? asked(name, new Uint8Array(body)) : null; } catch { /* (not a message this build knows: passed on as it is) */ }
   log({ call: name, request });
-  const own = request && world?.answer ? await world.answer(name, request, { create, pb, coord }) : undefined;
+  const own = request && world?.answer ? await world.answer(name, request, { create, pb, coord, upstream: (n, r) => ask(upstream, n, r) }) : undefined;
   if (own !== undefined && own !== null) {
     res.writeHead(200, GRPC).end(own.refuse ? refusal(own.refuse[0], own.refuse[1]) : answer(name, own));
     return;

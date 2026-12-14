@@ -345,6 +345,19 @@ test('layoutTrain: a platform without sectors in the model', () => {
   test('Germany: no coach order and no crowding asked for, nor shown', () => {
     eq([d.coaches, d.crowd, d.missing, d.retry, formations, asked.length], [null, null, 'operator', undefined, 0, 1]);
   });
+  // (stream H) the same by the trip's feed: a train of the German feed boarded at a Swiss station is not asked for
+  // either (the Swiss services know the Swiss feed's trips); one of the Swiss feed there is, as ever
+  const feeds = { ...SWITZERLAND, id: 'de', countries: ['de'], features: new Set(['live', 'platforms']), feeds: [{ id: 'delfi', name: 'DELFI', version: '', validFrom: '', validTo: '', live: false }] };
+  setRegions([SWITZERLAND, feeds]);
+  const e = await loadTrain({ ...train('74', null), id: 'trip-ice-74', operator: 'Schweizerische Bundesbahnen SBB', feed: 'delfi' }, { ...engine([]), base: 'http://engine', formation: () => { formations++; return Promise.reject(new Error('none')); } });
+  test('a train of the German feed boarded in Bern: no coach order and no crowding asked for', () => {
+    eq([e.coaches, e.crowd, e.missing, formations, asked.length], [null, null, 'operator', 0, 1]);
+  });
+  const f = await loadTrain({ ...train('75', null), id: 'trip-ic-75', operator: 'Schweizerische Bundesbahnen SBB', feed: 'ch' }, { ...engine([]), base: 'http://engine', formation: () => { formations++; return Promise.reject(new Error('none')); } });
+  test('a train of the Swiss feed boarded in Bern: both asked for, as before', () => {
+    eq([formations, asked.length >= 2], [1, true]);
+    eq(f.coaches, null);
+  });
   setRegions(null);
 }
 

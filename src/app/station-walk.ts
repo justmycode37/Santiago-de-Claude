@@ -61,7 +61,7 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   const alight = end(ac, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
   const leg = role === 'board' ? first : last, call = role === 'board' ? bc : ac;
   return {
-    id: [first.tripId, first.serviceDate, board.uic].join('|'), mode, role, board, alight, through: legs.length === 1,
+    id: [first.tripId, first.serviceDate, board.uic].join('|'), ...(leg.feed ? { feed: leg.feed } : {}), mode, role, board, alight, through: legs.length === 1,
     number: leg.number || '', trip: leg.tripId || undefined, tripDate: leg.serviceDate || undefined, operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
     headsign: first.headsign || '', date: first.serviceDate, dep: bc.aimedDep ?? bc.dep ?? null,
     delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null,

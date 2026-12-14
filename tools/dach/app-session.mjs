@@ -131,7 +131,7 @@ const browser = await chromium.launch({ executablePath: chromiumPath(), headless
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: 'en-GB', serviceWorkers: 'block' });
 // (the session "stored" plans from where you are: in Bern, by the station)
-if (SESSION === 'stored') { await ctx.grantPermissions(['geolocation']); await ctx.setGeolocation({ latitude: 46.9488, longitude: 7.4391, accuracy: 10 }); }
+if (SESSION === 'stored' || SESSION === 'abroad') { await ctx.grantPermissions(['geolocation']); await ctx.setGeolocation({ latitude: 46.9488, longitude: 7.4391, accuracy: 10 }); }
 const page = await ctx.newPage();
 const steps = [];
 let step = null;
@@ -197,8 +197,8 @@ const tapEl = async (selector) => {
   await page.touchscreen.tap(at.x, at.y);
 };
 /** A tap on what the map draws at a place: the first feature of these layers nearest to it. */
-const tapFeature = async (pick) => {
-  const at = await page.evaluate(pick);
+const tapFeature = async (pick, arg) => {
+  const at = await page.evaluate(pick, arg);
   if (!at) throw new Error('nothing to tap');
   await page.mouse.click(at.x, at.y);
   return at.what;
@@ -227,7 +227,135 @@ async function plans(name, want, fn) {
   console.log('    ' + (ok ? 'ok  ' : 'FAIL') + '  asked to ' + JSON.stringify(got) + (ok ? '' : ', not ' + JSON.stringify(want)));
 }
 
+/** The hosts a step asked besides the engine and the site itself, and those of them that are Swiss services a
+ *  station abroad has no business with (the base map's own tiles and fonts are the map's, not the station's). */
+const SWISS_SERVICES = /(^|\.)(transport\.opendata\.ch|opentransportdata\.swiss|sbb\.ch|api3\.geo\.admin\.ch|search\.ch|bernmobil\.ch|blt\.ch|bvb\.ch|sob\.ch|tpg\.ch|t-l\.ch)$/;
+let swissAsked = 0;
+/** A step about a station abroad: it may ask no Swiss service. swissTrain: the trip is the Swiss timetable's (Konstanz
+ *  by a Swiss train): the Swiss services may be asked for the train where it is boarded in Switzerland (a station
+ *  board by a Swiss number, the trip's coach order), and for nothing at the station abroad. */
+async function abroad(name, fn, swissTrain = false) {
+  await run(name, fn);
+  const s = steps[steps.length - 1];
+  const others = s.requests.filter((r) => r.url && !r.own && !r.tile && /^https?:/.test(r.url)).map((r) => new URL(r.url));
+  const hosts = [...new Set(others.map((u) => u.hostname))];
+  s.hosts = hosts;
+  // (… and the Swiss fare between two stations with Swiss numbers: Basel Bad Bf is one, in Germany)
+  const swissNo = (v) => /^85\d{5}$/.test(v || '');
+  const allowed = (u) => swissTrain && u.hostname === 'transport.opendata.ch' && (swissNo(u.searchParams.get('id')) || u.pathname.endsWith('/formation')
+    || (u.pathname.endsWith('/connections') && swissNo(u.searchParams.get('from')) && swissNo(u.searchParams.get('to'))) || u.pathname.endsWith('/fare'));
+  const swiss = [...new Set(others.filter((u) => SWISS_SERVICES.test(u.hostname) && !allowed(u)).map((u) => u.hostname + u.pathname + u.search.slice(0, 40)))];
+  if (swiss.length || s.saw?.failed) { swissAsked++; console.log('    FAIL  ' + (swiss.length ? 'asked ' + swiss.join(', ') : 'the step failed')); }
+  else console.log('    ok    no Swiss service asked (' + (hosts.join(', ') || 'no other host') + ')');
+}
+/** What the journey's sheet says of its stops: its lines of text. */
+const journeyLines = () => page.evaluate(() => (document.getElementById('journey')?.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 60));
+/** The platform dots on the screen: how many, and their names. */
+const dotsShown = async () => {
+  await page.waitForFunction(() => window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length > 0, null, { timeout: 30000, polling: 100 });
+  await settled(1200, 10000);
+  return page.evaluate(() => { const fs = window.map.queryRenderedFeatures({ layers: ['platform-dot'] }); const seen = new Map(); for (const f of fs) seen.set(f.properties.id + ' ' + (f.properties.i ?? '-'), f.properties.ref); return { dots: seen.size, refs: [...seen.values()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).slice(0, 20) }; });
+};
+/** A tap on the platform dot nearest the middle of the map (labelled: one with a name, else one without). */
+const tapDot = (labelled) => tapFeature(([want]) => { const m = window.map, c = m.project(m.getCenter());
+  const fs = m.queryRenderedFeatures({ layers: ['platform-dot'] }).filter((f) => !!f.properties.ref === want).map((f) => ({ f, p: m.project(f.geometry.coordinates) })).filter((x) => x.p.y > 150 && x.p.y < 760 && x.p.x > 20 && x.p.x < 370).sort((a, b) => a.p.dist(c) - b.p.dist(c));
+  const r = m.getCanvas().getBoundingClientRect();
+  return fs.length ? { x: r.left + fs[0].p.x, y: r.top + fs[0].p.y, what: fs[0].f.properties } : null; }, [labelled]);
+
 const SESSIONS = {
+  // Stations outside Switzerland, in every view (goal 4): Konstanz as the reference engine has it, and Berlin, München
+  // and Wien as tools/dach/world-dach.mjs makes them (run against tools/dach/mock-engine.mjs --world)
+  abroad: async () => {
+    await run('first view', async () => { await page.goto(home); await mapIdle(); await settled(3000, 40000); return null; });
+    const part = opt('part'); // (--part trips: the trips alone)
+    // (--part unreached, against an engine of Switzerland alone: a stop of the map where the engine's regions do
+    // not reach is not asked for; the page says there are no departures known)
+    if (part === 'unreached') {
+      await run('Berlin Hbf: tapped where the engine does not reach', async () => {
+        await jump([13.3694, 52.5251], 15.2);
+        await settled(1500, 20000);
+        const what = await tapFeature(() => { const m = window.map, c = m.project(m.getCenter());
+          const layers = m.getStyle().layers.filter((l) => l['source-layer'] === 'poi' && l.id.startsWith('out_')).map((l) => l.id);
+          const fs = m.queryRenderedFeatures({ layers }).filter((f) => f.geometry.type === 'Point' && f.properties.class === 'railway' && f.properties.name).map((f) => ({ f, p: m.project(f.geometry.coordinates) }))
+            .filter((x) => x.p.y > 150 && x.p.y < 760 && x.p.x > 20 && x.p.x < 370).sort((a, b) => a.p.dist(c) - b.p.dist(c));
+          const r = m.getCanvas().getBoundingClientRect();
+          return fs.length ? { x: r.left + fs[0].p.x, y: r.top + fs[0].p.y, what: fs[0].f.properties.name } : null; });
+        await page.waitForTimeout(1500);
+        return { tapped: what, said: await page.evaluate(() => [...document.querySelectorAll('[role=status], .toast, #toast')].map((e) => e.textContent.trim()).filter(Boolean)[0] || ''), card: await page.evaluate(() => !!document.querySelector('.pf-box')) };
+      });
+      const s = steps[steps.length - 1], engine = s.requests.filter((r) => r.engine && !/Vehicles|GetMeta/.test(r.call)).map((r) => r.call);
+      // (the map draws its outside source only where the engine's regions reach: then there is no stop to tap at all)
+      const none = /nothing to tap/.test(s.saw?.failed || '');
+      const ok = !engine.length && (none || (/No departures known/.test(s.saw?.said || '') && !s.saw?.card));
+      if (!ok) swissAsked++;
+      console.log('    ' + (ok ? 'ok    nothing asked of the engine' + (none ? ': the map draws no stop there' : ', and the page says so') : 'FAIL  asked ' + JSON.stringify(engine) + ', said ' + JSON.stringify(s.saw)));
+      return;
+    }
+    for (const [name, text] of part === 'trips' || part === 'taps' ? [] : [['Konstanz', 'Konstanz'], ['Basel Bad Bf', 'Basel Bad Bf'], ['München Hbf', 'München Hbf'], ['Berlin Hbf', 'Berlin Hbf'], ['Wien Hbf', 'Wien Hbf']]) {
+      await abroad(name + ': found', () => typeTo(text));
+      await abroad(name + ': departures from the search row', async () => { await tapEl('#results .row-board'); return board(); });
+      await run('close', async () => { await closeCard(); await page.fill('#q', '').catch(() => {}); });
+    }
+    if (part !== 'trips' && part !== 'taps') {
+      await abroad('Wien Hbf: by the widget link', async () => { await page.evaluate(() => { location.hash = '#go=board&id=' + encodeURIComponent('st:at:49:1349'); }); return board(); });
+      await run('close', closeCard);
+    }
+    // (--part no-tiles: an engine that lists no platform tiles draws no platforms abroad)
+    if (part !== 'trips' && part !== 'no-tiles' && part !== 'taps') {
+      await abroad('Berlin Hbf: its platforms on the map', async () => { await jump([13.369402, 52.525084], 17.6); return dotsShown(); });
+      await abroad('Berlin Hbf: a platform tapped', async () => ({ tapped: await tapDot(true), ...(await board()) }));
+      await run('close', closeCard);
+      await abroad('München Hbf: the station on the map', async () => { await jump([11.558339, 48.140229], 17.6); return dotsShown(); });
+      await abroad('München Hbf: the station tapped', async () => ({ tapped: await tapDot(false), ...(await board()) }));
+      await run('close', closeCard);
+    }
+    for (const text of part === 'taps' ? [] : ['München Hbf', 'Berlin Hbf', 'Wien Hbf', 'Konstanz', 'Basel Bad Bf']) {
+      await abroad(text + ': a trip there', async () => { await jump([7.4391, 46.9490], 14); await typeTo(text); await tapEl('#results li[role=option]:not(.on-map) .title'); return journeyShown(); });
+      // the journey's own sheet: the one without a change where there is one (its last stop is the station)
+      await abroad(text + ': the journey\'s details', async () => {
+        await page.evaluate(() => { const rows = [...document.querySelectorAll('#jBody .jrow')]; (rows.find((r) => /Direct/.test(r.textContent)) || rows[0])?.click(); });
+        await page.waitForFunction(() => !document.querySelector('#jBody .jrow'), null, { timeout: 15000, polling: 100 });
+        await settled(2500, 30000);
+        await page.evaluate(() => { document.getElementById('jHandle')?.click(); });
+        await page.waitForTimeout(800);
+        return { lines: await journeyLines() };
+      }, text === 'Konstanz' || text === 'Basel Bad Bf');
+      await run('end the trip', endTrip);
+    }
+    // a stop of the map beyond the border, which has a name and no id (goal 5): tapped, it is the engine's station
+    for (const [where, at] of part === 'trips' ? [] : [['Konstanz', [9.1773, 47.6588]], ['Berlin Hbf', [13.3694, 52.5251]], ['München Hbf', [11.5583, 48.1402]], ['Wien Hbf', [16.3759, 48.1855]]]) {
+      await abroad(where + ': its symbol on the map tapped', async () => {
+        await jump(at, 15.2);
+        await settled(1500, 20000);
+        const what = await tapFeature(() => { const m = window.map, c = m.project(m.getCenter());
+          const layers = m.getStyle().layers.filter((l) => l['source-layer'] === 'poi' && l.id.startsWith('out_')).map((l) => l.id);
+          const fs = m.queryRenderedFeatures({ layers }).filter((f) => f.geometry.type === 'Point' && f.properties.class === 'railway' && f.properties.name && !(Number(f.properties.station_id) > 0))
+            .map((f) => ({ f, p: m.project(f.geometry.coordinates) })).filter((x) => x.p.y > 150 && x.p.y < 760 && x.p.x > 20 && x.p.x < 370).sort((a, b) => a.p.dist(c) - b.p.dist(c));
+          const r = m.getCanvas().getBoundingClientRect();
+          return fs.length ? { x: r.left + fs[0].p.x, y: r.top + fs[0].p.y, what: { name: fs[0].f.properties.name, class: fs[0].f.properties.class, subclass: fs[0].f.properties.subclass, layer: fs[0].f.layer.id } } : null; });
+        return { tapped: what, ...(await board()) };
+      });
+      await run('close', closeCard);
+    }
+    // a walk to a boarding point abroad: you stand near the station, the engine's trip is boarded there
+    for (const [where, here, to] of part === 'taps' ? [] : [['Berlin Hbf', [13.3665, 52.5272], 'Wien Hbf'], ['München Hbf', [11.5560, 48.1412], 'Berlin Hbf']]) {
+      await abroad('from near ' + where + ': a trip', async () => {
+        await ctx.setGeolocation({ latitude: here[1], longitude: here[0], accuracy: 10 });
+        await page.goto(SITE + '/?' + query + '&from=' + encodeURIComponent(where)); await mapIdle(); await settled(2500, 30000);
+        await typeTo(to); await tapEl('#results li[role=option]:not(.on-map) .title'); return journeyShown();
+      });
+      await abroad('from near ' + where + ': the walk to it', async () => {
+        await page.evaluate(() => { const rows = [...document.querySelectorAll('#jBody .jrow')]; (rows.find((r) => /Direct/.test(r.textContent)) || rows[0])?.click(); });
+        await page.waitForFunction(() => !document.querySelector('#jBody .jrow'), null, { timeout: 15000, polling: 100 });
+        await settled(2500, 30000);
+        await page.evaluate(() => { document.getElementById('jHandle')?.click(); });
+        await page.waitForTimeout(800);
+        return { lines: await journeyLines() };
+      });
+      await run('end the trip', endTrip);
+    }
+  },
+
   // What earlier builds kept, opened by this one
   stored: async () => {
     const kept = JSON.parse(fs.readFileSync(new URL('./stored-forms.json', import.meta.url), 'utf8'));
@@ -336,3 +464,4 @@ if (errors.length) console.log('page errors:\n  ' + [...new Set(errors)].slice(0
 await browser.close();
 server.close();
 if (wrong) { console.log(wrong + ' steps asked for another station than expected'); process.exitCode = 1; }
+if (swissAsked) { console.log(swissAsked + ' steps about a station abroad failed or asked a Swiss service'); process.exitCode = 1; }
