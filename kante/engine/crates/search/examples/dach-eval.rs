@@ -10,7 +10,8 @@ use std::{collections::BTreeMap, fs, path::PathBuf, time::Instant};
 fn same_number(name: &str, expected: &str) -> bool {
     let compact = |s: &str| s.split_whitespace().collect::<String>().to_lowercase();
     let wanted = compact(expected);
-    name.rmatch_indices(' ').any(|(i, _)| compact(&name[i + 1..]) == wanted)
+    name.rmatch_indices(' ')
+        .any(|(i, _)| compact(&name[i + 1..]) == wanted)
 }
 
 fn main() -> Result<()> {
@@ -35,7 +36,10 @@ fn main() -> Result<()> {
     }
     let places = dir.join(PLACES_FILE);
     if !pbfs.is_empty() {
-        ensure!(!tt.stations.is_empty(), "need a station id to identify the region");
+        ensure!(
+            !tt.stations.is_empty(),
+            "need a station id to identify the region"
+        );
         let country = if tt.station_gtfs_id(0).starts_with("de:") {
             Country::Germany
         } else {
@@ -88,7 +92,10 @@ fn main() -> Result<()> {
                 if pass != 0 {
                     times.entry("bounded address").or_default().push(elapsed);
                 }
-                ensure!(local.iter().all(|h| area.contains(&h.pos)), "hit outside search area");
+                ensure!(
+                    local.iter().all(|h| area.contains(&h.pos)),
+                    "hit outside search area"
+                );
             }
             let start = Instant::now();
             let hits = match group {
@@ -117,19 +124,54 @@ fn main() -> Result<()> {
                             && h.pos.dist_m(&p) < 60.
                             && h.name.ends_with(&format!(" {expected}"))
                     }
-                    "ambiguous" => (h.name.starts_with(q) || (q == "Freiburg" && h.name.starts_with("Fribourg"))) && h.pos.dist_m(&p) < 5000.,
+                    "ambiguous" => {
+                        (h.name.starts_with(q)
+                            || (q == "Freiburg" && h.name.starts_with("Fribourg")))
+                            && h.pos.dist_m(&p) < 5000.
+                    }
                     _ => h.id == expected,
                 })
                 .unwrap_or(100);
             if matches!(group, "address" | "variant" | "reverse") {
                 let hit = hits.iter().take(3).any(|h| {
-                    h.kind == HitKind::Address && h.pos.dist_m(&p) < 60. && same_number(&h.name, expected)
+                    h.kind == HitKind::Address
+                        && h.pos.dist_m(&p) < 60.
+                        && same_number(&h.name, expected)
                 });
                 *equivalent.entry(group).or_default() += hit as usize;
             }
             if rank >= 3 && std::env::var_os("KANTE_EVAL_MISSES").is_some() {
                 let first = hits.first().map(|h| (&h.name, &h.detail, h.pos.dist_m(&p)));
-                eprintln!("miss {group} {q:?}, expected {expected:?}, first {first:?}");
+                let reason = match group {
+                    "kind" if rank < 10 => "rank 4-10",
+                    "kind"
+                        if ix
+                            .search_tags(&[q], "", near, None, 1500., 40)
+                            .iter()
+                            .any(|h| h.id == expected) =>
+                    {
+                        "rank 11-40"
+                    }
+                    "kind" if ix.resolve(expected).is_some() => "indexed, absent from first 40",
+                    "kind" => "not indexed",
+                    "reverse" if hits.first().is_some_and(|h| h.kind == HitKind::Poi) => {
+                        "nearer place"
+                    }
+                    "address" | "variant" | "reverse"
+                        if hits.iter().take(3).any(|h| {
+                            h.kind == HitKind::Address
+                                && h.pos.dist_m(&p) < 60.
+                                && same_number(&h.name, expected)
+                        }) =>
+                    {
+                        "number spelling"
+                    }
+                    "reverse" => "other address",
+                    _ => "other",
+                };
+                eprintln!(
+                    "miss {group} {q:?}, expected {expected:?}, first {first:?}, reason {reason}"
+                );
             }
             let s = scores.entry(group).or_default();
             s[0] += 1;

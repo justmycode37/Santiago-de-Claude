@@ -94,7 +94,9 @@ fn measure(ix: &SearchIndex, cases: &str) -> Result<()> {
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    let action = args.next().context("sample, stations or measure")?;
+    let action = args
+        .next()
+        .context("sample, isolated, stations or measure")?;
     let file = args.next().context("timetable.bin or search.bin")?;
     if action == "measure" {
         let ix = kante_search::load(Path::new(&file))?;
@@ -103,6 +105,10 @@ fn main() -> Result<()> {
     let tt: Timetable = io::load(Path::new(&file), TIMETABLE_SCHEMA)?;
     match action.as_str() {
         "sample" => sample(&tt),
+        "isolated" => {
+            let ix = kante_search::build(&tt, &[], None)?;
+            measure(&ix, &fs::read_to_string(args.next().context("cases.tsv")?)?)?;
+        }
         "stations" => {
             let path = args.next().context("output file")?;
             kante_search::save_stations(Path::new(&path), &tt)?;
