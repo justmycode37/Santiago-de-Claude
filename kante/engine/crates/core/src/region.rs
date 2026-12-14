@@ -94,6 +94,46 @@ pub mod feature {
     pub const SEARCH: &str = "search";
 }
 
+/// Properties of the source data used when building a place index.
+/// The defaults also describe a standalone map with no register.
+#[derive(Clone, Copy, Debug)]
+pub struct SearchPolicy {
+    /// Different postcodes can distinguish otherwise identical town and street names.
+    pub streets_by_postcode: bool,
+    /// Collapse repeated house points on the same street below this distance.
+    pub house_merge_m: f32,
+    /// Keep OSM spacing and case for otherwise equal register numbers.
+    pub map_number_spelling: bool,
+    /// Include unnamed banks, restaurants and cafés in searches by kind.
+    pub unnamed_services: bool,
+    /// Generate postcode centres from addresses with this many digits.
+    pub postcode_digits: Option<usize>,
+    /// Register place names can have administrative titles after a comma.
+    pub municipal_titles: bool,
+    /// A failed register can be discarded in full, leaving map addresses only.
+    pub allow_register_failure: bool,
+    /// State codes and corresponding map and register file stems.
+    pub file_groups: &'static [(&'static str, &'static [&'static str])],
+    /// Optional stable ownership boundaries for a large regional map.
+    /// The first [east, north] strictly above and to the right owns a
+    /// point. The final partition covers the rest.
+    pub large_map_cuts: &'static [[f64; 2]],
+}
+
+impl SearchPolicy {
+    pub const DEFAULT: Self = Self {
+        streets_by_postcode: false,
+        house_merge_m: 100.,
+        map_number_spelling: false,
+        unnamed_services: false,
+        postcode_digits: None,
+        municipal_titles: false,
+        allow_register_failure: false,
+        file_groups: &[],
+        large_map_cuts: &[],
+    };
+}
+
 #[derive(Debug)]
 pub struct Region {
     /// "ch", "de", "at": the option's word, the folder under `raw/` (but Switzerland's), `Meta.regions[].id`.
@@ -125,6 +165,8 @@ pub struct Region {
     pub terrain: &'static [Source],
     /// The search's own inputs (localities, names, pictures).
     pub search: &'static [Source],
+    /// Address, map and register conventions for the places index.
+    pub search_policy: SearchPolicy,
 
     // ---- the timetable step and the router
     /// Set where a ride wholly inside the region is offered on trips of the region's own feeds alone. A trip of

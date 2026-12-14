@@ -588,12 +588,20 @@ pub fn build_with(
     pictures: Option<&Path>,
     log: &mut dyn FnMut(String),
 ) -> anyhow::Result<SearchIndex> {
-    let mut raw = if pbfs.is_empty() {
-        RawData::default()
-    } else {
-        let services = matches!(off.country, Some(Country::Germany | Country::Austria));
-        osm::read_parts(pbfs, bbox, 1, |_| 0, services, log)?.pop().unwrap()
-    };
+    let raw = osm::read_parts(pbfs, bbox, 1, |_| 0, off.policy().unnamed_services, log)?.pop().unwrap();
+    Ok(build_from_map(tt, raw, pbfs, off, pictures, log))
+}
+
+/// Finish one partition of a map already read by [`read_parts`]. Pictures
+/// and official inputs apply in the same order regardless of map size.
+pub fn build_from_map(
+    tt: &Timetable,
+    mut raw: RawData,
+    pbfs: &[PathBuf],
+    off: &Official,
+    pictures: Option<&Path>,
+    log: &mut dyn FnMut(String),
+) -> SearchIndex {
     // every picture the places could have from Wikidata is in (a client need not ask Wikidata: "pictures")
     let mut complete = false;
     if let Some(path) = pictures {
@@ -618,11 +626,20 @@ pub fn build_with(
     if complete {
         ix.sources.push("pictures".into());
     }
-    // Liechtenstein's own extract (Switzerland's has only a strip of it): what a client may rely on for its places
-    if pbfs.iter().any(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("liechtenstein"))) {
-        ix.sources.push("liechtenstein".into());
+    // Advertise the additional full extracts actually present alongside
+    // the primary map. Border cuts alone do not establish coverage.
+    if let Some(region) = off.region {
+        for source in region.extracts.iter().filter(|s| s.format == "pbf").skip(1) {
+            if pbfs.iter().any(|p| p.ends_with(source.path)) {
+                ix.sources.push(source.id.into());
+            }
+        }
     }
-    Ok(ix)
+    ix
+}
+
+fn region_country(region: &kante_core::region::Region) -> Option<Country> {
+    region.countries.first().and_then(|code| country::from_code(code))
 }
 
 fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {

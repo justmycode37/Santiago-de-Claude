@@ -1,5 +1,6 @@
 //! Behaviour of the geocoder on a small hand-made world.
 
+use kante_core::region::{AT, CH, DE};
 use kante_core::{LatLon, Station, Timetable};
 use kante_search::{build_from_raw, Hit, HitKind, PoiInfo, RawData, SearchIndex, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI};
 
@@ -771,7 +772,7 @@ fn a_towns_main_station_before_its_other_stops_nearer_the_map() {
 
 #[test]
 fn dach_names_and_addresses() {
-    use kante_search::{build_from_raw_with, Country, Official};
+    use kante_search::{build_from_raw_with, Official};
     let tt = tt_with_stations(
         "",
         &[
@@ -783,7 +784,7 @@ fn dach_names_and_addresses() {
         ],
     );
     let mut off = Official::for_region(
-        Country::Germany,
+        &DE,
         kante_core::BBox::from_deg(47., 5., 55., 16.),
     );
     let dresden = ll(51.05, 13.73);
@@ -835,18 +836,18 @@ fn common_street_still_finds_the_last_village() {
 
 #[test]
 fn split_cache_roundtrip_and_timetable_refresh() {
-    use kante_search::{save_places, save_stations, load, Official, Country, PLACES_FILE, build_from_raw_with};
+    use kante_search::{save_places, save_stations, load, Official, PLACES_FILE, build_from_raw_with};
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("parts-{}", std::process::id()));
     let stations = dir.join("search.bin");
     let places = dir.join(PLACES_FILE);
     let at = ll(48.2, 16.37);
     let de = ll(52.51, 13.4);
     save_places(&places, 2, |i| {
-        let (country, pos, pc, state) = if i == 0 { (Country::Germany, de, "10115", "DE-BE") } else { (Country::Austria, at, "1010", "AT-9") };
+        let (region, pos, pc, state) = if i == 0 { (&DE, de, "10115", "DE-BE") } else { (&AT, at, "1010", "AT-9") };
         let mut raw = RawData::default();
         raw.add_poi("Stern", "", "Pharmacy", 40, CLASS_POI, pc, "Neustadt", pos, 4 + 4 * i as u64);
         raw.add_poi_tags("amenity:pharmacy", 10);
-        let mut off = Official::for_region(country, kante_core::BBox::around(pos, 10000.));
+        let mut off = Official::for_region(region, kante_core::BBox::around(pos, 10000.));
         off.add_address("Dorfstraße", "5", pc, "Neustadt", "", state, ll(pos.lat_deg() + 0.001, pos.lon_deg()));
         Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
     }).unwrap();
@@ -877,23 +878,44 @@ fn split_cache_roundtrip_and_timetable_refresh() {
 
 #[test]
 fn different_postcodes_keep_same_named_streets_apart() {
-    use kante_search::{build_from_raw_with, Country, Official};
+    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(53.080, 8.804);
     raw.add_addr("Hauptstraße", "4", "28195", "Neustadt", p);
     raw.add_addr("Hauptstraße", "4", "01099", "Neustadt", ll(51.07, 13.75));
-    let off = Official::for_region(Country::Germany, kante_core::BBox::from_deg(47., 5., 55., 16.));
+    let off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 55., 16.));
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.search("Hauptstr. 4 01099", Some(p), 1)[0].detail, "01099 Neustadt");
 }
 
 #[test]
+fn house_merge_radius_is_independent_of_postcode_splitting_and_country() {
+    use kante_core::region::{Region, SearchPolicy};
+    use kante_search::{build_from_raw_with, Official};
+    static SMALL_RADIUS: Region = Region {
+        search_policy: SearchPolicy { house_merge_m: 50., ..SearchPolicy::DEFAULT },
+        ..CH
+    };
+
+    // Two points on one street, about 67 metres apart.
+    for (region, expected) in [(&CH, 1), (&SMALL_RADIUS, 2)] {
+        let p = ll(47.0, 8.0);
+        let mut raw = RawData::default();
+        raw.add_addr("Dorfstrasse", "3", "6000", "Dorf", p);
+        raw.add_addr("Dorfstrasse", "3", "6000", "Dorf", ll(47.0006, 8.0));
+        let off = Official::for_region(region, kante_core::BBox::around(p, 500.));
+        let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+        assert_eq!(ix.stats().houses, expected);
+    }
+}
+
+#[test]
 fn house_coordinates_without_postcodes_keep_osm_postcode() {
-    use kante_search::{build_from_raw_with, Country, Official};
+    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(51.22, 6.77);
     raw.add_addr("Hauptstraße", "4", "40213", "Düsseldorf", p);
-    let mut off = Official::for_region(Country::Germany, kante_core::BBox::around(p, 500.));
+    let mut off = Official::for_region(&DE, kante_core::BBox::around(p, 500.));
     off.add_address("Hauptstraße", "4", "", "Düsseldorf", "", "DE-NW", ll(51.2201, 6.77));
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.stats().houses, 1);
@@ -902,13 +924,13 @@ fn house_coordinates_without_postcodes_keep_osm_postcode() {
 
 #[test]
 fn ranges_and_staircases_are_one_house_number() {
-    use kante_search::{build_from_raw_with, Country, Official};
+    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(48.22, 16.42);
     raw.add_addr("Dorfstraße", "19", "1220", "Wien", p);
     raw.add_addr("Dorfstraße", "19 - 21", "1220", "Wien", p);
     raw.add_addr("Dorfstraße", "19-21/7", "1220", "Wien", p);
-    let off = Official::for_region(Country::Austria, kante_core::BBox::around(p, 500.));
+    let off = Official::for_region(&AT, kante_core::BBox::around(p, 500.));
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.search("Dorfstr. 19-21/7 1220", None, 1)[0].name, "Dorfstraße 19-21/7");
     assert_eq!(ix.search("Dorfstr. 19–21 1220", None, 1)[0].name, "Dorfstraße 19 - 21");
@@ -917,24 +939,24 @@ fn ranges_and_staircases_are_one_house_number() {
 
 #[test]
 fn a_swiss_street_survives_five_thousand_german_namesakes() {
-    use kante_search::{build_from_raw_with, load, save_places, save_stations, Country, Official, PLACES_FILE};
+    use kante_search::{build_from_raw_with, load, save_places, save_stations, Official, PLACES_FILE};
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("common-{}", std::process::id()));
     let ch = ll(47.37, 8.54);
     let de = ll(53.076, 8.807);
     save_places(&dir.join(PLACES_FILE), 2, |i| {
         let mut raw = RawData::default();
-        let country = if i == 0 {
+        let region = if i == 0 {
             raw.add_addr("Bahnhofstrasse", "3", "8001", "Zürich", ch);
-            Country::Switzerland
+            &CH
         } else {
             for j in 0..5000 {
                 let p = ll(48. + (j / 100) as f64 * 0.02, 7. + (j % 100) as f64 * 0.02);
                 raw.add_addr("Bahnhofstraße", "3", "12345", &format!("Dorf{j}"), p);
             }
             raw.add_addr("Bahnhofstraße", "3", "28195", "Bremen", de);
-            Country::Germany
+            &DE
         };
-        let off = Official::for_region(country, kante_core::BBox::from_deg(45., 5., 56., 16.));
+        let off = Official::for_region(region, kante_core::BBox::from_deg(45., 5., 56., 16.));
         Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
     }).unwrap();
     let stations = dir.join("search.bin");
@@ -977,8 +999,8 @@ fn regional_station_names_work_without_maps() {
 
 #[test]
 fn short_street_without_postcode_keeps_map_number_and_loses_administrative_title() {
-    use kante_search::{build_from_raw_with, Country, Official};
-    let mut off = Official::for_region(Country::Germany, kante_core::BBox::from_deg(47., 5., 56., 16.));
+    use kante_search::{build_from_raw_with, Official};
+    let mut off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 56., 16.));
     let pos = ll(54.08, 12.13);
     off.add_address("Gartenstr.", "5A", "", "Rostock, Hansestadt", "Rostock, Hansestadt", "DE-MV", pos);
     let mut raw = RawData::default();
@@ -1082,7 +1104,7 @@ fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
 
 #[test]
 fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
-    use kante_search::{build_from_raw_with, load, save_places, save_stations, Country, Official, PLACES_FILE};
+    use kante_search::{build_from_raw_with, load, save_places, save_stations, Official, PLACES_FILE};
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("named-town-{}", std::process::id()));
     let station_file = dir.join("search.bin");
     // Multiple regions have a town called Berg and the street Am Berg.
@@ -1090,12 +1112,12 @@ fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
     let near = ll(47.4, 8.5);
     save_places(&dir.join(PLACES_FILE), 6, |i| {
         let p = ll(47.4 + i as f64 * 0.3, 8.5);
-        let (country, pc) = if i == 0 { (Country::Switzerland, "8001") } else { (Country::Germany, "77777") };
+        let (region, pc) = if i == 0 { (&CH, "8001") } else { (&DE, "77777") };
         let mut raw = RawData::default();
         raw.add_addr("Am Berg", "7", pc, if i == 5 { "Sonnenau" } else { "Sonnenauwald" }, p);
         raw.add_addr("Andere Straße", "3", pc, "Berg", ll(p.lat_deg() + 0.001, 8.5));
         raw.add_addr("Andere Straße", "4", pc, "Sonnenau", ll(p.lat_deg() + 0.002, 8.5));
-        let off = Official::for_region(country, kante_core::BBox::around(p, 1000.));
+        let off = Official::for_region(region, kante_core::BBox::around(p, 1000.));
         Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
     }).unwrap();
     save_stations(&station_file, &Timetable::default()).unwrap();
@@ -1145,7 +1167,7 @@ fn unrelated_foreign_departures_do_not_rescale_swiss_stations() {
 #[test]
 fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
     use kante_core::{BBox, Feed};
-    use kante_search::{build_from_raw_with, load, save_places, save_stations, Country, Official, PLACES_FILE};
+    use kante_search::{build_from_raw_with, load, save_places, save_stations, Official, PLACES_FILE};
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("border-{}", std::process::id()));
     let path = dir.join("search.bin");
     let a = ll(47.659, 9.177);
@@ -1154,16 +1176,16 @@ fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
     for swap in [false, true] {
         save_places(&dir.join(PLACES_FILE), 2, |i| {
             let mut raw = RawData::default();
-            let (country, pos, pc) = if (i == 0) ^ swap {
-                (Country::Switzerland, b, "8000")
+            let (region, pos, pc) = if (i == 0) ^ swap {
+                (&CH, b, "8000")
             } else {
-                (Country::Germany, a, "78462")
+                (&DE, a, "78462")
             };
             raw.add_addr("Marktgasse", "1", pc, "Grenzdorf", pos);
-            if country == Country::Germany {
+            if region.id == DE.id {
                 raw.add_addr("Kirchplatz", "5", "78462", "Seeburg", pos);
             }
-            let off = Official::for_region(country, BBox::around(a, 5000.));
+            let off = Official::for_region(region, BBox::around(a, 5000.));
             Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
         }).unwrap();
         let mut tt = tt_with_stations("", &[

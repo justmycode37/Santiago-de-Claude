@@ -17,6 +17,7 @@ use crate::osm::RawData;
 use crate::text;
 use anyhow::{bail, Context, Result};
 use kante_core::swiss::{lv95_to_wgs84, split_csv, LV95_E, LV95_N};
+use kante_core::region::{Region, SearchPolicy};
 use kante_core::{BBox, LatLon};
 use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::{Hash, Hasher};
@@ -25,7 +26,7 @@ use std::path::Path;
 
 /// The official inputs, as read. Strings are interned (id 0 is "").
 pub struct Official {
-    pub(crate) country: Option<crate::Country>,
+    pub(crate) region: Option<&'static Region>,
     pub(crate) bounds: Option<BBox>,
     pub(crate) state: u32,
     pub(crate) strs: Vec<Box<str>>,
@@ -39,7 +40,7 @@ pub struct Official {
 
 impl Default for Official {
     fn default() -> Official {
-        let mut o = Official { country: None, bounds: None, state: 0, strs: Vec::new(), ids: FxHashMap::default(), addrs: Vec::new(), localities: Vec::new(), names: Vec::new(), sources: Vec::new() };
+        let mut o = Official { region: None, bounds: None, state: 0, strs: Vec::new(), ids: FxHashMap::default(), addrs: Vec::new(), localities: Vec::new(), names: Vec::new(), sources: Vec::new() };
         o.put("");
         o
     }
@@ -253,20 +254,17 @@ fn hash64(s: &str) -> u64 {
 }
 
 impl Official {
-    /// Set the country of a regional extract and the extent of its spatial index.
-    pub fn for_region(country: crate::Country, bounds: BBox) -> Self {
-        Self {
-            country: Some(country),
-            bounds: Some(bounds),
-            ..Self::default()
-        }
+    /// Use the same source conventions for a regional map and its registers.
+    pub fn for_region(region: &'static Region, bounds: BBox) -> Self {
+        Self { region: Some(region), bounds: Some(bounds), ..Self::default() }
     }
 
-    /// Place data for this region. A state extract supplies its ISO 3166-2
-    /// code for localities where the register has no more specific evidence.
-    pub fn set_region(&mut self, country: crate::Country, bounds: BBox, state: &str) {
-        self.country = Some(country);
-        self.bounds = Some(bounds);
+    pub(crate) fn policy(&self) -> &SearchPolicy {
+        self.region.map_or(&SearchPolicy::DEFAULT, |r| &r.search_policy)
+    }
+
+    /// Fallback ISO 3166-2 code where the register has no more specific evidence.
+    pub fn set_state(&mut self, state: &str) {
         self.state = self.put(state);
     }
 
@@ -298,7 +296,7 @@ impl Official {
         fn city(s: &str) -> &str {
             s.split_once(',').map_or(s, |(town, _)| town)
         }
-        let (locality, municipality) = if self.country == Some(crate::Country::Germany) {
+        let (locality, municipality) = if self.policy().municipal_titles {
             (city(locality), city(municipality))
         } else { (locality, municipality) };
         let a = OffAddr {
@@ -311,6 +309,12 @@ impl Official {
             pos,
         };
         self.addrs.push(a);
+    }
+
+    /// Keep directory points and names in their owning map partition.
+    pub fn retain_places(&mut self, owns: impl Fn(LatLon) -> bool) {
+        self.localities.retain(|l| owns(l.pos));
+        self.names.retain(|n| owns(n.pos));
     }
 
     /// Say that the register was read whole (its addresses count: the "search-register" feature).
@@ -492,11 +496,9 @@ pub(crate) fn match_key(name: &str) -> String {
 /// In the absence of a postcode directory, group complete addresses by postcode and
 /// locality. The point is their mean. Keep leading zeroes and country in the id.
 pub(crate) fn postcodes(raw: &mut RawData, off: &Official) {
-    let (country, digits) = match off.country {
-        Some(crate::Country::Germany) => ("DE", 5),
-        Some(crate::Country::Austria) => ("AT", 4),
-        _ => return,
-    };
+    let Some(region) = off.region else { return };
+    let Some(digits) = region.search_policy.postcode_digits else { return };
+    let country = region.countries.first().copied().unwrap_or(region.id).to_ascii_uppercase();
     let mut groups = FxHashMap::default();
     let osm = raw.addrs.iter().map(|a| (raw.s(a.postcode), raw.s(a.city), a.pos));
     let reg = off.addrs.iter().map(|a| (off.s(a.pc), off.s(a.loc), a.pos));
@@ -639,6 +641,26 @@ mod tests {
         assert!(is_gazetteer_code(c));
         assert!(!is_gazetteer_code(official_code(NS_POSTCODE, 3011)));
         assert!(!is_gazetteer_code(1234 * 4 + 1));
+    }
+
+    #[test]
+    fn postcode_places_follow_the_source_even_without_a_country_enum_value() {
+        static SOURCE: Region = Region {
+            id: "sample",
+            countries: &["zz"],
+            search_policy: SearchPolicy { postcode_digits: Some(5), municipal_titles: true, ..SearchPolicy::DEFAULT },
+            ..kante_core::region::CH
+        };
+        let pos = LatLon::from_deg(47., 8.);
+        let mut off = Official::for_region(&SOURCE, BBox::around(pos, 500.));
+        off.add_address("A", "1", "01234", "Hafen, Stadt", "", "", pos);
+        off.add_address("B", "2", "1234", "Dorf", "", "", pos);
+        let mut raw = RawData::default();
+        postcodes(&mut raw, &off);
+        assert_eq!(raw.pois.len(), 1);
+        assert_eq!(raw.s(raw.pois[0].name), "01234");
+        assert_eq!(raw.s(raw.pois[0].city), "Hafen");
+        assert_eq!(raw.pois[0].code, official_code(NS_POSTCODE, hash64("ZZ:01234:Hafen")));
     }
 
     #[test]

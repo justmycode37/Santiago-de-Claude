@@ -1,12 +1,9 @@
-//! Search reads the same declared maps and address registers as the walk build.
-//! Each German state has an independent posting budget and can be built and
-//! dropped before the next state. Keep Swiss and Liechtenstein overlap together.
-
-use super::official_inputs;
+//! Map files and address registers share the same spatial ownership.
+//! The order of partitions is part of search address ids.
 use anyhow::{Context, Result};
 use kante_core::{region::Region, BBox, LatLon, Timetable};
 use kante_link::register::{self, Kind};
-use kante_search::{Country, Official};
+use kante_search::{Official, RawData};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -14,217 +11,212 @@ use std::{
 
 struct Part {
     region: &'static Region,
-    country: Country,
     state: &'static str,
     maps: Vec<PathBuf>,
     registers: Vec<(Kind, PathBuf)>,
+    cuts: Vec<[f64; 2]>,
 }
 
-fn maps(path: PathBuf) -> Result<Vec<PathBuf>> {
-    if !path.try_exists()? {
-        return Ok(Vec::new());
-    }
-    if path.is_file() {
-        return Ok(vec![path]);
-    }
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(&path).with_context(|| format!("read {}", path.display()))? {
-        let file = entry?.path();
-        if file.is_file()
-            && file
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().ends_with(".osm.pbf"))
-        {
-            files.push(file);
+impl Part {
+    fn new(region: &'static Region, state: &'static str) -> Self {
+        Self {
+            region,
+            state,
+            maps: Vec::new(),
+            registers: Vec::new(),
+            cuts: Vec::new(),
         }
     }
-    files.sort();
-    Ok(files)
+
+    fn count(&self) -> usize {
+        self.cuts.len() + 1
+    }
+
+    // First north-east corner strictly above and to the right. Points
+    // on a boundary belong to the next partition. The last takes the rest.
+    fn owner(&self, p: LatLon) -> usize {
+        self.cuts
+            .iter()
+            .position(|&[east, north]| p.lat_deg() < north && p.lon_deg() < east)
+            .unwrap_or(self.cuts.len())
+    }
+
+    fn read(&self, data: &Path) -> Result<std::vec::IntoIter<(RawData, Official)>> {
+        let [west, south, east, north] = self.region.bounds;
+        let bounds = BBox::from_deg(south, west, north, east);
+        let raw = kante_search::read_parts(
+            &self.maps,
+            (self.count() > 1).then_some(bounds),
+            self.count(),
+            |p| self.owner(p),
+            self.region.search_policy.unnamed_services,
+            &mut |l| eprintln!("   {l}"),
+        )?;
+        let empty = || {
+            let mut off = Official::for_region(self.region, bounds);
+            off.set_state(self.state);
+            off
+        };
+        let mut official: Vec<_> = (0..self.count()).map(|_| empty()).collect();
+        for (kind, path) in &self.registers {
+            let result = register::for_each_of(*kind, path, Some(&bounds), |r| {
+                let state = if r.canton.is_empty() {
+                    r.state
+                } else {
+                    r.canton
+                };
+                official[self.owner(r.pos)].add_address(
+                    r.street,
+                    r.number,
+                    r.postcode,
+                    r.locality,
+                    r.municipality,
+                    state,
+                    r.pos,
+                );
+            });
+            let count = match result {
+                Err(e) if self.region.search_policy.allow_register_failure => {
+                    // A reader can discover a truncated file after delivering rows.
+                    // Discard them before falling back to the map.
+                    eprintln!(
+                        "   warning: {}: {e:#}, using map addresses alone",
+                        path.display()
+                    );
+                    for off in &mut official {
+                        *off = empty();
+                    }
+                    break;
+                }
+                result => result.with_context(|| format!("read {}", path.display()))?,
+            };
+            for off in &mut official {
+                off.register_loaded();
+            }
+            eprintln!("   {count} addresses from {}", path.display());
+        }
+        for (i, off) in official.iter_mut().enumerate() {
+            for src in self.region.search {
+                let path = data.join(src.path);
+                let read = match src.format {
+                    "wikidata-pictures" => continue,
+                    "ch-localities" => off.read_localities(&path),
+                    "swissnames3d" => off.read_names(&path, None),
+                    other => anyhow::bail!("unsupported search input {other}"),
+                };
+                match read {
+                    Ok(n) => eprintln!("   {n} {} from {}", src.id, path.display()),
+                    Err(e) => eprintln!("   warning: {}: {e:#}", path.display()),
+                }
+            }
+            if self.count() > 1 {
+                off.retain_places(|p| self.owner(p) == i);
+            }
+        }
+        Ok(raw
+            .into_iter()
+            .zip(official)
+            .collect::<Vec<_>>()
+            .into_iter())
+    }
 }
 
-/// Geofabrik state names and the districts distributed separately for large states.
-fn state(path: &Path) -> &'static str {
+fn state(region: &Region, path: &Path) -> &'static str {
     let file = path.file_name().unwrap_or_default().to_string_lossy();
     let stem = file
         .split('.')
         .next()
         .unwrap_or("")
         .trim_end_matches("-latest");
-    match stem {
-        "baden-wuerttemberg" | "freiburg-regbez" | "karlsruhe-regbez" | "stuttgart-regbez"
-        | "tuebingen-regbez" | "bw" => "DE-BW",
-        "by" | "bayern" | "oberbayern" | "niederbayern" | "oberpfalz" | "oberfranken"
-        | "mittelfranken" | "unterfranken" | "schwaben" => "DE-BY",
-        "be" | "berlin" | "HKO_EPSG25833" => "DE-BE",
-        "bb" | "brandenburg" => "DE-BB",
-        "hb" | "bremen" => "DE-HB",
-        "hh" | "hamburg" => "DE-HH",
-        "he" | "hessen" => "DE-HE",
-        "mv" | "mecklenburg-vorpommern" => "DE-MV",
-        "ni" | "niedersachsen" => "DE-NI",
-        "nw"
-        | "nordrhein-westfalen"
-        | "nrw"
-        | "gebref_EPSG25832_ASCII"
-        | "arnsberg-regbez"
-        | "detmold-regbez"
-        | "duesseldorf-regbez"
-        | "koeln-regbez"
-        | "muenster-regbez" => "DE-NW",
-        "rp" | "rheinland-pfalz" => "DE-RP",
-        "sl" | "saarland" => "DE-SL",
-        "sn" | "sachsen" => "DE-SN",
-        "st" | "sachsen-anhalt" => "DE-ST",
-        "sh" | "schleswig-holstein" => "DE-SH",
-        "th" | "thueringen" => "DE-TH",
-        _ => "",
+    region
+        .search_policy
+        .file_groups
+        .iter()
+        .find(|(_, names)| names.contains(&stem))
+        .map_or("", |&(state, _)| state)
+}
+
+/// A small extract stays whole. Split a large one into one strip per
+/// GiB of compressed input. A source with stable, non-uniform geographic
+/// boundaries supplies its own cuts so address ids survive map updates.
+fn cuts(region: &Region, bytes: u64) -> Vec<[f64; 2]> {
+    let count = bytes.div_ceil(1 << 30);
+    if count <= 1 {
+        return Vec::new();
     }
+    if !region.search_policy.large_map_cuts.is_empty() {
+        return region.search_policy.large_map_cuts.to_vec();
+    }
+    let [_, south, _, north] = region.bounds;
+    (1..count)
+        .map(|i| {
+            [
+                f64::INFINITY,
+                south + (north - south) * i as f64 / count as f64,
+            ]
+        })
+        .collect()
 }
 
 fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
     let mut parts = Vec::new();
     for &region in regions {
-        let country = match region.id {
-            "ch" => Country::Switzerland,
-            "de" => Country::Germany,
-            "at" => Country::Austria,
-            id => anyhow::bail!("no search country for {id}"),
-        };
         let mut groups = BTreeMap::new();
-        let group = |state| Part {
-            region,
-            country,
-            state,
-            maps: Vec::new(),
-            registers: Vec::new(),
-        };
-        let key = |path: &Path| {
-            if country == Country::Germany {
-                state(path)
-            } else {
-                ""
-            }
-        };
-        for source in region.extracts.iter().filter(|s| s.format == "pbf") {
-            for file in maps(data.join(source.path))? {
-                let k = key(&file);
-                groups.entry(k).or_insert_with(|| group(k)).maps.push(file);
-            }
+        for file in super::extracts_for(data, &[region], false) {
+            let key = state(region, &file);
+            groups
+                .entry(key)
+                .or_insert_with(|| Part::new(region, key))
+                .maps
+                .push(file);
         }
-        // A single national extract has no state in its name. Route all
-        // its registers and the map through the same spatial partition.
-        let national = country == Country::Germany && groups.contains_key("");
-        if national {
-            let mut all = group("");
-            for g in groups.into_values() {
-                all.maps.extend(g.maps);
+        // An ungrouped map covers the whole region. Its registers must
+        // follow the map's cuts, including registers named for a state.
+        let whole = groups.contains_key("");
+        if whole {
+            let mut all = Part::new(region, "");
+            for group in groups.into_values() {
+                all.maps.extend(group.maps);
             }
+            let mut bytes = 0;
+            for path in &all.maps {
+                bytes += path.metadata()?.len();
+            }
+            all.cuts = cuts(region, bytes);
             groups = BTreeMap::from([("", all)]);
         }
-        if country != Country::Switzerland {
-            for source in region.registers {
-                let kind = Kind::of_format(source.format)
-                    .with_context(|| format!("unsupported search register {}", source.format))?;
-                for file in register::files(&data.join(source.path)) {
-                    let k = if national { "" } else { key(&file) };
-                    groups
-                        .entry(k)
-                        .or_insert_with(|| group(k))
-                        .registers
-                        .push((kind, file));
-                }
+        for source in region.registers {
+            let kind = Kind::of_format(source.format)
+                .with_context(|| format!("unsupported search register {}", source.format))?;
+            for file in register::files(&data.join(source.path)) {
+                let key = if whole { "" } else { state(region, &file) };
+                groups
+                    .entry(key)
+                    .or_insert_with(|| Part::new(region, key))
+                    .registers
+                    .push((kind, file));
             }
         }
         if groups.is_empty() {
-            groups.insert("", group(""));
+            groups.insert("", Part::new(region, ""));
         }
         parts.extend(groups.into_values());
     }
     Ok(parts)
 }
 
-// Split the west more finely where the Rhine and Ruhr have many
-// addresses. These are ownership boundaries, never query clipping boxes.
-const BANDS: usize = 8;
-fn band(p: LatLon) -> usize {
-    match (p.lat_deg(), p.lon_deg()) {
-        (y, x) if y < 49.6 => usize::from(x >= 10.0),
-        (y, x) if y < 52.0 && x < 8.0 => 2 + usize::from(y >= 51.2),
-        (y, x) if y < 52.0 => 4 + usize::from(x >= 11.5),
-        (_, x) => 6 + usize::from(x >= 10.8),
-    }
-}
-
-fn read_registers(part: &Part, bounds: &BBox, off: &mut [Official]) -> Result<()> {
-    for (kind, path) in &part.registers {
-        let count = register::for_each_of(*kind, path, Some(bounds), |r| {
-            let i = if off.len() == 1 { 0 } else { band(r.pos) };
-            off[i].add_address(
-                r.street,
-                r.number,
-                r.postcode,
-                r.locality,
-                r.municipality,
-                r.state,
-                r.pos,
-            );
-        })
-        .with_context(|| format!("read {}", path.display()))?;
-        for o in &mut *off {
-            o.register_loaded();
-        }
-        eprintln!("   {count} addresses from {}", path.display());
-    }
-    Ok(())
-}
-
 pub(super) fn build(data: &Path, output: &Path, regions: &[&'static Region]) -> Result<()> {
     let parts = parts(data, regions)?;
-    let mut order = Vec::new();
-    for part in &parts {
-        let national =
-            part.country == Country::Germany && part.state.is_empty() && !part.maps.is_empty();
-        for i in 0..if national { BANDS } else { 1 } {
-            order.push((part, national, i));
-        }
-    }
+    let mut order = parts
+        .iter()
+        .flat_map(|p| (0..p.count()).map(move |i| (p, i)));
     let mut pending = Vec::new().into_iter();
-    kante_search::save_places(output, order.len(), |i| {
-        let (part, national, n) = order[i];
-        let [west, south, east, north] = part.region.bounds;
-        let bounds = BBox::from_deg(south, west, north, east);
-        if national {
-            if n == 0 {
-                let raw = kante_search::read_parts(
-                    &part.maps,
-                    Some(bounds),
-                    BANDS,
-                    band,
-                    true,
-                    &mut |l| eprintln!("   {l}"),
-                )?;
-                let mut off: Vec<_> = (0..BANDS)
-                    .map(|_| Official::for_region(part.country, bounds))
-                    .collect();
-                read_registers(part, &bounds, &mut off)?;
-                pending = raw.into_iter().zip(off).collect::<Vec<_>>().into_iter();
-            }
-            let (raw, off) = pending.next().context("missing search partition")?;
-            eprintln!("   search de part {}/{}", n + 1, BANDS);
-            return Ok(kante_search::build_from_raw_with(
-                &Timetable::default(),
-                raw,
-                &off,
-                &mut |l| eprintln!("   {l}"),
-            ));
+    kante_search::save_places(output, parts.iter().map(Part::count).sum(), |_| {
+        let (part, i) = order.next().context("missing search input")?;
+        if i == 0 {
+            pending = part.read(data)?;
         }
-        let mut off = if part.country == Country::Switzerland {
-            official_inputs(data)
-        } else {
-            Official::default()
-        };
-        off.set_region(part.country, bounds, part.state);
-        read_registers(part, &bounds, std::slice::from_mut(&mut off))?;
+        let (raw, off) = pending.next().context("missing search partition")?;
         let pictures = part
             .region
             .search
@@ -233,17 +225,21 @@ pub(super) fn build(data: &Path, output: &Path, regions: &[&'static Region]) -> 
             .map(|s| data.join(s.path))
             .filter(|p| p.exists());
         eprintln!(
-            "   search {} {}: {:?}",
-            part.region.id, part.state, part.maps
+            "   search {} {} part {}/{}: {:?}",
+            part.region.id,
+            part.state,
+            i + 1,
+            part.count(),
+            part.maps
         );
-        let ix = kante_search::build_with(
+        let ix = kante_search::build_from_map(
             &Timetable::default(),
+            raw,
             &part.maps,
-            None,
             &off,
             pictures.as_deref(),
             &mut |l| eprintln!("   {l}"),
-        )?;
+        );
         let st = ix.stats();
         eprintln!(
             "   {} places, {} streets, {} houses, {} tokens; {} MB",
@@ -260,17 +256,66 @@ pub(super) fn build(data: &Path, output: &Path, regions: &[&'static Region]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kante_core::region::{SearchPolicy, AT, DE};
 
     #[test]
     fn map_and_register_share_one_state() {
-        for (map, register) in [
-            ("berlin-latest.osm.pbf", "be.zip"),
-            ("nordrhein-westfalen-latest.osm.pbf", "nw.zip"),
-            ("freiburg-regbez-latest.osm.pbf", "bw.zip"),
+        for (map, register, code) in [
+            ("berlin-latest.osm.pbf", "be.zip", "DE-BE"),
+            ("nordrhein-westfalen-latest.osm.pbf", "nw.zip", "DE-NW"),
+            ("freiburg-regbez-latest.osm.pbf", "bw.zip", "DE-BW"),
         ] {
-            let code = state(Path::new(map));
-            assert!(!code.is_empty());
-            assert_eq!(code, state(Path::new(register)));
+            assert_eq!(state(&DE, Path::new(map)), code);
+            assert_eq!(state(&DE, Path::new(register)), code);
+            assert_eq!(state(&AT, Path::new(map)), "");
         }
+    }
+
+    #[test]
+    fn unlisted_region_uses_its_own_bounds_and_data() {
+        static OTHER: Region = Region {
+            id: "other",
+            countries: &["zz"],
+            bounds: [-10., 10., 10., 18.],
+            search_policy: SearchPolicy::DEFAULT,
+            ..AT
+        };
+        let mut p = Part::new(&OTHER, "");
+        p.cuts = cuts(&OTHER, 1 << 30);
+        assert_eq!(p.count(), 1);
+        p.cuts = cuts(&OTHER, (1 << 30) + 1);
+        assert_eq!(p.count(), 2);
+        assert_eq!(p.owner(LatLon::from_deg(13.999, 0.)), 0);
+        assert_eq!(p.owner(LatLon::from_deg(14., 0.)), 1);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("missing-data");
+        let empty = parts(&dir, &[&OTHER]).unwrap();
+        assert_eq!(empty[0].read(&dir).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stable_address_ids_at_map_boundaries() {
+        let mut p = Part::new(&DE, "");
+        p.cuts = cuts(&DE, 4_902_536_754);
+        assert_eq!(p.count(), 8);
+        for (i, (lat, lon)) in [
+            (49.59, 9.99),
+            (49.59, 10.),
+            (49.6000001, 7.99),
+            (51.2000001, 7.99),
+            (51.2, 8.),
+            (51.2, 11.5),
+            (52., 10.79),
+            (52., 10.8000001),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(p.owner(LatLon::from_deg(lat, lon)), i);
+        }
+        // These fixed-point coordinates round just below the decimal
+        // cut in degrees. Preserve the owner used by existing address ids.
+        assert_eq!(p.owner(LatLon::from_deg(49.6, 7.99)), 0);
+        assert_eq!(p.owner(LatLon::from_deg(51.2, 7.99)), 2);
+        assert_eq!(p.owner(LatLon::from_deg(52., 10.8)), 6);
     }
 }

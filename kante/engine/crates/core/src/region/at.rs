@@ -4,7 +4,7 @@
 //! The national timetable (Mobilitätsverbünde Österreich) needs an account that has accepted its data licence: its
 //! files are the host's to put under `raw/at/gtfs/` (docs/dach/plan.md, 12; scripts/fetch/at.sh fetches them).
 
-use super::{feature, FeedSource, Region, Source};
+use super::{feature, FeedSource, Region, SearchPolicy, Source};
 
 /// As the terms of use ask ("Datenquelle: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at", read
 /// on 14 December 2026 at the address the catalogue gives for every data set).
@@ -46,6 +46,14 @@ pub static AT: Region = Region {
     registers: &[Source { id: "bev", path: "raw/at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip", format: "at-bev", credit: "Addresses: © BEV (CC BY 4.0)" }],
     // Mapterhorn's Terrarium tiles, as Germany's (kante_elevation::step)
     terrain: &[Source { id: "mapterhorn", path: "raw/at/dem/URL", format: "pmtiles-terrarium-url", credit: "Heights: Mapterhorn, from BEV's and the states' terrain models (CC BY 4.0)" }],
+    search_policy: SearchPolicy {
+        streets_by_postcode: true,
+        house_merge_m: 50.,
+        map_number_spelling: true,
+        unnamed_services: true,
+        postcode_digits: Some(4),
+        ..SearchPolicy::DEFAULT
+    },
     search: &[Source { id: "pictures", path: "raw/at/search/pictures.tsv", format: "wikidata-pictures", credit: "" }],
     // no live data, no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
     inland: None,

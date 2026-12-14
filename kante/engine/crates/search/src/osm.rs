@@ -203,7 +203,7 @@ impl RawData {
         }
     }
 
-    fn distribute(self, out: &mut [RawData], part: fn(LatLon) -> usize, bbox: Option<&BBox>) -> Result<()> {
+    fn distribute(self, out: &mut [RawData], part: impl Fn(LatLon) -> usize + Copy, bbox: Option<&BBox>) -> Result<()> {
         let inside = |p: &LatLon| !p.is_none() && bbox.is_none_or(|b| b.contains(p));
         let copy = |dst: &mut RawData, span: Span| -> Result<Span> {
             let s = &self.text[span.off as usize..(span.off + span.len) as usize];
@@ -630,9 +630,12 @@ pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(Strin
 
 /// Split a national extract by position after resolving its ways. The caller
 /// assigns register entries with the same function, regardless of file names.
-pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: fn(LatLon) -> usize, services: bool, log: &mut dyn FnMut(String)) -> Result<Vec<RawData>> {
+pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: impl Fn(LatLon) -> usize + Copy, services: bool, log: &mut dyn FnMut(String)) -> Result<Vec<RawData>> {
     let t0 = std::time::Instant::now();
     anyhow::ensure!(count > 0, "expected at least one map part");
+    if paths.is_empty() {
+        return Ok((0..count).map(|_| RawData::default()).collect());
+    }
     // the blobs each phase reads, of every file: a file sorted by type then id has its nodes, ways and relations in
     // three runs (a blob can end one and start the next), else every blob may hold any
     let (mut node_blobs, mut way_blobs, mut rel_blobs): (Vec<Blob>, Vec<Blob>, Vec<Blob>) = Default::default();

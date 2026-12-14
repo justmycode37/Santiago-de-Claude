@@ -1,7 +1,7 @@
 //! Germany. The sources are those of docs/dach/data-sources.md; each list is its stream's to fill and to change
 //! (docs/dach/contracts.md): a line here is where a file is expected, not a promise that a step reads it yet.
 
-use super::{feature, FeedSource, LiveSource, Region, Source};
+use super::{feature, FeedSource, LiveSource, Region, SearchPolicy, Source};
 
 pub static DE: Region = Region {
     id: "de",
@@ -35,6 +35,40 @@ pub static DE: Region = Region {
     // Mapterhorn's Terrarium tiles: the file holds the archive's URL; the heights the walks read are kept beside it
     // (terrain.bin; kante_elevation::step)
     terrain: &[Source { id: "mapterhorn", path: "raw/de/dem/URL", format: "pmtiles-terrarium-url", credit: "Heights: Mapterhorn, from the states' terrain models (© GeoBasis-DE)" }],
+    search_policy: SearchPolicy {
+        streets_by_postcode: true,
+        house_merge_m: 50.,
+        map_number_spelling: true,
+        unnamed_services: true,
+        postcode_digits: Some(5),
+        municipal_titles: true,
+        allow_register_failure: false,
+        file_groups: &[
+            ("DE-BW", &["bw", "baden-wuerttemberg", "freiburg-regbez", "karlsruhe-regbez", "stuttgart-regbez", "tuebingen-regbez"]),
+            ("DE-BY", &["by", "bayern", "oberbayern", "niederbayern", "oberpfalz", "oberfranken", "mittelfranken", "unterfranken", "schwaben"]),
+            ("DE-BE", &["be", "berlin", "HKO_EPSG25833"]),
+            ("DE-BB", &["bb", "brandenburg"]),
+            ("DE-HB", &["hb", "bremen"]),
+            ("DE-HH", &["hh", "hamburg"]),
+            ("DE-HE", &["he", "hessen"]),
+            ("DE-MV", &["mv", "mecklenburg-vorpommern"]),
+            ("DE-NI", &["ni", "niedersachsen"]),
+            ("DE-NW", &["nw", "nordrhein-westfalen", "nrw", "gebref_EPSG25832_ASCII", "arnsberg-regbez", "detmold-regbez", "duesseldorf-regbez", "koeln-regbez", "muenster-regbez"]),
+            ("DE-RP", &["rp", "rheinland-pfalz"]),
+            ("DE-SL", &["sl", "saarland"]),
+            ("DE-SN", &["sn", "sachsen"]),
+            ("DE-ST", &["st", "sachsen-anhalt"]),
+            ("DE-SH", &["sh", "schleswig-holstein"]),
+            ("DE-TH", &["th", "thueringen"]),
+        ],
+        // The national extract has more addresses along the Rhine and Ruhr.
+        // Preserve these boundaries and their order for existing address ids.
+        large_map_cuts: &[
+            [10.0, 49.6], [180., 49.6],
+            [8.0, 51.2], [8.0, 52.0], [11.5, 52.0], [180., 52.0],
+            [10.8, 90.],
+        ],
+    },
     search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", credit: "" }],
     // no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
     inland: None,

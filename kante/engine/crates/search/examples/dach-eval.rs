@@ -2,7 +2,7 @@
 //! Usage: dach-eval DIR [PBF ...]. With no PBF, reuse DIR/search-places.bin.
 use anyhow::{ensure, Context, Result};
 use kante_core::{BBox, LatLon, Station, Timetable};
-use kante_search::{Country, HitKind, Official, PLACES_FILE};
+use kante_search::{HitKind, Official, PLACES_FILE};
 use std::{collections::BTreeMap, fs, path::PathBuf, time::Instant};
 
 // Preserve the strict spelling metric and report a second one for register
@@ -40,12 +40,12 @@ fn main() -> Result<()> {
             !tt.stations.is_empty(),
             "need a station id to identify the region"
         );
-        let country = if tt.station_gtfs_id(0).starts_with("de:") {
-            Country::Germany
+        let region = if tt.station_gtfs_id(0).starts_with("de:") {
+            &kante_core::region::DE
         } else {
-            Country::Austria
+            &kante_core::region::AT
         };
-        let off = Official::for_region(country, BBox::from_deg(45., 5., 56., 18.));
+        let off = Official::for_region(region, BBox::from_deg(45., 5., 56., 18.));
         kante_search::save_places(&places, 1, |_| {
             let ix = kante_search::build_with(
                 &Timetable::default(),

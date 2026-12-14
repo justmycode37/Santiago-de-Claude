@@ -380,7 +380,6 @@ fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cit
         .collect();
     // Some HK-DE files, including NRW, have no postcode column. Carry the
     // matching OSM address's postcode over before discarding its duplicate.
-    let extended = matches!(off.country, Some(Country::Germany | Country::Austria));
     let mut n_twins = 0;
     for (i, &j) in twin.iter().enumerate() {
         if j != NONE {
@@ -397,7 +396,7 @@ fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cit
             }
             // Keep familiar typography on the map while using the official
             // position. Never swap a slash for a range or lose a suffix.
-            if extended && reg.hn != osm.hn {
+            if off.policy().map_number_spelling && reg.hn != osm.hn {
                 let compact = |id: u32| hns.items[id as usize].split_whitespace().collect::<String>().to_lowercase();
                 if compact(osm.hn) == compact(reg.hn) {
                     reg.hn = osm.hn;
@@ -436,7 +435,7 @@ fn stat_u8(score: f32) -> u8 {
 pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[SearchIndex], feeds: Option<&[u8]>, log: &mut dyn FnMut(String)) -> SearchIndex {
     let t0 = Instant::now();
     let mut ix = SearchIndex {
-        country: off.country,
+        country: off.region.and_then(crate::region_country),
         bounds: off.bounds.or_else(|| places.iter().filter_map(|ix| ix.bounds).reduce(|mut b, other| {
             b.extend(&other.min);
             b.extend(&other.max);
@@ -526,7 +525,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     // ---- 3. streets ---------------------------------------------------------
     // Repeated town names ("Neustadt") can otherwise merge streets hundreds
     // of km apart, attaching a house to a postcode in a different state.
-    let split_pc = matches!(off.country, Some(Country::Germany | Country::Austria));
+    let split_pc = off.policy().streets_by_postcode;
     let mut streets = Streets::default();
     let mut locs = Locs::default();
 
@@ -563,7 +562,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
             if kept.last().is_none_or(|l| l.street != h.street || ix.hn_key.get(l.hn as usize) != ix.hn_key.get(h.hn as usize)) {
                 group = kept.len();
             }
-            if kept[group..].iter().any(|k| k.pos.dist_m(&h.pos) < if split_pc { 50.0 } else { 100.0 }) {
+            if kept[group..].iter().any(|k| k.pos.dist_m(&h.pos) < off.policy().house_merge_m) {
                 continue;
             }
             kept.push(*h);

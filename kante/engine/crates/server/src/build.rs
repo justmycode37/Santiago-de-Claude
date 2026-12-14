@@ -163,47 +163,6 @@ impl Build<'_> {
     }
 }
 
-/// The search's official inputs (kante-search's `official.rs`), national: each one that is missing or cannot be read
-/// is said and left out; the search then has OpenStreetMap's addresses or places only.
-fn official_inputs(data: &Path) -> kante_search::Official {
-    let mut off = kante_search::Official::default();
-    let reg = data.join(manifest::REGISTER);
-    if reg.exists() {
-        let read = kante_link::register::for_each(&reg, None, |r| off.add_address(r.street, r.number, r.postcode, r.locality, r.municipality, r.canton, r.pos));
-        match read {
-            Ok(_) => {
-                off.register_loaded();
-                eprintln!("   {} addresses from the building address register", off.address_count());
-            }
-            Err(e) => {
-                eprintln!("   warning: {e:#}: the search has OpenStreetMap's addresses only");
-                off = kante_search::Official::default();
-            }
-        }
-    } else {
-        eprintln!("   no {}: the search has OpenStreetMap's addresses only (scripts/fetch-data.sh --register)", reg.display());
-    }
-    let loc = data.join(manifest::LOCALITIES);
-    if loc.exists() {
-        match off.read_localities(&loc) {
-            Ok(n) => eprintln!("   {n} localities and postcodes from the directory"),
-            Err(e) => eprintln!("   warning: {e:#}: no postcodes from the directory"),
-        }
-    } else {
-        eprintln!("   no {}: no postcodes from the directory (scripts/fetch-data.sh --search)", loc.display());
-    }
-    let names = data.join(manifest::NAMES);
-    if names.exists() {
-        match off.read_names(&names, None) {
-            Ok(n) => eprintln!("   {n} names from swissNAMES3D"),
-            Err(e) => eprintln!("   warning: {e:#}: no names from swissNAMES3D"),
-        }
-    } else {
-        eprintln!("   no {}: no names from swissNAMES3D (scripts/fetch-data.sh --search)", names.display());
-    }
-    off
-}
-
 pub fn run(args: &Args) -> Result<()> {
     let data = args.data_dir();
     let built = data.join("built");
