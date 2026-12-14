@@ -91,7 +91,7 @@ loc.onPosition(fix(...PARIS, true));
 check(outside() === before + 1, `a simulated walk out of Switzerland says it once (${outside() - before})`);
 
 // ---- the engine names Germany and Austria too (src/map-regions.ts): a fix there is where you are ----
-const regions: { setCoverage(list: unknown): void } = await import(new URL('../src/map-regions.ts', import.meta.url).href);
+const regions: { setCoverage(ids: string[] | null): boolean } = await import(new URL('../src/map-regions.ts', import.meta.url).href);
 const BERLIN = [13.405, 52.52] as const, VIENNA = [16.373, 48.208] as const;
 loc.onPosition(fix(...BERN));
 loc.onPosition(fix(...BERLIN));

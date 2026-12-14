@@ -3,7 +3,8 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
-import { mapLimits, onCoverage } from '../map-regions.ts';
+import { mapLimits, metaRegions, onCoverage } from '../map-regions.ts';
+import { KANTE } from '../engine.ts';
 import { answerBaseTiles } from '../map-tiles.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
 // ---------- Map ----------
@@ -33,7 +34,10 @@ declare const __CHECK_STYLES__: boolean | undefined;
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
 // The two base maps' tiles are asked for through the app (src/map-tiles.ts): before any style that names them is set
 answerBaseTiles(maplibregl.addProtocol);
-// How far the map goes: the area the app covers, with some room round it (src/map-regions.ts)
+// The regions the engine covers are its meta's (src/regions.ts): handed in each time it answers. Until the first
+// answer the map opens with those of the last visit (src/map-regions.ts).
+KANTE.onMeta(metaRegions);
+// How far the map goes: the area the app covers, with some room round it
 const LIMITS = mapLimits();
 export const map = new maplibregl.Map({
   container: 'map',
