@@ -177,7 +177,8 @@ OSM `addr:*` remains the uniform fallback.
 Reading the tiles as points instead of areas puts Wuppertal's RMSE at 1.53 m (pixel-is-area, confirmed). All of Germany
 and Austria would be about 1.2 GB of tiles read once; the build keeps only the heights the walks read.
 
-**The kept heights for Germany and Austria: about 1.8 GB of disk (estimate, stream F2, 14 Dec 2026).** The build keeps
+**The kept heights for Germany and Austria: 2.41 GB of disk (measured on the DACH walk graph, stream F2, 14 Dec
+2026; first estimated from four regions at about 1.8 GB, below).** The build keeps
 exactly the pixels the walks read, beside each region's URL (`raw/de/dem/terrain.bin`, `raw/at/dem/terrain.bin`;
 `kante_elevation::mercator::MercStore`): 4 bytes a pixel and 20 a block of 8 × 8 with any pixel kept. Which pixels
 those are follows from the walk graph alone, not from the heights, so no tile has to be read to count them:
@@ -200,8 +201,19 @@ whose long trails do not); per node it varies sixfold and per km² threefold. Ge
 way references (stream D's counts in map-build.md: 117.59 M; Oberbayern's 7.50 M and Austria's 28.20 M make 18.0 and
 17.9 m of edge a reference), come to about 2.1 million km; at 503–759 B/km (flat Berlin to Oberbayern) that is
 **1.1–1.6 GB, about 1.4 GB for Germany**, and with Austria's measured 0.41 GB **about 1.8 GB (1.5–2.0 GB) for both**.
-The step holds the store in memory while it runs (one `f32` and the block arrays, as on disk). Stream J's check at the
-scale gate: `kept_estimate` on the DACH `walkgraph.bin`, and the sizes of the two `terrain.bin` after the first build.
+The step holds the store in memory while it runs (one `f32` and the block arrays, as on disk).
+
+**Measured** once stream D's DACH walk graph was built (`~/dach/d/dach-built/built/walkgraph.bin`: 29,193,414 nodes,
+3,313,323 km of walk edge; `kept_estimate … 0 /mnt/c/Users/samue/dach-data/ch/raw/dem/terrain.bin`, the Swiss model's
+kept heights answering first as in the step): **476,247,270 pixels in 25,202,217 blocks, 2,409.0 MB** (727 B per km of
+edge, 82.5 per node); without the Swiss model 2,679.7 MB. Less Austria's 407.5 MB that leaves about 2.0 GB for
+Germany and the border cuts: the four-region estimate was low because Germany's walk edges are longer (some 2.3 million
+km once Switzerland's and Austria's are taken off) and cost more a km (about 860 B) than the flat-north-to-Oberbayern
+range assumed. The collecting pass
+peaked at 11.9 GB resident (`/usr/bin/time -v`, with the 3.5 GB graph mapped; the estimate under the heavy lock and a
+12 GB cap), and the elevation step collects the same way: on DACH it is at the 12 GB cap and needs watching (stream D,
+J). Stream J's check at the scale gate: the sizes of `raw/de/dem/terrain.bin` and `raw/at/dem/terrain.bin` after
+the first DACH build.
 
 ## 7. Web map tiles (all keyless; CORS checked with an `Origin` header)
 
