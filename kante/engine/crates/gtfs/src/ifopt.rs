@@ -351,7 +351,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &dyn R
             local.stops.push(slots[old as usize].take().expect("each once"));
         }
         let tracks = !key.is_empty() && reg.has_tracks(&key);
-        let town = if key.is_empty() { "" } else { reg.town(&key).unwrap_or_else(|| crate::names::town_by_key(&key)) }.to_string();
+        let town = if key.is_empty() { "" } else { reg.town(&key).unwrap_or("") }.to_string();
         with_town += !town.is_empty() as u64;
         let registered = registry.map(|r| r.0).filter(|_| reg.names_say_place());
         let (name, written) = match crate::names::shown(&name, &town, pos, reg, registered) {

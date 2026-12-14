@@ -16,7 +16,6 @@ pub static DE: Region = Region {
         countries: &["de"],
         timezone: "Europe/Berlin",
         credit: "Timetable: DELFI e.V. (CC BY 4.0)",
-        unless: "",
     }],
     registries: &[Source { id: "zhv", path: "raw/de/registry/zhv.zip", format: "zhv", credit: "Stops and platforms: zHV, DELFI e.V. (CC BY 4.0)" }],
     // stream C

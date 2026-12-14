@@ -53,7 +53,7 @@ Rules:
   with a country and a colon: `de:…`, `at:…`), which is kept as delivered so that the same quay in two feeds is one
   stop. A station's `gtfs_id` is its registry key where it has one (`de:11000:900003201`), so the API's id is
   `st:de:11000:900003201`. `Feed::id` is `[a-z0-9-]+`, never two letters followed by nothing else for a non-Swiss
-  feed (so a feed prefix cannot be taken for a country: "delfi", "oebb", "wl").
+  feed (so a feed prefix cannot be taken for a country: "delfi", "mvo-rail", "mvo-vor").
 - **Aliases** hold ids *as the losing feed gives them* (no prefix), in `strings`. C's id maps index trips, trip aliases
   and station aliases together; a link or a saved journey that holds a losing station id keeps resolving.
 - **A train cut differently by two feeds** ([feed-profile.md](feed-profile.md): the Swiss feed cuts at the border,
@@ -139,15 +139,14 @@ descriptions, 144 bytes; Swiss stations' names, ids and bytes are what they were
 |---|---|---|
 | A station's town | `station_towns: Strs`, per station, "" where none; `Timetable::station_town(st) -> &str` | yes |
 | A station's other names | `station_names: Arr<StationName>` (`name` in `strings`, `station`, `feed`, `kind`), sorted by `(station, kind, feed)`; `Timetable::station_alt_names(st) -> &[StationName]`, the text is `tt.str(n.name)` | yes |
-| The other feed's platform at a call | `call_stops: Arr<CallStop>` (`trip`, `pos`, `stop`, `service` days or `NONE`, `feed`), sorted by `(trip, pos, service)`; `Timetable::call_stops_of(trip)`, `call_stop_on(trip, pos, date)` | declared, empty until A's next piece |
-| The least time of a change at a stop that stands for a station | `stop_change_secs: Arr<u16>`, per stop, 0 for none; `Timetable::stop_change_secs(s) -> u16` | filled (empty for Switzerland alone); the router's read is A's next piece |
+| The other feed's platform at a call | `call_stops: Arr<CallStop>` (`trip`, `pos`, `stop`, `service` days or `NONE`, `feed`), sorted by `(trip, pos, service)`; `Timetable::call_stops_of(trip)`, `call_stop_on(trip, pos, date)` | filled (empty for Switzerland alone); `kante serve` shows it |
+| The least time of a change at a stop that stands for a station | `stop_change_secs: Arr<u16>`, per stop, 0 for none; `Timetable::stop_change_secs(s) -> u16` | filled (empty for Switzerland alone); the router reads it |
 
 - **The town** is the municipality of the station's row in its country's registry: zHV's `Municipality`, without
   what follows a comma ("Suhl, Stadt" is "Suhl"; "Frankfurt am Main", "Neumarkt i.d. OPf." stay as written). 239 425
   of DELFI's 242 620 stations have one. In Austria it is the locality of the national stop register
   (`hst_gem_name`: the place a stop's name begins with, "Schüttdorf" for a stop in Zell am See; all 39 917 Austrian
-  stations of the register have one); without the register (a host without the account) a station whose key begins
-  `at:49:` is in "Wien" and every other Austrian station has none. Swiss stations have none (their names say the place: "Zürich, Paradeplatz"). A station two feeds have
+  stations of the register have one). Swiss stations have none (their names say the place: "Zürich, Paradeplatz"). A station two feeds have
   takes the town of the feed that owns it, else the other's.
 - **The name shown** (`Station::name`, what `station_name` returns and every answer carries) is the owning feed's
   name, and for a station with a town **the town, a space and the name as written, unless the name says the town
@@ -192,11 +191,14 @@ descriptions, 144 bytes; Swiss stations' names, ids and bytes are what they were
 - **The join compares stations by both names**, shown and as written (the Swiss feed's "Stuttgart Hbf" is DELFI's
   "Hauptbahnhof" in Stuttgart now by name; a stop both feeds write alike is still one when its shown name got a
   town). By name 2 442 (before: 2 359), by calls 1 488 (1 569); two stations more are joined in all.
-- **`call_stops`** (plan decision 3; filled with A's next pieces): the platform another feed's copy of the same
+- **`call_stops`** (plan decision 3; 36 133 calls on the feeds of December 2026): the platform another feed's copy of the same
   train names at a call where the trip's own feed names none (a Swiss-feed train in Germany or Austria). `stop` is
   a boarding point of the same station as the trip's stop at `pos`; `feed` says whose word it is; `service` the
   days it holds, as days of the trip. The router does not read it: the trip's own stop stays where the walk begins
-  and ends. An answer may show the platform, marked as the other feed's.
+  and ends. `kante serve` shows that boarding point at the call (`App::call_quay`: a journey's rides, a trip's
+  calls, the departures; a live change of platform comes first). Whose word it is stays in the timetable (`feed`):
+  the API's quay has no field for it. Filled where the trip's own stop names no platform, the other feed owns the
+  station's country and the trip's own feed does not ([join.md](join.md), "The loser's platform").
 - **`stop_change_secs`**: for a stop that stands for a whole station whose platforms the feed does not name
   (`Precision::Station`, in a country a loaded feed other than the Swiss one owns), the least seconds between
   arriving there and leaving again, in place of the 0 m the map gives two trains at the same point; 0 for every
@@ -204,7 +206,7 @@ descriptions, 144 bytes; Swiss stations' names, ids and bytes are what they were
   longest generic one between stops of its station, else 300 s where trains call and 180 s elsewhere (the medians
   of DELFI's own values, which do not grow with the station's size: [join.md](join.md)); never more than 900 s.
   The walk and the margin count against it, they are not added. B's router reads it where it takes a change at one
-  stop for no way at all (A's next piece).
+  stop for no way at all (76b9821a).
 
 ## 2. Regions and the raw layout
 
@@ -493,13 +495,9 @@ above (X does not edit their files):
 ## Left open, by stream
 
 - **A**: Austria's national feeds (`mvo-*`, `region/at.rs`) are fetched with an account and imported
-  ([join.md](join.md), "Austria's national feeds"): the railways' set stands for ÖBB's open file and the Eastern
-  Region's for Wiener Linien's own, which are left out where those are there (`FeedSource::unless`). UIC / EVA numbers of
-  German and Austrian stations (`Station::didok`) are there only where a station met the Swiss feed's (263 of
-  Germany's 7,480 stations with trains, 12 of Austria's 1,029): I's ticket links need another source for the rest
-  (zHV has none; DB's station data has). The losing feed's platform on a kept trip's call (section 1, "Not there
-  yet"). Buses of two feeds that differ in their first or last stop stay double (1,136 pairs at the Swiss border:
-  [join-report.md](join-report.md)).
+  ([join.md](join.md), "Austria's national feeds"), and they are Austria's one source: ÖBB's open file and Wiener
+  Linien's own are not in the table and not fetched any more (`FeedSource::unless`, added for them on 14 December
+  2026, is gone again). What is left is in [later.md](later.md), "Timetable and join".
 - **C**: `feed` in the answers; live sources from `Region::live` (`kante-rt` still has its own constants); `realtime`
   per feed; ids and aliases in the id maps.
 - **D**: `manifest.rs` / `build.rs` reading `extracts` of further regions (`reads_region`); whether the map's parts

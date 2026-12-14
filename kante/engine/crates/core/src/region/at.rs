@@ -11,7 +11,7 @@ use super::{feature, FeedSource, Region, Source};
 const MVO: &str = "Timetable: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at";
 
 const fn mvo(id: &'static str, name: &'static str, path: &'static str) -> FeedSource {
-    FeedSource { id, name, path, countries: &["at"], timezone: "Europe/Vienna", credit: MVO, unless: "" }
+    FeedSource { id, name, path, countries: &["at"], timezone: "Europe/Vienna", credit: MVO }
 }
 
 pub static AT: Region = Region {
@@ -20,17 +20,12 @@ pub static AT: Region = Region {
     countries: &["at"],
     bounds: [9.5, 46.3, 17.2, 49.1],
     // stream A
-    // A feed whose file is not there is left out (`kante_gtfs::feed_inputs`). The `mvo-` ones are the national
-    // sets (imported on 14 December 2026, docs/dach/join.md): the railways' trains first (ÖBB, WESTbahn,
-    // Raaberbahn, Montafonerbahn), then the nine associations' buses, trams and local railways. No set repeats
-    // another's trains. A host without the account has what is open: ÖBB's file of the year and Wiener Linien's
-    // own; each is left out where the national set with its journeys is there (`unless`): ÖBB's trains are the
-    // rail set's, and Wiener Linien's 141,490 trips are in the Eastern Region's, with the same quays at the same
-    // places and, there only, the signs of 374 platforms, the floors and the ways inside the stations.
+    // The national sets, and nothing beside them (imported on 14 December 2026, docs/dach/join.md): the railways'
+    // trains first (ÖBB, WESTbahn, Raaberbahn, Montafonerbahn), then the nine associations' buses, trams and local
+    // railways. No set repeats another's trains. ÖBB's own file and Wiener Linien's own are not read: their
+    // journeys are in the rail set and in the Eastern Region's (the same quays at the same places).
     feeds: &[
         mvo("mvo-rail", "Mobilitätsverbünde Österreich, railways", "raw/at/gtfs/mvo-rail.zip"),
-        FeedSource { id: "oebb", name: "ÖBB", path: "raw/at/gtfs/oebb.zip", countries: &["at"], timezone: "Europe/Vienna", credit: "Timetable: ÖBB (CC BY 4.0)", unless: "mvo-rail" },
-        FeedSource { id: "wl", name: "Wiener Linien", path: "raw/at/gtfs/wienerlinien.zip", countries: &[], timezone: "Europe/Vienna", credit: "Timetable: Wiener Linien (CC BY 4.0)", unless: "mvo-vor" },
         mvo("mvo-vor", "Verkehrsverbund Ost-Region", "raw/at/gtfs/mvo-vor.zip"),
         mvo("mvo-stmk", "Verkehrsverbund Steiermark", "raw/at/gtfs/mvo-stmk.zip"),
         mvo("mvo-sbg", "Salzburg Verkehr", "raw/at/gtfs/mvo-sbg.zip"),

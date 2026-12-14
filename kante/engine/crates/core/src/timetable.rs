@@ -136,7 +136,7 @@ impl PosSource {
 /// (the API's per-region meta) and what the join and the live data need to know of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Feed {
-    /// Short and stable, `[a-z0-9-]+`: "ch", "delfi", "oebb" (`kante_core::region`'s `FeedSource::id`). Names the
+    /// Short and stable, `[a-z0-9-]+`: "ch", "delfi", "mvo-rail" (`kante_core::region`'s `FeedSource::id`). Names the
     /// feed in the API and in the live feeds' configuration, and prefixes the ids of every feed but the first
     /// ([`Timetable::trip_raw_id`]).
     pub id: String,

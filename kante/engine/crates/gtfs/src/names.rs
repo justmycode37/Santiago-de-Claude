@@ -31,17 +31,6 @@ pub(crate) fn town_name(municipality: &str) -> &str {
     }
 }
 
-/// The town of a station whose key says it and whose feed has no registry: `at:49` is Vienna (the second field of
-/// an Austrian id is the province, and Vienna is a province and a town; Wiener Linien's 4,138 stations there are
-/// named for the Viennese: "Karlsplatz").
-pub(crate) fn town_by_key(key: &str) -> &'static str {
-    if key.starts_with("at:49:") {
-        "Wien"
-    } else {
-        ""
-    }
-}
-
 /// The words of a town's name that say the town, as written: "Frankfurt am Main" is "Frankfurt", "Bad Homburg v. d.
 /// Höhe" is "Bad Homburg", "Neumarkt i.d. OPf." is "Neumarkt", "Schöneck/Vogtl." is "Schöneck", "Ellwangen
 /// (Jagst)" is "Ellwangen"; "Hohe Börde" and "Villingen-Schwenningen" stay whole.
@@ -234,7 +223,6 @@ mod tests {
             assert_eq!(town_phrase(town), c, "{town}");
         }
         assert_eq!((town_name("Suhl, Stadt"), town_name("-"), town_name(" Stuttgart ")), ("Suhl", "", "Stuttgart"));
-        assert_eq!((town_by_key("at:49:1349"), town_by_key("at:43:5001")), ("Wien", ""));
     }
 
     #[test]

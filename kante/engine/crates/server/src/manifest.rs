@@ -594,7 +594,7 @@ mod tests {
         let all = region::parse("ch,de,at").unwrap();
         let tt = step_for("timetable", &all);
         assert_eq!(tt.inputs[..2], [Raw(GTFS), Raw(ATLAS)]);
-        for p in ["raw/de/gtfs/delfi.zip", "raw/de/registry/zhv.zip", "raw/at/gtfs/oebb.zip"] {
+        for p in ["raw/de/gtfs/delfi.zip", "raw/de/registry/zhv.zip", "raw/at/gtfs/mvo-rail.zip", "raw/at/registry/mvo-stops.csv.zip"] {
             assert!(tt.inputs.contains(&Raw(p)), "{p}");
         }
         let de = region::parse("de").unwrap();

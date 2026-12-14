@@ -8,6 +8,36 @@ How `kante-gtfs` (`kante/engine/crates/gtfs/`) reads the feeds of the regions an
 fails when the report is past its limits. `gtfs-import --data DIR --regions ch,de,at --out FILE` does the same by
 hand, and `--train N --date D` prints every train with that number on that day, call by call, for checking.
 
+## Building the three countries
+
+One command from the raw files, in `kante/` (the engine built: `cd engine && cargo build --release -p kante-server`):
+
+```sh
+KANTE_REGIONS=ch,de,at KANTE_REQUIRE_REGIONS=1 scripts/fetch-data.sh && engine/target/release/kante build --data data --regions ch,de,at
+```
+
+`fetch-data.sh` brings every region's inputs under `data/raw` (a file that is there is kept, `--refresh` asks its
+source again, a feed that runs out within two weeks is asked for by itself); `kante build` makes `data/built` from
+those files and nothing else, and `kante serve --data data` serves it. `kante regions --regions ch,de,at` prints
+every input of every step. The timetable's, which is all the `timetable` step reads:
+
+| Under `data/` | What | From | Fetched by |
+|---|---|---|---|
+| `raw/gtfs/gtfs.zip` | Switzerland's timetable (GTFS, the timetable year in force) | opentransportdata.swiss, open | `scripts/fetch-data.sh` |
+| `raw/atlas/` | Switzerland's boarding points | opentransportdata.swiss, open | `scripts/fetch-data.sh` |
+| `raw/de/gtfs/delfi.zip` | Germany's timetable (DELFI, 30 million stop times) | opendata-oepnv.de, open | `scripts/fetch/de.sh` |
+| `raw/de/registry/zhv.zip` | Germany's stops and platforms (zHV) | opendata-oepnv.de, open | `scripts/fetch/de.sh` |
+| `raw/at/gtfs/mvo-rail.zip`, `mvo-vor`, `-stmk`, `-sbg`, `-ktn`, `-ooe`, `-tirol`, `-vbg`, `-linz` | Austria's timetable: the railways' set and the eight associations' (data sets 66, 52 to 58, 69) | data.mobilitaetsverbuende.at, with an account | `scripts/fetch/at.sh` (`a_mvo.py`) |
+| `raw/at/registry/mvo-stops.csv.zip` | Austria's stop register (data set 46) | data.mobilitaetsverbuende.at, with an account | `scripts/fetch/at.sh` (`a_mvo.py`) |
+
+Austria has this one source. Its account is the host's: `data/secrets/mvo.json` (`{"user": "…", "password": "…"}` or
+`{"token": "…"}`), or `KANTE_MVO_USER` and `KANTE_MVO_PASSWORD`, or `KANTE_MVO_TOKEN`; it must have accepted the
+portal's data licence once (`scripts/fetch/README.md`). Without it the fetch says so and fails for the region.
+
+`--only timetable` runs the join alone: on the files of 14 December 2026, 11 feeds in half a minute and 3 GB of
+memory, 5.3 million trips, `built/timetable.bin` of 642 MB and `built/join-report.txt`. The build fails when the
+report is past its limits (below), and names a feed whose last day has passed.
+
 ## Order
 
 Feeds are read one after the other in the order of the region table (`kante_core::region`): the Swiss feed first.
@@ -125,7 +155,7 @@ A run past midnight that one feed counts to the day before is found a day apart.
 bus stop in front of a station, which the other feed has as a bay of the station; a bus station one feed has as two)
 count as the same call when the times are within 45 seconds. That does not join the stations; it lets two journeys
 that begin there be seen to begin together. On the December 2026 feeds it took the bus pairs left as they are from
-4,800 to 1,100.
+4,800 to 1,100 (and "An end within the other's run", below, took them on to 1,072).
 
 ## 3. Who carries what (`join/cut.rs`)
 
@@ -151,12 +181,35 @@ Per pair, stretch and day one feed's trip is kept.
   make. EC 197 is the Swiss feed's Zürich to Bregenz without a call at St. Margrethen; DELFI's Zürich to St.
   Margrethen is that train, and of DELFI's St. Margrethen to Lindau only Bregenz to Lindau is left, tied to the Swiss
   trip at Bregenz.
-- What is left (two trains that share a stretch in the middle of both and go different ways at both ends) stays as
-  it is and is counted.
+- **… of a journey found by its times** (a bus: no number says the two are one). The same, more narrowly: the
+  loser's end is the winner's when every call of it is at a place the winner calls at on that side of what they
+  share (the same station, or one within 300 m), whatever the minute. That is the bus the Swiss feed ends at
+  "Bregenz, Bahnhof" at 08:04 and Vorarlberg's at "Bregenz Bahnhof", 18 m away, at 08:05; or the one DELFI has three
+  minutes earlier than the Swiss feed at its first three stops in Waldshut and at the same minute from the fourth.
+  On the feeds of December 2026 that is 300 pairs (235 of the Swiss feed's with Vorarlberg's, 64 with DELFI's).
+- What is left (two journeys that share a stretch in the middle of both and go different ways at both ends) stays
+  as it is and is counted. For buses that is 1,072 pairs of the Swiss feed's with DELFI's, 76 on-demand ones and
+  820 with Vorarlberg's. Each was measured on 14 December 2026 by how far the calls only one of the two has lie
+  from the other's calls at that end (of the two trips the nearer, of the two ends the worse):
+  - **more than 1 km: 755 of DELFI's, 232 of Vorarlberg's.** Two buses. One comes from Meßkirch and the other from
+    Pfullendorf, 13 km apart, and they run the last stops into Wald at the same minutes; school buses from two
+    villages; a line's two branches.
+  - **300 m to 1 km: 269 of DELFI's, 526 of Vorarlberg's, the 76 on-demand ones.** Open. Some are one bus whose
+    feeds place its end apart (all 76 on-demand pairs: Krauchenwies "Bahnhof" and "Busbahnhof", 875 m, lines 103
+    and 106), some a short run beside a long one (Vorarlberg's ends at "Rankweil LKH", the Swiss feed's runs on to
+    Feldkirch). Telling them apart needs more than a distance.
+  - **within 300 m: 48 of DELFI's, 62 of Vorarlberg's.** The Swiss trip begins or ends inside the other's run,
+    minutes off its times there. The other trip would have to be cut at a call the two do not share at the same
+    time, and a Swiss trip is never touched.
 
-Not done yet: a kept trip's call abroad keeps the stop its own feed gives. The Swiss feed names Feldkirch without a
-platform, so RJX 369 arrives there without one, though ÖBB knows it (the piece that continues leaves from it). It
-needs a table of stops per call beside the patterns, which is an addition to the model.
+**The loser's platform.** A trip that wins abroad often does not say where it stops: the Swiss feed names Feldkirch
+and München Hbf without a platform, and the other feed's copy of the train, which is gone, named it. Where a
+stretch is lost, the calls the two share are kept with it, and the loser's boarding point goes with the winner's
+call as `Timetable::call_stops` (trip, position, stop, days): only where the winner names none there, the loser's
+feed is the country's own and the winner's is not, and the two stops are of one station. The trip's own stop stays
+what the route begins and ends at; `kante serve` shows the other one at that call (`App::call_quay`: journeys, a
+trip's calls, departures). RJX 162 arrives at Feldkirch on track 5 as Austria's railways say. 36,133 calls on the
+feeds of December 2026; on days the other feed's trip does not run, the call says nothing.
 
 ## The report and its limits (`join/report.rs`)
 
@@ -196,9 +249,8 @@ from. All run from 13 December 2026 to 11 December 2027. What the files are, and
   feed that owns the country itself is not one: Gmunden Seebahnhof (the Traunseetram) or Salzburg Itzling (the
   Lokalbahn) have 100 trains a day, lie within 2 km of an ÖBB station and are in no other set. Counted as before,
   they were 32 "unjoined" stations and stopped the build.
-- **ÖBB's open file and Wiener Linien's own are left out where the national set with their journeys is there**
-  (`FeedSource::unless`: `oebb` unless `mvo-rail`, `wl` unless `mvo-vor`; the build says so). A host without the
-  account still gets them.
+- **ÖBB's open file and Wiener Linien's own are not read** (since 14 December 2026: not in the region table, not
+  fetched). One source for one thing: their journeys are in the national sets.
   - ÖBB's file of 2026 ran out on 12 December 2026 and none for 2027 is published; the railways' set is this
     week's.
   - Wiener Linien's 141,490 trips are in the Eastern Region's set but for 1,742 (139,748 there: every underground
@@ -209,9 +261,9 @@ from. All run from 13 December 2026 to 11 December 2027. What the files are, and
     more is the colours of its lines (276 routes against 5) and nine bus stops. Loaded together, the join took
     141,293 of Wiener Linien's trips for the region's and left 6,819 pairs double (a tram that turns short in one
     file): so one of them goes, and it is the one without platforms.
-- **Vorarlberg's buses are in the Swiss feed too** (30,052 pairs by time). The Swiss feed's trips are never
-  touched, so 22,691 of the association's 23,673 trips are gone to them, and those calls have the Swiss feed's stop
-  (no platform) until the losing feed's platform is carried over (section 3, "Not done yet"). The stations are
+- **Vorarlberg's buses are in the Swiss feed too** (30,287 pairs by time). The Swiss feed's trips are never
+  touched, so 22,803 of the association's 23,673 trips are gone to them, and at those calls the Swiss feed's stop
+  shows the bay Vorarlberg's names (section 3, "The loser's platform"). The stations are
   Austria's: 1,765 of the Swiss feed's stops there met them by name and place, 149 by calls.
 - **The stop register** (`raw/at/registry/mvo-stops.csv.zip`, read by `registry::Zhv::parse_at`): 39,917 Austrian
   stations and their quays. The feeds' quays are the register's, at the register's places (of 68,052 boarding rows

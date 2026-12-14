@@ -33,6 +33,8 @@ A download replaces the file there is only when it is a feed the importer reads,
 and `KANTE_MVO_PASSWORD`, or `<data>/secrets/mvo.json` (`{"user": "…", "password": "…"}` or `{"token": "…"}`). The
 account must have accepted the portal's data licence (log in, open a data set, accept "Datenlizenz Mobilitätsverbünde
 Österreich"; once for all sets): until then the portal answers the file request with 451, and the part says so and
-leaves the national feeds out. Run against the portal on 14 December 2026 (token by password grant, the nine
+leaves the national feeds out (a region without any timetable file fails its part). Run against the portal on 14 December 2026 (token by password grant, the nine
 timetable sets and the stop register); the failures other than 451 are tested against a stand-in only
-(`../test_a_mvo.py`). Where the national sets are there, the build leaves ÖBB's and Wiener Linien's own files out.
+(`../test_a_mvo.py`). They are Austria's only
+timetable source: ÖBB's own file and Wiener Linien's own are not fetched or read (their journeys are in the rail
+set and in the Eastern Region's).

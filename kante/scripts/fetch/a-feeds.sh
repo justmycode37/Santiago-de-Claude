@@ -9,7 +9,7 @@
 # keeps the file there is.
 
 # gtfs_ok <zip> [least stops [id prefix]]: the tables and columns kante_gtfs::import reads (in the archive's top
-# folder or one below, as ÖBB's), at least so many stops, half of them with ids that begin so (`de:`: the registry
+# folder or one below), at least so many stops, half of them with ids that begin so (`de:`: the registry
 # ids the stations are grouped and joined by), and service days still to come. Says why not.
 gtfs_ok() {
   python3 -I -c '

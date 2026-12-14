@@ -103,7 +103,7 @@ pub enum FeedKind {
 /// One timetable feed to import: its line of the feed table (`kante_core::Feed`) and where its files are.
 #[derive(Clone, Debug)]
 pub struct FeedInput {
-    /// `kante_core::Feed::id`: "ch", "delfi", "oebb".
+    /// `kante_core::Feed::id`: "ch", "delfi", "mvo-rail".
     pub id: String,
     pub name: String,
     /// The countries whose stations it owns.
@@ -165,11 +165,6 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 absent.push(source.id);
                 continue;
             }
-            // (a feed another one has the journeys of: Wiener Linien's own beside the Eastern Region's set)
-            if let Some(other) = region.feeds.iter().find(|o| !source.unless.is_empty() && o.id == source.unless && data.join(o.path).exists()) {
-                missing.push(format!("feed {} ({}): left out, {} is there and has its journeys", source.id, source.name, other.id));
-                continue;
-            }
             inputs.push(FeedInput {
                 id: source.id.to_string(),
                 name: source.name.to_string(),
@@ -182,7 +177,7 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 min_headway_s,
             });
         }
-        // (one line a region: Austria's table lists nine feeds only a host with the account has)
+        // (one line a region, not one a feed: Austria's table lists nine)
         match absent.as_slice() {
             [] => {}
             [id] => {
