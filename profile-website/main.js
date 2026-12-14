@@ -6,7 +6,7 @@
 // Layers, back to front: the words (DOM), every grain (one WebGL point cloud), trackers (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=23';
+import { createRealisticRocket, createStudioEnvironment, getRocketHullRadius } from './models.js?v=24';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -45,6 +45,7 @@ const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
 const hctx = hudCanvas.getContext('2d');
 const hudEls = [...document.querySelectorAll('.hud')];
+const cue = document.getElementById('cue');
 // "scalable" grows letter by letter once it is lit: from 0.8 em each to 0.6 em (s) ... 1.6 em (e).
 const SCALABLE = 4;
 const growLetters = [...words[SCALABLE].querySelectorAll('b')];
@@ -121,7 +122,8 @@ const mouse = { x: -1e4, y: -1e4, on: false, last: null };
 const G = []; // this frame's live gusts
 
 function onPointerMove(e) {
-  const now = performance.now() / 1000, x = e.clientX, y = e.clientY;
+  const box = stage.getBoundingClientRect(); // the stage scrolls with the page
+  const now = performance.now() / 1000, x = e.clientX - box.left, y = e.clientY - box.top;
   mouse.x = x; mouse.y = y;
   mouse.on = true;
   const a = mouse.last;
@@ -968,6 +970,7 @@ function render(t, dt) {
   np = 0;
   prepareWind(performance.now() / 1000);
   for (const el of hudEls) el.classList.toggle('visible', t > 0.3);
+  cue?.classList.toggle('visible', t > T.done);
 
   const p = bulbPower(t);
   drawBulb(t, p);
@@ -1028,12 +1031,15 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastNow) / 1000);
   lastNow = now;
   render((now - t0) / 1000, dt);
-  requestAnimationFrame(loop);
+  looping = onScreen;
+  if (looping) requestAnimationFrame(loop);
 }
+// Nothing is drawn while the opening is scrolled out of view.
+let onScreen = true, looping = false;
 
 async function boot() {
   const img = new Image();
-  img.src = './assets/bulb.jpg?v=23';
+  img.src = './assets/bulb.jpg?v=24';
   const fonts = Promise.all([
     document.fonts.load('700 80px Inter'),
     document.fonts.load('italic 400 80px "Instrument Serif"'),
@@ -1048,10 +1054,18 @@ async function boot() {
   STILL = still !== null;
   // Re-lay out on resize (once per frame at most) and when late web fonts swap in.
   let pending = false;
-  const relayout = () => {
+  let force = false;
+  const relayout = (e) => {
+    force = force || e?.type !== 'resize';
     if (pending) return;
     pending = true;
-    requestAnimationFrame(() => { pending = false; measure(); if (STILL) render(still, 0); });
+    requestAnimationFrame(() => {
+      pending = false;
+      if (!force && stage.clientWidth === W && stage.clientHeight === H) return; // a phone's toolbar sliding away
+      force = false;
+      measure();
+      if (STILL) render(still, 0);
+    });
   };
   addEventListener('resize', relayout);
   document.fonts?.addEventListener?.('loadingdone', relayout);
@@ -1059,6 +1073,11 @@ async function boot() {
   addEventListener('pointermove', onPointerMove, { passive: true });
   document.documentElement.addEventListener('pointerleave', () => { mouse.on = false; mouse.last = null; });
   t0 = lastNow = performance.now();
+  new IntersectionObserver(([e]) => {
+    onScreen = e.isIntersecting;
+    if (onScreen && !looping) { looping = true; lastNow = performance.now(); requestAnimationFrame(loop); }
+  }).observe(stage);
+  looping = true;
   requestAnimationFrame(loop);
 }
 boot();

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=23" />
+  <link rel="stylesheet" href="./styles.css?v=24" />
 </head>
 <body>
   <main id="stage" class="stage">
@@ -25,7 +25,53 @@
 
     <canvas id="gl" class="layer" aria-hidden="true"></canvas>
     <canvas id="hud" class="layer" aria-hidden="true"></canvas>
+    <a id="cue" class="cue" href="#journey">Our journey <span aria-hidden="true">↓</span></a>
   </main>
-  <script type="module" src="./main.js?v=23"></script>
+
+  <section id="journey" class="journey" aria-labelledby="journey-title">
+    <header class="journey-head reveal">
+      <p class="meta">2026 · Three hackathons</p>
+      <h2 id="journey-title">Our <em>journey</em></h2>
+      <p class="lead">Three hackathons in three months. Each began as an idea and ended as software you can open and use.</p>
+    </header>
+    <ol class="projects">
+      <li class="proj">
+        <figure class="pic" data-tag="01  AHA!">
+          <canvas data-sand="aha" aria-hidden="true"></canvas>
+        </figure>
+        <div class="proj-text reveal">
+          <p class="meta">01 · VIScon Hackathon · ETH Zurich · October 2026</p>
+          <h3>Aha!</h3>
+          <p>Turns course material into short, narrated visual lessons. Drop in a script, a PDF or a photo of your notes and watch the explanation.</p>
+          <a class="more" href="./projects/aha.html" aria-label="Learn more about Aha!">Learn more <span aria-hidden="true">→</span></a>
+        </div>
+      </li>
+      <li class="proj">
+        <figure class="pic" data-tag="02  SANTIAGO DE CLAUDE">
+          <canvas data-sand="santiago" aria-hidden="true"></canvas>
+        </figure>
+        <div class="proj-text reveal">
+          <p class="meta">02 · Powercoders Hackathon · November 2026</p>
+          <h3>Santiago de Claude</h3>
+          <p>A Swiss community event map and public transport planner on our own routing engine, with 3D stations that walk you to the right platform and coach.</p>
+          <a class="more" href="./projects/santiago.html" aria-label="Learn more about Santiago de Claude">Learn more <span aria-hidden="true">→</span></a>
+        </div>
+      </li>
+      <li class="proj">
+        <figure class="pic" data-tag="03  CASSIE">
+          <canvas data-sand="cassie" aria-hidden="true"></canvas>
+        </figure>
+        <div class="proj-text reveal">
+          <p class="meta">03 · Hack Apertus Basel · December 2026</p>
+          <h3>Cassie</h3>
+          <p>A voice assistant that explains Swiss health insurance in Swiss German and French, built on the Apertus models for the CSS challenge.</p>
+          <a class="more" href="./projects/cassie.html" aria-label="Learn more about Cassie">Learn more <span aria-hidden="true">→</span></a>
+        </div>
+      </li>
+    </ol>
+  </section>
+  <footer class="foot"><a class="brand" href="">2Y3W<span>.DEV</span></a></footer>
+  <script type="module" src="./main.js?v=24"></script>
+  <script type="module" src="./journey.js?v=24"></script>
 </body>
 </html>
