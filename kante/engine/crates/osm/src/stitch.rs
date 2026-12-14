@@ -7,7 +7,7 @@ use crate::build::Builder;
 use crate::read::{Ways, NO_IDX};
 use crate::tags::{R_CARR_RAIL, R_CARR_ROAD, R_CARR_TRAM};
 use kante_core::geo::grid::box_cells;
-use kante_core::geo::{planar, project_on_segment, CellGrid, LatLon};
+use kante_core::geo::{conformal, planar, project_on_segment, CellGrid, LatLon};
 use kante_core::walk::*;
 use kante_core::Dsu;
 use rayon::prelude::*;
@@ -23,15 +23,15 @@ pub const PRUNE_BELOW_M: f64 = 150.0;
 
 const CELL: f64 = 32.0;
 
-/// The cells (of the national frame, [`CELL`] across) a box round a → b reaching `pad` metres past it covers.
-/// East–west padding is widened north of `REF_LAT` (`46.8°N`) so `LatLon::xy`'s longitude stretch
-/// never causes a candidate within `pad` true metres to be missed at 54–55°N.
+/// The cells (in conformal metres, [`CELL`] across) a box round a → b reaching `pad` true metres past it covers.
 fn cells_of(a: LatLon, b: LatLon, pad: f32) -> impl Iterator<Item = (i32, i32)> {
-    let ((ax, ay), (bx, by)) = (a.xy(), b.xy());
-    let max_lat = a.lat.max(b.lat) as f64 * 1e-7;
-    let pad_x = pad as f64 * kante_core::geo::conformal::scale_at(max_lat).max(1.0);
-    let pad_y = pad as f64;
-    box_cells(CELL, ax.min(bx) as f64 - pad_x, ay.min(by) as f64 - pad_y, ax.max(bx) as f64 + pad_x, ay.max(by) as f64 + pad_y)
+    let ((ax, ay), (bx, by)) = (conformal::xy(a), conformal::xy(b));
+    let pad_c = if pad > 0.0 {
+        conformal::radius_bound(a, pad as f64).max(conformal::radius_bound(b, pad as f64))
+    } else {
+        0.0
+    };
+    box_cells(CELL, ax.min(bx) - pad_c, ay.min(by) - pad_c, ax.max(bx) + pad_c, ay.max(by) + pad_c)
 }
 
 /// Component id per node (edges marked dead are ignored), with length and
@@ -133,8 +133,8 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
     }
     let mut grid = CellGrid::new(CELL);
     for &n in frag_level.keys() {
-        let (x, y) = b.gpos[n as usize].xy();
-        grid.insert(x as f64, y as f64, n);
+        let (x, y) = conformal::xy(b.gpos[n as usize]);
+        grid.insert(x, y, n);
     }
     grid.sort_cells();
 

@@ -227,7 +227,7 @@ fn a_walk_out_of_a_building_passes_its_door() {
     let home = place(&r, &ix, 3.0, 8.0, &STEP_FREE);
     let (_, w1, d) = reach_and_walk(&r, &ix, &home, &stop(&r, 50.0, -0.3, &STEP_FREE), &STEP_FREE, 600.0);
     assert!(w1.from.door.is_some() && !d.wall && d.step_free);
-    assert!(d.geometry.iter().any(|p| p.dist_m(&pt(10.0, 0.0)) < 0.05), "{:?}", d.geometry.iter().map(|p| p.xy()).collect::<Vec<_>>());
+    assert!(d.geometry.iter().any(|p| p.dist_m(&pt(10.0, 0.0)) < 0.05), "{:?}", d.geometry.iter().map(|p| kante_core::geo::LocalFrame::new(pt(0.0, 0.0)).xy32(*p)).collect::<Vec<_>>());
     assert!(d.geometry.windows(2).all(|s| !ix.through(s[0], s[1], 0.0)), "no straight line through a building");
 }
 

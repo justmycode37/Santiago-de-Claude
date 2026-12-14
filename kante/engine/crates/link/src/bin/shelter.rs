@@ -169,12 +169,12 @@ impl Cells {
         Cells(m)
     }
     fn key(p: &LatLon) -> (i32, i32) {
-        let (x, y) = p.xy();
+        let (x, y) = kante_core::geo::conformal::xy(*p);
         ((x / 50.0).floor() as i32, (y / 50.0).floor() as i32)
     }
     fn nearest(&self, p: &LatLon, r: f32) -> Option<f32> {
         let (cx, cy) = Self::key(p);
-        let k = (r / 50.0).ceil() as i32;
+        let k = (kante_core::geo::conformal::radius_bound(*p, r as f64) / 50.0).ceil() as i32;
         let mut best: Option<f32> = None;
         for dx in -k..=k {
             for dy in -k..=k {
@@ -227,7 +227,7 @@ fn main() -> Result<()> {
         .outlines
         .iter()
         .filter_map(|refs| {
-            let r: Option<Vec<(f64, f64)>> = refs.iter().map(|n| pos.get(n).map(|p| { let (x, y) = p.xy(); (x as f64, y as f64) })).collect();
+            let r: Option<Vec<(f64, f64)>> = refs.iter().map(|n| pos.get(n).map(|p| kante_core::geo::conformal::xy(*p))).collect();
             let r = r?;
             let bb = r.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)));
             Some((r, bb))
@@ -242,8 +242,7 @@ fn main() -> Result<()> {
         }
     }
     let in_outline = |p: &LatLon| {
-        let (x, y) = p.xy();
-        let (x, y) = (x as f64, y as f64);
+        let (x, y) = kante_core::geo::conformal::xy(*p);
         ring_cells.get(&((x / 200.0).floor() as i32, (y / 200.0).floor() as i32)).into_iter().flatten().any(|&i| {
             let (r, bb) = &rings[i as usize];
             x >= bb.0 && x <= bb.2 && y >= bb.1 && y <= bb.3 && inside(r, (x, y))

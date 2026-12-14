@@ -240,8 +240,8 @@ fn far(c: &Ctx, n: usize) {
 fn sides(c: &Ctx, show: usize) {
     use std::collections::HashMap;
     let x = &c.extract;
-    let cell = 100.0f32;
-    let key = |px: f32, py: f32| (((px / cell).floor() as i64) << 32) ^ ((py / cell).floor() as i64 & 0xffff_ffff);
+    let cell = 100.0f64;
+    let key = |px: f64, py: f64| (((px / cell).floor() as i64) << 32) ^ ((py / cell).floor() as i64 & 0xffff_ffff);
     let mut grid: HashMap<i64, Vec<(u32, u16)>> = HashMap::new();
     for (ci, cw) in x.carriageways.iter().enumerate() {
         if cw.kind != CarriagewayKind::Road || cw.name == 0 {
@@ -249,10 +249,10 @@ fn sides(c: &Ctx, show: usize) {
         }
         let geom = &x.carriageway_geom[cw.geom_off as usize..cw.geom_off as usize + cw.geom_len as usize];
         for (si, w) in geom.windows(2).enumerate() {
-            let (a, b) = (w[0].xy(), w[1].xy());
+            let (a, b) = (geo::conformal::xy(w[0]), geo::conformal::xy(w[1]));
             let n = (w[0].dist_m(&w[1]) / 50.0).ceil().max(1.0) as usize;
             for i in 0..=n {
-                let t = i as f32 / n as f32;
+                let t = i as f64 / n as f64;
                 grid.entry(key(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)).or_default().push((ci as u32, si as u16));
             }
         }
@@ -283,12 +283,12 @@ fn sides(c: &Ctx, show: usize) {
         }
         named += 1;
         let claimed = dirs[l.side_side as usize];
-        let (px, py) = s.pos.xy();
+        let (px, py) = geo::conformal::xy(s.pos);
         // nearest point per carriageway with that name
         let mut per: HashMap<u32, (f32, f32)> = HashMap::new();
         for dx in -1..=1 {
             for dy in -1..=1 {
-                let Some(list) = grid.get(&key(px + dx as f32 * cell, py + dy as f32 * cell)) else { continue };
+                let Some(list) = grid.get(&key(px + dx as f64 * cell, py + dy as f64 * cell)) else { continue };
                 for &(ci, si) in list {
                     let cw = &x.carriageways[ci as usize];
                     if x.carriageway_names[cw.name as usize] != street {
