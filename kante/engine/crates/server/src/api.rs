@@ -76,6 +76,7 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
     use kante_core::region::{self, feature};
     let loaded = |r: &region::Region| -> Vec<&Feed> { tt.feeds.iter().filter(|f| r.feeds.iter().any(|s| s.id == f.id)).collect() };
     let first_feed = tt.feeds.first().map(|f| f.id.as_str());
+    let by_feed = app.map(|a| a.live.read().by_feed.clone());
     region::ALL
         .iter()
         .filter(|r| if tt.feeds.is_empty() { r.id == region::DEFAULT } else { !loaded(r).is_empty() })
@@ -96,9 +97,17 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
                 if name == feature::ADDRESSES && search.is_some_and(|ix| ix.has_register(r.id)) {
                     return true;
                 }
+                if name == feature::LIVE {
+                    if let Some(bf) = &by_feed {
+                        if !bf.is_empty() {
+                            return feeds.iter().any(|f| bf.get(&f.id).is_some_and(|m| m.enabled))
+                                || (feeds.is_empty() && first && bf.get(region::CH.feeds[0].id).is_some_and(|m| m.enabled));
+                        }
+                    }
+                    return app.is_some() && first && realtime.enabled;
+                }
                 let Some(app) = app.filter(|_| first) else { return false };
                 match name {
-                    feature::LIVE => realtime.enabled,
                     feature::PLATFORMS => true,
                     feature::FORMATION => features.contains(&"formation"),
                     feature::OCCUPANCY => features.contains(&"occupancy"),
@@ -132,8 +141,14 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
                         version: f.version.clone(),
                         valid_from: time::fmt_date(f.start_date),
                         valid_to: time::fmt_date(f.end_date),
-                        // the live feeds are the Swiss feed's (kante-rt); none for a feed without one in the table
-                        realtime: (first && r.live.iter().any(|l| l.feed == f.id)).then(|| realtime.clone()),
+                        // per-feed live status where the region table defines live sources for this feed;
+                        // None for feeds without live data (e.g. Austria's oebb, wl).
+                        realtime: r.live.iter().any(|l| l.feed == f.id).then(|| {
+                            by_feed
+                                .as_ref()
+                                .and_then(|bf| bf.get(&f.id).cloned())
+                                .unwrap_or_else(|| if first { realtime.clone() } else { model::RealtimeMeta::default() })
+                        }),
                     })
                     .collect(),
             }
@@ -402,7 +417,40 @@ fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) 
             }
         }
     }
-    model::DeparturesResponse { station: app.station_place(station), quays, departures, realtime: live.is_some(), top_ups }
+    let realtime = live.is_some() && has_live_for_stops(app, &stops, station);
+    model::DeparturesResponse { station: app.station_place(station), quays, departures, realtime, top_ups }
+}
+
+/// Whether any timetable feed serving `stops` (or `station` when `stops` is empty) currently has live data.
+fn has_live_for_stops(app: &App, stops: &[StopIdx], station: StationIdx) -> bool {
+    let tt = &app.tt;
+    if tt.feeds.is_empty() {
+        return true;
+    }
+    let live = app.live.read();
+    let check = |fi: FeedIdx| -> bool {
+        if let Some(f) = tt.feed(fi) {
+            if let Some(m) = live.by_feed.get(&f.id) {
+                return m.updated_at.is_some();
+            }
+        }
+        fi == 0 && live.by_feed.is_empty()
+    };
+    if stops.is_empty() {
+        return check(tt.station_feed(station));
+    }
+    let mut seen = [false; 256];
+    for &s in stops {
+        let fi = tt.stop_feed(s);
+        if seen[fi as usize] {
+            continue;
+        }
+        seen[fi as usize] = true;
+        if check(fi) {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<model::TripResponse, ApiError> {
@@ -443,7 +491,7 @@ pub fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<m
         live: App::live_state(tl),
         cancelled: tl.map(|l| l.cancelled).unwrap_or(false),
         headway_s: (t.flags & TRIP_FREQUENCY != 0).then_some(t.headway_s),
-        live_info: liveapi::live_info(&run.facts, liveapi::feed_age(app), now),
+        live_info: liveapi::live_info(&run.facts, liveapi::feed_age_for(app, tt.trip_feed(trip)), now),
         position: liveapi::position(app, &run, now),
         extra: false,
         feed: app.api_feed(trip),
@@ -489,7 +537,7 @@ fn extra_trip(app: &App, x: &ExtraTrip, now: i64) -> model::TripResponse {
         live: if x.observed_pos >= 0 { "observed" } else { "predicted" },
         cancelled: x.cancelled,
         headway_s: None,
-        live_info: liveapi::live_info(&run.facts, liveapi::feed_age(app), now),
+        live_info: liveapi::live_info(&run.facts, liveapi::feed_age_for(app, x.calls.first().map_or(0, |c| app.tt.stop_feed(c.stop))), now),
         position: liveapi::position(app, &run, now),
         extra: true,
         feed: String::new(),
@@ -727,10 +775,99 @@ mod region_tests {
         assert!(r[0].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
         assert_eq!(r[0].attribution.len(), 3);
 
-        // a second feed's region is listed after it, with what the engine has for it: nothing yet
+        // a second feed's region (Germany) is listed after it with its own live feed entry (disabled here);
+        // Austria has no live feeds at all (`realtime: None`).
         tt.feeds.push(Feed { id: "delfi".into(), start_date: 20_100, end_date: 20_200, ..Default::default() });
+        tt.feeds.push(Feed { id: "oebb".into(), start_date: 20_100, end_date: 20_200, ..Default::default() });
         let r = regions_of(&tt, &["formation"], &rt, None);
-        assert_eq!(r.iter().map(|r| r.id).collect::<Vec<_>>(), ["ch", "de"]);
-        assert!(r[1].features.is_empty() && r[1].feeds[0].realtime.is_none());
+        assert_eq!(r.iter().map(|r| r.id).collect::<Vec<_>>(), ["ch", "de", "at"]);
+        assert!(r[1].features.is_empty() && r[1].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
+        assert!(r[2].features.is_empty() && r[2].feeds[0].realtime.is_none());
+    }
+
+    #[test]
+    fn region_meta_and_departures_report_live_per_feed() {
+        let mut tt = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
+        tt.feeds = vec![
+            Feed { id: "ch".into(), name: "CH".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
+            Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
+            Feed { id: "oebb".into(), name: "AT".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
+        ];
+        let mut ms = kante_core::flat::Strs::new();
+        ms.push("");
+        let mut push = |s: &str| -> u32 {
+            let idx = ms.len() as u32;
+            ms.push(s);
+            idx
+        };
+        let mut stations = Vec::new();
+        let mut stops = Vec::new();
+        let mut st_off = Vec::new();
+        let mut st_stops = Vec::new();
+        for (i, (gid, name)) in [("Parentch:1:sloid:7000", "Bern"), ("de:11000:900003201", "Berlin Hbf"), ("at:49:1349", "Wien Hbf")].into_iter().enumerate() {
+            let i = i as u32;
+            st_off.push(st_stops.len() as u32);
+            st_stops.push(i);
+            stations.push(Station {
+                gtfs_id: push(gid),
+                name: push(name),
+                pos: LatLon::from_deg(47.0, 8.0),
+                didok: 0,
+                weight: 0,
+                modes: Mode::Rail.bit(),
+                pad: 0,
+            });
+            stops.push(Stop {
+                gtfs_id: push(&format!("{gid}:1")),
+                sloid: 0,
+                station: i,
+                pos: LatLon::from_deg(47.0, 8.0),
+                label: 0,
+                sectors: 0,
+                compass: -1,
+                modes: Mode::Rail.bit(),
+                precision: Precision::Edge,
+                access: QuayAccess::Unknown,
+                pad: [0; 2],
+            });
+        }
+        st_off.push(st_stops.len() as u32);
+        tt.meta_strings = ms;
+        tt.stations = stations.into();
+        tt.stops = stops.into();
+        tt.station_stops_off = st_off.into();
+        tt.station_stops = st_stops.into();
+        tt.station_feed = vec![0, 1, 2].into();
+        tt.stop_feed = vec![0, 1, 2].into();
+
+        let app = App::bare(tt);
+        let ch_rt = model::RealtimeMeta { enabled: true, source: Some("siri-et".into()), updated_at: Some(1_700_000_000), ..Default::default() };
+        let de_rt_pending = model::RealtimeMeta { enabled: true, source: None, updated_at: None, ..Default::default() };
+        let de_rt_live = model::RealtimeMeta { enabled: true, source: Some("gtfs-rt".into()), updated_at: Some(1_700_000_050), ..Default::default() };
+        {
+            let mut live = app.live.write();
+            live.meta = ch_rt.clone();
+            live.by_feed.insert("ch".into(), ch_rt.clone());
+            live.by_feed.insert("delfi".into(), de_rt_pending);
+        }
+        let meta = meta_of(&app);
+        let ch = meta.regions.iter().find(|r| r.id == "ch").unwrap();
+        let de = meta.regions.iter().find(|r| r.id == "de").unwrap();
+        let at = meta.regions.iter().find(|r| r.id == "at").unwrap();
+        assert!(ch.features.contains(&"live"));
+        assert!(de.features.contains(&"live"));
+        assert!(!at.features.contains(&"live"));
+        assert_eq!(ch.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), Some(1_700_000_000));
+        assert_eq!(de.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), None);
+        assert!(at.feeds[0].realtime.is_none());
+
+        // Departures.realtime follows per-feed live state, not global live snapshot presence
+        assert!(has_live_for_stops(&app, &[0], 0), "CH has live data");
+        assert!(!has_live_for_stops(&app, &[1], 1), "DE has no snapshot yet");
+        assert!(!has_live_for_stops(&app, &[2], 2), "AT has no live feed");
+
+        app.live.write().by_feed.insert("delfi".into(), de_rt_live);
+        assert!(has_live_for_stops(&app, &[1], 1), "DE live once its snapshot arrives");
+        assert!(!has_live_for_stops(&app, &[2], 2), "AT still false");
     }
 }
