@@ -6,6 +6,7 @@ version.workspace = true
 # The app's data that grows with the area, as static tiles written by `kante build` and served by the engine
 # (docs/dach/tiles.md, docs/dach/plan.md 10): the tile grid, the store the tiles are kept in, the platform tiles.
 [dependencies]
+kante-api.workspace = true
 kante-core.workspace = true
 anyhow.workspace = true
 serde.workspace = true

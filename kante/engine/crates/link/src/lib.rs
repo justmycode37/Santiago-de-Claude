@@ -109,6 +109,7 @@ mod test_world;
 use kante_core::flat::{Arr, Strs};
 use kante_core::geo::grid::cell_of;
 use kante_core::geo::{conformal, planar, project_on_segment, BBox, LatLon};
+use kante_core::hash::Hasher128;
 use kante_core::*;
 use kante_walk::{SnapOptions, WalkCost, WalkRouter};
 use rayon::prelude::*;
@@ -196,48 +197,6 @@ pub struct IncrementalStats {
     pub computed_links: usize,
     pub reused_footpaths: usize,
     pub computed_footpaths: usize,
-}
-
-/// Deterministic 128-bit hash builder (two independent FNV-1a / SplitMix64 lanes).
-#[derive(Clone, Copy)]
-struct Hasher128(u64, u64);
-
-impl Hasher128 {
-    fn new(seed: u64) -> Self {
-        Hasher128(0xcbf2_9ce4_8422_2325 ^ seed, 0x9e37_79b9_7f4a_7c15 ^ seed.rotate_left(29))
-    }
-    #[inline]
-    fn u64(&mut self, v: u64) {
-        self.0 = (self.0 ^ v).wrapping_mul(0x0000_0100_0000_01b3);
-        let z = v.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        self.1 = (self.1 ^ z.rotate_left(17)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    }
-    #[inline]
-    fn u32(&mut self, v: u32) {
-        self.u64(v as u64);
-    }
-    #[inline]
-    fn i32(&mut self, v: i32) {
-        self.u64(v as u32 as u64);
-    }
-    #[inline]
-    fn str(&mut self, s: &str) {
-        self.u64(s.len() as u64);
-        for c in s.as_bytes().chunks(8) {
-            self.u64(c.iter().fold(0u64, |acc, &b| (acc << 8) | b as u64));
-        }
-    }
-    #[inline]
-    fn finish(self) -> [u64; 2] {
-        let mix = |mut x: u64| {
-            x ^= x >> 30;
-            x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            x ^= x >> 27;
-            x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
-            x ^ (x >> 31)
-        };
-        [mix(self.0), mix(self.1)]
-    }
 }
 
 /// Fingerprint of an [`OsmExtract`] (platforms and carriageways).

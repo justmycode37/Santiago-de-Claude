@@ -8,6 +8,7 @@
 pub mod dsu;
 pub mod flat;
 pub mod geo;
+pub mod hash;
 pub mod hours;
 pub mod index;
 pub mod io;

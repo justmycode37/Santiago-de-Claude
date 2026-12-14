@@ -677,6 +677,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kante-api"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "protox",
+]
+
+[[package]]
 name = "kante-core"
 version = "0.1.0"
 dependencies = [
@@ -794,6 +803,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.2.17",
  "http-body-util",
+ "kante-api",
  "kante-core",
  "kante-elevation",
  "kante-gtfs",
@@ -844,6 +854,7 @@ dependencies = [
  "anyhow",
  "brotli",
  "flate2",
+ "kante-api",
  "kante-core",
  "prost",
  "rayon",

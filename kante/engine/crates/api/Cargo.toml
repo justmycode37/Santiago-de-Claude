@@ -1,0 +1,13 @@
+[package]
+name = "kante-api"
+edition.workspace = true
+version.workspace = true
+
+# The API's wire types, generated once from kante/proto/kante/v1/engine.proto for every crate that writes or reads
+# them: the server (answers, gRPC service) and the static tiles the build writes.
+[dependencies]
+prost = "0.14"
+
+[build-dependencies]
+prost-build = "0.14"
+protox = "0.10"

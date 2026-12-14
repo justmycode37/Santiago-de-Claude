@@ -433,8 +433,9 @@ above (X does not edit their files):
   `lines` later (L, I). No set listed for a kind: the app keeps its own files (plan, 10).
 - **Address**: `<engine><path>/<zoom>/<x>/<y>.<format>`, x and y of the web map's grid (Web Mercator, as the base
   map's tiles) at the set's **one** zoom: 12 for platforms (about 7 km across at 47° N). `path` is
-  `/tiles/<kind>/<hash>`, the hash being the first 16 hex digits of the SHA-256 over the set's non-empty tiles in
-  grid order (x, then y), each as `z`, `x`, `y` (u32 LE), its length (u64 LE) and its bytes: a new build with the
+  `/tiles/<kind>/<hash>`, the hash being the set's version tag: 16 hex digits of the engine's content hash
+  (`kante_core::hash`) over the set's non-empty tiles in grid order (x, then y), each as `z`, `x`, `y`, its length and
+  its bytes (the app takes it as a name and never recomputes it): a new build with the
   same stops gives the same path; anything under a path never changes (`Cache-Control: public, max-age=31536000,
   immutable`), and the service worker may keep it (G: `src/sw/sw.ts`).
 - **Empty tile**: 204, no body (cached as long). No index file, nothing that lists a country. `Meta.tiles` lists a

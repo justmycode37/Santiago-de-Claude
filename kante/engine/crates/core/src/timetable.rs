@@ -98,6 +98,17 @@ pub enum Precision {
     Station = 2,
 }
 
+impl Precision {
+    /// The word for it, as the API's answers and tiles say it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Precision::Edge => "edge",
+            Precision::EdgeAtStation => "edge-at-station",
+            Precision::Station => "station",
+        }
+    }
+}
+
 /// Where a Stop's position (`Stop::pos`) comes from: [`Timetable::stop_source`]. How well it is known is
 /// [`Precision`]; this says who said so, for the map's credits, for the join's reports and for choosing between two
 /// sources of the same boarding point (docs/dach/contracts.md).

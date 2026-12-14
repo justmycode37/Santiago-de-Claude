@@ -5,7 +5,8 @@ path named by their content and served by the engine, so the app fetches what it
 and memory do not grow with the number of countries. The binding parts are in [contracts.md](contracts.md), "Tiles";
 this file is how it is done, what a tile holds and the measurements. Code: `kante/engine/crates/tiles/` (grid, store,
 platform tiles), `kante/engine/crates/server/src/tiles.rs` (build step, serving, `Meta.tiles`), the messages in
-`kante/proto/kante/v1/engine.proto` (stream T's block after `Counts`).
+`kante/proto/kante/v1/engine.proto` (the block after `Counts`), generated once for the engine in
+`kante/engine/crates/api/` (`kante_api`, which both the tiles and the server write).
 
 ## The `platforms` set
 
@@ -60,9 +61,9 @@ are and +160 kB brotli'd for the country (+9 %); a float bearing is 5 bytes wher
   its `Place` position is the tile it is in. (Latitude goes through `tan`, `cos` and `log`, which V8 and the C
   library may round differently in the last bit: a station within about 10⁻¹² of a tile row's edge could land in the
   other row. No Swiss station is that close; `tilesOfBox` covers it for areas.)
-- **Hash**: the first 16 hex digits of the SHA-256 over the non-empty tiles in grid order (x, then y), each as
-  `z`, `x`, `y` (u32, little-endian), its length (u64, little-endian) and its bytes as they are. No time, no
-  hash-map order: the same stops give the same bytes and path on every build and machine (tests:
+- **Hash**: the set's version tag, 16 hex digits of the engine's content hash (`kante_core::hash::Hasher128`,
+  as the other caches' fingerprints) over the non-empty tiles in grid order (x, then y), each as `z`, `x`, `y`, its
+  length and its bytes as they are. No one recomputes it: it only names the path. No time, no hash-map order: the same stops give the same bytes and path on every build and machine (tests:
   `two_builds_give_the_same_bytes_and_path`, also with the stations and boarding points in another order).
 - **200**: the tile, `Content-Type: application/x-protobuf`, `Cache-Control: public, max-age=31536000, immutable`,
   `Vary: accept-encoding`; `Content-Encoding: br` when the request accepts it, else `gzip`, else none. The build
@@ -106,7 +107,7 @@ the engine's test `ids_that_are_not_swiss` writes one.
 
 `platforms.js` of the repository (the data `platforms.bin` is packed from: 27,433 Swiss stops, ATLAS of the day it
 was built) against the tiles of a Swiss timetable built on 14 December 2026 (`timetable-v3`, the shared Swiss raw
-data). Tools: `kante/engine/crates/tiles/examples/tile-stats.rs --dump`, and a script that matches each file edge
+data). Tools: a one-off dump of the store's tiles (not kept), and a script that matches each file edge
 to the tile quay of the same `platformKey` nearest to it (else the nearest).
 
 **All Swiss stops of the file:**
@@ -198,7 +199,7 @@ File edges / tile quays; distance of each file edge to its tile quay (median, la
 
 WSL on the shared Windows PC (16 cores, load 15–20 from other agents throughout: times are upper bounds). Swiss
 timetable of the shared raw data, links from the same build. Tools: the build's own `KANTE_MEM=1` lines,
-`/usr/bin/time`, `kante-tiles/examples/tile-stats.rs`, and a client that asks the engine for every non-empty tile
+`/usr/bin/time`, a one-off reader of the store (not kept), and a client that asks the engine for every non-empty tile
 over one kept-alive connection.
 
 **The build step** (`kante build --only tiles` on a full Swiss build):

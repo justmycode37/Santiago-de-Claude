@@ -1,12 +1,13 @@
 //! The `platforms` tile set, format `pf1` (docs/dach/contracts.md "Tiles", docs/dach/tiles.md): every station the
 //! timetable's trips call at, whole, in the tile of its own position, with each of its boarding points as the
-//! planner has it. The messages are `PlatformTile`, `PlatformStation`, `PlatformEdge` of `kante/proto/kante/v1/engine.proto`
-//! (stream T's block), written out here by hand so that this crate does not need the server's generated code; the
-//! server's tests decode what this writes with the generated types.
+//! planner has it. The messages are `PlatformTile`, `PlatformStation`, `PlatformEdge` of
+//! `kante/proto/kante/v1/engine.proto` (`kante_api`), as the app's reader (src/platform-tile.ts) decodes them.
 
 use crate::store::{StoreHead, Writer};
 use anyhow::Result;
-use kante_core::timetable::{Mode, Precision, StationIdx, StopIdx, Timetable};
+use kante_api::{Coord, PlatformEdge, PlatformStation, PlatformTile};
+use kante_core::geo::LatLon;
+use kante_core::timetable::{Mode, StationIdx, StopIdx, Timetable};
 use std::path::Path;
 
 pub const KIND: &str = "platforms";
@@ -18,96 +19,15 @@ pub const ZOOM: u8 = 12;
 /// The store in `data/built`.
 pub const FILE: &str = "platforms.tiles";
 /// The manifest's name for what [`build`] writes: bumped whenever the store's layout or the tiles' content changes.
-pub const SCHEMA: &str = "platform-tiles-v2";
+pub const SCHEMA: &str = "platform-tiles-v3";
 
-/// One tile: its stations, in the order of their ids. The numbers and types are those of stream H's reader
-/// (src/platform-tile.ts) and of `PlatformTile` in engine.proto.
-#[derive(Clone, PartialEq, prost::Message)]
-pub struct PlatformTile {
-    #[prost(message, repeated, tag = "1")]
-    pub stations: Vec<PlatformStation>,
+/// The API's modes of a bit set ([`Mode::bit`]), in the engine's order.
+fn modes(bits: u16) -> Vec<i32> {
+    Mode::ALL.iter().filter(|m| bits & m.bit() != 0).map(|m| kante_api::mode(m.as_str()) as i32).collect()
 }
 
-/// A station, whole.
-#[derive(Clone, PartialEq, prost::Message)]
-pub struct PlatformStation {
-    /// "st:Parentch:1:sloid:7000", "st:de:11000:900003201": as `Place.id`.
-    #[prost(string, tag = "1")]
-    pub id: String,
-    #[prost(string, tag = "2")]
-    pub name: String,
-    /// Its own position: what it is filed under.
-    #[prost(message, optional, tag = "3")]
-    pub pos: Option<Coord>,
-    /// Every mode of the lines that call there (`Mode`s), as `Place.modes`.
-    #[prost(int32, repeated, tag = "4")]
-    pub modes: Vec<i32>,
-    /// Its boarding points that trips call at, in the order of their ids.
-    #[prost(message, repeated, tag = "5")]
-    pub edges: Vec<PlatformEdge>,
-}
-
-/// A boarding point, as `Quay` has it.
-#[derive(Clone, PartialEq, prost::Message)]
-pub struct PlatformEdge {
-    /// `Quay.id`.
-    #[prost(string, tag = "1")]
-    pub id: String,
-    /// `Quay.sloid`: its id in its country's registry; empty when it has none.
-    #[prost(string, tag = "2")]
-    pub sloid: String,
-    /// "7", "H"; empty when it has no name.
-    #[prost(string, tag = "3")]
-    pub label: String,
-    /// "A-C": the sectors of the platform the train stops in; empty when none.
-    #[prost(string, tag = "4")]
-    pub sectors: String,
-    #[prost(message, optional, tag = "5")]
-    pub pos: Option<Coord>,
-    /// Degrees clockwise from north, 0 to 359 (whole degrees): the way the vehicles that stop there travel; absent
-    /// when not known.
-    #[prost(float, optional, tag = "6")]
-    pub bearing: Option<f32>,
-    /// The floor (0 street level); absent when not known.
-    #[prost(float, optional, tag = "7")]
-    pub level: Option<f32>,
-    /// `QuayPrecision`.
-    #[prost(int32, tag = "8")]
-    pub precision: i32,
-    /// Who placed it: "atlas", "zhv", "feed", "osm", "override"; empty when not recorded.
-    #[prost(string, tag = "9")]
-    pub source: String,
-    /// The modes of the lines that call there (`Mode`s; added by T, H's reader passes over it).
-    #[prost(int32, repeated, tag = "10")]
-    pub modes: Vec<i32>,
-}
-
-/// `Coord`: degrees × 10⁷.
-#[derive(Clone, Copy, PartialEq, prost::Message)]
-pub struct Coord {
-    #[prost(sfixed32, tag = "1")]
-    pub lat_e7: i32,
-    #[prost(sfixed32, tag = "2")]
-    pub lon_e7: i32,
-}
-
-/// The API's number of a mode (`Mode` in engine.proto: the engine's plus one).
-pub fn mode_number(m: Mode) -> i32 {
-    m as i32 + 1
-}
-
-/// The modes of a bit set ([`Mode::bit`]), as the API numbers them, in the engine's order.
-pub fn mode_numbers(bits: u16) -> Vec<i32> {
-    Mode::ALL.iter().filter(|m| bits & m.bit() != 0).map(|&m| mode_number(m)).collect()
-}
-
-/// The `QuayPrecision` of a precision.
-pub fn precision_number(p: Precision) -> i32 {
-    match p {
-        Precision::Edge => 1,
-        Precision::EdgeAtStation => 2,
-        Precision::Station => 3,
-    }
+fn coord(p: LatLon) -> Coord {
+    Coord { lat_e7: p.lat, lon_e7: p.lon }
 }
 
 /// What [`build`] wrote.
@@ -119,6 +39,8 @@ pub struct Summary {
     /// Stations and boarding points left out: no trip calls there.
     pub idle_stations: u64,
     pub idle_quays: u64,
+    /// Stations trips call at, left out with their boarding points: the station has no place, so no tile.
+    pub placeless_stations: u64,
     /// The largest tile: x, y, bytes as they are.
     pub largest: (u32, u32, usize),
 }
@@ -132,18 +54,21 @@ fn called(tt: &Timetable, s: StopIdx) -> bool {
 /// Writes the `platforms` set of `tt` to the store at `path`. `level` gives a boarding point's floor where the
 /// engine knows it (the links' `level`). Holds one tile at a time besides a sort key per station.
 pub fn build(tt: &Timetable, level: &dyn Fn(StopIdx) -> Option<f32>, path: &Path, brotli_quality: u32) -> Result<Summary> {
-    let mut idle_quays = 0u64;
+    let (mut idle_stations, mut idle_quays, mut placeless_stations) = (0u64, 0u64, 0u64);
     let mut keyed: Vec<(u32, u32, StationIdx)> = Vec::new();
     for (i, st) in tt.stations.iter().enumerate() {
         let stops = tt.station_stops(i as StationIdx);
         let used = stops.iter().filter(|&&s| called(tt, s)).count();
         idle_quays += (stops.len() - used) as u64;
-        if used > 0 {
+        if used == 0 {
+            idle_stations += 1;
+        } else if st.pos.is_none() {
+            placeless_stations += 1;
+        } else {
             let (x, y) = crate::tile_of(st.pos.lat, st.pos.lon, ZOOM);
             keyed.push((x, y, i as StationIdx));
         }
     }
-    let idle_stations = (tt.stations.len() - keyed.len()) as u64;
     // grid order, then the stations' ids: the same stops give the same bytes whatever their order in the timetable
     keyed.sort_unstable_by(|a, b| (a.0, a.1, tt.station_gtfs_id(a.2)).cmp(&(b.0, b.1, tt.station_gtfs_id(b.2))));
     let mut w = Writer::create(path, KIND, FORMAT, ZOOM)?;
@@ -168,7 +93,7 @@ pub fn build(tt: &Timetable, level: &dyn Fn(StopIdx) -> Option<f32>, path: &Path
     }
     w.add_batch(&batch)?;
     let head = w.finish(vec![("stations".into(), stations), ("quays".into(), quays)])?;
-    Ok(Summary { head, stations, quays, idle_stations, idle_quays, largest })
+    Ok(Summary { head, stations, quays, idle_stations, idle_quays, placeless_stations, largest })
 }
 
 /// A station with the boarding points trips call at.
@@ -192,20 +117,20 @@ pub fn station(tt: &Timetable, st: StationIdx, level: &dyn Fn(StopIdx) -> Option
                 sloid: sloid.to_string(),
                 label: tt.stop_label(q).to_string(),
                 sectors: sectors.to_string(),
-                pos: Some(Coord { lat_e7: stop.pos.lat, lon_e7: stop.pos.lon }),
+                pos: Some(coord(stop.pos)),
                 bearing: ((0..360).contains(&stop.compass) && !placeholder).then_some(stop.compass as f32),
                 level: level(q),
-                precision: precision_number(stop.precision),
+                precision: kante_api::precision(stop.precision.as_str()) as i32,
                 source: tt.stop_source(q).as_str().to_string(),
-                modes: mode_numbers(stop.modes),
+                modes: modes(stop.modes),
             }
         })
         .collect();
     PlatformStation {
         id: format!("st:{}", tt.station_gtfs_id(st)),
         name: tt.station_name(st).to_string(),
-        pos: Some(Coord { lat_e7: s.pos.lat, lon_e7: s.pos.lon }),
-        modes: mode_numbers(bits),
+        pos: Some(coord(s.pos)),
+        modes: modes(bits),
         edges,
     }
 }
@@ -214,8 +139,7 @@ pub fn station(tt: &Timetable, st: StationIdx, level: &dyn Fn(StopIdx) -> Option
 mod tests {
     use super::*;
     use crate::store::Store;
-    use kante_core::geo::LatLon;
-    use kante_core::timetable::{PosSource, QuayAccess, Station, Stop, StopPattern};
+    use kante_core::timetable::{PosSource, Precision, QuayAccess, Station, Stop, StopPattern};
     use prost::Message;
 
     struct Dir(std::path::PathBuf);
@@ -309,12 +233,12 @@ mod tests {
         let d = temp("whole");
         let tt = timetable(&swiss());
         let sum = build(&tt, &|q| (q == 0).then_some(-1.0), &d.0.join("p"), 1).unwrap();
-        assert_eq!((sum.stations, sum.quays, sum.idle_stations, sum.idle_quays), (2, 3, 1, 2));
+        assert_eq!((sum.stations, sum.quays, sum.idle_stations, sum.idle_quays, sum.placeless_stations), (2, 3, 1, 2, 0));
         let tiles = read(&d.0.join("p"));
         assert_eq!(tiles.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), vec![(2132, 1441), (2145, 1434)]);
         let bern = &tiles[0].2.stations[0];
         assert_eq!((bern.id.as_str(), bern.name.as_str()), ("st:Parentch:1:sloid:7000", "Bern"));
-        assert_eq!(bern.modes, vec![mode_number(Mode::Rail), mode_number(Mode::Bus)]);
+        assert_eq!(bern.modes, vec![kante_api::Mode::Rail as i32, kante_api::Mode::Bus as i32]);
         // the boarding points trips call at, in the order of their ids; the idle one left out
         let q: Vec<_> = bern.edges.iter().map(|q| (q.id.as_str(), q.label.as_str(), q.bearing, q.level)).collect();
         assert_eq!(q, vec![("ch:1:sloid:7000:3:5", "5", Some(250.0), Some(-1.0)), ("ch:1:sloid:7000:3:6", "6", Some(70.0), None)]);
@@ -417,9 +341,28 @@ mod tests {
     }
 
     #[test]
-    fn mode_numbers_as_the_api_has_them() {
+    fn a_station_without_a_place_is_left_out() {
+        // a station trips call at with no place of its own: no tile for it, not one in a corner of the grid that
+        // stretches the set's bounds; counted
+        let d = temp("placeless");
+        let mut tt = timetable(&swiss());
+        let all = build(&tt, &|_| None, &d.0.join("a"), 1).unwrap();
+        tt.stations[1].pos = LatLon::NONE;
+        let sum = build(&tt, &|_| None, &d.0.join("p"), 1).unwrap();
+        assert_eq!((sum.stations, sum.quays, sum.idle_stations, sum.placeless_stations), (1, 2, 1, 1));
+        let tiles = read(&d.0.join("p"));
+        assert_eq!(tiles.iter().map(|t| (t.0, t.1, t.2.stations[0].name.as_str())).collect::<Vec<_>>(), vec![(2132, 1441, "Bern")]);
+        // the set's box is Bern's tile's
+        let b = crate::tile_box(ZOOM, 2132, 1441);
+        assert_eq!(sum.head.bounds, [(b[0] * 1e7).floor(), (b[1] * 1e7).floor(), (b[2] * 1e7).ceil(), (b[3] * 1e7).ceil()].map(|v| v as i32));
+        assert!(all.head.bounds != sum.head.bounds && all.placeless_stations == 0);
+    }
+
+    #[test]
+    fn modes_as_the_api_has_them() {
         let b = |ms: &[Mode]| ms.iter().fold(0u16, |a, m| a | m.bit());
-        assert_eq!(mode_numbers(b(&[Mode::Bus, Mode::Rail])), vec![1, 3]);
-        assert_eq!(mode_numbers(0), Vec::<i32>::new());
+        assert_eq!(modes(b(&[Mode::Bus, Mode::Rail])), vec![1, 3]);
+        assert_eq!(modes(0), Vec::<i32>::new());
+        assert_eq!(Mode::ALL.map(|m| modes(m.bit())[0]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     }
 }

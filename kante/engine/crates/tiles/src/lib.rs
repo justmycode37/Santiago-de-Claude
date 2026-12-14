@@ -13,15 +13,13 @@
 //!   and compressed twice (gzip, brotli) so that the engine compresses nothing per request.
 //! - [`platforms`]: the `platforms` set (format `pf1`) from the timetable's own stations and boarding points.
 //!
-//! A set's **hash** names its content: the first 16 hex digits of the SHA-256 over its non-empty tiles in grid order
-//! (x, then y), each as `z`, `x`, `y` (u32, little-endian), its length (u64) and its bytes. The same stops give the
-//! same bytes and so the same path on every build and machine.
+//! A set's **hash** names its content: its version tag, the first 16 hex digits of the engine's 128-bit content hash
+//! ([`kante_core::hash::Hasher128`]) over its non-empty tiles in grid order (x, then y), each as `z`, `x`, `y`, its
+//! length and its bytes. The same stops give the same bytes and so the same path on every build and machine.
 
 pub mod platforms;
-mod sha256;
 mod store;
 
-pub use sha256::Sha256;
 pub use store::{Store, StoreHead, Tile, Writer};
 
 use std::f64::consts::PI;

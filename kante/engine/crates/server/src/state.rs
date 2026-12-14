@@ -910,11 +910,7 @@ impl App {
             noun,
             lat: stop.pos.lat_deg(),
             lon: stop.pos.lon_deg(),
-            precision: match stop.precision {
-                Precision::Edge => "edge",
-                Precision::EdgeAtStation => "edge-at-station",
-                Precision::Station => "station",
-            },
+            precision: stop.precision.as_str(),
             level: link.and_then(|l| level_f(l.level)),
             side,
             access: match stop.access {

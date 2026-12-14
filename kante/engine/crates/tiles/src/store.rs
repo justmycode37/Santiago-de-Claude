@@ -16,9 +16,9 @@
 //! the file mapped into memory: the server's own memory holds nothing of it (docs/dach/tiles.md has the numbers).
 //! An empty tile is not stored: the index has the tiles that have something.
 
-use crate::Sha256;
 use anyhow::{bail, Context, Result};
 use kante_core::flat::Mapping;
+use kante_core::hash::Hasher128;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -28,6 +28,13 @@ const MAGIC: &[u8; 8] = b"KTILES\0\x01";
 const END: &[u8; 8] = b"KTILEEND";
 const TRAILER: usize = 8 * 4 + 8;
 const ENTRY: usize = 32;
+/// The seed of a set's hash.
+const SEED: u64 = 0x5449_4c45;
+
+/// The version tag of a set: the first 16 hex digits of its 128-bit content hash.
+fn tag(h: Hasher128) -> String {
+    format!("{:016x}", h.finish()[0])
+}
 
 /// What a store says of its set.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +45,7 @@ pub struct StoreHead {
     pub format: String,
     /// The one zoom its tiles are at.
     pub zoom: u8,
-    /// The first 16 hex digits of the SHA-256 over the tiles ([`crate`]): what the set's path is named by.
+    /// The set's version tag ([`crate`]): what its path is named by.
     pub hash: String,
     /// West, south, east, north, degrees × 10⁷: the box of the tiles that have something (none: `[0; 4]`).
     pub bounds: [i32; 4],
@@ -67,7 +74,7 @@ pub struct Writer {
     path: PathBuf,
     pos: u64,
     index: Vec<u8>,
-    sha: Sha256,
+    hash: Hasher128,
     last: Option<(u32, u32)>,
     head: StoreHead,
     bounds: Option<[f64; 4]>,
@@ -96,7 +103,7 @@ impl Writer {
             brotli_bytes: 0,
             counts: Vec::new(),
         };
-        Ok(Writer { w, tmp, path: path.to_path_buf(), pos: MAGIC.len() as u64, index: Vec::new(), sha: Sha256::default(), last: None, head, bounds: None, brotli_quality: 11 })
+        Ok(Writer { w, tmp, path: path.to_path_buf(), pos: MAGIC.len() as u64, index: Vec::new(), hash: Hasher128::new(SEED), last: None, head, bounds: None, brotli_quality: 11 })
     }
 
     /// Adds tile `(x, y)`: after every tile before it in grid order (x, then y). An empty one is left out.
@@ -140,10 +147,9 @@ impl Writer {
         self.head.gzip_bytes += gz.len() as u64;
         self.head.brotli_bytes += br.len() as u64;
         for v in [z as u32, x, y] {
-            self.sha.update(&v.to_le_bytes());
+            self.hash.u32(v);
         }
-        self.sha.update(&(raw.len() as u64).to_le_bytes());
-        self.sha.update(raw);
+        self.hash.bytes(raw);
         let mut e = [0u8; ENTRY];
         e[0..4].copy_from_slice(&x.to_le_bytes());
         e[4..8].copy_from_slice(&y.to_le_bytes());
@@ -166,7 +172,7 @@ impl Writer {
         self.w.write_all(&[0u8; 8][..pad as usize])?;
         let index_off = self.pos + pad;
         self.w.write_all(&self.index)?;
-        self.head.hash = self.sha.clone().hex()[..16].to_string();
+        self.head.hash = tag(self.hash);
         if let Some([w, s, e, n]) = self.bounds {
             self.head.bounds = [(w * 1e7).floor() as i32, (s * 1e7).floor() as i32, (e * 1e7).ceil() as i32, (n * 1e7).ceil() as i32];
         }
@@ -361,16 +367,15 @@ mod tests {
         assert_ne!(a.hash, make("c", &[(1, 2, b"one"), (1, 3, b"twO")]).hash);
         assert_ne!(a.hash, make("d", &[(1, 2, b"one"), (1, 4, b"two")]).hash);
         assert_ne!(a.hash, make("e", &[(1, 2, b"one"), (1, 3, b"two"), (5, 0, b"x")]).hash);
-        // the digest over what the module says, by hand
-        let mut s = Sha256::default();
+        // the hash over what the module says, by hand
+        let mut h = Hasher128::new(SEED);
         for (x, y, b) in [(1u32, 2u32, &b"one"[..]), (1, 3, b"two")] {
             for v in [12u32, x, y] {
-                s.update(&v.to_le_bytes());
+                h.u32(v);
             }
-            s.update(&(b.len() as u64).to_le_bytes());
-            s.update(b);
+            h.bytes(b);
         }
-        assert_eq!(a.hash, s.hex()[..16]);
+        assert_eq!(a.hash, tag(h));
         // an empty set
         let e = make("f", &[]);
         assert_eq!((e.tiles, e.bounds), (0, [0; 4]));

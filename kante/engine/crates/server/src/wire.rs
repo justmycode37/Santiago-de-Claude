@@ -4,6 +4,7 @@
 use crate::model;
 use crate::moment::Moment;
 use crate::pb;
+use crate::pb::{mode, mode_word};
 
 /// A Unix time as the API's uint32 (good until 2106; a time before 1970 is 0).
 fn ts(t: i64) -> u32 {
@@ -27,15 +28,6 @@ pub fn coord(p: [f64; 2]) -> pb::Coord {
 
 fn ll(lat: f64, lon: f64) -> pb::Coord {
     pb::Coord { lat_e7: e7(lat), lon_e7: e7(lon) }
-}
-
-impl pb::Coord {
-    pub fn lat(self) -> f64 {
-        f64::from(self.lat_e7) / 1e7
-    }
-    pub fn lon(self) -> f64 {
-        f64::from(self.lon_e7) / 1e7
-    }
 }
 
 /// A path as the API sends one: a Google encoded polyline of (lat, lon) in 10⁷ of a degree (precision 7), each point
@@ -67,43 +59,6 @@ fn path(v: Vec<[f64; 2]>) -> String {
 
 fn small(v: Vec<u16>) -> Vec<u32> {
     v.into_iter().map(u32::from).collect()
-}
-
-pub fn mode(s: &str) -> pb::Mode {
-    use pb::Mode as M;
-    match s {
-        "rail" => M::Rail,
-        "tram" => M::Tram,
-        "bus" => M::Bus,
-        "metro" => M::Metro,
-        "boat" => M::Boat,
-        "funicular" => M::Funicular,
-        "cableway" => M::Cableway,
-        "rack" => M::Rack,
-        "lift" => M::Lift,
-        "ondemand" => M::OnDemand,
-        "other" => M::Other,
-        _ => M::Unspecified,
-    }
-}
-
-/// The engine's word for a mode (`kante_core::Mode::as_str`).
-pub fn mode_word(m: pb::Mode) -> Option<&'static str> {
-    use pb::Mode as M;
-    Some(match m {
-        M::Rail => "rail",
-        M::Tram => "tram",
-        M::Bus => "bus",
-        M::Metro => "metro",
-        M::Boat => "boat",
-        M::Funicular => "funicular",
-        M::Cableway => "cableway",
-        M::Rack => "rack",
-        M::Lift => "lift",
-        M::OnDemand => "ondemand",
-        M::Other => "other",
-        M::Unspecified => return None,
-    })
 }
 
 fn modes(v: Vec<&'static str>) -> Vec<i32> {
@@ -147,21 +102,19 @@ impl From<model::LineBadge> for pb::Line {
     }
 }
 
-impl From<kante_search::PoiInfo> for pb::PoiInfo {
-    fn from(i: kante_search::PoiInfo) -> Self {
-        pb::PoiInfo {
-            cuisine: i.cuisine,
-            diet: i.diet,
-            opening_hours: i.opening_hours,
-            website: i.website,
-            phone: i.phone,
-            image: i.image,
-            wikidata: i.wikidata,
-            brand_wikidata: i.brand_wikidata,
-            stars: i.stars,
-            wheelchair: i.wheelchair,
-            logo: i.logo,
-        }
+fn poi_info(i: kante_search::PoiInfo) -> pb::PoiInfo {
+    pb::PoiInfo {
+        cuisine: i.cuisine,
+        diet: i.diet,
+        opening_hours: i.opening_hours,
+        website: i.website,
+        phone: i.phone,
+        image: i.image,
+        wikidata: i.wikidata,
+        brand_wikidata: i.brand_wikidata,
+        stars: i.stars,
+        wheelchair: i.wheelchair,
+        logo: i.logo,
     }
 }
 
@@ -184,7 +137,7 @@ impl From<model::Place> for pb::Place {
             dist_m: p.dist_m,
             icon: p.icon,
             category: p.category,
-            info: p.info.map(Into::into),
+            info: p.info.map(poi_info),
             prominence: p.prominence,
             tag: p.tag,
             // set only where the id does not say them (engine.proto): every station's id does today
@@ -223,7 +176,7 @@ impl From<model::QuaySide> for pb::QuaySide {
 
 impl From<model::Quay> for pb::Quay {
     fn from(q: model::Quay) -> Self {
-        use pb::{QuayAccess as A, QuayNoun as N, QuayPrecision as P};
+        use pb::{QuayAccess as A, QuayNoun as N};
         pb::Quay {
             id: q.id,
             sloid: q.sloid,
@@ -240,12 +193,7 @@ impl From<model::Quay> for pb::Quay {
                 _ => N::Unspecified,
             }) as i32,
             pos: Some(ll(q.lat, q.lon)),
-            precision: (match q.precision {
-                "edge" => P::Edge,
-                "edge-at-station" => P::EdgeAtStation,
-                "station" => P::Station,
-                _ => P::Unspecified,
-            }) as i32,
+            precision: pb::precision(q.precision) as i32,
             level: q.level,
             side: q.side.map(Into::into),
             access: (match q.access {

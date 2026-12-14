@@ -1,4 +1,4 @@
-//! (stream T) The app's static tiles (docs/dach/tiles.md, docs/dach/contracts.md "Tiles"): the build step that writes
+//! The app's static tiles (docs/dach/tiles.md, docs/dach/contracts.md "Tiles"): the build step that writes
 //! them (`kante build`'s `tiles`), and the engine serving them as files.
 //!
 //! `GET <path>/<z>/<x>/<y>.<format>` (and `HEAD`), `path` being `/tiles/<kind>/<hash>` as `Meta.tiles` lists it:
@@ -53,19 +53,10 @@ pub fn build(m: &Manifest, built: &Path) -> Result<()> {
     let level = |s: u32| links.as_ref().and_then(|l| crate::state::level_f(l.links[s as usize].level)).or_else(|| tt.stop_level(s));
     let path = built.join(manifest::PLATFORM_TILES);
     let s = platforms::build(&tt, &level, &path, 11)?;
-    // every tile reads as engine.proto's PlatformTile and writes back to the same bytes: the hand-written messages
-    // of kante_tiles and the schema have the same fields
-    let store = Store::open(&path)?;
-    for i in 0..store.len() {
-        let (x, y) = store.key(i);
-        let raw = store.get(x, y).map(|t| t.raw).unwrap_or_default();
-        let again = <pb::PlatformTile as prost::Message>::decode(raw).map(|t| prost::Message::encode_to_vec(&t));
-        anyhow::ensure!(again.as_deref().ok() == Some(raw), "tile {x}/{y} does not read as engine.proto's PlatformTile");
-    }
     let h = &s.head;
     eprintln!(
-        "   {} stations with {} boarding points in {} tiles at zoom {} ({} stations and {} boarding points no trip calls at left out)",
-        s.stations, s.quays, h.tiles, h.zoom, s.idle_stations, s.idle_quays
+        "   {} stations with {} boarding points in {} tiles at zoom {} ({} stations and {} boarding points no trip calls at left out; {} stations without a place)",
+        s.stations, s.quays, h.tiles, h.zoom, s.idle_stations, s.idle_quays, s.placeless_stations
     );
     eprintln!(
         "   {} kB as they are, {} kB gzipped, {} kB brotli; largest tile {}/{}/{}: {} kB; {}",
@@ -257,8 +248,7 @@ mod tests {
         (parts.status, parts.headers, bytes)
     }
 
-    /// What the build writes is what engine.proto's generated `PlatformTile` reads: the hand-written messages of
-    /// `kante_tiles::platforms` and the schema agree.
+    /// A served tile, as a client reads it with engine.proto's `PlatformTile`.
     #[tokio::test]
     async fn a_tile_as_the_schema_reads_it() {
         let (_d, sets) = store("schema");
@@ -282,7 +272,7 @@ mod tests {
             ]
         );
         assert_eq!(st.edges[1].modes().collect::<Vec<_>>(), vec![pb::Mode::Rail]);
-        // the registry id, written out even where it is the id (H's reader: empty is none)
+        // the registry id, written out even where it is the id (the app's reader: empty is none)
         assert!(st.edges.iter().all(|q| q.sloid == q.id));
     }
 
