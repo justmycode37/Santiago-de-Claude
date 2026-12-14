@@ -3,7 +3,8 @@
 // tunnels at their depth (docs/map-terrain.md).
 
 import * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, map } from './map.ts';
+import { CHECK_STYLES, baseSources, map } from './map.ts';
+import { inSwissData } from '../map-tiles.ts';
 import { nearLines, tunnelPortals, KIND, MeshBuilder, sloped, stairTreads } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped } from './terrain.ts';
@@ -98,22 +99,13 @@ function ensure() {
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
 }
 
-/** The base map's source of roads (its name differs between the normal and the satellite style). */
-function transportSource(): string | null {
-  // (by the layers, not getStyle(), which copies the whole style)
-  for (const id of map.getLayersOrder()) {
-    const l = map.getLayer(id);
-    if (l?.sourceLayer === 'transportation') return l.source;
-  }
-  return null;
-}
-
 function update() {
   if (map.getZoom() < ICON_ZOOM - 0.5) return;
   const center = map.getCenter(), zoom = map.getZoom();
   if (built && Math.abs(built.zoom - zoom) < 0.5 && map.project(built.center).dist(map.project(center)) < map.getContainer().clientWidth * 0.2) return;
-  const source = transportSource();
-  if (!source) return;
+  // the base map's roads and rails: swisstopo's, and the outside source's beyond its data
+  const sources = baseSources('transportation');
+  if (!sources.length) return;
   const anchor = maplibregl.MercatorCoordinate.fromLngLat(center), s = anchor.meterInMercatorCoordinateUnits();
   const toXY = (ll: number[]): XY => {
     const m = maplibregl.MercatorCoordinate.fromLngLat(ll as LngLat);
@@ -127,12 +119,16 @@ function update() {
     ['all', ['==', ['get', 'brunnel'], 'tunnel'], ['in', ['get', 'class'], ['literal', [...ROADS, 'minor']]]],
     ['all', ['==', ['get', 'class'], 'rail'], ['!=', ['get', 'brunnel'], 'tunnel']]];
   // (its filter checked only where the styles are, map.ts CHECK_STYLES: MapLibre copies the whole style for the check)
-  for (const f of map.querySourceFeatures(source, { sourceLayer: 'transportation', filter, validate: CHECK_STYLES })) {
+  for (const source of sources) for (const f of map.querySourceFeatures(source.id, { sourceLayer: 'transportation', filter, validate: CHECK_STYLES })) {
     const cls = String(f.properties.class), tunnel = f.properties.brunnel === 'tunnel';
     const into = cls === 'rail' ? (tunnel ? null : tracks) : !tunnel ? null : ROADS.has(cls) ? major : minor;
     if (!into) continue;
     const g = f.geometry;
-    for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) into.push(l.map(toXY));
+    for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) {
+      // (a tile on the border: the outside source has Switzerland's side of it too, which swisstopo's has already)
+      if (source.outside && l.length && inSwissData(l[l.length >> 1] as LngLat)) continue;
+      into.push(l.map(toXY));
+    }
   }
   // (where the map's data stops, at the edge of the view, a tunnel is cut, not at its portal)
   const b = map.getBounds(), padX = (b.getEast() - b.getWest()) * 0.03, padY = (b.getNorth() - b.getSouth()) * 0.03;

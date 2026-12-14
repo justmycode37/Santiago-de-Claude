@@ -244,9 +244,10 @@ function makeTrip(host: HTMLElement, clock: Clock): Trip {
         if (dead || settled || !map) return ok(false);
         // houses stand up from the map, so the tilted picture reads as a place (the style draws them flat)
         try {
-          const flat = st.layers.find((l) => l.type === 'fill' && (l as { 'source-layer'?: string })['source-layer'] === 'building') as { source: string } | undefined;
-          if (flat) map.addLayer({
-            id: 'ob-trip-houses', type: 'fill-extrusion', source: flat.source, 'source-layer': 'building', minzoom: 15,
+          // (of each base map that has them: swisstopo's, and the one outside Switzerland where the app covers more)
+          const flat = [...new Set(st.layers.flatMap((l) => (l.type === 'fill' && (l as { 'source-layer'?: string })['source-layer'] === 'building' ? [l.source] : [])))];
+          for (const [i, source] of flat.entries()) map.addLayer({
+            id: 'ob-trip-houses' + (i || ''), type: 'fill-extrusion', source, 'source-layer': 'building', minzoom: 15,
             paint: {
               'fill-extrusion-color': dark ? '#3a3d47' : '#e9e6e0', 'fill-extrusion-opacity': .94,
               'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 15],

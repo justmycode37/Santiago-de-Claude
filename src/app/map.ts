@@ -6,6 +6,7 @@ import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start
 import { mapLimits, metaRegions, onCoverage } from '../map-regions.ts';
 import { KANTE } from '../engine.ts';
 import { answerBaseTiles } from '../map-tiles.ts';
+import { OUTSIDE_SOURCE } from '../map-outside-source.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
 // ---------- Map ----------
 // Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
@@ -34,6 +35,28 @@ declare const __CHECK_STYLES__: boolean | undefined;
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
 // The two base maps' tiles are asked for through the app (src/map-tiles.ts): before any style that names them is set
 answerBaseTiles(maplibregl.addProtocol);
+const sourcesOf = new Map<string, { id: string; outside: boolean }[]>();
+/**
+ * The sources of the style the map has now that draw tile layer `kind` ("transportation", "building"): swisstopo's
+ * (its name differs between the normal and the satellite style), then the base map's outside Switzerland when the
+ * app covers more (src/map-outside.ts). What reads the base map's tiles asks each: at a place only one of them has
+ * anything, but for roads and land in the tiles on the border, where the outside source has both sides
+ * (src/map-tiles.ts inSwissData() tells which side a place is on).
+ */
+export function baseSources(kind: string): { id: string; outside: boolean }[] {
+  const known = sourcesOf.get(kind);
+  if (known) return known;
+  if (!sourcesOf.size) map.once('styledata', () => sourcesOf.clear()); // (until the style changes)
+  const out: { id: string; outside: boolean }[] = [];
+  sourcesOf.set(kind, out);
+  // (by the layers, not getStyle(), which copies the whole style)
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id);
+    if (l?.sourceLayer === kind && !out.some((s) => s.id === l.source)) out.push({ id: l.source, outside: l.source === OUTSIDE_SOURCE });
+  }
+  return out.sort((a, b) => +a.outside - +b.outside);
+}
+
 // The regions the engine covers are its meta's (src/regions.ts): handed in each time it answers. Until the first
 // answer the map opens with those of the last visit (src/map-regions.ts).
 KANTE.onMeta(metaRegions);

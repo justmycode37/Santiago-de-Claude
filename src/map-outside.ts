@@ -20,13 +20,9 @@
 import { OUTSIDE_PREFIX } from './map-style.ts';
 import { BORDER_H, BORDER_W, BORDER_X, BORDER_Y, BORDER_ZOOM } from './map-border-data.ts';
 import { tileLat, tileLng } from './geo.ts';
-import { OUTSIDE } from './map-outside-source.ts';
+import { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, PHOTO_SCHEME, SWISS_SCHEME } from './map-outside-source.ts';
 
-export { OUTSIDE };
-/** The outside source's id in the style, and the addresses the style names for the two base maps' tiles: schemes of
- *  the app's own (src/map-tiles.ts answers them), so a tile the other base map covers is never fetched. */
-export const OUTSIDE_SOURCE = 'outside';
-export const SWISS_SCHEME = 'swissbase', OUTSIDE_SCHEME = 'outbase', PHOTO_SCHEME = 'swissphoto';
+export { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, PHOTO_SCHEME, SWISS_SCHEME };
 /** The fill in the shape of Switzerland and Liechtenstein that hides the outside base map under swisstopo's. */
 export const SWISS_GROUND = 'swiss_ground';
 

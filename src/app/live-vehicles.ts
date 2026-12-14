@@ -20,6 +20,8 @@ import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type Kante
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
+import { baseLines } from '../map-tiles.ts';
+import { swissOnly } from '../map-regions.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
@@ -163,16 +165,19 @@ function linesForView() {
   }
   linesFrom = now;
   for (const t of want) tileBusy.add(t);
-  if (worker) worker.postMessage({ type: 'tiles', url: tileUrl(), tiles: want, gen: tileGen } satisfies LinesAsk);
+  if (worker) worker.postMessage({ type: 'tiles', url: tileUrl(), tiles: want, gen: tileGen, whole: !swissOnly() } satisfies LinesAsk);
   else for (const t of want) tileHere(t);
 }
 // without a worker: a tile taken in here, while the map is still
 function tileHere(t: string) {
   const [x, y] = t.split('/').map(Number);
-  fetch(tileUrl().replace('{z}', '14').replace('{x}', String(x)).replace('{y}', String(y)))
-    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-    .then((buf) => whenStill(() => {
-      const all = tileLines(new Uint8Array(buf), 14, x, y, 'transportation', LINE_CLASSES);
+  // (the base map of the whole area: swisstopo's lines or the outside source's by the tile, src/map-tiles.ts)
+  const lines = !swissOnly() ? baseLines(x, y, LINE_CLASSES, tileUrl())
+    : fetch(tileUrl().replace('{z}', '14').replace('{x}', String(x)).replace('{y}', String(y)))
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((buf) => tileLines(new Uint8Array(buf), 14, x, y, 'transportation', LINE_CLASSES));
+  lines
+    .then((all) => whenStill(() => {
       roads.add(t, all.filter((l) => ROAD_CLASSES.has(l.cls)));
       rails.add(t, all.filter((l) => RAIL_CLASSES.has(l.cls)));
       tilesIn.add(t);

@@ -6,13 +6,20 @@
 // (src/sw/sw.ts) and the <head>'s first tiles (src/inline/early.ts) are the same as without the handlers.
 // The satellite view's photos likewise (photoTile()): swisstopo's, in the tiles its data is in.
 //
+// What reads the base map's tiles itself asks here too: the lines of a tile of either base map, or of both on the
+// border (baseLines(): the live vehicles' roads and rails), and whether a place is in swisstopo's data
+// (inSwissData(): what the outside source has there is not drawn, so not read either). Nothing of the page: the
+// lines' worker runs it as the page does.
+//
 // A tile of the outside source that crosses the border has names, icons and buildings inside Switzerland, where
 // swisstopo's lie: they are taken out (src/vector-lines.ts withoutInside()), by the polygons of Switzerland and
 // Liechtenstein that swisstopo's tile of the same address carries. Its roads, water and land stay: the style lays a
 // fill in Switzerland's shape over them (`swiss_ground`).
 import { tileSide } from './map-border.ts';
-import { OUTSIDE, OUTSIDE_SCHEME, PHOTO_SCHEME, SWISS_SCHEME } from './map-outside.ts';
-import { tileRings, withoutInside } from './vector-lines.ts';
+import { OUTSIDE, OUTSIDE_SCHEME, PHOTO_SCHEME, SWISS_SCHEME } from './map-outside-source.ts';
+import { inRings, tileLines, tileRings, withoutInside, type TileLine } from './vector-lines.ts';
+import { BORDER_ZOOM } from './map-border-data.ts';
+import { tileOf } from './geo.ts';
 
 /** swisstopo's base tiles (its roads, buildings, names: the tile set the border's polygons are in). */
 export const SWISS_TILES = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf';
@@ -37,11 +44,31 @@ async function get(url: string, signal?: AbortSignal): Promise<Tile> {
 
 // ---- the border's polygons, by tile: from swisstopo's tile of that address (kept for the last few tiles) ----
 const borders = new Map<string, Promise<Rings | null>>();
+/** Those of them that have come, for what cannot wait (inSwissData()). */
+const bordersNow = new Map<string, Rings>();
 function keepBorder(key: string, rings: Promise<Rings | null>): Promise<Rings | null> {
   borders.delete(key);
   borders.set(key, rings);
-  if (borders.size > 48) borders.delete(borders.keys().next().value!);
+  if (borders.size > 48) { const old = borders.keys().next().value!; borders.delete(old); bordersNow.delete(old); }
+  void rings.then((r) => { if (r && borders.get(key) === rings) bordersNow.set(key, r); });
   return rings;
+}
+/**
+ * Whether a place is in swisstopo's data: there its base map is the one drawn, and what the outside source has is
+ * not. Away from the border by the table (src/map-border.ts); in a tile on the border by swisstopo's polygons, when
+ * a tile of that place has brought them (the map's own tiles do, as they are drawn); null when none has yet.
+ */
+export function inSwissData(ll: readonly [number, number]): boolean | null {
+  const [x, y] = tileOf(ll as [number, number], BORDER_ZOOM), side = tileSide(BORDER_ZOOM, x, y);
+  if (side !== 'edge') return side === 'in';
+  const n = 2 ** BORDER_ZOOM, s = Math.sin((ll[1] * Math.PI) / 180);
+  const wx = ((ll[0] + 180) / 360) * n, wy = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+  // (the tile of the border table's zoom, then the coarser ones it lies in)
+  for (let z = BORDER_ZOOM, f = 1; z >= 0; z--, f *= 2) {
+    const r = bordersNow.get(`${z}/${x >> (BORDER_ZOOM - z)}/${y >> (BORDER_ZOOM - z)}`);
+    if (r) return inRings(r.rings, (wx / f - (x >> (BORDER_ZOOM - z))) * r.extent, (wy / f - (y >> (BORDER_ZOOM - z))) * r.extent);
+  }
+  return null;
 }
 const ringsOf = (data: ArrayBuffer): Rings => tileRings(new Uint8Array(data), 'administrative_unit', 'iso_a2', SWISS_LANDS);
 /** The polygons of Switzerland and Liechtenstein in tile z/x/y (null: swisstopo's tile could not be had). */
@@ -64,6 +91,15 @@ export function outsideTiles(again = false): Promise<string> {
     if (typeof t !== 'string' || !/^https:\/\/.*\{z\}.*\{x\}.*\{y\}/.test(t)) throw new Error('outside tiles: no address');
     return t;
   }).catch((e: unknown) => { outside = null; throw e; });
+}
+
+/** The outside source's tile z/x/y as it is. */
+async function outsideBytes(z: number, x: number, y: number, signal?: AbortSignal): Promise<Tile> {
+  try { return await get(at(await outsideTiles(), z, x, y), signal); } catch (e) {
+    // gone: the tiles have a new address since it was read (a page open over the weekly change)
+    if ((e as { status?: number }).status !== 404) throw e;
+    return get(at(await outsideTiles(true), z, x, y), signal);
+  }
 }
 
 const ADDRESS = /\/(\d+)\/(\d+)\/(\d+)(\.[a-z]+)?$/;
@@ -92,12 +128,7 @@ async function outsideTile(url: string, signal?: AbortSignal): Promise<Tile> {
   if (side === 'in') { tileCounts.outsideEmpty++; return { data: new ArrayBuffer(0) }; }
   tileCounts.outside++;
   const border = side === 'edge' ? swissBorder(z, x, y) : null;
-  let tile: Tile;
-  try { tile = await get(at(await outsideTiles(), z, x, y), signal); } catch (e) {
-    // gone: the tiles have a new address since it was read (a page open over the weekly change)
-    if ((e as { status?: number }).status !== 404) throw e;
-    tile = await get(at(await outsideTiles(true), z, x, y), signal);
-  }
+  const tile = await outsideBytes(z, x, y, signal);
   const rings = border && await border;
   if (rings?.rings.length) {
     const cut = withoutInside(new Uint8Array(tile.data), rings.rings, rings.extent);
@@ -122,6 +153,60 @@ async function photoTile(url: string, signal?: AbortSignal): Promise<Tile> {
   }
   tileCounts.photos++;
   return get(real, signal);
+}
+
+// ---- the base maps' lines, for what lays ways onto them (the live vehicles: src/app/lines-worker.ts) ----
+/** The parts of a line [lon, lat] that lie outside the rings (of tile z/x/y, in units of `extent` a tile side), cut
+ *  where it crosses them. */
+export function partsOutside(pts: LngLat[], rings: number[][], extent: number, z: number, x: number, y: number): LngLat[][] {
+  const n = 2 ** z;
+  const inside = (p: LngLat) => {
+    const s = Math.sin((p[1] * Math.PI) / 180);
+    return inRings(rings, (((p[0] + 180) / 360) * n - x) * extent, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n - y) * extent);
+  };
+  // the point where the line from a (on one side) to b (on the other) crosses, to a few centimetres
+  const crossing = (a: LngLat, b: LngLat, aIn: boolean): LngLat => {
+    let lo = a, hi = b;
+    for (let k = 0; k < 12; k++) {
+      const mid: LngLat = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+      if (inside(mid) === aIn) lo = mid; else hi = mid;
+    }
+    return [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+  };
+  const parts: LngLat[][] = [];
+  let cur: LngLat[] = [], wasIn = true;
+  pts.forEach((p, i) => {
+    const isIn = inside(p);
+    if (i && isIn !== wasIn) {
+      const c = crossing(pts[i - 1], p, wasIn);
+      if (isIn) { cur.push(c); if (cur.length > 1) parts.push(cur); cur = []; } else cur = [c];
+    }
+    if (!isIn) cur.push(p);
+    wasIn = isIn;
+  });
+  if (cur.length > 1) parts.push(cur);
+  return parts;
+}
+/**
+ * The lines of the base map in tile x/y of zoom 14 whose class is one of `classes` (its layer `transportation`):
+ * swisstopo's inside Switzerland and Liechtenstein, the outside source's beyond, and in a tile on the border
+ * swisstopo's with the outside source's beyond its polygons. `swiss`: the address of swisstopo's tiles, as the
+ * map's source has it (with the app's scheme or without).
+ */
+export async function baseLines(x: number, y: number, classes: Set<string>, swiss = swissTiles, signal?: AbortSignal): Promise<TileLine[]> {
+  const z = 14, side = tileSide(z, x, y), layer = 'transportation';
+  const own = () => get(at(swiss.replace(SWISS_SCHEME + ':', 'https:'), z, x, y), signal).then((t) => new Uint8Array(t.data));
+  const theirs = () => outsideBytes(z, x, y, signal).then((t) => new Uint8Array(t.data));
+  if (side === 'in') return tileLines(await own(), z, x, y, layer, classes);
+  if (side === 'out') return tileLines(await theirs(), z, x, y, layer, classes);
+  const [inside, outside] = await Promise.all([own(), theirs()]);
+  const { rings, extent } = tileRings(inside, 'administrative_unit', 'iso_a2', SWISS_LANDS);
+  const lines = tileLines(inside, z, x, y, layer, classes);
+  for (const l of tileLines(outside, z, x, y, layer, classes)) {
+    if (!rings.length) lines.push(l);
+    else for (const pts of partsOutside(l.pts, rings, extent, z, x, y)) lines.push({ ...l, pts });
+  }
+  return lines;
 }
 
 type AddProtocol = (scheme: string, load: (request: { url: string }, abort: AbortController) => Promise<Tile>) => void;

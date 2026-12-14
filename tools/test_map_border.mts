@@ -4,6 +4,7 @@
 //   node tools/test_map_border.mts
 import { sideAt, swissTileBox, tileSide } from '../src/map-border.ts';
 import { inRings, tileRings } from '../src/vector-lines.ts';
+import { inSwissData, partsOutside } from '../src/map-tiles.ts';
 import { tileOf } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
@@ -66,6 +67,25 @@ check(made.extent === 4096 && made.rings.length === 2 && made.rings[0].length ==
 check(inRings(made.rings, 500, 500) && inRings(made.rings, -50, 10) && !inRings(made.rings, 1500, 1500) && !inRings(made.rings, 3700, 3700) && !inRings(made.rings, 3200, 100),
   'inside the square, not in its hole, not in the other country\'s');
 check(tileRings(new Uint8Array(0), 'administrative_unit', 'iso_a2', new Set(['CH'])).rings.length === 0, 'an empty tile has none');
+
+// ---- a place in swisstopo's data or not (src/map-tiles.ts): away from the border by the table ----
+check(inSwissData(IN.Bern) === true && inSwissData(IN.Vaduz) === true && inSwissData(OUT.Berlin) === false && inSwissData(OUT.Wien) === false, 'Bern and Vaduz are in swisstopo\'s data, Berlin and Vienna are not');
+check(inSwissData(EDGE['Kreuzlingen/Konstanz']) === null, 'on the border it is not known before a tile there has come');
+
+// ---- a line's parts outside the border: tile 0/0/0 with Switzerland as its left half ----
+{
+  const half = [[-128, -128, 2048, -128, 2048, 4224, -128, 4224]]; // (x < 2048 of 4096: west of 0° longitude)
+  const parts = (pts: [number, number][]) => partsOutside(pts, half, 4096, 0, 0, 0);
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01; // (a 20° piece halved 12 times: to 0.005°)
+  check(parts([[-50, 10], [-20, 10], [-5, 12]]).length === 0, 'a line inside: nothing of it');
+  check(JSON.stringify(parts([[5, 10], [20, 10], [50, 12]])) === '[[[5,10],[20,10],[50,12]]]', 'a line outside: all of it');
+  const out = parts([[-30, 10], [-10, 10], [10, 10], [30, 10]]);
+  check(out.length === 1 && out[0].length === 3 && near(out[0][0][0], 0) && near(out[0][0][1], 10) && out[0][2][0] === 30, `a line that leaves: from where it crosses the border (${out[0]?.[0]?.map((v) => v.toFixed(4))})`);
+  const back = parts([[30, 10], [10, 10], [-10, 10], [-30, 20], [-10, 30], [10, 30], [40, 30]]);
+  check(back.length === 2 && near(back[0].at(-1)![0], 0) && back[0].length === 3 && near(back[1][0][0], 0) && near(back[1][0][1], 30) && back[1].length === 3,
+    'in and out again: two parts, each cut at the border');
+  check(parts([[10, 10]]).length === 0 && parts([]).length === 0, 'no line: none');
+}
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

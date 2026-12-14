@@ -6,7 +6,7 @@
 // (its halls and platform roofs, with their heights), once the map has their tiles. The four stations nearest the
 // middle of the map are drawn (ghost-layer.ts). Their data is fetched as soon as the map is close enough, also while
 // it is flat, so a tilt shows them at once.
-import { map } from './map.ts';
+import { baseSources, map } from './map.ts';
 import { PLATFORMS } from './platforms.ts';
 import { GHOST_ZOOM, ramp } from './terrain.ts';
 import { setDrawable } from './ghost-layer.ts';
@@ -183,14 +183,6 @@ function update() {
 /** From this zoom the base map has its buildings' heights. */
 const BUILDINGS_ZOOM = 15;
 
-/** The base map's source of buildings (its name differs between the normal and the satellite style). */
-function buildingSource(): string | undefined {
-  for (const id of map.getLayersOrder()) {
-    const l = map.getLayer(id);
-    if (l?.sourceLayer === 'building') return l.source;
-  }
-  return undefined;
-}
 /** The stations already looked for in the base map's tiles as the map has them now (looked for again when new tiles
  *  come or the map has moved, which may bring back tiles it kept): the map is idle after every frame drawn at rest,
  *  and looking reads every building the map has. */
@@ -200,14 +192,16 @@ const looked = new Set<string>();
  *  so its tiles are there). */
 function addExtras() {
   if (map.getZoom() < BUILDINGS_ZOOM) return;
-  const source = buildingSource();
-  if (!source) return;
+  // (swisstopo's, and the outside source's beyond its data: a tile on the border has no buildings inside it,
+  // src/map-tiles.ts; the outside source has no roofs told apart, so all of its are buildings)
+  const sources = baseSources('building');
+  if (!sources.length) return;
   let features: ReturnType<typeof map.querySourceFeatures> | null = null;
   for (const key of shown) {
     const g = made.get(key);
     if (!g || g instanceof Promise || g.extras !== undefined || !g.floors.length || looked.has(key)) continue;
     looked.add(key);
-    features ??= map.querySourceFeatures(source, { sourceLayer: 'building' });
+    features ??= sources.flatMap((s) => map.querySourceFeatures(s.id, { sourceLayer: 'building' }));
     // in the station's own metres (as its data: x east, y north from its origin)
     const xy = stationFrame(g.origin).toXY;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -235,7 +229,7 @@ function addExtras() {
 export function start() {
   map.on('moveend', update);
   map.on('idle', addExtras);
-  map.on('sourcedata', (e) => { if (e.tile && e.sourceId === buildingSource()) looked.clear(); });
+  map.on('sourcedata', (e) => { if (e.tile && baseSources('building').some((s) => s.id === e.sourceId)) looked.clear(); });
   map.on('moveend', () => looked.clear());
   SETTINGS.onChange((patch) => { if ('stations3dMap' in patch) update(); });
   update();

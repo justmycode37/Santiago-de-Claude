@@ -1,5 +1,6 @@
 // ---------- Journey (public transport and walks, planned by the Kante engine: src/engine-journey.ts) ----------
-import { map } from './map.ts';
+import { baseSources, map } from './map.ts';
+import { inSwissData } from '../map-tiles.ts';
 import { journeyRailParts, stepFeatures } from './journey-steps.ts';
 import { distM, lengthKm, tileLat, tileLng } from '../geo.ts';
 import { DrawnLines, FILL_KM, railPortals, rideTunnelParts } from '../live-lines.ts';
@@ -158,8 +159,9 @@ export function refreshRouteHighlight() {
   map.setPaintProperty('route-stops', 'circle-stroke-opacity', routeOpacity(.4));
 }
 
-// The selected ride reads the transportation tiles already in the map, even with live vehicles off.
-const base = 'base_v1.0.0';
+// The selected ride reads the transportation tiles already in the map, even with live vehicles off: of swisstopo's
+// base map, and of the one outside Switzerland where the app covers more (src/app/map.ts baseSources()).
+const managers = () => baseSources('transportation').flatMap((s) => { const m = map.style.tileManagers[s.id]; return m ? [{ manager: m, outside: s.outside }] : []; });
 // (by the engine's own mode: a category the page does not know still runs on rails)
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 let listening = false, active = false, hasDepth = false, timer = 0;
@@ -190,7 +192,7 @@ function chunksOf(path: LngLat[]) {
 
 type BaseTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
 const tracksByTile = new WeakMap<BaseTile, { lines: TileLine[]; index: DrawnLines }>();
-function tileTracks(tile: BaseTile) {
+function tileTracks(tile: BaseTile, outside: boolean) {
   let tracks = tracksByTile.get(tile);
   if (tracks) return tracks;
   const features: maplibregl.GeoJSONFeature[] = [];
@@ -198,7 +200,9 @@ function tileTracks(tile: BaseTile) {
     worldCoordinateHelper: map.style.projection!.worldCoordinateHelper });
   const lines = features.flatMap(f => {
     const g = f.geometry, parts = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
-    return parts.map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', oneway: false, pts: coords as LngLat[] }));
+    // (a tile on the border: the outside source has Switzerland's tracks too, which swisstopo's tile has)
+    return parts.filter(coords => !(outside && coords.length && inSwissData(coords[coords.length >> 1] as LngLat)))
+      .map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', oneway: false, pts: coords as LngLat[] }));
   });
   const index = new DrawnLines();
   index.add(tile.tileID.canonical.key, lines);
@@ -213,17 +217,16 @@ const TUNNELS_ZOOM = 11;
  *  its lines are from where the tracks are (4 m from zoom 14, as the live vehicles' tracks). */
 const snapAt = (z: number) => (z >= 14 ? 4 : z === 13 ? 8 : z === 12 ? 15 : 30);
 function loadedRails() {
-  const manager = map.getZoom() >= TUNNELS_ZOOM && map.style.tileManagers[base];
-  if (!manager || !map.style.projection) return [];
+  if (map.getZoom() < TUNNELS_ZOOM || !map.style.projection) return [];
   const seen = new Set<string>();
-  return manager.getRenderableIds().flatMap(id => {
+  return managers().flatMap(({ manager, outside }) => manager.getRenderableIds().flatMap(id => {
     const tile = manager.getTileByID(id);
     if (!tile) return [];
-    const { key, x, y, z } = tile.tileID.canonical;
+    const { x, y, z } = tile.tileID.canonical, key = (outside ? 'o' : '') + tile.tileID.canonical.key;
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ key, tile, box: [tileLng(x, z), tileLat(y + 1, z), tileLng(x + 1, z), tileLat(y, z)] }];
-  });
+    return [{ key, tile, outside, box: [tileLng(x, z), tileLat(y + 1, z), tileLng(x + 1, z), tileLat(y, z)] }];
+  }));
 }
 const intersects = (a: Box, b: Box) => a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1];
 let lastPaths: LngLat[][] = [], lastCoverage = '', lastManager: unknown;
@@ -238,7 +241,7 @@ function matchLoadedRails() {
   timer = 0;
   const paths = railPaths();
   if (!active || !paths.length) return;
-  const manager = map.style.tileManagers[base];
+  const manager = managers()[0]?.manager;
   const tiles = loadedRails().sort((a, b) => a.key.localeCompare(b.key));
   const coverage = tiles.map(t => t.key).join(',');
   const styleChanged = lastManager !== manager;
@@ -261,7 +264,7 @@ function matchLoadedRails() {
       c.coverage = key;
       let index = indexes.get(key);
       if (!index) {
-        const tiles = local.map(t => tileTracks(t.tile));
+        const tiles = local.map(t => tileTracks(t.tile, t.outside));
         const rails: Pick<DrawnLines, 'covers' | 'near'> = {
           covers: () => false, // route matching only uses the flags, not the completeness estimate
           near: (p, visit) => { for (const t of tiles) t.index.near(p, visit); },
@@ -341,7 +344,7 @@ export function setRoute(features: RouteFeature[]) {
   if (!listening) {
     listening = true;
     map.on('moveend', refreshRails);
-    map.on('sourcedata', e => { if (e.sourceId === base && (e.tile || e.sourceDataType === 'content')) refreshRails(); });
+    map.on('sourcedata', e => { if ((e.tile || e.sourceDataType === 'content') && baseSources('transportation').some(s => s.id === e.sourceId)) refreshRails(); });
     SETTINGS.onChange((patch) => { if ('stations3dMap' in patch && map.getLayer('route-depth-1')) { tiltRoute(); syncDepth(); } });
     map.on('pitch', () => { tiltRoute(); if (hasDepth && !routeTilted && map.getLayer('route-depth-1')) syncDepth(); });
     map.on('styledata', () => tiltRoute(true)); // (a new style: as tilted as the map; nothing changes when it already is)
