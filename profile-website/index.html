@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>2y3w.dev — We turn ideas into scalable software solutions</title>
+  <meta name="description" content="2y3w.dev — we turn ideas into scalable software solutions." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500&family=Space+Grotesk:wght@500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=18" />
+</head>
+<body>
+  <main id="stage" class="stage">
+    <header class="hud hud-tl">
+      <p class="brand">2Y3W<span>.DEV</span></p>
+      <p class="meta">IDEAS → SOFTWARE<br />BUILT TO SCALE<br /><span id="pts">0</span> POINTS</p>
+    </header>
+
+    <h1 id="headline" class="headline">
+      <span class="w">We</span> <span class="w">turn</span> <span class="w">ideas</span><br />
+      <span class="w">into</span> <span class="w accent">scalable</span><br />
+      <span class="w">software</span> <span class="w">solutions.</span>
+    </h1>
+
+    <canvas id="gl" class="layer" aria-hidden="true"></canvas>
+    <canvas id="hud" class="layer" aria-hidden="true"></canvas>
+
+    <p class="hud hud-hint">MOVE TO STIR THE LIGHT · R REPLAYS</p>
+
+    <button id="replay" class="replay" type="button" aria-label="Replay animation" title="Replay (R)">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+      </svg>
+    </button>
+  </main>
+  <script type="module" src="./main.js?v=18"></script>
+</body>
+</html>
