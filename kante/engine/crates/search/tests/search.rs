@@ -1141,3 +1141,87 @@ fn unrelated_foreign_departures_do_not_rescale_swiss_stations() {
     assert_eq!(ranked(&joined), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
+    use kante_core::{BBox, Feed};
+    use kante_search::{build_from_raw_with, load, save_places, save_stations, Country, Official, PLACES_FILE};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("border-{}", std::process::id()));
+    let path = dir.join("search.bin");
+    let a = ll(47.659, 9.177);
+    let b = ll(47.652, 9.169);
+    let mut tied = None;
+    for swap in [false, true] {
+        save_places(&dir.join(PLACES_FILE), 2, |i| {
+            let mut raw = RawData::default();
+            let (country, pos, pc) = if (i == 0) ^ swap {
+                (Country::Switzerland, b, "8000")
+            } else {
+                (Country::Germany, a, "78462")
+            };
+            raw.add_addr("Marktgasse", "1", pc, "Grenzdorf", pos);
+            if country == Country::Germany {
+                raw.add_addr("Kirchplatz", "5", "78462", "Seeburg", pos);
+            }
+            let off = Official::for_region(country, BBox::around(a, 5000.));
+            Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
+        }).unwrap();
+        let mut tt = tt_with_stations("", &[
+            ("ch:1", "Grenzdorf, Bahnhof", b.lat_deg(), b.lon_deg(), 1500, false),
+            ("de:2", "Grenzdorf Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
+            ("de:3", "Seeburg Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
+            ("ch:4", "Main train station", b.lat_deg(), b.lon_deg(), 8000, false),
+            ("ch:5", "Seestadt", b.lat_deg(), b.lon_deg(), 250, true),
+            ("de:6", "Seestern", a.lat_deg(), a.lon_deg(), 3500, true),
+        ]);
+        tt.feeds = vec![
+            Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() },
+            Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() },
+        ];
+        if swap { tt.feeds.reverse(); }
+        let (ch, de) = (swap as u8, !swap as u8);
+        tt.station_feed = vec![ch, de, de, ch, ch, de].into();
+        save_stations(&path, &tt).unwrap();
+        let ix = load(&path).unwrap();
+        for centre in [Some(a), Some(b), None] {
+            assert_eq!(ix.search("Grenzdorf", centre, 6)[0].id, "st:de:2");
+        }
+        // A highly popular generic name cannot win by dropping the town.
+        assert_eq!(ix.search("Seeburg main train station", Some(b), 1)[0].id, "st:de:3");
+        assert_eq!(ix.search("Seest", None, 1)[0].id, "st:de:6");
+        let order = ix.search("Marktgasse 1", None, 2).iter().map(|h| h.pos).collect::<Vec<_>>();
+        assert_eq!(order.len(), 2);
+        assert_eq!(tied.get_or_insert(order.clone()), &order);
+        for (pos, pc) in [(a, "78462"), (b, "8000")] {
+            let hits = ix.search("Marktgasse 1 Grenzdorf", Some(pos), 2);
+            assert!(hits[0].detail.contains(pc));
+            assert_eq!(ix.search_within("Marktgasse 1", None, Some(BBox::around(pos, 200.)), 1)[0].pos, pos);
+        }
+        assert_eq!(ix.search("Marktgasse 1 78462", Some(b), 1)[0].pos, a);
+        assert_eq!(ix.search("Marktgasse 1 Grenzdorf Schweiz", Some(a), 1)[0].pos, b);
+        assert_eq!(ix.search("Marktgasse 1 Grenzdorf Deutschland", Some(b), 1)[0].pos, a);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_town_stop_only_lifts_its_own_rail_hub() {
+    let tt = tt_with_stations("", &[
+        ("de:1", "Neustadt, Ort", 50.463, 12.334, 800, false),
+        ("de:2", "Neustadt Hauptbahnhof", 49.350, 8.141, 1200, true),
+    ]);
+    let ix = kante_search::build(&tt, &[], None).unwrap();
+    assert_eq!(ix.search("Neustadt", Some(ll(50.463, 12.334)), 1)[0].id, "st:de:1");
+    assert_eq!(ix.search("Neustadt", Some(ll(49.350, 8.141)), 1)[0].id, "st:de:2");
+}
+
+#[test]
+fn an_unlocated_category_prefers_the_service_to_a_namesake() {
+    let mut raw = RawData::default();
+    raw.add_poi("Post Office", "", "Museum", 41, CLASS_POI, "", "Ort", ll(47., 8.), 4);
+    raw.add_poi("Post Office", "", "Post office", 36, CLASS_POI, "", "Dorf", ll(48., 9.), 8);
+    let ix = kante_search::build_from_raw(&Timetable::default(), &raw);
+    for q in ["post office", "post ofice"] {
+        assert_eq!(ix.search(q, None, 1)[0].id, "poi:8");
+    }
+}

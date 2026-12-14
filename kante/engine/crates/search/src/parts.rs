@@ -32,7 +32,7 @@ impl<F: FnMut(usize) -> Result<SearchIndex>> Serialize for Regions<F> {
     }
 }
 
-/// Write one index per map region. The first is Switzerland with Liechtenstein.
+/// Write one index per map region.
 pub fn save_places(
     path: &Path,
     count: usize,
@@ -68,22 +68,40 @@ fn places(path: &Path, for_query: bool) -> Result<Vec<SearchIndex>> {
 /// A timetable refresh needs only the mapped places cache beside path.
 pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
     let parts = places(path, false)?;
-    let separate = tt.feeds.len() > 1 && tt.feeds[0].id == "ch";
-    let make = |swiss_feed| {
+    // Group the owners of a region together (for example all Austrian
+    // feeds). No feed position or id determines search precedence.
+    let mut groups: Vec<(Option<crate::Country>, Vec<u8>)> = Vec::new();
+    for (i, feed) in tt.feeds.iter().enumerate() {
+        let country = feed.countries.iter().find_map(|c| crate::country::from_code(c));
+        let id = u8::try_from(i)?;
+        if let Some((_, owners)) = groups.iter_mut().find(|(c, _)| *c == country) {
+            owners.push(id);
+        } else {
+            groups.push((country, vec![id]));
+        }
+    }
+    if groups.is_empty() {
+        // A timetable without feed metadata can still share the
+        // vocabulary of a single region split over several map files.
+        let country = parts[0].country.filter(|&c| parts.iter().all(|p| p.country == Some(c)));
+        groups.push((country, vec![0]));
+    }
+    let mut stations = groups.into_iter().map(|(country, owners)| {
         let mut ix = build::assemble(
             tt,
             &RawData::default(),
             &Official::default(),
             &parts,
-            swiss_feed,
+            Some(&owners),
             &mut |line| eprintln!("   {line}"),
         );
+        ix.country = country;
         ix.split = true;
         ix
-    };
-    let mut ix = make(separate.then_some(true));
-    let other = separate.then(|| make(Some(false)));
-    ix.directory = crate::route::Directory::build(&parts, other.as_ref())?;
+    });
+    let mut ix = stations.next().unwrap();
+    ix.parts.extend(stations);
+    anyhow::ensure!(parts.len() + ix.parts.len() < u16::MAX as usize, "too many search parts");
     for part in &parts {
         for source in &part.sources {
             if !ix.sources.contains(source) {
@@ -99,7 +117,7 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
                         lat: part.lat[d as usize],
                         lon: part.lon[d as usize],
                     };
-                    ix.near_station(p) || other.as_ref().is_some_and(|part| part.near_station(p))
+                    ix.indexes().any(|stations| stations.near_station(p))
                 })
                 .collect(),
         );
@@ -110,7 +128,6 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
     {
         ix.sources.retain(|s| s != "pictures");
     }
-    ix.parts.extend(other);
     crate::save(path, &ix)
 }
 

@@ -102,33 +102,27 @@ pub fn station_bits(code: &str) -> u16 {
     (STATION_CODES.iter().position(|&c| c == code).unwrap_or(0) as u16) << 8
 }
 
-pub fn region(region: Option<Country>, station: Option<(u16, &str)>, p: LatLon) -> Country {
+pub(crate) fn from_code(code: &str) -> Option<Country> {
+    match code {
+        "at" | "AT" => Some(Country::Austria),
+        "de" | "DE" => Some(Country::Germany),
+        "li" | "LI" => Some(Country::Liechtenstein),
+        "ch" | "CH" => Some(Country::Switzerland),
+        _ => None,
+    }
+}
+
+pub fn region(region: Option<Country>, station: Option<(u16, &str)>, p: LatLon) -> Option<Country> {
     // The Austrian railway's UIC series 81 includes Schaan-Vaduz and
     // other stations physically in Liechtenstein.
-    if station.is_some() && in_liechtenstein(p) {
-        return Country::Liechtenstein;
+    if in_liechtenstein(p) {
+        return Some(Country::Liechtenstein);
     }
     let code = station.and_then(|(bits, id)| match bits >> 8 {
         0 => id.split_once(':').map(|(prefix, _)| prefix),
         i => STATION_CODES.get(i as usize).copied(),
     });
-    match code {
-        Some("at" | "AT") => Country::Austria,
-        Some("de" | "DE") => Country::Germany,
-        Some("li" | "LI") => Country::Liechtenstein,
-        Some("ch" | "CH") => of(p),
-        _ => region
-            .filter(|c| *c != Country::Switzerland)
-            .unwrap_or_else(|| of(p)),
-    }
-}
-
-fn of(p: LatLon) -> Country {
-    if in_liechtenstein(p) {
-        Country::Liechtenstein
-    } else {
-        Country::Switzerland
-    }
+    code.and_then(from_code).or(region)
 }
 
 #[cfg(test)]
@@ -145,7 +139,8 @@ mod tests {
         assert!(!in_liechtenstein(ll(47.2372, 9.5983))); // Feldkirch
         assert!(!in_liechtenstein(ll(47.0430, 9.4430))); // Sargans
         assert!(!in_liechtenstein(ll(46.9480, 7.4474))); // Bern
-        assert_eq!(of(ll(47.1394, 9.5228)), Country::Liechtenstein);
+        assert_eq!(region(None, None, ll(47.1394, 9.5228)), Some(Country::Liechtenstein));
+        assert_eq!(region(None, None, ll(47.52, 9.74)), None);
         assert_eq!(named("liechtenstein", false), Some(Country::Liechtenstein));
         assert_eq!(named("liecht", true), Some(Country::Liechtenstein));
         assert_eq!(named("liecht", false), None);
@@ -154,8 +149,8 @@ mod tests {
         assert_eq!(named("bern", true), None);
         assert_eq!(
             region(None, Some((station_bits("at"), "Parent8101243")), ll(47.168292, 9.5077959)),
-            Country::Liechtenstein
+            Some(Country::Liechtenstein)
         );
-        assert_eq!(region(None, Some((station_bits("de"), "Parent8014584")), ll(47.61, 7.66)), Country::Germany);
+        assert_eq!(region(None, Some((station_bits("de"), "Parent8014584")), ll(47.61, 7.66)), Some(Country::Germany));
     }
 }

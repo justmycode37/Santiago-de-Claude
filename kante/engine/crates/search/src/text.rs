@@ -248,10 +248,15 @@ const ALIASES: &[(&str, &str)] = &[
     ("pl", "place"),
     ("pl", "platz"),
     ("imp", "impasse"),
+    ("vienna", "wien"),
+    ("vienne", "wien"),
+    ("munich", "munchen"),
+    ("cologne", "koln"),
+    ("nuremberg", "nurnberg"),
 ];
 
-// These expansions also match unrelated Swiss businesses ("Subway BHF").
-// Offer them for all stations and in German and Austrian place vocabularies.
+// These station abbreviations also match unrelated businesses
+// ("Subway BHF"). Use them in every station vocabulary.
 const EXTRA: &[(&str, &str)] = &[
     ("bf", "bahnhof"),
     ("bf", "bhf"),
@@ -269,11 +274,6 @@ const EXTRA: &[(&str, &str)] = &[
     ("pbf", "bahnhof"),
     ("bf", "pbf"),
     ("flughafen", "airport"),
-    ("vienna", "wien"),
-    ("vienne", "wien"),
-    ("munich", "munchen"),
-    ("cologne", "koln"),
-    ("nuremberg", "nurnberg"),
 ];
 
 pub fn aliases(extended: bool) -> &'static [(String, String)] {

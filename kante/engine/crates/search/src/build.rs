@@ -433,7 +433,7 @@ fn stat_u8(score: f32) -> u8 {
     (score * 2.0).round().clamp(0.0, 255.0) as u8
 }
 
-pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[SearchIndex], swiss_feed: Option<bool>, log: &mut dyn FnMut(String)) -> SearchIndex {
+pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[SearchIndex], feeds: Option<&[u8]>, log: &mut dyn FnMut(String)) -> SearchIndex {
     let t0 = Instant::now();
     let mut ix = SearchIndex {
         country: off.country,
@@ -445,9 +445,6 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         feed_version: tt.feed_version.clone(),
         n_stations: tt.stations.len() as u32,
         sources: off.sources.iter().map(|s| s.to_string()).collect(),
-        extended: tt.feeds.iter().flat_map(|f| &f.countries).any(|c| matches!(c.as_str(), "de" | "at"))
-            || matches!(off.country, Some(Country::Germany | Country::Austria))
-            || places.iter().any(|p| matches!(p.country, Some(Country::Germany | Country::Austria))),
         ..SearchIndex::default()
     };
 
@@ -713,9 +710,8 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
 
     // ---- 5. documents in prominence order ------------------------------------
     let mut docs: Vec<DocB> = Vec::with_capacity(tt.stations.len() + raw.pois.len() + streets.len());
-    // Keep timetable indices stable across the two vocabularies. The
-    // timetable's first feed is Swiss whenever Switzerland is selected.
-    let included = |i| swiss_feed.is_none_or(|ch| (tt.station_feed(i) == 0) == ch);
+    // Every regional vocabulary keeps the same global timetable ids.
+    let included = |i| feeds.is_none_or(|owners| owners.contains(&tt.station_feed(i)));
     // Calibrate once against the busiest stop in the Swiss 2026
     // reference feed (mode-weighted departures/day). Recomputing this
     // from the index, even per country, lets extra services at a single
@@ -922,9 +918,13 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 None if n_name == 2 && name_buf.rsplit(' ').next().is_some_and(is_canton) => 0,
                 None => (n_name >= 2) as usize,
             };
-            // The high byte is the timetable's country, including stations with
-            // opaque ids. Up to 12 name tokens fit in the low byte.
+            // An administrative suffix or a bracketed disambiguator
+            // can sit between the town and the word Bahnhof.
+            let qualified = name_buf.rsplit(' ').next().is_some_and(is_canton)
+                || name_buf.contains('(');
             cat = crate::country::station_bits(tt.station_country(d.src))
+                | if tt.stations[d.src as usize].modes & kante_core::Mode::Rail.bit() != 0 { RAIL } else { 0 }
+                | if qualified { QUALIFIED } else { 0 }
                 | if sub < n_name { sub as u16 } else { 0 };
         }
         if d.kind == KIND_STATION {
