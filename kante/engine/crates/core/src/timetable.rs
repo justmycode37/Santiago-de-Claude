@@ -288,6 +288,10 @@ pub const TRIP_BIKES: u8 = 3 << TRIP_BIKES_SHIFT;
 pub const BIKES_ALLOWED: u8 = 1;
 pub const BIKES_RESERVATION: u8 = 2;
 pub const BIKES_NONE: u8 = 3;
+/// What is left of a trip the join cut (docs/dach/join.md): another feed's trip carries the rest of the journey.
+/// Its id is the feed's id of the whole trip, then `#<from>-<to>`, the calls of that trip it runs
+/// ([`Timetable::trip_raw_id`] gives the feed's id).
+pub const TRIP_PIECE: u8 = 8;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
@@ -810,8 +814,12 @@ impl Timetable {
 
     /// A trip's id as its own feed gives it: what that feed's live data names it by. The first feed's ids are kept
     /// as delivered; every other feed's are `<feed id>:<id>` in the timetable, so that two feeds' ids cannot meet.
+    /// A piece of a trip the join cut ([`TRIP_PIECE`]) has the id of the trip it is a piece of.
     pub fn trip_raw_id(&self, t: TripIdx) -> &str {
-        let id = self.trip_gtfs_id(t);
+        let mut id = self.trip_gtfs_id(t);
+        if self.trips[t as usize].flags & TRIP_PIECE != 0 {
+            id = id.rsplit_once('#').map_or(id, |(whole, _)| whole);
+        }
         match self.trip_feed(t) {
             0 => id,
             f => self.feed(f).and_then(|f| id.strip_prefix(f.id.as_str())?.strip_prefix(':')).unwrap_or(id),

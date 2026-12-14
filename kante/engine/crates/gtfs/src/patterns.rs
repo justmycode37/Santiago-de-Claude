@@ -1,6 +1,6 @@
-//! From raw stop-time rows to RAPTOR patterns: index the rows per trip, repair
-//! times, and group trips into non-overtaking patterns.
+//! From stop times to RAPTOR patterns: repair a trip's times, and group trips into non-overtaking patterns.
 
+use crate::runs::Runs;
 use crate::stop_times::{StRow, MISSING};
 use kante_core::NONE;
 use rayon::prelude::*;
@@ -11,8 +11,6 @@ pub struct Grouped {
     pub first: Vec<u32>,
     /// Number of rows of each trip.
     pub len: Vec<u32>,
-    /// The file was not grouped by trip / ordered by sequence and had to be sorted.
-    pub resorted: bool,
     pub duplicate_seq: u64,
 }
 
@@ -39,18 +37,15 @@ fn runs(rows: &[StRow], n_trips: usize) -> Option<(Vec<u32>, Vec<u32>)> {
     Some((first, len))
 }
 
-/// Make the rows of every trip contiguous and ordered by `stop_sequence`.
-/// The national feed already is, so the common case is one linear scan.
+/// Make the rows of every trip contiguous and ordered by `stop_sequence`: for a file that is not (the feeds seen
+/// so far are, and are read trip by trip instead: `runs::Compactor`).
 pub fn group_rows(rows: &mut Vec<StRow>, n_trips: usize) -> Grouped {
-    if let Some((first, len)) = runs(rows, n_trips) {
-        return Grouped { first, len, resorted: false, duplicate_seq: 0 };
-    }
     rows.par_sort_by_key(|r| (r.trip, r.seq()));
     let before = rows.len();
     rows.dedup_by(|b, a| a.trip == b.trip && a.seq() == b.seq());
     let duplicate_seq = (before - rows.len()) as u64;
     let (first, len) = runs(rows, n_trips).expect("sorted rows are grouped");
-    Grouped { first, len, resorted: true, duplicate_seq }
+    Grouped { first, len, duplicate_seq }
 }
 
 #[derive(Default)]
@@ -63,199 +58,163 @@ pub struct NormStats {
     pub trips_no_times: u64,
 }
 
-/// Fill empty times and make times non-decreasing along every trip.
-pub fn normalise(rows: &mut [StRow], first: &[u32], len: &mut [u32]) -> NormStats {
-    let mut st = NormStats::default();
-    for t in 0..first.len() {
-        if len[t] == 0 {
-            continue;
-        }
-        let r = &mut rows[first[t] as usize..(first[t] + len[t]) as usize];
-        let mut gaps = false;
-        for x in r.iter_mut() {
-            match (x.arr == MISSING, x.dep == MISSING) {
-                (true, false) => {
-                    x.arr = x.dep;
-                    st.interpolated += 1;
-                }
-                (false, true) => {
-                    x.dep = x.arr;
-                    st.interpolated += 1;
-                }
-                (true, true) => gaps = true,
-                _ => {}
-            }
-        }
-        if gaps {
-            let known: Vec<usize> = (0..r.len()).filter(|&i| r[i].arr != MISSING).collect();
-            if known.is_empty() {
-                st.trips_no_times += 1;
-                len[t] = 0;
-                continue;
-            }
-            for i in 0..known[0] {
-                let v = r[known[0]].arr;
-                r[i].arr = v;
-                r[i].dep = v;
+/// Fill empty times and make times non-decreasing along a trip (`r`: all its rows, in order). False when not a
+/// single row carries a time: the trip is to be dropped.
+pub fn normalise_trip(r: &mut [StRow], st: &mut NormStats) -> bool {
+    let mut gaps = false;
+    for x in r.iter_mut() {
+        match (x.arr == MISSING, x.dep == MISSING) {
+            (true, false) => {
+                x.arr = x.dep;
                 st.interpolated += 1;
             }
-            for i in known[known.len() - 1] + 1..r.len() {
-                let v = r[known[known.len() - 1]].dep;
-                r[i].arr = v;
-                r[i].dep = v;
-                st.interpolated += 1;
-            }
-            for w in known.windows(2) {
-                let (a, b) = (w[0], w[1]);
-                let (ta, tb) = (r[a].dep as i64, r[b].arr.max(r[a].dep) as i64);
-                for k in a + 1..b {
-                    let v = (ta + (tb - ta) * (k - a) as i64 / (b - a) as i64) as i32;
-                    r[k].arr = v;
-                    r[k].dep = v;
-                    st.interpolated += 1;
-                }
-            }
-        }
-        let mut prev = i32::MIN;
-        for x in r.iter_mut() {
-            let mut moved = false;
-            if x.arr < prev {
-                x.arr = prev;
-                moved = true;
-            }
-            if x.dep < x.arr {
+            (false, true) => {
                 x.dep = x.arr;
-                moved = true;
+                st.interpolated += 1;
             }
-            st.clamped += moved as u64;
-            prev = x.dep;
+            (true, true) => gaps = true,
+            _ => {}
         }
     }
-    st
-}
-
-/// Read-only view of the indexed rows.
-pub struct TripTable<'a> {
-    pub rows: &'a [StRow],
-    pub first: &'a [u32],
-    pub len: &'a [u32],
-    /// Line (route row) of each trip row.
-    pub line: &'a [u32],
-}
-
-impl<'a> TripTable<'a> {
-    #[inline]
-    pub fn rows_of(&self, t: u32) -> &'a [StRow] {
-        let n = self.len[t as usize] as usize;
-        if n == 0 {
-            // No stop_times at all (`first` is NONE) or dropped during repair.
-            return &[];
+    if gaps {
+        let known: Vec<usize> = (0..r.len()).filter(|&i| r[i].arr != MISSING).collect();
+        if known.is_empty() {
+            st.trips_no_times += 1;
+            return false;
         }
-        let f = self.first[t as usize] as usize;
-        &self.rows[f..f + n]
+        for i in 0..known[0] {
+            let v = r[known[0]].arr;
+            r[i].arr = v;
+            r[i].dep = v;
+            st.interpolated += 1;
+        }
+        for i in known[known.len() - 1] + 1..r.len() {
+            let v = r[known[known.len() - 1]].dep;
+            r[i].arr = v;
+            r[i].dep = v;
+            st.interpolated += 1;
+        }
+        for w in known.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let (ta, tb) = (r[a].dep as i64, r[b].arr.max(r[a].dep) as i64);
+            for k in a + 1..b {
+                let v = (ta + (tb - ta) * (k - a) as i64 / (b - a) as i64) as i32;
+                r[k].arr = v;
+                r[k].dep = v;
+                st.interpolated += 1;
+            }
+        }
     }
+    let mut prev = i32::MIN;
+    for x in r.iter_mut() {
+        let mut moved = false;
+        if x.arr < prev {
+            x.arr = prev;
+            moved = true;
+        }
+        if x.dep < x.arr {
+            x.dep = x.arr;
+            moved = true;
+        }
+        st.clamped += moved as u64;
+        prev = x.dep;
+    }
+    true
 }
 
-/// One trip of the output: a source trip shifted in time (shift 0 for
-/// ordinary trips, one instance per departure for frequency templates).
+/// One trip of the output: a run that starts at `start`.
+///
+/// For the trips of a feed as it is, a unit is a trip row (`sub` 0), or one departure of a frequency template (the
+/// template shifted: `shift`). Where the join cut a trip (`crate::join`), a unit is one of its pieces (`sub` its
+/// number, from 1).
 #[derive(Clone, Copy, Debug)]
-pub struct Inst {
+pub struct Unit {
+    /// The trip row it is made from: its line, its texts.
     pub src: u32,
+    /// Which piece of the trip row, 0 for the trip itself.
+    pub sub: u32,
+    /// Its sequence and its running times (`Runs::seqs`, `Runs::rels`).
+    pub seq: u32,
+    pub rel: u32,
+    /// Its first arrival.
+    pub start: i32,
+    /// How far a frequency instance is from its template; 0 otherwise.
     pub shift: i32,
+    /// The line (route row) it runs on.
+    pub line: u32,
+    /// The days it runs (a service of the timetable being made).
+    pub service: u32,
     /// Real headway in seconds for frequency instances, else 0.
     pub headway: u16,
     pub freq: bool,
 }
 
-fn seq_hash(t: &TripTable, trip: u32) -> u64 {
-    const K: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut h = (t.line[trip as usize] as u64 + 1).wrapping_mul(K);
-    for r in t.rows_of(trip) {
-        h = (h.rotate_left(23) ^ (((r.stop as u64) << 8) | r.flags() as u64)).wrapping_mul(K);
+/// The order of two units in time: by first departure, then by every arrival and departure in turn.
+fn time_cmp(r: &Runs, x: &Unit, y: &Unit) -> Ordering {
+    if x.rel == y.rel {
+        return x.start.cmp(&y.start);
     }
-    h ^ (h >> 29)
+    let (a, b) = (r.rels.get(x.rel), r.rels.get(y.rel));
+    (x.start + a[1]).cmp(&(y.start + b[1])).then_with(|| {
+        for (p, q) in a.iter().zip(b) {
+            let o = (x.start + p).cmp(&(y.start + q));
+            if o != Ordering::Equal {
+                return o;
+            }
+        }
+        Ordering::Equal
+    })
 }
 
 /// `a` is nowhere later than `b`.
 #[inline]
-fn not_after(t: &TripTable, a: &Inst, b: &Inst) -> bool {
-    let d = b.shift - a.shift;
-    t.rows_of(a.src).iter().zip(t.rows_of(b.src)).all(|(x, y)| x.arr <= y.arr + d && x.dep <= y.dep + d)
+fn not_after(r: &Runs, a: &Unit, b: &Unit) -> bool {
+    if a.rel == b.rel {
+        return a.start <= b.start;
+    }
+    r.rels.get(a.rel).iter().zip(r.rels.get(b.rel)).all(|(p, q)| a.start + p <= b.start + q)
 }
 
-/// Group instances by (line, stop sequence, pickup/drop-off flags) and split
+/// Group units by (line, stop sequence, pickup/drop-off flags) and split
 /// each group into chains in which no trip overtakes another: inside a chain
 /// arrival and departure are non-decreasing from trip to trip at every stop.
 /// The result is ordered by line, then by first appearance in the feed.
 /// Also returns the number of distinct (line, stop sequence, flags) keys.
-pub fn build_patterns(t: &TripTable, mut insts: Vec<Inst>) -> (Vec<Vec<Inst>>, usize) {
-    if insts.is_empty() {
+pub fn build_patterns(r: &Runs, mut units: Vec<Unit>) -> (Vec<Vec<Unit>>, usize) {
+    if units.is_empty() {
         return (Vec::new(), 0);
     }
-    let hashes: Vec<u64> = (0..t.first.len() as u32).into_par_iter().map(|i| seq_hash(t, i)).collect();
-    // Total order on "same pattern key"; the hash only makes the common case cheap.
-    let key_cmp = |a: u32, b: u32| -> Ordering {
-        if a == b {
-            return Ordering::Equal;
-        }
-        hashes[a as usize]
-            .cmp(&hashes[b as usize])
-            .then_with(|| t.line[a as usize].cmp(&t.line[b as usize]))
-            .then_with(|| t.len[a as usize].cmp(&t.len[b as usize]))
-            .then_with(|| {
-                for (x, y) in t.rows_of(a).iter().zip(t.rows_of(b)) {
-                    let o = x.stop.cmp(&y.stop).then(x.flags().cmp(&y.flags()));
-                    if o != Ordering::Equal {
-                        return o;
-                    }
-                }
-                Ordering::Equal
-            })
-    };
-    let time_cmp = |x: &Inst, y: &Inst| -> Ordering {
-        let (ra, rb) = (t.rows_of(x.src), t.rows_of(y.src));
-        let d = y.shift - x.shift;
-        ra[0].dep.cmp(&(rb[0].dep + d)).then_with(|| {
-            for (p, q) in ra.iter().zip(rb) {
-                let o = p.arr.cmp(&(q.arr + d)).then(p.dep.cmp(&(q.dep + d)));
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            Ordering::Equal
-        })
-    };
-    insts.par_sort_unstable_by(|x, y| {
-        key_cmp(x.src, y.src)
-            .then_with(|| time_cmp(x, y))
-            .then_with(|| x.src.cmp(&y.src))
-            .then_with(|| x.shift.cmp(&y.shift))
+    units.par_sort_unstable_by(|x, y| {
+        (x.line, x.seq)
+            .cmp(&(y.line, y.seq))
+            .then_with(|| time_cmp(r, x, y))
+            .then_with(|| (x.src, x.sub, x.shift).cmp(&(y.src, y.sub, y.shift)))
     });
 
     let mut bounds = vec![0usize];
-    for i in 1..insts.len() {
-        if key_cmp(insts[i - 1].src, insts[i].src) != Ordering::Equal {
+    for i in 1..units.len() {
+        if (units[i - 1].line, units[i - 1].seq) != (units[i].line, units[i].seq) {
             bounds.push(i);
         }
     }
-    bounds.push(insts.len());
+    bounds.push(units.len());
 
-    let mut groups: Vec<(u32, u32, Vec<Vec<Inst>>)> = bounds
+    let mut groups: Vec<(u32, (u32, u32), Vec<Vec<Unit>>)> = bounds
         .par_windows(2)
         .map(|w| {
-            let g = &insts[w[0]..w[1]];
-            let mut chains: Vec<Vec<Inst>> = Vec::new();
-            'next: for inst in g {
+            let g = &units[w[0]..w[1]];
+            let mut chains: Vec<Vec<Unit>> = Vec::new();
+            'next: for u in g {
                 for c in chains.iter_mut() {
-                    if not_after(t, c.last().expect("chains are never empty"), inst) {
-                        c.push(*inst);
+                    if not_after(r, c.last().expect("chains are never empty"), u) {
+                        c.push(*u);
                         continue 'next;
                     }
                 }
-                chains.push(vec![*inst]);
+                chains.push(vec![*u]);
             }
-            let min_src = g.iter().map(|i| i.src).min().unwrap_or(0);
-            (t.line[g[0].src as usize], min_src, chains)
+            let first = g.iter().map(|u| (u.src, u.sub)).min().unwrap_or((0, 0));
+            (g[0].line, first, chains)
         })
         .collect();
     groups.par_sort_unstable_by_key(|g| (g.0, g.1));
@@ -266,23 +225,17 @@ pub fn build_patterns(t: &TripTable, mut insts: Vec<Inst>) -> (Vec<Vec<Inst>>, u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runs::Compactor;
 
     fn row(trip: u32, stop: u32, seq: u32, arr: i32, dep: i32) -> StRow {
         StRow { trip, stop, arr, dep, seqf: seq << 8 }
     }
 
     #[test]
-    fn grouping_and_resort() {
-        let mut rows = vec![row(1, 5, 1, 10, 10), row(1, 6, 2, 20, 20), row(0, 5, 1, 0, 0), row(0, 6, 4, 5, 5)];
-        let g = group_rows(&mut rows, 3);
-        assert!(!g.resorted);
-        assert_eq!((g.first.clone(), g.len.clone()), (vec![2, 0, NONE], vec![2, 2, 0]));
-
+    fn resort() {
         // Interleaved trips, descending sequence and a duplicate.
-        let mut rows =
-            vec![row(1, 6, 2, 20, 20), row(0, 5, 1, 0, 0), row(1, 5, 1, 10, 10), row(0, 6, 4, 5, 5), row(0, 7, 4, 6, 6)];
+        let mut rows = vec![row(1, 6, 2, 20, 20), row(0, 5, 1, 0, 0), row(1, 5, 1, 10, 10), row(0, 6, 4, 5, 5), row(0, 7, 4, 6, 6)];
         let g = group_rows(&mut rows, 2);
-        assert!(g.resorted);
         assert_eq!(g.duplicate_seq, 1);
         assert_eq!((g.first, g.len), (vec![0, 2], vec![2, 2]));
         assert_eq!(rows.iter().map(|r| (r.trip, r.stop)).collect::<Vec<_>>(), vec![(0, 5), (0, 6), (1, 5), (1, 6)]);
@@ -291,32 +244,23 @@ mod tests {
     #[test]
     fn repair_times() {
         let m = MISSING;
-        let mut rows = vec![
-            row(0, 1, 1, m, 100),
-            row(0, 2, 2, m, m),
-            row(0, 3, 3, m, m),
-            row(0, 4, 4, 400, m),
-            row(0, 5, 5, 390, 380),
-            row(1, 1, 1, m, m),
-            row(1, 2, 2, m, m),
-        ];
-        let first = vec![0, 5];
-        let mut len = vec![5, 2];
-        let st = normalise(&mut rows, &first, &mut len);
-        assert_eq!(rows[..5].iter().map(|r| (r.arr, r.dep)).collect::<Vec<_>>(), vec![(100, 100), (200, 200), (300, 300), (400, 400), (400, 400)]);
+        let mut rows = vec![row(0, 1, 1, m, 100), row(0, 2, 2, m, m), row(0, 3, 3, m, m), row(0, 4, 4, 400, m), row(0, 5, 5, 390, 380)];
+        let mut st = NormStats::default();
+        assert!(normalise_trip(&mut rows, &mut st));
+        assert_eq!(rows.iter().map(|r| (r.arr, r.dep)).collect::<Vec<_>>(), vec![(100, 100), (200, 200), (300, 300), (400, 400), (400, 400)]);
+        assert!(!normalise_trip(&mut [row(1, 1, 1, m, m), row(1, 2, 2, m, m)], &mut st));
         assert_eq!((st.interpolated, st.clamped, st.trips_no_times), (4, 1, 1));
-        assert_eq!(len, vec![5, 0]);
     }
 
     #[test]
     fn overtaking_splits() {
         // Trips 0..3 on stops 1→2→3; trip 2 leaves after trip 1 but arrives earlier.
         // Trip 4 has other flags, trip 5 another line.
-        let mut rows = Vec::new();
+        let mut c = Compactor::new(6, 8);
         let mut add = |trip: u32, t: [i32; 3], flag: u32| {
-            for (i, &x) in t.iter().enumerate() {
-                rows.push(StRow { trip, stop: i as u32 + 1, arr: x, dep: x, seqf: ((i as u32 + 1) << 8) | if i == 1 { flag } else { 0 } });
-            }
+            let mut rows: Vec<StRow> =
+                t.iter().enumerate().map(|(i, &x)| StRow { trip, stop: i as u32 + 1, arr: x, dep: x, seqf: ((i as u32 + 1) << 8) | if i == 1 { flag } else { 0 } }).collect();
+            c.add_trip(trip, &mut rows);
         };
         add(0, [100, 200, 300], 0);
         add(1, [150, 400, 500], 0);
@@ -324,23 +268,27 @@ mod tests {
         add(3, [400, 500, 600], 0);
         add(4, [100, 200, 300], 1);
         add(5, [100, 200, 300], 0);
-        let first: Vec<u32> = (0..6).map(|i| i * 3).collect();
-        let len = vec![3u32; 6];
-        let line = vec![0, 0, 0, 0, 0, 1];
-        let t = TripTable { rows: &rows, first: &first, len: &len, line: &line };
-        let insts = (0..6).rev().map(|src| Inst { src, shift: 0, headway: 0, freq: false }).collect();
-        let (pats, keys) = build_patterns(&t, insts);
+        let (r, _, _) = c.finish().unwrap();
+        let line = [0, 0, 0, 0, 0, 1];
+        let unit = |src: u32, shift: i32| Unit {
+            src,
+            sub: 0,
+            seq: r.seq[src as usize],
+            rel: r.rel[src as usize],
+            start: r.start[src as usize] + shift,
+            shift,
+            line: line[src as usize],
+            service: 0,
+            headway: 0,
+            freq: shift != 0,
+        };
+        let (pats, keys) = build_patterns(&r, (0..6).rev().map(|s| unit(s, 0)).collect());
         assert_eq!(keys, 3);
         let got: Vec<Vec<u32>> = pats.iter().map(|c| c.iter().map(|i| i.src).collect()).collect();
         assert_eq!(got, vec![vec![0, 1, 3], vec![2], vec![4], vec![5]]);
 
         // Shifted copies of one template stay in one chain, in time order.
-        let insts = vec![
-            Inst { src: 0, shift: 600, headway: 60, freq: true },
-            Inst { src: 0, shift: 0, headway: 60, freq: true },
-            Inst { src: 0, shift: 300, headway: 60, freq: true },
-        ];
-        let (pats, _) = build_patterns(&t, insts);
+        let (pats, _) = build_patterns(&r, vec![unit(0, 600), unit(0, 0), unit(0, 300)]);
         assert_eq!(pats.len(), 1);
         assert_eq!(pats[0].iter().map(|i| i.shift).collect::<Vec<_>>(), vec![0, 300, 600]);
     }

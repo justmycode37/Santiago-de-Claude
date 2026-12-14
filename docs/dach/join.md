@@ -1,0 +1,138 @@
+# The join: several feeds, one timetable
+
+How `kante-gtfs` (`kante/engine/crates/gtfs/`) reads the feeds of the regions an engine is built for into one
+`Timetable`, and what it does where they overlap. The code says the same at more length (`src/join/`, `src/ifopt.rs`,
+`src/registry.rs`, `src/assemble.rs`); what the feeds of December 2026 gave is in [join-report.md](join-report.md).
+
+`kante build --regions ch,de,at` runs it (the `timetable` step), prints a line, writes `built/join-report.txt` and
+fails when the report is past its limits. `gtfs-import --data DIR --regions ch,de,at --out FILE` does the same by
+hand, and `--train N --date D` prints every train with that number on that day, call by call, for checking.
+
+## Order
+
+Feeds are read one after the other in the order of the region table (`kante_core::region`): the Swiss feed first.
+Each brings its stops, lines, patterns and trips after those that are there. So with Switzerland alone the file is,
+byte for byte, what the importer of one feed made, and with more feeds the Swiss feed's stops, stations, patterns and
+trips keep their numbers and ids. `tests/join.rs` holds it to that on a small pair of feeds; the Swiss gate does on
+the real one.
+
+Stop times are read trip by trip into compact runs (a trip is a sequence of stops, a run of times from its start
+and a start: each kept once), never as one table. Germany's 30 million stop times fit in memory that way.
+Widths are checked: more than 2³² rows of stop times, stops or trips, or a trip with more than 65,535 calls, is an
+error that names the feed.
+
+## Stops and stations of a feed with registry ids (`ifopt.rs`)
+
+Germany's and Austria's feeds name stops by DHID / IFOPT: `de:08335:6554:1:2` is quay 2 of area 1 of station
+`de:08335:6554`.
+
+- **A station** is the stops that share the first three fields (`station_key_of`; DELFI's `_G` twin of a stop is the
+  stop). A stop without such an id belongs to its parent's station, else it is a station of its own; its id gets the
+  feed's prefix (`delfi:000320`), a registry id is kept as delivered so that two feeds' same quay is one stop.
+- **A boarding point** is a stop with five fields, or with a `platform_code`, or one the registry has as a quay. Its
+  label is the track the registry names the quay by ("Gleis 2" is "2"), else the platform code ("Gl. 1" is "1",
+  "Bstg. 3" is "3"), else what else the registry's name says ("Steig 7" is "7"; a quay named "Bus Nord" has no
+  label). The registry's track comes first because Bavaria's feed codes are not what the signs say (Memmingen's
+  track 2 has the code "52"; the December 2026 feed has 765 such). Its place is the registry's where the registry
+  has the quay (`PosSource::ZhvQuay`), else the feed's.
+- **A stop named at the level of the station** (three fields, no platform) is the station's point with
+  `Precision::Station` and no label. Nothing is invented: a train whose feed says "Singen" and no more shows no
+  platform.
+- **The registry** is an interface (`registry::Registry`): the Swiss atlas exports are one implementation, Germany's
+  zHV (`raw/de/registry/zhv.zip`, a `;`-separated table with decimal commas) another. A quay the feed has under one
+  area and the registry under another is found by its station and its last field when that is unique and within
+  120 m. Without the registry's file the import says so and keeps the feed's places.
+
+Other things a German or Austrian feed needs: non-numeric agency ids and route types of the extended table are read
+as they are (`mode_of` covers all of DELFI's); frequencies keep the 300 s minimum (DELFI's 60 s headways become
+departures every five minutes, the last real one kept); `transfers.txt` rows restricted to a route or trip are counted
+and left out, never turned into general ones; `pathways.txt` is not read.
+
+**Lines.** A feed that gives no category gets one (`assemble::category_of`, [line-modes.md](line-modes.md)): the
+letters the line's name begins with ("RE 5", "S3", "ICE 71", "U6"), else 101 is ICE and 102 is IC, else the mode's
+plain one. ÖBB names its routes by internal codes ("A11") and the train's kind in the trip ("RJX 162"): there the
+trips of a route are split into lines by kind, named by it ("RJX").
+
+**In-seat continuations.** Besides `transfers.txt` type 4, a feed's blocks (`block_id`) give them: the block's next
+trip from the same station within 15 minutes on a common day. And a train a feed gives in parts under one number
+(ÖBB: RJX 162 to Kufstein, and from Kufstein on) is tied end to end where one part ends and the next begins within
+30 minutes (`Builder::chain_trains`).
+
+## 1. Which stations are the same (`join/stations.rs`)
+
+A station of the feed being added *is* one that is there when
+
+| Rule | When |
+|---|---|
+| key | both have the same registry key (`ch:1:sloid:10` in DELFI is Basel SBB) |
+| override | `src/join/overrides.tsv` says `same` (and never when it says `differ`) |
+| name | the same name ("Freiburg(Breisgau) Hbf" is "Freiburg (Breisgau) Hbf", "Wien Hauptbahnhof" is "Wien Hbf") within 250 m; for two train stations within 3 km, and "Feldkirch Bahnhof" is then "Feldkirch", "Böblingen Südbahnhof" is "Böblingen Süd". A train station is never, by name, a stop without trains |
+| place | two train stations within 200 m of each other whose names begin with the same word, when neither has another such station that close: "Weil i. S. Troppel" is "Weil im Schönbuch Troppel". Counted with the names |
+| calls | trips that are the same journey call at both at the same minute, in the same place of their order: twice or more within 3 km (trains) or 400 m, once within 150 m. Finds "Basel Bad Bf" / "Basel Badischer Bahnhof" and the bus stops whose names differ |
+
+A train station is one trains call at, or one whose registry names a quay as a track. The place rule runs before the
+calls and once more after them: DELFI has one station for the trains and the buses in front of them where the Swiss
+feed has two, and the buses' calls would otherwise give it to the bus stop and leave the trains' station alone.
+
+One station of a feed is one station at most. Two keys of the same country are two stations when both come from
+feeds of that country; what a feed calls a station abroad is its own (ÖBB's `ch:23016:20309` is St. Margrethen).
+The calls rule needs journeys and journeys need stations: it runs up to three rounds, in which trains with the same
+number may meet at stations that are only near each other (3 km).
+
+**Whose station it is** ([contracts.md](contracts.md), 1). A joined station keeps its number. It is known by the
+record of the feed that owns its country (id, name, place, key): Konstanz is `de:08335:6554` and "Konstanz", and
+`Parent8003400`, the Swiss feed's id, is a `station_alias` that still finds it. Its UIC number, which only the Swiss
+feed gives, stays in `Station::didok`: that is where German and Austrian stations have one (see the report for how
+many).
+
+## 2. Which trips are the same journey (`join/pairs.rs`)
+
+- **Trains by number**: two rail trips of two feeds with the same number (digits only, zeros in front dropped: "IC
+  480", "00480" and "480" are one) that call at two or more of the same stations at the same time (ten minutes'
+  tolerance: feeds are not always of the same day's planning) on a common day.
+- **Everything else by time**: two trips of the same mode that call at two or more of the same stations within two
+  minutes, in the same order, on a common day, and are the same line by name or share at least four calls that are
+  most (60 %) of the shorter one. Trains come here only when one of the two has no number.
+
+A run past midnight that one feed counts to the day before is found a day apart.
+
+**One place, two stations.** Stations of different feeds within 300 m of each other that are not one station (the
+bus stop in front of a station, which the other feed has as a bay of the station; a bus station one feed has as two)
+count as the same call when the times are within 45 seconds. That does not join the stations; it lets two journeys
+that begin there be seen to begin together. On the December 2026 feeds it took the bus pairs left as they are from
+4,800 to 1,100.
+
+## 3. Who carries what (`join/cut.rs`)
+
+Per pair, stretch and day one feed's trip is kept.
+
+- **The Swiss feed's trips are never touched**: they win wherever they run, also abroad.
+- **Between two other feeds** the feed that owns the country the stretch is in wins (a hop belongs to the country it
+  leaves; where neither owns that, the one it enters; else the earlier feed).
+- **The loser keeps** the days the winner does not run (it runs whole on those, under its own id) and the stretches
+  the winner does not cover: a *piece*, a trip of its own with the flag `TRIP_PIECE` and the id
+  `<feed>:<trip id>#<from>-<to>` (the calls in the feed's trip). `Timetable::trip_raw_id` gives the feed's id back.
+- **One ride**: where a piece meets the trip that carries on, an in-seat continuation ties them on the days both
+  hold. RJX 162 is ÖBB's trip to Feldkirch and the Swiss feed's from there, and a traveller sees one train.
+- **Aliases**: the losing trip id is an alias on every trip that stands for a stretch of it (`from`..`to` in that
+  trip, on the days it does: the service date of the trip that is kept) and on its pieces. Live data that names the
+  losing id finds the trip.
+- **Times are never mixed**: every call is one feed's.
+- A pair is cut only where a continuation can tie it: at each end of what the two share, one of them begins or ends.
+  Two trains that share a stretch in the middle of both are left as they are and counted.
+
+Not done yet: a kept trip's call abroad keeps the stop its own feed gives. The Swiss feed names Feldkirch without a
+platform, so RJX 369 arrives there without one, though ÖBB knows it (the piece that continues leaves from it). It
+needs a table of stops per call beside the patterns, which is an addition to the model.
+
+## The report and its limits (`join/report.rs`)
+
+Per feed: its days (and `EXPIRED` when its last day is before the build's: the build warns, and the country is not
+silently empty of trains), stations and boarding points it brought, stations joined by rule, trips read and in the
+timetable, trips gone, cut and kept on fewer days. Then: stations with a UIC number per country; pairs found, joined
+and left by rule, feeds and mode, with examples; stations of one feed in another feed's country that did not meet
+that feed's and have ten or more train departures a day.
+
+`JoinReport::check` fails the build when more busy stations are left unjoined, or more pairs of trains with the same
+number are left as they are, than `LIMITS` allows. A feed that changed its ids or where it cuts its trains shows up
+there; a single station is mended by a line in `overrides.tsv`.

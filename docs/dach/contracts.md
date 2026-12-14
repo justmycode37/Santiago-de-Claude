@@ -72,6 +72,30 @@ Rules:
 - Later moves of `stations` / `stops` into mapped arrays (B, C: plan, 5) keep these fields' meaning; the side arrays
   are mapped already.
 
+What A's importer fills in, and the one thing it added to X's file ([join.md](join.md) says how):
+
+- **A piece of a cut trip** has the flag `TRIP_PIECE` (8, new in `Trip::flags`, in `K/core/src/timetable.rs`) and the
+  id `<feed id>:<trip id as delivered>#<from>-<to>`, `from` and `to` being the calls in the feed's trip.
+  `trip_raw_id` takes prefix and suffix off (that is its only change). A trip that lost nothing, or runs whole on the
+  days its twin does not, has the id it always had.
+- **Aliases**: the losing id is on the kept trip for the stretch it stands for (`from`..`to` in the *kept* trip's
+  calls, `TripAlias::WHOLE` to its end) and on every piece (`0..WHOLE`). `service` is the days it holds as the kept
+  trip counts them (its service date), `NONE` for every day the kept trip runs. One losing id can have several
+  aliases on a day (the Swiss trip to the border, the piece beyond): C picks by stretch.
+- **Station records** follow the rule above: a joined station has the id, name, place and key of the feed that owns
+  its country, and `Station::didok` of whichever feed gave one. Swiss-feed stations abroad therefore change name and
+  `gtfs_id` when their country's feed is loaded ("Singen (Hohentwiel)", `de:08335:…` instead of `Parent8014281`),
+  which stays an alias. Their index does not change.
+- **Stops**: a registry id is the stop's `gtfs_id` and `sloid` as delivered; a stop both feeds name by the same
+  registry id is one stop (the first feed's). A stop named at the level of the station is `Precision::Station` with
+  an empty label. `stop_source` is `ZhvQuay` where zHV placed it.
+- **Continuations** also tie a kept trip to the piece that carries on (and the other way), the trips of a `block_id`,
+  and a train one feed gives in parts under one number. Their two stops are at one station but need not be one stop.
+- **`Line::category`** of other feeds than the Swiss: [line-modes.md](line-modes.md)'s rule. `Line::name` of an ÖBB
+  train is its kind ("RJX"), the feed's route name being an internal code.
+- **Not there yet**: the losing feed's platform on a kept trip's call (the Swiss feed's RJX arrives at "Feldkirch"
+  without a platform). It needs stops per call beside the patterns, an addition to the model that B and C would read.
+
 ## 2. Regions and the raw layout
 
 `kante_core::region`: a table in code, one file a region (`region/ch.rs`, `de.rs`, `at.rs`), no parsing dependency.

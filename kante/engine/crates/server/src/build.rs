@@ -116,7 +116,7 @@ pub fn extracts_for(data: &Path, regions: &[&Region], abroad: bool) -> Vec<PathB
 /// Whether step `name` reads the inputs of regions beyond Switzerland (`kante_core::region`): a stream that teaches a
 /// step to read them names it here, and the build's warning for it goes.
 fn reads_region(name: &str) -> bool {
-    const READ: &[&str] = &["osm", "doors", "elevation", "shapes-net", "search-places"];
+    const READ: &[&str] = &["osm", "doors", "elevation", "shapes-net", "search-places", "timetable"];
     READ.contains(&name)
 }
 
@@ -261,11 +261,31 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("timetable") {
         b.run("timetable", |_| {
             let atlas = data.join(manifest::ATLAS);
-            let tt = kante_gtfs::import(&kante_gtfs::ImportOptions {
-                gtfs_zip: data.join(manifest::GTFS),
-                atlas_dir: atlas.join("traffic-point.csv").exists().then_some(atlas),
-                min_headway_s: 300,
-            })?;
+            let tt = if region::is_default(&picked) {
+                kante_gtfs::import(&kante_gtfs::ImportOptions {
+                    gtfs_zip: data.join(manifest::GTFS),
+                    atlas_dir: atlas.join("traffic-point.csv").exists().then_some(atlas),
+                    min_headway_s: 300,
+                })?
+            } else {
+                // Further regions (stream A): every feed of the regions into one timetable, joined
+                // (docs/dach/join.md). What the join did is written beside the caches, and a join past its limits
+                // fails the build.
+                let (inputs, missing) = kante_gtfs::feed_inputs(&data, &picked, 300);
+                for m in &missing {
+                    eprintln!("   warning: {m}");
+                }
+                let today = time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).0;
+                let imported = kante_gtfs::import_feeds(&inputs, Some(today))?;
+                let report = built.join("join-report.txt");
+                std::fs::write(&report, imported.join.to_string())?;
+                for w in &imported.join.warnings {
+                    eprintln!("   WARNING: {w}");
+                }
+                eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
+                imported.join.check()?;
+                imported.timetable
+            };
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
             for f in &tt.feeds {
                 eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date));

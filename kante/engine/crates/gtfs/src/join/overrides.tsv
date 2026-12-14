@@ -1,0 +1,7 @@
+# Corrections of the station join (docs/dach/join.md), read by the importer at build time.
+#
+#   same<TAB><station id><TAB><station id>     the two are one station
+#   differ<TAB><station id><TAB><station id>   the two are not, whatever the rules find
+#
+# A station id is what a feed gives the station (`Parent8014586`, `de:08335:6554`, `delfi:000320`) or what the
+# timetable has for it. Say why in a comment on the line.
