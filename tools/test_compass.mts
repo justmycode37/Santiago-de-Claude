@@ -1,7 +1,7 @@
 // Tests for src/compass.ts: where the phone faces, and how wide the blue dot's beam is (src/app/heading.ts).
 //
 //   node tools/test_compass.mts
-import { CompassFilter, cameraNow, cameraReading, courseOf, onCompass, SPREAD_MIN, angDiff, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
+import { CompassFilter, cameraNow, cameraReading, courseOf, onCompass, SPREAD_MIN, angDiff, compassOff, compassReading, declination } from '../src/compass.ts';
 import { bearingDeg } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
@@ -68,10 +68,16 @@ check(near(f.deg, 180), 'after a pause, starts again from the new reading');
 
 console.log('True north');
 const at2026 = Date.UTC(2026, 10, 25);
-check(near(swissDeclination(7.44, at2026), 3.39, 0.1), `Bern, late 2026: 3.4° (${swissDeclination(7.44, at2026).toFixed(2)}°)`);
-check(near(swissDeclination(6.14, at2026), 3.08, 0.1), 'Geneva: 3.1°');
-check(near(swissDeclination(9.37, at2026), 3.85, 0.1), 'St. Gallen: 3.8°');
-check(near(swissDeclination(7.44, Date.UTC(2029, 0, 1)), 3.66, 0.1), 'Bern, 2029: 3.7°');
+// NOAA's World Magnetic Model 2025, late 2026 (tools/wmm_declination.py)
+check(near(declination(7.44, 46.95, at2026), 3.40, 0.1), `Bern, late 2026: 3.4° (${declination(7.44, 46.95, at2026).toFixed(2)}°)`);
+check(near(declination(6.14, 46.2, at2026), 3.08, 0.1), 'Geneva: 3.1°');
+check(near(declination(9.37, 47.42, at2026), 3.85, 0.1), 'St. Gallen: 3.8°');
+check(near(declination(7.44, 46.95, Date.UTC(2029, 0, 1)), 3.66, 0.1), 'Bern, 2029: 3.7°');
+check(near(declination(16.37, 48.21, at2026), 5.39, 0.1), 'Wien: 5.4°');
+check(near(declination(13.4, 52.52, at2026), 5.20, 0.1), 'Berlin: 5.2°');
+check(near(declination(10.0, 53.55, at2026), 4.34, 0.1), 'Hamburg: 4.3°');
+check(near(declination(6.96, 50.94, at2026), 3.37, 0.1), 'Köln: 3.4°');
+check(near(declination(9.43, 54.78, at2026), 4.23, 0.1), 'Flensburg: 4.2°');
 
 console.log('Where the camera looks (Scan, AR)');
 {

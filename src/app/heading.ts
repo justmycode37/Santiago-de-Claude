@@ -95,7 +95,7 @@ export function walkCourse(fixAt: number): number | null {
 
 /** Every GPS fix (location.ts onFix()): where you are, and which way you go. */
 function noteFix(fix: Fix) {
-  setCompassPlace(fix.ll[0]);
+  setCompassPlace(fix.ll[0], fix.ll[1]);
   if (course && fix.t < course.at) return;
   const before = course, good = fix.acc <= COURSE.maxAcc ? fix : null;
   if (fix.speed != null && Number.isFinite(fix.speed) && fix.speed < 0.5) { course = null; anchor = good; } // standing

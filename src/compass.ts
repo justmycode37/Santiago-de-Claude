@@ -85,14 +85,16 @@ export function cameraReading(e: OrientationLike, screenAngle = 0): CameraReadin
   return { deg: norm(Math.atan2(east, north) / R), acc: 25, up };
 }
 
-/** How far true north lies east of magnetic north in Switzerland (deg), at a longitude and a time (ms). The phones'
- *  compasses point to magnetic north (iOS's webkitCompassHeading, as Apple documents it; the absolute angles of the
- *  W3C event, whose frame is magnetic north), GPS's course and the map to true north. Fitted to NOAA's World Magnetic
- *  Model 2025 (Geneva 3.1°, Bern 3.4°, Zürich 3.7°, St. Gallen 3.8° in late 2026; +0.13° a year): within 0.1° of it
- *  across the country, against the model's own ±0.4°. The model holds until 2030. */
-export function swissDeclination(lng: number, t: number) {
-  const year = 1970 + t / 31557600000;
-  return 3.28 + 0.234 * (lng - 7.44) + 0.126 * (Math.min(2030, Math.max(2026, year)) - 2026);
+/** How far true north lies east of magnetic north (deg) at a place (longitude, latitude) and a time (ms), for
+ *  Switzerland, Germany and Austria. The phones' compasses point to magnetic north (iOS's webkitCompassHeading, as
+ *  Apple documents it; the absolute angles of the W3C event, whose frame is magnetic north), GPS's course and the map
+ *  to true north. Fitted to NOAA's World Magnetic Model 2025 (Geneva 3.1°, Bern 3.4°, Zürich 3.7°, Köln 3.4°,
+ *  München 4.4°, Berlin 5.2°, Wien 5.4° in late 2026; +0.11 to +0.16° a year) every 0.25° over 45–56°N, 5–17.5°E,
+ *  2026–2030: within 0.10° of it (0.05° in Switzerland; root mean square 0.03°), against the model's own ±0.4°. The
+ *  model holds until 2030. (tools/wmm_declination.py evaluates the model and makes the fit.) */
+export function declination(lng: number, lat: number, t: number) {
+  const x = lng - 7.44, y = lat - 46.95, years = Math.min(2030, Math.max(2026, 1970 + t / 31557600000)) - 2026;
+  return 3.2797 + 0.2112 * x + 0.021 * y + 0.01246 * x * y + years * (0.12548 - 0.00288 * x + 0.005 * y);
 }
 
 /** The direction you go, as the GPS fixes say it: deg, half the angle it may be off (deg), when (ms: the fix it is of). */
@@ -193,7 +195,7 @@ const page = (): PageLike | null => ('document' in globalThis ? (globalThis as u
 const live = new CompassFilter(), liveCam = new CompassFilter(), liveLevel = new CompassFilter();
 let camLast: CameraReading | null = null, levelLast: CameraReading | null = null;
 const liveFns = new Set<CompassListener>();
-let liveOn = false, liveSource = '', liveLng = 7.44; // (Bern until where you are is known)
+let liveOn = false, liveSource = '', liveLng = 7.44, liveLat = 46.95; // (Bern until where you are is known)
 
 /** Where the phone faces now, while the compass is on (it stays on while the phone holds still: browsers send no
  *  reading then, so a quiet compass is not a gone one); null when off. Callers ask for it as fresh as they need it. */
@@ -216,7 +218,7 @@ function onLiveOrientation(ev: Event) {
   const turn = (W.screen && W.screen.orientation ? W.screen.orientation.angle : W.orientation) || 0;
   const r = compassReading(e, turn), cam = cameraReading(e, turn), now = Date.now();
   if (cam) {
-    const seen = { deg: (cam.deg + swissDeclination(liveLng, now) + 360) % 360, acc: cam.acc };
+    const seen = { deg: (cam.deg + declination(liveLng, liveLat, now) + 360) % 360, acc: cam.acc };
     camLast = cam;
     liveCam.update(seen, now);
     if (cam.up == null || cam.up >= -0.85) { levelLast = cam; liveLevel.update(seen, now); }
@@ -230,7 +232,7 @@ function onLiveOrientation(ev: Event) {
     return;
   }
   liveSource = ev.type;
-  live.update({ deg: (r.deg + swissDeclination(liveLng, now) + 360) % 360, acc: r.acc }, now);
+  live.update({ deg: (r.deg + declination(liveLng, liveLat, now) + 360) % 360, acc: r.acc }, now);
   notify(e, true, !!cam);
 }
 /** Listens to the compass (again: WebKit starts the sensor for a listener added once access is granted). Android: the
@@ -254,8 +256,10 @@ export function onCompass(fn: CompassListener): () => void {
   if (!liveOn) startCompass();
   return () => { liveFns.delete(fn); };
 }
-/** Where you are (longitude), for the declination. */
-export function setCompassPlace(lng: number) { if (Number.isFinite(lng)) liveLng = lng; }
+/** Where you are (longitude, latitude), for the declination. */
+export function setCompassPlace(lng: number, lat: number) {
+  if (Number.isFinite(lng) && Number.isFinite(lat)) { liveLng = lng; liveLat = lat; }
+}
 
 /** The motion and orientation sensors' constructors: on iOS (13+), access must be asked for, from a tap. */
 type Askable = { requestPermission?: (absolute?: boolean) => Promise<string> };
