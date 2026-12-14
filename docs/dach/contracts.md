@@ -352,7 +352,9 @@ above (X does not edit their files):
   Swiss number, and once the file has loaded, one it has). So a Swiss stop is drawn and opened exactly as without
   tiles (the file has the bearings guessed from the road, one point per track, the stops no trip calls at, and it is
   what the sector signs, tram marks and Swiss add-ons go by), and a tile gives the stations abroad and Swiss stops
-  newer than the file. Of a tile's station the app draws **one dot per track**: a track the timetable has in sector
+  newer than the file. A view with a stop of the file on the screen asks for no tile (a Swiss first load is what it
+  was without tiles: [app-identity.md](app-identity.md), 3); a station the file has not is asked for there by a tap
+  or a board, and a view without a stop of the file asks for its tiles at once. Of a tile's station the app draws **one dot per track**: a track the timetable has in sector
   parts (the same `label` with `sectors`) is the part without sectors, else the first, and stands for all of them
   (`dotEdges()`); same-named edges that are no parts of each other stay a dot each. A departure's boarding point is
   matched to a tile's edge by its id, else by its **label as written** ("41/42" is not "41"; `platformKey` only

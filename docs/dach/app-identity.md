@@ -137,8 +137,16 @@ order, its card and its edges' numbers are the file's (checked in a browser with
   later. The tiles are asked for the view cut at 4 km from its centre plus half a view around, when the map is
   zoomed in far enough for dots (from zoom 15.5); while they load a moving map does no more work per frame; what
   comes is drawn as it comes. Tiles the map has left are let go (their requests cancelled, unless a station is
-  waited for in one). In Switzerland this costs the tiles of the view on top of the file (measured below), of which
-  nearly nothing is drawn; they are the only way to learn of a station the file has not.
+  waited for in one).
+- **A view the file draws asks for no tile.** Where a stop of the file is on the screen (and, before the file has
+  come, inside Switzerland's region as the engine's meta gives it), the tiles are not asked for with the view, so a
+  Swiss view costs what it cost without tiles: nothing fetched, read or held (measured below). They are asked for
+  there when something asks for a station the file has not: a tap on a stop of the map beyond the border, a board by
+  key, the stops nearest to a place. What has been loaded is drawn, and of a tile read once the file is here, the
+  file's own stations are not kept. Where the file has nothing on the screen the tiles are asked for at once, as
+  before. What this leaves out: at a border crossing, a view at the dots' zoom (about 300 m across) that shows a
+  Swiss stop and a station abroad whose tile has not been loaded shows the Swiss stop's dots alone, until the
+  station is tapped or the view has been without a Swiss stop once.
 - **A file that does not come** (it is asked for once) leaves the tiles as the source of the Swiss stops too,
   where an engine lists them: better their dots than none.
 - **One dot per track** (`dotEdges()` in `src/platform-tile.ts`): a track the timetable has in the parts trains stop

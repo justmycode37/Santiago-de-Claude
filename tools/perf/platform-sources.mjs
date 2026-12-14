@@ -12,6 +12,9 @@
 // location) and is zoomed in on the station as soon as the map is there; measured are
 //   firstDotMs   from the navigation's start to the first platform drawn (a dot of the map's layer on the screen)
 //   bytes        what was fetched for the platforms, as it came over the wire: the file and its worker, the tiles
+//   before       what had come by the first dot: of the platforms (the file, its worker, tiles) and of everything the
+//                page fetched; tileAfterDotMs: when the first tile was asked for, from the first dot (negative: before)
+//   busy         how busy this machine's processors were during the run (all cores, %), and its free memory
 //   heapMB       the page's JavaScript heap and its buffers after a garbage collection, 4 s after the dots showed
 //   held         what the source holds: the file's columns, or the tiles kept (their bytes, stations and edges)
 // Needs playwright-core and a Chromium: PLAYWRIGHT_DIR (default ~/dach-h/pw), CHROMIUM (default Playwright's own).
@@ -31,6 +34,10 @@ const RUNS = Number(opt('runs', 3));
 const MODES = opt('modes', 'file,tiles,both').split(',');
 const AT = opt('at', '8.5403,47.3782').split(',').map(Number);
 const CLOCK = opt('clock', '2026-12-10T10:00');
+
+/** The processors' times so far, all cores: [busy, all]. */
+function cpuTimes() { let busy = 0, all = 0; for (const c of os.cpus()) { const t = c.times; busy += t.user + t.sys + t.nice + t.irq; all += t.user + t.sys + t.nice + t.irq + t.idle; } return [busy, all]; }
+const busyOf = (a, b) => Math.round(((b[0] - a[0]) / Math.max(1, b[1] - a[1])) * 100);
 
 const pwDir = process.env.PLAYWRIGHT_DIR || path.join(os.homedir(), 'dach-h', 'pw');
 const { chromium } = createRequire(path.join(pwDir, 'x.js'))('playwright-core');
@@ -73,7 +80,7 @@ for (let run = 0; run < RUNS; run++) {
         if (m && !window.__zoomed) { window.__zoomed = true; m.jumpTo({ center: at, zoom: 17.5, pitch: 0, bearing: 0 }); }
         if (m && m.getLayer && m.getLayer('platform-dot')) {
           const n = m.queryRenderedFeatures({ layers: ['platform-dot'] }).length;
-          if (n) { window.__firstDot = { ms: Math.round(performance.now()), dots: n }; return; }
+          if (n) { window.__firstDot = { ms: Math.round(performance.now()), dots: n, wall: performance.timeOrigin + performance.now() }; return; }
         }
         requestAnimationFrame(tick);
       };
@@ -87,11 +94,17 @@ for (let run = 0; run < RUNS; run++) {
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     }
     const urls = new Map(), bytes = { file: 0, worker: 0, tiles: 0, tileRequests: 0, tilesEmpty: 0 };
-    cdp.on('Network.requestWillBeSent', (e) => urls.set(e.requestId, e.request.url));
+    // every request with when it was sent and when it had come (the browser's clock, ms), to say what came before the first dot
+    const sent = new Map(), came = [];
+    let workerAt = 0;
+    const cpu0 = cpuTimes();
+    cdp.on('Network.requestWillBeSent', (e) => { urls.set(e.requestId, e.request.url); sent.set(e.requestId, { wall: e.wallTime * 1000, ts: e.timestamp }); });
     // (the worker's script is fetched by the worker's own target, which this session does not see: its size as sent)
-    page.on('worker', (w) => { const f = path.join(root, new URL(w.url()).pathname); if (/platforms-worker/.test(w.url()) && fs.existsSync(f)) bytes.worker += zlib.gzipSync(fs.readFileSync(f)).length; });
+    page.on('worker', (w) => { const f = path.join(root, new URL(w.url()).pathname); if (/platforms-worker/.test(w.url()) && fs.existsSync(f)) { bytes.worker += zlib.gzipSync(fs.readFileSync(f)).length; workerAt = Date.now(); } });
     cdp.on('Network.loadingFinished', (e) => {
-      const u = urls.get(e.requestId) || '';
+      const u = urls.get(e.requestId) || '', s = sent.get(e.requestId);
+      const kind = /\/platforms(-[\w-]+)?\.bin$/.test(u) ? 'file' : /platforms-worker/.test(u) ? 'worker' : /\.pf1$/.test(u) ? 'tile' : '';
+      if (s) came.push({ kind, start: s.wall, end: s.wall + (e.timestamp - s.ts) * 1000, bytes: e.encodedDataLength });
       if (/\/platforms(-[\w-]+)?\.bin$/.test(u)) bytes.file += e.encodedDataLength;
       else if (/platforms-worker/.test(u)) bytes.worker += e.encodedDataLength;
       else if (/\.pf1$/.test(u)) { bytes.tiles += e.encodedDataLength; bytes.tileRequests++; }
@@ -108,7 +121,14 @@ for (let run = 0; run < RUNS; run++) {
     await cdp.send('HeapProfiler.collectGarbage');
     const heap = await cdp.send('Runtime.getHeapUsage');
     const stats = await page.evaluate(() => (window.PLATFORM_STATS ? window.PLATFORM_STATS() : null));
-    const res = { mode, firstDotMs: first?.ms ?? null, dotsOnScreen: first?.dots ?? 0, bytes,
+    const dotAt = first?.wall ?? Infinity, tileStarts = [...sent].filter(([id]) => /\.pf1$/.test(urls.get(id) || '')).map(([, s]) => s.wall);
+    const before = {
+      platforms: came.filter((r) => r.kind && r.end <= dotAt).reduce((n, r) => n + r.bytes, 0) + (workerAt && workerAt <= dotAt + 50 ? bytes.worker : 0),
+      all: came.filter((r) => r.end <= dotAt).reduce((n, r) => n + r.bytes, 0),
+      tilesAsked: tileStarts.filter((t) => t <= dotAt).length,
+      tileAfterDotMs: tileStarts.length && first ? Math.round(Math.min(...tileStarts) - dotAt) : null,
+    };
+    const res = { mode, firstDotMs: first?.ms ?? null, dotsOnScreen: first?.dots ?? 0, bytes, before, busy: busyOf(cpu0, cpuTimes()), freeGB: Math.round(os.freemem() / 1e8) / 10,
       heapMB: Math.round(((heap.usedSize || 0) + (heap.backingStorageSize || 0)) / 1e4) / 100, heapUsedMB: Math.round((heap.usedSize || 0) / 1e4) / 100,
       held: stats && { dots: stats.dots, file: stats.file, tiles: { tiles: stats.tiles.tiles, stations: stats.tiles.stations, edges: stats.tiles.edges, keptBytes: stats.tiles.keptBytes, requests: stats.tiles.requests, cancelled: stats.tiles.cancelled, failed: stats.tiles.failed } },
       errors };
@@ -118,6 +138,14 @@ for (let run = 0; run < RUNS; run++) {
   }
 }
 const med = (list) => { const v = list.filter((x) => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+// median and spread (lowest – highest) of each measure, per mode: the modes are run in turn, so they share the machine's moments
+const spread = (list) => { const v = list.filter((x) => x != null).sort((a, b) => a - b); return v.length ? `${v[Math.floor(v.length / 2)]} (${v[0]} – ${v[v.length - 1]})` : '-'; };
+console.log('SPREAD: median (lowest – highest), ' + RUNS + ' runs each, in turn' + (args.includes('--throttle') ? ', 9 Mbit/s, 60 ms, CPU ÷ 4' : ''));
+for (const [mode, list] of Object.entries(results)) {
+  console.log(JSON.stringify({ mode, firstDotMs: spread(list.map((r) => r.firstDotMs)), platformBytesBeforeDot: spread(list.map((r) => r.before.platforms)), allBytesBeforeDot: spread(list.map((r) => r.before.all)),
+    tilesAskedBeforeDot: spread(list.map((r) => r.before.tilesAsked)), tileAfterDotMs: spread(list.map((r) => r.before.tileAfterDotMs)), fetchedBytes: spread(list.map((r) => r.bytes.file + r.bytes.worker + r.bytes.tiles)),
+    heapMB: spread(list.map((r) => r.heapMB)), keptTileStations: spread(list.map((r) => r.held?.tiles.stations ?? 0)), busyPct: spread(list.map((r) => r.busy)), freeGB: spread(list.map((r) => r.freeGB)) }));
+}
 console.log('MEDIAN');
 for (const [mode, list] of Object.entries(results)) {
   console.log(JSON.stringify({ mode, firstDotMs: med(list.map((r) => r.firstDotMs)), fetchedBytes: med(list.map((r) => r.bytes.file + r.bytes.worker + r.bytes.tiles)),

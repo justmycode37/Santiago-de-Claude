@@ -27,14 +27,14 @@ import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
 import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
-import { DOT_CELL, edgesIn, filePlatformSource, packPlaces } from '../platform-file.ts';
+import { DOT_CELL, anyEdgeIn, edgesIn, filePlatformSource, packPlaces } from '../platform-file.ts';
 import { tilePlatformSource } from '../platform-tiles.ts';
 import { dotEdges } from '../platform-tile.ts';
 import { platformTiles, sourceFor, type Box, type PlatformSource, type SourceStation, type TileSetInfo } from '../platform-source.ts';
 import { isStationId, stopKeyOf, uicOf, type StationId } from '../station-id.ts';
 import { SAME_SPOT_M, pickStation, stopSearch, type NamedStop } from '../stop-resolve.ts';
 import { OUTSIDE_PREFIX } from '../map-style.ts';
-import { inCoverage } from '../regions.ts';
+import { inCoverage, regionOfCountry, regionsAt } from '../regions.ts';
 import { PlaceKind, coord, ll as llOf } from '../kante-api.ts';
 import { distM } from '../geo.ts';
 
@@ -89,6 +89,8 @@ const TILES = tilePlatformSource({
   set: () => tileSet,
   // (a path that is gone: the engine has another build. Its meta says where the tiles are now; engineMeta() takes it)
   refresh: async () => { await KANTE.ready(true).catch(() => null); return tileSet; },
+  // (once the file is here, a tile's stations that the file has are not kept: they are never read from a tile)
+  take: (st) => !(fileFirst() && dots && FILE.covers(st.id, st.ll)),
 });
 const FILE = filePlatformSource({ index: PLATFORMS, pack: () => dots, start: () => startPlatforms(), ready: new Promise<void>((ok) => queueMicrotask(() => platformsReady.then(ok))) });
 /** The file could not be loaded (it is not asked for again): the engine's tiles, where it lists any, are all there is. */
@@ -133,13 +135,15 @@ export const platformStats = () => ({
 /** Whether the engine's tiles have stations at a place. */
 const tilesAt = (lng: number, lat: number) => !!tileSet && (!tileSet.bounds || (lng >= tileSet.bounds[0] && lng <= tileSet.bounds[2] && lat >= tileSet.bounds[1] && lat <= tileSet.bounds[3]));
 /** The engine's meta has answered: the tiles it lists now. Another set than before (another build of the engine): what
- *  was loaded of the old one goes, and the dots are drawn again. */
+ *  was loaded of the old one goes, and the tiles' dots are made again (the file's stay as they are: they do not depend
+ *  on the set). */
 function engineMeta(meta: Parameters<typeof platformTiles>[0]) {
   const next = ONLY === 'file' ? null : platformTiles(meta);
   if ((next?.path ?? '') === (tileSet?.path ?? '')) return;
   TILES.clear();
+  tilesSeen = false;
   tileSet = next;
-  dotArea = tileArea = tileAsked = null;
+  tileArea = tileAsked = tileHeld = null;
   if (ONLY === 'tiles' && !next) return;
   showPlatformsIfNeeded();
 }
@@ -174,6 +178,27 @@ let tileAsked: number[] | null = null;
 /** The tiles' dots are asked for this far from the view's centre at most (0.04°, ~4 km: a few tiles, however far a
  *  tilted map sees), and half a view beyond the view. */
 const TILE_REACH = 4000;
+// Where the file draws the view (a stop of the file is on the screen: Switzerland), the engine's tiles are not asked
+// for with the view at all, so that a Swiss view costs what it cost without tiles: nothing fetched, nothing read,
+// nothing held (docs/dach/app-identity.md, 3: asked for with the view, a tile shared a slow line with the map and the
+// file and the first dot came later; asked for once the map had come to rest, it still left 0.1 MB of the page's heap
+// behind). They are asked for there when something asks for a station the file has not (a tap on a stop of the map,
+// a board by key, the stops nearest to a place), and what has been loaded is drawn. Where the file has nothing on
+// the screen, the tiles are all there is, and are asked for at once.
+/** The area whose tiles are not asked for (the file draws there); null: none. */
+let tileHeld: number[] | null = null;
+/** Whether any tile of the set has been loaded (then a view the file draws shows what the tiles have there too). */
+let tilesSeen = false;
+/** Whether the tiles of a view (west, south, east, north in degrees × 100 000) are left alone: the file draws there. */
+function tilesWait(view: number[]): boolean {
+  if (!fileFirst()) return false;
+  if (!dots) {
+    // the file is still to come: it is waited for where it has its stops, Switzerland's region
+    const c = map.getCenter(), home = regionOfCountry('ch');
+    return !!home && regionsAt([c.lng, c.lat]).includes(home);
+  }
+  return anyEdgeIn(dots, view); // (nothing of the file on the screen: abroad, however near)
+}
 const within = (view: number[], area: number[]) => view[0] >= area[0] && view[1] >= area[1] && view[2] <= area[2] && view[3] <= area[3];
 function showPlatformsIfNeeded() {
   const set = tileSet;
@@ -203,26 +228,32 @@ function showPlatformsIfNeeded() {
   if (set) {
     const view = [Math.max(b.getWest() * 1e5, cx - TILE_REACH), Math.max(b.getSouth() * 1e5, cy - TILE_REACH),
       Math.min(b.getEast() * 1e5, cx + TILE_REACH), Math.min(b.getNorth() * 1e5, cy + TILE_REACH)];
-    if (!(tileArea && within(view, tileArea)) && !(tileAsked && within(view, tileAsked))) {
+    if (!(tileArea && within(view, tileArea)) && !(tileAsked && within(view, tileAsked)) && !(tileHeld && within(view, tileHeld))) {
       const w = view[2] - view[0], h = view[3] - view[1];
       const area = [view[0] - w / 2, view[1] - h / 2, view[2] + w / 2, view[3] + h / 2];
       const box: Box = [area[0] / 1e5, area[1] / 1e5, area[2] / 1e5, area[3] / 1e5];
-      const { stations, complete } = TILES.areaNow(box);
-      // not all there: asked for (the tiles the map has left are let go), and drawn when they have come (TILES.onLoaded)
-      if (complete) { tileArea = area; tileAsked = null; } else {
-        tileArea = null; tileAsked = area;
-        // (one that did not come, the connection gone: asked again by the next move after a while, not by every frame)
-        void TILES.area(box).then(() => { if (tileAsked === area) setTimeout(() => { if (tileAsked === area) tileAsked = null; }, 16000); });
+      // a view the file draws, and no tile has been loaded for anything: left alone, as if no tiles were listed
+      const held = tilesWait(view);
+      if (held && !tilesSeen) { tileHeld = area; if (tileDots.length) { tileDots = []; changed = true; } } // (dots of a set that is gone)
+      else {
+        const { stations, complete } = TILES.areaNow(box);
+        // not all there: asked for (the tiles the map has left are let go), and drawn when they have come (TILES.onLoaded)
+        if (complete) { tileArea = area; tileAsked = tileHeld = null; } else if (held) { tileArea = null; tileHeld = area; } else {
+          tileArea = null; tileAsked = area; tileHeld = null;
+          // (one that did not come, the connection gone: asked again by the next move after a while, not by every frame)
+          void TILES.area(box).then(() => { if (tileAsked === area) setTimeout(() => { if (tileAsked === area) tileAsked = null; }, 16000); });
+        }
+        const next: PlatformDot[] = [];
+        for (const st of stations) {
+          if (!ofTiles(st)) continue; // (a Swiss stop of the file: its dots are the file's)
+          const id = stopKeyOf(st.id), stop = tileStop(st);
+          // (a station of which no edge has a place of its own: its own point, the station as a whole)
+          if (!stop.edges.length) next.push({ type: 'Feature', properties: { id, ref: '', t: 1 }, geometry: { type: 'Point', coordinates: [st.ll[0], st.ll[1]] } });
+          stop.edges.forEach((e, i) => next.push({ type: 'Feature', properties: { id, i, ref: e.ref, t: 1 }, geometry: { type: 'Point', coordinates: e.ll } }));
+        }
+        // (none before and none now, as in a view the file draws alone: the map is not handed the same dots again)
+        if ((next.length || tileDots.length) && (complete || next.length !== tileDots.length)) { tileDots = next; changed = true; }
       }
-      const next: PlatformDot[] = [];
-      for (const st of stations) {
-        if (!ofTiles(st)) continue; // (a Swiss stop of the file: its dots are the file's)
-        const id = stopKeyOf(st.id), stop = tileStop(st);
-        // (a station of which no edge has a place of its own: its own point, the station as a whole)
-        if (!stop.edges.length) next.push({ type: 'Feature', properties: { id, ref: '', t: 1 }, geometry: { type: 'Point', coordinates: [st.ll[0], st.ll[1]] } });
-        stop.edges.forEach((e, i) => next.push({ type: 'Feature', properties: { id, i, ref: e.ref, t: 1 }, geometry: { type: 'Point', coordinates: e.ll } }));
-      }
-      if (complete || next.length !== tileDots.length) { tileDots = next; changed = true; }
     }
   } else if (tileDots.length) { tileDots = []; changed = true; }
   if (!changed) return;
@@ -239,7 +270,7 @@ export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 function indexPlatforms(pack: PlatformPack) {
   PLATFORMS.load(pack);
   dots = pack;
-  dotArea = tileArea = null; // (the tiles' dots too: which of their stations the file has is known now)
+  dotArea = tileArea = tileHeld = null; // (the tiles' dots too: which of their stations the file has is known now)
   showPlatformsIfNeeded();
   platformDetail = pack; // (its sectors and tramMarks: from the worker, read when first asked for)
 }
@@ -340,7 +371,7 @@ export const platformsReady = new Promise<void>((resolve) => {
 /** The file did not come: Swiss stops are drawn from the engine's tiles too, where it lists any. */
 function noFile() {
   fileGone = true;
-  tileArea = tileAsked = null;
+  tileArea = tileAsked = tileHeld = null;
   if (tileSet) showPlatformsIfNeeded();
 }
 
@@ -995,7 +1026,7 @@ export function start() {
     KANTE.onMeta(engineMeta);
     if (KANTE.ok()) void KANTE.ready().then((m) => { if (m) engineMeta(m); });
   }
-  TILES.onLoaded(() => { tileArea = tileAsked = null; showPlatformsIfNeeded(); });
+  TILES.onLoaded(() => { tilesSeen = true; tileArea = tileAsked = tileHeld = null; showPlatformsIfNeeded(); });
   window.PLATFORM_STATS = platformStats;
   // One handler for every tap on the map, so what is nearest the finger opens: the platform dots and what the add-ons
   // draw that can be tapped (the places' icons) within ~16 px, so small dots are easy to hit on a phone, and the live

@@ -41,6 +41,19 @@ export function edgesIn(pack: PlatformPack, area: readonly number[]): number[] {
   return inside.sort((p, q) => p - q);
 }
 
+/** Whether the file has an edge inside an area (as edgesIn()). */
+export function anyEdgeIn(pack: PlatformPack, area: readonly number[]): boolean {
+  const { cells } = packPlaces(pack);
+  for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
+    for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
+      for (const e of cells.get(gx * 100000 + gy) || []) {
+        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export interface FileSourceHost {
   /** The stops by UIC number (PLATFORMS). */
   index: PlatformIndex;

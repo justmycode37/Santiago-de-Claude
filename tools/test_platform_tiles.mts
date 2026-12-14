@@ -10,7 +10,7 @@ import { PLATFORM_TILE_FORMAT, sourceFor, tileBox, tileOf, tileUrl, type Box, ty
 import fs from 'node:fs';
 import { PRECISION, dotEdges, edgeNamed, modeOf, platformTileStations, readPlatformTile, writePlatformTile } from '../src/platform-tile.ts';
 import { tilePlatformSource, type TileSourceHost } from '../src/platform-tiles.ts';
-import { edgesIn, filePlatformSource } from '../src/platform-file.ts';
+import { anyEdgeIn, edgesIn, filePlatformSource } from '../src/platform-file.ts';
 import { PlatformIndex } from '../src/platform-index.ts';
 import { packPlatforms, unpackPlatforms } from '../src/platform-pack.ts';
 import { stationId, type StationId } from '../src/station-id.ts';
@@ -228,6 +228,20 @@ const BERLIN_TILE = at(SET, BERLIN.pos), DORF_TILE = at(SET, DORF.pos);
   }
 }
 
+// ---------------------------------------------------------------- what the app keeps of a tile where its file draws
+console.log('the stations a host does not take (the app: those its file has)');
+{
+  const both = writePlatformTile([BERLIN, { ...DORF, pos: BERLIN.pos }]);
+  const fetchOf = (bytes: Uint8Array): TileSourceHost['fetch'] => async () => ({ status: 200, ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });
+  const box: Box = [BERLIN.pos[0] - 0.01, BERLIN.pos[1] - 0.01, BERLIN.pos[0] + 0.01, BERLIN.pos[1] + 0.01];
+  const picky = engine({}, { fetch: fetchOf(both), take: (st) => st.id !== BERLIN.id }).src;
+  const got = await picky.area(box);
+  check(same([...new Set(got.map((s) => s.id))], [DORF.id]) && (await picky.station(sid(BERLIN.id), BERLIN.pos)) === null && picky.stationNow(sid(BERLIN.id), BERLIN.pos) === null,
+    'stations the host does not take are not kept: not in the area, not found by id');
+  // (the fake engine answers every tile of the area with the same two stations: one kept of each)
+  check(picky.stats().stations === picky.stats().tiles && picky.areaNow(box).complete, 'the tile counts as loaded all the same (it is not asked for again)');
+}
+
 // ---------------------------------------------------------------- the Swiss file as a source
 console.log('the Swiss file as a source');
 {
@@ -260,6 +274,7 @@ console.log('the Swiss file as a source');
   const zh = await src.area([8.5, 47.3, 8.6, 47.5]);
   check(same(zh.map((s) => s.name), ['Zürich HB', 'Zürich, Hallenbad Oerlikon']) && src.areaNow([8.5, 47.3, 8.6, 47.5]).complete, 'an area: the stops with an edge in it, in the order of the file');
   check(same(edgesIn(pack, [743000, 4694000, 744000, 4695000]), [2, 3]), 'the edges of an area, by their places in the file');
+  check(anyEdgeIn(pack, [743000, 4694000, 744000, 4695000]) && !anyEdgeIn(pack, [1336000, 5252000, 1338000, 5253000]) && !anyEdgeIn(pack, [743000, 4695000, 744000, 4696000]), 'whether the file has anything in an area: Bern, not Berlin, not the next square');
   // which source: the file for the Swiss stops it has, as ever; the engine's tiles for every other station
   const tiles = engine({}).src;
   check(sourceFor([src], bern, [7.44, 46.95])?.kind === 'file' && sourceFor([src], berlinId, [13.37, 52.53]) === null, 'the file alone: as the app is today');

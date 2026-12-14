@@ -266,7 +266,8 @@ const tapDot = (labelled) => tapFeature(([want]) => { const m = window.map, c = 
  *  engine's tiles'. */
 const dotsBySource = async () => {
   await page.waitForFunction(() => window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length > 0, null, { timeout: 30000, polling: 100 });
-  await page.waitForFunction(() => { const s = window.PLATFORM_STATS(); return !s.listed || s.tiles.tiles > 0; }, null, { timeout: 30000, polling: 100 }).catch(() => {});
+  // (tiles, if the view asks for any, have the time to come: a view the file draws asks for none)
+  await page.waitForFunction(() => { const s = window.PLATFORM_STATS(); return s.listed && s.tiles.tiles > 0; }, null, { timeout: 4000, polling: 100 }).catch(() => {});
   await settled(1500, 10000);
   return page.evaluate(() => {
     const b = window.map.getBounds(), seen = new Map();
@@ -278,23 +279,24 @@ const dotsBySource = async () => {
     const of = (k) => [...seen].filter(([key]) => key.startsWith(k + ' ')).map(([key, v]) => key.slice(2) + ' ' + v).sort();
     const file = of('f'), tiles = of('t'), stop = (s) => s.split(' ')[0];
     const stats = window.PLATFORM_STATS();
-    return { listed: stats.listed, tilesLoaded: stats.tiles.tiles, file, tiles, inBoth: [...new Set(tiles.map(stop))].filter((id) => file.some((s) => stop(s) === id)) };
+    return { listed: stats.listed, tilesLoaded: stats.tiles.tiles, tilesAsked: stats.tiles.requests, file, tiles, inBoth: [...new Set(tiles.map(stop))].filter((id) => file.some((s) => stop(s) === id)) };
   });
 };
 
 const SESSIONS = {
   // Where the engine lists platform tiles, a Swiss stop is still the file's (docs/dach/tiles.md: the file has what
-  // the tiles lack), and the tiles are for the stations the file has not. Run against tools/dach/mock-engine.mjs with
-  // a set that has stream T's tile of Chur (tools/fixtures), with and without --query platforms=file: the file's
-  // dots must be the same in both runs.
+  // the tiles lack), and the tiles are for the stations the file has not: a view the file draws asks for none. Run
+  // against tools/dach/mock-engine.mjs with a set that has stream T's tile of Chur (tools/fixtures), with and
+  // without --query platforms=file: the file's dots must be the same in both runs.
   sources: async () => {
     await run('first view', async () => { await page.goto(home); await mapIdle(); await settled(3000, 40000); return null; });
     for (const [name, at] of [['Chur', [9.5289, 46.8535]], ['Zürich HB', [8.5392, 47.3781]]]) {
       await run(name + ': the platforms on the map', async () => { await jump(at, 17.3); return dotsBySource(); });
       const saw = steps[steps.length - 1].saw || {};
-      const ok = saw.file?.length > 0 && !saw.inBoth?.length;
+      // (a view the file draws asks for no tile at all)
+      const ok = saw.file?.length > 0 && !saw.inBoth?.length && saw.tilesAsked === 0;
       if (!ok) swissAsked++;
-      console.log('    ' + (ok ? 'ok   ' : 'FAIL ') + ` ${saw.file?.length} dots of the file, ${saw.tiles?.length} of the tiles (${saw.tilesLoaded} tiles loaded), stops drawn from both: ${JSON.stringify(saw.inBoth)}`);
+      console.log('    ' + (ok ? 'ok   ' : 'FAIL ') + ` ${saw.file?.length} dots of the file, ${saw.tiles?.length} of the tiles (${saw.tilesAsked} tiles asked for), stops drawn from both: ${JSON.stringify(saw.inBoth)}`);
     }
     await run('Chur: track 11 tapped', async () => { await jump([9.5289, 46.8535], 17.6); await dotsBySource();
       const tapped = await tapFeature(() => { const m = window.map, c = m.project(m.getCenter());

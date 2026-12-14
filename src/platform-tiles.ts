@@ -21,6 +21,9 @@ export interface TileSourceHost {
   refresh(): Promise<TileSetInfo | null>;
   /** fetch (the tests hand in their own). */
   fetch?: (url: string, init: { signal: AbortSignal }) => Promise<{ status: number; ok: boolean; arrayBuffer(): Promise<ArrayBuffer> }>;
+  /** Which of a tile's stations are kept as it is read (default: all). The app leaves out those its Swiss file has:
+   *  they are never read from a tile, and a Swiss view's tiles would hold hundreds of them for nothing. */
+  take?: (st: SourceStation) => boolean;
   /** How many tiles are kept (default 48: at zoom 12 a phone's view of a town is 1 to 4 of them). */
   keep?: number;
   /** How many tiles one area may ask for (default 16); a larger area (the map zoomed out) is not asked for at all. */
@@ -109,7 +112,8 @@ export function tilePlatformSource(host: TileSourceHost): TilePlatformSource {
         if (!res.ok) throw new Error('platform tile: ' + res.status);
         const bytes = new Uint8Array(await res.arrayBuffer());
         stats.bytes += bytes.length;
-        return { key, stations: platformTileStations(bytes), bytes: bytes.length, used: ++tick };
+        const all = platformTileStations(bytes);
+        return { key, stations: host.take ? all.filter(host.take) : all, bytes: bytes.length, used: ++tick };
       } catch (e) {
         if (stop.signal.aborted) stats.cancelled++;
         else { stats.failed++; failedAt.set(key, Date.now()); }
