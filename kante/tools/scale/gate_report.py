@@ -124,8 +124,12 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+# Build-only caches stay on the build host / are not loaded by `kante serve`
+BUILD_ONLY_CACHES = {'shapes-net.bin', 'links-cache.bin'}
+
+
 def compare_caches(ref_dir, cand_dir):
-    """Compare built/ cache files by size and byte equality (SHA-256)."""
+    """Compare built/ cache files by size and byte equality (SHA-256), splitting deploy set vs build-only."""
     ref_p = Path(ref_dir)
     cand_p = Path(cand_dir)
     names = sorted(
@@ -135,17 +139,27 @@ def compare_caches(ref_dir, cand_dir):
     rows = []
     ref_total = 0
     cand_total = 0
+    ref_deploy = 0
+    cand_deploy = 0
+    cand_build_only = 0
     for name in names:
         rf = ref_p / name
         cf = cand_p / name
         rs = rf.stat().st_size if rf.exists() else None
         cs = cf.stat().st_size if cf.exists() else None
+        is_build_only = name in BUILD_ONLY_CACHES
         if rs is not None:
             ref_total += rs
+            if not is_build_only:
+                ref_deploy += rs
         if cs is not None:
             cand_total += cs
+            if is_build_only:
+                cand_build_only += cs
+            else:
+                cand_deploy += cs
         if rs is None:
-            status = 'new'
+            status = 'new (build-only)' if is_build_only else 'new'
         elif cs is None:
             status = 'removed'
         elif rs != cs:
@@ -156,11 +170,15 @@ def compare_caches(ref_dir, cand_dir):
             'file': name,
             'ref_mb': round(rs / (1024 * 1024), 2) if rs is not None else None,
             'cand_mb': round(cs / (1024 * 1024), 2) if cs is not None else None,
+            'build_only': is_build_only,
             'status': status,
         })
     return {
         'ref_total_mb': round(ref_total / (1024 * 1024), 1),
         'cand_total_mb': round(cand_total / (1024 * 1024), 1),
+        'ref_deploy_mb': round(ref_deploy / (1024 * 1024), 1),
+        'cand_deploy_mb': round(cand_deploy / (1024 * 1024), 1),
+        'cand_build_only_mb': round(cand_build_only / (1024 * 1024), 1),
         'files': rows,
     }
 
@@ -227,10 +245,12 @@ def probe_raw_meta(ref_url, cand_url):
 
 
 def best_of_runs(runs_meta):
-    """Compute best (min) p50 and p95 per method across alternating same.py runs."""
+    """Aggregate median-of-occasions p50/p95 and paired-difference medians + 95% CIs across runs."""
     methods = []
     ref_p50, ref_p95 = {}, {}
     cand_p50, cand_p95 = {}, {}
+    paired_med, paired_lo, paired_hi = {}, {}, {}
+    paired_pct, paired_lo_pct, paired_hi_pct = {}, {}, {}
     load_notes = []
     for r in runs_meta:
         summary_path = r['summary']
@@ -241,7 +261,9 @@ def best_of_runs(runs_meta):
         swapped = r.get('swapped', False)
         load_notes.append({
             'run': r['run'],
-            'order': 'cand-then-ref' if swapped else 'ref-then-cand',
+            'order': 'interleaved' if r.get('interleaved') else ('cand-then-ref' if swapped else 'ref-then-cand'),
+            'ref_cpus': r.get('ref_cpus'),
+            'cand_cpus': r.get('cand_cpus'),
             'load_before': r.get('load_before'),
             'load_after': r.get('load_after'),
             'seconds': s.get('seconds'),
@@ -256,6 +278,18 @@ def best_of_runs(runs_meta):
             ref_p95.setdefault(m, []).append(l_ref['p95'])
             cand_p50.setdefault(m, []).append(l_cand['p50'])
             cand_p95.setdefault(m, []).append(l_cand['p95'])
+            pd = ms.get('paired_diff_ms')
+            if pd:
+                sign = -1.0 if swapped else 1.0
+                paired_med.setdefault(m, []).append(round(sign * pd['median_ms'], 3))
+                lo_v = round(sign * (pd['ci95_high_ms'] if swapped else pd['ci95_low_ms']), 3)
+                hi_v = round(sign * (pd['ci95_low_ms'] if swapped else pd['ci95_high_ms']), 3)
+                paired_lo.setdefault(m, []).append(lo_v)
+                paired_hi.setdefault(m, []).append(hi_v)
+                if 'median_pct' in pd:
+                    paired_pct.setdefault(m, []).append(round(sign * pd['median_pct'], 1))
+                    paired_lo_pct.setdefault(m, []).append(round(sign * (pd['ci95_high_pct'] if swapped else pd['ci95_low_pct']), 1))
+                    paired_hi_pct.setdefault(m, []).append(round(sign * (pd['ci95_low_pct'] if swapped else pd['ci95_high_pct']), 1))
 
     table = {}
     for m in methods:
@@ -268,7 +302,7 @@ def best_of_runs(runs_meta):
         rp95 = rp95_sorted[mid]
         cp50 = cp50_sorted[mid]
         cp95 = cp95_sorted[mid]
-        table[m] = {
+        row = {
             'ref_p50': rp50,
             'cand_p50': cp50,
             'ratio_p50': round(cp50 / rp50, 3) if rp50 > 0 else None,
@@ -284,6 +318,17 @@ def best_of_runs(runs_meta):
             'all_ref_p95': ref_p95[m],
             'all_cand_p95': cand_p95[m],
         }
+        if m in paired_med and paired_med[m]:
+            pm_idx = len(paired_med[m]) // 2
+            row['paired_median_ms'] = sorted(paired_med[m])[pm_idx]
+            row['paired_ci95_low_ms'] = sorted(paired_lo[m])[pm_idx]
+            row['paired_ci95_high_ms'] = sorted(paired_hi[m])[pm_idx]
+            row['all_paired_median_ms'] = paired_med[m]
+            if m in paired_pct and paired_pct[m]:
+                row['paired_median_pct'] = sorted(paired_pct[m])[pm_idx]
+                row['paired_ci95_low_pct'] = sorted(paired_lo_pct[m])[pm_idx]
+                row['paired_ci95_high_pct'] = sorted(paired_hi_pct[m])[pm_idx]
+        table[m] = row
     return table, load_notes
 
 
@@ -315,6 +360,7 @@ def main():
 
     build_info = parse_time_v(work / 'build.log')
     incr_info = parse_time_v(work / 'build-incr.log') if (work / 'build-incr.log').exists() else None
+    cold_first = json.load(open(work / 'cold-first.json', encoding='utf-8')) if (work / 'cold-first.json').exists() else None
     ref_build_info = parse_time_v(ref_dir.parent / 'build-ch-main.log')
     cargo_info = parse_time_v(work / 'cargo.log')
     ref_serve = parse_serve_log(ref_dir / 'serve.log')
@@ -403,24 +449,59 @@ def main():
     under_load = max_load >= 2.0
 
     for m, row in lat_table.items():
-        for stat in ('p50', 'p95'):
-            r_v = row[f'ref_{stat}']
-            c_v = row[f'cand_{stat}']
-            if r_v > 0 and c_v > r_v * LAT_LIMIT_RATIO:
-                delta_ms = c_v - r_v
-                if m == 'Plan' or delta_ms > LAT_ABS_NOISE_MS:
-                    msg = (
-                        f'latency {m} {stat} {c_v:.1f} ms vs ref {r_v:.1f} ms '
-                        f'({pct_str(c_v, r_v)}, +{delta_ms:.1f} ms)'
-                    )
-                    if under_load:
-                        warnings.append(msg + f' [TAKEN UNDER LOAD: max 1m loadavg {max_load:.2f}; re-measure quiet]')
+        if 'paired_median_ms' in row:
+            p_lo_ms = row['paired_ci95_low_ms']
+            p_med_ms = row['paired_median_ms']
+            p_hi_ms = row['paired_ci95_high_ms']
+            p_lo_pct = row.get('paired_ci95_low_pct', 0.0)
+            p_med_pct = row.get('paired_median_pct', 0.0)
+            # Load-robust paired gate: fail when the 95% CI lower bound itself exceeds +5% AND (> 0.5 ms or Plan)
+            if p_lo_pct > 5.0 and (m == 'Plan' or p_lo_ms > LAT_ABS_NOISE_MS):
+                failures.append(
+                    f'paired latency {m} {p_med_ms:+.2f} ms (95% CI [{p_lo_ms:+.2f}, {p_hi_ms:+.2f}] ms, '
+                    f'{p_med_pct:+.1f}%, CI low {p_lo_pct:+.1f}% > +5%)'
+                )
+            elif p_med_pct > 5.0 and (m == 'Plan' or p_med_ms > LAT_ABS_NOISE_MS):
+                warnings.append(
+                    f'paired latency {m} {p_med_ms:+.2f} ms ({p_med_pct:+.1f}%), '
+                    f'95% CI [{p_lo_ms:+.2f}, {p_hi_ms:+.2f}] ms crosses +5%/0 (load noise or borderline)'
+                )
+        else:
+            for stat in ('p50', 'p95'):
+                r_v = row[f'ref_{stat}']
+                c_v = row[f'cand_{stat}']
+                if r_v > 0 and c_v > r_v * LAT_LIMIT_RATIO:
+                    delta_ms = c_v - r_v
+                    if m == 'Plan' or delta_ms > LAT_ABS_NOISE_MS:
+                        msg = (
+                            f'latency {m} {stat} {c_v:.1f} ms vs ref {r_v:.1f} ms '
+                            f'({pct_str(c_v, r_v)}, +{delta_ms:.1f} ms)'
+                        )
+                        if under_load:
+                            warnings.append(msg + f' [TAKEN UNDER LOAD: max 1m loadavg {max_load:.2f}; re-measure quiet]')
+                        else:
+                            failures.append(msg)
                     else:
-                        failures.append(msg)
-                else:
-                    warnings.append(
-                        f'latency {m} {stat} {c_v:.1f} vs {r_v:.1f} ms (+{delta_ms:.1f} ms, sub-ms noise)'
-                    )
+                        warnings.append(
+                            f'latency {m} {stat} {c_v:.1f} vs {r_v:.1f} ms (+{delta_ms:.1f} ms, sub-ms noise)'
+                        )
+
+    if cold_first:
+        cf_ref = (cold_first.get('ref') or {}).get('first_request_ms') or {}
+        cf_cand = (cold_first.get('cand') or {}).get('first_request_ms') or {}
+        for key in ('Plan_first', 'Plan_new_day'):
+            rv, cv = cf_ref.get(key), cf_cand.get(key)
+            if rv and cv and cv > max(rv * 1.5, rv + 250.0):
+                failures.append(
+                    f'cold-start {key} latency regressed: cand {cv:.1f} ms vs ref {rv:.1f} ms '
+                    f'(deferred start-up work on first request)'
+                )
+        r_p1 = ((cold_first.get('ref') or {}).get('rss_after_first_plan') or {}).get('RssAnon')
+        c_p1 = ((cold_first.get('cand') or {}).get('rss_after_first_plan') or {}).get('RssAnon')
+        if r_p1 and c_p1 and c_p1 > r_p1 * MEM_LIMIT_RATIO:
+            failures.append(
+                f'private memory (after first Plan) {c_p1:.1f} MB vs ref {r_p1:.1f} MB ({pct_str(c_p1, r_p1)} > +5%)'
+            )
 
     geom_tol_info = first_summary.get('geom_tol')
     report = {
@@ -430,6 +511,7 @@ def main():
         'warnings': warnings,
         'under_load': under_load,
         'max_load_1m': max_load,
+        'cold_first': cold_first,
         'answers': {
             'total': first_summary['total'],
             'geom_tol': geom_tol_info,
@@ -481,20 +563,31 @@ def main():
         f"Answers ({tot['count']} requests): "
         f"exact={tot.get('identical', 0)}, "
         f"within_geom_tol={tot.get('within_tol', 0)}, "
-        f"changed={len(diffs['changed'])}, "
+        f"accepted_known={tot.get('accepted', 0)}, "
+        f"unaccepted={len(diffs['changed'])}, "
         f"unexpected_added_only={len(diffs['added_only'])}, "
         f"errors ref/cand={tot['errors_a']}/{tot['errors_b']}"
     )
     if geom_tol_info:
+        path_tol = geom_tol_info.get('path_tol_m', geom_tol_info['tol_m'])
         print(
-            f"  Geometry tolerance (<= {geom_tol_info['tol_m']} m, <= {geom_tol_info['tol_deg']} deg): "
-            f"{geom_tol_info['within_tol_requests']} requests within tol"
+            f"  Geometry tolerance (lines <= {path_tol} m, positions <= {geom_tol_info['tol_m']} m, "
+            f"headings <= {geom_tol_info['tol_deg']} deg): "
+            f"{geom_tol_info['within_tol_requests']} within tol, "
+            f"{geom_tol_info.get('accepted_requests', 0)} accepted known"
         )
         for k, ds in (geom_tol_info.get('deviations') or {}).items():
             if ds:
                 print(
                     f"    {k:<16} n={ds['count']:5}  p50={ds['p50']}  p95={ds['p95']}  max={ds['max']}  "
                     f"(worst: {ds['worst_id']} {ds['worst_path']})"
+                )
+        if geom_tol_info.get('unaccepted_hops'):
+            print("  Unaccepted moved hops:")
+            for h in geom_tol_info['unaccepted_hops']:
+                print(
+                    f"    [{h['verdict']}] {h['max_m']:7.2f} m  {h['mode']:<5} {h['line']:<8} "
+                    f"{h['from']} -> {h['to']}  reqs={h['requests'][:5]}"
                 )
     if meta_diff:
         print(
@@ -536,18 +629,47 @@ def main():
             )
     if cand_serve['last_scratch']:
         print(f"  {cand_serve['last_scratch']}")
+    if cold_first:
+        cfr, cfc = cold_first.get('ref') or {}, cold_first.get('cand') or {}
+        print('\nCold-start first-request probe (deferred work check):')
+        print(
+            f"  ready:        ref={cfr.get('ready_log_s')}s  cand={cfc.get('ready_log_s')}s  |  "
+            f"RssAnon start: ref={(cfr.get('rss_start') or {}).get('RssAnon')} MB  cand={(cfc.get('rss_start') or {}).get('RssAnon')} MB"
+        )
+        print(
+            f"  after Plan1:  RssAnon ref={(cfr.get('rss_after_first_plan') or {}).get('RssAnon')} MB  "
+            f"cand={(cfc.get('rss_after_first_plan') or {}).get('RssAnon')} MB  |  "
+            f"new-day RssAnon: ref={(cfr.get('rss_after_new_day_plan') or {}).get('RssAnon')} MB  "
+            f"cand={(cfc.get('rss_after_new_day_plan') or {}).get('RssAnon')} MB"
+        )
+        rfm, cfm = cfr.get('first_request_ms') or {}, cfc.get('first_request_ms') or {}
+        for k in ('Plan_first', 'Plan_second', 'Plan_new_day', 'Vehicles', 'Departures', 'Due', 'PlanWalk', 'Search'):
+            if k in rfm and k in cfm:
+                print(f"  first {k:<12} ref={rfm[k]:8.1f} ms  cand={cfm[k]:8.1f} ms  ({pct_str(cfm[k], rfm[k])})")
 
+    has_paired = any('paired_median_ms' in r for r in lat_table.values())
     print(
-        f"\nLatency median-of-{len(load_notes)} alternating runs (ms)"
-        + (f"  [TAKEN UNDER LOAD: max 1m loadavg {max_load:.2f}]" if under_load else f"  [max 1m loadavg {max_load:.2f}]")
+        f"\nLatency median-of-{len(load_notes)} {'paired interleaved' if has_paired else 'alternating'} occasions (ms)"
+        + f"  [max 1m loadavg {max_load:.2f}]"
         + ':'
     )
-    print(f"  {'Method':<12} {'Ref p50':>8} {'Cand p50':>9} {'Delta':>7}   {'Ref p95':>8} {'Cand p95':>9} {'Delta':>7}")
-    for m, row in lat_table.items():
-        print(
-            f"  {m:<12} {row['ref_p50']:8.1f} {row['cand_p50']:9.1f} {pct_str(row['cand_p50'], row['ref_p50']):>7}   "
-            f"{row['ref_p95']:8.1f} {row['cand_p95']:9.1f} {pct_str(row['cand_p95'], row['ref_p95']):>7}"
-        )
+    if has_paired:
+        print(f"  {'Method':<12} {'Ref p50':>7} {'Cand p50':>8}  {'Paired med':>10} {'95% CI (ms)':>19} {'Paired %':>9}  {'Ref p95':>7} {'Cand p95':>8}")
+        for m, row in lat_table.items():
+            ci_s = f"[{row['paired_ci95_low_ms']:+.2f}, {row['paired_ci95_high_ms']:+.2f}]" if 'paired_median_ms' in row else 'n/a'
+            pm_s = f"{row['paired_median_ms']:+.2f}" if 'paired_median_ms' in row else 'n/a'
+            pp_s = f"{row['paired_median_pct']:+.1f}%" if 'paired_median_pct' in row else 'n/a'
+            print(
+                f"  {m:<12} {row['ref_p50']:7.1f} {row['cand_p50']:8.1f}  {pm_s:>10} {ci_s:>19} {pp_s:>9}  "
+                f"{row['ref_p95']:7.1f} {row['cand_p95']:8.1f}"
+            )
+    else:
+        print(f"  {'Method':<12} {'Ref p50':>8} {'Cand p50':>9} {'Delta':>7}   {'Ref p95':>8} {'Cand p95':>9} {'Delta':>7}")
+        for m, row in lat_table.items():
+            print(
+                f"  {m:<12} {row['ref_p50']:8.1f} {row['cand_p50']:9.1f} {pct_str(row['cand_p50'], row['ref_p50']):>7}   "
+                f"{row['ref_p95']:8.1f} {row['cand_p95']:9.1f} {pct_str(row['cand_p95'], row['ref_p95']):>7}"
+            )
 
     print('\nBuild & caches:')
     print(
@@ -564,8 +686,9 @@ def main():
         isteps = ', '.join(f"{x['step']} {x['secs']:.1f}s" for x in incr_info['steps'])
         print(f"  incr build:  wall={incr_info['wall_str']}  steps: {isteps}")
     print(
-        f"  built/ size: ref={caches['ref_total_mb']} MB  cand={caches['cand_total_mb']} MB "
-        f"({pct_str(caches['cand_total_mb'], caches['ref_total_mb'])})"
+        f"  deploy set:  ref={caches['ref_deploy_mb']} MB  cand={caches['cand_deploy_mb']} MB "
+        f"({pct_str(caches['cand_deploy_mb'], caches['ref_deploy_mb'])})  "
+        f"[build-only: {caches['cand_build_only_mb']} MB; total built/: {caches['cand_total_mb']} MB]"
     )
     for c in caches['files']:
         if c['status'] != 'identical':

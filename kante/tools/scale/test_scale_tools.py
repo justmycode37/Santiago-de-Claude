@@ -200,8 +200,74 @@ class TestSameGeometryTolerance(unittest.TestCase):
 
         a = {'straightHops': [2]}
         b = {'straightHops': []}
-        diffs = same.diff(a, b, geom_tol={'m': 0.25, 'deg': 5.0}, devs=[], method='GetTrip')
+        diffs = same.diff(a, b, geom_tol={'m': 0.25, 'path_m': 2.0, 'deg': 5.0}, devs=[], method='GetTrip')
         self.assertEqual(len(diffs), 1)
+
+    def test_accepted_list_allows_better_rejects_worse_and_doors(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from compare import same
+
+        acc = same.load_accepted(same.DEFAULT_ACCEPTED)
+        self.assertIsNotNone(acc)
+        # Bus 37 Salez-Sennwald -> Sennwald, Hof is accepted as 'better'
+        p_a = [{'lat': 47.23, 'lon': 9.50}, {'lat': 47.24, 'lon': 9.50}]
+        p_b = [{'lat': 47.23, 'lon': 9.50}, {'lat': 47.235, 'lon': 9.505}, {'lat': 47.24, 'lon': 9.50}]
+        leg_ok_a = {
+            'type': 'ride', 'line': {'mode': 'bus', 'name': '37'},
+            'from': {'quay': {'stationName': 'Salez-Sennwald, Bahnhof'}},
+            'to': {'quay': {'stationName': 'Sennwald, Hof'}},
+            'path': p_a, 'pathAt': [0, 1],
+        }
+        leg_ok_b = {**leg_ok_a, 'path': p_b, 'pathAt': [0, 2]}
+        hits = []
+        bad = []
+        d = same.diff(
+            {'journeys': [{'legs': [leg_ok_a]}]}, {'journeys': [{'legs': [leg_ok_b]}]},
+            geom_tol={'m': 0.25, 'path_m': 2.0, 'deg': 5.0}, devs=[], method='Plan',
+            accepted=acc, accepted_hits=hits, req_id='Plan/0286', unaccepted_hops=bad,
+        )
+        self.assertEqual(d, [])
+        self.assertEqual(bad, [])
+        self.assertTrue(any(h['kind'] == 'hop' and h['verdict'] == 'better' for h in hits))
+
+        # Bus 650 Bludenz Gymnasium -> Bundesschulzentrum is 'worse' and MUST FAIL
+        leg_bad_a = {
+            'type': 'ride', 'line': {'mode': 'bus', 'name': '650'},
+            'from': {'quay': {'stationName': 'Bludenz, Gymnasium'}},
+            'to': {'quay': {'stationName': 'Bludenz, Bundesschulzentrum'}},
+            'path': p_a, 'pathAt': [0, 1],
+        }
+        leg_bad_b = {**leg_bad_a, 'path': p_b, 'pathAt': [0, 2]}
+        bad2 = []
+        d2 = same.diff(
+            {'journeys': [{'legs': [leg_bad_a]}]}, {'journeys': [{'legs': [leg_bad_b]}]},
+            geom_tol={'m': 0.25, 'path_m': 2.0, 'deg': 5.0}, devs=[], method='Plan',
+            accepted=acc, accepted_hits=[], req_id='Plan/0259', unaccepted_hops=bad2,
+        )
+        self.assertEqual(len(d2), 1)
+        self.assertEqual(len(bad2), 1)
+        self.assertEqual(bad2[0]['verdict'], 'worse')
+
+        # GetMeta/0001 counts.doors MUST NOT be accepted
+        d_meta = same.diff(
+            {'counts': {'doors': 2945792}}, {'counts': {'doors': 2945790}},
+            geom_tol={'m': 0.25, 'path_m': 2.0, 'deg': 5.0}, devs=[], method='GetMeta',
+            accepted=acc, accepted_hits=[], req_id='GetMeta/0001',
+        )
+        self.assertEqual(len(d_meta), 1)
+
+    def test_paired_median_ci(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from compare import same
+
+        # B is consistently +10 ms slower than A across 50 requests
+        a = [0.100] * 50
+        b = [0.110] * 50
+        res = same.paired_median_ci(a, b)
+        self.assertAlmostEqual(res['median_ms'], 10.0, places=2)
+        self.assertAlmostEqual(res['ci95_low_ms'], 10.0, places=2)
+        self.assertAlmostEqual(res['ci95_high_ms'], 10.0, places=2)
+        self.assertAlmostEqual(res['median_pct'], 10.0, places=1)
 
 
 if __name__ == '__main__':

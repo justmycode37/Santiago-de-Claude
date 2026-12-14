@@ -1,0 +1,206 @@
+{
+  "description": "Accepted Swiss-gate differences since Stream E's local-metre frame change (docs/dach/plan.md commit 437c9638; docs/dach/gate-log.md). Only hops with verdict 'better' or 'equal' pass; any hop with verdict 'worse' or unlisted fails.",
+  "hops": [
+    {
+      "mode": "bus",
+      "line": "37",
+      "from": "Salez-Sennwald, Bahnhof",
+      "to": "Sennwald, Hof",
+      "max_dist_m": 443.1,
+      "verdict": "better",
+      "note": "Wrong-way loop fixed: length 2193 -> 1284 m (crow 820 m), Plan/0286"
+    },
+    {
+      "mode": "bus",
+      "line": "363",
+      "from": "Clèbes (Nendaz), Le Fio",
+      "to": "Clèbes (Nendaz), village",
+      "max_dist_m": 152.4,
+      "verdict": "equal",
+      "note": "Opposite direction around one-way village turnaround loop (1371 -> 1325 m combined), Plan/0134"
+    },
+    {
+      "mode": "bus",
+      "line": "363",
+      "from": "Clèbes (Nendaz), village",
+      "to": "Clèbes (Nendaz), Le Fio",
+      "max_dist_m": 133.92,
+      "verdict": "equal",
+      "note": "Opposite direction around one-way village turnaround loop (1371 -> 1325 m combined), Plan/0134"
+    },
+    {
+      "mode": "bus",
+      "line": "650",
+      "from": "Bludenz, Polytechn. Lehrgang",
+      "to": "Bludenz, Gymnasium",
+      "max_dist_m": 22.02,
+      "verdict": "better",
+      "note": "More direct street path 411 -> 360 m, Plan/0259,0383,0384"
+    },
+    {
+      "mode": "bus",
+      "line": "650",
+      "from": "Bludenz, Gymnasium",
+      "to": "Bludenz, Bundesschulzentrum",
+      "max_dist_m": 134.97,
+      "verdict": "worse",
+      "note": "REGRESSION (unaccepted; gate stays RED): +340 m turnaround loop (566 -> 906 m, crow 431 m) in AT border cut, Plan/0259,0383,0384 — Stream E to fix"
+    },
+    {
+      "mode": "bus",
+      "line": "260",
+      "from": "Gruyères, gare",
+      "to": "Epagny, centre",
+      "max_dist_m": 109.3,
+      "verdict": "better",
+      "note": "More direct road path 1583 -> 1364 m (crow 1151 m), Plan/0031,0311"
+    },
+    {
+      "mode": "rail",
+      "line": "IC1",
+      "from": "Bern",
+      "to": "Zürich HB",
+      "max_dist_m": 13.86,
+      "verdict": "equal",
+      "note": "Parallel rail track in Bern HB throat (117010 -> 117019 m), Plan/0190,0225,0381"
+    },
+    {
+      "mode": "rail",
+      "line": "IC1",
+      "from": "Fribourg/Freiburg",
+      "to": "Bern",
+      "max_dist_m": 10.59,
+      "verdict": "equal",
+      "note": "Parallel rail track in Bern HB throat, Plan/0190,0225,0381"
+    },
+    {
+      "mode": "rail",
+      "line": "R20",
+      "from": "Lausanne-Flon",
+      "to": "Lausanne-Chauderon",
+      "max_dist_m": 13.15,
+      "verdict": "equal",
+      "note": "Parallel LEB rail track / platform snap (487 -> 488 m), Plan/0148"
+    },
+    {
+      "mode": "rail",
+      "line": "R20",
+      "from": "Lausanne-Chauderon",
+      "to": "Union-Prilly",
+      "max_dist_m": 13.15,
+      "verdict": "equal",
+      "note": "Parallel LEB rail track / platform snap at Lausanne-Chauderon, Plan/0148"
+    },
+    {
+      "mode": "rail",
+      "line": "TGV",
+      "from": "Basel SBB",
+      "to": "Zürich HB",
+      "max_dist_m": 11.14,
+      "verdict": "equal",
+      "note": "Parallel rail track near 47.5075, 8.0129 (88151.8 -> 88152.1 m), Plan/0292"
+    },
+    {
+      "mode": "bus",
+      "line": "302",
+      "from": "Schlieren, Zentrum/Bahnhof",
+      "to": "Schlieren, Bahnhof",
+      "max_dist_m": 7.79,
+      "verdict": "equal",
+      "note": "Parallel carriageway lane in Schlieren (9169.1 -> 9165.6 m), Plan/0055,0233,0319,0320,GetTrip/0094"
+    },
+    {
+      "mode": "bus",
+      "line": "302",
+      "from": "Schlieren, Brunngasse",
+      "to": "Schlieren, Zentrum/Bahnhof",
+      "max_dist_m": 7.61,
+      "verdict": "equal",
+      "note": "Parallel carriageway lane in Schlieren, Plan/0055,0233,0319,0320,GetTrip/0094"
+    },
+    {
+      "mode": "ondemand",
+      "line": "492",
+      "from": "Huttwil, Bahnhof",
+      "to": "Huttwil, Stadt",
+      "max_dist_m": 4.69,
+      "verdict": "equal",
+      "note": "Minor road/station snap shift (6313.9 -> 6318.5 m), Plan/0019,0307,0308"
+    },
+    {
+      "mode": "rail",
+      "line": "IR36",
+      "from": "Rheinfelden",
+      "to": "Basel SBB",
+      "max_dist_m": 2.09,
+      "verdict": "equal",
+      "note": "Parallel rail track near Basel, Plan/0369"
+    }
+  ],
+  "single_diffs": [
+    {
+      "id": "GetTrip/0107",
+      "path": "calls[0].quay.side.side",
+      "a": "w",
+      "b": "nw",
+      "accepted": true,
+      "cause": "Bühelstrasse bearing crossed 22.5 deg W/NW boundary under local-metre frame (accepted, plan.md 437c9638)"
+    },
+    {
+      "id": "GetTrip/0107",
+      "path": "calls[0].quay.side.text",
+      "a": "west side of Bühelstrasse",
+      "b": "north-west side of Bühelstrasse",
+      "accepted": true,
+      "cause": "Same Bühelstrasse W/NW boundary"
+    },
+    {
+      "id": "Vehicles/0037",
+      "path": "vehicles[5].dep",
+      "a": 1796879605,
+      "b": 1796879604,
+      "accepted": true,
+      "cause": "motion::fit borrowed 1 s dwell from ~1 m local-metre hop length change on S26 Winterthur (accepted, plan.md 437c9638)"
+    },
+    {
+      "id": "Vehicles/0037",
+      "path": "vehicles[5].point",
+      "accepted": true,
+      "cause": "1.32 m point shift from same motion::fit -1 s dep on vehicles[5]"
+    },
+    {
+      "id": "Identify/0028",
+      "path": "candidates[1].quayId",
+      "a": "<absent>",
+      "b": "ch:1:sloid:80458::10",
+      "accepted": true,
+      "cause": "Same motion::fit 1 s shift moved Bus 22 Winterthur across BETWEEN/AT stop boundary (accepted, plan.md 437c9638)"
+    },
+    {
+      "id": "Identify/0028",
+      "path": "candidates[1].evidence.distanceM",
+      "a": 110,
+      "b": 108,
+      "accepted": true,
+      "cause": "Same motion::fit 1 s shift on Bus 22 Winterthur"
+    },
+    {
+      "id": "Plan/0287",
+      "path": "journeys[1].legs[1].pathAt",
+      "accepted": true,
+      "cause": "Stop vertex snap at Carimate/Seregno (45.6 N, Italy): main's fixed 46.8 N frame had ~2% x-scale error; track polyline matches within 1.01 m"
+    },
+    {
+      "id": "Plan/0287",
+      "path": "journeys[2].legs[1].pathAt",
+      "accepted": true,
+      "cause": "Same Carimate/Seregno 45.6 N stop snap improvement"
+    },
+    {
+      "id": "Plan/0287",
+      "path": "journeys[3].legs[1].pathAt",
+      "accepted": true,
+      "cause": "Same Carimate/Seregno 45.6 N stop snap improvement"
+    }
+  ]
+}

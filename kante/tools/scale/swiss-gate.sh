@@ -230,7 +230,11 @@ CAND_URL="http://127.0.0.1:$PORT"
 
 # 7. Start candidate engine and ensure cleanup on exit
 CAND_PID=""
+REF_ORIG_CPUS=""
 cleanup() {
+    if [[ -n "$REF_PID" && -n "$REF_ORIG_CPUS" ]] && kill -0 "$REF_PID" 2>/dev/null; then
+        taskset -pc "$REF_ORIG_CPUS" "$REF_PID" >/dev/null 2>&1 || true
+    fi
     if [[ -n "$CAND_PID" ]] && kill -0 "$CAND_PID" 2>/dev/null; then
         kill "$CAND_PID" 2>/dev/null || true
         wait "$CAND_PID" 2>/dev/null || true
@@ -279,46 +283,69 @@ if [[ -n "$REF_PID" ]]; then
     cat "/proc/$REF_PID/status" > "$WORK/mem-ref-before.txt" 2>/dev/null || true
 fi
 
-# 8. Run alternating same.py passes under heavy.lock so no heavy build runs concurrently
+# 8. Run paired interleaved same.py passes (A, B, B, A ...) with ref and cand pinned to disjoint CPU sets
 SAME_PY="$REPO_ROOT/kante/tools/compare/same.py"
 REQS="$REPO_ROOT/kante/tools/compare/same-requests.jsonl"
 RUNS_JSON="$WORK/runs.json"
-HEAVY_LOCK="/mnt/c/Users/samue/dach-data/heavy.lock"
 echo "[]" > "$RUNS_JSON"
 
-run_passes() {
-    for run in $(seq 1 "$RUNS"); do
-        out_dir="$WORK/same-run-$run"
-        rm -rf "$out_dir"
-        load_before="$(cat /proc/loadavg)"
-        uptime_before="$(uptime)"
-        if (( run % 2 == 1 )); then
-            swapped="false"
-            a_url="$REF_URL"
-            b_url="$CAND_URL"
-        else
-            swapped="true"
-            a_url="$CAND_URL"
-            b_url="$REF_URL"
-        fi
-        echo "Running same.py pass $run/$RUNS ($a_url vs $b_url) [$uptime_before] ..."
-        set +e
-        "$VENV_PY" -B "$SAME_PY" \
-            --a "$a_url" --b "$b_url" \
-            --requests "$REQS" \
-            --out "$out_dir" \
-            --ignore-build > "$out_dir.log" 2>&1
-        rc=$?
-        set -e
-        load_after="$(cat /proc/loadavg)"
-        echo "  pass $run finished (exit $rc, load: $load_after)"
-        "$VENV_PY" - "$RUNS_JSON" "$run" "$swapped" "$out_dir/summary.json" "$out_dir/diffs.jsonl" "$load_before" "$load_after" <<'PY'
+NCPUS="$(nproc 2>/dev/null || echo 1)"
+PIN_A=""
+PIN_B=""
+if (( NCPUS >= 4 )) && command -v taskset >/dev/null 2>&1; then
+    HALF=$(( NCPUS / 2 ))
+    PIN_A="0-$((HALF - 1))"
+    PIN_B="${HALF}-$((NCPUS - 1))"
+    if [[ -n "$REF_PID" ]] && kill -0 "$REF_PID" 2>/dev/null; then
+        REF_ORIG_CPUS="$(taskset -cp "$REF_PID" 2>/dev/null | awk -F': ' '{print $2}' || true)"
+    fi
+fi
+
+pin_engines() {
+    local ref_cpus="$1" cand_cpus="$2"
+    if [[ -n "$ref_cpus" && -n "$cand_cpus" ]]; then
+        [[ -n "$REF_PID" ]] && taskset -pc "$ref_cpus" "$REF_PID" >/dev/null 2>&1 || true
+        [[ -n "$CAND_PID" ]] && taskset -pc "$cand_cpus" "$CAND_PID" >/dev/null 2>&1 || true
+    fi
+}
+
+for run in $(seq 1 "$RUNS"); do
+    out_dir="$WORK/same-run-$run"
+    rm -rf "$out_dir"
+    if (( run > 1 )); then
+        sleep 10
+    fi
+    # Swap disjoint CPU halves on even runs to cancel any core/cache asymmetry
+    if (( run % 2 == 1 )); then
+        ref_cpus="$PIN_A"; cand_cpus="$PIN_B"
+    else
+        ref_cpus="$PIN_B"; cand_cpus="$PIN_A"
+    fi
+    pin_engines "$ref_cpus" "$cand_cpus"
+    load_before="$(cat /proc/loadavg)"
+    uptime_before="$(uptime)"
+    echo "Running paired interleaved same.py occasion $run/$RUNS (ref=$REF_URL [cpus ${ref_cpus:-all}] vs cand=$CAND_URL [cpus ${cand_cpus:-all}]) [$uptime_before] ..."
+    set +e
+    "$VENV_PY" -B "$SAME_PY" \
+        --a "$REF_URL" --b "$CAND_URL" \
+        --requests "$REQS" \
+        --out "$out_dir" \
+        --interleaved \
+        --ignore-build > "$out_dir.log" 2>&1
+    rc=$?
+    set -e
+    load_after="$(cat /proc/loadavg)"
+    echo "  occasion $run finished (exit $rc, load: $load_after)"
+    "$VENV_PY" - "$RUNS_JSON" "$run" "$out_dir/summary.json" "$out_dir/diffs.jsonl" "$load_before" "$load_after" "${ref_cpus:-all}" "${cand_cpus:-all}" <<'PY'
 import json, sys
-p, run, swapped, summ, diffs, lb, la = sys.argv[1:]
+p, run, summ, diffs, lb, la, rcpu, ccpu = sys.argv[1:]
 arr = json.load(open(p, encoding='utf-8'))
 arr.append({
     'run': int(run),
-    'swapped': swapped == 'true',
+    'swapped': False,
+    'interleaved': True,
+    'ref_cpus': rcpu,
+    'cand_cpus': ccpu,
     'summary': summ,
     'diffs': diffs,
     'load_before': lb,
@@ -326,18 +353,10 @@ arr.append({
 })
 json.dump(arr, open(p, 'w', encoding='utf-8'), indent=2)
 PY
-    done
-}
-
-if [[ -e "$HEAVY_LOCK" ]]; then
-    echo "Acquiring $HEAVY_LOCK for latency/comparison passes ..."
-    exec 8<"$HEAVY_LOCK"
-    flock 8
-    run_passes
-    flock -u 8
-    exec 8<&-
-else
-    run_passes
+done
+if [[ -n "$REF_PID" && -n "$REF_ORIG_CPUS" ]] && kill -0 "$REF_PID" 2>/dev/null; then
+    taskset -pc "$REF_ORIG_CPUS" "$REF_PID" >/dev/null 2>&1 || true
+    REF_ORIG_CPUS=""
 fi
 
 # Snapshot RSS right after request set
@@ -354,6 +373,18 @@ fi
 cat "/proc/$CAND_PID/status" > "$WORK/mem-cand-idle.txt" 2>/dev/null || true
 if [[ -n "$REF_PID" ]]; then
     cat "/proc/$REF_PID/status" > "$WORK/mem-ref-idle.txt" 2>/dev/null || true
+fi
+
+# 8b. Cold-start first-request latency & post-first-Plan private RSS (guards against start-up deferral)
+REF_BIN="$HOME/dach/src-main/kante/engine/target/release/kante"
+if [[ -x "$REF_BIN" && -f "$SCRIPT_DIR/cold_first_req.py" ]]; then
+    echo "Measuring cold-start first-request latency & post-first-Plan RSS (ref vs cand) ..."
+    "$VENV_PY" -B "$SCRIPT_DIR/cold_first_req.py" \
+        --ref-bin "$REF_BIN" --ref-data "$REF_DIR" \
+        --cand-bin "$BIN" --cand-data "$WORK/data" \
+        --requests "$REQS" \
+        --ref-cpus "${PIN_A:-0-7}" --cand-cpus "${PIN_B:-8-15}" \
+        --out "$WORK/cold-first.json" || echo "WARNING: cold_first_req.py failed" >&2
 fi
 
 # 9. Generate report and decide PASS/FAIL
