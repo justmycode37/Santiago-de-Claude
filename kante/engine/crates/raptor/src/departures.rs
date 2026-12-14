@@ -39,7 +39,7 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
             if !days.pat_active_any(b.pattern) {
                 continue;
             }
-            let h = days.pat(b.pattern);
+            let mut h = days.pat(b.pattern);
             for d in 0..3usize {
                 if !days.pat_active_on(d, b.pattern) {
                     continue;
@@ -50,7 +50,7 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
                 if h.max + shift < lo {
                     continue;
                 }
-                let (col, trips) = days.column(&h, d, b.pos as usize);
+                let (col, trips) = days.column(&mut h, d, b.pos as usize);
                 let idx = col.partition_point(|&x| x + shift < lo);
                 if idx < col.len() {
                     heap.push(Reverse((col[idx] + shift, cursors.len() as u32)));

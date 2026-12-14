@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 /// Schema tag for `raptorindex.bin`; bump whenever the layout changes.
-pub const RAPTORINDEX_SCHEMA: &str = "raptorindex-v6";
+pub const RAPTORINDEX_SCHEMA: &str = "raptorindex-v10";
 
 /// Grid cell size for `RaptorIndex::pat_grid` in `1e-7` degrees (0.05° ≈ 5.5 km N–S × 3.8 km E–W).
 pub(crate) const VEH_CELL: f64 = 500_000.0;
@@ -29,11 +29,140 @@ pub(crate) const ENT_MASK: u32 = (1 << ENT_BITS) - 1;
 pub(crate) const MAX_PACKED_TIME: Secs = 1 << (32 - ENT_BITS);
 
 /// Sentinel in `day_stop_var`: stop has no active boardable patterns on that day.
-pub(crate) const STOP_VAR_EMPTY: u8 = 254;
-/// Sentinel in `day_stop_var`: rare exception day outside the stop's kept variants (fall back to `static_board`).
-pub(crate) const STOP_VAR_FALLBACK: u8 = 255;
-/// Maximum distinct per-stop day variants stored in `stop_vars` (`0..24`, `254 = empty`, `255 = fallback`).
-const MAX_STOP_VARS: usize = 24;
+pub(crate) const STOP_VAR_EMPTY: u8 = 255;
+/// Maximum exact per-stop day variants kept per stop (`0..16`). Hubs with more
+/// than 16 exact day variants are bucketed into the global [`NUM_DAY_CLUSTERS`]
+/// schedule regimes instead of falling back to the 5× year-union `static_board`.
+const MAX_STOP_VARS: usize = 16;
+const NUM_DAY_CLUSTERS: usize = 16;
+const STOP_VAR_OV_FLAG: u32 = 1 << 31;
+const STOP_VAR_EXACT_FLAG: u32 = 1 << 30;
+const STOP_VAR_LEN_MASK: u32 = (1 << 30) - 1;
+
+/// One distinct non-empty active-pattern / departure-list day variant of a stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct StopVar {
+    pub sd_off: u32,
+    pub sd_len: u32,
+    pub board_off: u32,
+    /// Bits `0..30`: `board_len`; bit 30: exact per-day variant (no `day_pat_bits` check needed);
+    /// bit 31: `sd` overflowed `ENT_BITS` or `MAX_PACKED_TIME`.
+    pub board_len_flags: u32,
+}
+kante_core::flat_struct!(StopVar: u32, u32, u32, u32);
+
+impl StopVar {
+    #[inline(always)]
+    pub fn board_len(self) -> usize {
+        (self.board_len_flags & STOP_VAR_LEN_MASK) as usize
+    }
+    #[inline(always)]
+    pub fn is_exact(self) -> bool {
+        (self.board_len_flags & STOP_VAR_EXACT_FLAG) != 0
+    }
+    #[inline(always)]
+    pub fn sd_overflow(self) -> bool {
+        (self.board_len_flags & STOP_VAR_OV_FLAG) != 0
+    }
+}
+
+/// Agglomeratively cluster service days (`0..n_days`) into at most `k` schedule regimes
+/// minimizing redundant active pattern-days `(pop(A|B)*(nA+nB) - pop(A)*nA - pop(B)*nB)`.
+fn cluster_service_days(day_pat_bits: &[u64], n_days: usize, pat_words: usize, k: usize) -> Vec<u8> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    if n_days == 0 {
+        return Vec::new();
+    }
+    if n_days <= k || pat_words == 0 {
+        return (0..n_days).map(|d| (d % k.max(1)) as u8).collect();
+    }
+    // Deduplicate identical day bitsets first.
+    let mut g_bits: Vec<Vec<u64>> = Vec::new();
+    let mut g_days: Vec<Vec<usize>> = Vec::new();
+    let mut g_pop: Vec<u64> = Vec::new();
+    let mut g_n: Vec<u64> = Vec::new();
+    let mut seen: FxHashMap<&[u64], usize> = FxHashMap::default();
+    for d in 0..n_days {
+        let row = &day_pat_bits[d * pat_words..(d + 1) * pat_words];
+        if let Some(&gi) = seen.get(row) {
+            g_days[gi].push(d);
+            g_n[gi] += 1;
+        } else {
+            let gi = g_bits.len();
+            seen.insert(row, gi);
+            let pop: u64 = row.iter().map(|w| w.count_ones() as u64).sum();
+            g_bits.push(row.to_vec());
+            g_days.push(vec![d]);
+            g_pop.push(pop);
+            g_n.push(1);
+        }
+    }
+    let m = g_bits.len();
+    let mut alive = vec![true; m];
+    let mut rem = m;
+    if rem > k {
+        let union_pop = |a: &[u64], b: &[u64]| -> u64 {
+            a.iter().zip(b.iter()).map(|(&x, &y)| (x | y).count_ones() as u64).sum()
+        };
+        let initial: Vec<(Reverse<u64>, usize, usize, u64)> = (0..m)
+            .into_par_iter()
+            .flat_map_iter(|i| {
+                let bi = &g_bits[i];
+                let (pi, ni) = (g_pop[i], g_n[i]);
+                let g_bits = &g_bits;
+                let g_pop = &g_pop;
+                let g_n = &g_n;
+                (i + 1..m).map(move |j| {
+                    let up = union_pop(bi, &g_bits[j]);
+                    let cost = up * (ni + g_n[j]) - pi * ni - g_pop[j] * g_n[j];
+                    (Reverse(cost), i, j, up)
+                })
+            })
+            .collect();
+        let mut heap: BinaryHeap<(Reverse<u64>, usize, usize, u64)> = BinaryHeap::from(initial);
+        while rem > k {
+            let Some((_, i, j, up)) = heap.pop() else { break };
+            if !alive[i] || !alive[j] {
+                continue;
+            }
+            alive[i] = false;
+            alive[j] = false;
+            let nid = g_bits.len();
+            let nb: Vec<u64> = g_bits[i].iter().zip(&g_bits[j]).map(|(&x, &y)| x | y).collect();
+            let mut nd = std::mem::take(&mut g_days[i]);
+            nd.extend_from_slice(&g_days[j]);
+            g_days[j].clear();
+            let nn = g_n[i] + g_n[j];
+            g_bits.push(nb);
+            g_days.push(nd);
+            g_pop.push(up);
+            g_n.push(nn);
+            alive.push(true);
+            let nb_ref = &g_bits[nid];
+            for o in 0..nid {
+                if alive[o] {
+                    let u2 = union_pop(nb_ref, &g_bits[o]);
+                    let c2 = u2 * (nn + g_n[o]) - up * nn - g_pop[o] * g_n[o];
+                    heap.push((Reverse(c2), o, nid, u2));
+                }
+            }
+            rem -= 1;
+        }
+    }
+    let mut day_cluster = vec![0u8; n_days];
+    let mut ci = 0u8;
+    for (i, &ok) in alive.iter().enumerate() {
+        if ok {
+            for &d in &g_days[i] {
+                day_cluster[d] = ci;
+            }
+            ci += 1;
+        }
+    }
+    day_cluster
+}
 
 /// Coarse temporal + weekday cluster key so all active data of any single service
 /// date lands in 2–3 contiguous L3-cache-friendly blocks instead of scattering across
@@ -53,30 +182,6 @@ fn temporal_cluster_key(wmask: u8, cnt: u16, first_d: u16, last_d: u16, id: usiz
         4 + mid_month.min(15)
     };
     (bucket << 32) | (id as u64)
-}
-const STOP_VAR_OV_FLAG: u32 = 1 << 31;
-
-/// One distinct non-empty active-pattern / departure-list day variant of a stop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(C)]
-pub struct StopVar {
-    pub sd_off: u32,
-    pub sd_len: u32,
-    pub board_off: u32,
-    /// Low 31 bits: `board_len`; bit 31: `sd` overflowed `ENT_BITS` or `MAX_PACKED_TIME`.
-    pub board_len_flags: u32,
-}
-kante_core::flat_struct!(StopVar: u32, u32, u32, u32);
-
-impl StopVar {
-    #[inline]
-    pub fn board_len(self) -> usize {
-        (self.board_len_flags & !STOP_VAR_OV_FLAG) as usize
-    }
-    #[inline]
-    pub fn sd_overflow(self) -> bool {
-        (self.board_len_flags & STOP_VAR_OV_FLAG) != 0
-    }
 }
 
 /// A pattern that can be boarded at a stop (pickup allowed, not the last stop).
@@ -156,27 +261,24 @@ pub struct RaptorIndex {
     /// frequency-tiered (all v0 contiguous first for L3/TLB locality).
     pub var_deps: Arr<Secs>,
 
-    /// Static boardable `(pattern, pos, mode)` per stop (all days, CSR by stop; fallback for rare hub outlier days).
+    /// Static boardable `(pattern, pos, mode)` per stop (all days, CSR by stop).
     pub static_board_off: Arr<u32>,
     pub static_board: Arr<Boardable>,
-
-    /// Day-major `[day * n_stops + stop]` → local stop-variant index (`0..MAX_STOP_VARS`,
-    /// `STOP_VAR_EMPTY` = no active patterns, `STOP_VAR_FALLBACK` = fall back to `static_board`).
+    /// Exact `[min_dep, max_dep]` scheduled departure span per stop across all boardable patterns (`[MAX, MIN]` if none).
+    /// Lets `scan_round` skip `d = 0` (previous service day) and `d = 2` (next service day) in O(1) before touching stop variants.
+    pub stop_span: Arr<[Secs; 2]>,
+    /// Day-major `[day * n_stops + stop]` → local stop-variant index (`0..16`, `STOP_VAR_EMPTY = 255`).
     pub day_stop_var: Arr<u8>,
-    /// Per-stop CSR offsets into `stop_vars` (`n_stops + 1`).
+    /// Inline primary stop variant (`lv == 0`, most frequent service day) per stop (`n_stops`).
+    pub stop_v0: Arr<StopVar>,
+    /// Per-stop CSR offsets into non-primary `stop_vars` (`lv >= 1`, `n_stops + 1`).
     pub stop_var_off: Arr<u32>,
-    /// Distinct per-stop day variants, with temporal/weekday-clustered `board` and `sd` slices.
+    /// Non-primary (`lv >= 1`) per-stop day variants, clustered by schedule regime in stop-ID order.
     pub stop_vars: Arr<StopVar>,
-    /// Active-only `Boardable` slices per stop variant (clustered by day-group for L3 locality).
+    /// Per-stop-variant `Boardable` slices (bucketed by schedule regime in stop-ID order for L3/`RssFile` locality).
     pub stop_var_board: Arr<Boardable>,
-    /// Active-only packed departures `((dep << ENT_BITS) | local_board_idx)` per stop variant (clustered for L3 locality).
+    /// Per-stop-variant packed departures `((dep << ENT_BITS) | local_board_idx)`, bucketed by schedule regime in stop-ID order.
     pub stop_var_sd: Arr<u32>,
-    /// Fallback packed departures (`((dep << ENT_BITS) | static_board_idx)`) built ONLY for the
-    /// rare hubs that exceed `MAX_STOP_VARS` distinct day variants (`static_sd_off` is `n_stops + 1`).
-    pub fallback_sd_off: Arr<u32>,
-    pub fallback_sd: Arr<u32>,
-    /// Per-stop overflow bitset for `fallback_sd`.
-    pub fallback_sd_overflow: Arr<u64>,
 
     /// Stop-based bounding box per pattern (`n_patterns`, read in place for `vehicles()`).
     pub pat_bbox: Arr<BBox>,
@@ -545,7 +647,6 @@ impl RaptorIndex {
                 }
             }
         });
-        // Keep only `day_var` (compact pattern-major `[p][d]`) for step 4; drop the large trip vectors first.
         let pat_day_vars: Vec<Vec<u16>> = built_pats.into_iter().map(|bp| bp.day_var).collect();
 
         // 3. Static per-stop boardable patterns (sorted by pattern for bitset & queue_pos page locality).
@@ -568,26 +669,57 @@ impl RaptorIndex {
             static_board_off.push(static_board.len() as u32);
         }
 
-        // 4. Per-stop day variants (active-only `board` and `sd`, capped at `MAX_STOP_VARS` per stop,
-        //    with per-variant overflow and temporal+weekday clustering for L3 locality).
+        // 4. Cluster service days into <= NUM_DAY_CLUSTERS schedule regimes, then build per-stop day
+        //    variants: exact (no `day_pat_bits` check at query time) whenever a stop has <= MAX_STOP_VARS
+        //    distinct day variants, and regime-clustered (~1.5x instead of 5x year-union) for hubs with > 16.
+        //    Pack `stop_var_board` and `stop_var_sd` into Bucket 0 (daily core) + Bucket 1..=16 (regime)
+        //    in stop-ID order so any query date's working set is ~18 MB contiguous in stop-ID order.
+        let day_cluster = cluster_service_days(&day_pat_bits, n_days, pat_words, NUM_DAY_CLUSTERS);
         struct BuiltStopVar {
             board: Vec<Boardable>,
             sd: Vec<u32>,
             ov: bool,
+            exact: bool,
             sort_key: u64,
         }
         struct BuiltStop {
             day_var: Vec<u8>,
             vars: Vec<BuiltStopVar>,
-            fallback_sd: Vec<u32>,
-            fallback_ov: bool,
+            span: [Secs; 2],
         }
         let built_stops: Vec<BuiltStop> = (0..ns)
             .into_par_iter()
             .map(|s| {
                 let all = &static_board[static_board_off[s] as usize..static_board_off[s + 1] as usize];
                 if all.is_empty() || n_days == 0 {
-                    return BuiltStop { day_var: vec![STOP_VAR_EMPTY; n_days], vars: Vec::new(), fallback_sd: Vec::new(), fallback_ov: false };
+                    return BuiltStop {
+                        day_var: vec![STOP_VAR_EMPTY; n_days],
+                        vars: Vec::new(),
+                        span: [Secs::MAX, Secs::MIN],
+                    };
+                }
+                let mut s_min = Secs::MAX;
+                let mut s_max = Secs::MIN;
+                for &b in all {
+                    let p = b.pattern as usize;
+                    let meta = pat_meta[p];
+                    let pos = b.pos as usize;
+                    if meta.v0_n > 0 {
+                        let m = meta.v0_n as usize;
+                        let start = meta.v0_col as usize + pos * m;
+                        s_min = s_min.min(var_deps[start]);
+                        s_max = s_max.max(var_deps[start + m - 1]);
+                    }
+                    let v_lo = meta.var_off as usize;
+                    let v_hi = if p + 1 < np { pat_meta[p + 1].var_off as usize } else { pat_vars.len() };
+                    for v in &pat_vars[v_lo..v_hi] {
+                        let m = v.n_trips as usize;
+                        if m > 0 {
+                            let start = v.col_off as usize + pos * m;
+                            s_min = s_min.min(var_deps[start]);
+                            s_max = s_max.max(var_deps[start + m - 1]);
+                        }
+                    }
                 }
                 let mut raw_day_var = vec![u32::MAX; n_days];
                 let mut seen: FxHashMap<Vec<(u32, u16)>, u32> = FxHashMap::default();
@@ -621,120 +753,162 @@ impl RaptorIndex {
                     };
                     raw_day_var[d] = id;
                 }
-                let mut order: Vec<usize> = (0..keys.len()).collect();
-                order.sort_unstable_by(|&a, &b| freqs[b].cmp(&freqs[a]).then(a.cmp(&b)));
-                let keep = order.len().min(MAX_STOP_VARS);
-                let has_fallback = order.len() > MAX_STOP_VARS;
-                let mut remap = vec![STOP_VAR_FALLBACK; keys.len()];
-                for (new_i, &old_i) in order[..keep].iter().enumerate() {
-                    remap[old_i] = new_i as u8;
-                }
+
                 let mut day_var = vec![STOP_VAR_EMPTY; n_days];
-                let mut wmask = vec![0u8; keep];
-                let mut cnt = vec![0u16; keep];
-                let mut first_d = vec![u16::MAX; keep];
-                let mut last_d = vec![0u16; keep];
-                for d in 0..n_days {
-                    let old = raw_day_var[d];
-                    if old != u32::MAX {
-                        let nv = remap[old as usize];
-                        day_var[d] = nv;
-                        if (nv as usize) < keep {
-                            let i = nv as usize;
-                            wmask[i] |= 1u8 << ((start_dow + d) % 7);
-                            cnt[i] += 1;
-                            if first_d[i] == u16::MAX {
-                                first_d[i] = d as u16;
-                            }
-                            last_d[i] = d as u16;
+                let mut vars: Vec<BuiltStopVar> = Vec::new();
+                if keys.len() <= MAX_STOP_VARS {
+                    let mut order: Vec<usize> = (0..keys.len()).collect();
+                    order.sort_unstable_by(|&a, &b| freqs[b].cmp(&freqs[a]).then(a.cmp(&b)));
+                    let mut remap = vec![0u8; keys.len()];
+                    for (new_i, &old_i) in order.iter().enumerate() {
+                        remap[old_i] = new_i as u8;
+                    }
+                    let mut c_counts = vec![[0u16; NUM_DAY_CLUSTERS]; keys.len()];
+                    let mut tot_cnt = vec![0u16; keys.len()];
+                    for d in 0..n_days {
+                        let old = raw_day_var[d];
+                        if old != u32::MAX {
+                            let nv = remap[old as usize];
+                            day_var[d] = nv;
+                            c_counts[nv as usize][day_cluster[d] as usize] += 1;
+                            tot_cnt[nv as usize] += 1;
                         }
                     }
-                }
-                let mut vars = Vec::with_capacity(keep);
-                for (i, &old_i) in order[..keep].iter().enumerate() {
-                    let key = &keys[old_i];
-                    let board: Vec<Boardable> = key.iter().map(|&(bi, _)| all[bi as usize]).collect();
-                    let mut sd = Vec::new();
-                    let mut ov = false;
-                    if board.len() > (1 << ENT_BITS) {
-                        ov = true;
-                    } else if board.len() > 1 {
-                        'build_sd: for (local_bi, &(bi, lv)) in key.iter().enumerate() {
-                            let b = all[bi as usize];
-                            let p = b.pattern as usize;
-                            let meta = pat_meta[p];
-                            let (col_off, m) = if lv == 0 {
-                                (meta.v0_col, meta.v0_n as usize)
-                            } else {
-                                let v = pat_vars[meta.var_off as usize + lv as usize - 1];
-                                (v.col_off, v.n_trips as usize)
-                            };
-                            let start = col_off as usize + b.pos as usize * m;
-                            for &dep in &var_deps[start..start + m] {
-                                if !(0..MAX_PACKED_TIME).contains(&dep) {
-                                    sd.clear();
-                                    ov = true;
-                                    break 'build_sd;
-                                }
-                                sd.push(((dep as u32) << ENT_BITS) | local_bi as u32);
-                            }
-                        }
-                        if !ov {
-                            sd.sort_unstable();
-                            sd.dedup();
-                        }
-                    }
-                    let sort_key = temporal_cluster_key(wmask[i], cnt[i], first_d[i], last_d[i], s);
-                    vars.push(BuiltStopVar { board, sd, ov, sort_key });
-                }
-                let mut fallback_sd = Vec::new();
-                let mut fallback_ov = false;
-                if has_fallback {
-                    if all.len() > (1 << ENT_BITS) {
-                        fallback_ov = true;
-                    } else if all.len() > 1 {
-                        'fb_sd: for (bi, &b) in all.iter().enumerate() {
-                            let p = b.pattern as usize;
-                            let meta = pat_meta[p];
-                            let pos = b.pos as usize;
-                            if meta.v0_n > 0 {
-                                let m = meta.v0_n as usize;
-                                let start = meta.v0_col as usize + pos * m;
+                    vars.reserve(order.len());
+                    for (i, &old_i) in order.iter().enumerate() {
+                        let key = &keys[old_i];
+                        let board: Vec<Boardable> = key.iter().map(|&(bi, _)| all[bi as usize]).collect();
+                        let mut sd = Vec::new();
+                        let mut ov = false;
+                        if board.len() > (1 << ENT_BITS) {
+                            ov = true;
+                        } else if board.len() > 1 {
+                            'build_sd: for (local_bi, &(bi, lv)) in key.iter().enumerate() {
+                                let b = all[bi as usize];
+                                let p = b.pattern as usize;
+                                let meta = pat_meta[p];
+                                let (col_off, m) = if lv == 0 {
+                                    (meta.v0_col, meta.v0_n as usize)
+                                } else {
+                                    let v = pat_vars[meta.var_off as usize + lv as usize - 1];
+                                    (v.col_off, v.n_trips as usize)
+                                };
+                                let start = col_off as usize + b.pos as usize * m;
                                 for &dep in &var_deps[start..start + m] {
                                     if !(0..MAX_PACKED_TIME).contains(&dep) {
-                                        fallback_sd.clear();
-                                        fallback_ov = true;
-                                        break 'fb_sd;
+                                        sd.clear();
+                                        ov = true;
+                                        break 'build_sd;
                                     }
-                                    fallback_sd.push(((dep as u32) << ENT_BITS) | bi as u32);
+                                    sd.push(((dep as u32) << ENT_BITS) | local_bi as u32);
                                 }
                             }
-                            let v_lo = meta.var_off as usize;
-                            let v_hi = if p + 1 < np { pat_meta[p + 1].var_off as usize } else { pat_vars.len() };
-                            for v in &pat_vars[v_lo..v_hi] {
-                                let m = v.n_trips as usize;
-                                let start = v.col_off as usize + pos * m;
-                                for &dep in &var_deps[start..start + m] {
-                                    if !(0..MAX_PACKED_TIME).contains(&dep) {
-                                        fallback_sd.clear();
-                                        fallback_ov = true;
-                                        break 'fb_sd;
-                                    }
-                                    fallback_sd.push(((dep as u32) << ENT_BITS) | bi as u32);
-                                }
+                            if !ov {
+                                sd.sort_unstable();
+                                sd.dedup();
                             }
                         }
-                        if !fallback_ov {
-                            fallback_sd.sort_unstable();
-                            fallback_sd.dedup();
+                        let bucket: u64 = if tot_cnt[i] >= 180 {
+                            0
+                        } else {
+                            let best_c = (0..NUM_DAY_CLUSTERS).max_by_key(|&c| c_counts[i][c]).unwrap_or(0);
+                            1 + best_c as u64
+                        };
+                        let sort_key = (bucket << 32) | (s as u64);
+                        vars.push(BuiltStopVar { board, sd, ov, exact: true, sort_key });
+                    }
+                } else {
+                    // Hub with > MAX_STOP_VARS exact day variants: group days by global schedule regime (<= 16).
+                    let mut cl_pairs: Vec<Vec<(u32, u16)>> = vec![Vec::new(); NUM_DAY_CLUSTERS];
+                    let mut cl_cnt = [0u16; NUM_DAY_CLUSTERS];
+                    let mut cl_first_raw = [u32::MAX; NUM_DAY_CLUSTERS];
+                    let mut cl_exact = [true; NUM_DAY_CLUSTERS];
+                    for d in 0..n_days {
+                        let raw = raw_day_var[d];
+                        if raw == u32::MAX {
+                            continue;
+                        }
+                        let c = day_cluster[d] as usize;
+                        cl_cnt[c] += 1;
+                        if cl_first_raw[c] == u32::MAX {
+                            cl_first_raw[c] = raw;
+                        } else if cl_first_raw[c] != raw {
+                            cl_exact[c] = false;
+                        }
+                        cl_pairs[c].extend_from_slice(&keys[raw as usize]);
+                    }
+                    let mut order: Vec<usize> = (0..NUM_DAY_CLUSTERS).filter(|&c| cl_cnt[c] > 0).collect();
+                    order.sort_unstable_by(|&a, &b| cl_cnt[b].cmp(&cl_cnt[a]).then(a.cmp(&b)));
+                    let mut cl_remap = [STOP_VAR_EMPTY; NUM_DAY_CLUSTERS];
+                    for (new_i, &c) in order.iter().enumerate() {
+                        cl_remap[c] = new_i as u8;
+                    }
+                    for d in 0..n_days {
+                        if raw_day_var[d] != u32::MAX {
+                            day_var[d] = cl_remap[day_cluster[d] as usize];
                         }
                     }
+                    vars.reserve(order.len());
+                    for &c in &order {
+                        let pairs = &mut cl_pairs[c];
+                        pairs.sort_unstable();
+                        pairs.dedup();
+                        // Distinct boardable indices in this regime.
+                        let mut board: Vec<Boardable> = Vec::new();
+                        let mut bi_to_local: Vec<(u32, u32)> = Vec::new();
+                        for &(bi, _) in pairs.iter() {
+                            if bi_to_local.last().is_none_or(|&(last_bi, _)| last_bi != bi) {
+                                let local = board.len() as u32;
+                                board.push(all[bi as usize]);
+                                bi_to_local.push((bi, local));
+                            }
+                        }
+                        let mut sd = Vec::new();
+                        let mut ov = false;
+                        if board.len() > (1 << ENT_BITS) {
+                            ov = true;
+                        } else if board.len() > 1 {
+                            let mut li = 0usize;
+                            'cl_sd: for &(bi, lv) in pairs.iter() {
+                                while bi_to_local[li].0 < bi {
+                                    li += 1;
+                                }
+                                let local_bi = bi_to_local[li].1;
+                                let b = all[bi as usize];
+                                let p = b.pattern as usize;
+                                let meta = pat_meta[p];
+                                let (col_off, m) = if lv == 0 {
+                                    (meta.v0_col, meta.v0_n as usize)
+                                } else {
+                                    let v = pat_vars[meta.var_off as usize + lv as usize - 1];
+                                    (v.col_off, v.n_trips as usize)
+                                };
+                                let start = col_off as usize + b.pos as usize * m;
+                                for &dep in &var_deps[start..start + m] {
+                                    if !(0..MAX_PACKED_TIME).contains(&dep) {
+                                        sd.clear();
+                                        ov = true;
+                                        break 'cl_sd;
+                                    }
+                                    sd.push(((dep as u32) << ENT_BITS) | local_bi);
+                                }
+                            }
+                            if !ov {
+                                sd.sort_unstable();
+                                sd.dedup();
+                            }
+                        }
+                        let bucket: u64 = if cl_cnt[c] >= 180 { 0 } else { 1 + c as u64 };
+                        let sort_key = (bucket << 32) | (s as u64);
+                        vars.push(BuiltStopVar { board, sd, ov, exact: cl_exact[c], sort_key });
+                    }
                 }
-                BuiltStop { day_var, vars, fallback_sd, fallback_ov }
+                BuiltStop { day_var, vars, span: [s_min, s_max] }
             })
             .collect();
         drop(pat_day_vars);
 
+        let stop_span: Vec<[Secs; 2]> = built_stops.iter().map(|b| b.span).collect();
         let mut day_stop_var = vec![STOP_VAR_EMPTY; n_days * ns];
         if ns > 0 && n_days > 0 {
             day_stop_var.par_chunks_mut(ns).enumerate().for_each(|(d, row)| {
@@ -743,18 +917,30 @@ impl RaptorIndex {
                 }
             });
         }
+        let empty_sv = StopVar { sd_off: 0, sd_len: 0, board_off: 0, board_len_flags: 0 };
+        let mut stop_v0 = vec![empty_sv; ns];
         let mut stop_var_off = Vec::with_capacity(ns + 1);
         let mut stop_vars = Vec::new();
         let mut sv_keys: Vec<(u64, usize, usize, usize)> = Vec::new();
         stop_var_off.push(0u32);
         for (s, bs) in built_stops.iter().enumerate() {
             for (lv, v) in bs.vars.iter().enumerate() {
-                let sv_idx = stop_vars.len();
                 let mut blf = v.board.len() as u32;
+                if v.exact {
+                    blf |= STOP_VAR_EXACT_FLAG;
+                }
                 if v.ov {
                     blf |= STOP_VAR_OV_FLAG;
                 }
-                stop_vars.push(StopVar { sd_off: 0, sd_len: v.sd.len() as u32, board_off: 0, board_len_flags: blf });
+                let sv = StopVar { sd_off: 0, sd_len: v.sd.len() as u32, board_off: 0, board_len_flags: blf };
+                let sv_idx = if lv == 0 {
+                    stop_v0[s] = sv;
+                    usize::MAX
+                } else {
+                    let idx = stop_vars.len();
+                    stop_vars.push(sv);
+                    idx
+                };
                 sv_keys.push((v.sort_key, s, lv, sv_idx));
             }
             stop_var_off.push(stop_vars.len() as u32);
@@ -766,23 +952,11 @@ impl RaptorIndex {
         let mut stop_var_sd = Vec::with_capacity(total_sv_sd);
         for (_, s, lv, sv_idx) in sv_keys {
             let v = &built_stops[s].vars[lv];
-            stop_vars[sv_idx].board_off = u32::try_from(stop_var_board.len()).expect("stop_var_board exceeds u32::MAX");
-            stop_vars[sv_idx].sd_off = u32::try_from(stop_var_sd.len()).expect("stop_var_sd exceeds u32::MAX");
+            let target = if sv_idx == usize::MAX { &mut stop_v0[s] } else { &mut stop_vars[sv_idx] };
+            target.board_off = u32::try_from(stop_var_board.len()).expect("stop_var_board exceeds u32::MAX");
+            target.sd_off = u32::try_from(stop_var_sd.len()).expect("stop_var_sd exceeds u32::MAX");
             stop_var_board.extend_from_slice(&v.board);
             stop_var_sd.extend_from_slice(&v.sd);
-        }
-        let total_fb_sd: usize = built_stops.iter().map(|b| b.fallback_sd.len()).sum();
-        let mut fallback_sd_off = Vec::with_capacity(ns + 1);
-        let mut fallback_sd = Vec::with_capacity(total_fb_sd);
-        let mut fallback_sd_overflow = vec![0u64; ns.div_ceil(64)];
-        fallback_sd_off.push(0u32);
-        for (s, bs) in built_stops.iter().enumerate() {
-            if bs.fallback_ov {
-                fallback_sd_overflow[s >> 6] |= 1u64 << (s & 63);
-            } else {
-                fallback_sd.extend_from_slice(&bs.fallback_sd);
-            }
-            fallback_sd_off.push(u32::try_from(fallback_sd.len()).expect("fallback_sd exceeds u32::MAX"));
         }
         drop(built_stops);
 
@@ -844,14 +1018,13 @@ impl RaptorIndex {
             var_deps: var_deps.into(),
             static_board_off: static_board_off.into(),
             static_board: static_board.into(),
+            stop_span: stop_span.into(),
             day_stop_var: day_stop_var.into(),
+            stop_v0: stop_v0.into(),
             stop_var_off: stop_var_off.into(),
             stop_vars: stop_vars.into(),
             stop_var_board: stop_var_board.into(),
             stop_var_sd: stop_var_sd.into(),
-            fallback_sd_off: fallback_sd_off.into(),
-            fallback_sd: fallback_sd.into(),
-            fallback_sd_overflow: fallback_sd_overflow.into(),
             pat_bbox: pat_bbox.into(),
             pat_max_dwell0: pat_max_dwell0.into(),
             pat_grid,
@@ -872,6 +1045,8 @@ impl RaptorIndex {
             && self.n_stops as usize == tt.stops.len()
             && self.n_patterns as usize == tt.patterns.len()
             && self.n_trips as usize == tt.trips.len()
+            && self.stop_span.len() == tt.stops.len()
+            && self.stop_v0.len() == tt.stops.len()
             && self.lb_stop_st.len() == tt.stops.len()
             && self.lb_off.len() == tt.stations.len() + 1
             && self.lm.len() == tt.stations.len()
@@ -905,38 +1080,19 @@ impl RaptorIndex {
         &self.day_stop_var[day_idx * ns..(day_idx + 1) * ns]
     }
 
-    #[inline]
-    pub(crate) fn stop_var(&self, s: StopIdx, lv: u8) -> StopVar {
-        self.stop_vars[self.stop_var_off[s as usize] as usize + lv as usize]
-    }
-
-    #[inline]
-    pub(crate) fn stop_var_board(&self, sv: StopVar) -> &[Boardable] {
-        let lo = sv.board_off as usize;
-        &self.stop_var_board[lo..lo + sv.board_len()]
-    }
-
-    #[inline]
-    pub(crate) fn stop_var_sd(&self, sv: StopVar) -> &[u32] {
-        let lo = sv.sd_off as usize;
-        &self.stop_var_sd[lo..lo + sv.sd_len as usize]
-    }
-
-    #[inline]
-    pub(crate) fn fallback_sd(&self, s: StopIdx) -> &[u32] {
-        &self.fallback_sd[self.fallback_sd_off[s as usize] as usize..self.fallback_sd_off[s as usize + 1] as usize]
-    }
-
-    #[inline]
-    pub(crate) fn fallback_sd_overflow(&self, s: StopIdx) -> bool {
-        (self.fallback_sd_overflow[s as usize >> 6] >> (s & 63)) & 1 != 0
-    }
-
     #[cfg(test)]
     pub(crate) fn stop_sd_overflow_on(&self, date: Date, s: StopIdx) -> bool {
         let Some(di) = self.day_index(date) else { return false };
         let lv = self.day_stop_var_row(di)[s as usize];
-        lv < STOP_VAR_EMPTY && self.stop_var(s, lv).sd_overflow()
+        if lv == STOP_VAR_EMPTY {
+            return false;
+        }
+        let sv = if lv == 0 {
+            self.stop_v0[s as usize]
+        } else {
+            self.stop_vars[self.stop_var_off[s as usize] as usize + lv as usize - 1]
+        };
+        sv.sd_overflow()
     }
 
     /// Resolve `(col_off, trip_off, n_trips)` of pattern `p` on `day_idx`.
@@ -984,14 +1140,13 @@ impl RaptorIndex {
             + self.var_deps.len() * 4
             + self.static_board_off.len() * 4
             + self.static_board.len() * std::mem::size_of::<Boardable>()
+            + self.stop_span.len() * 8
             + self.day_stop_var.len()
+            + self.stop_v0.len() * std::mem::size_of::<StopVar>()
             + self.stop_var_off.len() * 4
             + self.stop_vars.len() * std::mem::size_of::<StopVar>()
             + self.stop_var_board.len() * std::mem::size_of::<Boardable>()
             + self.stop_var_sd.len() * 4
-            + self.fallback_sd_off.len() * 4
-            + self.fallback_sd.len() * 4
-            + self.fallback_sd_overflow.len() * 8
             + self.pat_bbox.len() * std::mem::size_of::<BBox>()
             + self.pat_max_dwell0.len() * 4
             + self.pat_grid.byte_size()
@@ -1026,14 +1181,13 @@ impl RaptorIndex {
             + self.var_deps.heap_bytes()
             + self.static_board_off.heap_bytes()
             + self.static_board.heap_bytes()
+            + self.stop_span.heap_bytes()
             + self.day_stop_var.heap_bytes()
+            + self.stop_v0.heap_bytes()
             + self.stop_var_off.heap_bytes()
             + self.stop_vars.heap_bytes()
             + self.stop_var_board.heap_bytes()
             + self.stop_var_sd.heap_bytes()
-            + self.fallback_sd_off.heap_bytes()
-            + self.fallback_sd.heap_bytes()
-            + self.fallback_sd_overflow.heap_bytes()
             + self.pat_bbox.heap_bytes()
             + self.pat_max_dwell0.heap_bytes()
             + self.pat_grid.heap_bytes()

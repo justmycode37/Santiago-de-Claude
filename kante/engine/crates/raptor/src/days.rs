@@ -5,7 +5,7 @@
 //! `raptorindex.bin` with no per-date heap allocation, no lock contention across
 //! concurrent queries, and no cold-date stall.
 
-use crate::index::RaptorIndex;
+use crate::index::{PatMeta, PatVar, RaptorIndex};
 use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::{PatternIdx, TripIdx};
 use parking_lot::Mutex;
@@ -58,12 +58,17 @@ impl OffsetCache {
 #[derive(Clone, Copy)]
 pub(crate) struct DaySet<'a> {
     pub ix: &'a RaptorIndex,
-    /// Day index in `0 .. ix.n_days` for `date - 1`, `date`, `date + 1` (`None` if outside feed).
-    pub day_idx: [Option<usize>; 3],
     /// Per-day active-pattern bitsets (`day_pat_bits` rows, ~13.5 kB/day for CH).
     pub day_bits: [Option<&'a [u64]>; 3],
     /// Per-day stop-variant rows (`day_stop_var` rows, ~69.5 kB/day for CH).
     pub stop_vars: [Option<&'a [u8]>; 3],
+    /// Per-day pattern-variant rows (`day_pat_var` rows), pre-sliced to avoid `Arr` checks and `di * n_patterns`.
+    pub day_pat_var: [Option<&'a [u16]>; 3],
+    /// Pre-dereferenced mapped slices from `RaptorIndex` for branch-free hot-path lookups.
+    pub pat_meta: &'a [PatMeta],
+    pub pat_vars: &'a [PatVar],
+    pub var_deps: &'a [Secs],
+    pub var_trips: &'a [TripIdx],
     /// Exact per-day earliest/latest departure bounds (`MAX`/`MIN` when no service).
     pub day_t_min: [Secs; 3],
     pub day_t_max: [Secs; 3],
@@ -73,18 +78,17 @@ pub(crate) struct DaySet<'a> {
     off: [Secs; 2 * MAX_DAY + 1],
 }
 
-/// Pattern metadata with day 1 (`date`) pre-resolved for the hot daytime path;
-/// days 0 and 2 are resolved on demand when a search spans midnight.
+/// Sentinel in `PatDays::m[d]` meaning day `d` (`0` or `2`) has not been resolved yet.
+const DAY_UNRESOLVED: u32 = u32::MAX;
+
+/// Pattern metadata with day 1 (`date`) resolved eagerly and days 0 and 2
+/// resolved lazily at most once per pattern scan when a search spans midnight.
 #[derive(Clone, Copy)]
 pub(crate) struct PatDays {
     pub p: PatternIdx,
-    var_off: u32,
-    v0_col: u64,
-    v0_trip: u32,
-    v0_n: u32,
-    col1: u64,
-    lo1: u32,
-    m1: u32,
+    col: [u64; 3],
+    lo: [u32; 3],
+    m: [u32; 3],
     /// Earliest and latest time of any trip of the pattern (service-day seconds).
     pub min: Secs,
     pub max: Secs,
@@ -106,9 +110,24 @@ impl<'a> DaySet<'a> {
         let day_idx = [ix.day_index(date - 1), ix.day_index(date), ix.day_index(date + 1)];
         let day_bits = day_idx.map(|di| di.map(|i| ix.day_pat_bits_row(i)));
         let stop_vars = day_idx.map(|di| di.map(|i| ix.day_stop_var_row(i)));
+        let np = ix.n_patterns as usize;
+        let dpv = ix.day_pat_var.as_slice();
+        let day_pat_var = day_idx.map(|di| di.map(|i| &dpv[i * np..(i + 1) * np]));
         let day_t_min = day_idx.map(|di| di.map_or(Secs::MAX, |i| ix.day_t_min[i]));
         let day_t_max = day_idx.map(|di| di.map_or(Secs::MIN, |i| ix.day_t_max[i]));
-        DaySet { ix, day_idx, day_bits, stop_vars, day_t_min, day_t_max, off: offsets.get(date) }
+        DaySet {
+            ix,
+            day_bits,
+            stop_vars,
+            day_pat_var,
+            pat_meta: ix.pat_meta.as_slice(),
+            pat_vars: ix.pat_vars.as_slice(),
+            var_deps: ix.var_deps.as_slice(),
+            var_trips: ix.var_trips.as_slice(),
+            day_t_min,
+            day_t_max,
+            off: offsets.get(date),
+        }
     }
 
     /// Seconds to add to a time of service date `date + day` to count it from
@@ -134,17 +153,17 @@ impl<'a> DaySet<'a> {
             || self.day_bits[2].is_some_and(|b| b[w] & m != 0)
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn pat(&self, p: PatternIdx) -> PatDays {
-        let ix = self.ix;
-        let meta = ix.pat_meta[p as usize];
-        let (col1, lo1, m1) = match self.day_idx[1] {
-            Some(di) => {
-                let lv = ix.day_pat_var[di * ix.n_patterns as usize + p as usize];
+        let pi = p as usize;
+        let meta = self.pat_meta[pi];
+        let (col1, lo1, m1) = match self.day_pat_var[1] {
+            Some(row) => {
+                let lv = row[pi];
                 if lv == 0 {
                     (meta.v0_col, meta.v0_trip, meta.v0_n)
                 } else if lv != u16::MAX {
-                    let v = ix.pat_vars[meta.var_off as usize + lv as usize - 1];
+                    let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
                     (v.col_off, v.trip_off, v.n_trips)
                 } else {
                     (0, 0, 0)
@@ -154,48 +173,62 @@ impl<'a> DaySet<'a> {
         };
         PatDays {
             p,
-            var_off: meta.var_off,
-            v0_col: meta.v0_col,
-            v0_trip: meta.v0_trip,
-            v0_n: meta.v0_n,
-            col1,
-            lo1,
-            m1,
+            col: [0, col1, 0],
+            lo: [0, lo1, 0],
+            m: [DAY_UNRESOLVED, m1, DAY_UNRESOLVED],
             min: meta.min,
             max: meta.max,
         }
     }
 
+    /// Direct scheduled departure lookup for an already-resolved day `d` and valid trip `slot`.
+    #[inline(always)]
+    pub fn dep_at(&self, h: &PatDays, d: usize, pos: usize, slot: usize) -> Secs {
+        let m = h.m[d] as usize;
+        self.var_deps[h.col[d] as usize + pos * m + slot]
+    }
+
     /// Scheduled departures at position `pos` of the pattern's trips on day
     /// `d` (0 = the date before the query date), and those trips.
-    #[inline]
-    pub fn column(&self, h: &PatDays, d: usize, pos: usize) -> (&'a [Secs], &'a [TripIdx]) {
-        let ix = self.ix;
-        if d == 1 {
-            let m = h.m1 as usize;
-            if m == 0 {
-                return (&[], &[]);
-            }
-            let b = h.col1 as usize + pos * m;
-            return (&ix.var_deps[b..b + m], &ix.var_trips[h.lo1 as usize..h.lo1 as usize + m]);
+    #[inline(always)]
+    pub fn column(&self, h: &mut PatDays, d: usize, pos: usize) -> (&'a [Secs], &'a [TripIdx]) {
+        let mut m = h.m[d];
+        if m == DAY_UNRESOLVED {
+            m = self.resolve_day(h, d);
         }
-        let Some(di) = self.day_idx[d] else { return (&[], &[]) };
-        if !self.pat_active_on(d, h.p) {
-            return (&[], &[]);
-        }
-        let lv = ix.day_pat_var[di * ix.n_patterns as usize + h.p as usize];
-        if lv == u16::MAX {
-            return (&[], &[]);
-        }
-        let (col, lo, m) = if lv == 0 {
-            (h.v0_col, h.v0_trip, h.v0_n)
-        } else {
-            let v = ix.pat_vars[h.var_off as usize + lv as usize - 1];
-            (v.col_off, v.trip_off, v.n_trips)
-        };
         let m = m as usize;
-        let b = col as usize + pos * m;
-        (&ix.var_deps[b..b + m], &ix.var_trips[lo as usize..lo as usize + m])
+        if m == 0 {
+            return (&[], &[]);
+        }
+        let b = h.col[d] as usize + pos * m;
+        let lo = h.lo[d] as usize;
+        (&self.var_deps[b..b + m], &self.var_trips[lo..lo + m])
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn resolve_day(&self, h: &mut PatDays, d: usize) -> u32 {
+        let (col, lo, m) = match self.day_pat_var[d] {
+            Some(row) => {
+                let pi = h.p as usize;
+                let lv = row[pi];
+                if lv == 0 {
+                    let meta = self.pat_meta[pi];
+                    (meta.v0_col, meta.v0_trip, meta.v0_n)
+                } else if lv != u16::MAX {
+                    let meta = self.pat_meta[pi];
+                    let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
+                    (v.col_off, v.trip_off, v.n_trips)
+                } else {
+                    (0, 0, 0)
+                }
+            }
+            None => (0, 0, 0),
+        };
+        h.col[d] = col;
+        h.lo[d] = lo;
+        h.m[d] = m;
+        m
     }
 }
 

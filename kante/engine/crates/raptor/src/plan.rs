@@ -47,7 +47,7 @@ use crate::days::{DaySet, PatDays, ENT_BITS, ENT_MASK, MAX_DAY, STOP_VAR_EMPTY};
 use crate::index::{Boardable, MAX_PACKED_TIME};
 use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
-use kante_core::timetable::TripTimes;
+use kante_core::timetable::{Pattern, Trip, TripTimes};
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
 use rustc_hash::FxHashMap;
 
@@ -99,129 +99,384 @@ const R: usize = MAX_RIDES + 1;
 /// previous trip reached it (scheduled times).
 const MAX_CONT_GAP: Secs = 3 * 3600;
 
+/// Bit-exact inline `walk_secs(var_m, fix_s, speed).ceil() as Secs` for non-negative
+/// `u16` footpath costs and `speed > 0.05` (result `< 2^21 << 2^23`, so every integer is
+/// exact in `f32`), avoiding a `libm` `ceilf` PLT call on every relaxed footpath.
+#[inline(always)]
+pub(crate) fn ceil_walk_secs(var_m: u16, fix_s: u16, speed: f32) -> Secs {
+    let v = walk_secs(var_m as f32, fix_s as f32, speed);
+    let vi = v as Secs;
+    vi + ((vi as f32) < v) as Secs
+}
+
 const F_IMPROVED: u8 = 1;
 const F_MARKED: u8 = 2;
 const F_EGRESS: u8 = 4;
 const F_ACCESS: u8 = 8;
+const F_SLOT: u8 = 16;
 
-/// 4 kB page of `u32` (stop → dense slot index).
+/// 4 kB page of `u32` (stop → dense slot index) + query-anchored 128k flat window (512 kB, constant in `k`).
 const STOP_PAGE_BITS: u32 = 10;
 const STOP_PAGE: usize = 1 << STOP_PAGE_BITS;
 const STOP_PAGE_MASK: usize = STOP_PAGE - 1;
-const KEEP_STOP_PAGES: usize = 128;
+const STOP_WIN: usize = 1 << 17; // 131,072 stops = 512 kB
+const KEEP_STOP_PAGES: usize = 256;
 
-/// 4 kB page of `u16` (pattern → queue start position).
+/// 4 kB page of `u8` + query-anchored 128k flat window (128 kB, constant in `k`).
+const FLAG_PAGE_BITS: u32 = 12;
+const FLAG_PAGE: usize = 1 << FLAG_PAGE_BITS;
+const FLAG_PAGE_MASK: usize = FLAG_PAGE - 1;
+const FLAG_WIN: usize = STOP_WIN; // 131,072 stops = 128 kB
+const KEEP_FLAG_PAGES: usize = 64;
+
+/// 4 kB page of `u16` (pattern → queue start position) + query-anchored 128k flat window (256 kB, constant in `k`).
 const PAT_PAGE_BITS: u32 = 11;
 const PAT_PAGE: usize = 1 << PAT_PAGE_BITS;
 const PAT_PAGE_MASK: usize = PAT_PAGE - 1;
-const KEEP_PAT_PAGES: usize = 64;
+const PAT_WIN: usize = 1 << 17; // 131,072 patterns = 256 kB
+const KEEP_PAT_PAGES: usize = 256;
 
-/// Dense per-touched-stop slots kept unconditionally between queries (~2.5 MB).
-/// Above this, slots used by the last two queries are kept so consecutive large
-/// queries do not thrash the allocator, then trimmed when smaller queries run.
-const KEEP_SLOTS: usize = 8192;
+/// Upper bound on dense per-touched-stop slots retained between back-to-back queries
+/// (~12 MB per active chunk, query-bounded and independent of network size `k`).
+/// Avoiding `shrink_to_fit` below this cap prevents glibc `munmap`/page-fault thrash
+/// between alternating short and long queries; idle `Scratch` instances are dropped
+/// back to 0 bytes by [`kante_core::pool::Pool::trim`].
+const MAX_KEEP_SLOTS: usize = 65_536;
+const MAX_KEEP_BOARDS: usize = 131_072;
+
+#[derive(Default)]
+struct PagedU8 {
+    /// Query-anchored flat window `[win_base .. win_base + win.len())` (`<= 128 kB`, constant in `k`).
+    win_base: usize,
+    win: Vec<u8>,
+    /// Fallback 4 kB pages for stops outside the flat window (`0` points to the zero sentinel page).
+    dir: Vec<u32>,
+    mapped: Vec<u32>,
+    pool: Vec<u8>,
+}
+
+impl PagedU8 {
+    fn ensure(&mut self, n: usize, anchor: usize) {
+        let want_win = n.min(FLAG_WIN);
+        if self.win.len() != want_win {
+            self.win = vec![0; want_win];
+        }
+        self.win_base = if n <= FLAG_WIN { 0 } else { anchor & !(FLAG_WIN - 1) };
+        let pages = n.div_ceil(FLAG_PAGE).max(1);
+        if self.pool.len() < FLAG_PAGE {
+            self.pool.resize(FLAG_PAGE, 0);
+        }
+        if self.dir.len() != pages {
+            self.mapped.clear();
+            self.dir = vec![0; pages];
+        }
+    }
+    #[inline(always)]
+    fn get(&self, i: u32) -> u8 {
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked(rel) }
+        } else {
+            self.get_paged(i)
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn get_paged(&self, i: u32) -> u8 {
+        let idx = i as usize;
+        debug_assert!((idx >> FLAG_PAGE_BITS) < self.dir.len());
+        unsafe {
+            let base = *self.dir.get_unchecked(idx >> FLAG_PAGE_BITS) as usize;
+            *self.pool.get_unchecked(base | (idx & FLAG_PAGE_MASK))
+        }
+    }
+    #[inline(always)]
+    fn or_assign(&mut self, i: u32, bits: u8) {
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked_mut(rel) |= bits };
+        } else {
+            self.or_assign_paged(i, bits);
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn or_assign_paged(&mut self, i: u32, bits: u8) {
+        let idx = i as usize;
+        let p = idx >> FLAG_PAGE_BITS;
+        debug_assert!(p < self.dir.len());
+        unsafe {
+            let mut base = *self.dir.get_unchecked(p);
+            if base == 0 {
+                base = self.alloc_page(p);
+            }
+            *self.pool.get_unchecked_mut((base as usize) | (idx & FLAG_PAGE_MASK)) |= bits;
+        }
+    }
+    #[inline(always)]
+    fn and_assign(&mut self, i: u32, mask: u8) {
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked_mut(rel) &= mask };
+        } else {
+            self.and_assign_paged(i, mask);
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn and_assign_paged(&mut self, i: u32, mask: u8) {
+        let idx = i as usize;
+        debug_assert!((idx >> FLAG_PAGE_BITS) < self.dir.len());
+        unsafe {
+            let base = *self.dir.get_unchecked(idx >> FLAG_PAGE_BITS) as usize;
+            debug_assert!(base != 0);
+            *self.pool.get_unchecked_mut(base | (idx & FLAG_PAGE_MASK)) &= mask;
+        }
+    }
+    #[inline(always)]
+    fn clear_entry(&mut self, i: u32) {
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked_mut(rel) = 0 };
+        } else {
+            self.clear_entry_paged(i);
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn clear_entry_paged(&mut self, i: u32) {
+        let idx = i as usize;
+        debug_assert!((idx >> FLAG_PAGE_BITS) < self.dir.len());
+        unsafe {
+            let base = *self.dir.get_unchecked(idx >> FLAG_PAGE_BITS) as usize;
+            debug_assert!(base != 0);
+            *self.pool.get_unchecked_mut(base | (idx & FLAG_PAGE_MASK)) = 0;
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn alloc_page(&mut self, p: usize) -> u32 {
+        let slot = self.mapped.len() + 1;
+        let need = (slot + 1) << FLAG_PAGE_BITS;
+        if self.pool.len() < need {
+            self.pool.resize(need, 0);
+        }
+        let base = (slot << FLAG_PAGE_BITS) as u32;
+        self.dir[p] = base;
+        self.mapped.push(p as u32);
+        base
+    }
+    fn trim(&mut self) {
+        if self.mapped.len() > KEEP_FLAG_PAGES {
+            for &p in &self.mapped {
+                self.dir[p as usize] = 0;
+            }
+            self.mapped.clear();
+            self.pool.truncate((KEEP_FLAG_PAGES + 1) << FLAG_PAGE_BITS);
+            self.pool.shrink_to_fit();
+        }
+    }
+    fn heap_bytes(&self) -> usize {
+        self.win.capacity() + self.dir.capacity() * 4 + self.mapped.capacity() * 4 + self.pool.capacity()
+    }
+}
 
 #[derive(Default)]
 struct PagedU32 {
+    /// Query-anchored flat window `[win_base .. win_base + win.len())` (`<= 512 kB`, constant in `k`).
+    win_base: usize,
+    win: Vec<u32>,
+    /// Fallback 4 kB pages for stops outside the flat window (`0` points to the `NONE` sentinel page).
     dir: Vec<u32>,
     mapped: Vec<u32>,
     pool: Vec<u32>,
 }
 
 impl PagedU32 {
-    fn ensure(&mut self, n: usize) {
-        let pages = n.div_ceil(STOP_PAGE);
+    fn ensure(&mut self, n: usize, anchor: usize) {
+        let want_win = n.min(STOP_WIN);
+        if self.win.len() != want_win {
+            self.win = vec![NONE; want_win];
+        }
+        self.win_base = if n <= STOP_WIN { 0 } else { anchor & !(STOP_WIN - 1) };
+        let pages = n.div_ceil(STOP_PAGE).max(1);
+        if self.pool.len() < STOP_PAGE {
+            self.pool.resize(STOP_PAGE, NONE);
+        }
         if self.dir.len() != pages {
             self.mapped.clear();
-            self.dir = vec![NONE; pages];
+            self.dir = vec![0; pages];
         }
     }
-    #[inline]
+    #[inline(always)]
     fn get(&self, i: u32) -> u32 {
-        let pi = self.dir[i as usize >> STOP_PAGE_BITS];
-        if pi == NONE {
-            NONE
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked(rel) }
         } else {
-            self.pool[((pi as usize) << STOP_PAGE_BITS) | (i as usize & STOP_PAGE_MASK)]
+            self.get_paged(i)
         }
     }
-    #[inline]
-    fn set(&mut self, i: u32, v: u32) {
-        let p = i as usize >> STOP_PAGE_BITS;
-        let mut pi = self.dir[p];
-        if pi == NONE {
-            pi = self.alloc_page(p);
+    #[cold]
+    #[inline(never)]
+    fn get_paged(&self, i: u32) -> u32 {
+        let idx = i as usize;
+        debug_assert!((idx >> STOP_PAGE_BITS) < self.dir.len());
+        unsafe {
+            let base = *self.dir.get_unchecked(idx >> STOP_PAGE_BITS) as usize;
+            *self.pool.get_unchecked(base | (idx & STOP_PAGE_MASK))
         }
-        self.pool[((pi as usize) << STOP_PAGE_BITS) | (i as usize & STOP_PAGE_MASK)] = v;
+    }
+    #[inline(always)]
+    fn set(&mut self, i: u32, v: u32) {
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked_mut(rel) = v };
+        } else {
+            self.set_paged(i, v);
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn set_paged(&mut self, i: u32, v: u32) {
+        let idx = i as usize;
+        let p = idx >> STOP_PAGE_BITS;
+        debug_assert!(p < self.dir.len());
+        unsafe {
+            let mut base = *self.dir.get_unchecked(p);
+            if base == 0 {
+                base = self.alloc_page(p);
+            }
+            *self.pool.get_unchecked_mut((base as usize) | (idx & STOP_PAGE_MASK)) = v;
+        }
     }
     #[cold]
     #[inline(never)]
     fn alloc_page(&mut self, p: usize) -> u32 {
-        let pi = self.mapped.len() as u32;
-        let need = (pi as usize + 1) << STOP_PAGE_BITS;
+        let slot = self.mapped.len() + 1; // slot 0 is the read-only sentinel page
+        let need = (slot + 1) << STOP_PAGE_BITS;
         if self.pool.len() < need {
             self.pool.resize(need, NONE);
         }
-        self.dir[p] = pi;
+        let base = (slot << STOP_PAGE_BITS) as u32;
+        self.dir[p] = base;
         self.mapped.push(p as u32);
-        pi
+        base
     }
-    #[inline]
+    #[inline(always)]
     fn clear_entry(&mut self, i: u32) {
-        let pi = self.dir[i as usize >> STOP_PAGE_BITS];
-        debug_assert!(pi != NONE);
-        self.pool[((pi as usize) << STOP_PAGE_BITS) | (i as usize & STOP_PAGE_MASK)] = NONE;
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked_mut(rel) = NONE };
+        } else {
+            self.clear_entry_paged(i);
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn clear_entry_paged(&mut self, i: u32) {
+        let idx = i as usize;
+        debug_assert!((idx >> STOP_PAGE_BITS) < self.dir.len());
+        unsafe {
+            let base = *self.dir.get_unchecked(idx >> STOP_PAGE_BITS) as usize;
+            debug_assert!(base != 0);
+            *self.pool.get_unchecked_mut(base | (idx & STOP_PAGE_MASK)) = NONE;
+        }
     }
     fn trim(&mut self) {
         if self.mapped.len() > KEEP_STOP_PAGES {
             for &p in &self.mapped {
-                self.dir[p as usize] = NONE;
+                self.dir[p as usize] = 0;
             }
             self.mapped.clear();
-            self.pool.truncate(KEEP_STOP_PAGES << STOP_PAGE_BITS);
+            self.pool.truncate((KEEP_STOP_PAGES + 1) << STOP_PAGE_BITS);
             self.pool.shrink_to_fit();
         }
     }
     fn heap_bytes(&self) -> usize {
-        self.dir.capacity() * 4 + self.mapped.capacity() * 4 + self.pool.capacity() * 4
+        self.win.capacity() * 4 + self.dir.capacity() * 4 + self.mapped.capacity() * 4 + self.pool.capacity() * 4
     }
 }
 
 #[derive(Default)]
 struct PagedU16 {
+    /// Query-anchored flat window `[win_base .. win_base + win.len())` (`<= 256 kB`, constant in `k`).
+    win_base: usize,
+    win: Vec<u16>,
+    /// Fallback 4 kB pages for patterns outside the flat window (`NONE` when unmapped).
     dir: Vec<u32>,
     mapped: Vec<u32>,
     pool: Vec<u16>,
 }
 
 impl PagedU16 {
-    fn ensure(&mut self, n: usize) {
-        let pages = n.div_ceil(PAT_PAGE);
+    fn ensure(&mut self, n: usize, anchor: usize) {
+        let want_win = n.min(PAT_WIN);
+        if self.win.len() != want_win {
+            self.win = vec![u16::MAX; want_win];
+        }
+        self.win_base = if n <= PAT_WIN { 0 } else { anchor & !(PAT_WIN - 1) };
+        let pages = n.div_ceil(PAT_PAGE).max(1);
         if self.dir.len() != pages {
             self.mapped.clear();
             self.dir = vec![NONE; pages];
         }
     }
-    #[inline]
+    #[inline(always)]
     fn get_mut(&mut self, i: u32) -> &mut u16 {
-        let p = i as usize >> PAT_PAGE_BITS;
-        let mut pi = self.dir[p];
-        if pi == NONE {
-            pi = self.alloc_page(p);
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { self.win.get_unchecked_mut(rel) }
+        } else {
+            self.get_mut_paged(i)
         }
-        &mut self.pool[((pi as usize) << PAT_PAGE_BITS) | (i as usize & PAT_PAGE_MASK)]
+    }
+    #[cold]
+    #[inline(never)]
+    fn get_mut_paged(&mut self, i: u32) -> &mut u16 {
+        let idx = i as usize;
+        let p = idx >> PAT_PAGE_BITS;
+        debug_assert!(p < self.dir.len());
+        unsafe {
+            let mut base = *self.dir.get_unchecked(p);
+            if base == NONE {
+                base = self.alloc_page(p);
+            }
+            self.pool.get_unchecked_mut((base as usize) | (idx & PAT_PAGE_MASK))
+        }
+    }
+    #[inline(always)]
+    fn take_existing(&mut self, i: u32) -> u16 {
+        let rel = (i as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { std::mem::replace(self.win.get_unchecked_mut(rel), u16::MAX) }
+        } else {
+            self.take_existing_paged(i)
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn take_existing_paged(&mut self, i: u32) -> u16 {
+        let idx = i as usize;
+        debug_assert!((idx >> PAT_PAGE_BITS) < self.dir.len());
+        unsafe {
+            let base = *self.dir.get_unchecked(idx >> PAT_PAGE_BITS) as usize;
+            debug_assert!(base != NONE as usize);
+            std::mem::replace(self.pool.get_unchecked_mut(base | (idx & PAT_PAGE_MASK)), u16::MAX)
+        }
     }
     #[cold]
     #[inline(never)]
     fn alloc_page(&mut self, p: usize) -> u32 {
-        let pi = self.mapped.len() as u32;
-        let need = (pi as usize + 1) << PAT_PAGE_BITS;
+        let slot = self.mapped.len();
+        let need = (slot + 1) << PAT_PAGE_BITS;
         if self.pool.len() < need {
             self.pool.resize(need, u16::MAX);
         }
-        self.dir[p] = pi;
+        let base = (slot << PAT_PAGE_BITS) as u32;
+        self.dir[p] = base;
         self.mapped.push(p as u32);
-        pi
+        base
     }
     fn trim(&mut self) {
         if self.mapped.len() > KEEP_PAT_PAGES {
@@ -234,7 +489,7 @@ impl PagedU16 {
         }
     }
     fn heap_bytes(&self) -> usize {
-        self.dir.capacity() * 4 + self.mapped.capacity() * 4 + self.pool.capacity() * 2
+        self.win.capacity() * 2 + self.dir.capacity() * 4 + self.mapped.capacity() * 4 + self.pool.capacity() * 2
     }
 }
 
@@ -300,12 +555,12 @@ struct Scratch {
     n_patterns: usize,
     /// Paged `StopIdx -> dense slot index` (`NONE` when untouched in this query).
     stop_slot: PagedU32,
+    /// L1/L2-resident paged per-stop flags (`F_MARKED | F_ACCESS | F_SLOT`; 68 kB for CH).
+    sflags: PagedU8,
     /// Dense per-touched-stop arrays, indexed by slot (`0 .. touched.len()`).
     hot: Vec<SlotHot>,
     lab: Vec<[Label; R]>,
     par: Vec<SlotPar>,
-    /// Touched count of the previous query, to avoid shrinking while large queries run back to back.
-    prev_touched: usize,
     /// Phase counter for the `Star` caches (never 0 once running).
     stamp: u32,
     /// Egress walking seconds for the egress stops, which occupy slots `0 .. egress.len()`.
@@ -326,11 +581,12 @@ struct Scratch {
 }
 
 impl Scratch {
-    fn ensure(&mut self, n_stops: usize, n_patterns: usize) {
+    fn ensure(&mut self, n_stops: usize, n_patterns: usize, anchor_stop: usize, anchor_pat: usize) {
         self.n_stops = n_stops;
         self.n_patterns = n_patterns;
-        self.stop_slot.ensure(n_stops);
-        self.queue_pos.ensure(n_patterns);
+        self.stop_slot.ensure(n_stops, anchor_stop);
+        self.sflags.ensure(n_stops, anchor_stop);
+        self.queue_pos.ensure(n_patterns, anchor_pat);
     }
 
     #[inline]
@@ -338,6 +594,7 @@ impl Scratch {
         let id = self.touched.len() as u32;
         self.touched.push(stop);
         self.stop_slot.set(stop, id);
+        self.sflags.or_assign(stop, F_SLOT);
         let idx = id as usize;
         if idx >= self.hot.len() {
             self.grow_slots(idx + 1);
@@ -355,19 +612,13 @@ impl Scratch {
     #[cold]
     #[inline(never)]
     fn grow_slots(&mut self, need: usize) {
-        let cur = self.hot.len();
-        let grown = if cur < 4096 { (cur * 2).max(1024) } else { cur + cur / 2 };
-        let new_len = ((grown.max(need) + 4095) & !4095).max(1024);
+        let new_len = need.next_power_of_two().max(1024);
         let fresh = SlotHot {
             star_ride: Star { v: INF, stamp: 0 },
             star_ready: Star { v: INF, stamp: 0 },
             bound: INF,
             sflags: 0,
         };
-        let add = new_len - cur;
-        self.hot.reserve_exact(add);
-        self.lab.reserve_exact(add);
-        self.par.reserve_exact(add);
         self.hot.resize(new_len, fresh);
         self.lab.resize(new_len, [NO_LABEL; R]);
         self.par.resize(new_len, NO_PAR);
@@ -375,6 +626,7 @@ impl Scratch {
 
     fn heap_bytes(&self) -> usize {
         self.stop_slot.heap_bytes()
+            + self.sflags.heap_bytes()
             + self.queue_pos.heap_bytes()
             + self.hot.capacity() * std::mem::size_of::<SlotHot>()
             + self.lab.capacity() * std::mem::size_of::<[Label; R]>()
@@ -445,6 +697,13 @@ impl Cur<'_> {
 struct Engine<'a> {
     rt: &'a Router,
     tt: &'a Timetable,
+    /// Pre-dereferenced mapped slices from `Timetable` for branch-free hot-path reads.
+    patterns: &'a [Pattern],
+    pattern_stops: &'a [StopIdx],
+    pattern_flags: &'a [u8],
+    times: &'a [Secs],
+    trips: &'a [Trip],
+    trip_times: &'a [TripTimes],
     days: DaySet<'a>,
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
@@ -478,7 +737,17 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
 
 fn run(rt: &Router, days: DaySet<'_>, q: &Query, s: &mut Scratch) -> Vec<Journey> {
     let tt: &Timetable = &rt.tt;
-    s.ensure(tt.stops.len(), tt.patterns.len());
+    let anchor_stop = q
+        .access
+        .first()
+        .or_else(|| q.egress.first())
+        .map_or(0, |&(st, _)| st as usize);
+    let anchor_pat = if anchor_stop < tt.stops.len() {
+        days.ix.static_boardable(anchor_stop as StopIdx).first().map_or(0, |b| b.pattern as usize)
+    } else {
+        0
+    };
+    s.ensure(tt.stops.len(), tt.patterns.len(), anchor_stop, anchor_pat);
     let fp = (q.footpaths.off.len() == tt.stops.len() + 1).then_some(q.footpaths);
     let speed = if q.walk_speed.is_finite() && q.walk_speed > 0.05 { q.walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
     // Without live data on any date the search can touch (continuations and
@@ -491,6 +760,12 @@ fn run(rt: &Router, days: DaySet<'_>, q: &Query, s: &mut Scratch) -> Vec<Journey
     let mut e = Engine {
         rt,
         tt,
+        patterns: tt.patterns.as_slice(),
+        pattern_stops: tt.pattern_stops.as_slice(),
+        pattern_flags: tt.pattern_flags.as_slice(),
+        times: tt.times.as_slice(),
+        trips: tt.trips.as_slice(),
+        trip_times: tt.trip_times.as_slice(),
         days,
         q,
         live,
@@ -560,23 +835,20 @@ impl<'a> Engine<'a> {
 
     fn reset(&mut self) {
         let s = &mut *self.s;
-        let touched_n = s.touched.len();
         for &st in &s.touched {
             s.stop_slot.clear_entry(st);
+            s.sflags.clear_entry(st);
         }
         s.touched.clear();
         s.stop_slot.trim();
+        s.sflags.trim();
         s.queue_pos.trim();
-        // Keep enough slots for the last two queries (at least KEEP_SLOTS), shrinking
-        // back when a large search is followed by smaller ones.
-        let keep = (touched_n.max(s.prev_touched).max(KEEP_SLOTS) + 4095) & !4095;
-        s.prev_touched = touched_n;
-        if s.hot.len() > keep + 4096 {
-            s.hot.truncate(keep);
+        if s.hot.len() > MAX_KEEP_SLOTS {
+            s.hot.truncate(MAX_KEEP_SLOTS);
             s.hot.shrink_to_fit();
-            s.lab.truncate(keep);
+            s.lab.truncate(MAX_KEEP_SLOTS);
             s.lab.shrink_to_fit();
-            s.par.truncate(keep);
+            s.par.truncate(MAX_KEEP_SLOTS);
             s.par.shrink_to_fit();
         }
         s.egress.clear();
@@ -586,14 +858,14 @@ impl<'a> Engine<'a> {
         s.boards.clear();
         s.seeds.clear();
         s.cont_done.clear();
-        if s.touched.capacity() > keep * 2 {
-            s.touched.shrink_to(keep);
+        if s.touched.capacity() > MAX_KEEP_SLOTS * 2 {
+            s.touched.shrink_to(MAX_KEEP_SLOTS);
         }
-        if s.boards.capacity() > 16384 {
-            s.boards.shrink_to(4096);
+        if s.boards.capacity() > MAX_KEEP_BOARDS {
+            s.boards.shrink_to(MAX_KEEP_BOARDS);
         }
-        if s.cont_done.capacity() > 1024 {
-            s.cont_done.shrink_to(256);
+        if s.cont_done.capacity() > 4096 {
+            s.cont_done.shrink_to(1024);
         }
         let bytes = s.heap_bytes();
         s.kept.set(bytes);
@@ -601,7 +873,7 @@ impl<'a> Engine<'a> {
 
     /// Trip instance `trip` on `q.date + day`, boarded at `pos`.
     fn inst(&self, trip: TripIdx, day: i8, pos: u16) -> Cur<'a> {
-        let TripTimes { off, start } = self.tt.trip_times[trip as usize];
+        let TripTimes { off, start } = self.trip_times[trip as usize];
         let shift = self.days.shift(day as i32);
         let live: Option<&'a dyn LiveView> = self.live;
         Cur {
@@ -644,12 +916,17 @@ impl<'a> Engine<'a> {
 
     /// The trip of pattern `p` with the earliest (live) departure at position
     /// `i` in `[t, before)`, over the three service dates.
-    fn earliest(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
+    fn earliest(&self, h: &mut PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
         count!(5);
         let (pmin, pmax) = (h.min, h.max);
-        let backs = [0, 1, 2].map(|d| self.pat_back(d, p));
-        // No live trip of the pattern on any of the dates: as without live data.
-        let live: Option<&'a dyn LiveView> = if backs == [None; 3] { None } else { self.live };
+        let (backs, live) = match self.live {
+            None => ([None; 3], None),
+            Some(lv) => {
+                let backs = [0, 1, 2].map(|d| self.pat_back(d, p));
+                let live = if backs == [None; 3] { None } else { Some(lv) };
+                (backs, live)
+            }
+        };
         let mut best_dep = before;
         let mut best: Option<(TripIdx, usize, usize, Option<&'a TripLive>)> = None;
         match live {
@@ -667,7 +944,8 @@ impl<'a> Engine<'a> {
                         break;
                     }
                     let (col, trips) = self.days.column(h, d, i);
-                    let j = col.partition_point(|&x| x + shift < t);
+                    let target = (t as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
+                    let j = col.partition_point(|&x| x < target);
                     if j < col.len() {
                         let dep = col[j] + shift;
                         if dep < best_dep {
@@ -689,7 +967,8 @@ impl<'a> Engine<'a> {
                             continue;
                         }
                         let (col, trips) = self.days.column(h, d, i);
-                        let j = col.partition_point(|&x| x + shift < t);
+                        let target = (t as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
+                        let j = col.partition_point(|&x| x < target);
                         if j < col.len() && col[j] + shift < best_dep {
                             best_dep = col[j] + shift;
                             best = Some((trips[j], d, j, None));
@@ -707,7 +986,8 @@ impl<'a> Engine<'a> {
                     }
                     let (col, trips) = self.days.column(h, d, i);
                     let date = self.q.date + d as Date - 1;
-                    for j in col.partition_point(|&x| x + shift < lo)..col.len() {
+                    let target = (lo as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
+                    for j in col.partition_point(|&x| x < target)..col.len() {
                         let sd = col[j] + shift;
                         if sd >= best_dep.saturating_add(EARLY_SLACK) {
                             break;
@@ -731,7 +1011,7 @@ impl<'a> Engine<'a> {
             }
         }
         best.map(|(trip, d, j, live)| {
-            let TripTimes { off, start } = self.tt.trip_times[trip as usize];
+            let TripTimes { off, start } = self.trip_times[trip as usize];
             let shift = self.days.shift(d as i32 - 1);
             Cur {
                 base: off as usize,
@@ -749,24 +1029,32 @@ impl<'a> Engine<'a> {
         })
     }
 
-    /// Scheduled departure at position `i` of the trip before `c` in its
-    /// pattern (same service date, else the last trip of an earlier one).
+    /// Whether the trip before `c` in its pattern leaves at or after `r`
+    /// (same service date, else the last trip of an earlier one).
     /// Only meaningful without live data and for patterns that do not wrap.
-    #[inline]
-    fn prev_dep(&self, h: &PatDays, i: usize, c: &Cur<'a>) -> Option<Secs> {
+    #[inline(always)]
+    fn prev_dep_ge(&self, h: &mut PatDays, i: usize, c: &Cur<'a>, r: Secs) -> bool {
         let d = (c.day + 1) as usize;
         if c.slot > 0 {
-            let (col, _) = self.days.column(h, d, i);
-            return Some(col[c.slot as usize - 1] + c.shift);
+            return self.days.dep_at(h, d, i, c.slot as usize - 1) + c.shift >= r;
         }
-        (0..d).rev().find_map(|dd| {
+        let mut dd = d;
+        while dd > 0 {
+            dd -= 1;
+            let shift = self.days.shift(dd as i32 - 1);
+            if h.max + shift < r {
+                return false;
+            }
             let (col, _) = self.days.column(h, dd, i);
-            col.last().map(|&x| x + self.days.shift(dd as i32 - 1))
-        })
+            if let Some(&x) = col.last() {
+                return x + shift >= r;
+            }
+        }
+        false
     }
 
     /// Every trip of pattern `p` with a (live) departure at position `i` in `[lo, hi]`.
-    fn trips_in(&self, h: &PatDays, p: PatternIdx, i: usize, lo: Secs, hi: Secs, mut f: impl FnMut(TripIdx, i8, Secs)) {
+    fn trips_in(&self, h: &mut PatDays, p: PatternIdx, i: usize, lo: Secs, hi: Secs, mut f: impl FnMut(TripIdx, i8, Secs)) {
         let (pmin, pmax) = (h.min, h.max);
         for d in 0..3usize {
             let shift = self.days.shift(d as i32 - 1);
@@ -804,10 +1092,15 @@ impl<'a> Engine<'a> {
     /// A vehicle boarded as `cur` reaches `stop` (position `pos`) at `a` in round `k`.
     /// Returns the stop's slot index (allocated if accepted).
     #[inline]
-    fn arrive(&mut self, k: usize, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
+    fn arrive(&mut self, k: usize, stop: StopIdx, slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
         if a.saturating_add(self.min_egress) >= self.target_best[k] {
             return slot;
         }
+        self.arrive_checked(k, stop, slot, a, cur, pos)
+    }
+
+    #[inline]
+    fn arrive_checked(&mut self, k: usize, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
         if slot != NONE {
             let s = &mut *self.s;
             let si = slot as usize;
@@ -883,6 +1176,7 @@ impl<'a> Engine<'a> {
         let fl = *f;
         if fl & F_MARKED == 0 {
             *f = fl | F_MARKED;
+            s.sflags.or_assign(to, F_MARKED);
             s.marked.push((to, to_slot));
             // First improvement in this phase: `best` is still the value from
             // before it, i.e. what earlier iterations and lower rounds had.
@@ -892,21 +1186,35 @@ impl<'a> Engine<'a> {
 
     /// Ride `cur` from position `from` to the end of the trip and on into its continuations.
     fn ride(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
-        let tt = self.tt;
-        let pat = &tt.patterns[tt.trips[cur.trip as usize].pattern as usize];
+        let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-        let stops = &tt.pattern_stops[off..off + n];
-        let flags = &tt.pattern_flags[off..off + n];
+        let stops = &self.pattern_stops[off..off + n];
+        let flags = &self.pattern_flags[off..off + n];
+        let times = self.times;
         count!(7, n - from - 1);
         for i in from + 1..n {
             let s = stops[i];
-            let mut slot = self.s.stop_slot.get(s);
+            let sf = self.s.sflags.get(s);
+            let mut slot = NONE;
+            let mut loaded = false;
             if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
-                let a = cur.arr(&tt.times, i);
-                slot = self.arrive(k, s, slot, a, cur, i);
+                let a = cur.arr(times, i);
+                if a.saturating_add(self.min_egress) < self.target_best[k] {
+                    if sf & F_SLOT != 0 {
+                        slot = self.s.stop_slot.get(s);
+                        loaded = true;
+                    }
+                    slot = self.arrive_checked(k, s, slot, a, cur, i);
+                    if slot != NONE {
+                        loaded = true;
+                    }
+                }
             }
-            if k >= 2 && slot != NONE && self.walkable(slot, flags[i], cur, i, n) {
-                return;
+            if k >= 2 && sf & F_ACCESS != 0 {
+                let sl = if loaded { slot } else { self.s.stop_slot.get(s) };
+                if sl != NONE && self.walkable(sl, flags[i], cur, i, n) {
+                    return;
+                }
             }
         }
         self.follow(k, cur);
@@ -916,13 +1224,13 @@ impl<'a> Engine<'a> {
     /// the origin to this access stop and boarded the same vehicle with fewer
     /// rides and a later departure. (Inside the window that journey is found
     /// by its own seed; this also drops the detour when it lies outside.)
+    /// Caller guarantees `SLOT_ACCESS` is set on `stop_slot`.
     #[inline]
     fn walkable(&self, slot: u32, flag: u8, cur: &Cur<'a>, i: usize, n: usize) -> bool {
-        self.s.hot[slot as usize].sflags & F_ACCESS != 0
-            && i + 1 < n
+        i + 1 < n
             && flag & FLAG_NO_PICKUP == 0
             && !cur.skipped(i)
-            && cur.dep(&self.tt.times, i) >= self.s.lab[slot as usize][0].ready
+            && cur.dep(self.times, i) >= self.s.lab[slot as usize][0].ready
     }
 
     /// Stay seated: at the last stop of `cur` keep riding the trips it continues as.
@@ -999,125 +1307,211 @@ impl<'a> Engine<'a> {
     /// The earliest trip normally stands for all later trips of its pattern.
     /// Not when it leaves out stops further on: then the following trips are
     /// ridden from position `i` as well, until one serves every stop.
-    fn ride_alternatives(&mut self, k: usize, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) {
+    fn ride_alternatives(&mut self, k: usize, h: &mut PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) {
         let mut c = *first;
         for _ in 0..4 {
             if !Self::skips_after(&c, i) {
                 return;
             }
-            let Some(mut alt) = self.earliest(h, p, i, c.dep(&self.tt.times, i) + 1, before) else { return };
+            let Some(mut alt) = self.earliest(h, p, i, c.dep(self.times, i) + 1, before) else { return };
             self.ride(k, &mut alt, i);
             c = alt;
         }
     }
 
     /// Round `k >= 1`: scan pattern `p` from position `start`, boarding at marked stops.
+    #[inline(never)]
     fn scan_pattern(&mut self, k: usize, p: PatternIdx, start: usize) {
-        let tt = self.tt;
-        let pat = &tt.patterns[p as usize];
+        let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-        let stops = &tt.pattern_stops[off..off + n];
-        let flags = &tt.pattern_flags[off..off + n];
-        let times = &tt.times[..];
-        if self.days.ix.pat_meta[p as usize].mode & self.q.modes == 0 {
-            return;
-        }
-        let h = self.days.pat(p);
-        let plain = !h.wraps() && (0..3).all(|d| self.pat_back(d, p).is_none());
-        let mut cur: Option<Cur<'a>> = None;
+        let stops = &self.pattern_stops[off..off + n];
+        let flags = &self.pattern_flags[off..off + n];
+        let times = self.times;
+        let mut h = self.days.pat(p);
+        let has_live = self.live.is_some();
+        let plain = !h.wraps() && (!has_live || (0..3).all(|d| self.pat_back(d, p).is_none()));
         count!(3);
         count!(4, n - start);
-        for i in start..n {
-            let s = stops[i];
-            let f = flags[i];
-            let mut slot = self.s.stop_slot.get(s);
-            if let Some(c) = cur.as_mut() {
-                if f & FLAG_NO_DROPOFF == 0 && !c.skipped(i) {
-                    let a = c.arr(times, i);
-                    slot = self.arrive(k, s, slot, a, c, i);
+        let mut i = start;
+        'outer: while i < n {
+            // Phase A: not boarded yet — skip straight to the first boardable marked stop.
+            let mut c = loop {
+                if i + 1 >= n {
+                    return;
                 }
-                if k >= 2 && slot != NONE && self.walkable(slot, f, c, i, n) {
-                    cur = None;
-                }
-            }
-            if i + 1 < n && slot != NONE && self.s.hot[slot as usize].sflags & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
-                let si = slot as usize;
-                let r = self.s.lab[si][k - 1].ready;
-                let mut upper = self.s.hot[si].bound;
-                if let Some(c) = &cur {
-                    upper = upper.min(c.dep(times, i));
-                }
-                // With a vehicle already boarded, an earlier one can only be
-                // caught here if its predecessor leaves at or after `r`.
-                let worth = match &cur {
-                    Some(c) if plain && c.slot != NONE => self.prev_dep(&h, i, c).is_some_and(|d| d >= r),
-                    _ => true,
-                };
-                if r < upper && worth {
-                    if let Some(nc) = self.earliest(&h, p, i, r, upper) {
-                        // The trip we leave may still continue somewhere useful.
-                        if let Some(mut old) = cur.take() {
-                            self.follow(k, &mut old);
+                let s = stops[i];
+                let f = flags[i];
+                if f & FLAG_NO_PICKUP == 0 && self.s.sflags.get(s) & F_MARKED != 0 {
+                    let si = self.s.stop_slot.get(s) as usize;
+                    let r = self.s.lab[si][k - 1].ready;
+                    let upper = self.s.hot[si].bound;
+                    if r < upper {
+                        if let Some(nc) = self.earliest(&mut h, p, i, r, upper) {
+                            count!(6);
+                            if has_live {
+                                self.ride_alternatives(k, &mut h, p, i, &nc, upper);
+                            }
+                            i += 1;
+                            break nc;
                         }
-                        count!(6);
-                        self.ride_alternatives(k, &h, p, i, &nc, self.s.hot[si].bound);
-                        cur = Some(nc);
                     }
                 }
+                i += 1;
+            };
+            // Phase B: boarded on `c` — no `Option` discriminant checks.
+            while i < n {
+                let s = stops[i];
+                let f = flags[i];
+                let sf = self.s.sflags.get(s);
+                let mut slot = NONE;
+                let mut loaded = false;
+                if f & FLAG_NO_DROPOFF == 0 && (!has_live || !c.skipped(i)) {
+                    let a = if has_live { c.arr(times, i) } else { times[c.base + 2 * i] + c.t0 };
+                    if a.saturating_add(self.min_egress) < self.target_best[k] {
+                        if sf & F_SLOT != 0 {
+                            slot = self.s.stop_slot.get(s);
+                            loaded = true;
+                        }
+                        slot = self.arrive_checked(k, s, slot, a, &mut c, i);
+                        if slot != NONE {
+                            loaded = true;
+                        }
+                    }
+                }
+                if k >= 2 && sf & F_ACCESS != 0 {
+                    let sl = if loaded { slot } else { self.s.stop_slot.get(s) };
+                    if sl != NONE && self.walkable(sl, f, &c, i, n) {
+                        // Dropped `c` (walkable): re-evaluate stop `i` for boarding in Phase A.
+                        continue 'outer;
+                    }
+                }
+                if i + 1 < n && sf & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
+                    let si = if loaded { slot } else { self.s.stop_slot.get(s) } as usize;
+                    let r = self.s.lab[si][k - 1].ready;
+                    let cd = if has_live { c.dep(times, i) } else { times[c.base + 2 * i + 1] + c.t0 };
+                    let upper = self.s.hot[si].bound.min(cd);
+                    if r < upper {
+                        // With a vehicle already boarded, an earlier one can only be
+                        // caught here if its predecessor leaves at or after `r`.
+                        let worth = if plain && c.slot != NONE { self.prev_dep_ge(&mut h, i, &c, r) } else { true };
+                        if worth {
+                            if let Some(nc) = self.earliest(&mut h, p, i, r, upper) {
+                                // The trip we leave may still continue somewhere useful.
+                                self.follow(k, &mut c);
+                                count!(6);
+                                if has_live {
+                                    self.ride_alternatives(k, &mut h, p, i, &nc, self.s.hot[si].bound);
+                                }
+                                c = nc;
+                            }
+                        }
+                    }
+                }
+                i += 1;
             }
-        }
-        if let Some(mut c) = cur {
             self.follow(k, &mut c);
+            return;
         }
     }
 
+    #[inline(never)]
     fn scan_round(&mut self, k: usize) {
         self.ride_stamp = self.next_stamp();
         let marked = std::mem::take(&mut self.s.marked);
         let mut queue = std::mem::take(&mut self.s.queue);
         let modes = self.q.modes;
+        let all_modes = (modes & crate::ALL_MODES) == crate::ALL_MODES;
         count!(11, marked.len());
         let days = self.days;
         let ix = days.ix;
+        let stop_span = ix.stop_span.as_slice();
+        let stop_v0 = ix.stop_v0.as_slice();
+        let stop_var_off = ix.stop_var_off.as_slice();
+        let stop_vars = ix.stop_vars.as_slice();
+        let stop_var_board = ix.stop_var_board.as_slice();
+        let stop_var_sd = ix.stop_var_sd.as_slice();
+        let has_live = self.live.is_some();
         timed!(14, for &(s, slot) in &marked {
+            let su = s as usize;
+            let [s_min, s_max] = stop_span[su];
+            if s_min > s_max {
+                continue;
+            }
             let si = slot as usize;
             let bound = self.s.hot[si].bound;
             let ready = self.s.lab[si][k - 1].ready;
-            let mut done_lv_mask: u32 = 0;
+            let mut done0 = STOP_VAR_EMPTY;
+            let mut done1 = STOP_VAR_EMPTY;
             for d in 0..3usize {
                 let shift = days.shift(d as i32 - 1);
-                let (back, ahead) = match self.stop_back(d, s) {
-                    Some(b) => (b, EARLY_SLACK),
-                    None => (0, 0),
+                let (lo_t, hi_t) = if has_live {
+                    let (back, ahead) = match self.stop_back(d, s) {
+                        Some(b) => (b, EARLY_SLACK),
+                        None => (0, 0),
+                    };
+                    (ready.saturating_sub(back), bound.saturating_add(ahead))
+                } else {
+                    (ready, bound)
                 };
-                let (lo_t, hi_t) = (ready.saturating_sub(back), bound.saturating_add(ahead));
+                if s_max.saturating_add(shift) < lo_t || s_min.saturating_add(shift) >= hi_t {
+                    continue;
+                }
                 if days.day_t_max[d].saturating_add(shift) < lo_t || days.day_t_min[d].saturating_add(shift) >= hi_t {
                     continue;
                 }
                 let Some(sv_row) = days.stop_vars[d] else { continue };
-                let lv = sv_row[s as usize];
+                let lv = sv_row[su];
                 if lv == STOP_VAR_EMPTY {
                     continue;
                 }
-                if lv < STOP_VAR_EMPTY {
-                    let lv_bit = 1u32 << lv;
-                    if bound == INF && (done_lv_mask & lv_bit) != 0 {
+                if bound == INF && (lv == done0 || lv == done1) {
+                    continue;
+                }
+                let sv = if lv == 0 {
+                    stop_v0[su]
+                } else {
+                    stop_vars[stop_var_off[su] as usize + lv as usize - 1]
+                };
+                let b_len = sv.board_len();
+                let exact = sv.is_exact();
+                if bound != INF && b_len > 1 && !sv.sd_overflow() {
+                    let sd_off = sv.sd_off as usize;
+                    let deps = &stop_var_sd[sd_off..sd_off + sv.sd_len as usize];
+                    if deps.is_empty() {
                         continue;
                     }
-                    let sv = ix.stop_var(s, lv);
-                    let board = ix.stop_var_board(sv);
-                    if bound != INF && board.len() > 1 && !sv.sd_overflow() {
-                        let deps = ix.stop_var_sd(sv);
-                        if !deps.is_empty() {
-                            let dep_first = (deps[0] >> ENT_BITS) as Secs;
-                            let dep_last = (deps[deps.len() - 1] >> ENT_BITS) as Secs;
-                            if dep_last.saturating_add(shift) < lo_t || dep_first.saturating_add(shift) >= hi_t {
-                                continue;
-                            }
-                            let from = ((lo_t - shift).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS;
-                            let lo_i = deps.partition_point(|&x| x < from);
-                            let budget = 2 * board.len() + 8;
-                            if !deps.get(lo_i + budget).is_some_and(|&x| (x >> ENT_BITS) as Secs + shift < hi_t) {
+                    if d == 0 && ((deps[deps.len() - 1] >> ENT_BITS) as Secs).saturating_add(shift) < lo_t {
+                        continue;
+                    }
+                    if d == 2 && ((deps[0] >> ENT_BITS) as Secs).saturating_add(shift) >= hi_t {
+                        continue;
+                    }
+                    let from = ((lo_t - shift).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS;
+                    let lo_i = deps.partition_point(|&x| x < from);
+                    if lo_i >= deps.len() || (deps[lo_i] >> ENT_BITS) as Secs + shift >= hi_t {
+                        continue;
+                    }
+                    let budget = 2 * b_len + 8;
+                    if !deps.get(lo_i + budget).is_some_and(|&x| (x >> ENT_BITS) as Secs + shift < hi_t) {
+                        let b_off = sv.board_off as usize;
+                        let board = &stop_var_board[b_off..b_off + b_len];
+                        if exact {
+                            if all_modes {
+                                for &x in &deps[lo_i..] {
+                                    if (x >> ENT_BITS) as Secs + shift >= hi_t {
+                                        break;
+                                    }
+                                    let b = board[(x & ENT_MASK) as usize];
+                                    count!(2);
+                                    let qp = self.s.queue_pos.get_mut(b.pattern);
+                                    if *qp == u16::MAX {
+                                        queue.push(b.pattern);
+                                        *qp = b.pos;
+                                    } else if b.pos < *qp {
+                                        *qp = b.pos;
+                                    }
+                                }
+                            } else {
                                 for &x in &deps[lo_i..] {
                                     if (x >> ENT_BITS) as Secs + shift >= hi_t {
                                         break;
@@ -1135,20 +1529,76 @@ impl<'a> Engine<'a> {
                                         *qp = b.pos;
                                     }
                                 }
-                                continue;
                             }
-                        } else {
-                            continue;
+                        } else if let Some(dbits) = days.day_bits[d] {
+                            for &x in &deps[lo_i..] {
+                                if (x >> ENT_BITS) as Secs + shift >= hi_t {
+                                    break;
+                                }
+                                let b = board[(x & ENT_MASK) as usize];
+                                if (!all_modes && b.mode & modes == 0)
+                                    || (dbits[b.pattern as usize >> 6] >> (b.pattern & 63)) & 1 == 0
+                                {
+                                    continue;
+                                }
+                                count!(2);
+                                let qp = self.s.queue_pos.get_mut(b.pattern);
+                                if *qp == u16::MAX {
+                                    queue.push(b.pattern);
+                                    *qp = b.pos;
+                                } else if b.pos < *qp {
+                                    *qp = b.pos;
+                                }
+                            }
                         }
-                    }
-                    // Deduplicate identical stop-variants across consecutive days (e.g. `bound == INF` on d=1 and d=2).
-                    if (done_lv_mask & lv_bit) != 0 {
                         continue;
                     }
-                    done_lv_mask |= lv_bit;
+                }
+                let b_off = sv.board_off as usize;
+                let board = &stop_var_board[b_off..b_off + b_len];
+                if exact {
+                    if lv == done0 || lv == done1 {
+                        continue;
+                    }
+                    if done0 == STOP_VAR_EMPTY {
+                        done0 = lv;
+                    } else {
+                        done1 = lv;
+                    }
+                    count!(2, board.len());
+                    if all_modes {
+                        for &Boardable { pattern: p, pos, .. } in board {
+                            let qp = self.s.queue_pos.get_mut(p);
+                            if *qp == u16::MAX {
+                                queue.push(p);
+                                *qp = pos;
+                            } else if pos < *qp {
+                                *qp = pos;
+                            }
+                        }
+                    } else {
+                        for &Boardable { pattern: p, pos, mode } in board {
+                            if mode & modes == 0 {
+                                continue;
+                            }
+                            let qp = self.s.queue_pos.get_mut(p);
+                            if *qp == u16::MAX {
+                                queue.push(p);
+                                *qp = pos;
+                            } else if pos < *qp {
+                                *qp = pos;
+                            }
+                        }
+                    }
+                } else if bound == INF {
+                    if done0 == STOP_VAR_EMPTY {
+                        done0 = lv;
+                    } else {
+                        done1 = lv;
+                    }
                     count!(2, board.len());
                     for &Boardable { pattern: p, pos, mode } in board {
-                        if mode & modes == 0 {
+                        if (!all_modes && mode & modes == 0) || !days.pat_active_any(p) {
                             continue;
                         }
                         let qp = self.s.queue_pos.get_mut(p);
@@ -1160,48 +1610,13 @@ impl<'a> Engine<'a> {
                         }
                     }
                 } else if let Some(dbits) = days.day_bits[d] {
-                    // Rare hub exception day outside the stop's kept variants: use fallback_sd if narrow, else static_board.
-                    let static_all = ix.static_boardable(s);
-                    if bound != INF && static_all.len() > 1 && !ix.fallback_sd_overflow(s) {
-                        let deps = ix.fallback_sd(s);
-                        if !deps.is_empty() {
-                            let dep_first = (deps[0] >> ENT_BITS) as Secs;
-                            let dep_last = (deps[deps.len() - 1] >> ENT_BITS) as Secs;
-                            if dep_last.saturating_add(shift) < lo_t || dep_first.saturating_add(shift) >= hi_t {
-                                continue;
-                            }
-                            let from = ((lo_t - shift).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS;
-                            let lo_i = deps.partition_point(|&x| x < from);
-                            let budget = static_all.len() + 8;
-                            if !deps.get(lo_i + budget).is_some_and(|&x| (x >> ENT_BITS) as Secs + shift < hi_t) {
-                                for &x in &deps[lo_i..] {
-                                    if (x >> ENT_BITS) as Secs + shift >= hi_t {
-                                        break;
-                                    }
-                                    let b = static_all[(x & ENT_MASK) as usize];
-                                    if b.mode & modes == 0 || (dbits[b.pattern as usize >> 6] >> (b.pattern & 63)) & 1 == 0 {
-                                        continue;
-                                    }
-                                    count!(2);
-                                    let qp = self.s.queue_pos.get_mut(b.pattern);
-                                    if *qp == u16::MAX {
-                                        queue.push(b.pattern);
-                                        *qp = b.pos;
-                                    } else if b.pos < *qp {
-                                        *qp = b.pos;
-                                    }
-                                }
-                                continue;
-                            }
-                        } else {
+                    count!(2, board.len());
+                    for &Boardable { pattern: p, pos, mode } in board {
+                        if (!all_modes && mode & modes == 0)
+                            || (dbits[p as usize >> 6] >> (p & 63)) & 1 == 0
+                        {
                             continue;
                         }
-                    }
-                    for &Boardable { pattern: p, pos, mode } in static_all {
-                        if mode & modes == 0 || (dbits[p as usize >> 6] >> (p & 63)) & 1 == 0 {
-                            continue;
-                        }
-                        count!(2);
                         let qp = self.s.queue_pos.get_mut(p);
                         if *qp == u16::MAX {
                             queue.push(p);
@@ -1214,10 +1629,11 @@ impl<'a> Engine<'a> {
             }
         });
         timed!(15, for &p in &queue {
-            let start = std::mem::replace(self.s.queue_pos.get_mut(p), u16::MAX);
+            let start = self.s.queue_pos.take_existing(p);
             self.scan_pattern(k, p, start as usize);
         });
-        for &(_, slot) in &marked {
+        for &(st, slot) in &marked {
+            self.s.sflags.and_assign(st, !F_MARKED);
             self.s.hot[slot as usize].sflags &= !F_MARKED;
         }
         queue.clear();
@@ -1235,6 +1651,9 @@ impl<'a> Engine<'a> {
         let onward = k < self.rounds;
         let n_stops = self.s.n_stops;
         self.ready_stamp = self.next_stamp();
+        let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.to.as_slice(), fp.var_m.as_slice(), fp.fix_s.as_slice()));
+        let speed = self.speed;
+        let max_walk = self.q.max_walk;
         for &(s, slot) in &improved {
             let si = slot as usize;
             self.s.hot[si].sflags &= !F_IMPROVED;
@@ -1247,9 +1666,9 @@ impl<'a> Engine<'a> {
             }
             let best = self.ready_star(k, slot);
             self.set_ready(k, s, slot, a, s, best);
-            if let Some(fp) = self.fp {
-                for e in fp.off[s as usize] as usize..fp.off[s as usize + 1] as usize {
-                    let to = fp.to[e];
+            if let Some((fp_off, fp_to, fp_var, fp_fix)) = fp_slices {
+                for e in fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize {
+                    let to = fp_to[e];
                     if to == s || to as usize >= n_stops {
                         continue;
                     }
@@ -1260,8 +1679,8 @@ impl<'a> Engine<'a> {
                     if a >= best {
                         continue;
                     }
-                    let w = walk_secs(fp.var_m[e] as f32, fp.fix_s[e] as f32, self.speed).ceil() as Secs;
-                    if w > self.q.max_walk {
+                    let w = ceil_walk_secs(fp_var[e], fp_fix[e], speed);
+                    if w > max_walk {
                         continue;
                     }
                     self.set_ready(k, to, to_slot, a + w, s, best);
@@ -1294,7 +1713,6 @@ impl<'a> Engine<'a> {
     }
 
     fn run_access(&mut self, out: &mut Vec<Journey>) {
-        let tt = self.tt;
         let q = self.q;
         let window = q.window.max(0);
         let n_stops = self.s.n_stops;
@@ -1319,6 +1737,7 @@ impl<'a> Engine<'a> {
                         slot = self.s.alloc_slot(s);
                     }
                     self.s.hot[slot as usize].sflags |= F_ACCESS;
+                    self.s.sflags.or_assign(s, F_ACCESS);
                     self.s.acc_stops.push((s, slot, total, h));
                 }
             }
@@ -1336,19 +1755,19 @@ impl<'a> Engine<'a> {
                     continue;
                 }
                 let i = pos as usize;
-                let h = self.days.pat(p);
+                let mut h = self.days.pat(p);
                 if window == 0 {
-                    let mut next = self.earliest(&h, p, i, r0, INF);
+                    let mut next = self.earliest(&mut h, p, i, r0, INF);
                     let mut tries = 0;
                     while let Some(c) = next {
-                        let dep = c.dep(&tt.times, i);
+                        let dep = c.dep(self.times, i);
                         seeds.push(Seed { tau: dep - a, trip: c.trip, pos, day: c.day });
                         // See `ride_alternatives`.
                         tries += 1;
-                        next = if tries < 5 && Self::skips_after(&c, i) { self.earliest(&h, p, i, dep + 1, INF) } else { None };
+                        next = if tries < 5 && Self::skips_after(&c, i) { self.earliest(&mut h, p, i, dep + 1, INF) } else { None };
                     }
                 } else {
-                    self.trips_in(&h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day }));
+                    self.trips_in(&mut h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day }));
                 }
             }
         }
@@ -1546,4 +1965,23 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
     let mut it = keep.into_iter();
     v.retain(|_| it.next().unwrap());
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ceil_walk_secs;
+    use kante_core::time::Secs;
+    use kante_core::walk_secs;
+
+    #[test]
+    fn ceil_walk_secs_matches_libm_ceilf() {
+        for &speed in &[0.06_f32, 0.5, 0.8, 1.0, 1.3, 1.4, 1.6, 2.0, 2.5] {
+            for var_m in [0u16, 1, 2, 3, 7, 13, 100, 399, 400, 1300, 5000, 32767, 65535] {
+                for fix_s in [0u16, 1, 3, 18, 50, 120, 65535] {
+                    let expected = walk_secs(var_m as f32, fix_s as f32, speed).ceil() as Secs;
+                    assert_eq!(ceil_walk_secs(var_m, fix_s, speed), expected, "speed={speed} var_m={var_m} fix_s={fix_s}");
+                }
+            }
+        }
+    }
 }

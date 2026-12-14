@@ -725,13 +725,17 @@ impl Radix {
 const LB_PAGE_BITS: u32 = 9;
 const LB_PAGE: usize = 1 << LB_PAGE_BITS; // 512 * 8 B = 4096 B
 const LB_PAGE_MASK: usize = LB_PAGE - 1;
-const KEEP_LB_PAGES: usize = 128; // 512 kB
+const LB_WIN: usize = 1 << 16; // 65,536 stations = 512 kB (constant in network size `k`)
+const KEEP_LB_PAGES: usize = 256; // 1 MB
 
-/// Per-search working memory of the distance search, paged by station so it
-/// scales with settled stations rather than the whole network.
+/// Per-search working memory of the distance search: a query-anchored 64k flat window
+/// (`<= 512 kB`, constant in `k`) with 4 kB paged fallback so it scales with settled
+/// stations rather than the whole network.
 #[derive(Default)]
 struct Work {
     stamp: u32,
+    win_base: usize,
+    win: Vec<(Secs, u32)>,
     dir: Vec<u32>,
     mapped: Vec<u32>,
     pool: Vec<(Secs, u32)>,
@@ -740,22 +744,33 @@ struct Work {
 }
 
 impl Work {
-    fn start(&mut self, n_nodes: usize) -> u32 {
-        let pages = n_nodes.div_ceil(LB_PAGE);
+    fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
+        let want_win = n_nodes.min(LB_WIN);
         let mut need_clear = false;
+        if self.win.len() != want_win {
+            self.win = vec![(INF, 0); want_win];
+            need_clear = true;
+        }
+        self.win_base = if n_nodes <= LB_WIN { 0 } else { anchor & !(LB_WIN - 1) };
+        let pages = n_nodes.div_ceil(LB_PAGE).max(1);
+        if self.pool.len() < LB_PAGE {
+            self.pool.resize(LB_PAGE, (INF, 0));
+            need_clear = true;
+        }
         if self.dir.len() != pages {
             self.mapped.clear();
-            self.dir = vec![u32::MAX; pages];
+            self.dir = vec![0; pages];
             need_clear = true;
         } else if self.mapped.len() > KEEP_LB_PAGES {
             for &p in &self.mapped {
-                self.dir[p as usize] = u32::MAX;
+                self.dir[p as usize] = 0;
             }
             self.mapped.clear();
-            self.pool.truncate(KEEP_LB_PAGES << LB_PAGE_BITS);
+            self.pool.truncate((KEEP_LB_PAGES + 1) << LB_PAGE_BITS);
             self.pool.shrink_to_fit();
         }
         if need_clear || self.stamp >= u32::MAX - 2 {
+            self.win.fill((INF, 0));
             self.pool.fill((INF, 0));
             self.stamp = 2;
         } else {
@@ -767,46 +782,73 @@ impl Work {
         self.stamp
     }
 
-    #[inline]
+    #[inline(always)]
     fn get(&self, v: Node) -> (Secs, u32) {
-        let pi = self.dir[v as usize >> LB_PAGE_BITS];
-        if pi == u32::MAX {
-            (INF, 0)
+        let rel = (v as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { *self.win.get_unchecked(rel) }
         } else {
-            self.pool[((pi as usize) << LB_PAGE_BITS) | (v as usize & LB_PAGE_MASK)]
+            self.get_paged(v)
         }
     }
 
-    #[inline]
-    fn get_mut(&mut self, v: Node) -> &mut (Secs, u32) {
-        let p = v as usize >> LB_PAGE_BITS;
-        let mut pi = self.dir[p];
-        if pi == u32::MAX {
-            pi = self.alloc_page(p);
+    #[cold]
+    #[inline(never)]
+    fn get_paged(&self, v: Node) -> (Secs, u32) {
+        let vi = v as usize;
+        debug_assert!((vi >> LB_PAGE_BITS) < self.dir.len());
+        unsafe {
+            let base = *self.dir.get_unchecked(vi >> LB_PAGE_BITS) as usize;
+            *self.pool.get_unchecked(base | (vi & LB_PAGE_MASK))
         }
-        &mut self.pool[((pi as usize) << LB_PAGE_BITS) | (v as usize & LB_PAGE_MASK)]
+    }
+
+    #[inline(always)]
+    fn get_mut(&mut self, v: Node) -> &mut (Secs, u32) {
+        let rel = (v as usize).wrapping_sub(self.win_base);
+        if rel < self.win.len() {
+            unsafe { self.win.get_unchecked_mut(rel) }
+        } else {
+            self.get_mut_paged(v)
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn get_mut_paged(&mut self, v: Node) -> &mut (Secs, u32) {
+        let vi = v as usize;
+        let p = vi >> LB_PAGE_BITS;
+        debug_assert!(p < self.dir.len());
+        unsafe {
+            let mut base = *self.dir.get_unchecked(p);
+            if base == 0 {
+                base = self.alloc_page(p);
+            }
+            self.pool.get_unchecked_mut((base as usize) | (vi & LB_PAGE_MASK))
+        }
     }
 
     #[cold]
     #[inline(never)]
     fn alloc_page(&mut self, p: usize) -> u32 {
-        let pi = self.mapped.len() as u32;
-        let need = (pi as usize + 1) << LB_PAGE_BITS;
+        let slot = self.mapped.len() + 1; // slot 0 is the read-only sentinel page
+        let need = (slot + 1) << LB_PAGE_BITS;
         if self.pool.len() < need {
             self.pool.resize(need, (INF, 0));
         }
-        self.dir[p] = pi;
+        let base = (slot << LB_PAGE_BITS) as u32;
+        self.dir[p] = base;
         self.mapped.push(p as u32);
-        pi
+        base
     }
 
     fn finish(&mut self) {
         if self.mapped.len() > KEEP_LB_PAGES {
             for &p in &self.mapped {
-                self.dir[p as usize] = u32::MAX;
+                self.dir[p as usize] = 0;
             }
             self.mapped.clear();
-            self.pool.truncate(KEEP_LB_PAGES << LB_PAGE_BITS);
+            self.pool.truncate((KEEP_LB_PAGES + 1) << LB_PAGE_BITS);
             self.pool.shrink_to_fit();
         }
         self.heap.clear();
@@ -815,7 +857,8 @@ impl Work {
     }
 
     fn heap_bytes(&self) -> usize {
-        self.dir.capacity() * 4
+        self.win.capacity() * std::mem::size_of::<(Secs, u32)>()
+            + self.dir.capacity() * 4
             + self.mapped.capacity() * 4
             + self.pool.capacity() * std::mem::size_of::<(Secs, u32)>()
             + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>()
@@ -836,6 +879,11 @@ enum State {
 pub(crate) struct TargetBounds<'a> {
     state: State,
     rt: &'a Router,
+    lb_stop_st: &'a [u32],
+    lb_off: &'a [u32],
+    lb_from: &'a [u32],
+    lb_w: &'a [Secs],
+    lm: &'a [LmRow],
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
     fp: Option<&'a Footpaths>,
@@ -856,9 +904,15 @@ impl<'a> TargetBounds<'a> {
     /// `live` and `fp`: what the search uses (`None` when it plans without).
     pub(crate) fn new(rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32) -> Self {
         let on = rt.target_bounds.load(Ordering::Relaxed);
+        let ix = &rt.ix;
         TargetBounds {
             state: if on { State::Idle } else { State::Off },
             rt,
+            lb_stop_st: ix.lb_stop_st.as_slice(),
+            lb_off: ix.lb_off.as_slice(),
+            lb_from: ix.lb_from.as_slice(),
+            lb_w: ix.lb_w.as_slice(),
+            lm: ix.lm.as_slice(),
             q,
             live,
             fp,
@@ -885,8 +939,14 @@ impl<'a> TargetBounds<'a> {
         }
         self.walks = self.fp.map(|f| WalksRef::get(self.rt, f));
         let n = graph_nodes(self.rt);
+        let anchor = self
+            .q
+            .egress
+            .first()
+            .and_then(|&(s, _)| ix.lb_stop_st.get(s as usize).copied())
+            .unwrap_or(0) as usize;
         let mut w = WORK.take();
-        let st = w.start(n);
+        let st = w.start(n, anchor);
 
         // Compute provably admissible ALT landmark masks and target offsets over `q.egress`.
         let mut mask_to: u8 = if ix.lm.len() == n && n > 0 { ((1u32 << LM_K) - 1) as u8 } else { 0 };
@@ -963,7 +1023,7 @@ impl<'a> TargetBounds<'a> {
         if (self.alt_mask_to | self.alt_mask_from) == 0 {
             return 0;
         }
-        let row = &self.rt.ix.lm[v as usize];
+        let row = &self.lm[v as usize];
         let mut h: Secs = 0;
         let mut mt = self.alt_mask_to;
         while mt != 0 {
@@ -1017,7 +1077,7 @@ impl<'a> TargetBounds<'a> {
             return false;
         }
         let need = best - t;
-        let Some(&v) = self.rt.ix.lb_stop_st.get(s as usize) else {
+        let Some(&v) = self.lb_stop_st.get(s as usize) else {
             return false;
         };
         if self.lb(v, need) < need {
@@ -1039,24 +1099,29 @@ impl<'a> TargetBounds<'a> {
             if cur_v.1 == w.stamp + 1 {
                 return cur_v.0;
             }
+            if w.heap.len == 0 {
+                return INF;
+            }
+            // The radix heap is monotone (`peek() >= last`), so if `last >= need` the
+            // unfinished frontier already proves `dist(v) >= need` without touching `lm[v]`.
+            let frontier = w.heap.last as Secs;
+            if frontier >= need {
+                return frontier;
+            }
         }
-        // Only touch `ix.lm[v]` when `v` is not yet settled in `Work`: if ALT already
-        // proves `dist(v) >= need`, prune in O(1) without advancing backward Dijkstra.
+        // Only touch `lm[v]` when `v` is unsettled and the Dijkstra frontier has not reached `need`.
         let alt = self.alt_lb(v);
         if alt >= need {
             return alt;
         }
-        let (rt, walks, fold, speed, max_walk) = (self.rt, self.walks.as_ref(), self.fold.as_deref(), self.speed, self.q.max_walk);
+        let (lb_off, lb_from, lb_w, walks, fold, speed, max_walk) =
+            (self.lb_off, self.lb_from, self.lb_w, self.walks.as_ref(), self.fold.as_deref(), self.speed, self.q.max_walk);
         let w = self.w.as_deref_mut().unwrap();
         let st = w.stamp;
         let done_st = st + 1;
         #[cfg(feature = "stats")]
         let t0 = std::time::Instant::now();
         let r = loop {
-            let cur_v = w.get(v);
-            if cur_v.1 == done_st {
-                break cur_v.0;
-            }
             let Some(k) = w.heap.peek() else { break INF };
             let k = k as Secs;
             if k >= need || self.budget < 0.0 {
@@ -1073,29 +1138,20 @@ impl<'a> TargetBounds<'a> {
             }
             #[cfg(feature = "stats")]
             crate::plan::stats::add(20, 1);
-            let (dir, mapped, pool, heap) = (&mut w.dir, &mut w.mapped, &mut w.pool, &mut w.heap);
-            for_each_in(rt, fold, walks, speed, max_walk, x, |u, c| {
+            for_each_in(lb_off, lb_from, lb_w, fold, walks, speed, max_walk, x, |u, c| {
                 let nd = k.saturating_add(c);
                 if nd == INF {
                     return;
                 }
-                let p = u as usize >> LB_PAGE_BITS;
-                let mut pi = dir[p];
-                if pi == u32::MAX {
-                    pi = mapped.len() as u32;
-                    let need = (pi as usize + 1) << LB_PAGE_BITS;
-                    if pool.len() < need {
-                        pool.resize(need, (INF, 0));
-                    }
-                    dir[p] = pi;
-                    mapped.push(p as u32);
-                }
-                let e = &mut pool[((pi as usize) << LB_PAGE_BITS) | (u as usize & LB_PAGE_MASK)];
+                let e = w.get_mut(u);
                 if e.1 < st || (e.1 == st && nd < e.0) {
                     *e = (nd, st);
-                    heap.push(nd as u32, u);
+                    w.heap.push(nd as u32, u);
                 }
             });
+            if x == v {
+                break k;
+            }
         };
         #[cfg(feature = "stats")]
         crate::plan::stats::add(21, t0.elapsed().as_nanos() as u64);
@@ -1114,11 +1170,21 @@ impl Drop for TargetBounds<'_> {
 
 /// Every edge `u → v` of the graph with its weight.
 #[inline]
-fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&WalksRef<'_>>, speed: f32, max_walk: Secs, v: Node, mut f: impl FnMut(Node, Secs)) {
-    let ix = &rt.ix;
+#[allow(clippy::too_many_arguments)]
+fn for_each_in(
+    lb_off: &[u32],
+    lb_from: &[u32],
+    lb_w: &[Secs],
+    fold: Option<&LiveFold>,
+    walks: Option<&WalksRef<'_>>,
+    speed: f32,
+    max_walk: Secs,
+    v: Node,
+    mut f: impl FnMut(Node, Secs),
+) {
     let vi = v as usize;
-    for e in ix.lb_off[vi] as usize..ix.lb_off[vi + 1] as usize {
-        f(ix.lb_from[e], ix.lb_w[e]);
+    for e in lb_off[vi] as usize..lb_off[vi + 1] as usize {
+        f(lb_from[e], lb_w[e]);
     }
     if let Some(l) = fold {
         for e in l.off[vi] as usize..l.off[vi + 1] as usize {
@@ -1129,7 +1195,7 @@ fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&WalksRef<'_>
         let (off, from, w) = wk.slices();
         for e in off[vi] as usize..off[vi + 1] as usize {
             let [var, fix] = w[e];
-            let wt = walk_secs(var as f32, fix as f32, speed).ceil() as Secs;
+            let wt = crate::plan::ceil_walk_secs(var, fix, speed);
             if wt <= max_walk {
                 f(from[e], wt);
             }

@@ -101,7 +101,7 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
             continue;
         }
 
-        let h = days.pat(p);
+        let mut h = days.pat(p);
         let max_dwell0 = ix.pat_max_dwell0[p as usize];
         let stops = tt.pattern_stops(p);
         let stops_off = pat.stops_off as usize;
@@ -126,12 +126,12 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
                 continue;
             }
 
-            let (dep0_col, trips) = days.column(&h, d, 0);
+            let (dep0_col, trips) = days.column(&mut h, d, 0);
             if trips.is_empty() {
                 continue;
             }
             // Column `n - 1` stores prefix-max `trip_end`, guaranteed monotonically non-decreasing.
-            let (end_col, _) = days.column(&h, d, n - 1);
+            let (end_col, _) = days.column(&mut h, d, n - 1);
             let lo_cut = t.saturating_sub(back).saturating_sub(END_SLACK);
             let hi_cut = t.saturating_add(early).saturating_add(max_dwell0);
             let lo = end_col.partition_point(|&e| e < lo_cut);
