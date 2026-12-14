@@ -9,3 +9,7 @@
 # ---- stream D: map extracts ($REGION_RAW/osm/)
 
 # ---- stream F: address registers ($REGION_RAW/register/), terrain ($REGION_RAW/dem/), search inputs ($REGION_RAW/search/)
+source scripts/fetch/f-registers-terrain.sh
+# BEV's address register (CC BY 4.0, April and October), the zip as published
+register_part https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip "$REGION_RAW/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip" at_register_ok
+dem_tiles

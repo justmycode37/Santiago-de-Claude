@@ -22,9 +22,12 @@ pub static DE: Region = Region {
     live: &[LiveSource { id: "delfi-rt", feed: "delfi", format: "gtfs-rt", url: "https://germany.motis-project.org/gtfsrt", credit: "Real-time data: DELFI e.V. (CC BY-SA 4.0)" }],
     // stream D: a folder of Geofabrik extracts (the states, or parts of them), read as its files
     extracts: &[Source { id: "osm", path: "raw/de/osm", format: "pbf", credit: "" }],
-    // stream F: a folder, a file a state
+    // stream F: a folder of the states' house coordinates, a zip a state named by its code ("nw.zip", "be.zip";
+    // kante_link::register_de); North Rhine-Westphalia's and Berlin's are dl-de/zero-2-0 (no credit asked)
     registers: &[Source { id: "hauskoordinaten", path: "raw/de/register", format: "de-register", credit: "" }],
-    terrain: &[],
+    // Mapterhorn's Terrarium tiles: the file holds the archive's URL; the heights the walks read are kept beside it
+    // (terrain.bin; kante_elevation::step)
+    terrain: &[Source { id: "mapterhorn", path: "raw/de/dem/URL", format: "pmtiles-terrarium-url", credit: "Heights: Mapterhorn, from the states' terrain models (© GeoBasis-DE)" }],
     search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", credit: "" }],
     // no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
     features: &[feature::LIVE, feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],

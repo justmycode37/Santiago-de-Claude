@@ -94,7 +94,7 @@ pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
 /// Whether step `name` reads the inputs of regions beyond Switzerland (`kante_core::region`): a stream that teaches a
 /// step to read them names it here, and the build's warning for it goes.
 fn reads_region(name: &str) -> bool {
-    const READ: &[&str] = &["search-places"];
+    const READ: &[&str] = &["doors", "elevation", "search-places"];
     READ.contains(&name)
 }
 
@@ -206,6 +206,8 @@ pub fn run(args: &Args) -> Result<()> {
     }
     let bbox_arg = args.get("walk-bbox").unwrap_or("").trim().to_string();
     let bbox = (!bbox_arg.is_empty()).then(|| parse_bbox(&bbox_arg)).transpose()?;
+    // (the regions, for the steps that read theirs: doors, elevation)
+    let picked: Vec<&'static Region> = regions.clone();
     let mut b = Build {
         m: Manifest::read(&built),
         only,
@@ -312,14 +314,24 @@ pub fn run(args: &Args) -> Result<()> {
             } else {
                 bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display());
             };
-            // the other regions' registers, where there are (Austria's, the German states'): those without one have
-            // OpenStreetMap's doors; one that is there but cannot be read stops the build
+            // the other regions' registers, where they have one (Austria's, the German states': kante_core::region's
+            // `registers`): a region without one has OpenStreetMap's doors; one that is there but cannot be read stops
+            // the build
             let mut register = register;
-            for (kind, path) in kante_link::register::inputs(&data).into_iter().filter(|(k, _)| *k != kante_link::register::Kind::Swiss) {
-                let before = register.len();
-                let mut more = kante_link::register::read_of(kind, &path, bbox.as_ref()).with_context(|| format!("the address register {} cannot be read (scripts/fetch-data.sh --register)", path.display()))?;
-                register.append(&mut more);
-                eprintln!("   {} addresses from {}", register.len() - before, path.display());
+            for r in picked.iter().filter(|r| r.id != region::DEFAULT) {
+                for src in r.registers {
+                    let Some(kind) = kante_link::register::Kind::of_format(src.format) else { bail!("{}: register {} of a format no reader knows ({})", r.id, src.id, src.format) };
+                    let files = kante_link::register::files(&data.join(src.path));
+                    if files.is_empty() {
+                        eprintln!("   {}: no {} at {}: doors from OpenStreetMap only there", r.id, src.id, src.path);
+                    }
+                    for path in files {
+                        let before = register.len();
+                        let mut more = kante_link::register::read_of(kind, &path, bbox.as_ref()).with_context(|| format!("the address register {} cannot be read (scripts/fetch/{}.sh)", path.display(), r.id))?;
+                        register.append(&mut more);
+                        eprintln!("   {}: {} addresses from {}", r.id, register.len() - before, path.display());
+                    }
+                }
             }
             let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             // the attributes say which carriageways are busy (a door's way out across one counts more)
@@ -353,13 +365,32 @@ pub fn run(args: &Args) -> Result<()> {
             use kante_elevation::step;
             let graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             let mut models = vec![step::Model::Lv95 { dem: dem_path.clone(), url: dem_url_path.clone(), kept: terrain_path.clone() }];
-            let tiles_url = data.join(manifest::DEM_TILES_URL);
-            if tiles_url.exists() {
-                models.push(step::Model::Terrarium { url: tiles_url, kept: data.join(manifest::DEM_TILES_KEPT), area: kante_elevation::layers::Area::Everywhere });
+            // further regions' terrain (kante_core::region's `terrain`): Terrarium tiles at the URL in the file listed,
+            // asked within the region's bounds; the heights the walks read kept beside it
+            let mut parts = Vec::new();
+            for r in picked.iter().filter(|r| r.id != region::DEFAULT) {
+                let area = kante_elevation::layers::Area::BBox(kante_core::geo::BBox::from_deg(r.bounds[1], r.bounds[0], r.bounds[3], r.bounds[2]));
+                parts.push(step::Region { id: r.id.to_string(), area: area.clone() });
+                for src in r.terrain.iter().filter(|s| s.format == "pmtiles-terrarium-url") {
+                    let url = data.join(src.path);
+                    let kept = url.with_file_name("terrain.bin");
+                    models.push(step::Model::Terrarium { url, kept, area: area.clone() });
+                }
             }
-            let (out, report, why) = step::run(&graph, &models, &[], &mut |l| eprintln!("   {l}"))?;
-            let report_path = built.join(manifest::TERRAIN_REPORT);
-            std::fs::write(&report_path, serde_json::to_vec_pretty(&report)?)?;
+            // (built for Switzerland alone: one region, the whole map, as always)
+            let parts = if parts.is_empty() {
+                Vec::new()
+            } else {
+                let ch = region::CH.bounds;
+                let mut v = vec![step::Region { id: region::DEFAULT.to_string(), area: kante_elevation::layers::Area::BBox(kante_core::geo::BBox::from_deg(ch[1], ch[0], ch[3], ch[2])) }];
+                v.extend(parts);
+                v
+            };
+            let (out, report, why) = step::run(&graph, &models, &parts, &mut |l| eprintln!("   {l}"))?;
+            // what each region got, for the meta (written only when there is more than Switzerland)
+            if !parts.is_empty() {
+                std::fs::write(built.join(manifest::TERRAIN_REPORT), serde_json::to_vec_pretty(&report)?)?;
+            }
             let Some(out) = out else {
                 eprintln!("   {}: walks are timed as if flat", why.unwrap_or_default());
                 if slopes_path.exists() {

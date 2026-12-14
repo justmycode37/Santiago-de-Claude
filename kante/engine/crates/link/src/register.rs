@@ -163,29 +163,31 @@ pub fn read_of(kind: Kind, path: &Path, bbox: Option<&BBox>) -> Result<Vec<Addre
     Ok(out)
 }
 
-/// The Swiss register in a data folder (`kante_server`'s `raw/register/adr.csv.zip`).
-pub const SWISS: &str = "raw/register/adr.csv.zip";
-/// BEV's, for Austria.
-pub const AUSTRIA: &str = "raw/register/at.zip";
-/// The German states', one zip a state named by its code (`de/nw.zip`, `de/be.zip`).
-pub const GERMANY: &str = "raw/register/de";
-
-/// The registers there are in data folder `data`, Switzerland's first: (kind, path). A region without one has
-/// OpenStreetMap's doors and addresses only.
-pub fn inputs(data: &Path) -> Vec<(Kind, std::path::PathBuf)> {
-    let mut out = Vec::new();
-    for (k, p) in [(Kind::Swiss, SWISS), (Kind::Bev, AUSTRIA)] {
-        let p = data.join(p);
-        if p.exists() {
-            out.push((k, p));
+impl Kind {
+    /// The reader of a register line of the region table (`kante_core::region`'s `registers`, by its `format`).
+    pub fn of_format(format: &str) -> Option<Kind> {
+        match format {
+            "ch-register" => Some(Kind::Swiss),
+            "at-bev" => Some(Kind::Bev),
+            "de-register" => Some(Kind::HkDe),
+            _ => None,
         }
     }
-    let mut de: Vec<std::path::PathBuf> = std::fs::read_dir(data.join(GERMANY))
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "zip")).collect())
-        .unwrap_or_default();
-    de.sort();
-    out.extend(de.into_iter().map(|p| (Kind::HkDe, p)));
-    out
+}
+
+/// The files of a register line's path: the file, or a folder's zips (a German state's each), in name order; none
+/// where there is nothing (a region without a register has OpenStreetMap's doors and addresses only).
+pub fn files(path: &Path) -> Vec<std::path::PathBuf> {
+    if path.is_dir() {
+        let mut v: Vec<std::path::PathBuf> =
+            std::fs::read_dir(path).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"))).collect()).unwrap_or_default();
+        v.sort();
+        v
+    } else if path.is_file() {
+        vec![path.to_path_buf()]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The first file of the zip at `path` whose name `want`s, streamed to `f` (with its name).

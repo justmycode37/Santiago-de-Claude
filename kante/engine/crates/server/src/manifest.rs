@@ -62,20 +62,12 @@ pub const LI_PBF: &str = "raw/osm/liechtenstein-latest.osm.pbf";
 /// `*.osm.pbf` files, one per region.
 pub const BORDER: &str = "raw/osm/border";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
-/// Austria's and the German states' address registers (optional; kante_link::register::inputs): BEV's zip, and a
-/// folder of one zip a state.
-pub const REGISTER_AT: &str = kante_link::register::AUSTRIA;
-pub const REGISTER_DE: &str = kante_link::register::GERMANY;
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
 /// The terrain model's URL (optional): the build reads the tiles it needs there in ranges, instead of the 10 GB file.
 pub const DEM_URL: &str = "raw/dem/URL";
 /// The heights of the terrain model the walks read (kante_elevation::store), kept by the build itself: neither an
 /// input (the elevation step writes it) nor a cache (it outlives releases).
 pub const TERRAIN: &str = "raw/dem/terrain.bin";
-/// Terrain tiles for what the Swiss model does not cover (optional; kante_elevation::mercator): the URL of a PMTiles
-/// archive of Terrarium tiles (Mapterhorn's), and the heights of it the walks read, kept as [`TERRAIN`] is.
-pub const DEM_TILES_URL: &str = "raw/dem/tiles/URL";
-pub const DEM_TILES_KEPT: &str = "raw/dem/tiles/terrain.bin";
 /// What each terrain model gave and which regions are timed flat (kante_elevation::step::Report), as JSON.
 pub const TERRAIN_REPORT: &str = "terrain.json";
 /// swisstopo's directory of localities and postcodes, and swissNAMES3D: the search's (optional, as the register is).
