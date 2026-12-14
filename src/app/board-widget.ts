@@ -12,7 +12,7 @@ import { lineLabel } from './journey-steps.ts';
 import { platformKey } from '../util.ts';
 import { mk } from '../dom.ts';
 import { showToast } from '../toast.ts';
-import { stopKeyOf } from '../station-id.ts';
+export { boardOf } from '../board-link.ts';
 
 /** What the widget needs of a stop. */
 export interface WidgetStop {
@@ -83,13 +83,3 @@ export function widgetButton(uic: string, st: { name: string; mode: string }, ro
  *  to you, as the search's Departures chip opens it. */
 export const nearbyBoards = (hash: string) => hash === '#go=departures';
 
-/** The stop a tap on the widget opens: its key (a UIC number, or an engine id of a station), or null. */
-export function boardOf(hash: string): string | null {
-  const m = /^#go=board&id=([^&#\s]{1,160})$/.exec(hash);
-  if (!m) return null;
-  if (/^\d{7}$/.test(m[1])) return m[1];
-  let id: string;
-  try { id = decodeURIComponent(m[1]); } catch { return null; }
-  // (only what the engine names a station by: nothing else of a link's making is asked for)
-  return /^st:[\w:.-]{1,120}$/.test(id) ? stopKeyOf(id) : null;
-}

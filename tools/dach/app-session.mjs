@@ -2,7 +2,8 @@
 // leaves what the app asks the engine (and everyone else) as it was (stream H, docs/dach/app-identity.md).
 //
 //   node tools/dach/app-session.mjs run <dist> --engine http://127.0.0.1:8101 --out before.json [--clock 2026-12-10T10:00]
-//                                      [--session swiss|abroad] [--query 'regions=ch,de,at'] [--shots <dir>] [--headed]
+//                                      [--session swiss|stored] [--from <an earlier dist>] [--query 'regions=ch,de,at']
+//                                      [--shots <dir>] [--headed]
 //   node tools/dach/app-session.mjs compare before.json after.json
 //
 // run: serves <dist> (a build: npm run build) on a port of this machine, opens it in Chromium with the engine given
@@ -13,6 +14,12 @@
 // by field, but for the times that are "now" (the clock runs on: they differ by the seconds a step took) and the box
 // the live vehicles are asked for (the view of a map that is moving); and the
 // other hosts' addresses as sets (map tiles come in the order the map asks for them). Exit code 1 on a difference.
+//
+// The session "stored" is about what the browser and links hold from earlier builds (goal 2): it plans a trip with
+// the build of --from (when given), reloads the page under <dist> (the entry of the history, the search history and
+// the tab's storage are the earlier build's), then puts what the earlier builds kept (tools/dach/stored-forms.json,
+// made by their code) into the browser and opens it and every kind of link. It says for each step which station the
+// trip was asked to, and ends with exit code 1 when one is not the one expected.
 //
 // Needs playwright-core and a Chromium: PLAYWRIGHT_DIR (a folder with it in its node_modules; default ~/dach-h/pw)
 // and CHROMIUM (default: Playwright's own download, the newest in its folder). Never Microsoft Edge.
@@ -88,6 +95,8 @@ if (args[0] === 'compare') {
 // ------------------------------------------------------------------ run
 if (args[0] !== 'run' || !args[1]) { console.error('Usage: see the head of this file'); process.exit(2); }
 const DIST = path.resolve(args[1]);
+/** The build being served (the session "stored" starts with an earlier one). */
+let root = DIST;
 const ENGINE = (opt('engine', 'http://127.0.0.1:8101')).replace(/\/+$/, '');
 const CLOCK = opt('clock', '2026-12-10T10:00');
 const SESSION = opt('session', 'swiss');
@@ -110,8 +119,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
   '.bin': 'application/octet-stream', '.map': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
 const server = http.createServer((req, res) => {
   const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html');
-  const file = path.join(DIST, rel);
-  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404).end(); return; }
+  const file = path.join(root, rel);
+  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
   fs.createReadStream(file).pipe(res);
 });
@@ -121,6 +130,8 @@ const SITE = 'http://127.0.0.1:' + server.address().port;
 const browser = await chromium.launch({ executablePath: chromiumPath(), headless: !has('headed'),
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: 'en-GB', serviceWorkers: 'block' });
+// (the session "stored" plans from where you are: in Bern, by the station)
+if (SESSION === 'stored') { await ctx.grantPermissions(['geolocation']); await ctx.setGeolocation({ latitude: 46.9488, longitude: 7.4391, accuracy: 10 }); }
 const page = await ctx.newPage();
 const steps = [];
 let step = null;
@@ -198,7 +209,75 @@ const query = new URLSearchParams({ kante: ENGINE, clock: CLOCK, intro: '0' });
 for (const [k, v] of new URLSearchParams(opt('query', '') || '')) query.set(k, v);
 const home = SITE + '/?' + query;
 
+/** The stations the trips of a step were asked to (Plan's to.id; '' by position alone), in order. */
+async function askedTo(s) {
+  const { fromBinary } = await import('@bufbuild/protobuf');
+  const pb = await import('../../src/gen/kante/v1/engine_pb.js');
+  return s.requests.filter((r) => r.engine && r.call === 'Plan').map((r) => fromBinary(pb.PlanRequestSchema, Buffer.from(r.body, 'base64').subarray(5)).to?.id ?? '');
+}
+let wrong = 0;
+/** A step that plans a trip: the ids it must ask the engine to, in order (asked again and again by the clock: once). */
+async function plans(name, want, fn) {
+  await run(name, fn);
+  const s = steps[steps.length - 1];
+  const got = [...new Set(await askedTo(s))];
+  const ok = JSON.stringify(got) === JSON.stringify(want) && !s.saw?.failed;
+  if (!ok) wrong++;
+  s.asked = got;
+  console.log('    ' + (ok ? 'ok  ' : 'FAIL') + '  asked to ' + JSON.stringify(got) + (ok ? '' : ', not ' + JSON.stringify(want)));
+}
+
 const SESSIONS = {
+  // What earlier builds kept, opened by this one
+  stored: async () => {
+    const kept = JSON.parse(fs.readFileSync(new URL('./stored-forms.json', import.meta.url), 'utf8'));
+    const form = (name, commit, what) => kept.forms.find((f) => f.form === name && (!commit || f.commit === commit) && (!what || f.what === what)).value;
+    const ZURICH = 'st:Parentch:1:sloid:3000', KONSTANZ = 'st:Parent8014586', KONSTANZ_BUS = 'st:Parentch:1:sloid:1101535';
+    const link = async (hash) => { await page.goto(SITE + '/?' + query); await mapIdle(); await page.goto(SITE + '/?' + query + hash); await mapIdle(); return journeyShown(); };
+    // ---- a trip planned with the earlier build, reloaded under this one
+    if (opt('from')) root = path.resolve(opt('from'));
+    await run('first view', async () => { await page.goto(home); await mapIdle(); await settled(3000, 40000); });
+    await run('search', async () => { await jump([7.4391, 46.9490], 14); return typeTo('Zürich HB'); });
+    await plans('a trip to the station', [ZURICH], async () => { await tapEl('#results li[role=option]:not(.on-map) .title'); return journeyShown(); });
+    root = DIST;
+    await plans('the page loaded again, under this build', [ZURICH], async () => { await page.reload(); await mapIdle(); return journeyShown(); });
+    await run('end the trip', endTrip);
+    await run('the search remembers it', async () => {
+      await page.evaluate(() => document.getElementById('q').focus());
+      await page.waitForFunction(() => document.querySelectorAll('#results li.hist').length > 0, null, { timeout: 8000, polling: 100 });
+      return page.evaluate(() => [...document.querySelectorAll('#results li.hist .title')].slice(0, 3).map((x) => x.textContent));
+    });
+    await plans('the remembered station, tapped', [ZURICH], async () => { await tapEl('#results li.hist .hist-main .title'); return journeyShown(); });
+    await run('end the trip 2', endTrip);
+    // ---- what the earlier builds kept (their own code wrote it), put into this browser
+    await run('the earlier builds\' storage', async () => {
+      await page.evaluate((v) => { for (const [k, x] of Object.entries(v)) localStorage.setItem(k, x); },
+        { 'search-history-v1': form('search-history-v1', '373e7a21'), 'saved-places-v1': form('saved-places-v1', 'ce0e2d22'), 'saved-journeys-v1': form('saved-journeys-v1') });
+      await page.goto(home); await mapIdle();
+      await page.evaluate(() => document.getElementById('q').focus());
+      await page.waitForFunction(() => document.querySelectorAll('#results li.hist').length > 0, null, { timeout: 8000, polling: 100 });
+      return page.evaluate(() => ({ heads: [...document.querySelectorAll('#results .hist-head, #results li:not(.hist)')].map((x) => x.textContent.trim().slice(0, 40)).slice(0, 6),
+        rows: [...document.querySelectorAll('#results li.hist .title')].map((x) => x.textContent) }));
+    });
+    await plans('a saved journey, tapped', [ZURICH], async () => { await tapEl('#results li.hist .hist-main .title'); return journeyShown(); });
+    const trip = JSON.parse(form('search-history-v1', '373e7a21')).items.find((e) => e.k === 'j' && e.to.title === 'Konstanz');
+    await plans('a recent trip by the app icon\'s shortcut', [KONSTANZ], () => link('#go=recent&id=' + trip.id));
+    await plans('Work by its shortcut', [ZURICH], () => link('#go=work'));
+    // ---- every kind of link (the same trips; '#s=' needs the engine that kept the journey: tools/test_stored_forms.mts
+    //      reads its record)
+    await plans('the first kind of link (#journey=) to a Swiss station', [ZURICH], () => link(form('#journey=', '3c712103', 'to a Swiss station')));
+    await plans('#journey= to an address', [''], () => link(form('#journey=', '3c712103', 'to an address')));
+    await plans('the first #r= to a station abroad', [KONSTANZ], () => link(form('#r=', '8510459e', 'to a station abroad the Swiss timetable has by number')));
+    await plans('#r= of the build before to a stop abroad', [KONSTANZ_BUS], () => link(form('#r=', 'cc27700a', 'to a stop abroad with a Swiss id')));
+    await plans('#r= to a place', [''], () => link(form('#r=', 'cc27700a', 'to a place')));
+    // ---- a station kept under an id this engine does not have: the trip goes to the place
+    const at = Math.floor(Date.parse(CLOCK + ':00+01:00') / 1000).toString(36);
+    // (asked by the id, then by the position; the page then offers the trip's journeys as for any link whose
+    // connection is not among them)
+    await plans('a station this engine does not know by the id kept', ['st:de:08335:6554', ''],
+      () => link('#r=d' + at + '~~Z%C3%BCrich+HB~Train~Konstanz~Train~st:de:08335:6554~8.540212~47.378176~9.177315~47.658752'));
+  },
+
   // Switzerland: what the app did before it knew other countries
   swiss: async () => {
     await run('first view', async () => { await page.goto(home); await mapIdle(); await settled(3000, 40000); return page.evaluate(() => ({ zoom: Math.round(window.map.getZoom() * 10) / 10, centre: window.map.getCenter().toArray().map((v) => Math.round(v * 1e3) / 1e3) })); });
@@ -256,3 +335,4 @@ fs.writeFileSync(OUT, JSON.stringify({ dist: DIST, engine: ENGINE, clock: Math.f
 if (errors.length) console.log('page errors:\n  ' + [...new Set(errors)].slice(0, 12).join('\n  '));
 await browser.close();
 server.close();
+if (wrong) { console.log(wrong + ' steps asked for another station than expected'); process.exitCode = 1; }

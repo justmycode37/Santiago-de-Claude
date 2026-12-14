@@ -449,10 +449,15 @@ async function ask(body: KanteAsk<typeof PlanRequestSchema>) {
   try {
     return await K.plan(body);
   } catch (e) {
+    // A station kept under an id this engine does not have (a saved journey or a link of another timetable's making,
+    // a station two feeds named apart then): the place is still where it was, so the trip goes to its position.
+    if (unknownStation(e) && body.to?.id && body.to.pos) return ask({ ...body, to: { pos: body.to.pos } } as KanteAsk<typeof PlanRequestSchema>);
     if (K.failure(e) === 'refused' && !noTimetable(e)) return null;
     throw e; // off or down, or a day its timetable does not have: the page says so
   }
 }
+/** The engine does not know the station asked for by its id (INVALID_ARGUMENT, "unknown station st:…"). */
+const unknownStation = (e: unknown) => K.failure(e) === 'refused' && (e as KanteError).code === CODE.InvalidArgument && /unknown station/i.test((e as Error).message || '');
 /** The engine has no timetable for the day asked about (OUT_OF_RANGE): its meta's validFrom / validTo say which it has. */
 export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as KanteError).code === CODE.OutOfRange;
 // Every way to make the trip, for the list to choose from → { list: by departure, walk: walking all the way (or
