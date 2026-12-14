@@ -501,12 +501,12 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("links") {
         let force = b.force;
         let links_cache_path = built.join("links-cache.bin");
+        let islands_path = built.join(manifest::WALKISLANDS);
         b.run("links", |m| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
             let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             graph.slopes = crate::state::load_slopes(m, &built, &graph).unwrap_or_default();
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
-            let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
             let graph = Arc::new(graph);
             let router = m
                 .check_file(manifest::WALKINDEX)
@@ -515,29 +515,28 @@ pub fn run(args: &Args) -> Result<()> {
                 .flatten()
                 .and_then(|ix| kante_walk::WalkRouter::with_index(graph.clone(), ix))
                 .unwrap_or_else(|| kante_walk::WalkRouter::new(graph));
-            let prev = (!force && links_cache_path.exists())
-                .then(|| io::load::<kante_link::LinkCache>(&links_cache_path, kante_link::LINKS_CACHE_SCHEMA).ok())
-                .flatten();
-            let (links, cache, ist) = kante_link::link_incremental(&tt, &router, &extract, &kante_link::LinkOptions { max_transfer_s: 720.0 }, prev.as_ref());
-            // Drop any memory-mapped previous cache before overwriting it (required on Windows).
-            drop(prev);
-            let linked = links.links.iter().filter(|l| l.matched != LinkMatch::None).count();
+            let s = kante_link::build_links_files(
+                &tt,
+                &router,
+                &extract_path,
+                &kante_link::LinkOptions { max_transfer_s: 720.0 },
+                &links_path,
+                &islands_path,
+                &links_cache_path,
+                force,
+            )?;
             eprintln!(
                 "   {} of {} boarding points attached, {} footpaths ({} step-free); cache: {}/{} links reused, {}/{} stop footpaths reused",
-                linked,
-                links.links.len(),
-                links.normal.len(),
-                links.step_free.len(),
-                ist.reused_links,
-                links.links.len(),
-                ist.reused_footpaths,
-                links.links.len()
+                s.linked_stops,
+                s.total_stops,
+                s.normal_footpaths,
+                s.step_free_footpaths,
+                s.stats.reused_links,
+                s.total_stops,
+                s.stats.reused_footpaths,
+                s.total_stops
             );
-            let stop_edges: Vec<u32> = links.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap_edge).collect();
-            let islands = router.islands_for_stops(&stop_edges);
-            io::save(&links_path, LINKS_SCHEMA, &links)?;
-            io::save(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA, &islands)?;
-            io::save(&links_cache_path, kante_link::LINKS_CACHE_SCHEMA, &cache)
+            Ok(())
         })?;
     }
 

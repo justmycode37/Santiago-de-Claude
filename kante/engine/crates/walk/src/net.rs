@@ -1594,20 +1594,21 @@ impl Net {
         }
         let check_barrier = table.head_mask & ARC_BARRIER != 0;
         let open = |n: u32| !check_barrier || g.node_flags.get(self.orig_node(n) as usize).copied().unwrap_or(0) & NF_NO_WHEELCHAIR == 0;
-        (0..ne)
-            .map(|e| {
-                if eflags[e] & 4 == 0 {
-                    return u32::MAX;
-                }
-                if open(e_ia[e]) {
-                    dsu.find(e_ia[e])
-                } else if open(e_ib[e]) {
-                    dsu.find(e_ib[e])
-                } else {
-                    u32::MAX - 1 - e as u32
-                }
-            })
-            .collect()
+        // Reuse `e_ia` in place to hold each edge's component id (avoids a second `ne * 4` byte allocation).
+        for e in 0..ne {
+            let a = e_ia[e];
+            let b = e_ib[e];
+            e_ia[e] = if eflags[e] & 4 == 0 {
+                u32::MAX
+            } else if open(a) {
+                dsu.find(a)
+            } else if open(b) {
+                dsu.find(b)
+            } else {
+                u32::MAX - 1 - e as u32
+            };
+        }
+        e_ia
     }
 
     /// Per edge: is it on a crumb of the step-free network — a piece with
