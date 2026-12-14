@@ -262,7 +262,58 @@ const tapDot = (labelled) => tapFeature(([want]) => { const m = window.map, c = 
   const r = m.getCanvas().getBoundingClientRect();
   return fs.length ? { x: r.left + fs[0].p.x, y: r.top + fs[0].p.y, what: fs[0].f.properties } : null; }, [labelled]);
 
+/** The platform dots the map has been given around the view, by where they are from: the Swiss file's, and (t) the
+ *  engine's tiles'. */
+const dotsBySource = async () => {
+  await page.waitForFunction(() => window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length > 0, null, { timeout: 30000, polling: 100 });
+  await page.waitForFunction(() => { const s = window.PLATFORM_STATS(); return !s.listed || s.tiles.tiles > 0; }, null, { timeout: 30000, polling: 100 }).catch(() => {});
+  await settled(1500, 10000);
+  return page.evaluate(() => {
+    const b = window.map.getBounds(), seen = new Map();
+    for (const f of window.map.querySourceFeatures('platforms')) {
+      const [x, y] = f.geometry.coordinates;
+      if (x < b.getWest() || x > b.getEast() || y < b.getSouth() || y > b.getNorth()) continue;
+      seen.set([f.properties.t ? 't' : 'f', f.properties.id, f.properties.i ?? '-'].join(' '), [f.properties.ref, x.toFixed(5), y.toFixed(5)].join(' '));
+    }
+    const of = (k) => [...seen].filter(([key]) => key.startsWith(k + ' ')).map(([key, v]) => key.slice(2) + ' ' + v).sort();
+    const file = of('f'), tiles = of('t'), stop = (s) => s.split(' ')[0];
+    const stats = window.PLATFORM_STATS();
+    return { listed: stats.listed, tilesLoaded: stats.tiles.tiles, file, tiles, inBoth: [...new Set(tiles.map(stop))].filter((id) => file.some((s) => stop(s) === id)) };
+  });
+};
+
 const SESSIONS = {
+  // Where the engine lists platform tiles, a Swiss stop is still the file's (docs/dach/tiles.md: the file has what
+  // the tiles lack), and the tiles are for the stations the file has not. Run against tools/dach/mock-engine.mjs with
+  // a set that has stream T's tile of Chur (tools/fixtures), with and without --query platforms=file: the file's
+  // dots must be the same in both runs.
+  sources: async () => {
+    await run('first view', async () => { await page.goto(home); await mapIdle(); await settled(3000, 40000); return null; });
+    for (const [name, at] of [['Chur', [9.5289, 46.8535]], ['Zürich HB', [8.5392, 47.3781]]]) {
+      await run(name + ': the platforms on the map', async () => { await jump(at, 17.3); return dotsBySource(); });
+      const saw = steps[steps.length - 1].saw || {};
+      const ok = saw.file?.length > 0 && !saw.inBoth?.length;
+      if (!ok) swissAsked++;
+      console.log('    ' + (ok ? 'ok   ' : 'FAIL ') + ` ${saw.file?.length} dots of the file, ${saw.tiles?.length} of the tiles (${saw.tilesLoaded} tiles loaded), stops drawn from both: ${JSON.stringify(saw.inBoth)}`);
+    }
+    await run('Chur: track 11 tapped', async () => { await jump([9.5289, 46.8535], 17.6); await dotsBySource();
+      const tapped = await tapFeature(() => { const m = window.map, c = m.project(m.getCenter());
+        const fs = m.queryRenderedFeatures({ layers: ['platform-dot'] }).filter((f) => f.properties.ref === '11' && String(f.properties.id) === '8509000').map((f) => ({ f, p: m.project(f.geometry.coordinates) })).sort((a, b) => a.p.dist(c) - b.p.dist(c));
+        const r = m.getCanvas().getBoundingClientRect();
+        return fs.length ? { x: r.left + fs[0].p.x, y: r.top + fs[0].p.y, what: fs[0].f.properties } : null; });
+      return { tapped, ...(await board()) }; });
+    await run('close', closeCard);
+    // the file does not come (it is asked for once): the Swiss stops are the tiles' then, one dot per track
+    if (/platforms=file/.test(opt('query', '') || '')) return; // (the tiles left alone: nothing to draw then, as ever)
+    await page.route(/platforms[^/]*\.bin/, (r) => r.abort());
+    await run('without the file: Chur from the tiles', async () => { await page.goto(home); await mapIdle(); await jump([9.5289, 46.8535], 17.3); return dotsBySource(); });
+    const saw = steps[steps.length - 1].saw || {};
+    const chur = (saw.tiles || []).filter((s) => s.startsWith('8509000 ')).map((s) => s.split(' ')[2]);
+    const ok = saw.file?.length === 0 && chur.length > 0 && new Set(chur).size === chur.length;
+    if (!ok) swissAsked++;
+    console.log('    ' + (ok ? 'ok   ' : 'FAIL ') + ` ${saw.file?.length} dots of the file, ${saw.tiles?.length} of the tiles; Chur's tracks: ${chur.join(' ')}`);
+    await page.unroute(/platforms[^/]*\.bin/);
+  },
   // Stations outside Switzerland, in every view (goal 4): Konstanz as the reference engine has it, and Berlin, München
   // and Wien as tools/dach/world-dach.mjs makes them (run against tools/dach/mock-engine.mjs --world)
   abroad: async () => {

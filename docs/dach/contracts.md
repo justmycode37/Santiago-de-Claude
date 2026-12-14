@@ -292,7 +292,8 @@ above (X does not edit their files):
   `timetable.bin` as its input and `links.bin` for floors where it is there.
 - **Format `pf1`**: `PlatformTile` in `engine.proto` (T's block after `Counts`), with the numbers and types H's
   reader was written to (`src/platform-tile.ts`, which also writes one, for tests and `tools/dach/platform-tiles.mts`);
-  T added one field, `PlatformEdge.modes = 10`, which that reader passes over:
+  T added one field, `PlatformEdge.modes = 10`, which that reader reads (`TileEdge.modes`; the app draws nothing
+  by it yet):
 
   ```proto
   message PlatformTile    { repeated PlatformStation stations = 1; }
@@ -311,6 +312,17 @@ above (X does not edit their files):
   without an id that starts with `st:` is passed over, as is every field the reader does not know. A tile cut short
   is a failed tile. A field added keeps `pf1`; a field removed or changed in meaning is a new extension (`pf2`),
   which an older app passes over.
+- **Which source for which station** (H, after T's comparison in [tiles.md](tiles.md)): **the Swiss file for the
+  Swiss stops it has, the tiles for every other station** (`sourceFor([file, tiles], …)`: the file's `covers` is a
+  Swiss number, and once the file has loaded, one it has). So a Swiss stop is drawn and opened exactly as without
+  tiles (the file has the bearings guessed from the road, one point per track, the stops no trip calls at, and it is
+  what the sector signs, tram marks and Swiss add-ons go by), and a tile gives the stations abroad and Swiss stops
+  newer than the file. Of a tile's station the app draws **one dot per track**: a track the timetable has in sector
+  parts (the same `label` with `sectors`) is the part without sectors, else the first, and stands for all of them
+  (`dotEdges()`); same-named edges that are no parts of each other stay a dot each. A departure's boarding point is
+  matched to a tile's edge by its id, else by its **label as written** ("41/42" is not "41"; `platformKey` only
+  after that), in `src/engine-departures.ts` and `edgeNamed()`. A journey takes its boarding point's place from the
+  engine's answer (`Quay.pos`: the sector part's own), not from the tile.
 - **What the app does with the set** (`src/platform-tiles.ts`): at most 16 tiles for one area (a view that needs
   more is zoomed out too far for platforms: nothing is asked), at most 48 kept, the least recently used dropped
   first and never those of the area on the map; a request for a tile the map has left is cancelled unless a station
@@ -326,8 +338,15 @@ above (X does not edit their files):
   Swiss-only sources outside the timetable (ATLAS's sector points, Basel-Stadt's stop bars), keyed by a boarding
   point's position, which the tiles give to the same 10⁻⁵°. Swiss stations keep them from the Swiss file (a fixed
   Swiss size: it does not grow with countries); H may split them out of `platforms.bin` so that the stations come
-  from the tiles alone where an engine lists them. Sector signs move into the tiles (an added `PlatformEdge` field)
-  once the timetable keeps ATLAS's sector points (A).
+  from the tiles alone where an engine lists them (not done: the file stays the source of its stops, see "Which
+  source" above, until the tiles have the bearings from the road). Sector signs move into the tiles (an added
+  `PlatformEdge` field) once the timetable keeps ATLAS's sector points (A).
+- **A line's colours** (decided: on `Line` in the engine's answers, `color` and `text_color`, filled by A for German
+  and Austrian lines and empty for Swiss ones; the fields are not in `engine.proto` yet). The app's reading side is
+  in (H): `engineLineColor()` in `src/kante-api.ts` takes `Line.color` / `Line.textColor` as six hex digits with or
+  without "#", and `lineColor()` uses them when present; absent, empty or no colour changes nothing (the colour
+  table and I's operator colours, [line-modes.md](line-modes.md)). A must leave the field empty where the feed
+  gives no `route_color`, not write GTFS's default white.
 
 ## 5. Frame, sparse grids and precomputed caches (E)
 

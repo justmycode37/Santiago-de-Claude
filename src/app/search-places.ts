@@ -15,7 +15,8 @@ import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
 import type { StationId } from '../station-id.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
-import { platformKey, platformsNow } from './platforms.ts';
+import { platformsNow } from './platforms.ts';
+import { edgeNamed } from '../platform-tile.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import { nudgeNearYou, onceEach } from './search-rank.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
@@ -304,10 +305,9 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
   // the platform of the first stop found that has one of that name
   const platforms: SearchResult[] = [];
   if (platform) {
-    const key = platformKey(platform[2]);
     for (const p of (stopRes || results).filter((x) => x.kind === PlaceKind.STATION).slice(0, 2)) {
       const st = platformsNow(p.id as StationId, p.pos ? ll(p.pos) : null);
-      const e = st && st.edges.find((x) => x.key === key && x.placed !== false);
+      const e = st && edgeNamed(st, platform[2]);
       if (!st || !e) continue;
       const at: LngLat = [e.ll[0], e.ll[1]], km = distKm(from, at);
       platforms.push({ title: `${st.name}, platform ${e.ref}`, subtitle: [PLATFORM_MODE[st.mode] || 'Stop', fmtDist(km * 1000)].join(' · '),

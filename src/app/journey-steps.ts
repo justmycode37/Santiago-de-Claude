@@ -9,7 +9,7 @@ import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, lineColorOf, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, colorsOf, lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { ll, type Quay, type StopCall } from '../kante-api.ts';
 import { stopKeyOf } from '../station-id.ts';
@@ -23,7 +23,9 @@ import { swissDayLabel, swissHm } from '../swiss-time.ts';
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
  *  goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel). */
-export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
+export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null;
+  /** The line's own colours, where the engine gives them ("#E2002A": src/kante-api.ts engineLineColor()). */
+  color?: string | null; textColor?: string | null }
 /** One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
  *  the floor change the platforms imply, and at the end "Arrive at …". */
 export interface JourneyDirection {
@@ -172,14 +174,17 @@ export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep 
 
 // Long-distance trains have no colour of their own: all are the red of the departure boards. So are the faster
 // regional ones, unless their network gives them one.
-const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT)$/;
-const FAST_REGIONAL = /^(RE|IRE|RB|TER)$/;
+// (with Germany's and Austria's: docs/dach/line-modes.md, stream I's list)
+const LONG_DISTANCE = /^(IC|ICE|ICN|EC|ECE|ECM|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT|FLX|WB|D)$/;
+const FAST_REGIONAL = /^(RE|IRE|RB|TER|MEX|CJX|REX|RS)$/;
 const lineColors = new Map<string, LineColor>();
-/** The colour a line is known by (src/line-colors.ts): its own by operator and number, else the one of its kind. */
+/** The colour a line is known by: the one the engine gives it (its feed's own: a German or Austrian line's), else
+ *  as src/line-colors.ts has it: its own by operator and number, else the one of its operator or kind. */
 export function lineColor(j: LineLike): LineColor {
   const cat = (j.category || '').toUpperCase(), num = String(j.number || '');
-  const key = `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
+  const key = j.color ? `${j.color}|${j.textColor || ''}` : `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
   let c = lineColors.get(key);
+  if (!c && j.color) lineColors.set(key, c = colorsOf(j.color, j.textColor));
   if (!c) {
     const train = modeOf(cat) === 'train', numbered = /[A-Za-z0-9]/.test(num);
     const long = train && LONG_DISTANCE.test(cat);
@@ -229,8 +234,9 @@ export function lineLabel(j: LineLike) {
   // "000063" → "63"; a placeholder like "?" (replacement buses) is no number
   const n = /[A-Za-z0-9]/.test(j.number || '') ? String(j.number).replace(/^0+(?=\d)/, '') : '';
   if (!n) return c;
-  if (/^(S|SN|R|RE|IR|IC|EC|ICE)$/.test(c)) return /^(S|SN)$/.test(c) ? c + n : `${c} ${n}`;
-  if (c === 'B' || c === 'T' || c === 'BUS' || c === 'TRAM') return n;
+  // (an U-Bahn line is written like an S-Bahn one, "U2"; a tram as STR is its bare number, like T and TRAM)
+  if (/^(S|SN|U|R|RE|IR|IC|EC|ICE)$/.test(c)) return /^(S|SN|U)$/.test(c) ? c + n : `${c} ${n}`;
+  if (c === 'B' || c === 'T' || c === 'BUS' || c === 'TRAM' || c === 'STR') return n;
   return `${c} ${n}`.trim();
 }
 

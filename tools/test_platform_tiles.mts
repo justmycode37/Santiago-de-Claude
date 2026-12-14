@@ -7,7 +7,8 @@
 //   node tools/test_platform_tiles.mts
 import { BinaryWriter } from '@bufbuild/protobuf/wire';
 import { PLATFORM_TILE_FORMAT, sourceFor, tileBox, tileOf, tileUrl, type Box, type TileSetInfo } from '../src/platform-source.ts';
-import { PRECISION, modeOf, platformTileStations, readPlatformTile, writePlatformTile } from '../src/platform-tile.ts';
+import fs from 'node:fs';
+import { PRECISION, dotEdges, edgeNamed, modeOf, platformTileStations, readPlatformTile, writePlatformTile } from '../src/platform-tile.ts';
 import { tilePlatformSource, type TileSourceHost } from '../src/platform-tiles.ts';
 import { edgesIn, filePlatformSource } from '../src/platform-file.ts';
 import { PlatformIndex } from '../src/platform-index.ts';
@@ -241,7 +242,9 @@ console.log('the Swiss file as a source');
   const ready = new Promise<void>((r) => { done = r; });
   const src = filePlatformSource({ index, pack: () => loaded, start: () => { started++; }, ready });
   const bern = stationId(8507000)!, berlinId = stationId('de:11000:900003201')!;
+  const newStop = sid('st:Parentch:1:sloid:99999'); // (a Swiss stop newer than the file)
   check(src.covers(bern, null) && src.covers(sid('st:8507000'), null) && !src.covers(berlinId, [13.37, 52.53]) && !src.covers(sid('st:Parent8014586'), null), 'it covers the stations with a Swiss number');
+  check(src.covers(newStop, null), 'before the file has come, any Swiss number is its own to answer for');
   check(src.stationNow(bern, null) === undefined && same(src.areaNow([7, 46, 8, 47]), { stations: [], complete: false }) && started === 0, 'before the file has come: not loaded, and looking starts nothing');
   const asked = src.station(bern, null);
   check(started === 1, 'asking starts the file');
@@ -257,10 +260,52 @@ console.log('the Swiss file as a source');
   const zh = await src.area([8.5, 47.3, 8.6, 47.5]);
   check(same(zh.map((s) => s.name), ['Zürich HB', 'Zürich, Hallenbad Oerlikon']) && src.areaNow([8.5, 47.3, 8.6, 47.5]).complete, 'an area: the stops with an edge in it, in the order of the file');
   check(same(edgesIn(pack, [743000, 4694000, 744000, 4695000]), [2, 3]), 'the edges of an area, by their places in the file');
-  // which source: the tiles first once an engine lists them, the file for what they do not cover
+  // which source: the file for the Swiss stops it has, as ever; the engine's tiles for every other station
   const tiles = engine({}).src;
   check(sourceFor([src], bern, [7.44, 46.95])?.kind === 'file' && sourceFor([src], berlinId, [13.37, 52.53]) === null, 'the file alone: as the app is today');
-  check(sourceFor([tiles, src], bern, [7.44, 46.95])?.kind === 'tiles' && sourceFor([tiles, src], berlinId, [13.37, 52.53])?.kind === 'tiles' && sourceFor([tiles, src], bern, null)?.kind === 'file', 'with tiles: the tiles where a station\'s place is known, else the file');
+  check(sourceFor([src, tiles], bern, [7.44, 46.95])?.kind === 'file' && sourceFor([src, tiles], bern, null)?.kind === 'file' && sourceFor([src, tiles], stationId(8503000)!, [8.54, 47.38])?.kind === 'file',
+    'with tiles: a Swiss stop of the file stays the file\'s');
+  check(sourceFor([src, tiles], berlinId, [13.37, 52.53])?.kind === 'tiles' && sourceFor([src, tiles], sid('st:Parent8014586'), [9.177, 47.659])?.kind === 'tiles', 'a station without a Swiss number: the tiles\'');
+  check(!src.covers(newStop, null) && sourceFor([src, tiles], newStop, [7.5, 46.9])?.kind === 'tiles' && sourceFor([src], newStop, [7.5, 46.9]) === null, 'a Swiss number the file has not: the tiles\', and nobody\'s without them');
+}
+
+// ---------------------------------------------------------------- what the timetable's boarding points ask of who draws them
+console.log('sector parts and names (docs/dach/tiles.md)');
+{
+  const P = (label: string, sectors: string, lng: number, extra: object = {}) => ({ id: `q:${label}:${sectors}`, label, sectors, pos: [lng, 47.05] as [number, number], precision: PRECISION.EDGE, ...extra });
+  // Luzern's track 3 as the timetable has it: its parts first, the track as a whole among them; Zürich HB's 41/42
+  const [st] = platformTileStations(writePlatformTile([{ id: 'st:x:1', name: 'X', pos: [8.31, 47.05], modes: [1], edges: [
+    P('3', 'B', 8.3101), P('3', '', 8.3100), P('3', 'B-D', 8.3102), P('4', 'AB', 8.3110), P('4', 'CD', 8.3111),
+    P('41/42', '', 8.3120), P('41', '', 8.3130), P('A', '', 8.3140, { id: 'a1' }), P('A', '', 8.3150, { id: 'a2' }), P('', '', 8.3160, { id: 'n1' }), P('', '', 8.3161, { id: 'n2' }),
+    P('18', '', 8.31, { precision: PRECISION.EDGE_AT_STATION }), { id: 'whole', pos: [8.31, 47.05] as [number, number], precision: PRECISION.STATION }] }]));
+  const dots = dotEdges(st.edges);
+  check(same(dots.map((d) => [d.edge.ref, d.edge.sectors ?? '']), [['3', ''], ['4', 'AB'], ['41/42', ''], ['41', ''], ['A', ''], ['A', ''], ['', ''], ['', '']]),
+    'one dot per track: the part without sectors (the track as a whole), else the first; in the station\'s order');
+  check(same(dots[0].ids, ['q:3:B', 'q:3:', 'q:3:B-D']) && same(dots[1].ids, ['q:4:AB', 'q:4:CD']) && dots[0].edge.ll[0] === 8.31, 'the dot stands for every part (their ids), at the whole track\'s place');
+  check(dots.filter((d) => d.edge.ref === 'A').length === 2 && dots.filter((d) => !d.edge.ref).length === 2, 'edges of one name that are no parts of a track, and those without a name: a dot each, as in the Swiss file');
+  check(!dots.some((d) => d.edge.ref === '18') && st.edges.some((e) => e.ref === '18' && e.placed === false), 'a track named but placed at the station is no dot');
+  check(edgeNamed(st, '41/42')?.id === 'q:41/42:' && edgeNamed(st, '41')?.id === 'q:41:' && edgeNamed(st, ' 41/42 ')?.id === 'q:41/42:', 'a name is matched as the timetable writes it: "41/42" is not "41" (their keys are the same)');
+  check(edgeNamed(st, '3')?.id === 'q:3:' && edgeNamed(st, 'Gleis 3')?.id === 'q:3:' && edgeNamed(st, '4')?.id === 'q:4:AB', 'a track by its name: as a whole before its parts; by its key when not written the same');
+  check(edgeNamed(st, '18') === null && edgeNamed(st, '99') === null, 'no edge for one that has no place of its own, or is not there');
+  const [again] = readPlatformTile(writePlatformTile([{ id: 'st:x:2', pos: [8, 47], edges: [{ id: 'm', pos: [8, 47], modes: [1, 4] }] }]));
+  check(same(again.edges[0].modes, [1, 4]), 'a boarding point\'s own modes (field 10) are read');
+}
+console.log('stream T\'s tile of the Swiss build (tools/fixtures/platforms-12-2156-1443.pf1)');
+{
+  const bytes = new Uint8Array(fs.readFileSync(new URL('./fixtures/platforms-12-2156-1443.pf1', import.meta.url)));
+  const raw = readPlatformTile(bytes), stations = platformTileStations(bytes);
+  const count = (f: (e: (typeof raw)[0]['edges'][0]) => unknown) => raw.reduce((n, s) => n + s.edges.filter(f).length, 0);
+  check(raw.length === 97 && count(() => true) === 233 && stations.reduce((n, s) => n + s.edges.length, 0) === 182, '97 stations, 233 boarding points, 182 of them edges (the rest are the stations\' own points)');
+  check(count((e) => e.sectors) === 7 && count((e) => e.level != null) === 29 && count((e) => e.bearing != null) === 96 && count((e) => e.sloid) === 233 && count((e) => e.modes.length) === 233,
+    'every field: 7 sector parts, 29 floors, 96 bearings, a registry id and modes on every boarding point');
+  const chur = stations.find((s) => s.id === 'st:Parentch:1:sloid:9000')!;
+  check(chur.name === 'Chur' && chur.mode === 'train' && chur.edges[0].id === 'ch:1:sloid:9000:1:1' && chur.edges[0].ref === '1' && chur.edges[0].registry === 'ch:1:sloid:9000:1:1' && chur.edges[0].source === 'atlas', 'Chur, as stream T reads it');
+  const dots = dotEdges(chur.edges);
+  check(chur.edges.length === 19 && same(dots.map((d) => d.edge.ref), ['1', '2', '4', '5', '7', '8', '10', '9', '11', '12', '13', '14']) && dots.every((d) => !d.edge.sectors),
+    'Chur\'s 19 boarding points are 12 dots: one per track, the track as a whole');
+  check(same(dots.find((d) => d.edge.ref === '11')!.ids.length, 4) && edgeNamed(chur, '12')?.id === 'ch:1:sloid:9000:6:12', 'tracks 11 and 12 stand for their sector parts too');
+  check(new Set(raw.flatMap((s) => s.edges.map((e) => e.precision))).size === 3 && stations.some((s) => !s.edges.length) && stations.some((s) => s.mode === 'bus') && stations.some((s) => s.mode === 'cable'),
+    'all three precisions; stations that are their own point only; bus, rail and cable');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

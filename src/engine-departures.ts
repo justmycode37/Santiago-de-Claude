@@ -11,7 +11,7 @@ import { KANTE } from './engine.ts';
 import { engineIdsOf } from './station-id.ts';
 import type { ShownLine } from './engine-journey.ts';
 import { nowMs, nowS } from './now.ts';
-import { Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
+import { Mode, QuayPrecision, engineLineColor, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 import { modeOf } from './platform-tile.ts';
 import type { PlatformStationMode } from './platform-source.ts';
 
@@ -20,7 +20,7 @@ import type { PlatformStationMode } from './platform-source.ts';
 /** What a board needs of a stop: an entry of PLATFORMS (src/app/platforms.ts), or a station of the engine's platform
  *  tiles. `key`: the edge's comparable name; `id`: the engine's id of the boarding point, where the edge has one (a
  *  tile's: src/platform-source.ts SourceEdge). */
-interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat; id?: string }[] }
+interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat; id?: string; ref?: string; ids?: string[] }[] }
 /** A stop as the engine's own answer describes it, for one the app has no platforms of (a station outside Switzerland
  *  on an engine without platform tiles; a stop opened by its id alone): its name, how it is served, where it is. It has
  *  no edges: what the engine says of its boarding points is on each departure (its platform's name), and nothing is
@@ -55,12 +55,22 @@ const nearest = <T>(list: T[], dist: (x: T) => number) => list.reduce((a, b) => 
 function edgesOfQuays(st: KanteBoardStop, quays: Quay[]) {
   const out = new Map<string, number[]>();
   const edges = st.edges.map((e, i) => ({ i, key: e.key, ll: e.ll, id: e.id }));
+  // The edges of a station of the engine's tiles are its own boarding points (they carry its ids): a quay is the
+  // edge that stands for it (a track's sector part: the track's one dot), else the edge named exactly as it is. The
+  // timetable's names are compared as they are: "41/42" has the key of a "41" (docs/dach/tiles.md).
+  const own = st.edges.some((e) => e.id) ? st.edges.map((e, i) => ({ i, ref: (e.ref || '').trim(), ids: e.ids || (e.id ? [e.id] : []) })) : null;
   const exact = (q: Quay) => q.precision === QuayPrecision.EDGE; // the quay has a position of its own
   const named = new Map<string, Quay[]>(); // edge name → the quays that carry it
   const loose: Quay[] = [];        // quays without a name, or with one the map does not have
   for (const q of quays) {
     // the timetable only names the stop: which edge is not known
     if (q.precision === QuayPrecision.STATION) { out.set(q.id, []); continue; }
+    if (own) {
+      const label = (q.label || '').trim();
+      let mine = own.filter((e) => e.ids.includes(q.id));
+      if (!mine.length && label) mine = own.filter((e) => e.ref === label);
+      if (mine.length) { out.set(q.id, mine.map((e) => e.i)); continue; }
+    }
     const key = platformKey(q.label);
     if (key && edges.some((e) => e.key === key)) {
       if (!named.has(key)) named.set(key, []);
@@ -110,7 +120,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
       // Bus and tram lines keep their name ("101", "M80").
       const road = line.mode === Mode.BUS || line.mode === Mode.TRAM;
       const rest = !road && cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
-      const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '', to: d.headsign || '' };
+      const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '', to: d.headsign || '', ...engineLineColor(d.line) };
       // whole minutes late, rounded down so that planned time + delay is the time shown
       const late = d.live && d.aimedDep != null ? Math.max(0, Math.floor((d.dep - d.aimedDep) / 60)) : 0;
       return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [], label: labels.get(d.quayId) || '' };

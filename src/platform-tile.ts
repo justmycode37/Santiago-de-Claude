@@ -10,6 +10,7 @@
 //                    4 sectors ("AB"; "" none)   5 pos: Coord   6 bearing: optional float (compass degrees)
 //                    7 level: optional float (the floor)   8 precision: QuayPrecision
 //                    9 source: the name of who says where it is ("feed", "atlas", "zhv", "osm", "override"; "" not said)
+//                    10 modes: repeated Mode (what stops at this boarding point; stream T's, kante/proto/engine.proto)
 //   Coord            1 lat_e7: sfixed32   2 lon_e7: sfixed32   (engine.proto's)
 //
 // Read by hand, not with the generated code: the platform dots are among the first things a zoomed-in map draws, and
@@ -83,12 +84,12 @@ function coord(r: Reader): [lng: number, lat: number] {
 }
 
 /** A boarding point as the tile has it. */
-export interface TileEdge { id: string; sloid: string; label: string; sectors: string; pos: [lng: number, lat: number]; bearing: number | null; level: number | null; precision: number; source: string }
+export interface TileEdge { id: string; sloid: string; label: string; sectors: string; pos: [lng: number, lat: number]; bearing: number | null; level: number | null; precision: number; source: string; modes: number[] }
 /** A station as the tile has it. */
 export interface TileStation { id: string; name: string; pos: [lng: number, lat: number]; modes: number[]; edges: TileEdge[] }
 
 function edge(r: Reader): TileEdge {
-  const e: TileEdge = { id: '', sloid: '', label: '', sectors: '', pos: [0, 0], bearing: null, level: null, precision: 0, source: '' };
+  const e: TileEdge = { id: '', sloid: '', label: '', sectors: '', pos: [0, 0], bearing: null, level: null, precision: 0, source: '', modes: [] };
   for (let t = r.tag(); t; t = r.tag()) {
     const [f, w] = t;
     if (f === 1 && w === 2) e.id = r.text();
@@ -100,6 +101,8 @@ function edge(r: Reader): TileEdge {
     else if (f === 7 && w === 5) e.level = r.float();
     else if (f === 8 && w === 0) e.precision = r.varint();
     else if (f === 9 && w === 2) e.source = r.text();
+    else if (f === 10 && w === 0) e.modes.push(r.varint());
+    else if (f === 10 && w === 2) { const p = r.sub(); while (p.at < p.end) e.modes.push(p.varint()); }
     else r.skip(w);
   }
   return e;
@@ -150,6 +153,41 @@ export function sourceEdge(e: TileEdge): SourceEdge {
 export function sourceStation(s: TileStation): SourceStation {
   return { id: s.id as StationId, name: s.name, mode: modeOf(s.modes), ll: s.pos, edges: s.edges.filter((e) => e.precision !== PRECISION.STATION).map(sourceEdge) };
 }
+// ---- What the timetable's boarding points ask of who draws them (docs/dach/tiles.md, "Against platforms.bin") ----
+/** A station's edges as the dots of the map: one for each that has a place of its own, and one for a track the
+ *  timetable has in the parts trains stop at (the same name with sectors "A-C", "D-F": each at the middle of its
+ *  sectors). Such a track is one dot: the part without sectors (the track as a whole), else the first. `ids`: the
+ *  engine's ids of every boarding point the dot stands for, by which a departure finds its dot. Edges of one name that
+ *  are no parts of each other (a bay "A" on either side of a street) stay a dot each, as in the Swiss file. In the
+ *  order of the station's edges. */
+export function dotEdges(edges: readonly SourceEdge[]): { edge: SourceEdge; ids: string[] }[] {
+  const split = new Set<string>();
+  for (const e of edges) if (e.ref && e.sectors && e.placed !== false) split.add(e.ref);
+  const out: { edge: SourceEdge; ids: string[] }[] = [], at = new Map<string, number>();
+  for (const e of edges) {
+    if (e.placed === false) continue;
+    const i = split.has(e.ref) ? at.get(e.ref) : undefined;
+    if (i === undefined) {
+      if (split.has(e.ref)) at.set(e.ref, out.length);
+      out.push({ edge: e, ids: e.id ? [e.id] : [] });
+      continue;
+    }
+    if (e.id) out[i].ids.push(e.id);
+    if (out[i].edge.sectors && !e.sectors) out[i].edge = e;
+  }
+  return out;
+}
+/** The edge of a station that a name means ("7", "41/42"): of a station of the tiles the one named exactly so, the
+ *  timetable's own name (Zürich HB's "41/42" has the key of a "41"), before those of the same key; of several the
+ *  track as a whole before its sector parts. Of a station of the Swiss file the first of that key, as ever. Null:
+ *  none that has a place of its own. */
+export function edgeNamed(st: SourceStation, name: string): SourceEdge | null {
+  const placed = st.edges.filter((e) => e.placed !== false), raw = name.trim().toUpperCase();
+  const exact = raw ? placed.filter((e) => e.id && e.ref.trim().toUpperCase() === raw) : [];
+  const key = platformKey(name), pool = exact.length ? exact : placed.filter((e) => e.key === key);
+  return pool.find((e) => !e.sectors) ?? pool[0] ?? null;
+}
+
 /** A tile's stations, as the app reads them (those without an id left out: nothing could ask for them). */
 export const platformTileStations = (bytes: Uint8Array): SourceStation[] => readPlatformTile(bytes).filter((s) => s.id.startsWith('st:')).map(sourceStation);
 
@@ -190,6 +228,7 @@ export function writePlatformTile(stations: readonly (Omit<Partial<TileStation>,
       if (e.level != null) x.float(7, e.level);
       if (e.precision) { x.tag(8, 0); x.varint(e.precision); }
       x.text(9, e.source ?? '');
+      if (e.modes?.length) { const m = new Writer(); for (const v of e.modes) m.varint(v); x.bytes(10, m.out); }
       w.bytes(5, x.out);
     }
     tile.bytes(1, w.out);

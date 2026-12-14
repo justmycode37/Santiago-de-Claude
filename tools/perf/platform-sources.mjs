@@ -7,7 +7,7 @@
 // The engine must list a set of platform tiles in its meta: tools/dach/mock-engine.mjs --tiles <dir> before the
 // reference engine, with tiles made by tools/dach/platform-tiles.mts, until the engine writes its own. The modes are
 // the app's ?platforms=: file (the tiles left alone: what an engine without tiles gives), tiles (the file not
-// loaded), both (neither said: the tiles draw the dots, the file is still loaded for what only it has).
+// loaded), both (neither said, as the app runs: the file draws the Swiss stops it has, the tiles every other station).
 // Per run, with an empty cache and no service worker: the page opens where it was last (Zürich HB, set as the last
 // location) and is zoomed in on the station as soon as the map is there; measured are
 //   firstDotMs   from the navigation's start to the first platform drawn (a dot of the map's layer on the screen)

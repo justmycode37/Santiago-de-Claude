@@ -29,7 +29,7 @@ mock.module(new URL('../src/settings.ts', import.meta.url).href, { exports: { SE
 const { KANTE_BOARD }: { KANTE_BOARD: { load(key: string | number, st: object, edge?: number | null): Promise<unknown[]>; stationId(key: string | number): string | null;
   station(key: string | number): Promise<{ name: string; mode: string; ll: [number, number]; edges: unknown[] } | null> } } =
   await import(new URL('../src/engine-departures.ts', import.meta.url).href);
-const { KanteJourney }: { KanteJourney: { plans(from: [number, number], dest: { lngLat: [number, number]; kanteId?: string }): Promise<unknown> } } =
+const { KanteJourney, lineOf }: { KanteJourney: { plans(from: [number, number], dest: { lngLat: [number, number]; kanteId?: string }): Promise<unknown> }; lineOf(line: object, to: string): object } =
   await import(new URL('../src/engine-journey.ts', import.meta.url).href);
 const st = { name: 'x', edges: [] };
 const stations = () => asked.splice(0).map((a) => a.at?.value);
@@ -89,6 +89,37 @@ assert.deepEqual(stations(), ['st:de:08335:6554'], 'one the engine does not have
   assert.equal(await KANTE_BOARD.station('st:de:09162:6'), null);
   assert.deepEqual(stations(), ['st:de:09162:6'], 'asked once');
   answers.clear();
+}
+
+// ---- a station of the engine's tiles: its edges are the engine's own boarding points, so a departure's quay is found
+//      by its id (a sector part: the track's one dot), else by its name as the timetable writes it ("41/42" is no "41")
+{
+  const at = (lng: number, lat: number) => ({ lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
+  const quay = (id: string, label: string, precision = 1) => ({ id, label, precision, stationName: 'L', pos: at(8.31, 47.05), modes: [1] });
+  const dep = (quayId: string, dep: number, line: object = {}) => ({ quayId, dep, number: '1', headsign: 'X', line: { name: 'S1', category: 'S', mode: 1, operator: 'Y', ...line } });
+  known.add('st:de:1:1');
+  answers.set('st:de:1:1', { topUps: [], quays: [quay('q5', '5'), quay('q5ac', '5'), quay('q4142', '41/42'), quay('q41', '41'), quay('new4142', '41/42'), quay('q18', '18', 2), quay('q7', '7')],
+    departures: [dep('q5', 100), dep('q5ac', 200), dep('q4142', 300), dep('q41', 400), dep('new4142', 500), dep('q18', 600), dep('q7', 700, { color: 'e2002a', textColor: '#ffffff' }), dep('q7', 800, { color: '', textColor: '' }), dep('q7', 900, { color: 'red' })] });
+  const edge = (key: string, ref: string, ids: string[]) => ({ key, ref, id: ids[0], ids, ll: [8.31, 47.05] });
+  const tileStop = { name: 'L', edges: [edge('5', '5', ['q5', 'q5ac', 'q5df']), edge('41', '41/42', ['q4142']), edge('41', '41', ['q41']), edge('7', '7', ['other7'])] };
+  const board = await KANTE_BOARD.load('st:de:1:1', tileStop) as { edges: number[]; shown: { color?: string; textColor?: string } }[];
+  assert.deepEqual(board.slice(0, 2).map((d) => d.edges), [[0], [0]], 'a track and its sector part: the track\'s one edge');
+  assert.deepEqual(board.slice(2, 5).map((d) => d.edges), [[1], [2], [1]], '"41/42" and "41": each its own edge, by id, and by the name as written for a boarding point the tile has not yet');
+  assert.deepEqual(board[5].edges, [], 'a track the engine places at the station: on no edge');
+  assert.deepEqual(board[6].edges, [3], 'a name the same as written: that edge');
+  // the line's own colours, where the engine gives them (Line.color, Line.text_color: not in the API yet)
+  assert.deepEqual([board[6].shown.color, board[6].shown.textColor], ['#E2002A', '#FFFFFF'], 'a line\'s colours as the engine gives them');
+  assert.ok(!('color' in board[0].shown) && !('color' in board[7].shown) && !('color' in board[8].shown), 'none given, empty, or no colour: nothing added (the app\'s tables say it)');
+  // a Swiss stop of the file: edges without ids, matched as ever (both "41" edges share a quay named "41/42" by its key)
+  const fileStop = { name: 'L', edges: [{ key: '5', ll: [8.31, 47.05] }, { key: '41', ll: [8.31, 47.05] }, { key: '41', ll: [8.31, 47.05] }] };
+  const old = await KANTE_BOARD.load('st:de:1:1', fileStop) as { edges: number[] }[];
+  assert.deepEqual(old.slice(0, 5).map((d) => d.edges), [[0], [0], [1, 2], [1, 2], [1, 2]], 'a stop of the file: by the key, as it always was');
+  stations();
+  answers.clear();
+  // a ride's line: the same
+  assert.deepEqual(lineOf({ name: 'IC1', category: 'IC', mode: 1, operator: 'SBB' }, 'Chur'), { name: 'IC 1', category: 'IC', number: '1', operator: 'SBB', to: 'Chur' }, 'a line without colours: as it has always been read');
+  assert.deepEqual(lineOf({ name: 'RJX 162', category: 'RJX', mode: 1, operator: 'ÖBB', color: '#E2002A', textColor: '' }, 'Wien Hbf'),
+    { name: 'RJX 162', category: 'RJX', number: '162', operator: 'ÖBB', to: 'Wien Hbf', color: '#E2002A' }, 'a line with the engine\'s colour: kept with it');
 }
 
 // ---- a trip to a station: the id kept with it goes as it is; an older spelling as the id the station has now

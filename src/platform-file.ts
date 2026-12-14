@@ -87,7 +87,8 @@ export function filePlatformSource(host: FileSourceHost): PlatformSource {
   };
   return {
     kind: 'file',
-    covers: (id) => uicOf(id) !== null,
+    // (a Swiss number: the file's, and once the file is here, only those it has)
+    covers: (id) => { const uic = uicOf(id); return uic !== null && (!host.pack() || !!host.index.get(uic)); },
     async station(id) { host.start(); await host.ready; return now(id) ?? null; },
     stationNow: (id) => now(id),
     async area(box) { host.start(); await host.ready; return inArea(box); },

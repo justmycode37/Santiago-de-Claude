@@ -7,7 +7,7 @@
 // are written against it: the Swiss file (stream H) and the engine's tiles (streams T and H).
 //
 // Until an engine lists platform tiles (Meta.tiles, kind "platforms"), the Swiss file is the only source; with
-// tiles, the file may stay for what only it has (the sector signs, the tram marks) until the tiles carry it.
+// tiles, the file stays the source for the stations it has, and the tiles are the source for all others.
 import type { StationId } from './station-id.ts';
 
 export type Lng_Lat = readonly [lng: number, lat: number];
@@ -58,8 +58,9 @@ export interface SourceStation {
 export interface PlatformSource {
   /** 'file' (the Swiss platforms.bin) or 'tiles' (the engine's). */
   readonly kind: string;
-  /** Whether this source is the one to ask for the station: the Swiss file for stations with a Swiss UIC number,
-   *  the tiles for any station inside their set's bounds. Decided without loading anything. */
+  /** Whether this source is one to ask for the station: the Swiss file for stations with a Swiss UIC number (once
+   *  it has loaded: for those of them it has), the tiles for any station inside their set's bounds. Decided without
+   *  loading anything. */
   covers(id: StationId, ll: Lng_Lat | null): boolean;
   /** The station's platforms, loaded if need be; null when the source has none for it. `ll` is where the station
    *  is (the engine gives it with every station): the tiles are found by it, the file does not need it. */
@@ -74,8 +75,10 @@ export interface PlatformSource {
   onLoaded(fn: () => void): () => void;
 }
 
-/** The first of the sources that covers the station (the order is the caller's: the tiles before the file once an
- *  engine has them), or null. */
+/** The first of the sources that covers the station, or null. The order is the caller's: the Swiss file before the
+ *  engine's tiles, so that a Swiss station is drawn from the file as it has always been (the file has what the tiles
+ *  lack: bearings guessed from the road, one point per track, the sector signs: docs/dach/tiles.md) and the tiles
+ *  are for every station the file has not. */
 export function sourceFor(sources: readonly PlatformSource[], id: StationId, ll: Lng_Lat | null): PlatformSource | null {
   return sources.find((s) => s.covers(id, ll)) ?? null;
 }

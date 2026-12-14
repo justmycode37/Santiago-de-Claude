@@ -117,28 +117,53 @@ The platforms and stop edges come from a `PlatformSource` (`src/platform-source.
 
 | Source | Module | Covers | Loads |
 |---|---|---|---|
-| the Swiss file | `src/platform-file.ts` (over `platforms.bin`, read by `src/app/platforms.ts` as before) | a station with a Swiss UIC number | the whole country, once, after the first view |
+| the Swiss file | `src/platform-file.ts` (over `platforms.bin`, read by `src/app/platforms.ts` as before) | a station with a Swiss UIC number; once the file has loaded, one it has | the whole country, once, after the first view |
 | the engine's tiles | `src/platform-tiles.ts` (a tile: `src/platform-tile.ts`) | any place inside the bounds of the set the engine's meta lists | the tile of a station, or the tiles of the view; at most 16 for an area, 48 kept |
 
-`src/app/platforms.ts` holds both and asks the first that covers (`platformSources()`, `platformsOf()`,
-`platformsNow()`). **An engine that lists no tiles gives the file alone, and the app does what it did**: the same
-requests in the same scripted session as before the change (below). Once an engine lists a set:
+`src/app/platforms.ts` holds both and asks the first that covers (`platformSources()`, `platformSourceOf()`,
+`platformsOf()`, `platformsNow()`). **An engine that lists no tiles gives the file alone, and the app does what it
+did**: the same requests in the same scripted session as before the change (below).
 
-- **The dots** come from the tiles inside the set's bounds and from the file outside them (a dot says which: `t`).
-  The tiles are asked for the view cut at 4 km from its centre plus half a view around, when the map is zoomed in far
-  enough for dots (from zoom 15.5); while they load a moving map does no more work per frame; what comes is drawn as
-  it comes. Tiles the map has left are let go (their requests cancelled, unless a station is waited for in one).
+**Once an engine lists a set, the file comes first: a Swiss stop the file has is the file's, and the tiles are for
+every other station** (stations abroad, a Swiss stop newer than the file). Stream T's comparison of its tiles with
+the file on 20 Swiss stations ([tiles.md](tiles.md)) is why: the tiles have only the registry's own bearings (the
+file's 16 850 guessed from the road are missing), the timetable's sector parts as points of their own (Luzern 41
+where the file has 14), no stop that no trip calls at, and the sector signs, tram marks, Scan, AR and the 3D
+stations go by the file's stops and edges. So with tiles listed nothing of a Swiss stop changes: its dots, their
+order, its card and its edges' numbers are the file's (checked in a browser with T's own tile of Chur, below).
+
+- **The dots**: the file's, all of them, as ever; and of the tiles the stations the file does not cover (a dot says
+  which: `t`). A Swiss number waits for the file: if the tiles come first it is not drawn from them and swapped
+  later. The tiles are asked for the view cut at 4 km from its centre plus half a view around, when the map is
+  zoomed in far enough for dots (from zoom 15.5); while they load a moving map does no more work per frame; what
+  comes is drawn as it comes. Tiles the map has left are let go (their requests cancelled, unless a station is
+  waited for in one). In Switzerland this costs the tiles of the view on top of the file (measured below), of which
+  nearly nothing is drawn; they are the only way to learn of a station the file has not.
+- **A file that does not come** (it is asked for once) leaves the tiles as the source of the Swiss stops too,
+  where an engine lists them: better their dots than none.
+- **One dot per track** (`dotEdges()` in `src/platform-tile.ts`): a track the timetable has in the parts trains stop
+  at (the same label with sectors "A-C", "D-F") is one dot, the part without sectors (the track as a whole), else
+  the first; it stands for all its parts, so a departure from "5 A-C" is on track 5's card. Edges of one name that
+  are no parts of each other (a bay "A" on either side of a street) stay a dot each, as in the Swiss file. T's
+  rule says one dot per label; H keeps the second case apart because the file does, and T's tile of Chur has none.
+- **Names as the timetable writes them**: a departure's boarding point is matched to a tile's edge by the engine's
+  id of it, else by its label as written, and only then by `platformKey` ("41/42" and "41" have the same key);
+  the search's "zürich hb 41/42" the same way (`edgeNamed()`). A stop of the file is matched by key and place as
+  before (its edges carry no ids).
+- **A journey** takes its boarding point's place from the engine's answer (`Quay.pos`, which is the sector part's
+  own: where that train stops), not from a tile.
 - **A stop's card** takes its stop from the dot's source. A station of which the engine knows no boarding point
   (`SourceStation.edges` empty) is one unlabelled dot at its own place and opens as a whole, as "Station" or "Stop".
   A boarding point the feed names but places at the station (`EDGE_AT_STATION`) is not drawn: its label is on each
   departure, where the engine says it.
 - **A board by key** (`openBoardById(key, at)`: the widget's link, a search result's "Departures", a stop of the
-  base map): the tile of `at` where the tiles cover it; a Swiss number from the file as ever; for any other station,
-  and for a Swiss number the file has not when tiles are listed, the engine's answer for that station
-  (`KANTE_BOARD.station()`: one `Departures` request that is also the board), which says its name, what stops there
-  and where it is, and so which tile it is in.
-- **The nearest stop** ("Departures" among the categories, the stops to switch to on a card) is the tiles' where
-  they cover and are loaded, else the file's.
+  base map): a Swiss number from the file as ever (its card does not wait for a tile); a station the file has not
+  from the tile of `at`; one without a known place, or that no tile has, as the engine's answer for that station
+  describes it (`KANTE_BOARD.station()`: one `Departures` request that is also the board), which says its name,
+  what stops there and where it is, and so which tile it is in.
+- **The nearest stop** ("Departures" among the categories, the stops to switch to on a card): the file's stops and
+  the tiles' stations the file has not, together, by distance. The file is not waited for where the tiles have come
+  and show no Swiss stop within a kilometre (abroad).
 - **A path that is gone** (the engine restarted with another build while the app is open: 404): the meta is asked
   again and the tile fetched under the path it lists; what was kept of the old set goes (`engineMeta()`).
 
@@ -146,18 +171,33 @@ What stays on the file, by design: the sector signs and tram marks (the file's h
 the features that go through every stop of the country or by a Swiss number: Scan (`src/stopvision.ts`), AR, the 3D
 stations and their walks (`station-3d`, `station-walk.ts`, `station-ghost.ts`). They are Swiss data keyed by UIC
 number; a German or Austrian station is none of theirs. So the file is still loaded when tiles are listed
-(`?platforms=tiles` leaves it out, `?platforms=file` leaves the tiles out: for measuring). Whether Swiss stations
-keep the file once T's tiles carry sectors is open between T and H (contracts.md, "Tiles").
+(`?platforms=tiles` leaves it out and draws every station from the tiles, `?platforms=file` leaves the tiles out:
+for measuring). Swiss stations can move to the tiles when the tiles have what the file has: bearings from the
+links (T's proposal 4 in tiles.md) and the sector signs (once A keeps ATLAS's sector points).
 
 Readers moved: the dots, the card, the board by key, the nearest stop, the base map's stop (`src/app/platforms.ts`),
-the search's "bern 7" (`src/app/search-places.ts`: `platformsNow()`), the board's match of a departure's boarding
-point to an edge (`src/engine-departures.ts`: by the engine's id of the boarding point first, which a tile's edge
-carries, then by name and place as before).
+the search's "bern 7" (`src/app/search-places.ts`: `platformsNow()`, `edgeNamed()`), the board's match of a
+departure's boarding point to an edge (`src/engine-departures.ts`: for a tile's station by the engine's id of the
+boarding point, then by its label as written; else by name and place as before).
+
+**Line labels.** Stream I's proposal for `src/app/journey-steps.ts` ([line-modes.md](line-modes.md), "Labels") is
+in: ECE, ECM, FLX, WB and D count as long-distance and MEX, CJX, REX and RS as fast regional for the colour of
+their kind; "U2" is written like "S2", and a tram of category STR by its bare number. The
+Swiss session shows the same lines as before (whether the Swiss feed uses one of these categories for something
+else was not searched for).
+
+**Line colours.** The engine will give a line's own colours on `Line` (`color`, `text_color`: German and Austrian
+lines, filled by stream A; empty for Swiss ones; not in `engine.proto` yet). The reading side is in:
+`engineLineColor()` (`src/kante-api.ts`) where a line is mapped for a ride (`lineOf()`), a departure and a vehicle,
+and `lineColor()` (`src/app/journey-steps.ts`) takes the engine's colour when there is one, the colour table and
+stream I's operator colours otherwise. A field that is absent, empty or no colour adds nothing to the line as the
+app holds it (tested), so today's engines change nothing.
 
 ### Measured: the tiles against the file, on Swiss stations
 
-T has written no tiles yet, so the set is made from the file itself (`tools/dach/platform-tiles.mts`: the same
-27 433 stops and 52 248 edges in the proposed `pf1`, 908 tiles at zoom 12) and served by
+For the same stations in both, the set is made from the file itself (`tools/dach/platform-tiles.mts`: the same
+27 433 stops and 52 248 edges in `pf1`, 908 tiles at zoom 12; the engine's own Swiss set is measured by T in
+[tiles.md](tiles.md): 2 415 tiles, Zürich HB's 14.3 kB brotli) and served by
 `tools/dach/mock-engine.mjs` in front of the reference engine, zipped on the way out. `tools/perf/platform-sources.mjs`
 opens the built app on a first visit (empty cache, no service worker) whose last location is Zürich HB and zooms in on
 the station as soon as the map is there. Medians, Chromium on this PC while it was busy (2026-12-14):
@@ -165,10 +205,16 @@ the station as soon as the map is there. Medians, Chromium on this PC while it w
 | | file | tiles | both (the default when tiles are listed) |
 |---|---|---|---|
 | fetched for the platforms | 483 409 B (the file 481 876, its worker 1 533) | **14 539 B**, one tile | 497 948 B |
-| first platform drawn, from the navigation's start (5 runs) | 1 412 ms | 1 543 ms | 1 380 ms |
-| the same at 9 Mbit/s, 60 ms, CPU ÷ 4 (3 runs) | 4 165 ms | 3 740 ms | 3 869 ms |
+| first platform drawn, from the navigation's start (5 runs) | 973 ms | 1 039 ms | 986 ms |
+| the same at 9 Mbit/s, 60 ms, CPU ÷ 4 (3 runs) | 3 825 ms | 3 806 ms | 4 085 ms |
 | held by the source | 27 433 stops, 52 248 edges; 1.6 MB of columns | 232 stations, 835 edges; 39 kB of tile | both |
-| the page's heap after a collection, same view | 43.9 MB | 30.3 MB | 44.1 MB |
+| the page's heap after a collection, same view | 46.0 MB | 32.4 MB | 46.2 MB |
+
+"Both" is the app as it runs with tiles listed: the dots of Zürich HB are the file's (the same 68 around the view
+as with the file alone; the tiles alone give 47, for the smaller area they are asked for), and the one tile of the
+view is fetched besides, 3 % more bytes; on the slow line the first dot came 0.26 s later than with the file alone
+in these three runs (the tile shares the line with the file). An earlier run of the same day, on a busier machine,
+had 1 412 / 1 543 / 1 380 ms and 4 165 / 3 740 / 3 869 ms: the three are within each other's spread.
 
 Read with care: the heap is the whole page's, and the difference includes what other parts build from the file once
 it is there (the edges by square, the tram stops of the live vehicles, the sector table). The first dot is no faster
@@ -179,19 +225,35 @@ zipped, Zürich).
 
 ### Proof
 
-- `tools/test_platform_tiles.mts` (68 checks): a hand-made tile read back field by field; unknown fields passed
+- `tools/test_platform_tiles.mts` (85 checks): a hand-made tile read back field by field; unknown fields passed
   over, a tile cut short refused; station-level and at-station boarding points; the tile source against a fake
   engine: one request per station, the cache and what it drops, cancelled requests, 204, 404 and the meta asked
   again, the back-off after a failure, the limit of tiles for an area; the file source against the file's own data;
-  `sourceFor` with and without a listed set.
+  `sourceFor` with and without a listed set (a Swiss stop of the file: the file; Berlin, Konstanz, a Swiss number
+  the file has not: the tiles); one dot per track and names as written; **stream T's tile of Chur**
+  (`tools/fixtures/platforms-12-2156-1443.pf1`): 97 stations, 233 boarding points, 182 edges, every field as T
+  lists it, Chur's 19 boarding points as 12 dots.
+- `tools/test_station_requests.mts`: a board's departures on a tile station's edges (a sector part on its track's
+  dot; "41/42" and "41" each on its own; a stop of the file as before); a line's colours from the engine, and
+  nothing added without them.
 - In a browser, the scripted Swiss session (`tools/dach/app-session.mjs`): against the reference engine (no tiles)
   **the same requests as the build before stream H** (22 engine messages in 7 calls, and the same addresses of every
-  other host). Against the mock engine with the Swiss tile set: every step shows the same stops, platforms and
-  departures with tiles and file together, with the tiles alone (`--query platforms=tiles`), and when the first meta
-  lists a path that is gone (`--stale-first`: 404, `GetMeta`, the tile under the new path).
+  other host). Against the mock engine with a tile set: the same engine messages step by step (three tile requests
+  besides); every step shows the same stops, platforms and departures as the baseline with the tiles alone
+  (`--query platforms=tiles`: the tapped dot is the tile's) and when the first meta lists a path that is gone
+  (`--stale-first`: one 404, `GetMeta` again, the tile under the new path).
+- **The file stays the Swiss source** (`--session sources`, against the mock engine with a set that has T's real
+  tile of Chur in it): at Chur and at Zürich HB the dots the map is given are the same list, place by place, with
+  the tiles listed and with `?platforms=file` (15 dots of the file in each view, none of the tiles, no stop drawn
+  from both; the tiles were fetched: 2 and 4); a tap on Chur's track 11 opens the file's stop (`8509000`, edge 2).
+  All 97 stations of T's tile are in the file, so that tile draws nothing: Chur is the file's alone. With the file's
+  download refused, the same view is drawn from T's tile: Chur's tracks once each (5, 7 to 14 in the view), its
+  sector parts in none of their own.
 
-Not tested: tiles written by the engine (none exist; the reader goes by the numbers proposed in contracts.md), and a
-service worker keeping tiles (G's `src/sw/sw.ts`).
+Not tested: an engine that serves its own tiles (T's are read from its fixture, and one is served by the mock at
+its real address; no engine with tiles runs on this PC), a station abroad from a real tile (Konstanz and the 9 468
+others the Swiss feed has abroad: the mock's tiles are made from the file and three constructed stations), a Swiss
+stop newer than the file from a real tile, and a service worker keeping tiles (G's `src/sw/sw.ts`).
 
 ## 4. A station outside Switzerland, in every view
 
@@ -222,8 +284,9 @@ Nothing is made up: no platform, no sector, no floor that the engine did not giv
 
 ### Proof
 
-No engine serves Germany or Austria yet (stream A's joined timetable is not on the integration branch, and
-`docs/dach/gate-log.md` does not exist), so the stations are of two kinds:
+No engine serves Germany or Austria on this PC yet (stream A's join is on the integration branch,
+[join.md](join.md); `docs/dach/gate-log.md` has no run of a German or Austrian build and nothing attributed to H),
+so the stations are of two kinds:
 
 - **Real**: Konstanz (`st:Parent8014586`) and Basel Bad Bf (`st:Parentch:1:sloid:90`) as the reference engine of
   `main` answers for them. Konstanz there has its own stop (`STATION`) and platforms placed at it (`EDGE_AT_STATION`).
@@ -237,8 +300,9 @@ No engine serves Germany or Austria yet (stream A's joined timetable is not on t
 `tools/dach/app-session.mjs run dist --session abroad --engine <the mock>` goes through, for each: found by the
 search, "Departures" on the search row, the widget's link, the platforms on the map and a tap on one (Berlin: 14
 labelled dots; München: one without a label), a trip there and its details, a trip boarded there after a walk; and
-lists the hosts each step asked. 35 steps, all as in the table above, with tiles (`--tiles`) and without
-(`--part no-tiles`), and **no Swiss service asked** in any of them, but for Konstanz by a Swiss train, where the
+lists the hosts each step asked. 33 steps with tiles (`--tiles`) and 29 without (`--part no-tiles`), all as in the
+table above, run again after the file became the first source (the three constructed stations have no Swiss number:
+they are the tiles' still), and **no Swiss service asked** in any of them, but for Konstanz by a Swiss train, where the
 Swiss boarding station's board and the Swiss trip's coach order are asked as they should be.
 Unit tests: `tools/test_station_requests.mts` (the engine's answer as a station: Konstanz, Wien, Berlin; one
 request, the board opened from it), `tools/test_train_formation.mts` (the feed's gate), `tools/test_platform_tiles.mts`

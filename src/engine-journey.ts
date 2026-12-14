@@ -16,7 +16,7 @@ import { CODE } from './grpc-web.ts';
 import { KANTE, type KanteAsk, type KanteError, type KanteTimeQuery } from './engine.ts';
 import { engineIdOf } from './station-id.ts';
 import {
-  AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, coord, ll, lls, pathOf,
+  AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, coord, engineLineColor, ll, lls, pathOf,
   type Journey as ApiJourney, type Leg, type Line, type PlaceRefSchema, type PlanRequestSchema, type PlanResponse,
   type RideLeg, type StopCall, type Trip, type Walk,
 } from './kante-api.ts';
@@ -75,6 +75,9 @@ export interface ShownLine {
   name: string; category: string; number: string; operator: string;
   /** Where the ride goes (its headsign): which of an operator's lines of one number it is (lineColor()). */
   to?: string;
+  /** The line's own colours where the engine gives them ("#E2002A": engineLineColor()); absent: the app's tables'. */
+  color?: string;
+  textColor?: string;
 }
 /** One ride: the trips of the engine you ride (more than one when you stay seated while the vehicle goes on as
  *  another trip; it is shown under the line you board), and every stop it stops at. */
@@ -197,7 +200,7 @@ export function lineOf(line: Partial<Line> | null | undefined, to: string): Show
   let number = name.toUpperCase().startsWith(category) ? name.slice(category.length).trim() : name;
   // a category the page would take for another mode: a plain one of the right mode, the full name as its number
   if (categoryMode(category) !== mode) { category = PLAIN_CATEGORY[mode]; number = name; }
-  return { name: `${category} ${number}`.trim(), category, number, operator: line.operator || '', to };
+  return { name: `${category} ${number}`.trim(), category, number, operator: line.operator || '', to, ...engineLineColor(line) };
 }
 
 // ---- Rides ----
