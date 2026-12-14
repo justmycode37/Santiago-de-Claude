@@ -480,13 +480,15 @@ def load_gtfs_sample(zip_path, feed_id, country, date_str, rng, max_trips_sample
             i_sid = col['stop_id']
             i_dep = col.get('departure_time', col.get('arrival_time', 1))
             i_arr = col.get('arrival_time', i_dep)
-            use_fast = True
+            max_i = max(i_tid, i_sid, i_dep, i_arr)
             for line in f:
-                if '"' in line:
-                    parts = next(csv.reader([line]))
-                else:
+                if ',' in line and '",' not in line and ',"' not in line:
                     parts = line.rstrip('\r\n').split(',')
-                if len(parts) <= max(i_tid, i_sid, i_dep):
+                else:
+                    # Fast path for DELFI-style uniformly quoted fields with no embedded commas
+                    s = line.rstrip('\r\n')
+                    parts = [p.strip('"') for p in s.split(',')] if s.count(',') == len(header_row) - 1 else next(csv.reader([s]))
+                if len(parts) <= max_i:
                     continue
                 tid = parts[i_tid]
                 if active_trips and tid not in active_trips:

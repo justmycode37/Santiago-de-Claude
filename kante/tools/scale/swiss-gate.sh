@@ -141,28 +141,32 @@ prune_old_caches() {
 }
 prune_old_caches
 
-# 3. Extract commit sources cleanly into ext4
+# 3-4. Extract commit sources cleanly into ext4 and build candidate binary
 mkdir -p "$WORK"
-rm -rf "$WORK/src"
-mkdir -p "$WORK/src"
-echo "Extracting $SHORT_SHA (kante, deploy) into $WORK/src ..."
-git_archive_tar "$FULL_SHA" | tar -x -C "$WORK/src"
-
-# 4. Build candidate binary
-echo "Building kante-server ($SHORT_SHA) with CARGO_TARGET_DIR=$TARGET_DIR ..."
-(
-    cd "$WORK/src/kante/engine"
-    CARGO_TARGET_DIR="$TARGET_DIR" \
-    KANTE_COMMIT="$SHORT_SHA" \
-    /usr/bin/time -v cargo build --release --locked -p kante-server
-) > "$WORK/cargo.log" 2>&1 || {
-    echo "ERROR: cargo build failed; tail of $WORK/cargo.log:" >&2
-    tail -n 40 "$WORK/cargo.log" >&2
-    exit 1
-}
 BIN="$WORK/kante"
-cp "$TARGET_DIR/release/kante" "$BIN"
-echo "Binary built: $BIN"
+if [[ "$REUSE_CACHES" -eq 1 && -x "$BIN" && -f "$WORK/SHA" && "$(cat "$WORK/SHA")" == "$FULL_SHA" ]]; then
+    echo "Reusing existing binary for $SHORT_SHA: $BIN (--reuse-caches)"
+else
+    rm -rf "$WORK/src"
+    mkdir -p "$WORK/src"
+    echo "Extracting $SHORT_SHA (kante, deploy) into $WORK/src ..."
+    git_archive_tar "$FULL_SHA" | tar -x -C "$WORK/src"
+
+    echo "Building kante-server ($SHORT_SHA) with CARGO_TARGET_DIR=$TARGET_DIR ..."
+    (
+        cd "$WORK/src/kante/engine"
+        CARGO_TARGET_DIR="$TARGET_DIR" \
+        KANTE_COMMIT="$SHORT_SHA" \
+        /usr/bin/time -v cargo build --release --locked -p kante-server
+    ) > "$WORK/cargo.log" 2>&1 || {
+        echo "ERROR: cargo build failed; tail of $WORK/cargo.log:" >&2
+        tail -n 40 "$WORK/cargo.log" >&2
+        exit 1
+    }
+    cp "$TARGET_DIR/release/kante" "$BIN"
+    echo "$FULL_SHA" > "$WORK/SHA"
+    echo "Binary built: $BIN"
+fi
 
 # 5. Build fresh Swiss caches (never reusing another commit's caches)
 if [[ "$REUSE_CACHES" -eq 0 || ! -d "$WORK/data/built" ]]; then
@@ -178,6 +182,17 @@ if [[ "$REUSE_CACHES" -eq 0 || ! -d "$WORK/data/built" ]]; then
     echo "Cache build finished."
 else
     echo "Reusing existing caches in $WORK/data/built (--reuse-caches)"
+fi
+
+# 5b. Measure incremental timetable-only rebuild (must not reopen map files)
+if [[ ! -f "$WORK/build-incr.log" ]]; then
+    echo "Measuring incremental timetable-only rebuild ..."
+    {
+        KANTE_MEM=1 "$BIN" build --data "$WORK/data" --only timetable --force
+        KANTE_MEM=1 /usr/bin/time -v "$BIN" build --data "$WORK/data"
+    } > "$WORK/build-incr.log" 2>&1 || {
+        echo "WARNING: incremental rebuild failed (see $WORK/build-incr.log)" >&2
+    }
 fi
 
 # 6. Pick a free port >= 8110 (skipping 8137, 8141 and anything listening)
@@ -264,37 +279,40 @@ if [[ -n "$REF_PID" ]]; then
     cat "/proc/$REF_PID/status" > "$WORK/mem-ref-before.txt" 2>/dev/null || true
 fi
 
-# 8. Run alternating same.py passes
+# 8. Run alternating same.py passes under heavy.lock so no heavy build runs concurrently
 SAME_PY="$REPO_ROOT/kante/tools/compare/same.py"
 REQS="$REPO_ROOT/kante/tools/compare/same-requests.jsonl"
 RUNS_JSON="$WORK/runs.json"
+HEAVY_LOCK="/mnt/c/Users/samue/dach-data/heavy.lock"
 echo "[]" > "$RUNS_JSON"
 
-for run in $(seq 1 "$RUNS"); do
-    out_dir="$WORK/same-run-$run"
-    rm -rf "$out_dir"
-    load_before="$(cat /proc/loadavg)"
-    if (( run % 2 == 1 )); then
-        swapped="false"
-        a_url="$REF_URL"
-        b_url="$CAND_URL"
-    else
-        swapped="true"
-        a_url="$CAND_URL"
-        b_url="$REF_URL"
-    fi
-    echo "Running same.py pass $run/$RUNS ($a_url vs $b_url) [load: $load_before] ..."
-    set +e
-    "$VENV_PY" -B "$SAME_PY" \
-        --a "$a_url" --b "$b_url" \
-        --requests "$REQS" \
-        --out "$out_dir" \
-        --ignore-build > "$out_dir.log" 2>&1
-    rc=$?
-    set -e
-    load_after="$(cat /proc/loadavg)"
-    echo "  pass $run finished (exit $rc, load: $load_after)"
-    "$VENV_PY" - "$RUNS_JSON" "$run" "$swapped" "$out_dir/summary.json" "$out_dir/diffs.jsonl" "$load_before" "$load_after" <<'PY'
+run_passes() {
+    for run in $(seq 1 "$RUNS"); do
+        out_dir="$WORK/same-run-$run"
+        rm -rf "$out_dir"
+        load_before="$(cat /proc/loadavg)"
+        uptime_before="$(uptime)"
+        if (( run % 2 == 1 )); then
+            swapped="false"
+            a_url="$REF_URL"
+            b_url="$CAND_URL"
+        else
+            swapped="true"
+            a_url="$CAND_URL"
+            b_url="$REF_URL"
+        fi
+        echo "Running same.py pass $run/$RUNS ($a_url vs $b_url) [$uptime_before] ..."
+        set +e
+        "$VENV_PY" -B "$SAME_PY" \
+            --a "$a_url" --b "$b_url" \
+            --requests "$REQS" \
+            --out "$out_dir" \
+            --ignore-build > "$out_dir.log" 2>&1
+        rc=$?
+        set -e
+        load_after="$(cat /proc/loadavg)"
+        echo "  pass $run finished (exit $rc, load: $load_after)"
+        "$VENV_PY" - "$RUNS_JSON" "$run" "$swapped" "$out_dir/summary.json" "$out_dir/diffs.jsonl" "$load_before" "$load_after" <<'PY'
 import json, sys
 p, run, swapped, summ, diffs, lb, la = sys.argv[1:]
 arr = json.load(open(p, encoding='utf-8'))
@@ -308,7 +326,19 @@ arr.append({
 })
 json.dump(arr, open(p, 'w', encoding='utf-8'), indent=2)
 PY
-done
+    done
+}
+
+if [[ -e "$HEAVY_LOCK" ]]; then
+    echo "Acquiring $HEAVY_LOCK for latency/comparison passes ..."
+    exec 8<"$HEAVY_LOCK"
+    flock 8
+    run_passes
+    flock -u 8
+    exec 8<&-
+else
+    run_passes
+fi
 
 # Snapshot RSS right after request set
 cat "/proc/$CAND_PID/status" > "$WORK/mem-cand-after.txt" 2>/dev/null || true

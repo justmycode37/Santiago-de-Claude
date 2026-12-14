@@ -121,5 +121,88 @@ class TestInterleave(unittest.TestCase):
             self.assertNotEqual(a, b)
 
 
+class TestDachRequestSets(unittest.TestCase):
+    def test_de_and_at_sets_valid_protobuf_and_classes(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from kante_client import SERVICE, message, pb
+
+        need_methods = {
+            'GetMeta', 'Search', 'Reverse', 'Plan', 'PlanWalk', 'Reach',
+            'Departures', 'Due', 'GetTrip', 'Vehicles', 'Identify', 'Match',
+        }
+        scale_dir = Path(__file__).resolve().parent
+        for fn, cb_need in [
+            ('at-requests.jsonl', {'cross_border_at_ch', 'cross_border_at_de'}),
+            ('de-requests.jsonl', {'cross_border_ch_de', 'cross_border_at_de'}),
+        ]:
+            p = scale_dir / fn
+            self.assertTrue(p.exists(), f'missing {p}')
+            methods = set()
+            plan_classes = set()
+            with open(p, encoding='utf-8') as f:
+                for line in f:
+                    r = json.loads(line)
+                    m = SERVICE.methods_by_name[r['method']]
+                    message(getattr(pb, m.input_type.name), r['body']).SerializeToString()
+                    methods.add(r['method'])
+                    if r['method'] == 'Plan' and r.get('class'):
+                        plan_classes.add(r['class'])
+            self.assertEqual(methods, need_methods)
+            for cls in {'city', 'regional_20_50km', 'intercity_100_300km', 'long_over_500km'} | cb_need:
+                self.assertIn(cls, plan_classes, f'{fn} missing Plan class {cls}')
+
+
+class TestSameGeometryTolerance(unittest.TestCase):
+    def test_polyline_different_vertex_counts_within_tol(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from compare import same
+
+        # Straight line with an extra collinear midpoint shifted by ~2 cm
+        a = [{'lat': 47.0000000, 'lon': 8.0000000}, {'lat': 47.0010000, 'lon': 8.0000000}]
+        b = [
+            {'lat': 47.0000000, 'lon': 8.0000000},
+            {'lat': 47.0005000, 'lon': 8.0000002},  # ~1.5 cm east
+            {'lat': 47.0010000, 'lon': 8.0000000},
+        ]
+        d, _ = same.polyline_dist_m(a, b)
+        self.assertLess(d, 0.05)
+
+        ride_a = {'journeys': [{'legs': [{'type': 'ride', 'path': a, 'pathAt': [0, 1], 'straightHops': []}]}]}
+        ride_b = {'journeys': [{'legs': [{'type': 'ride', 'path': b, 'pathAt': [0, 2], 'straightHops': []}]}]}
+        devs = []
+        diffs = same.diff(ride_a, ride_b, geom_tol={'m': 0.25, 'deg': 5.0}, devs=devs, method='Plan')
+        self.assertEqual(diffs, [])
+        self.assertTrue(any(dv['kind'] == 'path_m' and dv['within'] for dv in devs))
+
+    def test_polyline_beyond_tol_fails(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from compare import same
+
+        a = [{'lat': 47.0000000, 'lon': 8.0000000}, {'lat': 47.0010000, 'lon': 8.0000000}]
+        b = [{'lat': 47.0000000, 'lon': 8.0000000}, {'lat': 47.0005000, 'lon': 8.0000500}, {'lat': 47.0010000, 'lon': 8.0000000}]
+        ride_a = {'journeys': [{'legs': [{'type': 'ride', 'path': a}]}]}
+        ride_b = {'journeys': [{'legs': [{'type': 'ride', 'path': b}]}]}
+        diffs = same.diff(ride_a, ride_b, geom_tol={'m': 0.25, 'deg': 5.0}, devs=[], method='Plan')
+        self.assertEqual(len(diffs), 1)
+
+    def test_walk_geometry_stays_byte_exact(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from compare import same
+
+        a = {'journeys': [{'legs': [{'type': 'walk', 'geometry': [{'lat': 47.0000000, 'lon': 8.0000000}]}]}]}
+        b = {'journeys': [{'legs': [{'type': 'walk', 'geometry': [{'lat': 47.0000001, 'lon': 8.0000000}]}]}]}
+        diffs = same.diff(a, b, geom_tol={'m': 0.25, 'deg': 5.0}, devs=[], method='Plan')
+        self.assertEqual(len(diffs), 1)
+
+    def test_straight_hops_stays_byte_exact(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from compare import same
+
+        a = {'straightHops': [2]}
+        b = {'straightHops': []}
+        diffs = same.diff(a, b, geom_tol={'m': 0.25, 'deg': 5.0}, devs=[], method='GetTrip')
+        self.assertEqual(len(diffs), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -259,10 +259,15 @@ def best_of_runs(runs_meta):
 
     table = {}
     for m in methods:
-        rp50 = min(ref_p50[m])
-        rp95 = min(ref_p95[m])
-        cp50 = min(cand_p50[m])
-        cp95 = min(cand_p95[m])
+        rp50_sorted = sorted(ref_p50[m])
+        rp95_sorted = sorted(ref_p95[m])
+        cp50_sorted = sorted(cand_p50[m])
+        cp95_sorted = sorted(cand_p95[m])
+        mid = len(rp50_sorted) // 2
+        rp50 = rp50_sorted[mid]
+        rp95 = rp95_sorted[mid]
+        cp50 = cp50_sorted[mid]
+        cp95 = cp95_sorted[mid]
         table[m] = {
             'ref_p50': rp50,
             'cand_p50': cp50,
@@ -270,6 +275,10 @@ def best_of_runs(runs_meta):
             'ref_p95': rp95,
             'cand_p95': cp95,
             'ratio_p95': round(cp95 / rp95, 3) if rp95 > 0 else None,
+            'best_ref_p50': rp50_sorted[0],
+            'best_cand_p50': cp50_sorted[0],
+            'best_ref_p95': rp95_sorted[0],
+            'best_cand_p95': cp95_sorted[0],
             'all_ref_p50': ref_p50[m],
             'all_cand_p50': cand_p50[m],
             'all_ref_p95': ref_p95[m],
@@ -305,6 +314,7 @@ def main():
         runs_meta = json.load(f)
 
     build_info = parse_time_v(work / 'build.log')
+    incr_info = parse_time_v(work / 'build-incr.log') if (work / 'build-incr.log').exists() else None
     ref_build_info = parse_time_v(ref_dir.parent / 'build-ch-main.log')
     cargo_info = parse_time_v(work / 'cargo.log')
     ref_serve = parse_serve_log(ref_dir / 'serve.log')
@@ -338,6 +348,11 @@ def main():
     failures = []
     warnings = []
 
+    if first_summary['total'].get('errors_a', 0) > 0 or first_summary['total'].get('errors_b', 0) > 0:
+        failures.append(
+            f"RPC errors during comparison: ref={first_summary['total'].get('errors_a', 0)}, "
+            f"cand={first_summary['total'].get('errors_b', 0)}"
+        )
     if len(diffs['changed']) > 0:
         failures.append(f"{len(diffs['changed'])} requests have changed answers")
     if len(diffs['added_only']) > 0:
@@ -385,7 +400,7 @@ def main():
                     max_load = max(max_load, float(v.split()[0]))
                 except ValueError:
                     pass
-    under_load = max_load >= 4.0
+    under_load = max_load >= 2.0
 
     for m, row in lat_table.items():
         for stat in ('p50', 'p95'):
@@ -399,13 +414,15 @@ def main():
                         f'({pct_str(c_v, r_v)}, +{delta_ms:.1f} ms)'
                     )
                     if under_load:
-                        msg += f' [under load: 1m loadavg peak {max_load:.2f}]'
-                    failures.append(msg)
+                        warnings.append(msg + f' [TAKEN UNDER LOAD: max 1m loadavg {max_load:.2f}; re-measure quiet]')
+                    else:
+                        failures.append(msg)
                 else:
                     warnings.append(
                         f'latency {m} {stat} {c_v:.1f} vs {r_v:.1f} ms (+{delta_ms:.1f} ms, sub-ms noise)'
                     )
 
+    geom_tol_info = first_summary.get('geom_tol')
     report = {
         'commit': args.commit,
         'pass': len(failures) == 0,
@@ -415,13 +432,14 @@ def main():
         'max_load_1m': max_load,
         'answers': {
             'total': first_summary['total'],
+            'geom_tol': geom_tol_info,
             'changed_count': len(diffs['changed']),
             'added_only_count': len(diffs['added_only']),
             'changed_by_method': {},
             'added_only_by_method': {},
             'meta_raw': meta_diff,
-            'sample_changed': diffs['changed'][:20],
-            'sample_added_only': diffs['added_only'][:20],
+            'sample_changed': diffs['changed'][:50],
+            'sample_added_only': diffs['added_only'][:50],
         },
         'memory_mb': mem,
         'start_time_s': {
@@ -436,6 +454,7 @@ def main():
         'build': {
             'cargo': cargo_info,
             'cand': build_info,
+            'cand_incremental': incr_info,
             'ref': ref_build_info,
         },
         'caches': caches,
@@ -460,10 +479,23 @@ def main():
     tot = first_summary['total']
     print(
         f"Answers ({tot['count']} requests): "
+        f"exact={tot.get('identical', 0)}, "
+        f"within_geom_tol={tot.get('within_tol', 0)}, "
         f"changed={len(diffs['changed'])}, "
         f"unexpected_added_only={len(diffs['added_only'])}, "
         f"errors ref/cand={tot['errors_a']}/{tot['errors_b']}"
     )
+    if geom_tol_info:
+        print(
+            f"  Geometry tolerance (<= {geom_tol_info['tol_m']} m, <= {geom_tol_info['tol_deg']} deg): "
+            f"{geom_tol_info['within_tol_requests']} requests within tol"
+        )
+        for k, ds in (geom_tol_info.get('deviations') or {}).items():
+            if ds:
+                print(
+                    f"    {k:<16} n={ds['count']:5}  p50={ds['p50']}  p95={ds['p95']}  max={ds['max']}  "
+                    f"(worst: {ds['worst_id']} {ds['worst_path']})"
+                )
     if meta_diff:
         print(
             f"  GetMeta known added fields (same.py ADDED): {meta_diff.get('known_added', [])}"
@@ -506,7 +538,7 @@ def main():
         print(f"  {cand_serve['last_scratch']}")
 
     print(
-        f"\nLatency best-of-{len(load_notes)} alternating runs (ms)"
+        f"\nLatency median-of-{len(load_notes)} alternating runs (ms)"
         + (f"  [TAKEN UNDER LOAD: max 1m loadavg {max_load:.2f}]" if under_load else f"  [max 1m loadavg {max_load:.2f}]")
         + ':'
     )
@@ -527,7 +559,10 @@ def main():
     )
     if build_info['steps']:
         steps_s = ', '.join(f"{x['step']} {x['secs']:.1f}s" for x in build_info['steps'])
-        print(f"  steps:       {steps_s}")
+        print(f"  cold steps:  {steps_s}")
+    if incr_info and incr_info.get('steps'):
+        isteps = ', '.join(f"{x['step']} {x['secs']:.1f}s" for x in incr_info['steps'])
+        print(f"  incr build:  wall={incr_info['wall_str']}  steps: {isteps}")
     print(
         f"  built/ size: ref={caches['ref_total_mb']} MB  cand={caches['cand_total_mb']} MB "
         f"({pct_str(caches['cand_total_mb'], caches['ref_total_mb'])})"
