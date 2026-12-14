@@ -182,7 +182,7 @@ fn lift_main_stations(res: &mut [Res]) {
 #[derive(Default)]
 struct Scratch {
     toks: Toks,
-    specs: Vec<Vec<Spec>>,
+    specs: Vec<(u16, Vec<Spec>)>,
     cand: Vec<u32>,
     res: Vec<Res>,
     streets: Vec<Res>,
@@ -317,6 +317,16 @@ impl SearchIndex {
             }
         }
 
+        // A transposition can accidentally create an umlaut digraph
+        // ("Prtaerbrücke"). Try the uncollapsed spelling only after a miss.
+        if res.is_empty() && n == 1 && self.extended() {
+            let raw = kante_core::text::normalize(query);
+            if raw != toks.get(0) && !raw.contains(' ') && !raw.is_empty() {
+                toks.clear();
+                toks.push(&raw);
+                self.read(toks, specs, near.as_ref(), within, cand, streets, tmp, false, res);
+            }
+        }
         if let Some(b) = within {
             res.retain(|r| {
                 let ix = self.part(r.part);
@@ -361,17 +371,15 @@ impl SearchIndex {
     /// The results for the words `toks` into `res` (empty): as typed, then with typos allowed when that finds next to
     /// nothing, then (`relax`) without the words that stop it from matching.
     #[allow(clippy::too_many_arguments)]
-    fn read(&self, toks: &Toks, specs: &mut Vec<Vec<Spec>>, near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
+    fn read(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
         let n = toks.len().min(MAX_Q);
         // Independent vocabularies and candidate budgets, one decision about
         // typos and relaxed words across all parts.
-        specs.resize_with(1 + self.parts.len(), Vec::new);
-        for (ix, local) in self.indexes().zip(specs.iter_mut()) {
-            // A bounded search never needs another region's vocabulary.
-            if within.is_some_and(|b| ix.bounds.is_some_and(|area| !area.intersects(b))) {
-                local.clear();
-                continue;
-            }
+        let parts = self.selected(toks, n, near.map(|p| p.0.origin), within);
+        specs.resize_with(parts.len(), Default::default);
+        for (id, (part, local)) in parts.into_iter().zip(specs.iter_mut()) {
+            *part = id;
+            let ix = self.part(id);
             local.resize_with(n, Spec::default);
             for (i, spec) in local.iter_mut().enumerate() {
                 ix.make_spec(toks.get(i), i + 1 == n, spec);
@@ -381,7 +389,7 @@ impl SearchIndex {
         self.run_parts(toks, specs, &all, near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
         if strong(res) < 3 {
-            let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|local| local.is_empty() || local[i].ranges.is_empty())).collect();
+            let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|(_, local)| local[i].ranges.is_empty())).collect();
             let any_empty = empty.contains(&true);
             let mut changed = false;
             for i in 0..n {
@@ -389,7 +397,8 @@ impl SearchIndex {
                 if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !empty[i]) {
                     continue;
                 }
-                for (ix, local) in self.indexes().zip(specs.iter_mut()) {
+                for (id, local) in specs.iter_mut() {
+                    let ix = self.part(*id);
                     if let Some(spec) = local.get_mut(i) {
                         changed |= ix.add_fuzzy(t, i + 1 == n, spec, tmp);
                     }
@@ -408,14 +417,15 @@ impl SearchIndex {
 
     /// Every reading of the query: all words as text, and each number as a house number.
     #[allow(clippy::too_many_arguments)]
-    fn run_parts(&self, toks: &Toks, specs: &[Vec<Spec>], keep: &[u8], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
-        for (i, (ix, local)) in self.indexes().zip(specs).enumerate() {
+    fn run_parts(&self, toks: &Toks, specs: &[(u16, Vec<Spec>)], keep: &[u8], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
+        for (id, local) in specs {
+            let ix = self.part(*id);
             let at = res.len();
             if !local.is_empty() {
                 ix.run_kept(toks, local, keep, near, cand, streets, res);
             }
             for r in &mut res[at..] {
-                r.part = i as u16;
+                r.part = *id;
             }
         }
     }
@@ -456,12 +466,13 @@ impl SearchIndex {
     /// say where or what kind (`text::is_filler`) and those that match nothing at all, then without any one more
     /// word, then any two. Of the others, the more common a word, the less it said: leaving it out costs least
     /// ("talstation" before "mörlialp"). Each step ranks below everything found before it.
-    fn relax(&self, toks: &Toks, specs: &[Vec<Spec>], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
+    fn relax(&self, toks: &Toks, specs: &[(u16, Vec<Spec>)], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
         let n = toks.len().min(MAX_Q);
         let mut base: Vec<(usize, u8)> = Vec::with_capacity(n);
         let mut base_cost = 0.0;
         for i in 0..n {
-            let count = self.indexes().zip(specs).filter(|(_, local)| !local.is_empty()).map(|(ix, local)| {
+            let count = specs.iter().map(|(id, local)| {
+                let ix = self.part(*id);
                 let (nn, l) = ix.counts(&local[i]);
                 nn + l
             }).sum::<usize>();
@@ -542,7 +553,7 @@ impl SearchIndex {
     }
 
     fn extended(&self) -> bool {
-        self.indexes().any(|ix| matches!(ix.country, Some(Country::Germany | Country::Austria)))
+        self.extended || matches!(self.country, Some(Country::Germany | Country::Austria))
     }
 
     fn make_spec(&self, tok: &str, last: bool, spec: &mut Spec) {
@@ -592,13 +603,15 @@ impl SearchIndex {
         // words: scan everything with the same first letter; long words: the
         // same first two letters, or the same ending.
         let h = if n <= 6 { 1 } else { 2 };
+        let swapped = (n <= 40 && self.extended() && tok.contains("ss")).then(|| text::swap_ss(q));
         let (lo, hi) = self.prefix_range(&q[..h]);
         for id in lo..hi {
             let t = self.vocab.get(id as usize);
             if t.len() + 1 < n {
                 continue;
             }
-            if (t.len() <= n + 1 && text::within1(q, t, false)) || (last && text::within1(q, t, true)) {
+            if (t.len() <= n + 1 && text::within1(q, t, false)) || (last && text::within1(q, t, true))
+                || swapped.as_ref().is_some_and(|v| v.iter().any(|s| t == s)) {
                 tmp.push(id);
             }
         }
@@ -911,7 +924,14 @@ impl SearchIndex {
             }
         }
 
-        let bonus = if minor_only {
+        // For a bare station type, a town in the displayed name must not
+        // keep the nearby main station below a distant "Hauptbahnhof".
+        let main = self.kind[di] == KIND_STATION && m == 1 && in_name == 1 && name_exact
+            && matches!(self.vocab.get((name[at[0] as usize] & ID_MASK) as usize), b"hbf" | b"hauptbahnhof")
+            && self.extended();
+        let bonus = if main {
+            B_FULL
+        } else if minor_only {
             B_LOC_ONLY
         } else if shared {
             B_IN_NAME - P_SHARED

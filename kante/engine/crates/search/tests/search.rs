@@ -954,3 +954,39 @@ fn a_swiss_street_survives_five_thousand_german_namesakes() {
     std::fs::remove_file(dir.join(PLACES_FILE)).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn regional_station_names_work_without_maps() {
+    let mut tt = tt_with_stations("joined", &[
+        ("de:1:1", "Köln Hbf", 50.94, 6.96, 100, true),
+        ("de:1:2", "Köln ZOB", 50.95, 6.96, 50, false),
+        ("de:1:3", "Rostock Pbf", 54.08, 12.13, 50, true),
+        ("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 1000, true),
+        ("at:49:2", "Praterbrücke", 48.203, 16.435, 100, false),
+        ("at:49:3", "Deißenhofergasse", 48.158, 16.279, 100, false),
+    ]);
+    tt.feeds.push(kante_core::Feed { countries: vec!["at".into(), "de".into()], ..Default::default() });
+    let ix = kante_search::build(&tt, &[], None).unwrap();
+    for (q, i) in [("Cologne Hauptbahnhof", 0), ("Koeln Busbahnhof", 1), ("Personenbahnhof Rostock", 2),
+        ("Vienna Hbf", 3), ("Prtaerbrücke", 4), ("Deßienhofergasse", 5)] {
+        assert_eq!(ix.search(q, None, 1)[0].station, Some(i), "{q}");
+    }
+    assert_eq!(ix.search("Hauptbahnhof", Some(ll(50.94, 6.96)), 1)[0].station, Some(0));
+    assert_eq!(ix.search("Hauptbahnhof", None, 1)[0].station, Some(3));
+}
+
+#[test]
+fn short_street_without_postcode_keeps_map_number_and_loses_administrative_title() {
+    use kante_search::{build_from_raw_with, Country, Official};
+    let mut off = Official::for_region(Country::Germany, kante_core::BBox::from_deg(47., 5., 56., 16.));
+    let pos = ll(54.08, 12.13);
+    off.add_address("Gartenstr.", "5A", "", "Rostock, Hansestadt", "Rostock, Hansestadt", "DE-MV", pos);
+    let mut raw = RawData::default();
+    raw.add_addr("Gartenstraße", "5a", "18055", "Rostock", ll(54.0801, 12.13));
+    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+    let hit = &ix.search("Gartenstr. 5A 18055", None, 1)[0];
+    assert_eq!(ix.stats().houses, 1);
+    assert_eq!(hit.pos, pos);
+    assert_eq!(hit.detail, "18055 Rostock");
+    assert!(hit.name.ends_with(" 5a"));
+}

@@ -380,12 +380,28 @@ fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cit
         .collect();
     // Some HK-DE files, including NRW, have no postcode column. Carry the
     // matching OSM address's postcode over before discarding its duplicate.
+    let extended = matches!(off.country, Some(Country::Germany | Country::Austria));
     let mut n_twins = 0;
     for (i, &j) in twin.iter().enumerate() {
         if j != NONE {
             n_twins += 1;
-            if addrs[j as usize].pid == 0 {
-                addrs[j as usize].pid = addrs[i].pid;
+            let osm = addrs[i];
+            let reg = &mut addrs[j as usize];
+            if reg.pid == 0 {
+                reg.pid = osm.pid;
+                // A state without postcodes originally voted for (0, city).
+                // Retain its state and municipality after filling the code.
+                if let Some(&r) = regions.by_loc.get(&(0, reg.cid)) {
+                    regions.by_loc.entry((reg.pid, reg.cid)).or_insert(r);
+                }
+            }
+            // Keep familiar typography on the map while using the official
+            // position. Never swap a slash for a range or lose a suffix.
+            if extended && reg.hn != osm.hn {
+                let compact = |id: u32| hns.items[id as usize].split_whitespace().collect::<String>().to_lowercase();
+                if compact(osm.hn) == compact(reg.hn) {
+                    reg.hn = osm.hn;
+                }
             }
         }
     }
@@ -429,6 +445,9 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         feed_version: tt.feed_version.clone(),
         n_stations: tt.stations.len() as u32,
         sources: off.sources.iter().map(|s| s.to_string()).collect(),
+        extended: tt.feeds.iter().flat_map(|f| &f.countries).any(|c| matches!(c.as_str(), "de" | "at"))
+            || matches!(off.country, Some(Country::Germany | Country::Austria))
+            || places.iter().any(|p| matches!(p.country, Some(Country::Germany | Country::Austria))),
         ..SearchIndex::default()
     };
 
@@ -437,7 +456,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let mut cities_k = Keyed::new();
     let mut pcs = Interner::with_empty();
     let mut hns = Interner::default();
-    let mut addrs: Vec<A> = Vec::with_capacity(raw.addrs.len());
+    let mut addrs: Vec<A> = Vec::with_capacity(raw.addrs.len() + off.addrs.len());
     for a in &raw.addrs {
         if a.pos.is_none() {
             continue;
@@ -547,7 +566,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
             if kept.last().is_none_or(|l| l.street != h.street || ix.hn_key.get(l.hn as usize) != ix.hn_key.get(h.hn as usize)) {
                 group = kept.len();
             }
-            if kept[group..].iter().any(|k| k.pos.dist_m(&h.pos) < 100.0) {
+            if kept[group..].iter().any(|k| k.pos.dist_m(&h.pos) < if split_pc { 50.0 } else { 100.0 }) {
                 continue;
             }
             kept.push(*h);

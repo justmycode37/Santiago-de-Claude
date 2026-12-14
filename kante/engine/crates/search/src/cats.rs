@@ -700,12 +700,15 @@ pub fn kind_tags(t: &Tags, key: &str) -> String {
 /// The kinds a traveller looks for nearby that are rarely named, and found only by kind (`SearchRequest.tags`),
 /// never by a name typed: a cash machine, a toilet, a car park without a name. Named ones of these kinds that
 /// [`classify`] leaves out (cash machines, toilets, drinking water) are found the same way, under their name.
-pub fn utility(t: &Tags) -> Option<Class> {
+pub fn utility(t: &Tags, unnamed_services: bool) -> Option<Class> {
     // (what is not open to the public is no help to a traveller)
     if matches!(t.access, "private" | "no") {
         return None;
     }
     let (label, key) = match t.amenity {
+        "restaurant" if unnamed_services => ("Restaurant", "amenity"),
+        "cafe" if unnamed_services => ("Café", "amenity"),
+        "bank" if unnamed_services => ("Bank", "amenity"),
         "atm" => ("Cash machine", "amenity"),
         "toilets" if t.access == "customers" => return None,
         "toilets" => ("Toilets", "amenity"),
@@ -723,8 +726,8 @@ pub fn utility(t: &Tags) -> Option<Class> {
 }
 
 /// Cheap first look, before the tags are read in full: could [`utility`] take it?
-pub fn maybe_utility(amenity: &str) -> bool {
-    matches!(amenity, "atm" | "toilets" | "drinking_water" | "fountain" | "parking" | "charging_station" | "bicycle_rental" | "fuel")
+pub fn maybe_utility(amenity: &str, unnamed_services: bool) -> bool {
+    (unnamed_services && matches!(amenity, "restaurant" | "cafe" | "bank")) || matches!(amenity, "atm" | "toilets" | "drinking_water" | "fountain" | "parking" | "charging_station" | "bicycle_rental" | "fuel")
 }
 
 /// How well known a place is, 0…100: a Wikidata item, a photo (its own or its Wikidata item's), a website, opening

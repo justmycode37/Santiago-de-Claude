@@ -108,6 +108,7 @@ mod pictures;
 mod parts;
 pub use parts::{save_places, save_stations, PLACES_FILE, PLACES_SCHEMA};
 mod query;
+mod route;
 mod tags;
 mod text;
 
@@ -119,14 +120,14 @@ use std::path::{Path, PathBuf};
 pub use country::Country;
 pub use cats::{icon, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI};
 pub use official::{Official, PlaceStats};
-pub use osm::RawData;
+pub use osm::{read_parts, RawData};
 pub use pictures::Pictures;
 
 /// Schema tag of the index file ([`save`], [`load`]). `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v9";
+pub const SEARCH_SCHEMA: &str = "search-v10";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -430,6 +431,10 @@ pub struct SearchIndex {
     #[serde(skip)]
     parts: Vec<SearchIndex>,
     #[serde(skip)]
+    directory: route::Directory,
+    #[serde(skip)]
+    extended: bool,
+    #[serde(skip)]
     address_base: u64,
     // Derived during the map pass. The station pass reads just these small
     // lists to recognise multi-word towns and avoid duplicate cable stations.
@@ -518,13 +523,15 @@ pub struct SearchIndex {
 
 /// Write `ix` to `path` ([`SEARCH_SCHEMA`]).
 pub fn save(path: &Path, ix: &SearchIndex) -> anyhow::Result<()> {
-    kante_core::io::save(path, SEARCH_SCHEMA, &(ix, &ix.more))
+    kante_core::io::save(path, SEARCH_SCHEMA, &(ix, &ix.more, &ix.directory, ix.extended))
 }
 
 /// Read an index [`save`] wrote.
 pub fn load(path: &Path) -> anyhow::Result<SearchIndex> {
-    let (mut ix, more): (SearchIndex, tags::More) = kante_core::io::load(path, SEARCH_SCHEMA)?;
+    let (mut ix, more, directory, extended): (SearchIndex, tags::More, route::Directory, bool) = kante_core::io::load(path, SEARCH_SCHEMA)?;
     ix.more = more;
+    ix.directory = directory;
+    ix.extended = extended;
     if ix.split {
         ix.attach_places(path)?;
     }
@@ -568,7 +575,12 @@ pub fn build_with(
     pictures: Option<&Path>,
     log: &mut dyn FnMut(String),
 ) -> anyhow::Result<SearchIndex> {
-    let mut raw = if pbfs.is_empty() { RawData::default() } else { osm::read_pbf(pbfs, bbox, log)? };
+    let mut raw = if pbfs.is_empty() {
+        RawData::default()
+    } else {
+        let services = matches!(off.country, Some(Country::Germany | Country::Austria));
+        osm::read_parts(pbfs, bbox, 1, |_| 0, services, log)?.pop().unwrap()
+    };
     // every picture the places could have from Wikidata is in (a client need not ask Wikidata: "pictures")
     let mut complete = false;
     if let Some(path) = pictures {

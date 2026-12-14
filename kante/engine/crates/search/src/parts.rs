@@ -12,15 +12,15 @@ use serde::{
 use std::path::Path;
 
 pub const PLACES_FILE: &str = "search-places.bin";
-pub const PLACES_SCHEMA: &str = "search-places-v4";
+pub const PLACES_SCHEMA: &str = "search-places-v5";
 
-struct Regions<F>(usize, F);
+struct Regions<F>(usize, std::cell::RefCell<F>);
 
-impl<F: Fn(usize) -> Result<SearchIndex>> Serialize for Regions<F> {
+impl<F: FnMut(usize) -> Result<SearchIndex>> Serialize for Regions<F> {
     fn serialize<S: Serializer>(&self, writer: S) -> Result<S::Ok, S::Error> {
         let mut seq = writer.serialize_seq(Some(self.0))?;
         for i in 0..self.0 {
-            let ix = (self.1)(i).map_err(S::Error::custom)?;
+            let ix = (self.1.borrow_mut())(i).map_err(S::Error::custom)?;
             if ix.n_stations != 0 || ix.split {
                 return Err(S::Error::custom("expected a places-only index"));
             }
@@ -36,13 +36,17 @@ impl<F: Fn(usize) -> Result<SearchIndex>> Serialize for Regions<F> {
 pub fn save_places(
     path: &Path,
     count: usize,
-    make: impl Fn(usize) -> Result<SearchIndex>,
+    make: impl FnMut(usize) -> Result<SearchIndex>,
 ) -> Result<()> {
     anyhow::ensure!(
         count > 0 && count < u16::MAX as usize,
         "invalid number of search regions"
     );
-    io::save(path, PLACES_SCHEMA, &Regions(count, make))
+    io::save(
+        path,
+        PLACES_SCHEMA,
+        &Regions(count, std::cell::RefCell::new(make)),
+    )
 }
 
 fn places(path: &Path, for_query: bool) -> Result<Vec<SearchIndex>> {
@@ -72,6 +76,7 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
         &mut |line| eprintln!("   {line}"),
     );
     ix.split = true;
+    ix.directory = crate::route::Directory::build(&parts)?;
     for part in &parts {
         for source in &part.sources {
             if !ix.sources.contains(source) {

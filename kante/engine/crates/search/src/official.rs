@@ -293,6 +293,14 @@ impl Official {
         if street.trim().is_empty() || number.trim().is_empty() || pos.is_none() {
             return;
         }
+        // zHV and HK-DE sometimes append an administrative title to a
+        // German municipality, e.g. "Kiel, Landeshauptstadt".
+        fn city(s: &str) -> &str {
+            s.split_once(',').map_or(s, |(town, _)| town)
+        }
+        let (locality, municipality) = if self.country == Some(crate::Country::Germany) {
+            (city(locality), city(municipality))
+        } else { (locality, municipality) };
         let a = OffAddr {
             street: self.put(street),
             hn: self.put(number),

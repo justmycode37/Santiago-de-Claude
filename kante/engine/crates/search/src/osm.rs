@@ -14,7 +14,7 @@
 use crate::cats::{self, Tags};
 use anyhow::{Context, Result};
 use kante_core::{BBox, LatLon};
-use osmpbf::{Blob, BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
+use osmpbf::{MmapBlob as Blob, BlobDecode, Mmap, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
 use std::path::PathBuf;
 
@@ -203,6 +203,43 @@ impl RawData {
         }
     }
 
+    fn distribute(self, out: &mut [RawData], part: fn(LatLon) -> usize, bbox: Option<&BBox>) -> Result<()> {
+        let inside = |p: &LatLon| !p.is_none() && bbox.is_none_or(|b| b.contains(p));
+        let copy = |dst: &mut RawData, span: Span| -> Result<Span> {
+            let s = &self.text[span.off as usize..(span.off + span.len) as usize];
+            let off = dst.text.len().try_into()?;
+            dst.text.push_str(s);
+            Ok(Span { off, len: span.len })
+        };
+        for mut a in self.addrs.into_iter().filter(|a| inside(&a.pos)) {
+            let dst = &mut out[part(a.pos)];
+            for sp in [&mut a.street, &mut a.hn, &mut a.city, &mut a.postcode] {
+                *sp = copy(dst, *sp)?;
+            }
+            dst.addrs.push(a);
+        }
+        for (items, extra) in [(self.pois, false), (self.extra, true)] {
+            for mut p in items.into_iter().filter(|p| inside(&p.pos)) {
+                let dst = &mut out[part(p.pos)];
+                for sp in [&mut p.name, &mut p.alt, &mut p.label, &mut p.city, &mut p.postcode, &mut p.street, &mut p.hn, &mut p.kw, &mut p.info, &mut p.tags] {
+                    *sp = copy(dst, *sp)?;
+                }
+                if extra { dst.extra.push(p); } else { dst.pois.push(p); }
+            }
+        }
+        for s in self.segs {
+            let pts = &self.seg_pts[s.start as usize..(s.start + s.len) as usize];
+            if let Some(&p) = pts.iter().find(|p| inside(p)) {
+                let dst = &mut out[part(p)];
+                let name = copy(dst, s.name)?;
+                dst.segs.push(RawSeg { name, start: dst.seg_pts.len().try_into()?, len: s.len });
+                dst.seg_pts.extend_from_slice(pts);
+            }
+        }
+        anyhow::ensure!(out.iter().all(|d| d.text.len() < u32::MAX as usize), "search partition exceeds 4 GiB");
+        Ok(())
+    }
+
     /// Append `o`, keeping only what lies inside `bbox`.
     fn absorb(&mut self, o: RawData, bbox: Option<&BBox>) {
         let by = self.text.len() as u32;
@@ -281,13 +318,13 @@ impl Found {
 }
 
 /// Worth reading in full: a name, an address, or a kind found without a name (`cats::utility`).
-fn wanted(t: &Tags) -> bool {
-    !t.name.is_empty() || !t.hn.is_empty() || !t.brand.is_empty() || cats::maybe_utility(t.amenity)
+fn wanted(t: &Tags, services: bool) -> bool {
+    !t.name.is_empty() || !t.hn.is_empty() || !t.brand.is_empty() || cats::maybe_utility(t.amenity, services)
 }
 
 /// Turn one tagged element into raw items. `pos` is `LatLon::NONE` for ways
 /// and relations (filled in later).
-fn handle(ch: &mut Chunk, t: &Tags, pos: LatLon, code: u64, is_way: bool) -> Found {
+fn handle(ch: &mut Chunk, t: &Tags, pos: LatLon, code: u64, is_way: bool, services: bool) -> Found {
     let d = &mut ch.data;
     let mut found = Found { addr: None, poi: None, extra: None, street: false };
 
@@ -304,7 +341,7 @@ fn handle(ch: &mut Chunk, t: &Tags, pos: LatLon, code: u64, is_way: bool) -> Fou
     let cls = if named { cats::classify(t) } else { None };
     if cls.is_none() {
         // found by kind only: a cash machine, a toilet, a car park without a name
-        if let Some(u) = cats::utility(t) {
+        if let Some(u) = cats::utility(t, services && !named) {
             let (info, _) = cats::details(t);
             let p = RawPoi {
                 name: if named { d.put(name) } else { Span::default() },
@@ -387,7 +424,7 @@ fn decode(b: &Blob) -> Option<PrimitiveBlock> {
     }
 }
 
-fn relation_phase(blobs: &[Blob]) -> Vec<Chunk> {
+fn relation_phase(blobs: &[Blob], services: bool) -> Vec<Chunk> {
     blobs
         .par_iter()
         .filter_map(|b| {
@@ -396,11 +433,11 @@ fn relation_phase(blobs: &[Blob]) -> Vec<Chunk> {
             for g in block.groups() {
                 for r in g.relations() {
                     let t = Tags::collect(r.tags());
-                    if t.typ != "multipolygon" || !wanted(&t) {
+                    if t.typ != "multipolygon" || !wanted(&t, services) {
                         continue;
                     }
                     let code = ((r.id() as u64) << 2) | 2;
-                    let f = handle(&mut ch, &t, LatLon::NONE, code, false);
+                    let f = handle(&mut ch, &t, LatLon::NONE, code, false, services);
                     if !f.any_place() {
                         continue;
                     }
@@ -430,7 +467,7 @@ fn relation_phase(blobs: &[Blob]) -> Vec<Chunk> {
         .collect()
 }
 
-fn way_phase(blobs: &[Blob], rel_ways: &[i64]) -> Vec<Chunk> {
+fn way_phase(blobs: &[Blob], rel_ways: &[i64], services: bool) -> Vec<Chunk> {
     blobs
         .par_iter()
         .filter_map(|b| {
@@ -459,11 +496,11 @@ fn way_phase(blobs: &[Blob], rel_ways: &[i64]) -> Vec<Chunk> {
                         ch.rel_ways.push((w.id(), sample, n as u8));
                     }
                     let t = Tags::collect(w.tags());
-                    if !wanted(&t) {
+                    if !wanted(&t, services) {
                         continue;
                     }
                     let code = ((w.id() as u64) << 2) | 1;
-                    let f = handle(&mut ch, &t, LatLon::NONE, code, true);
+                    let f = handle(&mut ch, &t, LatLon::NONE, code, true, services);
                     if !f.any_place() && !f.street {
                         continue;
                     }
@@ -492,7 +529,7 @@ fn way_phase(blobs: &[Blob], rel_ways: &[i64]) -> Vec<Chunk> {
         .collect()
 }
 
-fn node_phase(blobs: &[Blob], needed: &[i64], bbox: Option<&BBox>) -> Vec<Chunk> {
+fn node_phase(blobs: &[Blob], needed: &[i64], bbox: Option<&BBox>, services: bool) -> Vec<Chunk> {
     blobs
         .par_iter()
         .filter_map(|b| {
@@ -525,10 +562,10 @@ fn node_phase(blobs: &[Blob], needed: &[i64], bbox: Option<&BBox>) -> Vec<Chunk>
                         continue;
                     }
                     let t = Tags::collect(std::iter::once(first).chain(tags));
-                    if !wanted(&t) {
+                    if !wanted(&t, services) {
                         continue;
                     }
-                    handle(&mut ch, &t, pos, (n.id() as u64) << 2, false);
+                    handle(&mut ch, &t, pos, (n.id() as u64) << 2, false, services);
                 }
                 for n in g.nodes() {
                     let (lat, lon) = (n.decimicro_lat(), n.decimicro_lon());
@@ -538,10 +575,10 @@ fn node_phase(blobs: &[Blob], needed: &[i64], bbox: Option<&BBox>) -> Vec<Chunk>
                         continue;
                     }
                     let t = Tags::collect(n.tags());
-                    if !wanted(&t) {
+                    if !wanted(&t, services) {
                         continue;
                     }
-                    handle(&mut ch, &t, pos, (n.id() as u64) << 2, false);
+                    handle(&mut ch, &t, pos, (n.id() as u64) << 2, false, services);
                 }
             }
             Some(ch)
@@ -588,18 +625,31 @@ fn resolve_chunk(ch: &mut Chunk, needed: &[i64], lat: &[i32], lon: &[i32]) {
 /// Read the extracts (Switzerland's, Liechtenstein's: an object in two of them, along the border, is read from
 /// each). `log` receives progress lines.
 pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> Result<RawData> {
+    Ok(read_parts(paths, bbox, 1, |_| 0, false, log)?.pop().unwrap())
+}
+
+/// Split a national extract by position after resolving its ways. The caller
+/// assigns register entries with the same function, regardless of file names.
+pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: fn(LatLon) -> usize, services: bool, log: &mut dyn FnMut(String)) -> Result<Vec<RawData>> {
     let t0 = std::time::Instant::now();
+    anyhow::ensure!(count > 0, "expected at least one map part");
     // the blobs each phase reads, of every file: a file sorted by type then id has its nodes, ways and relations in
     // three runs (a blob can end one and start the next), else every blob may hold any
     let (mut node_blobs, mut way_blobs, mut rel_blobs): (Vec<Blob>, Vec<Blob>, Vec<Blob>) = Default::default();
-    for path in paths {
+    // A copy of Germany's compressed blobs alone is 4.6 GiB.
+    let maps: Vec<_> = paths.iter().map(|path| {
+        // SAFETY: raw extracts are immutable during the build. As with our
+        // mapped caches, replace files atomically, never write in place.
+        unsafe { Mmap::from_path(path) }.with_context(|| format!("open {}", path.display()))
+    }).collect::<Result<_>>()?;
+    for (path, map) in paths.iter().zip(&maps) {
         let mut sorted = false;
         let mut blobs: Vec<Blob> = Vec::new();
-        for b in BlobReader::from_path(path).with_context(|| format!("open {}", path.display()))? {
+        for b in map.blob_iter() {
             let b = b.with_context(|| format!("read {}", path.display()))?;
             match b.get_type() {
                 osmpbf::BlobType::OsmHeader => {
-                    if let Ok(h) = b.to_headerblock() {
+                    if let Ok(BlobDecode::OsmHeader(h)) = b.decode() {
                         sorted = h.optional_features().iter().any(|f| f == "Sort.Type_then_ID");
                     }
                 }
@@ -630,14 +680,14 @@ pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(Strin
     }
 
     // Relations → which ways do we need a few nodes of?
-    let mut rel_chunks = relation_phase(&rel_blobs);
+    let mut rel_chunks = relation_phase(&rel_blobs, services);
     drop(rel_blobs);
     let mut rel_ways: Vec<i64> = rel_chunks.iter().flat_map(|c| c.refs.iter().copied()).collect();
     rel_ways.par_sort_unstable();
     rel_ways.dedup();
 
     // Ways.
-    let mut way_chunks = way_phase(&way_blobs, &rel_ways);
+    let mut way_chunks = way_phase(&way_blobs, &rel_ways, services);
     drop(way_blobs);
     let mut sampled: Vec<(i64, [i64; 8], u8)> = way_chunks.iter_mut().flat_map(|c| std::mem::take(&mut c.rel_ways)).collect();
     sampled.par_sort_unstable_by_key(|s| s.0);
@@ -667,41 +717,56 @@ pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(Strin
     }
 
     // Nodes: tagged ones become items, referenced ones give coordinates.
-    let mut node_chunks = node_phase(&node_blobs, &needed, bbox.as_ref());
-    drop(node_blobs);
+    let mut out: Vec<_> = (0..count).map(|_| RawData::default()).collect();
+    let mut absorb = |data: RawData| -> Result<()> {
+        if count == 1 {
+            anyhow::ensure!(out[0].text.len() + data.text.len() < u32::MAX as usize, "search extract exceeds 4 GiB of text; split the extract");
+            out[0].absorb(data, bbox.as_ref());
+        } else {
+            data.distribute(&mut out, part, bbox.as_ref())?;
+        }
+        Ok(())
+    };
     let mut lat = vec![i32::MIN; needed.len()];
     let mut lon = vec![i32::MIN; needed.len()];
-    for ch in &mut node_chunks {
-        for &(i, la, lo) in &ch.coords {
-            lat[i as usize] = la;
-            lon[i as usize] = lo;
+    // Keep only one batch of temporary node coordinates beside the lookup.
+    for batch in node_blobs.chunks(256) {
+        for ch in node_phase(batch, &needed, bbox.as_ref(), services) {
+            for (i, la, lo) in ch.coords {
+                lat[i as usize] = la;
+                lon[i as usize] = lo;
+            }
+            absorb(ch.data)?;
         }
-        ch.coords = Vec::new();
     }
+    drop(node_blobs);
+    drop(maps);
     log(format!("pbf: nodes scanned at {:.1}s ({} referenced nodes)", t0.elapsed().as_secs_f32(), needed.len()));
-
-    way_chunks.par_iter_mut().chain(rel_chunks.par_iter_mut()).for_each(|ch| resolve_chunk(ch, &needed, &lat, &lon));
+    for chunks in [&mut way_chunks, &mut rel_chunks] {
+        for batch in chunks.chunks_mut(256) {
+            batch.par_iter_mut().for_each(|ch| resolve_chunk(ch, &needed, &lat, &lon));
+            for ch in batch {
+                absorb(std::mem::take(ch).data)?;
+            }
+        }
+    }
     drop((needed, lat, lon));
-
-    let mut out = RawData::default();
-    for ch in node_chunks.into_iter().chain(way_chunks).chain(rel_chunks) {
-        anyhow::ensure!(out.text.len() + ch.data.text.len() < u32::MAX as usize, "search extract exceeds 4 GiB of text; split the extract");
-        out.absorb(ch.data, bbox.as_ref());
+    for out in &mut out {
+        // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once
+        // (by its OpenStreetMap id), as `tags.rs` keeps the places found by kind only once.
+        if paths.len() > 1 {
+            let mut seen: rustc_hash::FxHashSet<u64> = rustc_hash::FxHashSet::default();
+            out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
+        }
+        log(format!(
+            "pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s",
+            out.addrs.len(),
+            out.pois.len(),
+            out.extra.len(),
+            out.segs.len(),
+            out.seg_pts.len(),
+            t0.elapsed().as_secs_f32()
+        ));
     }
-    // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once
-    // (by its OpenStreetMap id), as `tags.rs` keeps the places found by kind only once.
-    if paths.len() > 1 {
-        let mut seen: rustc_hash::FxHashSet<u64> = rustc_hash::FxHashSet::default();
-        out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
-    }
-    log(format!(
-        "pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s",
-        out.addrs.len(),
-        out.pois.len(),
-        out.extra.len(),
-        out.segs.len(),
-        out.seg_pts.len(),
-        t0.elapsed().as_secs_f32()
-    ));
     Ok(out)
 }

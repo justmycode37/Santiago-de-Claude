@@ -262,6 +262,13 @@ const EXTRA: &[(&str, &str)] = &[
     ("hb", "hbf"),
     ("hbf", "hauptbahnhof"),
     ("hauptbahnhof", "hbf"),
+    ("zob", "busbahnhof"),
+    ("busbahnhof", "zob"),
+    ("pbf", "personenbahnhof"),
+    ("personenbahnhof", "pbf"),
+    ("pbf", "bahnhof"),
+    ("bf", "pbf"),
+    ("flughafen", "airport"),
     ("vienna", "wien"),
     ("vienne", "wien"),
     ("munich", "munchen"),
@@ -314,6 +321,27 @@ pub fn within1(q: &[u8], t: &[u8], prefix: bool) -> bool {
         || eq(&qr[1..], tr)
         || eq(qr, &tr[1..])
         || (qr.len() >= 2 && tr.len() >= 2 && qr[0] == tr[1] && qr[1] == tr[0] && eq(&qr[2..], &tr[2..]))
+}
+
+/// In a transposition a typed ß moves as one letter even though it
+/// occupies two bytes in the folded vocabulary ("Deßien" vs "Deißen").
+pub fn swap_ss(q: &[u8]) -> Vec<Vec<u8>> {
+    let mut words = Vec::new();
+    for (i, pair) in q.windows(2).take(40).enumerate() {
+        if pair == b"ss" {
+            if i > 0 {
+                let mut w = q.to_vec();
+                w[i-1..i+2].rotate_left(1);
+                words.push(w);
+            }
+            if i+2 < q.len() {
+                let mut w = q.to_vec();
+                w[i..i+3].rotate_right(1);
+                words.push(w);
+            }
+        }
+    }
+    words
 }
 
 /// Does this canonical token look like a house number ("3", "12a", "7bis")?
