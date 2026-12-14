@@ -273,6 +273,48 @@ class TestSameGeometryTolerance(unittest.TestCase):
         self.assertAlmostEqual(res['ci95_high_ms'], 10.0, places=2)
         self.assertAlmostEqual(res['median_pct'], 10.0, places=1)
 
+    def test_dach_scale_eval_correctness(self):
+        import dach_scale_eval as dse
+
+        self.assertEqual(dse.dist_class(8.0), 'city (<15km)')
+        self.assertEqual(dse.dist_class(35.0), 'regional (15-50km)')
+        self.assertEqual(dse.dist_class(180.0), 'intercity (100-300km)')
+        self.assertEqual(dse.dist_class(620.0), 'long (>500km)')
+
+        # 0s/0m walk transfer at Hannover Hbf must be caught, whereas stayOnBoard is NOT flagged
+        resp = {
+            'journeys': [
+                {
+                    'legs': [
+                        {'ride': {'line': {'name': 'ICE 70', 'mode': 'MODE_RAIL'}, 'to': {'quay': {'stationName': 'Hannover Hbf'}, 'arr': 1000}}},
+                        {'walk': {'durationS': 0, 'distanceM': 0}},
+                        {'ride': {'line': {'name': 'ICE 90', 'mode': 'MODE_RAIL'}, 'from': {'quay': {'stationName': 'Hannover Hbf'}, 'dep': 1300}}},
+                    ]
+                },
+                {
+                    'legs': [
+                        {'ride': {'line': {'name': 'EC 95', 'mode': 'MODE_RAIL'}, 'to': {'quay': {'stationName': 'Bregenz'}, 'arr': 2000}}},
+                        {'ride': {'line': {'name': 'EC 95', 'mode': 'MODE_RAIL'}, 'stayOnBoard': True, 'from': {'quay': {'stationName': 'Bregenz'}, 'dep': 2000}}},
+                    ]
+                },
+                {
+                    'legs': [
+                        {'ride': {'tripId': 'ch:1', 'line': {'name': '908', 'mode': 'MODE_BUS'}, 'from': {'quay': {'stationName': 'Konstanz'}, 'dep': 3000}, 'to': {'quay': {'stationName': 'Kreuzlingen'}, 'arr': 3600}}},
+                    ]
+                },
+                {
+                    'legs': [
+                        {'ride': {'tripId': 'de:2', 'line': {'name': '908', 'mode': 'MODE_BUS'}, 'from': {'quay': {'stationName': 'Konstanz'}, 'dep': 3060}, 'to': {'quay': {'stationName': 'Kreuzlingen'}, 'arr': 3660}}},
+                    ]
+                },
+            ]
+        }
+        zt, db = dse.inspect_plan_correctness('TEST/1', resp)
+        self.assertEqual(len(zt), 1)
+        self.assertEqual(zt[0]['station'], 'Hannover Hbf')
+        self.assertEqual(len(db), 1)
+        self.assertEqual(db[0]['line'], '908')
+
 
 if __name__ == '__main__':
     unittest.main()
