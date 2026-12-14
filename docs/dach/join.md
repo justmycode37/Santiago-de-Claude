@@ -67,7 +67,7 @@ A station of the feed being added *is* one that is there when
 | key | both have the same registry key (`ch:1:sloid:10` in DELFI is Basel SBB) |
 | override | `src/join/overrides.tsv` says `same` (and never when it says `differ`) |
 | name | the same name ("Freiburg(Breisgau) Hbf" is "Freiburg (Breisgau) Hbf", "Wien Hauptbahnhof" is "Wien Hbf") within 250 m; for two train stations within 3 km, and "Feldkirch Bahnhof" is then "Feldkirch", "Böblingen Südbahnhof" is "Böblingen Süd". A train station is never, by name, a stop without trains |
-| place | two train stations within 200 m of each other whose names begin with the same word, when neither has another such station that close: "Weil i. S. Troppel" is "Weil im Schönbuch Troppel". Counted with the names |
+| place | two train stations within 200 m of each other whose names share a word of four letters or more, when neither has another such station that close: "Weil i. S. Troppel" is "Weil im Schönbuch Troppel", "FN Stadtbahnhof" is "Friedrichshafen Stadt". Counted with the names |
 | calls | trips that are the same journey call at both at the same minute, in the same place of their order: twice or more within 3 km (trains) or 400 m, once within 150 m. Finds "Basel Bad Bf" / "Basel Badischer Bahnhof" and the bus stops whose names differ |
 
 A train station is one trains call at, or one whose registry names a quay as a track. The place rule runs before the
@@ -89,7 +89,13 @@ many).
 
 - **Trains by number**: two rail trips of two feeds with the same number (digits only, zeros in front dropped: "IC
   480", "00480" and "480" are one) that call at two or more of the same stations at the same time (ten minutes'
-  tolerance: feeds are not always of the same day's planning) on a common day.
+  tolerance: feeds are not always of the same day's planning) on a common day. A number of more than five digits is
+  not a train number (DELFI's "1100077" on the Schönbuchbahn): such a train is told by its times.
+- **One shared call** is enough for trains with the same number when one of the two ends or begins there, within
+  two minutes: a train one feed cuts where the other does not call. Such a pair only ever gives the end of one to
+  the other (below).
+- **Twice in one feed**: DELFI has some trains from two operators, with the same number, calls and times (2,071
+  pairs in December 2026). The later one loses the days both run; the one that names more platforms is kept.
 - **Everything else by time**: two trips of the same mode that call at two or more of the same stations within two
   minutes, in the same order, on a common day, and are the same line by name or share at least four calls that are
   most (60 %) of the shorter one. Trains come here only when one of the two has no number.
@@ -119,7 +125,15 @@ Per pair, stretch and day one feed's trip is kept.
   losing id finds the trip.
 - **Times are never mixed**: every call is one feed's.
 - A pair is cut only where a continuation can tie it: at each end of what the two share, one of them begins or ends.
-  Two trains that share a stretch in the middle of both are left as they are and counted.
+- **An end within the other's run.** Where neither ends, trains with the same number are still one when the
+  loser's end beyond what they share lies within the winner's run: the winner runs through that time, and the
+  loser's stations there lie on its way (between the two calls of the winner around their time, the way by them no
+  more than half as long again, and 5 km). The losing trip is then gone to its end, with the call the winner does not
+  make. EC 197 is the Swiss feed's Zürich to Bregenz without a call at St. Margrethen; DELFI's Zürich to St.
+  Margrethen is that train, and of DELFI's St. Margrethen to Lindau only Bregenz to Lindau is left, tied to the Swiss
+  trip at Bregenz.
+- What is left (two trains that share a stretch in the middle of both and go different ways at both ends) stays as
+  it is and is counted.
 
 Not done yet: a kept trip's call abroad keeps the stop its own feed gives. The Swiss feed names Feldkirch without a
 platform, so RJX 369 arrives there without one, though ÖBB knows it (the piece that continues leaves from it). It
@@ -131,7 +145,8 @@ Per feed: its days (and `EXPIRED` when its last day is before the build's: the b
 silently empty of trains), stations and boarding points it brought, stations joined by rule, trips read and in the
 timetable, trips gone, cut and kept on fewer days. Then: stations with a UIC number per country; pairs found, joined
 and left by rule, feeds and mode, with examples; stations of one feed in another feed's country that did not meet
-that feed's and have ten or more train departures a day.
+that feed's, have ten or more train departures a day and lie within 2 km of a train station of that feed (without
+one, that feed does not have the line: the Außerfern railway is in DELFI and not in ÖBB's feed).
 
 `JoinReport::check` fails the build when more busy stations are left unjoined, or more pairs of trains with the same
 number are left as they are, than `LIMITS` allows. A feed that changed its ids or where it cuts its trains shows up

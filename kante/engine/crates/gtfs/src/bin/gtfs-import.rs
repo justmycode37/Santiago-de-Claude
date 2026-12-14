@@ -218,7 +218,7 @@ fn digits(s: &str) -> u64 {
 /// that a train two feeds have is in the timetable once, whole.
 fn train(tt: &Timetable, n: u64, date: Date) {
     println!("\n== train {n} on {} ==", time::fmt_date(date));
-    let (mut found, mut other) = (0, 0);
+    let (mut found, mut other, mut alone) = (0, 0, 0);
     // of the trips that do not run on the day: per feed, the nearest day one does
     let mut nearest: Vec<Option<Date>> = vec![None; tt.feeds.len().max(1)];
     for t in 0..tt.trips.len() as u32 {
@@ -237,23 +237,29 @@ fn train(tt: &Timetable, n: u64, date: Date) {
             continue;
         }
         found += 1;
+        // (the Swiss feed has the number on many small railways: only what touches another feed is shown)
+        let tied = |a: TripIdx, b: TripIdx| tt.trip_feed(a) != tt.trip_feed(b);
+        if tt.feeds.len() > 1 && tt.trip_feed(t) == 0 && tt.aliases_of_trip(t).is_empty() && !tt.continuations.iter().any(|c| (c.from == t && tied(t, c.to)) || (c.to == t && tied(t, c.from))) {
+            alone += 1;
+            continue;
+        }
         let feed = tt.feed(tt.trip_feed(t)).map_or("?", |f| f.id.as_str());
-        println!("-- [{feed}] {} \"{}\" {} {} -> {}", tt.trip_gtfs_id(t), tt.str(trip.short_name), line.category, line.name, tt.str(trip.headsign));
+        let l = tt.trip_line_idx(t);
+        println!("-- [{feed}] {} \"{}\" {} {} -> {}", tt.trip_gtfs_id(t), tt.str(trip.short_name), tt.line_category(l), tt.line_name(l), tt.str(trip.headsign));
         let times = tt.trip_times(t);
         let stops = tt.pattern_stops(trip.pattern);
         for (i, &s) in stops.iter().enumerate() {
             let stop = &tt.stops[s as usize];
-            let st = &tt.stations[stop.station as usize];
             println!(
                 "   {:>2} {} {}  {:<34} pl. {:<5} {:<8} {}  [{}]",
                 i,
                 hms(times.arr(i)),
                 hms(times.dep(i)),
-                st.name,
-                stop.label,
+                tt.station_name(stop.station),
+                tt.stop_label(s),
                 format!("{:?}", stop.precision).to_lowercase(),
                 tt.feed(tt.stop_feed(s)).map_or("?", |f| f.id.as_str()),
-                stop.gtfs_id
+                tt.stop_gtfs_id(s)
             );
         }
         for a in tt.aliases_of_trip(t) {
@@ -278,7 +284,7 @@ fn train(tt: &Timetable, n: u64, date: Date) {
             }
         }
     }
-    println!("   {found} trips on the day, {other} more with the number on other days");
+    println!("   {found} trips on the day ({alone} of the first feed alone, not shown), {other} more with the number on other days");
     for (f, d) in nearest.iter().enumerate() {
         if let Some(d) = d {
             println!("   nearest other day in feed {}: {}", tt.feed(f as FeedIdx).map_or("?", |f| f.id.as_str()), time::fmt_date(*d));

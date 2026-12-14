@@ -16,6 +16,13 @@
 //! that (two trains that share a stretch in the middle of both) is left as it is and counted
 //! ([`Decided::unclean`]).
 //!
+//! **An end within the other's run.** Feeds cut a train in different places, and one may call where the other does
+//! not: the Swiss feed's EC runs Zürich to Bregenz without a call at St. Margrethen, DELFI's first part runs Zürich to
+//! St. Margrethen. What the two share ends at St. Gallen, where neither ends. For trains with the same number the end
+//! of the losing trip beyond what they share is the winner's too when the winner runs through that time and the
+//! stations lie on its way ([`spans`]): the trip is not cut there, it is gone to its end, and the call the winner
+//! does not make goes with it.
+//!
 //! **More than one winner.** A trip may lose stretches to several trips (the Swiss feed's to the border, Austria's
 //! beyond). They are applied in order: the Swiss feed first, then by feed, then the one that shares more calls. A
 //! stretch already given away is not given again; the cover that wanted it is dropped for those days as a whole.
@@ -98,10 +105,56 @@ pub(crate) struct Decided {
     pub conflicts: u64,
     /// Trips with more covers than are looked at.
     pub too_many_covers: u64,
+    /// Ends of a trip beyond what a pair shares that went to the other trip ([`spans`]).
+    pub ends_given: u64,
 }
 
 /// More covers of one trip than this are not looked at (the days are grouped by which of them hold).
 const MAX_COVERS: usize = 24;
+
+/// A trip as [`spans`] looks at it: its stations, and its running times and start.
+type Run<'a> = (&'a [u32], (&'a [i32], i32));
+
+/// How much later a call may be than the run that is to span it.
+const SPAN_TOL: i32 = 120;
+
+/// Whether trip `w` runs through the calls of `l` before (`start`) or after the call the two share at
+/// `shared` (the position in `w`, in `l`), and past them: every such station lies between the two calls of `w`
+/// around its time (the way by it is no more than half as long again, and 5 km). `shift`: what to add to `l`'s
+/// times to have them as `w` counts. The calls of `w` that span them.
+fn spans(b: &Builder, w: Run, l: Run, shift: i32, shared: (u16, u16), start: bool) -> Option<(u16, u16)> {
+    let ((sw, (rw, w0)), (sl, (rl, l0))) = (w, l);
+    let (iw, il) = (shared.0 as usize, shared.1 as usize);
+    let pos = |st: u32| Some(b.stations[st as usize].pos).filter(|p| !p.is_none());
+    let on_the_way = |u: usize, v: usize, s: u32| -> bool {
+        let (Some(pu), Some(pv), Some(ps)) = (pos(sw[u]), pos(sw[v]), pos(s)) else { return false };
+        pu.dist_m(&ps) + ps.dist_m(&pv) <= 1.5 * pu.dist_m(&pv) + 5000.0
+    };
+    if start {
+        // the last call of `w` that leaves no later than `l` begins
+        let first = l0 + rl[1] + shift;
+        let from = (0..=iw).rev().find(|&i| w0 + rw[2 * i + 1] <= first + SPAN_TOL)?;
+        for j in 0..il {
+            let t = l0 + rl[2 * j + 1] + shift;
+            let u = (from..iw).rev().find(|&i| w0 + rw[2 * i + 1] <= t + SPAN_TOL).unwrap_or(from);
+            if u == iw || !on_the_way(u, u + 1, sl[j]) {
+                return None;
+            }
+        }
+        Some((from as u16, iw as u16))
+    } else {
+        let last = l0 + rl[2 * (sl.len() - 1)] + shift;
+        let to = (iw..sw.len()).find(|&i| w0 + rw[2 * i] >= last - SPAN_TOL)?;
+        for j in il + 1..sl.len() {
+            let t = l0 + rl[2 * j] + shift;
+            let v = (iw + 1..=to).find(|&i| w0 + rw[2 * i] >= t - SPAN_TOL).unwrap_or(to);
+            if v == iw || !on_the_way(v - 1, v, sl[j]) {
+                return None;
+            }
+        }
+        Some((iw as u16, to as u16))
+    }
+}
 
 pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &dyn Fn(u32) -> [u8; 2]) -> Decided {
     let mut d = Decided { pieces: feeds.iter().map(|_| Vec::new()).collect(), whole: feeds.iter().map(|_| FxHashMap::default()).collect(), ..Default::default() };
@@ -111,8 +164,43 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
         let (sa, sb) = (fa.stations(p.a.row), fb.stations(p.b.row));
         let key = (p.rule, p.a.feed, p.b.feed, fa.trips.mode[p.a.row as usize]);
         let (first, last) = (p.m[0], p.m[p.m.len() - 1]);
-        let clean = (first.0 == 0 || first.1 == 0) && (last.0 as usize == sa.len() - 1 || last.1 as usize == sb.len() - 1);
-        if !clean {
+        // a wins a hop from a station in `c1` to one in `c2`
+        let wins = |c1: [u8; 2], c2: [u8; 2]| -> bool {
+            if fa.kind == FeedKind::Swiss || fa.owns(c1) {
+                true
+            } else if fb.owns(c1) {
+                false
+            } else {
+                fa.owns(c2) || !fb.owns(c2)
+            }
+        };
+        // an end only one of the two has beyond what they share, within the other's run: (a is the one that
+        // runs through, its calls that span it)
+        let beyond = |start: bool| -> Option<(bool, (u16, u16))> {
+            if p.rule != Rule::Number {
+                return None;
+            }
+            let (ra, rb) = ((sa, fa.times(p.a.row)), (sb, fb.times(p.b.row)));
+            let shared = if start { first } else { last };
+            let hops = |s: &[u32], at: u16| if start { 0..at as usize } else { at as usize..s.len() - 1 };
+            let shift = p.k as i32 * 86_400;
+            if hops(sb, shared.1).all(|h| wins(country(sb[h]), country(sb[h + 1]))) {
+                if let Some(w) = spans(b, ra, rb, -shift, shared, start) {
+                    return Some((true, w));
+                }
+            }
+            if hops(sa, shared.0).all(|h| !wins(country(sa[h]), country(sa[h + 1]))) {
+                return spans(b, rb, ra, shift, (shared.1, shared.0), start).map(|w| (false, w));
+            }
+            None
+        };
+        let begin = if first.0 == 0 || first.1 == 0 { Ok(None) } else { beyond(true).map(Some).ok_or(()) };
+        let end = if last.0 as usize == sa.len() - 1 || last.1 as usize == sb.len() - 1 { Ok(None) } else { beyond(false).map(Some).ok_or(()) };
+        if p.m.len() == 1 && !matches!((&begin, &end), (Ok(Some(_)), Ok(None)) | (Ok(None), Ok(Some(_)))) {
+            // one shared call and no end to give: two parts of a train, each feed's own
+            continue;
+        }
+        let (Ok(begin), Ok(end)) = (begin, end) else {
             let n = d.unclean.entry(key).or_default();
             *n += 1;
             // a few of each kind, with where each begins and ends beside what the two share: [end] shared .. shared [end]
@@ -136,24 +224,22 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
                 ));
             }
             continue;
-        }
-        *d.joined.entry(key).or_default() += 1;
-        // the winner of every hop between two shared calls
-        let a_wins = |i: usize| -> bool {
-            if fa.kind == FeedKind::Swiss {
-                return true;
-            }
-            let (c1, c2) = (country(sa[p.m[i].0 as usize]), country(sa[p.m[i + 1].0 as usize]));
-            if fa.owns(c1) {
-                true
-            } else if fb.owns(c1) {
-                false
-            } else {
-                fa.owns(c2) || !fb.owns(c2)
-            }
         };
+        *d.joined.entry(key).or_default() += 1;
+        d.ends_given += begin.is_some() as u64 + end.is_some() as u64;
+        // the winner of every hop between two shared calls
+        let a_wins = |i: usize| wins(country(sa[p.m[i].0 as usize]), country(sa[p.m[i + 1].0 as usize]));
         let days_a = common_days(b, feeds, p);
         let days_b = shift_days(&days_a, -(p.k as i32), b.n_days);
+        let dev = p.dev / p.m.len() as u32;
+        let cover = |w: bool, x: (u16, u16), y: (u16, u16), shared: u16| {
+            if w {
+                Cover { from: x.1, to: y.1, winner: p.a, wfrom: x.0, wto: y.0, k: p.k, days: days_b.clone(), shared, dev }
+            } else {
+                Cover { from: x.0, to: y.0, winner: p.b, wfrom: x.1, wto: y.1, k: -p.k, days: days_a.clone(), shared, dev }
+            }
+        };
+        let mut runs: Vec<(bool, Cover)> = Vec::new();
         let mut i = 0;
         while i + 1 < p.m.len() {
             let w = a_wins(i);
@@ -162,15 +248,25 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
                 j += 1;
             }
             // hops i..j are one winner's: calls m[i] to m[j]
-            let (x, y) = (p.m[i], p.m[j]);
-            let dev = p.dev / p.m.len() as u32;
-            let cover = if w {
-                Cover { from: x.1, to: y.1, winner: p.a, wfrom: x.0, wto: y.0, k: p.k, days: days_b.clone(), shared: (j - i + 1) as u16, dev }
-            } else {
-                Cover { from: x.0, to: y.0, winner: p.b, wfrom: x.1, wto: y.1, k: -p.k, days: days_a.clone(), shared: (j - i + 1) as u16, dev }
-            };
-            covers.entry(if w { p.b } else { p.a }).or_default().push(cover);
+            runs.push((w, cover(w, p.m[i], p.m[j], (j - i + 1) as u16)));
             i = j;
+        }
+        // the ends given: the cover beside it reaches to the end, or a cover of its own does
+        if let Some((w, (wfrom, wto))) = begin {
+            match runs.first_mut() {
+                Some((rw, c)) if *rw == w => (c.from, c.wfrom) = (0, wfrom),
+                _ => runs.insert(0, (w, cover(w, if w { (wfrom, 0) } else { (0, wfrom) }, if w { (wto, first.1) } else { (first.0, wto) }, 1))),
+            }
+        }
+        if let Some((w, (wfrom, wto))) = end {
+            let (la, lb) = (sa.len() as u16 - 1, sb.len() as u16 - 1);
+            match runs.last_mut() {
+                Some((rw, c)) if *rw == w => (c.to, c.wto) = (if w { lb } else { la }, wto),
+                _ => runs.push((w, cover(w, if w { (wfrom, last.1) } else { (last.0, wfrom) }, if w { (wto, lb) } else { (la, wto) }, 1))),
+            }
+        }
+        for (w, c) in runs {
+            covers.entry(if w { p.b } else { p.a }).or_default().push(c);
         }
     }
 
@@ -179,7 +275,8 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
     let mut piece_of: FxHashMap<(Tk, u16, u16), u32> = FxHashMap::default();
     for t in losers {
         let mut cs = covers.remove(&t).expect("a key");
-        cs.sort_by_key(|c| (c.winner.feed, std::cmp::Reverse(c.shared), c.dev, c.winner.row, c.from));
+        // (the trip's twin in its own feed before all: what is left of the trip is what is left of the twin)
+        cs.sort_by_key(|c| (c.winner.feed != t.feed, c.winner.feed, std::cmp::Reverse(c.shared), c.dev, c.winner.row, c.from));
         if cs.len() > MAX_COVERS {
             d.too_many_covers += 1;
             cs.truncate(MAX_COVERS);

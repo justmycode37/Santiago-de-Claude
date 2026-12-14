@@ -1385,6 +1385,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             jr.unclean_examples = decided.unclean_examples.clone();
             jr.conflicts = decided.conflicts;
             jr.too_many_covers = decided.too_many_covers;
+            jr.ends_given = decided.ends_given;
             jr.secs = t_join.elapsed().as_secs_f64();
         }
         drop(res);
@@ -1424,7 +1425,9 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
 }
 
 impl JoinReport {
-    /// The stations one feed has in another feed's country that did not meet that feed's.
+    /// The stations one feed has in another feed's country that did not meet that feed's, though that feed has a
+    /// train station within two kilometres (where it has none, it does not have the line: the Außerfern railway is
+    /// in DELFI and not in ÖBB's feed).
     fn unjoined(&mut self, b: &Builder, places: &Places, ctxs: &[FeedCtx], inputs: &[FeedInput], owns: &[Vec<[u8; 2]>]) {
         if ctxs.len() < 2 {
             return;
@@ -1447,11 +1450,24 @@ impl JoinReport {
             }
             let _ = f;
         }
+        // the train stations of every feed, on a grid of about two kilometres
+        let cell = |p: LatLon| ((p.lat_deg() * 50.0).floor() as i32, (p.lon_deg() * 50.0).floor() as i32);
+        let mut grid: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
+        for (st, station) in b.stations.iter().enumerate() {
+            if places.rail[st] && !station.pos.is_none() {
+                grid.entry(cell(station.pos)).or_default().push(st as u32);
+            }
+        }
         let mut found: Vec<Unjoined> = Vec::new();
         for (st, station) in b.stations.iter().enumerate() {
             let country = b.station_keys[st].1;
             let Some(owner) = (0..owns.len()).find(|&f| country[0] != 0 && owns[f].contains(&country)) else { continue };
-            if places.feeds_at[st] & (1 << owner) != 0 || per_day[st] < crate::join::report::BUSY_PER_DAY {
+            if places.feeds_at[st] & (1 << owner) != 0 || per_day[st] < crate::join::report::BUSY_PER_DAY || station.pos.is_none() {
+                continue;
+            }
+            let (cy, cx) = cell(station.pos);
+            let near = (cy - 1..=cy + 1).flat_map(|y| (cx - 1..=cx + 1).map(move |x| (y, x))).filter_map(|c| grid.get(&c)).flatten();
+            if !near.into_iter().any(|&o| places.feeds_at[o as usize] & (1 << owner) != 0 && b.stations[o as usize].pos.dist_m(&station.pos) <= 2000.0) {
                 continue;
             }
             found.push(Unjoined {

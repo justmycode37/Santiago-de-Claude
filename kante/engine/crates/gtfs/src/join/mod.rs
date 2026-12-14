@@ -53,7 +53,8 @@ pub(crate) struct TripIndex {
     seq_off: Vec<u32>,
     /// Per call of every sequence: its station.
     seq_st: Vec<u32>,
-    /// Per trip row: its train number (the digits of `trip_short_name`, zeros in front dropped), 0 for none.
+    /// Per trip row: its train number (the digits of `trip_short_name`, zeros in front dropped), 0 for none or
+    /// for more digits than a train number has.
     pub num: Vec<u64>,
     /// Per trip row: its line's mode, [`UNUSABLE`] for a row the join leaves alone (no stop times, a frequency
     /// template).
@@ -61,6 +62,7 @@ pub(crate) struct TripIndex {
 }
 
 pub(crate) const UNUSABLE: u8 = u8::MAX;
+const MAX_TRAIN_NUMBER: u64 = 99_999;
 const RAIL: u8 = Mode::Rail as u8;
 
 /// "RJ 658", "000658", "658": 658. No digits, or more than fit: 0.
@@ -88,7 +90,9 @@ impl TripIndex {
             let usable = data.runs.has(t as u32) && !data.freq.contains_key(&(t as u32));
             let m = data.lines[tr.route as usize].mode as u8;
             mode.push(if usable { m } else { UNUSABLE });
-            num.push(if usable && m == RAIL { train_number(tr.short.raw(&data.trips_buf)) } else { 0 });
+            // (a train number has five digits at most: DELFI's "1100077" on a branch line is the operator's own
+            // count, and such a train is told by its times)
+            num.push(if usable && m == RAIL { Some(train_number(tr.short.raw(&data.trips_buf))).filter(|&n| n <= MAX_TRAIN_NUMBER).unwrap_or(0) } else { 0 });
         }
         let mut index = TripIndex { seq_off: Vec::new(), seq_st: Vec::new(), num, mode };
         index.set_stations(data, station_of_row);
@@ -153,6 +157,11 @@ impl<'a> FeedCtx<'a> {
     }
     pub fn raw_id(&self, row: u32) -> String {
         self.data.trip_rows[row as usize].id.text(&self.data.trips_buf)
+    }
+    /// At how many of its calls the trip names a platform.
+    pub fn platforms(&self, row: u32) -> u32 {
+        let calls = self.data.runs.seqs.get(self.data.runs.seq[row as usize]);
+        calls.iter().filter(|&&c| !self.data.stop_rows[call_stop(c) as usize].code.is_empty()).count() as u32
     }
     pub fn line_name(&self, row: u32) -> &str {
         self.data.lines[self.data.trip_rows[row as usize].route as usize].name.as_str()

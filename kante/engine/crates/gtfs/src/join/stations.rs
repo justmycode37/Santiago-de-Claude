@@ -14,7 +14,7 @@
 //! - **calls**: trips that are the same journey ([`super::pairs`]) call at both at the same minute, in the same
 //!   place in their order, and the two lie close enough to be one ([`by_calls`]). This finds the stations whose
 //!   names differ ("Basel Bad Bf", "Basel Badischer Bahnhof");
-//! - **place**: what is left of train stations that lie on each other and whose names begin alike ([`by_place`]).
+//! - **place**: what is left of train stations that lie on each other and whose names share a word ([`by_place`]).
 //!
 //! One station of a feed is one station at most, and two stations of one feed are never the same one: a registry
 //! names each of its stations once. Two keys of the same country are two stations for the same reason, when both
@@ -353,12 +353,15 @@ pub(crate) fn near_other_feed(b: &Builder, places: &Places) -> super::pairs::Sof
 }
 
 /// The train stations left after every other rule that lie on a train station there ([`RAIL_PLACE_M`]) whose name
-/// begins with the same word, when neither has another such station that close: "Weil i. S. Troppel" is "Weil im
-/// Schönbuch Troppel", "Haubersbronn" is "Haubersbronn (D)". Counted with the names. Adds to `target`; returns
-/// how many.
+/// has a word of theirs (of four letters or more), when neither has another such station that close: "Weil i. S.
+/// Troppel" is "Weil im Schönbuch Troppel", "Oberndorf (Rudersberg)" is "Rudersberg-Oberndorf", "FN Stadtbahnhof"
+/// is "Friedrichshafen Stadt". Counted with the names. Adds to `target`; returns how many.
 pub(crate) fn by_place(b: &Builder, places: &Places, own: Owners, local: &Local, rail: &[bool], n_there: u32, target: &mut [Option<(u32, How)>], overrides: &Overrides) -> usize {
     let near = near_rail(b, places, own, local, rail, n_there, target);
-    let first = |name: &str| words(name).into_iter().next().unwrap_or_default();
+    let a_word = |x: &str, y: &str| {
+        let y = words(y);
+        words(x).iter().any(|w| w.len() >= 4 && y.contains(w))
+    };
     let mut close: Vec<(u32, u32)> = Vec::new();
     for &(st, l) in &near {
         let (e, ls) = (&b.stations[st as usize], &local.stations[(l - n_there) as usize]);
@@ -374,8 +377,7 @@ pub(crate) fn by_place(b: &Builder, places: &Places, own: Owners, local: &Local,
     close.sort_unstable();
     let mut made = 0;
     for (st, l) in close {
-        let word = first(&local.stations[l as usize].name);
-        if n_st[&st] == 1 && n_l[&l] == 1 && !word.is_empty() && word == first(&b.stations[st as usize].name) {
+        if n_st[&st] == 1 && n_l[&l] == 1 && a_word(&local.stations[l as usize].name, &b.stations[st as usize].name) {
             target[l as usize] = Some((st, How::Name));
             made += 1;
         }
