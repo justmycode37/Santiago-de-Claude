@@ -4,7 +4,7 @@
 
 use crate::{build, tags, Official, RawData, SearchIndex};
 use anyhow::Result;
-use kante_core::{io, LatLon, Timetable};
+use kante_core::{io, BBox, LatLon, Timetable};
 use serde::{
     ser::{Error, SerializeSeq},
     Serialize, Serializer,
@@ -12,7 +12,7 @@ use serde::{
 use std::path::Path;
 
 pub const PLACES_FILE: &str = "search-places.bin";
-pub const PLACES_SCHEMA: &str = "search-places-v1";
+pub const PLACES_SCHEMA: &str = "search-places-v3";
 
 struct Regions<F>(usize, F);
 
@@ -24,7 +24,9 @@ impl<F: Fn(usize) -> Result<SearchIndex>> Serialize for Regions<F> {
             if ix.n_stations != 0 || ix.split {
                 return Err(S::Error::custom("expected a places-only index"));
             }
-            seq.serialize_element(&(&ix, &ix.more))?;
+            // The configured bounds are for the station grid. The tighter
+            // footprint lets local queries skip other states in that country.
+            seq.serialize_element(&(&ix, &ix.more, ix.footprint()))?;
         }
         seq.end()
     }
@@ -43,11 +45,14 @@ pub fn save_places(
     io::save(path, PLACES_SCHEMA, &Regions(count, make))
 }
 
-fn places(path: &Path) -> Result<Vec<SearchIndex>> {
-    let rows: Vec<(SearchIndex, tags::More)> =
+fn places(path: &Path, for_query: bool) -> Result<Vec<SearchIndex>> {
+    let rows: Vec<(SearchIndex, tags::More, BBox)> =
         io::load(&path.with_file_name(PLACES_FILE), PLACES_SCHEMA)?;
     let mut parts = Vec::with_capacity(rows.len());
-    for (i, (mut part, more)) in rows.into_iter().enumerate() {
+    for (i, (mut part, more, footprint)) in rows.into_iter().enumerate() {
+        if for_query {
+            part.bounds = Some(footprint);
+        }
         part.more = more;
         // 33 low bits encode a local u32 street or house and its kind.
         part.address_base = (i as u64) << 33;
@@ -58,7 +63,7 @@ fn places(path: &Path) -> Result<Vec<SearchIndex>> {
 
 /// A timetable refresh needs only the mapped places cache beside path.
 pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
-    let parts = places(path)?;
+    let parts = places(path, false)?;
     let mut ix = build::assemble(
         tt,
         &RawData::default(),
@@ -97,8 +102,26 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
 }
 
 impl SearchIndex {
+    fn footprint(&self) -> BBox {
+        let mut b = BBox::empty();
+        for (lats, lons) in [
+            (&self.lat, &self.lon),
+            (&self.h_lat, &self.h_lon),
+            (&self.sp_lat, &self.sp_lon),
+            (&self.more.u_lat, &self.more.u_lon),
+        ] {
+            for (&lat, &lon) in lats.iter().zip(lons.iter()) {
+                let p = LatLon { lat, lon };
+                if !p.is_none() && self.bounds.is_none_or(|area| area.contains(&p)) {
+                    b.extend(&p);
+                }
+            }
+        }
+        b
+    }
+
     pub(crate) fn attach_places(&mut self, path: &Path) -> Result<()> {
-        self.parts = places(path)?;
+        self.parts = places(path, true)?;
         anyhow::ensure!(
             self.parts.len() == self.hidden.len(),
             "search places changed, rebuild stations"

@@ -181,6 +181,11 @@ pub fn region_kinds(step: &str) -> &'static [Kind] {
 pub fn step_for(name: &str, regions: &[&'static Region]) -> Step {
     let base = step(name);
     let mut inputs = base.inputs.clone();
+    // Distinguish "de" from "ch,de" even when both sets of raw files are
+    // present. The places builder reads only the selected regions.
+    if name == "search-places" && !regions.iter().any(|r| r.id == region::DEFAULT) {
+        inputs.to_mut().retain(|input| !matches!(input, Raw(_)));
+    }
     for r in regions.iter().filter(|r| r.id != region::DEFAULT) {
         for kind in region_kinds(name) {
             for path in r.paths(*kind) {
@@ -576,6 +581,12 @@ mod tests {
         for p in ["raw/de/gtfs/delfi.zip", "raw/de/registry/zhv.zip", "raw/at/gtfs/oebb.zip"] {
             assert!(tt.inputs.contains(&Raw(p)), "{p}");
         }
+        let de = region::parse("de").unwrap();
+        let places = step_for("search-places", &de);
+        assert!(!places.inputs.contains(&Raw(PBF)));
+        assert!(places.inputs.contains(&Raw("raw/de/osm")));
+        assert!(places.inputs.contains(&Raw("raw/de/search/pictures.tsv")));
+        assert_eq!(step_for("search", &de).inputs, step("search").inputs);
         assert!(step_for("osm", &all).inputs.contains(&Raw("raw/de/osm")));
         assert!(!step_for("osm", &all).inputs.contains(&Raw("raw/de/gtfs/delfi.zip")));
         assert_eq!(step_for("links", &all).inputs, step("links").inputs);

@@ -421,7 +421,11 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let t0 = Instant::now();
     let mut ix = SearchIndex {
         country: off.country,
-        bounds: off.bounds,
+        bounds: off.bounds.or_else(|| places.iter().filter_map(|ix| ix.bounds).reduce(|mut b, other| {
+            b.extend(&other.min);
+            b.extend(&other.max);
+            b
+        })),
         feed_version: tt.feed_version.clone(),
         n_stations: tt.stations.len() as u32,
         sources: off.sources.iter().map(|s| s.to_string()).collect(),
@@ -884,7 +888,10 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 None if n_name == 2 && name_buf.rsplit(' ').next().is_some_and(is_canton) => 0,
                 None => (n_name >= 2) as usize,
             };
-            cat = if sub < n_name { sub as u16 } else { 0 };
+            // The high byte is the timetable's country, including stations with
+            // opaque ids. Up to 12 name tokens fit in the low byte.
+            cat = crate::country::station_bits(tt.station_country(d.src))
+                | if sub < n_name { sub as u16 } else { 0 };
         }
         if !alt.is_empty() || !keywords.is_empty() || !serves.is_empty() {
             toks.clear();
@@ -1093,7 +1100,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     pts.extend(houses.iter().enumerate().map(|(i, h)| (h.pos, i as u32)));
     drop(houses);
     pts.extend(sp.iter().enumerate().map(|(i, s)| (s.0, n_houses + i as u32)));
-    ix.fine = Grid::build(&pts, L0_LAT, L0_LON, off.bounds);
+    ix.fine = Grid::build(&pts, L0_LAT, L0_LON, ix.bounds);
     drop(pts);
     // Street points are only ever reached through the grid: store them in grid order.
     for it in ix.fine.items.iter_mut() {
@@ -1107,7 +1114,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     }
     drop(sp);
     let dpts: Vec<(LatLon, u32)> = (0..n_docs).map(|d| (LatLon { lat: ix.lat[d], lon: ix.lon[d] }, d as u32)).collect();
-    ix.dgrid = Grid::build(&dpts, 45_000, 65_700, off.bounds);
+    ix.dgrid = Grid::build(&dpts, 45_000, 65_700, ix.bounds);
 
     log(format!("build: index assembled in {:.1}s", t0.elapsed().as_secs_f32()));
     ix

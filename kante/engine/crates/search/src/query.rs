@@ -300,7 +300,7 @@ impl SearchIndex {
                         let ix = self.part(r.part);
                         let i = r.id as usize;
                         let pos = if r.house { LatLon { lat: ix.h_lat[i], lon: ix.h_lon[i] } } else { ix.doc_pos(i) };
-                        let station = (!r.house && ix.kind[i] == KIND_STATION).then(|| &ix.st_ids[ix.ext[i] as usize]);
+                        let station = (!r.house && ix.kind[i] == KIND_STATION).then(|| (ix.cat[i], &ix.st_ids[ix.ext[i] as usize]));
                         r.score -= if country::region(ix.country, station, pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
                     }
                     // the whole name typed, the country's name in it ("Hotel Schweiz"), still comes first
@@ -895,7 +895,7 @@ impl SearchIndex {
         let covered = used.count_ones() as usize;
         let name_exact = (0..m).all(|i| wher[i] != 1 || qual[i] >= Q_ALIAS);
         let in_order = (0..m).all(|i| wher[i] == 1 && at[i] as usize == i);
-        let sub = if self.kind[di] == KIND_STATION { self.cat[di] as usize } else { 0 };
+        let sub = if self.kind[di] == KIND_STATION { (self.cat[di] & 0xff) as usize } else { 0 };
         let class = if self.kind[di] == KIND_POI { (self.cat[di] >> 12) as u8 } else { 0 };
         let locality = class == CLASS_PLACE_MAJOR || class == CLASS_PLACE_MINOR;
         // Words of the name that mean something, and how many of them were typed.

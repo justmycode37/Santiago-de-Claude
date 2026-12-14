@@ -89,6 +89,13 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
             // region says so here.
             let first = first_feed.is_none_or(|id| r.feeds.iter().any(|s| s.id == id));
             let has = |name: &str| -> bool {
+                let search = app.and_then(|a| a.search.as_ref());
+                if name == feature::SEARCH {
+                    return search.is_some_and(|ix| ix.covers(r.id));
+                }
+                if name == feature::ADDRESSES && search.is_some_and(|ix| ix.has_register(r.id)) {
+                    return true;
+                }
                 let Some(app) = app.filter(|_| first) else { return false };
                 match name {
                     feature::LIVE => realtime.enabled,
@@ -97,9 +104,8 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], realtime: &model::R
                     feature::OCCUPANCY => features.contains(&"occupancy"),
                     feature::FARE => features.contains(&"fare"),
                     feature::WALK => app.walk.is_some(),
-                    feature::ADDRESSES => features.contains(&"search-register") || app.doors.as_ref().is_some_and(|d| d.register_doors > 0),
+                    feature::ADDRESSES => app.doors.as_ref().is_some_and(|d| d.register_doors > 0),
                     feature::HILLS => app.walk.as_ref().is_some_and(|w| !w.graph().slopes.is_empty()),
-                    feature::SEARCH => app.search.is_some(),
                     _ => false,
                 }
             };

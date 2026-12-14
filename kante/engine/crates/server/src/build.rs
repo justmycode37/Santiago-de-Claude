@@ -42,6 +42,8 @@
 //! localities and postcodes and swissNAMES3D (`scripts/fetch-data.sh --search`): all three optional for it, each one
 //! missing or unreadable said and left out.
 
+mod search;
+
 use crate::manifest::{self, step_for, Check, Input, Manifest};
 use kante_core::region::{self, Region};
 use crate::Args;
@@ -92,7 +94,7 @@ pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
 /// Whether step `name` reads the inputs of regions beyond Switzerland (`kante_core::region`): a stream that teaches a
 /// step to read them names it here, and the build's warning for it goes.
 fn reads_region(name: &str) -> bool {
-    const READ: &[&str] = &[];
+    const READ: &[&str] = &["search-places"];
     READ.contains(&name)
 }
 
@@ -533,19 +535,8 @@ pub fn run(args: &Args) -> Result<()> {
     let places_step = &step_for("search-places", &b.regions);
     let requested = b.only.as_ref().is_some_and(|steps| steps.contains(&"search"));
     if b.wanted("search-places") || (requested && !matches!(b.m.check(places_step, Some(&*b.outside)), Check::Fresh)) {
-        b.run("search-places", |_| {
-            let pictures = data.join(manifest::WIKIDATA);
-            let pictures = pictures.exists().then_some(pictures.as_path());
-            kante_search::save_places(&built.join(kante_search::PLACES_FILE), 1, |_| {
-                let off = official_inputs(&data);
-                let pbfs = extracts(&data, false);
-                eprintln!("   extracts: {}", names(&pbfs));
-                let ix = kante_search::build_with(&Timetable::default(), &pbfs, None, &off, pictures, &mut |l| eprintln!("   {l}"))?;
-                let st = ix.stats();
-                eprintln!("   {} places, {} streets, {} houses, {} tokens; {} MB", st.places, st.streets, st.houses, st.tokens, st.heap_bytes >> 20);
-                Ok(ix)
-            })
-        })?;
+        let regions = b.regions.clone();
+        b.run("search-places", |_| search::build(&data, &built.join(kante_search::PLACES_FILE), &regions))?;
     }
     if b.wanted("search") {
         b.run("search", |_| {

@@ -126,7 +126,7 @@ pub use pictures::Pictures;
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v8";
+pub const SEARCH_SCHEMA: &str = "search-v9";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -450,7 +450,7 @@ pub struct SearchIndex {
     pub(crate) kind: Arr<u8>,
     /// Prominence × 2 (0..=255).
     pub(crate) stat: Arr<u8>,
-    /// Station: number of name tokens before the stop's own name ("Bern, " = 1).
+    /// Station: country in the high byte, number of town tokens in the low byte ("Bern, " = 1).
     /// Place: category id | class << 12. Street: 1 if it spans several postcodes.
     pub(crate) cat: Arr<u16>,
     pub(crate) lat: Arr<i32>,
@@ -717,13 +717,22 @@ impl SearchIndex {
 
     /// Regional coverage for GetMeta. Only advertise a loaded places index.
     pub fn covers(&self, region: &str) -> bool {
-        self.indexes().any(|ix| {
+        self.region_indexes(region).any(|ix| !ix.street_doc.is_empty() || !ix.poi_code.is_empty())
+    }
+
+    /// Only regions with a register get the corresponding address feature.
+    pub fn has_register(&self, region: &str) -> bool {
+        self.region_indexes(region).any(|ix| ix.sources.iter().any(|s| s == "register"))
+    }
+
+    fn region_indexes<'a>(&'a self, region: &'a str) -> impl Iterator<Item = &'a Self> {
+        self.indexes().filter(move |ix| {
             let id = match ix.country {
                 Some(Country::Germany) => "de",
                 Some(Country::Austria) => "at",
                 _ => "ch",
             };
-            id == region && (!ix.street_doc.is_empty() || !ix.poi_code.is_empty())
+            !ix.split && id == region
         })
     }
 
