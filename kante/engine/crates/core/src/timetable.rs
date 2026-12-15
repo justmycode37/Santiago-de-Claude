@@ -32,7 +32,7 @@ pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any change in this module's layout or in what the import writes into it
 /// (a cache of the old tag is built again: `kante build` does not see code changes otherwise).
-pub const TIMETABLE_SCHEMA: &str = "timetable-v9";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v10";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
