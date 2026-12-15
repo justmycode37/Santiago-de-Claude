@@ -3,13 +3,13 @@
 // shaped as it is built (carBody: rounded, with a nose at a cab), as long, wide and high as the vehicle, its floor at
 // the ground's height at its back and at its front (so it
 // leans with a slope, and a train goes up a hill as the land does), or in a tunnel at the tunnel's depth
-// (tunnel-depth.ts), seen through the ground: paler, its edges dashed. Drawn on the same canvas as the flat ones, in
+// (tunnel-depth.ts), seen through the ground: paler, its edges dashed; on a bridge at the deck's height. Drawn on the same canvas as the flat ones, in
 // every frame, with the map's camera of that frame: MapLibre's own matrix from a point (its Mercator x, y and its
 // height in metres) to the screen, the one map.project() uses, so they stand exactly where the map draws the land,
 // and nothing makes the map draw again. Only the sides that face the camera are drawn, the far carriages first.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { tunnelProfile, type TunnelSpot } from '../tunnel-depth.ts';
+import { bridgeProfile, tunnelProfile, tunnelSpot, type TunnelSpot } from '../tunnel-depth.ts';
 import { EQUATOR_M, mercX, mercY } from '../geo.ts';
 
 /** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
@@ -38,16 +38,26 @@ function groundAt(view: View3D, p: LngLat): number {
   return t.getElevationForLngLat(LL, view.tileZoom);
 }
 
-/** A tunnel's heights along a run of a way's points (tunnel-depth.ts), with a sample of the ground every SAMPLE_M:
- *  made again every PROFILE_MS (the terrain the map has changes), kept per way and run meanwhile. */
+/** A tunnel's heights along a run of a way's points (tunnel-depth.ts), with a sample of the ground every SAMPLE_M, or
+ *  a bridge's deck from the ground at its ends: made again every PROFILE_MS (the terrain the map has changes), kept per
+ *  way and run meanwhile. */
 const SAMPLE_M = 100, PROFILE_MS = 2000;
-const profiles = new WeakMap<object, Map<string, { at: number; height: (s: number, zs: number | null) => number | null }>>();
-function profileOf(view: View3D, spot: TunnelSpot) {
+type Height = (s: number, zs: number | null) => number | null;
+const profiles = new WeakMap<object, Map<string, { at: number; height: Height }>>();
+function profileOf(view: View3D, spot: TunnelSpot): Height {
   let runs = profiles.get(spot.pts);
   if (!runs) profiles.set(spot.pts, runs = new Map());
   const key = spot.from + ':' + spot.to, now = performance.now();
   let p = runs.get(key);
   if (!p || now - p.at > PROFILE_MS) {
+    const { pts, cum, level, from, to, mouthA, mouthB } = spot;
+    if (spot.bridge) {
+      const deck = bridgeProfile((cum[to] - cum[from]) * 1000, mouthA ? groundAt(view, pts[from]) : null, mouthB ? groundAt(view, pts[to]) : null,
+        mouthA && level[from] === 0, mouthB && level[to] === 0);
+      p = { at: now, height: deck ? (s) => deck(s) : () => null };
+      runs.set(key, p);
+      return p.height;
+    }
     const along: number[] = [], ground: (number | null)[] = [];
     const add = (q: LngLat, s: number) => { along.push(s); const z = groundAt(view, q); ground.push(z > 0 ? z : null); };
     const k0 = spot.cum[spot.from];
@@ -61,13 +71,20 @@ function profileOf(view: View3D, spot: TunnelSpot) {
       // the ends, and a point every SAMPLE_M between
       if (i === spot.from || i === spot.to || s - last >= SAMPLE_M) { add(spot.pts[i], s); last = s; }
     }
-    p = { at: now, height: tunnelProfile(along, ground, spot.mouthA, spot.mouthB) };
+    // a mouth at a bridge: at its deck's height there (the same deck the train on the bridge is drawn on)
+    const deckAt = (i: number) => {
+      const b = tunnelSpot(pts, cum, level, cum[i]);
+      return b && b.bridge ? profileOf(view, b)((cum[i] - cum[b.from]) * 1000, null) : null;
+    };
+    p = { at: now, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
+      mouthB && level[to] === 2 ? deckAt(to) : null) };
     runs.set(key, p);
   }
   return p.height;
 }
 
-/** The height (m) of a point of a vehicle's way: the ground's, or in a tunnel the tunnel's (tunnel-depth.ts). */
+/** The height (m) of a point of a vehicle's way: the ground's, or in a tunnel the tunnel's, on a bridge the deck's
+ *  (tunnel-depth.ts). */
 export function wayHeight(view: View3D, p: LngLat, spot: TunnelSpot | null | undefined): number {
   const ground = groundAt(view, p);
   if (!spot) return ground;

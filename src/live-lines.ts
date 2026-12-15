@@ -1,7 +1,7 @@
 // The lines the base map draws (swisstopo's rails and roads, src/vector-lines.ts), for the live vehicles on the map:
 // a bus is laid onto the road the map draws (its way from the engine runs within a metre or two of it, OpenStreetMap
 // against swisstopo's own survey) and keeps to its lane there; a vehicle on rails is drawn dashed where its track
-// runs in a tunnel. Pure (no DOM): Node tests and tools use it as the page does.
+// runs in a tunnel (and lifted where it runs on a bridge). Pure (no DOM): Node tests and tools use it as the page does.
 //
 // Laying a way onto the drawn roads (layRoad): every few metres along it, the drawn roads beside it running its way
 // are candidates, each as a sideways offset; one is chosen for the whole way at once (as a map matcher does: Viterbi
@@ -12,7 +12,8 @@
 import { cumKm, distKm, kxAt, M_PER_DEG, tileKey } from './geo.ts';
 import type { TileLine } from './vector-lines.ts';
 
-/** A way as drawn: its points and, per point, km along the engine's way; per point, whether it is in a tunnel. */
+/** A way as drawn: its points and, per point, km along the engine's way; per point, its level: 0 on the ground, 1 in
+ *  a tunnel, 2 on a bridge (null: all on the ground). */
 interface LaidLine { pts: LngLat[]; cum: number[]; tunnel: Uint8Array | null; complete: boolean }
 
 const CELL = 0.0005; // about 38 × 55 m
@@ -25,12 +26,12 @@ const ROAD_HALF: Record<string, number> = {
 export const ROAD_CLASSES = new Set(Object.keys(ROAD_HALF));
 export const RAIL_CLASSES = new Set(['rail', 'transit']);
 
-/** The drawn lines of some tiles, by cells: segments as [lon, lat] pairs, each with its class, tunnel and one way. */
+/** The drawn lines of some tiles, by cells: segments as [lon, lat] pairs, each with its class, tunnel, bridge and one way. */
 export class DrawnLines {
   private cells = new Map<number, number[]>();
   private xy: number[] = []; // ax, ay, bx, by per segment
   private half: number[] = []; // per segment: half the drawn width (roads), 0 on rails
-  private flags: number[] = []; // per segment: 1 tunnel, 2 one way
+  private flags: number[] = []; // per segment: 1 tunnel, 2 one way, 4 bridge
   /** Tiles taken in ("x/y" at zoom 14). */
   readonly tiles = new Set<string>();
   get size() { return this.half.length; }
@@ -39,7 +40,7 @@ export class DrawnLines {
     if (this.tiles.has(tile)) return;
     this.tiles.add(tile);
     for (const l of lines) {
-      const half = ROAD_HALF[l.cls] || 0, fl = (l.tunnel ? 1 : 0) | (l.oneway ? 2 : 0);
+      const half = ROAD_HALF[l.cls] || 0, fl = (l.tunnel ? 1 : 0) | (l.oneway ? 2 : 0) | (l.bridge ? 4 : 0);
       for (let k = 1; k < l.pts.length; k++) {
         const a = l.pts[k - 1], b = l.pts[k], i = this.half.length;
         if (a[0] === b[0] && a[1] === b[1]) continue;
@@ -94,9 +95,11 @@ export const FILL_KM = 3;
 const MIN_COS = Math.cos((35 * Math.PI) / 180); // …nor one crossing it
 const NONE_COST = 10; // staying on the engine's way where a drawn road is near: only to stay on the road it is on
 const SWITCH = 2.5; // changing to another road (or off the drawn ones)
-const LEVEL = 30; // a way on rails going into or out of a tunnel (as dear as some 60 m on a track 1 m further off)
+const LEVEL = 30; // a way on rails going into or out of a tunnel, or onto or off a bridge (as dear as some 60 m on a track 1 m further off)
 const SLOPE = 0.25; // moving across at most 25 cm per metre along (a lane's width over some 12 m)
 const BUS_HALF_W = 1.275, LANE_MARGIN = 0.25, LANE_MAX = 1.0;
+/** A candidate's level: 0 on the ground, 1 in a tunnel, 2 on a bridge. */
+const levelOf = (c: { tunnel: boolean; bridge: boolean }) => (c.tunnel ? 1 : c.bridge ? 2 : 0);
 /** How far right of a drawn road's middle a bus keeps: to its side (two passing each other on a wide road do not overlap),
  *  well within what is drawn; in the middle of a one-way road. */
 const laneOf = (half: number, flags: number) => ((flags & 2) || !half ? 0 : Math.max(0, Math.min(LANE_MAX, half - BUS_HALF_W - LANE_MARGIN)));
@@ -112,7 +115,7 @@ export function layRoad(raw: LngLat[], lines: DrawnLines): LaidLine {
   let any = false;
   for (let k = 0; k < n; k++) {
     const c = cand[k][pick[k]];
-    if (c) { want[k] = c.o + c.lane; tunnel[k] = c.tunnel ? 1 : 0; any = true; }
+    if (c) { want[k] = c.o + c.lane; tunnel[k] = levelOf(c); any = true; }
   }
   if (!any) return { pts: raw, cum: cumKm(raw), tunnel: null, complete };
   const fw = new Float64Array(n), bw = new Float64Array(n);
@@ -132,13 +135,14 @@ export function layRoad(raw: LngLat[], lines: DrawnLines): LaidLine {
   return { pts: out, cum, tunnel: tunnel.some((x) => x) ? tunnel : null, complete };
 }
 
-/** Where a way on rails (the engine's) runs in a tunnel, by the drawn rails it runs on: per sample (km along it, every
- *  5 m), the tunnel flag of the drawn track it is matched to as a whole (Viterbi: it stays on one track, so a tunnel
- *  beside or under it does not make it flicker). `complete` as for layRoad. */
+/** Where a way on rails (the engine's) runs in a tunnel or on a bridge, by the drawn rails it runs on: per sample (km
+ *  along it, every 5 m), the level of the drawn track it is matched to as a whole (0 on the ground, 1 in a tunnel, 2 on
+ *  a bridge; Viterbi: it stays on one track, so a tunnel or bridge beside or under it does not make it flicker).
+ *  `complete` as for layRoad. */
 export function railTunnels(raw: LngLat[], lines: DrawnLines): { cum: number[]; tunnel: Uint8Array; complete: boolean } {
   const { cum, cand, pick, complete } = match(raw, lines, true);
   const tunnel = new Uint8Array(cum.length);
-  for (let k = 0; k < cum.length; k++) { const c = cand[k][pick[k]]; tunnel[k] = c && c.tunnel ? 1 : 0; }
+  for (let k = 0; k < cum.length; k++) { const c = cand[k][pick[k]]; tunnel[k] = c ? levelOf(c) : 0; }
   return { cum, tunnel, complete };
 }
 
@@ -231,12 +235,12 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
   const n = pts.length;
   // per sample: its right-hand normal (planar metres, x east, y north) and the candidates as offsets along it
   const nx = new Float64Array(n), ny = new Float64Array(n);
-  const cand: { o: number; lane: number; tunnel: boolean }[][] = [];
+  const cand: { o: number; lane: number; tunnel: boolean; bridge: boolean }[][] = [];
   let complete = true;
   for (let k = 0; k < n; k++) {
     const p0 = pts[Math.max(0, k - 1)], p1 = pts[Math.min(n - 1, k + 1)], q = pts[k];
     const dx = (p1[0] - p0[0]) * kx, dy = (p1[1] - p0[1]) * ky, dl = Math.hypot(dx, dy);
-    const list: { o: number; lane: number; tunnel: boolean; d: number }[] = [];
+    const list: { o: number; lane: number; tunnel: boolean; bridge: boolean; d: number }[] = [];
     if (dl > 0) {
       nx[k] = dy / dl; ny[k] = -dx / dl;
       if (complete && (k % 20 === 0 || k === n - 1) && !lines.covers(q)) complete = false; // (every 100 m: a tile is 1.6 km)
@@ -250,11 +254,12 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
         // the road's middle as an offset to the right of the way (along it, the nearest point is beside the sample)
         const o = ex * nx[k] + ey * ny[k];
         // one way roads drawn twice (a carriageway each way) come once, the same line from two tiles once
-        // (not a tunnel under a track or road: kept apart from it)
-        const same = list.find((c) => Math.abs(c.o - o) < 0.5 && c.tunnel === ((fl & 1) !== 0));
+        // (not a tunnel or bridge over or under a track or road: kept apart from it)
+        const tunnel = (fl & 1) !== 0, bridge = (fl & 4) !== 0;
+        const same = list.find((c) => Math.abs(c.o - o) < 0.5 && c.tunnel === tunnel && c.bridge === bridge);
         const lane = laneOf(half, fl);
-        if (!same) list.push({ o, lane, tunnel: (fl & 1) !== 0, d });
-        else if (d < same.d) Object.assign(same, { o, lane, tunnel: (fl & 1) !== 0, d });
+        if (!same) list.push({ o, lane, tunnel, bridge, d });
+        else if (d < same.d) Object.assign(same, { o, lane, tunnel, bridge, d });
       });
     } else if (k) { nx[k] = nx[k - 1]; ny[k] = ny[k - 1]; }
     list.sort((a, b) => a.d - b.d);
@@ -267,7 +272,7 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
   const scale = rail ? RAIL_SNAP_M / railSnapM : 1;
   const emit = (k: number, j: number) => (j < cand[k].length ? 0.5 * Math.abs(cand[k][j].o) * scale : NONE_COST);
   const off = (k: number, j: number) => (j < cand[k].length ? cand[k][j].o * scale : 0);
-  const under = (k: number, j: number) => j < cand[k].length && cand[k][j].tunnel;
+  const level = (k: number, j: number) => (j < cand[k].length ? levelOf(cand[k][j]) : 0);
   for (let k = 0; k < n; k++) {
     const m = cand[k].length + 1, c = new Float64Array(m), f = new Int8Array(m);
     for (let j = 0; j < m; j++) {
@@ -276,9 +281,10 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
       let best = Infinity, bi = 0;
       for (let i = 0; i < pm; i++) {
         const jump = Math.abs(off(k, j) - off(k - 1, i)), noneSwap = (i === pm - 1) !== (j === m - 1);
-        // (into or out of a tunnel: only where the track it is on does: a tunnel under or beside it is not taken)
-        const level = rail && under(k, j) !== under(k - 1, i) ? LEVEL : 0;
-        const x = prev[i] + jump + (jump > 0.75 || noneSwap ? SWITCH : 0) + level;
+        // (into or out of a tunnel, onto or off a bridge: only where the track it is on does: one under or beside it is
+        // not taken)
+        const climb = rail && level(k, j) !== level(k - 1, i) ? LEVEL : 0;
+        const x = prev[i] + jump + (jump > 0.75 || noneSwap ? SWITCH : 0) + climb;
         if (x < best) { best = x; bi = i; }
       }
       c[j] = best + emit(k, j);

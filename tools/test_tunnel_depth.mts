@@ -1,7 +1,7 @@
 // Tests for how deep tunnels are drawn on the tilted map (src/tunnel-depth.ts). Offline; exit code 1 on any failure.
 //
 //   node tools/test_tunnel_depth.mts
-import { COVER, DEPTH, GRADE, RAMP, tunnelLine, tunnelProfile, tunnelSpot } from '../src/tunnel-depth.ts';
+import { bridgeProfile, COVER, DEPTH, GRADE, RAMP, tunnelLine, tunnelProfile, tunnelSpot } from '../src/tunnel-depth.ts';
 import { distM as metres } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
@@ -67,6 +67,46 @@ console.log('a point of a way in its tunnel');
   check(tunnelSpot(pts, cum, Uint8Array.from([0, 1, 1, 1, 0]), 0.0) === null, 'out of the tunnel: none');
   const open = tunnelSpot(pts, cum, Uint8Array.from([1, 1, 1, 0, 0]), 0.1);
   check(!!open && open.from === 0 && !open.mouthA && open.mouthB && open.to === 3, 'a tunnel from the way\'s start: no mouth behind');
+}
+console.log('a bridge');
+{
+  const plain = bridgeProfile(200, 500, 520, true, true)!;
+  check(near(plain(0), 500) && near(plain(100), 510) && near(plain(200), 520), 'both ends on solid ground: from one to the other');
+  // Landwasser: the terrain by the tunnel reads the cliff over it
+  const byTunnel = bridgeProfile(140, 1054.1, 1059.8, true, false)!;
+  check(near(byTunnel(0), 1054.1) && near(byTunnel(140), 1054.1), 'one end at a tunnel: flat from the solid end');
+  const between = bridgeProfile(140, 1060, 1050, false, false)!;
+  check(near(between(0), 1050) && near(between(140), 1050), 'tunnels at both ends: flat at the lower end');
+  check(bridgeProfile(140, null, 0, true, true) === null, 'nothing known: none');
+}
+console.log('a tunnel from a bridge');
+{
+  const bridge = bridgeProfile(200, 500, 560, true, false)!;
+  const deck = bridge(200);
+  for (const [what, gz] of [['the ground at its mouth lower (a valley)', 460], ['higher (a cliff)', 560]] as const) {
+    const { along, ground } = profile(2000, () => gz);
+    const h = tunnelProfile(along, ground, true, true, deck, null);
+    check(near(h(0, gz), deck), `${what}: at its mouth at the deck's height`);
+    let worst = 0;
+    for (let s = 1; s <= 20; s++) worst = Math.max(worst, Math.abs(h(s, gz)! - h(s - 1, gz)!));
+    check(worst < 0.5, `${what}: leaving it, no jump (${worst.toFixed(2)} m a metre at most)`);
+    const zb = gz, grade = deck + (zb - deck) * 0.5;
+    const mid = h(1000, gz)!;
+    check(near(mid, Math.min(grade, gz) - DEPTH) && mid <= gz - COVER, `${what}: past RAMP, DEPTH under its grade and COVER under the ground (${mid.toFixed(1)} m)`);
+  }
+  const { along, ground } = profile(2000, () => 500);
+  const plain = tunnelProfile(along, ground, true, true), same = tunnelProfile(along, ground, true, true, null, undefined);
+  check(along.every((s) => plain(s, 500) === same(s, 500)), 'no mouth height given: as before');
+}
+console.log('a point of a way on a bridge, then in a tunnel');
+{
+  const pts: LngLat[] = [[7, 46], [7.001, 46], [7.002, 46], [7.003, 46], [7.004, 46], [7.005, 46]];
+  const cum = [0, 0.077, 0.154, 0.231, 0.308, 0.385];
+  const level = Uint8Array.from([0, 2, 2, 1, 1, 0]);
+  const b = tunnelSpot(pts, cum, level, 0.077);
+  check(!!b && b.bridge && b.from === 0 && b.to === 3 && b.level[b.to] === 1 && b.mouthA && b.mouthB, 'on the bridge: its ends are the points either side, a tunnel ahead');
+  const t = tunnelSpot(pts, cum, level, 0.308);
+  check(!!t && !t.bridge && t.from === 2 && t.to === 5 && t.level[t.from] === 2, 'in the tunnel: a bridge behind');
 }
 console.log('a tunnel\'s line in 3D');
 {

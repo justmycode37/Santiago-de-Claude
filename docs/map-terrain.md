@@ -469,6 +469,11 @@ a body standing on the land:
 - **On the land:** its floor at the ground's height at its back and at its front, so it leans with a slope.
 - **In a tunnel:** at the tunnel's depth (as above, from the tunnel flags of its way, per carriage end), seen through
   the ground, paler, its edges dashed. Below zoom 15 its pictogram is there too.
+- **On a bridge:** at the deck's height (the base map's `brunnel: bridge` on the tracks and roads its way is matched
+  to, from its zoom-14 tiles): linear between the ground at its ends on solid ground; an end at a tunnel mouth is
+  ignored (the coarse terrain reads the cliff over the portal) and the solid end's height carried across flat;
+  tunnels at both ends: the lower end. A tunnel's mouth at a bridge starts at the deck's height, so a train goes from
+  the viaduct into the tunnel without a step. Not real deck heights (swissTLM3D).
 - **How it is drawn:** on the same canvas as the flat vehicles, every frame, with MapLibre's own matrix from a point
   and its height to the screen (the one `map.project()` uses): exactly where the map draws the land, and nothing
   makes the map draw again. Only the faces that face the camera, the furthest carriages first, the faces of one
@@ -480,7 +485,7 @@ a body standing on the land:
   the CPU slowed 4×); a few elevation lookups per carriage (about a microsecond each); a tunnel's heights are kept per
   run of its way and worked out again every 2 s.
 
-Not yet: bridges (a train on a viaduct is drawn on the ground under it), and the land hiding a vehicle behind a hill.
+Not yet: the land hiding a vehicle behind a hill.
 
 ### Switching it off
 

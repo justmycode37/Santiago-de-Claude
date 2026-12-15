@@ -10,6 +10,9 @@
 //   tiles), as high as its envelope lets it.
 // - Leaving a mouth, it goes down to DEPTH under that over RAMP (a city's tunnel or underground station, with both
 //   mouths at street level, lies DEPTH under the street), and it keeps COVER of ground over it (under a valley).
+//
+// A train on a bridge is at the deck's height, from the ground at its ends on solid ground (bridgeProfile); a tunnel's
+// mouth at a bridge starts at the deck's height.
 
 import { distM } from './geo.ts';
 
@@ -24,9 +27,11 @@ export const RAMP = 300;
 
 /** A tunnel's height (m, as the map draws the ground) along it: `along` (m from its first end) and the ground `ground`
  *  there (null, or 0 or less: unknown; the map has no terrain there yet, and Switzerland lies higher) at its points,
- *  first end to last, and whether each end is a mouth. Gives the height at a distance along it, with the ground over
- *  that point; null where nothing is known. */
-export function tunnelProfile(along: ArrayLike<number>, ground: ArrayLike<number | null>, mouthA: boolean, mouthB: boolean): (s: number, zs: number | null) => number | null {
+ *  first end to last, and whether each end is a mouth (`zMouthA`, `zMouthB`: its height, where known otherwise: at a
+ *  bridge, the deck's). Gives the height at a distance along it, with the ground over that point; null where nothing is
+ *  known. */
+export function tunnelProfile(along: ArrayLike<number>, ground: ArrayLike<number | null>, mouthA: boolean, mouthB: boolean,
+  zMouthA?: number | null, zMouthB?: number | null): (s: number, zs: number | null) => number | null {
   const n = along.length;
   const g = (i: number) => { const z = ground[i]; return z != null && z > 0 ? z : Infinity; };
   // the envelope at each point, from those behind it (fwd) and ahead of it (bwd): between two points, the least of the
@@ -42,38 +47,56 @@ export function tunnelProfile(along: ArrayLike<number>, ground: ArrayLike<number
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (along[mid] <= s) lo = mid; else hi = mid; }
     return Math.min(fwd[lo] + GRADE * (s - along[lo]), bwd[hi] + GRADE * (along[hi] - s));
   };
-  const okA = mouthA && Number.isFinite(g(0)), okB = mouthB && Number.isFinite(g(n - 1));
-  const za = okA ? g(0) : envelope(along[0]), zb = okB ? g(n - 1) : envelope(along[n - 1]);
+  const setA = zMouthA != null && zMouthA > 0 ? zMouthA : 0, setB = zMouthB != null && zMouthB > 0 ? zMouthB : 0;
+  const mA = setA || g(0), mB = setB || g(n - 1);
+  const okA = mouthA && Number.isFinite(mA), okB = mouthB && Number.isFinite(mB);
+  const za = okA ? mA : envelope(along[0]), zb = okB ? mB : envelope(along[n - 1]);
   const len = along[n - 1] - along[0];
   return (s, zs) => {
     const t = len > 0 ? Math.min(1, Math.max(0, (s - along[0]) / len)) : 0;
-    const near = Math.min(okA ? s - along[0] : Infinity, okB ? along[n - 1] - s : Infinity);
-    const ramp = Math.min(1, Math.max(0, near / RAMP));
+    const dA = okA ? s - along[0] : Infinity, dB = okB ? along[n - 1] - s : Infinity;
+    const ramp = Math.min(1, Math.max(0, Math.min(dA, dB) / RAMP));
     // the grade line, held under the envelope once away from a mouth: at a mouth it is at the ground there, even where
     // the ground just inside lies lower
     const grade = za + (zb - za) * t;
     let z = grade - ramp * Math.max(0, grade - envelope(s)) - ramp * DEPTH;
-    if (zs != null && zs > 0) z = Math.min(z, zs - ramp * COVER);
+    // under the ground, but leaving a mouth set over it (a bridge's deck over a valley) from that height, not the ground's
+    const set = dA <= dB ? setA : setB;
+    if (zs != null && zs > 0) z = Math.min(z, zs - ramp * COVER + (1 - ramp) * Math.max(0, set - zs));
     return z;
   };
 }
 
-/** Where a point of a way lies in its tunnel: the way's points and km along it, the tunnel's run of them from `from` to
- *  `to` (its mouths, where it has them: `mouthA`, `mouthB`; else the way's end), and the point's km along the way. */
-export interface TunnelSpot { pts: ArrayLike<LngLat>; cum: ArrayLike<number>; from: number; to: number; mouthA: boolean; mouthB: boolean; km: number }
-/** The point km along a way (`pts`, km along it `cum`, which points are in a tunnel: `tunnel`) in its tunnel; null
- *  out of one. */
-export function tunnelSpot(pts: ArrayLike<LngLat>, cum: ArrayLike<number>, tunnel: ArrayLike<number>, km: number): TunnelSpot | null {
-  const n = Math.min(pts.length, cum.length, tunnel.length);
+/** A bridge's deck height `s` m from its end A, over its length `len`, from the ground at its ends (`zA`, `zB`; null, or
+ *  0 or less: unknown) and whether each end lies on solid ground (`solidA`, `solidB`; else at a tunnel or the way's
+ *  end). Null where nothing is known. */
+export function bridgeProfile(len: number, zA: number | null, zB: number | null, solidA: boolean, solidB: boolean): ((s: number) => number) | null {
+  const a = zA != null && zA > 0 ? zA : Infinity, b = zB != null && zB > 0 ? zB : Infinity;
+  const okA = solidA && a < Infinity, okB = solidB && b < Infinity;
+  if (okA && okB) return (s) => a + (b - a) * (len > 0 ? Math.min(1, Math.max(0, s / len)) : 0);
+  // one end on solid ground: flat from it (by a tunnel the coarse terrain reads the cliff over it); none: the lower end
+  const z = okA ? a : okB ? b : Math.min(a, b);
+  return z < Infinity ? () => z : null;
+}
+
+/** Where a point of a way lies in its tunnel or on its bridge (`bridge`): the way's points and km along it, its level
+ *  per point (`level`), the run of them from `from` to `to` (its ends, where it has them: `mouthA`, `mouthB`; else the
+ *  way's end), and the point's km along the way. */
+export interface TunnelSpot { pts: ArrayLike<LngLat>; cum: ArrayLike<number>; level: ArrayLike<number>; from: number; to: number; mouthA: boolean; mouthB: boolean; bridge: boolean; km: number }
+/** The point km along a way (`pts`, km along it `cum`, each point's level `level`: 0 on the ground, 1 in a tunnel, 2 on
+ *  a bridge) in its tunnel or on its bridge; null on the ground. */
+export function tunnelSpot(pts: ArrayLike<LngLat>, cum: ArrayLike<number>, level: ArrayLike<number>, km: number): TunnelSpot | null {
+  const n = Math.min(pts.length, cum.length, level.length);
   if (n < 2) return null;
   let lo = 0, hi = n - 1;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < km) lo = mid + 1; else hi = mid; }
-  if (tunnel[lo] !== 1) return null;
+  const v = level[lo];
+  if (v !== 1 && v !== 2) return null;
   let i0 = lo, i1 = lo;
-  while (i0 > 0 && tunnel[i0 - 1] === 1) i0--;
-  while (i1 < n - 1 && tunnel[i1 + 1] === 1) i1++;
-  // its mouths: the last point out of the tunnel before it, the first after it (none at the way's ends)
-  return { pts, cum, from: Math.max(0, i0 - 1), to: Math.min(n - 1, i1 + 1), mouthA: i0 > 0, mouthB: i1 < n - 1, km };
+  while (i0 > 0 && level[i0 - 1] === v) i0--;
+  while (i1 < n - 1 && level[i1 + 1] === v) i1++;
+  // its ends: the last point out of the run before it, the first after it (none at the way's ends)
+  return { pts, cum, level, from: Math.max(0, i0 - 1), to: Math.min(n - 1, i1 + 1), mouthA: i0 > 0, mouthB: i1 < n - 1, bridge: v === 2, km };
 }
 
 
