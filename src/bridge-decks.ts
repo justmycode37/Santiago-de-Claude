@@ -22,8 +22,6 @@ const dedupe = (pts: LngLat[]) => pts.filter((p, i) => !i || p[0] !== pts[i - 1]
  *  edge with no tile beyond it). An end where another bridge's piece ends too (a switch, a ramp, a change of class on
  *  the bridge) is no solid ground either: the ground there is the valley's under the deck. */
 export function bridgeChains(pieces: { cls: string; pts: LngLat[] }[], tunnelEnds: LngLat[], openAt: (p: LngLat) => boolean): Bridge[] {
-  const ps = pieces.map((p) => ({ cls: p.cls, pts: dedupe(p.pts) })).filter((p) => p.pts.length > 1);
-  const used = ps.map(() => false);
   // the pieces' ends (piece × 2 + 0 at its first, + 1 at its last) and the tunnels' ends, by cells of about 4 m (a city's
   // hundreds of pieces: not each against each)
   const cells = new Map<number, number[]>(), tunnels = new Map<number, LngLat[]>();
@@ -36,6 +34,21 @@ export function bridgeChains(pieces: { cls: string; pts: LngLat[] }[], tunnelEnd
     const cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL);
     for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) m.get(key(x, y))?.forEach(f);
   };
+  // a piece along a tile's edge is in the tiles on both sides: kept once (shortcut: only a piece the same in both,
+  // not one that runs on into one of them; upgrade if half-drawn doubles show up)
+  const same = (a: LngLat[], b: LngLat[]) => a.length === b.length &&
+    (a.every((p, k) => distM(p, b[k]) <= JOIN_M) || a.every((p, k) => distM(p, b[b.length - 1 - k]) <= JOIN_M));
+  const ps: { cls: string; pts: LngLat[] }[] = [], firsts = new Map<number, number[]>();
+  for (const p of pieces) {
+    const q = { cls: p.cls, pts: dedupe(p.pts) };
+    if (q.pts.length < 2) continue;
+    let twice = false;
+    for (const end of [q.pts[0], q.pts[q.pts.length - 1]]) around(firsts, end, (j) => { twice ||= ps[j].cls === q.cls && same(ps[j].pts, q.pts); });
+    if (twice) continue;
+    add(firsts, q.pts[0], ps.length);
+    ps.push(q);
+  }
+  const used = ps.map(() => false);
   const endOf = (e: number) => { const q = ps[e >> 1].pts; return e & 1 ? q[q.length - 1] : q[0]; };
   ps.forEach((q, i) => { add(cells, q.pts[0], 2 * i); add(cells, q.pts[q.pts.length - 1], 2 * i + 1); });
   for (const t of tunnelEnds) add(tunnels, t, t);

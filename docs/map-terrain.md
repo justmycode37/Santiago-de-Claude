@@ -497,13 +497,16 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 - **Its deck:** a slab 1.5 m thick at the deck's height, as wide as the line (rail 5 m, tram 4 m, a road as the
   map draws it plus 1 m). The height is `bridgeProfile()` from the ground at the bridge's ends, as for a train above.
   It is the one height everything uses (`vehicle-3d.ts deckOf()`): the drawn deck, a train on it (its way is matched to
-  the nearest drawn bridge within 8 m running its way) and a tunnel's mouth at it. The deck is made again as soon as
+  the nearest drawn bridge of its kind, a railway's or a road's, within 8 m running its way) and a tunnel's mouth at it. The deck is made again as soon as
   the ground at its ends changes (the terrain coming in). Where no bridge is drawn, a train keeps its way's own deck.
 - **Its piers:** where the deck is over 4 m above the ground, a pier about every 20 m down to the land.
 - **Whole bridges:** the map's tiles cut a bridge at their edges. Each tile's pieces are cut to the tile exactly and
-  joined end to end (`bridgeChains()`, the ends kept in cells of about 4 m). An end is on solid ground unless a tunnel
+  joined end to end (`bridgeChains()`, the ends kept in cells of about 4 m); a piece along a tile's edge, in the
+  tiles on both sides, is kept once. An end is on solid ground unless a tunnel
   ends there (3 m), the map's tiles stop there, or another bridge's piece ends there too (a switch or a ramp on the
   bridge: the ground there is the valley's).
+- **A train's pictogram** (zoom 14 to 15) stands on the deck too: tilted, the vehicles' tracks are loaded from zoom
+  14, not 15.
 - **When:** found again when the set of loaded zoom-14 tiles has changed (each tile read once): on the map's `idle`,
   and as tiles come in, at most once a second (following a vehicle, the camera never stops).
 - **Drawn** on the vehicles' canvas before the vehicles, in the map's own frames, with or without live vehicles: only

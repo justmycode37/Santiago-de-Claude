@@ -491,7 +491,7 @@ function tunnelsOf(path: string, road: boolean): WayTunnels | null {
 /** Per point of a vehicle placed as bodyAt() places it (`ms`, metres from the back of its body), what `at` reads of
  *  the tunnels of the way under it; `none` where that is not known. */
 function alongBody<R>(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[],
-  none: R, at: (t: WayTunnels, km: number) => R): R[] {
+  none: R, at: (t: WayTunnels, km: number, road: boolean) => R): R[] {
   const b = bodyPlace(v, f, lenM, prev, backM), road = onRoad(v);
   if (!b) return ms.map(() => none);
   const total = lineEnd(b.h);
@@ -499,7 +499,7 @@ function alongBody<R>(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVe
     let km = b.c - b.half + m / 1000, path = b.hs;
     if (km < 0 && b.behind) { km += lineEnd(b.behind); path = b.bs; } else if (km > total && b.next) { km -= total; path = b.ns; }
     const t = path ? tunnelsOf(path, road) : null;
-    return t ? at(t, km) : none;
+    return t ? at(t, km, road) : none;
   });
 }
 /** Per carriage (`mids`, each carriage's middle, metres from the back of its body), whether it is in a tunnel (not on a bridge). */
@@ -514,7 +514,11 @@ function bodyTunnels(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVeh
  *  the tilted map, which draws a train in a tunnel at its depth, on a bridge at the deck's height. A tunnel that runs
  *  on past the hop's end has no mouth there (its height then comes from the ground over it). */
 function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[]): (TunnelSpot | null)[] {
-  return alongBody<TunnelSpot | null>(v, f, lenM, prev, backM, ms, null, (t, km) => tunnelSpot(t.pts, t.cum, t.tunnel, km));
+  return alongBody<TunnelSpot | null>(v, f, lenM, prev, backM, ms, null, (t, km, road) => {
+    const s = tunnelSpot(t.pts, t.cum, t.tunnel, km);
+    if (s && road) s.road = true;
+    return s;
+  });
 }
 
 // ---- Gliding: what is shown moves smoothly towards where the data puts the vehicle, along its way. A newer answer that
