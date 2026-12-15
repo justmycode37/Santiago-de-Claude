@@ -2373,6 +2373,13 @@ fn random_via_matches_brute_force() {
                     Via { stops: s, stay: [0, 0, 60, 300, 900][rng.below(5) as usize], arrive, leave, from_origin, to_dest }
                 })
                 .collect();
+            // sometimes no stop near an end that is walked from or to the via straight: the walk is the only way
+            if from_origin.is_some() && rng.below(3) == 0 {
+                case.acc.clear();
+            }
+            if to_dest.is_some() && rng.below(3) == 0 {
+                case.egr.clear();
+            }
             let q = Query { via: &via, ..case.q(&fp) };
             let js = w.plan(&q);
             if q.window == 0 {
