@@ -132,7 +132,7 @@ fn features(args: &Args) -> Result<()> {
 
 /// The Wikidata items whose photos and logos the search index of the extract (`--pbf`, else the own extracts of the
 /// regions, `--regions` as `kante build` takes it, under `<data>`) would show, one a line on stdout: what
-/// kante/scripts/wikidata-pictures.py fetches into the region's pictures file (`kante regions` names it).
+/// kante/scripts/wikidata.py fetches into the region's pictures file (`kante regions` names it).
 fn wikidata_wanted(args: &Args) -> Result<()> {
     use std::io::Write;
     let pbfs = match args.get("pbf") {

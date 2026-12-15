@@ -55,8 +55,8 @@ jobs:
           done
       - name: Joining two timetable years (kante/scripts/test_merge_gtfs.py)
         run: python3 -I kante/scripts/test_merge_gtfs.py
-      - name: Wikidata's pictures for the search index (kante/scripts/test_wikidata_pictures.py)
-        run: python3 -I kante/scripts/test_wikidata_pictures.py
+      - name: Wikidata pictures and station numbers (kante/scripts/test_wikidata.py)
+        run: python3 -I kante/scripts/test_wikidata.py
       - name: The deploy's guards (deploy/test_deploy.sh)
         run: bash deploy/test_deploy.sh
 

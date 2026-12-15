@@ -32,7 +32,7 @@ pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any change in this module's layout or in what the import writes into it
 /// (a cache of the old tag is built again: `kante build` does not see code changes otherwise).
-pub const TIMETABLE_SCHEMA: &str = "timetable-v8";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v9";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -641,6 +641,11 @@ pub struct Timetable {
     /// the walk and the traveller's margin count against it, they are not added to it. Empty when no stop has one
     /// (Switzerland alone). [`Timetable::stop_change_secs`] reads it.
     pub stop_change_secs: Arr<u16>,
+    /// Per station: its railway station number (EVA, IBNR: `8000105` for Frankfurt (Main) Hbf, `8103000` for Wien
+    /// Hbf), 0 where none is known, as the region's station registries give it (kante_gtfs's `numbers`): what
+    /// ticket and timetable links take. Empty when no station has one: a Swiss station's number is in its id
+    /// (its SLOID), so the timetable of Switzerland alone has none. [`Timetable::station_number`] reads it.
+    pub station_numbers: Arr<u32>,
 }
 
 /// The trips of one service date, grouped by pattern (same order as within
@@ -1090,6 +1095,11 @@ impl Timetable {
     /// ([`Timetable::stop_change_secs`]).
     pub fn stop_change_secs(&self, s: StopIdx) -> u16 {
         self.stop_change_secs.get(s as usize).copied().unwrap_or(0)
+    }
+
+    /// Station `st`'s railway station number, 0 where none is known ([`Timetable::station_numbers`]).
+    pub fn station_number(&self, st: StationIdx) -> u32 {
+        self.station_numbers.get(st as usize).copied().unwrap_or(0)
     }
 }
 

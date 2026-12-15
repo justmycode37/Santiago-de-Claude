@@ -83,6 +83,21 @@ test('Germany without EVA numbers: bahn.de\'s search, not a link that finds noth
   assert.equal(t.exact, false);
 });
 
+test('Germany and Austria by registry key: the number the engine sends with the quay (EVA, not UIC)', () => {
+  // Frankfurt (Main) Hbf is EVA 8000105 (UIC 8011068), Wien Hbf EVA 8103000 (UIC 8101003)
+  const fra = { name: 'Frankfurt (Main) Hbf', id: 'st:de:06412:10', number: 8000105 };
+  const wien = { name: 'Wien Hbf', id: 'st:at:49:1349', number: 8103000 };
+  const db = ticketLinkFor(fra, wien, at10)!;
+  assert.equal(db.shop, 'db');
+  assert.equal(db.exact, true);
+  assert.match(db.url, /&soid=A%3D1%40L%3D8000105%40&zoid=A%3D1%40L%3D8103000%40&/);
+  assert.equal(ticketLinkFor(wien, fra, at10)!.url, 'https://shop.oebbtickets.at/de/ticket?stationOrigEva=8103000&stationDestEva=8000105&outwardDateTime=2026-12-20T10%3A00');
+  // one end without a number: as before
+  assert.equal(ticketLinkFor(fra, { ...wien, number: null }, at10)!.exact, false);
+  // the number an id carries stays the id's (a Swiss station's: the engine sends none for it)
+  assert.match(ticketLinkFor({ name: 'Bern', id: 'st:Parentch:1:sloid:7000' }, fra, at10)!.url, /Bern_I8507000%7EFrankfurt\+%28Main%29\+Hbf_I8000105/);
+});
+
 test('Austria: ÖBB by EVA numbers, else by names (both seen in Brave)', () => {
   const t = ticketLinkFor({ name: 'Wien Hbf', id: 'st:Parent8103000' }, { name: 'Salzburg Hbf', id: 'st:Parent8100002' }, at10)!;
   assert.equal(t.shop, 'oebb');

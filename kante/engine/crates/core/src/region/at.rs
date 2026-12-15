@@ -36,7 +36,13 @@ pub static AT: Region = Region {
     ],
     // The national stop register (the account's, as the feeds): a station's locality, and which stations have
     // tracks. The quays and their places come with the feeds, which are made from it (`kante_gtfs`'s registry).
-    registries: &[Source { id: "mvo-stops", path: "raw/at/registry/mvo-stops.csv.zip", format: "mvo-stops", required: false, credit: "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" }],
+    // Then the stations' railway numbers (EVA), in this order, the first that has a station's number giving it
+    // (kante_gtfs's `numbers`): the register's own (`extids_obb`, where it is one), then Wikidata's IBNR (P954, CC0:
+    // no credit asked) for the stations it leaves, matched by place and name.
+    registries: &[
+        Source { id: "mvo-stops", path: "raw/at/registry/mvo-stops.csv.zip", format: "mvo-stops", required: false, credit: "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" },
+        Source { id: "ibnr", path: "raw/at/registry/ibnr.tsv", format: "wikidata-ibnr", required: false, credit: "" },
+    ],
     // no open live data for Austria
     live: &[],
     // Geofabrik's extract of Austria, whole (scripts/fetch/at.sh fetches it)

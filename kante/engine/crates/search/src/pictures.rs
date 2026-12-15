@@ -1,7 +1,7 @@
 //! Pictures from Wikidata, looked up when the index is built (never while it answers): a place's photo (property
 //! P18 of its `wikidata` item) when OpenStreetMap has none, and its brand's logo (P154 of `brand:wikidata`).
 //!
-//! `kante/scripts/wikidata-pictures.py` fetches them into a small cache, `raw/wikidata/pictures.tsv`, one item a
+//! `kante/scripts/wikidata.py` fetches them into a small cache, `raw/wikidata/pictures.tsv`, one item a
 //! line: `qid`, the P18 file, the P154 file (Wikimedia Commons file names, empty when the item has none) and the day
 //! it was fetched. Which items it asks for is [`wanted`] (`kante wikidata-wanted`). Without the cache, or for an item
 //! it does not have, a place has no picture from Wikidata: the index is built all the same.

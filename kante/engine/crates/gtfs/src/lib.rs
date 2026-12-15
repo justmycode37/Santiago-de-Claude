@@ -59,6 +59,8 @@ mod import;
 mod join;
 mod model;
 mod names;
+mod numbers;
+mod openstation;
 mod patterns;
 mod registry;
 mod report;
@@ -70,6 +72,7 @@ mod zipio;
 use std::path::{Path, PathBuf};
 
 pub use import::Imported;
+pub use numbers::{apply as station_numbers, number_sources, NumberSource, NumbersReport};
 pub use join::report::{FeedLine, InlandLine, JoinReport, Limits, Unjoined, LIMITS};
 pub use report::ImportReport;
 pub use verify::verify;

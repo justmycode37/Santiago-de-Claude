@@ -105,6 +105,31 @@ for row in r:
 sys.exit(1)' "$1"
 }
 
+# openstation_ok <xml.gz>: DB InfraGO's OpenStation NeTEx as kante_gtfs's openstation reads it: gzip, a NeTEx
+# document, and over 3,000 stations with a railway number (an EVA key)
+openstation_ok() {
+  python3 -I -c '
+import gzip, sys
+n, head = 0, b""
+with gzip.open(sys.argv[1]) as f:
+    for line in f:
+        if len(head) < 2048: head += line
+        n += line.count(b"<Key>EVA</Key>")
+        if n > 3000 and b"netex" in head: sys.exit(0)
+sys.exit(1)' "$1" 2>/dev/null
+}
+
+# ibnr_part <country item> <dest>: Wikidata's railway numbers (IBNR, P954) of a country's stations, by
+# `scripts/wikidata.py ibnr` (one query to Wikidata's query service; Q183 Germany, Q40 Austria): when the file there
+# is a week old (or not there, or --refresh). A failure keeps the file there is; without one the stations have the
+# numbers of the region's other registries only.
+ibnr_part() {
+  local country=$1 dest=$2
+  if [[ $refresh -eq 0 ]] && young "$dest" 7; then echo "have  $dest"; return 0; fi
+  echo "fetch $dest"
+  python3 -I scripts/wikidata.py ibnr --country "$country" --out "$dest" || echo "warning: no new station numbers from Wikidata; keeping what is at $dest" >&2
+}
+
 # stamp <url>: what a link answers with today, asked without fetching it: the file it leads to (opendata-oepnv.de's
 # sharing links redirect to a file named by its day), its size and its date. Nothing when it cannot be asked or
 # says neither.

@@ -204,7 +204,13 @@ pub fn run(args: &Args) -> Result<()> {
             }
             eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
             imported.join.check()?;
-            let tt = imported.timetable;
+            let mut tt = imported.timetable;
+            // the stations' railway numbers, from the regions' station registries (kante_gtfs's `numbers`)
+            let (sources, missing) = kante_gtfs::number_sources(&data, &picked);
+            for m in &missing {
+                eprintln!("   warning: {m}");
+            }
+            eprintln!("   {}", kante_gtfs::station_numbers(&mut tt, &sources)?);
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
             for f in &tt.feeds {
                 eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date));

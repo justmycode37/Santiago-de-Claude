@@ -19,7 +19,15 @@ pub static DE: Region = Region {
         credit: "Timetable: DELFI e.V. (CC BY 4.0)",
         infer_continuations: true,
     }],
-    registries: &[Source { id: "zhv", path: "raw/de/registry/zhv.zip", format: "zhv", required: false, credit: "Stops and platforms: zHV, DELFI e.V. (CC BY 4.0)" }],
+    // zHV: the stops and platforms. Then the stations' railway numbers (EVA), in this order, the first that has a
+    // station's number giving it (kante_gtfs's `numbers`): DB InfraGO's OpenStation (CC0, about 5,700 DB stations,
+    // by DHID), then Wikidata's IBNR (P954, CC0) for the stations it leaves, matched by place and name. Both CC0:
+    // no credit asked.
+    registries: &[
+        Source { id: "zhv", path: "raw/de/registry/zhv.zip", format: "zhv", required: false, credit: "Stops and platforms: zHV, DELFI e.V. (CC BY 4.0)" },
+        Source { id: "openstation", path: "raw/de/registry/openstation.xml.gz", format: "netex-openstation", required: false, credit: "" },
+        Source { id: "ibnr", path: "raw/de/registry/ibnr.tsv", format: "wikidata-ibnr", required: false, credit: "" },
+    ],
     live: &[LiveSource {
         id: "delfi-rt",
         feed: "delfi",

@@ -668,7 +668,7 @@ pub fn build_from_raw_with(tt: &Timetable, mut raw: RawData, off: &Official, log
 }
 
 /// The Wikidata items whose pictures an index of these extracts would show (`pictures.rs`): what
-/// `kante/scripts/wikidata-pictures.py` fetches. Sorted, each once.
+/// `kante/scripts/wikidata.py` fetches. Sorted, each once.
 pub fn wikidata_wanted(pbfs: &[PathBuf], log: &mut dyn FnMut(String)) -> anyhow::Result<Vec<String>> {
     Ok(pictures::wanted(&osm::read_pbf(pbfs, None, log)?))
 }

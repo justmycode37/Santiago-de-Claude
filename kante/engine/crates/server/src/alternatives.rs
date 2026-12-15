@@ -612,6 +612,7 @@ mod tests {
                 side: None,
                 access: None,
                 modes: Vec::new(),
+                station_number: None,
             },
             arr: Some(t),
             dep: Some(t),
