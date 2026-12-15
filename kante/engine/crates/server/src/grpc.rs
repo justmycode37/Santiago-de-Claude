@@ -471,6 +471,8 @@ mod tests {
         s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|x| x == f)
     }
 
+    /// Without fare zones GetFare is a part the engine has not got; with them, a request that is no journey is refused
+    /// and one no tariff prices has no fare and says why. (The pricing itself: kante_core::fares.)
     #[tokio::test]
     async fn fares_only_with_their_zones() {
         let s = svc();

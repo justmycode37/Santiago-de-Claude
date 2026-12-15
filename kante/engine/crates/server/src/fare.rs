@@ -25,8 +25,8 @@ pub struct Priced {
     pub quote: Quote,
 }
 
-/// Prices `asked`. `Err` is a bad request (`InvalidArgument`); `Ok(Err(reason))` is a valid journey no loaded tariff
-/// prices.
+/// The journey's price: `Ok(Ok(_))`; `Ok(Err(why))` where no tariff prices it (a trip not known or not running that
+/// day, a trip or a station no tariff takes); `Err` for a request that is not a journey.
 pub fn quote(app: &App, asked: &[Asked]) -> Result<Result<Priced, String>, String> {
     if asked.is_empty() || asked.len() > MAX_RIDES {
         return Err(format!("from 1 to {MAX_RIDES} rides, not {}", asked.len()));

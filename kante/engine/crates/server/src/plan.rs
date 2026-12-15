@@ -1706,6 +1706,7 @@ mod tests {
         let d = time::from_unix(now_s).0;
         let (dep_s, arr_s) = (10 * 3600, 11 * 3600);
         let mut tb = Tt::new(d - 1, 5, &["ch", "delfi", "mvo-rail"]);
+        // 6 stations: CH (0->1), DE (2->3), AT (4->5)
         let mut stops = Vec::new();
         for (gid, name, lat, lon, fi) in [
             ("Parentch:1:sloid:7000", "Bern", 46.9488, 7.4391, 0), ("Parentch:1:sloid:218", "Olten", 47.3519, 7.9077, 0),
@@ -1744,6 +1745,7 @@ mod tests {
 
         let (ch_a, ch_b, de_a, de_b, at_a, at_b) = ("st:Parentch:1:sloid:7000", "st:Parentch:1:sloid:218", "st:de:11000:900003201", "st:de:02000:10950", "st:at:49:1349", "st:at:45:1001");
         let q = time::to_unix(d, 9 * 3600);
+        // Install live snapshot for Germany (`delfi`) ONLY — no Swiss live feed.
         set_live("delfi", "gtfs-rt", Some(1));
         let ch_p = plan_between(ch_a, ch_b, q);
         assert_eq!(ch_p.journeys.len(), 1);
