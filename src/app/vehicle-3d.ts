@@ -13,6 +13,7 @@ import { bridgeProfile, tunnelProfile, tunnelSpot, type TunnelSpot } from '../tu
 import { EQUATOR_M, mercX, mercY } from '../geo.ts';
 import { interp, nearestBridge, type Bridge } from '../bridge-decks.ts';
 import { EXAGGERATION } from './terrain.ts';
+import { bridgeLift } from './bridge-layer.ts';
 
 /** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
 export const TILTED = 3;
@@ -91,7 +92,7 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
   return p.height;
 }
 
-/** The base map's bridges, whole (bridge-3d.ts collects and draws them): the one deck height a train on a bridge, a
+/** The base map's bridges, whole (bridge-3d.ts collects them, bridge-layer.ts draws them): the one deck height a train on a bridge, a
  *  tunnel's mouth at a bridge and the drawn bridge all share. */
 let bridges: Bridge[] = [], railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
 const RAIL = new Set(['rail', 'transit']);
@@ -143,11 +144,13 @@ export function deckOf(view: View3D, b: Bridge): ((s: number) => number) | null 
   return d.deck;
 }
 /** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null
- *  where none is drawn. */
-function drawnDeck(view: View3D, p: LngLat, a: LngLat, b: LngLat, road: boolean): number | null {
+ *  where none is drawn. Given the ground at p: as high as the bridge has risen from it (bridge-layer.ts bridgeLift). */
+function drawnDeck(view: View3D, p: LngLat, a: LngLat, b: LngLat, road: boolean, ground?: number): number | null {
   const list = road ? roadBridges : railBridges, hit = list.length ? nearestBridge(list, p, a, b) : null;
   const deck = hit && deckOf(view, hit.bridge);
-  return deck ? deck(hit.s) : null;
+  if (!deck) return null;
+  const z = deck(hit.s);
+  return ground != null && ground > 0 ? ground + (z - ground) * bridgeLift(hit.bridge) : z;
 }
 
 /** The height (m) of a point of a vehicle's way: the ground's, or in a tunnel the tunnel's, on a bridge the deck's
@@ -160,7 +163,7 @@ export function wayHeight(view: View3D, p: LngLat, spot: TunnelSpot | null | und
     const { pts, cum, km } = spot;
     let i = spot.from;
     while (i + 1 < spot.to && cum[i + 1] < km) i++;
-    const z = drawnDeck(view, p, pts[i], pts[i + 1], !!spot.road);
+    const z = drawnDeck(view, p, pts[i], pts[i + 1], !!spot.road, ground);
     if (z != null) return z;
   }
   return profileOf(view, spot)((spot.km - spot.cum[spot.from]) * 1000, ground) ?? ground;

@@ -15,6 +15,12 @@ export interface Bridge {
   real?: Float64Array | null;
   /** How it is built (OpenStreetMap's bridge:structure, by way of bridges/), where known. */
   structure?: Structure;
+  /** The group of bridges it is one deck with (groupBridges: its carriageways, tram tracks and footways side by side),
+   *  only where there are two or more: its longest (the spine, whose deck they all take), all of them, and the
+   *  structure most of those known have. */
+  group?: { spine: Bridge; members: Bridge[]; structure?: Structure };
+  /** Grouped: metres its deck is widened on each side, so it meets its nearest neighbour. */
+  widen?: number;
 }
 /** How a bridge is built: over arches, on beams (and piers), a truss, hung from cables over towers, or stayed by them. */
 export type Structure = 'arch' | 'beam' | 'truss' | 'suspension' | 'cable-stayed';

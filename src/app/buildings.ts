@@ -65,8 +65,9 @@ const PARALLEL = 4, UPLOAD_BYTES = 400_000;
 const RETRY_MS = 20000;
 /** Times Draco's decoder may fail to load (waiting RETRY_MS, then twice that) before the buildings stop for the visit. */
 const DECODER_TRIES = 3;
-/** How long (ms) a cell takes to rise when it comes. */
-const RISE_MS = 450;
+/** How long (ms) a cell takes to rise when it comes (a bridge too: bridge-layer.ts), and how: eased in and out. */
+export const RISE_MS = 450;
+export const ease = (t: number) => t * t * (3 - 2 * t);
 /** How deep (m) the foot of a wall is sunk into the ground. */
 const SKIRT = 6;
 /** The ground under a cell is sampled at most this far apart (m), and taken as plane between the samples. */
@@ -393,7 +394,7 @@ const lean = () => saving() || riding();
 const on = () => SETTINGS.prefs().buildings3d;
 
 /** Where the camera is, in metres east and north of the map's middle and above the sea (as the map draws heights). */
-function eye(): { east: number; north: number; up: number; focal: number } {
+export function eye(): { east: number; north: number; up: number; focal: number } {
   const h = map.getCanvas().clientHeight, fov = map.getVerticalFieldOfView() * Math.PI / 180;
   const focal = h / 2 / Math.tan(fov / 2);
   const pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180;
@@ -696,11 +697,27 @@ void main() {
   v_h = h;
   gl_Position = u_matrix * vec4(v_pos, 1.0);
 }`;
-const FS = `#version 300 es
-precision highp float;
-uniform vec3 u_eye;         // the camera, in the cell's metres
+/** How a surface is lit, shared with the bridges (bridge-layer.ts) so the two look the same: `shade(pos, h)`, the colour
+ *  at `pos` (m, the layer's frame: x east, y north, z up), `h` m over its foot. */
+export const LIT = `
+uniform vec3 u_eye;         // the camera, in the same metres
 uniform vec3 u_wall;
 uniform vec3 u_roof;
+const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155); // from the north-west, above
+vec3 shade(vec3 pos, float h) {
+  // the face's own normal, from how the surface runs across the screen, turned to the camera (one seen edge-on has
+  // no area there: up, not NaN)
+  vec3 d = cross(dFdx(pos), dFdy(pos));
+  float l = length(d);
+  vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
+  if (dot(n, u_eye - pos) < 0.0) n = -n;
+  float lit = max(dot(n, LIGHT), 0.0);
+  vec3 c = n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit);
+  return c * mix(0.84, 1.0, smoothstep(0.0, 7.0, h));
+}`;
+const FS = `#version 300 es
+precision highp float;
+${LIT}
 uniform vec3 u_ground;      // the map's colour, which the far ones fade into
 uniform vec2 u_middle;      // the map's middle, in the cell's metres
 uniform float u_radius;
@@ -710,7 +727,6 @@ uniform float u_see;        // how much of a building over the route is left out
 in vec3 v_pos;
 in float v_h;
 out vec4 fragColor;
-const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155); // from the north-west, above
 // a 4 × 4 ordered pattern (0–1): which pixels are left out first
 float bayer(ivec2 p) {
   int i = (p.x & 3) + (p.y & 3) * 4;
@@ -721,15 +737,7 @@ void main() {
 #ifdef SEE_THROUGH
   if (texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
 #endif
-  // the face's own normal, from how the surface runs across the screen, turned to the camera (one seen edge-on has
-  // no area there: up, not NaN)
-  vec3 d = cross(dFdx(v_pos), dFdy(v_pos));
-  float l = length(d);
-  vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
-  if (dot(n, u_eye - v_pos) < 0.0) n = -n;
-  float lit = max(dot(n, LIGHT), 0.0);
-  vec3 c = n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit);
-  c *= mix(0.84, 1.0, smoothstep(0.0, 7.0, v_h));
+  vec3 c = shade(v_pos, v_h);
   float far = smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius);
   fragColor = vec4(mix(c, u_ground, 0.65 * far), 1.0);
 }`;
@@ -766,7 +774,7 @@ in float v_across;
 out vec4 fragColor;
 void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
 
-type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
+export type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 let gl: WebGL2RenderingContext | null = null;
 /** The buildings' program, and the one for those the route crosses on the screen: only that one may leave a pixel
  *  out (discard), which keeps a phone's GPU from testing depth before it shades (early-Z: Mali, Adreno). */
@@ -780,7 +788,7 @@ let frame: Tile[] = [];
 let masked = false;
 let sinceUpload = false;
 
-function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
+export function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;
   let built = false;
   try {
@@ -837,16 +845,17 @@ function maskBuffer(g: WebGL2RenderingContext) {
 }
 
 /** o = a × b, 4×4 column-major, in double precision (as ghost-layer.ts). */
-function mul(o: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>) {
+export function mul(o: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>) {
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
 }
 const local = new Float64Array(16), matrix = new Float32Array(16);
-/** The matrix from metres round `origin` (x east, y north, z up from the sea) to clip space. */
-function place(main: ArrayLike<number>, origin: LngLat): void {
+/** The matrix from metres round `origin` (x east, y north, z up from the sea) to clip space (one, reused). */
+export function place(main: ArrayLike<number>, origin: LngLat): Float32Array {
   const at = maplibregl.MercatorCoordinate.fromLngLat(origin, 0), s = at.meterInMercatorCoordinateUnits();
   local.fill(0);
   local[0] = s; local[5] = -s; local[10] = s; local[12] = at.x; local[13] = at.y; local[14] = at.z; local[15] = 1;
   mul(matrix, main, local);
+  return matrix;
 }
 /** Where a box (metres round the cell's middle) is on the screen, in clip space: `screen` its box there (the whole
  *  screen if it reaches behind the camera). False if it is not on the screen (all of it behind the camera too). */
@@ -868,7 +877,7 @@ function seen(m: Float32Array, x0: number, y0: number, z0: number, x1: number, y
 }
 
 /** The colours by theme: walls, roofs, and the ground the far ones fade into (the base map's, r, g, b 0–1). */
-const LOOKS = {
+export const LOOKS = {
   light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93] },
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16] },
 } as const;
@@ -952,8 +961,8 @@ const layer: maplibregl.CustomLayerInterface = {
   },
 };
 
-/** How far the buildings have risen with the tilt and the zoom (0–1). */
-const risen = () => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), MIN_ZOOM - 0.5, MIN_ZOOM + 0.5);
+/** How far the buildings (or what rises `from` another zoom: the bridges) have risen with the tilt and the zoom (0–1). */
+export const risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
 const screenBox = new Float64Array(4);
 /** Before the frame (prerender): the cells uploaded as they come (a few at a time), those the frame draws (on the
  *  screen, the nearest first, up to MAX_TRIANGLES), and the route into the mask if it crosses any of them. */
@@ -991,7 +1000,7 @@ function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodI
     triangles += t.triangles;
     const rise = Math.min(1, (now - t.born) / RISE_MS);
     (t.m ??= new Float32Array(16)).set(matrix);
-    t.lift = lift * sink * rise * rise * (3 - 2 * rise);
+    t.lift = lift * sink * ease(rise);
     t.crossed = false;
     (t.box ??= new Float64Array(4)).set(screenBox);
     frame.push(t);

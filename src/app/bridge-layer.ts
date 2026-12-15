@@ -1,0 +1,211 @@
+// ---------- The bridges in 3D, drawn as the buildings are (docs/map-terrain.md) ----------
+// bridge-3d.ts finds the base map's bridges and shapes each one (meshOf); this WebGL layer draws them as buildings.ts
+// draws the buildings: depth tested against the land (a hill hides a bridge behind it, and a deck's end runs into the
+// land), lit by the same shader chunk in the same colours (a deck's top as a roof, its sides and the piers as walls),
+// rising with the tilt and the zoom, and each over RISE_MS as it first comes. A bridge's mesh goes to the GPU when it
+// is made (a few milliseconds of making a frame at most) and is drawn with one call, and one for its lines.
+import type * as maplibregl from 'maplibre-gl';
+import { map } from './map.ts';
+import { overDraped } from './terrain.ts';
+import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
+import { LAYER as BUILDINGS_LAYER, LIT, LOOKS, RISE_MS, ease, eye, place, program, risen, type Program } from './buildings.ts';
+import { anyBridges, BRIDGE_ZOOM, collected, meshOf, type Mesh } from './bridge-3d.ts';
+import { view3D } from './vehicle-3d.ts';
+import { currentTheme } from '../theme.ts';
+import { EQUATOR_M, mercX, mercY } from '../geo.ts';
+import type { Bridge } from '../bridge-decks.ts';
+
+export const LAYER = 'bridges';
+/** Making meshes takes this long (ms) a frame at most: what is left is made in the next. */
+const BUILD_MS = 4;
+
+const VS = `#version 300 es
+precision highp float;
+uniform mat4 u_matrix;      // the bridge's metres → clip space
+uniform float u_lift;       // how far it has risen (0–1)
+layout(location = 0) in vec4 a_pos; // x, y, z (m round the bridge's first point), the ground's height under it (m)
+out vec3 v_pos;
+out float v_h;
+void main() {
+  float z = mix(a_pos.w, a_pos.z, u_lift);
+  v_pos = vec3(a_pos.xy, z);
+  v_h = z - a_pos.w;
+  gl_Position = u_matrix * vec4(v_pos, 1.0);
+}`;
+const FS = `#version 300 es
+precision highp float;
+${LIT}
+uniform float u_line;       // 1: a truss's members, cables (in a darker wall colour)
+in vec3 v_pos;
+in float v_h;
+out vec4 fragColor;
+void main() {
+  vec3 c = shade(v_pos, v_h);
+  fragColor = vec4(u_line > 0.5 ? u_wall * 0.65 : c, 1.0);
+}`;
+
+// ---- When each came: rising once, also when the bridges are found again (new objects: known by their ends) ----
+const born = new WeakMap<Bridge, number>(), bornAt = new Map<string, number>();
+const endKey = (b: Bridge, p: LngLat) => `${b.cls} ${p[0].toFixed(5)} ${p[1].toFixed(5)}`;
+/** When a bridge first came (`now` if it has not, and it comes now; else undefined). */
+function bornOf(b: Bridge, now?: number): number | undefined {
+  let t = born.get(b);
+  if (t !== undefined) return t;
+  const a = endKey(b, b.pts[0]), z = endKey(b, b.pts[b.pts.length - 1]);
+  t = bornAt.get(a) ?? bornAt.get(z) ?? now;
+  if (t === undefined) return undefined;
+  born.set(b, t);
+  for (const k of [a, z]) { bornAt.delete(k); bornAt.set(k, t); }
+  while (bornAt.size > 4000) bornAt.delete(bornAt.keys().next().value!);
+  return t;
+}
+/** How far a bridge has risen (0–1): with the tilt and the zoom, and since it came (0: not drawn yet). A train on it
+ *  rises with it (vehicle-3d.ts wayHeight). */
+export function bridgeLift(b: Bridge): number {
+  const t = bornOf(b);
+  return t === undefined ? 0 : risen(BRIDGE_ZOOM) * ease(Math.min(1, (performance.now() - t) / RISE_MS));
+}
+
+// ---- On the GPU ----
+/** A bridge's mesh on the GPU, with its origin's Mercator x, y and metres a Mercator unit there (for the camera). */
+interface Gpu { vao: WebGLVertexArrayObject; buf: WebGLBuffer; mesh: Mesh; born: number; ox: number; oy: number; k: number }
+const gpus = new Map<Bridge, Gpu>();
+/** The bridges `gpus` is of; the meshes of those found before, drawn until the new ones are all made (no blink). */
+let list: Bridge[] = [], stale: Gpu[] = [];
+/** The meshes this frame draws (prepare()). */
+const frame: Gpu[] = [];
+let gl: WebGL2RenderingContext | null = null, prog: Program | null = null, broken = false;
+
+function upload(g: WebGL2RenderingContext, b: Bridge, mesh: Mesh, gpu: Gpu | undefined): Gpu {
+  if (!gpu) {
+    const vao = g.createVertexArray()!, buf = g.createBuffer()!, [lng, lat] = mesh.origin;
+    g.bindVertexArray(vao);
+    g.bindBuffer(g.ARRAY_BUFFER, buf);
+    g.enableVertexAttribArray(0);
+    g.vertexAttribPointer(0, 4, g.FLOAT, false, 16, 0);
+    g.bindVertexArray(null);
+    gpu = { vao, buf, mesh, born: bornOf(b, performance.now())!, ox: mercX(lng), oy: mercY(lat), k: EQUATOR_M * Math.cos(lat * Math.PI / 180) };
+  }
+  gpu.mesh = mesh;
+  g.bindBuffer(g.ARRAY_BUFFER, gpu.buf);
+  g.bufferData(g.ARRAY_BUFFER, mesh.data, g.STATIC_DRAW);
+  return gpu;
+}
+function free(g: WebGL2RenderingContext | null, x: Gpu) {
+  if (g && !g.isContextLost()) { g.deleteVertexArray(x.vao); g.deleteBuffer(x.buf); } // (a lost context took them)
+}
+/** All of it let go (its meshes stay made, and go to the GPU again). */
+function freeAll(g: WebGL2RenderingContext | null) {
+  for (const x of gpus.values()) free(g, x);
+  for (const x of stale) free(g, x);
+  if (prog && g && !g.isContextLost()) g.deleteProgram(prog.p);
+  gpus.clear(); stale = []; frame.length = 0; prog = null;
+}
+function setup(g: WebGL2RenderingContext): boolean {
+  if (prog) return true;
+  if (broken || g.isContextLost()) return false;
+  try {
+    prog = program(g, VS, FS, ['u_matrix', 'u_lift', 'u_eye', 'u_wall', 'u_roof', 'u_line']);
+  } catch (e) {
+    // (lost while it was built: built again once it is back; else a driver that does not build it: no bridges)
+    if (!g.isContextLost()) { broken = true; console.warn('Bridges in 3D: off for this visit:', e); setTimeout(syncShown); }
+    return false;
+  }
+  return true;
+}
+
+/** Before the frame (prerender): the meshes of the bridges in view, made again where their model changed (BUILD_MS
+ *  of it a frame), on the GPU. */
+function prepare(g: WebGL2RenderingContext) {
+  frame.length = 0;
+  const found = collected();
+  if (found !== list) { for (const x of gpus.values()) stale.push(x); gpus.clear(); list = found; }
+  const view = view3D();
+  if (!view || risen(BRIDGE_ZOOM) < 0.01) return;
+  const bounds = map.getBounds(), W = bounds.getWest(), S = bounds.getSouth(), E = bounds.getEast(), N = bounds.getNorth();
+  const t0 = performance.now();
+  let left = false;
+  for (const b of list) {
+    const [w, s, e, n] = b.box;
+    if (e < W || w > E || n < S || s > N) continue;
+    const mesh = meshOf(view, b, performance.now() - t0 < BUILD_MS);
+    let gpu = gpus.get(b);
+    if (mesh === undefined) { left = true; if (gpu) frame.push(gpu); continue; }
+    if (!mesh) { if (gpu) { free(g, gpu); gpus.delete(b); } continue; }
+    if (gpu?.mesh !== mesh) gpus.set(b, gpu = upload(g, b, mesh, gpu));
+    frame.push(gpu);
+  }
+  if (left) map.triggerRepaint();
+  else if (stale.length) { for (const x of stale) free(g, x); stale = []; }
+}
+
+/** The bridges (render): each with its matrix and how far it has risen, its triangles, then its lines. */
+function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
+  if (!prog || (!frame.length && !stale.length)) return;
+  const look = LOOKS[currentTheme()], cam = eye(), c = map.getCenter(), cx = mercX(c.lng), cy = mercY(c.lat);
+  const main = args.defaultProjectionData.mainMatrix, lift = risen(BRIDGE_ZOOM), now = performance.now(), u = prog.u;
+  g.enable(g.DEPTH_TEST); // (as the buildings: MapLibre's depth range and function for 3D layers, set before this)
+  g.depthMask(true);
+  g.disable(g.BLEND);
+  g.disable(g.CULL_FACE);
+  g.disable(g.STENCIL_TEST);
+  g.useProgram(prog.p);
+  g.uniform3fv(u.u_wall, look.wall);
+  g.uniform3fv(u.u_roof, look.roof);
+  let rising = false;
+  for (let i = 0, n = frame.length + stale.length; i < n; i++) {
+    const x = i < frame.length ? frame[i] : stale[i - frame.length], { mesh } = x, rise = Math.min(1, (now - x.born) / RISE_MS);
+    if (rise < 1) rising = true;
+    g.uniformMatrix4fv(u.u_matrix, false, place(main, mesh.origin));
+    g.uniform1f(u.u_lift, lift * ease(rise));
+    g.uniform3f(u.u_eye, (cx - x.ox) * x.k + cam.east, -(cy - x.oy) * x.k + cam.north, cam.up);
+    g.uniform1f(u.u_line, 0);
+    g.bindVertexArray(x.vao);
+    g.drawArrays(g.TRIANGLES, 0, mesh.tris);
+    if (mesh.lines) { g.uniform1f(u.u_line, 1); g.drawArrays(g.LINES, mesh.tris, mesh.lines); }
+  }
+  g.bindVertexArray(null);
+  if (rising) map.triggerRepaint();
+}
+
+const layer: maplibregl.CustomLayerInterface = {
+  id: LAYER,
+  type: 'custom',
+  renderingMode: '3d',
+  // (the same context again, a style rebuilt: the meshes on the GPU stay)
+  onAdd(_map, g) { if (gl !== g) freeAll(gl); gl = g; },
+  // (also as the context is lost)
+  onRemove() { freeAll(gl); gl = null; },
+  prerender(g) { if (setup(g)) prepare(g); else frame.length = 0; },
+  render(g, args) { draw(g, args); },
+};
+
+/** The layer is in the frames only while there are bridges to draw (as buildings.ts syncShown()). */
+function syncShown() {
+  try {
+    if (!map.getLayer(LAYER)) return;
+    const visibility = anyBridges() && !broken ? 'visible' : 'none';
+    if ((map.getLayoutProperty(LAYER, 'visibility') ?? 'visible') !== visibility) map.setLayoutProperty(LAYER, 'visibility', visibility, { validate: false });
+  } catch { /* the style is still on its way: its 'styledata' comes */ }
+}
+/** The layer next to the buildings' (either side: buildings.ts puts its own just under the first layer over the draped
+ *  map, which may be this one, and moving this under it again each time would never end), else just under the glass
+ *  stations, else over the draped map. Both are depth tested: their order hardly shows. */
+function addLayer() {
+  try {
+    if (!map.getSource('route')) return;
+    const order = map.getLayersOrder(), at = order.indexOf(BUILDINGS_LAYER);
+    const before = at >= 0 ? BUILDINGS_LAYER : map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER);
+    if (!map.getLayer(LAYER)) map.addLayer(layer, before);
+    else if (at >= 0 ? Math.abs(order.indexOf(LAYER) - at) !== 1 : before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
+    syncShown();
+  } catch { /* the style is still on its way: its 'styledata' comes */ }
+}
+
+/** Puts the layer on the map (and on every new style), shown while there are bridges to draw. */
+export function startBridgeLayer() {
+  map.on('styledata', addLayer);
+  addLayer();
+  map.on('move', syncShown);
+  map.on('idle', syncShown);
+}
