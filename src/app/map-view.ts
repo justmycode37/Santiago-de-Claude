@@ -196,11 +196,22 @@ function styleNow(): maplibregl.StyleSpecification | null {
   for (const o of overlays) {
     try { Object.assign(style.sources, o.sources ? o.sources() : {}); } catch (e) { console.error(e); }
   }
+  // Place names compete with the boarding and transfer labels in the
+  // overview. Keep the major cities as landmarks, restoring full contrast
+  // at street scale. The rest of the map's symbol styling stays intact.
+  style.state = { ...style.state, transit: { default: ROUTE_FC.features.some(f => f.properties.kind === 'overview') } };
+  for (const layer of style.layers) {
+    if (layer.type !== 'symbol' || !['place_city', 'place_country'].includes(layer.id)) continue;
+    const original = layer.paint?.['text-opacity'] ?? 1;
+    if (typeof original !== 'number') continue;
+    layer.paint = { ...layer.paint, 'text-opacity': ['interpolate', ['linear'], ['zoom'],
+      11, ['case', ['global-state', 'transit'], .24, original], 13, original] };
+  }
   const route = routeLayers(theme);
   const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
-  style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
+  style.layers.push(...route.overview, ...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
   terrainStyle(style, theme === 'dark', base === satelliteStyle);
   return style;
 }

@@ -14,7 +14,7 @@ import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMo
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -353,7 +353,7 @@ function optionRow(conn: Journey, now: number) {
   // (each walk's minutes as its step has them, as the sheet's own chain does: legChain())
   steps.forEach((st) => {
     if (st.type === 'ride') add(kBadge(st.s.line, null, chainIcon(st.s.line)));
-    else if ((st.type === 'walk' || st.type === 'change') && walkMinOf(st) > 0) {
+    else if ((st.type === 'walk' || st.type === 'change') && walkMinOf(st) > (st.type === 'change' ? 3 : 0)) {
       const over = (st.engineWalks || []).some((w) => long.has(w.kind));
       add(chainWalk(walkMinOf(st), 'chain-walk' + (over ? ' over' : '')));
     }
@@ -375,15 +375,17 @@ function optionRow(conn: Journey, now: number) {
   const changes = !rides.length ? 'On foot' : !count ? 'Direct' : `${count} ${count === 1 ? 'change' : 'changes'}`;
   const cancelled = notes.cancelled && !aboard;
   const quay = first && !aboard ? quayOf({ s: first }, 'dep') : null;
-  const urgent = quay && (quay.planned || (!gone && !walkFirst && secs < 300));
+  const boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
+  const delay = forecast && late >= 2 && boarding ? kDelay(late) : null;
   const row = kBtn('jrow' + (gone || cancelled ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openOption(conn),
     h('span', 'option-times',
       h('strong', cancelled ? 'late' : '', cancelled ? 'Cancelled' : text || fmtTime(t0)),
-      h('b', null, kSaid('Arrival '), fmtTime(span.t1))),
+      h('b', null, h('small', null, 'Arrive'), ' ', fmtTime(span.t1))),
     h('span', 'option-route', chain, h('span', 'option-meta', kDur((t1 - t0) / 1000), ' · ', changes)),
-    notes.flag || urgent || (forecast && late) ? h('span', 'option-notes',
+    boarding || notes.flag ? h('span', 'option-notes',
+      boarding ? h('span', 'option-board', h('span', null, 'Board'), fmtTime(boarding), delay, kPlat(quay)) : null,
       notes.flag ? h('strong', notes.flag, kIcon('alert', 15), notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null,
-      urgent ? kPlat(quay, true) : null, forecast && !cancelled ? kDelay(late) : null) : null,
+    ) : null,
     notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
     out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
@@ -533,7 +535,7 @@ export function showPicked(conn: Journey) {
   journey.list = false;
   if (conn === journey.conn) renderSheet();
   else showOption(conn);
-  setDetent(overSearch() ? 'full' : 'mid', true); // the first steps alongside the route
+  setDetent(innerHeight < 520 && overSearch() ? 'full' : 'mid', true); // the first steps alongside the route
 }
 /** The journeys to choose from again (the header's way back, and Back). */
 export function showOptions() {
@@ -544,7 +546,7 @@ export function showOptions() {
   sheet.focus = null;
   if (!journey.overview) { journey.overview = true; refreshRouteHighlight(); }
   renderSheet();
-  if (sheetDetent === 'low') setDetent(overSearch() ? 'full' : 'mid', true); // (on a short screen the middle shows no journey)
+  if (sheetDetent === 'low' || document.body.classList.contains('sheet-over-search')) setDetent(overSearch() ? 'full' : 'mid', true); // (on a short screen the middle shows no journey)
   else fitJourney();
 }
 function setJourneyTab(tab: JourneyTab) {
@@ -620,7 +622,7 @@ function buildHead(): HTMLDivElement {
   if (!following) head.append(
     h('div', 'sheet-title',
       optionCount() > 1 ? withAct(kBtn('round-btn', 'All journeys', showOptions, kIcon('back', 18)), 'all') : null,
-      legChain(), sheetActions()));
+      rides.length > 1 ? legChain() : h('h2', 'trunc stop-name', journey.dest?.title || 'Journey'), sheetActions()));
   if (!following) head.append(
     h('div', 'jhead-times', h('b', null, `${fmtTime(start)} – ${fmtTime(end)}`),
       h('span', null, `${kDur((end - start) / 1000)} · ${!rides.length ? onFoot() : tr === 0 ? 'Direct' : `${tr} ${tr === 1 ? 'change' : 'changes'}`}`
@@ -654,16 +656,17 @@ function buildHead(): HTMLDivElement {
   }
   else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following)))) {
     act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts));
-    ending(lp.rest && (following || lp.restLevel !== 'ok') ? h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell);
+    ending(lp.rest && lp.restLevel !== 'ok' ? h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell);
   } else {
     const a = firstAction(now, own ? start : null);
-    if (a.text) act.append(h('span', 'jrow-act ' + (a.gone ? 'gone' : a.state), a.text, a.gone ? null : kDelay(a.delay!)));
+    if (a.text) act.append(h('span', 'jrow-act ' + (a.gone ? 'gone' : a.state), a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay)));
     else if (a.quay || bell) act.append(h('span')); // (the platform or the bell at the row's end all the same)
     ending(a.quay && kPlat(a.quay, true), bell); // (no platform at a stop without signed bays)
   }
   reminders.syncLeave();
   // live times that have stopped coming (in a tunnel, no connection): since when the times above are
   const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
+  if (following && !act.childNodes.length) act.append(h('span', 'jrow-act', nameSpan(journey.dest?.title || 'Journey')));
   if (following) reminders.syncOngoing(act, stale); // (the lock screen's notification: the same line)
   if (following) {
     head.classList.add('guidance');
@@ -776,7 +779,7 @@ function ladder(st: JourneyChangeStep, i: number) {
   const feats = walkFeatures(st.walks || [], !!SETTINGS.prefs().stepFree);
   const on = feats.text.length || feats.stepFree ? h('div', 'quiet-line', feats.text.join(', ') || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
   return ladderBlock(st, i, head, [...(on ? [on] : []), ...walkNotes(st, spare), ...walkExtras(st, i)], !journey.overview && journey.step === i, renderBody,
-    spare.easy ? null : spareLine(st));
+    spareLine(st));
 }
 // What the engine says about a walk or change besides its time and length (journey-notes.ts): a change shorter than
 // the official change time, when to leave to be early, its alerts, step-free access not checked
@@ -828,6 +831,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     }
   }
   const dist = walkDist(st);
+  const activeWalk = tracking.track?.i === i && !tracking.track.off && gpsOn() && !st.final && !sheet.focus;
   const climb = walkClimb(st);
   const lvl = levelChange(st);
   const pq = (transfer && quayOf(st.prevRide!, 'arr')) as Quay, nq = (transfer && quayOf(st.nextRide!, 'dep')) as Quay;
@@ -838,11 +842,11 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   // (how long the walk takes is in the time column beside it)
   const meta = [
     !mins && transfer && pq.label && nq.label ? (pq.word === nq.word ? `${pq.word} ${pq.label} → ${nq.label}` : `${pq.short} ${pq.label} → ${nq.short} ${nq.label}`) : '',
-    dist ? fmtDist(dist) : '',
+    dist && (!activeWalk || transfer) ? fmtDist(dist) : '',
     climb && climb >= 10 ? `↑ ${climb} m` : '',
     lvl ? lvl.text.replace(/^Go /, '') : '',
     feats.text.join(', '),
-
+    spare?.easy ? spare.text : '',
   ].filter(Boolean).join(' · ');
   const active = !journey.overview && journey.step === i;
   const title = `${transfer ? 'Change to' : 'Walk to'} ${target}`;
@@ -918,9 +922,9 @@ function copyCard(c: JourneyCopy) {
     h('span', null, h('b', null, r.arr), ' at ', nameSpan(r.to), r.toAt ? `, ${r.toAt}` : ''))));
   return h('div', 'jcopy', h('p', 'jcopy-head', `Your journey as it was at ${fmtTime(c.at)}`), list);
 }
-// Scheduled time; a delay follows as "+4 min" in the alarm colour
+// The expected time matches the summary. The signed difference is relative to the timetable.
 function callTime(stop: StopCall, which: StopTime, strong?: boolean) {
-  const t = planMs(stop, which) || planMs(stop, which === 'dep' ? 'arr' : 'dep');
+  const t = liveMs(stop, which) || liveMs(stop, which === 'dep' ? 'arr' : 'dep');
   if (!t) return h('span', 'tl-time');
   return h('span', 'tl-time', strong ? h('b', null, fmtTime(t)) : h('span', null, fmtTime(t)), kDelay(lateMin(stop, which)));
 }
@@ -936,7 +940,7 @@ function rideLine(st: JourneyRideStep, i: number) {
   const head = h('span', 'ride-head', slashBreaks(st.s.headsign));
   head.setAttribute('translate', 'no');
   const b = kBtn('ride-line follow' + (on ? ' on' : ''), `Follow ${label} on the map`, () => toggleRide(i),
-    kBadge(j, 'lg'), kIcon('go', 14), head, h('span', 'follow-cue', on ? 'Following' : 'Follow'));
+    kBadge(j, 'lg'), kIcon('go', 14), head, h('span', 'follow-cue', on ? 'Following' : 'Track live'));
   b.setAttribute('aria-pressed', String(on));
   b.dataset.followStep = String(i);
   return b;
@@ -1156,13 +1160,13 @@ export function renderFoot() {
     && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
   const ticket = ticketLink();
   const pricing = fareRow(!!ticket);
-  // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own
+  // Keep the secondary actions and fare together when the footer redraws.
   const extras = h('div', 'trip-extras',
     following ? null : SLOTS.render('journey.actions', (action) => action()),
     following ? ticket : null,
     kBtn('pill-btn', 'Share journey', shareJourney, kIcon('share', 18), 'Share'),
     saveButton(), pricing?.row, pricing?.form);
-  extras.hidden = true;
+  extras.hidden = !jFoot.querySelector('.trip-extras:not([hidden])') || ticketFoot?.following !== following || ticketFoot?.conn !== journey.conn;
   extras.id = 'tripExtras';
   const more = kBtn('round-btn trip-more', 'More journey options', () => {
     extras.hidden = !extras.hidden;
@@ -1170,7 +1174,7 @@ export function renderFoot() {
     placeSheet(sheetDetent, true);
   }, kIcon('more'));
   more.setAttribute('aria-controls', extras.id);
-  more.setAttribute('aria-expanded', 'false');
+  more.setAttribute('aria-expanded', String(!extras.hidden));
   const bar = h('div', 'actionbar',
     // under way: Stop in Start's place (as Back: the journey as it was before Start; only Back and × did it), and
     // the same button, small, brings the map back to where you are on the trip

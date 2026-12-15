@@ -183,7 +183,7 @@
     }
     .edge-shade { background: linear-gradient(rgba(0,0,0,.3), rgba(0,0,0,.24) 55%, rgba(0,0,0,0)); }
     :root[data-theme="dark"] .edge-shade { display: none; }
-    /* First visit: the map stays covered until the introduction is over (onboarding.js, onboarding.css) */
+    /* On a tour link the map stays covered until the introduction is over (onboarding.js, onboarding.css) */
     :root[data-onboarding] body::before { content: ""; position: fixed; inset: 0; z-index: 79; background: var(--page-bg); }
     .maplibregl-control-container { display: none; }
 
@@ -768,7 +768,7 @@
     .trip-btn .ic-swap, body.plan-open .trip-btn .ic-plan { display: none; }
     body.plan-open .trip-btn .ic-swap { display: block; }
     body.plan-open .trip-btn { background: var(--pressed); }
-    /* (wrapping: "Arrive by 23:45 Tomorrow" and "Less outside" are wider than the card on a 360 px phone; the card's
+    /* (wrapping: "Arrive by 23:45 Tomorrow" and "Options" can be wider than the card on a 360 px phone; the card's
        ResizeObserver (trip-ends.ts) moves what is below it) */
     .trip-chips { display: none; flex-wrap: wrap; align-items: center; gap: 14px 6px; padding: 7px 8px 8px; border-top: 1px solid var(--hair); }
     body.plan-open:not(.searching) .trip-chips { display: flex; }
@@ -801,7 +801,7 @@
     .chip[hidden] { display: none; }
     .chip svg.big { width: 16px; height: 16px; stroke-width: 2.2; margin-left: -3px; }
     .chip.toggle[aria-pressed="true"] { background: var(--navy); color: #fff; }
-    /* The chips under the fields (Leave, Less outside, Close): 44 px to tap, over the row's padding (the chips stay
+    /* The chips under the fields (Leave, Options, Close): 44 px to tap, over the row's padding (the chips stay
        30 px), 8 px clear of the destination's × above */
     .trip-chips .chip { position: relative; }
     .trip-chips .chip::after { content: ""; position: absolute; inset: -3px 0 -11px; }
@@ -983,7 +983,7 @@
     .j-time b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
     .j-bar { flex: 1; min-width: 0; position: relative; align-self: stretch; color: var(--bar-text); cursor: pointer; }
     .j-bar svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; } /* (taps: the bar's, src/app/bar-targets.ts) */
-    .j-bar text { font-size: 10.5px; font-weight: 700; letter-spacing: .01em; }
+    .j-bar text { font-size: 12px; font-weight: 700; letter-spacing: .01em; }
     .j-bar-start { fill: none; }
     .j-bar-now { stroke: var(--bar-bg); }
     .j-bar-now, .j-bar-halo { fill: var(--you); }
@@ -1293,7 +1293,7 @@
 
     /* timeline on a fixed grid: time, rail, names, platform right-aligned */
     .kj .tl { padding: 4px 16px 0; }
-    .kj .tl-row { display: grid; grid-template-columns: calc(56px * var(--tz, 1)) 16px minmax(0, 1fr) auto; column-gap: 0; align-items: start; min-height: 32px; }
+    .kj .tl-row { display: grid; grid-template-columns: calc(62px * var(--tz, 1)) 16px minmax(0, 1fr) auto; column-gap: 0; align-items: start; min-height: 32px; }
     .tr-rtl .kj .tl-row { grid-template-columns: calc(62px * var(--tz, 1)) 16px minmax(0, 1fr) auto; }
     .kj .tl-row > * { padding-top: 6px; padding-bottom: 6px; }
     .kj .tl-time { display: flex; flex-direction: column; padding-right: 6px; box-sizing: border-box; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -2375,7 +2375,7 @@
       </div>
       <div class="trip-chips">
         <button class="chip" id="whenChip" type="button" aria-haspopup="dialog" hidden><span id="whenText">Leave now</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg></button>
-        <button class="chip toggle" id="outsideChip" type="button" aria-pressed="false" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg>Less outside</button>
+        <button class="chip" id="journeyPrefs" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4" /><circle cx="9" cy="7" r="2" /><circle cx="15" cy="17" r="2" /></svg>Options</button>
         <button class="chip quiet" id="tripClose" type="button">Close</button>
       </div>
     </form>
@@ -2599,6 +2599,11 @@
             <option value="stepFree">Step-free</option>
             <option value="wheelchair">Wheelchair accessible</option>
           </select>
+        </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg></span>
+          <span class="set-text"><b>Less time outside</b><small>Prefer journeys with less walking and waiting outdoors.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="lessOutside" />
         </label>
         <label class="set-row set-choice">
           <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 19.5l6.5-11 4 6.5 2.5-3.5 6 8z" /></svg></span>

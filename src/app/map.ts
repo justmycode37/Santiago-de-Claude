@@ -30,6 +30,7 @@ declare const __CHECK_STYLES__: boolean | undefined;
 /** MapLibre checks the styles, layers and filters the app gives it against the style spec: only in a build that is not
  *  a release (npm run dev), where a mistake should show. In a release the check only costs time. */
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
+export const MAP_BOUNDS: [LngLat, LngLat] = [[4.5, 44.9], [12.2, 48.6]];
 export const map = new maplibregl.Map({
   container: 'map',
   // iPhones have 3× screens: drawing the map at 2× is about half the pixels per frame and looks the same
@@ -40,7 +41,7 @@ export const map = new maplibregl.Map({
   zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM,
   minZoom: 6,
   maxZoom: 20,
-  maxBounds: [[4.5, 44.9], [12.2, 48.6]],
+  maxBounds: MAP_BOUNDS,
   attributionControl: false,
   dragRotate: false,
   pitchWithRotate: false,

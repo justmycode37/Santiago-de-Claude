@@ -1,5 +1,5 @@
-# On every pull request and push to main: the site builds, the types check and the tests pass. On a push to main
-# (or by hand) the site that was built is published to GitHub Pages; a type error or a failing test does not hold
+# On every pull request and push to main or the preview branch: the site builds, the types check and the tests pass. On a push to main
+# or the preview branch, or by hand, publish the site to GitHub Pages (docs/pages-preview.md). A failed test does not hold
 # the deploy back, it is reported next to it.
 #
 # Needs one setting, made once by a repository admin:
@@ -64,7 +64,8 @@ jobs:
           (
             cd production
             npm ci
-            cp -R ../node_modules/.cache node_modules/
+            mkdir -p node_modules/.cache
+            cp -R ../node_modules/.cache/hf-models node_modules/.cache/hf-models
             node scripts/build.mts --release
             printf 'window.BUILD = { commit: "%s", committed: "%s", repo: "%s" };\n' \
               "$(git rev-parse HEAD)" "$(git log -1 --format=%cI)" "$GITHUB_REPOSITORY" > dist/version.js

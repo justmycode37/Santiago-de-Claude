@@ -1,5 +1,5 @@
 // ---------- Journey (public transport and walks, planned by the Kante engine: src/engine-journey.ts) ----------
-import { map } from './map.ts';
+import { map, MAP_BOUNDS } from './map.ts';
 import { journeyRailParts, stepFeatures } from './journey-steps.ts';
 import { distM, lengthKm, tileLat, tileLng } from '../geo.ts';
 import { DrawnLines, FILL_KM, railPortals, rideTunnelParts } from '../live-lines.ts';
@@ -15,7 +15,8 @@ import { Mode } from '../kante-api.ts';
 export interface RouteFeatureProps {
   /** ride, walk: a line; stop: a stop of a ride; sign: where a ride is boarded; lvl: a floor change; pin: the start;
    *  wcov: a covered stretch of a walk (arcade, passage, underpass, indoors); door: the door a walk ends at. */
-  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal';
+  name?: string;
+  kind: 'overview' | 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal';
   under?: boolean;
   band?: number;
   /** The step it belongs to (its index in journeySteps). */
@@ -36,7 +37,7 @@ export interface RouteFeatureProps {
 export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
 type RouteCollection = GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
 /** The journey's map layers: the lines go under the map's labels, the points and signs on top. */
-interface RouteLayers { below: maplibregl.LayerSpecification[]; above: maplibregl.LayerSpecification[] }
+interface RouteLayers { overview: maplibregl.LayerSpecification[]; below: maplibregl.LayerSpecification[]; above: maplibregl.LayerSpecification[] }
 
 export const ROUTE_FC: RouteCollection = { type: 'FeatureCollection', features: [] };
 export const journeyEl = document.getElementById('journey')!;
@@ -73,15 +74,25 @@ export function routeLayers(theme: Theme): RouteLayers {
   const belowGround = (f: maplibregl.ExpressionSpecification): maplibregl.FilterSpecification => ['all', f, ['==', ['get', 'under'], true]];
   const fixed = { 'icon-allow-overlap': true, 'icon-ignore-placement': true };
   return {
+    overview: [
+      // Fade the base labels as well as the road network. At walking scale the
+      // veil disappears entirely, including on satellite and station views.
+      { id: 'route-veil', type: 'background', paint: {
+        'background-color': dark ? '#141a24' : '#f7f9fc', 'background-opacity': veil() } },
+      { id: 'route-outline', type: 'line', source: 'route', maxzoom: 12, filter: kind('overview'), layout: round,
+        paint: { 'line-color': casing, 'line-width': 10, 'line-opacity': routeOpacity(.55) } },
+      { id: 'route-overview', type: 'line', source: 'route', maxzoom: 12, filter: kind('overview'), layout: round,
+        paint: { 'line-color': ['get', dark ? 'dcolor' : 'color'], 'line-width': 6, 'line-opacity': routeOpacity(.5) } },
+    ],
     below: [
-      { id: 'route-ride-casing', type: 'line', source: 'route', filter: surface(kind('ride')), layout: round,
+      { id: 'route-ride-casing', type: 'line', source: 'route', minzoom: 12, filter: surface(kind('ride')), layout: round,
         paint: { 'line-color': casing, 'line-width': zoomW(5, 10), 'line-opacity': routeOpacity(.5) } },
       // (the stretches in tunnels in layers of their own: tilted, xray.ts draws them under the land)
-      { id: 'route-ride-casing-under', type: 'line', source: 'route', filter: belowGround(kind('ride')), layout: round,
+      { id: 'route-ride-casing-under', type: 'line', source: 'route', minzoom: 12, filter: belowGround(kind('ride')), layout: round,
         paint: { 'line-color': casing, 'line-width': routeTilted ? 0 : zoomW(5, 10), 'line-opacity': routeOpacity(.5) } },
-      { id: 'route-ride', type: 'line', source: 'route', filter: surface(kind('ride')), layout: round,
+      { id: 'route-ride', type: 'line', source: 'route', minzoom: 12, filter: surface(kind('ride')), layout: round,
         paint: { 'line-color': ['get', dark ? 'dcolor' : 'color'], 'line-width': zoomW(3, 6), 'line-opacity': routeOpacity(.4) } },
-      { id: 'route-ride-tunnel', type: 'line', source: 'route', filter: belowGround(kind('ride')), layout: { 'line-join': 'round' },
+      { id: 'route-ride-tunnel', type: 'line', source: 'route', minzoom: 12, filter: belowGround(kind('ride')), layout: { 'line-join': 'round' },
         paint: { 'line-color': ['get', dark ? 'dcolor' : 'color'], 'line-width': routeTilted ? 0 : zoomW(3, 6), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(.32, .76) } },
       ...depthBands.map((band): maplibregl.LineLayerSpecification => ({
         id: 'route-depth-' + band, type: 'line', source: 'route', minzoom: 15, filter: ['==', ['get', 'band'], band], layout: round,
@@ -115,9 +126,15 @@ export function routeLayers(theme: Theme): RouteLayers {
         paint: { 'icon-opacity': routeOpacity(.4), ...(under ? { 'icon-translate-anchor': 'viewport' as const, 'icon-translate': routeTilted ? AWAY : [0, 0] } : {}) },
       })),
       { id: 'route-stops', type: 'circle', source: 'route', filter: kind('stop'),
-        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, ['case', ['get', 'end'], 3, 0], 13, ['case', ['get', 'end'], 5, 2.5], 17, ['case', ['get', 'end'], 7, 4.5]],
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, ['case', ['get', 'end'], 5, 1.5], 13, ['case', ['get', 'end'], 5, 2.5], 17, ['case', ['get', 'end'], 7, 4.5]],
                  'circle-color': casing, 'circle-stroke-color': ['get', dark ? 'dcolor' : 'color'], 'circle-stroke-width': ['case', ['get', 'end'], 3, 2],
                  'circle-opacity': routeOpacity(.4), 'circle-stroke-opacity': routeOpacity(.4) } },
+      { id: 'route-labels', type: 'symbol', source: 'route', maxzoom: 13, filter: ['has', 'name'],
+        layout: { 'text-field': ['get', 'name'], 'text-font': ['Frutiger Neue Bold'], 'text-size': 15,
+          'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 1,
+          'text-max-width': 10, 'text-padding': 4 },
+        paint: { 'text-color': dark ? '#ffffff' : '#141b26', 'text-halo-color': casing, 'text-halo-width': 2.5,
+          'text-opacity': routeOpacity(.7) } },
       { id: 'route-portals', type: 'symbol', source: 'route', filter: kind('portal'), minzoom: 14,
         layout: { 'icon-image': img, 'icon-padding': 2 }, paint: { 'icon-opacity': routeOpacity(.4) } },
       // where the walk changes floor: which way, and to which level
@@ -138,6 +155,9 @@ export function routeLayers(theme: Theme): RouteLayers {
 
 export function refreshRouteHighlight() {
   if (!map.getLayer('route-ride')) return;
+  map.setPaintProperty('route-outline', 'line-opacity', routeOpacity(.55));
+  map.setPaintProperty('route-overview', 'line-opacity', routeOpacity(.5));
+  map.setPaintProperty('route-labels', 'text-opacity', routeOpacity(.7));
   for (const band of depthBands) map.setPaintProperty('route-depth-' + band, 'line-opacity', routeOpacity(.15, .45));
   map.setPaintProperty('route-ride-tunnel', 'line-opacity', routeOpacity(.32, .76));
   map.setPaintProperty('route-walk-tunnel', 'line-opacity', routeOpacity(.4));
@@ -333,8 +353,26 @@ function tiltRoute(force = false) {
   map.setPaintProperty('route-walk-arrows-under', 'icon-translate', tilted ? AWAY : [0, 0]);
   if (!tilted && hasDepth) syncDepth();
 }
+let transit = false;
+function veil(): number | maplibregl.ExpressionSpecification {
+  return transit ? ['interpolate', ['linear'], ['zoom'], 10, .74, 11.99, .5, 12, .2, 15, .12, 16, 0] : 0;
+}
+
 export function setRoute(features: RouteFeature[]) {
-  active = features.length > 0;
+  if (active !== (features.length > 0)) {
+    active = features.length > 0;
+    // Bounds constrain the entire canvas, including the part behind the sheet.
+    // Give the padded overview enough room to centre long north/south routes.
+    map.setMaxBounds(active ? [[0, 40], [17, 53]] : MAP_BOUNDS);
+  }
+  const rides = features.some(f => f.properties.kind === 'overview');
+  if (transit !== rides) {
+    transit = rides;
+    if (map.getLayer('route-veil')) {
+      map.setGlobalStateProperty('transit', transit);
+      map.setPaintProperty('route-veil', 'background-opacity', veil());
+    }
+  }
   const depth = features.some(f => f.properties.band);
   if (depth && !hasDepth && map.getLayer('route-depth-1')) syncDepth();
   hasDepth = depth;

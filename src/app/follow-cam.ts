@@ -18,7 +18,7 @@ import { tripHere, tripLive } from './tracking.ts';
 import { angDiff } from '../compass.ts';
 import { flagKey } from '../store.ts';
 
-const ZOOM_WALK = 17.6, ZOOM_RIDE = 15.6;
+const ZOOM_WALK = 17.6, ZOOM_RIDE = 14;
 const PITCH = 45; // tilted, as in the introduction's demo journey: the way ahead fills the screen
 // Degrees two fingers must move the tilt to change it (32 px of drag): less springs back. Just past the 30 px within
 // which MapLibre takes two fingers for a tap (one zoom level out), so a drag that tilts never zooms too.

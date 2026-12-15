@@ -633,13 +633,14 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
 
 // Keep what the camera shows clear of the top bar and of the sheet where it rests
 export function mapPadding() {
+  if (document.body.classList.contains('home-open')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
   const hgt = window.innerHeight;
   // under way the menu button hangs below the pill; otherwise it is beside the card
   // (with room for a pin, which stands above its point)
-  const top = document.body.classList.contains('following') ? 150 : Math.max(56, topUiBottom()) + 48;
+  const top = document.body.classList.contains('following') ? 150 : Math.max(56, topUiBottom()) + 40;
   // the journey sheet, or the place sheet (place-sheet.ts): never both
   const covered = document.body.classList.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
-  const bottom = Math.max(40, Math.min(covered + 24, hgt - top - 120));
+  const bottom = Math.max(40, Math.min(covered + 52, hgt - top - 76));
   const side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48; // wide screens: the sheet is a panel on the left
   return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
 }
@@ -844,7 +845,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     journey.tab = selected === opts.walk ? 'walk' : 'pt';
     journey.list = !found && !(shared && !restore) && optionCount() > 1 && !document.body.classList.contains('following');
     // room for the first rows (held sideways on a short screen, the middle shows none: the whole column)
-    if (journey.list && sheetDetent === 'low') placeSheet(overSearch() ? 'full' : 'mid', true);
+    if ((journey.list || (!restore && !shared && !document.body.classList.contains('following'))) && sheetDetent === 'low') placeSheet(overSearch() ? 'full' : 'mid', true);
     renderJourney(selected, r.title);
     if (restore) restored(found);
     refineJourney(id); // swap straight lines for real walking paths and tracks/roads

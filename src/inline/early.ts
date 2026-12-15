@@ -46,7 +46,7 @@ const MAPLIBRE_WAIT = 4000;
     geo.started = false;
     geo.start();
   };
-  // On a first visit the introduction asks first: it holds the prompt back (EARLY_GEO.held) and calls
+  // On a tour link the introduction asks first: it holds the prompt back (EARLY_GEO.held) and calls
   // EARLY_GEO.start() when it ends (onboarding.ts). If the page's script never opened it (the script did not load,
   // or failed before it got that far; modules have run by DOMContentLoaded), the cover goes and the location is
   // asked for, as without the introduction: the app must still be reachable.

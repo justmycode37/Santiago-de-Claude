@@ -122,3 +122,24 @@ body.following .actionbar .trip-more { margin-left: auto; }
   .home-line .badge.lg { min-width: 52px; }
   .home-line b { font-size: 18px; }
 }
+.home-boarding { flex: 1; min-width: 0; text-align: start; }
+.home-boarding small { display: block; margin-top: 3px; font-size: 13px; color: var(--ink-2); }
+.home-boarding .changed { color: var(--warn); font-weight: 700; }
+.home-line b { white-space: nowrap; }
+.kj .jrow.shown { box-shadow: inset 3px 0 var(--accent-ink); }
+.kj .live-dot { background: #139868; }
+.option-times small { color: var(--ink-2); font-size: 13px; font-weight: 500; letter-spacing: normal; }
+.option-board { display: flex; align-items: baseline; gap: 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.option-board .plat { margin-inline-start: 3px; }
+.kj .sheet-title h2.stop-name { font-size: 19px; min-width: 0; }
+.guide-next { display: flex; flex: 1 0 100%; align-items: center; flex-wrap: wrap; gap: 6px; }
+.guide-next::before { content: ""; width: 8px; height: 8px; border-radius: 100%; border: 3px solid var(--accent-ink); }
+.guide-next .stop-name { font-weight: 700; color: var(--ink); }
+.kj .ride-line.follow { gap: 5px; padding-right: 8px; }
+.kj .ride-line.follow .follow-cue { font-size: 12px; }
+.kj .option-notes { justify-content: space-between; }
+.kj .option-board { flex-wrap: wrap; }
+@media (max-width: 360px) {
+  .kj .option-route { gap: 5px; }
+  .kj .option-meta { font-size: 13px; }
+}

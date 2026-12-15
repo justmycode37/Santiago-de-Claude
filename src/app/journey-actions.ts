@@ -100,7 +100,7 @@ export function showQuay(i: number) {
 // be asked for the compass.
 export function startFollowing() {
   stopFollowing(); // the map follows you, not a vehicle
-  void askForCompass(true);
+  void askForCompass(false);
   setFollowing(true);
   followOpened(); // Back: the journey as it was before Start; a reload comes back to following it (journey-nav.ts)
   if (!gpsOn() && window.isSecureContext && navigator.geolocation) {

@@ -401,6 +401,10 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
   const three = `https://unpkg.com/three@${THREE_VERSION}/`;
   html = html.split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
+  // The entire first screen must be styled on an offline start. Keep its
+  // styles with the HTML the service worker saves, including on first use.
+  if (page === 'index.html') html = html.replace('<link rel="stylesheet" href="travel.css" />',
+    () => '<style>' + fs.readFileSync(path.join(ROOT, 'travel.css'), 'utf8') + '</style>');
   if (release) html = slimPage(html);
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);

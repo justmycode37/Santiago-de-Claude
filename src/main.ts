@@ -196,7 +196,10 @@ function keepResultsAboveKeyboard() {
 // back, also in a later visit. Registered after the page has loaded, so it never competes with the first map view.
 function cacheMap() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
-  const answered = !!navigator.serviceWorker.controller; // (the worker answered this page: it keeps it then)
+  // On a preview's first visit the parent site's worker can control the page.
+  // Only our own worker could have saved this navigation for offline use.
+  const worker = new URL('sw.js', document.baseURI).href;
+  const answered = navigator.serviceWorker.controller?.scriptURL === worker;
   // started without a connection from the worker's copy, and the server now has a newer version (src/sw/sw.ts)
   navigator.serviceWorker.addEventListener('message', (e) => {
     if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) showToast('A newer version of the app is there. Reload the page to use it.', 8000);
@@ -204,13 +207,23 @@ function cacheMap() {
   const register = () => {
     // relative: on GitHub Pages the site is in a folder (/<repo>/), and the worker covers that folder.
     // updateViaCache 'none': a new sw.js is picked up on the next visit, not once the HTTP cache lets go of the old one.
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+    const registration = navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => null);
     // the first visit: the worker keeps this page for a start without a connection once it is there (src/sw/sw.ts)
     // (the address it was loaded from, and its build: the worker keeps that page only if it is still this one)
     if (!answered) {
       const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
       const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
-      void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
+      void registration.then(reg => {
+        const sw = reg?.active || reg?.waiting || reg?.installing;
+        if (!sw) return;
+        const save = () => {
+          if (sw.state !== 'activated') return;
+          sw.removeEventListener('statechange', save);
+          sw.postMessage({ keepPage: { url, build } });
+        };
+        sw.addEventListener('statechange', save);
+        save();
+      }).catch(() => {});
     }
   };
   if (document.readyState === 'complete') register();

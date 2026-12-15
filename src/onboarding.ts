@@ -1,6 +1,6 @@
-// The introduction for a first visit: a welcome page, the demo (a short journey: a walk, a tram ride, a walk),
+// The optional introduction: a welcome page, the demo (a short journey: a walk, a tram ride, a walk),
 // then two short questions that set existing settings (walking speed, access needs), then the map.
-// Whether it shows is decided in the <head> of index.html (localStorage 'onboarding', ?intro), which also holds back
+// Whether it shows is decided in the <head> of index.html (?intro), which also holds back
 // the location prompt until it is over. Settings › "Take a tour" opens it once more.
 // Nothing is kept here: every answer goes straight into settings.ts (SETTINGS).
 import * as maplibregl from 'maplibre-gl';

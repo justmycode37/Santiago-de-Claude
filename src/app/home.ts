@@ -1,13 +1,16 @@
 // The idle search field and nearby departures share one sheet. Opening any other
 // layer hands the same field back to search and stops polling for departures.
 import { LAYERS } from '../layers.ts';
+import { nearbyServices } from '../nearby.ts';
+import { platformWord } from './live-vehicles.ts';
+import { followDeparture } from './vehicle-follow.ts';
 import { nowMs } from '../now.ts';
 import { distM } from '../geo.ts';
 import { fmtDist } from '../util.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { map } from './map.ts';
-import { gpsOn, userLngLat, onFix } from './location.ts';
+import { gpsOn, userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, openBoardById, platformsReady, startPlatforms } from './platforms.ts';
 import { fmtTime } from './journey-steps.ts';
 import { shortcuts } from './saved-places-ui.ts';
@@ -21,26 +24,26 @@ function stopRow(stop: Stop, now: number) {
   const name = h('strong', null, stop.name);
   name.translate = false;
   const open = () => { void openBoardById(stop.id); };
-  const section = h('section', 'home-stop', kBtn('home-station', null, open,
-    name, h('small', null, fmtDist(stop.distance)), kIcon('right', 15)));
-  const seen = new Set<string>();
-  for (const d of stop.board || []) {
-    if (d.time < now) continue;
-    const key = JSON.stringify([d.shown.category, d.shown.number, destination(d), d.cancelled]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const min = Math.floor((d.time - now) / 60000);
+  const header = kBtn('home-station', null, open, name, h('small', null, fmtDist(stop.distance)), kIcon('right', 15));
+  header.dataset.service = stop.id;
+  const section = h('section', 'home-stop', header);
+  const services = nearbyServices(stop.board || [], now);
+  for (const [key, d] of services) {
+    const min = Math.round((d.time - now) / 60000);
     const time = d.cancelled ? 'Cancelled' : min >= 60 ? fmtTime(d.time) : min < 1 ? 'Now' : `${min} min`;
     const to = h('span', 'home-direction', destination(d));
     to.translate = false;
     const when = h('b', d.cancelled ? 'late' : d.live ? 'home-live' : null,
       !d.cancelled && d.live ? kSaid('Live ') : null, time);
-    const row = kBtn('home-line', null, open, kBadge(d.shown, 'lg', chainIcon(d.shown)), to, when);
+    const board = h('span', 'home-boarding', to);
+    if (d.label) board.append(h('small', d.plannedLabel ? 'changed' : null, platformWord(d.shown), ' ',
+      d.plannedLabel && d.plannedLabel !== d.label ? d.plannedLabel + ' → ' : null, d.label));
+    const show = d.cancelled || !d.tripId ? open : () => followDeparture(d);
+    const row = kBtn('home-line', null, show, kBadge(d.shown, 'lg', chainIcon(d.shown)), board, when);
     row.dataset.service = stop.id + key;
     section.append(row);
-    if (seen.size === 4) break;
   }
-  if (!seen.size) section.append(h('p', null, stop.board ? 'No departures in the next hours.' : 'Departures unavailable'));
+  if (!services.size) section.append(h('p', null, stop.board ? 'No departures in the next hours.' : 'Departures unavailable'));
   return section;
 }
 
@@ -56,7 +59,7 @@ export function start() {
   let stops: Stop[] = [], last = '', anchor: LngLat | null = null, busy = false;
   const active = () => visible && !collapsed && !document.hidden;
   function draw() {
-    if (!active() || !anchor) return;
+    if (!active() || !anchor || (busy && !stops.length)) return;
     const now = nowMs();
     const heading = h('h2', null, gpsOn() && userLngLat && distM(anchor, userLngLat) < 100 ? 'Nearby departures' : 'Departures near map centre');
     const rows = stops.map(s => stopRow(s, now));
@@ -66,7 +69,8 @@ export function start() {
     const focus = document.activeElement;
     const service = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.service : null;
     list.replaceChildren(heading, ...rows);
-    if (!rows.length) list.append(h('p', null, 'No stops nearby. Move the map or search for a stop.'));
+    if (!rows.length) list.append(h('p', null, PLATFORMS.size ? 'No stops nearby. Move the map or search for a stop.' : 'Departures unavailable'));
+    if (stops.some(s => !s.board)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
     if (service) (Array.from(list.querySelectorAll<HTMLElement>('[data-service]')).find(el => el.dataset.service === service) || grip).focus({ preventScroll: true });
   }
   async function refresh(force = false) {
@@ -85,6 +89,10 @@ export function start() {
     }
     startPlatforms();
     await platformsReady;
+    if (request !== version || !active()) {
+      if (request === version) { busy = false; refreshed = 0; }
+      return;
+    }
     const result = await Promise.all(nearestStops(ll, 3).map(async id => {
       const station = PLATFORMS.get(id)!;
       const distance = Math.min(...station.edges.map(e => distM(ll, e.ll)));
@@ -114,12 +122,16 @@ export function start() {
     fit();
     void refresh();
   }
-  let down = 0;
-  grip.onpointerdown = e => { down = e.clientY; grip.setPointerCapture(e.pointerId); };
+  let down = 0, dragged = false;
+  grip.addEventListener('click', e => {
+    if (dragged && e.detail) e.stopImmediatePropagation();
+    dragged = false;
+  }, true);
+  grip.onpointerdown = e => { dragged = false; down = e.clientY; grip.setPointerCapture(e.pointerId); };
   grip.onpointerup = e => {
     if (Math.abs(e.clientY - down) < 10) return;
     toggle(e.clientY > down);
-    grip.addEventListener('click', e => e.stopImmediatePropagation(), { capture: true, once: true });
+    dragged = true;
   };
   function sync() {
     const layer = LAYERS.top();
@@ -129,9 +141,10 @@ export function start() {
     body.classList.toggle('home-open', show);
     if (show) toggle(collapsed);
     else {
+      // Releasing the home inset is a layout change. Let a selected vehicle keep its camera.
       const pad = map.getPadding();
       if (pad.left === 444 || pad.bottom === parseFloat(body.style.getPropertyValue('--home-bottom')))
-        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }, { vehicleFollow: true });
     }
     layoutTop();
   }
@@ -144,7 +157,6 @@ export function start() {
   let timer = 0;
   const queue = () => { clearTimeout(timer); timer = window.setTimeout(() => void refresh(), 300); };
   map.on('moveend', queue);
-  onFix(queue);
   document.addEventListener('visibilitychange', queue);
   addEventListener('online', () => void refresh(true));
   setInterval(() => void refresh(), 10000);

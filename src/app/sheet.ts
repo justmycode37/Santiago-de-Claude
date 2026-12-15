@@ -161,12 +161,12 @@ export function kPlat(q: Quay | null | undefined, long?: boolean) {
 // ---- Sheet: low (fitted to its header), middle (half the screen), expanded (stopping below the top bar) ----
 export let sheetDetent: SheetDetent = 'low';
 const SHEET_GRIP = 26;
-// A short screen (a phone held sideways, the sheet beside the map; or the app in half of a split screen, the sheet below
+// A full itinerary on a phone, or a short screen (the sheet beside the map or below
 // it), where under the search card the sheet had barely a row of the journeys: expanded, the sheet takes the whole
 // column from the search card's top, and the card steps aside (index.html, body.sheet-over-search) until the sheet
 // comes down again. Not under way (the progress pill stays), nor while you type in the card (turning the phone then
 // would hide the field you are in).
-export const overSearch = () => window.innerHeight < 520
+export const overSearch = () => (window.innerHeight < 520 || (!!journey.conn && !journey.list && window.innerWidth < 700))
   && !document.body.classList.contains('following') && !document.body.classList.contains('searching') && !!wrap.offsetHeight;
 function sheetPositions(): SheetPositions {
   const hgt = window.innerHeight;
@@ -176,7 +176,8 @@ function sheetPositions(): SheetPositions {
   const over = overSearch(), full = over ? wrap.offsetTop : below;
   const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
   const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - headH - footH);
-  let mid = Math.min(low, Math.max(below, Math.round(hgt * (journey.list ? 0.41 : 0.43))));
+  const mapRoom = window.innerWidth < 700 ? 155 : 0;
+  let mid = Math.min(low, Math.max(below + mapRoom, Math.round(hgt * 0.45)));
   if (low - mid < 60) mid = low; // (landscape: a 24 px sliver slices the first row in half)
   return { full, mid, low, h: hgt };
 }

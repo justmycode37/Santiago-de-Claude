@@ -1,4 +1,5 @@
 // ---- The steps of a journey, and how its lines are named, coloured and timed ----
+import { overviewPath } from '../ride-overview.ts';
 import { destMarker } from './search.ts';
 import { kDur, kDurExact } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
@@ -510,7 +511,7 @@ export const journeyRailParts = new WeakMap<LngLat[], RideParts>();
 export function stepFeatures(steps: JourneyStep[]) {
   const f: RouteFeature[] = [];
   const add = (geometry: RouteFeature['geometry'], properties: RouteFeatureProps) => f.push({ type: 'Feature', properties, geometry });
-  const line = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov' | 'depth', step: number, extra?: Partial<RouteFeatureProps>) => cs && cs.length > 1 && add({ type: 'LineString', coordinates: cs }, { kind, step, ...extra });
+  const line = (cs: LngLat[] | undefined, kind: 'overview' | 'ride' | 'walk' | 'wcov' | 'depth', step: number, extra?: Partial<RouteFeatureProps>) => cs && cs.length > 1 && add({ type: 'LineString', coordinates: cs }, { kind, step, ...extra });
   const pt = (c: LngLat | null | undefined, props: RouteFeatureProps) => c && add({ type: 'Point', coordinates: c }, props);
   // where you are on the trip: everything before it is drawn faded ("done")
   const p = journeyProgress();
@@ -584,6 +585,16 @@ export function stepFeatures(steps: JourneyStep[]) {
     });
     if (st.type === 'ride') {
       const c = lineColor(st.s.line), colors = { color: c.line, dcolor: c.dline };
+      // Cut on the full path first so the faded and upcoming lines always
+      // meet on the real track, even on the low-zoom schematic.
+      const path = st.path;
+      const overview = (part: LngLat[], done: boolean, offset = 0) =>
+        line(overviewPath(part, st.stops, st.pathIdx, offset), 'overview', i, { ...colors, done });
+      if (p && p.i === i && p.kmIn > 0 && path.length > 1) {
+        const [before, after] = splitAtKm(path, cumKm(path), p.kmIn);
+        overview(before, true);
+        overview(after, false, path.length - after.length);
+      } else overview(path, !!p && i < p.i);
       const tunnels = journeyRailParts.get(st.path);
       if (tunnels) {
         let km = 0;
@@ -596,7 +607,8 @@ export function stepFeatures(steps: JourneyStep[]) {
       const kms = p && p.i === i ? stopKms(st) : null;
       const passed = (m: number) => !!p && (i < p.i || (!!kms && kms[m] <= p.kmIn));
       st.stops.slice(1, -1).forEach((q, m) => pt(q, { kind: 'stop', step: i, end: false, done: passed(m + 1), ...colors }));
-      pt(st.arrLL, { kind: 'stop', step: i, end: true, done: !!p && i < p.i, ...colors });
+      pt(st.depLL, { kind: 'stop', step: i, end: true, name: stopName(st.s.from), done: passed(0), ...colors });
+      pt(st.arrLL, { kind: 'stop', step: i, end: true, name: stopName(st.s.to), done: !!p && i < p.i, ...colors });
       pt(st.depLL, { kind: 'sign', step: i, img: signId(st), sort: 10 });
     }
     // floor changes: every one on a walk through a modelled station (st.floors), else the one the platform levels imply
