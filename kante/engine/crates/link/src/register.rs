@@ -1,41 +1,58 @@
 //! The official building address registers: one point per building address,
 //! placed by the register's rules at the building's entrance. Used for the
-//! doors of buildings that OpenStreetMap maps without one, and by the search
-//! index for every address with its postcode and locality ([`for_each`],
-//! [`for_each_of`]).
+//! doors of buildings that OpenStreetMap maps without one (most buildings in
+//! Zürich, Geneva and Lausanne), and by the search index for every address
+//! with its postcode and locality ([`for_each`], [`for_each_of`]). Every reader
+//! streams: a row at a time, handed to a closure; nothing of a whole country is held.
 //!
 //! - **Switzerland** (`ch-register`, [`Kind::Swiss`]): swisstopo's "Amtliches
 //!   Gebäudeadressverzeichnis" (`amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip`,
 //!   about 140 MB), `;`-separated LV95 CSV.
 //! - **Austria** (`at-bev`, [`Kind::Bev`]): BEV's "Adresse Relationale Tabellen –
-//!   Stichtagsdaten" (CC BY 4.0, some 120 MB). `ADRESSE.csv` (2.5 million rows,
-//!   `;`-separated, MGI / Austria Gauss–Krüger West/Central/East EPSG 31254–31256;
-//!   `GNRADRESSE = 1` plot addresses left out), joined with `STRASSE.csv`,
-//!   `GEMEINDE.csv`, `ORTSCHAFT.csv`. An address without a street is named by its
-//!   Ortschaft.
+//!   Stichtagsdaten" (CC BY 4.0;
+//!   `https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip`,
+//!   some 120 MB, updated in April and October). The zip as published, read in place:
+//!   - `ADRESSE.csv` (2.5 million rows, `;`-separated, quoted text): the address point
+//!     (`RW`, `HW`) in MGI / Austria Gauss–Krüger West, Central or East as `EPSG` says
+//!     per row (31254–31256), the municipality (`GKZ`), the Ortschaft (`OKZ`), the
+//!     postcode (`PLZ`), the street (`SKZ`) and the house number as written
+//!     (`HNR_ADR_ZUSAMMEN`: "4", "16-18", "1 - 3"); `GNRADRESSE = 1` marks an address
+//!     by plot number ("GNR 1512"), left out.
+//!   - `STRASSE.csv`: the street's name and its postal locality (`ZUSTELLORT`);
+//!     `GEMEINDE.csv`, `ORTSCHAFT.csv`: names.
+//!   An address without a street (villages addressed "Ortschaft number") is named by
+//!   its Ortschaft, as its letters are.
 //! - **Germany** (`de-register`, [`Kind::HkDe`]): the German states' house
-//!   coordinates ("Hauskoordinaten"; see `docs/regions.md`, "Germany"), four layouts:
+//!   coordinates ("Hauskoordinaten": one address point per building address), the zip
+//!   as the state publishes it (or as `scripts/fetch/de.sh` writes it from a state's
+//!   web service), read in place. Which states publish them openly, how, and what is
+//!   read where they do not: `docs/regions.md`, "Germany". Four layouts:
 //!   - **HK-DE text** (most states): one row an address, `;`-separated (Hesse: `,`
-//!     with quotes), a header line or none:
+//!     with quotes), a header line or none. Its columns:
 //!
 //!     | 0 | 1 | 2 | 3 | 4 | 5–8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | … |
 //!     |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 //!     | NBA | object id | quality | state code | state | district, county (codes, names) | municipality code | municipality | Ortsteil code | Ortsteil | street code | street | number | addition | UTM zone | east | north | postcode | postal locality | … |
 //!
 //!     Quality A and B are official addresses; C, the cadastre's own numbers, are
-//!     not read. Columns 20 on are present only where the state gives postal data
-//!     (Berlin, Saxony, Schleswig-Holstein); NRW ends with a date there. Coordinates
-//!     are ETRS89 / UTM 32 or 33 (zone-prefixed eastings are read too).
+//!     not read. Columns 20 on are there only where the state gives postal data
+//!     (Berlin, Saxony, Schleswig-Holstein); NRW ends with a date there. The
+//!     coordinates are ETRS89 / UTM in the zone column (32 or 33; an easting with
+//!     the zone before it, as some states write it, is read too).
 //!   - **Bremen**: ALKIS building addresses as a shapefile (points, UTM 32), in a
-//!     zip inside the zip; fields `lan`, `stn`, `hnr`, `adz`, `plz`, `onm`.
+//!     zip inside the zip; the fields `lan`, `stn`, `hnr`, `adz`, `plz`, `onm`.
 //!   - **Hamburg**: ALKIS addresses as GML (`fme:adressen` with `strname`, `hausnr`,
-//!     `zusatz`, `plz`, `portsname` and `gml:pos` in EPSG:25832), an element a line.
-//!   - **INSPIRE addresses** (AD 4.0 GML; Thuringia, Lower Saxony WFS, one GML or
-//!     many in the zip): an `Address` in ETRS89 / UTM 32 or 33 references
-//!     `ThoroughfareName`, `AdminUnitName`, `AddressAreaName`, and `PostalDescriptor`
-//!     by `xlink:href` (`#id` or URI). Names are read in a first pass, addresses in a
-//!     second pass; municipality is the lowest administrative unit; duplicates across
-//!     overlapping tiles are read once.
+//!     `zusatz`, `plz`, `portsname` and a `gml:pos` in EPSG:25832), an element a line.
+//!   - **INSPIRE addresses** (AD 4.0 GML; Thuringia's file, Lower Saxony's WFS as
+//!     `inspire_ad_wfs.py` keeps it, one GML or many in the zip): an `Address` has a
+//!     position in ETRS89 / UTM 32 or 33, its number and the number's additions as
+//!     locator designators, and points (`xlink:href`, `#id` or a URI ending in the id)
+//!     at its street (`ThoroughfareName`), its administrative units (`AdminUnitName`,
+//!     the state's key first in the id), and where given its place (`AddressAreaName`)
+//!     and postcode (`PostalDescriptor`). These may come before or after the addresses,
+//!     in the same file or another: the names are read first, the addresses in a second
+//!     pass. The municipality is the address's lowest administrative unit; an address
+//!     in two files (tiles overlap) is read once.
 //!
 //!   The city states (Berlin, Hamburg, Bremen's two cities) list their boroughs as
 //!   municipalities or none: their municipality is the city.
@@ -187,14 +204,18 @@ impl Kind {
             },
             Kind::Bev => Spec {
                 country: "AT",
+                // BEV's register has about 2.5 million addresses; a file with fewer usable ones than this is not it.
                 min: 2_000_000,
+                // Austria with a margin.
                 lat: (46.3, 49.1),
                 lon: (9.4, 17.2),
                 err: "addresses with a number and coordinates in Austria; the file looks cut short or broken",
             },
             Kind::HkDe => Spec {
                 country: "DE",
+                // The smallest state register (Bremen) has some 170 000 addresses: a file with fewer usable ones than this is not one.
                 min: 50_000,
+                // Germany with a margin.
                 lat: (47.2, 55.1),
                 lon: (5.8, 15.1),
                 err: "addresses with a number and coordinates in Germany; not a state's house coordinates, or cut short",
@@ -343,6 +364,7 @@ fn bev_csv<R: Read + Seek>(
     let mut v = Vec::new();
     each_line(&mut r, |line| {
         if let Some(c) = &cols {
+            // (a farm's name may hold a quoted ";")
             split_csv(line, b';', &mut v);
             if v.len() == n_cols {
                 row(c, &v);
@@ -358,6 +380,7 @@ fn bev_csv<R: Read + Seek>(
     })
 }
 
+/// Every address of BEV's register (the zip at `path`) with a house number, within `bbox` if given, handed to `f`.
 fn read_bev<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, bbox: Option<&BBox>, f: &mut dyn FnMut(&Row)) -> Result<usize> {
     let mut gem = FxHashMap::default();
     let mut ort = FxHashMap::default();
@@ -420,6 +443,7 @@ const DE_STATES: [&str; 16] = [
     "DE-BY", "DE-SL", "DE-BE", "DE-BB", "DE-MV", "DE-SN", "DE-ST", "DE-TH",
 ];
 
+/// ISO 3166-2 of a state's two-digit code (the first two of its municipalities' keys).
 fn de_state(code: &str) -> Option<&'static str> {
     let [a, b] = code.as_bytes() else { return None };
     if !(a.is_ascii_digit() && b.is_ascii_digit()) {
@@ -492,8 +516,11 @@ fn read_de_text(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
     let mut valid = 0usize;
     let mut sep = None;
     each_line(&mut r, |line| {
+        // The separator of an HK-DE text: `;`, or `,` (Hesse) where a line has no `;` to speak of.
         let s = *sep.get_or_insert_with(|| if line.matches(';').count() >= 10 { b';' } else { b',' });
         split_csv(line, s, &mut v);
+        // quality C: a number the cadastre keeps for itself (a farmstead, a shed), not an address; Baden-Württemberg's are
+        // eight digits made of the coordinates' last four (HK-DE's description, "Qualität C: katasterinterne Hausnummern")
         if v.len() >= 20 && v[2].trim() != "C" {
             let state = de_state(v[3].trim());
             let zone = v[17].trim().parse::<u8>().ok().filter(|z| (31..=33).contains(z));
@@ -561,6 +588,7 @@ fn read_de_shapefile<R: Read + Seek>(z: &mut zip::ZipArchive<R>, zone: u8, f: &m
     let (shp_name, dbf_name) = (find(".shp").context("no .shp")?, find(".dbf").context("no .dbf")?);
     let mut shp = Vec::new();
     z.by_name(&shp_name)?.read_to_end(&mut shp)?;
+    // the points, in the records' order (a null shape: none)
     let mut points: Vec<Option<(f64, f64)>> = Vec::new();
     let mut i = 100;
     while i + 8 <= shp.len() {
@@ -686,15 +714,21 @@ fn read_hh_gml(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
 // ---- Streaming XML reader for INSPIRE AD 4.0 GML
 
 enum Tok<'a> {
+    /// a start tag: its local name, the whole tag (its attributes), whether it closes itself (`<a/>`)
     Open(&'a str, &'a str, bool),
+    /// an end tag's local name
     Close(&'a str),
+    /// a text, trimmed, entities not decoded
     Text(&'a str),
 }
 
+/// A GML file a tag or a text at a time: as much XML as INSPIRE's addresses need (declarations, comments and processing
+/// instructions skipped, a text of white space none), whether laid out an element a line or not.
 fn xml_walk(r: impl Read, mut on: impl FnMut(Tok<'_>)) -> Result<()> {
     let mut r = BufReader::with_capacity(1 << 20, r);
     let mut buf = Vec::new();
     let mut in_tag = false;
+    /// A tag's name without its namespace prefix ("ad:Address" and "Address": "Address").
     fn local(t: &str) -> &str {
         let n = t.split(|c: char| c.is_ascii_whitespace() || c == '/').next().unwrap_or("");
         n.rsplit(':').next().unwrap_or(n)
@@ -728,6 +762,7 @@ fn xml_walk(r: impl Read, mut on: impl FnMut(Tok<'_>)) -> Result<()> {
     }
 }
 
+/// An attribute's value in a tag, as written (`name="…"` or `name='…'`).
 fn xml_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let mut from = 0;
     while let Some(i) = tag[from..].find(name) {
@@ -746,6 +781,7 @@ fn xml_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
+/// A text with XML's entities decoded (the five named ones and numbers).
 fn xml_unescape(s: &str) -> std::borrow::Cow<'_, str> {
     if !s.contains('&') {
         return s.into();
@@ -778,10 +814,12 @@ fn xml_unescape(s: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
+/// An id as a number (FNV-1a), for the tables of names and of the addresses read.
 fn fnv1a(id: &str) -> u64 {
     id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
+/// The id a reference points at: after its `#`, or a URI's last part.
 fn href_id(href: &str) -> &str {
     href.rsplit(['#', '/']).next().unwrap_or(href)
 }
@@ -791,6 +829,8 @@ fn parse_pos(s: &str) -> Option<(f64, f64)> {
     Some((it.next()?.ok()?, it.next()?.ok()?))
 }
 
+/// What INSPIRE addresses point at, by id: street names, administrative units (their level, 1 to 6, and name), places
+/// and postcodes.
 #[derive(Default)]
 struct InspireNames {
     streets: FxHashMap<u64, String>,
@@ -817,7 +857,9 @@ fn inspire_kind(local: &str) -> Option<InspireKind> {
     })
 }
 
+/// INSPIRE addresses in the zip's GML files (`members`): the names in all of them first, then the addresses.
 fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f: &mut dyn FnMut(&Row)) -> Result<usize> {
+    // The first pass over a GML: the names of the features addresses point at.
     let mut names = InspireNames::default();
     for &mi in members {
         let mut feature: Option<InspireKind> = None;
@@ -838,6 +880,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                     }
                     let Some(k) = feature else { return };
                     match local {
+                        // ".../AdministrativeHierarchyLevel/6thOrder"
                         "level" => {
                             level = xml_attr(tag, "xlink:href")
                                 .map(|h| href_id(h).trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0))
@@ -884,6 +927,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
         street: Option<u64>,
         area: Option<u64>,
         postcode: Option<u64>,
+        /// the units pointed at, with the state their key begins with
         units: Vec<(u64, Option<&'static str>)>,
         in_designator: bool,
         designator: String,
@@ -896,6 +940,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
         Designator,
     }
 
+    // The second pass: the addresses, each handed to `f` once (`seen`: the ids read in this zip).
     let mut seen = FxHashSet::default();
     let mut valid = 0usize;
     let mut num = String::new();
@@ -908,6 +953,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
             let wanted = std::mem::replace(&mut want, Want::Nothing);
             match t {
                 Tok::Open(local, tag, empty) => {
+                    // the CRS where it is named (the point, or the whole collection): ETRS89 / UTM 32 or 33, others not read
                     if let Some(srs) = xml_attr(tag, "srsName") {
                         zone = if srs.ends_with("25832") {
                             32
@@ -935,6 +981,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                             a.kind.clear();
                         }
                         "designator" if a.in_designator => want = Want::Designator,
+                        // ".../LocatorDesignatorTypeValue/addressNumber"
                         "type" if a.in_designator => {
                             a.kind = xml_attr(tag, "xlink:href").map(href_id).unwrap_or("").to_string();
                         }
@@ -944,6 +991,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                             if names.streets.contains_key(&h) {
                                 a.street = Some(h);
                             } else if names.units.contains_key(&h) {
+                                // the AdV's ids: "AdminUnitName_<key>", the key's first two digits the state's
                                 let key = target.rsplit('_').next().unwrap_or("");
                                 a.units.push((h, key.get(..2).and_then(de_state)));
                             } else if names.areas.contains_key(&h) {
@@ -1018,6 +1066,7 @@ fn prj_zone<R: Read + Seek>(z: &mut zip::ZipArchive<R>, ns: &[String]) -> u8 {
     }
 }
 
+/// The addresses of a zip of any of the layouts (a zip in it is opened too).
 fn read_de_archive<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, depth: u8, f: &mut dyn FnMut(&Row)) -> Result<usize> {
     let ns: Vec<String> = zip_names(z).into_iter().map(|n| n.to_ascii_lowercase()).collect();
     let has = |ext: &str| ns.iter().any(|n| n.ends_with(ext));
@@ -1025,6 +1074,7 @@ fn read_de_archive<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, dept
         let gml: Vec<usize> = (0..ns.len()).filter(|&i| ns[i].ends_with(".gml")).collect();
         let mut head = Vec::new();
         z.by_index(gml[0])?.take(1 << 16).read_to_end(&mut head)?;
+        // The namespace that marks a GML as INSPIRE addresses.
         const INSPIRE: &[u8] = b"inspire.ec.europa.eu/schemas/ad/";
         if head.windows(INSPIRE.len()).any(|w| w == INSPIRE) {
             return read_inspire(z, &gml, f);
@@ -1108,6 +1158,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("at.zip");
         let rows = [
+            // a street address (its register's first row, Eisenstadt), a farm with a quoted ";" in its name, an
+            // address by plot number (left out), one without a street (named by its Ortschaft)
             "\"7226068\";\"10101\";\"00002\";\"7000\";\"000002\";\"10101020\";\"\";5;\"\";\"\";;\"\";\"keine Angabe\";\"5\";0;\"\";12761.00;300090.18;31256;\"G\";\"Q\"",
             "\"7226069\";\"10101\";\"00002\";\"7000\";\"000002\";\"10101020\";\"\";7;\"\";\"\";;\"\";\"keine Angabe\";\"7\";0;\"Hof; \"\"Alt\"\"\";12781.98;300067.18;31256;\"P\";\"Z\"",
             "\"5152103\";\"10101\";\"00002\";\"7000\";\"000025\";\"10101004\";\"\";;\"\";\"\";;\"\";\"keine Angabe\";\"GNR 1512\";1;\"\";14994.18;303384.34;31256;\"G\";\"Q\"",
@@ -1128,12 +1180,14 @@ mod tests {
         let r = for_each_of(Kind::Bev, &path, None, |r| {
             got.push((r.street.to_string(), r.number.to_string(), r.postcode.to_string(), r.locality.to_string(), r.municipality.to_string(), r.district.to_string(), r.state.to_string(), r.pos));
         });
+        // too few rows to be the register
         assert!(r.is_err());
         assert_eq!(got.len(), 3);
         assert_eq!((got[0].0.as_str(), got[0].1.as_str(), got[0].2.as_str(), got[0].3.as_str(), got[0].4.as_str()), ("Untere Kirchberggasse", "5", "7000", "Eisenstadt", "Eisenstadt"));
         assert_eq!((got[0].5.as_str(), got[0].6.as_str()), ("Kleinhöflein im Burgenland", "AT-1"));
         assert_eq!(got[1].1, "7");
         assert_eq!((got[2].0.as_str(), got[2].6.as_str()), ("Innsbruck", "AT-7"));
+        // EPSG:31254 −70 000, 240 000 as PROJ gives it (kante_core::proj's tests)
         assert!(got[2].7.dist_m(&LatLon::from_deg(47.295065934, 9.407537440)) < 0.05);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1151,6 +1205,7 @@ mod tests {
 
     #[test]
     fn reads_the_text_layouts() {
+        // the first rows of NRW's, Berlin's, Saxony's and Hesse's files, a zone-first easting, and a row without number
         let nrw = "N;DENW01HK10000a4O;B;05;Nordrhein-Westfalen;9;Arnsberg;11;Bochum;000;Bochum;0000;;04176;Wilhelm-Leithe-Weg;76;a;32;370473.340;5703695.059;2026-10-01";
         let be = ";DEBE00YY2GG000L4;A;11;Berlin;0;;00;;002;Friedrichshain-Kreuzberg;0201;Friedrichshain;10633;Pauline-Staegemann-Straße;6;;33;392931.938;5820647.869;10249;;;;;2026-10-01";
         let zone_first = "N;DENW01HK10000a1o;A;05;Nordrhein-Westfalen;9;Arnsberg;11;Bochum;000;Bochum;0000;;04086;Obertor;50;;32;32370279.838;5705335.366;2026-10-01";
@@ -1159,15 +1214,18 @@ mod tests {
         assert_eq!(r.len(), 3);
         assert_eq!((r[0].0.as_str(), r[0].1.as_str(), r[0].2.as_str(), r[0].3.as_str(), r[0].6.as_str()), ("Wilhelm-Leithe-Weg", "76a", "", "Bochum", "DE-NW"));
         assert_eq!((r[1].0.as_str(), r[1].2.as_str(), r[1].3.as_str(), r[1].5.as_str(), r[1].6.as_str()), ("Pauline-Staegemann-Straße", "10249", "Berlin", "Friedrichshain", "DE-BE"));
+        // EPSG:25833 and 25832 as PROJ gives them (kante_core::proj's tests)
         assert!(r[1].7.dist_m(&LatLon::from_deg(52.525401438, 13.421796143)) < 0.05);
         assert!(r[2].7.dist_m(&LatLon::from_deg(51.484274860, 7.131745305)) < 0.05);
 
+        // a header line; the postal locality where the state gives it
         let sn = "nba;oid;qua;landschl;land;regbezschl;regbez;kreisschl;kreis;gmdschl;gmd;ottschl;ott;strschl;str;hnr;adz;zone;ostwert;nordwert;postplz;postonm;postonmzus;postott\r\n\
                   N;DESNALK0133000dU;A;14;Freistaat Sachsen;5;NUTS 2-Region Chemnitz;11;Kreisfreie Stadt Chemnitz;000;Stadt Chemnitz;0010;Zentrum;01570;Straße der Nationen;112;;33;354330.303;5634651.954;09111;Chemnitz;Sachs;Zentrum";
         let r = de_rows(sn);
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].2.as_str(), r[0].3.as_str(), r[0].4.as_str(), r[0].6.as_str()), ("09111", "Stadt Chemnitz", "Chemnitz", "DE-SN"));
 
+        // Hesse: commas and quotes
         let he = "nba,oid,qua,landschl,land,regbezschl,regbez,kreissch,kreis,gmdschl,gmd,ottschl,ott,strschl,str,hnr,adz,zone,ostwert,nordwert\r\n\
                   N,DEHE06180000xaUk,A,\"06\",Hessen,\"6\",Kassel,\"11\",Kreisfreie Stadt Kassel,\"000\",Kassel,\"1530\",Kassel,\"00022\",Akazienweg,\"3\",A,\"32\",\"534215.816\",\"5685098.32\"";
         let r = de_rows(he);
@@ -1177,6 +1235,8 @@ mod tests {
 
     #[test]
     fn a_cadastres_own_number_is_no_address_and_a_numbered_addition_stays_apart() {
+        // Baden-Württemberg's rows as published: quality C, the cadastre's own number for a building without an address
+        // (here the easting's and northing's last four digits), and a number with its sub-number ("13/1")
         let bw = |qua: &str, street: &str, hnr: &str, adz: &str| {
             format!("N;DEBWhk010007p60w;{qua};08;Baden-Württemberg;3;Freiburg;15;Breisgau-Hochschwarzwald;064;Kirchzarten;0000;;22928;{street};{hnr};{adz};32;423975.415;5313003.363;;;;;;2026-10-08")
         };
@@ -1215,6 +1275,7 @@ mod tests {
 
     type ZipRow = (String, String, String, String, String, String, LatLon);
 
+    /// A zip of the given files, read as a register.
     fn read_zip(files: &[(&str, &str)]) -> (usize, Vec<ZipRow>) {
         let bytes = mk_zip(&files.iter().map(|&(n, b)| (n, b.as_bytes())).collect::<Vec<_>>());
         let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
@@ -1226,6 +1287,7 @@ mod tests {
         (n, out)
     }
 
+    /// An INSPIRE address: its id, CRS, position, number designators (value, type) and what it points at.
     fn inspire_address(prefix: &str, id: &str, srs: &str, pos: &str, designators: &[(&str, &str)], refs: &[String]) -> String {
         let p = prefix;
         let mut s = format!("<{p}Address gml:id=\"{id}\">\n<{p}position>\n<{p}GeographicPosition>\n<{p}geometry>\n<gml:Point gml:id=\"P_{id}\" srsName=\"{srs}\">\n<gml:pos>{pos}</gml:pos>\n</gml:Point>\n</{p}geometry>\n<{p}default>true</{p}default>\n</{p}GeographicPosition>\n</{p}position>\n<{p}locator>\n<{p}AddressLocator>\n");
@@ -1239,6 +1301,7 @@ mod tests {
         s + &format!("</{p}Address>\n")
     }
 
+    /// A named feature of INSPIRE addresses (a street, an administrative unit of a level, a place).
     fn inspire_name(prefix: &str, kind: &str, id: &str, name: &str, level: Option<&str>) -> String {
         let p = prefix;
         let level = level.map(|l| format!("<{p}level xlink:href=\"http://inspire.ec.europa.eu/codelist/AdministrativeHierarchyLevel/{l}\"/>\n")).unwrap_or_default();
@@ -1250,6 +1313,7 @@ mod tests {
 
     #[test]
     fn reads_thuringias_inspire_addresses() {
+        // as Thuringia's file has them: the addresses first, their names after, references within the file
         let refs: Vec<String> = ["AdminUnitName_16", "ThoroughfareName_1605100001001", "AdminUnitName_160", "AdminUnitName_16051", "AdminUnitName_16051000"].iter().map(|r| format!("#{r}")).collect();
         let epsg = "http://www.opengis.net/def/crs/EPSG/0/25832";
         let gml = [
@@ -1265,6 +1329,7 @@ mod tests {
         ]
         .concat();
         let (n, out) = read_zip(&[("hk_ad_2025_Q1_25832.gml", &gml)]);
+        // the address without a number is none
         assert_eq!(n, 1);
         let r = &out[0];
         assert_eq!((r.0.as_str(), r.1.as_str(), r.2.as_str(), r.3.as_str(), r.4.as_str(), r.5.as_str()), ("Anger", "12a", "", "Erfurt", "", "DE-TH"));
@@ -1273,6 +1338,8 @@ mod tests {
 
     #[test]
     fn reads_lower_saxonys_inspire_addresses_in_pieces() {
+        // as inspire_ad_wfs.py keeps Lower Saxony's: tiles of addresses (an address on two tiles' edge in both), the
+        // names in a piece of their own, after; no prefix, references by URI, the CRS's name in lower case
         let uri = |id: &str| format!("https://registry.gdi-de.org/id/de.ni.land.geobasisdaten.inspire.ad.alkis/{id}");
         let epsg = "http://www.opengis.net/def/crs/epsg/0/25832";
         let a = inspire_address(
@@ -1307,6 +1374,7 @@ mod tests {
         assert!((out[0].6.lat_deg() - 52.35).abs() < 0.05 && (out[0].6.lon_deg() - 9.73).abs() < 0.05, "{:?}", out[0].6);
     }
 
+    /// A shapefile of points and its table, as Bremen's are written.
     fn shapefile(rows: &[(&str, &str, &str, &str, &str, f64, f64)]) -> (Vec<u8>, Vec<u8>) {
         let mut shp = vec![0u8; 100];
         for (i, r) in rows.iter().enumerate() {

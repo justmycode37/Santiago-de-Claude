@@ -197,6 +197,7 @@ pub struct IncrementalStats {
     pub computed_footpaths: usize,
 }
 
+/// Fingerprint of an [`OsmExtract`] (platforms and carriageways).
 fn extract_fingerprint(x: &OsmExtract) -> u64 {
     let mut h = Hasher128::new(0x4558_5452);
     h.u64(x.platforms.len() as u64);
@@ -225,6 +226,7 @@ fn extract_fingerprint(x: &OsmExtract) -> u64 {
     h.finish()[0]
 }
 
+/// Per-1km conformal cell hash of the walk graph, its attributes and slopes.
 struct WalkCellHashes { keys: Vec<[i32; 2]>, hashes: Vec<[u64; 2]> }
 
 impl WalkCellHashes {
@@ -266,6 +268,7 @@ impl WalkCellHashes {
                 }
                 for &p in g.edge_geom(e) { h.u64(ll_bits(p)); }
                 let eh = h.finish();
+                // Mix edge hash into the 1 km cells of its endpoints (order-independent XOR).
                 let cell = |p: LatLon| { let (x, y) = conformal::xy(p); cell_of(WALK_HASH_CELL_M, x, y) };
                 let (ca, cb) = (cell(pa), cell(pb));
                 xor(&mut local, ca, eh);
@@ -384,7 +387,9 @@ const fn kind_bit(k: EdgeKind) -> u32 {
 }
 const VERTICAL: u32 = kind_bit(EdgeKind::Steps) | kind_bit(EdgeKind::Escalator) | kind_bit(EdgeKind::Lift);
 
-/// Flat grid in conformal metres ([`conformal::xy`]), visited in column-then-row, ascending-index order.
+/// Compact flat grid in the conformal frame ([`conformal::xy`]), queried with
+/// the local conformal radius bound so results are exact at any latitude and
+/// visited in exact column-then-row, ascending-index order.
 struct Grid(FrozenGrid<u32>);
 
 impl Grid {
@@ -1101,6 +1106,8 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
     no_side()
 }
 
+/// Computes one stop's footpaths for `profile`, returning `(neighbor_slot, var_m, fix_s)` where
+/// `neighbor_slot` indexes `near`. `better`: the stop's own unrestricted footpaths when computing step-free.
 #[allow(clippy::too_many_arguments)]
 fn footpaths_for_stop(tt: &Timetable, router: &WalkRouter, links: &[FlatStopLink], s: StopIdx, near: &[StopIdx], profile: &WalkProfile, max_s: f32, better: Option<&[(u32, u16, u16)]>) -> Vec<(u32, u16, u16)> {
     let stop = &tt.stops[s as usize];
@@ -1121,6 +1128,8 @@ fn footpaths_for_stop(tt: &Timetable, router: &WalkRouter, links: &[FlatStopLink
         for (ti, c) in router.one_to_many(&from_snap, &snaps, profile, max_s).into_iter().enumerate() {
             if !c.is_some_and(|c| push(ti, c, &mut out)) { left.push(ti); }
         }
+        // a stop the walk this walker prefers does not reach in time (a steep climb feels longer than it
+        // takes, and the search is bounded by how it feels): the quickest walk, when that is in time
         if !left.is_empty() {
             let sub: Vec<Snap> = left.iter().map(|&ti| snaps[ti]).collect();
             for (j, r) in router.quickest_many(&[(from_snap, 0.0, 0.0)], &sub, profile, max_s).into_iter().enumerate() {
@@ -1128,6 +1137,9 @@ fn footpaths_for_stop(tt: &Timetable, router: &WalkRouter, links: &[FlatStopLink
             }
         }
     }
+    // A change inside one station that takes longer than the bound (a step-free way round, a long
+    // underpass): timed by the quickest walk there is, up to three times the bound, rather than by an
+    // estimate from the straight line that may be far too short for the walk drawn.
     let mut long: FxHashMap<usize, (f32, f32)> = FxHashMap::default();
     if from.matched != LinkMatch::None {
         let far: Vec<usize> = (0..near.len()).filter(|&slot| {
@@ -1141,6 +1153,8 @@ fn footpaths_for_stop(tt: &Timetable, router: &WalkRouter, links: &[FlatStopLink
             }
         }
     }
+    // Never lose a change inside one station, or around a stop that has
+    // no mapped paths: estimate from the straight line instead.
     for (slot, &t) in near.iter().enumerate() {
         if reached[slot] { continue; }
         if let Some(&(var, fix)) = long.get(&slot) {
@@ -1151,10 +1165,14 @@ fn footpaths_for_stop(tt: &Timetable, router: &WalkRouter, links: &[FlatStopLink
         let (d, same_station) = (other.pos.dist_m(&stop.pos), other.station == stop.station);
         if (same_station && d <= 450.0) || (unlinked && d <= 250.0) {
             let (mut var, mut fix) = (d * 1.5 + 10.0, 0.0f32);
+            // Step-free, but the map only knows a way with stairs: not
+            // faster than that way, plus a lift down and a lift up.
             if let Some((_, v, f)) = better.and_then(|b| b.iter().find(|x| x.0 == slot as u32).copied()) {
                 var = var.max(v as f32);
                 fix = f as f32 + 2.0 * LIFT_S;
             }
+            // A pair inside one station is kept even when the estimate
+            // exceeds the bound; the journey planner applies its own limit.
             if same_station || walk_secs(var, fix, profile.speed_mps) <= max_s {
                 out.push((slot as u32, var.ceil().min(65535.0) as u16, fix.ceil().min(65535.0) as u16));
             }
@@ -1163,6 +1181,8 @@ fn footpaths_for_stop(tt: &Timetable, router: &WalkRouter, links: &[FlatStopLink
     out
 }
 
+/// Groups stop indices into spatial batches along a Morton curve of conformal tiles of `tile_m` metres,
+/// capping each batch at `batch_size` stops.
 fn spatial_batches(tt: &Timetable, indices: &[usize], tile_m: f64, batch_size: usize) -> Vec<Vec<usize>> {
     let mut keyed: Vec<(u64, usize)> = indices
         .iter()
@@ -1182,6 +1202,8 @@ fn spatial_batches(tt: &Timetable, indices: &[usize], tile_m: f64, batch_size: u
     keyed.chunks(batch_size.max(1)).map(|c| c.iter().map(|&(_, i)| i).collect()).collect()
 }
 
+/// Step 1 of linking: computes or reuses every stop's [`FlatStopLink`] in spatial batches so the carriageway
+/// spatial index (`Lines`) only ever covers one tile cluster at a time.
 #[allow(clippy::too_many_arguments)]
 fn compute_stop_links(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, graph_fp: u64, extract_fp: u64, attrs_fp: u64, cell_hashes: Option<&WalkCellHashes>, prev: Option<&LinkCache>, comps: Option<Components>) -> (Arr<FlatStopLink>, Strs, Vec<[u64; 2]>, usize, usize) {
     let (graph, n) = (router.graph(), tt.stops.len());
@@ -1200,6 +1222,7 @@ fn compute_stop_links(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract,
     for (i, slot) in links.iter_mut().enumerate() { if let Some(&l) = link_keys.get(i).and_then(|k| prev_links.get(k)) { *slot = Some(l.clone()); } else { missed.push(i); } }
     drop(prev_links);
     if !missed.is_empty() {
+        // Only link stops inside the area the graph covers (plus a margin).
         let mut area = BBox::empty();
         for p in graph.nodes.iter().step_by(16) { area.extend(p); }
         let area = BBox { min: LatLon { lat: area.min.lat - 20_000, lon: area.min.lon - 30_000 }, max: LatLon { lat: area.max.lat + 20_000, lon: area.max.lon + 30_000 } };
@@ -1510,6 +1533,8 @@ pub fn build_links_files(
     let attrs_fp = attrs_fingerprint(&graph.attrs);
     let slopes_fp = slopes_fingerprint(&graph.slopes);
 
+    // Stage 0: optional previous cache, local walk cell hashes, and (on a clean build) connected components
+    // BEFORE loading OsmExtract so Components' transient union-find never overlaps OsmExtract on the heap.
     let prev: Option<LinkCache> = (!force && cache_path.exists())
         .then(|| kante_core::io::load::<LinkCache>(cache_path, LINKS_CACHE_SCHEMA).ok())
         .flatten();
@@ -1523,6 +1548,8 @@ pub fn build_links_files(
     trim_os_heap();
     mem_log("after-stage0-comps");
 
+    // Stage 1: load OsmExtract, compute/reuse stop links in spatial batches, pack into FlatStopLink,
+    // and drop OsmExtract + PlatformIndex + Components before footpaths start.
     let (extract_fp, flat_links, side_strings, link_keys, reused_links, computed_links) = {
         let extract: OsmExtract = kante_core::io::load(extract_path, EXTRACT_SCHEMA)?;
         assert!(extract.platforms.len() < u32::MAX as usize, "OSM extract platform count exceeds u32::MAX");
@@ -1535,9 +1562,11 @@ pub fn build_links_files(
     trim_os_heap();
     mem_log("after-step1-links");
 
+    // Stage 2: spatial-batched footpaths spilled to a temporary file.
     let (spill_tmp, spill_file) = TempFile::new("links_fp")?;
     let spill = footpaths_batched_to_spill(tt, router, &flat_links, Some(&cell_hashes), opts, prev.as_ref(), spill_file)?;
-    drop(prev); // drop before overwriting cache_path on Windows
+    // Drop previous cache mapping before overwriting cache_path later (required on Windows) and to free RAM.
+    drop(prev);
     kante_core::pool::trim(Duration::ZERO);
     trim_os_heap();
     mem_log("after-step2-footpaths");
@@ -1548,6 +1577,7 @@ pub fn build_links_files(
     };
     let spill_bytes = spill_map.as_ref().map_or(&[][..], Mapping::bytes);
 
+    // Stage 3: assemble LinkData (normal, step_free, and inline merge_few) from the spill file and save links.bin.
     let stop_edges: Vec<u32> = flat_links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap_edge).collect();
     let linked_stops = stop_edges.len();
     let (flat_links, side_strings) = {
@@ -1559,6 +1589,7 @@ pub fn build_links_files(
     trim_os_heap();
     mem_log("after-save-links");
 
+    // Stage 4: connected components (walkislands.bin).
     {
         let islands = router.islands_for_stops(&stop_edges);
         mem_log("after-islands");
@@ -1568,6 +1599,7 @@ pub fn build_links_files(
     trim_os_heap();
     mem_log("after-save-islands");
 
+    // Stage 5: assemble LinkCache from the spill file, drop spill mapping, and save links-cache.bin.
     {
         let holder = LinkData { links: flat_links, side_strings, ..Default::default() };
         let stop_links: Vec<([u64; 2], StopLink)> = link_keys
@@ -1643,7 +1675,8 @@ pub fn build_links_files(
     })
 }
 
-/// Links `tt` to `router` and `extract` in memory using the same batched pipeline as [`build_links_files`].
+/// Links `tt` to `router` and `extract` in memory, sharing the exact same batched linking and footpath pipeline
+/// as [`build_links_files`].
 pub fn link(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, opts: &LinkOptions) -> LinkData {
     assert!(tt.stops.len() < u32::MAX as usize, "timetable stop count exceeds u32::MAX");
     assert!(extract.platforms.len() < u32::MAX as usize, "OSM extract platform count exceeds u32::MAX");
@@ -1983,6 +2016,7 @@ mod tests {
 
     #[test]
     fn incremental_link_is_byte_identical_to_clean_run() {
+        // Two separate neighbourhoods 2 km apart: cluster A around x=0..300, cluster B around x=2000..2300.
         let mut w = World::new();
         let wa = w.way(0.0, 300.0, 0.0, 60, EdgeKind::Footway, LEVEL_NONE);
         let wb = w.way(2000.0, 2300.0, 0.0, 60, EdgeKind::Footway, LEVEL_NONE);
@@ -1990,6 +2024,7 @@ mod tests {
         join(&mut w, &[wa[0], bridge[0], wb[0]]);
         w.line(CarriagewayKind::Road, "A-Strasse", &[(0.0, -5.0), (300.0, -5.0)]);
         w.line(CarriagewayKind::Road, "B-Strasse", &[(2000.0, -5.0), (2300.0, -5.0)]);
+        // Stops in cluster A (0, 1, 2) and cluster B (3, 4).
         for (x, lb) in [(50.0, "A1"), (150.0, "A2"), (250.0, "A3"), (2050.0, "B1"), (2200.0, "B2")] {
             w.stop(x, 1.0, lb, Mode::Bus);
         }
@@ -2005,25 +2040,29 @@ mod tests {
         let p_islands = dir.join("walkislands.bin");
         let p_cache = dir.join("links-cache.bin");
 
+        // 1. Initial clean run.
         let s1 = build_links_files(&w.tt, &router, &extract_p, &opts, &p_links, &p_islands, &p_cache, true).unwrap().stats;
         assert_eq!((s1.reused_links, s1.computed_links, s1.reused_footpaths, s1.computed_footpaths), (0, 5, 0, 5));
         let clean1_bytes = std::fs::read(&p_links).unwrap();
         let clean1_islands = std::fs::read(&p_islands).unwrap();
         let clean1_cache = std::fs::read(&p_cache).unwrap();
 
+        // 2. Identical timetable: 100% cache hit, byte-for-byte identical across all three files.
         let ss = build_links_files(&w.tt, &router, &extract_p, &opts, &p_links, &p_islands, &p_cache, false).unwrap().stats;
         assert_eq!((ss.reused_links, ss.computed_links, ss.reused_footpaths, ss.computed_footpaths), (5, 0, 5, 0));
         assert_eq!(std::fs::read(&p_links).unwrap(), clean1_bytes, "identical timetable links.bin must be byte-for-byte identical");
         assert_eq!(std::fs::read(&p_islands).unwrap(), clean1_islands, "identical timetable walkislands.bin must be byte-for-byte identical");
         assert_eq!(std::fs::read(&p_cache).unwrap(), clean1_cache, "identical timetable links-cache.bin must be byte-for-byte identical");
 
+        // 3. Mutate timetable: insert a new stop at index 0 (shifts every StopIdx by +1!),
+        //    move A2 by 25 m, remove A3; leave cluster B (B1, B2) untouched 2 km away.
         let mut tt2 = w.tt.clone();
         let gi = tt2.push_meta_str("s_new");
         let sl = tt2.push_meta_str("ch:1:sloid:1:0:99");
         let lb = tt2.push_meta_str("A0");
         let sec = tt2.push_meta_str("");
-        tt2.stops.to_mut().remove(2);
-        tt2.stops.to_mut()[1].pos = pt(175.0, 1.0);
+        tt2.stops.to_mut().remove(2); // remove A3
+        tt2.stops.to_mut()[1].pos = pt(175.0, 1.0); // move A2
         tt2.stops.to_mut().insert(
             0,
             Stop {
@@ -2046,6 +2085,8 @@ mod tests {
         let inc2_bytes = std::fs::read(&p_links).unwrap();
         let inc2_islands = std::fs::read(&p_islands).unwrap();
         let inc2_cache = std::fs::read(&p_cache).unwrap();
+        // Unchanged stops (A1, B1, B2) reuse StopLink; cluster B (B1, B2) reuses Footpaths despite index shift;
+        // cluster A stops (A0, A1, A2) recompute Footpaths because neighbours changed!
         assert_eq!(st2.reused_links, 3, "A1, B1, B2 links reused: {st2:?}");
         assert_eq!(st2.computed_links, 2, "A0 and moved A2 links recomputed: {st2:?}");
         assert_eq!(st2.reused_footpaths, 2, "B1 and B2 footpaths reused despite StopIdx shift: {st2:?}");
@@ -2056,6 +2097,7 @@ mod tests {
         assert_eq!(inc2_islands, std::fs::read(&p_islands).unwrap(), "incremental walkislands.bin must be byte-for-byte identical to clean run");
         assert_eq!(inc2_cache, std::fs::read(&p_cache).unwrap(), "incremental links-cache.bin must be byte-for-byte identical to clean run");
 
+        // In-memory `link()` matches `build_links_files()` byte for byte.
         let mem_links = link(&tt2, &router, &w.x, &opts);
         let p_mem = dir.join("mem-links.bin");
         kante_core::io::save(&p_mem, LINKS_SCHEMA, &mem_links).unwrap();
@@ -2065,6 +2107,10 @@ mod tests {
 
     #[test]
     fn side_of_is_invariant_to_extra_distant_carriageways() {
+        // Two named streets meet at a shared junction node (0, 10) right beside a bus stop at (0, 0),
+        // giving an exact distance tie (10 m). Adding unrelated carriageways elsewhere in the map
+        // shifts every carriageway's index (`cw`) and used to scramble `FxHashMap<u32, Proj>` bucket
+        // order in `side_of`, flipping the chosen street and compass side.
         let build = |extra_distant: usize| {
             let mut w = World::new();
             w.way(-50.0, 50.0, 0.0, 4, EdgeKind::Sidewalk, 0);
@@ -2072,6 +2118,7 @@ mod tests {
                 let x = 50_000.0 + k as f32 * 20.0;
                 w.line(CarriagewayKind::Road, "Distantstrasse", &[(x, 0.0), (x + 10.0, 0.0)]);
             }
+            // Unnamed lane right beside the stop, plus two named streets meeting at (0, 10).
             w.line(CarriagewayKind::Road, "", &[(-20.0, 5.0), (20.0, 5.0)]);
             w.line(CarriagewayKind::Road, "Hornbachstrasse", &[(20.0, 10.0), (0.0, 10.0)]);
             w.line(CarriagewayKind::Road, "Bellerivestrasse", &[(0.0, 10.0), (0.0, 30.0)]);
@@ -2089,6 +2136,9 @@ mod tests {
 
     #[test]
     fn side_of_unnamed_lane_prefers_aligned_continuation_over_perpendicular_branch() {
+        // An unnamed road continues a named street past a junction where a perpendicular side road
+        // branches off at the same shared vertex. Even when the perpendicular road has a lower cw
+        // index, the unnamed-lane fallback must pick the aligned continuation.
         for perp_first in [true, false] {
             let mut w = World::new();
             w.way(-30.0, 30.0, 0.0, 4, EdgeKind::Sidewalk, 0);
@@ -2105,6 +2155,7 @@ mod tests {
                 add_cont(&mut w);
                 add_perp(&mut w);
             }
+            // Unnamed road continuing west from (5, -3) right past the stop at (0, 0) (stop is north).
             w.line(CarriagewayKind::Road, "", &[(5.0, -3.0), (-25.0, -3.0)]);
             w.stop(0.0, 0.0, "A", Mode::Bus);
             let (data, _) = w.link();
@@ -2116,6 +2167,10 @@ mod tests {
 
     #[test]
     fn side_of_unnamed_lane_prefers_aligned_arm_of_same_street() {
+        // An unnamed bus-bay lane runs north-south with the stop on its east side; two arms of a
+        // bending street with the same name meet at a shared vertex (exact distance tie), one
+        // running east-west (side north, ~90° off the lane) and one running north-south (side east,
+        // aligned with the lane). The aligned arm must win regardless of cw index order.
         for perp_first in [true, false] {
             let mut w = World::new();
             w.way(-30.0, 30.0, 0.0, 4, EdgeKind::Sidewalk, 0);
@@ -2132,6 +2187,7 @@ mod tests {
                 add_ns(&mut w);
                 add_ew(&mut w);
             }
+            // Unnamed bus-bay lane running north from (-7, -10) past the stop at (0, 0) (stop is east).
             w.line(CarriagewayKind::Road, "", &[(-7.0, -10.0), (-3.0, -3.0), (-3.0, 15.0)]);
             w.stop(0.0, 0.0, "D", Mode::Bus);
             let (data, _) = w.link();
@@ -2144,6 +2200,11 @@ mod tests {
 
     #[test]
     fn side_of_unnamed_lane_prefers_consistent_street_over_inconsistent_stub() {
+        // Unnamed E-W bus lane (stop on south side) meets a junction where a consistent NNE street
+        // (`Avenue Comtes de Savoie`, whole_street = true, side NW) ties with a curved slip of
+        // `Rue des Remparts` whose tail aligns with the lane (side SW) but whose main way runs SSW
+        // (side NW, >60° away -> whole_street = false). The consistent street must win so we do not
+        // mix one street's place with another street's side.
         for stub_first in [true, false] {
             let mut w = World::new();
             w.way(-30.0, 30.0, 0.0, 4, EdgeKind::Sidewalk, 0);
@@ -2162,6 +2223,7 @@ mod tests {
                 add_consistent(&mut w);
                 add_stub(&mut w);
             }
+            // Unnamed E-W access road north of the stop at (0, 0) (stop is on its south side).
             w.line(CarriagewayKind::Road, "", &[(-30.0, 8.0), (1.77, 3.91), (12.12, 0.90)]);
             w.stop(0.0, 0.0, "D", Mode::Bus);
             let (data, _) = w.link();
@@ -2190,6 +2252,7 @@ mod tests {
             let build_s = t0.elapsed().as_secs_f32();
             let stats = router.index_stats();
             let g = router.graph();
+            // Pick 200 query points: deterministic spread over nodes + random offsets up to 300 m.
             let mut seed = 0x5478_1234u64;
             let mut next_f = || -> f64 {
                 seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -2255,9 +2318,11 @@ mod tests {
             );
         };
 
+        // 1. Bremen at its real latitude (~53.08°N)
         check_graph("Bremen (53.1N)", g.clone());
+        // 2. Same graph shifted north by +1.7° to Flensburg latitude (~54.78°N)
         let mut g_flensburg = g;
-        let shift = 17_000_000i32;
+        let shift = 17_000_000i32; // +1.7°
         for p in g_flensburg.nodes.to_mut() {
             p.lat += shift;
         }

@@ -559,7 +559,8 @@ fn read_finished(r: &mut impl Read) -> Result<Option<FinishedBuilding>> {
     }))
 }
 
-/// Builds [`DoorIndex`] tile by tile over a mapped [`WalkGraph`], merging back into global building order.
+/// Builds [`DoorIndex`] tile by tile over a mapped [`WalkGraph`] and merges the tiles back
+/// into global `(rel, way, inner)` building order, keeping memory bounded on all of DACH.
 pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &WalkGraph, extract: &OsmExtract) -> Result<(DoorIndex, DoorStats)> {
     let mut reg = crate::register_tiles::RegisterTiles::new(tiles.spec, &tiles.tile_keys());
     for a in register { reg.add(a.pos, &a.label)?; }
@@ -639,13 +640,19 @@ fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs
     Ok(tmp)
 }
 
-/// [`build_tiled`] with register addresses pre-sorted into [`crate::register_tiles::RegisterTiles`].
+/// [`build_tiled`] with the register addresses already sorted into the tiles as they were read
+/// ([`crate::register_tiles`]): one tile's addresses held at a time.
 pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::register_tiles::RegisterTiles, graph: &WalkGraph, extract: &OsmExtract) -> Result<(DoorIndex, DoorStats)> {
     let (spec, tile_keys) = (tiles.spec, tiles.tile_keys());
+    // Extract ground railway segments once (~24 MB on DACH).
     let mut all_rails: Vec<[LatLon; 2]> = Vec::new();
     for c in extract.carriageways.iter().filter(|c| c.kind == CarriagewayKind::RailTrack && !c.off_ground) {
         all_rails.extend(extract.carriageway_geom[c.geom_off as usize..c.geom_off as usize + c.geom_len as usize].windows(2).map(|w| [w[0], w[1]]));
     }
+    // Bucket walk edges and ground rails into tiles in one pass each (the register addresses are
+    // in theirs already).
+    // Overlap padding for edges/rails around each tile's owned buildings: building radius + 100 m
+    // (spec.pad is already > 550 m, plus 120 m margin here).
     let mut tile_edges: BTreeMap<(i32, i32), Vec<u32>> = tile_keys.iter().map(|&k| (k, Vec::new())).collect();
     let mut tile_rails: BTreeMap<(i32, i32), Vec<(P, P)>> = tile_keys.iter().map(|&k| (k, Vec::new())).collect();
     if spec.size.is_none() {
@@ -674,12 +681,15 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
         }
     }
     let (mut st, mut out_files) = (DoorStats::default(), Vec::with_capacity(tile_keys.len()));
+    // Process one spatial tile at a time so Plan + SnapGrid stay small (~300 MB max per tile).
     for tk in tile_keys {
+        // (register addresses within the pad of a tile seam are in both tiles; only the owner tile
+        // of the winning building emits a door)
         let (recs, edges, rails_segs, reg) = (tiles.take_tile(tk)?, tile_edges.remove(&tk).unwrap_or_default(), tile_rails.remove(&tk).unwrap_or_default(), register.take(tk)?);
         if !recs.is_empty() { out_files.push(build_tile(tk, recs, edges, rails_segs, reg, graph, &mut st)?); }
     }
 
-    // k-way merge tile outputs back into global `seq` order directly into `Doors`
+    // ---- k-way merge all tile outputs back into global `seq` order directly into `Doors`
     let (mut out, mut grid_entries) = (Doors { graph: graph_fingerprint(graph), ..Doors::default() }, Vec::new());
     {
         let (mut readers, mut cur, mut heap) = (Vec::with_capacity(out_files.len()), Vec::with_capacity(out_files.len()), BinaryHeap::new());
@@ -698,6 +708,7 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
             }
             let b_idx = u32::try_from(out.buildings.len()).context("Doors::buildings exceeds u32::MAX")?;
             let (ring_off, door_off) = (u32::try_from(out.ring.len()).context("Doors::ring exceeds u32::MAX")?, u32::try_from(out.doors.len()).context("Doors::doors exceeds u32::MAX")?);
+            // Record spatial grid cells of the outer ring without allocating rings_of().
             let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
             for &d in fb.packed_ring.iter().take_while(|&&d| d != RING_BREAK) {
                 let (x, y) = LatLon { lat: fb.origin.lat + d[0] as i32 * 10, lon: fb.origin.lon + d[1] as i32 * 10 }.xy();
@@ -993,19 +1004,23 @@ mod tests {
 
     #[test]
     fn build_tiled_matches_whole_build_byte_for_byte() {
+        // Place buildings, mapped doors, register addresses, streets and rails straddling a tight tile seam.
         let mut w = World::new();
         w.way((-150.0, -4.0), (150.0, -4.0), 8, EdgeKind::Sidewalk, 0);
         w.way((-150.0, 26.0), (150.0, 26.0), 8, EdgeKind::RoadBusy, 0);
         w.rail(&[(-150.0, 35.0), (150.0, 35.0)], false);
         let b0 = w.building(-30.0, 0.0, -5.0, 18.0);
         w.door(b0, -15.0, 0.0, DoorKind::Main, DOOR_WC_UNKNOWN);
+        // Building straddling x = 0 (seam)
         w.building(-8.0, 2.0, 12.0, 20.0);
+        // Building just east of seam with back door blocked by b1
         let b2 = w.building(15.0, 0.0, 35.0, 18.0);
         w.door(b2, 25.0, 0.0, DoorKind::Yes, DOOR_WC_UNKNOWN);
         w.building(40.0, 40.0, 60.0, 55.0);
         let (router, extract, raw) = w.router();
         let reg = [Address { pos: pt(2.0, 10.0), label: "Seamstrasse 1".into() }, Address { pos: pt(50.0, 45.0), label: "Bahnweg 9".into() }];
         let (whole_ix, whole_st) = build_tiled(&mut BuildingTiles::from_raw(&raw, TileSpec::whole()).unwrap(), &reg, router.graph(), &extract).unwrap();
+        // Tiny ~50 m tiles with 250 m overlap so the seam cuts right between and across buildings.
         let mut tiles = BuildingTiles::from_raw(&raw, TileSpec { size: Some((5_000, 7_000)), pad: (25_000, 35_000) }).unwrap();
         assert!(tiles.tile_keys().len() >= 2, "expected buildings to span multiple tiles");
         let (tiled_ix, tiled_st) = build_tiled(&mut tiles, &reg, router.graph(), &extract).unwrap();
