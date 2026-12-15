@@ -98,6 +98,8 @@ pub struct App {
     pub reaches: parking_lot::Mutex<ReachCache>,
     /// How many walk edges have a slope (GetMeta), counted when first asked: counting reads every edge's slope.
     pub sloped_edges: std::sync::OnceLock<usize>,
+    /// The last stop time of any trip, from the start of its service day ([`App::last_time`]).
+    pub last_time: std::sync::OnceLock<Secs>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -644,6 +646,7 @@ impl App {
             shapes,
             reaches: Default::default(),
             sloped_edges: Default::default(),
+            last_time: Default::default(),
         })
     }
 
@@ -682,8 +685,15 @@ impl App {
             shapes: None,
             reaches: Default::default(),
             sloped_edges: Default::default(),
+            last_time: Default::default(),
             tt,
         }
+    }
+
+    /// The last stop time of any trip, from the start of its service day (past 24:00: a trip of the day before can
+    /// run until then). Looked for when first asked.
+    pub fn last_time(&self) -> Secs {
+        *self.last_time.get_or_init(|| (0..self.tt.trips.len()).filter_map(|t| self.tt.trip_times(t as TripIdx).last()).max().unwrap_or(0))
     }
 
     /// The quays a `quay=` parameter names: an engine quay id, or an ATLAS SLOID (all the

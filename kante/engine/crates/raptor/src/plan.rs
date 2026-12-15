@@ -355,7 +355,12 @@ fn pick(v: [Secs; 2], own: bool) -> (Secs, usize) {
 }
 
 pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
-    if q.egress.is_empty() || (q.onboard.is_none() && q.access.is_empty()) {
+    // (a via's place walked to straight from the origin, or the destination straight from the last's, ends the
+    // journey as a stop near it does)
+    let walk = |w: Option<Secs>| w.is_some_and(|w| w >= 0);
+    let vias = &q.via[..q.via.len().min(MAX_VIA)];
+    let (via_start, via_end) = (vias.first().is_some_and(|v| walk(v.from_origin)), vias.last().is_some_and(|v| walk(v.to_dest)));
+    if (q.egress.is_empty() && !via_end) || (q.onboard.is_none() && q.access.is_empty() && !via_start) {
         return Vec::new();
     }
     let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
@@ -425,8 +430,9 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
         w0: INF,
         to_dest: INF,
     };
-    let ok = e.set_egress();
+    e.set_egress();
     e.set_vias(vias);
+    let ok = e.min_egress != INF;
     let mut out = Vec::new();
     if ok {
         match q.onboard {
@@ -468,7 +474,7 @@ impl<'a> Engine<'a> {
         (self.nl - 1) * self.s.n_stops
     }
 
-    fn set_egress(&mut self) -> bool {
+    fn set_egress(&mut self) {
         let n = self.s.n_stops;
         let off = self.last_off();
         for &(s, secs) in self.q.egress {
@@ -481,7 +487,6 @@ impl<'a> Engine<'a> {
                 self.min_egress = self.min_egress.min(secs);
             }
         }
-        self.min_egress != INF
     }
 
     fn set_vias(&mut self, vias: &[crate::Via]) {
