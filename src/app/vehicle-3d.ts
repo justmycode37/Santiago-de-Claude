@@ -10,12 +10,14 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { bridgeProfile, tunnelProfile, tunnelSpot, type TunnelSpot } from '../tunnel-depth.ts';
-import { EQUATOR_M, mercX, mercY } from '../geo.ts';
-import { interp, nearestBridge, type Bridge } from '../bridge-decks.ts';
+import { EQUATOR_M, mercX, mercY, pointAtKm } from '../geo.ts';
+import { deckFloor, groupBridges, interp, memberDeck, nearestBridge, sameNumbers, type Bridge } from '../bridge-decks.ts';
 import { EXAGGERATION } from './terrain.ts';
 
 /** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
 export const TILTED = 3;
+/** From this zoom (the map's, and its tiles') the bridges stand in 3D (bridge-3d.ts). */
+export const BRIDGE_ZOOM = 14;
 
 /** The camera of a frame: MapLibre's matrix from world pixels and a height (m) to screen pixels, the world's size,
  *  and the zoom its terrain is sampled at. */
@@ -39,14 +41,20 @@ export function groundAt(view: View3D, p: LngLat): number {
   LL.lng = p[0]; LL.lat = p[1];
   return t.getElevationForLngLat(LL, view.tileZoom);
 }
+/** Counts the terrain's tiles as they come in: what was made from the ground where it had not come is made again. */
+let terrainTiles = 0;
+export const terrainGen = () => terrainTiles;
 
 /** A tunnel's heights along a run of a way's points (tunnel-depth.ts), with a sample of the ground every SAMPLE_M, or
  *  a bridge's deck from the ground at its ends: made again every PROFILE_MS (the terrain the map has changes), kept per
  *  way and run meanwhile. */
 const SAMPLE_M = 100;
-export const PROFILE_MS = 2000;
+const PROFILE_MS = 2000;
 type Height = (s: number, zs: number | null) => number | null;
-const profiles = new WeakMap<object, Map<string, { at: number; gen: number; height: Height }>>();
+/** A profile, made at `at` (PROFILE_MS) from the bridges of `gen`, drawn or not (`drawn`); `lifts`: how far the bridges its
+ *  tunnel's mouths are at had risen (made again when that changes: the mouth rises with its bridge). */
+type Profile = { at: number; gen: number; drawn: boolean; lifts: { b: Bridge; l: number }[]; height: Height };
+const profiles = new WeakMap<object, Map<string, Profile>>();
 function profileOf(view: View3D, spot: TunnelSpot): Height {
   let runs = profiles.get(spot.pts);
   if (!runs) profiles.set(spot.pts, runs = new Map());
@@ -54,12 +62,12 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
   let p = runs.get(key);
   // (all made again in the same PROFILE_MS: a tunnel's mouth and the bridge's deck it starts at agree)
   // (and when the bridges change: a tunnel's mouth is at the drawn deck's height)
-  if (!p || p.at !== now || p.gen !== bridgeGen) {
+  if (!p || p.at !== now || p.gen !== bridgeGen || p.drawn !== drawing.on() || p.lifts.some((x) => drawing.lift(x.b) !== x.l)) {
     const { pts, cum, level, from, to, mouthA, mouthB } = spot;
     if (spot.bridge) {
       const deck = bridgeProfile((cum[to] - cum[from]) * 1000, mouthA ? groundAt(view, pts[from]) : null, mouthB ? groundAt(view, pts[to]) : null,
         mouthA && level[from] === 0, mouthB && level[to] === 0);
-      p = { at: now, gen: bridgeGen, height: deck ? (s) => deck(s) : () => null };
+      p = { at: now, gen: bridgeGen, drawn: drawing.on(), lifts: [], height: deck ? (s) => deck(s) : () => null };
       runs.set(key, p);
       return p.height;
     }
@@ -78,76 +86,111 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
     }
     // a mouth at a bridge: at its deck's height there (the drawn bridge's, else the same deck the train on the bridge
     // is drawn on)
+    const lifts: Profile['lifts'] = [];
     const deckAt = (i: number) => {
-      const drawn = drawnDeck(view, pts[i], pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)], !!spot.road);
+      const drawn = drawnDeck(view, pts[i], pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)], !!spot.road, groundAt(view, pts[i]), lifts);
       if (drawn != null) return drawn;
       const b = tunnelSpot(pts, cum, level, cum[i], i);
       return b && b.bridge ? profileOf(view, b)((cum[i] - cum[b.from]) * 1000, null) : null;
     };
-    p = { at: now, gen: bridgeGen, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
+    p = { at: now, gen: bridgeGen, drawn: drawing.on(), lifts, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
       mouthB && level[to] === 2 ? deckAt(to) : null) };
     runs.set(key, p);
   }
   return p.height;
 }
 
-/** The base map's bridges, whole (bridge-3d.ts collects and draws them): the one deck height a train on a bridge, a
+/** The base map's bridges, whole (bridge-3d.ts collects them, bridge-layer.ts draws them): the one deck height a train on a bridge, a
  *  tunnel's mouth at a bridge and the drawn bridge all share. */
-let bridges: Bridge[] = [], railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
+let railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
 const RAIL = new Set(['rail', 'transit']);
-/** The bridges (again when their real heights come in: what was made from their decks is made again). */
+/** Whether the bridges are drawn, and how far one has risen (0–1): bridge-layer.ts tells, once it is loaded with the
+ *  tilted map's extras (xray.ts); till then none is. */
+let drawing = { on: () => false, lift: (_b: Bridge) => 0 };
+export function drawBridgesWith(on: () => boolean, lift: (b: Bridge) => number) {
+  drawing = { on, lift };
+  map.on('sourcedata', (e) => { if (e.tile && e.source?.type === 'raster-dem') terrainTiles++; });
+}
+/** The bridges (again when their real heights come in: what was made from their decks is made again), grouped into
+ *  the structures they are (groupBridges: side by side on one deck, as high). */
 export function setBridges(b: Bridge[]) {
-  bridges = b;
+  groupBridges(b);
   railBridges = b.filter((x) => RAIL.has(x.cls));
   roadBridges = b.filter((x) => !RAIL.has(x.cls));
   bridgeGen++;
-  anchoredAt = -1;
 }
-const decks = new WeakMap<Bridge, { zA: number; zB: number; real: Float64Array | null | undefined; off: number | null; deck: ((s: number) => number) | null }>();
+const decks = new WeakMap<Bridge, {
+  zA: number; zB: number; real: Float64Array | null | undefined; deck: ((s: number) => number) | null;
+  floor: (s: number) => number; ground: Float64Array; gen: number; tileZoom: number;
+}>();
+/** A deck is never drawn under the drawn ground along it (CLEAR m over it at least, the ground looked up every
+ *  FLOOR_STEP m): the terrain smooths a quay's wall into a slope reaching out into the river, and a deck at its real
+ *  height would sink into that slope short of the shore (the Reuss in Lucerne). */
+const CLEAR = 0.5, FLOOR_STEP = 5;
+/** Where along a bridge its floor is sampled (m), and the ground there. */
+function floorAt(b: Bridge) {
+  const len = b.along[b.along.length - 1], k = Math.max(1, Math.ceil(len / FLOOR_STEP));
+  return Float64Array.from({ length: k + 1 }, (_, i) => (len * i) / k);
+}
+const floorGround = (view: View3D, b: Bridge) => Float64Array.from(floorAt(b), (s) => groundAt(view, pointAtKm(b.pts, b.along, s)));
 /** A bridge's real heights (m, about over the sea) as drawn: exaggerated as the terrain, and moved to it by the
  *  difference at its solid ends (any difference between the two models' heights cancels). */
 const realOffset = (b: Bridge, z: number, i: number) => z - EXAGGERATION * b.real![i];
-/** The middle of the offsets of the real bridges with a solid end (each end's, the ground there known), for a real
- *  bridge with none (tunnels at both ends): made again with the bridges, and every PROFILE_MS (the terrain coming in). */
-let anchored: number | null = null, anchoredAt = -1;
-function medianOffset(view: View3D): number | null {
-  const now = Math.floor(performance.now() / PROFILE_MS);
-  if (anchoredAt === now) return anchored;
-  anchoredAt = now;
-  const offs: number[] = [];
-  for (const b of bridges) {
-    if (!b.real) continue;
-    const n = b.pts.length - 1, zA = b.solidA ? groundAt(view, b.pts[0]) : 0, zB = b.solidB ? groundAt(view, b.pts[n]) : 0;
-    if (zA > 0) offs.push(realOffset(b, zA, 0));
-    if (zB > 0) offs.push(realOffset(b, zB, n));
-  }
-  offs.sort((x, y) => x - y);
-  return (anchored = offs.length ? offs[offs.length >> 1] : null);
-}
-/** A drawn bridge's deck height (m) along it: its real heights (bridges/) where known, anchored to the ground at its
- *  solid ends (realOffset: both, the offset from one to the other; one, its; none, medianOffset); else from the ground
- *  at its ends (bridgeProfile). The same as long as the ground there is (two lookups a call: the terrain coming in
+/** A drawn bridge's deck height (m) along it; grouped (Bridge.group), the spine's where it runs along the spine
+ *  (memberDeck). Its own: its real heights (bridges/) where known, anchored to the ground at its
+ *  solid ends (realOffset), the shift fading to none towards an end that is not (a tunnel's mouth, where the data
+ *  stops: the real heights are over the sea as the land's are; the land at a quay's wall may lie metres under the
+ *  deck, and that shift carried on would sink the bridge into the river); else from the ground
+ *  at its ends (bridgeProfile). Never under the drawn ground along it (floorOf). The same as long as the ground there is (two lookups a call: the terrain coming in
  *  shows in the next frame, not PROFILE_MS later). */
 export function deckOf(view: View3D, b: Bridge): ((s: number) => number) | null {
+  const own = ownDeck(view, b), g = b.group, spineS = b.spineS;
+  if (!own || !g || g.spine === b || !spineS) return own;
+  // one of a group: the spine's deck where it runs along the spine (made again when either changes)
+  const spine = ownDeck(view, g.spine);
+  if (!spine) return own;
+  let m = memberDecks.get(b);
+  // (grouped again as heights come in: the same points along the spine keep what was made)
+  if (!m || m.own !== own || m.spine !== spine || !sameNumbers(m.spineS, spineS)) {
+    const deck = memberDeck(b.along, spineS, own, spine), floor = decks.get(b)!.floor;
+    memberDecks.set(b, m = { own, spine, spineS, deck: (s) => Math.max(deck(s), floor(s)) });
+  }
+  return m.deck;
+}
+const memberDecks = new WeakMap<Bridge, { own: (s: number) => number; spine: (s: number) => number; spineS: Float64Array; deck: (s: number) => number }>();
+function ownDeck(view: View3D, b: Bridge): ((s: number) => number) | null {
   const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]), real = b.real;
-  const okA = b.solidA && zA > 0, okB = b.solidB && zB > 0, off = real && !okA && !okB ? medianOffset(view) : null;
+  const okA = b.solidA && zA > 0, okB = b.solidB && zB > 0;
   let d = decks.get(b);
-  if (d && d.zA === zA && d.zB === zB && d.real === real && d.off === off) return d.deck;
-  let deck: ((s: number) => number) | null;
-  if (real && (okA || okB || off != null)) {
-    const { along } = b, len = along[n], oA = okA ? realOffset(b, zA, 0) : okB ? realOffset(b, zB, n) : off!;
-    const oB = okB ? realOffset(b, zB, n) : oA;
-    deck = (s) => EXAGGERATION * interp(along, real, s) + oA + (oB - oA) * (len > 0 ? Math.min(1, Math.max(0, s / len)) : 0);
-  } else deck = bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB);
-  decks.set(b, d = { zA, zB, real, off, deck });
+  if (d && d.zA === zA && d.zB === zB && d.real === real) {
+    // the ground along it looked up again as terrain comes in: the deck made again only if it changed
+    if (d.gen === terrainTiles && d.tileZoom === view.tileZoom) return d.deck;
+    const ground = floorGround(view, b);
+    d.gen = terrainTiles; d.tileZoom = view.tileZoom;
+    if (sameNumbers(ground, d.ground)) return d.deck;
+  }
+  let base: ((s: number) => number) | null;
+  if (real) {
+    const { along } = b, len = along[n], oA = okA ? realOffset(b, zA, 0) : 0, oB = okB ? realOffset(b, zB, n) : 0;
+    base = (s) => EXAGGERATION * interp(along, real, s) + oA + (oB - oA) * (len > 0 ? Math.min(1, Math.max(0, s / len)) : 0);
+  } else base = bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB);
+  const ground = floorGround(view, b), floor = deckFloor(floorAt(b), ground, CLEAR), deck = base && ((s: number) => Math.max(base(s), floor(s)));
+  decks.set(b, d = { zA, zB, real, deck, floor, ground, gen: terrainTiles, tileZoom: view.tileZoom });
   return d.deck;
 }
 /** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null
- *  where none is drawn. */
-function drawnDeck(view: View3D, p: LngLat, a: LngLat, b: LngLat, road: boolean): number | null {
+ *  where none is drawn. As high as the bridge has risen from the ground at p (bridge-layer.ts bridgeLift; kept in
+ *  `lifts`, if given). */
+function drawnDeck(view: View3D, p: LngLat, a: LngLat, b: LngLat, road: boolean, ground: number, lifts?: Profile['lifts']): number | null {
+  if (!drawing.on()) return null; // (none drawn: the way's own deck, not the ground under a bridge not there)
   const list = road ? roadBridges : railBridges, hit = list.length ? nearestBridge(list, p, a, b) : null;
   const deck = hit && deckOf(view, hit.bridge);
-  return deck ? deck(hit.s) : null;
+  if (!deck) return null;
+  const z = deck(hit.s);
+  if (!(ground > 0)) return z;
+  const l = drawing.lift(hit.bridge);
+  lifts?.push({ b: hit.bridge, l });
+  return ground + (z - ground) * l;
 }
 
 /** The height (m) of a point of a vehicle's way: the ground's, or in a tunnel the tunnel's, on a bridge the deck's
@@ -160,7 +203,7 @@ export function wayHeight(view: View3D, p: LngLat, spot: TunnelSpot | null | und
     const { pts, cum, km } = spot;
     let i = spot.from;
     while (i + 1 < spot.to && cum[i + 1] < km) i++;
-    const z = drawnDeck(view, p, pts[i], pts[i + 1], !!spot.road);
+    const z = drawnDeck(view, p, pts[i], pts[i + 1], !!spot.road, ground);
     if (z != null) return z;
   }
   return profileOf(view, spot)((spot.km - spot.cum[spot.from]) * 1000, ground) ?? ground;
@@ -168,7 +211,7 @@ export function wayHeight(view: View3D, p: LngLat, spot: TunnelSpot | null | und
 
 /** A point on the screen and its depth (the camera's w: larger is further). */
 export interface Pt3 { x: number; y: number; w: number }
-export function toScreen(view: View3D, x: number, y: number, z: number, out: Pt3): boolean {
+function toScreen(view: View3D, x: number, y: number, z: number, out: Pt3): boolean {
   const m = view.m;
   const w = m[3] * x + m[7] * y + m[11] * z + m[15];
   if (!(w > 1e-6)) return false; // behind the camera (or at it): not drawn
@@ -280,7 +323,7 @@ export interface Body { c: Pt3[]; depth: number; under: boolean; shape: Shape; l
 /** On the screen, shorter than this (px) a carriage is drawn as one shape, shorter than COARSE with fewer sides. */
 const SMALL = 10, COARSE = 40;
 /** Where the light comes from (east, south as the world's pixels run, up): the north-west, above. */
-export const LIGHT = (() => { const v = [-0.42, -0.5, 0.76], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l); })();
+const LIGHT = (() => { const v = [-0.42, -0.5, 0.76], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l); })();
 
 /** The body of a carriage from `p` (its back) to `q` (its front), its floor at heights z0 and z1 (m), `widthM` wide and
  *  `heightM` high, shaped by `look`; null where any of it is behind the camera. */
@@ -321,12 +364,12 @@ export function carBody(view: View3D, p: LngLat, q: LngLat, z0: number, z1: numb
   return { c, depth: (a.w + b.w) / 2, under, shape, light, detail };
 }
 
-export const area = (c: Pt3[], idx: ArrayLike<number>) => {
+const area = (c: Pt3[], idx: number[]) => {
   let s = 0, p = c[idx[idx.length - 1]];
   for (let i = 0; i < idx.length; i++) { const q = c[idx[i]]; s += p.x * q.y - q.x * p.y; p = q; }
   return s;
 };
-export function face(ctx: CanvasRenderingContext2D, c: Pt3[], idx: ArrayLike<number>) {
+function face(ctx: CanvasRenderingContext2D, c: Pt3[], idx: number[]) {
   ctx.moveTo(c[idx[0]].x, c[idx[0]].y);
   for (let i = 1; i < idx.length; i++) ctx.lineTo(c[idx[i]].x, c[idx[i]].y);
   ctx.closePath();

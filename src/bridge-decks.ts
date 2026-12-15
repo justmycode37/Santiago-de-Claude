@@ -5,6 +5,7 @@
 // tunnel's mouth, or where the map's data stops: its height there is not the ground's). Pure: Node tests use it.
 
 import { distM, kxAt, M_PER_DEG } from './geo.ts';
+import { ROAD_HALF } from './live-lines.ts';
 export { clipToBox } from './vector-lines.ts';
 
 /** A whole bridge of the base map: its class, its points [lon, lat] from end A to end B, metres along it at each point,
@@ -15,6 +16,14 @@ export interface Bridge {
   real?: Float64Array | null;
   /** How it is built (OpenStreetMap's bridge:structure, by way of bridges/), where known. */
   structure?: Structure;
+  /** The group of bridges it is one deck with (groupBridges: its carriageways, tram tracks and footways side by side),
+   *  only where there are two or more: its longest (the spine, whose deck they all take), all of them, and the
+   *  structure most of those known have. */
+  group?: { spine: Bridge; members: Bridge[]; structure?: Structure };
+  /** Grouped: metres its deck is widened on each side, so it meets its nearest neighbour. */
+  widen?: number;
+  /** Grouped: for each of its points, the metres along the spine it lies at (NaN off the spine's corridor or ends). */
+  spineS?: Float64Array;
 }
 /** How a bridge is built: over arches, on beams (and piers), a truss, hung from cables over towers, or stayed by them. */
 export type Structure = 'arch' | 'beam' | 'truss' | 'suspension' | 'cable-stayed';
@@ -172,6 +181,17 @@ export function interp(xs: ArrayLike<number>, ys: ArrayLike<number>, x: number):
   return ys[k - 1] + (ys[k] - ys[k - 1]) * t;
 }
 
+/** Whether two lists hold the same numbers (NaN the same as NaN). */
+export const sameNumbers = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.prototype.every.call(a, (x: number, i: number) => Object.is(x, b[i]));
+
+/** The lowest a deck may lie along a bridge: `clear` m over the ground sampled at `at` (m along it). A sample with no
+ *  ground (0: its terrain has not come in) is left out, the floor running on from those beside it; with none, no floor. */
+export function deckFloor(at: ArrayLike<number>, ground: ArrayLike<number>, clear: number): (s: number) => number {
+  const xs: number[] = [], ys: number[] = [];
+  for (let i = 0; i < at.length; i++) if (ground[i] > 0) { xs.push(at[i]); ys.push(ground[i] + clear); }
+  return xs.length ? (s) => interp(xs, ys, s) : () => -Infinity;
+}
+
 /** Gives a bridge of the base map its real deck heights (`real`, per point) and how it is built (`structure`), from
  *  the real bridges near it: each of its points takes the height of the nearest real bridge within MATCH_M running
  *  its way there; if at least MATCH_SHARE of its points do, the others take theirs from those along it (past the last
@@ -190,6 +210,139 @@ export function matchReal(bridge: Bridge, reals: RealBridge[]): void {
     if (hit.bridge.s) by.set(hit.bridge.s, (by.get(hit.bridge.s) ?? 0) + 1);
   }
   if (at.length < MATCH_SHARE * (n + 1)) { bridge.real = null; bridge.structure = undefined; return; }
-  bridge.real = Float64Array.from(along, (s) => interp(at, hs, s));
+  const real = Float64Array.from(along, (s) => interp(at, hs, s));
+  // (the same heights again: the same array, so what was made from them is kept)
+  if (!bridge.real || !sameNumbers(bridge.real, real)) bridge.real = real;
   bridge.structure = [...by].find(([, c]) => c >= (n + 1) / 2)?.[0];
+}
+
+// ---- One structure, several lines: a carriageway each way, the tram tracks, the footways (groupBridges) ----
+
+/** A bridge's deck width (m): a railway's 5, a tram's 4, a road's as the map draws it plus 1. */
+export const widthOf = (cls: string) => (cls === 'rail' ? 5 : cls === 'transit' ? 4 : 2 * (ROAD_HALF[cls] ?? 2.5) + 1);
+
+const GROUP_COS = Math.cos((30 * Math.PI) / 180); // neighbours run the same way, within 30°
+const GROUP_GAP = 3; // with at most this gap (m) between their decks' edges
+const GROUP_DH = 2; // and, both measured, at most this apart in height (m)
+const GROUP_OVERLAP = 30; // along at least this (m), or half the shorter
+const GROUP_STEP = 5; // looked at every this many metres along the shorter
+const GROUP_PAD = 12; // the boxes of neighbours are this close (m): two motorway decks' widths and the gap
+const WIDEN_MAX = 1.5;
+export const BLEND_M = 10; // a grouped bridge leaving the spine's corridor goes back to its own deck over this (m)
+
+type XY = [number, number];
+/** Where (px, py) lies on the line `xy` (both in metres) on its nearest piece running the way (dx, dy) (within 30°):
+ *  how far off (m), how far along (m, by `along`), and whether past one of its ends (by over 1 m). Null: none runs so. */
+function onto(xy: XY[], along: number[], px: number, py: number, dx: number, dy: number) {
+  const dl = Math.hypot(dx, dy);
+  let best: { d: number; s: number; off: boolean } | null = null;
+  for (let k = 1; k < xy.length; k++) {
+    const [ax, ay] = xy[k - 1], sx = xy[k][0] - ax, sy = xy[k][1] - ay, l2 = sx * sx + sy * sy, l = Math.sqrt(l2);
+    if (!l2 || Math.abs(sx * dx + sy * dy) < GROUP_COS * l * dl) continue;
+    const t = ((px - ax) * sx + (py - ay) * sy) / l2, u = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(ax + u * sx - px, ay + u * sy - py);
+    if (!best || d < best.d) best = { d, s: along[k - 1] + u * (along[k] - along[k - 1]), off: (k === 1 && t * l < -1) || (k === xy.length - 1 && (t - 1) * l > 1) };
+  }
+  return best;
+}
+
+const lengthOf = (b: Bridge) => b.along[b.along.length - 1];
+
+/** Whether bridges p and q (p the shorter; their points in metres xp, xq) are neighbours: the mean gap (m) between
+ *  their decks' edges where they run side by side, or null. */
+function neighbours(p: Bridge, q: Bridge, xp: XY[], xq: XY[]): number | null {
+  const hp = widthOf(p.cls) / 2, hq = widthOf(q.cls) / 2, rp = p.real, rq = q.real;
+  let over = 0, gaps = 0;
+  for (let k = 1; k < xp.length; k++) {
+    const [ax, ay] = xp[k - 1], dx = xp[k][0] - ax, dy = xp[k][1] - ay, l = p.along[k] - p.along[k - 1];
+    const n = Math.max(1, Math.ceil(l / GROUP_STEP));
+    for (let j = 0; j < n; j++) {
+      const t = (j + 0.5) / n, hit = onto(xq, q.along, ax + dx * t, ay + dy * t, dx, dy);
+      if (!hit || hit.off) continue;
+      const gap = hit.d - hp - hq;
+      if (gap > GROUP_GAP) continue;
+      if (rp && rq && Math.abs(interp(p.along, rp, p.along[k - 1] + l * t) - interp(q.along, rq, hit.s)) > GROUP_DH) continue;
+      over += l / n; gaps += (gap * l) / n;
+    }
+  }
+  return over > 0 && over >= Math.min(GROUP_OVERLAP, 0.5 * lengthOf(p)) ? gaps / over : null;
+}
+
+/** Groups the bridges that are one structure: lines side by side, running the same way (within 30°), along at least
+ *  30 m (or half the shorter), their decks' edges at most 3 m apart there, and, both measured, at most 2 m apart in
+ *  height. A group is all those joined by such neighbours; each of them gets `group` (its spine is the longest measured one, else the longest),
+ *  `widen` (half the gap to its nearest neighbour, at most 1.5 m) and `spineS`. What an earlier call set is cleared. */
+export function groupBridges(bridges: Bridge[]): void {
+  for (const b of bridges) { delete b.group; delete b.widen; delete b.spineS; }
+  const n = bridges.length;
+  if (n < 2) return;
+  const kx = kxAt(bridges[0].pts[0][1]), ky = M_PER_DEG;
+  const xy = bridges.map((b) => b.pts.map(([x, y]): XY => [x * kx, y * ky]));
+  const root = bridges.map((_, i) => i), find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+  const adj: { j: number; gap: number }[][] = bridges.map(() => []);
+  // pairs whose boxes are near, swept from west to east (a city's hundreds: not each against each)
+  const order = bridges.map((_, i) => i).sort((i, j) => bridges[i].box[0] - bridges[j].box[0]);
+  const padX = GROUP_PAD / kx, padY = GROUP_PAD / ky;
+  for (let a = 0; a < n; a++) {
+    const i = order[a], bi = bridges[i].box;
+    for (let c = a + 1; c < n; c++) {
+      const j = order[c], bj = bridges[j].box;
+      if (bj[0] > bi[2] + padX) break;
+      if (bj[1] > bi[3] + padY || bj[3] < bi[1] - padY) continue;
+      const short = lengthOf(bridges[i]) <= lengthOf(bridges[j]);
+      const gap = short ? neighbours(bridges[i], bridges[j], xy[i], xy[j]) : neighbours(bridges[j], bridges[i], xy[j], xy[i]);
+      if (gap == null) continue;
+      adj[i].push({ j, gap }); adj[j].push({ j: i, gap });
+      root[find(i)] = find(j);
+    }
+  }
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) if (adj[i].length) { const r = find(i), g = groups.get(r); if (g) g.push(i); else groups.set(r, [i]); }
+  for (const ids of groups.values()) {
+    const members = ids.map((i) => bridges[i]);
+    // the spine: the longest measured one (its heights are the group's), else the longest
+    const rank = (i: number) => (bridges[i].real ? 1e9 : 0) + lengthOf(bridges[i]);
+    const s = ids.reduce((x, y) => (rank(y) > rank(x) ? y : x)), spine = bridges[s];
+    const by = new Map<Structure, number>();
+    for (const m of members) if (m.structure) by.set(m.structure, (by.get(m.structure) ?? 0) + 1);
+    const structure = [...by].sort((x, y) => y[1] - x[1])[0]?.[0];
+    const group = { spine, members, ...(structure ? { structure } : {}) };
+    // how far off the spine each may lie: its neighbours' widths and gaps between, from the spine out
+    const corridor = new Map([[s, 0]]), queue = [s];
+    for (let i; (i = queue.shift()) !== undefined; ) for (const { j } of adj[i]) if (!corridor.has(j)) {
+      corridor.set(j, corridor.get(i)! + widthOf(bridges[i].cls) / 2 + widthOf(bridges[j].cls) / 2 + GROUP_GAP);
+      queue.push(j);
+    }
+    for (const i of ids) {
+      const b = bridges[i], p = xy[i], last = p.length - 1, far = corridor.get(i)!;
+      b.group = group;
+      b.widen = Math.min(WIDEN_MAX, Math.max(0, Math.min(...adj[i].map((e) => e.gap)) / 2));
+      // a point maps to the spine if the piece before it or the one after runs along it (a junction's point too)
+      const at = (x: number, y: number, a: XY, c: XY) => {
+        const hit = onto(xy[s], spine.along, x, y, c[0] - a[0], c[1] - a[1]);
+        return hit && !hit.off && hit.d <= far ? hit.s : NaN;
+      };
+      b.spineS = i === s ? Float64Array.from(b.along) : Float64Array.from(p, ([x, y], k) => {
+        const back = k > 0 ? at(x, y, p[k - 1], p[k]) : NaN;
+        return Number.isNaN(back) && k < last ? at(x, y, p[k], p[k + 1]) : back;
+      });
+    }
+  }
+}
+
+/** A grouped bridge's deck (m) s m along it: the spine's deck (`spine`) where its points lie along the spine (`spineS`),
+ *  going back to its own (`own`) over BLEND_M before it leaves the spine's corridor (a branch at a junction). */
+export function memberDeck(along: number[], spineS: ArrayLike<number>, own: (s: number) => number, spine: (s: number) => number): (s: number) => number {
+  // the stretches of it off the spine: a piece with an end that maps to none
+  const off: [number, number][] = [];
+  for (let k = 1; k < along.length; k++) if (Number.isNaN(spineS[k - 1]) || Number.isNaN(spineS[k])) off.push([along[k - 1], along[k]]);
+  if (!off.length) return (s) => spine(interp(along, spineS, s));
+  if (off.length === along.length - 1) return own;
+  const len = along[along.length - 1];
+  return (s) => {
+    const c = Math.min(len, Math.max(0, s)), z = own(s);
+    let d = Infinity;
+    for (const [a, b] of off) d = Math.min(d, c < a ? a - c : c > b ? c - b : 0);
+    return d > 0 ? z + (spine(interp(along, spineS, c)) - z) * Math.min(1, d / BLEND_M) : z;
+  };
 }
