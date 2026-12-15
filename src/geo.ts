@@ -42,6 +42,22 @@ export function bearingDeg(a: Ll, b: Ll) {
   return (deg + 360) % 360;
 }
 
+/** Which way a path runs at its start (atEnd: its end), over its first (last) `m` metres: a train's way at the
+ *  platform, where the line through the stops can run off across it. Null for fewer than two distinct points. */
+export function pathBearing(p: readonly Ll[], atEnd: boolean, m = 40): number | null {
+  const n = p.length, q = (i: number) => p[atEnd ? n - 1 - i : i];
+  // to the point m metres along it (or its far end), not past a bend beyond m to a far vertex
+  let to: Ll | undefined, run = 0;
+  for (let i = 1; i < n; i++) {
+    const a = q(i - 1), b = q(i), d = distM(a, b);
+    if (d > 0 && run + d >= m) { const t = (m - run) / d; to = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; break; }
+    run += d; to = b;
+  }
+  if (!to || !(distM(q(0), to) >= 1e-6)) return null;
+  const b = bearingDeg(q(0), to);
+  return atEnd ? (b + 180) % 360 : b;
+}
+
 /** The point `east` and `north` metres from p (flat). */
 export function offset(p: Ll, east: number, north: number): LngLat {
   return [p[0] + east / kxAt(p[1]), p[1] + north / M_PER_DEG];

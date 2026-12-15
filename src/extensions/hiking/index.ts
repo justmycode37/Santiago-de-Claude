@@ -6,6 +6,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { mk } from '../../dom.ts';
 import { map } from '../../app/map.ts';
+import { mapBarSpace } from '../../app/map-bar.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
 import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
@@ -256,8 +257,8 @@ export function activate(ctx: ExtensionContext): void {
   let detent: Detent = 'mid';
   const wide = () => window.innerWidth >= 700;
   const fullPx = () => Math.max(260, window.innerHeight - topUiBottom() - 10);
-  const heightOf = (d: Detent) => d === 'peek' ? Math.min(fullPx(), 168)
-    : d === 'full' ? fullPx() : Math.min(window.innerHeight * .6, top.offsetHeight + body.scrollHeight + 12);
+  const heightOf = (d: Detent) => d === 'peek' ? Math.min(fullPx(), 168 + mapBarSpace())
+    : d === 'full' ? fullPx() : Math.min(window.innerHeight * .6, top.offsetHeight + body.scrollHeight + 12 + mapBarSpace());
   function setDetent(d: Detent) {
     detent = d;
     sheet.dataset.detent = d;

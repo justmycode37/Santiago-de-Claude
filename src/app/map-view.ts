@@ -7,6 +7,8 @@ import { fetchStyleWithTiles } from '../tilejson.ts';
 import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
+import { showBarView } from './map-bar.ts';
+import { renderSatellite } from './satellite-reveal.ts';
 import { showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms, startPlatformsIfKept } from './platforms.ts';
 import { ROUTE_FC, routeLayers } from './journey-map.ts';
@@ -21,7 +23,12 @@ const VIEW_KEY = defineKey<MapView>('mapView', {
   serialize: (view) => view,
   default: () => 'map',
 });
-let mapView: MapView = VIEW_KEY.get();
+export let mapView: MapView = VIEW_KEY.get();
+// The rendered style can differ from the selection during a preview or while loading.
+let displayView = mapView;
+let viewRequest = 0;
+let preview: MapView | null = null;
+let previewTimer = 0;
 // The satellite style is the same in light and dark (photos); fetched the first time it is shown
 let satelliteStyle: maplibregl.StyleSpecification | null = null;
 let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
@@ -47,21 +54,86 @@ function loadSatellite(): Promise<maplibregl.StyleSpecification> {
 }
 function showView() {
   root.dataset.mapView = mapView;
+  showBarView(mapView === 'satellite');
   viewsBtn.classList.toggle('active', mapView === 'satellite');
   viewOptions.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mapView)));
 }
+
+// Use the live map (including its route and camera) for a preview. Passing through a tab quickly
+// should not rebuild a style. A late network response can only draw while its tab is still under the finger.
+function drawIfChanged(view: MapView) {
+  displayView = view;
+  const want = wanted();
+  if (want && (want.base !== shown?.base || want.theme !== shown.theme)) restyle();
+}
+let satelliteRender: { controller: AbortController; ready: Promise<void> } | null = null;
+function cancelSatellite() {
+  satelliteRender?.controller.abort();
+  satelliteRender = null;
+  map.getContainer().classList.remove('satellite-loading');
+}
+function revealSatellite() {
+  if (satelliteRender) return satelliteRender.ready; // a lift during the preview joins its render
+  if (displayView === 'satellite' && satelliteStyle && shown?.base === satelliteStyle) return Promise.resolve();
+  const controller = new AbortController();
+  map.getContainer().classList.add('satellite-loading');
+  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal)
+    .catch((error: unknown) => {
+      if (!controller.signal.aborted) drawIfChanged('map');
+      throw error;
+    }).finally(() => {
+      if (satelliteRender?.controller === controller) {
+        satelliteRender = null;
+        map.getContainer().classList.remove('satellite-loading');
+      }
+    });
+  satelliteRender = { controller, ready };
+  return ready;
+}
+export function previewMapView(view: MapView | null) {
+  const next = view === mapView ? null : view;
+  if (next === preview) return;
+  clearTimeout(previewTimer);
+  if (preview === 'satellite') cancelSatellite();
+  preview = next;
+  if (!next) {
+    if (!satelliteRender) drawIfChanged(mapView);
+    return;
+  }
+  if (next === 'satellite') {
+    // Do not even request the style for a short pass through the tab. A release skips the delay.
+    map.getContainer().classList.add('satellite-loading');
+    previewTimer = window.setTimeout(() => { revealSatellite().catch(() => {}); }, 1500);
+    return;
+  }
+  previewTimer = window.setTimeout(() => {
+    loadNormal().then(() => {
+      if (preview === 'map' && !satelliteRender) drawIfChanged('map');
+    }).catch(() => {}); // retry on selection
+  }, 65);
+}
+
 /** Switches between the plain map and the satellite view and remembers the choice once it is shown. When its
  *  style cannot be loaded, the view stays as it was (and the promise is rejected). */
 export function setMapView(view: MapView): Promise<void> {
+  const request = ++viewRequest;
   const before = mapView;
+  clearTimeout(previewTimer);
+  preview = null;
   mapView = view;
   showView();
-  return (view === 'satellite' ? loadSatellite() : loadNormal()).then(() => {
-    if (mapView !== view) return; // another view was picked meanwhile
+  const staged = view === 'satellite' && document.body.classList.contains('map-bar');
+  if (!staged) cancelSatellite();
+  const ready = staged ? revealSatellite() : view === 'satellite' ? loadSatellite() : loadNormal();
+  return ready.then(() => {
+    if (request !== viewRequest) return; // rapid toggles can share a single in-flight style load
     VIEW_KEY.set(view);
-    restyle();
+    drawIfChanged(view);
   }, (e: unknown) => {
-    if (mapView === view) { mapView = before; showView(); }
+    if (request !== viewRequest) return;
+    mapView = before;
+    showView();
+    drawIfChanged(before);
     throw e;
   });
 }
@@ -80,7 +152,7 @@ let shown: { base: maplibregl.StyleSpecification; theme: Theme } | null = null;
 /** The base map and theme the style should have now. */
 function wanted(): { base: maplibregl.StyleSpecification; theme: Theme } | null {
   const theme = currentTheme();
-  const base = mapView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
+  const base = displayView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
   return base ? { base, theme } : null;
 }
 /** Adds the sources and layers of the style for now that the map's style lacks (true when it could): only onto the
@@ -147,7 +219,7 @@ export function start() {
   // The map is drawn once, in the saved view: satellite (the normal view if its style cannot be loaded) or normal
   const first = mapView !== 'satellite' ? normal : loadSatellite().then(() => {}, () => {
     if (mapView === 'satellite') { // (unless Normal was picked meanwhile)
-      mapView = 'map';
+      mapView = displayView = 'map';
       showView();
       showToast('The satellite view could not be loaded.');
     }

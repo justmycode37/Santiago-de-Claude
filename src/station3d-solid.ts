@@ -26,6 +26,8 @@ const WALL_H = 2.2, KERB_H = 0.22, RAIL_H = 1.0, SLAB_T = 0.4, ROOM_H = 1.6;
 const ESC_UP = 0x0f9d8a, ESC_DOWN = 0xe07b00, ESC_BOTH = 0x8a929c;
 const ROUTE = 0xffc928, ROUTE_CASE = 0x14161a;
 const ARROW_M = 9;                // m between the arrowheads on the way
+/** A flat arrowhead pointing along +x, 1.2 m long, 0.9 m wide (two triangles, face up). */
+const ARROWHEAD = [0.75, 0.02, 0, -0.45, 0.02, -0.45, -0.2, 0.02, 0, 0.75, 0.02, 0, -0.2, 0.02, 0, -0.45, 0.02, 0.45];
 const TUBE_R = 0.5, THIN_R = 0.24; // m: the way's tube; on stairs, escalators and ramps (so they show under it)
 const PIN = { shop: 0x5b6cff, food: 0xe0533d, service: 0x1f8a4c, toilets: 0x7a5cc4 };
 const POI_M = 35;                 // m: services this near the way are named on it
@@ -98,6 +100,8 @@ export interface SolidTrainInput {
   door?: { xy: XY; inside: XY } | null;
   /** A tram or bus: its stop and the direction it travels. */
   pose?: StopPose | null;
+  /** The direction it travels here (compass degrees, 0 = north; null: not known): a chevron on the track ahead of it. */
+  heading?: number | null;
   /** The label over a tram or bus ("Tram 9"). */
   title?: string;
   /** Not from the journey: a typical train at the platform the way ends or starts at, when the journey gave none there.
@@ -1757,7 +1761,7 @@ export async function open(opts: SolidOptions) {
     }
     if (marks.length) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute([0.75, 0.02, 0, -0.45, 0.02, -0.45, -0.2, 0.02, 0, 0.75, 0.02, 0, -0.2, 0.02, 0, -0.45, 0.02, 0.45], 3));
+      g.setAttribute('position', new THREE.Float32BufferAttribute(ARROWHEAD, 3));
       const arrows = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: ROUTE_CASE, side: THREE.DoubleSide }), marks.length);
       marks.forEach((m, i) => arrows.setMatrixAt(i, m));
       routeGroup.add(arrows);
@@ -2118,6 +2122,24 @@ export async function open(opts: SolidOptions) {
       }
     }
     if (ground.length) group.add(new THREE.Mesh(merged(ground), new THREE.MeshBasicMaterial({ color: light ? HOLO_LIGHT : HOLO, transparent: true, opacity: light ? 0.16 : 0.2, depthWrite: false, side: THREE.DoubleSide })));
+    // which way it travels: two chevrons over the track ahead of its leading end, at the platform's height (on the bed,
+    // the platform edge hides them from the platform's side); none when its heading is near across the track
+    const cs = layout.cars, hd = input.heading;
+    if (cs.length && hd != null && isFinite(hd)) {
+      const lo = cs[0].s0, hi = cs[cs.length - 1].s1, dm = layout.dir((lo + hi) / 2);
+      const k = Math.sin(hd * Math.PI / 180) * dm[0] + Math.cos(hd * Math.PI / 180) * dm[1];
+      if (Math.abs(k) >= 0.3) {
+        const sg = Math.sign(k), end = k > 0 ? hi : lo;
+        const gs = [2.5, 6].map((m) => {
+          const p = P3(layout.at(end + sg * m)), d = p.clone().sub(P3(layout.at(end + sg * (m - 1))));
+          return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(ARROWHEAD, 3))
+            .scale(2.5, 1, 2.5).rotateY(Math.atan2(-d.z, d.x)).translate(p.x, floorY + 0.1, p.z);
+        });
+        const arrows = new THREE.Mesh(merged(gs), new THREE.MeshBasicMaterial({ color: light ? HOLO_LIGHT : HOLO, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }));
+        arrows.renderOrder = 6;
+        group.add(arrows);
+      }
+    }
     let zone: THREE.MeshBasicMaterial | null = null;
     if (zoneGs.length) {
       zone = new THREE.MeshBasicMaterial({ color: input.role === 'alight' ? HOLO_OFF : ROUTE, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
