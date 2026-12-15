@@ -168,8 +168,10 @@ fn csr<W: Copy>(n: usize, edges: &[(Node, Node, W)]) -> (Vec<u32>, Vec<Node>, Ve
     (off, edges.iter().map(|e| e.1).collect(), edges.iter().map(|e| e.2).collect())
 }
 
+type WalkCsr = (Vec<u32>, Vec<Node>, Vec<[u16; 2]>);
+
 /// Build the station-level incoming footpath CSR `(off, from, w)` for `fp`.
-fn build_walk_csr(st: &[Node], n_stations: usize, fp: &Footpaths) -> (Vec<u32>, Vec<Node>, Vec<[u16; 2]>) {
+fn build_walk_csr(st: &[Node], n_stations: usize, fp: &Footpaths) -> WalkCsr {
     let n_stops = st.len();
     let mut edges: Vec<(Node, Node, [u16; 2])> = Vec::new();
     for s in 0..fp.off.len().saturating_sub(1).min(n_stops) {
@@ -194,61 +196,35 @@ fn build_walk_csr(st: &[Node], n_stations: usize, fp: &Footpaths) -> (Vec<u32>, 
     csr(n_stations, &edges)
 }
 
-/// Verify every footpath edge `(a -> b, var_m, fix_s)` against `lm` and compute
-/// the maximum walking speed at which each landmark remains strictly admissible.
+#[inline]
+fn tighten_speed(lim: &mut f32, d_a: u16, d_b: u16, var_m: u16, fix_s: u16) {
+    if *lim <= 0.0 || d_b == u16::MAX {
+        return;
+    }
+    if d_a == u16::MAX {
+        *lim = 0.0;
+        return;
+    }
+    let need = d_a as i32 - d_b as i32;
+    if need > fix_s as i32 {
+        *lim = if var_m == 0 { 0.0 } else { (*lim).min((var_m as f32 / (need - fix_s as i32) as f32) * 0.9999) };
+    }
+}
+
+/// Maximum walking speed at which each landmark remains strictly admissible over every footpath `(a -> b)`.
 fn walk_alt_max_speeds(lm: &[LmRow], off: &[u32], from: &[Node], w: &[[u16; 2]]) -> ([f32; LM_K], [f32; LM_K]) {
     if lm.is_empty() {
         return ([0.0; LM_K], [0.0; LM_K]);
     }
-    let mut mt = [f32::INFINITY; LM_K];
-    let mut mf = [f32::INFINITY; LM_K];
-    let n = off.len().saturating_sub(1).min(lm.len());
-    for b in 0..n {
+    let (mut mt, mut mf) = ([f32::INFINITY; LM_K], [f32::INFINITY; LM_K]);
+    for b in 0..off.len().saturating_sub(1).min(lm.len()) {
         let lb = &lm[b];
         for e in off[b] as usize..off[b + 1] as usize {
-            let a = from[e] as usize;
-            if a >= lm.len() {
-                continue;
-            }
-            let la = &lm[a];
+            let Some(la) = lm.get(from[e] as usize) else { continue };
             let [var_m, fix_s] = w[e];
             for i in 0..LM_K {
-                // lm_to: d(a, L_i) - d(b, L_i) <= ceil(var_m / speed + fix_s)
-                if mt[i] > 0.0 && lb.to[i] != u16::MAX {
-                    if la.to[i] == u16::MAX {
-                        mt[i] = 0.0;
-                    } else {
-                        let need = la.to[i] as i32 - lb.to[i] as i32;
-                        if need > fix_s as i32 {
-                            if var_m == 0 {
-                                mt[i] = 0.0;
-                            } else {
-                                let lim = (var_m as f32 / (need - fix_s as i32) as f32) * 0.9999;
-                                if lim < mt[i] {
-                                    mt[i] = lim;
-                                }
-                            }
-                        }
-                    }
-                }
-                // lm_from: d(L_i, b) - d(L_i, a) <= ceil(var_m / speed + fix_s)
-                if mf[i] > 0.0 && la.from[i] != u16::MAX {
-                    if lb.from[i] == u16::MAX {
-                        mf[i] = 0.0;
-                    } else {
-                        let need = lb.from[i] as i32 - la.from[i] as i32;
-                        if need > fix_s as i32 {
-                            if var_m == 0 {
-                                mf[i] = 0.0;
-                            } else {
-                                let lim = (var_m as f32 / (need - fix_s as i32) as f32) * 0.9999;
-                                if lim < mf[i] {
-                                    mf[i] = lim;
-                                }
-                            }
-                        }
-                    }
-                }
+                tighten_speed(&mut mt[i], la.to[i], lb.to[i], var_m, fix_s);
+                tighten_speed(&mut mf[i], lb.from[i], la.from[i], var_m, fix_s);
             }
         }
     }
@@ -283,13 +259,7 @@ fn dijkstra_full(off: &[u32], nbr: &[Node], wt: &[Secs], src: Node) -> Vec<Secs>
 }
 
 /// Build `LM_K` farthest-point ALT landmarks on `G_transit ∪ G_walks(ALT_WALK_SPEED_MPS)`.
-fn build_landmarks(
-    n_stations: usize,
-    in_off: &[u32],
-    in_from: &[Node],
-    in_w: &[Secs],
-    walk_csrs: &[(Vec<u32>, Vec<Node>, Vec<[u16; 2]>)],
-) -> Vec<LmRow> {
+fn build_landmarks(n_stations: usize, in_off: &[u32], in_from: &[Node], in_w: &[Secs], walk_csrs: &[WalkCsr]) -> Vec<LmRow> {
     if n_stations == 0 {
         return Vec::new();
     }
@@ -447,8 +417,7 @@ pub(crate) fn build_graph_and_landmarks(
             unique_fps.push(fp);
         }
     }
-    let walk_csrs: Vec<(Vec<u32>, Vec<Node>, Vec<[u16; 2]>)> =
-        unique_fps.par_iter().map(|fp| build_walk_csr(&st, n_stations, fp)).collect();
+    let walk_csrs: Vec<WalkCsr> = unique_fps.par_iter().map(|fp| build_walk_csr(&st, n_stations, fp)).collect();
 
     let lm = build_landmarks(n_stations, &off, &from, &w, &walk_csrs);
 
@@ -457,16 +426,7 @@ pub(crate) fn build_graph_and_landmarks(
         .zip(walk_csrs)
         .map(|((fp_off_len, fp_to_len, fp_hash), (woff, wfrom, ww))| {
             let (max_speed_to, max_speed_from) = walk_alt_max_speeds(&lm, &woff, &wfrom, &ww);
-            MappedWalks {
-                fp_off_len,
-                fp_to_len,
-                fp_hash,
-                off: woff.into(),
-                from: wfrom.into(),
-                w: ww.into(),
-                max_speed_to,
-                max_speed_from,
-            }
+            MappedWalks { fp_off_len, fp_to_len, fp_hash, off: woff.into(), from: wfrom.into(), w: ww.into(), max_speed_to, max_speed_from }
         })
         .collect();
 
@@ -481,106 +441,59 @@ fn graph_nodes(rt: &Router) -> usize {
 #[inline]
 fn graph_weight(rt: &Router, u: Node, v: Node) -> Secs {
     let r = rt.ix.lb_off[v as usize] as usize..rt.ix.lb_off[v as usize + 1] as usize;
-    match rt.ix.lb_from[r.clone()].binary_search(&u) {
-        Ok(i) => rt.ix.lb_w[r.start + i],
-        Err(_) => INF,
-    }
+    rt.ix.lb_from[r.clone()].binary_search(&u).map_or(INF, |i| rt.ix.lb_w[r.start + i])
 }
 
 /// See [`Router::prepare_footpaths`].
 pub(crate) fn prepare(rt: &Router, fp: &Footpaths) {
     if fp.off.len() == rt.ix.lb_stop_st.len() + 1 {
-        let _ = WalksRef::get(rt, fp);
+        let _ = get_walks(rt, fp);
     }
 }
 
-/// Footpaths between stations, as incoming edges with the least `var_m` and
-/// the least `fix_s` over the footpaths between their stops (heap fallback when
-/// `fp` is not one of the prebuilt sets in `raptorindex.bin`).
-#[derive(Clone)]
-struct Walks {
-    id: u64,
-    /// `Footpaths::to.len()` / `off.len()` when built.
-    shape: (usize, usize),
-    off: Vec<u32>,
-    from: Vec<Node>,
-    w: Vec<[u16; 2]>,
-    max_speed_to: [f32; LM_K],
-    max_speed_from: [f32; LM_K],
-}
-
-impl Walks {
-    fn new(rt: &Router, fp: &Footpaths) -> Walks {
-        let (off, from, w) = build_walk_csr(&rt.ix.lb_stop_st, graph_nodes(rt), fp);
-        let (max_speed_to, max_speed_from) = walk_alt_max_speeds(&rt.ix.lm, &off, &from, &w);
-        Walks { id: rt.lb_id, shape: (fp.to.len(), fp.off.len()), off, from, w, max_speed_to, max_speed_from }
-    }
-}
-
-/// Cached inside [`Footpaths::derived`]: either a 16-byte binding to a mapped
-/// [`MappedWalks`] inside `raptorindex.bin` (0 MB heap!) or an owned fallback.
+/// Cached inside [`Footpaths::derived`]: either a binding to a mapped [`MappedWalks`] (0 MB heap) or an owned fallback.
 enum CachedWalks {
     Mapped { id: u64, shape: (usize, usize), idx: usize },
-    Owned(Walks),
+    Owned { id: u64, mw: MappedWalks },
 }
 
-enum WalksRef<'a> {
-    Mapped(&'a MappedWalks),
-    Owned(Cow<'a, Walks>),
+fn find_mapped_walks(rt: &Router, fp: &Footpaths) -> Option<usize> {
+    let (off_len, to_len) = (fp.off.len() as u64, fp.to.len() as u64);
+    if !rt.ix.lb_walks.iter().any(|mw| mw.fp_off_len == off_len && mw.fp_to_len == to_len) {
+        return None;
+    }
+    let hash = fp_fingerprint(fp);
+    rt.ix.lb_walks.iter().position(|mw| mw.fp_off_len == off_len && mw.fp_to_len == to_len && mw.fp_hash == hash)
 }
 
-impl<'a> WalksRef<'a> {
-    fn find_mapped(rt: &Router, fp: &Footpaths) -> Option<usize> {
-        if rt.ix.lb_walks.is_empty() {
-            return None;
-        }
-        let off_len = fp.off.len() as u64;
-        let to_len = fp.to.len() as u64;
-        if !rt.ix.lb_walks.iter().any(|mw| mw.fp_off_len == off_len && mw.fp_to_len == to_len) {
-            return None;
-        }
-        let hash = fp_fingerprint(fp);
-        rt.ix.lb_walks.iter().position(|mw| mw.fp_off_len == off_len && mw.fp_to_len == to_len && mw.fp_hash == hash)
+fn build_owned_walks(rt: &Router, fp: &Footpaths) -> MappedWalks {
+    let (off, from, w) = build_walk_csr(&rt.ix.lb_stop_st, graph_nodes(rt), fp);
+    let (max_speed_to, max_speed_from) = walk_alt_max_speeds(&rt.ix.lm, &off, &from, &w);
+    MappedWalks {
+        fp_off_len: fp.off.len() as u64,
+        fp_to_len: fp.to.len() as u64,
+        fp_hash: 0,
+        off: off.into(),
+        from: from.into(),
+        w: w.into(),
+        max_speed_to,
+        max_speed_from,
     }
+}
 
-    fn get(rt: &'a Router, fp: &'a Footpaths) -> WalksRef<'a> {
-        let shape = (fp.to.len(), fp.off.len());
-        let cached = fp.derived.get_or_init(|| {
-            if let Some(idx) = Self::find_mapped(rt, fp) {
-                Box::new(CachedWalks::Mapped { id: rt.lb_id, shape, idx })
-            } else {
-                Box::new(CachedWalks::Owned(Walks::new(rt, fp)))
-            }
-        });
-        match cached.downcast_ref::<CachedWalks>() {
-            Some(CachedWalks::Mapped { id, shape: s, idx }) if *id == rt.lb_id && *s == shape && *idx < rt.ix.lb_walks.len() => {
-                WalksRef::Mapped(&rt.ix.lb_walks[*idx])
-            }
-            Some(CachedWalks::Owned(w)) if w.id == rt.lb_id && w.shape == shape => WalksRef::Owned(Cow::Borrowed(w)),
-            _ => {
-                if let Some(idx) = Self::find_mapped(rt, fp) {
-                    WalksRef::Mapped(&rt.ix.lb_walks[idx])
-                } else {
-                    WalksRef::Owned(Cow::Owned(Walks::new(rt, fp)))
-                }
-            }
-        }
-    }
-
-    #[inline]
-    fn slices(&self) -> (&[u32], &[Node], &[[u16; 2]]) {
-        match self {
-            WalksRef::Mapped(m) => (&m.off, &m.from, &m.w),
-            WalksRef::Owned(w) => (&w.off, &w.from, &w.w),
-        }
-    }
-
-    #[inline]
-    fn alt_max_speeds(&self) -> (&[f32; LM_K], &[f32; LM_K]) {
-        match self {
-            WalksRef::Mapped(m) => (&m.max_speed_to, &m.max_speed_from),
-            WalksRef::Owned(w) => (&w.max_speed_to, &w.max_speed_from),
-        }
+fn get_walks<'a>(rt: &'a Router, fp: &'a Footpaths) -> Cow<'a, MappedWalks> {
+    let shape = (fp.to.len(), fp.off.len());
+    let cached = fp.derived.get_or_init(|| match find_mapped_walks(rt, fp) {
+        Some(idx) => Box::new(CachedWalks::Mapped { id: rt.lb_id, shape, idx }),
+        None => Box::new(CachedWalks::Owned { id: rt.lb_id, mw: build_owned_walks(rt, fp) }),
+    });
+    match cached.downcast_ref::<CachedWalks>() {
+        Some(CachedWalks::Mapped { id, shape: s, idx }) if *id == rt.lb_id && *s == shape && *idx < rt.ix.lb_walks.len() => Cow::Borrowed(&rt.ix.lb_walks[*idx]),
+        Some(CachedWalks::Owned { id, mw }) if *id == rt.lb_id && (mw.fp_to_len as usize, mw.fp_off_len as usize) == shape => Cow::Borrowed(mw),
+        _ => match find_mapped_walks(rt, fp) {
+            Some(idx) => Cow::Borrowed(&rt.ix.lb_walks[idx]),
+            None => Cow::Owned(build_owned_walks(rt, fp)),
+        },
     }
 }
 
@@ -642,15 +555,11 @@ impl LiveFold {
                 let (la, lb) = (&lm[a as usize], &lm[b as usize]);
                 for i in 0..LM_K {
                     let bit = 1u8 << i;
-                    if (alt_ok_to & bit) != 0 && lb.to[i] != u16::MAX {
-                        if la.to[i] == u16::MAX || (la.to[i] as Secs - lb.to[i] as Secs) > h {
-                            alt_ok_to &= !bit;
-                        }
+                    if (alt_ok_to & bit) != 0 && lb.to[i] != u16::MAX && (la.to[i] == u16::MAX || (la.to[i] as Secs - lb.to[i] as Secs) > h) {
+                        alt_ok_to &= !bit;
                     }
-                    if (alt_ok_from & bit) != 0 && la.from[i] != u16::MAX {
-                        if lb.from[i] == u16::MAX || (lb.from[i] as Secs - la.from[i] as Secs) > h {
-                            alt_ok_from &= !bit;
-                        }
+                    if (alt_ok_from & bit) != 0 && la.from[i] != u16::MAX && (lb.from[i] == u16::MAX || (lb.from[i] as Secs - la.from[i] as Secs) > h) {
+                        alt_ok_from &= !bit;
                     }
                 }
             }
@@ -731,58 +640,22 @@ impl Radix {
     }
 }
 
-/// 4 kB page of `(tentative distance, stamp)` for the backward Dijkstra:
-/// `stamp == st` is tentative, `stamp == st + 1` is settled, `< st` is unvisited.
-const LB_PAGE_BITS: u32 = 9;
-const LB_PAGE: usize = 1 << LB_PAGE_BITS; // 512 * 8 B = 4096 B
-const LB_PAGE_MASK: usize = LB_PAGE - 1;
-const LB_WIN: usize = 1 << 16; // 65,536 stations = 512 kB (constant in network size `k`)
-const KEEP_LB_PAGES: usize = 256; // 1 MB
-
-/// Per-search working memory of the distance search: a query-anchored 64k flat window
-/// (`<= 512 kB`, constant in `k`) with 4 kB paged fallback so it scales with settled
-/// stations rather than the whole network.
+/// Per-search working memory: query-anchored 64k flat window (512 kB, constant in `k`) with 4 kB paged fallback.
+/// Each entry is `(tentative distance, stamp)`: `stamp == st` tentative, `st + 1` settled, `< st` unvisited.
 #[derive(Default)]
 struct Work {
     stamp: u32,
-    win_base: usize,
-    win: Vec<(Secs, u32)>,
-    dir: Vec<u32>,
-    mapped: Vec<u32>,
-    pool: Vec<(Secs, u32)>,
+    dist: crate::plan::Paged<(Secs, u32), 9, { 1 << 16 }, 256>,
     heap: Radix,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
 }
 
 impl Work {
     fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
-        let want_win = n_nodes.min(LB_WIN);
-        let mut need_clear = false;
-        if self.win.len() != want_win {
-            self.win = vec![(INF, 0); want_win];
-            need_clear = true;
-        }
-        self.win_base = if n_nodes <= LB_WIN { 0 } else { anchor & !(LB_WIN - 1) };
-        let pages = n_nodes.div_ceil(LB_PAGE).max(1);
-        if self.pool.len() < LB_PAGE {
-            self.pool.resize(LB_PAGE, (INF, 0));
-            need_clear = true;
-        }
-        if self.dir.len() != pages {
-            self.mapped.clear();
-            self.dir = vec![0; pages];
-            need_clear = true;
-        } else if self.mapped.len() > KEEP_LB_PAGES {
-            for &p in &self.mapped {
-                self.dir[p as usize] = 0;
-            }
-            self.mapped.clear();
-            self.pool.truncate((KEEP_LB_PAGES + 1) << LB_PAGE_BITS);
-            self.pool.shrink_to_fit();
-        }
-        if need_clear || self.stamp >= u32::MAX - 2 {
-            self.win.fill((INF, 0));
-            self.pool.fill((INF, 0));
+        let reset = self.dist.ensure(n_nodes, anchor, (INF, 0));
+        self.dist.trim();
+        if reset || self.stamp >= u32::MAX - 2 {
+            self.dist.fill((INF, 0));
             self.stamp = 2;
         } else {
             self.stamp += 2;
@@ -793,86 +666,15 @@ impl Work {
         self.stamp
     }
 
-    #[inline(always)]
-    fn get(&self, v: Node) -> (Secs, u32) {
-        let rel = (v as usize).wrapping_sub(self.win_base);
-        if rel < self.win.len() {
-            unsafe { *self.win.get_unchecked(rel) }
-        } else {
-            self.get_paged(v)
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn get_paged(&self, v: Node) -> (Secs, u32) {
-        let vi = v as usize;
-        debug_assert!((vi >> LB_PAGE_BITS) < self.dir.len());
-        unsafe {
-            let base = *self.dir.get_unchecked(vi >> LB_PAGE_BITS) as usize;
-            *self.pool.get_unchecked(base | (vi & LB_PAGE_MASK))
-        }
-    }
-
-    #[inline(always)]
-    fn get_mut(&mut self, v: Node) -> &mut (Secs, u32) {
-        let rel = (v as usize).wrapping_sub(self.win_base);
-        if rel < self.win.len() {
-            unsafe { self.win.get_unchecked_mut(rel) }
-        } else {
-            self.get_mut_paged(v)
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn get_mut_paged(&mut self, v: Node) -> &mut (Secs, u32) {
-        let vi = v as usize;
-        let p = vi >> LB_PAGE_BITS;
-        debug_assert!(p < self.dir.len());
-        unsafe {
-            let mut base = *self.dir.get_unchecked(p);
-            if base == 0 {
-                base = self.alloc_page(p);
-            }
-            self.pool.get_unchecked_mut((base as usize) | (vi & LB_PAGE_MASK))
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn alloc_page(&mut self, p: usize) -> u32 {
-        let slot = self.mapped.len() + 1; // slot 0 is the read-only sentinel page
-        let need = (slot + 1) << LB_PAGE_BITS;
-        if self.pool.len() < need {
-            self.pool.resize(need, (INF, 0));
-        }
-        let base = (slot << LB_PAGE_BITS) as u32;
-        self.dir[p] = base;
-        self.mapped.push(p as u32);
-        base
-    }
-
     fn finish(&mut self) {
-        if self.mapped.len() > KEEP_LB_PAGES {
-            for &p in &self.mapped {
-                self.dir[p as usize] = 0;
-            }
-            self.mapped.clear();
-            self.pool.truncate((KEEP_LB_PAGES + 1) << LB_PAGE_BITS);
-            self.pool.shrink_to_fit();
-        }
+        self.dist.trim();
         self.heap.clear();
         let bytes = self.heap_bytes();
         self.kept.set(bytes);
     }
 
     fn heap_bytes(&self) -> usize {
-        self.win.capacity() * std::mem::size_of::<(Secs, u32)>()
-            + self.dir.capacity() * 4
-            + self.mapped.capacity() * 4
-            + self.pool.capacity() * std::mem::size_of::<(Secs, u32)>()
-            + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>()
+        self.dist.heap_bytes() + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>()
     }
 }
 
@@ -898,7 +700,7 @@ pub(crate) struct TargetBounds<'a> {
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
     fp: Option<&'a Footpaths>,
-    walks: Option<WalksRef<'a>>,
+    walks: Option<Cow<'a, MappedWalks>>,
     fold: Option<Cow<'a, LiveFold>>,
     speed: f32,
     /// Nodes the distance search may still settle.
@@ -948,14 +750,9 @@ impl<'a> TargetBounds<'a> {
             };
             self.fold = Some(fold);
         }
-        self.walks = self.fp.map(|f| WalksRef::get(self.rt, f));
+        self.walks = self.fp.map(|f| get_walks(self.rt, f));
         let n = graph_nodes(self.rt);
-        let anchor = self
-            .q
-            .egress
-            .first()
-            .and_then(|&(s, _)| ix.lb_stop_st.get(s as usize).copied())
-            .unwrap_or(0) as usize;
+        let anchor = self.q.egress.first().and_then(|&(s, _)| ix.lb_stop_st.get(s as usize).copied()).unwrap_or(0) as usize;
         let mut w = WORK.take();
         let st = w.start(n, anchor);
 
@@ -964,12 +761,11 @@ impl<'a> TargetBounds<'a> {
         let mut mask_from: u8 = mask_to;
         if mask_to != 0 {
             if let Some(wk) = &self.walks {
-                let (mt, mf) = wk.alt_max_speeds();
                 for i in 0..LM_K {
-                    if self.speed > mt[i] {
+                    if self.speed > wk.max_speed_to[i] {
                         mask_to &= !(1u8 << i);
                     }
-                    if self.speed > mf[i] {
+                    if self.speed > wk.max_speed_from[i] {
                         mask_from &= !(1u8 << i);
                     }
                 }
@@ -979,15 +775,12 @@ impl<'a> TargetBounds<'a> {
                 mask_from &= fl.alt_ok_from;
             }
         }
-        let mut tgt_to = [Secs::MIN; LM_K];
-        let mut tgt_from = [Secs::MAX; LM_K];
-        let mut any_egress = false;
-
+        let (mut tgt_to, mut tgt_from, mut any_egress) = ([Secs::MIN; LM_K], [Secs::MAX; LM_K], false);
         for &(s, secs) in self.q.egress {
             if (s as usize) < ix.lb_stop_st.len() && secs >= 0 {
                 any_egress = true;
                 let v = ix.lb_stop_st[s as usize];
-                let e = w.get_mut(v);
+                let e = w.dist.get_mut(v, (INF, 0));
                 if e.1 < st || secs < e.0 {
                     *e = (secs, st);
                     w.heap.push(secs as u32, v);
@@ -997,33 +790,19 @@ impl<'a> TargetBounds<'a> {
                     for i in 0..LM_K {
                         let bit = 1u8 << i;
                         if (mask_to & bit) != 0 {
-                            let d = row.to[i];
-                            if d == u16::MAX {
-                                mask_to &= !bit;
-                            } else {
-                                tgt_to[i] = tgt_to[i].max((d as Secs).saturating_sub(secs));
-                            }
+                            if row.to[i] == u16::MAX { mask_to &= !bit; } else { tgt_to[i] = tgt_to[i].max((row.to[i] as Secs).saturating_sub(secs)); }
                         }
                         if (mask_from & bit) != 0 {
-                            let d = row.from[i];
-                            if d == u16::MAX {
-                                mask_from &= !bit;
-                            } else {
-                                tgt_from[i] = tgt_from[i].min((d as Secs).saturating_add(secs));
-                            }
+                            if row.from[i] == u16::MAX { mask_from &= !bit; } else { tgt_from[i] = tgt_from[i].min((row.from[i] as Secs).saturating_add(secs)); }
                         }
                     }
                 }
             }
         }
         if !any_egress {
-            mask_to = 0;
-            mask_from = 0;
+            (mask_to, mask_from) = (0, 0);
         }
-        self.alt_mask_to = mask_to;
-        self.alt_mask_from = mask_from;
-        self.alt_tgt_to = tgt_to;
-        self.alt_tgt_from = tgt_from;
+        (self.alt_mask_to, self.alt_mask_from, self.alt_tgt_to, self.alt_tgt_from) = (mask_to, mask_from, tgt_to, tgt_from);
         self.w = Some(w);
         self.state = State::Running;
     }
@@ -1040,24 +819,16 @@ impl<'a> TargetBounds<'a> {
         while mt != 0 {
             let i = mt.trailing_zeros() as usize;
             mt &= mt - 1;
-            let d = row.to[i];
-            if d != u16::MAX {
-                let lb = (d as Secs).saturating_sub(self.alt_tgt_to[i]);
-                if lb > h {
-                    h = lb;
-                }
+            if row.to[i] != u16::MAX {
+                h = h.max((row.to[i] as Secs).saturating_sub(self.alt_tgt_to[i]));
             }
         }
         let mut mf = self.alt_mask_from;
         while mf != 0 {
             let i = mf.trailing_zeros() as usize;
             mf &= mf - 1;
-            let d = row.from[i];
-            if d != u16::MAX {
-                let lb = self.alt_tgt_from[i].saturating_sub(d as Secs);
-                if lb > h {
-                    h = lb;
-                }
+            if row.from[i] != u16::MAX {
+                h = h.max(self.alt_tgt_from[i].saturating_sub(row.from[i] as Secs));
             }
         }
         h
@@ -1106,7 +877,7 @@ impl<'a> TargetBounds<'a> {
     fn lb(&mut self, v: Node, need: Secs) -> Secs {
         {
             let w = self.w.as_deref().unwrap();
-            let cur_v = w.get(v);
+            let cur_v = w.dist.get(v);
             if cur_v.1 == w.stamp + 1 {
                 return cur_v.0;
             }
@@ -1126,7 +897,7 @@ impl<'a> TargetBounds<'a> {
             return alt;
         }
         let (lb_off, lb_from, lb_w, walks, fold, speed, max_walk) =
-            (self.lb_off, self.lb_from, self.lb_w, self.walks.as_ref(), self.fold.as_deref(), self.speed, self.q.max_walk);
+            (self.lb_off, self.lb_from, self.lb_w, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
         let w = self.w.as_deref_mut().unwrap();
         let st = w.stamp;
         let done_st = st + 1;
@@ -1141,7 +912,7 @@ impl<'a> TargetBounds<'a> {
             self.budget -= 1.0;
             let x = w.heap.pop().unwrap().1;
             {
-                let ex = w.get_mut(x);
+                let ex = w.dist.get_mut(x, (INF, 0));
                 if ex.1 == done_st || ex.0 != k {
                     continue;
                 }
@@ -1154,7 +925,7 @@ impl<'a> TargetBounds<'a> {
                 if nd == INF {
                     return;
                 }
-                let e = w.get_mut(u);
+                let e = w.dist.get_mut(u, (INF, 0));
                 if e.1 < st || (e.1 == st && nd < e.0) {
                     *e = (nd, st);
                     w.heap.push(nd as u32, u);
@@ -1187,7 +958,7 @@ fn for_each_in(
     lb_from: &[u32],
     lb_w: &[Secs],
     fold: Option<&LiveFold>,
-    walks: Option<&WalksRef<'_>>,
+    walks: Option<&MappedWalks>,
     speed: f32,
     max_walk: Secs,
     v: Node,
@@ -1203,7 +974,7 @@ fn for_each_in(
         }
     }
     if let Some(wk) = walks {
-        let (off, from, w) = wk.slices();
+        let (off, from, w) = (wk.off.as_slice(), wk.from.as_slice(), wk.w.as_slice());
         for e in off[vi] as usize..off[vi + 1] as usize {
             let [var, fix] = w[e];
             let wt = crate::plan::ceil_walk_secs(var, fix, speed);
@@ -1697,9 +1468,9 @@ mod tests {
         q.window = 3600;
         let mut tb = super::TargetBounds::new(&rt, &q, None, Some(&fp), q.walk_speed);
         tb.start();
-        assert!(matches!(tb.walks, Some(super::WalksRef::Mapped(_))), "prebuilt footpaths must bind to MappedWalks");
+        assert!(matches!(tb.walks, Some(std::borrow::Cow::Borrowed(mw)) if mw.off.is_mapped()), "prebuilt footpaths must bind to MappedWalks");
         let h = tb.alt_lb(rt.index_ref().lb_stop_st[stops[0] as usize]);
-        assert!(h >= 6000 && h <= 7200, "expected tight admissible ALT bound in [6000, 7200], got {h}");
+        assert!((6000..=7200).contains(&h), "expected tight admissible ALT bound in [6000, 7200], got {h}");
 
         // Wormhole footpath (S0 -> S24 in 60 s) must automatically disable violated landmarks without overestimating.
         let worm = footpaths(tt.stops.len(), &[(stops[0], stops[24], 0, 60)]);
