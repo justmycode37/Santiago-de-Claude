@@ -279,6 +279,15 @@ export function viaStep(steps: JourneyStep[], station?: string): { i: number; k?
   }
   return null;
 }
+/** Where a journey's chain of badges marks the via (journey.via: viaStep()): before step `i`, or `after` it (the walk
+ *  to a via place, a ride leaving you there), or `seated` on it (a ride passing it: next to its badge, with no arrow
+ *  between, which would read as getting off: sheet-content.ts). */
+export function viaMark(steps: JourneyStep[]) {
+  const v = journey.via ? viaStep(steps, journey.via.kanteId) : null, st = v && steps[v.i];
+  if (!v || !st) return null;
+  const seated = st.type === 'ride' && v.k != null && v.k > 0 && v.k < st.s.stops.length - 1;
+  return { i: v.i, seated, after: seated || v.walk === 'to' || (st.type === 'ride' && v.k !== 0) };
+}
 /** When you get to the via (viaStep()), ms, and the step you are in then: the walk to the place; the change there (its
  *  start, getting off there; else the end of its walk), the walk before the ride boarded there, the ride that leaves
  *  you there. A journey that starts there (planned again while you stay: no walk to it) is there the stay (stayS)
@@ -337,9 +346,10 @@ export function viaReached(steps: JourneyStep[], p: { i: number } | null, now: n
   return !!a && !!p && (p.i > a.i || (p.i === a.i && (now >= a.t || near)));
 }
 /** journey.via while it is still ahead (null once past it), with the stay left there (viaStayLeft()): what the trip
- *  planned again on the way goes through. journey.via itself while its stay is as asked. */
-export function viaAhead() {
-  const via = journey.via, p = journeyProgress();
+ *  planned again on the way goes through. journey.via itself while its stay is as asked. `p`: where you are on the
+ *  trip (by default journeyProgress()). */
+export function viaAhead(p: { i: number; kmIn: number } | null = journeyProgress()) {
+  const via = journey.via;
   if (!via || viaBehind(journey.steps, via.kanteId, p)) return null;
   const stayS = viaStayLeft(journey.steps, via.kanteId, via.stayS, p, nowMs());
   return stayS === via.stayS ? via : { ...via, stayS };

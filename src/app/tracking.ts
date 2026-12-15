@@ -52,6 +52,9 @@ export interface TrackState extends TripSnap {
   backCount?: number;
   /** You have been on the route at some fix (a trip that starts elsewhere is not "off the route" before that). */
   onRoute?: boolean;
+  /** While `off`: where it last had you on the route (a Replan goes by that, not by the line's nearest point to where
+   *  you have wandered: live-line.ts replan()). */
+  lastOn?: { i: number; kmIn: number };
   /** The ride that has left without you (missedRide()). */
   missed?: JourneyRideStep | null;
   /** Within 25 m of the trip's end along its line, or within the GPS accuracy of the destination (counted as 20 to
@@ -479,8 +482,9 @@ function trackOnce() {
   // on another way to where the walk leads, the walk is rerouted from where you are (walk-reroute.ts): while that is
   // being made sure of or asked for, you are not told you are off the route (it is said at once when it fails)
   const hold = onRoute && noteFix(s, fresh, fixAt, tol);
-  tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount,
-    off: (offNow || (wasOff && offCount > 0)) && !hold, onRoute };
+  const off = (offNow || (wasOff && offCount > 0)) && !hold;
+  const lastOn = !off || !was ? undefined : was.off ? was.lastOn : { i: was.i, kmIn: was.kmIn };
+  tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn };
   if (tracking.track.off) return;
   // Arrived: within 25 m of the trip's end along its line (a trip that ends on foot only past its last ride: not on
   // a bus 10 m before the stop a short walk leads on from), or with the fix itself at the end: within the GPS

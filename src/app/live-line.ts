@@ -155,17 +155,18 @@ export function replan() {
     setField('from', '');
     startMarker.remove();
   }
-  // planned again from where you are (else from the picked start, which the via still lies ahead of), and GPS following
-  // you on the route: only then is where the trip has you (journeyProgress()) where you are, not the timetable's guess
+  // planned again from where you are (else from the picked start, which the via still lies ahead of), with GPS
+  // following you: where it has you on the trip (off the route: where it last had you on it), not the timetable's guess
   const here = !searchState.tripStart && userLngLat ? userLngLat : null;
-  const onRoute = !!here && !!tracking.track && !tracking.track.off && gpsOn();
+  const t = here && gpsOn() ? tracking.track : null;
+  const p = !t ? null : t.off ? t.lastOn ?? null : journeyProgress();
   // past the via station, it goes (planned again with it, the trip would lead back there); there, its stay is what is
   // left of it (asked for again, the engine would count the whole of it from now), and the chip says so
-  const via = journey.via && (onRoute ? viaAhead() : journey.via);
+  const via = journey.via && (p ? viaAhead(p) : journey.via);
   // at a via place (not a station), its stay running: the engine takes no via where the trip starts, so it goes on from
   // there without it, leaving once what is left of the stay is over (a station via is planned through as before)
   const near = !!here && !!via && distKm(here, via.lngLat) < 0.03;
-  if (via && !via.kanteId?.startsWith('st:') && (onRoute ? viaReached(journey.steps, journeyProgress(), nowMs(), near) : near)) {
+  if (via && !via.kanteId?.startsWith('st:') && (p ? viaReached(journey.steps, p, nowMs(), near) : near)) {
     const t = Math.ceil((nowMs() + via.stayS * 1000) / 60000) * 60000;
     if (via.stayS) journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t), at: t };
     setVia(null, false);
