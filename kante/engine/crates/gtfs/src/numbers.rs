@@ -1,13 +1,18 @@
-//! Railway station numbers (EVA/IBNR) into `Timetable::station_numbers`, from the region table's
-//! registries (`kante_core::region::Region::registries`) in order: the first source that has a station's number
-//! gives it, and a number is never given to two stations. Every number must match the station's own country
-//! (`kante_core::uic_country`: 80 Germany, 81 Austria).
+//! The stations' railway numbers (EVA, IBNR: `8000105` for Frankfurt (Main) Hbf, `8103000` for Wien Hbf), which
+//! ticket and timetable links take, into `Timetable::station_numbers` once the feeds are one timetable.
 //!
-//! Supported formats:
-//! - `netex-openstation`: DB InfraGO OpenStation NeTEx (first `EVA` key of a `StopPlace` keyed by `dhid:` station key;
-//!   format changes on 2027-04-01 with OpenStation NeTEx v2.0).
-//! - `mvo-stops`: Austria's stop register (`steige.csv`'s `extids_obb`), by station key.
-//! - `wikidata-ibnr`: Wikidata IBNR (P954) TSV (`kante/scripts/wikidata.py ibnr`), matched by place and name ([`by_place`]).
+//! They come from the station registries of the region table (`kante_core::region::Region::registries`) of the
+//! formats below, in the table's order: the first that has a station's number gives it, and a number one station
+//! has is given to no other. A Swiss station's number is in its id (its SLOID), so Switzerland lists none, and the
+//! timetable of Switzerland alone has no numbers.
+//!
+//! - `netex-openstation`: DB InfraGO's OpenStation ([`parse_openstation`]), by station key (DHID);
+//! - `mvo-stops`: Austria's stop register, its quays' `extids_obb` where they are railway numbers
+//!   ([`crate::registry::Zhv::numbers_at`]), by station key;
+//! - `wikidata-ibnr`: Wikidata's IBNR (P954) of the country's stations (`kante/scripts/wikidata.py ibnr`), by place
+//!   and name ([`by_place`]).
+//!
+//! Every number is one of the station's own country (`kante_core::uic_country`: 80 Germany, 81 Austria).
 
 use crate::join::stations::words;
 use crate::{registry::Zhv, zipio};
@@ -19,17 +24,25 @@ use std::fmt;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
+/// An entry of Wikidata's is the station's when it is this close to it …
 pub(crate) const PLACE_M: f32 = 300.0;
+/// The formats this reads.
 const FORMATS: [&str; 3] = ["netex-openstation", "mvo-stops", "wikidata-ibnr"];
 
+/// A source of railway numbers: a line of a region's registries.
 #[derive(Clone, Debug)]
 pub struct NumberSource {
+    /// `Source::id`: "openstation", "ibnr".
     pub id: String,
+    /// `Source::format`.
     pub format: &'static str,
     pub path: PathBuf,
+    /// The region's countries: whose stations it numbers.
     pub countries: Vec<[u8; 2]>,
 }
 
+/// The sources of `regions` under the data directory `data`, in the table's order, and a line for each that is not
+/// there (none is required: the stations are then without numbers).
 pub fn number_sources(data: &Path, regions: &[&kante_core::region::Region]) -> (Vec<NumberSource>, Vec<String>) {
     let (mut out, mut missing) = (Vec::new(), Vec::new());
     for r in regions {
@@ -46,9 +59,12 @@ pub fn number_sources(data: &Path, regions: &[&kante_core::region::Region]) -> (
     (out, missing)
 }
 
+/// An entry of Wikidata's: a station item's IBNR, where it is, and its name.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry { pub number: u32, pub pos: LatLon, pub name: String }
 
+/// `ibnr.tsv` as `kante/scripts/wikidata.py ibnr` writes it: a header, then `qid`, `ibnr`, `lat`, `lon`, `name`,
+/// tab-separated. A line that is not one is left out.
 pub(crate) fn read_ibnr(text: &str) -> Vec<Entry> {
     let mut lines = text.lines();
     let cols: Vec<&str> = lines.next().unwrap_or("").split('\t').collect();
@@ -61,10 +77,19 @@ pub(crate) fn read_ibnr(text: &str) -> Vec<Entry> {
     }).collect()
 }
 
-/// DB InfraGO OpenStation NeTEx (`StopPlace > keyList > KeyValue(Key=EVA)` by `dhid:` station key).
+/// DB InfraGO's OpenStation NeTEx (`bahnhof.de/daten/netex`, CC0, daily): the stations of DB's network with their
+/// railway numbers (EVA). Only the numbers are read: a station's first `EVA` key, by its DHID (the key of the
+/// station in zHV, [`kante_core::station_key_of`]).
+///
+/// A station is a `StopPlace` whose `id` is a DHID in the `dhid` codespace ("dhid:de:06412:10:EdB": the station
+/// `de:06412:10`); its numbers are the `EVA` keys of its own `keyList`, the station's own first ("8000105", then
+/// "8098105" for its low-level station). The format changes on 2027-04-01 (OpenStation NeTEx v2.0).
+///
+/// [`read_openstation`] of the document itself.
 fn parse_openstation<R: BufRead>(r: R) -> Result<FxHashMap<String, u32>> {
     let mut reader = Reader::from_reader(r);
     reader.config_mut().check_end_names = false;
+    // the elements open; the station being read, at its depth in `path`, with its first number
     let (mut buf, mut text, mut key, mut path) = (Vec::with_capacity(4096), String::with_capacity(64), String::with_capacity(16), Vec::<String>::new());
     let mut station: Option<(usize, String, u32)> = None;
     let mut out: FxHashMap<String, u32> = FxHashMap::default();
@@ -82,6 +107,7 @@ fn parse_openstation<R: BufRead>(r: R) -> Result<FxHashMap<String, u32>> {
             Event::Text(t) => text.push_str(&t),
             Event::End(_) => {
                 let n = path.len();
+                // (the station's own keys: StopPlace > keyList > KeyValue > Key or Value, not its quays')
                 if let Some((d, _, num)) = station.as_mut() {
                     let own = n == *d + 4 && path[*d + 1] == "keyList" && path[*d + 2] == "KeyValue";
                     if own && path[n - 1] == "Key" {
@@ -113,14 +139,19 @@ fn parse_openstation<R: BufRead>(r: R) -> Result<FxHashMap<String, u32>> {
     Ok(out)
 }
 
+/// The stations' railway numbers by station key ("de:06412:10" → 8000105). A key two stations give different
+/// numbers has none.
 fn read_openstation(path: &Path) -> Result<FxHashMap<String, u32>> {
     let f = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     parse_openstation(std::io::BufReader::with_capacity(1 << 16, flate2::read::MultiGzDecoder::new(f))).with_context(|| format!("{}", path.display()))
 }
 
+/// What the numbers step did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NumbersReport {
+    /// Per source, in order: its id and how many stations it gave a number.
     pub given: Vec<(String, u64)>,
+    /// Per country of a source: its stations with tracks (trains call there), and how many of them have a number.
     pub with_tracks: Vec<([u8; 2], u64, u64)>,
 }
 
@@ -135,10 +166,13 @@ impl fmt::Display for NumbersReport {
     }
 }
 
+/// Whether trains call at station `st`.
 fn has_tracks(tt: &Timetable, st: StationIdx) -> bool {
     tt.stations[st as usize].modes & (Mode::Rail.bit() | Mode::RackRail.bit()) != 0
 }
 
+/// Gives the timetable's stations their numbers from `sources` (in their order); `Timetable::station_numbers` stays
+/// empty where none has one.
 pub fn apply(tt: &mut Timetable, sources: &[NumberSource]) -> Result<NumbersReport> {
     let n = tt.stations.len();
     let (mut numbers, mut used, mut rep) = (vec![0u32; n], rustc_hash::FxHashSet::default(), NumbersReport::default());
@@ -180,13 +214,22 @@ pub fn apply(tt: &mut Timetable, sources: &[NumberSource]) -> Result<NumbersRepo
     Ok(rep)
 }
 
+/// A name's words as two names are compared ([`words`]), without the word that says it is a station.
 fn name_words(name: &str) -> Vec<String> { words(name).into_iter().filter(|w| w != "bf").collect() }
+/// Whether two names name one station: every word of the one with fewer is in the other ("Linz Hauptbahnhof" and
+/// "Linz/Donau Hbf", "Wien Meidling" and "Wien Meidling Bahnhof").
 fn same_name(a: &[String], b: &[String]) -> bool {
     let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     !short.is_empty() && short.iter().all(|w| long.contains(w))
 }
 
+/// Wikidata's entries to stations `open` (by index into `tt.stations`): an entry is a station's when it is within
+/// [`PLACE_M`] of it and names it, and of no other such station. Where entries with different numbers are one
+/// station's, the nearest gives it (Wikidata has Vienna's S-Bahn station Südtiroler Platz, 8101590, under the name
+/// "Wien Hauptbahnhof" too, 128 m from the station, whose own item, 8103000, is 102 m from it); two as near give
+/// none.
 pub(crate) fn by_place(tt: &Timetable, open: &[usize], entries: &[Entry]) -> Vec<(usize, u32)> {
+    // the open stations by latitude, to look at only those within the distance
     let mut by_lat: Vec<(i32, usize)> = open.iter().map(|&st| (tt.stations[st].pos.lat, st)).filter(|p| p.0 != i32::MIN).collect();
     by_lat.sort_unstable();
     let window = (PLACE_M as f64 / kante_core::geo::M_PER_DEG_LAT * 1e7).ceil() as i32 + 1;
@@ -214,6 +257,7 @@ mod tests {
     use super::*;
     use kante_core::Station;
 
+    /// A timetable of these stations: name, place, country, key, trains call there.
     fn tt(stations: &[(&str, f64, f64, &[u8; 2], &str, bool)]) -> Timetable {
         let mut tt = Timetable::default();
         for (i, s) in stations.iter().enumerate() {
@@ -260,6 +304,7 @@ mod tests {
         let m = parse_openstation(DOC.as_bytes()).unwrap();
         assert_eq!(m.get("de:06412:10"), Some(&8000105));
         assert_eq!(m.get("de:06633:201485"), Some(&8000530));
+        // (two stations of one key with two numbers; one without a number; one not a DHID)
         assert_eq!(m.len(), 2, "{m:?}");
     }
 
@@ -284,6 +329,8 @@ mod tests {
         assert!(read_ibnr("qid\tother\n").is_empty());
     }
 
+    /// By place and name: the station with tracks that names it and is close; not one that is too far, of another
+    /// name, or one of two that would both fit.
     #[test]
     fn wikidata_by_place_and_name() {
         let t = tt(&[
@@ -297,16 +344,22 @@ mod tests {
             by_place(&t, &[0, 1, 2, 3, 4], &[
                 entry(8103000, 48.1850, 16.3770, "Wien Hauptbahnhof"),
                 entry(8100013, 48.2903, 14.2918, "Linz Hauptbahnhof"),
+                // 1.1 km off
                 entry(8100173, 47.0827, 15.4176, "Graz Hauptbahnhof"),
+                // two stations fit
                 entry(8100999, 47.5002, 13.0, "Ort"),
             ]),
             [(0, 8103000), (1, 8100013)]
         );
+        // another name at the place
         assert!(by_place(&t, &[0, 1, 2, 3, 4], &[entry(8100001, 48.1850, 16.3770, "Wien Meidling")]).is_empty());
+        // two entries, two numbers, one station: the nearer's (as Wikidata has Wien Hbf); none when as near
         assert_eq!(by_place(&t, &[0], &[entry(8101590, 48.1860, 16.3750, "Wien Hauptbahnhof"), entry(8103000, 48.1850, 16.3778, "Wien Hauptbahnhof")]), [(0, 8103000)]);
         assert!(by_place(&t, &[0], &[entry(8103000, 48.185, 16.376, "Wien Hbf"), entry(8103001, 48.185, 16.376, "Wien Hauptbahnhof")]).is_empty());
     }
 
+    /// The sources in order, the first giving a station its number; a number of another country, a number given
+    /// already and a station of another country are left out; without numbers the timetable has none.
     #[test]
     fn sources_in_order() {
         let dir = std::env::temp_dir().join(format!("kante-numbers-{}", std::process::id()));
@@ -333,6 +386,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The region table's sources of numbers: Germany's and Austria's, in order; none of Switzerland's.
     #[test]
     fn the_tables_sources() {
         let (all, missing) = number_sources(Path::new("/nowhere"), &kante_core::region::parse("ch,de,at").unwrap());

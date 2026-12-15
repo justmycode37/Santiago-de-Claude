@@ -1,4 +1,5 @@
-//! Join report (`built/join-report.txt`) and regression limits ([`JoinReport::check`]).
+//! What the join did, for people: written beside the caches by `kante build` (`built/join-report.txt`), and held
+//! to limits ([`JoinReport::check`]) so that a feed that changed its ids or its cut does not go unnoticed.
 
 use super::cut::ByPair;
 use super::pairs::{PairStats, Rule};
@@ -12,21 +13,33 @@ pub struct FeedLine {
     pub name: String,
     pub start: Date,
     pub end: Date,
+    /// The feed's last day is before the day of the build.
     pub expired: bool,
+    /// Stations and boarding points it brought (those it shares with a feed before it are that feed's).
     pub stations: u64,
     pub stops: u64,
+    /// Its stations that are stations of a feed before it: by key, override, name, calls.
     pub joined: [u64; 4],
+    /// Trips as it gives them (with stop times; a frequency template counts once).
     pub trips_read: u64,
+    /// Its stop times that name an entrance or a passage, not a stop: taken as calls at the station, and left out
+    /// of their trips where there is none.
     pub calls_at_station: u64,
     pub calls_left_out: u64,
+    /// Its calls no vehicle can make (a stop 50 km off, a minute from the stops before and after), left out; the
+    /// trips with fewer than two calls left, which are gone.
     pub calls_impossible: u64,
     pub trips_impossible: u64,
+    /// Trips of it in the timetable.
     pub trips: u64,
     pub patterns: u64,
+    /// Of its trips: gone altogether (another feed's trips run them on all their days), cut (pieces left), kept
+    /// whole on fewer days.
     pub trips_gone: u64,
     pub trips_cut: u64,
     pub trips_fewer_days: u64,
     pub pieces: u64,
+    /// In-seat continuations from its blocks.
     pub block_links: u64,
 }
 
@@ -36,16 +49,23 @@ pub struct Unjoined {
     pub name: String,
     pub feed: String,
     pub country: String,
+    /// Train departures a day, over the feed's days.
     pub per_day: f64,
 }
 
+/// The trips of one operator in one feed that call inside a region which keeps the rides inside it for its own
+/// feeds (`kante_core::region::Region::inland`): they carry the region's number at those calls.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InlandLine {
+    /// The region's id: "ch".
     pub region: String,
+    /// The trips' feed, as an index into [`JoinReport::feeds`].
     pub feed: u8,
     pub operator: String,
+    /// Patterns with a call inside, and their trips.
     pub patterns: u64,
     pub trips: u64,
+    /// Of them, those with two calls inside or more: between those the trip offers no ride.
     pub patterns_twice: u64,
     pub trips_twice: u64,
 }
@@ -57,38 +77,50 @@ pub struct JoinReport {
     pub stations: u64,
     pub stops: u64,
     pub station_aliases: u64,
+    /// Stations with a UIC number (`Station::didok`) by country, of those whose country another feed than the
+    /// Swiss one owns.
     pub numbered: Vec<(String, u64, u64)>,
+    /// Stations in a country one feed owns that another feed has and that did not meet the owner's: trains call
+    /// there at least [`BUSY_PER_DAY`] times a day. The busiest first.
     pub unjoined: Vec<Unjoined>,
     pub unjoined_busy: u64,
     pub pairs: PairStats,
+    /// (rule, feeds, mode) → pairs: joined, and left as they are.
     pub joined: Vec<(String, u64)>,
     pub unclean: Vec<(String, u64)>,
     pub unclean_examples: Vec<String>,
     pub conflicts: u64,
     pub too_many_covers: u64,
+    /// Ends of a trip beyond what it shares with its pair that went to the other trip (it runs through them).
     pub ends_given: u64,
     pub continuations: u64,
     pub aliases: u64,
+    /// Calls that show the platform another feed's copy of the trip names (`Timetable::call_stops`).
     pub call_stops: u64,
     pub chain_links: u64,
+    /// Where other regions' trips call inside a region that keeps its inland rides: by region, feed and operator.
     pub inland: Vec<InlandLine>,
     pub secs: f64,
 }
 
-/// Station counts as busy from this many train departures a day.
+/// A station counts as busy from this many train departures a day.
 pub const BUSY_PER_DAY: f64 = 10.0;
 
-/// Thresholds checked by [`JoinReport::check`] (`kante/docs/JOIN.md`, "The report and its limits").
+/// The limits a join must keep to (set from what the feeds of December 2026 give: kante/docs/JOIN.md, "The report and its limits").
 pub struct Limits {
     /// Busy stations left unjoined.
     pub unjoined_busy: u64,
-    /// Unclean same-number rail pairs per thousand …
+    /// Pairs of trains with the same number left as they are, in a thousand pairs …
     pub unclean_rail_per_mille: u64,
-    /// … once there are at least this many rail pairs.
+    /// … when there are at least this many pairs: a handful says nothing.
     pub rail_pairs_floor: u64,
 }
 
-/// Calibrated on 2026-12-14 (CH, DELFI, ÖBB, Wiener Linien: 0 unjoined busy stations, 62/10,035 ≈ 6‰ unclean rail pairs).
+/// Measured on 14 December 2026 (Switzerland, DELFI, ÖBB, Wiener Linien): no busy station left unjoined; 62 of
+/// 10,035 pairs of trains with the same number left as they are, 6 in a thousand (31 of them DELFI's and ÖBB's, of
+/// 754). The limits are
+/// some five times that: a feed that changes its station ids leaves Basel, Schaffhausen, Salzburg and the like
+/// unjoined by the dozen, one that numbers or cuts its trains anew leaves pairs by the hundred.
 pub const LIMITS: Limits = Limits { unjoined_busy: 10, unclean_rail_per_mille: 30, rail_pairs_floor: 1000 };
 
 pub(crate) fn by_pair_lines(m: &ByPair, feed: &dyn Fn(u8) -> String) -> Vec<(String, u64)> {
@@ -105,6 +137,7 @@ impl JoinReport {
         v.iter().filter(|(k, _)| k.contains("by number")).map(|(_, n)| n).sum()
     }
 
+    /// The report in a line, for the build's log.
     pub fn summary(&self) -> String {
         let joined: u64 = self.feeds.iter().map(|f| f.joined.iter().sum::<u64>()).sum();
         let (pairs, left): (u64, u64) = (self.joined.iter().map(|x| x.1).sum(), self.unclean.iter().map(|x| x.1).sum());
@@ -112,10 +145,13 @@ impl JoinReport {
         format!("{} feeds, {joined} stations joined, {} busy ones left; {pairs} pairs of journeys joined ({gone} trips gone, {cut} cut), {left} left as they are", self.feeds.len(), self.unjoined_busy)
     }
 
+    /// An error when the join is worse than [`LIMITS`] allow: something changed in a feed (its ids, where it cuts
+    /// its trains), or a station needs a line in the override file.
     pub fn check(&self) -> anyhow::Result<()> {
         self.check_against(&LIMITS)
     }
 
+    /// [`JoinReport::check`] against limits of the caller's.
     pub fn check_against(&self, limits: &Limits) -> anyhow::Result<()> {
         if self.feeds.len() < 2 {
             return Ok(());

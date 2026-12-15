@@ -1,4 +1,25 @@
-//! Duplicate journey detection across feeds (rail by train number, same-feed twins, other modes by time).
+//! Trips of two feeds that are the same journey.
+//!
+//! **Trains by number.** Two rail trips with the same train number (digits only, zeros in front dropped) that call
+//! at two or more of the same stations at the same times, give or take [`RAIL_TOL`], on a common day. Feeds cut a
+//! train where they like (the Swiss feed at the border, DELFI where the operator changes): the two need not begin
+//! or end together, only overlap.
+//!
+//! **Everything else by time.** Two trips of the same mode that call at two or more of the same stations within
+//! [`TIME_TOL`], in the same order, on a common day. Lines that run side by side do that too, so the two must also
+//! be the same line by name, or share most of their way ([`time_guard`]). Trains come here only when one of the
+//! two has no number.
+//!
+//! **One shared call.** A train one feed cuts where the other does not call (the Swiss feed's EC ends at Bregenz;
+//! DELFI gives it as Zürich to St. Margrethen and St. Margrethen to Lindau, and the second shares Bregenz alone with
+//! the Swiss trip) is a pair on one call when one of the two ends or begins there ([`ONE_TOL`]). Such a pair only
+//! ever gives the end of one to the other ([`super::cut`]: an end within the other's run).
+//!
+//! **Twice in one feed.** DELFI has some trains from two operators: the same number, calls and times. The later
+//! one loses the days both run (the one that names more platforms is kept).
+//!
+//! A feed may count a run past midnight to the day before (25:10) where the other counts it to the day itself
+//! (01:10): times are compared a day apart as well, and the pair remembers by how much.
 
 use super::{any_day, days_of, shift_days, FeedCtx, Tk, RAIL, UNUSABLE};
 use crate::import::Builder;
@@ -6,37 +27,55 @@ use kante_core::FeedIdx;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+/// How far the times of the same train may be apart in two feeds (they are not always of the same day's planning).
 pub(crate) const RAIL_TOL: i32 = 600;
+/// … at a single shared call (see [`check`]).
 pub(crate) const ONE_TOL: i32 = 120;
+/// … of a train a feed has twice.
 const TWIN_TOL: i32 = 60;
+/// The time rule's tolerance (kante/docs/JOIN.md, "Which trips are the same journey": two minutes).
 pub(crate) const TIME_TOL: i32 = 120;
+/// "The same time" at two stations that are only close to each other: the next station down the line is two
+/// minutes away.
 pub(crate) const SOFT_TOL: i32 = 45;
 const DAY: i32 = 86_400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Rule { Number, Time }
 
+/// Two trips that are the same journey where they overlap.
 #[derive(Clone, Debug)]
 pub(crate) struct Pair {
+    /// Of the earlier feed (of the same feed: the one that is kept).
     pub a: Tk,
     pub b: Tk,
-    /// `b`'s times are `a`'s + `k` days (`b` counts day `d` as `d - k`).
+    /// `b`'s times are `a`'s plus `k` days: the run `a` counts to day `d`, `b` counts to day `d - k`.
     pub k: i8,
+    /// The calls they share: positions in `a` and in `b`, rising in both.
     pub m: Vec<(u16, u16)>,
+    /// How far apart their times are at those calls, summed (seconds).
     pub dev: u32,
     pub rule: Rule,
 }
 
+/// What looking for the same journeys in two feeds counted.
 #[derive(Clone, Debug, Default)]
 pub struct PairStats {
+    /// Pairs of rail trips with the same number in two feeds.
     pub number_candidates: u64,
+    /// … that share fewer than two calls at the same time.
     pub number_not_aligned: u64,
+    /// … that never run on the same day.
     pub number_no_common_day: u64,
+    /// Pairs of trips at the same station at the same time, twice.
     pub time_candidates: u64,
     pub time_not_aligned: u64,
     pub time_no_common_day: u64,
+    /// … accepted: the same line by name.
     pub time_same_line: u64,
+    /// … accepted: other names, but most of the way together.
     pub time_by_stretch: u64,
+    /// … turned down: other names and too little in common (lines side by side).
     pub time_other_line: u64,
 }
 
@@ -54,12 +93,24 @@ impl PairStats {
     }
 }
 
+/// While a feed's stations are being joined: stations of it that may be a station that is there (a train station
+/// close by), as (the station there, the feed's). Two trains with the same number that call at such two at the
+/// same time ([`SOFT_TOL`]) count as calling at the same station, which is how the two stations are found to be
+/// one ([`super::stations::by_calls`]).
+///
+/// Once all stations are joined: stations of different feeds that lie on each other without being one (the bus
+/// stop in front of a station in one feed, a bay of the station in the other; a bus station one feed has as two):
+/// [`super::stations::near_other_feed`], both ways round. A call at one is then a call at the other for telling
+/// where two journeys begin and end together.
 pub(crate) type Soft = FxHashSet<(u32, u32)>;
 
+/// The calls two trips share at the same times: `sa`, `sb` their stations, `ta`, `tb` their running times and
+/// starts, with stations that may be the same one (`soft`), and `None` when fewer than `min` are shared.
 pub(crate) fn align_by(sa: &[u32], ta: (&[i32], i32), sb: &[u32], tb: (&[i32], i32), tol: i32, soft: Option<&Soft>, min: usize) -> Option<(i8, Vec<(u16, u16)>, u32)> {
     let ((ra, a0), (rb, b0)) = (ta, tb);
     let (mut m, mut k, mut dev, mut next) = (Vec::new(), None, 0u32, 0usize);
     for (j, &s) in sb.iter().enumerate() {
+        // the station itself first, then one that may be it
         'call: for exact in [true, false] {
             if !exact && soft.is_none() {
                 break;
@@ -73,6 +124,8 @@ pub(crate) fn align_by(sa: &[u32], ta: (&[i32], i32), sb: &[u32], tb: (&[i32], i
                 } else {
                     continue;
                 };
+                // arrival against arrival, departure against departure: the closer of the two (a feed may give a
+                // stop one time where the other gives the wait)
                 let d_arr = (b0 + rb[2 * j]) - (a0 + ra[2 * i]);
                 let d_dep = (b0 + rb[2 * j + 1]) - (a0 + ra[2 * i + 1]);
                 let kk = k.unwrap_or_else(|| (d_dep as f64 / DAY as f64).round() as i32);
@@ -90,6 +143,7 @@ pub(crate) fn align_by(sa: &[u32], ta: (&[i32], i32), sb: &[u32], tb: (&[i32], i
     (m.len() >= min.max(1)).then(|| (k.unwrap_or(0) as i8, m, dev))
 }
 
+/// The days both run the journey, as `a` counts them.
 pub(crate) fn common_days(b: &Builder, feeds: &[FeedCtx], p: &Pair) -> Vec<u64> {
     let other = shift_days(days_of(b, feeds, p.b), p.k as i32, b.n_days);
     days_of(b, feeds, p.a).iter().zip(&other).map(|(x, y)| x & y).collect()
@@ -99,6 +153,8 @@ fn line_key(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
+/// Whether two trips the time rule found are one journey and not two lines side by side: the same line by name,
+/// or at least four calls together that are most of the shorter one's.
 fn time_guard(feeds: &[FeedCtx], p: &Pair, st: &mut PairStats) -> bool {
     let (na, nb) = (line_key(feeds[p.a.feed as usize].line_name(p.a.row)), line_key(feeds[p.b.feed as usize].line_name(p.b.row)));
     if !na.is_empty() && na == nb {
@@ -118,6 +174,8 @@ fn bloom(stations: &[u32]) -> u64 {
     stations.iter().fold(0u64, |b, &s| b | 1 << ((s as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58))
 }
 
+/// `one`: a single shared call will do when one of the two ends (or begins) there and the other does not begin
+/// (end) there, within [`ONE_TOL`]: the train one feed cuts where the other does not call.
 #[allow(clippy::too_many_arguments)]
 fn check(b: &Builder, feeds: &[FeedCtx], x: Tk, y: Tk, tol: i32, rule: Rule, soft: Option<&Soft>, one: bool, st: &mut PairStats) -> Option<Pair> {
     let (fa, fb) = (&feeds[x.feed as usize], &feeds[y.feed as usize]);
@@ -144,6 +202,9 @@ fn check(b: &Builder, feeds: &[FeedCtx], x: Tk, y: Tk, tol: i32, rule: Rule, sof
     Some(p)
 }
 
+/// Every pair of trips of two feeds that are the same journey. `later`: only pairs whose later feed is this one
+/// (while that feed's stations are being joined to those of the feeds before it), and then `soft`: which of its
+/// stations may be which station there, for trains by number. Without `later`, `soft` is for both rules.
 pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft: Option<&Soft>, stats: &mut PairStats) -> Vec<Pair> {
     let wanted = |fa: FeedIdx, fb: FeedIdx| fa < fb && later.is_none_or(|l| fb == l);
     let mut out = Vec::new();
@@ -154,6 +215,7 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
         .flat_map(|f| f.trips.num.iter().enumerate().filter(|(_, &n)| n != 0).map(move |(row, &n)| (n, Tk { feed: f.idx, row: row as u32 })))
         .collect();
     numbered.par_sort_unstable();
+    // (sorted by feed within a number: more than one feed when the first and the last differ)
     let groups: Vec<&[(u64, Tk)]> = numbered.chunk_by(|a, b| a.0 == b.0).filter(|g| g[0].1.feed != g[g.len() - 1].1.feed).collect();
     let found: Vec<(Vec<Pair>, PairStats)> = groups
         .par_iter()
@@ -177,7 +239,7 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
         stats.add(&st);
     }
 
-    // ---- same-feed duplicate trains (keep the one naming more platforms)
+    // ---- a train one feed has twice (DELFI takes it from two operators): the same number, calls and times
     if later.is_none() {
         for g in numbered.chunk_by(|a, b| a.0 == b.0 && a.1.feed == b.1.feed) {
             let f = &feeds[g[0].1.feed as usize];
@@ -192,6 +254,7 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
             let mut twins: Vec<Vec<Tk>> = same.into_values().filter(|v| v.len() > 1).collect();
             twins.sort_unstable();
             for mut v in twins {
+                // the one that names more platforms is the one kept
                 v.sort_by_key(|t| (std::cmp::Reverse(f.platforms(t.row)), *t));
                 for (xi, &x) in v.iter().enumerate() {
                     let n = f.stations(x.row).len();
@@ -204,7 +267,7 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
     }
     let by_number: FxHashSet<(Tk, Tk)> = out.iter().map(|p| (p.a, p.b)).collect();
 
-    // ---- everything else by time at stations called by >=2 feeds
+    // ---- everything else by time: only at stations two feeds call at
     let n_st = feeds.iter().flat_map(|f| f.station_of_row.iter().copied().filter(|&s| s != kante_core::NONE)).max().map_or(0, |m| m as usize + 1);
     let mut mask = vec![0u32; n_st];
     for f in feeds {
@@ -216,6 +279,7 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
         }
     }
     let shared = |s: u32| mask[s as usize].count_ones() >= 2 && later.is_none_or(|l| mask[s as usize] & (1 << (l as u32).min(31)) != 0);
+    // (station, feed, time of day, row, position)
     let mut calls: Vec<(u32, FeedIdx, i32, u32)> = Vec::new();
     for f in feeds {
         for (row, _) in f.trips.mode.iter().enumerate().filter(|(_, &m)| m != UNUSABLE) {
@@ -233,6 +297,7 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
         .par_iter()
         .map(|blk| {
             let mut out = Vec::new();
+            // the block's calls feed by feed, each sorted by time
             let parts: Vec<&[(u32, FeedIdx, i32, u32)]> = blk.chunk_by(|a, b| a.1 == b.1).collect();
             for (pi, pa) in parts.iter().enumerate() {
                 for pb in &parts[pi + 1..] {
@@ -250,6 +315,7 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
                             }
                             let from = pb.partition_point(|c| c.2 < lo);
                             for &(_, _, _, rb) in pb[from..].iter().take_while(|c| c.2 <= hi) {
+                                // trains with numbers are the number rule's
                                 if ib.mode[rb as usize] == ma && !(ma == RAIL && ia.num[ra as usize] != 0 && ib.num[rb as usize] != 0) {
                                     out.push((Tk { feed: fa, row: ra }, Tk { feed: fb, row: rb }));
                                 }
@@ -290,23 +356,31 @@ mod tests {
     #[test]
     fn alignment() {
         let align = |sa, ta, sb, tb, tol| align_by(sa, ta, sb, tb, tol, None, 2);
+        // a: stations 1 2 3 4, b: 3 4 5 (same times at 3 and 4)
         let ra = [0, 0, 600, 660, 1200, 1260, 1800, 1800];
         let rb = [0, 0, 540, 600, 1200, 1200];
         assert_eq!(align(&[1, 2, 3, 4], (&ra, 36_000), &[3, 4, 5], (&rb, 37_260), 120), Some((0, vec![(2, 0), (3, 1)], 0)));
+        // the same run counted to the day before by b
         assert_eq!(align(&[1, 2, 3, 4], (&ra, 600), &[3, 4, 5], (&rb, 1860 + DAY), 120).map(|(k, m, _)| (k, m.len())), Some((1, 2)));
+        // five minutes apart: not for the time rule, fine for trains by number
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[3, 4, 5], (&rb, 37_560), TIME_TOL).is_none());
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[3, 4, 5], (&rb, 37_560), RAIL_TOL).is_some());
+        // one shared call is a connection, not a duplicate
         assert!(align(&[1, 2, 3], (&ra[..6], 0), &[3, 5, 6], (&rb, 1200), 120).is_none());
+        // the other way round is not the same journey
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[4, 3], (&rb[..4], 37_260), 3600).is_none());
     }
 
     #[test]
     fn one_place_two_stations() {
+        // a: 1 2 3; b: 9 2 3, where 9 is the bay in front of station 1
         let r = [0, 0, 600, 660, 1200, 1200];
         let near: Soft = [(1, 9), (9, 1)].into_iter().collect();
         assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&r, 0), 120, None, 2).unwrap().1, vec![(1, 1), (2, 2)]);
         assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&r, 0), 120, Some(&near), 2).unwrap().1, vec![(0, 0), (1, 1), (2, 2)]);
+        // … only at the same time: a minute apart it is the stop before
         assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&[0, 0, 660, 720, 1260, 1260], -60), 120, Some(&near), 2).unwrap().1, vec![(1, 1), (2, 2)]);
+        // the station itself comes before one that is only near: b calls at 2 where a calls at 1 and 2 in the same minute
         let near: Soft = [(1, 2), (2, 1)].into_iter().collect();
         assert_eq!(align_by(&[1, 2, 3], (&[0, 0, 0, 0, 600, 600], 0), &[2, 3], (&[0, 0, 600, 600], 0), 120, Some(&near), 2).unwrap().1, vec![(1, 0), (2, 1)]);
     }

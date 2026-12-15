@@ -1,16 +1,17 @@
-//! Stop registries (Germany's zHV, Austria's MVO Haltestellen), quay sign parsing, and town-prefixed station names.
+//! A country's registry of stops and boarding points, as the importer asks it: ATLAS for Switzerland
+//! ([`crate::atlas::Atlas`]), zHV for Germany ([`Zhv`]). A feed names a boarding point by the registry's id
+//! (`Stop::sloid`: SLOID, DHID), and the registry says where it is and what its sign reads.
 //!
-//! **zHV** (Germany's *zentrales Haltestellenverzeichnis*): one `;`-separated CSV with decimal commas; rows are
-//! stops (`S`), areas (`A`), or quays (`Q`).
+//! Austria's is the stop register of Mobilitätsverbünde Österreich ([`Zhv::parse_at`]): the national feeds are made
+//! from it and carry its quays and their places themselves, so what it adds is a station's locality, its name
+//! where no row of the feed is the station, and which stations have tracks. A feed without a registry: [`Zhv::default`].
 //!
-//! **Austria's stop register** (Mobilitätsverbünde Österreich "Haltestellen"): `haltestellen.csv` (stations) and
-//! `steige.csv` (quays), `,`-separated with decimal points. Only Austrian rows (`at:`) are taken; foreign stops are
-//! described by their own country's registry. Two places of one name are told apart by the province in the key
-//! (`at:45:…`). A station has tracks where one of its quays has a train flag in `umst_vm` (positions 0–1).
-//!
-//! **Town-prefixed names** (`kante/docs/JOIN.md`, "Names and towns"): where a feed writes a station's name without
-//! its town ("Hauptbahnhof" in Stuttgart), the shown name puts the town in front unless the name already says it
-//! ([`says_town`]).
+//! **The name a station is shown by**, where its feed's name leaves the town out (kante/docs/JOIN.md, "Names and towns").
+//! DELFI takes its stops' names from the regions, and a third of them are written for people who know which town
+//! they are in: Stuttgart's main station is "Hauptbahnhof", Hamburg has "Rathaus", nine towns have a stop "Ried".
+//! The registry says which town a stop is in (zHV's municipality), so the shown name is "Stuttgart Hauptbahnhof":
+//! **the town, a space, the name as written, unless the name says the town already** ([`says_town`]). Measured on
+//! DELFI's 239,425 stations with a town: 157,269 names say it; 82,156 get it in front.
 
 use crate::csv::Table;
 use crate::zipio;
@@ -20,25 +21,27 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::Read;
 use std::path::Path;
 
-/// A loaded stop registry (German zHV, Austrian MVO, or empty via [`Default`]).
+/// zHV, Germany's register of stops (*zentrales Haltestellenverzeichnis*): one `;`-separated file with decimal
+/// commas; a row is a stop (`S`), an area (`A`) or a quay (`Q`), each with its DHID, its parent and a coordinate.
 pub(crate) struct Zhv {
-    /// Quays by DHID/IFOPT id: coordinate and designation name.
+    /// Quays by DHID: where, and the name.
     quays: FxHashMap<String, (Option<LatLon>, String)>,
-    /// Stops by station key: name and coordinate.
+    /// Stops by DHID (the station key): name and where.
     stops: FxHashMap<String, (String, Option<LatLon>)>,
-    /// Per station key: the ids of its quays.
+    /// Per stop: the DHIDs of its quays.
     of_stop: FxHashMap<String, Vec<String>>,
-    /// Municipalities: name ([`town_name`]), mean coordinate of their stops, and stop count.
+    /// The municipalities: name ([`town_name`]), the middle of its stops, how many.
     towns: Vec<(String, LatLon, u32)>,
-    /// Per station key: its municipality index in `towns`.
+    /// Per stop: its municipality.
     town_of: FxHashMap<String, u32>,
-    /// Municipalities by [`town_phrase`].
+    /// Municipalities by what they are called ([`town_phrase`]).
     towns_by_phrase: FxHashMap<String, Vec<u32>>,
-    /// Station keys the registry explicitly marks as having train tracks (Austria's `umst_vm`).
+    /// Stops the register itself says trains call at (Austria's; zHV says it by a quay's name).
     tracks: FxHashSet<String>,
-    /// What a position taken from this registry is marked with.
+    /// What a position from it is marked with.
     pub source: PosSource,
-    /// Whether this registry's station names already put the place in front (Austria's register).
+    /// Whether its names of stations begin with the place they are in ("Wien Karlsplatz"; Austria's do, zHV's are
+    /// the regions' own).
     pub names_say_place: bool,
 }
 
@@ -123,7 +126,8 @@ const AT_QUAYS: Spec = Spec {
     required: &["stg_globid", "stg_name", "stg_x", "stg_y"],
 };
 
-/// Towns accumulated while reading a register: distinguished by `(code, name)`, each with coordinate sums.
+/// The towns of a register while it is read: told apart by a code and the name, each with the sum of its stops'
+/// places.
 #[derive(Default)]
 struct Towns {
     by: FxHashMap<(String, String), u32>,
@@ -131,6 +135,7 @@ struct Towns {
 }
 
 impl Towns {
+    /// Stop `id` is in `town` ([`town_name`]; nothing happens for an empty one).
     fn add(&mut self, z: &mut Zhv, id: &str, code: String, town: &str, pos: Option<LatLon>) {
         if town.is_empty() {
             return;
@@ -186,6 +191,7 @@ impl Zhv {
         let c_lat = t.col(sp.lat)?;
         let c_lon = t.col(sp.lon)?;
         let c_kind = sp.kind_col.map(|c| t.col(c)).transpose()?;
+        // (the municipality: its name, and its code, which tells two towns of one name apart)
         let c_town = match (sp.town, sp.kind_col) {
             (Some(c), None) => Some(t.col(c)?),
             (Some(c), Some(_)) => t.col(c).ok(),
@@ -239,6 +245,20 @@ impl Zhv {
         Ok(z)
     }
 
+    /// Austria's register of stops (Mobilitätsverbünde Österreich, the data set "Haltestellen"): `haltestellen.csv`
+    /// has a row a station (its IFOPT key, name, place and locality), `steige.csv` a row a quay (its IFOPT id, its
+    /// place, and what calls there); `,`-separated, decimal points.
+    ///
+    /// Only the rows of Austria are taken. The register also lists what Austrian journeys reach abroad (27,000
+    /// Swiss and 26,000 German stops among its 104,000), with names of its own ("Zürich Leimbach (|@ISchweiz|@i)"):
+    /// those stops are their own countries' registries' to describe.
+    ///
+    /// The locality (`hst_gem_name`) is the name the stop's name begins with, not always the municipality (8,525
+    /// of them, where Austria has some 2,100 municipalities): "Schüttdorf" for a stop in Zell am See. Two places of one
+    /// name are told apart by the province in the key (`at:45:…`).
+    ///
+    /// A station has tracks where one of its quays is marked as a train's (`umst_vm`, a row of flags: the first is
+    /// long-distance trains, the second regional ones).
     pub fn parse_at(stations: &[u8], quays: &[u8]) -> Result<Zhv> {
         let mut z = Zhv { source: PosSource::Feed, names_say_place: true, ..Default::default() };
         let mut towns = Towns::default();
@@ -248,9 +268,10 @@ impl Zhv {
         Ok(z)
     }
 
-    /// Austria's register's railway numbers (EVA) by station key, from `steige.csv`'s `extids_obb`:
-    /// only numbers of the station's own country (`kante_core::uic_country`); a station whose quays give two
-    /// different numbers has none.
+    /// Austria's register's railway numbers (EVA) by station key, from its quays' `extids_obb`: ÖBB's numbers of a
+    /// stop, which are the station's EVA only where they are a number of the station's own country (Salzburg Hbf's
+    /// 8100002); the others are ÖBB's numbers of its bus stops (Wien Hbf's quays carry 1290401). A station whose
+    /// quays give two numbers has none. `quays`: `steige.csv`.
     pub(crate) fn numbers_at(quays: &[u8]) -> Result<FxHashMap<String, u32>> {
         let mut t = Table::new("steige.csv", quays, b',')?;
         let (c_id, c_ext) = (t.col("stg_globid")?, t.col("extids_obb")?);
@@ -297,31 +318,42 @@ impl Zhv {
         Zhv::parse(&member(name)?).with_context(|| format!("{}", path.display()))
     }
 
+    /// The boarding point with this id.
     pub fn point(&self, id: &str) -> Option<(Option<LatLon>, &str)> {
         self.quays.get(id).map(|(pos, name)| (*pos, name.as_str()))
     }
 
+    /// A station by its key (`Timetable::station_keys`): its name and where it is.
     pub fn station(&self, key: &str) -> Option<(&str, Option<LatLon>)> {
         self.stops.get(key).map(|(name, pos)| (name.as_str(), *pos))
     }
 
+    /// The boarding points of station `key` whose id ends in the field `last`, whatever lies between (a feed and
+    /// the registry do not always agree on the area a quay is in: `de:11000:900003205::4` and
+    /// `de:11000:900003205:2:4`).
     pub fn quays_named(&self, key: &str, last: &str) -> Vec<(Option<LatLon>, &str)> {
         let Some(ids) = self.of_stop.get(key) else { return Vec::new() };
         ids.iter().filter(|id| id.rsplit(':').next() == Some(last)).filter_map(|id| self.point(id)).collect()
     }
 
+    /// Whether station `key` has tracks (a quay it names as one): it is a train station also when the feed has
+    /// no train that calls there.
     pub fn has_tracks(&self, key: &str) -> bool {
         self.tracks.contains(key) || self.of_stop.get(key).is_some_and(|ids| ids.iter().any(|id| self.quays.get(id).is_some_and(|q| track_of(&q.1).is_some())))
     }
 
+    /// The town station `key` is in, as the registry writes it ("Frankfurt am Main").
     pub fn town(&self, key: &str) -> Option<&str> {
         self.town_of.get(key).map(|&i| self.towns[i as usize].0.as_str())
     }
 
+    /// The towns called `phrase` ([`town_phrase`]: "frankfurt"): for each, the middle of its stops
+    /// and how many it has.
     pub fn towns_named(&self, phrase: &str) -> Vec<(LatLon, u32)> {
         self.towns_by_phrase.get(phrase).map_or_else(Vec::new, |v| v.iter().map(|&i| (self.towns[i as usize].1, self.towns[i as usize].2)).collect())
     }
 
+    /// How many boarding points it holds.
     pub fn len(&self) -> usize {
         self.quays.len()
     }
@@ -329,6 +361,7 @@ impl Zhv {
 
 fn strip_track_lead(name: &str) -> &str {
     let rest = name.trim();
+    // "Bahnsteig Gleis 7", "S-Bahnsteig Gleis 2", "U Bahnsteig Gleis 1"
     ["S-Bahnsteig ", "U-Bahnsteig ", "U Bahnsteig ", "Bahnsteig "]
         .iter()
         .find_map(|l| rest.strip_prefix(l))
@@ -336,9 +369,9 @@ fn strip_track_lead(name: &str) -> &str {
         .unwrap_or(rest)
 }
 
-/// The sign text in what a registry or feed calls a boarding point, where the name explicitly says it is one:
-/// "Gleis 7" / "Bahnsteig Gleis 7" -> "7", "Steig B" / "Bussteig B" -> "B", "Gl. 1" -> "1", "Pos. 11" -> "11".
-/// `None` for any other name (including bare numbers): a label is never guessed.
+/// The sign text in what a registry or a feed calls a boarding point, where the name says it is one: "Gleis 7" and
+/// "Bahnsteig Gleis 7" are "7", "Steig B" and "Bussteig B" are "B", "Gl. 1" is "1", "Pos. 11" is "11". `None` for
+/// every other name ("Bus Nord", "alle Richtungen", a bare number, which may be a mast's): a label is never guessed.
 pub(crate) fn sign_of(name: &str) -> Option<&str> {
     const WORDS: &[&str] = &["Gleis", "Gl.", "Gl", "Steig", "Bussteig", "Bstg.", "Bstg", "Pos.", "Position", "Bahnsteig"];
     let rest = strip_track_lead(name);
@@ -351,23 +384,26 @@ pub(crate) fn sign_of(name: &str) -> Option<&str> {
     ok.then_some(sign)
 }
 
-/// [`sign_of`] for a railway track only ("Gleis 2", "Bahnsteig Gleis 2", "Gl. 2").
-/// Where the registry names the track, that overrides feed-specific platform codes.
+/// [`sign_of`] for a track only ("Gleis 2", "Bahnsteig Gleis 2", "Gl. 2"): what a train's platform is called.
+/// A feed's own code for it may be something else (Bavaria's is the track plus 50, "52"; "81" on Munich's
+/// S-Bahn; "21" in Dortmund), so where the registry names the track, that is the label.
 pub(crate) fn track_of(name: &str) -> Option<&str> {
     sign_of(name).filter(|_| strip_track_lead(name).starts_with("Gl"))
 }
 
 // ---- Town names and town-prefixed station names
 
-/// Words after which a town's name is no longer its core: "Frankfurt *am* Main", "Neustadt *an der* Weinstraße".
+/// Words after which a town's name is no longer the town's: "Frankfurt *am* Main", "Neustadt *an der* Weinstraße".
 const SMALL: &[&str] = &["am", "an", "auf", "bei", "im", "in", "ob", "vor", "vorm", "zu", "zum", "zur", "unter", "über", "a", "b", "i", "v", "d"];
-/// A name beginning with another town's name says a town when that town's stops lie within this distance …
+/// A name that begins with another town's name says a town when that town's stops lie this close (their middle) …
 const OTHER_TOWN_M: f32 = 10_000.0;
-/// … or this distance for a town with at least [`BIG_TOWN`] stops.
+/// … or this close, when it is a town of at least [`BIG_TOWN`] stops ("Berlin, Lichtenrader Chaussee" in
+/// Schönefeld, "Leipzig/Halle Flughafen" in Schkeuditz).
 const BIG_TOWN_M: f32 = 20_000.0;
 const BIG_TOWN: u32 = 100;
 
-/// The town of a station as the registry writes it, without what follows a comma: "Suhl, Stadt" -> "Suhl"; "-" -> "".
+/// The town of a station as the registry writes it, without what follows a comma: "Suhl, Stadt" is "Suhl"; "-" is
+/// none.
 pub(crate) fn town_name(municipality: &str) -> &str {
     let t = municipality.split(',').next().unwrap_or("").trim();
     if t.chars().any(char::is_alphabetic) {
@@ -377,9 +413,12 @@ pub(crate) fn town_name(municipality: &str) -> &str {
     }
 }
 
-/// Core words of a town's name ("Frankfurt am Main" -> ["Frankfurt"], "Ellwangen (Jagst)" -> ["Ellwangen"]).
+/// The words of a town's name that say the town, as written: "Frankfurt am Main" is "Frankfurt", "Bad Homburg v. d.
+/// Höhe" is "Bad Homburg", "Neumarkt i.d. OPf." is "Neumarkt", "Schöneck/Vogtl." is "Schöneck", "Ellwangen
+/// (Jagst)" is "Ellwangen"; "Hohe Börde" and "Villingen-Schwenningen" stay whole.
 fn core(town: &str) -> Vec<String> {
     let t = town.split(',').next().unwrap_or("");
+    // (what stands in brackets says where the town is, not what it is called)
     let mut plain = String::with_capacity(t.len());
     let mut depth = 0i32;
     for c in t.chars() {
@@ -402,12 +441,12 @@ fn core(town: &str) -> Vec<String> {
     out
 }
 
-/// Normalized form for matching towns in station names (`normalize`, with `"sankt"` -> `"st"`).
+/// A name as towns are looked for in it: [`normalize`]d, "sankt" written "st".
 fn plain(s: &str) -> String {
     normalize(s).split(' ').filter(|w| !w.is_empty()).map(|w| if w == "sankt" { "st" } else { w }).collect::<Vec<_>>().join(" ")
 }
 
-/// Lookup phrase for [`Zhv::towns_named`]: [`core`] passed through [`plain`].
+/// A town's name as [`Zhv::towns_named`] is asked: its core, [`plain`].
 pub(crate) fn town_phrase(town: &str) -> String {
     plain(&core(town).join(" "))
 }
@@ -421,8 +460,16 @@ fn is_subseq(a: &str, b: &str) -> bool {
     a.chars().all(|c| it.any(|x| x == c))
 }
 
-/// Whether `name` already says which town it is in (whole words, multi-word last word / hyphen part >= 5 chars,
-/// dot abbreviation or leading `XX-` code, or leading nearby town name).
+/// Whether a station's name says which town it is in, so that the town is not put in front of it:
+///
+/// - the town's name stands in it as whole words ("Stuttgart-Vaihingen", "Frankfurt (Main) Hbf" for Frankfurt am
+///   Main; not "Stuttgarter Straße");
+/// - or the last word of a town of several ("Homburg Bahnhof" in Bad Homburg), or one name of a town of two
+///   ("Schwenningen Bahnhof" in Villingen-Schwenningen), of five letters or more;
+/// - or an abbreviation of it with a full stop ("Sindelf. Mercedes-Benz", "Riedhof (b. Seubersd.)", "Lüd.,
+///   Brügge" in Lüdenscheid), or its letters and a hyphen in front ("MA-Friedrichsfeld" in Mannheim);
+/// - or it begins with the name of another town close by, which it is then named after: "Göttingen Siekanger" in
+///   Rosdorf, "Halle (Saale), Brachwitzer Str." in Petersberg (`at`: where the station is; `reg`: the towns).
 pub(crate) fn says_town(name: &str, town: &str, at: LatLon, reg: &Zhv) -> bool {
     let core = core(town);
     let phrase = plain(&core.join(" "));
@@ -446,6 +493,7 @@ pub(crate) fn says_town(name: &str, town: &str, at: LatLon, reg: &Zhv) -> bool {
     if parts.iter().any(|p| long(p) && has_words(&n, p)) {
         return true;
     }
+    // abbreviations: letters and a full stop
     let all: Vec<&str> = words.iter().copied().chain(parts.iter().map(String::as_str)).collect();
     let chars: Vec<(usize, char)> = name.char_indices().collect();
     let mut i = 0;
@@ -468,6 +516,7 @@ pub(crate) fn says_town(name: &str, town: &str, at: LatLon, reg: &Zhv) -> bool {
                 return true;
             }
         }
+        // the town's letters and a hyphen in front: "MA-Friedrichsfeld", "Hx-Godelheim", "RW-Wiedenbrück"
         if from == 0 && stop == Some('-') && (2..=3).contains(&len) && chars[0].1.is_uppercase() && chars.get(i + 1).is_some_and(|c| c.1.is_uppercase()) {
             let joined: String = phrase.chars().filter(|&c| c != ' ').collect();
             if a.chars().next() == joined.chars().next() && is_subseq(&a, &joined) {
@@ -475,6 +524,7 @@ pub(crate) fn says_town(name: &str, town: &str, at: LatLon, reg: &Zhv) -> bool {
             }
         }
     }
+    // another town's name in front
     if !at.is_none() {
         let w: Vec<&str> = n.split(' ').filter(|w| !w.is_empty()).collect();
         for k in (1..=3usize.min(w.len())).rev() {
@@ -490,8 +540,14 @@ pub(crate) fn says_town(name: &str, town: &str, at: LatLon, reg: &Zhv) -> bool {
     false
 }
 
-/// Station name to display when the feed's name omits `town` (`None`: keep as written).
-/// When `registered` (from a registry whose names put the place in front) already says the town, prefer it over `"{town} {name}"`.
+/// The name a station is shown by: `name` as its feed writes it, with `town` in front unless it says it.
+/// `None`: as written.
+///
+/// `registered`: the registry's own name of the station, where the registry writes its names with the place in
+/// front (`Zhv::names_say_place`). Where the feed's name does not say the town and that one does, that one
+/// is shown: Austria's sets write 215 of 34,519 stations otherwise than their register ("Altlenzing Starzing" in
+/// Alt-Lenzing, "Unterstiftung Bundesstraße" in Bad Leonfelden, eight of Vienna's without "Wien"), and the
+/// register's "Alt-Lenzing Starzing" reads better than "Alt-Lenzing Altlenzing Starzing".
 pub(crate) fn shown_name(name: &str, town: &str, at: LatLon, reg: &Zhv, registered: Option<&str>) -> Option<String> {
     if town.is_empty() || name.is_empty() || says_town(name, town, at, reg) {
         return None;
@@ -565,6 +621,7 @@ mod tests {
         assert_eq!(z.quays_named("de:04011:13927", "7").len(), 1);
         assert!(z.point("de:04011:13927:7").is_none(), "an area is no boarding point");
         assert!(z.has_tracks("de:04011:13927") && !z.has_tracks("de:04011:1"));
+        // (a file without the municipality columns: no towns)
         assert_eq!((z.town("de:04011:13927"), z.towns_named("bremen").len()), (None, 0));
     }
 
@@ -582,6 +639,7 @@ mod tests {
         let s = z.towns_named("stuttgart");
         assert_eq!((s.len(), s[0].1), (1, 2));
         assert!((s[0].0.lat_deg() - 48.78).abs() < 1e-3);
+        // two towns of one name are two
         assert_eq!(z.towns_named("berg").len(), 2);
     }
 
@@ -605,9 +663,13 @@ mod tests {
         assert!((p.lat_deg() - 46.6157273).abs() < 1e-5 && (p.lon_deg() - 14.3106655).abs() < 1e-5);
         assert_eq!((z.has_tracks("at:42:3642"), z.has_tracks("at:45:54364")), (true, false));
         assert_eq!((z.town("at:42:3642"), z.town("at:45:54364"), z.town("ch:23026:6")), (Some("Klagenfurt"), Some("Schüttdorf"), None));
+        // two places of one name in two provinces
         assert_eq!(z.towns_named(&town_phrase("Schüttdorf")).len(), 2);
     }
 
+    /// The register's railway numbers, as its quays give them (14 December 2026): Salzburg Hbf's 8100002; not Wien
+    /// Hbf's 1290401 or 0904021 (ÖBB's numbers of its bus stops), not a number of another country, not a station
+    /// whose quays give two.
     #[test]
     fn austrias_railway_numbers() {
         let nums = "FID,stg_id,stg_name,stg_globid,extids_obb,stg_x\n\
@@ -670,6 +732,8 @@ mod tests {
             ("Abzw. Gewerbegebiet", "Abtsgmünd", false),
             ("Kirchohsen, Hauptstraße", "Emmerthal", false),
             ("St. Georgen Bahnhof", "Sankt Georgen im Schwarzwald", true),
+            // named after the town next door; after a big one further off; not after a village that far, nor
+            // after a town of that name at the other end of the country
             ("Göttingen Siekanger", "Rosdorf", true),
             ("Berlin, Lichtenrader Chaussee", "Rosdorf", true),
             ("Berg, Siedlung", "Rosdorf", false),
@@ -682,6 +746,7 @@ mod tests {
             ("Karlsplatz", "Wien", None, Some("Wien Karlsplatz")),
             ("Wien Hbf", "Wien", None, None),
             ("Dorf", "", None, None),
+            // the registry's own name, where that says the place and the feed's does not
             ("Altlenzing Starzing", "Alt-Lenzing", Some("Alt-Lenzing Starzing"), Some("Alt-Lenzing Starzing")),
             ("Aßmayergasse", "Wien", Some("Wien Aßmayergasse"), Some("Wien Aßmayergasse")),
             ("Aßmayergasse", "Wien", Some("Aßmayergasse"), Some("Wien Aßmayergasse")),
