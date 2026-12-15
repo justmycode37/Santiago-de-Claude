@@ -647,7 +647,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   S.journey.via = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 300 };
   const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 10 * 60 }, legs: [] };
   const a2 = { from: { dep: T / 1000 + 20 * 60, quay: { stationName: 'Bahnhof' } }, to: { arr: T / 1000 + 40 * 60 }, line: { name: 'S1' }, legs: [] };
-  const direct = [{ type: 'ride', s: a1 }, { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 }, { type: 'ride', s: a2 }, { type: 'arrive' }] as unknown as Foot[];
+  const direct = [{ type: 'ride', s: a1, path: [] }, { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 }, { type: 'ride', s: a2, path: [] }, { type: 'arrive' }] as unknown as Foot[];
   JS.applyLiveTimes(direct);
   check(JS.viaSpareOf(direct, 1)?.s === 180 && JS.viaSpareOf(direct, 1)?.level === 'ok', `ride on from the place itself: 3 min to spare (${JS.viaSpareOf(direct, 1)?.s})`);
   a1.to.arr += 5 * 60; // there at 10:15 (+2 walk, +5 stay: 10:22) for the 10:20
@@ -656,6 +656,23 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   S.journey.steps = direct;
   const head2 = LL.liveParts(T + 5 * MIN);
   check(head2?.kind === 'off' && String(head2.parts[0]).startsWith('Not enough time to change at Bahnhof'), `the live line says so: ${head2 && head2.parts.join('')}`);
+  // GPS has you on the walk there: still said (no ride of its own to run or wait for)
+  const wasClock = clock;
+  clock = T + 16 * MIN;
+  follow = nothing; // (the fix only turns GPS on: where it has you is set here)
+  LOC.onPosition({ coords: { longitude: O[0], latitude: O[1], accuracy: 10 }, timestamp: clock });
+  follow = () => TR.trackJourney();
+  S.tracking.track = { i: 1, kmIn: 0, km: 0, d: 0, off: false };
+  const head3 = LL.liveParts(clock);
+  check(head3?.kind === 'off' && String(head3.parts[0]).startsWith('Not enough time to change at Bahnhof'), `on the walk there by GPS: still said (${head3 && head3.parts.join('')})`);
+  S.tracking.track = null;
+  // no GPS: the onward ride gone while you are still walking there (there 10:19, the walk to 10:21, it left 10:20)
+  a1.to.arr += 4 * 60;
+  JS.applyLiveTimes(direct);
+  clock = T + 20 * MIN + 30000;
+  const head4 = LL.liveParts(clock);
+  check(head4?.kind === 'off' && String(head4.parts[0]).startsWith('Not enough time to change at Bahnhof'), `walking there, its ride gone: still said (${head4 && head4.parts.join('')})`);
+  clock = wasClock;
   S.journey.steps = on;
   S.journey.via = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 1800 };
   // much later: still on the ride there, the via is not behind (the walk on from it no longer leaves before you arrive)

@@ -864,7 +864,8 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
 function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const transfer = st.type === 'change';
   const mins = walkMinOf(st);
-  const secs = mins ? mins * 60 : st.walkS || 0; // a walk of a few seconds (to a door) is "< 1 min", not "0 min"
+  // a walk of a few seconds (to a door), or of none (kept for the stay at the via before it), is "< 1 min", not "0 min"
+  const secs = mins ? mins * 60 : Math.max(1, st.walkS || 0);
   const target = walkTarget(st);
   if (transfer) {
     const pq = quayOf(st.prevRide!, 'arr'), nq = quayOf(st.nextRide!, 'dep');

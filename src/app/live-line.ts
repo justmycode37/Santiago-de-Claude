@@ -68,8 +68,9 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
       const live = hasForecast(st.prev.to, 'arr') || hasForecast(st.next.from, 'dep');
       if (live && arr != null && dep != null && (now < dep || now < arr) && spareOf(st).s < 0) return st;
     } else if (st.type === 'walk' && viaSpareOf(journey.steps, i)?.level === 'missed') {
-      const r = viaOnward(journey.steps, i)!;
-      if (now < (r.t0 ?? 0) || now < (journey.steps[i - 1]?.t1 ?? 0)) return { next: r.s };
+      // (while its ride has not left, or until you are at the place: the walk to it, else the step before the walk on)
+      const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? st.t1 : journey.steps[i - 1]?.t1;
+      if (now < (r.t0 ?? 0) || now < (there ?? 0)) return { next: r.s };
     }
   }
   return undefined;
@@ -94,8 +95,9 @@ export function liveParts(now: number): LiveLine | null {
   const cancelled = journey.steps.find((st) => st.type === 'ride' && st.s.legs.some((_, n) => rideTrip(st.s, n, true)?.cancelled)
     && (!t || journey.steps.indexOf(st) >= t.i) && now < st.t1!) as JourneyRideStep | undefined;
   if (cancelled) return { kind: 'off', parts: [kBadge(cancelled.s.line), ' is cancelled'], replan: true };
-  // GPS on a walk or change: run or wait decides it, not the timetable's walking time
-  const walking = t && !t.arrived && journey.steps[t.i].type !== 'ride' && !journey.steps[t.i].final;
+  // GPS on a walk or change to a ride: run or wait decides it, not the timetable's walking time (a walk to a via place
+  // leads to no ride of its own: the ride on from there is still checked, brokenChange())
+  const walking = t && !t.arrived && journey.steps[t.i].type !== 'ride' && !journey.steps[t.i].final && !!journey.steps[t.i].nextRide;
   const broken = brokenChange(now, t ? t.i + (walking ? 1 : 0) : 0);
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!;
