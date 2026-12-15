@@ -9,7 +9,7 @@ import { head, listRow } from './search-history-ui.ts';
 import { settingRole } from './saved-places-ui.ts';
 import { journeyDescription, shownJourney } from './journey-actions.ts';
 import { openSaved } from './journey-nav.ts';
-import { dayLabel, fmtTime, journeyEnd, journeyStart, planMs, stopName, viaStep, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, kDur, journeyStart, planMs, stopName, viaStep, type JourneyRideStep } from './journey-steps.ts';
 import { kBtn, kIcon } from './sheet.ts';
 import { journey, searchState } from './state.ts';
 import { showToast } from '../toast.ts';
@@ -98,7 +98,10 @@ function row(e: SavedJourney) {
   const rest = document.createElement('span');
   rest.translate = false; // times and lines
   rest.textContent = ` · ${e.j.description!.split('\n')[0]}`;
-  return listRow(ICON, [`${e.j.from.title} → ${e.j.to.title}`], [day, rest], () => open(e), () => {
+  // (through a via: its name between the ends, its stay after the day, as the via row says it)
+  const via = e.j.via, stay = document.createElement('span');
+  stay.textContent = `Stay ${kDur(via?.stayS || 0)}`;
+  return listRow(ICON, [`${e.j.from.title} → ${via ? `${via.title} → ` : ''}${e.j.to.title}`], [day, ...(via?.stayS ? [' · ', stay] : []), rest], () => open(e), () => {
     if (!SAVED_JOURNEYS.remove(e.id, nowMs())) showToast(CANT);
     render();
   }, 'Remove from saved journeys');

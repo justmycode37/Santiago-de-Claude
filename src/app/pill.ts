@@ -784,7 +784,8 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
     const planned = KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, journey.via);
-    warmStations([from, r.lngLat], asked.date); // meanwhile: the station models at either end, ready for their walks
+    // meanwhile: the station models at either end and at the via, ready for their walks
+    warmStations(journey.via ? [from, journey.via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
     let opts = await planned;
     if (id !== journey.req) return;
     if (shared && !opts?.shared) {
