@@ -95,7 +95,8 @@ export const FILL_KM = 3;
 const MIN_COS = Math.cos((35 * Math.PI) / 180); // …nor one crossing it
 const NONE_COST = 10; // staying on the engine's way where a drawn road is near: only to stay on the road it is on
 const SWITCH = 2.5; // changing to another road (or off the drawn ones)
-const LEVEL = 30; // a way on rails going into or out of a tunnel, or onto or off a bridge (as dear as some 60 m on a track 1 m further off)
+const LEVEL = 30; // a way on rails going into or out of a tunnel (as dear as some 60 m on a track 1 m further off)
+const BRIDGE_LEVEL = 5; // …onto or off a bridge: cheaper, or a short bridge would be skipped (by no drawn track)
 const SLOPE = 0.25; // moving across at most 25 cm per metre along (a lane's width over some 12 m)
 const BUS_HALF_W = 1.275, LANE_MARGIN = 0.25, LANE_MAX = 1.0;
 /** A candidate's level: 0 on the ground, 1 in a tunnel, 2 on a bridge. */
@@ -283,7 +284,8 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
         const jump = Math.abs(off(k, j) - off(k - 1, i)), noneSwap = (i === pm - 1) !== (j === m - 1);
         // (into or out of a tunnel, onto or off a bridge: only where the track it is on does: one under or beside it is
         // not taken)
-        const climb = rail && level(k, j) !== level(k - 1, i) ? LEVEL : 0;
+        const a = level(k, j), b = level(k - 1, i);
+        const climb = !rail || a === b ? 0 : a === 1 || b === 1 ? LEVEL : BRIDGE_LEVEL;
         const x = prev[i] + jump + (jump > 0.75 || noneSwap ? SWITCH : 0) + climb;
         if (x < best) { best = x; bi = i; }
       }

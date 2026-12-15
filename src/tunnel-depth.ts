@@ -33,7 +33,14 @@ export const RAMP = 300;
 export function tunnelProfile(along: ArrayLike<number>, ground: ArrayLike<number | null>, mouthA: boolean, mouthB: boolean,
   zMouthA?: number | null, zMouthB?: number | null): (s: number, zs: number | null) => number | null {
   const n = along.length;
-  const g = (i: number) => { const z = ground[i]; return z != null && z > 0 ? z : Infinity; };
+  const setA = mouthA && zMouthA != null && zMouthA > 0 ? zMouthA : 0, setB = mouthB && zMouthB != null && zMouthB > 0 ? zMouthB : 0;
+  // (a mouth set at a bridge's deck: that height, not the valley's under the bridge, so the envelope is not pulled down)
+  const g = (i: number) => {
+    if (i === 0 && setA) return setA;
+    if (i === n - 1 && setB) return setB;
+    const z = ground[i];
+    return z != null && z > 0 ? z : Infinity;
+  };
   // the envelope at each point, from those behind it (fwd) and ahead of it (bwd): between two points, the least of the
   // two carried on at GRADE (once, not over every point for every lookup)
   const fwd = new Float64Array(n), bwd = new Float64Array(n);
@@ -47,8 +54,7 @@ export function tunnelProfile(along: ArrayLike<number>, ground: ArrayLike<number
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (along[mid] <= s) lo = mid; else hi = mid; }
     return Math.min(fwd[lo] + GRADE * (s - along[lo]), bwd[hi] + GRADE * (along[hi] - s));
   };
-  const setA = zMouthA != null && zMouthA > 0 ? zMouthA : 0, setB = zMouthB != null && zMouthB > 0 ? zMouthB : 0;
-  const mA = setA || g(0), mB = setB || g(n - 1);
+  const mA = g(0), mB = g(n - 1);
   const okA = mouthA && Number.isFinite(mA), okB = mouthB && Number.isFinite(mB);
   const za = okA ? mA : envelope(along[0]), zb = okB ? mB : envelope(along[n - 1]);
   const len = along[n - 1] - along[0];
@@ -61,8 +67,9 @@ export function tunnelProfile(along: ArrayLike<number>, ground: ArrayLike<number
     const grade = za + (zb - za) * t;
     let z = grade - ramp * Math.max(0, grade - envelope(s)) - ramp * DEPTH;
     // under the ground, but leaving a mouth set over it (a bridge's deck over a valley) from that height, not the ground's
-    const set = dA <= dB ? setA : setB;
-    if (zs != null && zs > 0) z = Math.min(z, zs - ramp * COVER + (1 - ramp) * Math.max(0, set - zs));
+    // (each mouth's lift fades over RAMP from it: no step half way along a short tunnel)
+    const lift = (set: number, d: number) => (1 - Math.min(1, Math.max(0, d) / RAMP)) * Math.max(0, set - (zs ?? 0));
+    if (zs != null && zs > 0) z = Math.min(z, zs - ramp * COVER + Math.max(lift(setA, dA), lift(setB, dB)));
     return z;
   };
 }
@@ -84,12 +91,18 @@ export function bridgeProfile(len: number, zA: number | null, zB: number | null,
  *  way's end), and the point's km along the way. */
 export interface TunnelSpot { pts: ArrayLike<LngLat>; cum: ArrayLike<number>; level: ArrayLike<number>; from: number; to: number; mouthA: boolean; mouthB: boolean; bridge: boolean; km: number }
 /** The point km along a way (`pts`, km along it `cum`, each point's level `level`: 0 on the ground, 1 in a tunnel, 2 on
- *  a bridge) in its tunnel or on its bridge; null on the ground. */
-export function tunnelSpot(pts: ArrayLike<LngLat>, cum: ArrayLike<number>, level: ArrayLike<number>, km: number): TunnelSpot | null {
+ *  a bridge) in its tunnel or on its bridge; null on the ground. `at`: the point itself, where known. */
+export function tunnelSpot(pts: ArrayLike<LngLat>, cum: ArrayLike<number>, level: ArrayLike<number>, km: number, at?: number): TunnelSpot | null {
   const n = Math.min(pts.length, cum.length, level.length);
   if (n < 2) return null;
-  let lo = 0, hi = n - 1;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < km) lo = mid + 1; else hi = mid; }
+  let lo = at ?? 0, hi = n - 1;
+  if (at == null) {
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < km) lo = mid + 1; else hi = mid; }
+    // between the last point of a run and the first of the next (or on the ground): still the run's (its heights reach
+    // to that point), so where one run meets another both give the same height
+    const prev = level[lo - 1];
+    if (lo > 0 && km < cum[lo] && (prev === 1 || prev === 2) && prev !== level[lo]) lo--;
+  }
   const v = level[lo];
   if (v !== 1 && v !== 2) return null;
   let i0 = lo, i1 = lo;

@@ -203,6 +203,10 @@ console.log('a train on a bridge, in a tunnel');
   roads.add('t', [{ cls: 'secondary', tunnel: false, bridge: true, oneway: false, pts: [at(-50, 2), at(300, 2)] }]);
   const laid = layRoad([at(0, 0), at(200, 0)], roads);
   check(!!laid.tunnel && laid.tunnel.every((x) => x === 2), 'a bus on a road bridge: level 2');
+  const short = new DrawnLines();
+  short.add('t', [piece(-50, 100, false, false), piece(100, 120, false, true), piece(120, 250, false, false)]);
+  const s2 = railTunnels([at(0, 0), at(200, 0)], short);
+  check([...s2.tunnel].filter((_, k) => s2.cum[k] * 1000 > 102 && s2.cum[k] * 1000 < 118).every((x) => x === 2), 'a short bridge (20 m): level 2 too');
 }
 
 console.log("the base map's tiles");

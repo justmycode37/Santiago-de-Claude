@@ -47,9 +47,10 @@ const profiles = new WeakMap<object, Map<string, { at: number; height: Height }>
 function profileOf(view: View3D, spot: TunnelSpot): Height {
   let runs = profiles.get(spot.pts);
   if (!runs) profiles.set(spot.pts, runs = new Map());
-  const key = spot.from + ':' + spot.to, now = performance.now();
+  const key = (spot.bridge ? 'b' : 't') + spot.from + ':' + spot.to, now = Math.floor(performance.now() / PROFILE_MS);
   let p = runs.get(key);
-  if (!p || now - p.at > PROFILE_MS) {
+  // (all made again in the same PROFILE_MS: a tunnel's mouth and the bridge's deck it starts at agree)
+  if (!p || p.at !== now) {
     const { pts, cum, level, from, to, mouthA, mouthB } = spot;
     if (spot.bridge) {
       const deck = bridgeProfile((cum[to] - cum[from]) * 1000, mouthA ? groundAt(view, pts[from]) : null, mouthB ? groundAt(view, pts[to]) : null,
@@ -73,7 +74,7 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
     }
     // a mouth at a bridge: at its deck's height there (the same deck the train on the bridge is drawn on)
     const deckAt = (i: number) => {
-      const b = tunnelSpot(pts, cum, level, cum[i]);
+      const b = tunnelSpot(pts, cum, level, cum[i], i);
       return b && b.bridge ? profileOf(view, b)((cum[i] - cum[b.from]) * 1000, null) : null;
     };
     p = { at: now, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
