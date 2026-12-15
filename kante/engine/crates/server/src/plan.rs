@@ -429,6 +429,8 @@ impl App {
         let mut alerts: Vec<model::JourneyAlert> = Vec::new();
         // when the via walked to last was reached, as shown
         let mut place_at: Option<i64> = None;
+        // the walks to a via's place (by their index in `legs`) and the time after them that is not theirs to spare
+        let mut via_stays: Vec<(usize, i64)> = Vec::new();
         let mut key: u64 = 1469598103934665603;
         let mut mix = |v: u64| {
             key = (key ^ v).wrapping_mul(1099511628211);
@@ -503,12 +505,17 @@ impl App {
                         alerts.push(long_walk_alert(legs.len(), &format!("to {}", v.to.name), longest_walk));
                     }
                     place_at = Some(w.arr);
+                    // (straight on to a ride from its station's own stop: the stay, and the change after a ride, is no slack)
+                    via_stays.push((legs.len(), v.stay + if s == NONE { 0 } else { margin as i64 }));
                     legs.push(JLeg::Walk(w));
                 }
                 Leg::FromVia { via, to: s, dep, arr } => {
                     let v = &vias[via as usize];
                     // (to its station's own stop: there already, as a walk to it from one is)
-                    if s != NONE && v.station == Some(tt.stops[s as usize].station) && arr - dep <= 0 {
+                    // (unless the walk there was drawn longer than the router timed it and cuts the stay: then drawn,
+                    // and kept to it below)
+                    if s != NONE && v.station == Some(tt.stops[s as usize].station) && arr - dep <= 0 && place_at.is_none_or(|t| t + v.stay <= ux(arr)) {
+                        place_at = None;
                         continue;
                     }
                     let mut w = match s {
@@ -579,16 +586,17 @@ impl App {
                     let from_via = w.kind == "from_via";
                     let start = if from_via { w.dep } else { prev_arr.unwrap_or(w.dep) };
                     let m = if w.kind == "transfer" || (from_via && rode) { margin as i64 } else { 0 };
-                    let slack = nd - start - w.duration_s - m - stay;
+                    let after = via_stays.iter().find(|v| v.0 == i).map_or(0, |v| v.1);
+                    let slack = nd - start - w.duration_s - m - stay - after;
                     w.slack_s = Some(slack);
                     if w.kind == "transfer" {
-                        let spare = nd - start - w.duration_s;
+                        let spare = nd - start - w.duration_s - stay;
                         if spare < 0 {
                             alerts.push(model::JourneyAlert { severity: "severe", kind: "missed-connection", leg: Some(i), text: format!("You will miss this change at {} with the current delays", w.to.name) });
                         } else if spare < TIGHT_S {
                             alerts.push(model::JourneyAlert { severity: "warning", kind: "tight-change", leg: Some(i), text: format!("Tight change at {}: {} s to spare after walking", w.to.name, spare) });
                         } else if let Some(off) = w.official_min_s {
-                            if nd - start < off as i64 {
+                            if nd - start - stay < off as i64 {
                                 alerts.push(model::JourneyAlert {
                                     severity: "info",
                                     kind: "tight-change",
@@ -845,15 +853,15 @@ impl App {
         (near, beyond)
     }
 
-    /// Does anything call at one of these stops from the day before `around` to two days after it (the days a
-    /// search for a journey around then can reach)?
-    fn served(&self, stops: &[(StopIdx, Secs)], around: Moment) -> bool {
+    /// Does anything call at one of these stops on the days a search for a journey around `around` can reach
+    /// ([`served_days`], `back` seconds further back for the stays of a search back from it)?
+    fn served(&self, stops: &[(StopIdx, Secs)], around: Moment, back: Secs) -> bool {
         let tt = &self.tt;
-        let day = around.service_time().0;
+        let days = served_days(around.unix(), back);
         stops.iter().any(|&(s, _)| {
             tt.stop_patterns(s).iter().any(|&(p, _)| {
                 let pat = &tt.patterns[p as usize];
-                (pat.trips_off..pat.trips_off + pat.n_trips).any(|t| (day - 1..=day + 2).any(|d| tt.trip_active(t, d)))
+                (pat.trips_off..pat.trips_off + pat.n_trips).any(|t| days.clone().any(|d| tt.trip_active(t, d)))
             })
         })
     }
@@ -915,9 +923,6 @@ impl App {
             },
             || via_ep.iter().map(|ep| rayon::join(|| self.reach_and_beyond(ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false))).collect::<Vec<_>>(),
         );
-        if egress.stops.is_empty() && far_egress.is_empty() {
-            return Err(NO_STOP.into());
-        }
         let to_end = WalkEnd { name: to_ep.place.name.clone(), pos: to_ep.pos, stop: None, end: egress.end.clone() };
         let via_ends: Vec<ViaEnd> = via_ep
             .iter()
@@ -938,6 +943,10 @@ impl App {
             || start_end.as_ref().zip(via_ends.first()).and_then(|(f, v)| self.walk_between(f, &v.to, &profile, far)),
             || via_ends.last().and_then(|v| self.walk_between(&v.from, &to_end, &profile, far)),
         );
+        // (the destination walked to straight from the last via is reached as from a stop near it)
+        if egress.stops.is_empty() && far_egress.is_empty() && last_walk.is_none() {
+            return Err(NO_STOP.into());
+        }
         // a station's own stops are changed between there as at any station (they are at no walk from its place)
         let n_via = via_ep.len();
         let via: Vec<kante_raptor::Via> = via_ep
@@ -970,7 +979,12 @@ impl App {
         let egress_wide: Vec<(StopIdx, Secs)> = egress.stops.iter().copied().chain(far_egress.iter().map(|&(s, secs)| (s, secs + LONG_WALK_SAVES))).collect();
         // (stops nothing calls at these days are no stops to arrive at: no search then, which would look through
         // two days of the whole timetable for a way there)
-        let (to_near, to_far) = (self.served(&egress.stops, asked), self.served(&far_egress, asked));
+        // the least stays at the vias together, and how far back from the time asked a search back from it reaches
+        // for them (not for "Earlier": it ends at a departure)
+        let stays: Secs = via.iter().map(|v| v.stay).sum();
+        let back = if req.arrive_by && req.page.is_none() { stays } else { 0 };
+        // (a straight walk from the last via, within the longest walk or beyond it, is as a stop served then)
+        let (to_near, to_far) = (self.served(&egress.stops, asked, back) || last_walk.is_some_and(|w| w <= reach), self.served(&far_egress, asked, back) || last_walk.is_some_and(|w| w > reach));
 
         let mut query = Query {
             date: 0,
@@ -1062,7 +1076,7 @@ impl App {
         // (a journey that starts at one of the far ones counts as leaving that much earlier: `Query::access_late`)
         let access_wide: Vec<(StopIdx, Secs)> = access.stops.iter().chain(&far_access).copied().collect();
         let access_late: Vec<Secs> = access.stops.iter().map(|_| 0).chain(far_access.iter().map(|_| LONG_WALK_SAVES)).collect();
-        let (from_near, from_far) = (self.served(&access.stops, asked), self.served(&far_access, asked));
+        let (from_near, from_far) = (self.served(&access.stops, asked, back) || first_walk.is_some_and(|w| w <= reach), self.served(&far_access, asked, back) || first_walk.is_some_and(|w| w > reach));
         // The journeys within the longest walk and, beside them, those worth a longer one (`long_walk_search`). No
         // search from or to stops nothing calls at.
         let search_near = to_near && from_near;
@@ -1097,7 +1111,7 @@ impl App {
         if search_near || search_wide {
             match dir {
                 Dir::After(t) => {
-                    let (d, s) = time::from_unix(t);
+                    let (d, s) = forward_date(t, 16 * 3600, stays);
                     qdate = d;
                     query.date = d;
                     // Look four hours ahead first; only a thin timetable
@@ -1121,7 +1135,7 @@ impl App {
                         if !picked.is_empty() {
                             break;
                         }
-                        let (d, s) = time::from_unix(t + hours * 3600);
+                        let (d, s) = forward_date(t + hours * 3600, 16 * 3600, stays);
                         qdate = d;
                         query.date = d;
                         picked = search(&query, s + 1, 16 * 3600, 4);
@@ -1131,7 +1145,7 @@ impl App {
                     let by_arrival = matches!(dir, Dir::ArriveBy(_));
                     // Through vias a journey arriving by `t` leaves at least their stays before it: the departures
                     // searched end that much earlier. (Not for "Earlier": it ends at a departure.)
-                    let stays: Secs = if by_arrival { via.iter().map(|v| v.stay).sum() } else { 0 };
+                    let stays: Secs = if by_arrival { stays } else { 0 };
                     // "Earlier" pages end at a departure time: search two
                     // hours past it so that journeys leaving later can
                     // still rule out slower ones that leave before it.
@@ -1377,6 +1391,20 @@ fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
     all.extend(near);
     all.sort_by_key(|j| (j.dep, j.arr, j.transfers));
     all
+}
+
+/// The days a search for a journey around `t` (unix) can reach: from the day before it to two days after it, and from
+/// the day before the one `back` seconds earlier (a search back from `t` through vias reaches that much further back).
+fn served_days(t: i64, back: Secs) -> std::ops::RangeInclusive<Date> {
+    time::from_unix(t - back as i64).0 - 1..=time::from_unix(t).0 + 2
+}
+
+/// The date to search forward from `t` (unix) for `total` seconds from, and the seconds from its start to `t`: `t`'s
+/// own, or through vias with `stays` the one in the middle of the departures and stays (`middle_date`), so that the
+/// rides after the stays lie in the days the router knows.
+fn forward_date(t: i64, total: Secs, stays: Secs) -> (Date, Secs) {
+    let d = if stays > 0 { middle_date(t, t + (total + stays) as i64) } else { time::from_unix(t).0 };
+    (d, (t - time::to_unix(d, 0)) as Secs)
 }
 
 /// The date to search `[from, to]` (unix) from: the one in its middle. The router knows the day before a query's
@@ -1659,6 +1687,24 @@ mod tests {
         let mut picked = vec![j(9 * H, 23 * H, 1)];
         keep_found(&mut picked, vec![j(9 * H, 23 * H, 1), j(9 * H, 23 * H, 2), j(11 * H + 30 * M, 24 * H + 40 * M, 1)], |_| false);
         assert_eq!(picked, [j(9 * H, 23 * H, 1), j(11 * H + 30 * M, 24 * H + 40 * M, 1)]);
+    }
+
+    #[test]
+    fn the_days_searched_reach_the_rides_around_long_stays() {
+        let (sun, mon) = (time::date_from_ymd(2026, 12, 13).unwrap(), time::date_from_ymd(2026, 12, 14).unwrap());
+        // arriving by Tuesday 00:30 through a 12 h stay can leave on Sunday at 23:30: Sunday's services are looked at
+        let t = time::to_unix(mon + 1, 30 * M);
+        assert!(served_days(t, 12 * H).contains(&sun));
+        // without a stay, as before: the day before to two days after
+        assert_eq!(served_days(t, 0), mon..=mon + 3);
+        // leaving from Monday 22:00 for 16 hours through a 12 h stay: searched from Tuesday (Monday 22:00 is 2 h before
+        // it), whose day after takes the rides after the stay, up to Wednesday evening
+        let t = time::to_unix(mon, 22 * H);
+        let (d, s) = forward_date(t, 16 * H, 12 * H);
+        assert_eq!((d, s), (mon + 1, -2 * H));
+        assert!(time::to_unix(d + 2, 0) > t + ((16 + 12) * H) as i64 + 8 * H as i64);
+        // without a stay, from the day itself
+        assert_eq!(forward_date(t, 16 * H, 0), time::from_unix(t));
     }
 
     #[test]
