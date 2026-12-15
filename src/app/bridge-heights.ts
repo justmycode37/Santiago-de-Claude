@@ -24,10 +24,18 @@ function load(key: string, url: string, got: (json: unknown) => void) {
     return res.json();
   }).then((json) => { got(json); failed.delete(key); }).catch(() => {
     failed.set(key, Date.now());
-    // (once for all that failed; asked again only while the bridges still need them: kick())
-    if (!retry) retry = window.setTimeout(() => { retry = 0; kick(); }, RETRY_MS + 100);
+    retrySoon();
   })
     .finally(() => loading.delete(key));
+}
+/** One timer for all that failed; asked again only while the bridges still need them (kick()), and again while one
+ *  that failed after the timer was set is still waiting. */
+function retrySoon() {
+  if (!retry) retry = window.setTimeout(() => {
+    retry = 0;
+    kick();
+    if (last.length && [...failed.keys()].some((k) => !loading.has(k) && (k === 'index' || around.includes(k)))) retrySoon();
+  }, RETRY_MS + 100);
 }
 
 /** Matches each bridge to the real ones of the tiles loaded, and asks for the tiles of `boxes` (the base map's tiles
