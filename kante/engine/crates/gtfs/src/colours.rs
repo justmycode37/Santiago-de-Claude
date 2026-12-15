@@ -1,4 +1,12 @@
-//! Line colours from external lists (`kante-colours`, `traewelling`, `gtfs-routes`) when a feed omits `route_color`.
+//! Line colours from outside a feed (`kante_core::region::ColourSource`, `docs/line-colours.md`).
+//!
+//! Precedence: a line keeps its feed's own `route_color`; else the first list of its feed that matches gives it
+//! one; else none. A key given two different colours within one list is discarded.
+//!
+//! Supported formats:
+//! - `kante-colours`: `operator<TAB>number<TAB>RRGGBB[ TTTTTT]<TAB>[place;place…]` (`*` matches other lines).
+//! - `traewelling`: Träwelling `line-colors.csv`, keyed by `(delfiAgencyID, lineName)`.
+//! - `gtfs-routes`: another GTFS archive's `agency.txt` + `routes.txt`, keyed by `(agency_name, route_short_name)`.
 
 use crate::csv::Table;
 use crate::import::FeedData;
@@ -154,7 +162,13 @@ pub(crate) fn refs(name: &str, category: &str, mode: Mode) -> Vec<String> {
     let name = if internal { "" } else { name };
     let (kind, up) = (kind_of_mode(mode), category.to_uppercase());
     let (cat, num): (String, String) = if kind_of_category(&up) != kind {
-        let plain = match kind { Kind::Train => "R", Kind::Tram => "T", Kind::Bus => "B", Kind::Boat => "BAT", Kind::Cable => "FUN" };
+        let plain = match kind {
+            Kind::Train => "R",
+            Kind::Tram => "T",
+            Kind::Bus => "B",
+            Kind::Boat => "BAT",
+            Kind::Cable => "FUN",
+        };
         (plain.into(), name.into())
     } else if matches!(mode, Mode::Bus | Mode::Tram) {
         (up, name.into())
@@ -266,23 +280,42 @@ mod tests {
         for (a, b) in [(" s 7", "S7"), ("007", "7"), ("0", "0"), ("0A", "0A"), ("00A", "0A"), ("000", "0")] {
             assert_eq!(ref_of(a), b);
         }
-        assert_eq!((refs("S7", "S", Mode::Rail), refs("IC 8", "IC", Mode::Rail), refs("IR56", "IR", Mode::Rail), refs("RE", "RE", Mode::Rail)), (vec!["S7".into(), "7".into()], vec![], vec![], vec![]));
-        assert_eq!((refs("M5", "T", Mode::Tram), refs("31", "B", Mode::Bus), refs("FEX", "FEX", Mode::Rail), refs("M41", "M", Mode::Bus)), (vec!["TM5".into(), "M5".into()], vec!["B31".into(), "31".into()], vec!["RFEX".into(), "FEX".into()], vec!["BM41".into(), "M41".into()]));
-        assert_eq!((refs("2350", "PB", Mode::Cableway), refs("12", "PB", Mode::Cableway)), (vec![], vec!["PB12".into(), "12".into()]));
+        assert_eq!(refs("S7", "S", Mode::Rail), ["S7", "7"]);
+        assert!(refs("IC 8", "IC", Mode::Rail).is_empty());
+        assert!(refs("IR56", "IR", Mode::Rail).is_empty());
+        assert!(refs("RE", "RE", Mode::Rail).is_empty());
+        assert_eq!(refs("M5", "T", Mode::Tram), ["TM5", "M5"]);
+        assert_eq!(refs("31", "B", Mode::Bus), ["B31", "31"]);
+        assert_eq!(refs("FEX", "FEX", Mode::Rail), ["RFEX", "FEX"]);
+        assert_eq!(refs("M41", "M", Mode::Bus), ["BM41", "M41"]);
+        assert!(refs("2350", "PB", Mode::Cableway).is_empty());
+        assert_eq!(refs("12", "PB", Mode::Cableway), ["PB12", "12"]);
 
-        let List::Kante(m) = List::kante(b"BLS AG (bls)\tS6\t0066B3\tLuzern;Langnau i.E.\nBLS AG (bls)\tS6\tE64C50\tBern\nafa bus ag\tM45\tFFFAD3 470934\n").unwrap() else { panic!() };
-        assert_eq!((m["bls ag (bls)"]["S6"].len(), m["afa bus ag"]["M45"][0].colors), (2, [1, 0xFF, 0xFA, 0xD3, 1, 0x47, 0x09, 0x34]));
-        assert!(List::kante(b"x\t1\tnot a colour\n").is_err() && List::kante(b"x\t1\tFFFFFF 12\n").is_err());
+        let List::Kante(m) = List::kante(b"BLS AG (bls)\tS6\t0066B3\tLuzern;Langnau i.E.\nBLS AG (bls)\tS6\tE64C50\tBern\nafa bus ag\tM45\tFFFAD3 470934\n").unwrap() else {
+            panic!()
+        };
+        assert_eq!(m["bls ag (bls)"]["S6"].len(), 2);
+        assert_eq!(m["afa bus ag"]["M45"][0].colors, [1, 0xFF, 0xFA, 0xD3, 1, 0x47, 0x09, 0x34]);
+        assert!(List::kante(b"x\t1\tnot a colour\n").is_err());
+        assert!(List::kante(b"x\t1\tFFFFFF 12\n").is_err());
         let List::Kante(m) = List::kante(b"vbz\t31\tFFFFFF\n").unwrap() else { panic!() };
         assert_eq!(m["vbz"]["31"][0].colors, [1, 255, 255, 255, 0, 0, 0, 0]);
         let csv = b"shortOperatorName,lineName,hafasOperatorCode,hafasLineId,backgroundColor,textColor,borderColor,shape,wikidataQid,delfiAgencyID,delfiAgencyName\n\
-            a,RE8,a,,#ffd700,#ffffff,,r,,11961,A\na,S 1,a,,#00ff00,,,r,,1,B\na,S1,a,,#ff0000,,,r,,1,B\na,U2,a,,#123456,,,r,,,C\n";
+            a,RE8,a,,#ffd700,#ffffff,,r,,11961,A\n\
+            a,S 1,a,,#00ff00,,,r,,1,B\n\
+            a,S1,a,,#ff0000,,,r,,1,B\n\
+            a,U2,a,,#123456,,,r,,,C\n";
         let List::Map { by_id: true, map: m } = List::traewelling(csv).unwrap() else { panic!() };
-        assert_eq!((m.len(), m[&("11961".into(), "RE8".into())]), (1, [1, 0xFF, 0xD7, 0, 1, 255, 255, 255]));
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[&("11961".into(), "RE8".into())], [1, 0xFF, 0xD7, 0, 1, 255, 255, 255]);
         assert_eq!(colors_of(b"73D700", b"FFFFFF"), [1, 0x73, 0xD7, 0x00, 1, 255, 255, 255]);
         assert_eq!(colors_of(b"#73d700", b""), [1, 0x73, 0xD7, 0x00, 0, 0, 0, 0]);
-        assert_eq!((colors_of(b"FFFFFF", b"000000"), colors_of(b"FFFFFF", b""), colors_of(b"", b"FFFFFF"), colors_of(b"red", b"12345")), ([0; 8], [0; 8], [0; 8], [0; 8]));
-        assert_eq!((colors_of(b"FFFFFF", b"0000FF"), colors_of(b"000000", b"000000")), ([1, 255, 255, 255, 1, 0, 0, 255], [1, 0, 0, 0, 0, 0, 0, 0]));
+        assert_eq!(colors_of(b"FFFFFF", b"000000"), [0; 8]);
+        assert_eq!(colors_of(b"FFFFFF", b""), [0; 8]);
+        assert_eq!(colors_of(b"", b"FFFFFF"), [0; 8]);
+        assert_eq!(colors_of(b"red", b"12345"), [0; 8]);
+        assert_eq!(colors_of(b"FFFFFF", b"0000FF"), [1, 255, 255, 255, 1, 0, 0, 255]);
+        assert_eq!(colors_of(b"000000", b"000000"), [1, 0, 0, 0, 0, 0, 0, 0]);
     }
 
     #[test]

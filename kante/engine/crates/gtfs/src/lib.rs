@@ -224,14 +224,14 @@ mod tests {
         for list in ["ch", "de", "at", "de,at", "at,de", "ch,de,at", "at,de,ch"] {
             let regions = region::parse(list).unwrap();
             let (inputs, missing) = feed_inputs(&d, &regions, 300).unwrap();
-            assert_eq!(inputs.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), regions.iter().flat_map(|r| r.feeds.iter().map(|f| f.id)).collect::<Vec<_>>());
+            assert_eq!(inputs.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), regions.iter().flat_map(|r| r.feeds.iter().map(|f| f.id)).collect::<Vec<_>>(), "{list}");
             assert!(missing.is_empty(), "{list}: {missing:?}");
             for i in &inputs {
                 let (r, src) = region::of_feed(&i.id).unwrap();
                 assert_eq!(Some(i.kind), FeedKind::of_format(src.format));
-                let reg = i.registry.as_ref().unwrap();
-                assert!(r.registries.iter().any(|s| d.join(s.path) == *reg));
-                assert_eq!(i.colours.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), r.colours.iter().filter(|c| c.feed == i.id).map(|c| c.id).collect::<Vec<_>>());
+                let reg = i.registry.as_ref().unwrap_or_else(|| panic!("{list}: {} has no registry", i.id));
+                assert!(r.registries.iter().any(|s| d.join(s.path) == *reg), "{list}: {}", i.id);
+                assert_eq!(i.colours.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), r.colours.iter().filter(|c| c.feed == i.id).map(|c| c.id).collect::<Vec<_>>(), "{list}: {}", i.id);
             }
         }
         let d2 = data("partial", &[region::AT.feeds[3].path]);
@@ -240,10 +240,10 @@ mod tests {
             if list == "at" {
                 let (inputs, missing) = got.unwrap();
                 assert_eq!(inputs.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), [region::AT.feeds[3].id]);
-                assert!(missing.iter().any(|m| m.starts_with("feeds ")) && missing.iter().any(|m| m.starts_with("registry mvo-stops")));
+                assert!(missing.iter().any(|m| m.starts_with("feeds ")) && missing.iter().any(|m| m.starts_with("registry mvo-stops")), "{missing:?}");
             } else {
                 let err = got.unwrap_err().to_string();
-                assert!(err.contains(if list.starts_with("de") { "delfi" } else { "raw/gtfs/gtfs.zip" }));
+                assert!(err.contains(if list.starts_with("de") { "delfi" } else { "raw/gtfs/gtfs.zip" }), "{list}: {err}");
             }
         }
         let empty = data("empty", &[]);

@@ -1,5 +1,13 @@
 //! Railway station numbers (EVA/IBNR) into `Timetable::station_numbers`, from the region table's
-//! registries (`netex-openstation`, `mvo-stops`, `wikidata-ibnr`) in order; same-country numbers only.
+//! registries (`kante_core::region::Region::registries`) in order: the first source that has a station's number
+//! gives it, and a number is never given to two stations. Every number must match the station's own country
+//! (`kante_core::uic_country`: 80 Germany, 81 Austria).
+//!
+//! Supported formats:
+//! - `netex-openstation`: DB InfraGO OpenStation NeTEx (first `EVA` key of a `StopPlace` keyed by `dhid:` station key;
+//!   format changes on 2027-04-01 with OpenStation NeTEx v2.0).
+//! - `mvo-stops`: Austria's stop register (`steige.csv`'s `extids_obb`), by station key.
+//! - `wikidata-ibnr`: Wikidata IBNR (P954) TSV (`kante/scripts/wikidata.py ibnr`), matched by place and name ([`by_place`]).
 
 use crate::join::stations::words;
 use crate::{registry::Zhv, zipio};
@@ -76,16 +84,22 @@ fn parse_openstation<R: BufRead>(r: R) -> Result<FxHashMap<String, u32>> {
                 let n = path.len();
                 if let Some((d, _, num)) = station.as_mut() {
                     let own = n == *d + 4 && path[*d + 1] == "keyList" && path[*d + 2] == "KeyValue";
-                    if own && path[n - 1] == "Key" { key = text.trim().to_string(); }
-                    else if own && path[n - 1] == "Value" && key == "EVA" && *num == 0 { *num = text.trim().parse().unwrap_or(0); }
-                    else if n == *d + 3 && path[n - 1] == "KeyValue" { key.clear(); }
+                    if own && path[n - 1] == "Key" {
+                        key = text.trim().to_string();
+                    } else if own && path[n - 1] == "Value" && key == "EVA" && *num == 0 {
+                        *num = text.trim().parse().unwrap_or(0);
+                    } else if n == *d + 3 && path[n - 1] == "KeyValue" {
+                        key.clear();
+                    }
                 }
                 path.pop();
                 if station.as_ref().is_some_and(|s| s.0 == path.len()) {
                     let (_, k, num) = station.take().expect("checked");
                     if !k.is_empty() && num != 0 {
                         let e = out.entry(k).or_insert(num);
-                        if *e != num { *e = 0; }
+                        if *e != num {
+                            *e = 0;
+                        }
                     }
                 }
                 text.clear();
@@ -184,7 +198,11 @@ pub(crate) fn by_place(tt: &Timetable, open: &[usize], entries: &[Entry]) -> Vec
         let (Some(st), None) = (hits.next(), hits.next()) else { continue };
         let d = tt.stations[st].pos.dist_m(&e.pos);
         let g = got.entry(st).or_insert((d, e.number));
-        if d < g.0 { *g = (d, e.number); } else if d == g.0 && g.1 != e.number { g.1 = 0; }
+        if d < g.0 {
+            *g = (d, e.number);
+        } else if d == g.0 && g.1 != e.number {
+            g.1 = 0;
+        }
     }
     let mut out: Vec<(usize, u32)> = got.into_iter().filter(|g| g.1 .1 != 0).map(|(st, (_, k))| (st, k)).collect();
     out.sort_unstable();
@@ -220,7 +238,9 @@ mod tests {
           <StopPlace id="dhid:de:08111:6115:EdB"><keyList><KeyValue><Key>RIL</Key><Value>TS</Value></KeyValue></keyList></StopPlace>
         </stopPlaces></SiteFrame></dataObjects></PublicationDelivery>"#;
         let m = parse_openstation(doc.as_bytes()).unwrap();
-        assert_eq!((m.len(), m.get("de:06412:10"), m.get("de:06633:201485")), (2, Some(&8000105), Some(&8000530)));
+        assert_eq!(m.get("de:06412:10"), Some(&8000105));
+        assert_eq!(m.get("de:06633:201485"), Some(&8000530));
+        assert_eq!(m.len(), 2, "{m:?}");
         let dir = std::env::temp_dir().join(format!("kante-numbers-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let gz = dir.join("os.xml.gz");
@@ -230,25 +250,57 @@ mod tests {
         assert_eq!(read_openstation(&gz).unwrap().get("de:06412:10"), Some(&8000105));
 
         let entry = |number, lat, lon, name: &str| Entry { number, pos: LatLon::from_deg(lat, lon), name: name.into() };
-        assert_eq!(read_ibnr("qid\tibnr\tlat\tlon\tname\nQ165368\t8103000\t48.185\t16.376\tWien Hauptbahnhof\nQ1\tx\t1\t2\tbad\nQ2\t8100002\t47.81\t13.04\t\n"), [entry(8103000, 48.185, 16.376, "Wien Hauptbahnhof")]);
-        assert!(read_ibnr("").is_empty() && read_ibnr("qid\tother\n").is_empty());
+        assert_eq!(
+            read_ibnr("qid\tibnr\tlat\tlon\tname\nQ165368\t8103000\t48.185\t16.376\tWien Hauptbahnhof\nQ1\tx\t1\t2\tbad\nQ2\t8100002\t47.81\t13.04\t\n"),
+            [entry(8103000, 48.185, 16.376, "Wien Hauptbahnhof")]
+        );
+        assert!(read_ibnr("").is_empty());
+        assert!(read_ibnr("qid\tother\n").is_empty());
 
-        let t = tt(&[("Wien Hbf", 48.1852, 16.3764, b"at", "at:49:1349", true), ("Linz/Donau Hbf", 48.2901, 14.2913, b"at", "at:44:2", true), ("Graz Hbf", 47.0727, 15.4176, b"at", "at:46:3", true), ("Ort Bahnhof", 47.5, 13.0, b"at", "at:45:4", true), ("Ort Bahnhof", 47.5005, 13.0, b"at", "at:45:5", true)]);
-        assert_eq!(by_place(&t, &[0, 1, 2, 3, 4], &[entry(8103000, 48.1850, 16.3770, "Wien Hauptbahnhof"), entry(8100013, 48.2903, 14.2918, "Linz Hauptbahnhof"), entry(8100173, 47.0827, 15.4176, "Graz Hauptbahnhof"), entry(8100999, 47.5002, 13.0, "Ort")]), [(0, 8103000), (1, 8100013)]);
+        let t = tt(&[
+            ("Wien Hbf", 48.1852, 16.3764, b"at", "at:49:1349", true),
+            ("Linz/Donau Hbf", 48.2901, 14.2913, b"at", "at:44:2", true),
+            ("Graz Hbf", 47.0727, 15.4176, b"at", "at:46:3", true),
+            ("Ort Bahnhof", 47.5, 13.0, b"at", "at:45:4", true),
+            ("Ort Bahnhof", 47.5005, 13.0, b"at", "at:45:5", true),
+        ]);
+        assert_eq!(
+            by_place(&t, &[0, 1, 2, 3, 4], &[
+                entry(8103000, 48.1850, 16.3770, "Wien Hauptbahnhof"),
+                entry(8100013, 48.2903, 14.2918, "Linz Hauptbahnhof"),
+                entry(8100173, 47.0827, 15.4176, "Graz Hauptbahnhof"),
+                entry(8100999, 47.5002, 13.0, "Ort"),
+            ]),
+            [(0, 8103000), (1, 8100013)]
+        );
         assert!(by_place(&t, &[0, 1, 2, 3, 4], &[entry(8100001, 48.1850, 16.3770, "Wien Meidling")]).is_empty());
         assert_eq!(by_place(&t, &[0], &[entry(8101590, 48.1860, 16.3750, "Wien Hauptbahnhof"), entry(8103000, 48.1850, 16.3778, "Wien Hauptbahnhof")]), [(0, 8103000)]);
         assert!(by_place(&t, &[0], &[entry(8103000, 48.185, 16.376, "Wien Hbf"), entry(8103001, 48.185, 16.376, "Wien Hauptbahnhof")]).is_empty());
 
         let wd = dir.join("ibnr.tsv");
         std::fs::write(&wd, "qid\tibnr\tlat\tlon\tname\nQ1\t8000105\t50.107\t8.663\tFrankfurt (Main) Hauptbahnhof\nQ2\t8000999\t50.0\t8.0\tDorf\nQ3\t8500010\t52.0\t8.0\tGrenze\nQ4\t8000105\t51.0\t8.0\tAnders\n").unwrap();
-        let mut t = tt(&[("Frankfurt (Main) Hbf", 50.107, 8.663, b"de", "de:06412:10", true), ("Dorf Bahnhof", 50.0, 8.0, b"de", "de:1:2", true), ("Dorf Busbahnhof", 50.0, 8.0005, b"de", "de:1:3", false), ("Grenze", 52.0, 8.0, b"de", "de:1:4", true), ("Anders", 51.0, 8.0, b"de", "de:1:5", true), ("Bern", 46.949, 7.439, b"ch", "ch:1:sloid:7000", true)]);
+        let mut t = tt(&[
+            ("Frankfurt (Main) Hbf", 50.107, 8.663, b"de", "de:06412:10", true),
+            ("Dorf Bahnhof", 50.0, 8.0, b"de", "de:1:2", true),
+            ("Dorf Busbahnhof", 50.0, 8.0005, b"de", "de:1:3", false),
+            ("Grenze", 52.0, 8.0, b"de", "de:1:4", true),
+            ("Anders", 51.0, 8.0, b"de", "de:1:5", true),
+            ("Bern", 46.949, 7.439, b"ch", "ch:1:sloid:7000", true),
+        ]);
         let rep = apply(&mut t, &[NumberSource { id: "ibnr".into(), format: "wikidata-ibnr", path: wd, countries: vec![*b"de"] }]).unwrap();
-        assert!((t.station_numbers.to_vec(), t.station_number(0), t.station_number(5)) == (vec![8000105, 8000999, 0, 0, 0, 0], 8000105, 0) && rep.given == [("ibnr".into(), 2)] && rep.with_tracks == [(*b"de", 4, 2)] && rep.to_string().contains("de: 2 of 4 stations with tracks have one, 2 none"));
+        assert_eq!(t.station_numbers.to_vec(), [8000105, 8000999, 0, 0, 0, 0]);
+        assert_eq!((t.station_number(0), t.station_number(5)), (8000105, 0));
+        assert_eq!(rep.given, [("ibnr".into(), 2)]);
+        assert_eq!(rep.with_tracks, [(*b"de", 4, 2)]);
+        assert!(rep.to_string().contains("de: 2 of 4 stations with tracks have one, 2 none"), "{rep}");
         let rep = apply(&mut t, &[]).unwrap();
-        assert!(t.station_numbers.is_empty() && rep.given.is_empty());
+        assert!(t.station_numbers.is_empty());
+        assert!(rep.given.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
 
         let (all, missing) = number_sources(Path::new("/nowhere"), &kante_core::region::parse("ch,de,at").unwrap());
-        assert!(all.is_empty() && missing.iter().map(|m| m.split(' ').nth(2).unwrap()).collect::<Vec<_>>() == ["openstation", "ibnr", "mvo-stops", "ibnr"] && number_sources(Path::new("/nowhere"), &kante_core::region::parse("ch").unwrap()).1.is_empty());
+        assert!(all.is_empty());
+        assert_eq!(missing.iter().map(|m| m.split(' ').nth(2).unwrap()).collect::<Vec<_>>(), ["openstation", "ibnr", "mvo-stops", "ibnr"]);
+        assert!(number_sources(Path::new("/nowhere"), &kante_core::region::parse("ch").unwrap()).1.is_empty());
     }
 }
