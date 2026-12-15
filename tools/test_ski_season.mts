@@ -1,4 +1,4 @@
-// Tests for ski season (skiSeason() of src/extensions/journey-rows.ts), and rideEnd() there: with both the ski and the bike add-on on, the
+// Tests for ski season (skiSeason() of src/extensions/journey-rows.ts), and rideEnd() and firstIn() there: with both the ski and the bike add-on on, the
 // ski rows are offered December to April and the bike rows May to November, by the Swiss date. journey-rows.ts is
 // imported as it is, with the parts of the page it imports stubbed. Offline; exit code 1 on any failure.
 //
@@ -13,12 +13,14 @@ const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 &
 const fake = (file: string, exports: Record<string, unknown>) => mock.module(new URL(file, import.meta.url).href,
   (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {};
-fake('../src/app/sheet-content.ts', { connEnd: (c: { t1: number }) => c.t1, rideCancelled: nothing });
+fake('../src/app/sheet-content.ts', { connEnd: (c: { t1: number }) => c.t1, rideCancelled: nothing, connBroken: (c: { broken?: boolean }) => !!c.broken });
 fake('../src/app/sheet.ts', { chainIcon: nothing, kBadge: nothing });
 fake('../src/app/journey-steps.ts', { liveMs: (stop: { live?: number } | null) => stop?.live ?? null });
 // (by its URL: the type checks of tools/ do not follow it into the page's modules)
 type Part = { type: 'ride'; to: { live?: number } } | { type: 'walk'; waitS?: number; kind?: number };
-const { skiSeason, rideEnd }: { skiSeason(ms: number): boolean; rideEnd(c: { parts: Part[]; t1: number }): number } = await import(new URL('../src/extensions/journey-rows.ts', import.meta.url).href);
+type Conn = { t0: number; t1: number; parts: Part[]; broken?: boolean };
+const { skiSeason, rideEnd, firstIn }: { skiSeason(ms: number): boolean; rideEnd(c: { parts: Part[]; t1: number }): number;
+  firstIn(on: { list: Conn[]; walk?: Conn }, at: number): { c: Conn; arr: number } | null } = await import(new URL('../src/extensions/journey-rows.ts', import.meta.url).href);
 const { askedAt }: { askedAt(q: { date: string; time: string }, now: number): number } = await import(new URL('../src/extensions/ski/route.ts', import.meta.url).href);
 const { fromSwiss }: { fromSwiss(date: string, time: string): number } = await import(new URL('../src/swiss-time.ts', import.meta.url).href);
 
@@ -46,6 +48,14 @@ check(rideEnd({ parts: [ride(500), { type: 'walk', waitS: 600 }, ride(1_000_000)
 check(rideEnd({ parts: [ride(), { type: 'walk', waitS: 1800 }], t1: 7_000_000 }) === 7_000_000, 'no time at the stop: the journey\'s end, which has the stay');
 check(rideEnd({ parts: [ride(1_000_000), { type: 'walk', kind: 5 }, { type: 'walk', kind: 6, waitS: 1800 }], t1: 4_000_000 }) === 4_000_000,
   'a via place walked to and back from after the ride (TO_VIA, FROM_VIA): the journey\'s end, those walks and the stay in');
+
+// firstIn(): the first to arrive of those that leave in time, not one whose change (or ride on from a via after the
+// stay) the live times leave missed (connBroken(), its row's "Missed")
+const conn = (t0: number, t1: number, broken?: boolean): Conn => ({ t0, t1, parts: [], broken });
+const early = conn(1000, 5000, true), later = conn(1000, 6000);
+check(firstIn({ list: [early, later] }, 0)?.c === later, 'the first to arrive misses a change: the next one');
+check(firstIn({ list: [early] }, 0) === null, 'only one that misses a change: none');
+check(firstIn({ list: [conn(500, 4000), later] }, 1000)?.c === later, 'one leaving before the time asked: not taken');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
