@@ -10,6 +10,8 @@ Thumbs.db
 node_modules/
 dist/
 build/
+# the engine's build steps are source, not build output
+!kante/engine/crates/server/src/build/
 __pycache__/
 *.pyc
 .venv/
