@@ -726,13 +726,18 @@ mod tests {
         let write_var = |name: &str, is_new: bool| {
             let (mut b, dy) = (BlockWriter::default(), if is_new { 0 } else { -20_000 });
             for (id, lat, lon, ts) in [
+                // Road way 10 (~300 m, above crumb pruning): nodes 1..=2
                 (1, 470_000_000, 90_000_000, &[][..]), (2, 470_000_000, 90_040_000, &[]),
+                // Footway 11 inside park (~250 m): nodes 3..=4
                 (3, 470_005_000, 90_005_000, &[]), (4, 470_005_000, 90_035_000, &[]),
+                // Park multipolygon outer ring: nodes 20..=23 (in `new` encloses footway 11; in `old` shifted south)
                 (20, 470_002_000 + dy, 90_002_000, &[]), (21, 470_002_000 + dy, 90_038_000, &[]),
                 (22, 470_008_000 + dy, 90_038_000, &[]), (23, 470_008_000 + dy, 90_002_000, &[]),
+                // Building way 200: nodes 30..=33 (node 30 shifted and different entrance tag in `old`)
                 (30, if is_new { 470_010_000 } else { 470_012_000 }, 90_010_000, &[("entrance", if is_new { "main" } else { "service" })]),
                 (31, 470_010_000, 90_012_000, &[]), (32, 470_012_000, 90_012_000, &[]), (33, 470_012_000, 90_010_000, &[]),
             ] { b.node(id, lat, lon, ts.iter().copied()); }
+            // Way 10: road with different sidewalk/kerb/hours in new vs old
             let w10: &[(&str, &str)] = if is_new { &[("highway", "residential"), ("sidewalk", "left")] } else { &[("highway", "residential"), ("sidewalk:right", "separate"), ("opening_hours", "08:00-18:00")] };
             b.way(10, [1, 2].into_iter(), w10.iter().copied());
             b.way(11, [3, 4].into_iter(), [("highway", "path")].into_iter());
