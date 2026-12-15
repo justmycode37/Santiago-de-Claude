@@ -3,7 +3,7 @@ import { mock } from 'node:test';
 import { allInside, sideAt, sidesIn, swissTileBox, tileSide } from '../src/map-border.ts';
 import { inRings, tileRings, withoutInside } from '../src/vector-lines.ts';
 import { OUTSIDE_ADDRESS_WAIT_MS, OUTSIDE_RETRY_MS, baseRequests, inSwissData, outsideTiles, partsOutside } from '../src/map-tiles.ts';
-import { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, SWISS_GROUND, outsideStopLayers, swissSource, withOutside } from '../src/map-outside.ts';
+import { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, SWISS_GROUND, swissSource, withOutside } from '../src/map-outside.ts';
 import { OUTSIDE_PREFIX, hiddenInDark, makeDarkStyle, swissId } from '../src/map-style.ts';
 import { coverageBounds, inCoverage, mapLimits, metaRegions, onRegions, regions, swissOnly } from '../src/regions.ts';
 import { cleanLocation } from '../src/map-start.ts';
@@ -148,7 +148,7 @@ check(mask.source === BASE && mask['source-layer'] === 'administrative_unit' && 
   && same(L('out_poi_stop').layout['symbol-sort-key'], ['match', ['get', 'class'], ['railway', 'bus'], 0, 1]) && !('symbol-sort-key' in L('poi_stop').layout)
   && same(L('out_poi_stop').layout['text-field'], ['step', ['zoom'], '', 14, ['get', 'name']]) && same(L('poi_stop').layout['text-field'], ['get', 'name'])
   && !JSON.stringify(L('out_place_city')).includes('population') && JSON.stringify(L('out_place_city')).includes('"rank"')
-  && same(outsideStopLayers(whole), ['out_poi_stop']) && !outsideStopLayers(style).length && withOutside(whole) === whole, 'withOutside schema rewrites & idempotency');
+  && withOutside(whole) === whole, 'withOutside schema rewrites & idempotency');
 const none = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }] } as unknown as Style;
 check(withOutside(none) === none, 'withOutside no-op without swisstopo source');
 

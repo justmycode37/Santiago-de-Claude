@@ -90,5 +90,3 @@ export function withOutside(style: maplibregl.StyleSpecification, plain?: maplib
   if (!laid) layers.push(...under); if (!named) layers.push(...names);
   out.layers = layers; return out;
 }
-export const outsideStopLayers = (style: maplibregl.StyleSpecification): string[] =>
-  style.layers.filter((l) => l.id.startsWith(OUTSIDE_PREFIX) && (l as SourceLayer)['source-layer'] === 'poi').map((l) => l.id);

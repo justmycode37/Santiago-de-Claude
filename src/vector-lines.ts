@@ -6,10 +6,56 @@
 // The format: https://github.com/mapbox/vector-tile-spec (protocol buffers). Only what lines need is read.
 
 import { tileLat, tileLng } from './geo.ts';
-import { Pbf } from './pbf.ts';
 
 /** A line of a tile: its class, whether it runs in a tunnel, whether it is one way (a road), its points [lon, lat]. */
 export interface TileLine { cls: string; tunnel: boolean; oneway: boolean; pts: LngLat[] }
+
+// ---- protocol buffers: varints, lengths, skipping ----
+const cutShort = () => new Error('pbf: cut short');
+export class Pbf {
+  buf: Uint8Array; pos: number; end: number;
+  private view: DataView | null = null;
+  constructor(buf: Uint8Array, start = 0, end = buf.length) {
+    if (start < 0 || start > end || end > buf.length) throw cutShort();
+    this.buf = buf; this.pos = start; this.end = end;
+  }
+  varint(): number {
+    const b = this.buf;
+    let r = 0, s = 1;
+    for (let i = 0; i < 10; i++) {
+      if (this.pos >= this.end) throw cutShort();
+      const x = b[this.pos++]; r += (x & 0x7f) * s;
+      if (x < 0x80) return r;
+      s *= 128;
+    }
+    throw new Error('pbf: a number too long');
+  }
+  tag(): [field: number, wire: number] | null { if (this.pos >= this.end) return null; const t = this.varint(); return [Math.floor(t / 8), t & 7]; }
+  sub(): Pbf { const n = this.varint(); if (this.pos + n > this.end) throw cutShort(); const r = new Pbf(this.buf, this.pos, this.pos + n); this.pos += n; return r; }
+  private take(n: number): number { if (this.pos + n > this.end) throw cutShort(); return (this.pos += n) - n; }
+  private data(): DataView { return (this.view ??= new DataView(this.buf.buffer, this.buf.byteOffset, this.buf.byteLength)); }
+  fixed32(): number { return this.data().getInt32(this.take(4), true); }
+  float(): number { return this.data().getFloat32(this.take(4), true); }
+  double(): number { return this.data().getFloat64(this.take(8), true); }
+  skip(wire: number) {
+    if (wire === 0) this.varint();
+    else if (wire === 1) this.take(8);
+    else if (wire === 2) this.sub();
+    else if (wire === 5) this.take(4);
+    else throw new Error('pbf: wire type ' + wire);
+  }
+  string(): string {
+    const r = this.sub();
+    return utf8(r.buf, r.pos, r.end);
+  }
+}
+const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+function utf8(b: Uint8Array, s: number, e: number): string {
+  if (decoder) return decoder.decode(b.subarray(s, e));
+  let out = '';
+  for (let i = s; i < e; i++) out += String.fromCharCode(b[i]);
+  return out;
+}
 
 const zigzag = (n: number) => (n >>> 1) ^ -(n & 1);
 

@@ -1,7 +1,7 @@
 // Static platform tiles ("pf1" protobuf, docs/engine-contract.md): wire decoder, tile grid addressing, and LRU tile cache.
 import { QuayPrecision } from './gen/kante/v1/engine_api.js';
 import { tileLat, tileLng, tileOf as geoTileOf } from './geo.ts';
-import { Pbf } from './pbf.ts';
+import { Pbf } from './vector-lines.ts';
 import { stationId, type StationId } from './station-id.ts';
 import { platformKey } from './util.ts';
 import { kindOfMode, type VehicleKind } from './vehicle-kind.ts';

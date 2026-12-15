@@ -57,8 +57,6 @@ export interface RideEnd {
 export interface Station3DTrain {
   /** The trip and its day, and the boarding stop: the same ride whichever end is shown. */
   id: string;
-  /** The timetable feed the trip is of (RideLeg.feed: "ch", "delfi"; '' or left out: the engine's first). A feed
-   *  whose region publishes no coach order or forecast is not asked for one, wherever the train is boarded. */
   feed?: string;
   mode: 'train' | 'tram' | 'bus' | 'other';
   role: 'board' | 'alight';
