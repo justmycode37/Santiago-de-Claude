@@ -614,6 +614,7 @@ function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
   if (way.length && at.length === calls.length && at[iz] > at[ia]) {
     ride.path = pathOf(way.slice(at[ia], at[iz] + 1));
     ride.pathAt = at.slice(ia, iz + 1).map((x) => x - at[ia]);
+    ride.straightHops = trip.straightHops.filter((h) => h >= ia && h < iz).map((h) => h - ia);
   }
   const f = ride.from!, dep = f.dep ?? f.arr ?? j.dep;
   return { ...j, dep: Math.min(dep, j.dep), durationS: j.arr - Math.min(dep, j.dep), legs: [{ ...j.legs[0], kind: { case: 'ride', value: ride } }, ...j.legs.slice(1)] };

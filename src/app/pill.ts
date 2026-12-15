@@ -23,6 +23,7 @@ import * as maplibregl from 'maplibre-gl';
 import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
+import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { setPlanOpen, setVia, topUiBottom } from './trip-ends.ts';
 import { inputs } from './search.ts';
@@ -643,7 +644,7 @@ export function mapPadding() {
   const covered = document.body.classList.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
   const bottom = Math.max(40, Math.min(covered + 24, hgt - top - 120));
   const side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48; // wide screens: the sheet is a panel on the left
-  return { top, bottom: side > 48 ? 40 : bottom, left: side, right: 48 };
+  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
 }
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
   if (!coords.length) return;

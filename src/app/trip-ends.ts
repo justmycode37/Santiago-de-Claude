@@ -87,9 +87,12 @@ export function topUiBottom() {
 export function layoutTop() { root.style.setProperty('--top-ui', topUiBottom() + 'px'); }
 
 // The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
+// (two stations by their ids alone: two of them side by side are two places, as the engine has them)
 const SAME_M = 25;
 export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
-  return !!a && !!b && ((!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M);
+  if (!a || !b) return false;
+  if (a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')) return a.kanteId === b.kanteId;
+  return (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
 }
 // …so choosing it is refused: the field goes back to what it was
 function refuseSame(f: TripField) {
@@ -177,6 +180,7 @@ export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): 
     showToast("The via stop can't be the start or destination");
     return false;
   }
+  const was = journey.via;
   journey.via = v;
   setField('via', v ? v.title : '');
   document.body.classList.toggle('via-open', !!v);
@@ -196,7 +200,9 @@ export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): 
   updateWhenChip();
   if (plan) {
     planChanged();
-    if (journey.dest) startJourney(journey.dest, true);
+    // (its stay changed, or the via taken away: a start an add-on stands in at its own time, Ski down's valley stop, stays)
+    const keep = journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined;
+    if (journey.dest) startJourney(journey.dest, true, keep);
   }
   return true;
 }

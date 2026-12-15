@@ -6,6 +6,9 @@ leads to, the one it starts from when you arrive, and both at a change. For a tr
 - the train as a **hologram on its track**: double-deck coaches (the IC 2000 / Twindexx / KISS shape most SBB trains
   have) and locomotives, each at its real length, with windows, doors, the yellow band of 1st class, the red one of a
   dining car and the class numerals by the doors;
+- **which way it goes**: two faint chevrons over the track just ahead of its leading end (also for a tram or bus), from
+  the way the ride's path leaves (board) or arrives (alight) along the rails; none for a train whose path there is only
+  the straight line to the next stop, or runs nearly across the track;
 - **which coach**: one coach chosen for the whole ride (below), drawn in the way's yellow with its stretch of
   platform lit: "Get on here Â· sector C" where you board, "You get off here" where you arrive. The walk leads to its
   door and on into the coach (a short stretch of the way drawn through the door), and where you arrive it starts

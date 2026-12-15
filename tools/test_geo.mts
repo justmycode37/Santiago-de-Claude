@@ -3,7 +3,7 @@
 //
 //   node tools/test_geo.mts
 import {
-  bearingDeg, boxAround, cumKm, distKm, distM, kxAt, lengthKm, localFrame, M_PER_DEG, mercY, metresPerPixel, offset, pointAtKm,
+  bearingDeg, boxAround, cumKm, distKm, distM, kxAt, lengthKm, localFrame, M_PER_DEG, mercY, metresPerPixel, offset, pathBearing, pointAtKm,
   projectOnSeg, projectOnto, segAt, splitAtKm, stationFrame, tileKey, tileLat, tileLng, tileOf, tilesInBox, type LngLat,
 } from '../src/geo.ts';
 import { cumLength, inRing, lineDist, nearestOnLine, pointAtLength, segDist, SegmentGrid, segT, type XY } from '../src/geom2d.ts';
@@ -30,6 +30,13 @@ check(near(distM([box[0], O[1]], [box[2], O[1]]), 2000, 0.01) && near(distM([O[0
 console.log('Bearings');
 check(near(bearingDeg(O, at(0, 100)), 0, 1e-9) && near(bearingDeg(O, at(100, 0)), 90, 1e-9), 'north 0°, east 90°');
 check(near(bearingDeg(O, at(0, -100)), 180, 1e-9) && near(bearingDeg(O, at(-100, 0)), 270, 1e-9), 'south 180°, west 270°');
+// a way that leaves east, then turns north 30 m on (as a train out of a station): its first 40 m say east-ish, not north
+const bend = [O, at(30, 0), at(30, 500)];
+check(near(pathBearing(bend, false)!, bearingDeg(O, at(30, 10)), 0.05), 'pathBearing: to the point 40 m along the way, not the far vertex');
+check(near(pathBearing([O, at(10, 0)], false)!, 90, 1e-6), 'pathBearing: a way shorter than 40 m, to its end');
+check(near(pathBearing([at(0, -100), O], true)!, 0, 1e-9), 'pathBearing at the end: the way it arrives, north');
+check(pathBearing([O], false) === null && pathBearing([], true) === null && pathBearing([O, O], false) === null
+  && pathBearing([O, O], false, 0) === null && pathBearing([O, at(0, 40), at(0, 40)], false) === 0, 'pathBearing: null without two distinct points, never NaN');
 check(near(bearingDeg(O, at(100, 100)), 45, 0.01), 'north-east 45°');
 check(bearingDeg(O, O) === 0, 'the same point: 0°');
 

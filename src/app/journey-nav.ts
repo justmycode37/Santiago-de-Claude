@@ -66,7 +66,8 @@ export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () =
 
 // The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
 function planPart() {
-  const d: PlanData = { ...ownEnds(journey.dest!, journey.origin), from: searchState.tripStart, via: journey.via, query: { ...journey.query } };
+  const own = ownEnds(journey.dest!, journey.origin);
+  const d: PlanData = { ...own, from: searchState.tripStart, via: journey.via || own.via || null, query: { ...journey.query } };
   if (journey.shared) Object.assign(d, { shared: journey.shared, link });
   const shown = !journey.list && shownJourney();
   return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };
