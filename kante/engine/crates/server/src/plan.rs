@@ -436,7 +436,7 @@ impl App {
             key = (key ^ v).wrapping_mul(1099511628211);
         };
 
-        for leg in &j.legs {
+        for (li, leg) in j.legs.iter().enumerate() {
             match *leg {
                 Leg::Access { to: s, dep, arr } => {
                     let at_station = from_is_station == Some(tt.stops[s as usize].station);
@@ -505,18 +505,30 @@ impl App {
                         alerts.push(long_walk_alert(legs.len(), &format!("to {}", v.to.name), longest_walk));
                     }
                     place_at = Some(w.arr);
-                    // (straight on to a ride from its station's own stop: the stay, and the change after a ride, is no slack)
-                    via_stays.push((legs.len(), v.stay + if s == NONE { 0 } else { margin as i64 }));
                     legs.push(JLeg::Walk(w));
                 }
                 Leg::FromVia { via, to: s, dep, arr } => {
                     let v = &vias[via as usize];
                     // (to its station's own stop: there already, as a walk to it from one is)
-                    // (unless the walk there was drawn longer than the router timed it and cuts the stay: then drawn,
-                    // and kept to it below)
-                    if s != NONE && v.station == Some(tt.stops[s as usize].station) && arr - dep <= 0 && place_at.is_none_or(|t| t + v.stay <= ux(arr)) {
-                        place_at = None;
-                        continue;
+                    if s != NONE && v.station == Some(tt.stops[s as usize].station) && arr - dep <= 0 {
+                        // the router's time from here to the ride: the change margin after a ride, then the stays at
+                        // the vias after this one at the same station (boarded in a later layer)
+                        let next = match j.legs.get(li + 1) {
+                            Some(&Leg::Ride { dep, .. }) => dep,
+                            _ => arr,
+                        };
+                        let m = if legs.iter().any(|l| matches!(l, JLeg::Ride(_))) { margin } else { 0 };
+                        let later = (next - arr - m).max(0) as i64;
+                        // the walk there straight on to the ride: the stays and the margin are no slack
+                        if matches!(legs.last(), Some(JLeg::Walk(w)) if w.kind == "to_via") {
+                            via_stays.push((legs.len() - 1, v.stay + (next - arr) as i64));
+                        }
+                        // The walk there drawn longer than the router timed it, past the margin, cuts the stays: the
+                        // walk on is drawn after them, and the journey left out when it then misses its ride (below).
+                        match place_at.take() {
+                            Some(t) if t + v.stay + later > ux(next) => place_at = Some(t + later),
+                            _ => continue,
+                        }
                     }
                     let mut w = match s {
                         NONE => self.walk_leg("from_via", &v.from, to, ux(dep), ux(arr), profile),
@@ -854,10 +866,10 @@ impl App {
     }
 
     /// Does anything call at one of these stops on the days a search for a journey around `around` can reach
-    /// ([`served_days`], `back` seconds further back for the stays of a search back from it)?
-    fn served(&self, stops: &[(StopIdx, Secs)], around: Moment, back: Secs) -> bool {
+    /// ([`served_days`], `back` seconds further back and `ahead` further on for the stays of a search from it)?
+    fn served(&self, stops: &[(StopIdx, Secs)], around: Moment, (back, ahead): (Secs, Secs)) -> bool {
         let tt = &self.tt;
-        let days = served_days(around.unix(), back);
+        let days = served_days(around.unix(), back, ahead);
         stops.iter().any(|&(s, _)| {
             tt.stop_patterns(s).iter().any(|&(p, _)| {
                 let pat = &tt.patterns[p as usize];
@@ -979,12 +991,16 @@ impl App {
         let egress_wide: Vec<(StopIdx, Secs)> = egress.stops.iter().copied().chain(far_egress.iter().map(|&(s, secs)| (s, secs + LONG_WALK_SAVES))).collect();
         // (stops nothing calls at these days are no stops to arrive at: no search then, which would look through
         // two days of the whole timetable for a way there)
-        // the least stays at the vias together, and how far back from the time asked a search back from it reaches
+        // the least stays at the vias together, and how far back or on from the time asked a search from it reaches
         // for them (not for "Earlier": it ends at a departure)
         let stays: Secs = via.iter().map(|v| v.stay).sum();
-        let back = if req.arrive_by && req.page.is_none() { stays } else { 0 };
+        let reach_days = match (req.arrive_by, &req.page) {
+            (true, None) => (stays, 0),
+            (_, Some(Page::Earlier(_))) => (0, 0),
+            _ => (0, stays),
+        };
         // (a straight walk from the last via, within the longest walk or beyond it, is as a stop served then)
-        let (to_near, to_far) = (self.served(&egress.stops, asked, back) || last_walk.is_some_and(|w| w <= reach), self.served(&far_egress, asked, back) || last_walk.is_some_and(|w| w > reach));
+        let (to_near, to_far) = (self.served(&egress.stops, asked, reach_days) || last_walk.is_some_and(|w| w <= reach), self.served(&far_egress, asked, reach_days) || last_walk.is_some_and(|w| w > reach));
 
         let mut query = Query {
             date: 0,
@@ -1076,7 +1092,7 @@ impl App {
         // (a journey that starts at one of the far ones counts as leaving that much earlier: `Query::access_late`)
         let access_wide: Vec<(StopIdx, Secs)> = access.stops.iter().chain(&far_access).copied().collect();
         let access_late: Vec<Secs> = access.stops.iter().map(|_| 0).chain(far_access.iter().map(|_| LONG_WALK_SAVES)).collect();
-        let (from_near, from_far) = (self.served(&access.stops, asked, back) || first_walk.is_some_and(|w| w <= reach), self.served(&far_access, asked, back) || first_walk.is_some_and(|w| w > reach));
+        let (from_near, from_far) = (self.served(&access.stops, asked, reach_days) || first_walk.is_some_and(|w| w <= reach), self.served(&far_access, asked, reach_days) || first_walk.is_some_and(|w| w > reach));
         // The journeys within the longest walk and, beside them, those worth a longer one (`long_walk_search`). No
         // search from or to stops nothing calls at.
         let search_near = to_near && from_near;
@@ -1393,10 +1409,10 @@ fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
     all
 }
 
-/// The days a search for a journey around `t` (unix) can reach: from the day before it to two days after it, and from
-/// the day before the one `back` seconds earlier (a search back from `t` through vias reaches that much further back).
-fn served_days(t: i64, back: Secs) -> std::ops::RangeInclusive<Date> {
-    time::from_unix(t - back as i64).0 - 1..=time::from_unix(t).0 + 2
+/// The days a search for a journey around `t` (unix) can reach: from the day before it to two days after it, reaching
+/// `back` seconds further back and `ahead` further on (a search through vias reaches that much further, by the stays).
+fn served_days(t: i64, back: Secs, ahead: Secs) -> std::ops::RangeInclusive<Date> {
+    time::from_unix(t - back as i64).0 - 1..=time::from_unix(t + ahead as i64).0 + 2
 }
 
 /// The date to search forward from `t` (unix) for `total` seconds from, and the seconds from its start to `t`: `t`'s
@@ -1694,9 +1710,11 @@ mod tests {
         let (sun, mon) = (time::date_from_ymd(2026, 12, 13).unwrap(), time::date_from_ymd(2026, 12, 14).unwrap());
         // arriving by Tuesday 00:30 through a 12 h stay can leave on Sunday at 23:30: Sunday's services are looked at
         let t = time::to_unix(mon + 1, 30 * M);
-        assert!(served_days(t, 12 * H).contains(&sun));
+        assert!(served_days(t, 12 * H, 0).contains(&sun));
         // without a stay, as before: the day before to two days after
-        assert_eq!(served_days(t, 0), mon..=mon + 3);
+        assert_eq!(served_days(t, 0, 0), mon..=mon + 3);
+        // leaving on Monday 20:00, after 32 h with nothing, 16 h of departures and a 12 h stay: Thursday's rides
+        assert_eq!(served_days(time::to_unix(mon, 20 * H), 0, 12 * H), sun..=mon + 3);
         // leaving from Monday 22:00 for 16 hours through a 12 h stay: searched from Tuesday (Monday 22:00 is 2 h before
         // it), whose day after takes the rides after the stay, up to Wednesday evening
         let t = time::to_unix(mon, 22 * H);
