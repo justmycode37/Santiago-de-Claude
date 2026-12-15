@@ -17,7 +17,7 @@ The engine says in `GetMeta` which regions it covers and what each has ([engine-
 | Live data | SIRI-ET, GTFS-RT (key) | DELFI GTFS-RT through MOTIS (no key) | none open |
 | Platforms | ATLAS, every quay | zHV quays, the feed's platform codes | the national sets' quays |
 | Coach order, occupancy, fare per journey | yes | no | no |
-| Walks, doors | OpenStreetMap + swisstopo's register | OpenStreetMap + 13 states' house coordinates | OpenStreetMap + BEV's register |
+| Walks, doors | OpenStreetMap + swisstopo's register | OpenStreetMap + 15 states' house coordinates | OpenStreetMap + BEV's register |
 | Hills | swissALTIRegio | Mapterhorn | Mapterhorn |
 | Search | map, register, localities, swissNAMES3D | map, registers | map, register |
 
@@ -44,15 +44,18 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
   official feed (Mobilithek) needs a subscription. `KANTE_RT_DELFI=0` switches it off, `KANTE_RT_DELFI_URL` and
   `KANTE_RT_DELFI_FILE` point it elsewhere.
 - **Map**: Geofabrik's `germany-latest.osm.pbf` (about 4.9 GB), whole.
-- **Addresses**: the states' house coordinates (Hauskoordinaten) where they are open: 13 of 16 states, 16.1 million
-  addresses (`raw/de/register/<state>.zip`, read by `kante_link::register_de`). Bavaria and Lower Saxony publish none;
-  Thuringia's portal answers automated clients with a bot challenge. In those three the engine has OpenStreetMap's
+- **Addresses**: the states' house coordinates (Hauskoordinaten) where they are open: 15 of 16 states, 19.0 million
+  addresses (`raw/de/register/<state>.zip`, read by `kante_link::register_de`). Lower Saxony and Thuringia give theirs
+  as INSPIRE addresses. Thuringia's is a file (`geoproxy.geoportal-th.de`): 557,442 addresses, and 66,360 more without
+  a position, not read; the state's download portal answers automated clients with a bot check and is not used. Lower
+  Saxony's is a WFS that pages nothing, read in square tiles by the fetch: 2,646,097 addresses, in about three hours
+  (the service now and then holds a request for minutes); 99 more point at a street name the service does not have. Bavaria publishes none: there the engine has OpenStreetMap's
   addresses and mapped entrances only. Only quality A and B rows are read: quality C is the cadastre's internal
   numbering (Baden-Württemberg writes eight-digit numbers made of the coordinates there), not an address. A
-  sub-number after a slash, a fraction or a bracket stays apart from the number; letters stay joined ("16a"). Six
-  states give no postcode (BW, HE, MV, NW, RP, ST): the search takes it from a matching map point. MV and NW
-  abbreviate "Str."; MV, SH and ST add a title to the municipality ("Kiel, Landeshauptstadt"): the search normalises
-  both.
+  sub-number after a slash, a fraction or a bracket stays apart from the number; letters stay joined ("16a"). Eight
+  states give no postcode (BW, HE, MV, NI, NW, RP, ST, TH): the search takes it from the same address on the map (same
+  street and number, within 50 m), where there is one. MV and NW abbreviate "Str."; MV, SH and ST add a title to the
+  municipality ("Kiel, Landeshauptstadt"): the search normalises both.
 - **Terrain**: Mapterhorn's Terrarium tiles (`download.mapterhorn.com/planet.pmtiles`, zoom 12, about 13 m a pixel,
   built from the states' 1 m models). Checked against NRW's 1 m model: 0.4 m height error, about 1 % grade error.
   The build reads only the tiles the walks need and keeps their heights.
@@ -129,7 +132,7 @@ holds covers it; no price for a single journey is invented. Update the table whe
 | DELFI GTFS, zHV | CC BY 4.0 | "Timetable: DELFI e.V.", "Stops and platforms: zHV, DELFI e.V." |
 | DELFI GTFS-RT (MOTIS) | CC BY-SA 4.0 | "Real-time data: DELFI e.V." |
 | Mobilitätsverbünde Österreich (timetable, stops) | Datenlizenz MVO: commercial use, redistribution and change allowed | "Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" (as the terms ask) |
-| German house coordinates | dl-de/by-2-0, CC BY 4.0, dl-de/zero-2-0 (NRW, Berlin) | the states' surveying offices, named in one line |
+| German house coordinates | dl-de/by-2-0, CC BY 4.0 (Lower Saxony and Thuringia too), dl-de/zero-2-0 (NRW, Berlin) | the states' surveying offices, named in one line, with "LGLN (2026)" and "© GDI-Th" |
 | BEV address register | CC BY 4.0 | "© BEV" |
 | Mapterhorn terrain | the source models' licences | "Mapterhorn, from the states' terrain models" |
 | OpenStreetMap (walks, base map abroad) | ODbL | "© OpenStreetMap contributors" |
@@ -162,8 +165,6 @@ Checked in December 2026: each downloads without an account, under the licence n
 | Traewelling `line-colors.csv` | line colours; DELFI's coloured lines from 2.6% to about 26% | CC0 | DELFI agency id and line name |
 | Wiener Linien GTFS (36 MB) | Vienna's line colours | CC BY 4.0 | line name |
 | OpenHolidays data, Eurostat GISCO NUTS | school and public holidays for all three countries, and their areas | ODbL, CC BY 4.0 | region code |
-| Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
-| Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |
 | MVV `Haltestellen_Tarifzonen_s26.csv` | MVV fare zone of every stop: a single-journey fare inside Munich's network | CC BY | DHID |
 | ÖBB Relationspreise (`data.oebb.at`, PDF tables, 1–2 GB) | ÖBB standard single-journey fares between station pairs | CC BY 4.0 | station name |
 | MVV Regionalbus occupancy (`api.opendata-oepnv.de`, yearly CSV) | occupancy forecast per stop pair, regional buses only | CC BY 4.0 | DHID, line, time |
