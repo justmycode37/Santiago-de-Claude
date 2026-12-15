@@ -75,130 +75,106 @@ function dotIndexOf(pack: PlatformPack) {
   }
   return dotIndex = { stopOf, cells };
 }
-function anyEdgeIn(pack: PlatformPack, area: readonly number[]): boolean {
+const anyEdgeIn = (pack: PlatformPack, a: readonly number[]) => {
   const { cells } = dotIndexOf(pack);
-  for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
-    for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
-      for (const e of cells.get(gx * 100000 + gy) || []) if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) return true;
-    }
-  }
+  for (let gx = Math.floor(a[0] / DOT_CELL); gx <= Math.floor(a[2] / DOT_CELL); gx++)
+    for (let gy = Math.floor(a[1] / DOT_CELL); gy <= Math.floor(a[3] / DOT_CELL); gy++)
+      for (const e of cells.get(gx * 100000 + gy) || []) if (pack.x[e] >= a[0] && pack.x[e] <= a[2] && pack.y[e] >= a[1] && pack.y[e] <= a[3]) return true;
   return false;
-}
-export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
-
+};
 let tileSet: TileSetInfo | null = null, fileGone = false;
 const fileFirst = () => !fileGone;
-const fileCovers = (id: StationId) => { const uic = uicOf(id); return uic !== null && (!dots || !!PLATFORMS.get(uic)); };
+const fileCovers = (id: StationId) => { const u = uicOf(id); return u !== null && (!dots || !!PLATFORMS.get(u)); };
 const ofTiles = (st: SourceStation) => !fileFirst() || !fileCovers(st.id);
 const tilesAt = (lng: number, lat: number) => !!tileSet && (!tileSet.bounds || (lng >= tileSet.bounds[0] && lng <= tileSet.bounds[2] && lat >= tileSet.bounds[1] && lat <= tileSet.bounds[3]));
 const TILES = tilePlatformSource({
-  engine: () => (KANTE && KANTE.base) || null,
-  set: () => tileSet,
+  engine: () => (KANTE && KANTE.base) || null, set: () => tileSet,
   refresh: async () => { await KANTE.ready(true).catch(() => null); return tileSet; },
   take: (st) => !(fileFirst() && dots && fileCovers(st.id)),
 });
 export function platformsNow(id: StationId, at: LngLat | null): PlatformStop | SourceStation | null {
-  const fileStop = () => { const u = uicOf(id); return u && dots ? PLATFORMS.get(u) ?? null : null; };
-  const tileSt = () => (tileSet && TILES.covers(id, at) ? TILES.stationNow(id, at) ?? null : null);
-  return fileFirst() ? (fileStop() ?? tileSt()) : (tileSt() ?? fileStop());
+  const f = () => { const u = uicOf(id); return u && dots ? PLATFORMS.get(u) ?? null : null; };
+  const t = () => (tileSet && TILES.covers(id, at) ? TILES.stationNow(id, at) ?? null : null);
+  return fileFirst() ? (f() ?? t()) : (t() ?? f());
 }
 function engineMeta(meta: Parameters<typeof platformTiles>[0]) {
-  const next = platformTiles(meta);
-  if ((next?.path ?? '') === (tileSet?.path ?? '')) return;
-  TILES.clear();
-  tilesSeen = false;
-  tileSet = next;
-  tileArea = tileAsked = tileHeld = null;
-  showPlatformsIfNeeded();
+  const next = platformTiles(meta); if ((next?.path ?? '') === (tileSet?.path ?? '')) return;
+  TILES.clear(); tilesSeen = false; tileSet = next; tileArea = tileAsked = tileHeld = null; showPlatformsIfNeeded();
 }
-const tileStops = new WeakMap<SourceStation, PlatformStop>();
+const tileStops = new WeakMap<SourceStation, PlatformStop>(), madeStops = new Map<string, PlatformStop>();
 function tileStop(st: SourceStation): PlatformStop {
   let s = tileStops.get(st);
   if (!s) tileStops.set(st, s = { name: st.name, mode: st.mode, ll: st.ll as LngLat, edges: dotEdges(st.edges).map(({ edge: e, ids }) => ({ ref: e.ref, key: e.key, bearing: e.bearing, level: e.level, ll: e.ll as LngLat, id: e.id, ids })) });
   return s;
 }
-const madeStops = new Map<string, PlatformStop>();
 function stopOf(ref: StopRef): PlatformStop | undefined {
   if (!ref.t) return PLATFORMS.get(ref.id);
-  for (const id of KANTE ? engineIdsOf(ref.id) : []) {
-    const st = TILES.stationNow(id as StationId, null);
-    if (st) return tileStop(st);
-  }
+  for (const id of KANTE ? engineIdsOf(ref.id) : []) { const st = TILES.stationNow(id as StationId, null); if (st) return tileStop(st); }
   return madeStops.get(ref.id);
 }
-
 let fileDots: PlatformDot[] = [], tileDots: PlatformDot[] = [];
 let tileArea: number[] | null = null, tileAsked: number[] | null = null, tileHeld: number[] | null = null, tilesSeen = false;
-const TILE_REACH = 4000;
-function tilesWait(view: number[]): boolean {
-  if (!fileFirst()) return false;
-  if (!dots) { const c = map.getCenter(), home = regionOfCountry('ch'); return !!home && regionsAt([c.lng, c.lat]).includes(home); }
-  return anyEdgeIn(dots, view);
+const TILE_REACH = 4000, within = (v: number[], a: number[]) => v[0] >= a[0] && v[1] >= a[1] && v[2] <= a[2] && v[3] <= a[3];
+function updateTileDots(b: maplibregl.LngLatBounds, cx: number, cy: number): boolean {
+  if (!tileSet) { const had = tileDots.length > 0; tileDots = []; return had; }
+  const view = [Math.max(b.getWest() * 1e5, cx - TILE_REACH), Math.max(b.getSouth() * 1e5, cy - TILE_REACH), Math.min(b.getEast() * 1e5, cx + TILE_REACH), Math.min(b.getNorth() * 1e5, cy + TILE_REACH)];
+  if ((tileArea && within(view, tileArea)) || (tileAsked && within(view, tileAsked)) || (tileHeld && within(view, tileHeld))) return false;
+  const w = view[2] - view[0], h = view[3] - view[1], area = [view[0] - w / 2, view[1] - h / 2, view[2] + w / 2, view[3] + h / 2];
+  const box: Box = [area[0] / 1e5, area[1] / 1e5, area[2] / 1e5, area[3] / 1e5];
+  const held = fileFirst() && (dots ? anyEdgeIn(dots, view) : (() => { const c = map.getCenter(), home = regionOfCountry('ch'); return !!home && regionsAt([c.lng, c.lat]).includes(home); })());
+  if (held && !tilesSeen) { tileHeld = area; const had = tileDots.length > 0; tileDots = []; return had; }
+  const { stations, complete } = TILES.areaNow(box);
+  if (complete) { tileArea = area; tileAsked = tileHeld = null; } else if (held) { tileArea = null; tileHeld = area; } else {
+    tileArea = null; tileAsked = area; tileHeld = null;
+    void TILES.area(box).then(() => { if (tileAsked === area) setTimeout(() => { if (tileAsked === area) tileAsked = null; }, 16000); });
+  }
+  const next: PlatformDot[] = [];
+  for (const st of stations) {
+    if (!ofTiles(st)) continue;
+    const id = stopKeyOf(st.id), stop = tileStop(st);
+    if (!stop.edges.length) next.push({ type: 'Feature', properties: { id, ref: '', t: 1 }, geometry: { type: 'Point', coordinates: [st.ll[0], st.ll[1]] } });
+    stop.edges.forEach((e, i) => next.push({ type: 'Feature', properties: { id, i, ref: e.ref, t: 1 }, geometry: { type: 'Point', coordinates: e.ll } }));
+  }
+  if ((next.length || tileDots.length) && (complete || next.length !== tileDots.length)) { tileDots = next; return true; }
+  return false;
 }
-const within = (view: number[], area: number[]) => view[0] >= area[0] && view[1] >= area[1] && view[2] <= area[2] && view[3] <= area[3];
 function showPlatformsIfNeeded() {
-  const set = tileSet;
-  if ((!dots && !set) || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
+  if ((!dots && !tileSet) || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
   const b = map.getBounds(), c = map.getCenter(), cx = Math.round(c.lng * 1e5), cy = Math.round(c.lat * 1e5);
-  let changed = false;
+  let changed = updateTileDots(b, cx, cy);
   if (dots) {
-    // the view, but not further than DOT_REACH from its centre (a tilted map sees to the horizon)
-    const view = [Math.max(b.getWest() * 1e5, cx - DOT_REACH), Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
-      Math.min(b.getEast() * 1e5, cx + DOT_REACH), Math.min(b.getNorth() * 1e5, cy + DOT_REACH)];
-    if (!(dotArea && within(view, dotArea))) {
-      const w = view[2] - view[0], h = view[3] - view[1];
-      // beyond the view even where the view is cut at DOT_REACH, so the next frame of a tilted map is still inside it
-      const area = dotArea = [Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
-        Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH)];
-      const pack = dots, { stopOf, cells } = dotIndexOf(pack), inside: number[] = [];
-      for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
-        for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
-          for (const e of cells.get(gx * 100000 + gy) || []) {
-            if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) inside.push(e);
-          }
-        }
+  // the view, but not further than DOT_REACH from its centre (a tilted map sees to the horizon)
+  const view = [Math.max(b.getWest() * 1e5, cx - DOT_REACH), Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
+    Math.min(b.getEast() * 1e5, cx + DOT_REACH), Math.min(b.getNorth() * 1e5, cy + DOT_REACH)];
+  if (!(dotArea && within(view, dotArea))) {
+  const w = view[2] - view[0], h = view[3] - view[1];
+  // beyond the view even where the view is cut at DOT_REACH, so the next frame of a tilted map is still inside it
+  const area = dotArea = [Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
+    Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH)];
+  const pack = dots, { stopOf, cells } = dotIndexOf(pack), inside: number[] = [];
+  for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
+    for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
+      for (const e of cells.get(gx * 100000 + gy) || []) {
+        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) inside.push(e);
       }
-      // in the order of the data, which is the order dots in the same place are drawn in
-      fileDots = inside.sort((p, q) => p - q).map((e) => {
-        const s = stopOf[e];
-        return { type: 'Feature', properties: { id: String(pack.uic[s]), i: e - pack.first[s], ref: pack.refNames[pack.ref[e]] },
-          geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] } };
-      });
-      changed = true;
     }
   }
-  if (set) {
-    const view = [Math.max(b.getWest() * 1e5, cx - TILE_REACH), Math.max(b.getSouth() * 1e5, cy - TILE_REACH),
-      Math.min(b.getEast() * 1e5, cx + TILE_REACH), Math.min(b.getNorth() * 1e5, cy + TILE_REACH)];
-    if (!(tileArea && within(view, tileArea)) && !(tileAsked && within(view, tileAsked)) && !(tileHeld && within(view, tileHeld))) {
-      const w = view[2] - view[0], h = view[3] - view[1];
-      const area = [view[0] - w / 2, view[1] - h / 2, view[2] + w / 2, view[3] + h / 2];
-      const box: Box = [area[0] / 1e5, area[1] / 1e5, area[2] / 1e5, area[3] / 1e5];
-      const held = tilesWait(view);
-      if (held && !tilesSeen) { tileHeld = area; if (tileDots.length) { tileDots = []; changed = true; } }
-      else {
-        const { stations, complete } = TILES.areaNow(box);
-        if (complete) { tileArea = area; tileAsked = tileHeld = null; } else if (held) { tileArea = null; tileHeld = area; } else {
-          tileArea = null; tileAsked = area; tileHeld = null;
-          void TILES.area(box).then(() => { if (tileAsked === area) setTimeout(() => { if (tileAsked === area) tileAsked = null; }, 16000); });
-        }
-        const next: PlatformDot[] = [];
-        for (const st of stations) {
-          if (!ofTiles(st)) continue;
-          const id = stopKeyOf(st.id), stop = tileStop(st);
-          if (!stop.edges.length) next.push({ type: 'Feature', properties: { id, ref: '', t: 1 }, geometry: { type: 'Point', coordinates: [st.ll[0], st.ll[1]] } });
-          stop.edges.forEach((e, i) => next.push({ type: 'Feature', properties: { id, i, ref: e.ref, t: 1 }, geometry: { type: 'Point', coordinates: e.ll } }));
-        }
-        if ((next.length || tileDots.length) && (complete || next.length !== tileDots.length)) { tileDots = next; changed = true; }
-      }
-    }
-  } else if (tileDots.length) { tileDots = []; changed = true; }
+  // in the order of the data, which is the order dots in the same place are drawn in
+  fileDots = inside.sort((p, q) => p - q).map((e) => {
+    const s = stopOf[e];
+    return { type: 'Feature', properties: { id: String(pack.uic[s]), i: e - pack.first[s], ref: pack.refNames[pack.ref[e]] },
+      geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] } };
+  });
+  changed = true;
+  }
+  }
   if (!changed) return;
   PLATFORM_FC.features = tileDots.length ? [...fileDots, ...tileDots] : fileDots;
   platformsOnMap = true;
   const src = map.getSource('platforms') as maplibregl.GeoJSONSource | undefined;
   if (src) src.setData(PLATFORM_FC);
 }
+export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
 
 export { platformKey };
 
@@ -305,12 +281,7 @@ export const platformsReady = new Promise<void>((resolve) => {
     }, () => { noFile(); resolve(); });
   };
 });
-/** The file did not come: Swiss stops are drawn from the engine's tiles too, where it lists any. */
-function noFile() {
-  fileGone = true;
-  tileArea = tileAsked = tileHeld = null;
-  if (tileSet) showPlatformsIfNeeded();
-}
+function noFile() { fileGone = true; tileArea = tileAsked = tileHeld = null; if (tileSet) showPlatformsIfNeeded(); }
 
 // Neutral white dots that only appear when zoomed in close (street level)
 export const PLATFORM_MIN_ZOOM = 17;
@@ -701,23 +672,18 @@ function fileStopsNear(ll: LngLat, n: number, reachM: number): { id: string; d: 
 }
 async function stopsNear(ll: LngLat) {
   if (tilesAt(ll[0], ll[1])) {
-    const box = boxAround(ll, NEAREST_M);
-    await TILES.area(box).catch(() => []);
+    const box = boxAround(ll, NEAREST_M); await TILES.area(box).catch(() => []);
     const now = TILES.areaNow(box);
     if (now.complete && (!fileFirst() || !now.stations.some((st) => uicOf(st.id) !== null))) return;
   }
-  startPlatforms();
-  await platformsReady;
+  startPlatforms(); await platformsReady;
 }
 function nearStops(ll: LngLat, n: number, reachM = NEAREST_M): StopRef[] {
-  const reach = Math.min(reachM, NEAREST_M);
-  const found: { ref: StopRef; d: number }[] = fileStopsNear(ll, n, reachM).map((s) => ({ ref: { id: s.id }, d: s.d }));
-  if (tilesAt(ll[0], ll[1])) {
-    for (const st of TILES.areaNow(boxAround(ll, NEAREST_M)).stations) {
-      if (!ofTiles(st)) continue;
-      const s = tileStop(st), d = s.edges.length ? Math.min(...s.edges.map((e) => distM(ll, e.ll))) : distM(ll, st.ll as LngLat);
-      if (d <= reach) found.push({ ref: { id: stopKeyOf(st.id), t: 1 }, d });
-    }
+  const reach = Math.min(reachM, NEAREST_M), found: { ref: StopRef; d: number }[] = fileStopsNear(ll, n, reachM).map((s) => ({ ref: { id: s.id }, d: s.d }));
+  if (tilesAt(ll[0], ll[1])) for (const st of TILES.areaNow(boxAround(ll, NEAREST_M)).stations) {
+    if (!ofTiles(st)) continue;
+    const s = tileStop(st), d = s.edges.length ? Math.min(...s.edges.map((e) => distM(ll, e.ll))) : distM(ll, st.ll as LngLat);
+    if (d <= reach) found.push({ ref: { id: stopKeyOf(st.id), t: 1 }, d });
   }
   return found.sort((a, b) => a.d - b.d).slice(0, n).map((x) => x.ref);
 }
@@ -740,45 +706,34 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
 }
 export async function openBoardById(id: string, at?: LngLat | null): Promise<boolean> {
   const ask = ++boardAsks, req = popup.req, lost = () => ask !== boardAsks || req !== popup.req;
+  const openWithNear = (ref: StopRef, centre: LngLat) => openStopBoard(ref, [ref, ...nearStops(centre, 1 + OTHERS).filter((o) => o.id !== ref.id)].slice(0, 1 + OTHERS));
   const fromFile = async (): Promise<boolean | null> => {
     if (isStationId(id)) return false;
-    startPlatforms(); await platformsReady;
-    if (lost()) return null;
-    const st = PLATFORMS.get(id);
-    if (!st) return false;
-    await openStopBoard({ id }, [{ id }, ...nearStops(stopCentre(st), 1 + OTHERS).filter((o) => o.id !== id)].slice(0, 1 + OTHERS));
-    return true;
+    startPlatforms(); await platformsReady; if (lost()) return null;
+    const st = PLATFORMS.get(id); if (!st) return false;
+    await openWithNear({ id }, stopCentre(st)); return true;
   };
   const fromTiles = async (place: LngLat | null | undefined): Promise<boolean | null> => {
     if (!place || !Number.isFinite(place[0]) || !Number.isFinite(place[1]) || !KANTE || !tilesAt(place[0], place[1])) return false;
     let found: SourceStation | null = null;
     for (const eid of engineIdsOf(id)) { found = await TILES.station(eid as StationId, place).catch(() => null); if (found || lost()) break; }
-    if (lost()) return null;
-    if (!found || !ofTiles(found)) return false;
+    if (lost()) return null; if (!found || !ofTiles(found)) return false;
     const ref: StopRef = { id: stopKeyOf(found.id), t: 1 }, centre = stopCentre(tileStop(found));
-    await stopsNear(centre);
-    if (lost()) return null;
-    await openStopBoard(ref, [ref, ...nearStops(centre, 1 + OTHERS).filter((o) => o.id !== ref.id)].slice(0, 1 + OTHERS));
-    return true;
+    await stopsNear(centre); if (lost()) return null;
+    await openWithNear(ref, centre); return true;
   };
   for (const from of fileFirst() ? [fromFile, () => fromTiles(at)] : [() => fromTiles(at), fromFile]) if ((await from()) !== false) return true;
   if ((!isStationId(id) && !tileSet) || !KANTE_BOARD) return false;
   const made = await KANTE_BOARD.station(id).catch(() => null);
-  if (lost()) return true;
-  if (!made) return false;
+  if (lost()) return true; if (!made) return false;
   if ((await fromTiles(made.ll)) !== false) return true;
-  madeStops.delete(id);
-  if (madeStops.size >= 8) madeStops.delete(madeStops.keys().next().value!);
-  madeStops.set(id, made);
-  const ref: StopRef = { id, t: 1 };
-  await openStopBoard(ref, [ref]);
-  return true;
+  madeStops.delete(id); if (madeStops.size >= 8) madeStops.delete(madeStops.keys().next().value!); madeStops.set(id, made);
+  await openStopBoard({ id, t: 1 }, [{ id, t: 1 }]); return true;
 }
 type BaseStop = { uic: string; ll: LngLat } | (NamedStop & { uic?: undefined; ll: LngLat });
 const OUTSIDE_STOPS: Record<string, string[]> = { railway: ['station', 'halt', 'tram_stop', 'subway'], bus: ['bus_stop'] };
 const outsideName = (f: maplibregl.MapGeoJSONFeature) => String(f.properties.name ?? f.properties['name:latin'] ?? '').trim();
-const outsideStop = (f: maplibregl.MapGeoJSONFeature) => f.layer.id.startsWith(OUTSIDE_PREFIX) && !!outsideName(f)
-  && (OUTSIDE_STOPS[String(f.properties.class)] || []).includes(String(f.properties.subclass));
+const outsideStop = (f: maplibregl.MapGeoJSONFeature) => f.layer.id.startsWith(OUTSIDE_PREFIX) && !!outsideName(f) && (OUTSIDE_STOPS[String(f.properties.class)] || []).includes(String(f.properties.subclass));
 function baseStopAt(p: maplibregl.Point, r: number): BaseStop | null {
   const layers = (map.getStyle()?.layers || []).filter((l) => 'source-layer' in l && l['source-layer'] === 'poi').map((l) => l.id);
   if (!layers.length) return null;
@@ -793,26 +748,18 @@ const BASE_STOP_M = 150;
 async function openBaseStop(s: { uic: string; ll: LngLat }) {
   const req = ++popup.req;
   if (fileFirst() || !tilesAt(s.ll[0], s.ll[1])) { startPlatforms(); await platformsReady; if (req !== popup.req) return; }
-  const ok = (await openBoardById(s.uic, s.ll)) || (await openNearestBoard(s.ll, BASE_STOP_M));
-  if (!ok && req === popup.req) showToast('No departures known for this stop.');
+  if (!((await openBoardById(s.uic, s.ll)) || (await openNearestBoard(s.ll, BASE_STOP_M))) && req === popup.req) showToast('No departures known for this stop.');
 }
 async function openOutsideStop(s: NamedStop & { ll: LngLat }) {
   const req = ++popup.req, none = () => { if (req === popup.req) showToast('No departures known for this stop.'); };
   if (!KANTE || !KANTE.base || !inCoverage(s.ll)) { none(); return; }
-  const ask = stopSearch(s);
-  let hit: { id: string; name: string; ll: LngLat } | null = null;
+  const ask = stopSearch(s); let hit: { id: string; name: string; ll: LngLat } | null = null;
   try {
-    const res = await KANTE.search({ q: ask.q, near: coord(ask.near), limit: ask.limit,
-      within: { southWest: coord([ask.box[0], ask.box[1]]), northEast: coord([ask.box[2], ask.box[3]]) } }, { quiet: true });
+    const res = await KANTE.search({ q: ask.q, near: coord(ask.near), limit: ask.limit, within: { southWest: coord([ask.box[0], ask.box[1]]), northEast: coord([ask.box[2], ask.box[3]]) } }, { quiet: true });
     hit = pickStation(s, res.results.filter((p) => p.kind === PlaceKind.STATION && p.pos && isStationId(p.id)).map((p) => ({ id: p.id, name: p.name, ll: llOf(p.pos), modes: p.modes })));
-  } catch (e) {
-    const why = engineFailure(e);
-    if (req === popup.req) showToast(why ? engineMessage(why, 'Departures') : 'No departures known for this stop.');
-    return;
-  }
+  } catch (e) { const why = engineFailure(e); if (req === popup.req) showToast(why ? engineMessage(why, 'Departures') : 'No departures known for this stop.'); return; }
   if (req !== popup.req) return;
-  const ok = hit ? await openBoardById(stopKeyOf(hit.id), hit.ll) : tilesAt(s.ll[0], s.ll[1]) && await openNearestBoard(s.ll, SAME_SPOT_M);
-  if (!ok) none();
+  if (!(hit ? await openBoardById(stopKeyOf(hit.id), hit.ll) : tilesAt(s.ll[0], s.ll[1]) && await openNearestBoard(s.ll, SAME_SPOT_M))) none();
 }
 async function openStopBoard(ref: StopRef, near: StopRef[]) {
   const id = ref.id, st = stopOf(ref);
@@ -911,12 +858,7 @@ const TAP_R = 16, UNSURE_PX = 8, SAME_PX = 2;
 export function start() {
   map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
-  // the engine's tiles of platforms, from when its meta lists them (and again when it lists others); what has loaded
-  // of them is drawn as it comes
-  if (KANTE) {
-    KANTE.onMeta(engineMeta);
-    if (KANTE.ok()) void KANTE.ready().then((m) => { if (m) engineMeta(m); });
-  }
+  if (KANTE) { KANTE.onMeta(engineMeta); if (KANTE.ok()) void KANTE.ready().then((m) => { if (m) engineMeta(m); }); }
   TILES.onLoaded(() => { tilesSeen = true; tileArea = tileAsked = tileHeld = null; showPlatformsIfNeeded(); });
   // One handler for every tap on the map, so what is nearest the finger opens: the platform dots and what the add-ons
   // draw that can be tapped (the places' icons) within ~16 px, so small dots are easy to hit on a phone, and the live

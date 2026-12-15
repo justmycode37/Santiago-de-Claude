@@ -326,12 +326,10 @@ function offerLink(offer: FareOffer) {
 function euroAdvice(trips: readonly SavedPricingTrip[], now = new Date()): HTMLElement | null {
   const { year, month, day } = Object.fromEntries(swissDate.formatToParts(now).map(({ type, value }) => [type, value]));
   const today = `${year}-${month}-${day}`, days = new Set<string>(), d = new Date(`${today}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 29);
-  for (let i = 0; i < 30; i++, d.setUTCDate(d.getUTCDate() + 1)) days.add(d.toISOString().slice(0, 10));
+  d.setUTCDate(d.getUTCDate() - 29); for (let i = 0; i < 30; i++, d.setUTCDate(d.getUTCDate() + 1)) days.add(d.toISOString().slice(0, 10));
   const euro = trips.filter((t) => t.currency === 'EUR' && t.confirmed !== false && days.has(t.date) && !(Date.parse(t.departure!) > now.getTime()));
   if (!euro.length) return null;
-  const priced = euro.filter((t) => isFare(t.fare)), spent = priced.reduce((sum, t) => sum + t.fare!, 0);
-  const [best, ...more] = passAdvice(priced, days, heldPasses(), today);
+  const priced = euro.filter((t) => isFare(t.fare)), spent = priced.reduce((s, t) => s + t.fare!, 0), [best, ...more] = passAdvice(priced, days, heldPasses(), today);
   const card = el('div', undefined, 'fare-card'), per = (p: 'month' | 'year') => (p === 'month' ? 'a month' : 'a year');
   card.append(el('p', 'Germany and Austria', 'fare-eyebrow'));
   if (best) {

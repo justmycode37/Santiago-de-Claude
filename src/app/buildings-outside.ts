@@ -8,27 +8,18 @@ import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 
 export const LAYER = 'buildings-outside';
-const MIN_ZOOM = 15, FLAT = 3, RISEN = 16;
-const COLOR = { light: '#ece9e4', dark: '#3b404d' } as const;
-
+const MIN_ZOOM = 15, COLOR = { light: '#ece9e4', dark: '#3b404d' } as const;
 const layer = (): maplibregl.FillExtrusionLayerSpecification => ({
   id: LAYER, type: 'fill-extrusion', source: OUTSIDE_SOURCE, 'source-layer': 'building', minzoom: MIN_ZOOM - 0.5,
   filter: ['!=', ['get', 'hide_3d'], true], layout: { visibility: 'none' },
-  paint: {
-    'fill-extrusion-color': COLOR[currentTheme()], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
-    'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0,
-    'fill-extrusion-opacity-transition': { duration: 0, delay: 0 },
-  },
+  paint: { 'fill-extrusion-color': COLOR[currentTheme()], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0, 'fill-extrusion-opacity-transition': { duration: 0, delay: 0 } },
 });
-
-const risen = () => (SETTINGS.prefs().buildings3d ? ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), MIN_ZOOM - 0.5, MIN_ZOOM + 0.5) : 0);
+const risen = () => (SETTINGS.prefs().buildings3d ? ramp(map.getPitch(), 3, 16) * ramp(map.getZoom(), MIN_ZOOM - 0.5, MIN_ZOOM + 0.5) : 0);
 let shown = -1;
 function sync() {
   try {
     if (!map.getLayer(LAYER)) return;
-    const now = Math.round(risen() * 20) / 20;
-    if (now === shown) return;
-    shown = now;
+    const now = Math.round(risen() * 20) / 20; if (now === shown) return; shown = now;
     map.setLayoutProperty(LAYER, 'visibility', now > 0 ? 'visible' : 'none', { validate: false });
     if (now > 0) map.setPaintProperty(LAYER, 'fill-extrusion-opacity', now, { validate: false });
   } catch { /* style loading */ }
@@ -40,9 +31,4 @@ function addLayer() {
     sync();
   } catch { /* style loading */ }
 }
-
-export function start() {
-  map.on('styledata', addLayer); map.on('pitch', sync); map.on('zoom', sync);
-  SETTINGS.onChange((patch) => { if ('buildings3d' in patch) sync(); });
-  addLayer();
-}
+export function start() { map.on('styledata', addLayer); map.on('pitch', sync); map.on('zoom', sync); SETTINGS.onChange((p) => { if ('buildings3d' in p) sync(); }); addLayer(); }

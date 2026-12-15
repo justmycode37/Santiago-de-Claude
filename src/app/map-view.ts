@@ -35,10 +35,9 @@ let preview: MapView | null = null;
 let previewTimer = 0;
 let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
 let normalLoad: Promise<void> | null = null;
-let swissNormal: maplibregl.StyleSpecification | null = null, swissSatellite: maplibregl.StyleSpecification | null = null;
-let beyond = false;
+let swissNormal: maplibregl.StyleSpecification | null = null, swissSatellite: maplibregl.StyleSpecification | null = null, beyond = false;
 const WHOLE: Record<Theme, maplibregl.StyleSpecification | null> = { light: null, dark: null };
-const WHOLE_SATELLITE: Record<Theme, { style: maplibregl.StyleSpecification; plain: maplibregl.StyleSpecification | null } | null> = { light: null, dark: null };
+const WHOLE_SAT: Record<Theme, { style: maplibregl.StyleSpecification; plain: maplibregl.StyleSpecification | null } | null> = { light: null, dark: null };
 const outsideIn = () => beyond && !swissOnly();
 function plainStyle(theme: Theme): maplibregl.StyleSpecification | null {
   if (!outsideIn() || !swissNormal) return STYLES[theme];
@@ -47,57 +46,37 @@ function plainStyle(theme: Theme): maplibregl.StyleSpecification | null {
 }
 function satelliteStyle(theme: Theme): maplibregl.StyleSpecification | null {
   if (!swissSatellite || !outsideIn()) return swissSatellite;
-  const plain = plainStyle(theme), had = WHOLE_SATELLITE[theme];
+  const plain = plainStyle(theme), had = WHOLE_SAT[theme];
   if (had && had.plain === plain) return had.style;
-  const style = withOutside(swissSatellite, plain);
-  WHOLE_SATELLITE[theme] = { style, plain };
-  return style;
+  return (WHOLE_SAT[theme] = { style: withOutside(swissSatellite, plain), plain }).style;
 }
 const SWISS_CREDIT = '© <a translate="no" href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a>';
 const OSM_CREDIT = '© <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
 let credited = '', creditedAt = 0, reached = 0;
 function credit(now = true) {
-  const t = performance.now();
-  if (!now && t - creditedAt < 200) return;
-  creditedAt = t;
-  const b = outsideIn() ? map.getBounds() : null;
-  const s = b ? sidesIn(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()) : { inside: true, beyond: false };
+  const t = performance.now(); if (!now && t - creditedAt < 200) return; creditedAt = t;
+  const b = outsideIn() ? map.getBounds() : null, s = b ? sidesIn(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()) : { inside: true, beyond: false };
   const text = [s.inside || !s.beyond ? SWISS_CREDIT : '', OSM_CREDIT, s.beyond ? OUTSIDE.credit : ''].filter(Boolean).join(' · ');
-  if (text === credited) return;
-  credited = text;
+  if (text === credited) return; credited = text;
   document.querySelectorAll('.map-attrib').forEach((el) => { if (el.innerHTML !== text) el.innerHTML = text; });
-}
-function nearBorder(): boolean {
-  const b = map.getBounds(), w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
-  const dx = (e - w) / 2, dy = (n - s) / 2;
-  return !allInside(w - dx, s - dy, e + dx, n + dy, map.getZoom());
 }
 function reach(now = false): boolean {
   if (beyond || swissOnly()) return false;
-  const t = performance.now();
-  if (!now && t - reached < 100) return false;
-  reached = t;
-  if (!nearBorder()) return false;
-  beyond = true;
-  credit();
-  if (!shown) return false;
-  join();
-  return true;
-}
-function join() {
+  const t = performance.now(); if (!now && t - reached < 100) return false; reached = t;
+  const b = map.getBounds(), w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth(), dx = (e - w) / 2, dy = (n - s) / 2;
+  if (allInside(w - dx, s - dy, e + dx, n + dy, map.getZoom())) return false;
+  beyond = true; credit(); if (!shown) return false;
   const want = wanted();
-  if (want && shown && want.theme === shown.theme && !styleLoading()) {
+  if (want && want.theme === shown.theme && !styleLoading()) {
     try {
       const style = addMissing(true);
       if (style) {
-        const ids = new Set(style.layers.map((l) => l.id));
-        const has = map.getLayersOrder().filter((id) => ids.has(id));
-        if (has.length === style.layers.length && style.layers.every((l, i) => l.id === has[i])) { shown = want; return; }
+        const ids = new Set(style.layers.map((l) => l.id)), has = map.getLayersOrder().filter((id) => ids.has(id));
+        if (has.length === style.layers.length && style.layers.every((l, i) => l.id === has[i])) { shown = want; return true; }
       }
-    } catch (e) { console.warn(e); }
+    } catch (err) { console.warn(err); }
   }
-  applyMapTheme(true);
-  fewerTiles();
+  applyMapTheme(true); fewerTiles(); return true;
 }
 /** The normal view's style (light, and the dark variant made of it): the first time the one on its way since the
  *  <head> (EARLY_STYLE), else fetched; tried again on the next call when it fails. */
@@ -216,38 +195,25 @@ export function restyle(added = false): void {
   }
   applyMapTheme(true);
 }
-// MapLibre loads setStyle() on the next frame; adding/diffing before _loaded throws "Style is not done loading".
-const styleLoading = () => own().style?._loaded === false;
-type OwnStyle = {
-  _loaded?: boolean;
-  addSource(id: string, source: maplibregl.SourceSpecification, options?: { validate?: boolean }): void;
-  addLayer(layer: maplibregl.LayerSpecification, before?: string, options?: { validate?: boolean }): void;
-};
+type OwnStyle = { _loaded?: boolean; addSource(id: string, source: maplibregl.SourceSpecification, o?: { validate?: boolean }): void; addLayer(l: maplibregl.LayerSpecification, before?: string, o?: { validate?: boolean }): void };
 const own = () => map as unknown as { style?: OwnStyle; _update(style?: boolean): void };
-let shown: Wanted | null = null;
+const styleLoading = () => own().style?._loaded === false;
 type Wanted = { base: maplibregl.StyleSpecification; theme: Theme; photos: boolean };
+let shown: Wanted | null = null;
 function wanted(): Wanted | null {
   const theme = currentTheme(), photos = (displayView === 'satellite' && satelliteStyle(theme)) || null, base = photos || plainStyle(theme);
   return base ? { base, theme, photos: !!photos } : null;
 }
 function addMissing(joining = false): maplibregl.StyleSpecification | null {
-  const want = wanted();
-  if (!want || !shown || (want.base !== shown.base && !joining) || want.theme !== shown.theme) return null;
-  const style = styleNow(), m = own(), into = m.style;
-  if (!style || !into) return null;
-  const check = { validate: CHECK_STYLES };
-  let sources = false;
+  const want = wanted(), style = styleNow(), m = own(), into = m.style;
+  if (!want || !shown || (want.base !== shown.base && !joining) || want.theme !== shown.theme || !style || !into) return null;
+  const check = { validate: CHECK_STYLES }; let sources = false, above: string | undefined;
   for (const [id, source] of Object.entries(style.sources)) if (!map.getSource(id)) { into.addSource(id, source, check); sources = true; }
   if (sources) fewerTiles();
-  let above: string | undefined;
-  for (const layer of [...style.layers].reverse()) {
-    if (!map.getLayer(layer.id)) into.addLayer(layer, above, check);
-    if (map.getLayer(layer.id)) above = layer.id;
-  }
+  for (const layer of [...style.layers].reverse()) { if (!map.getLayer(layer.id)) into.addLayer(layer, above, check); if (map.getLayer(layer.id)) above = layer.id; }
   const ground = joining && style.layers.find((l) => l.type === 'background');
-  if (ground) for (const [name, value] of Object.entries(ground.paint ?? {})) map.setPaintProperty(ground.id, name as Parameters<typeof map.setPaintProperty>[1], value, check);
-  m._update(true);
-  return style;
+  if (ground) for (const [k, v] of Object.entries(ground.paint ?? {})) map.setPaintProperty(ground.id, k as Parameters<typeof map.setPaintProperty>[1], v, check);
+  m._update(true); return style;
 }
 function applyMapTheme(diff: boolean) {
   const want = wanted();
