@@ -1,9 +1,49 @@
 //! `kante build`: raw inputs in `data/raw` → caches in `data/built`.
 //!
-//! Steps and caches are listed in [`crate::manifest::STEPS`]; raw inputs come from the selected
-//! regions (`--regions`, `KANTE_REGIONS`, or `kante_core::region::DEFAULT`; see `kante/docs/BUILD.md`).
-//! A step runs when named in `--only` (`osm` also runs `doors`), with `--force`, or when stale in
-//! `built/manifest.json`. Region extracts are read whole-first, then border cuts (`pbf-cuts`).
+//! The steps, the caches each reads and what it writes are the table [`crate::manifest::STEPS`]; the raw inputs are
+//! those of the regions the engine is built for (`--regions ch,de,at`, else `KANTE_REGIONS`, else
+//! `kante_core::region::DEFAULT`; kante/docs/BUILD.md, "Selecting regions"), of the kinds the step reads
+//! (`manifest::region_inputs`), and of no other region:
+//!
+//! | step        | of each region                          | caches                              | output |
+//! |-------------|-----------------------------------------|-------------------------------------|--------|
+//! | `timetable` | its feeds and stop registries           |                                     | `timetable.bin` (and `join-report.txt`) |
+//! | `ttindex`   |                                         | `timetable.bin`                     | `ttindex.bin` |
+//! | `osm`       | its map extracts, `--walk-bbox`         |                                     | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
+//! | `doors`     | its extracts and address registers, `--walk-bbox`, `--without-register` | the three above | `doors.bin` |
+//! | `elevation` | its terrain models                      | `walkgraph.bin`                     | `slopes.bin` (none without heights), `terrain.json` |
+//! | `walkindex` |                                         | `walkgraph.bin`, `walkattr.bin`, `slopes.bin` | `walkindex.bin` |
+//! | `links`     |                                         | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin`, `walkislands.bin` (+ incremental `links-cache.bin`) |
+//! | `raptorindex` |                                       | `timetable.bin`, `links.bin`        | `raptorindex.bin` |
+//! | `shapes-net` | its extracts                           |                                     | `shapes-net.bin`: rail/road network for shape matching |
+//! | `shapes`    |                                         | `timetable.bin`, `shapes-net.bin`   | `shapes.bin`: each pattern's way on rails and roads |
+//! | `search-places` | its own extracts, registers, place names and pictures |                   | `search-places.bin` |
+//! | `search`    |                                         | `timetable.bin`, `search-places.bin` | `search.bin` (stations) |
+//! | `tiles`     |                                         | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/engine-contract.md, "Platform tiles") |
+//! | `holidays`  | its calendars, its own extracts (the states' boundaries) |                    | `holidays.bin` (none without a calendar) |
+//! | `fares`     | its tariffs' fare zones                 |                                     | `fares.bin` (none without a zone file) |
+//!
+//! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
+//! refer to the graph's edges), with `--force`, or when the manifest
+//! (`built/manifest.json`, see `manifest.rs`) says its outputs are stale: missing, written by something else or in
+//! another format, or made from inputs that have changed or been built again since. Each step that runs records its
+//! outputs there, so the steps after it see them as new inputs: a new timetable makes the links, shapes and search
+//! index again, a new walk graph the doors, slopes and links.
+//!
+//! The map's extracts of the regions are read as one: each region's own (a file, or a folder's files), then the
+//! pieces of the countries around that `kante clip` cut round the timetable's stops (`kante_osm::clip`; a region's
+//! extract of the format `pbf-cuts`), so that walks at the stops abroad and across the border have their ways. An
+//! object in two of them is read once.
+//!
+//! Without a terrain model there is no `slopes.bin` and walks are timed as if the ground were flat; a region most of
+//! whose nodes have no height is timed flat on its own (`terrain.json` says which).
+//!
+//! A register the table calls required (Switzerland's building address register, which gives most buildings their
+//! doors) must be there and give doors: without it (missing, unreadable, or fewer than a million doors) the build
+//! fails, unless `--without-register` (a regional extract, a test) says to build with OpenStreetMap's doors only.
+//!
+//! The search reads the registers too (every address with its postcode and locality), and a region's directory of
+//! localities and its names: all optional for it, each one missing or unreadable said and left out.
 
 mod holidays;
 mod search;
@@ -36,7 +76,10 @@ fn parse_bbox(s: &str) -> Result<BBox> {
     Ok(BBox::from_deg(v[0], v[1], v[2], v[3]))
 }
 
-/// Existing map extracts for `regions`: full extracts first, then border cuts (`manifest::CUTS`) if `abroad`.
+/// The map extracts declared by `regions` (`kante_core::region::Region::extracts`), those that
+/// exist on disk. Full country/state extracts come first (in table order, sorted within folders),
+/// followed by border cuts ([`manifest::CUTS`]) when `abroad` is true, so fresh whole extracts
+/// always take precedence over border cuts where they overlap.
 pub fn extracts_for(data: &Path, regions: &[&Region], abroad: bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for cuts in if abroad { &[false, true][..] } else { &[false][..] } {
@@ -142,23 +185,31 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("timetable") {
         b.run("timetable", |_| {
             let (inputs, missing) = kante_gtfs::feed_inputs(&data, &picked, 300)?;
-            for m in &missing { eprintln!("   warning: {m}"); }
+            for m in &missing {
+                eprintln!("   warning: {m}");
+            }
             let today = time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).0;
             let imported = kante_gtfs::import_feeds(&inputs, Some(today))?;
             let report = built.join("join-report.txt");
             std::fs::write(&report, imported.join.to_string())?;
-            for w in &imported.join.warnings { eprintln!("   WARNING: {w}"); }
+            for w in &imported.join.warnings {
+                eprintln!("   WARNING: {w}");
+            }
             eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
             imported.join.check()?;
             let mut tt = imported.timetable;
             let (sources, missing) = kante_gtfs::number_sources(&data, &picked);
-            for m in &missing { eprintln!("   warning: {m}"); }
+            for m in &missing {
+                eprintln!("   warning: {m}");
+            }
             eprintln!("   {}", kante_gtfs::station_numbers(&mut tt, &sources)?);
             let t = Instant::now();
             kante_gtfs::verify(&tt).context("timetable verify")?;
             eprintln!("   verify: OK ({:.1} s)", t.elapsed().as_secs_f64());
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
-            for f in &tt.feeds { eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date)); }
+            for f in &tt.feeds {
+                eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date));
+            }
             let keyed = (0..tt.stations.len() as u32).filter(|&s| !tt.station_key(s).is_empty()).count();
             let placed = (0..tt.stops.len() as u32).filter(|&s| !matches!(tt.stop_source(s), PosSource::Feed | PosSource::Unknown)).count();
             eprintln!("   {keyed} stations with a registry key, {placed} boarding points placed by a registry");
@@ -178,7 +229,9 @@ pub fn run(args: &Args) -> Result<()> {
     let osm_wanted = b.wanted("osm");
     let doors_wanted = osm_wanted || b.wanted("doors");
     let pbf_set: Option<kante_osm::pbf::PbfSet> = if osm_wanted || doors_wanted {
-        if pbfs.is_empty() { bail!("no OSM extracts found for the selected regions"); }
+        if pbfs.is_empty() {
+            bail!("no OSM extracts found for the selected regions");
+        }
         eprintln!("   extracts: {}", names(&pbfs));
         Some(kante_osm::pbf::PbfSet::open(&pbfs)?)
     } else {
@@ -226,7 +279,9 @@ pub fn run(args: &Args) -> Result<()> {
                 for src in r.registers {
                     let Some(kind) = kante_link::register::Kind::of_format(src.format) else { bail!("{}: register {} of a format no reader knows ({})", r.id, src.id, src.format) };
                     let files = kante_link::register::files(&data.join(src.path));
-                    if src.required { required.push(src.path); }
+                    if src.required {
+                        required.push(src.path);
+                    }
                     if files.is_empty() && src.required && !without_register {
                         bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", data.join(src.path).display());
                     } else if files.is_empty() {
@@ -286,7 +341,9 @@ pub fn run(args: &Args) -> Result<()> {
             std::fs::write(built.join(manifest::TERRAIN_REPORT), serde_json::to_vec_pretty(&report)?)?;
             let Some(out) = out else {
                 eprintln!("   {}: walks are timed as if flat", why.unwrap_or_default());
-                if slopes_path.exists() { std::fs::remove_file(&slopes_path)?; }
+                if slopes_path.exists() {
+                    std::fs::remove_file(&slopes_path)?;
+                }
                 return Ok(());
             };
             let st = out.stats;
@@ -409,7 +466,9 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("search") {
         b.run("search", |_| kante_search::save_stations(&search_path, &io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA)?))?;
     }
-    if b.wanted("tiles") { b.run("tiles", |m| crate::tiles::build(m, &built))?; }
+    if b.wanted("tiles") {
+        b.run("tiles", |m| crate::tiles::build(m, &built))?;
+    }
     if b.wanted("holidays") {
         let regions = b.regions.clone();
         b.run("holidays", |_| holidays::build(&data, &built.join(manifest::HOLIDAYS), &regions))?;
@@ -434,7 +493,9 @@ fn build_fares(data: &Path, out: &Path, regions: &[&'static Region]) -> Result<(
             }
             match kante_core::fares::read_zones(&dir, src.format, net.id, tariff) {
                 Ok((stops, skipped)) => {
-                    for s in &skipped { eprintln!("   warning: {s}: left out"); }
+                    for s in &skipped {
+                        eprintln!("   warning: {s}: left out");
+                    }
                     let borders = stops.stops.iter().filter(|s| s.rings.len() > 1).count();
                     eprintln!("   {}: {} stops ({borders} on a border), {} municipalities; {}", net.id, stops.stops.len(), stops.places.len(), stops.source);
                     all.networks.push(stops);

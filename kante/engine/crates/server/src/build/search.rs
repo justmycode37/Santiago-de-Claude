@@ -17,7 +17,9 @@ impl Part {
     fn new(region: &'static Region, state: &'static str) -> Self {
         Self { region, state, maps: Vec::new(), registers: Vec::new(), cuts: Vec::new() }
     }
-    fn count(&self) -> usize { self.cuts.len() + 1 }
+    fn count(&self) -> usize {
+        self.cuts.len() + 1
+    }
     // First north-east corner strictly above and to the right; boundary points belong to the next partition.
     fn owner(&self, p: LatLon) -> usize {
         self.cuts.iter().position(|&[east, north]| p.lat_deg() < north && p.lon_deg() < east).unwrap_or(self.cuts.len())
@@ -26,7 +28,11 @@ impl Part {
         let [w, s, e, n] = self.region.bounds;
         let bounds = BBox::from_deg(s, w, n, e);
         let raw = kante_search::read_parts(&self.maps, (self.count() > 1).then_some(bounds), self.count(), |p| self.owner(p), self.region.search_policy.unnamed_services, &mut |l| eprintln!("   {l}"))?;
-        let empty = || { let mut off = Official::for_region(self.region, bounds); off.set_state(self.state); off };
+        let empty = || {
+            let mut off = Official::for_region(self.region, bounds);
+            off.set_state(self.state);
+            off
+        };
         let mut official: Vec<_> = (0..self.count()).map(|_| empty()).collect();
         for (kind, path) in &self.registers {
             let res = register::for_each_of(*kind, path, Some(&bounds), |r| {
@@ -41,7 +47,9 @@ impl Part {
                 }
                 res => res.with_context(|| format!("read {}", path.display()))?,
             };
-            for off in &mut official { off.register_loaded(); }
+            for off in &mut official {
+                off.register_loaded();
+            }
             eprintln!("   {count} addresses from {}", path.display());
         }
         for (i, off) in official.iter_mut().enumerate() {
@@ -58,7 +66,9 @@ impl Part {
                     Err(e) => eprintln!("   warning: {}: {e:#}", path.display()),
                 }
             }
-            if self.count() > 1 { off.retain_places(|p| self.owner(p) == i); }
+            if self.count() > 1 {
+                off.retain_places(|p| self.owner(p) == i);
+            }
         }
         Ok(raw.into_iter().zip(official).collect::<Vec<_>>().into_iter())
     }
@@ -73,8 +83,12 @@ fn state(region: &Region, path: &Path) -> &'static str {
 /// Split extracts >1 GiB into one strip per GiB (or use region's stable `large_map_cuts`).
 fn cuts(region: &Region, bytes: u64) -> Vec<[f64; 2]> {
     let count = bytes.div_ceil(1 << 30);
-    if count <= 1 { return Vec::new(); }
-    if !region.search_policy.large_map_cuts.is_empty() { return region.search_policy.large_map_cuts.to_vec(); }
+    if count <= 1 {
+        return Vec::new();
+    }
+    if !region.search_policy.large_map_cuts.is_empty() {
+        return region.search_policy.large_map_cuts.to_vec();
+    }
     let [_, south, _, north] = region.bounds;
     (1..count).map(|i| [f64::INFINITY, south + (north - south) * i as f64 / count as f64]).collect()
 }
@@ -90,9 +104,13 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
         let whole = groups.contains_key("");
         if whole {
             let mut all = Part::new(region, "");
-            for g in groups.into_values() { all.maps.extend(g.maps); }
+            for g in groups.into_values() {
+                all.maps.extend(g.maps);
+            }
             let mut bytes = 0;
-            for p in &all.maps { bytes += p.metadata()?.len(); }
+            for p in &all.maps {
+                bytes += p.metadata()?.len();
+            }
             all.cuts = cuts(region, bytes);
             groups = BTreeMap::from([("", all)]);
         }
@@ -103,7 +121,9 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
                 groups.entry(key).or_insert_with(|| Part::new(region, key)).registers.push((kind, file));
             }
         }
-        if groups.is_empty() { groups.insert("", Part::new(region, "")); }
+        if groups.is_empty() {
+            groups.insert("", Part::new(region, ""));
+        }
         parts.extend(groups.into_values());
     }
     Ok(parts)
@@ -115,7 +135,9 @@ pub(super) fn build(data: &Path, output: &Path, regions: &[&'static Region]) -> 
     let mut pending = Vec::new().into_iter();
     kante_search::save_places(output, parts.iter().map(Part::count).sum(), |_| {
         let (part, i) = order.next().context("missing search input")?;
-        if i == 0 { pending = part.read(data)?; }
+        if i == 0 {
+            pending = part.read(data)?;
+        }
         let (raw, off) = pending.next().context("missing search partition")?;
         let pictures = part.region.search.iter().find(|s| s.format == "wikidata-pictures").map(|s| data.join(s.path)).filter(|p| p.exists());
         eprintln!("   search {} {} part {}/{}: {:?}", part.region.id, part.state, i + 1, part.count(), part.maps);

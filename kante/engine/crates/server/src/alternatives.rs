@@ -91,14 +91,27 @@ fn sends_change_stops(all: &[Shared], sa: &[StopIdx], sb: &[StopIdx]) -> bool {
     works >= 2 || all.iter().any(|c| c.planned && c.walk == 0 && sa[c.p] == sb[c.q])
 }
 
-/// Whole seated ride containing leg `i` (across `stay_seated` continuations), for `inland_ride` checks.
-struct SeatedRide { on: Option<u8>, off: u8, trips: Vec<TripIdx> }
+/// The seated ride that leg `i` of `legs` is part of, as a region that keeps the rides inside it for its own feeds'
+/// trips judges it (`kante_core::inland_ride`): from boarding a vehicle to getting off it, across every trip
+/// stayed seated through.
+struct SeatedRide {
+    /// The flags of the call where it boards (none where it begins on board: that one is not judged).
+    on: Option<u8>,
+    /// The flags of the call where it gets off.
+    off: u8,
+    /// The trips it rides.
+    trips: Vec<TripIdx>,
+}
 
 impl SeatedRide {
     fn of(tt: &Timetable, legs: &[Leg], i: usize) -> Self {
         let (mut a, mut b) = (i, i);
-        while a > 0 && matches!(legs[a], Leg::Ride { stay_seated: true, .. }) { a -= 1; }
-        while matches!(legs.get(b + 1), Some(Leg::Ride { stay_seated: true, .. })) { b += 1; }
+        while a > 0 && matches!(legs[a], Leg::Ride { stay_seated: true, .. }) {
+            a -= 1;
+        }
+        while matches!(legs.get(b + 1), Some(Leg::Ride { stay_seated: true, .. })) {
+            b += 1;
+        }
         let flags = |l: &Leg, end: bool| match *l {
             Leg::Ride { trip, from_pos, to_pos, .. } => tt.pattern_flags(tt.trips[trip as usize].pattern)[if end { to_pos } else { from_pos } as usize],
             _ => 0,
@@ -106,9 +119,21 @@ impl SeatedRide {
         let trips = legs[a..=b].iter().filter_map(|l| if let Leg::Ride { trip, .. } = *l { Some(trip) } else { None }).collect();
         SeatedRide { on: (!matches!(legs[a], Leg::Ride { onboard: true, .. })).then(|| flags(&legs[a], false)), off: flags(&legs[b], true), trips }
     }
-    fn foreign(&self, tt: &Timetable, f: u8) -> bool { self.trips.iter().any(|&t| tt.trip_foreign_to(t, inland_of(f))) }
-    fn refuses_off(&self, tt: &Timetable, f: u8) -> bool { self.on.is_some_and(|b| inland_ride(b, f, self.foreign(tt, b))) }
-    fn refuses_on(&self, tt: &Timetable, f: u8) -> bool { inland_ride(f, self.off, self.foreign(tt, f)) }
+
+    /// Whether a trip it rides is not of the own feeds of the region whose number calls with flags `f` have.
+    fn foreign(&self, tt: &Timetable, f: u8) -> bool {
+        self.trips.iter().any(|&t| tt.trip_foreign_to(t, inland_of(f)))
+    }
+
+    /// Whether getting off at a call with flags `f` instead (in its last trip) makes it one not offered.
+    fn refuses_off(&self, tt: &Timetable, f: u8) -> bool {
+        self.on.is_some_and(|b| inland_ride(b, f, self.foreign(tt, b)))
+    }
+
+    /// Whether boarding at a call with flags `f` instead (in its first trip) makes it one not offered.
+    fn refuses_on(&self, tt: &Timetable, f: u8) -> bool {
+        inland_ride(f, self.off, self.foreign(tt, f))
+    }
 }
 
 /// A way considered: when you are where the journey goes on, when you set off, and what it is.

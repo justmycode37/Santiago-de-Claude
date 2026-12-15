@@ -294,7 +294,9 @@ impl Engine for Service {
 
     async fn get_fare(&self, r: Request<pb::FareRequest>) -> Result<Response<pb::FareResponse>, Status> {
         let r = r.into_inner();
-        if self.app.fares.is_none() { return Err(Status::failed_precondition("no fares.bin: `kante build` makes it from the regions' fare zones")); }
+        if self.app.fares.is_none() {
+            return Err(Status::failed_precondition("no fares.bin: `kante build` makes it from the regions' fare zones"));
+        }
         let asked: Vec<fare::Asked> = r.rides.iter().map(|x| fare::Asked { trip: &x.trip_id, date: &x.date, from: x.from_seq, to: x.to_seq }).collect();
         match fare::quote(&self.app, &asked) {
             Err(msg) => Err(Status::invalid_argument(msg)),
@@ -366,13 +368,24 @@ impl Engine for Service {
     }
 }
 
+/// GetHolidays' answer: the days `from` to `to` (0: from the first, to the last the calendars have), the grid's cells
+/// as runs.
 fn holidays_of(h: &kante_core::holidays::Holidays, from: i32, to: i32) -> pb::Holidays {
     use kante_core::holidays::{Kind, Span};
-    let (first, last) = (if from == 0 { h.first } else { from.max(h.first) }, if to == 0 { h.last } else { to.min(h.last) });
-    let spans = |v: &[Span]| v.iter().filter(|s| s.to >= first && s.from <= last).map(|s| pb::HolidaySpan { from_day: s.from.max(first), to_day: s.to.min(last), part: s.kind == Kind::Part }).collect();
+    let first = if from == 0 { h.first } else { from.max(h.first) };
+    let last = if to == 0 { h.last } else { to.min(h.last) };
+    let spans = |v: &[Span]| {
+        v.iter()
+            .filter(|s| s.to >= first && s.from <= last)
+            .map(|s| pb::HolidaySpan { from_day: s.from.max(first), to_day: s.to.min(last), part: s.kind == Kind::Part })
+            .collect()
+    };
     let mut runs: Vec<u32> = Vec::new();
     for &c in &h.grid.cells {
-        match runs.len() { n if n >= 2 && runs[n - 2] == c as u32 => runs[n - 1] += 1, _ => runs.extend([c as u32, 1]) }
+        match runs.len() {
+            n if n >= 2 && runs[n - 2] == c as u32 => runs[n - 1] += 1,
+            _ => runs.extend([c as u32, 1]),
+        }
     }
     pb::Holidays {
         first_day: first,
@@ -456,7 +469,7 @@ mod tests {
             s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|x| x == f)
         }
         assert_eq!(s.get_fare(ask_f(vec![ride("t", "2026-12-15", 0, 1)])).await.unwrap_err().code(), tonic::Code::FailedPrecondition);
-        assert_eq!(s.get_holidays(ask_h(0, 0)).await.unwrap_err().code(), tonic::Code::FailedPrecondition);
+        assert_eq!(s.get_holidays(ask_h(0, 0)).await.unwrap_err().code(), tonic::Code::FailedPrecondition, "without holidays.bin");
         assert!(!has_feat(&s, "fare").await && !has_feat(&s, "holidays").await);
 
         let span = |from, to, kind| Span { from, to, kind };
@@ -482,7 +495,7 @@ mod tests {
         assert_eq!(grid.sets.iter().map(|s| s.areas.clone()).collect::<Vec<_>>(), [vec![], vec![0]]);
         let some = s.get_holidays(ask_h(160, 201)).await.unwrap().into_inner();
         assert_eq!((some.first_day, some.last_day), (160, 201));
-        assert_eq!(some.areas[0].public, [pb::HolidaySpan { from_day: 200, to_day: 201, part: true }]);
+        assert_eq!(some.areas[0].public, [pb::HolidaySpan { from_day: 200, to_day: 201, part: true }], "the span cut to the days asked, the day before them left out");
         assert_eq!(some.areas[0].school, [pb::HolidaySpan { from_day: 160, to_day: 180, part: false }]);
     }
 

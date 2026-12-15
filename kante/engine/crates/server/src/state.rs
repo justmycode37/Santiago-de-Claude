@@ -17,23 +17,46 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-pub struct StopLinks { pub links: Arr<FlatStopLink>, pub side_strings: Strs }
+/// Memory-mapped per-stop links and their side-of-road string pool.
+pub struct StopLinks {
+    pub links: Arr<FlatStopLink>,
+    pub side_strings: Strs,
+}
+
 impl StopLinks {
-    #[inline] pub fn get(&self, s: StopIdx) -> Option<&FlatStopLink> { self.links.get(s as usize).filter(|l| l.matched != LinkMatch::None) }
-    #[inline] pub fn side_street(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_street as usize).unwrap_or("") }
-    #[inline] pub fn side_place(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_place as usize).unwrap_or("") }
+    #[inline]
+    pub fn get(&self, s: StopIdx) -> Option<&FlatStopLink> {
+        self.links.get(s as usize).filter(|l| l.matched != LinkMatch::None)
+    }
+    #[inline]
+    pub fn side_street(&self, l: &FlatStopLink) -> &str {
+        self.side_strings.get(l.side_street as usize).unwrap_or("")
+    }
+    #[inline]
+    pub fn side_place(&self, l: &FlatStopLink) -> &str {
+        self.side_strings.get(l.side_place as usize).unwrap_or("")
+    }
 }
 
 pub struct LiveState {
     pub view: Option<Arc<dyn LiveView>>,
     pub meta: model::RealtimeMeta,
+    /// Per timetable feed id (`"ch"`, `"delfi"`, ...) live metadata.
     pub by_feed: FxHashMap<String, model::RealtimeMeta>,
 }
 
+/// Zero-copy adapter letting `kante-raptor::Router` query precomputed shape bounds in `shapes.bin` in place.
 struct ShapesBounds(Arc<kante_shapes::Shapes>);
+
 impl kante_raptor::ShapeBounds for ShapesBounds {
-    #[inline] fn pattern_box(&self, p: PatternIdx) -> Option<BBox> { self.0.pattern_bbox_of(p) }
-    #[inline] fn hop_hits(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool { self.0.hop_hits_bbox(p, pos, bbox) }
+    #[inline]
+    fn pattern_box(&self, p: PatternIdx) -> Option<BBox> {
+        self.0.pattern_bbox_of(p)
+    }
+    #[inline]
+    fn hop_hits(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool {
+        self.0.hop_hits_bbox(p, pos, bbox)
+    }
 }
 
 pub struct App {
@@ -67,15 +90,22 @@ pub struct App {
     pub profiles: crate::profiles::Shared,
     /// The occupancy forecast (empty until it is loaded, and without the file).
     pub occupancy: crate::occupancy::Shared,
+    /// The regions' public and school holidays and where each holds (`holidays.bin`; None without it).
     pub holidays: Option<kante_core::holidays::Holidays>,
+    /// The stops' fare zones of the regions' tariffs (`fares.bin`; None without it): GetFare.
     pub fares: Option<kante_core::fares::Fares>,
     pub walk_bbox: BBox,
     /// The walking network was built with maps of the countries around (`raw/osm/border`): walks abroad and across
     /// the border have ways (GetMeta "walks-abroad").
     pub walks_abroad: bool,
+    /// Regions whose own OSM extracts went into the loaded `walkgraph.bin` (from `manifest.json`).
     pub walk_regions: Vec<&'static str>,
+    /// Regions whose address registers went into the loaded `doors.bin` (from `manifest.json`).
     pub door_regions: Vec<&'static str>,
+    /// Regions the loaded slopes give heights in: those the elevation step's report (`terrain.json`, written with
+    /// `slopes.bin`) does not time flat.
     pub hill_regions: Vec<String>,
+    /// `platforms.tiles` is usable: made from the loaded timetable, every station of it with a place in a tile.
     pub platform_tiles: bool,
     pub data_dir: PathBuf,
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
@@ -340,20 +370,30 @@ impl App {
         };
         let there = |file: &str| -> Result<bool> {
             let ex = built.join(file).exists();
-            if ex { need(file)?; }
+            if ex {
+                need(file)?;
+            }
             Ok(ex)
         };
-        for file in [manifest::TIMETABLE, manifest::TTINDEX, manifest::RAPTORINDEX] { need(file)?; }
+        for file in [manifest::TIMETABLE, manifest::TTINDEX, manifest::RAPTORINDEX] {
+            need(file)?;
+        }
         let walking = there(manifest::WALKGRAPH)?;
         if walking {
-            for file in [manifest::WALKATTR, manifest::WALKINDEX, manifest::LINKS, manifest::WALKISLANDS, manifest::SLOPES, manifest::EXTRACT] { need(file)?; }
+            for file in [manifest::WALKATTR, manifest::WALKINDEX, manifest::LINKS, manifest::WALKISLANDS, manifest::SLOPES, manifest::EXTRACT] {
+                need(file)?;
+            }
             if let Check::Usable(_) = m.check_file(manifest::LINKS) {
                 eprintln!("  links.bin was timed with other slopes: changes keep those times until `kante build` runs");
             }
         }
         let (search_ok, doors_ok, shapes_ok, platform_tiles, holidays_ok, fares_ok) = (
-            there(manifest::SEARCH)?, walking && there(manifest::DOORS)?, there(manifest::SHAPES)?,
-            there(manifest::PLATFORM_TILES)?, there(manifest::HOLIDAYS)?, there(manifest::FARES)?,
+            there(manifest::SEARCH)?,
+            walking && there(manifest::DOORS)?,
+            there(manifest::SHAPES)?,
+            there(manifest::PLATFORM_TILES)?,
+            there(manifest::HOLIDAYS)?,
+            there(manifest::FARES)?,
         );
 
         // The big caches are independent: load them side by side.
@@ -362,32 +402,57 @@ impl App {
             || {
                 join2(
                     || -> Result<Option<(WalkGraph, LinkData)>> {
-                        if !walking { return Ok(None); }
-                        Ok(Some((timed("walk graph", || io::load(&built.join(manifest::WALKGRAPH), WALKGRAPH_SCHEMA))?, timed("links", || io::load(&built.join(manifest::LINKS), LINKS_SCHEMA))?)))
+                        if !walking {
+                            return Ok(None);
+                        }
+                        let graph = timed("walk graph", || io::load::<WalkGraph>(&built.join(manifest::WALKGRAPH), WALKGRAPH_SCHEMA))?;
+                        let links = timed("links", || io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA))?;
+                        Ok(Some((graph, links)))
                     },
                     || search_ok.then(|| timed("search index", || kante_search::load(&built.join(manifest::SEARCH)))).transpose(),
                 )
             },
         );
         let tt = Arc::new(tt?);
-        if tt.feeds.is_empty() { bail!("{} has no feed table: run `kante build --data {}`", built.join(manifest::TIMETABLE).display(), data_dir.display()); }
-        let (walk_parts, search) = (walk_parts?, search?);
-        if search.as_ref().is_some_and(|s| s.station_count() as usize != tt.stations.len() || s.feed_version() != tt.feed_version) {
-            bail!("search.bin was built for another timetable: run `kante build --data {}`", data_dir.display());
+        if tt.feeds.is_empty() {
+            bail!("{} has no feed table: run `kante build --data {}`", built.join(manifest::TIMETABLE).display(), data_dir.display());
+        }
+        let walk_parts = walk_parts?;
+        let search = search?;
+        // the manifest ties the index to this timetable; its stations are checked too, as `Hit::station` indexes them
+        if let Some(s) = &search {
+            if s.station_count() as usize != tt.stations.len() || s.feed_version() != tt.feed_version {
+                bail!("search.bin was built for another timetable: run `kante build --data {}`", data_dir.display());
+            }
         }
         let unfit = |what: &str| anyhow::anyhow!("{what} does not fit the caches it was built from: run `kante build --data {}`", data_dir.display());
 
         let (walk, walk_bbox, stop_links, fp_normal, fp_step_free, fp_few) = match walk_parts {
             Some((mut g, l)) => {
-                if l.links.len() != tt.stops.len() || l.few.off.len() != tt.stops.len() + 1 { return Err(unfit("links.bin")); }
-                if let Some(s) = timed("slopes", || Ok(load_slopes(&m, &built, &g)))? { g.slopes = s; } else if built.join(manifest::SLOPES).exists() { return Err(unfit("slopes.bin")); }
+                if l.links.len() != tt.stops.len() {
+                    return Err(unfit("links.bin"));
+                }
+                if let Some(s) = timed("slopes", || Ok(load_slopes(&m, &built, &g)))? {
+                    g.slopes = s;
+                } else if built.join(manifest::SLOPES).exists() {
+                    return Err(unfit("slopes.bin"));
+                }
                 g.attrs = timed("walk attributes", || Ok(load_attrs(&m, &built, &g)))?.ok_or_else(|| unfit("walkattr.bin"))?;
-                let (t, g) = (Instant::now(), Arc::new(g));
+                let t = Instant::now();
+                let g = Arc::new(g);
                 let ix = io::load::<kante_walk::WalkIndex>(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA)?;
                 let mut r = kante_core::mem::step("walk index (walkindex.bin)", || WalkRouter::with_index(g.clone(), ix)).ok_or_else(|| unfit("walkindex.bin"))?;
                 let st = r.index_stats();
                 eprintln!("  walk index: {:.2}s ({} junctions with turns or crossings, {} search states, {} MB)", t.elapsed().as_secs_f32(), st.junctions, st.search_states, st.net_bytes / 1_000_000);
-                if !r.set_islands(io::load(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA)?) { return Err(unfit("walkislands.bin")); }
+                // a piece of the walking network no boarding point is on is an island: an end of a walk only there
+                // also takes a line to the nearest way of the rest (kante_walk::ISLAND_M, kante_link::ends)
+                let islands = io::load::<kante_walk::WalkIslands>(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA)?;
+                if !r.set_islands(islands) {
+                    return Err(unfit("walkislands.bin"));
+                }
+                if l.few.off.len() != tt.stops.len() + 1 {
+                    return Err(unfit("links.bin"));
+                }
                 (Some(r), l.walk_bbox, Some(StopLinks { links: l.links, side_strings: l.side_strings }), l.normal, l.step_free, l.few)
             }
             None => {
@@ -406,18 +471,29 @@ impl App {
 
         // the ways vehicles take; only those made for this timetable
         let shapes = shapes_ok.then(|| timed("shapes", || io::load::<kante_shapes::Shapes>(&built.join(manifest::SHAPES), kante_shapes::SHAPES_SCHEMA))).transpose()?.map(Arc::new);
-        if shapes.as_ref().is_some_and(|sh| sh.pattern_shape.len() != tt.patterns.len()) { return Err(unfit("shapes.bin")); }
-        if shapes.is_none() { eprintln!("  no shapes.bin: vehicles move in straight lines between stops (`kante build` makes it)"); }
+        if shapes.as_ref().is_some_and(|sh| sh.pattern_shape.len() != tt.patterns.len()) {
+            return Err(unfit("shapes.bin"));
+        }
+        if shapes.is_none() {
+            eprintln!("  no shapes.bin: vehicles move in straight lines between stops (`kante build` makes it)");
+        }
         let holidays = holidays_ok.then(|| timed("holidays", || io::load(&built.join(manifest::HOLIDAYS), kante_core::holidays::HOLIDAYS_SCHEMA))).transpose()?;
         let fares = fares_ok.then(|| timed("fares", || io::load(&built.join(manifest::FARES), kante_core::fares::FARES_SCHEMA))).transpose()?;
         let idx = Arc::new(timed("timetable index", || io::load::<TimetableIndex>(&built.join(manifest::TTINDEX), TTINDEX_SCHEMA))?);
-        if !idx.fits(&tt) { return Err(unfit("ttindex.bin")); }
+        if !idx.fits(&tt) {
+            return Err(unfit("ttindex.bin"));
+        }
 
         let t = Instant::now();
         let ix = io::load::<kante_raptor::RaptorIndex>(&built.join(manifest::RAPTORINDEX), kante_raptor::RAPTORINDEX_SCHEMA)?;
         let router = kante_core::mem::step("router (raptorindex.bin)", || Router::with_index(tt.clone(), ix)).ok_or_else(|| unfit("raptorindex.bin"))?;
         router.set_id_index(idx.clone());
-        if let Some(sh) = &shapes { router.set_shape_bounds(Arc::new(ShapesBounds(sh.clone()))); }
+        if let Some(sh) = &shapes {
+            // The boxes are in shapes.bin (kante build writes them): read in place, nothing scanned at start.
+            router.set_shape_bounds(Arc::new(ShapesBounds(sh.clone())));
+        }
+        // Day tables, lower-bound graph and per-footpath graphs initialise lazily on first query
+        // so server start does no whole-network pass before listening.
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
         eprintln!(
@@ -523,39 +599,72 @@ impl App {
         }
     }
 
-    #[inline] pub fn station_by_id(&self, id: &str) -> Option<StationIdx> { self.idx.find_station(&self.tt, id) }
-    #[inline] pub fn stop_by_id(&self, id: &str) -> Option<StopIdx> { self.idx.find_stop(&self.tt, id) }
+    /// Look up a station by its canonical GTFS id (or station alias id).
+    #[inline]
+    pub fn station_by_id(&self, id: &str) -> Option<StationIdx> {
+        self.idx.find_station(&self.tt, id)
+    }
+
+    /// Look up a stop by its exact GTFS id.
+    #[inline]
+    pub fn stop_by_id(&self, id: &str) -> Option<StopIdx> {
+        self.idx.find_stop(&self.tt, id)
+    }
 
     /// The quays a `quay=` parameter names: an engine quay id, or an ATLAS SLOID (all the
     /// engine's quays on that boarding point). Empty when unknown.
     pub fn quays_of(&self, id: &str) -> Vec<StopIdx> {
         let sloids: Vec<StopIdx> = self.idx.stops_by_sloid(&self.tt, id).collect();
-        if !sloids.is_empty() { sloids } else { self.stop_by_id(id).map(|s| vec![s]).unwrap_or_default() }
+        if !sloids.is_empty() {
+            return sloids;
+        }
+        self.stop_by_id(id).map(|s| vec![s]).unwrap_or_default()
     }
 
+    /// Feed id for API answers (`Trip.feed`, `RideLeg.feed`, `Departure.feed`): empty for the
+    /// engine's first feed (Swiss answers stay byte-for-byte identical), else `Feed::id`.
     #[inline]
     pub fn api_feed(&self, trip: TripIdx) -> String {
-        match self.tt.trip_feed(trip) { 0 => String::new(), f => self.tt.feed(f).map(|x| x.id.clone()).unwrap_or_default() }
+        match self.tt.trip_feed(trip) {
+            0 => String::new(),
+            f => self.tt.feed(f).map(|x| x.id.clone()).unwrap_or_default(),
+        }
     }
 
+    /// Resolve an API `feed` string (from [`Self::api_feed`]) back to its timetable `Feed::id`.
     #[inline]
     pub fn resolve_api_feed<'a>(&'a self, api_feed: &'a str) -> Option<&'a str> {
-        if api_feed.is_empty() { self.tt.feed(0).map(|f| f.id.as_str()) } else { Some(api_feed) }
+        if api_feed.is_empty() {
+            self.tt.feed(0).map(|f| f.id.as_str())
+        } else {
+            Some(api_feed)
+        }
     }
 
-    pub fn any_feed_has(&self, feature: &str) -> bool { (0..self.tt.feeds.len()).any(|f| self.feed_has(f as FeedIdx, feature)) }
+    /// Whether a feed of the loaded timetable belongs to a region that can have `feature`
+    /// (`kante_core::region::feature`; the region table's `features`).
+    pub fn any_feed_has(&self, feature: &str) -> bool {
+        (0..self.tt.feeds.len()).any(|f| self.feed_has(f as FeedIdx, feature))
+    }
 
+    /// Whether timetable feed `feed` belongs to a region that can have `feature`: the occupancy forecast and the
+    /// coach order are asked only for trips of such feeds.
     pub fn feed_has(&self, feed: FeedIdx, feature: &str) -> bool {
         self.tt.feed(feed).and_then(|f| kante_core::region::of_feed(&f.id)).is_some_and(|(r, _)| r.features.contains(&feature))
     }
 
+    /// Whether a `Departures` response had live data for the feeds of its own departures (or, when the
+    /// board is empty, the canonical owner feed of `station`). Joined foreign stops on a station (e.g. a
+    /// German stop joined into Zürich HB or Wien Hbf) do not flip a board whose departures have no live feed.
     pub fn departures_realtime(&self, departures: &[model::Departure], top_ups: &[(String, Vec<model::Departure>)], station: StationIdx) -> bool {
         let live = self.live.read();
         let feed_live = |id: &str| live.by_feed.get(id).is_some_and(|m| m.updated_at.is_some());
         let mut any = false;
         for d in departures.iter().chain(top_ups.iter().flat_map(|(_, v)| v.iter())) {
             any = true;
-            if d.live || self.resolve_api_feed(&d.feed).is_some_and(feed_live) { return true; }
+            if d.live || self.resolve_api_feed(&d.feed).is_some_and(feed_live) {
+                return true;
+            }
         }
         !any && self.tt.feed(self.tt.station_feed(station)).is_some_and(|f| feed_live(&f.id))
     }
@@ -941,7 +1050,9 @@ impl App {
 pub(crate) mod testutil {
     use kante_core::{geo::LatLon, time::Date, *};
 
-    pub struct Tt { pub tt: Timetable }
+    pub struct Tt {
+        pub tt: Timetable,
+    }
     impl Tt {
         pub fn new(start: Date, days: u16, feeds: &[&str]) -> Self {
             let mut tt = Timetable { start_date: start, n_days: days as u32, service_words: 1, service_bits: vec![u64::MAX].into(), ..Default::default() };
@@ -951,51 +1062,74 @@ pub(crate) mod testutil {
             Tt { tt }
         }
         pub fn station(&mut self, id: &str, name: &str, lat: f64, lon: f64, didok: u32, feed: u8) -> StationIdx {
-            let (gi, nm) = (self.tt.push_meta_str(id), self.tt.push_meta_str(name));
+            let gi = self.tt.push_meta_str(id);
+            let nm = self.tt.push_meta_str(name);
             self.tt.stations.push(Station { gtfs_id: gi, name: nm, pos: LatLon::from_deg(lat, lon), didok, weight: 1, modes: Mode::Rail.bit(), pad: 0 });
             self.tt.station_feed.push(feed);
             self.tt.stations.len() as u32 - 1
         }
         pub fn stop(&mut self, st: StationIdx, id: &str, label: &str, lat: f64, lon: f64, feed: u8) -> StopIdx {
-            let (gi, lb) = (self.tt.push_meta_str(id), self.tt.push_meta_str(label));
+            let gi = self.tt.push_meta_str(id);
+            let lb = self.tt.push_meta_str(label);
             self.tt.stops.push(Stop { gtfs_id: gi, sloid: 0, station: st, pos: LatLon::from_deg(lat, lon), label: lb, sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] });
             self.tt.stop_feed.push(feed);
             self.tt.stops.len() as u32 - 1
         }
         pub fn agency(&mut self, id: &str, name: &str) -> u32 {
-            let (gi, nm) = (self.tt.push_meta_str(id), self.tt.push_meta_str(name));
+            let gi = self.tt.push_meta_str(id);
+            let nm = self.tt.push_meta_str(name);
             self.tt.agencies.push(Agency { gtfs_id: gi, name: nm });
             self.tt.agencies.len() as u32 - 1
         }
         pub fn line(&mut self, agency: u32, name: &str, cat: &str, mode: Mode) -> LineIdx {
-            let (r, n, c) = (self.tt.push_meta_str(name), self.tt.push_meta_str(name), self.tt.push_meta_str(cat));
+            let r = self.tt.push_meta_str(name);
+            let n = self.tt.push_meta_str(name);
+            let c = self.tt.push_meta_str(cat);
             self.tt.lines.push(Line { gtfs_route_id: r, agency, name: n, category: c, route_type: if mode == Mode::Bus { 3 } else { 100 }, mode, pad: 0 });
             self.tt.lines.len() as u32 - 1
         }
         #[allow(clippy::too_many_arguments)]
         pub fn trip(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8], id: &str, short: &str, head: &str, times: &[i32], feed: u8) -> TripIdx {
-            let (pat, tid) = (self.tt.patterns.len() as u32, self.tt.trips.len() as u32);
+            let pat = self.tt.patterns.len() as u32;
+            let tid = self.tt.trips.len() as u32;
             self.tt.patterns.push(Pattern { line, stops_off: self.tt.pattern_stops.len() as u32, n_stops: stops.len() as u16, trips_off: tid, n_trips: 1, marks: 0 });
-            for (i, &s) in stops.iter().enumerate() { self.tt.pattern_stops.push(s); self.tt.pattern_flags.push(flags.get(i).copied().unwrap_or(0)); }
-            let mut si = |s: &str| { let i = self.tt.strings.len() as u32; self.tt.strings.push(s); i };
-            let (hs, sn, gi) = (si(head), si(short), si(id));
+            for (i, &s) in stops.iter().enumerate() {
+                self.tt.pattern_stops.push(s);
+                self.tt.pattern_flags.push(flags.get(i).copied().unwrap_or(0));
+            }
+            let mut si = |s: &str| {
+                let i = self.tt.strings.len() as u32;
+                self.tt.strings.push(s);
+                i
+            };
+            let hs = si(head);
+            let sn = si(short);
+            let gi = si(id);
             self.tt.trips.push(Trip { pattern: pat, service: 0, headsign: hs, short_name: sn, gtfs_id: gi, sjyid: 0, flags: 0, feed, headway_s: 0 });
-            for &t in times { self.tt.times.push(t); }
+            for &t in times {
+                self.tt.times.push(t);
+            }
             tid
         }
         pub fn finish(mut self) -> Timetable {
             self.tt.rebuild_station_stops();
             let mut ps = vec![vec![]; self.tt.stops.len()];
             for (p, pat) in self.tt.patterns.iter().enumerate() {
-                for k in 0..pat.n_stops as usize { ps[self.tt.pattern_stops[pat.stops_off as usize + k] as usize].push(StopPattern::new(p as u32, k as u16)); }
+                for k in 0..pat.n_stops as usize {
+                    ps[self.tt.pattern_stops[pat.stops_off as usize + k] as usize].push(StopPattern::new(p as u32, k as u16));
+                }
             }
             for v in ps {
                 self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32);
-                for sp in v { self.tt.stop_patterns.push(sp); }
+                for sp in v {
+                    self.tt.stop_patterns.push(sp);
+                }
             }
             self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32);
             let all = std::mem::take(&mut self.tt.times).to_vec();
-            if !all.is_empty() { self.tt.set_times(&all); }
+            if !all.is_empty() {
+                self.tt.set_times(&all);
+            }
             self.tt
         }
     }
@@ -1028,8 +1162,12 @@ mod tests {
 
     #[test]
     fn which_ids_say_their_number() {
-        for id in ["Parentch:1:sloid:7000", "ch:1:sloid:91187", "Parent8014584", "8507000"] { assert!(id_says_number(id), "{id}"); }
-        for id in ["de:06412:10", "at:49:1349", "Pat:49:1349", "Parent123", ""] { assert!(!id_says_number(id), "{id}"); }
+        for id in ["Parentch:1:sloid:7000", "ch:1:sloid:91187", "Parent8014584", "8507000"] {
+            assert!(id_says_number(id), "{id}");
+        }
+        for id in ["de:06412:10", "at:49:1349", "Pat:49:1349", "Parent123", ""] {
+            assert!(!id_says_number(id), "{id}");
+        }
     }
 
     #[test]

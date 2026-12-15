@@ -41,11 +41,21 @@ fn release() -> Option<String> {
 /// uses one only when it is listed, and keeps its own source otherwise.
 pub fn features(app: &App) -> Vec<&'static str> {
     let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills"];
-    if app.any_feed_has(kante_core::region::feature::FORMATION) { f.extend(["formation", "formation-stops"]); }
+    if app.any_feed_has(kante_core::region::feature::FORMATION) {
+        f.extend(["formation", "formation-stops"]);
+    }
     f.push("departures-top-up");
-    if app.any_feed_has(kante_core::region::feature::OCCUPANCY) && app.occupancy.read().loaded() { f.push("occupancy"); }
-    if app.holidays.is_some() { f.push("holidays"); }
-    if app.fares.is_some() { f.push("fare"); }
+    if app.any_feed_has(kante_core::region::feature::OCCUPANCY) && app.occupancy.read().loaded() {
+        f.push("occupancy");
+    }
+    // the regions' public and school holidays and where each holds (GetHolidays)
+    if app.holidays.is_some() {
+        f.push("holidays");
+    }
+    // a tariff of zones the engine prices (GetFare): its stops' zones loaded
+    if app.fares.is_some() {
+        f.push("fare");
+    }
     // the walking network has the maps of the countries around: walks abroad and across the border have ways
     if app.walks_abroad {
         f.push("walks-abroad");
@@ -71,68 +81,97 @@ pub fn features(app: &App) -> Vec<&'static str> {
     f
 }
 
-/// Regions covered by `tt`'s feeds (in `region::ALL` order) with per-region features, credits and feeds.
+/// The regions this engine covers (`Meta.regions`): those of `kante_core::region` whose feeds the timetable was made
+/// from, in the table's order. `features` are the engine's own ([`features`]). A region lists a feature the table
+/// says it can have when what the build made and the live pollers hold has it for that region: one rule for every
+/// region.
 pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) -> Vec<model::Region> {
     use kante_core::region::{self, feature};
     let by_feed = app.map(|a| a.live.read().by_feed.clone());
     let occupancy = app.map(|a| a.occupancy.read().clone());
-    region::ALL.iter().filter_map(|r| {
-        let feeds: Vec<&Feed> = tt.feeds.iter().filter(|f| r.feeds.iter().any(|s| s.id == f.id)).collect();
-        if feeds.is_empty() { return None; }
-        let from = feeds.iter().map(|f| f.start_date).min().expect("a loaded feed");
-        let to = feeds.iter().map(|f| f.end_date).max().expect("a loaded feed");
-        let zones = |id: &str| app.and_then(|a| a.fares.as_ref()).and_then(|f| f.network(id));
-        let fare_networks: Vec<&'static str> = r.zone_tariffs().filter(|(n, _)| zones(n.id).is_some()).map(|(n, _)| n.id).collect();
-        let has = |name: &str| -> bool {
-            let Some(app) = app else { return false };
-            let search = app.search.as_ref();
-            match name {
-                feature::SEARCH => search.is_some_and(|ix| ix.covers(r.id)),
-                feature::ADDRESSES => search.is_some_and(|ix| ix.has_register(r.id)) || app.door_regions.contains(&r.id),
-                feature::LIVE => by_feed.as_ref().is_some_and(|bf| feeds.iter().any(|f| bf.get(&f.id).is_some_and(|m| m.enabled))),
-                feature::WALK => app.walk.is_some() && app.walk_regions.contains(&r.id),
-                feature::PLATFORMS => app.platform_tiles,
-                feature::HILLS => app.walk_regions.contains(&r.id) && app.hill_regions.iter().any(|h| h == r.id),
-                feature::FORMATION => features.contains(&"formation"),
-                feature::OCCUPANCY => occupancy.as_ref().is_some_and(|o| o.loaded_in(r.id)),
-                feature::FARE => !fare_networks.is_empty() || r.fare_networks.iter().any(|n| matches!(n.pricing, region::Pricing::Service { .. })),
-                _ => false,
+    region::ALL
+        .iter()
+        .filter_map(|r| {
+            let feeds: Vec<&Feed> = tt.feeds.iter().filter(|f| r.feeds.iter().any(|s| s.id == f.id)).collect();
+            if feeds.is_empty() {
+                return None;
             }
-        };
-        let mut attribution: Vec<String> = r.credit_lines().into_iter().map(str::to_string).collect();
-        let credits = |with: bool| -> Vec<&str> { r.feeds.iter().filter(|s| feeds.iter().any(|f| f.id == s.id) == with).map(|s| s.credit).collect() };
-        let (with, left_out) = (credits(true), credits(false));
-        attribution.retain(|c| !left_out.contains(&c.as_str()) || with.contains(&c.as_str()));
-        for f in &feeds {
-            if !f.attribution.is_empty() && !attribution.contains(&f.attribution) { attribution.push(f.attribution.clone()); }
-        }
-        let mut refresh_credit = |credit: &str, src: Option<&str>| {
-            attribution.retain(|c| c != credit);
-            if let Some(s) = src {
-                attribution.push(if s.is_empty() { credit.to_string() } else { format!("{credit} ({s})") });
+            let from = feeds.iter().map(|f| f.start_date).min().expect("a loaded feed");
+            let to = feeds.iter().map(|f| f.end_date).max().expect("a loaded feed");
+            let zones = |id: &str| app.and_then(|a| a.fares.as_ref()).and_then(|f| f.network(id));
+            let fare_networks: Vec<&'static str> = r.zone_tariffs().filter(|(n, _)| zones(n.id).is_some()).map(|(n, _)| n.id).collect();
+            let has = |name: &str| -> bool {
+                let Some(app) = app else { return false };
+                let search = app.search.as_ref();
+                match name {
+                    feature::SEARCH => search.is_some_and(|ix| ix.covers(r.id)),
+                    feature::ADDRESSES => search.is_some_and(|ix| ix.has_register(r.id)) || app.door_regions.contains(&r.id),
+                    feature::LIVE => by_feed.as_ref().is_some_and(|bf| feeds.iter().any(|f| bf.get(&f.id).is_some_and(|m| m.enabled))),
+                    feature::WALK => app.walk.is_some() && app.walk_regions.contains(&r.id),
+                    // (the tiles hold every station of the timetable they were made from, which is the one loaded)
+                    feature::PLATFORMS => app.platform_tiles,
+                    feature::HILLS => app.walk_regions.contains(&r.id) && app.hill_regions.iter().any(|h| h == r.id),
+                    // Region eligibility for formation/occupancy/fare is already declared by `r.features`.
+                    feature::FORMATION => features.contains(&"formation"),
+                    // one of its own occupancy inputs loaded
+                    feature::OCCUPANCY => occupancy.as_ref().is_some_and(|o| o.loaded_in(r.id)),
+                    // an outside service's fare always (Switzerland's, as the app has always asked it); a
+                    // network's while its zones are loaded
+                    feature::FARE => !fare_networks.is_empty() || r.fare_networks.iter().any(|n| matches!(n.pricing, region::Pricing::Service { .. })),
+                    _ => false,
+                }
+            };
+            let mut attribution: Vec<String> = r.credit_lines().into_iter().map(str::to_string).collect();
+            let credits = |with: bool| -> Vec<&str> { r.feeds.iter().filter(|s| feeds.iter().any(|f| f.id == s.id) == with).map(|s| s.credit).collect() };
+            let (with, left_out) = (credits(true), credits(false));
+            attribution.retain(|c| !left_out.contains(&c.as_str()) || with.contains(&c.as_str()));
+            for f in &feeds {
+                if !f.attribution.is_empty() && !attribution.contains(&f.attribution) {
+                    attribution.push(f.attribution.clone());
+                }
             }
-        };
-        for (n, t) in r.zone_tariffs() {
-            if let Some(s) = r.fares.iter().find(|s| s.id == t.stops) {
-                refresh_credit(s.credit, zones(n.id).map(|z| z.source.as_str()));
+            let mut refresh_credit = |credit: &str, src: Option<&str>| {
+                attribution.retain(|c| c != credit);
+                if let Some(s) = src {
+                    attribution.push(if s.is_empty() { credit.to_string() } else { format!("{credit} ({s})") });
+                }
+            };
+            for (n, t) in r.zone_tariffs() {
+                if let Some(s) = r.fares.iter().find(|s| s.id == t.stops) {
+                    refresh_credit(s.credit, zones(n.id).map(|z| z.source.as_str()));
+                }
             }
-        }
-        for s in r.occupancy.iter().filter(|s| !s.credit.is_empty()) {
-            let src = occupancy.as_ref().and_then(|o| o.input(s)).map(|l| match &l.data { crate::occupancy::Data::Lines(x) => x.source.as_str(), _ => "" });
-            refresh_credit(s.credit, src);
-        }
-        Some(model::Region {
-            id: r.id, name: r.name, countries: r.countries.to_vec(), bounds: r.bounds,
-            valid_from: time::fmt_date(from), valid_to: time::fmt_date(to),
-            features: r.features.iter().copied().filter(|f| has(f)).collect(),
-            attribution, fare_networks,
-            feeds: feeds.iter().map(|f| model::FeedInfo {
-                id: f.id.clone(), name: f.name.clone(), version: f.version.clone(),
-                valid_from: time::fmt_date(f.start_date), valid_to: time::fmt_date(f.end_date),
-                realtime: r.live.iter().any(|l| l.feed == f.id).then(|| by_feed.as_ref().and_then(|bf| bf.get(&f.id).cloned()).unwrap_or_default()),
-            }).collect(),
+            for s in r.occupancy.iter().filter(|s| !s.credit.is_empty()) {
+                let src = occupancy.as_ref().and_then(|o| o.input(s)).map(|l| match &l.data {
+                    crate::occupancy::Data::Lines(x) => x.source.as_str(),
+                    _ => "",
+                });
+                refresh_credit(s.credit, src);
+            }
+            Some(model::Region {
+                id: r.id,
+                name: r.name,
+                countries: r.countries.to_vec(),
+                bounds: r.bounds,
+                valid_from: time::fmt_date(from),
+                valid_to: time::fmt_date(to),
+                features: r.features.iter().copied().filter(|f| has(f)).collect(),
+                attribution,
+                fare_networks,
+                feeds: feeds
+                    .iter()
+                    .map(|f| model::FeedInfo {
+                        id: f.id.clone(),
+                        name: f.name.clone(),
+                        version: f.version.clone(),
+                        valid_from: time::fmt_date(f.start_date),
+                        valid_to: time::fmt_date(f.end_date),
+                        realtime: r.live.iter().any(|l| l.feed == f.id).then(|| by_feed.as_ref().and_then(|bf| bf.get(&f.id).cloned()).unwrap_or_default()),
+                    })
+                    .collect(),
+            })
         })
-    }).collect()
+        .collect()
 }
 
 pub fn meta_of(app: &App) -> model::MetaResponse {
@@ -715,7 +754,15 @@ mod region_tests {
         assert_eq!((r.len(), r[0].id, r[0].countries.as_slice(), r[0].bounds), (1, "ch", &["ch", "li"][..], [5.7, 45.6, 10.7, 48.0]));
         assert_eq!((r[0].valid_from.as_str(), r[0].valid_to.as_str(), r[0].feeds[0].id.as_str(), r[0].feeds[0].version.as_str()), (time::fmt_date(20_010).as_str(), time::fmt_date(20_300).as_str(), "ch", "v"));
         assert!(r[0].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
-        assert_eq!(r[0].attribution, region::CH.credit_lines());
+        assert_eq!(
+            r[0].attribution,
+            [
+                "Timetable and real-time data: opentransportdata.swiss",
+                "Walking network: © OpenStreetMap contributors (ODbL)",
+                "Base map and heights: © swisstopo",
+                kante_core::region::HOLIDAYS_CREDIT,
+            ]
+        );
 
         tt.feeds.extend([
             Feed { id: "delfi".into(), start_date: 20_100, end_date: 20_200, ..Default::default() },
@@ -752,10 +799,26 @@ mod region_tests {
             tt.feeds = ids.iter().map(|id| Feed { id: (*id).into(), attribution: region::of_feed(id).unwrap().1.credit.into(), start_date: 20_000, end_date: 20_029, ..Default::default() }).collect();
             meta_of(&App::bare(tt)).attribution
         };
-        assert_eq!(credits(&["ch"]), region::CH.credit_lines());
+        assert_eq!(
+            credits(&["ch"]),
+            [
+                "Timetable and real-time data: opentransportdata.swiss",
+                "Walking network: © OpenStreetMap contributors (ODbL)",
+                "Base map and heights: © swisstopo",
+                kante_core::region::HOLIDAYS_CREDIT,
+            ]
+        );
         let (de_at, all) = (credits(&["delfi", "mvo-rail"]), credits(&["ch", "delfi", "mvo-rail"]));
         assert!(!de_at.iter().any(|c| c.contains("swiss")) && de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("Mobilitätsverbünde")));
-        assert_eq!(all[..4], region::CH.credit_lines()[..]);
+        assert_eq!(
+            all[..4],
+            [
+                "Timetable and real-time data: opentransportdata.swiss",
+                "Walking network: © OpenStreetMap contributors (ODbL)",
+                "Base map and heights: © swisstopo",
+                kante_core::region::HOLIDAYS_CREDIT,
+            ]
+        );
         assert!(de_at.iter().all(|c| all.contains(c)) && all.iter().filter(|c| c.contains("Walking network: © OpenStreetMap")).count() == 1 && all.iter().filter(|c| c.contains(region::HOLIDAYS_CREDIT)).count() == 1);
     }
 
@@ -771,19 +834,29 @@ mod region_tests {
             live.by_feed.insert("ch".into(), ch_rt);
             live.by_feed.insert("delfi".into(), de_pending);
         }
-        fn get<'a>(m: &'a model::MetaResponse, id: &str) -> &'a model::Region { m.regions.iter().find(|r| r.id == id).unwrap() }
+        fn get<'a>(m: &'a model::MetaResponse, id: &str) -> &'a model::Region {
+            m.regions.iter().find(|r| r.id == id).unwrap()
+        }
         let meta = meta_of(&app);
         let (ch, de, at) = (get(&meta, "ch"), get(&meta, "de"), get(&meta, "at"));
         assert!(ch.features.contains(&"live") && de.features.contains(&"live") && !at.features.contains(&"live"));
-        assert_eq!((ch.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), de.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), at.feeds[0].realtime.is_none()), (Some(1_700_000_000), None, true));
-        assert!(app.departures_realtime(&[], &[], 0) && !app.departures_realtime(&[], &[], 1) && !app.departures_realtime(&[], &[], 2));
+        assert_eq!(ch.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), Some(1_700_000_000));
+        assert_eq!(de.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), None);
+        assert!(at.feeds[0].realtime.is_none());
+        assert!(app.departures_realtime(&[], &[], 0), "CH has live data");
+        assert!(!app.departures_realtime(&[], &[], 1), "DE has no snapshot yet");
+        assert!(!app.departures_realtime(&[], &[], 2), "AT has no live feed");
         app.live.write().by_feed.insert("delfi".into(), de_live.clone());
-        assert!(app.departures_realtime(&[], &[], 1) && !app.departures_realtime(&[], &[], 2));
+        assert!(app.departures_realtime(&[], &[], 1), "DE live once its snapshot arrives");
+        assert!(!app.departures_realtime(&[], &[], 2), "AT still false");
         assert!(ch.features.contains(&"formation") && !de.features.contains(&"formation") && !de.features.contains(&"occupancy") && !at.features.contains(&"formation") && !at.features.contains(&"occupancy"));
 
         // DE-only engine advertises neither formation nor occupancy.
         let de_meta = meta_of(&App::bare(Timetable { start_date: 20_000, n_days: 30, feeds: vec![Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }], ..Default::default() }));
-        assert!(!de_meta.features.contains(&"formation") && !de_meta.features.contains(&"formation-stops") && !de_meta.features.contains(&"occupancy") && de_meta.regions.len() == 1 && de_meta.regions[0].id == "de");
+        assert!(!de_meta.features.contains(&"formation") && !de_meta.features.contains(&"formation-stops") && !de_meta.features.contains(&"occupancy"));
+        assert_eq!(de_meta.regions.len(), 1);
+        assert_eq!(de_meta.regions[0].id, "de");
+        assert!(!de_meta.regions[0].features.contains(&"formation") && !de_meta.regions[0].features.contains(&"occupancy"));
 
         // Per-region walk/platforms/hills and no DE->CH live leak.
         let mut g = WalkGraph::default();
