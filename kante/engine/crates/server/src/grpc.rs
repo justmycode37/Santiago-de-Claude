@@ -909,6 +909,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_earlier_page_through_a_long_stay_rides_on_the_day_after() {
+        // `t1` today at 04:00 from `q` (Bern) to `b`, `t2` from `b` to `c` only tomorrow, at 06:00: leaving before
+        // 05:50 through `b`, stayed at for 12 h, on with `t2` (the date searched from reaches on by the stay)
+        let s = svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 47.06)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1");
+            tt.strings.push("t2");
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }, Pattern { line: 0, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 1, 2].into(), vec![0; 4].into());
+            let trip = |pattern, service, gtfs_id| Trip { pattern, service, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(0, 0, 1), trip(1, 1, 2)].into();
+            tt.set_times(&[240, 250, 360, 370].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            // (days from yesterday: `t1` today, `t2` tomorrow)
+            tt.service_bits = vec![0b010, 0b100].into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)].into());
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let via = vec![pb::Via { place: st("b"), stay_s: 12 * 3600, ..Default::default() }];
+        let page = Some(format!("e:{}", time::to_unix(today, 5 * 3600 + 50 * 60)));
+        let req = pb::PlanRequest { start, to: st("c"), page, via, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let j = r.journeys.last().expect("a journey");
+        assert_eq!((j.dep, j.arr), (time::to_unix(today, 240 * 60) as u32, time::to_unix(today + 1, 370 * 60) as u32));
+    }
+
+    #[tokio::test]
     async fn a_place_past_the_last_stop_takes_the_journey_to_an_end_with_no_stop_near() {
         // arriving by 12:30 at a point 4 km past `c`, through a hut half way (35 min from each, within the longest walk
         // of 40 min; no stop within an hour of the end): `t2` to `c`, on foot to the hut, ten minutes there, on foot

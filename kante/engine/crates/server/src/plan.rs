@@ -992,13 +992,9 @@ impl App {
         // (stops nothing calls at these days are no stops to arrive at: no search then, which would look through
         // two days of the whole timetable for a way there)
         // the least stays at the vias together, and how far back or on from the time asked a search from it reaches
-        // for them (not for "Earlier": it ends at a departure)
+        // for them: back from an arrival asked for (not from inside a vehicle, which searches on), else on
         let stays: Secs = via.iter().map(|v| v.stay).sum();
-        let reach_days = match (req.arrive_by, &req.page) {
-            (true, None) => (stays, 0),
-            (_, Some(Page::Earlier(_))) => (0, 0),
-            _ => (0, stays),
-        };
+        let reach_days = if req.arrive_by && req.page.is_none() && req.onboard.is_none() { (stays, 0) } else { (0, stays) };
         // (a straight walk from the last via, within the longest walk or beyond it, is as a stop served then)
         let (to_near, to_far) = (self.served(&egress.stops, asked, reach_days) || last_walk.is_some_and(|w| w <= reach), self.served(&far_egress, asked, reach_days) || last_walk.is_some_and(|w| w > reach));
 
@@ -1160,18 +1156,19 @@ impl App {
                 Dir::Before(t) | Dir::ArriveBy(t) => {
                     let by_arrival = matches!(dir, Dir::ArriveBy(_));
                     // Through vias a journey arriving by `t` leaves at least their stays before it: the departures
-                    // searched end that much earlier. (Not for "Earlier": it ends at a departure.)
-                    let stays: Secs = if by_arrival { stays } else { 0 };
+                    // searched end that much earlier. "Earlier" ends at a departure: its rides after the stays go
+                    // that much further on.
+                    let (back, on) = if by_arrival { (stays, 0) } else { (0, stays) };
                     // "Earlier" pages end at a departure time: search two
                     // hours past it so that journeys leaving later can
                     // still rule out slower ones that leave before it.
                     let tail = if by_arrival { 0 } else { 2 * 3600 };
                     // Both searches from one date (`middle_date`): with the stays the longer one reaches over three.
-                    qdate = middle_date(t - (14 * 3600 + stays) as i64, t + tail as i64);
+                    qdate = middle_date(t - (14 * 3600 + back) as i64, t + (tail + on) as i64);
                     query.date = qdate;
                     for total in [4 * 3600, 14 * 3600] {
-                        let s = (t - (total + stays) as i64 - time::to_unix(qdate, 0)) as Secs;
-                        let limit = s + total + stays;
+                        let s = (t - (total + back) as i64 - time::to_unix(qdate, 0)) as Secs;
+                        let limit = s + total + back;
                         // Journeys must arrive by `limit`: the engine need not explore later ones.
                         query.max_arr = by_arrival.then_some(limit);
                         let found = std::mem::take(&mut picked);
@@ -1723,6 +1720,53 @@ mod tests {
         assert!(time::to_unix(d + 2, 0) > t + ((16 + 12) * H) as i64 + 8 * H as i64);
         // without a stay, from the day itself
         assert_eq!(forward_date(t, 16 * H, 0), time::from_unix(t));
+    }
+
+    #[test]
+    fn a_walk_to_a_station_via_that_cuts_its_stay_is_followed_by_the_walk_on_after_it() {
+        use kante_core::*;
+        let pos = LatLon::from_deg(46.949, 7.439);
+        let stop = Stop {
+            gtfs_id: "q".into(),
+            sloid: String::new(),
+            station: 0,
+            pos,
+            label: String::new(),
+            sectors: String::new(),
+            precision: Precision::Edge,
+            compass: -1,
+            access: QuayAccess::Unknown,
+            modes: 0,
+        };
+        let tt = Timetable {
+            start_date: 0,
+            n_days: 1,
+            service_words: 1,
+            strings: [""].into_iter().collect(),
+            stations: vec![Station { gtfs_id: "b".into(), name: "b".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
+            stops: vec![stop],
+            stop_pattern_off: vec![0, 0].into(),
+            ..Timetable::default()
+        };
+        let app = App::bare(tt);
+        let end = |name: &str| WalkEnd { name: name.into(), pos, stop: None, end: End::exact(pos, None) };
+        let vias = [ViaEnd { to: end("b"), from: end("b"), station: Some(0), stay: 300 }];
+        let profile = WalkProfile::normal(1.3);
+        // straight from the start to the station `b`, there at 10:20, 5 min there, on from its own stop at `on`
+        let from_via = |on: Secs| -> Vec<(i64, i64)> {
+            let legs = vec![Leg::ToVia { via: 0, from: NONE, dep: 600 * M, arr: 620 * M }, Leg::FromVia { via: 0, to: 0, dep: on, arr: on }];
+            let j = Journey { dep: 600 * M, arr: on, transfers: 0, legs };
+            let shown = app.journey(&j, 0, &end("home"), &end("c"), None, None, &profile, 120, false, 1200, None, &vias);
+            shown.legs.iter().filter_map(|l| match l {
+                JLeg::Walk(w) if w.kind == "from_via" => Some((w.dep, w.arr)),
+                _ => None,
+            }).collect()
+        };
+        // on at 10:25 or later: there already, no walk on
+        assert_eq!(from_via(625 * M), []);
+        // the router had it on at 10:22 (the walk there drawn longer than it timed it): the walk on after the stay
+        let after = time::to_unix(0, 625 * M);
+        assert_eq!(from_via(622 * M), [(after, after)]);
     }
 
     #[test]
