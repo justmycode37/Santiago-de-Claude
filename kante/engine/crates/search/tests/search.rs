@@ -766,7 +766,14 @@ fn with_split<R>(name: &str, count: usize, make: impl FnMut(usize) -> anyhow::Re
     let _ = std::fs::remove_dir_all(&dir);
     kante_search::save_places(&dir.join(kante_search::PLACES_FILE), count, make).unwrap();
     let out = f(&dir);
-    let _ = std::fs::remove_dir_all(&dir);
+    // only the places and the stations file are left: no part or temporary file stays behind
+    let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, [kante_search::PLACES_FILE, "search.bin"]);
+    for name in left {
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+    std::fs::remove_dir(&dir).unwrap();
     out
 }
 
