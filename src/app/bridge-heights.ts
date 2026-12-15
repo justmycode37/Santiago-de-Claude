@@ -13,7 +13,7 @@ type Box = [number, number, number, number];
 let index: Set<string> | null = null;
 const tiles = new Map<string, RealBridge[]>(), loading = new Set<string>(), failed = new Map<string, number>();
 /** The bridges last given, and the tiles around them. */
-let last: Bridge[] = [], around: string[] = [];
+let last: Bridge[] = [], around: string[] = [], retry = 0;
 
 const retryLater = (key: string) => (Date.now() - (failed.get(key) ?? -Infinity) < RETRY_MS);
 function load(key: string, url: string, got: (json: unknown) => void) {
@@ -22,7 +22,11 @@ function load(key: string, url: string, got: (json: unknown) => void) {
   fetch(url, { cache: 'no-cache' }).then((res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
-  }).then((json) => { got(json); failed.delete(key); }).catch(() => { failed.set(key, Date.now()); setTimeout(kick, RETRY_MS + 100); })
+  }).then((json) => { got(json); failed.delete(key); }).catch(() => {
+    failed.set(key, Date.now());
+    // (once for all that failed; asked again only while the bridges still need them: kick())
+    if (!retry) retry = window.setTimeout(() => { retry = 0; kick(); }, RETRY_MS + 100);
+  })
     .finally(() => loading.delete(key));
 }
 
@@ -38,6 +42,7 @@ export function realHeights(bridges: Bridge[], boxes: Box[]) {
 }
 /** Asks for what is not there yet (again after a failure, without waiting for the map to move). */
 function kick() {
+  if (!last.length) return;
   if (index) fetchTiles();
   else load('index', 'bridges/index.json', (json) => { index = new Set((json as { tiles: string[] }).tiles); fetchTiles(); });
 }

@@ -849,13 +849,12 @@ export function mul(o: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>)
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
 }
 const local = new Float64Array(16), matrix = new Float32Array(16);
-/** The matrix from metres round `origin` (x east, y north, z up from the sea) to clip space (one, reused). */
-export function place(main: ArrayLike<number>, origin: LngLat): Float32Array {
+/** The matrix from metres round `origin` (x east, y north, z up from the sea) to clip space. */
+function place(main: ArrayLike<number>, origin: LngLat): void {
   const at = maplibregl.MercatorCoordinate.fromLngLat(origin, 0), s = at.meterInMercatorCoordinateUnits();
   local.fill(0);
   local[0] = s; local[5] = -s; local[10] = s; local[12] = at.x; local[13] = at.y; local[14] = at.z; local[15] = 1;
   mul(matrix, main, local);
-  return matrix;
 }
 /** Where a box (metres round the cell's middle) is on the screen, in clip space: `screen` its box there (the whole
  *  screen if it reaches behind the camera). False if it is not on the screen (all of it behind the camera too). */

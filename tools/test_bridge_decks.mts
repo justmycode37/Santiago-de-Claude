@@ -2,7 +2,7 @@
 // (src/bridge-decks.ts), and giving them the real deck heights of bridges/. Offline; exit code 1 on any failure.
 //
 //   node tools/test_bridge_decks.mts
-import { bridgeChains, clipToBox, decodeBridges, groupBridges, matchReal, memberDeck, nearestBridge, widthOf, type RealBridgeFile } from '../src/bridge-decks.ts';
+import { bridgeChains, clipToBox, decodeBridges, deckFloor, groupBridges, matchReal, memberDeck, nearestBridge, widthOf, type RealBridgeFile } from '../src/bridge-decks.ts';
 import { distM, kxAt, M_PER_DEG } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
@@ -156,6 +156,9 @@ console.log('real bridges (bridges/)');
   matchReal(gap, reals);
   const gh = gap.real && (same(gap.pts[0], [7.01, 46 + 12 * ky]) ? [...gap.real] : [...gap.real].reverse());
   check(!!gh && near(gh[2], 502, 0.1), `a point off it between two on it: between their heights (${gh?.[2].toFixed(2)})`);
+  const kept = close.real;
+  matchReal(close, reals);
+  check(close.real === kept, 'matched again to the same heights: the same array (its mesh is kept)');
   matchReal(curved, []);
   check(curved.real === null, 'no real bridges: none');
 }
@@ -228,6 +231,14 @@ console.log('a grouped bridge\'s deck');
   check(none === own, 'nowhere along the spine: its own');
   const ends = memberDeck([0, 50, 100], Float64Array.of(NaN, 50, 100), own, () => 10);
   check(near(ends(-5), 0) && near(ends(55), 5) && near(ends(120), 10), 'before its first point, off the spine: its own; past its last, along it: the spine\'s');
+}
+console.log('a deck\'s floor over the ground');
+{
+  const floor = deckFloor([0, 5, 10, 15], [100, 0, 110, 0], 0.5);
+  check([0, 2.5, 5, 10, 15].every((s) => Number.isFinite(floor(s))), 'ground not come in at some samples: no NaN');
+  check(near(floor(0), 100.5) && near(floor(5), 105.5) && near(floor(15), 110.5), 'those left out: the floor runs on from those beside them');
+  check(deckFloor([0, 10], [0, 0], 0.5)(5) === -Infinity, 'no ground at all: no floor');
+  check(Math.max(42, deckFloor([0, 10], [0, 0], 0.5)(5)) === 42, '…and the deck as it is');
 }
 console.log('cutting lines to a box');
 {

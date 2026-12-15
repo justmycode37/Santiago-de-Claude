@@ -23,9 +23,7 @@ import { tileLines } from '../vector-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import { carBody, drawBodies, project3D, roofLine, TILTED, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
-import { BRIDGE_ZOOM, startBridges } from './bridge-3d.ts';
-import { startBridgeLayer } from './bridge-layer.ts';
+import { BRIDGE_ZOOM, carBody, drawBodies, project3D, roofLine, TILTED, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { CLOCK, engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
@@ -976,8 +974,6 @@ export function start() {
   onThemeChange(() => { if (vehList.length) badgesLater(); });
   // the canvas: drawn in each frame the map draws, with it (see paintLoop()), sized with it
   map.on('render', paintWithMap);
-  startBridges();
-  startBridgeLayer();
   map.on('resize', () => { sized = false; }); // (sized and drawn with the map's next frame)
   window.addEventListener('resize', () => { sized = false; });
 }

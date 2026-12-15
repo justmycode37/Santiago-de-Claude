@@ -475,7 +475,7 @@ a body standing on the land:
   ignored (the coarse terrain reads the cliff over the portal) and the solid end's height carried across flat;
   tunnels at both ends: the lower end. A tunnel's mouth at a bridge starts at the deck's height, so a train goes from
   the viaduct into the tunnel without a step. Where the bridge is drawn in 3D (below), its deck is the one
-  used, so the train runs on it, and rises with it as it rises. Not real deck heights (swissTLM3D).
+  used (with its measured heights where known), so the train runs on it, and rises with it as it rises.
 - **How it is drawn:** on the same canvas as the flat vehicles, every frame, with MapLibre's own matrix from a point
   and its height to the screen (the one `map.project()` uses): exactly where the map draws the land, and nothing
   makes the map draw again. Only the faces that face the camera, the furthest carriages first, the faces of one
@@ -505,14 +505,15 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   a tunnel's mouth or where the map's data stops is cut square.
 - **Its real height** (`src/app/bridge-heights.ts`): `bridges/` holds every bridge's deck line with its height from
   swisstopo's swissTLM3D (its 3D Tiles, `ch.swisstopo.swisstlm3d.3d`), 60,696 bridges in 1004 files of web-Mercator
-  zoom-12 tiles, 6.4 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
+  zoom-12 tiles, 4.3 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
   again after 30 s at the earliest). A drawn bridge takes a measured one of its kind (a railway's or a road's; a tram's
   either) when at least 70% of its points lie within 6 m of it, running its way (`matchReal()`). The measured heights are kept as they rise and fall along the bridge
   (×1.3, as the terrain) and set on the drawn ground at the bridge's solid ends, so they meet the land however the
   two heights differ. The shift at a solid end goes to none toward an end that is not solid (a tunnel's, as by the
   Reuss in Lucerne, whose mouth is not the ground the shift was made for: kept throughout, it put the deck in the
   river); with no solid end the measured heights are used as they are. Along the bridge the deck is never drawn
-  under the drawn ground (0.5 m over it at least, looked up every 5 m): the terrain smooths a quay's wall into a slope
+  under the drawn ground (0.5 m over it at least, looked up every 5 m, again as terrain tiles come in; a point whose
+  ground has not come in is left out): the terrain smooths a quay's wall into a slope
   reaching out into the river, and the Reuss bridges in Lucerne, tunnels at both ends, sank into that slope metres
   short of the shore; now they climb it to the bank. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
 - **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
@@ -530,11 +531,14 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   tiles on both sides, is kept once. An end is on solid ground unless a tunnel
   ends there (3 m), the map's tiles stop there, or another bridge's piece ends there too (a switch or a ramp on the
   bridge: the ground there is the valley's).
-- **The flat map's bridges hidden:** while the 3D bridges are drawn (tilted, from zoom 14, where they are found from
-  the tiles in view), the base map's own lines of them (the roads and railways of the classes drawn in 3D, `brunnel:
-  bridge`) are filtered out of its line layers, so no flat road shows under a deck; flat again, or zoomed out, their
-  filters are as they were (`hideFlat()` in `bridge-layer.ts`, each filter in its own syntax: MapLibre's old one and
-  expressions do not mix).
+- **The flat map's bridges hidden:** while the 3D bridges are drawn (tilted, from zoom 14; shown again under 13.5),
+  the base map's own lines of them (the roads and railways of the classes drawn in 3D, `brunnel: bridge`) are
+  filtered out of its line layers in its tiles of zoom 14 and over, the ones the 3D bridges are found in, so no flat
+  road shows under a deck; a tilted view's far, coarser tiles keep theirs. Flat again, or zoomed out, the filters are
+  as they were (`hideFlat()` in `bridge-layer.ts`; an old-syntax filter is made an expression first, as MapLibre does).
+  Each change makes the map read its tiles again, so it is changed only when the camera stops, not mid-gesture. A
+  bridge in those tiles shows neither way for up to a second before it is found, or while the ground at its ends has
+  not come in.
 - **One structure, one deck:** the base map often has a bridge as several lines side by side (a carriageway each
   way, the tram tracks, the footways), each its own bridge. Lines running the same way (within 30°) along at least
   30 m (or half the shorter), their decks' edges at most 3 m apart there, and, both measured, at most 2 m apart in
@@ -545,7 +549,8 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 - **A train's pictogram** (zoom 14 to 15) stands on the deck too: tilted, the vehicles' tracks are loaded from zoom
   14, not 15.
 - **When:** found again when the set of loaded zoom-14 tiles has changed (each tile read once): on the map's `idle`,
-  and as tiles come in, at most once a second (following a vehicle, the camera never stops).
+  and as tiles come in or the camera moves, at most once a second (following a vehicle, the camera never stops).
+  Loaded with the tilted map's other extras (`xray.ts`), not at start-up.
 - **Drawn** by a WebGL layer of its own, next to the buildings' and as they are drawn: depth tested against the land
   (a hill hides a bridge behind it), lit by the same shader in the same colours, a deck's top as a roof, its sides,
   the piers and the arches as walls, darker towards the foot. A truss's members and the cables are lines 1 px wide.
@@ -554,7 +559,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 - **Rising:** as the buildings, with the tilt, and with the zoom from 13.5 to 14.5; and each bridge over 450 ms when
   it first comes, every point from the ground under it up to its place (a bridge found again, more tiles having
   come, does not rise again). A train on it rises with it.
-- **Not done:** the base map still drapes the bridge's band in the valley under it. Heights are taken at the drawn
+- **Not done:** heights are taken at the drawn
   line's own points, so a two-point bridge loses a rise in its middle. The shapes are the type's, not the bridge's
   own (the number of arches, the towers' places). A vehicle passing under a bridge is drawn over it, since the
   vehicles are drawn over the map.

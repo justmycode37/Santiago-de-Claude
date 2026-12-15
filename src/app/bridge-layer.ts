@@ -9,8 +9,8 @@ import { map } from './map.ts';
 import { overDraped } from './terrain.ts';
 import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
 import { LAYER as BUILDINGS_LAYER, LIT, LOOKS, RISE_MS, ease, eye, mul, program, risen, type Program } from './buildings.ts';
-import { anyBridges, BRIDGE_CLASSES, BRIDGE_ZOOM, collected, meshOf, type Mesh } from './bridge-3d.ts';
-import { view3D } from './vehicle-3d.ts';
+import { anyBridges, BRIDGE_CLASSES, collected, meshOf, startBridges, type Mesh } from './bridge-3d.ts';
+import { BRIDGE_ZOOM, drawBridgesWith, view3D } from './vehicle-3d.ts';
 import { currentTheme } from '../theme.ts';
 import { EQUATOR_M, mercX, mercY } from '../geo.ts';
 import type { Bridge } from '../bridge-decks.ts';
@@ -61,13 +61,13 @@ function bornOf(b: Bridge, now?: number): number | undefined {
 }
 /** How far a bridge has risen (0–1): with the tilt and the zoom, and since it came (0: not drawn yet). A train on it
  *  rises with it (vehicle-3d.ts wayHeight). */
-export function bridgeLift(b: Bridge): number {
+function bridgeLift(b: Bridge): number {
   const t = bornOf(b);
   return t === undefined ? 0 : risen(BRIDGE_ZOOM) * ease(Math.min(1, (performance.now() - t) / RISE_MS));
 }
 
 /** Whether the bridges are drawn at all (risen, and the layer works). */
-export const bridgesDrawn = () => !broken && risen(BRIDGE_ZOOM) >= 0.01;
+const bridgesDrawn = () => !broken && risen(BRIDGE_ZOOM) >= 0.01;
 
 // ---- On the GPU ----
 /** A bridge's mesh on the GPU, with its origin's Mercator x, y and metres a Mercator unit there (for the camera). */
@@ -114,7 +114,7 @@ function setup(g: WebGL2RenderingContext): boolean {
     prog = program(g, VS, FS, ['u_matrix', 'u_lift', 'u_eye', 'u_wall', 'u_roof', 'u_line']);
   } catch (e) {
     // (lost while it was built: built again once it is back; else a driver that does not build it: no bridges)
-    if (!g.isContextLost()) { broken = true; console.warn('Bridges in 3D: off for this visit:', e); setTimeout(syncShown); }
+    if (!g.isContextLost()) { broken = true; console.warn('Bridges in 3D: off for this visit:', e); setTimeout(() => { syncShown(); syncFlat(); }); }
     return false;
   }
   return true;
@@ -142,7 +142,8 @@ function prepare(g: WebGL2RenderingContext) {
     if (gpu?.mesh !== mesh) { gpus.set(b, gpu = upload(g, b, mesh, gpu)); built = true; }
     frame.push(gpu);
   }
-  if (left) map.triggerRepaint();
+  // (until all the new are made, the old meshes are drawn instead: both would be two decks in one)
+  if (left) { if (stale.length) frame.length = 0; map.triggerRepaint(); }
   else if (stale.length) { for (const x of stale) free(g, x); stale = []; }
 }
 
@@ -197,25 +198,23 @@ const layer: maplibregl.CustomLayerInterface = {
   render(g, args) { draw(g, args); },
 };
 
-/** The layer is in the frames only while there are bridges to draw (as buildings.ts syncShown()); while they are,
- *  from BRIDGE_ZOOM (where they are found from the tiles in view), the flat map's own lines of them are hidden. */
+/** The layer is in the frames only while there are bridges to draw (as buildings.ts syncShown()). */
 function syncShown() {
   try {
     if (!map.getLayer(LAYER)) return;
-    const shown = anyBridges() && !broken, visibility = shown ? 'visible' : 'none';
+    const visibility = anyBridges() && !broken ? 'visible' : 'none';
     if ((map.getLayoutProperty(LAYER, 'visibility') ?? 'visible') !== visibility) map.setLayoutProperty(LAYER, 'visibility', visibility, { validate: false });
-    const hide = shown && map.getZoom() >= BRIDGE_ZOOM && bridgesDrawn();
-    if (hide !== flatHidden) hideFlat(hide);
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
 
 // ---- The flat map's bridges, hidden under the 3D ones: each line layer of the base map's roads and railways
-// filtered to leave them out (its filter wrapped, and unwrapped again; in its own syntax: the old one and
-// expressions do not mix) ----
-const NOT_BRIDGE = ['!', ['all', ['==', ['get', 'brunnel'], 'bridge'], ['in', ['get', 'class'], ['literal', BRIDGE_CLASSES]]]];
-const NOT_BRIDGE_OLD = ['any', ['!=', 'brunnel', 'bridge'], ['!in', 'class', ...BRIDGE_CLASSES]];
-const OURS = new Set([JSON.stringify(NOT_BRIDGE), JSON.stringify(NOT_BRIDGE_OLD)]);
-let flatHidden = false;
+// filtered to leave them out of its tiles of BRIDGE_ZOOM and over, the ones the 3D bridges are found in (a tilted
+// view's far tiles are coarser: they keep theirs). Its filter wrapped, and unwrapped again; one in the old syntax made
+// an expression first, as MapLibre itself does (the two do not mix, and the old one has no zoom). ----
+const NOT_BRIDGE = ['any', ['<', ['zoom'], BRIDGE_ZOOM], ['!=', ['get', 'brunnel'], 'bridge'], ['!', ['in', ['get', 'class'], ['literal', BRIDGE_CLASSES]]]];
+const OURS = JSON.stringify(NOT_BRIDGE);
+/** Whether they are hidden (null: a change failed part-way, made again on the next settle). */
+let flatHidden: boolean | null = false;
 /** Whether a filter is an expression, not the old syntax (MapLibre's style-spec isExpressionFilter). */
 function isExpression(f: unknown): boolean {
   if (f === true || f === false) return true;
@@ -229,17 +228,50 @@ function isExpression(f: unknown): boolean {
     default: return true;
   }
 }
+/** An old-syntax filter as the expression MapLibre makes of it (its style-spec's convertFilter). */
+function fromOld(f: unknown): unknown {
+  if (!Array.isArray(f)) return f ?? true;
+  if (f.length <= 1) return f[0] !== 'any';
+  const [op, k, ...v] = f as [string, string, ...unknown[]];
+  const cmp = (o: string) => (k === '$type' ? [`filter-type-${o}`, v[0]] : k === '$id' ? [`filter-id-${o}`, v[0]] : [`filter-${o}`, k, v[0]]);
+  const has = () => (k === '$type' ? true : k === '$id' ? ['filter-has-id'] : ['filter-has', k]);
+  const isIn = () => (!v.length ? false : k === '$type' ? ['filter-type-in', ['literal', v]] : k === '$id' ? ['filter-id-in', ['literal', v]] : ['filter-in-small', k, ['literal', v]]);
+  switch (op) {
+    case '==': return cmp('==');
+    case '!=': return ['!', cmp('==')];
+    case '<': case '>': case '<=': case '>=': return cmp(op);
+    case 'any': case 'all': return [op, ...f.slice(1).map(fromOld)];
+    case 'none': return ['all', ...f.slice(1).map((x) => ['!', fromOld(x)])];
+    case 'in': return isIn();
+    case '!in': return ['!', isIn()];
+    case 'has': return has();
+    case '!has': return ['!', has()];
+    default: return true;
+  }
+}
 function hideFlat(hide: boolean) {
-  flatHidden = hide;
+  flatHidden = null;
   for (const id of map.getLayersOrder()) {
     const l = map.getLayer(id);
     if (l?.type !== 'line' || l.sourceLayer !== 'transportation') continue;
     const f = map.getFilter(id) as unknown[] | null | undefined;
-    const ours = Array.isArray(f) && f[0] === 'all' && f.length === 3 && OURS.has(JSON.stringify(f[2]));
+    const ours = Array.isArray(f) && f[0] === 'all' && f.length === 3 && JSON.stringify(f[2]) === OURS;
     if (hide === ours) continue;
-    const filter = hide ? ['all', f ?? true, isExpression(f ?? true) ? NOT_BRIDGE : NOT_BRIDGE_OLD] : f![1] === true ? null : f![1];
+    const filter = hide ? ['all', isExpression(f ?? true) ? f ?? true : fromOld(f), NOT_BRIDGE] : f![1] === true ? null : f![1];
     map.setFilter(id, filter as maplibregl.FilterSpecification | null, { validate: false });
   }
+  flatHidden = hide;
+}
+/** Hidden while the bridges are drawn: tilted with the terrain on, from BRIDGE_ZOOM (shown again under half a level
+ *  less: zooming about there does not flip it to and fro). Each change makes the map read its tiles again, so it is
+ *  changed only as the camera stops, not in a gesture.
+ *  shortcut: a bridge in those tiles is hidden before it is found (up to a second) or while the ground at its ends has
+ *  not come in (no deck yet); hide per bridge (feature-state needs the tiles' feature ids) if that shows. */
+function syncFlat() {
+  try {
+    const hide = !broken && !!map.getLayer(LAYER) && !!view3D() && map.getZoom() >= BRIDGE_ZOOM - (flatHidden ? 0.5 : 0);
+    if (hide !== flatHidden) hideFlat(hide);
+  } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
 /** The layer just under the buildings', else just under the glass stations, else over the draped map. All are depth
  *  tested: their order hardly shows. */
@@ -257,10 +289,14 @@ function addLayer() {
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
 
-/** Puts the layer on the map (and on every new style), shown while there are bridges to draw. */
+/** Finds the bridges and puts the layer on the map (and on every new style), shown while there are bridges to draw. */
 export function startBridgeLayer() {
+  drawBridgesWith(bridgesDrawn, bridgeLift);
+  startBridges(() => { syncShown(); map.triggerRepaint(); });
   map.on('styledata', addLayer);
   addLayer();
   map.on('move', syncShown);
   map.on('idle', syncShown);
+  map.on('idle', syncFlat);
+  map.on('moveend', syncFlat);
 }

@@ -13,12 +13,10 @@ import { kxAt, M_PER_DEG, tileLat, tileLng } from '../geo.ts';
 import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
 import { ROAD_CLASSES } from '../live-lines.ts';
 import { realHeights } from './bridge-heights.ts';
-import { deckOf, groundAt as ground, PROFILE_MS, setBridges, TILTED, view3D, type View3D } from './vehicle-3d.ts';
+import { BRIDGE_ZOOM, deckOf, groundAt as ground, setBridges, terrainGen, TILTED, view3D, type View3D } from './vehicle-3d.ts';
 import type { Structure } from '../bridge-decks.ts';
 import { archCurve, archRise, cableZ, nodesOf, towerHeight, towersOf } from '../bridge-shapes.ts';
 
-/** From this zoom (the map's, and its tiles') bridges are drawn. */
-export const BRIDGE_ZOOM = 14;
 /** The deck's thickness (m); piers where it is this high (m) over the ground, about every PIER_EVERY m (none on a
  *  bridge shorter than PIER_MIN_LEN), PIER_M long. */
 const DECK_M = 1.5, PIER_MIN_H = 4, PIER_EVERY = 20, PIER_MIN_LEN = 12, PIER_M = 2.5;
@@ -53,9 +51,9 @@ function tileBridges(tile: Tile, box: Box) {
   return got;
 }
 
-let bridges: Bridge[] = [], builtKeys = '';
+let bridges: Bridge[] = [], builtKeys = '', found = () => {};
 function collect() {
-  if (map.getZoom() < BRIDGE_ZOOM || !view3D()) return; // (only drawn tilted)
+  if (map.getZoom() < BRIDGE_ZOOM - 0.5 || !view3D()) return; // (only drawn tilted, rising from half a level before)
   const source = transportSource(), manager = source ? map.style.tileManagers[source] : null;
   if (!manager || !map.style.projection) return;
   const tiles: { tile: Tile; box: Box }[] = [], keys = new Set<string>();
@@ -85,17 +83,19 @@ function collect() {
   bridges = bridgeChains(pieces, ends, openAt);
   realHeights(bridges, boxes);
   setBridges(bridges);
-  map.triggerRepaint();
+  found();
 }
 
 let later = 0;
-export function startBridges() {
+/** Finds the bridges from now on; `onFound` as they are found again. */
+export function startBridges(onFound: () => void) {
+  found = onFound;
   map.on('idle', collect);
-  // and as tiles come in, a second at most apart: following a vehicle the camera never stops, so the map never idles
-  map.on('sourcedata', (e) => {
-    if (later || !(e as { tile?: unknown }).tile) return;
-    later = window.setTimeout(() => { later = 0; collect(); }, 1000);
-  });
+  // and as tiles come in or the camera moves (tilted, zoomed in), a second at most apart: following a vehicle the
+  // camera never stops, so the map never idles
+  const soon = () => { if (!later) later = window.setTimeout(() => { later = 0; collect(); }, 1000); };
+  map.on('sourcedata', (e) => { if (e.tile) soon(); });
+  map.on('move', soon);
 }
 /** The bridges found (each a new object when they are found again). */
 export const collected = () => bridges;
@@ -120,7 +120,7 @@ const END_M = 8, END_TOP = 3, SINK = 6;
  *  first (`tris` vertices), then its lines' (`lines`: a truss, cables). */
 export interface Mesh {
   deck: ((s: number) => number) | null; st: Structure; w: number;
-  /** Made while some of the ground under it had not come in: made again every PROFILE_MS until it has. */
+  /** Made while some of the ground under it had not come in: made again as more of the terrain comes (terrainGen). */
   partial: number | null;
   origin: LngLat; data: Float32Array; tris: number; lines: number;
 }
@@ -129,7 +129,7 @@ const meshes = new WeakMap<Bridge, Mesh>();
  *  false (left for a later frame). */
 export function meshOf(view: View3D, b: Bridge, build: boolean): Mesh | null | undefined {
   const deck = deckOf(view, b), st = structureOf(b), w = widthOf(b.cls) + 2 * (b.widen ?? 0), got = meshes.get(b);
-  const now = Math.floor(performance.now() / PROFILE_MS);
+  const now = terrainGen();
   if (got && got.deck === deck && got.st === st && got.w === w && (got.partial == null || got.partial === now)) return deck ? got : null;
   if (!build) return undefined;
   const origin = b.pts[0], m: Mesh = { deck, st, w, partial: null, origin, data: new Float32Array(0), tris: 0, lines: 0 };

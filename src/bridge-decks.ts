@@ -181,6 +181,17 @@ export function interp(xs: ArrayLike<number>, ys: ArrayLike<number>, x: number):
   return ys[k - 1] + (ys[k] - ys[k - 1]) * t;
 }
 
+/** Whether two lists hold the same numbers (NaN the same as NaN). */
+export const sameNumbers = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.prototype.every.call(a, (x: number, i: number) => Object.is(x, b[i]));
+
+/** The lowest a deck may lie along a bridge: `clear` m over the ground sampled at `at` (m along it). A sample with no
+ *  ground (0: its terrain has not come in) is left out, the floor running on from those beside it; with none, no floor. */
+export function deckFloor(at: ArrayLike<number>, ground: ArrayLike<number>, clear: number): (s: number) => number {
+  const xs: number[] = [], ys: number[] = [];
+  for (let i = 0; i < at.length; i++) if (ground[i] > 0) { xs.push(at[i]); ys.push(ground[i] + clear); }
+  return xs.length ? (s) => interp(xs, ys, s) : () => -Infinity;
+}
+
 /** Gives a bridge of the base map its real deck heights (`real`, per point) and how it is built (`structure`), from
  *  the real bridges near it: each of its points takes the height of the nearest real bridge within MATCH_M running
  *  its way there; if at least MATCH_SHARE of its points do, the others take theirs from those along it (past the last
@@ -199,7 +210,9 @@ export function matchReal(bridge: Bridge, reals: RealBridge[]): void {
     if (hit.bridge.s) by.set(hit.bridge.s, (by.get(hit.bridge.s) ?? 0) + 1);
   }
   if (at.length < MATCH_SHARE * (n + 1)) { bridge.real = null; bridge.structure = undefined; return; }
-  bridge.real = Float64Array.from(along, (s) => interp(at, hs, s));
+  const real = Float64Array.from(along, (s) => interp(at, hs, s));
+  // (the same heights again: the same array, so what was made from them is kept)
+  if (!bridge.real || !sameNumbers(bridge.real, real)) bridge.real = real;
   bridge.structure = [...by].find(([, c]) => c >= (n + 1) / 2)?.[0];
 }
 
