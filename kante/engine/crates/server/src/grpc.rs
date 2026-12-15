@@ -908,6 +908,86 @@ mod tests {
         assert!(j.alerts.iter().any(|a| a.kind == pb::AlertKind::TightChange as i32), "{:?}", j.alerts);
     }
 
+    /// `t1` from `q` (Bern) to `b` and `t2` from `b` to `c`, at `times` (minutes: `t1` at `q` and `b`, `t2` at `b`
+    /// and `c`), each on its `days` (bit 0 yesterday) of a week from yesterday.
+    fn bern_b_c_on(times: [i32; 4], days: [u64; 2]) -> Service {
+        svc_of(|tt| {
+            tt.n_days = 7;
+            for (id, lat) in [("b", 47.06), ("c", 47.18)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1");
+            tt.strings.push("t2");
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 }, Pattern { line: 0, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 1 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 1, 2].into(), vec![0; 4].into());
+            let trip = |pattern, service, gtfs_id| Trip { pattern, service, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(0, 0, 1), trip(1, 1, 2)].into();
+            tt.set_times(&times.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            tt.service_bits = days.to_vec().into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)].into());
+        })
+    }
+
+    /// From Bern to `c` through `b`, stayed at for each of `stays`, at `when`.
+    fn through_b(when: i64, stays: &[u32]) -> pb::PlanRequest {
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let via = stays.iter().map(|&stay_s| pb::Via { place: st("b"), stay_s, ..Default::default() }).collect();
+        pb::PlanRequest { start: Some(pb::plan_request::Start::From(st("st").unwrap())), to: st("c"), via, time: Some(when as u32), ..Default::default() }
+    }
+
+    /// The journeys' departures and arrivals.
+    async fn dep_arr(s: &Service, req: pb::PlanRequest) -> Vec<(i64, i64)> {
+        s.plan(Request::new(req)).await.unwrap().into_inner().journeys.iter().map(|j| (j.dep as i64, j.arr as i64)).collect()
+    }
+
+    #[tokio::test]
+    async fn the_first_ride_two_days_on_through_long_stays_is_found_whenever_asked() {
+        // nothing until `t1` in two days at 11:30, `t2` on the night after at 00:20: found by the last look ahead
+        // (from 32 h on), whose date is a day further on asked at 11:45 than at 12:00 — its days are looked at too
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([690, 730, 20, 40], [0b1000, 0b10000]);
+        let want = vec![(time::to_unix(today + 2, 690 * 60), time::to_unix(today + 3, 40 * 60))];
+        for stays in [vec![12 * 3600], vec![4 * 3600; 3]] {
+            for minutes in [720, 705] {
+                assert_eq!(dep_arr(&s, through_b(time::to_unix(today, minutes * 60), &stays)).await, want, "{stays:?} at {minutes}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn on_board_before_midnight_the_ride_after_a_long_stay_two_nights_on_is_found() {
+        // on `t1`, today's 23:45 that is at `b` at 08:30 tomorrow; after 12 h there `t2` leaves at 00:10 the night
+        // after: asked for on board at 23:55 as at 00:01
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([1425, 1950, 10, 20], [0b10, 0b1000]);
+        for arrive_by in [false, true] {
+            for minutes in [1441, 1435] {
+                let onboard = pb::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq: Some(1) };
+                let req = pb::PlanRequest { start: Some(pb::plan_request::Start::Onboard(onboard)), arrive_by, ..through_b(time::to_unix(today, minutes * 60), &[12 * 3600]) };
+                let arr: Vec<i64> = dep_arr(&s, req).await.iter().map(|j| j.1).collect();
+                assert_eq!(arr, [time::to_unix(today + 2, 20 * 60)], "arrive by {arrive_by} at {minutes}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn yesterday_s_service_past_midnight_is_ridden_to_a_long_stay() {
+        // `t1` is yesterday's service at 34:05 (today at 10:05), `t2` today's at 22:30: leaving at 09:59 as at 10:00,
+        // on the page before tonight, and arriving by 22:40
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([2045, 2055, 1350, 1360], [0b1, 0b10]);
+        let want = vec![(time::to_unix(today, 605 * 60), time::to_unix(today, 1360 * 60))];
+        for (minutes, earlier, arrive_by) in [(599, false, false), (600, false, false), (1441, true, false), (1360, false, true)] {
+            let at = time::to_unix(today, minutes * 60);
+            let req = pb::PlanRequest { arrive_by, page: earlier.then(|| format!("e:{at}")), ..through_b(at, &[12 * 3600]) };
+            assert_eq!(dep_arr(&s, req).await, want, "at {minutes}, earlier {earlier}, arrive by {arrive_by}");
+        }
+    }
+
     #[tokio::test]
     async fn an_earlier_page_through_a_long_stay_rides_on_the_day_after() {
         // `t1` today at 04:00 from `q` (Bern) to `b`, `t2` from `b` to `c` only tomorrow, at 06:00: leaving before
