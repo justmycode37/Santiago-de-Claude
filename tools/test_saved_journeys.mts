@@ -66,6 +66,9 @@ console.log('through a via station: its station and stay make another journey');
   check(J.find({ ...place, via: { title: 'Kunsthaus', lngLat: [7.561235, 46.481235] as [number, number], stayS: 600 } }, T0) !== null,
     'the same place back from a link, without its id and rounded: found');
   check(J.find({ ...place, via: { ...place.via, stayS: 300 } }, T0) === null, 'with another stay there: another journey');
+  // a pin dropped right on the via station: another via (the station is planned through, the pin walked to)
+  check(J.find({ ...via(300), via: { title: 'Dropped pin', lngLat: MID.lngLat, stayS: 300 } }, T0) === null, 'a pin on the via station: not the station');
+  check(J.find({ ...via(300), via: { ...MID, lngLat: [7.9085, 47.3525] as [number, number], stayS: 300 } }, T0) !== null, 'the same station, elsewhere on it: found');
 }
 
 console.log('a clock set right by the engine\'s (fractions of a ms)');

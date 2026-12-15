@@ -14,7 +14,7 @@ import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMo
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaSpareOf, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaMark, viaSpareOf, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -275,12 +275,6 @@ function chainVia(title: string) {
   e.setAttribute('aria-label', `Via ${title}`);
   return e;
 }
-/** Where a chain marks the via (journey.via: viaStep()): before step `i`, or `after` it (the walk to a via place, a
- *  ride passing it or leaving you there). */
-function viaMark(steps: JourneyStep[]) {
-  const v = journey.via ? viaStep(steps, journey.via.kanteId) : null, st = v && steps[v.i];
-  return v && st ? { i: v.i, after: v.walk === 'to' || (st.type === 'ride' && v.k !== 0) } : null;
-}
 function chainMore(n: number) {
   const e = h('span', 'chain-more', `+${n}`);
   e.setAttribute('role', 'img');
@@ -289,11 +283,11 @@ function chainMore(n: number) {
 }
 function legChain() {
   const rides = journey.steps.some((st) => st.type === 'ride'); // a walk-only journey keeps its walk
-  const mark = viaMark(journey.steps), items: (JourneyStep | 'via')[] = [];
+  const mark = viaMark(journey.steps), items: (JourneyStep | 'via' | 'via-seated')[] = [];
   journey.steps.forEach((st, i) => {
     if (mark && mark.i === i && !mark.after) items.push('via');
     if (st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3))) items.push(st);
-    if (mark && mark.i === i && mark.after) items.push('via');
+    if (mark && mark.i === i && mark.after) items.push(mark.seated ? 'via-seated' : 'via');
   });
   const max = 7, cut = items.length > max ? items.slice(0, max - 1) : items;
   // the opened journey's heading: its rides and walks, what a screen reader skims the sheet by
@@ -301,8 +295,8 @@ function legChain() {
   chain.setAttribute('role', 'heading');
   chain.setAttribute('aria-level', '2');
   cut.forEach((st, i) => {
-    if (i) chain.append(...chainSep());
-    chain.append(st === 'via' ? chainVia(journey.via!.title) : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
+    if (i && st !== 'via-seated') chain.append(...chainSep());
+    chain.append(st === 'via' || st === 'via-seated' ? chainVia(journey.via!.title) : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
   });
   if (cut.length < items.length) chain.append(chainMore(items.length - cut.length));
   return chain;
@@ -354,6 +348,17 @@ function outside(conn: Journey) {
 const stepsOf = (c: Journey) => rowSteps(c, (journey.dest && journey.dest.title) || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c);
 export const connEnd = (c: Journey) => endOf(stepsOf(c), c);
+// The time to spare a journey's row weighs (journey-notes.ts rowNotes()): every change's, and the ride on from a via
+// place it can no longer catch after the stay (as a missed change)
+function rowSpares(steps: JourneyStep[]) {
+  return steps.flatMap((st, i) => {
+    const sp = st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i);
+    return sp && (st.type === 'change' || sp.level === 'missed') ? [sp] : [];
+  });
+}
+/** Whether the live times leave a change of this journey impossible (its row's "Missed"): a change, or the ride on
+ *  from the via after the stay there. For the add-ons that pick a journey of the list (src/extensions). */
+export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((sp) => sp.s < 0);
 /** When a journey starts and ends for you, as shown: an add-on's way to its first stop or on from its last counted in
  *  ('journey.span': the way on skis), else `t0`, `t1`, its own; `own`: the start is the add-on's. */
 function spanOf(conn: Journey, t0: number, t1: number) {
@@ -380,7 +385,7 @@ function optionRow(conn: Journey, now: number) {
       const over = (st.engineWalks || []).some((w) => long.has(w.kind));
       add(chainWalk(walkMinOf(st), 'chain-walk' + (over ? ' over' : '')));
     }
-    if (mark && mark.i === i && mark.after) add(chainVia(journey.via!.title));
+    if (mark && mark.i === i && mark.after) (mark.seated ? chain.append(chainVia(journey.via!.title)) : add(chainVia(journey.via!.title)));
   });
   // line 2: the two times, and between them the rides to scale (a ring where you change)
   const bar = h('span', 'tbar', h('i', 'tbar-base'));
@@ -420,11 +425,7 @@ function optionRow(conn: Journey, now: number) {
   const forecast = first && hasForecast(first.from, 'dep');
   // what else the row says: a cancelled ride (in place of the countdown), a tight or missed change (beside the time
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
-  // (on from a via place: a ride it can no longer catch after the stay, as a missed change)
-  const shownSpares = steps.flatMap((st, i) => {
-    const sp = st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i);
-    return sp && (st.type === 'change' || sp.level === 'missed') ? [sp] : [];
-  });
+  const shownSpares = rowSpares(steps);
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
@@ -870,7 +871,8 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
 function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const transfer = st.type === 'change';
   const mins = walkMinOf(st);
-  const secs = mins ? mins * 60 : st.walkS || 0; // a walk of a few seconds (to a door) is "< 1 min", not "0 min"
+  // a walk of a few seconds (to a door), or of none (kept for the stay at the via before it), is "< 1 min", not "0 min"
+  const secs = mins ? mins * 60 : Math.max(1, st.walkS || 0);
   const target = walkTarget(st);
   if (transfer) {
     const pq = quayOf(st.prevRide!, 'arr'), nq = quayOf(st.nextRide!, 'dep');
@@ -1139,7 +1141,7 @@ function buildBody() {
   topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
   const via = journey.via, vs = viaAt();
   // planned through the via, its stop skipped since (live) or not walked to: said, as the journey goes there no more
-  if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, `No longer goes through ${via.title}`)));
+  if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, 'No longer goes through ', h('b', 'stop-name', via.title))));
   const tl = h('ol', 'tl');
   // the add-ons' rows at either end (the way on skis down to the first stop, or on from the last), around core's own
   const conn = journey.conn, ends = (at: 'start' | 'end') =>
