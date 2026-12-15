@@ -140,6 +140,12 @@ request at a time, or with `KANTE_PLAN_SLOTS=2`; about 1.5 GB for 8 at once on e
 vias it keeps a set per via and one more, so up to four times that. The server splits a plan's departures over 4–6
 windows searched at once, each with its own labels; through vias it splits them over as many times fewer (at least
 one), so a plan through vias holds no more working memory than one without, and the slots above hold for it too.
+A search through vias does not keep its labels for the next one (only searches without vias do): kept, a 3-via
+search's four sets would stay beside the plain searches' sets, up to 528 MB more under `KANTE_PLAN_SLOTS=2`. So what
+the searches keep between requests is what plain searches keep; a via search pays for it by clearing its labels anew,
+about 2.3 ms per set of a 70,000-stop network (4.6 ms for one via, 9 ms for three, per window). The test
+`crates/raptor/tests/scratch_kept.rs` counts it: after a plain search, then a 3-via, a 1-via and a plain search, 10,005
+stops keep 7.5 MB, as after the plain search alone (20.1 MB when via searches kept theirs).
 
 ## Against the 10 % target
 

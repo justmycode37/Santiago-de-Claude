@@ -247,10 +247,9 @@ impl Scratch {
     }
 }
 
-/// Working memory of the searches running at once ([`kante_core::pool`]).
+/// Working memory of the searches running at once ([`kante_core::pool`]). Only searches without vias keep theirs:
+/// one through vias holds labels per via and one more, and kept, those would add to what the others keep.
 static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
-/// The same for searches through vias, whose labels are several times as large: kept apart, so the others stay small.
-static SCRATCH_VIA: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
 
 /// A trip on a service date, with everything needed to read its live times.
 #[derive(Clone, Copy)]
@@ -363,7 +362,9 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if q.via.is_empty() {
         SCRATCH.with(|s| run(rt, &days, q, s))
     } else {
-        SCRATCH_VIA.with(|s| run(rt, &days, q, s))
+        // shortcut: labels allocated and cleared afresh per search, not kept (see SCRATCH); if via plans get frequent,
+        // keep them within what SCRATCH keeps
+        run(rt, &days, q, &mut Scratch::default())
     }
 }
 
