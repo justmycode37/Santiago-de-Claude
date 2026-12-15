@@ -89,42 +89,26 @@ impl Shapes {
     pub fn is_empty(&self) -> bool {
         self.hop_kind.is_empty()
     }
-    /// Fills `hop_m`, `hop_bbox` and `pattern_bbox` from the points. `kante build` does it once, before `shapes.bin`
-    /// is written, so the server reads all three in place and scans nothing at start.
     pub fn compute_derived(&mut self) {
         let nh = self.hop_kind.len() as u32;
         self.hop_m = (0..nh).map(|h| kante_core::geo::polyline::length_m(self.hop(h))).collect();
         let hboxes: Vec<BBox> = (0..nh).map(|h| self.hop_box(h)).collect();
-        let pboxes: Vec<BBox> = self
-            .pattern_shape
-            .iter()
-            .map(|&s| {
-                let mut b = BBox::empty();
-                if s != NONE {
-                    for &h in self.hops_of(s) {
-                        let hb = &hboxes[h as usize];
-                        b.extend(&hb.min);
-                        b.extend(&hb.max);
-                    }
-                }
-                b
-            })
-            .collect();
-        self.hop_bbox = hboxes.into();
-        self.pattern_bbox = pboxes.into();
+        let pboxes: Vec<BBox> = self.pattern_shape.iter().map(|&s| {
+            let mut b = BBox::empty();
+            if s != NONE {
+                for &h in self.hops_of(s) { b.extend(&hboxes[h as usize].min); b.extend(&hboxes[h as usize].max); }
+            }
+            b
+        }).collect();
+        (self.hop_bbox, self.pattern_bbox) = (hboxes.into(), pboxes.into());
     }
-    /// Precomputed bounding box around pattern `p`'s shape (read in place; `None` if empty or absent).
     #[inline]
     pub fn pattern_bbox_of(&self, p: PatternIdx) -> Option<BBox> {
-        let b = self.pattern_bbox.get(p as usize).copied()?;
-        (b.min.lat <= b.max.lat).then_some(b)
+        self.pattern_bbox.get(p as usize).copied().filter(|b| b.min.lat <= b.max.lat)
     }
-    /// Whether the hop from stop `pos` of pattern `p` to the next touches `bbox` (zero-copy over mapped `hop_bbox`).
     #[inline]
     pub fn hop_hits_bbox(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool {
-        let Some(s) = self.shape_of(p) else { return false };
-        let Some(&h) = self.hops_of(s).get(pos) else { return false };
-        self.hop_bbox.get(h as usize).is_some_and(|b| b.intersects(bbox))
+        self.shape_of(p).and_then(|s| self.hops_of(s).get(pos)).and_then(|&h| self.hop_bbox.get(h as usize)).is_some_and(|b| b.intersects(bbox))
     }
     /// Metres of pattern `p`'s way from its stop `from` to its stop `to` (`from < to`), as [`Shapes::piece`]'s points
     /// measure; None where it has none or some hop of it is a straight line (or the lengths were not measured).
@@ -304,22 +288,15 @@ impl Input {
             });
             group_of[p as usize] = g;
         }
-        let stops = tt
-            .stops
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.pos, tt.stop_label(i as u32).to_string(), s.precision, tt.station_name(s.station).to_string()))
-            .collect();
+        let stops = tt.stops.iter().enumerate().map(|(i, s)| (s.pos, tt.stop_label(i as u32).to_string(), s.precision, tt.station_name(s.station).to_string())).collect();
         Input { timetable: fingerprint(tt), stops, group_of, groups }
     }
 }
 
-/// Deterministic 128-bit key of everything a pattern group's matched shape depends on:
-/// `(mode, norm_ref(line), [(pos, label, precision), ...])`. Independent of `StopIdx` and `PatternIdx`.
+/// 128-bit key of `(mode, norm_ref(line), stops)` independent of `StopIdx`/`PatternIdx`.
 fn group_key(mode: kante_core::Mode, line: &str, stop_ix: &[StopIdx], stops: &[(LatLon, String, kante_core::Precision, String)]) -> [u64; 2] {
     let mut h = kante_core::hash::Hasher128::new(mode as u64);
-    let norm = net::norm_ref(line);
-    h.str(&norm);
+    h.str(&net::norm_ref(line));
     h.u64(stop_ix.len() as u64);
     for &si in stop_ix {
         let (pos, label, prec, _) = &stops[si as usize];
@@ -342,51 +319,31 @@ fn pool_hop(out: &mut Shapes, pool_ix: &mut FxHashMap<(Vec<LatLon>, u8), u32>, q
     })
 }
 
-/// Lays every pattern of `input` onto a pre-built (or cached in `shapes-net.bin`) [`net::Net`], without reading
-/// any PBF file. When `prev` was built on the same network (`prev.net_fp == net.fp`), patterns whose stops,
-/// mode and line did not change reuse their matched shape verbatim, producing output byte-for-byte identical
-/// to a clean run.
+/// Lays `input` onto `net`, reusing unchanged shapes verbatim when `prev.net_fp == net.fp`.
 pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threads: usize) -> Result<(Shapes, BuildStats)> {
     let t0 = std::time::Instant::now();
     let Input { timetable, stops, group_of, groups } = input;
     let keys: Vec<[u64; 2]> = groups.iter().map(|(mode, line, stop_ix)| group_key(*mode, line, stop_ix, &stops)).collect();
     let prev_map: FxHashMap<[u64; 2], u32> = match prev {
-        Some(p) if p.net_fp == net.fp && p.net_fp != 0 && p.shape_keys.len() == p.relation.len() => {
-            p.shape_keys.iter().enumerate().map(|(i, &k)| (k, i as u32)).collect()
-        }
+        Some(p) if p.net_fp == net.fp && p.net_fp != 0 && p.shape_keys.len() == p.relation.len() => p.shape_keys.iter().enumerate().map(|(i, &k)| (k, i as u32)).collect(),
         _ => FxHashMap::default(),
     };
     let reused_count = keys.iter().filter(|k| prev_map.contains_key(*k)).count();
     eprintln!("   {} patterns, {} to lay out ({} reused from previous shapes)", group_of.len(), groups.len(), reused_count);
-    // Precompute undirected connected components once per distinct mode class-mask needed by non-reused patterns.
     let mut comps_by_mask: FxHashMap<u32, matcher::ModeComps> = FxHashMap::default();
     if reused_count < groups.len() {
-        let mut needed_masks: Vec<u32> = Vec::new();
         for (gi, (mode, _, _)) in groups.iter().enumerate() {
-            if prev_map.contains_key(&keys[gi]) {
-                continue;
-            }
-            if let Some(prof) = matcher::profile(*mode) {
-                let m = matcher::ModeComps::class_mask(&prof);
-                if !needed_masks.contains(&m) {
-                    needed_masks.push(m);
+            if !prev_map.contains_key(&keys[gi]) {
+                if let Some(prof) = matcher::profile(*mode) {
+                    let m = matcher::ModeComps::class_mask(&prof);
+                    comps_by_mask.entry(m).or_insert_with(|| matcher::ModeComps::build(net, m));
                 }
             }
-        }
-        for m in needed_masks {
-            comps_by_mask.insert(m, matcher::ModeComps::build(net, m));
         }
     }
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build()?;
     let scratches: Mutex<Vec<matcher::Scratch>> = Mutex::new(Vec::new());
-    let mut out = Shapes {
-        timetable,
-        net_fp: net.fp,
-        shape_keys: keys.clone().into(),
-        shape_off: vec![0].into(),
-        hop_off: vec![0].into(),
-        ..Default::default()
-    };
+    let mut out = Shapes { timetable, net_fp: net.fp, shape_keys: keys.clone().into(), shape_off: vec![0].into(), hop_off: vec![0].into(), ..Default::default() };
     let mut st = BuildStats { patterns: group_of.len(), shapes: groups.len(), reused_shapes: reused_count, ..Default::default() };
     let mut snaps: Vec<f32> = Vec::new();
     let mut pool_ix: FxHashMap<(Vec<LatLon>, u8), u32> = FxHashMap::default();
@@ -414,8 +371,7 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
                         })
                         .collect();
                     let rel = matcher::pick_relation(net, &prof, &net::norm_ref(line), &ins).map(|r| r.0);
-                    let comps = comps_by_mask.get(&matcher::ModeComps::class_mask(&prof));
-                    let m = matcher::match_pattern_with_comps(net, &prof, &mut s, &ins, rel, comps);
+                    let m = matcher::match_pattern_with_comps(net, &prof, &mut s, &ins, rel, comps_by_mask.get(&matcher::ModeComps::class_mask(&prof)));
                     let own = ins.iter().map(|s| s.precision == kante_core::Precision::Edge).collect();
                     scratches.lock().unwrap().push(s);
                     Some((m, own))
@@ -423,72 +379,64 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
                 .collect()
         });
         for (k, res) in results.iter().enumerate() {
-            let gi = base + k;
-            if let Some((m, own)) = res {
-                let (mode, line, stop_ix) = &groups[gi];
-                let ll = &m.pts;
-                for (h, &kind) in m.hops.iter().enumerate() {
-                    let (a, b) = (m.at[h] as usize, m.at[h + 1] as usize);
-                    let len: f64 = m.pts[a..=b].windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
-                    st.hops[kind as usize] += 1;
-                    st.all_m += len;
-                    if kind == HOP_STRAIGHT {
-                        st.straight_m += len;
-                        if m.off_map[h] || m.off_map[h + 1] {
-                            st.straight_off_map += 1;
-                        } else {
-                            st.straight_other += 1;
-                            if st.samples.len() < 40 && st.straight_other % 97 == 1 {
-                                let (sa, sb) = (&stops[stop_ix[h] as usize], &stops[stop_ix[h + 1] as usize]);
-                                st.samples.push(format!(
-                                    "{} {} {} ({:.5},{:.5}) -> {} ({:.5},{:.5}) {:.0} m",
-                                    mode.as_str(),
-                                    line,
-                                    sa.3,
-                                    sa.0.lat_deg(),
-                                    sa.0.lon_deg(),
-                                    sb.3,
-                                    sb.0.lat_deg(),
-                                    sb.0.lon_deg(),
-                                    sa.0.dist_m(&sb.0)
-                                ));
-                            }
-                        }
-                    }
-                    let id = pool_hop(&mut out, &mut pool_ix, &ll[a..=b], kind);
-                    out.shape_hops.push(id);
-                }
-                out.shape_off.push(u32::try_from(out.shape_hops.len()).expect("Shapes shape_hops exceed u32::MAX"));
-                out.relation.push(m.relation);
-                if m.relation != 0 {
-                    st.with_relation += 1;
-                }
-                for (d, o) in m.snap_m.iter().zip(own) {
-                    if *o && d.is_finite() {
-                        snaps.push(*d);
-                    }
-                }
-            } else {
-                // Reused verbatim from previous Shapes on the same network.
+            let Some((m, own)) = res else {
                 let p = prev.expect("prev_map hit implies prev is Some");
-                let ps = prev_map[&keys[gi]];
+                let ps = prev_map[&keys[base + k]];
                 for &ph in p.hops_of(ps) {
-                    let pts = p.hop(ph);
-                    let kind = p.hop_kind[ph as usize];
+                    let (pts, kind) = (p.hop(ph), p.hop_kind[ph as usize]);
                     let len: f64 = pts.windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
                     st.hops[kind as usize] += 1;
                     st.all_m += len;
-                    if kind == HOP_STRAIGHT {
-                        st.straight_m += len;
-                    }
+                    if kind == HOP_STRAIGHT { st.straight_m += len; }
                     let id = pool_hop(&mut out, &mut pool_ix, pts, kind);
                     out.shape_hops.push(id);
                 }
                 out.shape_off.push(u32::try_from(out.shape_hops.len()).expect("Shapes shape_hops exceed u32::MAX"));
                 let rel = p.relation[ps as usize];
                 out.relation.push(rel);
-                if rel != 0 {
-                    st.with_relation += 1;
+                st.with_relation += usize::from(rel != 0);
+                continue;
+            };
+            let (mode, line, stop_ix) = &groups[base + k];
+            for (h, &kind) in m.hops.iter().enumerate() {
+                let (a, b) = (m.at[h] as usize, m.at[h + 1] as usize);
+                let len: f64 = m.pts[a..=b].windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
+                st.hops[kind as usize] += 1;
+                st.all_m += len;
+                if kind == HOP_STRAIGHT {
+                    st.straight_m += len;
+                    if m.off_map[h] || m.off_map[h + 1] {
+                        st.straight_off_map += 1;
+                    } else {
+                        st.straight_other += 1;
+                        if st.samples.len() < 40 && st.straight_other % 97 == 1 {
+                            let (sa, sb) = (&stops[stop_ix[h] as usize], &stops[stop_ix[h + 1] as usize]);
+                            st.samples.push(format!(
+                                "{} {} {} ({:.5},{:.5}) -> {} ({:.5},{:.5}) {:.0} m",
+                                mode.as_str(),
+                                line,
+                                sa.3,
+                                sa.0.lat_deg(),
+                                sa.0.lon_deg(),
+                                sb.3,
+                                sb.0.lat_deg(),
+                                sb.0.lon_deg(),
+                                sa.0.dist_m(&sb.0)
+                            ));
+                        }
+                    }
+                }
+                let id = pool_hop(&mut out, &mut pool_ix, &m.pts[a..=b], kind);
+                out.shape_hops.push(id);
+            }
+            out.shape_off.push(u32::try_from(out.shape_hops.len()).expect("Shapes shape_hops exceed u32::MAX"));
+            out.relation.push(m.relation);
+            if m.relation != 0 {
+                st.with_relation += 1;
+            }
+            for (d, o) in m.snap_m.iter().zip(own) {
+                if *o && d.is_finite() {
+                    snaps.push(*d);
                 }
             }
         }

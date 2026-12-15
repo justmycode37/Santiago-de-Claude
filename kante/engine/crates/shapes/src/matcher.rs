@@ -290,170 +290,92 @@ const MARGIN: f32 = 1000.0;
 /** Targets costing more than the best one by this are not searched for: above the dearest turning back at a stop
  *  (a tram's), so a candidate that will have to turn back is still reached. */
 const SEARCH_MARGIN: f32 = 600.0;
-/// Per-hop A* pop limit: 3 M up to 150 km straight-line distance (matching `main` for every Swiss hop),
-/// scaling linearly up to 10 M at 300+ km so long non-stop DACH ICE hops (e.g. Berlin–Hannover, 250 km)
-/// on a denser network still match without slowing down shorter or unreachable hops.
+/// Per-hop A* pop limit: 3M up to 150 km, scaling linearly to 10M at 300+ km.
 pub(crate) fn hop_max_pops(straight_m: f32) -> u32 {
-    const BASE_POPS: u32 = 3_000_000;
-    const LONG_POPS: u32 = 10_000_000;
-    const BASE_DIST_M: f32 = 150_000.0;
-    const FULL_DIST_M: f32 = 300_000.0;
-    if straight_m <= BASE_DIST_M {
-        BASE_POPS
-    } else if straight_m >= FULL_DIST_M {
-        LONG_POPS
-    } else {
-        let frac = (straight_m - BASE_DIST_M) / (FULL_DIST_M - BASE_DIST_M);
-        BASE_POPS + (frac * (LONG_POPS - BASE_POPS) as f32) as u32
+    if straight_m <= 150_000.0 { 3_000_000 } else if straight_m >= 300_000.0 { 10_000_000 } else {
+        3_000_000 + (((straight_m - 150_000.0) / 150_000.0) * 7_000_000.0) as u32
     }
 }
 
 const PAGE_BITS: usize = 10;
 const PAGE: usize = 1 << PAGE_BITS;
-/// Drop untouched pages past 6144 (~120 MB per thread) so build scratch stays bounded at DACH scale
-/// without thrashing page allocations on long hops.
 const KEEP_PAGES: usize = 6144;
 
-/// Undirected connected components of usable edges for a profile's class bitmask.
-/// Allows `hop()` to skip A* immediately when no source and target candidate share a component,
-/// which is 100 % exact (no directed path can cross disconnected undirected components).
-pub struct ModeComps {
-    comp: Vec<u32>,
-}
+/// Undirected connected components of usable edges per profile class bitmask (exact A* skip).
+pub struct ModeComps { comp: Vec<u32> }
 
 impl ModeComps {
-    /// Bitmask of way classes usable (`speed > 0`) by profile `p`.
     pub fn class_mask(p: &Profile) -> u32 {
-        let mut m = 0u32;
-        for (c, &sp) in p.speed.iter().enumerate() {
-            if sp > 0.0 {
-                m |= 1u32 << c;
-            }
-        }
-        m
+        p.speed.iter().enumerate().fold(0u32, |m, (c, &sp)| if sp > 0.0 { m | (1 << c) } else { m })
     }
-
-    /// Computes connected component roots for all junctions over edges whose class is in `class_mask`.
     pub fn build(net: &Net, class_mask: u32) -> Self {
         let mut dsu = kante_core::Dsu::new(net.node_pos.len());
         for e in 0..net.n_edges() {
-            if (class_mask & (1u32 << net.e_class[e])) == 0 || (net.e_flags[e] & (F_FWD | F_BWD)) == 0 {
-                continue;
+            if (class_mask & (1u32 << net.e_class[e])) != 0 && (net.e_flags[e] & (F_FWD | F_BWD)) != 0 {
+                dsu.union(net.ea[e], net.eb[e]);
             }
-            dsu.union(net.ea[e], net.eb[e]);
         }
         ModeComps { comp: dsu.roots() }
     }
-
     #[inline]
-    fn of_edge(&self, net: &Net, edge: u32) -> u32 {
-        self.comp[net.ea[edge as usize] as usize]
-    }
+    fn of_edge(&self, net: &Net, edge: u32) -> u32 { self.comp[net.ea[edge as usize] as usize] }
 }
 
 #[derive(Clone, Copy, Default)]
-struct EdgeState {
-    dist: f32,
-    prev: u32,
-    stamp: u32,
-    tgt: u32,
-    src: u16,
-}
+struct EdgeState { dist: f32, prev: u32, stamp: u32, tgt: u32, src: u16 }
 
 static ZERO_STATE: EdgeState = EdgeState { dist: 0.0, prev: 0, stamp: 0, tgt: 0, src: 0 };
 
-/// Per-thread paged search working memory, allocated on demand so each thread holds only the
-/// pages touched by its current pattern instead of the entire DACH network.
+/// Per-thread paged search memory (allocated on demand so scratch stays bounded at DACH scale).
 pub struct Scratch {
     pages: Vec<Option<Box<[EdgeState; PAGE]>>>,
     used: Vec<u32>,
     live_pages: Vec<usize>,
     cur: u32,
-    /// Compact bitset of ways in the current pattern's matched route relation (`n_ways / 8` bytes).
     way_line: Vec<u64>,
     way_line_set: Vec<u32>,
 }
 
 impl Scratch {
     pub fn new(net: &Net) -> Self {
-        let n = net.n_edges() * 2;
-        let np = n.div_ceil(PAGE);
-        let nw_words = net.way_track.len().div_ceil(64).max(1);
-        Scratch {
-            pages: vec![None; np],
-            used: vec![0; np],
-            live_pages: Vec::new(),
-            cur: 0,
-            way_line: vec![0u64; nw_words],
-            way_line_set: Vec::new(),
-        }
+        let np = (net.n_edges() * 2).div_ceil(PAGE);
+        Scratch { pages: vec![None; np], used: vec![0; np], live_pages: Vec::new(), cur: 0, way_line: vec![0u64; net.way_track.len().div_ceil(64).max(1)], way_line_set: Vec::new() }
     }
     fn set_way_line(&mut self, net: &Net, relation: Option<u32>) {
-        for &w in &self.way_line_set {
-            self.way_line[(w >> 6) as usize] = 0;
-        }
+        for &w in &self.way_line_set { self.way_line[(w >> 6) as usize] = 0; }
         self.way_line_set.clear();
         if let Some(ri) = relation {
-            let ri = ri as usize;
-            for &w in &net.rel_mem[net.rel_mem_off[ri] as usize..net.rel_mem_off[ri + 1] as usize] {
-                let wi = (w >> 6) as usize;
-                let bit = 1u64 << (w & 63);
-                if self.way_line[wi] & bit == 0 {
-                    self.way_line[wi] |= bit;
-                    self.way_line_set.push(w);
-                }
+            for &w in &net.rel_mem[net.rel_mem_off[ri as usize] as usize..net.rel_mem_off[ri as usize + 1] as usize] {
+                let (wi, bit) = ((w >> 6) as usize, 1u64 << (w & 63));
+                if self.way_line[wi] & bit == 0 { self.way_line[wi] |= bit; self.way_line_set.push(w); }
             }
         }
     }
     #[inline]
-    fn has_way_line(&self, w: u32) -> bool {
-        !self.way_line_set.is_empty() && (self.way_line[(w >> 6) as usize] >> (w & 63)) & 1 != 0
-    }
+    fn has_way_line(&self, w: u32) -> bool { !self.way_line_set.is_empty() && (self.way_line[(w >> 6) as usize] >> (w & 63)) & 1 != 0 }
     #[inline]
-    fn way_line_empty(&self) -> bool {
-        self.way_line_set.is_empty()
-    }
+    fn way_line_empty(&self) -> bool { self.way_line_set.is_empty() }
     fn next_round(&mut self) -> u32 {
         if self.live_pages.len() > KEEP_PAGES {
-            let cur = self.cur;
-            let pages = &mut self.pages;
-            let used = &self.used;
-            self.live_pages.retain(|&pi| {
-                if used[pi] != cur {
-                    pages[pi] = None;
-                    false
-                } else {
-                    true
-                }
-            });
+            let (cur, pages, used) = (self.cur, &mut self.pages, &self.used);
+            self.live_pages.retain(|&pi| if used[pi] != cur { pages[pi] = None; false } else { true });
         }
         self.cur = self.cur.wrapping_add(1);
         if self.cur == 0 {
-            for &pi in &self.live_pages {
-                self.pages[pi] = None;
-                self.used[pi] = 0;
-            }
+            for &pi in &self.live_pages { self.pages[pi] = None; self.used[pi] = 0; }
             self.live_pages.clear();
             self.cur = 1;
         }
         self.cur
     }
     #[inline]
-    fn get(&self, du: usize) -> &EdgeState {
-        match &self.pages[du >> PAGE_BITS] {
-            Some(p) => &p[du & (PAGE - 1)],
-            None => &ZERO_STATE,
-        }
-    }
+    fn get(&self, du: usize) -> &EdgeState { self.pages[du >> PAGE_BITS].as_ref().map_or(&ZERO_STATE, |p| &p[du & (PAGE - 1)]) }
     #[inline]
     fn get_mut(&mut self, du: usize) -> &mut EdgeState {
         let pi = du >> PAGE_BITS;
         self.used[pi] = self.cur;
         let slot = &mut self.pages[pi];
-        if slot.is_none() {
-            *slot = Some(Box::new([ZERO_STATE; PAGE]));
-            self.live_pages.push(pi);
-        }
+        if slot.is_none() { *slot = Some(Box::new([ZERO_STATE; PAGE])); self.live_pages.push(pi); }
         &mut slot.as_mut().unwrap()[du & (PAGE - 1)]
     }
 }
@@ -839,84 +761,50 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
             }
         }
     }
-    // Collect active seed components so disconnected targets can be pruned exactly before A*.
-    let mut seed_comps: Vec<u32> = Vec::new();
-    let mut has_seed = false;
+    let (mut seed_comps, mut has_seed) = (Vec::new(), false);
     for (i, a) in ca.iter().enumerate() {
-        if a.edge == NONE || !va[i].is_finite() || va[i] > vmin + MARGIN {
-            continue;
-        }
-        let de = a.edge << 1 | a.dir as u32;
-        if !ctx.cost(s, de).is_finite() {
+        if a.edge == NONE || !va[i].is_finite() || va[i] > vmin + MARGIN || !ctx.cost(s, a.edge << 1 | a.dir as u32).is_finite() {
             continue;
         }
         has_seed = true;
         if let Some(mc) = comps {
             let c = mc.of_edge(net, a.edge);
-            if !seed_comps.contains(&c) {
-                seed_comps.push(c);
-            }
+            if !seed_comps.contains(&c) { seed_comps.push(c); }
         }
     }
-    // targets: the directed edge each candidate is on, with the share of it driven to get there
     let mut tgt_list: Vec<(u32, u16, f32)> = Vec::new();
     if has_seed {
         for (j, b) in cb.iter().enumerate() {
-            if b.edge == NONE {
+            if b.edge == NONE || comps.is_some_and(|mc| !seed_comps.contains(&mc.of_edge(net, b.edge))) {
                 continue;
             }
-            if let Some(mc) = comps {
-                if !seed_comps.contains(&mc.of_edge(net, b.edge)) {
-                    continue;
-                }
-            }
-            let de = b.edge << 1 | b.dir as u32;
             let len = net.e_len[b.edge as usize].max(0.01);
             let frac = if b.dir == 0 { b.off / len } else { (len - b.off) / len };
-            tgt_list.push((de, j as u16, frac.clamp(0.0, 1.0)));
+            tgt_list.push((b.edge << 1 | b.dir as u32, j as u16, frac.clamp(0.0, 1.0)));
         }
     }
-    // No reachable network target (off-map stop or disconnected component): straight-line / direct candidates are already optimal.
     if tgt_list.is_empty() {
-        let v = best.iter().zip(cb).map(|(b, c)| b + c.emis).collect();
-        return (v, how);
+        return (best.iter().zip(cb).map(|(b, c)| b + c.emis).collect(), how);
     }
-    for &(de, _, _) in &tgt_list {
-        s.get_mut(de as usize).tgt = cur;
-    }
+    for &(de, _, _) in &tgt_list { s.get_mut(de as usize).tgt = cur; }
     let goal = {
-        let (mut sla, mut slo) = (0i64, 0i64);
-        let mut k = 0i64;
-        for b in cb {
-            sla += b.pt.lat as i64;
-            slo += b.pt.lon as i64;
-            k += 1;
-        }
-        LatLon { lat: (sla / k) as i32, lon: (slo / k) as i32 }
+        let (sla, slo) = cb.iter().fold((0i64, 0i64), |(a, b), c| (a + c.pt.lat as i64, b + c.pt.lon as i64));
+        LatLon { lat: (sla / cb.len() as i64) as i32, lon: (slo / cb.len() as i64) as i32 }
     };
     let goal_r = cb.iter().map(|b| dist(b.pt, goal)).fold(0.0, f32::max);
-    // Exact admissible lower bound on cost per metre: no edge can exceed max(p.speed), and ON_LINE
-    // only applies when the pattern has a matched route relation (otherwise ON_MODE is the minimum).
-    let max_speed = p.speed.iter().copied().fold(0.0f32, f32::max).max(1.0);
-    let min_mult = if s.way_line_empty() { ON_MODE } else { ON_LINE };
-    let min_per_m = min_mult / max_speed;
-    // Precompute trig at `goal` so heuristic and junction headings avoid calling f64::cos() per edge.
-    let goal_lat_rad = goal.lat_deg().to_radians();
-    let (sin_g, cos_g) = goal_lat_rad.sin_cos();
+    let min_per_m = (if s.way_line_empty() { ON_MODE } else { ON_LINE }) / p.speed.iter().copied().fold(0.0f32, f32::max).max(1.0);
+    let (sin_g, cos_g) = goal.lat_deg().to_radians().sin_cos();
     let cos_at = |lat: i32| -> f64 {
         let d = (lat - goal.lat) as f64 * (1e-7 * std::f64::consts::PI / 180.0);
         (cos_g - d * (sin_g + 0.5 * cos_g * d)).clamp(0.0, 1.0)
     };
     let h = |net: &Net, de: u32| -> f32 {
-        let (_, end) = net.de_nodes(de);
-        let q = net.node_pos[end as usize];
+        let q = net.node_pos[net.de_nodes(de).1 as usize];
         let dlat_rad = (q.lat - goal.lat) as f64 * (0.5e-7 * std::f64::consts::PI / 180.0);
         let cos_mid = (cos_g - dlat_rad * (sin_g + 0.5 * cos_g * dlat_rad)).clamp(0.0, 1.0);
         const DEG_M: f64 = 1e-7 * 111_195.0;
-        let dy = (q.lat - goal.lat) as f64 * DEG_M;
-        let dx = (q.lon - goal.lon) as f64 * DEG_M * cos_mid;
-        let d_m = (dx * dx + dy * dy).sqrt() as f32;
-        (d_m * 0.995 - goal_r).max(0.0) * min_per_m
+        let (dy, dx) = ((q.lat - goal.lat) as f64 * DEG_M, (q.lon - goal.lon) as f64 * DEG_M * cos_mid);
+        (((dx * dx + dy * dy).sqrt() as f32) * 0.995 - goal_r).max(0.0) * min_per_m
     };
     let budget = vmin + (3.0 * straight + 3000.0) / p.v_typ + SEARCH_MARGIN;
     let max_pops = hop_max_pops(straight);
