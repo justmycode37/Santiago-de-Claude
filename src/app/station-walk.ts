@@ -129,7 +129,8 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
   } else if (st.type === 'walk') {
     key = st.from ? s3Key(st.from.to) : null;
     from = key && s3End(st.from!.to, st.prevRide && st.prevRide.arrAt);
-    const end = (journey.dest && journey.dest.lngLat) || (st.lines.length ? st.lines[st.lines.length - 1][1] : null);
+    // (to a via place: that place, not the destination)
+    const end = (st.via !== 'to' && journey.dest && journey.dest.lngLat) || (st.lines.length ? st.lines[st.lines.length - 1][1] : null);
     const far = end && from && from.ll && distKm(from.ll, end) > S3_NEAR_KM;
     to = end ? { ll: end, label: far ? `the way to ${st.toName}` : st.toName } : null;
   } else if (st.type === 'change') {

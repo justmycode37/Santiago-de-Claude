@@ -227,7 +227,7 @@ export function walkDirections(st: JourneyStep) {
   const lvl = st.floors ? null : levelChange(st);
   if (lvl) {
     const item: JourneyDirection = { kind: lvl.to < lvl.from ? 'stairs-down' : 'stairs-up', text: lvl.text, from: lvl.from, to: lvl.to, coords: lvl.at ? [lvl.at] : null };
-    if (st.type === 'walk' && st.final) out.unshift(item);
+    if (st.type === 'walk' && (st.final || st.via === 'to')) out.unshift(item);
     else if (st.type === 'walk') out.push(item);
     else out.splice(Math.ceil(out.length / 2), 0, item);
   }
@@ -268,6 +268,19 @@ function chainWalk(m: number, cls = 'chain-walk') {
 }
 // (the comma out of the flow: the chain's gaps stay as they were)
 const chainSep = () => [kIcon('right', 12, 'chain-sep'), kSaid(', ')];
+// The via the journey stops at: a yellow ring, as its pin's dot and its row's
+function chainVia(title: string) {
+  const e = h('span', 'chain-via');
+  e.setAttribute('role', 'img');
+  e.setAttribute('aria-label', `Via ${title}`);
+  return e;
+}
+/** Where a chain marks the via (journey.via: viaStep()): before step `i`, or `after` it (the walk to a via place, a
+ *  ride passing it or leaving you there). */
+function viaMark(steps: JourneyStep[]) {
+  const v = journey.via ? viaStep(steps, journey.via.kanteId) : null, st = v && steps[v.i];
+  return v && st ? { i: v.i, after: v.walk === 'to' || (st.type === 'ride' && v.k !== 0) } : null;
+}
 function chainMore(n: number) {
   const e = h('span', 'chain-more', `+${n}`);
   e.setAttribute('role', 'img');
@@ -276,7 +289,12 @@ function chainMore(n: number) {
 }
 function legChain() {
   const rides = journey.steps.some((st) => st.type === 'ride'); // a walk-only journey keeps its walk
-  const items = journey.steps.filter((st) => st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3)));
+  const mark = viaMark(journey.steps), items: (JourneyStep | 'via')[] = [];
+  journey.steps.forEach((st, i) => {
+    if (mark && mark.i === i && !mark.after) items.push('via');
+    if (st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3))) items.push(st);
+    if (mark && mark.i === i && mark.after) items.push('via');
+  });
   const max = 7, cut = items.length > max ? items.slice(0, max - 1) : items;
   // the opened journey's heading: its rides and walks, what a screen reader skims the sheet by
   const chain = h('span', 'chain');
@@ -284,7 +302,7 @@ function legChain() {
   chain.setAttribute('aria-level', '2');
   cut.forEach((st, i) => {
     if (i) chain.append(...chainSep());
-    chain.append(st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
+    chain.append(st === 'via' ? chainVia(journey.via!.title) : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
   });
   if (cut.length < items.length) chain.append(chainMore(items.length - cut.length));
   return chain;
@@ -353,13 +371,16 @@ function optionRow(conn: Journey, now: number) {
   const chain = h('span', 'chain'); // (read as part of the row: "Walk 4 min, Tram 7, S44")
   const long = KanteJourney.longWalks(conn); // a walk longer than the maximum walk of Settings stands out
   const add = (node: HTMLElement) => { if (chain.childNodes.length) chain.append(...chainSep()); chain.append(node); };
-  // (each walk's minutes as its step has them, as the sheet's own chain does: legChain())
-  steps.forEach((st) => {
+  // (each walk's minutes as its step has them, as the sheet's own chain does: legChain(); and the via it stops at)
+  const mark = viaMark(steps);
+  steps.forEach((st, i) => {
+    if (mark && mark.i === i && !mark.after) add(chainVia(journey.via!.title));
     if (st.type === 'ride') add(kBadge(st.s.line, null, chainIcon(st.s.line)));
     else if ((st.type === 'walk' || st.type === 'change') && walkMinOf(st) > 3) {
       const over = (st.engineWalks || []).some((w) => long.has(w.kind));
       add(chainWalk(walkMinOf(st), 'chain-walk' + (over ? ' over' : '')));
     }
+    if (mark && mark.i === i && mark.after) add(chainVia(journey.via!.title));
   });
   // line 2: the two times, and between them the rides to scale (a ring where you change)
   const bar = h('span', 'tbar', h('i', 'tbar-base'));
@@ -748,8 +769,8 @@ export function placeRow(t: number | null | undefined, name: string, kind: 'from
     h('span', 'tl-rail', h('i', kind === 'to' ? 'od-pin' : 'od-ring')),
     h('span', 'tl-name', h('strong', null, name), note ? h('small', null, note) : null));
 }
-// The journey's via station (journey.via): the change there or the ride boarded or left there (buildBody()), or the
-// stop of the ride that passes it (rideBlock())
+// The journey's via (journey.via): the walk to its place or on from it, the change there or the ride boarded or left
+// there (buildBody()), or the stop of the ride that passes it (rideBlock())
 const viaAt = () => (journey.via ? viaStep(journey.steps, journey.via.kanteId) : null);
 function spareLine(st: JourneyChangeStep) {
   const { s, level, extra, short, est, text } = spareOf(st);
@@ -882,7 +903,8 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
   main.append(...walkNotes(st, spare));
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
-  if (st.type === 'walk' && journey.conn && KanteJourney.longWalks(journey.conn).has(st.final ? WalkKind.EGRESS : WalkKind.ACCESS)) {
+  const kind = st.type === 'walk' && (st.via === 'to' ? WalkKind.TO_VIA : st.via ? WalkKind.FROM_VIA : st.final ? WalkKind.EGRESS : WalkKind.ACCESS);
+  if (kind && journey.conn && KanteJourney.longWalks(journey.conn).has(kind)) {
     main.append(h('div', 'spare tight', kIcon('alert', 15), h('span', null, h('b', null, 'Longer than your maximum walk'),
       h('small', null, ` — ${SETTINGS.prefs().maxWalkMin} min`))));
   }
@@ -1110,7 +1132,7 @@ function buildBody() {
   // the engine's alerts that no step says by itself (journey-notes.ts), most serious first
   topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
   const via = journey.via, vs = viaAt();
-  // planned through the via station, its stop skipped since (live): said, as the journey goes there no more
+  // planned through the via, its stop skipped since (live) or not walked to: said, as the journey goes there no more
   if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, `No longer goes through ${via.title}`)));
   const tl = h('ol', 'tl');
   // the add-ons' rows at either end (the way on skis down to the first stop, or on from the last), around core's own
@@ -1121,12 +1143,14 @@ function buildBody() {
   if (first && first.type === 'walk') tl.append(placeRow(first.t0, journey.from, 'from'));
   const va = via && viaArrival(journey.steps, via.kanteId, via.stayS);
   journey.steps.forEach((st, i) => {
-    // the via station, with the least stay asked for: before the change there or the first ride boarded there (walked
-    // to from the start); after the walk of a change that leads there from another station, and after the last ride
-    // that leaves you there (the destination walked to from there)
+    // the via, with the least stay asked for: after the walk to its place, before the walk on from it (a ride left you
+    // there); before the change at a via station or the first ride boarded there (walked to from the start); after
+    // the walk of a change that leads there from another station, and after the last ride that leaves you there (the
+    // destination walked to from there)
     const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via?.kanteId;
-    const end = !via || !vs || vs.i !== i ? null : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before'
-      : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
+    const end = !via || !vs || vs.i !== i ? null : vs.walk ? (vs.walk === 'to' ? 'after' : 'before')
+      : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before'
+        : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
     const viaRow = () => placeRow(va ? va.t : end === 'after' ? st.t1 : st.t0, via!.title, 'via', via!.stayS ? `Via · stay at least ${kDur(via!.stayS)}` : 'Via');
     if (end === 'before') tl.append(viaRow());
     if (st.type === 'ride') tl.append(rideBlock(st, i));

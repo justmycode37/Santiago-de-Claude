@@ -2539,5 +2539,10 @@
 "Via · stay at least {1} h {2} min": "Via · arrêt d’au moins {1} h {2} min",
 "Stay {1} min": "Arrêt {1} min",
 "Stay {1} h": "Arrêt {1} h",
-"Stay {1} h {2} min": "Arrêt {1} h {2} min"
+"Stay {1} h {2} min": "Arrêt {1} h {2} min",
+"Via stop": "Arrêt via",
+"Via: search places": "Via : rechercher des lieux",
+"Via pin: drag it onto the map, or tap it and then tap the map": "Repère via : faites-le glisser sur la carte, ou touchez-le puis touchez la carte",
+"Via here": "Via ici",
+"Tap the map to set the via stop": "Touchez la carte pour définir l’arrêt via"
 }

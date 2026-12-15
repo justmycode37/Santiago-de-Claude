@@ -56,6 +56,10 @@ console.log('through a via station: its station and stay make another journey');
   check(J.add(via(300), S0 + HOUR, S0 + 2 * HOUR, T0) && J.find(via(300), T0) !== null, 'saved through it with a 5 min stay: found so');
   check(J.find(via(1800), T0) === null && J.add(via(1800), S0 + HOUR, S0 + 2 * HOUR, T0), 'a 30 min stay there: another journey, saved beside it');
   check(J.find(trip('ic|2', HOUR), T0)?.j.via === undefined, 'the one without a via still found as itself');
+  // a via place (no station: "via_place") is told apart by where it is
+  const at = (lng: number) => ({ ...trip('ic|2', HOUR), via: { title: 'Dropped pin', lngLat: [lng, 46.48] as [number, number], stayS: 300 } });
+  check(J.find(at(7.56), T0) === null && J.add(at(7.56), S0 + HOUR, S0 + 2 * HOUR, T0) && J.find(at(7.56), T0) !== null, 'through a dropped pin: saved, found so');
+  check(J.find(at(7.57), T0) === null, 'through another point: another journey');
 }
 
 console.log('a clock set right by the engine\'s (fractions of a ms)');

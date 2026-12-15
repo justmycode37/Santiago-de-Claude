@@ -37,14 +37,15 @@ const journeyOf = (id: string, legs: Leg[], arr: number, alerts: MessageInitShap
 
 let answer = null as PlanResponse | null, sent = null as PlanRequest | null;
 const asked = () => (sent!.start.case === 'onboard' ? sent!.start.value : null)!;
-mock.module(new URL('../src/engine.ts', import.meta.url).href, { exports: { KANTE: { plan: async (b: PlanRequest) => { sent = b; return answer; }, failure: () => null } } });
+const features = new Set<string>();
+mock.module(new URL('../src/engine.ts', import.meta.url).href, { exports: { KANTE: { plan: async (b: PlanRequest) => { sent = b; return answer; }, failure: () => null, has: (f: string) => features.has(f) } } });
 mock.module(new URL('../src/settings.ts', import.meta.url).href, { exports: { SETTINGS: { prefs: () => ({ walkKmh: 4.7, maxWalkMin: 15, extraChangeMin: 0 }), transportations: () => [] } } });
 /** What these tests read of a journey and its rides (src/engine-journey.ts). */
 interface Ride { type: 'ride'; from: StopCall; to: StopCall; stops: StopCall[]; legs: RideLeg[]; live: { trip?: Trip; at: number }[] }
 interface Options { list: unknown[]; walk: unknown; best: { dep: number; t0: number; parts: Ride[] }; earlier: boolean; later: boolean }
 interface EngineJourneys {
   onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: number | null, dest: { lngLat: LngLat }, nowS?: number,
-    via?: { kanteId: string; stayS: number } | null): Promise<Options | null>;
+    via?: { kanteId?: string; lngLat?: LngLat; stayS: number } | null): Promise<Options | null>;
   ridePath(r: Ride): { path: LngLat[]; idx: number[] } | null;
 }
 // (a specifier TypeScript does not follow: the app's modules are checked with the app, not with the tools)
@@ -65,6 +66,15 @@ console.log('what is asked');
   await KanteJourney.onboard(trip, Date.now(), 2, 3, dest, undefined, { kanteId: 'st:v', stayS: 600 });
   check(sent!.via?.length === 1 && sent!.via[0].station === 'st:v' && sent!.via[0].stayS === 600 && asked().tripId === 'bus10',
     'the via station still ahead: asked through, with its stay');
+  // an engine that plans through any place ("via_place"): the place, by its position (a station by its id too)
+  features.add('via_place');
+  await KanteJourney.onboard(trip, Date.now(), 2, 3, dest, undefined, { lngLat: [7.56, 46.48], stayS: 1800 });
+  const v = sent!.via[0];
+  check(sent!.via.length === 1 && !v.station && v.place?.pos?.lonE7 === 75600000 && v.place.id === undefined && v.stayS === 1800,
+    'a via place (a dropped pin): asked through by its position, with its stay');
+  await KanteJourney.onboard(trip, Date.now(), 2, 3, dest, undefined, { kanteId: 'st:v', lngLat: [7.56, 46.48], stayS: 0 });
+  check(sent!.via[0].place?.id === 'st:v' && !sent!.via[0].station, 'a station as a via place: by its id');
+  features.delete('via_place');
 }
 
 console.log('the first ride from the stop you passed last');

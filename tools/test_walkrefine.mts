@@ -76,6 +76,11 @@ interface FakeStep {
   path?: LngLat[];
   // the arrival
   time?: number;
+  // a walk to a via place or on from it, where it leads, and the rides around it
+  via?: string;
+  toName?: string;
+  prevRide?: object;
+  nextRide?: object;
 }
 /** A step of an engine's walk, its kind as the word (WalkStepKind.STAIRS_DOWN: 'stairs-down'). */
 interface FakeWalkStep { kind: string; text: string; distM: number; durS: number; from: number; to: number; level?: number; toLevel?: number }
@@ -129,7 +134,8 @@ interface AppRouting {
 }
 /** The state the routing code reads and writes (src/app/state.ts). */
 interface AppState {
-  journey: { steps: FakeStep[]; req: number; routeKey: string; conn: object | null; dest: { lngLat: LngLat; title: string } | null; platKey: string; options?: object | null };
+  journey: { steps: FakeStep[]; req: number; routeKey: string; conn: object | null; dest: { lngLat: LngLat; title: string } | null; platKey: string; options?: object | null;
+    via?: { title: string; lngLat: LngLat; stayS: number } | null };
   tracking: { geoVersion: number };
 }
 /** The engine's journeys (src/engine-journey.ts), as far as these tests call them. */
@@ -151,6 +157,7 @@ interface AppSteps {
   journeyEnd(): number;
   /** …and of any journey's steps (a row of the list). */
   startOf(steps: FakeStep[], conn: object): number;
+  viaStep(steps: FakeStep[], station?: string): { i: number; k?: number; walk?: string } | null;
 }
 /** The live updates (src/app/live-engine.ts): GetTrip for every ride, and what follows from its answers. */
 interface LiveEngine { livePoll(): Promise<void>; platSig(): string }
@@ -895,6 +902,38 @@ console.log('23b. the walk on from a via station after its stay: the arrival cou
   const c = S.journey.conn as { t1: number }, st = steps.find((x) => x.type === 'walk' && x.final)!;
   check(c.t1 === T(33) * 1000 && st.t0 === T(30) * 1000 && JS.journeyEnd() === T(33) * 1000,
     `arriving at ${(c.t1 / 1000 - T(0)) / 60} (journey) and ${(JS.journeyEnd() / 1000 - T(0)) / 60} (steps), the walk leaving at ${(st.t0! / 1000 - T(0)) / 60}`);
+}
+
+console.log('23c. a via place: walked to from a ride and on from it to the next, the stay between (WalkKind.TO_VIA, FROM_VIA)');
+{
+  app();
+  const V: LngLat = east(B, 400), P9: LngLat = east(B, 150);
+  S.journey.via = { title: 'Skihang', lngLat: V, stayS: 1800 };
+  const ride1 = rideLeg('t1', callAt(0, quayAt('q1', A, '1', 0, 'st:8503000'), undefined, T(5)), callAt(1, quayAt('q7', B, '7'), T(20)));
+  const toV = walkLeg('to_via', point(B, quayAt('q7', B, '7')), point(V), T(20), 300);
+  const steps = await show([ride1, toV, walkLeg('from_via', point(V), point(P9, quayAt('q9', P9, '9')), T(55), 300),
+    rideLeg('t2', callAt(3, quayAt('q9', P9, '9'), undefined, T(65)), callAt(4, quayAt('q2', C, '2', 0, 'st:8503000'), T(90)))], C);
+  check(steps.map((x) => x.type + (x.via ? ':' + x.via : '')).join() === 'ride,walk:to,walk:from,ride,arrive', `no change between the rides: a walk to the place and one on from it (${steps.map((x) => x.type).join()})`);
+  const [, to, on] = steps;
+  check(to.toName === 'Skihang' && to.t0 === T(20) * 1000 && to.t1 === T(25) * 1000 && !to.nextRide && !!to.prevRide, 'to the place, named as picked, from the ride\'s arrival, no ride after it');
+  check(on.t0 === T(55) * 1000 && !on.prevRide && !!on.nextRide, 'on from it after the stay, to the next ride, no ride before it');
+  check(!to.ends![0][1].platform && !on.ends![0][0].platform, 'the place is no platform to the walking router');
+  check(JSON.stringify(JS.viaStep(steps)) === '{"i":1,"walk":"to"}', 'found by the walks\' kinds, not by a station');
+  // …and on to the destination from it: the stay is in the arrival
+  app();
+  const tail = await show([ride1, toV, walkLeg('from_via', point(V), point(PLACE), T(55), 300)], PLACE);
+  const fin = tail.find((x) => x.type === 'walk' && x.final)!;
+  check(tail.map((x) => x.type + (x.via ? ':' + x.via : '')).join() === 'ride,walk:to,walk:from,arrive' && fin.via === 'from' && fin.from === null,
+    `the last walk is the one on from the place (${tail.map((x) => x.type).join()})`);
+  check((S.journey.conn as { t1: number }).t1 === T(60) * 1000 && JS.journeyEnd() === T(60) * 1000 && fin.t0 === T(55) * 1000,
+    `arriving at ${(JS.journeyEnd() / 1000 - T(0)) / 60}: the walks and the stay between them`);
+  // …and walked to from the start, before the first ride
+  app();
+  const head = await show([walkLeg('to_via', point(A), point(V), T(0), 300), walkLeg('from_via', point(V), point(B, quayAt('q7', B, '7')), T(40), 300),
+    rideLeg('t2', callAt(3, quayAt('q7', B, '7'), undefined, T(50)), callAt(4, quayAt('q2', C, '2', 0, 'st:8503000'), T(80)))], C);
+  check(head.map((x) => x.type + (x.via ? ':' + x.via : '')).join() === 'walk:to,walk:from,ride,arrive' && JS.journeyStart() === T(0) * 1000,
+    `from the start to the place, then on to the first ride (${head.map((x) => x.type).join()})`);
+  S.journey.via = null;
 }
 
 console.log('24. requay(): a change with no walk whose platform moves a floor while the ride\'s other end moves too (review Neon 3)');

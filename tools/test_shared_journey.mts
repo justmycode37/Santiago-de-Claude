@@ -48,9 +48,13 @@ const olten = { title: 'Olten', subtitle: 'Train', lngLat: [7.9077161, 47.351935
 const withVia = { ...full, via: olten };
 assert.deepEqual(plain(sharedFromRecord(kept(shareRecord(withVia)))), plain(withVia));
 assert.equal(sharedFromRecord(kept(record)).via, undefined, 'no via: none');
-// …checked as the ends are: a station of the engine's, a stay of whole seconds up to 12 h
+// …checked as the ends are: a stay of whole seconds up to 12 h
 assert.deepEqual(plain(valid(withVia)), plain(withVia));
-for (const via of [{ ...olten, kanteId: 'poi:1' }, { ...olten, kanteId: undefined }, { ...olten, stayS: -60 }, { ...olten, stayS: 90.5 },
+// any place may be one (an engine with "via_place"): a dropped pin on a ski field, without an id
+const pinVia = { title: 'Dropped pin', lngLat: [7.5602, 46.4801], stayS: 3600 };
+assert.deepEqual(plain(valid({ ...full, via: pinVia })), plain({ ...full, via: { ...pinVia, kanteId: undefined, subtitle: undefined } }));
+assert.equal(valid({ ...full, via: { ...olten, kanteId: 'poi:1' } }).via.kanteId, 'poi:1');
+for (const via of [{ ...olten, kanteId: 7 }, { ...olten, stayS: -60 }, { ...olten, stayS: 90.5 },
   { ...olten, stayS: 43260 }, { ...olten, stayS: '600' }, { ...olten, lngLat: [200, 95] }, { ...olten, title: ' ' }, null]) {
   assert.equal(valid({ ...full, via }), null, JSON.stringify(via));
 }
@@ -120,6 +124,11 @@ const badStay = new URL(viaUrl).hash.split('~');
 badStay[13] = '-1';
 assert.equal(readSharedJourney(badStay.join('~')), null, 'a stay that is not one');
 assert.equal(readSharedJourney(new URL(viaUrl).hash.split('~').slice(0, 15).join('~')), null, 'a via station cut short');
+// a via place: the same five fields, its id empty (only a station's goes in the link)
+const pinUrl = sharedJourneyUrl(url.href, { ...full, via: { ...pinVia, kanteId: 'poi:1' } });
+assert.equal(new URL(pinUrl).hash.split('~').length, 16);
+assert.equal(new URL(pinUrl).hash.split('~')[12], '');
+assert.deepEqual(plain(readSharedJourney(new URL(pinUrl).hash).via), plain({ title: 'Dropped pin', lngLat: [7.5602, 46.4801], stayS: 3600 }));
 const before = url.hash.split('~');
 before[5] = 'Train+%C2%B7+1.2+km';
 assert.equal(readSharedJourney(before.join('~')).to.subtitle, 'Train', 'nor from a link made before');

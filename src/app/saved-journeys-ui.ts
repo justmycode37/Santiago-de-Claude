@@ -9,7 +9,7 @@ import { head, listRow } from './search-history-ui.ts';
 import { settingRole } from './saved-places-ui.ts';
 import { journeyDescription, shownJourney } from './journey-actions.ts';
 import { openSaved } from './journey-nav.ts';
-import { dayLabel, fmtTime, journeyEnd, journeyStart, planMs, stopName, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, journeyStart, planMs, stopName, viaStep, type JourneyRideStep } from './journey-steps.ts';
 import { kBtn, kIcon } from './sheet.ts';
 import { journey, searchState } from './state.ts';
 import { showToast } from '../toast.ts';
@@ -37,8 +37,10 @@ function toKeep(s: SharedJourney) {
   const id = first?.s.from.quay?.stationId;
   const dep = station ? first.t0! : journeyStart();
   const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;
-  // (walked to the via station from there: it is the start now, so the via goes; its stay is in the train's time)
-  const { via, ...rest } = s, keepVia = via && !(station && via.kanteId === id) ? { via } : {};
+  // (walked to the via station from there: it is the start now, so the via goes; its stay is in the train's time. So
+  // does a via place walked to before that station: behind it)
+  const v = s.via && viaStep(journey.steps, s.via.kanteId), before = !!v && !!v.walk && v.i < journey.steps.indexOf(first!);
+  const { via, ...rest } = s, keepVia = via && !(station && (via.kanteId === id || before)) ? { via } : {};
   // (the headline from the station, then)
   const description = journeyDescription().replace(/^\S+/, fmtTime(dep));
   // (from the station, departing: looked for from a minute before its train is timetabled, not from the walk's start,

@@ -44,7 +44,8 @@ const ride = { type: 'ride', t0: T0 + 10 * MIN, depLL: [7.4391, 46.949] as numbe
 const journey = { conn: {}, steps: [{ type: 'walk' }, ride], sharedBySender: null as object | null };
 fake('../src/app/state.ts', { journey, searchState: {} });
 fake('../src/app/journey-actions.ts', { shownJourney: () => shown, journeyDescription: () => '07:00 · IC 8\nwalk 10 min' });
-fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', journeyStart: () => start, journeyEnd: () => end,
+let viaAt: { i: number; walk?: string } | null = null; // where viaStep() finds the via
+fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', journeyStart: () => start, journeyEnd: () => end, viaStep: () => viaAt,
   fmtTime: (ms: number) => new Date(ms).toISOString().slice(11, 16),
   stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
   planMs: (c: { planned: number }, which: string) => (which === 'dep' ? c.planned : null) });
@@ -65,7 +66,7 @@ fake('../src/app/journey-nav.ts', { openSaved: nothing });
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const ui: { saveButton(): FakeButton | null; refreshSave(): void } =
   await import(new URL('../src/app/saved-journeys-ui.ts', import.meta.url).href);
-type Kept = { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown; via?: { kanteId: string } };
+type Kept = { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown; via?: { kanteId?: string } };
 /** Saves the journey `s` with a tap: what is kept, and when it leaves and arrives. */
 function keep(s: object) {
   saved = []; toasts.length = 0; shown = { rides: 'ic|1', to: { title: 'Thun' }, options: { walk: 2 }, ...s };
@@ -89,6 +90,17 @@ k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep',
 check(k.j.via?.kanteId === 'st:8503000', 'a via further on is kept');
 k = keep({ from: BERN, mode: 'dep', at: AT, via: via('st:8507000') });
 check(k.j.via?.kanteId === 'st:8507000', 'from a named start: the via is kept as asked');
+// a via place walked to before the first ride (the walk to it its first step): behind the station it starts at now
+const pin = { title: 'Dropped pin', lngLat: [7.56, 46.48], stayS: 600 };
+viaAt = { i: 0, walk: 'to' };
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
+check(!('via' in k.j), 'a via place walked to before the first station, from "Your location": it goes');
+k = keep({ from: BERN, mode: 'dep', at: AT, via: pin });
+check(k.j.via?.kanteId === undefined && 'via' in k.j, 'from a named start: kept');
+viaAt = { i: 2, walk: 'to' };
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
+check('via' in k.j, 'a via place after the first ride: kept');
+viaAt = null;
 ride.depLL = undefined; quay.stationId = 'ch:1:sloid:7000';
 k = keep({ from: { title: 'Map centre', lngLat: [7.43, 46.94] }, mode: 'arr', at: AT });
 check(k.j.from.title === 'Bern' && k.j.from.lngLat.join() === '7.439,46.95' && !('kanteId' in k.j.from),

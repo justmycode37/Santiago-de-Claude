@@ -579,12 +579,13 @@
     body.plan-open .trip-row.from { display: flex; }
     body.plan-open .trip-row.to { margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
     body.plan-open .trip-row.to .pin-tok { margin-left: -43px; }
-    /* The via station's row, between the two (trip-ends.ts setVia()): as the destination's, its pin only a picture, its
-       ✕ always there (it takes the row away). The least stay there is a chip below, in the place of "+ Via": a native
-       picker laid over it */
+    /* The via's row, between the two (trip-ends.ts setVia()): as the destination's, its pin put on the map as theirs
+       (only a picture with an engine that plans through stations alone: disabled), its ✕ always there (it takes the
+       row away). The least stay there is a chip below, in the place of "+ Via": a native picker laid over it */
     .trip-row.via { display: none; }
     body.plan-open.via-open .trip-row.via { display: flex; margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
-    .trip-row.via .pin-tok { margin-left: -43px; cursor: default; }
+    .trip-row.via .pin-tok { margin-left: -43px; }
+    .trip-row.via .pin-tok:disabled { cursor: default; color: inherit; opacity: 1; }
     .trip-row.via .clear { display: grid; }
     .via-stay select { position: absolute; inset: -3px 0 -11px; z-index: 1; width: 100%; height: calc(100% + 14px); opacity: 0; font-size: 16px; cursor: pointer; } /* (16 px: iOS does not zoom; over the chip's whole ::after tap area, which would take the tap: a select's height is its own, whatever its inset) */
     .via-stay:has(select:focus-visible) { outline: 3px solid var(--you); }
@@ -1052,6 +1053,7 @@
     .kj .chain-walk { display: inline-flex; align-items: center; flex: none; gap: 1px; min-height: 20px; height: auto; padding: 1px 5px 1px 3px; border-radius: 4px; background: var(--tonal-2); color: var(--ink); font-size: 12px; line-height: 1.35; font-weight: 700; font-variant-numeric: tabular-nums; }
     .kj .chain-walk.over { background: var(--warn-bg); color: var(--warn); } /* longer than the maximum walk of Settings */
     .kj .chain-more { font-size: 12px; color: var(--ink-2); }
+    .kj .chain-via { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--ink); background: var(--sun); } /* the via it stops at (sheet-content.ts chainVia()) */
 
     /* the journeys to choose from: tabs (public transport · on foot), one row per journey */
     .kj .sheet-title h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; line-height: 1.333; font-weight: 700; }
@@ -2279,9 +2281,9 @@
           <input id="qFrom" type="search" placeholder="Your location" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Start: search places and addresses, or leave empty to start where you are" />
           <button class="clear" type="button" data-clear="from" aria-label="Start from where you are"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>
-        <!-- The station the trip goes through ("+ Via" below opens it), and the least time to stay there -->
+        <!-- The place the trip goes through ("+ Via" below opens it), and the least time to stay there -->
         <div class="trip-row via">
-          <span class="pin-tok"><span><svg class="pin-art via" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></span>
+          <button class="pin-tok" type="button" data-pin="via" disabled aria-label="Via pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art via" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
           <input id="qVia" type="search" placeholder="Via station" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Via: search stations" />
           <button class="clear" type="button" data-clear="via" aria-label="Remove the via stop"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>

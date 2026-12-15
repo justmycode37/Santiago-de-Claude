@@ -34,7 +34,7 @@ fake('../src/app/map.ts', ['map']);
 fake('../src/theme.ts', ['root']);
 fake('../src/app/menu.ts', ['setMenu']);
 fake('../src/app/location.ts', [], { userLngLat: null });
-fake('../src/app/search.ts', ['clears', 'destMarker', 'list', 'startMarker', 'viaMarker', 'wrap'],
+fake('../src/app/search.ts', ['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarker', 'wrap'],
   { FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur() {}, addEventListener() {} } }, isPlaceResult: (r: { origin?: string }) => r.origin === 'place' });
 fake('../src/app/search-places.ts', ['search', 'searchKept', 'typeAhead', 'typeAheadOff']);
 fake('../src/app/search-pins.ts', ['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'],

@@ -44,8 +44,8 @@ export interface Journey extends ApiJourney {
 }
 export type JourneyPart = JourneyRide | JourneyWalk;
 /** A walk of the journey: the engine's walk leg, marked as a walk among the rides. */
-/** waitS: the first walk after the last ride, from the via station: the stay there before it leaves (as the engine
- *  has it: its leave after the ride's arrival), seconds. */
+/** waitS: a walk after the last ride that leaves after the ride's arrival or the walk before it (as the engine has
+ *  it): the stay at the via before it, seconds (from a via station, or on from a via place: WalkKind.FROM_VIA). */
 export type JourneyWalk = Walk & { type: 'walk'; waitS?: number };
 /** The routing options as the app sends them, from the traveller's settings (KanteJourney.options()): the engine's
  *  PlanOptions with every one the settings decide set. */
@@ -333,15 +333,20 @@ function journeyOf(j: ApiJourney): Journey {
     groups.push({ ...walk, type: 'walk' });
   });
   const parts = groups.map((g): JourneyPart => (Array.isArray(g) ? rideOf(g) : g));
-  // the arrival as timetabled (the pill marks a later live arrival): the last ride's, plus the stay at a via station
-  // walked on from and the seconds of the walk after it, to the nearest minute
+  // the arrival as timetabled (the pill marks a later live arrival): the last ride's, plus the stay at a via walked on
+  // from and the seconds of the walks after it, to the nearest minute
   let arrival = j.arr;
   const last = parts.map((p) => p.type === 'ride').lastIndexOf(true);
   if (last >= 0) {
-    const end = (parts[last] as JourneyRide).to, walk = parts[last + 1] as JourneyWalk | undefined;
+    const end = (parts[last] as JourneyRide).to;
     arrival = end.aimedArr ?? end.arr!;
-    if (walk && end.arr != null && walk.dep > end.arr) arrival += walk.waitS = walk.dep - end.arr;
-    parts.slice(last + 1).forEach((p) => { arrival += shownSecs(p as JourneyWalk); });
+    let was = end.arr;
+    parts.slice(last + 1).forEach((p) => {
+      const walk = p as JourneyWalk;
+      if (was != null && walk.dep > was) arrival += walk.waitS = walk.dep - was;
+      arrival += shownSecs(walk);
+      was = walk.arr;
+    });
     arrival = Math.round(arrival / 60) * 60;
   }
   return { ...j, parts, t0: j.dep * 1000, t1: arrival * 1000 };
@@ -360,7 +365,7 @@ function offers(res: PlanResponse, body: PlanBody): Offers {
   let list = (res.journeys || []).filter((j) => j.legs && j.legs.length && runsForward(j));
   if (list.some(sound)) list = list.filter((j) => cancelled(j) || !missed(j));
   const only = res.walkOnly && res.walkOnly.legs.length === 1 ? walkLeg(res.walkOnly.legs[0]) : null;
-  let walk = only && !body.via?.length ? res.walkOnly! : null; // (walking all the way goes through no via station)
+  let walk = only && !body.via?.length ? res.walkOnly! : null; // (walking all the way goes through no via)
   if (walk && only && body.arriveBy && body.time) {
     // the engine starts this walk when its last journey leaves: move it to end at the chosen time
     const dep = body.time - walk.durationS, arr = body.time;
@@ -426,16 +431,17 @@ export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j)
 // with `at` the moment they were read from (JourneyQuery)
 type TimeQuery = KanteTimeQuery & { at?: number };
 // A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle.
-// via: a station the journeys go through, and the least stay there (journey.via; an engine without the "via" feature
-// does not know the field, and plans as if it were not there).
-type ViaAsk = { kanteId: string; stayS: number } | null | undefined;
+const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> =>
+  ({ pos: coord(p.lngLat), ...(p.kanteId && p.kanteId.startsWith('st:') ? { id: p.kanteId } : {}) });
+// via: a place the journeys go through, and the least stay there (journey.via): any place with the "via_place" feature,
+// else a station (an engine without the "via" feature does not know the field, and plans as if it were not there).
+type ViaAsk = { lngLat: LngLat; kanteId?: string; stayS: number } | null | undefined;
 function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: TimeQuery | null,
   routing?: RoutingOptions, via?: ViaAsk) {
   if (!fromLL || !dest || !dest.lngLat) return null;
-  const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
-  if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
+  const to = placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId });
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
-  if (via) body.via = [{ station: via.kanteId, stayS: via.stayS }];
+  if (via) body.via = [K && K.has('via_place') ? { place: placeRef(via), stayS: via.stayS } : { station: via.kanteId || '', stayS: via.stayS }];
   const { mode, date, time, at } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
@@ -561,7 +567,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
 /** The journey to show from on board `trip` (an answer of GetTrip, taken at `tripAt`, ms) to `dest` (a search
  *  result), as plans() answers (that journey alone, no earlier or later ones); null when the engine finds none worth
  *  taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s); via: the
- *  via station still ahead (tracking.ts viaAhead()). Throws a KanteError when the engine is off or down. */
+ *  via still ahead (journey-steps.ts viaAhead()). Throws a KanteError when the engine is off or down. */
 async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: number | null,
   dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000, via?: ViaAsk): Promise<JourneyOptions | null> {
   const base = request(dest.lngLat, dest, null, undefined, via);

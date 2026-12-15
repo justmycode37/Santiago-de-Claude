@@ -59,12 +59,17 @@ export const isCancelled = (j: Pick<ApiJourney, 'legs'>) => j.legs.some((l: Leg)
 /** A change between two rides: the seconds to spare after the walk, and how it looks (as the sheet's spareOf()). */
 export interface ChangeSpare { s: number; level: 'ok' | 'tight' | 'missed'; short: boolean }
 /** Every change of the journey: the time between getting off and the next departure (live), less the walk. extraMin:
- *  the extra change time of Settings (a change with less to spare than that is short). */
+ *  the extra change time of Settings (a change with less to spare than that is short). Walked to a via place between
+ *  two rides is no change (the sheet has none there: the stay is not time to spare). */
 export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] {
   const out: ChangeSpare[] = [];
   let prev: JourneyRide | null = null, walkS = 0;
   conn.parts.forEach((p) => {
-    if (p.type === 'walk') { if (prev) walkS += p.durationS || 0; return; }
+    if (p.type === 'walk') {
+      if (p.kind === WalkKind.TO_VIA || p.kind === WalkKind.FROM_VIA) prev = null;
+      else if (prev) walkS += p.durationS || 0;
+      return;
+    }
     if (prev) {
       const a = liveS(prev.to, 'arr'), d = liveS(p.from, 'dep');
       if (a != null && d != null) {

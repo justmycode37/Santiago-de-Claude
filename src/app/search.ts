@@ -5,7 +5,7 @@ import type { PlaceInfo } from '../kante-api.ts';
 
 /** One of the trip's two fields: where it starts ('from') and where it goes ('to'). */
 export type TripField = 'from' | 'to';
-/** A field of the search: the trip's two ends, and the station it goes through ('via', between them: trip-ends.ts). */
+/** A field of the search: the trip's two ends, and the place it goes through ('via', between them: trip-ends.ts). */
 export type SearchField = TripField | 'via';
 /** A search that filled the list or put pins on the map: what was typed, and in which field. */
 export interface FieldSearch { field: SearchField; text: string }
@@ -86,16 +86,16 @@ export interface SwisstopoSearchAnswer { results?: { attrs: SwisstopoLocationAtt
 
 export const wrap = document.getElementById('searchWrap')!;
 export const form = document.getElementById('searchForm') as HTMLFormElement;
-// The fields share one search and one results list: where the trip starts (empty = where you are), the station it goes
+// The fields share one search and one results list: where the trip starts (empty = where you are), the place it goes
 // through (only while its row is open), and where it goes
 export const FIELDS: SearchField[] = ['from', 'via', 'to'];
 export const inputs = { from: document.getElementById('qFrom') as HTMLInputElement, via: document.getElementById('qVia') as HTMLInputElement, to: document.getElementById('q') as HTMLInputElement };
 export const clears = { from: form.querySelector<HTMLButtonElement>('[data-clear="from"]')!, via: form.querySelector<HTMLButtonElement>('[data-clear="via"]')!, to: form.querySelector<HTMLButtonElement>('[data-clear="to"]')! };
-export const toks = { from: form.querySelector<HTMLButtonElement>('[data-pin="from"]')!, to: form.querySelector<HTMLButtonElement>('[data-pin="to"]')! };
+export const toks = { from: form.querySelector<HTMLButtonElement>('[data-pin="from"]')!, via: form.querySelector<HTMLButtonElement>('[data-pin="via"]')!, to: form.querySelector<HTMLButtonElement>('[data-pin="to"]')! };
 export const list = document.getElementById('results')!;
 export const PIN_ART = (kind: SearchField) => `<svg class="pin-art ${kind}" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg>`;
 // Start and destination on the map. Both can be dragged; the tip sits 2 px above the bottom of the box (room for the outline).
-// The via station's is smaller, and stays where its station is.
+// The via's is smaller, and stays where its place is (its pin in the card puts it elsewhere).
 const tripPin = (kind: SearchField, draggable = true) => {
   const el = document.createElement('div');
   el.className = 'trip-pin ' + kind;

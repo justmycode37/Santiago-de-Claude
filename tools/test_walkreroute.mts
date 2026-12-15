@@ -92,9 +92,9 @@ interface Foot { type: string; lines: LngLat[][]; walked?: { coords: LngLat[]; g
 const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>; requay(steps: object[], changed: () => void): void } = (await load('../engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
-  syncEnds(steps: object[]): void; viaStep(steps: object[], station: string): { i: number; k?: number } | null;
-  viaBehind(steps: object[], station: string, p: { i: number; kmIn: number } | null, now?: number): boolean;
-  viaStayLeft(steps: object[], station: string, stayS: number, p: { i: number } | null, now: number): number; applyLiveTimes(steps: object[]): void } = await load('journey-steps.ts');
+  syncEnds(steps: object[]): void; viaStep(steps: object[], station?: string): { i: number; k?: number; walk?: string } | null;
+  viaBehind(steps: object[], station: string | undefined, p: { i: number; kmIn: number } | null, now?: number): boolean;
+  viaStayLeft(steps: object[], station: string | undefined, stayS: number, p: { i: number } | null, now: number): number; applyLiveTimes(steps: object[]): void } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null; replan(): void } = await load('live-line.ts');
@@ -585,6 +585,30 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   const tail = [{ type: 'ride', s: ride }, { type: 'walk', final: true, from: ride, walkS: 300, min: 5, engineWalks: [{ waitS: 1800 }] }, { type: 'arrive' }] as Foot[];
   JS.applyLiveTimes(tail);
   check(tail[1].t0 === T + 40 * MIN && tail[2].time === T + 45 * MIN, `the walk on from it after the stay (${tail[1].t0! - T}, ${tail[2].time! - T})`);
+
+  console.log('a via place, walked to and on from (WalkKind.TO_VIA, FROM_VIA: buildSteps())');
+  const pv = [{ type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T, t1: T + 20 * MIN },
+    { type: 'walk', via: 'to', t0: T + 20 * MIN, t1: T + 25 * MIN }, { type: 'walk', via: 'from', t0: T + 55 * MIN, t1: T + 60 * MIN },
+    { type: 'ride', s: { stops: [call('st:c'), call('st:d')] }, t0: T + 65 * MIN, t1: T + 90 * MIN }, { type: 'arrive' }];
+  check(JSON.stringify(JS.viaStep(pv)) === '{"i":1,"walk":"to"}' && JSON.stringify(JS.viaStep(pv, 'st:b')) === '{"i":1,"walk":"to"}',
+    'by the walk to it, whatever station it is near');
+  check(JSON.stringify(JS.viaStep([pv[0], pv[2], pv[3]])) === '{"i":1,"walk":"from"}', 'a ride left you there: by the walk on from it');
+  check(JS.viaStep([pv[0], pv[3]]) === null, 'neither walk: it goes there no more');
+  const pvPast = (i: number, kmIn: number, at: number) => JS.viaBehind(pv, undefined, { i, kmIn }, T + at * MIN);
+  check(!pvPast(1, 0.1, 22) && !pvPast(1, 0.4, 40) && !pvPast(2, 0, 40), 'ahead on the walk to it, and there while the stay lasts');
+  check(pvPast(2, 0, 55) && pvPast(2, 0.2, 57) && pvPast(3, 0, 60), 'behind once the walk on from it leaves');
+  check(JS.viaStayLeft(pv, undefined, 1800, { i: 1 }, T + 22 * MIN) === 1800 && JS.viaStayLeft(pv, undefined, 1800, { i: 2 }, T + 35 * MIN) === 1200
+    && JS.viaStayLeft(pv, undefined, 1800, { i: 2 }, T + 56 * MIN) === 0, 'the stay counted from the walk\'s end there');
+  check(JS.viaStayLeft([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1 }, T + 30 * MIN) === 1200, 'left there by a ride: from its arrival');
+  check(JS.viaStayLeft([{ type: 'walk', via: 'from', t0: T + 30 * MIN, t1: T + 35 * MIN }, { type: 'arrive' }], undefined, 1200, { i: 0 }, T + 15 * MIN) === 900,
+    'planned again there: from the walk on\'s start less the stay');
+  // the walk to it follows the ride's live arrival; the walk on from it, and the arrival, keep the engine's times
+  const late = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1500 } };
+  const tv = [{ type: 'ride', s: late }, { type: 'walk', via: 'to', from: late, walkS: 300, min: 5, engineWalks: [{}] },
+    { type: 'walk', via: 'from', final: true, from: null, t0: T + 55 * MIN, t1: T + 60 * MIN, min: 5 }, { type: 'arrive' }] as unknown as Foot[];
+  JS.applyLiveTimes(tv);
+  check(tv[1].t0 === T + 25 * MIN && tv[1].t1 === T + 30 * MIN && tv[2].t0 === T + 55 * MIN && tv[3].time === T + 60 * MIN,
+    `5 min late: there 5 min later, on from it as planned (${(tv[1].t1! - T) / MIN}, ${(tv[3].time! - T) / MIN})`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

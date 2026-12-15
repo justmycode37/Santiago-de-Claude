@@ -436,7 +436,7 @@ function row(icon: { color: string; fg?: string; svg: string }, r: SearchResult)
  *  has nothing to show: your saved places first, your saved journeys, then your recent and frequent searches, then
  *  the categories. */
 function renderEmptyQuery() {
-  if (searchState.field === 'via') { list.classList.remove('open'); return; } // a station to type (trip-ends.ts setVia())
+  if (searchState.field === 'via') { list.classList.remove('open'); return; } // a place to type (trip-ends.ts setVia())
   const focused = document.activeElement === inputs[searchState.field];
   // Home, Work and the starred places as one row (saved-places-ui.ts); while setting one, how to
   if (focused) renderShortcuts(searchState.field);
@@ -539,7 +539,7 @@ function draw(emptyText: string) {
       img.src = r.photo;
       li.append(img);
     }
-    // (a via station is only picked: no ☆, no Departures)
+    // (a via is only picked: no ☆, no Departures)
     const via = searchState.field === 'via', star = via ? null : starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
     if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind, r.subtitle)); }

@@ -2785,5 +2785,10 @@
 "Via · stay at least {1} h {2} min": "Via · sosta di almeno {1} h {2} min",
 "Stay {1} min": "Sosta {1} min",
 "Stay {1} h": "Sosta {1} h",
-"Stay {1} h {2} min": "Sosta {1} h {2} min"
+"Stay {1} h {2} min": "Sosta {1} h {2} min",
+"Via stop": "Fermata via",
+"Via: search places": "Via: cerca luoghi",
+"Via pin: drag it onto the map, or tap it and then tap the map": "Segnaposto via: trascinarlo sulla mappa, oppure toccarlo e poi toccare la mappa",
+"Via here": "Via qui",
+"Tap the map to set the via stop": "Toccare la mappa per impostare la fermata via"
 }

@@ -22,7 +22,7 @@ export interface SharedJourney {
   /** The rides that make the connection what it is (KanteJourney.coreOf(): a bus, tram or metro to the first train or
    *  from the last left out), when that is not all of them: the receiver may get there by another bus. */
   core?: string;
-  /** The station it was planned through, and the least stay there (journey.via). */
+  /** The place it was planned through (a station, or any place: "via_place"), and the least stay there (journey.via). */
   via?: JourneyVia;
 }
 
@@ -103,8 +103,9 @@ export function withoutDistance(sub: string | undefined): string | undefined {
 //      ~ destination lng ~ lat (6 decimals, about 10 cm: with 5, about a metre, a walk could be routed along another
 //      path than the sender's; last, so the link ends in a digit that chat apps keep in it). Subtitles go without
 //      their distance (withoutDistance). Text keeps ',', ':' and '/' and writes spaces as '+'. The share text says what the journey is; this link
-//      carries only what is needed to plan it again and pick the same connection. A journey through a via station
-//      has five fields more: the station ~ its id ~ the least stay there (seconds, base 36) ~ its lng ~ lat. ----
+//      carries only what is needed to plan it again and pick the same connection. A journey through a via has five
+//      fields more: its name ~ its station id (empty for another place) ~ the least stay there (seconds, base 36) ~
+//      its lng ~ lat. ----
 const SEP = '~';
 const enc = (s: string | undefined) => encodeURIComponent(s || '').replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/%2F/g, '/').replace(/%20/g, '+').replace(/~/g, '%7E');
 const dec = (s: string) => decodeURIComponent(s.replace(/\+/g, ' '));
@@ -118,7 +119,7 @@ export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
   url.hash = 'r=' + [(shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
     enc(from.title), enc(withoutDistance(from.subtitle)), enc(to.title), enc(withoutDistance(to.subtitle)), enc(to.kanteId?.startsWith('st:') ? to.kanteId : ''),
     ...[...from.lngLat, ...to.lngLat].map(coord),
-    ...(shared.via ? [enc(shared.via.title), enc(shared.via.kanteId), shared.via.stayS.toString(36), ...shared.via.lngLat.map(coord)] : [])].join(SEP);
+    ...(shared.via ? [enc(shared.via.title), enc(shared.via.kanteId?.startsWith('st:') ? shared.via.kanteId : ''), shared.via.stayS.toString(36), ...shared.via.lngLat.map(coord)] : [])].join(SEP);
   return url.href;
 }
 
@@ -136,8 +137,7 @@ export function valid(s: SharedJourney): SharedJourney | null {
     || (s.description !== undefined && typeof s.description !== 'string')
     || (s.options !== undefined && (!s.options || typeof s.options !== 'object' || Array.isArray(s.options)))
     || (s.core !== undefined && typeof s.core !== 'string')
-    || (s.via !== undefined && !(validEnd(s.via) && typeof s.via.kanteId === 'string' && s.via.kanteId.startsWith('st:')
-      && Number.isInteger(s.via.stayS) && s.via.stayS >= 0 && s.via.stayS <= 43200))) return null;
+    || (s.via !== undefined && !(validEnd(s.via) && Number.isInteger(s.via.stayS) && s.via.stayS >= 0 && s.via.stayS <= 43200))) return null;
   return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined,
     options: s.options, core: s.core || undefined,
     ...(s.via ? { via: { ...endpoint(s.via), kanteId: s.via.kanteId, stayS: s.via.stayS } } : {}) };
@@ -145,14 +145,14 @@ export function valid(s: SharedJourney): SharedJourney | null {
 
 function readShort(body: string): SharedJourney | null {
   const f = body.split(SEP);
-  // (eleven fields; sixteen with a via station)
+  // (eleven fields; sixteen with a via)
   if ((f.length !== 11 && f.length !== 16) || !/^[da][0-9a-z]+$/.test(f[0]) || !/^[0-9a-z]*$/.test(f[1]) || (f[13] && !/^[0-9a-z]+$/.test(f[13]))) return null;
   const [flng, flat, tlng, tlat, , , , vlng, vlat] = f.slice(7).map((c) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : NaN));
   return valid({
     from: { title: dec(f[2]), subtitle: opt(dec(f[3])), lngLat: [flng, flat] },
     to: { title: dec(f[4]), subtitle: opt(dec(f[5])), kanteId: opt(dec(f[6])), lngLat: [tlng, tlat] },
     mode: f[0][0] === 'a' ? 'arr' : 'dep', at: parseInt(f[0].slice(1), 36), rides: f[1],
-    ...(f.length === 16 ? { via: { title: dec(f[11]), kanteId: dec(f[12]), stayS: parseInt(f[13], 36), lngLat: [vlng, vlat] } } : {}),
+    ...(f.length === 16 ? { via: { title: dec(f[11]), kanteId: opt(dec(f[12])), stayS: parseInt(f[13], 36), lngLat: [vlng, vlat] } } : {}),
   });
 }
 

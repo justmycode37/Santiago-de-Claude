@@ -88,7 +88,7 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 `kante/tools/compare/fastest.py` checks all this on random trips against SBB's planner
 ([how](../kante/tools/compare/README.md#does-it-find-the-fastest-journey)).
 
-## Via a station: `setVia()` (`src/app/trip-ends.ts`)
+## Via a station or a place: `setVia()` (`src/app/trip-ends.ts`)
 
 As the SBB app's "Via": with a destination chosen, **+ Via** under the fields (beside the time) opens a row between
 start and destination, with its own pin. Typing there lists the engine's stations only (no places, categories or
@@ -122,6 +122,19 @@ card (no journey followed) goes through the via as it is, as the list does. A sa
 that starts at the first station boarded drops the via when that station is the via itself. At a change at the via,
 the stay is not time to spare: "to spare", tight and missed count the wait less the stay. A stop at the via that the
 live data has the vehicle skip no longer counts as going through it: the sheet says "No longer goes through …".
+
+With an engine that plans through any place (GetMeta's "via_place"), the via is any place: its row searches as the
+destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
+here" picked on a long press, as the ends' can (`src/app/pins.ts`). The plan asks with `Via.place` (a station by its
+id too); without the feature it asks with `Via.station`, and a via that is no station is let go as above. The engine
+walks to the place (`WALK_KIND_TO_VIA`, from the ride before or the start) and on from it (`WALK_KIND_FROM_VIA`, to
+the next ride or the destination), the stay between them. `buildSteps()` makes each a walk step of its own (`via:
+'to' | 'from'`; no change between the rides around it): the sheet shows "Walk to" the place, its via row with the
+stay, then the walk on; the map draws both walks and the via pin at the place. `viaStep()` and the rest find such a
+via by those walks, not by a station: on the way it is past once the walk on from it leaves, its stay counted from
+the end of the walk to it. The list's rows and the journey's header mark where it stops at the via with a yellow
+ring (`chainVia()` in `src/app/sheet-content.ts`). A `#r=` link keeps the place's name and position (its id field
+empty); the links and saved journeys through a station from before still open as they were.
 
 **+ Via** shows only with an engine that says it can (GetMeta's "via" feature); an older one does not know the field
 and would plan as if it were not there, so a link's or reload's via is let go there (and when the meta does not

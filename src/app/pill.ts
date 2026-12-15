@@ -771,11 +771,15 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
-  // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so.
-  // (Its features are waited for: a link or a reload plans before the meta has answered. Still unknown, the meta not
+  // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so;
+  // so does a via that is no station with one that plans through stations alone ("via_place": any place). (Its
+  // features are waited for: a link or a reload plans before the meta has answered. Still unknown, the meta not
   // answering, it goes too: the plan may come from an older engine all the same.)
   if (journey.via && !KANTE.ok()) { await KANTE.ready(true); if (id !== journey.req) return; }
-  if (journey.via && !KANTE.has('via')) { setVia(null, false); showToast("Via stops aren't available right now"); }
+  if (journey.via && (!KANTE.has('via') || !(KANTE.has('via_place') || journey.via.kanteId?.startsWith('st:')))) {
+    setVia(null, false);
+    showToast("Via stops aren't available right now");
+  }
   const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
