@@ -332,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn rings_prices_and_journeys() {
+    fn rings_are_counted_as_the_price_lists_do() {
         let cases: &[(&[&str], &str, u32)] = &[
             (&["M", "M"], "M", 2),
             (&["5", "5", "5"], "5", 1),
@@ -355,7 +355,10 @@ mod tests {
             assert_eq!((zones_label(mvv(), p).as_str(), p.zones), (lbl, want));
         }
         assert_eq!(paid(mvv(), &[]), None);
+    }
 
+    #[test]
+    fn prices_by_day_and_zones() {
         let d = |s: &str| time::parse_date(s).unwrap();
         assert!(price_list(mvv(), d("2025-12-31")).is_none());
         let y26 = price_list(mvv(), d("2026-12-31")).unwrap();
@@ -368,9 +371,12 @@ mod tests {
         assert_eq!(price(y27, 2, 2 * 3600 + 1), None);
         assert_eq!(price(y27, 3, 2 * 3600 + 1), Some(640));
         assert_eq!(price(y27, 7, 5 * 3600), Some(1510));
+    }
 
+    #[test]
+    fn a_journey_is_priced_whole_or_not_at_all() {
         let s0 = mk_stops(&["München"], &[("de:1:a", "M", 0), ("de:1:b", "M/1", 0), ("de:1:c", "1", 0), ("de:1:d", "2", 0)]);
-        let day = d("2027-03-01") as i64 * 86_400;
+        let day = time::parse_date("2027-03-01").unwrap() as i64 * 86_400;
         let at = |h: i64| day + h * 3600;
         let q = quote("MVV", mvv(), &s0, &[ride(Metro, 3, "U", "1", &["de:1:a", "de:1:b"]), ride(Bus, 3, "B", "1", &["de:1:c", "de:1:d"])], at(8), at(9) + 60).unwrap();
         assert_eq!((q.cents, q.zones.as_str(), q.zone_count, q.list.from, q.product), (860, "M–2", 4, "2027-01-01", "single ticket"));
@@ -384,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn short_trips_areas_and_csv() {
+    fn a_short_trip_is_the_cheaper_where_it_holds() {
         let day = time::parse_date("2027-03-01").unwrap() as i64 * 86_400 + 8 * 3600;
         let pr = |s: &NetworkStops, rs: &[Ride], min: i64| quote("MVV", mvv(), s, rs, day, day + min * 60).map(|q| (q.cents, q.product, q.zones));
         let short = Ok((210, "short trip", String::new()));
@@ -418,7 +424,12 @@ mod tests {
         ] {
             assert_eq!(pr(&s1, &[r], min).unwrap().1, "single ticket");
         }
+    }
 
+    #[test]
+    fn a_station_missing_from_the_file_is_read_by_its_area() {
+        let day = time::parse_date("2027-03-01").unwrap() as i64 * 86_400 + 8 * 3600;
+        let pr = |s: &NetworkStops, rs: &[Ride], min: i64| quote("MVV", mvv(), s, rs, day, day + min * 60).map(|q| (q.cents, q.product, q.zones));
         let s2 = mk_stops(
             &["München", "Ottobrunn"],
             &[("de:09162:1", "M", 0), ("de:09162:5", "M/1", 0), ("de:09184:2235", "M/1", 1), ("de:09184:3000", "1", 1), ("de:09184:4000", "2", 1)],
@@ -431,13 +442,16 @@ mod tests {
             aride(Bus, "210", &[cw, "de:09184:2235", "de:09184:2235", "de:09184:2235"]),
         ];
         assert_eq!(pr(&s2, &journey, 40), Ok((420, "single ticket", "M".into())));
-        assert_eq!(pr(&s2, &[aride(Bus, "55", &[cw, "de:09162:1"])], 10), short);
+        assert_eq!(pr(&s2, &[aride(Bus, "55", &[cw, "de:09162:1"])], 10), Ok((210, "short trip", String::new())));
         let e = pr(&s2, &[aride(Bus, "210", &[cw, "de:09184:3000"])], 70).unwrap_err();
         assert!(e.contains("de:09162:1063") && e.contains("München") && e.contains("not the same"), "{e}");
         assert!(pr(&s2, &[aride(Bus, "210", &[cw, "de:09184:4000"])], 70).is_err());
         let e = pr(&s2, &[aride(Bus, "210", &["de:09184:2235", "de:09184:9999"])], 70).unwrap_err();
         assert!(e.contains("no zone for") && e.contains("de:09184:9999"), "{e}");
+    }
 
+    #[test]
+    fn the_zones_file_is_read_by_its_columns() {
         let dir = std::env::temp_dir().join(format!("kante-fares-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
