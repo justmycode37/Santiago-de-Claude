@@ -149,7 +149,7 @@ fn mem_log(tag: &str) {
 }
 
 /// Schema of the build-side incremental link cache (`links-cache.bin`).
-pub const LINKS_CACHE_SCHEMA: &str = "links-cache-v2";
+pub const LINKS_CACHE_SCHEMA: &str = "links-cache-v3";
 
 /// Coarse conformal cell size (metres) used to hash local walk-graph neighbourhoods for incremental linking.
 const WALK_HASH_CELL_M: f64 = 1024.0;
@@ -732,7 +732,13 @@ impl Proj {
 
 fn project(p: (f32, f32), s: &Seg) -> Proj {
     let raw = planar::seg_param(p, s.a, s.b);
-    let at = planar::lerp(s.a, s.b, raw.clamp(0.0, 1.0));
+    let at = if raw <= 0.0 {
+        s.a
+    } else if raw >= 1.0 {
+        s.b
+    } else {
+        planar::lerp(s.a, s.b, raw)
+    };
     let (dx, dy) = (s.b.0 - s.a.0, s.b.1 - s.a.1);
     let bearing = dx.atan2(dy).to_degrees().rem_euclid(360.0);
     Proj { cw: s.cw, name: s.name, dist: planar::dist(p, at), bearing, left: planar::orient(s.a, s.b, p) > 0.0, inside: raw > 0.0 && raw < 1.0, at }
@@ -1146,7 +1152,19 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
             CarriagewayKind::Road => {
                 if pr.name == 0 {
                     // An unnamed lane (bus station, slip road): describe the named street beside it, if any.
-                    if let Some(named) = nearest(k, point).into_iter().find(|p| p.name != 0 && p.dist <= 25.0 && p.dist >= 1.0) {
+                    // Among roads at equal distance (e.g. meeting at a shared junction node), prefer the one
+                    // whose side bearing best matches the lane the stop stands on, then carriageway index.
+                    let lane_side = pr.side_bearing();
+                    if let Some(named) = nearest(k, point)
+                        .into_iter()
+                        .filter(|p| p.name != 0 && p.dist <= 25.0 && p.dist >= 1.0)
+                        .min_by(|a, b| {
+                            a.dist
+                                .total_cmp(&b.dist)
+                                .then_with(|| angle_between(a.side_bearing(), lane_side).total_cmp(&angle_between(b.side_bearing(), lane_side)))
+                                .then(a.cw.cmp(&b.cw))
+                        })
+                    {
                         pr = named;
                     }
                 }
@@ -1989,6 +2007,8 @@ mod tests {
         fn line(&mut self, kind: CarriagewayKind, name: &str, pts: &[(f32, f32)]) {
             let name = if name.is_empty() {
                 0
+            } else if let Some(i) = self.x.carriageway_names.iter().position(|s| s == name) {
+                i as u32
             } else {
                 self.x.carriageway_names.push(name.to_string());
                 self.x.carriageway_names.len() as u32 - 1
@@ -2331,6 +2351,70 @@ mod tests {
                 baseline,
                 "side_of changed when {extra} unrelated distant carriageways were added"
             );
+        }
+    }
+
+    #[test]
+    fn side_of_unnamed_lane_prefers_aligned_continuation_over_perpendicular_branch() {
+        // An unnamed road continues a named street past a junction where a perpendicular side road
+        // branches off at the same shared vertex. Even when the perpendicular road has a lower cw
+        // index, the unnamed-lane fallback must pick the aligned continuation.
+        for perp_first in [true, false] {
+            let mut w = World::new();
+            w.way(-30.0, 30.0, 0.0, 4, EdgeKind::Sidewalk, 0);
+            let add_perp = |w: &mut World| {
+                w.line(CarriagewayKind::Road, "Ried", &[(5.0, -3.0), (10.0, -25.0)]);
+            };
+            let add_cont = |w: &mut World| {
+                w.line(CarriagewayKind::Road, "Schönbühl", &[(25.0, -3.0), (5.0, -3.0)]);
+            };
+            if perp_first {
+                add_perp(&mut w);
+                add_cont(&mut w);
+            } else {
+                add_cont(&mut w);
+                add_perp(&mut w);
+            }
+            // Unnamed road continuing west from (5, -3) right past the stop at (0, 0) (stop is north).
+            w.line(CarriagewayKind::Road, "", &[(5.0, -3.0), (-25.0, -3.0)]);
+            w.stop(0.0, 0.0, "A", Mode::Bus);
+            let (data, _) = w.link();
+            let l = &data.links[0];
+            assert_eq!(data.side_street(l), "Schönbühl", "perp_first={perp_first}");
+            assert_eq!(l.side_side, 0, "expected north side of continuation (perp_first={perp_first})");
+        }
+    }
+
+    #[test]
+    fn side_of_unnamed_lane_prefers_aligned_arm_of_same_street() {
+        // An unnamed bus-bay lane runs north-south with the stop on its east side; two arms of a
+        // bending street with the same name meet at a shared vertex (exact distance tie), one
+        // running east-west (side north, ~90° off the lane) and one running north-south (side east,
+        // aligned with the lane). The aligned arm must win regardless of cw index order.
+        for perp_first in [true, false] {
+            let mut w = World::new();
+            w.way(-30.0, 30.0, 0.0, 4, EdgeKind::Sidewalk, 0);
+            let add_ew = |w: &mut World| {
+                w.line(CarriagewayKind::Road, "Neumühle", &[(-25.0, -10.0), (-7.0, -10.0)]);
+            };
+            let add_ns = |w: &mut World| {
+                w.line(CarriagewayKind::Road, "Neumühle", &[(-7.0, -30.0), (-7.0, -10.0)]);
+            };
+            if perp_first {
+                add_ew(&mut w);
+                add_ns(&mut w);
+            } else {
+                add_ns(&mut w);
+                add_ew(&mut w);
+            }
+            // Unnamed bus-bay lane running north from (-7, -10) past the stop at (0, 0) (stop is east).
+            w.line(CarriagewayKind::Road, "", &[(-7.0, -10.0), (-3.0, -3.0), (-3.0, 15.0)]);
+            w.stop(0.0, 0.0, "D", Mode::Bus);
+            let (data, _) = w.link();
+            let l = &data.links[0];
+            assert_eq!(data.side_place(l), "Neumühle", "perp_first={perp_first}");
+            assert_eq!(data.side_street(l), "", "whole_street disagrees across the bend (perp_first={perp_first})");
+            assert_eq!(l.side_side, 2, "expected east side (2) matching bay lane (perp_first={perp_first})");
         }
     }
 

@@ -201,6 +201,102 @@
       "path": "journeys[3].legs[1].pathAt",
       "accepted": true,
       "cause": "Same Carimate/Seregno 45.6 N stop snap improvement"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[0].legs[7].intermediate[4].quay.side.street",
+      "a": "Rue Leuba",
+      "b": "Place de la Gare",
+      "accepted": true,
+      "cause": "Noiraigue: main picked by hash-map order between two roads at the same junction node (24.10 m); the branch's Place de la Gare lies directly in front of the station"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[0].legs[7].intermediate[4].quay.side.text",
+      "a": "on Rue Leuba, north side of the tracks",
+      "b": "on Place de la Gare, north side of the tracks",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[1].legs[7].intermediate[4].quay.side.street",
+      "a": "Rue Leuba",
+      "b": "Place de la Gare",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[1].legs[7].intermediate[4].quay.side.text",
+      "a": "on Rue Leuba, north side of the tracks",
+      "b": "on Place de la Gare, north side of the tracks",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[2].legs[7].intermediate[4].quay.side.street",
+      "a": "Rue Leuba",
+      "b": "Place de la Gare",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[2].legs[7].intermediate[4].quay.side.text",
+      "a": "on Rue Leuba, north side of the tracks",
+      "b": "on Place de la Gare, north side of the tracks",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[3].legs[7].intermediate[4].quay.side.street",
+      "a": "Rue Leuba",
+      "b": "Place de la Gare",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[3].legs[7].intermediate[4].quay.side.text",
+      "a": "on Rue Leuba, north side of the tracks",
+      "b": "on Place de la Gare, north side of the tracks",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[4].legs[7].intermediate[4].quay.side.street",
+      "a": "Rue Leuba",
+      "b": "Place de la Gare",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[4].legs[7].intermediate[4].quay.side.text",
+      "a": "on Rue Leuba, north side of the tracks",
+      "b": "on Place de la Gare, north side of the tracks",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[5].legs[7].intermediate[4].quay.side.street",
+      "a": "Rue Leuba",
+      "b": "Place de la Gare",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
+    },
+    {
+      "id": "Plan/0254",
+      "path": "journeys[5].legs[7].intermediate[4].quay.side.text",
+      "a": "on Rue Leuba, north side of the tracks",
+      "b": "on Place de la Gare, north side of the tracks",
+      "accepted": true,
+      "cause": "Same Noiraigue junction-node tie (Place de la Gare lies in front of the station)"
     }
   ]
 }
