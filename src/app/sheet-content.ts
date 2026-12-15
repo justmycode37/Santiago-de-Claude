@@ -14,7 +14,7 @@ import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMo
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaSpareOf, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -420,7 +420,11 @@ function optionRow(conn: Journey, now: number) {
   const forecast = first && hasForecast(first.from, 'dep');
   // what else the row says: a cancelled ride (in place of the countdown), a tight or missed change (beside the time
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
-  const shownSpares = steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf);
+  // (on from a via place: a ride it can no longer catch after the stay, as a missed change)
+  const shownSpares = steps.flatMap((st, i) => {
+    const sp = st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i);
+    return sp && (st.type === 'change' || sp.level === 'missed') ? [sp] : [];
+  });
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
@@ -772,8 +776,7 @@ export function placeRow(t: number | null | undefined, name: string, kind: 'from
 // The journey's via (journey.via): the walk to its place or on from it, the change there or the ride boarded or left
 // there (buildBody()), or the stop of the ride that passes it (rideBlock())
 const viaAt = () => (journey.via ? viaStep(journey.steps, journey.via.kanteId) : null);
-function spareLine(st: JourneyChangeStep) {
-  const { s, level, extra, short, est, text } = spareOf(st);
+function spareLine({ s, level, extra, short, est, text }: ReturnType<typeof spareOf>) {
   const note = short ? ` — less than your ${extra} min extra change time` : est ? ' — the walk is estimated' : '';
   return h('div', 'spare ' + level, kIcon(level === 'ok' ? 'check' : 'alert', 15),
     level === 'missed' ? h('span', null, h('b', null, est ? `Change may be missed — about ${Math.max(1, Math.round(-s / 60))} min short` : `Missed change — ${kDurExact(-s)} too late`))
@@ -826,7 +829,7 @@ function ladder(st: JourneyChangeStep, i: number) {
   const feats = walkFeatures(st.walks || [], !!SETTINGS.prefs().stepFree);
   const on = feats.text.length || feats.stepFree ? h('div', 'quiet-line', feats.text.join(', ') || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
   return ladderBlock(st, i, head, [...(on ? [on] : []), ...walkNotes(st, spare), ...walkExtras(st, i)], !journey.overview && journey.step === i, renderBody,
-    spare.easy ? null : spareLine(st));
+    spare.easy ? null : spareLine(spare));
 }
 // What the engine says about a walk or change besides its time and length (journey-notes.ts): a change shorter than
 // the official change time, when to leave to be early, its alerts, step-free access not checked
@@ -874,7 +877,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     const samePlace = stopName(st.prev.to) === stopName(st.next.from);
     if (!mins && !(st.lines && st.lines.length) && samePlace && pq.label && pq.word === nq.word && pq.label === nq.label) {
       return h('li', 'tl-row tl-walk same', h('span', 'tl-time'), h('span', 'tl-rail walk'),
-        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(st)));
+        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(spareOf(st))));
     }
   }
   const dist = walkDist(st);
@@ -900,7 +903,10 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     h('strong', null, title), meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null);
   sum.dataset.step = String(i);
   const main = h('div', 'tl-main', sum);
-  if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
+  if (st.type === 'change' && !spare!.easy) main.append(spareLine(spare!)); // a tight or missed change gets its own line
+  // (on from a via place: its ride gone before the stay there is over and the walk done, by the live times)
+  const onward = st.type === 'walk' ? viaSpareOf(journey.steps, i) : null;
+  if (onward?.level === 'missed') main.append(spareLine(onward));
   main.append(...walkNotes(st, spare));
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
   const kind = st.type === 'walk' && (st.via === 'to' ? WalkKind.TO_VIA : st.via ? WalkKind.FROM_VIA : st.final ? WalkKind.EGRESS : WalkKind.ACCESS);

@@ -60,6 +60,12 @@ console.log('through a via station: its station and stay make another journey');
   const at = (lng: number) => ({ ...trip('ic|2', HOUR), via: { title: 'Dropped pin', lngLat: [lng, 46.48] as [number, number], stayS: 300 } });
   check(J.find(at(7.56), T0) === null && J.add(at(7.56), S0 + HOUR, S0 + 2 * HOUR, T0) && J.find(at(7.56), T0) !== null, 'through a dropped pin: saved, found so');
   check(J.find(at(7.57), T0) === null, 'through another point: another journey');
+  // opened from a #r= link (or a reload): the place's id dropped, its position to 6 decimals
+  const place = { ...trip('ic|2', HOUR), via: { title: 'Kunsthaus', lngLat: [7.5612345678, 46.4812345678] as [number, number], kanteId: 'pl:123', stayS: 600 } };
+  check(J.add(place, S0 + HOUR, S0 + 2 * HOUR, T0), 'through a place with an id: saved');
+  check(J.find({ ...place, via: { title: 'Kunsthaus', lngLat: [7.561235, 46.481235] as [number, number], stayS: 600 } }, T0) !== null,
+    'the same place back from a link, without its id and rounded: found');
+  check(J.find({ ...place, via: { ...place.via, stayS: 300 } }, T0) === null, 'with another stay there: another journey');
 }
 
 console.log('a clock set right by the engine\'s (fractions of a ms)');

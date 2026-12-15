@@ -209,7 +209,7 @@ async function routeStationWalk(st: JourneyWalkStep | JourneyChangeStep, plan: S
   parts.push(inside);
   walks.push({ levels: route.points.map((p) => p[2]), coords: inside, steps: null, dist: route.length, dirs, walkS: route.seconds });
   // to the destination: to the place itself, so that the engine picks its door
-  if (!route.toStop) await join(inside[inside.length - 1], walkGoal(st, b), [{ exact: true }, (ends[ends.length - 1] || [])[1] || {}], st.type === 'walk' && !!st.final);
+  if (!route.toStop) await join(inside[inside.length - 1], walkGoal(st, b), [{ exact: true }, (ends[ends.length - 1] || [])[1] || {}], st.type === 'walk' && (!!st.final || st.via === 'to'));
   // the model's floor changes, and any on the street parts before and after it
   const floors = dirs.filter((d) => d.from != null).map<KanteFloorChange>((d) => ({ at: d.coords[0], from: d.from!, to: d.to!, connector: d.connector }))
     .concat(walks.flatMap((w) => w.floors || []));
@@ -426,9 +426,9 @@ export function rowTimesInto(conn: Journey, steps: JourneyStep[]) {
   applyLiveTimes(steps);
 }
 
-// Where a walk leads: for the walk to the destination the place itself, not the door its last route ended at (which
-// the router would take for a point on the building's wall)
-export const walkGoal = (st: JourneyWalkStep | JourneyChangeStep, end: LngLat) => (st.type === 'walk' && st.final && st.toLL) || end;
+// Where a walk leads: for the walk to the destination (or to a via place) the place itself, not the door its last
+// route ended at (which the router would take for a point on the building's wall)
+export const walkGoal = (st: JourneyWalkStep | JourneyChangeStep, end: LngLat) => (st.type === 'walk' && (st.final || st.via === 'to') && st.toLL) || end;
 
 export function refineJourney(id: number) {
   const task = walkTask(id);

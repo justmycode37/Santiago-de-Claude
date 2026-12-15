@@ -100,6 +100,12 @@ check(k.j.via?.kanteId === undefined && 'via' in k.j, 'from a named start: kept'
 viaAt = { i: 2, walk: 'to' };
 k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
 check('via' in k.j, 'a via place after the first ride: kept');
+// the first stop known by no station id: a via place (no id either) is not that station
+const sid = quay.stationId;
+(quay as { stationId?: string }).stationId = undefined;
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: pin });
+check('via' in k.j, 'a via place after a first stop with no station id: kept');
+quay.stationId = sid;
 viaAt = null;
 ride.depLL = undefined; quay.stationId = 'ch:1:sloid:7000';
 k = keep({ from: { title: 'Map centre', lngLat: [7.43, 46.94] }, mode: 'arr', at: AT });

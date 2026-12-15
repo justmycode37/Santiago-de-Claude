@@ -1,10 +1,13 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
+import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaReached, viaSpareOf, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
+import { distKm } from '../geo.ts';
+import { nowMs } from '../now.ts';
+import { swissDate, swissHm } from '../swiss-time.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
@@ -55,14 +58,20 @@ function platChange(r: JourneyRideStep | null | undefined) {
 }
 // A change ahead that live times make impossible: the next ride leaves before you can walk there (by the seconds the
 // change's card counts: spareOf()). Ahead while the next ride has not left, or while the ride before has not arrived
-// (the next one has already gone: missed all the same)
-function brokenChange(now: number, from: number) {
-  return journey.steps.find((st, i) => {
-    if (st.type !== 'change' || i < from) return false;
-    const arr = liveMs(st.prev.to, 'arr'), dep = liveMs(st.next.from, 'dep');
-    const live = hasForecast(st.prev.to, 'arr') || hasForecast(st.next.from, 'dep');
-    return live && arr != null && dep != null && (now < dep || now < arr) && spareOf(st).s < 0;
-  }) as JourneyChangeStep | undefined;
+// (the next one has already gone: missed all the same). The walk on from a via place to a ride counts as one: the stay
+// there and the walk over after it leaves (viaSpareOf(); as planned there is always room, so the live times did it).
+function brokenChange(now: number, from: number): { next: JourneyRide } | undefined {
+  for (const [i, st] of journey.steps.entries()) {
+    if (i < from) continue;
+    if (st.type === 'change') {
+      const arr = liveMs(st.prev.to, 'arr'), dep = liveMs(st.next.from, 'dep');
+      const live = hasForecast(st.prev.to, 'arr') || hasForecast(st.next.from, 'dep');
+      if (live && arr != null && dep != null && (now < dep || now < arr) && spareOf(st).s < 0) return st;
+    } else if (st.type === 'walk' && st.nextRide && viaSpareOf(journey.steps, i)?.level === 'missed') {
+      if (now < (st.nextRide.t0 ?? 0) || now < (journey.steps[i - 1].t1 ?? 0)) return { next: st.nextRide.s };
+    }
+  }
+  return undefined;
 }
 // Walking to a ride with GPS: is there time to spare, at your walking speed (Settings), for the metres left? (On a
 // walk rerouted from where you were, at the engine's pace for its way: its stairs, lifts and hills.)
@@ -148,7 +157,14 @@ export function replan() {
   // past the via station, it goes (planned again with it, the trip would lead back there); there, its stay is what is
   // left of it (asked for again, the engine would count the whole of it from now), and the chip says so
   const via = journey.via && viaAhead();
-  if (journey.via && via !== journey.via) setVia(via, false);
+  // at a via place (not a station), its stay running: the engine takes no via where the trip starts, so it goes on from
+  // there without it, leaving once what is left of the stay is over (a station via is planned through as before)
+  const here = !searchState.tripStart && userLngLat ? userLngLat : null;
+  if (via && !via.kanteId?.startsWith('st:') && viaReached(journey.steps, journeyProgress(), nowMs(), !!here && distKm(here, via.lngLat) < 0.03)) {
+    const t = Math.ceil((nowMs() + via.stayS * 1000) / 60000) * 60000;
+    if (via.stayS) journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t), at: t };
+    setVia(null, false);
+  } else if (journey.via && via !== journey.via) setVia(via, false);
   startJourney(journey.dest, true);
 }
 

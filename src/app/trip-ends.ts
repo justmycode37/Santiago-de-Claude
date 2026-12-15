@@ -160,6 +160,13 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
 const viaStay = document.getElementById('viaStay') as HTMLSelectElement;
 /** The via may be any place (the engine has "via_place"), not only a station. */
 export const viaPlaces = () => KANTE.has('via_place');
+/** No via picked (its field left, its pin put nowhere: pins.ts): its row closes, "+ Via" again. */
+export function closeEmptyVia() {
+  if (journey.via) return;
+  setField('via', '');
+  document.body.classList.remove('via-open');
+  updateWhenChip();
+}
 export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): boolean {
   // a trip from "Your location" starts where you are: for a place picked (not one kept: a reload's, its stay changed)
   const here = !searchState.tripStart && plan && v && !sameEnds(v, journey.via) && userLngLat ? { title: '', lngLat: userLngLat } : null;
@@ -277,7 +284,6 @@ export function start() {
   // no via picked: its row closes, "+ Via" again (not while its pin is being put on the map)
   const viaRow = inputs.via.closest('.trip-row')!;
   const pinning = () => toks.via.classList.contains('armed') || document.body.classList.contains('pin-dragging');
-  const closeViaRow = () => { setField('via', ''); document.body.classList.remove('via-open'); updateWhenChip(); };
   const leaveField = (f: SearchField, to?: EventTarget | null) => {
     // (the window losing focus to another app blurs the field too: the search is still open when you come back).
     // A street ↖ filled is let go with it: typed again another time, it is searched as typed (search-fill.ts)
@@ -292,7 +298,7 @@ export function start() {
     const p = pointOf(f);
     if (p) setField(f, p.title);
     else if (f === 'from' && journey.dest) setField(f, ''); // the trip on show starts where you are
-    else if (f === 'via' && !(to instanceof Node && viaRow.contains(to)) && !pinning()) closeViaRow(); // (not for its ✕: it stays to be pressed)
+    else if (f === 'via' && !(to instanceof Node && viaRow.contains(to)) && !pinning()) closeEmptyVia(); // (not for its ✕: it stays to be pressed)
   };
   // the focus on a button of the list leaves it, and not for a field: as if the field had been left
   list.addEventListener('focusout', (e) => {
@@ -346,7 +352,10 @@ export function start() {
     });
     clears[f].addEventListener('pointerdown', (e) => e.preventDefault());
     // (the via's ✕ left for elsewhere than its field, none picked: the row closes as the field's leaving would)
-    if (f === 'via') clears[f].addEventListener('blur', (e) => { if (!journey.via && !(e.relatedTarget instanceof Node && viaRow.contains(e.relatedTarget))) closeViaRow(); });
+    // (…and its pin's, by the keyboard: not while it is being put on the map)
+    if (f === 'via') {
+      for (const b of [clears.via, toks.via]) b.addEventListener('blur', (e) => { if (!pinning() && !(e.relatedTarget instanceof Node && viaRow.contains(e.relatedTarget))) closeEmptyVia(); });
+    }
     clears[f].addEventListener('click', () => {
       searchState.field = f;
       searchState.results = [];
@@ -357,7 +366,7 @@ export function start() {
       clearTimeout(searchState.debounce);
       typeAheadOff();
       clearPlacePins();
-      if (f === 'via') { if (journey.via) setVia(null); else closeViaRow(); input.blur(); return; } // the via stop goes, and its row
+      if (f === 'via') { if (journey.via) setVia(null); else closeEmptyVia(); input.blur(); return; } // the via stop goes, and its row
       // Home or Work being set, or the destination of a trip on show: only the text goes, the trip stays until
       // another place is picked (leaving the field brings its name back). The sheet's ✕ ends a trip, not this one
       // beside the field and the swap button.

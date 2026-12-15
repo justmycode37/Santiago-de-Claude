@@ -132,7 +132,10 @@ the next ride or the destination), the stay between them. `buildSteps()` makes e
 'to' | 'from'`; no change between the rides around it): the sheet shows "Walk to" the place, its via row with the
 stay, then the walk on; the map draws both walks and the via pin at the place. `viaStep()` and the rest find such a
 via by those walks, not by a station: on the way it is past once the walk on from it leaves, its stay counted from
-the end of the walk to it. The list's rows and the journey's header mark where it stops at the via with a yellow
+the end of the walk to it. Late there by the live times, the walk on leaves the whole stay later (to a ride: not before
+the engine has it leave), and a ride it can then no longer catch is said as a missed change is (`viaSpareOf()`). A
+Replan there (its stay running, or within 30 m of it on the walk there) plans on from there without it, leaving once
+what is left of the stay is over: the engine takes no via place at the start (`viaReached()`). The list's rows and the journey's header mark where it stops at the via with a yellow
 ring (`chainVia()` in `src/app/sheet-content.ts`). A `#r=` link keeps the place's name and position (its id field
 empty); the links and saved journeys through a station from before still open as they were.
 

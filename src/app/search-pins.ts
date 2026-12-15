@@ -509,8 +509,8 @@ function draw(emptyText: string) {
   }
   const placeCount = searchState.results.filter(isPlaceResult).length;
   let onMapLast: HTMLElement | null = null;
-  const enough = settingRole() ? false // one place to pick, not a list (saved-places-ui.ts)
-    : placeCount >= 2;
+  // (one place to pick, not a list: saved-places-ui.ts; the via's, whose places sheet would end the trip it is for)
+  const enough = settingRole() || searchState.field === 'via' ? false : placeCount >= 2;
   if (enough && (isPlaceResult(searchState.results[0] || {} as SearchResult) || !searchState.results.length)
     && !(typedCategory && searchState.field === 'to')) {
     const onMap = document.createElement('li');

@@ -498,7 +498,6 @@ export async function search(text: string) {
     if (document.activeElement === inputs.via) render(rows ? 'No results' : 'Search unavailable');
     return;
   }
-  searchState.last = { field, text };
   // (a house number after a street ↖ filled from an address: looked for in that address's town; forgotten once the
   // box no longer starts with that street)
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
@@ -553,6 +552,8 @@ export async function search(text: string) {
       // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
       searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
     }
+    // (the text whose list it is, once it is: Enter before then searches it and waits, not take the text before's)
+    searchState.last = { field, text };
     // (our own places found, but neither stops nor addresses: the list says why they are missing; set with the results,
     // also when the list is not drawn now: they are drawn as they are when the field is focused again)
     searchState.partial = final && !swiss && !kante && searchState.results.length > 0;

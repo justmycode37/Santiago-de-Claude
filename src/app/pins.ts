@@ -10,7 +10,7 @@ import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
 import { PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchField, type SearchResult } from './search.ts';
 import { pins } from './search-pins.ts';
-import { blurSearch, closeSearch, pointOf, setField, setPlanOpen, setStart, setVia, showDestinationJourney } from './trip-ends.ts';
+import { blurSearch, closeEmptyVia, closeSearch, pointOf, setField, setPlanOpen, setStart, setVia, showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { journeyEl } from './journey-map.ts';
 import { setDetent, sheetDetent } from './sheet.ts';
@@ -30,6 +30,9 @@ let mapPick: ((lngLat: LngLat) => void) | null = null;
 // (waiting for that tap is a layer of the Back stack, src/layers.ts: Back cancels it, as the hint's ✕ does)
 const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });
 export function armPin(f: SearchField | null) {
+  // the via's pin put nowhere (✕, Back, Escape, another pin, a tap outside Switzerland: pinTap()): its empty row closes,
+  // unless its field is being typed in, or the pin is being dragged out instead (endPinDrag())
+  if (armedPin === 'via' && f !== 'via' && document.activeElement !== inputs.via && !document.body.classList.contains('pin-dragging')) closeEmptyVia();
   armedPin = f;
   mapPick = null;
   for (const k of ENDS) toks[k].classList.toggle('armed', k === f);
@@ -157,6 +160,7 @@ function endPinDrag(f: SearchField, d: PinDrag, cancelled: boolean) {
   document.body.classList.remove('pin-dragging');
   toks[f].classList.remove('out');
   if (p) dropPin(f, map.unproject(p).toArray());
+  if (f === 'via' && document.activeElement !== inputs.via) closeEmptyVia(); // (put back, or where it cannot go)
 }
 
 // Long press / right click on the map: "From here" · "Via here" (a trip on show, with an engine that plans through any place) · "To here"
