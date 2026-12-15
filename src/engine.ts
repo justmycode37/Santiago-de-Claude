@@ -34,7 +34,7 @@
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
-  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, Formation, Holidays, Meta, Place,
+  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, FareRequestSchema, FareResponse, Formation, Holidays, Meta, Place,
   PlanRequestSchema, PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
@@ -396,6 +396,10 @@ export const KANTE = {
    *  1970-01-01): only while has('holidays') (src/app/holidays-load.ts). */
   holidays: (fromDay: number, toDay: number): Promise<Holidays> =>
     call((rpc, o) => rpc.getHolidays({ fromDay, toDay }, o), { timeout: 15000, quiet: true }),
+  /** The fare of a journey's rides in a tariff of zones the engine prices (a region's `fareNetworks`): only while
+   *  has('fare'). No fare (`fare` absent) where none prices them whole; `reason` says why. */
+  fare: (req: KanteAsk<typeof FareRequestSchema>): Promise<FareResponse> =>
+    call((rpc, o) => rpc.getFare(req, o), { timeout: 10000, quiet: true }),
   /** Keeps a shared journey (src/shared-journey.ts) → its id, and the app its /s/<id> page leads to. Quick: the Share
    *  button waits for it. */
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>): Promise<{ id: string; app: string }> =>

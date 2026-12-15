@@ -6,7 +6,7 @@ use crate::moment::Moment;
 use crate::pb::{self, engine_server::Engine};
 use crate::shares::{self, Shares};
 use crate::state::App;
-use crate::{formation, liveapi, wire};
+use crate::{fare, formation, liveapi, wire};
 use kante_core::time;
 use axum::http::StatusCode;
 use std::pin::Pin;
@@ -94,7 +94,7 @@ fn finite(v: &mut Option<f32>) {
 macro_rules! no_floats {
     ($($t:ident),*) => { $(impl Finite for pb::$t {})* };
 }
-no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, HolidaysRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest);
+no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, HolidaysRequest, FareRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest);
 
 impl Finite for pb::PlanOptions {
     fn finite(&mut self) {
@@ -292,6 +292,31 @@ impl Engine for Service {
         Ok(Response::new(holidays_of(h, r.from_day, r.to_day)))
     }
 
+    async fn get_fare(&self, r: Request<pb::FareRequest>) -> Result<Response<pb::FareResponse>, Status> {
+        let r = r.into_inner();
+        if self.app.fares.is_none() {
+            return Err(Status::failed_precondition("no fares.bin: `kante build` makes it from the regions' fare zones"));
+        }
+        let asked: Vec<fare::Asked> = r.rides.iter().map(|x| fare::Asked { trip: &x.trip_id, date: &x.date, from: x.from_seq, to: x.to_seq }).collect();
+        match fare::quote(&self.app, &asked) {
+            Err(msg) => Err(Status::invalid_argument(msg)),
+            Ok(Err(reason)) => Ok(Response::new(pb::FareResponse { fare: None, reason })),
+            Ok(Ok(p)) => Ok(Response::new(pb::FareResponse {
+                fare: Some(pb::Fare {
+                    network: p.network.id.to_string(),
+                    network_name: p.network.name.to_string(),
+                    product: p.tariff.product.to_string(),
+                    amount: p.quote.cents,
+                    currency: p.tariff.currency.to_string(),
+                    zones: p.quote.zones,
+                    zone_count: p.quote.paid.zones,
+                    price_source: p.quote.list.source.to_string(),
+                }),
+                reason: String::new(),
+            })),
+        }
+    }
+
     async fn vehicles(&self, r: Request<pb::VehiclesRequest>) -> Result<Response<pb::VehiclesResponse>, Status> {
         let r = r.into_inner();
         let bbox = api::bbox_of(&wire::bbox(r.bbox)).map_err(refused)?;
@@ -467,6 +492,27 @@ mod tests {
 
     fn walk_req(time: Option<u32>) -> Request<pb::WalkRequest> {
         Request::new(pb::WalkRequest { from: place(46.949, 7.439), to: place(46.95, 7.44), time, ..Default::default() })
+    }
+
+    /// Without fare zones GetFare is a part the engine has not got; with them, a request that is no journey is refused
+    /// and one no tariff prices has no fare and says why. (The pricing itself: kante_core::fares.)
+    #[tokio::test]
+    async fn fares_only_with_their_zones() {
+        let s = svc();
+        let ride = |trip: &str, date: &str, from_seq, to_seq| pb::FareRide { trip_id: trip.into(), date: date.into(), from_seq, to_seq };
+        let ask = |rides: Vec<pb::FareRide>| Request::new(pb::FareRequest { rides });
+        assert_eq!(s.get_fare(ask(vec![ride("t", "2026-12-15", 0, 1)])).await.unwrap_err().code(), tonic::Code::FailedPrecondition);
+        assert!(!s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "fare"));
+
+        let mut app = Arc::into_inner(s.app).unwrap();
+        app.fares = Some(kante_core::fares::Fares { networks: vec![kante_core::fares::NetworkStops { network: "mvv".into(), ..Default::default() }] });
+        let s = Service { app: Arc::new(app), shares: s.shares };
+        assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "fare"));
+        for bad in [vec![], vec![ride("t", "15.12.2026", 0, 1)], vec![ride("t", "2026-12-15", 1, 1)], (0..33).map(|_| ride("t", "2026-12-15", 0, 1)).collect()] {
+            assert_eq!(s.get_fare(ask(bad)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+        let none = s.get_fare(ask(vec![ride("nope", "2026-12-15", 0, 1)])).await.unwrap().into_inner();
+        assert!(none.fare.is_none() && none.reason.contains("unknown trip"), "{none:?}");
     }
 
     #[tokio::test]
@@ -805,6 +851,7 @@ mod tests {
             ("TripRequest", decoded::<pb::TripRequest>),
             ("FormationRequest", decoded::<pb::FormationRequest>),
             ("HolidaysRequest", decoded::<pb::HolidaysRequest>),
+            ("FareRequest", decoded::<pb::FareRequest>),
             ("VehiclesRequest", decoded::<pb::VehiclesRequest>),
             ("StreamVehiclesRequest", decoded::<pb::StreamVehiclesRequest>),
             ("DueRequest", decoded::<pb::DueRequest>),

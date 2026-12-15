@@ -14,6 +14,7 @@ mod alternatives;
 mod api;
 mod build;
 mod clip;
+mod fare;
 mod model;
 mod formation;
 mod grpc;

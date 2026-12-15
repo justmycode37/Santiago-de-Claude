@@ -58,6 +58,9 @@ service Engine {
   // The regions' public and school holidays and where each holds (Meta feature "holidays"; FAILED_PRECONDITION
   // without).
   rpc GetHolidays(HolidaysRequest) returns (Holidays);
+  // The fare of a journey inside a tariff of zones the engine prices (Meta feature "fare"; the networks:
+  // Meta.regions[].fare_networks). FAILED_PRECONDITION without fare zones.
+  rpc GetFare(FareRequest) returns (FareResponse);
 
   // The vehicles in a box at a moment.
   rpc Vehicles(VehiclesRequest) returns (VehiclesResponse);
@@ -611,6 +614,44 @@ message HolidayGrid {
 // The areas of a cell, as indexes into `Holidays.areas`.
 message HolidaySet {
   repeated uint32 areas = 1;
+}
+
+message FareRequest {
+  // The journey's rides in order: every trip ridden (a ride you stay seated on over several trips is one each).
+  repeated FareRide rides = 1;
+}
+
+message FareRide {
+  // As RideLeg.trip_id and RideLeg.service_date.
+  string trip_id = 1;
+  string date = 2;
+  // The calls boarded at and got off at (StopCall.seq).
+  uint32 from_seq = 3;
+  uint32 to_seq = 4;
+}
+
+message FareResponse {
+  // Absent where no tariff the engine has prices the journey whole: `reason` says why (for people, English).
+  optional Fare fare = 1;
+  string reason = 2;
+}
+
+// A ticket for the whole journey, as its network's price list gives it (docs/engine-contract.md, "Fares").
+message Fare {
+  // The network: "mvv" (Meta.regions[].fare_networks), and its name for people, "MVV".
+  string network = 1;
+  string network_name = 2;
+  // What the price is of: "single ticket".
+  string product = 3;
+  // In the currency's minor unit: cents.
+  uint32 amount = 4;
+  // ISO 4217: "EUR".
+  string currency = 5;
+  // The zones paid as people say them ("M–2"), and how many zones they count as.
+  string zones = 6;
+  uint32 zone_count = 7;
+  // The price list it is from, for people.
+  string price_source = 8;
 }
 
 message FormationRequest {
@@ -1394,7 +1435,7 @@ message Meta {
   RealtimeMeta realtime = 5;
   // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
   // "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "holidays" (GetHolidays), "fare" (GetFare)): names, as add-ons and the app ask
   // for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
@@ -1437,6 +1478,9 @@ message Region {
   repeated string attribution = 8;
   // Its timetable feeds that are loaded.
   repeated FeedInfo feeds = 9;
+  // The tariffs of zones the engine prices here (GetFare), by id: "mvv". Empty where its fare is an outside
+  // service's (Switzerland: transport.opendata.ch) or it has none; `features` has "fare" where either holds.
+  repeated string fare_networks = 10;
 }
 
 // A timetable feed an engine has loaded.

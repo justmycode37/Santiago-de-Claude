@@ -44,6 +44,9 @@ export interface Region {
   features: ReadonlySet<string>;
   attribution: readonly string[];
   feeds: readonly RegionFeed[];
+  /** The tariffs of zones the engine prices here (GetFare), by id ("mvv"); none where the fare is an outside
+   *  service's (Switzerland's: transport.opendata.ch) or there is none. */
+  fareNetworks: readonly string[];
 }
 
 /** Switzerland and Liechtenstein as the app has always taken them: the box of old, and everything there (what the
@@ -59,6 +62,7 @@ export const SWITZERLAND: Region = {
   // (what the app has always named, until the engine names its own)
   attribution: ['Timetable and real-time data: opentransportdata.swiss'],
   feeds: [{ id: 'ch', name: 'opentransportdata.swiss', version: '', validFrom: '', validTo: '', live: true }],
+  fareNetworks: [],
 };
 
 // ---- from the engine's meta
@@ -69,7 +73,7 @@ interface MetaBox { southWest?: MetaCoord; northEast?: MetaCoord }
 interface MetaFeed { id?: string; name?: string; version?: string; validFrom?: string; validTo?: string; realtime?: unknown }
 interface MetaRegion {
   id?: string; name?: string; countries?: readonly string[]; bounds?: MetaBox; validFrom?: string; validTo?: string;
-  features?: readonly string[]; attribution?: readonly string[]; feeds?: readonly MetaFeed[];
+  features?: readonly string[]; attribution?: readonly string[]; feeds?: readonly MetaFeed[]; fareNetworks?: readonly string[];
 }
 
 const deg = (c: MetaCoord | undefined, k: 'latE7' | 'lonE7') => (c?.[k] ?? NaN) / 1e7;
@@ -87,16 +91,18 @@ export function regionsOfMeta(meta: { regions?: readonly MetaRegion[] } | null |
       validFrom: r.validFrom || '', validTo: r.validTo || '',
       features: new Set(r.features ?? []), attribution: [...(r.attribution ?? [])],
       feeds: (r.feeds ?? []).filter((f) => f.id).map((f) => ({ id: f.id!, name: f.name || f.id!, version: f.version || '', validFrom: f.validFrom || '', validTo: f.validTo || '', live: f.realtime != null })),
+      fareNetworks: [...(r.fareNetworks ?? [])],
     });
   }
   return out.length ? out : null;
 }
 
 /** The regions as plain data, to keep between visits (the early script opens the map before any meta). */
-interface StoredRegion { id: string; name: string; countries: string[]; bounds: [[number, number], [number, number]]; validFrom: string; validTo: string; features: string[]; attribution: string[]; feeds: RegionFeed[] }
+interface StoredRegion { id: string; name: string; countries: string[]; bounds: [[number, number], [number, number]]; validFrom: string; validTo: string; features: string[]; attribution: string[]; feeds: RegionFeed[]; fareNetworks: string[] }
 export const toStored = (list: readonly Region[]): StoredRegion[] => list.map((r) => ({
   id: r.id, name: r.name, countries: [...r.countries], bounds: [[r.bounds[0][0], r.bounds[0][1]], [r.bounds[1][0], r.bounds[1][1]]],
   validFrom: r.validFrom, validTo: r.validTo, features: [...r.features], attribution: [...r.attribution], feeds: r.feeds.map((f) => ({ ...f })),
+  fareNetworks: [...r.fareNetworks],
 }));
 /** What toStored() gave, read back (as JSON gives it: anything); null when it is not that. */
 export function fromStored(v: unknown): Region[] | null {
@@ -112,6 +118,7 @@ export function fromStored(v: unknown): Region[] | null {
       validFrom: str(r.validFrom), validTo: str(r.validTo), features: new Set(strs(r.features)), attribution: strs(r.attribution),
       feeds: (Array.isArray(r.feeds) ? r.feeds : []).filter((f) => f && typeof f.id === 'string' && f.id)
         .map((f) => ({ id: f.id, name: str(f.name) || f.id, version: str(f.version), validFrom: str(f.validFrom), validTo: str(f.validTo), live: f.live === true })),
+      fareNetworks: strs(r.fareNetworks),
     });
   }
   return out;

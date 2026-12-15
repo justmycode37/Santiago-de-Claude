@@ -795,6 +795,7 @@ impl From<model::Region> for pb::Region {
             valid_to: r.valid_to,
             features: r.features.into_iter().map(str::to_string).collect(),
             attribution: r.attribution,
+            fare_networks: r.fare_networks.into_iter().map(str::to_string).collect(),
             feeds: r
                 .feeds
                 .into_iter()

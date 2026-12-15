@@ -1,6 +1,6 @@
 // ---- What the data has at a stop: its country (src/station-id.ts) and that country's region (src/regions.ts): the
-//      app hides what a region lacks (Germany: no coach order, no occupancy, no fare per journey; Austria: no live
-//      data either). docs/engine-contract.md, "Regions in `GetMeta`". Pure: no DOM, nothing runs as it loads. ----
+//      app hides what a region lacks (Germany: no coach order, no occupancy, a fare only inside a network the engine
+//      prices; Austria: no live data, no fare). docs/engine-contract.md, "Regions in `GetMeta`". Pure: no DOM, nothing runs as it loads. ----
 import { countryOf } from './station-id.ts';
 import { onRegions, regionHas, regionOfCountry, regions, type Region, type RegionFeature } from './regions.ts';
 
@@ -22,6 +22,9 @@ const regionOf = (country: string | null): Region => regionOfCountry(country) ??
 
 /** Whether the data has `feature` (a fare) at a stop call. */
 export const hasAtStop = (c: CallLike | null | undefined, feature: RegionFeature): boolean => regionHas(regionOf(countryOfCall(c)), feature);
+/** The tariffs of zones the engine prices in the region of a stop call (its `fareNetworks`): none where its fare is an
+ *  outside service's (Switzerland's). */
+export const fareNetworksAt = (c: CallLike | null | undefined): readonly string[] => regionOf(countryOfCall(c)).fareNetworks;
 
 /** The countries the engine's regions cover, lowercase. */
 export const coveredCountries = (): Set<string> => new Set(regions().flatMap((r) => r.countries));

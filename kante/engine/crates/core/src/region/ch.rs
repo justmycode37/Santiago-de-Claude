@@ -2,7 +2,7 @@
 //! `raw/ch/`. ATLAS, the building address register, the LV95 terrain model, the occupancy forecast and the coach
 //! order are Switzerland's own formats and services: its lines say so by their `format` and its `features`.
 
-use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source, Territory};
+use super::{feature, FareNetwork, FeedSource, LiveSource, PollLimits, Pricing, Region, SearchPolicy, Source, Territory};
 
 /// The ground of Switzerland and of Liechtenstein: swisstopo's swissBOUNDARIES3D, edition 2026-01, every vertex
 /// (`kante/scripts/territory.py` wrote the file).
@@ -79,6 +79,9 @@ pub static CH: Region = Region {
     ],
     // the cantons' and Liechtenstein's public and school holidays (`ch/`, `li/`; scripts/fetch-data.sh)
     calendar: &[Source { id: "openholidays", path: "raw/calendar/openholidays", format: "openholidays", required: false, credit: super::HOLIDAYS_CREDIT }],
+    fares: &[],
+    // the fare of a journey: transport.opendata.ch's, which the app asks (src/app/journey-actions.ts)
+    fare_networks: &[FareNetwork { id: "ch", name: "transport.opendata.ch", pricing: Pricing::Service { url: "https://transport.opendata.ch/v1/fare" } }],
     inland: Some(&TERRITORY),
     features: &[
         feature::LIVE,

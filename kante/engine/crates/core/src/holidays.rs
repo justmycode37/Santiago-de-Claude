@@ -165,7 +165,7 @@ pub struct CalendarDay {
 
 /// One semicolon file with a header: its rows as (field name → value) lookups. Fields may be quoted ("…", `""` for a
 /// quote).
-fn read_table(path: &Path) -> Result<Vec<Vec<(String, String)>>> {
+pub(crate) fn read_table(path: &Path) -> Result<Vec<Vec<(String, String)>>> {
     let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let text = text.trim_start_matches('\u{feff}');
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
@@ -192,7 +192,7 @@ fn split(line: &str) -> Vec<String> {
     out
 }
 
-fn field<'a>(row: &'a [(String, String)], name: &str) -> &'a str {
+pub(crate) fn field<'a>(row: &'a [(String, String)], name: &str) -> &'a str {
     row.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.trim())
 }
 

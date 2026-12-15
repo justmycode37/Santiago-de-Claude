@@ -32,7 +32,7 @@ const meta = create(MetaSchema, {
   regions: [
     { id: 'ch', name: 'Switzerland and Liechtenstein', countries: ['ch', 'li'], bounds: box(5.7, 45.6, 10.7, 48.0), validFrom: '2026-12-13', validTo: '2027-12-11',
       features: ['live', 'platforms', 'formation', 'occupancy', 'walk'], attribution: ['A', 'OSM'], feeds: [{ id: 'ch', name: 'opentransportdata.swiss', version: '20261210', realtime: { enabled: true } }] },
-    { id: 'de', name: 'Germany', countries: ['de'], bounds: box(5.8, 47.2, 15.1, 55.1), features: ['live', 'platforms', 'walk', 'a-new-one'], attribution: ['B', 'OSM'], feeds: [{ id: 'delfi', realtime: {} }] },
+    { id: 'de', name: 'Germany', countries: ['de'], bounds: box(5.8, 47.2, 15.1, 55.1), features: ['live', 'platforms', 'walk', 'fare', 'a-new-one'], fareNetworks: ['mvv'], attribution: ['B', 'OSM'], feeds: [{ id: 'delfi', realtime: {} }] },
     { id: 'at', name: 'Austria', countries: ['at'], bounds: box(9.5, 46.3, 17.2, 49.1), features: ['platforms'], attribution: ['C'], feeds: [{ id: 'oebb' }, { id: 'wl' }] },
   ],
 });
@@ -57,11 +57,12 @@ check(feedHas('', 'formation') && !feedHas('delfi', 'formation') && feedHas('del
 check(regionOfCountry('li')?.id === 'ch' && regionOfCountry('de')?.id === 'de' && regionOfCountry('fr') === null && regionOfCountry(null) === null && regionOfCountry('at')?.name === 'Austria', 'a region by country');
 check(same(creditLines(), ['A', 'OSM', 'B', 'C']), 'the credits, each once');
 check(regions()[1].features.has('a-new-one'), 'a feature the app does not know is kept and harms nothing');
+check(same(regions()[1].fareNetworks, ['mvv']) && regions()[0].fareNetworks.length === 0 && regions()[2].fareNetworks.length === 0 && SWITZERLAND.fareNetworks.length === 0, 'a region\'s fare networks: priced by the engine; none: a fare service, or no fare');
 
 // ---- kept between visits
 const stored = JSON.parse(JSON.stringify(toStored(regions())));
 const back = fromStored(stored)!;
-check(same(toStored(back), toStored(regions())) && back[0].features.has('formation') && !back[1].features.has('formation'), 'kept as plain data and read back the same');
+check(same(toStored(back), toStored(regions())) && back[0].features.has('formation') && !back[1].features.has('formation') && same(back[1].fareNetworks, ['mvv']), 'kept as plain data and read back the same');
 check(fromStored(null) === null && fromStored([]) === null && fromStored([{ id: 'ch' }]) === null && fromStored([{ id: 'ch', bounds: [[1, 1], [0, 2]] }]) === null && fromStored('x') === null, 'what is not that is not read');
 setRegions(null);
 check(regions()[0] === SWITZERLAND && told === 2 && !inCoverage([13.4, 52.5]), 'set to nothing: the default again');

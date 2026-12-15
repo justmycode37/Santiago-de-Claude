@@ -59,5 +59,39 @@ dem_tiles
 source scripts/fetch/calendar.sh
 calendar "$REGION_RAW/calendar/openholidays" de
 
+# ---- fare zones ($REGION_RAW/fares/mvv/: MVV's stops with their zones, and SOURCE). CC BY, without an account from
+# MVV's open data page (mvv-muenchen.de, "MVV-Content für Entwickler"); 0.7 MB, UTF-8, a new file about twice a year,
+# its name the timetable period's (s26: summer 2026): change the address here when MVV lists another. Its terms ask
+# the credit to name MVV, the data's date and the day it was taken: SOURCE says the file, its Last-Modified day and
+# today. Within two minutes; a failed download, or a file without the columns the engine reads
+# (kante_core::fares::read_zones), keeps the zones there are; without any Germany has no fare.
+mvv_zones() { # mvv_zones <dest folder> <url>
+  local dest=$1 url=$2 tmp stamp
+  if [[ -s $dest/SOURCE && $refresh -eq 0 ]]; then echo "have  $dest"; return 0; fi
+  tmp=$(mktemp -d)
+  echo "fetch $dest"
+  if curl -fsSL --retry 3 --max-time 120 --retry-max-time 120 -A "$UA" -D "$tmp/headers" -o "$tmp/${url##*/}" "$url" &&
+    python3 -I -c '
+import csv, sys
+with open(sys.argv[1], encoding="utf-8-sig", newline="") as f:
+    rows = list(csv.reader(f, delimiter=";"))
+if not rows or not {"Globale ID", "Tarifzone TSR", "Gemeindegebiet"} <= set(rows[0]) or len(rows) < 5000:
+    sys.exit(f"{sys.argv[1]}: not the columns the engine reads")
+' "$tmp/${url##*/}"; then
+    stamp=$(sed -n 's/^[Ll]ast-[Mm]odified: *//p' "$tmp/headers" | tail -1 | tr -d '\r')
+    stamp=$(date -u -d "$stamp" +%F 2>/dev/null || echo "unknown")
+    echo "${url##*/}, as of $stamp, retrieved $(date -u +%F)" > "$tmp/SOURCE"
+    rm -f "$tmp/headers"
+    rm -rf "$dest.old"
+    mkdir -p "$(dirname "$dest")"
+    [[ -d $dest ]] && mv "$dest" "$dest.old"
+    mv "$tmp" "$dest" && rm -rf "$dest.old" && echo "wrote $dest ($(cat "$dest/SOURCE"))"
+    return 0
+  fi
+  if [[ -s $dest/SOURCE ]]; then echo "keep  $dest (could not fetch a new one)"; else echo "warning: no fare zones at $dest: Germany will have no fares" >&2; fi
+  rm -rf "$tmp"
+}
+mvv_zones "$REGION_RAW/fares/mvv" https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/Haltestellen_Tarifzonen_s26.csv
+
 # ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
 if [[ -n ${missing_inputs:-} ]]; then echo "error: region $REGION has no $missing_inputs" >&2; false; fi

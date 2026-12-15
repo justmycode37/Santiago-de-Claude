@@ -16,7 +16,7 @@
 //! **Paths.** Switzerland's inputs are straight under `raw/` (`raw/gtfs/gtfs.zip`, `raw/atlas`,
 //! `raw/osm/switzerland-latest.osm.pbf`, …), where hosts have had them. Every other region's are under
 //! `raw/<region>/<kind>/…` (`raw/de/gtfs/delfi.zip`), the kinds named as Switzerland's folders are: `gtfs`,
-//! `registry`, `osm`, `register`, `dem`, `search`, `calendar`.
+//! `registry`, `osm`, `register`, `dem`, `search`, `calendar`, `fares`.
 //!
 //! **Which regions.** `kante build --regions ch,de,at`, else `KANTE_REGIONS`, else [`DEFAULT`]: [`select`]. The order
 //! is the table's, whatever the option's, so that a timetable's stops and trips do not depend on how the option was
@@ -36,6 +36,78 @@ pub use territory::Territory;
 /// The credit of every region's calendar ([`Region::calendar`]): OpenHolidays' data, laid on OpenStreetMap's
 /// boundaries; both ODbL, and so what the engine serves of them (GetHolidays).
 pub const HOLIDAYS_CREDIT: &str = "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)";
+
+/// How the journeys of a region, or of a part of it, get a fare ([`Region::fare_networks`]; per region in the API's
+/// `Meta.regions[].fare_networks`, the networks the engine prices). docs/regions.md, "Fares and passes".
+#[derive(Debug)]
+pub struct FareNetwork {
+    /// "mvv": `Meta.regions[].fare_networks`, `Fare.network`.
+    pub id: &'static str,
+    /// For people: "MVV".
+    pub name: &'static str,
+    pub pricing: Pricing,
+}
+
+#[derive(Debug)]
+pub enum Pricing {
+    /// An outside service the app asks for the fare of a journey; the engine has no part in it (Switzerland's:
+    /// transport.opendata.ch, which prices a connection of its own timetable).
+    Service { url: &'static str },
+    /// A tariff of zones the engine prices (GetFare), from the stops' zones and its price lists.
+    Zones(ZoneTariff),
+}
+
+/// A tariff of rings of zones round a middle (MVV's): a ticket pays every ring from the innermost to the outermost
+/// one the journey's calls are in, each once, however often it crosses them; a stop on a border (in two rings)
+/// counts in whichever makes the ticket cheaper. `kante_core::fares` prices it.
+#[derive(Debug)]
+pub struct ZoneTariff {
+    /// The stops' zones: the `id` of a source of [`Region::fares`].
+    pub stops: &'static str,
+    /// The rings from the inside out ("M", "1", … "14"), as the stops' file names them.
+    pub rings: &'static [&'static str],
+    /// Rings that count as two zones ("M").
+    pub double: &'static [&'static str],
+    /// Rings that, the only one paid, count as two ("1": its price is that of M or of two zones).
+    pub double_alone: &'static [&'static str],
+    /// ISO 4217: "EUR".
+    pub currency: &'static str,
+    /// What the price is of, for people: "single ticket".
+    pub product: &'static str,
+    /// The trips a ticket holds on.
+    pub trips: TripRule,
+    /// Its price lists, the oldest first: a journey is priced by the list of the day it starts.
+    pub prices: &'static [PriceList],
+}
+
+/// The trips a tariff holds on: of these modes, and not of these route types (GTFS, both included) or categories
+/// (`Line::category`): long-distance trains, coaches.
+#[derive(Debug)]
+pub struct TripRule {
+    pub modes: &'static [crate::Mode],
+    pub not_route_types: &'static [(u16, u16)],
+    pub not_categories: &'static [&'static str],
+}
+
+impl TripRule {
+    pub fn takes(&self, mode: crate::Mode, route_type: u16, category: &str) -> bool {
+        self.modes.contains(&mode) && !self.not_route_types.iter().any(|&(a, b)| (a..=b).contains(&route_type)) && !self.not_categories.contains(&category)
+    }
+}
+
+/// A tariff's prices from a day on, as its publisher lists them.
+#[derive(Debug)]
+pub struct PriceList {
+    /// The first day it holds: "2027-01-01".
+    pub from: &'static str,
+    /// Where it was read, for people (the document and its date).
+    pub source: &'static str,
+    /// A ticket's price in cents by the zones counted: one zone, two, …; the last for as many or more.
+    pub cents: &'static [u32],
+    /// How long a ticket holds by the zones counted: `(from this many zones, hours)`, in order. A journey longer
+    /// than its ticket holds is not priced.
+    pub hours: &'static [(u32, u32)],
+}
 
 /// A raw input: a file, or a folder read as all its files, under the data directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +293,12 @@ pub struct Region {
     /// Its countries' public and school holidays: a folder of OpenHolidays' calendars (`<cc>/…`, format
     /// "openholidays"), laid on the areas of its map extracts' boundaries (`kante_core::holidays`).
     pub calendar: &'static [Source],
+    /// The stops' fare zones of its zone networks ([`Pricing::Zones`]): a folder each, with the network's file and
+    /// `SOURCE` (what it is, its date and the day it was taken, which its credit names).
+    pub fares: &'static [Source],
+    /// How its journeys get a fare: an outside service or networks of zones ([`FareNetwork`]). The region lists
+    /// [`feature::FARE`] when one of them can price: a service always, a network while its zones are loaded.
+    pub fare_networks: &'static [FareNetwork],
     /// Address, map and register conventions for the places index.
     pub search_policy: SearchPolicy,
 
@@ -241,9 +319,18 @@ pub struct Region {
 }
 
 impl Region {
-    /// Its raw inputs beside the feeds, by kind: "registry", "extract", "register", "terrain", "search", "calendar".
-    pub fn sources(&self) -> [(&'static str, &'static [Source]); 6] {
-        [("registry", self.registries), ("extract", self.extracts), ("register", self.registers), ("terrain", self.terrain), ("search", self.search), ("calendar", self.calendar)]
+    /// Its raw inputs beside the feeds, by kind: "registry", "extract", "register", "terrain", "search", "calendar",
+    /// "fares".
+    pub fn sources(&self) -> [(&'static str, &'static [Source]); 7] {
+        [("registry", self.registries), ("extract", self.extracts), ("register", self.registers), ("terrain", self.terrain), ("search", self.search), ("calendar", self.calendar), ("fares", self.fares)]
+    }
+
+    /// Its tariffs of zones, with their networks.
+    pub fn zone_tariffs(&self) -> impl Iterator<Item = (&'static FareNetwork, &'static ZoneTariff)> {
+        self.fare_networks.iter().filter_map(|n| match &n.pricing {
+            Pricing::Zones(t) => Some((n, t)),
+            Pricing::Service { .. } => None,
+        })
     }
 
     /// Every credit line of it, each once, in the table's order.
@@ -388,6 +475,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A tariff's stops are one of its region's fare sources; its price lists are in order, each with a price a zone
+    /// count and the hours for the fewest; its rings are named once.
+    #[test]
+    fn tariffs_are_well_formed() {
+        let mut ids = std::collections::HashSet::new();
+        for r in ALL {
+            for n in r.fare_networks {
+                assert!(ids.insert(n.id), "fare network {} twice", n.id);
+            }
+            for (n, t) in r.zone_tariffs() {
+                assert!(r.fares.iter().any(|s| s.id == t.stops), "{}: no fare source {}", n.id, t.stops);
+                assert!(t.double.iter().chain(t.double_alone).all(|z| t.rings.contains(z)), "{}", n.id);
+                assert!(t.rings.iter().enumerate().all(|(i, z)| !t.rings[..i].contains(z)), "{}", n.id);
+                assert!(!t.prices.is_empty() && t.currency.len() == 3, "{}", n.id);
+                let days: Vec<_> = t.prices.iter().map(|p| crate::time::parse_date(p.from).expect("a day")).collect();
+                assert!(days.windows(2).all(|w| w[0] < w[1]), "{}: price lists out of order", n.id);
+                for p in t.prices {
+                    assert!(!p.cents.is_empty() && p.cents.windows(2).all(|w| w[0] <= w[1]), "{} {}", n.id, p.from);
+                    assert!(p.hours.first().is_some_and(|h| h.0 <= 1) && p.hours.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 <= w[1].1), "{} {}", n.id, p.from);
+                }
+            }
+        }
+        // Switzerland's fare is the outside service's, as it always was; Germany's MVV the engine's
+        assert!(matches!(CH.fare_networks, [FareNetwork { pricing: Pricing::Service { .. }, .. }]));
+        assert_eq!(DE.zone_tariffs().map(|(n, _)| n.id).collect::<Vec<_>>(), ["mvv"]);
     }
 
     #[test]

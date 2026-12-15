@@ -52,6 +52,10 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if app.holidays.is_some() {
         f.push("holidays");
     }
+    // a tariff of zones the engine prices (GetFare): its stops' zones loaded
+    if app.fares.is_some() {
+        f.push("fare");
+    }
     // the walking network has the maps of the countries around: walks abroad and across the border have ways
     if app.walks_abroad {
         f.push("walks-abroad");
@@ -93,6 +97,9 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
             // the first to the last day one of its feeds covers (each feed's own are in `feeds`)
             let from = feeds.iter().map(|f| f.start_date).min().expect("a loaded feed");
             let to = feeds.iter().map(|f| f.end_date).max().expect("a loaded feed");
+            // the tariffs of zones the engine prices here: those whose stops' zones are loaded
+            let zones = |id: &str| app.and_then(|a| a.fares.as_ref()).and_then(|f| f.network(id));
+            let fare_networks: Vec<&'static str> = r.zone_tariffs().filter(|(n, _)| zones(n.id).is_some()).map(|(n, _)| n.id).collect();
             let has = |name: &str| -> bool {
                 let Some(app) = app else { return false };
                 let search = app.search.as_ref();
@@ -107,7 +114,9 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                     // Region eligibility for formation/occupancy/fare is already declared by `r.features`.
                     feature::FORMATION => features.contains(&"formation"),
                     feature::OCCUPANCY => features.contains(&"occupancy"),
-                    feature::FARE => features.contains(&"fare"),
+                    // an outside service's fare always (Switzerland's, as the app has always asked it); a
+                    // network's while its zones are loaded
+                    feature::FARE => !fare_networks.is_empty() || r.fare_networks.iter().any(|n| matches!(n.pricing, region::Pricing::Service { .. })),
                     _ => false,
                 }
             };
@@ -122,6 +131,17 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                     attribution.push(f.attribution.clone());
                 }
             }
+            // a network's fare zones: credited while loaded, with the file's date and the day it was taken (its
+            // terms ask for both: SOURCE)
+            for (n, t) in r.zone_tariffs() {
+                let Some(s) = r.fares.iter().find(|s| s.id == t.stops) else { continue };
+                attribution.retain(|c| c != s.credit);
+                match zones(n.id) {
+                    Some(z) if !z.source.is_empty() => attribution.push(format!("{} ({})", s.credit, z.source)),
+                    Some(_) => attribution.push(s.credit.to_string()),
+                    None => {}
+                }
+            }
             model::Region {
                 id: r.id,
                 name: r.name,
@@ -131,6 +151,7 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                 valid_to: time::fmt_date(to),
                 features: r.features.iter().copied().filter(|f| has(f)).collect(),
                 attribution,
+                fare_networks,
                 feeds: feeds
                     .iter()
                     .map(|f| model::FeedInfo {

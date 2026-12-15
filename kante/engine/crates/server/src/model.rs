@@ -540,6 +540,8 @@ pub struct Region {
     pub features: Vec<&'static str>,
     pub attribution: Vec<String>,
     pub feeds: Vec<FeedInfo>,
+    /// The tariffs of zones it has loaded (GetFare), by id.
+    pub fare_networks: Vec<&'static str>,
 }
 
 pub struct FeedInfo {

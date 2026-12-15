@@ -58,6 +58,8 @@ pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
 /// The regions' public and school holidays and where each holds (`kante_core::holidays::Holidays`).
 pub const HOLIDAYS: &str = "holidays.bin";
+/// The stops' fare zones of the regions' zone networks (`kante_core::fares::Fares`).
+pub const FARES: &str = "fares.bin";
 /// The app's platform tiles, one store (`kante_tiles`, kante/docs/ARCHITECTURE.md, "kante-tiles").
 pub const PLATFORM_TILES: &str = kante_tiles::platforms::FILE;
 
@@ -154,6 +156,8 @@ pub const STEPS: &[Step] = &[
     Step { name: "tiles", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Soft(LINKS)]), outputs: &[(PLATFORM_TILES, kante_tiles::platforms::SCHEMA)] },
     // the regions' calendars, placed on their countries' and states' boundaries from the map
     Step { name: "holidays", inputs: Cow::Borrowed(&[]), outputs: &[(HOLIDAYS, kante_core::holidays::HOLIDAYS_SCHEMA)] },
+    // the stops' zones of the regions' fare networks (joined to the timetable's stations as the server loads it)
+    Step { name: "fares", inputs: Cow::Borrowed(&[]), outputs: &[(FARES, kante_core::fares::FARES_SCHEMA)] },
 ];
 
 pub fn step(name: &str) -> &'static Step {
@@ -178,6 +182,7 @@ pub fn region_inputs(step: &str, region: &Region) -> Vec<&'static str> {
         "search-places" => region.extracts.iter().filter(|s| s.format != CUTS).map(|s| s.path).chain(paths(region.registers)).chain(paths(region.search)).collect(),
         // (the boundaries from the region's own map, not the pieces of the countries around)
         "holidays" => paths(region.calendar).chain(region.extracts.iter().filter(|s| s.format != CUTS).map(|s| s.path)).collect(),
+        "fares" => paths(region.fares).collect(),
         _ => Vec::new(),
     }
 }
@@ -590,6 +595,9 @@ mod tests {
             raws(&step_for("holidays", &ch)),
             ["raw/calendar/openholidays", "raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf"]
         );
+        // Switzerland's fare is an outside service's: no zones to read; Germany's MVV zones
+        assert!(raws(&step_for("fares", &ch)).is_empty());
+        assert_eq!(raws(&step_for("fares", &[&region::DE])), ["raw/de/fares/mvv"]);
         for name in ["ttindex", "walkindex", "links", "raptorindex", "shapes", "search", "tiles"] {
             assert!(raws(&step_for(name, region::ALL)).is_empty(), "{name}");
             assert_eq!(step_for(name, region::ALL).inputs, step(name).inputs, "{name}");

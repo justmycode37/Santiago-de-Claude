@@ -21,6 +21,7 @@
 //! | `search`    |                                         | `timetable.bin`, `search-places.bin` | `search.bin` (stations) |
 //! | `tiles`     |                                         | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/engine-contract.md, "Platform tiles") |
 //! | `holidays`  | its calendars, its own extracts (the states' boundaries) |                    | `holidays.bin` (none without a calendar) |
+//! | `fares`     | its tariffs' fare zones                 |                                     | `fares.bin` (none without a zone file) |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -44,6 +45,7 @@
 //! The search reads the registers too (every address with its postcode and locality), and a region's directory of
 //! localities and its names: all optional for it, each one missing or unreadable said and left out.
 
+mod fares;
 mod holidays;
 mod search;
 
@@ -547,6 +549,11 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("holidays") {
         let regions = b.regions.clone();
         b.run("holidays", |_| holidays::build(&data, &built.join(manifest::HOLIDAYS), &regions))?;
+    }
+    // the stops' fare zones of the regions' tariffs: build/fares.rs
+    if b.wanted("fares") {
+        let regions = b.regions.clone();
+        b.run("fares", |_| fares::build(&data, &built.join(manifest::FARES), &regions))?;
     }
     eprintln!("build complete: {}", built.display());
     Ok(())

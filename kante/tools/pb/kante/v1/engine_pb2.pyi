@@ -398,6 +398,52 @@ class DueResponse(_message.Message):
     truncated: bool
     def __init__(self, t: _Optional[int] = ..., complete: bool = ..., truncated: bool = ..., due: _Optional[_Iterable[_Union[Due, _Mapping]]] = ...) -> None: ...
 
+class Fare(_message.Message):
+    __slots__ = ["amount", "currency", "network", "network_name", "price_source", "product", "zone_count", "zones"]
+    AMOUNT_FIELD_NUMBER: _ClassVar[int]
+    CURRENCY_FIELD_NUMBER: _ClassVar[int]
+    NETWORK_FIELD_NUMBER: _ClassVar[int]
+    NETWORK_NAME_FIELD_NUMBER: _ClassVar[int]
+    PRICE_SOURCE_FIELD_NUMBER: _ClassVar[int]
+    PRODUCT_FIELD_NUMBER: _ClassVar[int]
+    ZONES_FIELD_NUMBER: _ClassVar[int]
+    ZONE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    amount: int
+    currency: str
+    network: str
+    network_name: str
+    price_source: str
+    product: str
+    zone_count: int
+    zones: str
+    def __init__(self, network: _Optional[str] = ..., network_name: _Optional[str] = ..., product: _Optional[str] = ..., amount: _Optional[int] = ..., currency: _Optional[str] = ..., zones: _Optional[str] = ..., zone_count: _Optional[int] = ..., price_source: _Optional[str] = ...) -> None: ...
+
+class FareRequest(_message.Message):
+    __slots__ = ["rides"]
+    RIDES_FIELD_NUMBER: _ClassVar[int]
+    rides: _containers.RepeatedCompositeFieldContainer[FareRide]
+    def __init__(self, rides: _Optional[_Iterable[_Union[FareRide, _Mapping]]] = ...) -> None: ...
+
+class FareResponse(_message.Message):
+    __slots__ = ["fare", "reason"]
+    FARE_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    fare: Fare
+    reason: str
+    def __init__(self, fare: _Optional[_Union[Fare, _Mapping]] = ..., reason: _Optional[str] = ...) -> None: ...
+
+class FareRide(_message.Message):
+    __slots__ = ["date", "from_seq", "to_seq", "trip_id"]
+    DATE_FIELD_NUMBER: _ClassVar[int]
+    FROM_SEQ_FIELD_NUMBER: _ClassVar[int]
+    TO_SEQ_FIELD_NUMBER: _ClassVar[int]
+    TRIP_ID_FIELD_NUMBER: _ClassVar[int]
+    date: str
+    from_seq: int
+    to_seq: int
+    trip_id: str
+    def __init__(self, trip_id: _Optional[str] = ..., date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ...) -> None: ...
+
 class FeedInfo(_message.Message):
     __slots__ = ["id", "name", "realtime", "valid_from", "valid_to", "version"]
     ID_FIELD_NUMBER: _ClassVar[int]
@@ -1257,10 +1303,11 @@ class RealtimeMeta(_message.Message):
     def __init__(self, enabled: bool = ..., source: _Optional[_Union[LiveSource, str]] = ..., updated_at: _Optional[int] = ..., trips: _Optional[int] = ..., extras: _Optional[int] = ..., error: _Optional[str] = ..., feeds: _Optional[_Iterable[_Union[FeedStatus, _Mapping]]] = ...) -> None: ...
 
 class Region(_message.Message):
-    __slots__ = ["attribution", "bounds", "countries", "features", "feeds", "id", "name", "valid_from", "valid_to"]
+    __slots__ = ["attribution", "bounds", "countries", "fare_networks", "features", "feeds", "id", "name", "valid_from", "valid_to"]
     ATTRIBUTION_FIELD_NUMBER: _ClassVar[int]
     BOUNDS_FIELD_NUMBER: _ClassVar[int]
     COUNTRIES_FIELD_NUMBER: _ClassVar[int]
+    FARE_NETWORKS_FIELD_NUMBER: _ClassVar[int]
     FEATURES_FIELD_NUMBER: _ClassVar[int]
     FEEDS_FIELD_NUMBER: _ClassVar[int]
     ID_FIELD_NUMBER: _ClassVar[int]
@@ -1270,13 +1317,14 @@ class Region(_message.Message):
     attribution: _containers.RepeatedScalarFieldContainer[str]
     bounds: BBox
     countries: _containers.RepeatedScalarFieldContainer[str]
+    fare_networks: _containers.RepeatedScalarFieldContainer[str]
     features: _containers.RepeatedScalarFieldContainer[str]
     feeds: _containers.RepeatedCompositeFieldContainer[FeedInfo]
     id: str
     name: str
     valid_from: str
     valid_to: str
-    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., countries: _Optional[_Iterable[str]] = ..., bounds: _Optional[_Union[BBox, _Mapping]] = ..., valid_from: _Optional[str] = ..., valid_to: _Optional[str] = ..., features: _Optional[_Iterable[str]] = ..., attribution: _Optional[_Iterable[str]] = ..., feeds: _Optional[_Iterable[_Union[FeedInfo, _Mapping]]] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., countries: _Optional[_Iterable[str]] = ..., bounds: _Optional[_Union[BBox, _Mapping]] = ..., valid_from: _Optional[str] = ..., valid_to: _Optional[str] = ..., features: _Optional[_Iterable[str]] = ..., attribution: _Optional[_Iterable[str]] = ..., feeds: _Optional[_Iterable[_Union[FeedInfo, _Mapping]]] = ..., fare_networks: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ReverseRequest(_message.Message):
     __slots__ = ["pos"]

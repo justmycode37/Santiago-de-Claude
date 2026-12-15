@@ -10,6 +10,10 @@ export interface TicketFare {
   fare?: number | null;
   halfFare?: number | null;
 }
+/** A journey's price as a fare service gives it (src/app/journey-actions.ts, quoteTicket): Swiss francs, full and Half
+ *  Fare, as before; or a network's ticket in euros (`currency`; `fare` only), with what it is (`label`: "MVV single
+ *  ticket, zones M–2"). */
+export interface TicketQuote extends TicketFare { currency?: 'EUR'; label?: string }
 /** A trip in Germany or Austria (src/passes.ts): its price in euros (in `fare`; no Half Fare), the country
  *  it starts in, and whether every ride is regional or local (what a Deutschlandticket would cover). Absent: a Swiss
  *  trip in CHF, as before. */

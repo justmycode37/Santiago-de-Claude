@@ -92,6 +92,8 @@ pub struct App {
     pub occupancy: crate::occupancy::Shared,
     /// The regions' public and school holidays and where each holds (`holidays.bin`; None without it).
     pub holidays: Option<kante_core::holidays::Holidays>,
+    /// The stops' fare zones of the regions' tariffs (`fares.bin`; None without it): GetFare.
+    pub fares: Option<kante_core::fares::Fares>,
     pub walk_bbox: BBox,
     /// The walking network was built with maps of the countries around (`raw/osm/border`): walks abroad and across
     /// the border have ways (GetMeta "walks-abroad").
@@ -387,6 +389,7 @@ impl App {
         }
         let (search_ok, doors_ok, shapes_ok, tiles_ok) = (there(manifest::SEARCH)?, walking && there(manifest::DOORS)?, there(manifest::SHAPES)?, there(manifest::PLATFORM_TILES)?);
         let holidays_ok = there(manifest::HOLIDAYS)?;
+        let fares_ok = there(manifest::FARES)?;
 
         // The big caches are independent: load them side by side.
         let (tt, (walk_parts, search)) = join2(
@@ -484,6 +487,7 @@ impl App {
         let holidays = holidays_ok
             .then(|| timed("holidays", || io::load::<kante_core::holidays::Holidays>(&built.join(manifest::HOLIDAYS), kante_core::holidays::HOLIDAYS_SCHEMA)))
             .transpose()?;
+        let fares = fares_ok.then(|| timed("fares", || io::load::<kante_core::fares::Fares>(&built.join(manifest::FARES), kante_core::fares::FARES_SCHEMA))).transpose()?;
 
         let idx = timed("timetable index", || io::load::<TimetableIndex>(&built.join(manifest::TTINDEX), TTINDEX_SCHEMA))?;
         if !idx.fits(&tt) {
@@ -551,6 +555,7 @@ impl App {
             profiles: Default::default(),
             occupancy: Default::default(),
             holidays,
+            fares,
             walk_bbox,
             walks_abroad,
             walk_regions,
@@ -591,6 +596,7 @@ impl App {
             profiles: Default::default(),
             occupancy: Default::default(),
             holidays: None,
+            fares: None,
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
             walks_abroad: false,
             walk_regions: Vec::new(),

@@ -8,7 +8,7 @@ import type { JourneyStep } from '../app/journey-steps.ts';
 import type { SearchCategory } from '../app/categories.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { Theme } from '../theme.ts';
-import type { TicketFare } from '../pricing-history.ts';
+import type { TicketQuote } from '../pricing-history.ts';
 import type { TicketShop } from '../ticket-links.ts';
 import type { Fix } from '../gps-filter.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
@@ -29,12 +29,12 @@ export interface PlatformViewArgs {
 export interface JourneyPlanned { req: number; steps: JourneyStep[] }
 /** The trip as the fare row prices it (app/journey-actions.ts). */
 export interface FareTrip { from: string; to: string; departure: string | null; rides: (string | null)[][] }
-/** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote. `shop`:
- *  the ticket's shop (src/ticket-links.ts: SHOP_LABEL names it). `euro`: the journey starts in Germany or
- *  Austria and has no price per journey: its country, and whether every ride is regional or local (what a
- *  Deutschlandticket covers); the price paid is entered in euros. */
+/** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote (in
+ *  euros, with its label, inside a network the engine prices). `shop`: the ticket's shop (src/ticket-links.ts:
+ *  SHOP_LABEL names it). `euro`: the journey starts in Germany or Austria: its country, and whether every ride is
+ *  regional or local (what a Deutschlandticket covers); the price paid is entered in euros. */
 export interface FareRowArgs {
-  trip: FareTrip; hasTicket: boolean; quote: Promise<TicketFare | null>; shop?: TicketShop | null;
+  trip: FareTrip; hasTicket: boolean; quote: Promise<TicketQuote | null>; shop?: TicketShop | null;
   euro?: { country: string; regional: boolean } | null;
 }
 /** The trip whose journeys the list shows (sheet-content.ts listBody()): the plan's start and end, its time, and the

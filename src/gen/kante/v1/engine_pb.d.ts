@@ -1501,6 +1501,147 @@ export declare type HolidaySet = Message<"kante.v1.HolidaySet"> & {
 export declare const HolidaySetSchema: GenMessage<HolidaySet>;
 
 /**
+ * @generated from message kante.v1.FareRequest
+ */
+export declare type FareRequest = Message<"kante.v1.FareRequest"> & {
+  /**
+   * The journey's rides in order: every trip ridden (a ride you stay seated on over several trips is one each).
+   *
+   * @generated from field: repeated kante.v1.FareRide rides = 1;
+   */
+  rides: FareRide[];
+};
+
+/**
+ * Describes the message kante.v1.FareRequest.
+ * Use `create(FareRequestSchema)` to create a new message.
+ */
+export declare const FareRequestSchema: GenMessage<FareRequest>;
+
+/**
+ * @generated from message kante.v1.FareRide
+ */
+export declare type FareRide = Message<"kante.v1.FareRide"> & {
+  /**
+   * As RideLeg.trip_id and RideLeg.service_date.
+   *
+   * @generated from field: string trip_id = 1;
+   */
+  tripId: string;
+
+  /**
+   * @generated from field: string date = 2;
+   */
+  date: string;
+
+  /**
+   * The calls boarded at and got off at (StopCall.seq).
+   *
+   * @generated from field: uint32 from_seq = 3;
+   */
+  fromSeq: number;
+
+  /**
+   * @generated from field: uint32 to_seq = 4;
+   */
+  toSeq: number;
+};
+
+/**
+ * Describes the message kante.v1.FareRide.
+ * Use `create(FareRideSchema)` to create a new message.
+ */
+export declare const FareRideSchema: GenMessage<FareRide>;
+
+/**
+ * @generated from message kante.v1.FareResponse
+ */
+export declare type FareResponse = Message<"kante.v1.FareResponse"> & {
+  /**
+   * Absent where no tariff the engine has prices the journey whole: `reason` says why (for people, English).
+   *
+   * @generated from field: optional kante.v1.Fare fare = 1;
+   */
+  fare?: Fare | undefined;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message kante.v1.FareResponse.
+ * Use `create(FareResponseSchema)` to create a new message.
+ */
+export declare const FareResponseSchema: GenMessage<FareResponse>;
+
+/**
+ * A ticket for the whole journey, as its network's price list gives it (docs/engine-contract.md, "Fares").
+ *
+ * @generated from message kante.v1.Fare
+ */
+export declare type Fare = Message<"kante.v1.Fare"> & {
+  /**
+   * The network: "mvv" (Meta.regions[].fare_networks), and its name for people, "MVV".
+   *
+   * @generated from field: string network = 1;
+   */
+  network: string;
+
+  /**
+   * @generated from field: string network_name = 2;
+   */
+  networkName: string;
+
+  /**
+   * What the price is of: "single ticket".
+   *
+   * @generated from field: string product = 3;
+   */
+  product: string;
+
+  /**
+   * In the currency's minor unit: cents.
+   *
+   * @generated from field: uint32 amount = 4;
+   */
+  amount: number;
+
+  /**
+   * ISO 4217: "EUR".
+   *
+   * @generated from field: string currency = 5;
+   */
+  currency: string;
+
+  /**
+   * The zones paid as people say them ("M–2"), and how many zones they count as.
+   *
+   * @generated from field: string zones = 6;
+   */
+  zones: string;
+
+  /**
+   * @generated from field: uint32 zone_count = 7;
+   */
+  zoneCount: number;
+
+  /**
+   * The price list it is from, for people.
+   *
+   * @generated from field: string price_source = 8;
+   */
+  priceSource: string;
+};
+
+/**
+ * Describes the message kante.v1.Fare.
+ * Use `create(FareSchema)` to create a new message.
+ */
+export declare const FareSchema: GenMessage<Fare>;
+
+/**
  * @generated from message kante.v1.FormationRequest
  */
 export declare type FormationRequest = Message<"kante.v1.FormationRequest"> & {
@@ -3949,7 +4090,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
    * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "holidays" (GetHolidays), "fare" (GetFare)): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
@@ -4077,6 +4218,14 @@ export declare type Region = Message<"kante.v1.Region"> & {
    * @generated from field: repeated kante.v1.FeedInfo feeds = 9;
    */
   feeds: FeedInfo[];
+
+  /**
+   * The tariffs of zones the engine prices here (GetFare), by id: "mvv". Empty where its fare is an outside
+   * service's (Switzerland: transport.opendata.ch) or it has none; `features` has "fare" where either holds.
+   *
+   * @generated from field: repeated string fare_networks = 10;
+   */
+  fareNetworks: string[];
 };
 
 /**
@@ -5894,6 +6043,17 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof HolidaysRequestSchema;
     output: typeof HolidaysSchema;
+  },
+  /**
+   * The fare of a journey inside a tariff of zones the engine prices (Meta feature "fare"; the networks:
+   * Meta.regions[].fare_networks). FAILED_PRECONDITION without fare zones.
+   *
+   * @generated from rpc kante.v1.Engine.GetFare
+   */
+  getFare: {
+    methodKind: "unary";
+    input: typeof FareRequestSchema;
+    output: typeof FareResponseSchema;
   },
   /**
    * The vehicles in a box at a moment.

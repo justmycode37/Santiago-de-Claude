@@ -16,14 +16,16 @@ The engine says in `GetMeta` which regions it covers and what each has ([engine-
 | Timetable | opentransportdata.swiss GTFS + ATLAS | DELFI GTFS + zHV | Mobilitätsverbünde Österreich (account needed) |
 | Live data | SIRI-ET, GTFS-RT (key) | DELFI GTFS-RT through MOTIS (no key) | none open |
 | Platforms | ATLAS, every quay | zHV quays, the feed's platform codes | the national sets' quays |
-| Coach order, occupancy, fare per journey | yes | no | no |
+| Coach order, occupancy | yes | no | no |
+| Fare per journey | transport.opendata.ch | inside MVV's network (Munich) | no |
 | Walks, doors | OpenStreetMap + swisstopo's register | OpenStreetMap + 13 states' house coordinates | OpenStreetMap + BEV's register |
 | Hills | swissALTIRegio | Mapterhorn | Mapterhorn |
 | Search | map, register, localities, swissNAMES3D | map, registers | map, register |
 | Public and school holidays | OpenHolidays by canton (and Liechtenstein) | OpenHolidays by state | OpenHolidays by state |
 
-Germany and Austria publish no coach order, no occupancy forecast and no fare for a single journey in the open, so
-those regions do not list `formation`, `occupancy` or `fare`. ÖBB's coach order exists only on an unofficial web
+Germany and Austria publish no coach order and no occupancy forecast in the open, so those regions do not list
+`formation` or `occupancy`; of fares, only MVV's zones (below), so Germany lists `fare` while they are loaded and
+Austria never. ÖBB's coach order exists only on an unofficial web
 backend (`live.oebb.at`); the app does not use it, since it is no open interface. DB's coach order and occupancy are
 not reachable (bahn.de blocks automated clients; DB's API marketplace needs an account).
 
@@ -132,7 +134,34 @@ The button names the shop ("Ticket · bahn.de", "Ticket · ÖBB"). Regional shop
 
 ## Fares and passes
 
-No machine-readable fare data exists for either country. `src/passes.ts` keeps a hand-made table of the passes
+A region's fare comes from one of two kinds of source, its `fare_networks` in the region table
+(`kante_core::region::FareNetwork`):
+
+- **An outside service** the app asks: Switzerland's, transport.opendata.ch (`/v1/fare`, for what sbb.ch's ticket
+  link sells; `src/app/journey-actions.ts`). The engine has no part in it; the region lists `fare` always.
+- **A tariff of zones** the engine prices (`GetFare`; [engine-contract.md](engine-contract.md), "Fares"). One so far,
+  MVV's, Munich's network:
+  - **Zones**: MVV's stops with their zones (`Haltestellen_Tarifzonen_s26.csv`, 9,627 stops, zones M and 1–12, 1,005
+    of them on the border of M and 1), fetched by `kante/scripts/fetch/de.sh` into `raw/de/fares/mvv` with
+    `SOURCE` (the file, its date, the day it was taken), read by the `fares` step into `fares.bin`, joined to the
+    timetable's stations by their DHID (three fields, `de:09162:6`). 8,775 of its stops are in DELFI; of DELFI's
+    stations in the 18 districts wholly inside the network, 90 to 99.5 % have a zone (December 2026).
+  - **Counting**: a ticket pays every ring from the innermost to the outermost one the journey's calls are in (from
+    boarding to getting off, every ride), each once; a stop on a border counts in whichever ring is cheaper; M counts
+    as two zones, and zone 1 alone as two (the lists price it with M). Zone 3 to zone 3 through the city is M–3.
+  - **Prices**: MVV publishes none to read: `region/de.rs` has its single-ticket prices ("Einzelfahrt Erwachsene")
+    entered by hand from its price lists, with their dates (from 1 January 2026, Stand 08.05.2026; from 1 January
+    2027, Stand 18.09.2026: 2.70 for one zone to 29.40 for fourteen and more), and how long a ticket holds (two hours
+    for M or two zones, three from three zones, five from seven). A journey is priced by the list of the day it
+    starts, and not at all when it is longer than its ticket holds. Add a list when MVV publishes one.
+  - **Trips**: S-Bahn, U-Bahn, trams, buses, on-demand buses and regional trains; not long-distance trains (route
+    types 101–105; ICE, IC, EC, EN, NJ, RJ, RJX, FLX, …) or coaches (200–209). A journey is priced only whole: every
+    ride on such a trip and every station with a zone.
+  - **Shown**: "€8.60 · MVV single ticket, zones M–2", no Half Fare; a pass that covers the journey still comes first.
+
+A journey whose rides are in regions of both kinds, or of none, has no price. Elsewhere in Germany and Austria no
+machine-readable fare exists in the open (ÖBB's fare tables are PDFs by station name and route: not used).
+`src/passes.ts` keeps a hand-made table of the passes
 (Deutschlandticket, BahnCards, KlimaTicket Ö and the regional KlimaTickets, Vorteilscard), with the date it was last
 checked (`PASS_PRICES_AS_OF`), from the operators' pages and the press. A journey shows whether a pass the traveller
 holds covers it; no price for a single journey is invented. Update the table when the prices change.
@@ -152,6 +181,7 @@ holds covers it; no price for a single journey is invented. Update the table whe
 | Mapterhorn terrain | the source models' licences | "Mapterhorn, from the states' terrain models" |
 | OpenStreetMap (walks, base map abroad) | ODbL | "© OpenStreetMap contributors" |
 | OpenHolidays (holidays), on OpenStreetMap's boundaries | ODbL | "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)", every region's |
+| MVV's stops with their fare zones | CC BY (version not stated; the terms ask for MVV's name, the data's date and the day it was taken) | "Fare zones: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY (Haltestellen_Tarifzonen_s26.csv, as of 2026-04-28, retrieved 2026-12-15)": the dates from `SOURCE`, while loaded |
 
 The base map beyond the border (OpenFreeMap) is credited by the app ([map-terrain.md](map-terrain.md), "Beyond the
 border"). Every outside host the app, the engine and the builds reach is in
@@ -184,7 +214,6 @@ Checked in December 2026: each downloads without an account, under the licence n
 | Wiener Linien GTFS (36 MB) | Vienna's line colours | CC BY 4.0 | line name |
 | Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
 | Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |
-| MVV `Haltestellen_Tarifzonen_s26.csv` | MVV fare zone of every stop: a single-journey fare inside Munich's network | CC BY | DHID |
 | ÖBB Relationspreise (`data.oebb.at`, PDF tables, 1–2 GB) | ÖBB standard single-journey fares between station pairs | CC BY 4.0 | station name |
 | MVV Regionalbus occupancy (`api.opendata-oepnv.de`, yearly CSV) | occupancy forecast per stop pair, regional buses only | CC BY 4.0 | DHID, line, time |
 
