@@ -975,6 +975,16 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_last_look_ahead_through_a_stay_sees_the_days_of_its_last_second() {
+        // asked at 23:59:59: nothing until `t1` 48 h and a second on (midnight, the day after tomorrow), 12 h at `b`,
+        // `t2` at 00:20 two days after `t1`'s day, the only ride to `c`: the days looked at reach that far
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([0, 10, 20, 40], [0b1000, 0b10_0000]);
+        let want = vec![(time::to_unix(today + 2, 0), time::to_unix(today + 4, 40 * 60))];
+        assert_eq!(dep_arr(&s, through_b(time::to_unix(today, 0) - 1, &[12 * 3600])).await, want);
+    }
+
+    #[tokio::test]
     async fn two_via_places_in_a_row_within_a_walk_are_refused() {
         let today: Date = time::from_unix(now_unix()).0;
         let s = bern_b_c_on([540, 555, 615, 630], [2, 2]);

@@ -429,7 +429,8 @@ impl App {
         let mut alerts: Vec<model::JourneyAlert> = Vec::new();
         // when the via walked to last was reached, as shown
         let mut place_at: Option<i64> = None;
-        // the walks to a via's place (by their index in `legs`) and the time after them that is not theirs to spare
+        // the walks to a via's place, and the access walk to a via's station (by their index in `legs`), and the time
+        // after them that is not theirs to spare: the stays
         let mut via_stays: Vec<(usize, i64)> = Vec::new();
         let mut key: u64 = 1469598103934665603;
         let mut mix = |v: u64| {
@@ -957,7 +958,8 @@ impl App {
             .collect();
         // shortcut: the router walks from a via's place only to a stop, never straight to the next via's place, so two
         // places in a row within the longest walk of each other (or one place twice) find no journey: refused here
-        // instead. Upgrade to a place-to-place walk in the router when the app sends more than one via.
+        // instead. That also refuses two such places a ride apart (1 km, a tram between them) that would be found.
+        // Revisit, with a place-to-place walk in the router, when the app sends more than one via.
         let places_near = |j: usize| via_ep[j].station.is_none() && via_ep[j + 1].station.is_none() && self.walk_between(&via_ends[j].from, &via_ends[j + 1].to, &profile, reach).is_some();
         if (0..via_ends.len().saturating_sub(1)).any(places_near) {
             return Err("two via places in a row are within walking distance of each other: give them as one via with both stays".into());
@@ -1127,7 +1129,8 @@ impl App {
         // that much earlier.
         let back = if matches!(dir, Dir::ArriveBy(_)) { stays } else { 0 };
         let days = match dir {
-            Dir::After(t) => days(t, t + 48 * 3600),
+            // (the last look ahead searches from 32 h and a second on, for 16 h)
+            Dir::After(t) => days(t, t + 48 * 3600 + 1),
             Dir::Before(t) => days(t - 14 * 3600, t + 2 * 3600),
             Dir::ArriveBy(t) => days(t - (14 * 3600 + back) as i64, t - back as i64),
         };

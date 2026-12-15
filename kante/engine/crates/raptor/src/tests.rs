@@ -2753,59 +2753,60 @@ fn very_late_train_is_still_caught() {
 }
 
 /// Plain plans' speed with few and many access stops (the plain range loop must stay main's), and a digest of
-/// sampled plain journeys to compare with main's. Run alone, release: `cargo test --release -p kante-raptor --lib review_plain_hot -- --ignored --nocapture`.
+/// sampled plain journeys to compare with main's. Run alone, release:
+/// `cargo test --release -p kante-raptor --lib plain_hot_bench -- --ignored --nocapture`.
 #[test]
 #[ignore]
-fn review_plain_hot() {
+fn plain_hot_bench() {
     for origins in [8, 120] {
-        let mut b=Builder::new();
-        let hub=b.stop("hub");
-        let z=b.stop("end");
-        let l=b.line("R", Mode::Bus);
-        let p=b.pattern(l,&[hub,z]);
-        b.trips_every(p,hm(8,10),1800,6,&[0,900]);
-        let mut access=Vec::new();
+        let mut b = Builder::new();
+        let hub = b.stop("hub");
+        let z = b.stop("end");
+        let l = b.line("R", Mode::Bus);
+        let p = b.pattern(l, &[hub, z]);
+        b.trips_every(p, hm(8, 10), 1800, 6, &[0, 900]);
+        let mut access = Vec::new();
         for i in 0..origins {
-            let a=b.stop(&format!("A{i}"));
-            let pa=b.pattern(l,&[a,hub]);
-            let w=(i*37)%700;
-            access.push((a,w));
-            b.trips_every(pa,hm(8,0)+(i*60)%600,600,9,&[0,1200+i%10]);
+            let a = b.stop(&format!("A{i}"));
+            let pa = b.pattern(l, &[a, hub]);
+            access.push((a, (i * 37) % 700));
+            b.trips_every(pa, hm(8, 0) + (i * 60) % 600, 600, 9, &[0, 1200 + i % 10]);
         }
-        let w=World::new(b);
-        let egr=[(z,0)];
-        let q=Query{window:3600,..query(hm(8,0),&access,&egr,&w.none)};
-        let first=w.rt.plan(&q);
-        assert!(!first.is_empty());
-        let mut duration=Vec::new();
-        let mut total=0;
-        let count=if origins==8 { 1500 } else { 100 };
+        let w = World::new(b);
+        let egr = [(z, 0)];
+        let q = Query { window: 3600, ..query(hm(8, 0), &access, &egr, &w.none) };
+        assert!(!w.rt.plan(&q).is_empty());
+        let mut duration = Vec::new();
+        let mut total = 0;
+        let count = if origins == 8 { 1500 } else { 100 };
         for _ in 0..9 {
-            let start=std::time::Instant::now();
+            let start = std::time::Instant::now();
             for _ in 0..count {
-                let x=std::hint::black_box(w.rt.plan(std::hint::black_box(&q)));
-                total+=x.len();
+                total += std::hint::black_box(w.rt.plan(std::hint::black_box(&q))).len();
             }
-            duration.push(start.elapsed().as_nanos()/count);
+            duration.push(start.elapsed().as_nanos() / count);
         }
         duration.sort();
-        println!("review bench: origins={origins} n={total} median {} ns/plan series {duration:?}", duration[4]);
+        println!("bench: origins={origins} n={total} median {} ns/plan series {duration:?}", duration[4]);
     }
-    let mut digest: u64=0;
-    let mut total=0;
+    let mut digest: u64 = 0;
+    let mut total = 0;
     for seed in 1..=25 {
-        let (w,fp) = random_world(seed + 120);
-        let mut rng=Rng(seed*47+1);
+        let (w, fp) = random_world(seed + 120);
+        let mut rng = Rng(seed * 47 + 1);
         for _ in 0..100 {
             let mut case = random_case(&mut rng, w.tt().stops.len());
-            case.window=rng.range(0,16)*900;
-            let q=case.q(&fp);
-            for j in w.rt.plan(&q) {
-               total+=1;
-               for x in [j.dep as u64, j.arr as u64, j.transfers as u64] { digest=digest.wrapping_mul(1000003)^x; }
-               for (t,a,b) in rides(&j) { digest=digest.wrapping_mul(1000003)^((t as u64)<<32|(a as u64)<<16|b as u64); }
+            case.window = rng.range(0, 16) * 900;
+            for j in w.rt.plan(&case.q(&fp)) {
+                total += 1;
+                for x in [j.dep as u64, j.arr as u64, j.transfers as u64] {
+                    digest = digest.wrapping_mul(1000003) ^ x;
+                }
+                for (t, a, b) in rides(&j) {
+                    digest = digest.wrapping_mul(1000003) ^ ((t as u64) << 32 | (a as u64) << 16 | b as u64);
+                }
             }
         }
     }
-    println!("review plain sample {total} digest {digest}");
+    println!("plain sample {total} digest {digest}");
 }
