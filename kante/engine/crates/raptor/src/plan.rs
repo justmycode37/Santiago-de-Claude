@@ -247,10 +247,9 @@ impl Scratch {
     }
 }
 
-/// Working memory of the searches running at once ([`kante_core::pool`]).
+/// Working memory of the searches running at once ([`kante_core::pool`]). Only searches without vias keep theirs:
+/// one through vias holds labels per via and one more, and kept, those would add to what the others keep.
 static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
-/// The same for searches through vias, whose labels are several times as large: kept apart, so the others stay small.
-static SCRATCH_VIA: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
 
 /// A trip on a service date, with everything needed to read its live times.
 #[derive(Clone, Copy)]
@@ -368,7 +367,21 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if q.via.is_empty() {
         SCRATCH.with(|s| run(rt, &days, q, s))
     } else {
-        SCRATCH_VIA.with(|s| run(rt, &days, q, s))
+        // A via search's labels are not kept (they would stay beside the plain ones): it makes its own, in the room of
+        // as many idle plain sets, so the sets in memory are no more than plain searches alone make. Its memory goes
+        // back to the system when it ends, also when it panics.
+        // shortcut: a plain search after it allocates the sets it shed again, and via windows running on every core hold
+        // more sets than plain ones can (see FOOTPRINT.md); pool label layers across both kinds, counted against the
+        // cores, if either shows in plain times or memory
+        struct Fresh(Scratch);
+        impl Drop for Fresh {
+            fn drop(&mut self) {
+                drop(std::mem::take(&mut self.0));
+                kante_core::pool::released();
+            }
+        }
+        SCRATCH.shed(q.via.len().min(MAX_VIA) + 1);
+        run(rt, &days, q, &mut Fresh(Scratch::default()).0)
     }
 }
 
