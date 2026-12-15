@@ -1,180 +1,89 @@
-// ---------- The regions the engine covers, and what each has ----------
-// The app was built for Switzerland: one box round it, one check of whether a place is inside, and features taken for granted (live data, coach order, a fare). An engine built for more says, in its meta
-// (Meta.regions, kante/proto), which regions it covers, with a box, the days its timetable has, what it has there
-// and whom to credit; this file is how the app reads that (docs/engine-contract.md, "Regions in `GetMeta`"). An engine that lists no region
-// (one from before regions, or none reached yet) is Switzerland and Liechtenstein, as the app always took it.
-//
-// Nothing of the page here, and no generated code: the early script and the tests can take it as it is. The meta is
-// handed in by whoever has it (setRegions(regionsOfMeta(meta))); what the page remembers of it between visits is the
-// plain form toStored() gives and fromStored() reads back.
+// Regions advertised by GetMeta (default: CH/LI), persisted in localStorage, plus map limits and stop-level feature checks.
+import { countryOf } from './station-id.ts';
 
-/** A place as the map has it: longitude first. */
 export type Lng_Lat = readonly [lng: number, lat: number];
-/** A box: its south-west and north-east corners. */
 export type Bounds = readonly [southWest: Lng_Lat, northEast: Lng_Lat];
-
-/** What a region can have. The engine lists the ones it has there (Region.features in kante/proto); the app hides
- *  what asks for one that is not listed. More may come: a name the app does not know is passed over. */
 export type RegionFeature = 'live' | 'platforms' | 'formation' | 'occupancy' | 'fare' | 'walk' | 'addresses' | 'hills' | 'search';
-const REGION_FEATURES: readonly RegionFeature[] = ['live', 'platforms', 'formation', 'occupancy', 'fare', 'walk', 'addresses', 'hills', 'search'];
+export interface RegionFeed { id: string; name: string; version: string; validFrom: string; validTo: string; live: boolean }
+export interface Region { id: string; name: string; countries: readonly string[]; bounds: Bounds; validFrom: string; validTo: string; features: ReadonlySet<string>; attribution: readonly string[]; feeds: readonly RegionFeed[]; fareNetworks: readonly string[] }
+export interface CallLike { quay?: { stationId?: string; sloid?: string; id?: string } | null }
 
-/** A timetable feed a region has loaded. */
-export interface RegionFeed {
-  /** "ch", "delfi": what a trip's `feed` names (the engine's first feed is also the empty string there). */
-  id: string;
-  name: string;
-  version: string;
-  validFrom: string;
-  validTo: string;
-  /** It has live data (whatever its state now). */
-  live: boolean;
-}
-
-export interface Region {
-  /** "ch", "de", "at". */
-  id: string;
-  /** In English, as the engine says it; the app's own words go by `id`. */
-  name: string;
-  /** ISO 3166-1 alpha-2, lowercase: "ch", "li". */
-  countries: readonly string[];
-  bounds: Bounds;
-  /** The days its timetable has, "2026-12-13"; '' when not known. */
-  validFrom: string;
-  validTo: string;
-  features: ReadonlySet<string>;
-  attribution: readonly string[];
-  feeds: readonly RegionFeed[];
-  /** The tariffs of zones the engine prices here (GetFare), by id ("mvv"); none where the fare is an outside
-   *  service's (Switzerland's: transport.opendata.ch) or there is none. */
-  fareNetworks: readonly string[];
-}
-
-/** Switzerland and Liechtenstein as the app has always taken them: the box of old, and everything there (what the
- *  engine lacks is told by its features, as before). The regions when the engine lists none. */
 export const SWITZERLAND: Region = {
-  id: 'ch',
-  name: 'Switzerland and Liechtenstein',
-  countries: ['ch', 'li'],
-  bounds: [[5.7, 45.6], [10.7, 48.0]],
-  validFrom: '',
-  validTo: '',
-  features: new Set<string>(REGION_FEATURES),
-  // (what the app has always named, until the engine names its own)
+  id: 'ch', name: 'Switzerland and Liechtenstein', countries: ['ch', 'li'], bounds: [[5.7, 45.6], [10.7, 48]],
+  validFrom: '', validTo: '', features: new Set(['live', 'platforms', 'formation', 'occupancy', 'fare', 'walk', 'addresses', 'hills', 'search']),
   attribution: ['Timetable and real-time data: opentransportdata.swiss'],
-  feeds: [{ id: 'ch', name: 'opentransportdata.swiss', version: '', validFrom: '', validTo: '', live: true }],
-  fareNetworks: [],
+  feeds: [{ id: 'ch', name: 'opentransportdata.swiss', version: '', validFrom: '', validTo: '', live: true }], fareNetworks: [],
 };
 
-// ---- from the engine's meta
-
-/** The parts of the meta read here (kante/proto: Meta.regions), loosely: the generated type fits. */
 interface MetaCoord { latE7?: number; lonE7?: number }
-interface MetaBox { southWest?: MetaCoord; northEast?: MetaCoord }
-interface MetaFeed { id?: string; name?: string; version?: string; validFrom?: string; validTo?: string; realtime?: unknown }
-interface MetaRegion {
-  id?: string; name?: string; countries?: readonly string[]; bounds?: MetaBox; validFrom?: string; validTo?: string;
-  features?: readonly string[]; attribution?: readonly string[]; feeds?: readonly MetaFeed[]; fareNetworks?: readonly string[];
-}
-
+interface MetaRegion { id?: string; name?: string; countries?: readonly string[]; bounds?: { southWest?: MetaCoord; northEast?: MetaCoord }; validFrom?: string; validTo?: string; features?: readonly string[]; attribution?: readonly string[]; feeds?: readonly { id?: string; name?: string; version?: string; validFrom?: string; validTo?: string; realtime?: unknown }[]; fareNetworks?: readonly string[] }
 const deg = (c: MetaCoord | undefined, k: 'latE7' | 'lonE7') => (c?.[k] ?? NaN) / 1e7;
 const boxOk = (b: Bounds) => b.flat().every(Number.isFinite) && b[0][0] < b[1][0] && b[0][1] < b[1][1];
 
-/** The regions a meta lists, in its order (Switzerland first where the engine has it); null when it lists none
- *  that can be read: take the default then. */
 export function regionsOfMeta(meta: { regions?: readonly MetaRegion[] } | null | undefined): Region[] | null {
   const out: Region[] = [];
   for (const r of meta?.regions ?? []) {
     const bounds: Bounds = [[deg(r.bounds?.southWest, 'lonE7'), deg(r.bounds?.southWest, 'latE7')], [deg(r.bounds?.northEast, 'lonE7'), deg(r.bounds?.northEast, 'latE7')]];
     if (!r.id || !boxOk(bounds)) continue;
-    out.push({
-      id: r.id, name: r.name || r.id, countries: [...(r.countries ?? [])], bounds,
-      validFrom: r.validFrom || '', validTo: r.validTo || '',
-      features: new Set(r.features ?? []), attribution: [...(r.attribution ?? [])],
-      feeds: (r.feeds ?? []).filter((f) => f.id).map((f) => ({ id: f.id!, name: f.name || f.id!, version: f.version || '', validFrom: f.validFrom || '', validTo: f.validTo || '', live: f.realtime != null })),
-      fareNetworks: [...(r.fareNetworks ?? [])],
-    });
+    out.push({ id: r.id, name: r.name || r.id, countries: [...(r.countries ?? [])], bounds, validFrom: r.validFrom || '', validTo: r.validTo || '', features: new Set(r.features ?? []), attribution: [...(r.attribution ?? [])],
+      feeds: (r.feeds ?? []).filter((f) => f.id).map((f) => ({ id: f.id!, name: f.name || f.id!, version: f.version || '', validFrom: f.validFrom || '', validTo: f.validTo || '', live: f.realtime != null })), fareNetworks: [...(r.fareNetworks ?? [])] });
   }
   return out.length ? out : null;
 }
 
-/** The regions as plain data, to keep between visits (the early script opens the map before any meta). */
 interface StoredRegion { id: string; name: string; countries: string[]; bounds: [[number, number], [number, number]]; validFrom: string; validTo: string; features: string[]; attribution: string[]; feeds: RegionFeed[]; fareNetworks: string[] }
 export const toStored = (list: readonly Region[]): StoredRegion[] => list.map((r) => ({
   id: r.id, name: r.name, countries: [...r.countries], bounds: [[r.bounds[0][0], r.bounds[0][1]], [r.bounds[1][0], r.bounds[1][1]]],
-  validFrom: r.validFrom, validTo: r.validTo, features: [...r.features], attribution: [...r.attribution], feeds: r.feeds.map((f) => ({ ...f })),
-  fareNetworks: [...r.fareNetworks],
+  validFrom: r.validFrom, validTo: r.validTo, features: [...r.features], attribution: [...r.attribution], feeds: r.feeds.map((f) => ({ ...f })), fareNetworks: [...r.fareNetworks],
 }));
-/** What toStored() gave, read back (as JSON gives it: anything); null when it is not that. */
 export function fromStored(v: unknown): Region[] | null {
   if (!Array.isArray(v) || !v.length) return null;
-  const out: Region[] = [];
-  const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
-  const str = (x: unknown) => (typeof x === 'string' ? x : '');
+  const out: Region[] = [], strs = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []), str = (x: unknown) => (typeof x === 'string' ? x : '');
   for (const r of v as Partial<StoredRegion>[]) {
     const b = r?.bounds;
     if (!r || typeof r.id !== 'string' || !r.id || !Array.isArray(b) || b.length !== 2 || !b.every((c) => Array.isArray(c) && c.length === 2) || !boxOk(b)) return null;
-    out.push({
-      id: r.id, name: str(r.name) || r.id, countries: strs(r.countries), bounds: [[b[0][0], b[0][1]], [b[1][0], b[1][1]]],
-      validFrom: str(r.validFrom), validTo: str(r.validTo), features: new Set(strs(r.features)), attribution: strs(r.attribution),
-      feeds: (Array.isArray(r.feeds) ? r.feeds : []).filter((f) => f && typeof f.id === 'string' && f.id)
-        .map((f) => ({ id: f.id, name: str(f.name) || f.id, version: str(f.version), validFrom: str(f.validFrom), validTo: str(f.validTo), live: f.live === true })),
-      fareNetworks: strs(r.fareNetworks),
-    });
+    out.push({ id: r.id, name: str(r.name) || r.id, countries: strs(r.countries), bounds: [[b[0][0], b[0][1]], [b[1][0], b[1][1]]], validFrom: str(r.validFrom), validTo: str(r.validTo), features: new Set(strs(r.features)), attribution: strs(r.attribution),
+      feeds: (Array.isArray(r.feeds) ? r.feeds : []).filter((f) => f && typeof f.id === 'string' && f.id).map((f) => ({ id: f.id, name: str(f.name) || f.id, version: str(f.version), validFrom: str(f.validFrom), validTo: str(f.validTo), live: f.live === true })), fareNetworks: strs(r.fareNetworks) });
   }
   return out;
 }
 
-// ---- the regions now
-
+const REGIONS_KEY = 'mapRegions', listeners = new Set<(list: readonly Region[]) => void>();
 let current: readonly Region[] = [SWITZERLAND];
-const listeners = new Set<(list: readonly Region[]) => void>();
-
-/** The regions the engine covers: what was last set, else Switzerland and Liechtenstein. Never empty. */
 export const regions = (): readonly Region[] => current;
-/** Sets the regions (from a meta: regionsOfMeta(); from the last visit: fromStored()); null or none: the default. */
 export function setRegions(list: readonly Region[] | null | undefined) {
   const next = list?.length ? list : [SWITZERLAND];
   const same = next.length === current.length && next.every((r, i) => JSON.stringify(toStored([r])) === JSON.stringify(toStored([current[i]])));
-  current = next;
-  if (!same) for (const fn of listeners) fn(current);
+  current = next; if (!same) for (const fn of listeners) fn(current);
 }
-/** fn() is called when the regions change; returns its remover. */
-export function onRegions(fn: (list: readonly Region[]) => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
-
-// ---- where
+export const onRegions = (fn: (list: readonly Region[]) => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+export const metaRegions = (meta: Parameters<typeof regionsOfMeta>[0]): void => setRegions(regionsOfMeta(meta));
+try { if (typeof localStorage !== 'undefined') setRegions(fromStored(JSON.parse(localStorage.getItem(REGIONS_KEY) || 'null') as unknown)); } catch {}
+onRegions((list) => { if (typeof localStorage !== 'undefined') try { localStorage.setItem(REGIONS_KEY, JSON.stringify(toStored(list))); } catch {} });
 
 const inBox = ([lng, lat]: Lng_Lat, b: Bounds) => lng >= b[0][0] && lng <= b[1][0] && lat >= b[0][1] && lat <= b[1][1];
-
-/** The regions whose box holds the place, in the engine's order (boxes of neighbours overlap). */
 export const regionsAt = (ll: Lng_Lat, list: readonly Region[] = current): Region[] => list.filter((r) => inBox(ll, r.bounds));
-/** Whether the engine covers the place: whether a region's box holds it (roughly, as it always was). One argument,
- *  so that it can be handed to filter() and every(). */
 export const inCoverage = (ll: Lng_Lat): boolean => current.some((r) => inBox(ll, r.bounds));
-/** One box round every region (the map's limits, with a margin of the caller's). */
 export function coverageBounds(list: readonly Region[] = current): Bounds {
   let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const { bounds: b } of list) { w = Math.min(w, b[0][0]); s = Math.min(s, b[0][1]); e = Math.max(e, b[1][0]); n = Math.max(n, b[1][1]); }
   return [[w, s], [e, n]];
 }
-
-// ---- what a region has
-
-/** The region of a station's or an address's country ("de"), or null. */
-export const regionOfCountry = (country: string | null | undefined, list: readonly Region[] = current): Region | null =>
-  (country && list.find((r) => r.countries.includes(country))) || null;
-/** The region a trip's feed belongs to: `feed` as Trip.feed, RideLeg.feed and Departure.feed give it ('' or absent:
- *  the engine's first feed, so the first region). Null for a feed no region lists. */
-export function regionOfFeed(feed: string | null | undefined, list: readonly Region[] = current): Region | null {
-  if (!feed) return list[0] ?? null;
-  return list.find((r) => r.feeds.some((f) => f.id === feed)) ?? null;
+export const swissOnly = (): boolean => current.every((r) => r.id === SWITZERLAND.id);
+export function mapLimits(): { maxBounds: [LngLat, LngLat]; minZoom: number } {
+  if (swissOnly()) return { maxBounds: [[4.5, 44.9], [12.2, 48.6]], minZoom: 6 };
+  const [[w, s], [e, n]] = coverageBounds(), fit = Math.log2((360 * 360) / (512 * (e - w)));
+  return { maxBounds: [[w - 1.2, s - 0.7], [e + 1.5, n + 0.6]], minZoom: Math.max(3, Math.min(6, Math.floor(fit * 2) / 2)) };
 }
-/** Whether the region has the feature. No region (a place not covered, a feed not listed): it has not. */
-export const regionHas = (region: Region | null | undefined, feature: RegionFeature): boolean => !!region && region.features.has(feature);
-/** Whether a trip of this feed can have the feature: live times, a coach order, an occupancy forecast. */
-export const feedHas = (feed: string | null | undefined, feature: RegionFeature, list: readonly Region[] = current): boolean => regionHas(regionOfFeed(feed, list), feature);
-/** Every credit line of the regions, each once, in their order. */
-export function creditLines(list: readonly Region[] = current): string[] {
-  const out: string[] = [];
-  for (const r of list) for (const line of r.attribution) if (!out.includes(line)) out.push(line);
-  return out;
-}
+export const regionOfCountry = (c: string | null | undefined, list: readonly Region[] = current): Region | null => (c && list.find((r) => r.countries.includes(c))) || null;
+export const regionOfFeed = (f: string | null | undefined, list: readonly Region[] = current): Region | null => (!f ? list[0] ?? null : list.find((r) => r.feeds.some((x) => x.id === f)) ?? null);
+export const regionHas = (r: Region | null | undefined, f: RegionFeature): boolean => !!r && r.features.has(f);
+export const feedHas = (f: string | null | undefined, feat: RegionFeature, list: readonly Region[] = current): boolean => regionHas(regionOfFeed(f, list), feat);
+export const creditLines = (list: readonly Region[] = current): string[] => [...new Set(list.flatMap((r) => r.attribution))];
+export const countryOfQuay = (q: CallLike['quay']): string | null => (q ? countryOf(q.stationId) || countryOf(q.sloid) || countryOf(q.id) : null);
+export const countryOfCall = (c: CallLike | null | undefined): string | null => countryOfQuay(c?.quay);
+const stopRegion = (c: string | null): Region => regionOfCountry(c) ?? current[0];
+export const hasAtStop = (c: CallLike | null | undefined, f: RegionFeature): boolean => regionHas(stopRegion(countryOfCall(c)), f);
+export const fareNetworksAt = (c: CallLike | null | undefined): readonly string[] => stopRegion(countryOfCall(c)).fareNetworks;
+export const coveredCountries = (): Set<string> => new Set(current.flatMap((r) => r.countries));
+export const onCoveredCountries = (fn: () => void): (() => void) => onRegions(fn);

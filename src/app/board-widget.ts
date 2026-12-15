@@ -12,7 +12,7 @@ import { lineLabel } from './journey-steps.ts';
 import { platformKey } from '../util.ts';
 import { mk } from '../dom.ts';
 import { showToast } from '../toast.ts';
-export { boardOf } from '../board-link.ts';
+export { boardOf } from '../station-id.ts';
 
 /** What the widget needs of a stop. */
 export interface WidgetStop {

@@ -1,7 +1,7 @@
 // ---------- Current location ----------
 import * as maplibregl from 'maplibre-gl';
 import { LAST_LOCATION_KEY, map } from './map.ts';
-import { swissOnly } from '../map-regions.ts';
+import { swissOnly } from '../regions.ts';
 import { inCoverage, onRegions } from '../regions.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { destMarker, inputs, startMarker } from './search.ts';

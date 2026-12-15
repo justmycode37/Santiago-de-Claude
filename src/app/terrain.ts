@@ -16,7 +16,7 @@ import { map } from './map.ts';
 import { load } from '../lazy.ts';
 import { tileKey, tileOf } from '../geo.ts';
 import { warmShaders, watchShaders } from './terrain-shaders.ts';
-import { swissOnly } from '../map-regions.ts';
+import { swissOnly } from '../regions.ts';
 
 const DEM = 'terrain-dem';
 const SHADE = 'terrain-shade';

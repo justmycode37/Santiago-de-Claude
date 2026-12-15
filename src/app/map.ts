@@ -3,10 +3,10 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
-import { mapLimits, metaRegions, swissOnly } from '../map-regions.ts';
-import { onRegions } from '../regions.ts';
+import { mapLimits, metaRegions, onRegions, swissOnly } from '../regions.ts';
 import { KANTE } from '../engine.ts';
-import { loadHolidays } from './holidays-load.ts';
+import { dayNumber, holidaysKnown, readHolidays, useHolidays } from '../holidays.ts';
+import { nowMs } from '../now.ts';
 import { answerBaseTiles, baseRequests } from '../map-tiles.ts';
 import { OUTSIDE_SOURCE } from '../map-outside-source.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
@@ -35,36 +35,22 @@ declare const __CHECK_STYLES__: boolean | undefined;
 /** MapLibre checks the styles, layers and filters the app gives it against the style spec: only in a build that is not
  *  a release (npm run dev), where a mistake should show. In a release the check only costs time. */
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
-// The base maps' tiles that are asked for through the app (src/map-tiles.ts): before the map asks for any
 answerBaseTiles(maplibregl.addProtocol);
 const sourcesOf = new Map<string, { id: string; outside: boolean }[]>();
-/**
- * The sources of the style the map has now that draw tile layer `kind` ("transportation", "building"): swisstopo's
- * (its name differs between the normal and the satellite style), then the base map's outside Switzerland when the
- * app covers more (src/map-outside.ts). What reads the base map's tiles asks each: at a place only one of them has
- * anything, but for roads and land in the tiles on the border, where the outside source has both sides
- * (src/map-tiles.ts inSwissData() tells which side a place is on).
- */
 export function baseSources(kind: string): { id: string; outside: boolean }[] {
-  const known = sourcesOf.get(kind);
-  if (known) return known;
-  if (!sourcesOf.size) map.once('styledata', () => sourcesOf.clear()); // (until the style changes)
-  const out: { id: string; outside: boolean }[] = [];
-  sourcesOf.set(kind, out);
-  // (by the layers, not getStyle(), which copies the whole style)
-  for (const id of map.getLayersOrder()) {
-    const l = map.getLayer(id);
-    if (l?.sourceLayer === kind && !out.some((s) => s.id === l.source)) out.push({ id: l.source, outside: l.source === OUTSIDE_SOURCE });
-  }
+  const known = sourcesOf.get(kind); if (known) return known;
+  if (!sourcesOf.size) map.once('styledata', () => sourcesOf.clear());
+  const out: { id: string; outside: boolean }[] = []; sourcesOf.set(kind, out);
+  for (const id of map.getLayersOrder()) { const l = map.getLayer(id); if (l?.sourceLayer === kind && !out.some((s) => s.id === l.source)) out.push({ id: l.source, outside: l.source === OUTSIDE_SOURCE }); }
   return out.sort((a, b) => +a.outside - +b.outside);
 }
-
-// The regions the engine covers are its meta's (src/regions.ts): handed in each time it answers. Until the first
-// answer the map opens with those of the last visit (src/map-regions.ts).
-KANTE.onMeta(metaRegions);
-// and the holidays of the areas they cover, for the places' opening hours (src/app/holidays-load.ts)
-KANTE.onMeta(loadHolidays);
-// How far the map goes: the area the app covers, with some room round it
+let holidaysAsked = false;
+function loadHolidays() {
+  if (holidaysAsked || holidaysKnown() || !KANTE.has('holidays')) return;
+  holidaysAsked = true; const today = dayNumber(new Date(nowMs()));
+  KANTE.holidays(today - 366, today + 731).then((h) => useHolidays(readHolidays(h)), () => { holidaysAsked = false; });
+}
+KANTE.onMeta(metaRegions); KANTE.onMeta(loadHolidays);
 const LIMITS = mapLimits();
 export const map = new maplibregl.Map({
   container: 'map',
@@ -90,17 +76,10 @@ export const map = new maplibregl.Map({
   // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.) Still
   // checked in a build that is not a release (npm run dev), so a mistake in a layer shows while working on it.
   validateStyle: CHECK_STYLES,
-  // While the app covers more than Switzerland: swisstopo's tiles on the border and beyond go through the app
-  // (src/map-tiles.ts); those inside, and everything while it covers Switzerland alone, as they are
   transformRequest: baseRequests(() => !swissOnly()),
 });
 map.keyboard.disableRotation();
-// The engine names its regions after the map is made (a first visit knows only the default): the map's limits follow
-onRegions(() => {
-  const { maxBounds, minZoom } = mapLimits();
-  map.setMaxBounds(maxBounds);
-  map.setMinZoom(minZoom);
-});
+onRegions(() => { const { maxBounds, minZoom } = mapLimits(); map.setMaxBounds(maxBounds); map.setMinZoom(minZoom); });
 // Two fingers turn the map only on purpose (src/pinch-twist.ts): MapLibre's own test, which a pinch to zoom passes,
 // is replaced on its handler (a private part: maplibre-gl is pinned to one version in package.json; should the part
 // be gone, MapLibre's own test stays). Settings can switch turning off altogether (setTwoFingerTurn()).

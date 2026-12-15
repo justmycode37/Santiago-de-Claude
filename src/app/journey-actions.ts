@@ -25,7 +25,7 @@ import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
 import type { StopCall } from '../kante-api.ts';
 import { ticketLinkFor, ticketTime, type TicketLink } from '../ticket-links.ts';
-import { countryOfCall, fareNetworksAt, hasAtStop, type CallLike } from '../stop-region.ts';
+import { countryOfCall, fareNetworksAt, hasAtStop, type CallLike } from '../regions.ts';
 import { PASS_PRICES, covers, coveringPasses, heldPasses } from '../passes.ts';
 
 // Keeps the highlighted walking direction visible in jBody above #jFoot while stepping through directions (also at mid,
@@ -115,17 +115,10 @@ export function startFollowing() {
   const p = journeyProgress();
   goToStep(p && !(p as TimedPlace).ended ? p.i : 0, true);
 }
-// "Get ticket": the ticket page of the shop of the country the journey starts in, for this connection where the
-// shop's link can say it (src/ticket-links.ts): sbb.ch (its first connection, trip=0_0, is this one; the page
-// preselects the cheapest ticket and starts with a Half Fare Travelcard, which the buyer can change there), bahn.de,
-// ÖBB. From the first stop you board to the last one you leave, at the first departure as timetabled.
-/** The ticket link of the journey on show; null with nothing to buy (a walk only, or a stop of no known country). */
 export function journeyTicket(): TicketLink | null {
   const rides = journey.steps.filter((st) => st.type === 'ride');
   if (!rides.length) return null;
-  const a = rides[0].s.from, b = rides[rides.length - 1].s.to;
-  // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
-  const dep = a.aimedDep ?? a.dep;
+  const a = rides[0].s.from, b = rides[rides.length - 1].s.to, dep = a.aimedDep ?? a.dep;
   if (dep == null) return null;
   const end = (c: StopCall) => ({ name: stopName(c), id: c.quay?.stationId || '', number: c.quay?.stationNumber, country: countryOfCall(c) });
   return ticketLinkFor(end(a), end(b), dep * 1000);
@@ -237,17 +230,7 @@ async function shareUrl(shared: SharedJourney) {
   return sharedJourneyUrl(page(), shared);
 }
 
-// ---- The fare of the journey on show, by the regions its rides are in (their meta, src/regions.ts): where they have
-//      tariffs of zones the engine prices (a region's `fareNetworks`: MVV's), the engine's (GetFare: a ticket for
-//      the whole journey, the cheapest that holds, with what it is: "MVV single ticket, zones M–2", "MVV short
-//      trip"); where their fare is an outside service's (Switzerland's), transport.opendata.ch's (POST /v1/fare). That one prices a connection of its own
-//      timetable, and names operators its own way ("SBB", where the engine says "Schweizerische Bundesbahnen SBB"):
-//      so the engine's rides are first found among its connections, by their stops and times; only an exact match is
-//      priced. Journeys themselves never come from there. A journey whose rides are in regions of both kinds, or of
-//      none, has no price.
-//      The price shows at the end of the journey's action bar, at the traveller's rate (Half Fare or full, Settings ›
-//      Tickets and travelcards; a network's ticket as its price list gives it). The fare optimizer add-on (src/extensions/fares/) puts its own row in its place
-//      ('journey.fare'): the trip confirmed into the trip history, saved prices, the fare suggestions. ----
+// Fare lookup: region fareNetworks via engine GetFare, Swiss journeys via transport.opendata.ch; shown in footer or fares extension.
 interface FareCheckpoint { station: { id?: string | null; name?: string | null }; departure?: string | null; arrival?: string | null }
 /** A ride as the fare service reads it: its two ends and its line (`operator` as that timetable names it, "SBB"). */
 interface FareSection {
@@ -288,19 +271,12 @@ async function matchFareConnection(sections: FareSection[], signal?: AbortSignal
   return matches.length === 1 ? matches[0] : null;
 }
 
-/** Where a journey's fare comes from: 'network' (the engine), 'service' (transport.opendata.ch), null (none): the
- *  regions of every ride's two ends must have a fare, and the same kind of it. */
 function fareSource(calls: (CallLike | null | undefined)[]): 'network' | 'service' | null {
   const kinds = calls.map((c) => (!hasAtStop(c, 'fare') ? null : fareNetworksAt(c).length ? 'network' : 'service'));
   return kinds.length && kinds.every((k) => k && k === kinds[0]) ? kinds[0] : null;
 }
-
-/** The journey's ticket in a tariff of zones the engine prices (GetFare): every trip ridden with the calls boarded and
- *  got off at; null where none prices it whole. */
 function quoteInNetwork(conn: Journey): Promise<TicketQuote | null> {
-  const rides = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
-    tripId: leg.tripId, date: leg.serviceDate, fromSeq: leg.from?.seq ?? 0, toSeq: leg.to?.seq ?? 0,
-  })));
+  const rides = conn.parts.filter(isRide).flatMap((r) => r.legs.map((l) => ({ tripId: l.tripId, date: l.serviceDate, fromSeq: l.from?.seq ?? 0, toSeq: l.to?.seq ?? 0 })));
   if (!rides.length || rides.some((r) => !r.tripId || !r.date || r.fromSeq >= r.toSeq)) return Promise.resolve(null);
   return KANTE.fare({ rides }).then(({ fare }) => {
     if (!fare || fare.currency !== 'EUR' || !ticketAmount(fare.amount)) return null;
@@ -308,49 +284,43 @@ function quoteInNetwork(conn: Journey): Promise<TicketQuote | null> {
     return { fare: fare.amount / 100, halfFare: null, currency: 'EUR' as const, label: `${fare.networkName} ${fare.product}${zones}` };
   }).catch(() => null);
 }
-
-/** The journey's fare from its source (fareSource()), asked once a journey. */
 function quoteTicket(conn: Journey, source: 'network' | 'service'): Promise<TicketQuote | null> {
-  if (!ticketQuotes.has(conn)) ticketQuotes.set(conn, source === 'network' ? quoteInNetwork(conn) : quoteFromService(conn));
+  if (!ticketQuotes.has(conn)) {
+    if (source === 'network') { ticketQuotes.set(conn, quoteInNetwork(conn)); return ticketQuotes.get(conn)!; }
+    // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
+    // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
+    const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
+      const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
+      return { station: { id: stopKey(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
+    };
+    const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
+      departure: end(leg.from!, 'departure', 'dep'),
+      arrival: end(leg.to!, 'arrival', 'arr'),
+      journey: { category: leg.line?.category || '' },
+    })));
+    const request = (async () => {
+      if (!sections.length || !sections.every(({ departure, arrival }) => departure.station.id && arrival.station.id
+        && Number.isFinite(Date.parse(departure.departure!)) && Number.isFinite(Date.parse(arrival.arrival!)))) return null;
+      const signal = AbortSignal.timeout?.(10000);
+      const connection = await matchFareConnection(sections, signal);
+      if (!connection) return null;
+      const response = await fetch(`${FARE_API}fare`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(connection),
+        signal,
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      const second = data.currency === 'CHF' && data.fares?.['2nd'];
+      if (!second || (!ticketAmount(second.full) && !ticketAmount(second.halfFare))) return null;
+      return { fare: second.full, halfFare: second.halfFare };
+    })().catch(() => null);
+    ticketQuotes.set(conn, request);
+  }
   return ticketQuotes.get(conn)!;
 }
 
-/** The journey's fare from Switzerland's fare service (transport.opendata.ch): full and Half Fare, in francs. */
-function quoteFromService(conn: Journey): Promise<TicketQuote | null> {
-  // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
-  // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
-  const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
-    const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
-    return { station: { id: stopKey(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
-  };
-  const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
-    departure: end(leg.from!, 'departure', 'dep'),
-    arrival: end(leg.to!, 'arrival', 'arr'),
-    journey: { category: leg.line?.category || '' },
-  })));
-  return (async () => {
-    if (!sections.length || !sections.every(({ departure, arrival }) => departure.station.id && arrival.station.id
-      && Number.isFinite(Date.parse(departure.departure!)) && Number.isFinite(Date.parse(arrival.arrival!)))) return null;
-    const signal = AbortSignal.timeout?.(10000);
-    const connection = await matchFareConnection(sections, signal);
-    if (!connection) return null;
-    const response = await fetch(`${FARE_API}fare`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(connection),
-      signal,
-    });
-    if (!response.ok) return null;
-    const data = await response.json();
-    const second = data.currency === 'CHF' && data.fares?.['2nd'];
-    if (!second || (!ticketAmount(second.full) && !ticketAmount(second.halfFare))) return null;
-    return { fare: second.full, halfFare: second.halfFare };
-  })().catch(() => null);
-}
-
-/** The fare row of the journey's footer: an add-on's ('journey.fare') when one answers, else the journey's price (with
- *  a ticket link only): at the traveller's rate from Switzerland's fare service (for what sbb.ch's link sells), as
- *  the network's price list gives it from the engine. null: no row. */
 export function fareRow(hasTicket: boolean): FareRow | null {
   const conn = journey.conn;
   const rides = journey.steps.filter((step) => step.type === 'ride').map((step) => step.s);
@@ -362,28 +332,18 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     departure: iso(rides[0].from),
     rides: rides.map((ride) => [lineLabel(ride.line), stopName(ride.from), stopName(ride.to), iso(ride.from)]),
   };
-  // a journey a pass the traveller holds covers in full (Germany, Austria: src/passes.ts) needs no ticket: said so,
-  // in place of a price or a fare form
-  const passRides = rides.map((ride) => ({ from: countryOfCall(ride.from), to: countryOfCall(ride.to),
-    category: ride.line.category, operator: ride.line.operator }));
+  const passRides = rides.map((r) => ({ from: countryOfCall(r.from), to: countryOfCall(r.to), category: r.line.category, operator: r.line.operator }));
   const covering = coveringPasses(passRides, heldPasses());
   if (covering) {
-    const names = covering.map((p) => PASS_PRICES[p].name);
-    const summary = h('span', 'ticket-fare-summary', `Covered by your ${names.join(' and ')}`);
+    const summary = h('span', 'ticket-fare-summary', `Covered by your ${covering.map((p) => PASS_PRICES[p].name).join(' and ')}`);
     summary.id = 'journeyFareSummary';
     return { row: h('div', 'ticket-fare-row aside', summary) };
   }
-  // a price per journey only where one can be had (docs/regions.md, "Fares and passes"): a network the engine prices
-  // (MVV's), or Switzerland's fare service for what sbb.ch sells; none for the rest of Germany and Austria. A journey
-  // starting there is entered in euros
-  const source = fareSource(rides.flatMap((ride) => [ride.from, ride.to]));
-  const start = passRides[0].from;
-  const euro = start === 'de' || start === 'at'
-    ? { country: start, regional: passRides.every((r) => covers('deutschlandticket', r)) } : null;
+  const source = fareSource(rides.flatMap((r) => [r.from, r.to])), start = passRides[0].from;
+  const euro = start === 'de' || start === 'at' ? { country: start, regional: passRides.every((r) => covers('deutschlandticket', r)) } : null;
   const shop = journeyTicket();
   const quote = !hasTicket ? Promise.resolve(null)
-    : source === 'network' && KANTE.has('fare') ? quoteTicket(conn, 'network')
-      : source === 'service' && shop?.shop === 'sbb' ? quoteTicket(conn, 'service') : Promise.resolve(null);
+    : source === 'network' && KANTE.has('fare') ? quoteTicket(conn, 'network') : source === 'service' && shop?.shop === 'sbb' ? quoteTicket(conn, 'service') : Promise.resolve(null);
   const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, shop: shop?.shop ?? null, euro }))[0];
   if (theirs) return theirs;
   if (!hasTicket) return null;
