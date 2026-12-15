@@ -1,75 +1,41 @@
 #!/usr/bin/env bash
-# The raw inputs of Austria (region "at"), fetched into $REGION_RAW (data/raw/at). Not run by itself: sourced by
-# scripts/fetch-data.sh when KANTE_REGIONS names "at" (scripts/fetch/README.md says what a part has and must do).
-# A section a kind of input; where a file goes is the engine's region table
-# (kante/engine/crates/core/src/region/at.rs; `kante regions --regions at` prints it).
+# Raw inputs of Austria (region "at"), sourced by scripts/fetch-data.sh into $REGION_RAW (data/raw/at).
+source scripts/fetch/lib.sh
 
-# ---- timetable feeds ($REGION_RAW/gtfs/) and the stop registry ($REGION_RAW/registry/)
-source scripts/fetch/feeds.sh
-# Austria's timetable is the national one and nothing beside it: Mobilitätsverbünde Österreich (own licence: use,
-# passing on and changing allowed, "Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at"):
-# the trains of ÖBB, WESTbahn, Raaberbahn and Montafonerbahn (data set 66) and the associations' buses, trams and local railways, a file each (Vienna, Lower Austria and Burgenland 52,
-# Styria 53, Salzburg 54, Carinthia 55, Upper Austria 56, Tyrol 57, Vorarlberg 58, Linz 69: the plain GTFS, not the
-# Flex one), 5–130 MB, new every few days; and the stop register they are made from (46, 13 MB). They need an
-# account that has accepted the data licence, which is the host's (feeds.sh says where it is read from); without
-# one the region has no timetable, and the part fails and says so. (ÖBB's own file is not fetched: its journeys are
-# in set 66; Wiener Linien's own is, below, for its lines' colours alone: its journeys are in set 52.)
+# ---- MVO national GTFS feeds & stop register (data.mobilitaetsverbuende.at; requires host account)
 for set_file in 66=gtfs/mvo-rail.zip 52=gtfs/mvo-vor.zip 53=gtfs/mvo-stmk.zip 54=gtfs/mvo-sbg.zip 55=gtfs/mvo-ktn.zip 56=gtfs/mvo-ooe.zip 57=gtfs/mvo-tirol.zip 58=gtfs/mvo-vbg.zip 69=gtfs/mvo-linz.zip 46=registry/mvo-stops.csv.zip; do
-  mvo=0
-  check=mvo_feed_ok
+  mvo=0; check=mvo_feed_ok
   [[ ${set_file#*=} == registry/* ]] && check=mvo_stops_ok
   mvo_part "${set_file%%=*}" "$REGION_RAW/${set_file#*=}" "$check" || mvo=$?
   if (( mvo == 4 )); then
-    echo "note: no account for data.mobilitaetsverbuende.at (KANTE_MVO_TOKEN, KANTE_MVO_USER and KANTE_MVO_PASSWORD, or secrets/mvo.json): Austria's timetable cannot be fetched"
-    break
-  fi
-  if (( mvo == 5 )); then
-    echo "note: Austria's timetable cannot be fetched until the account has accepted the data licence"
-    break
+    echo "note: no account for data.mobilitaetsverbuende.at (KANTE_MVO_TOKEN, KANTE_MVO_USER and KANTE_MVO_PASSWORD, or secrets/mvo.json): Austria's timetable cannot be fetched"; break
+  elif (( mvo == 5 )); then
+    echo "note: Austria's timetable cannot be fetched until the account has accepted the data licence"; break
   fi
   sleep 2
 done
 compgen -G "$REGION_RAW/gtfs/*.zip" > /dev/null || missing_inputs="timetable (no feed under gtfs/)"
-# The stations' railway numbers (EVA) the register leaves: Wikidata's IBNR (CC0; no account)
 ibnr_part Q40 "$REGION_RAW/registry/ibnr.tsv"
 
-# ---- line colours ($REGION_RAW/colours/): Wiener Linien's own timetable (CC BY 4.0, without an account), for the
-# colours of Vienna's lines, which the Eastern Region's set mostly lacks: its routes.txt is read, by operator and
-# line (docs/regions.md, "Austria"); 36 MB, within ten minutes. A failed download keeps the file there is; without
-# one Vienna's lines have the national set's colours alone.
-wienerlinien_ok() { # agency.txt and routes.txt with the columns kante_gtfs (colours.rs) reads, and over 100 coloured lines
+# ---- line colours (Wiener Linien GTFS, CC BY 4.0)
+wienerlinien_ok() {
   python3 -I -c '
 import csv, io, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
-names = set(z.namelist())
-if not {"agency.txt", "routes.txt"} <= names: print("  no agency.txt and routes.txt", file=sys.stderr); sys.exit(1)
+if not {"agency.txt", "routes.txt"} <= set(z.namelist()): sys.exit(1)
 rows = list(csv.DictReader(io.TextIOWrapper(z.open("routes.txt"), encoding="utf-8-sig", newline="")))
-if not rows or "route_short_name" not in rows[0] or "route_color" not in rows[0]: print("  routes.txt has no route_short_name or route_color", file=sys.stderr); sys.exit(1)
-n = sum(1 for r in rows if r["route_color"].strip())
-if n < 100: print("  only %d coloured lines" % n, file=sys.stderr); sys.exit(1)
+if not rows or "route_short_name" not in rows[0] or "route_color" not in rows[0]: sys.exit(1)
+if sum(1 for r in rows if r["route_color"].strip()) < 100: sys.exit(1)
 ' "$1"
 }
-if ! fetch https://www.wienerlinien.at/ogd_realtime/doku/ogd/gtfs/gtfs.zip "$REGION_RAW/colours/wienerlinien.zip" wienerlinien_ok 600; then
-  if [[ -s $REGION_RAW/colours/wienerlinien.zip ]]; then echo "keep  $REGION_RAW/colours/wienerlinien.zip (could not fetch a new one)"; else echo "warning: no colours of Vienna's lines beside the national set's" >&2; fi
-fi
+fetch https://www.wienerlinien.at/ogd_realtime/doku/ogd/gtfs/gtfs.zip "$REGION_RAW/colours/wienerlinien.zip" wienerlinien_ok 600 || \
+  keep_or_warn "$REGION_RAW/colours/wienerlinien.zip" "no colours of Vienna's lines beside the national set's"
 
-# ---- the map: Geofabrik's extract of Austria, whole (0.8 GB, new daily), the file the region table names; within
-# two hours. A download that fails keeps the map there is; without one the region has no walks, doors or places
-# from the map.
+# ---- map, BEV address register, terrain, holidays
 map=$REGION_RAW/osm/austria-latest.osm.pbf
-if ! fetch https://download.geofabrik.de/europe/austria-latest.osm.pbf "$map" "" 7200; then
-  if [[ -s $map ]]; then echo "keep  $map (could not fetch a new one)"; else echo "warning: no map of Austria" >&2; fi
-fi
-
-# ---- address registers ($REGION_RAW/register/) and the terrain tiles' URL ($REGION_RAW/dem/)
-source scripts/fetch/registers-terrain.sh
-# BEV's address register (CC BY 4.0, April and October), the zip as published
+fetch https://download.geofabrik.de/europe/austria-latest.osm.pbf "$map" "" 7200 || keep_or_warn "$map" "no map of Austria"
 register_part https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip "$REGION_RAW/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip" at_register_ok
 dem_tiles
-
-# ---- public and school holidays ($REGION_RAW/calendar/openholidays/: OpenHolidays' at/, scripts/fetch/calendar.sh)
-source scripts/fetch/calendar.sh
 calendar "$REGION_RAW/calendar/openholidays" at
 
-# ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
 if [[ -n ${missing_inputs:-} ]]; then echo "error: region $REGION has no $missing_inputs" >&2; false; fi
