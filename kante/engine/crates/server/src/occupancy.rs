@@ -18,64 +18,14 @@ use std::time::SystemTime;
 pub type Level = u8;
 
 #[derive(Default)]
-pub struct Forecast {
-    pub inputs: Vec<Arc<Loaded>>,
-}
-
-pub struct Loaded {
-    pub region: &'static str,
-    pub source: &'static Source,
-    pub data: Data,
-}
-
-pub enum Data {
-    Trains(Trains),
-    Lines(Lines),
-}
+pub struct Forecast { pub inputs: Vec<Arc<Loaded>> }
+pub struct Loaded { pub region: &'static str, pub source: &'static Source, pub data: Data }
+pub enum Data { Trains(Trains), Lines(Lines) }
 
 impl Forecast {
     pub fn loaded(&self) -> bool { !self.inputs.is_empty() }
     pub fn loaded_in(&self, region: &str) -> bool { self.inputs.iter().any(|l| l.region == region) }
     pub fn input(&self, source: &Source) -> Option<&Loaded> { self.inputs.iter().find(|l| std::ptr::eq(l.source, source)).map(|l| &**l) }
-}
-
-pub type Shared = RwLock<Arc<Forecast>>;
-
-impl App {
-    pub fn occupancy_at(&self, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
-        let tt = &self.tt;
-        let region = tt.feed(tt.trip_feed(trip)).and_then(|f| region::of_feed(&f.id)).map(|(r, _)| r)?;
-        if !region.features.contains(&region::feature::OCCUPANCY) {
-            return None;
-        }
-        let f = self.occupancy.read().clone();
-        f.inputs.iter().filter(|l| l.region == region.id).find_map(|l| match &l.data {
-            Data::Trains(t) => self.train_at(t, trip, date, pos),
-            Data::Lines(x) => self.bus_at(x, trip, date, pos),
-        })
-    }
-
-    fn train_at(&self, f: &Trains, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
-        let (tt, t) = (&self.tt, &self.tt.trips[trip as usize]);
-        let stops = tt.pattern_stops(t.pattern);
-        if pos + 1 >= stops.len() { return None; }
-        let number = tt.str(t.short_name).parse::<u32>().ok()?;
-        let agency = tt.trip_line(trip).agency;
-        if (agency as usize) >= tt.agencies.len() { return None; }
-        let operator = tt.agency_gtfs_id(agency).parse::<u32>().ok()?;
-        let uic = tt.stations[tt.stops[stops[pos] as usize].station as usize].didok;
-        (uic != 0).then(|| f.at(operator, date, number, uic, tt.dep(trip, pos))).flatten()
-    }
-
-    fn bus_at(&self, f: &Lines, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
-        let (tt, line) = (&self.tt, self.tt.trip_line(trip));
-        if line.mode != Mode::Bus { return None; }
-        let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
-        let (here, next) = (tt.stops[*stops.get(pos)? as usize].station, tt.stops[*stops.get(pos + 1)? as usize].station);
-        let at = tt.stations[here as usize].pos;
-        let day = day_type(self.holidays.as_ref()?, at.lat_deg(), at.lon_deg(), date)?;
-        f.at(tt.station_key(here), tt.meta_str(line.name), day, tt.dep(trip, pos), tt.station_key(next))
-    }
 }
 
 /// A section's departure further than this from the timetable's is another call (or another train).
@@ -117,6 +67,53 @@ impl Trains {
         best.map(|(_, c)| (c.first, c.second)).filter(|&(a, b)| a != 0 || b != 0)
     }
 }
+
+pub type Shared = RwLock<Arc<Forecast>>;
+
+impl App {
+    /// The forecast for `trip` on `date` from the call at `pos` on (None: no forecast, or the last stop).
+    pub fn occupancy_at(&self, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
+        let tt = &self.tt;
+        let region = tt.feed(tt.trip_feed(trip)).and_then(|f| region::of_feed(&f.id)).map(|(r, _)| r)?;
+        if !region.features.contains(&region::feature::OCCUPANCY) {
+            return None;
+        }
+        let f = self.occupancy.read().clone();
+        f.inputs.iter().filter(|l| l.region == region.id).find_map(|l| match &l.data {
+            Data::Trains(t) => self.train_at(t, trip, date, pos),
+            Data::Lines(x) => self.bus_at(x, trip, date, pos),
+        })
+    }
+
+    fn train_at(&self, f: &Trains, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
+        let tt = &self.tt;
+        let t = &tt.trips[trip as usize];
+        let stops = tt.pattern_stops(t.pattern);
+        if pos + 1 >= stops.len() {
+            return None;
+        }
+        let number = tt.str(t.short_name).parse::<u32>().ok()?;
+        let agency = tt.trip_line(trip).agency;
+        let operator = ((agency as usize) < tt.agencies.len()).then(|| tt.agency_gtfs_id(agency).parse::<u32>().ok()).flatten()?;
+        let uic = tt.stations[tt.stops[stops[pos] as usize].station as usize].didok;
+        if uic == 0 {
+            return None;
+        }
+        f.at(operator, date, number, uic, tt.dep(trip, pos))
+    }
+
+    fn bus_at(&self, f: &Lines, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
+        let (tt, line) = (&self.tt, self.tt.trip_line(trip));
+        if line.mode != Mode::Bus { return None; }
+        let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
+        let (here, next) = (tt.stops[*stops.get(pos)? as usize].station, tt.stops[*stops.get(pos + 1)? as usize].station);
+        let at = tt.stations[here as usize].pos;
+        let day = day_type(self.holidays.as_ref()?, at.lat_deg(), at.lon_deg(), date)?;
+        f.at(tt.station_key(here), tt.meta_str(line.name), day, tt.dep(trip, pos), tt.station_key(next))
+    }
+}
+
+// ------------------------------------------------------------------ the file
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -302,7 +299,9 @@ fn inputs(app: &App) -> Vec<(&'static region::Region, &'static Source)> {
         .flat_map(|r| r.occupancy.iter().map(move |s| (r, s))).collect()
 }
 
-fn mtime(p: &Path) -> Option<SystemTime> { std::fs::metadata(p).and_then(|m| m.modified()).ok() }
+fn mtime(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
 
 fn changed(p: &Path) -> Option<SystemTime> {
     match std::fs::read_dir(p) { Ok(d) => d.filter_map(|e| e.ok().and_then(|e| mtime(&e.path()))).max(), Err(_) => mtime(p) }
@@ -336,27 +335,32 @@ fn load(app: &App, region: &'static region::Region, source: &'static Source) {
     }
 }
 
+/// Load the forecast once, now, as [`start`] does first (`kante features`: what GetMeta would list).
 pub fn load_now(app: &App) {
     for (r, s) in inputs(app) {
         if app.data_dir.join(s.path).exists() { load(app, r, s); }
     }
 }
 
+/// Load the forecast now, and again whenever the file changes.
 pub fn start(app: Arc<App>) {
     let inputs = inputs(&app);
     if inputs.is_empty() { return; }
-    std::thread::Builder::new().name("occupancy".into()).spawn(move || {
-        let mut read_at = vec![None; inputs.len()];
-        loop {
-            for (i, &(r, s)) in inputs.iter().enumerate() {
-                if let Some(m) = changed(&app.data_dir.join(s.path)).filter(|&m| read_at[i] != Some(m)) {
-                    read_at[i] = Some(m);
-                    load(&app, r, s);
+    std::thread::Builder::new()
+        .name("occupancy".into())
+        .spawn(move || {
+            let mut read_at = vec![None; inputs.len()];
+            loop {
+                for (i, &(r, s)) in inputs.iter().enumerate() {
+                    if let Some(m) = changed(&app.data_dir.join(s.path)).filter(|&m| read_at[i] != Some(m)) {
+                        read_at[i] = Some(m);
+                        load(&app, r, s);
+                    }
                 }
+                std::thread::sleep(std::time::Duration::from_secs(600));
             }
-            std::thread::sleep(std::time::Duration::from_secs(600));
-        }
-    }).expect("spawn occupancy thread");
+        })
+        .expect("spawn occupancy thread");
 }
 
 #[cfg(test)]

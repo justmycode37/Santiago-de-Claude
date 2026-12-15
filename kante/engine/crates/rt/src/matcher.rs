@@ -408,7 +408,7 @@ impl Matcher {
         if let Some(n) = sloid_number(r) {
             return self.idx.station_by_sloid_num(n).or_else(|| self.idx.station_by_didok(8_500_000 + n));
         }
-        (!sc.didok || is_foreign_registry_id(r)).then_some(()).xor(Some(()))?;
+        if !sc.didok || is_foreign_registry_id(r) { return None; }
         self.idx.station_by_didok(trailing_number(r)?)
     }
 

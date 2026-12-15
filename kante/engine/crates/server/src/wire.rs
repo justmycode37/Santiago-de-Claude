@@ -103,19 +103,7 @@ impl From<model::LineBadge> for pb::Line {
 }
 
 fn poi_info(i: kante_search::PoiInfo) -> pb::PoiInfo {
-    pb::PoiInfo {
-        cuisine: i.cuisine,
-        diet: i.diet,
-        opening_hours: i.opening_hours,
-        website: i.website,
-        phone: i.phone,
-        image: i.image,
-        wikidata: i.wikidata,
-        brand_wikidata: i.brand_wikidata,
-        stars: i.stars,
-        wheelchair: i.wheelchair,
-        logo: i.logo,
-    }
+    pb::PoiInfo { cuisine: i.cuisine, diet: i.diet, opening_hours: i.opening_hours, website: i.website, phone: i.phone, image: i.image, wikidata: i.wikidata, brand_wikidata: i.brand_wikidata, stars: i.stars, wheelchair: i.wheelchair, logo: i.logo }
 }
 
 impl From<model::Place> for pb::Place {
