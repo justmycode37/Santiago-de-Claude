@@ -620,8 +620,8 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       const p = propsOf(v), img = spriteImage(dark ? p.iconD : p.icon);
       // (on the land first, with room round the screen: under it, it is drawn a little lower)
       if (!img || q.x < -3 * pad || q.y < -3 * pad || q.x > cssW + 3 * pad || q.y > cssH + 3 * pad) return;
-      // tilted, in a tunnel: where it is under the land (as from zoom 15; where the map has its way's tracks), not on
-      // top of it
+      // tilted, in a tunnel or on a bridge: where it is under the land or up on the deck (as from zoom 15; where the map
+      // has its way's tracks), not on top of the land
       if (v3) {
         const spot = KANTE_LIVE.bodyDepths(s.rec, s.f, 0, s.prev, 0, [0])[0];
         const under = spot && project3D(v3, s.ll, wayHeight(v3, s.ll, spot));

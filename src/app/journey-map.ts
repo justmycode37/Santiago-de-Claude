@@ -198,7 +198,7 @@ function tileTracks(tile: BaseTile) {
     worldCoordinateHelper: map.style.projection!.worldCoordinateHelper });
   const lines = features.flatMap(f => {
     const g = f.geometry, parts = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
-    return parts.map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', oneway: false, pts: coords as LngLat[] }));
+    return parts.map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', bridge: f.properties.brunnel === 'bridge', oneway: false, pts: coords as LngLat[] }));
   });
   const index = new DrawnLines();
   index.add(tile.tileID.canonical.key, lines);

@@ -5,7 +5,7 @@
 //   node tools/test_live_layout.mts
 import { KANTE_LIVE } from '../src/live.ts';
 import { distKm } from '../src/geo.ts';
-import { DrawnLines, layRoad } from '../src/live-lines.ts';
+import { DrawnLines, layRoad, railTunnels } from '../src/live-lines.ts';
 import { VehicleLayout, makeOf, lengthOf, mergeAnswer } from '../src/live-layout.ts';
 import type { LayoutVehicle } from '../src/live-layout.ts';
 import { tileLines } from '../src/vector-lines.ts';
@@ -161,8 +161,8 @@ console.log('a bus on the road the map draws');
   // the map draws a road 2 m north of the engine's way (eastâ€“west), then turning north; another road 9 m south
   const lines = new DrawnLines();
   lines.add('t', [
-    { cls: 'secondary', tunnel: false, oneway: false, pts: [at(-50, 2), at(200, 2), at(200, 200)] },
-    { cls: 'minor', tunnel: false, oneway: false, pts: [at(-50, -9), at(300, -9)] },
+    { cls: 'secondary', tunnel: false, bridge: false, oneway: false, pts: [at(-50, 2), at(200, 2), at(200, 200)] },
+    { cls: 'minor', tunnel: false, bridge: false, oneway: false, pts: [at(-50, -9), at(300, -9)] },
   ]);
   const raw = [at(0, 0), at(198, 0), at(198, 150)];
   const laid = layRoad(raw, lines);
@@ -187,6 +187,26 @@ console.log('a bus on the road the map draws');
   // no drawn road near: the engine's way as it is
   const far = layRoad([at(0, 500), at(100, 500)], lines);
   check(far.pts.length === 2 && far.pts[0] === raw[0] || m(far.pts[0], at(0, 500)) < 0.01, 'no drawn road near: its own way');
+}
+
+console.log('a train on a bridge, in a tunnel');
+{
+  // a drawn track 1 m north of the way (east–west): on the ground, on a bridge (200–400 m), on the ground, in a tunnel (600–800 m)
+  const rails = new DrawnLines(), roads = new DrawnLines();
+  const piece = (from: number, to: number, tunnel: boolean, bridge: boolean) => ({ cls: 'rail', tunnel, bridge, oneway: false, pts: [at(from, 1), at(to, 1)] });
+  rails.add('t', [piece(-50, 200, false, false), piece(200, 400, false, true), piece(400, 600, false, false), piece(600, 850, true, false)]);
+  const { cum, tunnel: level } = railTunnels([at(0, 0), at(800, 0)], rails);
+  const where = (from: number, to: number) => [...level].filter((_, k) => cum[k] * 1000 > from && cum[k] * 1000 < to);
+  check(where(220, 380).every((x) => x === 2), 'on the bridge: level 2');
+  check(where(0, 180).every((x) => x === 0) && where(420, 580).every((x) => x === 0), 'off it: on the ground');
+  check(where(620, 780).every((x) => x === 1), 'in the tunnel: level 1');
+  roads.add('t', [{ cls: 'secondary', tunnel: false, bridge: true, oneway: false, pts: [at(-50, 2), at(300, 2)] }]);
+  const laid = layRoad([at(0, 0), at(200, 0)], roads);
+  check(!!laid.tunnel && laid.tunnel.every((x) => x === 2), 'a bus on a road bridge: level 2');
+  const short = new DrawnLines();
+  short.add('t', [piece(-50, 100, false, false), piece(100, 120, false, true), piece(120, 250, false, false)]);
+  const s2 = railTunnels([at(0, 0), at(200, 0)], short);
+  check([...s2.tunnel].filter((_, k) => s2.cum[k] * 1000 > 102 && s2.cum[k] * 1000 < 118).every((x) => x === 2), 'a short bridge (20 m): level 2 too');
 }
 
 console.log("the base map's tiles");

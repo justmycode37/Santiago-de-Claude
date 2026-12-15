@@ -7,8 +7,8 @@
 
 import { tileLat, tileLng } from './geo.ts';
 
-/** A line of a tile: its class, whether it runs in a tunnel, whether it is one way (a road), its points [lon, lat]. */
-export interface TileLine { cls: string; tunnel: boolean; oneway: boolean; pts: LngLat[] }
+/** A line of a tile: its class, whether it runs in a tunnel or on a bridge, whether it is one way (a road), its points [lon, lat]. */
+export interface TileLine { cls: string; tunnel: boolean; bridge: boolean; oneway: boolean; pts: LngLat[] }
 
 // ---- protocol buffers: varints, lengths, skipping ----
 class Pbf {
@@ -89,7 +89,7 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
     const lon = (px: number) => tileLng(x + px / extent, z), lat = (py: number) => tileLat(y + py / extent, z);
     for (const [s, e] of feats) {
       const fp = new Pbf(buf, s, e);
-      let type = 0, cls = '', tunnel = false, oneway = false, gs = -1, ge = -1;
+      let type = 0, cls = '', tunnel = false, bridge = false, oneway = false, gs = -1, ge = -1;
       while (fp.pos < e) {
         const t = fp.varint(), f = t >> 3, w = t & 7;
         if (f === 2 && w === 2) {
@@ -97,7 +97,7 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
           while (fp.pos < te) {
             const k = fp.varint(), v = values[fp.varint()];
             if (k === kClass) cls = String(v);
-            else if (k === kBrunnel) tunnel = v === 'tunnel';
+            else if (k === kBrunnel) { tunnel = v === 'tunnel'; bridge = v === 'bridge'; }
             else if (k === kOneway) oneway = v === 1;
           }
         } else if (f === 3) type = fp.varint();
@@ -109,7 +109,7 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
       const gp = new Pbf(buf, gs, ge);
       let cx = 0, cy = 0, cmd = 0, cnt = 0;
       let line: [number, number][] = [];
-      const flush = () => { if (line.length > 1) for (const part of cut ? clipToTile(line, extent) : [line]) out.push({ cls, tunnel, oneway, pts: part.map(([a, b]) => [lon(a), lat(b)] as LngLat) }); line = []; };
+      const flush = () => { if (line.length > 1) for (const part of cut ? clipToTile(line, extent) : [line]) out.push({ cls, tunnel, bridge, oneway, pts: part.map(([a, b]) => [lon(a), lat(b)] as LngLat) }); line = []; };
       while (gp.pos < ge) {
         if (!cnt) { const c = gp.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7) { cnt = 0; continue; } }
         cnt--;
