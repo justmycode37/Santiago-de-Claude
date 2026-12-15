@@ -38,6 +38,7 @@ build_release() { # build_release <commit> <release dir>
   register
   occupancy
   search_data
+  colour_lists
   border_maps "$rel/kante"
   wikidata "$rel"
   "$rel/kante" build --data "$rel/data"
@@ -116,6 +117,21 @@ register() {
     log "warning: no valid building address register in $ROOT/raw/register, and none could be fetched"
   fi
   rm -rf "$tmp" || true   # never a reason to stop the build
+  return 0
+}
+
+# Switzerland's line colours (raw/colours/ch-lines.tsv): the repository's list (tools/line-colors.tsv), put where the
+# build reads it (fetch-data.sh --colours, which copies it only when it differs, so an unchanged list builds nothing
+# again). Every release, as a new commit may bring a new list. A list the checkout has but that cannot be put in place
+# fails the build (the running engine stays): the release would show every Swiss line without its colour.
+colour_lists() {
+  # a checkout whose fetch-data.sh knows no such list (one from before it): nothing to do
+  grep -q -- '--colours' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_RAW=$ROOT/raw timeout 120 kante/scripts/fetch-data.sh --colours || true
+  if [[ -s tools/line-colors.tsv ]] && ! cmp -s tools/line-colors.tsv "$ROOT/raw/colours/ch-lines.tsv"; then
+    log "error: Switzerland's line colours could not be put to $ROOT/raw/colours/ch-lines.tsv; not building without them"
+    return 1
+  fi
   return 0
 }
 

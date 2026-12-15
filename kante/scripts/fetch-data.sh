@@ -12,6 +12,7 @@
 #   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
 #                                      (KANTE_REQUIRE_BORDER=1, the engine's host: no binary or timetable to cut them
 #                                      with is an error, not a warning; also with --refresh and no option)
+#   scripts/fetch-data.sh --colours    only Switzerland's line colours: this repository's list put where the build reads it
 #   scripts/fetch-data.sh --wikidata   only Wikidata's photos and logos for the search index, for each region
 #                                      KANTE_REGIONS names: those not fetched yet or a month old (needs the engine
 #                                      built: KANTE_BIN, else engine/target/release/kante; KANTE_WIKIDATA_NEW_ONLY=1:
@@ -65,6 +66,8 @@ only_border=0
 [[ "${1:-}" == "--border" ]] && only_border=1
 only_wikidata=0
 [[ "${1:-}" == "--wikidata" ]] && only_wikidata=1
+only_colours=0
+[[ "${1:-}" == "--colours" ]] && only_colours=1
 
 OTD=https://data.opentransportdata.swiss
 RAW=${KANTE_RAW:-data/raw}
@@ -103,6 +106,24 @@ fetch() { # fetch <url> <dest> [check [max seconds]]: check is a command run on 
   fi
   mv "$dest.part" "$dest"
 }
+
+# Switzerland's line colours (docs/line-colours.md): the list tools/build-line-colors.mts makes, kept in this
+# repository (tools/line-colors.tsv), put where the timetable step reads it (`kante regions`). Copied only when it
+# differs from the one there: the build makes the timetable again after a new list, as after any changed input.
+line_colours() {
+  local list=../tools/line-colors.tsv dest=$RAW/colours/ch-lines.tsv
+  if [[ ! -s $list ]]; then
+    echo "warning: no $list: Switzerland's lines keep the colours there are at $dest" >&2
+    return 0
+  fi
+  if cmp -s "$list" "$dest"; then echo "have  $dest"; return 0; fi
+  mkdir -p "$(dirname "$dest")"
+  cp "$list" "$dest.part" && mv "$dest.part" "$dest" && echo "put   $dest"
+}
+if (( only_colours )); then
+  line_colours
+  exit 0
+fi
 
 # The official building address register (~140 MB): an entrance point per building address. Optional: without it
 # the engine knows OpenStreetMap's doors only; a failed download keeps the file there is.
@@ -632,19 +653,6 @@ register
 occupancy || true
 search_inputs
 
-# Switzerland's line colours (docs/line-colours.md): the list tools/build-line-colors.mts makes, kept in this
-# repository (tools/line-colors.tsv), put where the timetable step reads it (`kante regions`). Copied only when it
-# differs from the one there: the build makes the timetable again after a new list, as after any changed input.
-line_colours() {
-  local list=../tools/line-colors.tsv dest=$RAW/colours/ch-lines.tsv
-  if [[ ! -s $list ]]; then
-    echo "warning: no $list: Switzerland's lines keep the colours there are at $dest" >&2
-    return 0
-  fi
-  if cmp -s "$list" "$dest"; then echo "have  $dest"; return 0; fi
-  mkdir -p "$(dirname "$dest")"
-  cp "$list" "$dest.part" && mv "$dest.part" "$dest" && echo "put   $dest"
-}
 line_colours
 
 # Further regions: those KANTE_REGIONS names, as `kante build` reads it ("ch,de,at"; Switzerland alone when it is not
