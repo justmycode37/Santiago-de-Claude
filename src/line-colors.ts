@@ -108,9 +108,12 @@ function lineTo(entry: string, to: string | null | undefined) {
  *  the ride goes (its headsign), tells apart lines the operator runs under one number. */
 export function lineColorOf(operator: string | null | undefined, refs: string[], kind: LineKind, to?: string | null): LineColor {
   const op = (operator || '').trim().toLowerCase();
-  const cityTram = (op === VBZ || op === 'vbz' || op === 'verkehrsbetriebe glattal') && refs.some((r) => /^T(?:RAM)?\s*\d+$/i.test(r));
+  // A timetable may include the mode in the line number itself ("Tram 06").
+  // Only use the tram palette for tram references on mixed bus/tram operators.
+  const tram = refs.map(refOf).map(r => /^(?:T(?:RAM)?|M)0*(\d+)$/.exec(r)?.[1]).find(Boolean);
+  const cityTram = tram && (op === VBZ || op === 'vbz' || op === 'verkehrsbetriebe glattal' || op === VBZ_INFO);
   const of = cityTram || op === VBZ_INFO ? zurichTrams : LINE_COLOR_DATA[op];
-  let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);
+  let entry = cityTram ? zurichTrams[tram] : of && refs.map((r) => of[refOf(r)]).find(Boolean);
   if (entry && entry.includes('@')) entry = lineTo(entry, to);
   entry = entry || (of && of['*']);
   if (!entry) return FALLBACK[kind];

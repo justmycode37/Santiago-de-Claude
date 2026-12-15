@@ -229,3 +229,19 @@ function cacheMap() {
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
 }
+
+// Resuming an installed preview can reuse the whole tab without a navigation.
+// Offer a refresh only when the deployed script changed and guidance is idle.
+if (window.location.pathname.includes('/preview/')) {
+  const current = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.split('/').pop();
+  let lastCheck = 0;
+  document.addEventListener('visibilitychange', async () => {
+    if (!current || document.hidden || followLayer.isOpen() || Date.now() - lastCheck < 60000) return;
+    lastCheck = Date.now();
+    const latest = await fetch('preview-build.txt', { cache: 'no-store' })
+      .then(r => r.ok ? r.text() : '').catch(() => '');
+    if (latest !== current && /^main-[A-Z2-7]{8}\.js$/.test(latest) && !document.hidden && !followLayer.isOpen()) {
+      showToast('New preview available', 8000, { label: 'Reload', run: () => window.location.reload() });
+    }
+  });
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nearbyServices } from '../src/nearby.ts';
-import { overviewPath, rideStopLabel } from '../src/ride-overview.ts';
+import { rideStopLabel, stopZoom } from '../src/ride-overview.ts';
 import { changedElsewhere, textKey, useBackend } from '../src/store.ts';
 
 const dep = (time: number, headsign: string, cancelled = false) =>
@@ -10,14 +10,13 @@ assert.deepEqual([...nearbyServices(board, 10).values()].map(d => d.time), [10, 
 assert.deepEqual([...nearbyServices(board, 12).values()].map(d => d.time), [12, 13, 14, 15]);
 assert.equal(nearbyServices(board, 16).size, 0);
 
-const track: LngLat[] = [[7, 47], [7.01, 47.001], [7.02, 47], [7.03, 47], [7.04, 47.03], [7.05, 47]];
-const stops = [track[0], track[2], track[5]];
-const indices = [0, 2, 5];
-assert.deepEqual(overviewPath(track, stops, indices), [track[0], track[2], track[4], track[5]], 'Keep stops and major bends');
-const gps: LngLat = [7.025, 47];
-assert.deepEqual(overviewPath([...track.slice(0, 3), gps], stops, indices).at(-1), gps);
-assert.deepEqual(overviewPath([gps, ...track.slice(3)], stops, indices, 2), [gps, track[4], track[5]], 'Keep the progress cut and never reinsert a passed stop');
-assert.equal(overviewPath(track, stops, undefined), track, 'Unmatched geometry stays intact');
+const tram: LngLat[] = [[8.554, 47.377], [8.552, 47.375], [8.549, 47.377]];
+const rail: LngLat[] = [[8.54, 47.378], [8.05, 47.39], [7.44, 46.948]];
+assert.ok(stopZoom(rail, 0) <= 7, 'Keep train endpoints at regional scale');
+assert.ok(stopZoom(tram, 0) > 9, 'Collapse stops that would overlap at regional scale');
+assert.ok(stopZoom(tram, 1) > stopZoom(tram, 0), 'Show endpoints before the closely spaced calls');
+assert.ok(stopZoom(tram, 1) <= 14, 'Reveal intermediate stops at city scale');
+assert.ok(Number.isFinite(stopZoom([tram[0], tram[0], tram[2]], 1)));
 
 assert.equal(rideStopLabel('Zürich, ETH', 'Zürich, Voltastrasse', 'Zürich, Platte'), 'Platte');
 assert.equal(rideStopLabel('Zürich, ETH', 'Zürich, Voltastrasse'), 'Voltastrasse');
@@ -49,4 +48,4 @@ changedElsewhere(preview.name);
 assert.equal(changes, 1);
 assert.equal(main.get(), 'dark');
 assert.equal(preview.get(), 'light');
-console.log('Nearby services, schematic stop anchors, progress cuts and preview settings passed.');
+console.log('Nearby services, zoom-dependent stop spacing, sheet gestures and preview settings passed.');

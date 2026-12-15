@@ -12,6 +12,8 @@ import { LAYER as GHOST_LAYER, setDrawable, type Rgba } from './ghost-layer.ts';
 import { journey } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
+import { transitView } from './journey-map.ts';
+import { routeColors } from '../line-colors.ts';
 import { journeyRailParts, lineColor } from './journey-steps.ts';
 import { tunnelLine } from '../tunnel-depth.ts';
 import { TILTED } from './vehicle-3d.ts';
@@ -332,7 +334,7 @@ let terrainCame = 0;
 let rideDrawn = 0;
 
 function buildRide() {
-  const on = SETTINGS.prefs().stations3dMap && map.getPitch() > TILTED && !!map.terrain;
+  const on = !transitView && SETTINGS.prefs().stations3dMap && map.getPitch() > TILTED && !!map.terrain;
   const dark = currentTheme() === 'dark';
   const stretches: { coords: LngLat[]; openStart: boolean; openEnd: boolean; step: number; color: string }[] = [];
   for (const [i, st] of on ? journey.steps.entries() : []) {
@@ -345,7 +347,7 @@ function buildRide() {
         // a mouth only where a drawn tunnel meets a drawn track out of it (part.portal): not at the ride's ends (an
         // underground station), nor where the tiles the map has end
         const openStart = !(k > 0 && part.portal), openEnd = !(k < parts.length - 1 && parts[k + 1].portal);
-        stretches.push({ coords: part.coords, openStart, openEnd, step: i, color: dark ? c.dline : c.line });
+        stretches.push({ coords: part.coords, openStart, openEnd, step: i, color: c.bg });
       }
     });
   }
@@ -356,8 +358,9 @@ function buildRide() {
   rideKey = key;
   for (let i = stretches.length; i < rideDrawn; i++) setDrawable('ride-depth:' + i, null);
   rideDrawn = stretches.length;
-  const edge: Rgba = dark ? [11, 13, 16, EDGE_ALPHA] : [255, 255, 255, EDGE_ALPHA];
   stretches.forEach((s, i) => {
+    const outline = routeColors(s.color);
+    const edge: Rgba = [...rgb(dark ? outline.dedge : outline.edge), EDGE_ALPHA];
     const { pts, z } = tunnelLine(s.coords, s.openStart, s.openEnd, ground, STEP);
     const origin = s.coords[0], base = ground(origin) ?? z.find((v) => v != null) ?? 0;
     const anchor = maplibregl.MercatorCoordinate.fromLngLat(origin), m = anchor.meterInMercatorCoordinateUnits();

@@ -34,7 +34,8 @@ declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
 const VERSION = 1;
-const PREFIX = self.location.pathname.includes('/preview/') ? 'santiago-preview-map-' : 'santiago-map-';
+const PREVIEW = self.location.pathname.includes('/preview/');
+const PREFIX = PREVIEW ? 'santiago-preview-map-' : 'santiago-map-';
 interface Store { name: string; max: number; maxAgeMs: number }
 /** Vector tiles: up to ~0.5 MB each in city centres as stored (the cache keeps them unzipped). */
 const VECTOR: Store = { name: `${PREFIX}vector-v${VERSION}`, max: 400, maxAgeMs: 7 * 864e5 };
@@ -227,8 +228,11 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
   try {
     // (not when the browser knows it has no connection, nor after a slow failure: no reason to wait then)
     const asked = Date.now();
-    res = await fetch(req).catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
-      : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
+    // A phone can open the preview twice within Pages' HTTP cache lifetime.
+    // Revalidate just its HTML, leaving hashed assets and offline fallback intact.
+    const load = () => PREVIEW ? fetch(req, { cache: 'no-cache' }) : fetch(req);
+    res = await load().catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
+      : new Promise<Response>((done, fail) => setTimeout(() => load().then(done, fail), RETRY_MS))));
   } catch (e) {
     // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
     const copy = await offlinePage().catch(() => null);

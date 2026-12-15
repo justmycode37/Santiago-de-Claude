@@ -14,3 +14,8 @@ const index = path.join(dir, 'index.html');
 fs.writeFileSync(index, fs.readFileSync(index, 'utf8')
   .replace('<title>Santiago</title>', '<title>Santiago Preview</title>')
   .replace('name="apple-mobile-web-app-title" content="Santiago"', 'name="apple-mobile-web-app-title" content="Santiago Preview"'));
+
+// A preview kept open on a phone can outlive several deployments.
+const entry = /\bmain-[A-Z2-7]{8}\.js\b/.exec(fs.readFileSync(index, 'utf8'))?.[0];
+if (!entry) throw new Error('Missing preview entry script');
+fs.writeFileSync(path.join(dir, 'preview-build.txt'), entry);

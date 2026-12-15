@@ -2,7 +2,7 @@
 import { rideStopLabel } from '../ride-overview.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
+import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stopName, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
@@ -199,5 +199,5 @@ export function redrawRoute(force?: boolean) {
   const key = p ? `${p.i}|${Math.round((p.walkedKmIn != null ? p.walkedKmIn : p.kmIn) * 200)}` : '-'; // redraw every 5 m drawn as walked
   if (!force && key === journey.routeKey) return;
   journey.routeKey = key;
-  setRoute(stepFeatures(journey.steps));
+  setRoute(journey.steps);
 }

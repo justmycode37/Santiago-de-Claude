@@ -31,6 +31,7 @@ check(hue(tram(ZURICH, '10').bg) === 'pink', `Zürich's tram 10 is pink (${tram(
 check(hue(tram(ZURICH, '7').bg) === 'black', `Zürich's tram 7 is black (${tram(ZURICH, '7').bg})`);
 const VBZ = 'Verkehrsbetriebe Zürich';
 const six = tram(VBZ, '6');
+check(['T 6', 'Tram 06', 'M6'].every(ref => lineColorOf(VBZ, [ref], 'plain') === six), 'Zürich tram references with the mode included retain their colour');
 check(six.bg === '#D89D3E' && six.line === six.bg && six.dline === six.bg && contrast(six.bg, six.fg) >= 4.5,
   'ETH/Universitätsspital to Voltastrasse: tram 6 is orange on the badge and both maps');
 check(['6', '7', '9', '10'].every(n => tram(VBZ, n) === tram(ZURICH, n)), 'the current tram operator matches the legacy INFO+ palette');

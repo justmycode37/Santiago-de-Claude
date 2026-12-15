@@ -15,7 +15,7 @@ import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
-import { liveParts, replan, waitingToBoard } from './live-line.ts';
+import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
 import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
@@ -534,7 +534,7 @@ function openOption(conn: Journey) {
 export function showPicked(conn: Journey) {
   resetSheetScroll();
   journey.list = false;
-  if (conn === journey.conn) renderSheet();
+  if (conn === journey.conn) { renderSheet(); scheduleProgress(); }
   else showOption(conn);
   setDetent(innerHeight < 520 && overSearch() ? 'full' : 'mid', true); // the first steps alongside the route
 }
@@ -544,6 +544,7 @@ export function showOptions() {
   stopFollowing(); // the journeys to choose from on the map
   resetSheetScroll();
   journey.list = true;
+  scheduleProgress();
   tripClosed();
   sheet.focus = null;
   if (!journey.overview) { journey.overview = true; refreshRouteHighlight(); }

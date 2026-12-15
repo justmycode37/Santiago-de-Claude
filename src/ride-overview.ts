@@ -1,32 +1,16 @@
-import { projectOnSeg, type LngLat } from './geo.ts';
+import { distM, metresPerPixel, type LngLat } from './geo.ts';
 
-/** Simplify only the display line between calls. Keep significant bends on
- * long rides and pin each stop and the cut at the current position. */
-export function overviewPath(path: LngLat[], stops: LngLat[], indices: number[] | undefined, offset = 0) {
-  if (path.length < 3 || !indices || indices.length !== stops.length) return path;
-  const points = [path[0]];
-  let start = 0;
-  function section(a: number, b: number, end: LngLat) {
-    const from = points[points.length - 1];
-    let best = 700, at = -1;
-    for (let i = a + 1; i < b; i++) {
-      const { d } = projectOnSeg(path[i], from, end);
-      if (d > best) { best = d; at = i; }
-    }
-    if (at > a) {
-      section(a, at, path[at]);
-      section(at, b, end);
-    } else points.push(end);
-  }
-  indices.forEach((index, n) => {
-    const at = index - offset;
-    if (at > start && at < path.length - 1) {
-      section(start, at, stops[n]);
-      start = at;
-    }
-  });
-  section(start, path.length - 1, path[path.length - 1]);
-  return points;
+/** Only show separate stop rings when the stops are far enough apart on
+ * screen. Keep ride endpoints longer than intermediate stops. */
+export function stopZoom(stops: LngLat[], i: number) {
+  const p = stops[i];
+  if (!p || stops.length < 2) return 0;
+  const end = i === 0 || i === stops.length - 1;
+  const span = end ? distM(stops[0], stops[stops.length - 1])
+    : Math.min(distM(stops[i - 1], p), distM(p, stops[i + 1]));
+  if (end && span < 1) return 0; // a loop
+  const spacing = end ? 16 : 24;
+  return Math.min(16, Math.ceil(Math.log2(spacing * metresPerPixel(p[1], 0) / Math.max(1, span))));
 }
 
 /** Within one city the signed local stop name is enough. Keep the locality

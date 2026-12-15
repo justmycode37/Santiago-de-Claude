@@ -515,6 +515,7 @@ function trackOnce() {
 
 // Your place on the trip: GPS when it is following you, else the live timetable
 export function journeyProgress(): TripPlace | null {
+  if (journey.list) return null;
   if (tracking.track && !tracking.track.off && gpsOn()) {
     const p = ridingPlace(tracking.track, nowMs());
     return p === tracking.track ? p : { ...tracking.track, ...p };
@@ -592,6 +593,8 @@ function animateVehMarker(t: number) {
   if (v) placeVehMarker(st, shownKm(st, v.km, now));
 }
 export function updateNowMarker() {
+  // While comparing alternatives there is no single vehicle to follow.
+  if (journey.list) { vehMarker.remove(); vehShown = null; nowMarker.remove(); return; }
   const now = nowMs();
   const ride = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!);
   const gps = !!tracking.track && !tracking.track.off && gpsOn();
@@ -600,7 +603,7 @@ export function updateNowMarker() {
   const drawn = !!ride && ride.s.legs.some((l) => vehShowsTrip(l.tripId, l.serviceDate));
   const v = ride && !drawn && !(gps && journey.steps[tracking.track!.i] === ride && !tracking.track!.missed) ? vehicleState(ride, now) : null;
   if (v && ride!.path.length > 1) {
-    const j = ride!.s.line, key = lineLabel(j) + '|' + j.category;
+    const j = ride!.s.line, key = [lineLabel(j), j.category, j.operator, j.to].join('|');
     if (vehEl.dataset.key !== key) {
       vehEl.dataset.key = key;
       vehEl.innerHTML = icon(modeOf(j.category));

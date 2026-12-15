@@ -191,7 +191,7 @@ function styleNow(): maplibregl.StyleSpecification | null {
   const style = structuredClone(base);
   // Dots only show from zoom 17, so tiles past 17 are scaled up from 17 instead of being cut again
   style.sources.platforms = { type: 'geojson', data: platformsOnMap ? PLATFORM_FC : EMPTY_FC, maxzoom: PLATFORM_MIN_ZOOM };
-  style.sources.route = { type: 'geojson', data: ROUTE_FC };
+  style.sources.route = { type: 'geojson', data: ROUTE_FC, tolerance: .8 };
   const overlays = SLOTS.list('map.overlays');
   for (const o of overlays) {
     try { Object.assign(style.sources, o.sources ? o.sources() : {}); } catch (e) { console.error(e); }
@@ -208,7 +208,7 @@ function styleNow(): maplibregl.StyleSpecification | null {
   const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
-  style.layers.push(...route.overview, ...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
+  style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
   terrainStyle(style, theme === 'dark', base === satelliteStyle);
   return style;
 }

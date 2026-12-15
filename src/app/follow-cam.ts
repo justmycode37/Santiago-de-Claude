@@ -81,7 +81,7 @@ function step(force = false) {
   else if (h) { target = h.deg; deadband = Math.max(6, h.spread / 3); }
   else if (here && here.bearing != null) target = here.bearing;
   if (target != null) bearing = target;
-  const zoom = Math.min(19.5, Math.max(12, followZoom(onRide) + zoomBias));
+  const zoom = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), followZoom(onRide) + zoomBias));
   const center = userMarker.getLngLat(); // where the dot is drawn: on the walking route when GPS is near it
   const [ox, oy] = dotOffset(), pitch = tilt();
   // Measured against where the map is going while it still glides there, else against where it is: a glide under
