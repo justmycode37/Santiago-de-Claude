@@ -438,7 +438,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_and_overrides() {
+    fn names() {
         for (a, b) in [
             ("Freiburg(Breisgau) Hbf", "Freiburg (Breisgau) Hbf"), ("Wien Hauptbahnhof", "Wien Hbf"),
             ("Basel Badischer Bahnhof", "Basel Bad Bf"), ("Konstanz, Bahnhof", "Konstanz Bahnhof"),
@@ -459,6 +459,10 @@ mod tests {
         assert_ne!(rail_name_key("Wien Hbf"), rail_name_key("Wien"));
         assert_ne!(rail_name_key("Wien Hauptbahnhof"), rail_name_key("Wien"));
         assert_eq!(rail_name_key("Bahnhof"), "bf");
+    }
+
+    #[test]
+    fn override_file() {
         let o = Overrides::parse("# a comment\nsame\tParent8014586\tde:08335:6554\ndiffer\ta\tb # why\n").unwrap();
         assert_eq!(o.same, [("Parent8014586".into(), "de:08335:6554".into())]);
         assert!(o.differ.contains(&("b".into(), "a".into())));

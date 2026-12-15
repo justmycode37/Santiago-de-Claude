@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn compactor_and_store() {
+    fn trips_that_run_the_same_share_their_runs() {
         let mut c = Compactor::new(5, 10);
         c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 200, 200), row(1, 1, 1, 1100, 1110)]);
         c.push(&[row(1, 2, 5, 1200, 1200), row(2, 1, 1, 0, 10), row(2, 3, 2, 100, 100), row(3, 7, 1, 5, 5)]);
@@ -304,7 +304,10 @@ mod tests {
         assert_eq!(stats.trips_single_stop, 1);
         assert_eq!(stats.trips_without_stop_times, 1);
         assert_eq!(used.iter().filter(|u| **u).count(), 4);
+    }
 
+    #[test]
+    fn a_row_at_an_entrance_is_at_its_station_or_left_out() {
         let mut instead: Vec<u32> = (0..10).collect();
         instead[2] = NONE;
         instead[5] = 6;
@@ -322,7 +325,10 @@ mod tests {
         let mut c = Compactor::new(1, 10).instead((0..10).collect());
         c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 150, 150)]);
         assert_eq!(c.finish().unwrap().0.calls(0).len(), 2);
+    }
 
+    #[test]
+    fn rows_out_of_order_are_noticed() {
         let mut c = Compactor::new(2, 10);
         c.push(&[row(0, 1, 2, 0, 0), row(0, 2, 1, 5, 5)]);
         assert!(c.messy());
@@ -330,14 +336,17 @@ mod tests {
         let mut c = Compactor::new(2, 10);
         c.push(&[row(0, 1, 1, 0, 0), row(1, 2, 1, 5, 5), row(0, 2, 2, 9, 9)]);
         assert!(c.finish().is_none());
+    }
 
+    #[test]
+    fn slices_with_one_hash_stay_apart() {
         let mut s: Store<i32> = Store::default();
         assert_eq!((s.intern(&[1, 2], 7), s.intern(&[3], 7), s.intern(&[1, 2], 7), s.intern(&[3], 7)), (0, 1, 0, 1));
         assert_eq!((s.get(0), s.get(1)), (&[1, 2][..], &[3][..]));
     }
 
     #[test]
-    fn impossible_hops() {
+    fn calls_no_vehicle_can_make() {
         let at = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
         let (a, b, c, far) = (at(47.70, 8.60), at(47.71, 8.62), at(47.72, 8.64), at(53.5, 10.0));
         let rel = |n: usize| (0..n as i32).flat_map(|i| [i * 60, i * 60]).collect::<Vec<_>>();

@@ -276,7 +276,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refs_and_lists() {
+    fn numbers_as_the_app_wrote_them() {
         for (a, b) in [(" s 7", "S7"), ("007", "7"), ("0", "0"), ("0A", "0A"), ("00A", "0A"), ("000", "0")] {
             assert_eq!(ref_of(a), b);
         }
@@ -290,7 +290,10 @@ mod tests {
         assert_eq!(refs("M41", "M", Mode::Bus), ["BM41", "M41"]);
         assert!(refs("2350", "PB", Mode::Cableway).is_empty());
         assert_eq!(refs("12", "PB", Mode::Cableway), ["PB12", "12"]);
+    }
 
+    #[test]
+    fn lists_are_read() {
         let List::Kante(m) = List::kante(b"BLS AG (bls)\tS6\t0066B3\tLuzern;Langnau i.E.\nBLS AG (bls)\tS6\tE64C50\tBern\nafa bus ag\tM45\tFFFAD3 470934\n").unwrap() else {
             panic!()
         };
@@ -308,6 +311,10 @@ mod tests {
         let List::Map { by_id: true, map: m } = List::traewelling(csv).unwrap() else { panic!() };
         assert_eq!(m.len(), 1);
         assert_eq!(m[&("11961".into(), "RE8".into())], [1, 0xFF, 0xD7, 0, 1, 255, 255, 255]);
+    }
+
+    #[test]
+    fn colours() {
         assert_eq!(colors_of(b"73D700", b"FFFFFF"), [1, 0x73, 0xD7, 0x00, 1, 255, 255, 255]);
         assert_eq!(colors_of(b"#73d700", b""), [1, 0x73, 0xD7, 0x00, 0, 0, 0, 0]);
         assert_eq!(colors_of(b"FFFFFF", b"000000"), [0; 8]);
@@ -348,14 +355,18 @@ mod tests {
         let bus = |op: &str, n: &str| swiss(op, n, "B", Mode::Bus, "");
         assert_eq!([hue(tram(BERN, "9")), hue(tram(BERN, "6")), hue(tram(BERN, "7")), hue(tram(BERN, "8"))], ["yellow", "blue", "red", "pink"]);
         assert_eq!([hue(tram(ZURICH, "10")), hue(tram(ZURICH, "7"))], ["pink", "black"]);
-        assert!(tram(BERN, "9") != tram(ZURICH, "9") && tram("  städtische verkehrsbetriebe BERN ", "09") == tram(BERN, "9"));
-        assert!(!swiss("BLS AG (bls)", "S1", "S", Mode::Rail, "").is_empty() && hue(bus("PostAuto AG", "99999")) == "yellow");
+        assert_ne!(tram(BERN, "9"), tram(ZURICH, "9"));
+        assert_eq!(tram("  städtische verkehrsbetriebe BERN ", "09"), tram(BERN, "9"));
+        assert_ne!(swiss("BLS AG (bls)", "S1", "S", Mode::Rail, ""), "");
+        assert_eq!(hue(bus("PostAuto AG", "99999")), "yellow", "a PostAuto line the list does not name is yellow like the others");
         assert!(bus(BERN, "19") == bus(BERN, "20") && !bus(BERN, "19").is_empty());
         assert_eq!([hue(bus("Verkehrsbetriebe Luzern AG", "1")), hue(bus("Autolinee FART", "3"))], ["red", "yellow"]);
         assert!(!bus("STI Bus AG", "1").is_empty() && !bus("Bus und Service AG (Chur)", "3").is_empty());
         let s3 = |to: &str| swiss(SBB, "S3", "S", Mode::Rail, to);
         assert!(s3("Wetzikon ZH") != s3("Laufen") && s3("Laufen") != s3("Brunnen") && s3("Brunnen") != s3("Wetzikon ZH"));
         assert!(s3("Wetzikon ZH") == s3("Bülach") && s3("Laufen") == s3("Olten") && s3("Nowhere | Laufen") == s3("Laufen"));
-        assert_eq!((s3(""), s3("Nowhere"), bus("Nobody AG", "1"), tram(BERN, "999"), swiss(SBB, "IC 8", "IC", Mode::Rail, "Brig")), Default::default());
+        assert_eq!((s3(""), s3("Nowhere")), (String::new(), String::new()));
+        assert_eq!((bus("Nobody AG", "1"), tram(BERN, "999")), (String::new(), String::new()));
+        assert_eq!(swiss(SBB, "IC 8", "IC", Mode::Rail, "Brig"), "");
     }
 }

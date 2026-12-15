@@ -217,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn feed_input_selection() {
+    fn a_selection_gives_its_regions_feeds() {
         let mut all: Vec<&str> = region::ALL.iter().flat_map(|r| r.feeds.iter().map(|f| f.path).chain(r.registries.iter().filter(|s| s.format != "atlas").map(|s| s.path)).chain(r.colours.iter().map(|c| c.path))).collect();
         all.push("raw/atlas/traffic-point.csv");
         let d = data("all", &all);
@@ -234,6 +234,11 @@ mod tests {
                 assert_eq!(i.colours.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), r.colours.iter().filter(|c| c.feed == i.id).map(|c| c.id).collect::<Vec<_>>(), "{list}: {}", i.id);
             }
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn required_and_optional_feeds() {
         let d2 = data("partial", &[region::AT.feeds[3].path]);
         for list in ["at", "de,at", "ch,at"] {
             let got = feed_inputs(&d2, &region::parse(list).unwrap(), 300);
@@ -248,7 +253,7 @@ mod tests {
         }
         let empty = data("empty", &[]);
         assert!(feed_inputs(&empty, &region::parse("at").unwrap(), 300).unwrap_err().to_string().contains("no timetable feed"));
-        for dir in [d, d2, empty] {
+        for dir in [d2, empty] {
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

@@ -225,12 +225,9 @@ mod tests {
         tt
     }
 
-    #[test]
-    fn openstation_ibnr_and_sources() {
-        use std::io::Write;
-        // As the file has them (2026-12-15): a station with two numbers (its own first), one whose id is not a DHID,
-        // a quay's keys (not the station's), and two stations of one key that disagree.
-        let doc = r#"<?xml version="1.0" encoding="UTF-8"?>
+    // As the file has them (2026-12-15): a station with two numbers (its own first), one whose id is not a DHID,
+    // a quay's keys (not the station's), and two stations of one key that disagree.
+    const DOC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <PublicationDelivery xmlns="http://www.netex.org.uk/netex"><dataObjects><SiteFrame><stopPlaces>
   <StopPlace version="1" id="dhid:de:06412:10:EdB">
     <keyList>
@@ -253,26 +250,42 @@ mod tests {
   <StopPlace version="0" id="dhid:de:05334:1:EdC"><keyList><KeyValue><Key>EVA</Key><Value>8000003</Value></KeyValue></keyList></StopPlace>
   <StopPlace version="0" id="dhid:de:08111:6115:EdB"><keyList><KeyValue><Key>RIL</Key><Value>TS</Value></KeyValue></keyList></StopPlace>
 </stopPlaces></SiteFrame></dataObjects></PublicationDelivery>"#;
-        let m = parse_openstation(doc.as_bytes()).unwrap();
+
+    fn entry(number: u32, lat: f64, lon: f64, name: &str) -> Entry {
+        Entry { number, pos: LatLon::from_deg(lat, lon), name: name.into() }
+    }
+
+    #[test]
+    fn a_stations_first_eva_by_its_key() {
+        let m = parse_openstation(DOC.as_bytes()).unwrap();
         assert_eq!(m.get("de:06412:10"), Some(&8000105));
         assert_eq!(m.get("de:06633:201485"), Some(&8000530));
         assert_eq!(m.len(), 2, "{m:?}");
-        let dir = std::env::temp_dir().join(format!("kante-numbers-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let gz = dir.join("os.xml.gz");
+    }
+
+    #[test]
+    fn reads_the_gzip_as_published() {
+        use std::io::Write;
+        let gz = std::env::temp_dir().join(format!("kante-openstation-{}.xml.gz", std::process::id()));
         let mut enc = flate2::write::GzEncoder::new(std::fs::File::create(&gz).unwrap(), flate2::Compression::fast());
-        enc.write_all(doc.as_bytes()).unwrap();
+        enc.write_all(DOC.as_bytes()).unwrap();
         enc.finish().unwrap();
         assert_eq!(read_openstation(&gz).unwrap().get("de:06412:10"), Some(&8000105));
+        let _ = std::fs::remove_file(&gz);
+    }
 
-        let entry = |number, lat, lon, name: &str| Entry { number, pos: LatLon::from_deg(lat, lon), name: name.into() };
+    #[test]
+    fn reads_the_tsv_as_the_script_writes_it() {
         assert_eq!(
             read_ibnr("qid\tibnr\tlat\tlon\tname\nQ165368\t8103000\t48.185\t16.376\tWien Hauptbahnhof\nQ1\tx\t1\t2\tbad\nQ2\t8100002\t47.81\t13.04\t\n"),
             [entry(8103000, 48.185, 16.376, "Wien Hauptbahnhof")]
         );
         assert!(read_ibnr("").is_empty());
         assert!(read_ibnr("qid\tother\n").is_empty());
+    }
 
+    #[test]
+    fn wikidata_by_place_and_name() {
         let t = tt(&[
             ("Wien Hbf", 48.1852, 16.3764, b"at", "at:49:1349", true),
             ("Linz/Donau Hbf", 48.2901, 14.2913, b"at", "at:44:2", true),
@@ -292,7 +305,12 @@ mod tests {
         assert!(by_place(&t, &[0, 1, 2, 3, 4], &[entry(8100001, 48.1850, 16.3770, "Wien Meidling")]).is_empty());
         assert_eq!(by_place(&t, &[0], &[entry(8101590, 48.1860, 16.3750, "Wien Hauptbahnhof"), entry(8103000, 48.1850, 16.3778, "Wien Hauptbahnhof")]), [(0, 8103000)]);
         assert!(by_place(&t, &[0], &[entry(8103000, 48.185, 16.376, "Wien Hbf"), entry(8103001, 48.185, 16.376, "Wien Hauptbahnhof")]).is_empty());
+    }
 
+    #[test]
+    fn sources_in_order() {
+        let dir = std::env::temp_dir().join(format!("kante-numbers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
         let wd = dir.join("ibnr.tsv");
         std::fs::write(&wd, "qid\tibnr\tlat\tlon\tname\nQ1\t8000105\t50.107\t8.663\tFrankfurt (Main) Hauptbahnhof\nQ2\t8000999\t50.0\t8.0\tDorf\nQ3\t8500010\t52.0\t8.0\tGrenze\nQ4\t8000105\t51.0\t8.0\tAnders\n").unwrap();
         let mut t = tt(&[
@@ -313,7 +331,10 @@ mod tests {
         assert!(t.station_numbers.is_empty());
         assert!(rep.given.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
 
+    #[test]
+    fn the_tables_sources() {
         let (all, missing) = number_sources(Path::new("/nowhere"), &kante_core::region::parse("ch,de,at").unwrap());
         assert!(all.is_empty());
         assert_eq!(missing.iter().map(|m| m.split(' ').nth(2).unwrap()).collect::<Vec<_>>(), ["openstation", "ibnr", "mvo-stops", "ibnr"]);
