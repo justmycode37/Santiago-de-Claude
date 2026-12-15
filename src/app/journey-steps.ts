@@ -279,6 +279,15 @@ export function viaStep(steps: JourneyStep[], station?: string): { i: number; k?
   }
   return null;
 }
+/** Where a journey's chain of badges marks the via (journey.via: viaStep()): before step `i`, or `after` it (the walk
+ *  to a via place, a ride leaving you there), or `seated` on it (a ride passing it: next to its badge, with no arrow
+ *  between, which would read as getting off: sheet-content.ts). */
+export function viaMark(steps: JourneyStep[]) {
+  const v = journey.via ? viaStep(steps, journey.via.kanteId) : null, st = v && steps[v.i];
+  if (!v || !st) return null;
+  const seated = st.type === 'ride' && v.k != null && v.k > 0 && v.k < st.s.stops.length - 1;
+  return { i: v.i, seated, after: seated || v.walk === 'to' || (st.type === 'ride' && v.k !== 0) };
+}
 /** When you get to the via (viaStep()), ms, and the step you are in then: the walk to the place; the change there (its
  *  start, getting off there; else the end of its walk), the walk before the ride boarded there, the ride that leaves
  *  you there. A journey that starts there (planned again while you stay: no walk to it) is there the stay (stayS)
@@ -329,17 +338,19 @@ export function viaStayLeft(steps: JourneyStep[], station: string | undefined, s
   if (!a || !p || p.i < a.i || now <= a.t) return stayS;
   return Math.max(0, Math.ceil((stayS - (now - a.t) / 1000) / 60) * 60);
 }
-/** Whether you are at the via place (found by its walks, viaStep(): not a station) while it is still ahead: there by the
- *  live times (viaArrival()), on past the step that takes you there, or `near` it on that step. A trip planned again
- *  from there cannot go through it: the engine takes no via place at the start (live-line.ts replan()). */
-export function viaReached(steps: JourneyStep[], p: { i: number } | null, now: number, near = false): boolean {
+/** Whether you are at the via place (found by its walks, viaStep(): not a station) while it is still ahead, by where
+ *  GPS has you (`p`): on past the step that takes you there, or `near` it on that step. Not by the time: the timetable
+ *  having you there is no sign you are (a slow walk, a late start). A trip planned again from there cannot go through
+ *  it: the engine takes no via place at the start (live-line.ts replan()). */
+export function viaReached(steps: JourneyStep[], p: { i: number } | null, near = false): boolean {
   const a = viaStep(steps)?.walk ? viaArrival(steps, undefined) : null;
-  return !!a && !!p && (p.i > a.i || (p.i === a.i && (now >= a.t || near)));
+  return !!a && !!p && (p.i > a.i || (p.i === a.i && near));
 }
 /** journey.via while it is still ahead (null once past it), with the stay left there (viaStayLeft()): what the trip
- *  planned again on the way goes through. journey.via itself while its stay is as asked. */
-export function viaAhead() {
-  const via = journey.via, p = journeyProgress();
+ *  planned again on the way goes through. journey.via itself while its stay is as asked. `p`: where you are on the
+ *  trip (by default journeyProgress()). */
+export function viaAhead(p: { i: number; kmIn: number } | null = journeyProgress()) {
+  const via = journey.via;
   if (!via || viaBehind(journey.steps, via.kanteId, p)) return null;
   const stayS = viaStayLeft(journey.steps, via.kanteId, via.stayS, p, nowMs());
   return stayS === via.stayS ? via : { ...via, stayS };
@@ -478,8 +489,9 @@ export function buildSteps(conn: Journey, destTitle: string) {
   });
   const w = flushWalk();
   const end = lastRide ? at.get(lastRide)!.arr : null;
-  // (a walk of a few seconds to the destination's door stays: its door is where to go in)
-  if (w.min > 0 || !lastRide || (w.leg && w.leg.door) || w.via) {
+  // (a walk of a few seconds to the destination's door stays: its door is where to go in; so does one after the stay at
+  // a via station left there: the stay is in it)
+  if (w.min > 0 || !lastRide || (w.leg && w.leg.door) || w.via || !!w.legs[0]?.waitS) {
     const t0 = w.start != null ? w.start : lastRide ? planMs(lastRide.to, 'arr')! : conn.t0;
     const last = w.lines[w.lines.length - 1];
     // (on from a via place: timed by the engine, from the place, not from the ride's arrival)
@@ -584,13 +596,26 @@ export function spareOf(st: JourneyChangeStep) {
     : wait - (st.walkS != null ? st.walkS : (st.walkMin || 0) * 60); // walkS: the engine's walk, to the second
   return spareFrom(s, !!st.walkEst);
 }
-/** The walk on from a via place to a ride (steps[i], buildSteps()): the time to spare at the ride after the stay there
- *  (from getting there, by the live times) and the walk, as a change's (spareOf()); a late arrival there can leave
- *  none. null: no such walk, or no times. */
+/** The ride a via walk (steps[i]) leads on to: the walk on from the place to its ride, or the walk to the place when the
+ *  ride leaves right there (boarded at the via station walked to: the engine has no walk on from it). */
+export function viaOnward(steps: readonly JourneyStep[], i: number): JourneyRideStep | null {
+  const st = steps[i], next = steps[i + 1];
+  if (st?.type !== 'walk') return null;
+  if (st.via === 'from') return st.nextRide ?? null;
+  return st.via === 'to' && next?.type === 'ride' ? next : null;
+}
+/** The walk on from a via place to a ride, or to a via place whose ride leaves right there (steps[i], buildSteps()):
+ *  the time to spare at the ride after the stay there (from getting there, by the live times) and the walk, as a
+ *  change's (spareOf()); a late arrival there can leave none. null: no such walk, or no times. */
 export function viaSpareOf(steps: readonly JourneyStep[], i: number) {
-  const st = steps[i], there = steps[i - 1]?.t1, dep = st?.nextRide ? liveMs(st.nextRide.s.from, 'dep') : null;
-  if (st?.type !== 'walk' || st.via !== 'from' || there == null || dep == null) return null;
-  return spareFrom((dep - (st.reroute ? st.reroute.eta : there + ((journey.via?.stayS || 0) + footS(st)) * 1000)) / 1000, !!st.walkEst);
+  const st = steps[i], r = viaOnward(steps, i), dep = r ? liveMs(r.s.from, 'dep') : null;
+  if (st?.type !== 'walk' || dep == null) return null;
+  const stayMs = (journey.via?.stayS || 0) * 1000;
+  // (to the place: there when the walk ends, its eta rerouted, applyLiveTimes(); then the stay)
+  if (st.via === 'to') return st.t1 == null ? null : spareFrom((dep - (st.t1 + stayMs)) / 1000, !!st.walkEst);
+  const there = steps[i - 1]?.t1;
+  if (there == null) return null;
+  return spareFrom((dep - (st.reroute ? st.reroute.eta : there + stayMs + footS(st) * 1000)) / 1000, !!st.walkEst);
 }
 // est: the walk's time an estimate (no router answered for the platform it now leads to): said so, in whole minutes
 function spareFrom(s: number, est: boolean) {

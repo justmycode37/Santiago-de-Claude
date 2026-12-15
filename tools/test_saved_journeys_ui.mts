@@ -45,7 +45,7 @@ const journey = { conn: {}, steps: [{ type: 'walk' }, ride], sharedBySender: nul
 fake('../src/app/state.ts', { journey, searchState: {} });
 fake('../src/app/journey-actions.ts', { shownJourney: () => shown, journeyDescription: () => '07:00 · IC 8\nwalk 10 min' });
 let viaAt: { i: number; walk?: string } | null = null; // where viaStep() finds the via
-fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', journeyStart: () => start, journeyEnd: () => end, viaStep: () => viaAt,
+fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', kDur: (s: number) => `${s / 60} min`, journeyStart: () => start, journeyEnd: () => end, viaStep: () => viaAt,
   fmtTime: (ms: number) => new Date(ms).toISOString().slice(11, 16),
   stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
   planMs: (c: { planned: number }, which: string) => (which === 'dep' ? c.planned : null) });
@@ -57,14 +57,17 @@ fake('../src/app/sheet.ts', { kIcon: nothing, kBtn: (_c: string, _l: string, onC
     setAttribute: nothing, remove: () => { b.removed = true; } };
   return b;
 } });
-fake('../src/app/search.ts', { inputs: {}, list: {} });
+fake('../src/app/search.ts', { inputs: {}, list: { append: nothing, classList: { add: nothing } } });
 fake('../src/app/search-pins.ts', { onTap: nothing, render: nothing });
-fake('../src/app/search-history-ui.ts', { head: nothing, listRow: nothing });
+/** Each row of the list drawn: its title and the text of its second line. */
+const rows: { title: string; sub: string }[] = [];
+const text = (xs: ({ textContent?: string } | string)[]) => xs.map((x) => (typeof x === 'string' ? x : x.textContent)).join('');
+fake('../src/app/search-history-ui.ts', { head: nothing, listRow: (_i: unknown, title: string[], sub: { textContent: string }[]) => { rows.push({ title: text(title), sub: text(sub) }); } });
 fake('../src/app/saved-places-ui.ts', { settingRole: () => null });
 fake('../src/app/journey-nav.ts', { openSaved: nothing });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
-const ui: { saveButton(): FakeButton | null; refreshSave(): void } =
+const ui: { saveButton(): FakeButton | null; refreshSave(): void; renderSavedJourneys(field: string): void } =
   await import(new URL('../src/app/saved-journeys-ui.ts', import.meta.url).href);
 type Kept = { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown; via?: { kanteId?: string } };
 /** Saves the journey `s` with a tap: what is kept, and when it leaves and arrives. */
@@ -148,6 +151,18 @@ ui.refreshSave();
 check(extended.length === 1 && extended[0][1] === (T0 + 65 * MIN) / 1000 && b.on, 'a delay keeps it until a while after it arrives now');
 ui.refreshSave();
 check(extended.length === 1, 'kept as late already: not extended again');
+
+console.log('the list: a row through a via says so');
+{
+  Object.assign(globalThis, { document: { createElement: () => ({}) } });
+  const j = (via?: object) => ({ rides: 'ic|9', from: { title: 'Bern' }, to: { title: 'Thun' }, description: '07:00 · IC 8\n…', ...(via ? { via } : {}) });
+  saved = [{ id: 'a', j: j({ title: 'Olten', stayS: 300 }), dep: 1, arr: 2 }, { id: 'b', j: j({ title: 'Pin', stayS: 0 }), dep: 1, arr: 2 }, { id: 'c', j: j(), dep: 1, arr: 2 }];
+  rows.length = 0;
+  ui.renderSavedJourneys('to');
+  check(rows[0]?.title === 'Bern → Olten → Thun' && rows[0].sub === 'Today · Stay 5 min · 07:00 · IC 8', `the via and its stay: ${JSON.stringify(rows[0])}`);
+  check(rows[1]?.title === 'Bern → Pin → Thun' && rows[1].sub === 'Today · 07:00 · IC 8', `no stay: none said (${rows[1]?.sub})`);
+  check(rows[2]?.title === 'Bern → Thun' && rows[2].sub === 'Today · 07:00 · IC 8', `no via: as before (${rows[2]?.title})`);
+}
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
