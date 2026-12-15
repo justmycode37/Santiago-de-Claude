@@ -7,8 +7,9 @@ service (Lower Saxony).
 
 The service pages nothing, so the addresses are read in square tiles of the state's area (asked first how many a tile
 has: an empty one is skipped, a full one cut in four), the street names by the beginning of their ids (asked first how
-many: a beginning with too many split a digit further, and the ids that go on with no digit fetched beside the
-digits'; ids follow no pattern to rely on, so this covers any), the administrative units at once. Each piece is kept as it comes, gzipped, in OUT.zip.parts/, so
+many: a beginning with too many split a digit further; the ids that go on with no digit, as many as the beginning has
+more than its ten digits together, fetched beside, by a filter long enough that Lower Saxony's gateway refuses it, so
+only where there are any; ids follow no pattern to rely on), the administrative units at once. Each piece is kept as it comes, gzipped, in OUT.zip.parts/, so
 that a run stopped (by --max-seconds, a failure) goes on where it stopped; pieces older than a week are not used.
 OUT.zip is written only when every feature type has as many distinct features as the service counts, then the
 pieces are removed; anything else leaves OUT.zip as it was and exits 1. Politely: one request at a time, a pause
@@ -174,27 +175,27 @@ def fetch(args, src, area, svc, parts):
     if not parts.have("admin"):
         parts.put("admin", svc.get(TYPENAMES="ad:AdminUnitName"))
     # the street names by the beginning of their ids ("ThoroughfareName_" and digits): one with too many split a digit
-    # further, and beside its digits the ids that go on with none
+    # further (its ten counted at once), and the ids that go on with none fetched beside where the counts leave any
     street, base = "ad:ThoroughfareName", "ThoroughfareName_"
-    todo = [""]
+    todo = [("", None)]
     while todo:
-        p = todo.pop(0)
+        p, n = todo.pop(0)
         name = f"streets-{p or 'all'}"
         if parts.have(name) or parts.have(f"empty-{name}"):
             continue
         if not in_time():
             return 1
-        n = svc.hits(street, **id_filter(base, p))
+        if n is None:
+            n = svc.hits(street, **id_filter(base, p))
         if n == 0:
             parts.put(f"empty-{name}", b"")
         elif n > args.split_above and len(p) < 30:
-            todo[:0] = [p + d for d in DIGITS]
-            rest = f"{name}-rest"
-            if not parts.have(rest) and not parts.have(f"empty-{rest}"):
-                if svc.hits(street, **id_filter(base, p, True)):
-                    parts.put(rest, svc.get(TYPENAMES=street, **id_filter(base, p, True)))
-                else:
-                    parts.put(f"empty-{rest}", b"")
+            digits = [(p + d, svc.hits(street, **id_filter(base, p + d))) for d in DIGITS]
+            todo[:0] = digits
+            rest = n - sum(c for _, c in digits)
+            if rest and not parts.have(f"{name}-rest"):
+                print(f"  {args.state}: {rest} street names go on with no digit after {base}{p}", file=sys.stderr, flush=True)
+                parts.put(f"{name}-rest", svc.get(TYPENAMES=street, **id_filter(base, p, True)))
         else:
             parts.put(name, svc.get(TYPENAMES=street, **id_filter(base, p)))
     # the addresses, tile by tile: a tile with none skipped, one with too many cut in four

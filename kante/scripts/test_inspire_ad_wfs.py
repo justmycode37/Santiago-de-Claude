@@ -48,6 +48,8 @@ class Wfs(http.server.BaseHTTPRequestHandler):
     seen: list = []
     fail_after: "int | None" = None  # feature requests for addresses answered before the service fails
     extra_address = False  # one more address, outside the area read
+    streets = STREETS
+    max_filter: "int | None" = None  # a filter longer than this refused (400), as Lower Saxony's gateway does
 
     def log_message(self, format, *args):  # noqa: A002
         pass
@@ -56,6 +58,10 @@ class Wfs(http.server.BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
         t, hits = q["TYPENAMES"], q.get("RESULTTYPE") == "hits"
         Wfs.seen.append((t, q.get("BBOX", ""), hits))
+        if Wfs.max_filter is not None and len(q.get("FILTER", "")) > Wfs.max_filter:
+            self.send_response(400)
+            self.end_headers()
+            return
         if t == "ad:Address":
             pts = ADDRESSES + ([("Address_X", 5000, 5000)] if Wfs.extra_address else [])
             if "BBOX" in q:
@@ -76,7 +82,7 @@ class Wfs(http.server.BaseHTTPRequestHandler):
                 inc, exc = (lits[0], lits[1:]) if "<fes:And>" in f else ("", lits)
             else:
                 inc, exc = (lits[0] if lits else ""), []
-            members = [member("ThoroughfareName", s) for s in STREETS if s.startswith(inc) and not any(s.startswith(e) for e in exc)]
+            members = [member("ThoroughfareName", s) for s in Wfs.streets if s.startswith(inc) and not any(s.startswith(e) for e in exc)]
         else:
             members = [member("AdminUnitName", f"AdminUnitName_{a}") for a in ADMIN]
         body = collection(members, hits)
@@ -106,7 +112,7 @@ class Test(unittest.TestCase):
         cls.server.shutdown()
 
     def setUp(self):
-        Wfs.seen, Wfs.fail_after, Wfs.extra_address = [], None, False
+        Wfs.seen, Wfs.fail_after, Wfs.extra_address, Wfs.streets, Wfs.max_filter = [], None, False, STREETS, None
         self.dir = tempfile.mkdtemp()
         self.out = os.path.join(self.dir, "ni.zip")
         self.addCleanup(shutil.rmtree, self.dir)
@@ -133,6 +139,25 @@ class Test(unittest.TestCase):
         self.assertEqual(sorted(address_requests()), sorted([bbox(0, 0, 1000), bbox(1000, 0, 1000),
                                                              bbox(1000, 1000, 1000), bbox(2000, 0, 2000)]))
         self.assertFalse(os.path.exists(self.out + ".parts"))
+
+    def test_no_long_filter_where_no_id_goes_on_without_a_digit(self):
+        # Lower Saxony's gateway refuses a filter of ten terms: where the counts of a beginning's ten digits add up to
+        # its own, nothing is asked beyond them, and the run is whole
+        Wfs.streets = [s for s in STREETS if s not in ("ThoroughfareName_03K18", "ThoroughfareName_X1")]
+        Wfs.max_filter = 1500
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with zipfile.ZipFile(self.out) as z:
+            body = b"".join(z.read(n) for n in z.namelist() if n.startswith("streets-")).decode()
+        self.assertEqual(set(re.findall(r'gml:id="([^"]+)"', body)), set(Wfs.streets))
+        # and where some do, they are fetched by the long filter: refused there, the run fails and keeps its pieces
+        Wfs.streets = STREETS
+        os.remove(self.out)
+        shutil.rmtree(self.out + ".parts", ignore_errors=True)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("go on with no digit", r.stderr)
+        self.assertFalse(os.path.exists(self.out))
 
     def test_a_stopped_run_goes_on_where_it_stopped(self):
         Wfs.fail_after = 2
