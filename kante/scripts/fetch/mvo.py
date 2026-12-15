@@ -30,7 +30,8 @@ def credentials(secrets):
     token, user, password = (os.environ.get(k) or None for k in ("KANTE_MVO_TOKEN", "KANTE_MVO_USER", "KANTE_MVO_PASSWORD"))
     if not token and not (user and password):
         try:
-            d = json.load(open(os.path.join(secrets, "mvo.json"), encoding="utf-8"))
+            with open(os.path.join(secrets, "mvo.json"), encoding="utf-8") as f:
+                d = json.load(f)
             token, user, password = d.get("token") or None, d.get("user") or None, d.get("password") or None
         except (OSError, ValueError):
             pass
@@ -96,7 +97,8 @@ def main():
         year, version, name = version_now(a.id, a.year, a.agent)
         mark = f"data set {a.id}, {year}, version {version}, {name}"
         try:
-            if have and open(a.dest + ".url", encoding="utf-8").read().strip() == mark: return 3
+            with open(a.dest + ".url", encoding="utf-8") as f:
+                if have and f.read().strip() == mark: return 3
         except OSError: pass
         token = token or token_for(user, password, a.agent)
         print(f"fetch {a.dest} ({name or mark})")
