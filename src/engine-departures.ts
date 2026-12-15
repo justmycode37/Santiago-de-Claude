@@ -13,7 +13,7 @@ import type { ShownLine } from './engine-journey.ts';
 import { nowMs, nowS } from './now.ts';
 import { Mode, QuayPrecision, engineLineColor, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 import { QuayNoun } from './gen/kante/v1/engine_api.js';
-import { modeOf } from './platform-tile.ts';
+import { modeOf } from './platform-tiles.ts';
 import { lineParts } from './shown-line.ts';
 import type { PlatformStop } from './platform-index.ts';
 
@@ -200,8 +200,6 @@ async function load(uic: string | number, st: PlatformStop, edge?: number | null
   recentBoards.set(boardKey(id, edge), { at: Date.now(), board, st });
   return board;
 }
-/** The engine's answer for a stop, by the first of its ids the engine knows (remembered: stationOf); null when it
- *  knows none of them. */
 async function ask(K: NonNullable<typeof KANTE>, ids: string[], extra: { topUp?: number }): Promise<DeparturesResponse | null> {
   const id = ids[0];
   for (const station of stationOf.has(id) ? [stationOf.get(id)!] : ids) {
@@ -209,19 +207,13 @@ async function ask(K: NonNullable<typeof KANTE>, ids: string[], extra: { topUp?:
       const data = await K.departures({ at: { case: 'station', value: station }, limit: LIMIT, ...extra });
       stationOf.set(id, station);
       return data;
-    } catch (e) {
-      if (K.failure(e) !== 'refused') throw e; // INVALID_ARGUMENT: no station of that id
-    }
+    } catch (e) { if (K.failure(e) !== 'refused') throw e; }
   }
   stationOf.set(id, null);
   return null;
 }
 
-/** A stop the app has no platforms of, as the engine's answer for it describes it (its boarding points say the
- *  station's name, what stops there and where it is); null for one the engine does not have. It has no edges: what
- *  the engine says of its boarding points is on each departure (its platform's name), and nothing is put on the map
- *  that the app was not given a place for. The answer is the
- *  stop's board too: load() takes it when the board opens next. Throws a KanteError when the engine is off or down. */
+/** Describes a station without platform files/tiles via a single Departures call (also primed for load()). */
 async function station(key: string | number): Promise<PlatformStop | null> {
   const K = KANTE;
   if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
@@ -232,7 +224,6 @@ async function station(key: string | number): Promise<PlatformStop | null> {
   if (!data || (!quays.length && !said?.pos)) return null;
   if (primed.size >= 20) primed.delete(primed.keys().next().value!);
   primed.set(id, { at: Date.now(), data });
-  // where it is: as the answer says of the station; else its own stop's place; else the middle of its boarding points
   const own = quays.find((q) => q.precision === QuayPrecision.STATION && q.pos) ?? null;
   const placed = quays.filter((q) => q.pos);
   if (!said?.pos && !own && !placed.length) return null;

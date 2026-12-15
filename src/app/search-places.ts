@@ -16,7 +16,7 @@ import { KANTE } from '../engine.ts';
 import type { StationId } from '../station-id.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
 import { platformsNow } from './platforms.ts';
-import { edgeNamed } from '../platform-tile.ts';
+import { edgeNamed } from '../platform-tiles.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import { nudgeNearYou, onceEach } from './search-rank.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
