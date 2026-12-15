@@ -139,13 +139,19 @@ request at a time, or with `KANTE_PLAN_SLOTS=2`; about 1.5 GB for 8 at once on e
 **Plans through vias.** A plan's search keeps labels of 313 bytes per stop (`plan.rs`, `Scratch::ensure`); through
 vias it keeps a set per via and one more, so up to four times that. The server splits a plan's departures over 4–6
 windows searched at once, each with its own labels; through vias it splits them over as many times fewer (at least
-one), so a plan through vias holds no more working memory than one without, and the slots above hold for it too.
-A search through vias does not keep its labels for the next one (only searches without vias do): kept, a 3-via
-search's four sets would stay beside the plain searches' sets, up to 528 MB more under `KANTE_PLAN_SLOTS=2`. So what
-the searches keep between requests is what plain searches keep; a via search pays for it by clearing its labels anew,
-about 2.3 ms per set of a 70,000-stop network (4.6 ms for one via, 9 ms for three, per window). The test
-`crates/raptor/tests/scratch_kept.rs` counts it: after a plain search, then a 3-via, a 1-via and a plain search, 10,005
-stops keep 7.5 MB, as after the plain search alone (20.1 MB when via searches kept theirs).
+one), so a plan through vias holds no more labels at once than one without. It does not reuse the plain searches'
+sets kept idle, though: while via plans run, the labels in memory can reach twice the plain figure (with
+`KANTE_PLAN_SLOTS=2` on 70,000 stops, two plain "Earlier" plans keep 12 sets, about 263 MB, and two 1-via plans within
+the next minute hold 12 sets more while they run).
+A search through vias does not keep its labels for the next one (only searches without vias do), and the server hands
+their memory back to the system at its next trim (`pool::released`, `malloc_trim`). Kept, they stacked beside the plain
+sets and only grew: 1-via windows grown to four sets by a 3-via search, up to 528 MB more under `KANTE_PLAN_SLOTS=2`. So
+what the searches keep between requests is what plain searches keep. A via search pays by allocating and clearing its
+labels anew: 4.6 ms per window for one via, 9 ms for three, on a synthetic 70,000-stop network (release build on
+Windows, 20 plans each; a kept set clears only the entries its last search touched). The test
+`crates/raptor/tests/scratch_kept.rs` counts the heap: after a plain search, then a 3-via, a 1-via and a plain search,
+it holds 7.5 MB for 10,005 stops (timetable, router and one plain set of 3.1 MB), as after the plain search alone
+(20.1 MB when via searches kept theirs).
 
 ## Against the 10 % target
 

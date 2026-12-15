@@ -364,7 +364,10 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     } else {
         // shortcut: labels allocated and cleared afresh per search, not kept (see SCRATCH); if via plans get frequent,
         // keep them within what SCRATCH keeps
-        run(rt, &days, q, &mut Scratch::default())
+        let js = run(rt, &days, q, &mut Scratch::default());
+        // (freed, it may stay in the allocator's arenas: the server's trim hands it back)
+        kante_core::pool::released();
+        js
     }
 }
 

@@ -39,6 +39,7 @@ fn via_searches_keep_no_more_than_plain_ones() {
 
     plan(&[]);
     let plain = heap();
+    assert!(plain > 0, "the counting allocator is not in use");
     plan(&three);
     plan(&one);
     plan(&[]);

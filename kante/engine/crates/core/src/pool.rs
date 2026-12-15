@@ -7,6 +7,7 @@
 //! search takes one (or makes one when none is free) and gives it back, so there are as many as searches ran at once,
 //! and [`trim`] lets go of those nobody took for a while.
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
@@ -63,11 +64,19 @@ impl<T: Send + 'static> Trim for Pool<T> {
     }
 }
 
-/// Drops the working sets of every pool that nobody took for `after`; how many.
+static RELEASED: AtomicBool = AtomicBool::new(false);
+
+/// A working set made for one search and not kept was dropped: the next [`trim`] counts it, so that the caller hands
+/// the memory back to the system as for a pool's.
+pub fn released() {
+    RELEASED.store(true, Relaxed);
+}
+
+/// Drops the working sets of every pool that nobody took for `after`; how many (and one for those [`released`]).
 pub fn trim(after: Duration) -> usize {
     let pools: Vec<&'static dyn Trim> = POOLS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let now = Instant::now();
-    pools.iter().map(|p| p.trim(now, after)).sum()
+    pools.iter().map(|p| p.trim(now, after)).sum::<usize>() + RELEASED.swap(false, Relaxed) as usize
 }
 
 #[cfg(test)]
@@ -93,5 +102,9 @@ mod tests {
         assert_eq!(trim(Duration::from_secs(3600)), 0);
         assert_eq!(trim(Duration::ZERO), 2);
         assert_eq!(P.with(|v| v[0]), 0);
+        // one dropped outside the pools counts once
+        released();
+        assert_eq!(trim(Duration::from_secs(3600)), 1);
+        assert_eq!(trim(Duration::from_secs(3600)), 0);
     }
 }
