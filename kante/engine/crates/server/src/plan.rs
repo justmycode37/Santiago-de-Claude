@@ -108,6 +108,13 @@ pub struct WalkEnd {
     pub end: End,
 }
 
+/// A via's place as the walks to it and from it end (`Leg::ToVia`, `Leg::FromVia`), and its station if it is one.
+struct ViaEnd {
+    to: WalkEnd,
+    from: WalkEnd,
+    station: Option<StationIdx>,
+}
+
 impl App {
     fn stop_end(&self, s: StopIdx) -> WalkEnd {
         let stop = &self.tt.stops[s as usize];
@@ -148,7 +155,7 @@ impl App {
     pub fn walk_leg(&self, kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64, profile: &WalkProfile) -> model::WalkLeg {
         // a walk a journey has timed (to its first stop, from its last): the candidate the stop search took for that
         // time, the cheapest of those within it (ends::reach_costs)
-        let limit = matches!(kind, "access" | "egress").then_some((arr - dep).max(0) as f32);
+        let limit = matches!(kind, "access" | "egress" | "to_via" | "from_via").then_some((arr - dep).max(0) as f32);
         self.walk_leg_within(kind, a, b, dep, arr, profile, limit)
     }
 
@@ -410,6 +417,7 @@ impl App {
         flatter: bool,
         longest_walk: Secs,
         live: Option<&dyn LiveView>,
+        vias: &[ViaEnd],
     ) -> model::Journey {
         let tt = &self.tt;
         let ux = |s: Secs| time::to_unix(date, s);
@@ -462,6 +470,51 @@ impl App {
                     }
                     legs.push(JLeg::Walk(w));
                 }
+                // A via's place: walked to from the stop the ride ends at (none when that is the via's station) or from
+                // the start, and on from it to the next ride's stop (also one of its station's: where the stay ends)
+                // or to the destination. Each timed by the walk drawn, in travel order; the walk on reaches the stop
+                // when the router has it there.
+                Leg::ToVia { via, from: s, dep, arr } => {
+                    let v = &vias[via as usize];
+                    if s != NONE && v.station == Some(tt.stops[s as usize].station) && arr - dep <= 0 {
+                        continue;
+                    }
+                    if arr - dep > longest_walk {
+                        alerts.push(long_walk_alert(legs.len(), &format!("to {}", v.to.name), longest_walk));
+                    }
+                    let mut w = match s {
+                        NONE => self.walk_leg("to_via", from, &v.to, ux(dep), ux(arr), profile),
+                        _ => self.walk_leg("to_via", &self.stop_end(s), &v.to, ux(dep), ux(arr) - (crate::state::ACCESS_BUFFER_S as i64).min((arr - dep) as i64), profile),
+                    };
+                    if let Some(s) = w.drawn_s {
+                        w.duration_s = s;
+                        w.arr = w.dep + s;
+                    }
+                    legs.push(JLeg::Walk(w));
+                }
+                Leg::FromVia { via, to: s, dep, arr } => {
+                    let v = &vias[via as usize];
+                    if arr - dep > longest_walk {
+                        alerts.push(long_walk_alert(legs.len(), &format!("from {}", v.from.name), longest_walk));
+                    }
+                    if s == NONE {
+                        let mut w = self.walk_leg("from_via", &v.from, to, ux(dep), ux(arr), profile);
+                        if let Some(s) = w.drawn_s {
+                            w.duration_s = s;
+                            w.arr = w.dep + s;
+                        }
+                        legs.push(JLeg::Walk(w));
+                        continue;
+                    }
+                    let buf = (crate::state::ACCESS_BUFFER_S as i64).min((arr - dep) as i64);
+                    let mut w = self.walk_leg("from_via", &v.from, &self.stop_end(s), ux(dep), ux(arr) - buf, profile);
+                    if let Some(s) = w.drawn_s {
+                        w.duration_s = s;
+                        w.arr = (w.dep + s).min(ux(arr));
+                        w.dep = w.arr - s;
+                    }
+                    legs.push(JLeg::Walk(w));
+                }
                 Leg::Transfer { from: a, to: b, dep, arr, stay, .. } => {
                     let mut w = self.walk_leg("transfer", &self.stop_end(a), &self.stop_end(b), ux(dep), ux(arr), profile);
                     w.official_min_s = tt.official_transfer(a, b);
@@ -492,6 +545,8 @@ impl App {
             let change = changes.iter().find(|c| c.0 == i);
             // (a stay at a via is no time to walk, nor to spare)
             let stay = change.map_or(0, |c| c.3);
+            // (the walk on from a via's place is a change's when a ride came before: the stay is before it)
+            let rode = legs[..i].iter().any(|l| matches!(l, JLeg::Ride(_)));
             if let (Some(nd), Some(&(_, a, b, _))) = (next_dep, change) {
                 if let JLeg::Walk(w) = &mut legs[i] {
                     let room = nd - prev_arr.unwrap_or(w.dep) - margin as i64 - stay;
@@ -504,8 +559,9 @@ impl App {
                 // a step-free walker's walk (any of them) with a guessed end: said here
                 alerts.extend(unsure_alert(w, Some(i), profile));
                 if let Some(nd) = next_dep {
-                    let start = prev_arr.unwrap_or(w.dep);
-                    let m = if w.kind == "transfer" { margin as i64 } else { 0 };
+                    let from_via = w.kind == "from_via";
+                    let start = if from_via { w.dep } else { prev_arr.unwrap_or(w.dep) };
+                    let m = if w.kind == "transfer" || (from_via && rode) { margin as i64 } else { 0 };
                     let slack = nd - start - w.duration_s - m - stay;
                     w.slack_s = Some(slack);
                     if w.kind == "transfer" {
@@ -793,9 +849,15 @@ impl App {
         // the stops beyond the longest walk, up to twice as far, for a journey that is far better (see `plan`); not
         // beyond a walk that is already longer than the traveller's, taken because there was nothing within it
         let far = far_reach(req.arrive_by, &profile, reach, max_walk);
-        // the stations to go through, by their stops
-        let via_st = req.via.iter().map(|v| v.station.strip_prefix("st:").and_then(|s| self.station_ids.get(s).copied()).ok_or_else(|| format!("unknown station {}", v.station))).collect::<Result<Vec<_>, _>>()?;
-        let via: Vec<kante_raptor::Via> = via_st.iter().zip(&req.via).map(|(&st, v)| kante_raptor::Via { stops: &tt.stations[st as usize].stops, stay: v.stay_s as Secs }).collect();
+        // the places to go through: any place, or a station by its id (older clients)
+        let via_ep = req
+            .via
+            .iter()
+            .map(|v| match &v.place {
+                Some(p) => self.resolve(p),
+                None => self.resolve(&model::PlaceRef { id: Some(v.station.clone()), ..Default::default() }),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let to_ep = self.resolve(&req.to)?;
         // door to door: the stops near the start are searched at the same time as those near the end (an error of the
         // start's is still told after one of the end's)
@@ -803,17 +865,50 @@ impl App {
             Some(_) => None,
             None => Some(req.from.as_ref().ok_or_else(|| "from is required".to_string()).and_then(|r| self.resolve(r))),
         };
-        let is_end = |st: StationIdx| to_ep.station == Some(st) || matches!(&from_ep, Some(Ok(e)) if e.station == Some(st));
-        if via_st.iter().any(|&st| is_end(st)) {
-            return Err("a via station is an end of the journey".into());
-        }
-        let ((egress, far_egress), access) = match &from_ep {
-            Some(Ok(ep)) => {
-                let (e, a) = rayon::join(|| self.reach_and_beyond(&to_ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false));
-                (e, Some(a))
-            }
-            _ => (self.reach_and_beyond(&to_ep, &profile, reach, far, true), None),
+        // (a station by its station, as before there were places; a place a few metres away)
+        let same = |v: &Endpoint, e: &Endpoint| match v.station {
+            Some(st) => e.station == Some(st),
+            None => v.pos.dist_m(&e.pos) < 10.0,
         };
+        if via_ep.iter().any(|v| same(v, &to_ep) || matches!(&from_ep, Some(Ok(e)) if same(v, e))) {
+            return Err("a via station or place is an end of the journey".into());
+        }
+        // and the stops near each via: walked from to it as to a destination, and to from it as from a start
+        let (((egress, far_egress), access), via_reach) = rayon::join(
+            || match &from_ep {
+                Some(Ok(ep)) => {
+                    let (e, a) = rayon::join(|| self.reach_and_beyond(&to_ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false));
+                    (e, Some(a))
+                }
+                _ => (self.reach_and_beyond(&to_ep, &profile, reach, far, true), None),
+            },
+            || via_ep.iter().map(|ep| rayon::join(|| self.reach_and_beyond(ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false))).collect::<Vec<_>>(),
+        );
+        // a station's own stops are changed between there as at any station (they are at no walk from its place)
+        let via: Vec<kante_raptor::Via> = via_ep
+            .iter()
+            .zip(&via_reach)
+            .zip(&req.via)
+            .map(|((ep, ((to, _), (on, _))), v)| kante_raptor::Via {
+                stops: ep.station.map_or(&[][..], |st| &tt.stations[st as usize].stops[..]),
+                stay: v.stay_s as Secs,
+                arrive: &to.stops,
+                leave: &on.stops,
+            })
+            .collect();
+        // with the stops beyond the longest walk (`long_walk_search`): a journey through one of them is one with a longer walk
+        let via_wide: Vec<[Vec<(StopIdx, Secs)>; 2]> = via_reach.iter().map(|((to, far_to), (on, far_on))| [to.stops.iter().chain(far_to).copied().collect(), on.stops.iter().chain(far_on).copied().collect()]).collect();
+        let via_wide: Vec<kante_raptor::Via> = via.iter().zip(&via_wide).map(|(v, w)| kante_raptor::Via { arrive: &w[0], leave: &w[1], ..*v }).collect();
+        let via_far = via_reach.iter().any(|((_, a), (_, b))| !a.is_empty() || !b.is_empty());
+        let far_via = |j: &Journey| j.legs.iter().any(|l| matches!(*l, Leg::ToVia { dep, arr, .. } | Leg::FromVia { dep, arr, .. } if arr - dep > reach));
+        let via_ends: Vec<ViaEnd> = via_ep
+            .iter()
+            .zip(&via_reach)
+            .map(|(ep, ((to, _), (on, _)))| {
+                let end = |e: &End| WalkEnd { name: ep.place.name.clone(), pos: ep.pos, stop: None, end: e.clone() };
+                ViaEnd { to: end(&to.end), from: end(&on.end), station: ep.station }
+            })
+            .collect();
         if egress.stops.is_empty() && far_egress.is_empty() {
             return Err(NO_STOP.into());
         }
@@ -859,7 +954,9 @@ impl App {
             query.date = qdate;
             query.from = qsecs;
             query.onboard = Some(Onboard { trip, date: tdate, next_pos: next as u16 });
-            let journeys = long_walk_search(&[], &far_egress, to_near, to_far, |wide| self.router.plan(&if wide { Query { egress: &egress_wide, ..query } } else { query }));
+            let journeys = long_walk_search(&[], &far_egress, &far_via, to_near, to_far || (to_near && via_far), |wide| {
+                self.router.plan(&if wide { Query { egress: &egress_wide, via: &via_wide, ..query } } else { query })
+            });
             let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
             let here = &tt.stops[stops[next] as usize];
             let badge = self.line_badge(trip);
@@ -876,7 +973,7 @@ impl App {
             };
             let from_end = WalkEnd { name: from_place.name.clone(), pos: here.pos, stop: None, end: End::exact(here.pos, None) };
             // six that keep to the longest walk, and beside them up to six with a longer one
-            let from_far = |j: &Journey| matches!(j.legs.last(), Some(Leg::Egress { from, .. }) if far_egress.iter().any(|&(f, _)| f == *from));
+            let from_far = |j: &Journey| matches!(j.legs.last(), Some(Leg::Egress { from, .. }) if far_egress.iter().any(|&(f, _)| f == *from)) || far_via(j);
             let (mut near_n, mut long_n) = (0, 0);
             let shown = journeys.iter().filter(|j| {
                 let n = if from_far(j) { &mut long_n } else { &mut near_n };
@@ -884,7 +981,7 @@ impl App {
                 *n <= 6
             });
             let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &[], egress: &egress.stops };
-            let shape = |j: &Journey| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live);
+            let shape = |j: &Journey| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live, &via_ends);
             // (a change moved to another stop could leave out a via, or its stay)
             let mut out: Vec<model::Journey> = shown.map(|j| if via.is_empty() { self.with_leeway(j, &lw, shape) } else { shape(j) }).collect();
             keep_forward(&mut out);
@@ -916,10 +1013,10 @@ impl App {
         // The journeys within the longest walk and, beside them, those worth a longer one (`long_walk_search`). No
         // search from or to stops nothing calls at.
         let search_near = to_near && from_near;
-        let search_wide = (to_far && (from_near || from_far)) || (from_far && to_near);
+        let search_wide = (to_far && (from_near || from_far)) || (from_far && to_near) || (search_near && via_far);
         let search = |q: &Query, from: Secs, total: Secs, chunks: i32| {
-            long_walk_search(&far_access, &far_egress, search_near, search_wide, |wide| match wide {
-                true => self.range(&Query { access: &access_wide, access_late: &access_late, egress: &egress_wide, ..*q }, from, total, chunks),
+            long_walk_search(&far_access, &far_egress, &far_via, search_near, search_wide, |wide| match wide {
+                true => self.range(&Query { access: &access_wide, access_late: &access_late, egress: &egress_wide, via: &via_wide, ..*q }, from, total, chunks),
                 false => self.range(q, from, total, chunks),
             })
         };
@@ -940,7 +1037,7 @@ impl App {
         // (a journey that walks to or from a stop beyond the longest walk)
         let is_far = |far: &[(StopIdx, Secs)], s: StopIdx| far.iter().any(|&(f, _)| f == s);
         let is_long = |j: &Journey| {
-            matches!(j.legs.first(), Some(Leg::Access { to, .. }) if is_far(&far_access, *to)) || matches!(j.legs.last(), Some(Leg::Egress { from, .. }) if is_far(&far_egress, *from))
+            matches!(j.legs.first(), Some(Leg::Access { to, .. }) if is_far(&far_access, *to)) || matches!(j.legs.last(), Some(Leg::Egress { from, .. }) if is_far(&far_egress, *from)) || far_via(j)
         };
         let mut picked: Vec<Journey> = Vec::new();
         let mut qdate = 0;
@@ -1034,7 +1131,7 @@ impl App {
         picked.extend(long);
         picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
         let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &access.stops, egress: &egress.stops };
-        let shape = |j: &Journey| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live);
+        let shape = |j: &Journey| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live, &via_ends);
         let mut journeys: Vec<model::Journey> = picked
             .iter()
             // each change at the best stop where it works, with the other ways (not with a via: see on-board above)
@@ -1170,12 +1267,15 @@ fn walkable(a: &LatLon, b: &LatLon) -> Result<(), String> {
 /// journey that starts at one counts as leaving that much earlier (`Query::access_late`), one that ends at one as
 /// arriving that much later.
 ///
+/// A journey that walks to or from a via farther than the longest walk (`far_via`) is one through a far stop too, as
+/// it is: its search has those stops beside the others, with nothing added.
+///
 /// The handicapped search comes first. With no journey through a far stop in its answer, that answer is the one
 /// within the longest walk (nothing in it was beaten by a journey that is not there), and it is the only search:
 /// most questions. Otherwise the journeys within the longest walk are searched on their own — one that a
 /// longer walk beats by half an hour is not in the first answer, and it is still what a traveller who keeps to
 /// their longest walk takes — and those through a far stop are added where they are worth it ([`with_long_walks`]).
-fn long_walk_search(far_access: &[(StopIdx, Secs)], far_egress: &[(StopIdx, Secs)], near: bool, wide: bool, search: impl Fn(bool) -> Vec<Journey>) -> Vec<Journey> {
+fn long_walk_search(far_access: &[(StopIdx, Secs)], far_egress: &[(StopIdx, Secs)], far_via: &dyn Fn(&Journey) -> bool, near: bool, wide: bool, search: impl Fn(bool) -> Vec<Journey>) -> Vec<Journey> {
     if !wide {
         return if near { search(false) } else { Vec::new() };
     }
@@ -1184,7 +1284,7 @@ fn long_walk_search(far_access: &[(StopIdx, Secs)], far_egress: &[(StopIdx, Secs
     // the journeys through a far stop, with the times they really have
     let mut long: Vec<Journey> = Vec::new();
     handicapped.retain_mut(|j| {
-        let mut far = false;
+        let mut far = far_via(j);
         if let Some(Leg::Access { to, dep, .. }) = j.legs.first_mut() {
             if is_far(far_access, *to) {
                 *dep += LONG_WALK_SAVES;
@@ -1547,7 +1647,9 @@ mod tests {
         let asked = std::cell::RefCell::new(Vec::new());
         let run = |near: &[Journey], handicapped: &[Journey]| {
             asked.borrow_mut().clear();
-            long_walk_search(&far_a, &far_e, true, true, |wide| {
+            // (a via walked to from farther than 20 minutes)
+            let far_via = |j: &Journey| j.legs.iter().any(|l| matches!(*l, Leg::ToVia { dep, arr, .. } if arr - dep > 1200));
+            long_walk_search(&far_a, &far_e, &far_via, true, true, |wide| {
                 asked.borrow_mut().push(wide);
                 if wide { handicapped.to_vec() } else { near.to_vec() }
             })
@@ -1569,6 +1671,11 @@ mod tests {
         // from a far stop at the start: leaving when it really does
         let got = run(&[], &[jn(8, 9 * H, 2, 11 * H)]);
         assert_eq!((got[0].dep, got[0].legs[0]), (9 * H + 30 * M, Leg::Access { to: 8, dep: 9 * H + 30 * M, arr: 9 * H + 10 * M }));
+        // a via walked to from a stop beyond the longest walk: searched as it is, and offered where it is worth it
+        let mut via = jn(1, 22 * H + 26 * M, 2, 24 * H + 40 * M);
+        via.legs.insert(1, Leg::ToVia { via: 0, from: 3, dep: 23 * H, arr: 23 * H + 25 * M });
+        let got = run(std::slice::from_ref(&bus), &[via.clone(), bus.clone()]);
+        assert_eq!((times(&got), asked.borrow().clone()), (vec![(via.dep, via.arr), (bus.dep, bus.arr)], vec![true, false]));
     }
 
     #[test]

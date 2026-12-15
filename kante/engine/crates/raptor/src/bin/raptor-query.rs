@@ -137,6 +137,11 @@ impl Ctx {
                         println!("    {}  walk {} s to the destination", hhmm(dep), arr - dep);
                     }
                 }
+                Leg::ToVia { via, dep, arr, .. } => println!("    {}  walk {} s to via {}", hhmm(dep), arr - dep, via + 1),
+                Leg::FromVia { via, to, dep, arr } => match to {
+                    NONE => println!("    {}  walk {} s from via {} to the destination", hhmm(dep), arr - dep, via + 1),
+                    _ => println!("    {}  walk {} s from via {} to {}", hhmm(dep), arr - dep, via + 1, self.stop_name(to)),
+                },
             }
         }
         println!();

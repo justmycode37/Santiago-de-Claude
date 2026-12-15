@@ -56,6 +56,13 @@
 //!   skip), and by walking to one, from the origin or between two rides (the
 //!   next ride leaves `stay` after the walk, plus the change time after a
 //!   ride). The destination is walked to after the last via's stay.
+//!   Beyond its own stops a via is a place: a ride that ends at a stop of
+//!   `Via::arrive` reaches it on foot, and the next ride is boarded at a stop
+//!   of `Via::leave` after the stay and the walk there (plus the change time
+//!   after a ride). From the origin it is reached through an access stop of
+//!   its `arrive` list, and the destination from it through an egress stop of
+//!   its `leave` list (walks chained at that stop). Not from one of its own
+//!   stops on to another: that is a change at the station, walked as one.
 
 mod days;
 mod departures;
@@ -281,10 +288,17 @@ pub struct Query<'a> {
 /// A station a journey goes through: it gets off at or walks to one of `stops` (or starts there), or with `stay == 0`
 /// may also stay seated past one. With `stay > 0` the next vehicle leaves at least `stay` seconds after the arrival there,
 /// plus the change time and walk, and the walk to the destination starts `stay` after it.
-#[derive(Clone, Copy, Debug)]
+///
+/// Or a place (`stops` empty), or a station walked to and from further: the journey gets off at a stop of `arrive` and
+/// walks to it, stays, and walks on to a stop of `leave` (`Leg::ToVia`, `Leg::FromVia`).
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Via<'a> {
     pub stops: &'a [StopIdx],
     pub stay: Secs,
+    /// (stop, seconds from it to the place on foot), each stop once.
+    pub arrive: &'a [(StopIdx, Secs)],
+    /// (stop, seconds from the place to it on foot), each stop once.
+    pub leave: &'a [(StopIdx, Secs)],
 }
 
 impl<'a> Query<'a> {
@@ -344,6 +358,12 @@ pub enum Leg {
     Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16, stay: Secs },
     /// Last stop → destination.
     Egress { from: StopIdx, dep: Secs, arr: Secs },
+    /// To the place of via `via` (`Via::arrive`), from stop `from` or from the origin (`NONE`). Always followed by
+    /// its `FromVia`; the stay is the time between the two.
+    ToVia { via: u8, from: StopIdx, dep: Secs, arr: Secs },
+    /// From the place of via `via` (`Via::leave`) to stop `to`, or to the destination (`NONE`). Before a ride it
+    /// leaves as late as catches it.
+    FromVia { via: u8, to: StopIdx, dep: Secs, arr: Secs },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

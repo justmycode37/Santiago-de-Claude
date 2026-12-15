@@ -186,7 +186,7 @@ pub struct Query<'a> {
     /// Allowed modes as a bitmask of `Mode::bit()`.
     pub modes: u16,
     pub live: Option<&'a dyn LiveView>,
-    /// Stations every journey goes through, in order (at most `MAX_VIA` = 3).
+    /// Stations or places every journey goes through, in order (at most `MAX_VIA` = 3).
     pub via: &'a [Via<'a>],
 }
 
@@ -194,8 +194,11 @@ pub struct Query<'a> {
 /// rides), or with `stay == 0` may also stay seated past one (not one the live feed has the vehicle skip); with
 /// `stay > 0` the next vehicle leaves at least `stay` after the arrival there, plus the change time and walk, and a
 /// walk to the destination starts `stay` after it. Planned in the one search, with labels per number of vias gone
-/// through (`plan.rs`).
-pub struct Via<'a> { pub stops: &'a [StopIdx], pub stay: Secs }
+/// through (`plan.rs`). A place that is no station has walks instead: `arrive` (stop → place) and `leave`
+/// (place → stop), each stop once; it is a node of its own in the search, the best arrival there each round
+/// starting the next layer from its `leave` stops once (`Leg::ToVia`/`FromVia`).
+pub struct Via<'a> { pub stops: &'a [StopIdx], pub stay: Secs,
+                     pub arrive: &'a [(StopIdx, Secs)], pub leave: &'a [(StopIdx, Secs)] }
 
 /// The traveller sits in `trip` (service date `date`) and its next stop is position `next_pos`.
 pub struct Onboard { pub trip: TripIdx, pub date: Date, pub next_pos: u16 }
@@ -221,6 +224,9 @@ pub enum Leg {
     Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16 },
     /// Last stop → destination.
     Egress { from: StopIdx, dep: Secs, arr: Secs },
+    /// Walks to and from via place `via` (`from`/`to` NONE: the origin / the destination); the stay is the gap.
+    ToVia { via: u8, from: StopIdx, dep: Secs, arr: Secs },
+    FromVia { via: u8, to: StopIdx, dep: Secs, arr: Secs },
 }
 
 pub struct DepartureEvent { pub trip: TripIdx, pub date: Date, pub pos: u16, pub stop: StopIdx,

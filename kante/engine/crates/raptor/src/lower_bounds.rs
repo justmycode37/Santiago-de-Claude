@@ -25,6 +25,9 @@
 //! - **live hops**: per snapshot, every live trip's hop with its live times
 //!   where that is shorter than the scheduled minimum ([`LiveFold`]): a trip
 //!   that left late and makes up time is covered.
+//! - **via places**: per query, a node for each via's place, with its walks
+//!   (`Via::arrive` into it, `Via::leave` out of it; stays left out), which are
+//!   longer than the footpaths.
 //!
 //! Moving between stops of one station costs 0. Transfer margins, waiting,
 //! mode filters and the walk profile only add time. Being *at* a stop covers
@@ -52,7 +55,7 @@
 //! whose labels cannot be pruned does not pay for a search of the whole
 //! network.
 
-use crate::{Query, Router};
+use crate::{Query, Router, MAX_VIA};
 use kante_core::time::Secs;
 use kante_core::{walk_secs, Footpaths, LiveView, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
@@ -361,13 +364,17 @@ pub(crate) struct TargetBounds<'a> {
     /// Nodes the distance search may still settle.
     budget: f64,
     w: Option<Box<Work>>,
+    /// The via places (nodes after the stations): the least walk from each station to each place, and from each
+    /// place to each station.
+    via_in: Vec<Vec<(Node, Secs)>>,
+    via_out: rustc_hash::FxHashMap<Node, [Secs; MAX_VIA]>,
 }
 
 impl<'a> TargetBounds<'a> {
     /// `live` and `fp`: what the search uses (`None` when it plans without).
     pub(crate) fn new(rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32) -> Self {
         let on = rt.target_bounds.load(Ordering::Relaxed);
-        TargetBounds { state: if on { State::Idle } else { State::Off }, rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None }
+        TargetBounds { state: if on { State::Idle } else { State::Off }, rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None, via_in: Vec::new(), via_out: Default::default() }
     }
 
     fn start(&mut self) {
@@ -380,7 +387,15 @@ impl<'a> TargetBounds<'a> {
             self.fold = Some(fold);
         }
         self.walks = self.fp.map(|f| Walks::get(g, f));
-        let n = g.nodes();
+        for (j, v) in self.q.via.iter().take(MAX_VIA).enumerate() {
+            let ok = |&&(s, secs): &&(u32, Secs)| (s as usize) < g.st.len() && secs >= 0;
+            self.via_in.push(v.arrive.iter().filter(ok).map(|&(s, secs)| (g.st[s as usize], secs)).collect());
+            for &(s, secs) in v.leave.iter().filter(ok) {
+                let e = &mut self.via_out.entry(g.st[s as usize]).or_insert([INF; MAX_VIA])[j];
+                *e = (*e).min(secs);
+            }
+        }
+        let n = g.nodes() + MAX_VIA;
         let mut w = WORK.take();
         if w.d.len() != n {
             *w = Work { d: vec![(INF, 0); n], done: vec![0; n], ..Default::default() };
@@ -447,6 +462,7 @@ impl<'a> TargetBounds<'a> {
     /// the frontier once the budget is spent.
     fn lb(&mut self, v: Node, need: Secs) -> Secs {
         let (rt, walks, fold, speed, max_walk) = (self.rt, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
+        let (via_in, via_out, n) = (&self.via_in, &self.via_out, rt.lb_graph.nodes());
         let w = self.w.as_deref_mut().unwrap();
         let st = w.stamp;
         if w.done[v as usize] == st {
@@ -472,14 +488,24 @@ impl<'a> TargetBounds<'a> {
             #[cfg(feature = "stats")]
             crate::plan::stats::add(20, 1);
             let (d, heap) = (&mut w.d, &mut w.heap);
-            for_each_in(rt, fold, walks, speed, max_walk, x, |u, c| {
+            let mut relax = |u: Node, c: Secs| {
                 let nd = k.saturating_add(c);
                 let e = &mut d[u as usize];
                 if nd != INF && (e.1 != st || nd < e.0) {
                     *e = (nd, st);
                     heap.push(nd as u32, u);
                 }
-            });
+            };
+            match (x as usize).checked_sub(n) {
+                // a via's place: the stations it is walked to from
+                Some(j) => via_in[j].iter().for_each(|&(u, c)| relax(u, c)),
+                None => {
+                    for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
+                    if let Some(ws) = via_out.get(&x) {
+                        ws.iter().enumerate().filter(|&(_, &c)| c != INF).for_each(|(j, &c)| relax((n + j) as Node, c));
+                    }
+                }
+            }
         };
         #[cfg(feature = "stats")]
         crate::plan::stats::add(21, t0.elapsed().as_nanos() as u64);
@@ -771,10 +797,22 @@ mod tests {
             }
             for i in 0..30 {
                 let fp = &fps[rng.below(fps.len() as u64) as usize];
+                // sometimes through a place, walked to and from farther than the footpaths go (its own nodes)
+                let walks = |rng: &mut Rng| {
+                    let mut v: Vec<(StopIdx, Secs)> = (0..rng.range(2, 10)).map(|_| (rng.below(tt.stops.len() as u64) as StopIdx, rng.range(0, 40) * 60)).collect();
+                    v.sort_by_key(|&(s, w)| (s, -w));
+                    v.dedup_by_key(|x| x.0);
+                    v
+                };
+                let (arrive, leave) = (walks(&mut rng), walks(&mut rng));
+                let place = [Via { stops: &[], stay: rng.range(0, 2) * 600, arrive: &arrive, leave: &leave }];
                 let (mut acc, mut egr) = (Vec::new(), Vec::new());
                 let mut q = query(&mut rng, &tt, fp, &mut acc, &mut egr, date);
                 if rng.below(2) == 0 {
                     q.live = Some(&live);
+                }
+                if rng.below(3) == 0 {
+                    q.via = &place;
                 }
                 if rng.below(5) == 0 {
                     let trip = rng.below(tt.trips.len() as u64) as TripIdx;
