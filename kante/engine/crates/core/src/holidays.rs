@@ -1,10 +1,12 @@
-//! Public and school holidays by administrative area (`holidays.bin`, [`HOLIDAYS_SCHEMA`]).
+//! Public and school holidays by area: the calendars of the regions' countries (OpenHolidays, `Region::calendar`) on
+//! areas drawn from OpenStreetMap's boundaries (a German or Austrian state, a Swiss canton; a country without either,
+//! Liechtenstein). The `holidays` step of the build makes `holidays.bin` ([`HOLIDAYS_SCHEMA`]); the server serves it
+//! (GetHolidays: the app's opening hours) and asks it (an occupancy forecast by day type). How it is read:
+//! docs/regions.md, "Public and school holidays".
 //!
-//! Calendars come from OpenHolidays (`Region::calendar`) laid onto OpenStreetMap state/canton
-//! boundaries (or country boundary when a country has none, e.g. Liechtenstein). A day is a
-//! holiday in an area wholly ([`Kind::All`]) or in part ([`Kind::Part`]: some municipalities,
-//! some school types, or half-day). A place inherits every area in its grid cell; a day is
-//! `All` there only when it is `All` in each of them.
+//! A day is a holiday in an area wholly ([`Kind::All`]) or in part of it ([`Kind::Part`]: in some of its
+//! municipalities or districts, for some of its school types, or for half the day). A place has the areas of the grid
+//! cell it is in (more than one along a border), and a day there is `All` only when it is in each of them.
 
 use crate::time::{self, Date};
 use anyhow::{bail, Context, Result};
@@ -22,7 +24,7 @@ pub enum Kind {
     All,
 }
 
-/// Inclusive date range `[from, to]` of one holiday kind (`Part` or `All`).
+/// Days `from` to `to` (both included), all of one kind (`Part` or `All`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
     pub from: Date,
@@ -32,13 +34,13 @@ pub struct Span {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Area {
-    /// ISO 3166-2 (`"DE-BY"`, `"AT-9"`, `"CH-ZH"`), or ISO 3166-1 (`"LI"`) without states.
+    /// ISO 3166-2 ("DE-BY", "AT-9", "CH-ZH"), or ISO 3166-1 for a country without states ("LI").
     pub code: String,
-    /// Lowercase ISO 3166-1 alpha-2 (`"de"`).
+    /// Lowercase ISO 3166-1 alpha-2: "de".
     pub country: String,
-    /// Name in the calendar's first language (`"Bayern"`, `"Zürich"`).
+    /// Its name as the calendar gives it, in the first language it has ("Bayern", "Zürich").
     pub name: String,
-    /// Sorted, non-overlapping spans.
+    /// Sorted, apart, each day once.
     pub public: Vec<Span>,
     pub school: Vec<Span>,
 }
@@ -57,7 +59,8 @@ fn kind_on(spans: &[Span], d: Date) -> Kind {
     spans.get(i).filter(|s| s.from <= d).map_or(Kind::None, |s| s.kind)
 }
 
-/// Degree grid from `(west, south)`, row by row northward; each cell indexes [`Holidays::sets`] (`0` = none).
+/// Where the areas are: a grid of `step`-degree cells from (`west`, `south`), row by row from the south, each cell an
+/// index into [`Holidays::sets`] (0: in no area: abroad, or a lake no area has).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Grid {
     pub west: f64,
@@ -71,17 +74,18 @@ pub struct Grid {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Holidays {
     pub areas: Vec<Area>,
-    /// Area index sets per cell value; `sets[0]` is empty.
+    /// The areas a cell can be in, each an index into `areas`; `sets[0]` is none.
     pub sets: Vec<Vec<u16>>,
     pub grid: Grid,
-    /// Inclusive first and last dates covered by the calendars.
+    /// The first and the last day the calendars cover.
     pub first: Date,
     pub last: Date,
+    /// What the calendars are (their source and version), for the build's log and the API.
     pub source: String,
 }
 
 impl Holidays {
-    /// Area indexes at `(lat, lon)`, empty outside the grid or in uncovered cells.
+    /// The areas at a place (none outside them all).
     pub fn areas_at(&self, lat: f64, lon: f64) -> &[u16] {
         let g = &self.grid;
         let (c, r) = ((lon - g.west) / g.step, (lat - g.south) / g.step);
@@ -92,16 +96,19 @@ impl Holidays {
         self.sets.get(set).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether `d` is a public holiday at a place.
     pub fn public_at(&self, lat: f64, lon: f64, d: Date) -> Kind {
         combine(self.areas_at(lat, lon).iter().map(|&a| self.areas[a as usize].public_on(d)))
     }
 
+    /// Whether `d` is in the school holidays at a place.
     pub fn school_at(&self, lat: f64, lon: f64, d: Date) -> Kind {
         combine(self.areas_at(lat, lon).iter().map(|&a| self.areas[a as usize].school_on(d)))
     }
 }
 
-/// Combines area kinds at a place: `All` iff every area is `All`, `Part` if any is non-`None`, else `None`.
+/// The kind of a day at a place from its areas' kinds: `All` when it is `All` in each, `Part` when it is a holiday in
+/// any (or in part of one), `None` when in none, or with no area.
 pub fn combine(kinds: impl IntoIterator<Item = Kind>) -> Kind {
     let (mut any, mut all, mut n) = (false, true, 0);
     for k in kinds {
@@ -119,35 +126,37 @@ pub fn combine(kinds: impl IntoIterator<Item = Kind>) -> Kind {
 
 // ------------------------------------------------------------------ OpenHolidays
 
-/// Country calendar as published by OpenHolidays (`;`-separated with header, `YYYY-MM-DD`, `DE Bayern,EN Bavaria`).
+/// A country's calendar as OpenHolidays publishes it (`openpotato/openholidaysapi.data`, `src/<cc>/`: semicolon
+/// files with a header; dates `YYYY-MM-DD`; names as `DE Bayern,EN Bavaria`).
 #[derive(Clone, Debug, Default)]
 pub struct Calendar {
+    /// Lowercase: "de".
     pub country: String,
-    /// Top subdivisions with ISO 3166-2 codes: `(short_code, iso_code, name)`.
+    /// The country's top subdivisions, those with an ISO 3166-2 code: (short code "BY", ISO code "DE-BY", name).
     pub states: Vec<(String, String, String)>,
-    /// School-type short codes (`"ZH-VS"`).
+    /// School types a state's school holidays can be for (short codes: "ZH-VS").
     pub groups: Vec<String>,
     pub days: Vec<CalendarDay>,
-    /// Rows skipped due to unreadable or inverted dates.
+    /// Rows left out, their days not readable: "ch/holidays.school.zg.csv: <id> from \"2029-04-4\" …".
     pub skipped: Vec<String>,
 }
 
-/// One parsed row of a holidays file.
+/// A line of a holidays file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CalendarDay {
     pub from: Date,
     pub to: Date,
     pub school: bool,
-    /// Short codes (state `"BY"` or sub-area `"BY-AU"`); empty = whole country.
+    /// Where it holds (short codes: a state "BY", or a part of one "BY-AU", "AG-BA-BE"); empty: the whole country.
     pub subdivisions: Vec<String>,
-    /// School-type short codes; empty = all school types.
+    /// For which school types (short codes); empty: all.
     pub groups: Vec<String>,
-    /// True when tagged `HalfDay`.
+    /// For half the day only (tag `HalfDay`).
     pub half_day: bool,
     pub name: String,
 }
 
-/// Strict `YYYY-MM-DD` date parser.
+/// A day as the calendar writes it: `YYYY-MM-DD`, and nothing else.
 fn day(s: &str) -> Option<Date> {
     let b = s.as_bytes();
     let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
@@ -156,7 +165,8 @@ fn day(s: &str) -> Option<Date> {
         .flatten()
 }
 
-/// Reads a `;`-separated file with header into `(column, value)` rows (`"…"` quoting, `""` for literal quote).
+/// One semicolon file with a header: its rows as (field name → value) lookups. Fields may be quoted ("…", `""` for a
+/// quote).
 pub(crate) fn read_table(path: &Path) -> Result<Vec<Vec<(String, String)>>> {
     let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let text = text.trim_start_matches('\u{feff}');
@@ -194,7 +204,7 @@ fn list(s: &str) -> Vec<String> {
     s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
-/// `"DE Bayern,EN Bavaria"` → `"Bayern"` (first language, `%2C` unescaped to `,`).
+/// "DE Bayern,EN Bavaria" → "Bayern" (the first language's); `%2C` is a comma in a name.
 fn first_name(s: &str) -> String {
     let first = s.split(',').next().unwrap_or("").trim();
     let name = first.split_once(' ').map_or(first, |(lang, rest)| {
@@ -207,7 +217,8 @@ fn first_name(s: &str) -> String {
     name.replace("%2C", ",")
 }
 
-/// Reads `<dir>/<cc>/`: optional `subdivisions.csv` and `groups.csv`, and all `holidays/holidays.*.csv`.
+/// Reads `<dir>/<cc>/`: `subdivisions.csv` and `groups.csv` where the country has them, and every
+/// `holidays/holidays.*.csv`.
 pub fn read_calendar(dir: &Path, cc: &str) -> Result<Calendar> {
     let base = dir.join(cc);
     if !base.join("holidays").is_dir() {
@@ -242,9 +253,10 @@ pub fn read_calendar(dir: &Path, cc: &str) -> Result<Calendar> {
             let school = match field(&row, "Type") {
                 "Public" => false,
                 "School" => true,
-                // Optional, Bank, etc. are not holidays.
+                // (Optional, Bank and the like: days off for some, not holidays)
                 _ => continue,
             };
+            // a row whose days cannot be read is left out, and said (the build's log): the rest of the calendar holds
             let (start, end) = (field(&row, "StartDate"), field(&row, "EndDate"));
             let (Some(from), Some(to)) = (day(start), if end.is_empty() { day(start) } else { day(end) }) else {
                 cal.skipped.push(format!("{cc}/{name}: {} from {start:?} to {end:?}: not a day", field(&row, "Id")));
@@ -271,7 +283,7 @@ pub fn read_calendar(dir: &Path, cc: &str) -> Result<Calendar> {
     Ok(cal)
 }
 
-/// Evaluates `cal` over `[first, last]` into one [`Area`] per state (or one for the country when it has none).
+/// The areas of a calendar, each with its days from `first` to `last`: one a state, or the country where it has none.
 pub fn areas_of(cal: &Calendar, first: Date, last: Date) -> Vec<Area> {
     let whole_country = cal.states.is_empty();
     let states = if whole_country {
@@ -284,6 +296,7 @@ pub fn areas_of(cal: &Calendar, first: Date, last: Date) -> Vec<Area> {
     states
         .into_iter()
         .map(|(short, iso, name)| {
+            // the state's school types: a school day off is `All` when it is off for each of them
             let groups: Vec<&String> = cal
                 .groups
                 .iter()
@@ -291,9 +304,11 @@ pub fn areas_of(cal: &Calendar, first: Date, last: Date) -> Vec<Area> {
                 .collect();
             let mut public = vec![Kind::None; n];
             let mut school = vec![Kind::None; n];
+            // per day: off for every school type, and the school types off
             let mut school_whole = vec![false; n];
             let mut school_groups: Vec<Vec<&str>> = vec![Vec::new(); n];
             for d in &cal.days {
+                // where it holds in this area: the whole of it, part of it, or not at all
                 let whole = whole_country || d.subdivisions.is_empty() || d.subdivisions.contains(&short);
                 let part = !whole && d.subdivisions.iter().any(|s| s.strip_prefix(short.as_str()).is_some_and(|r| r.starts_with('-')));
                 if (!whole && !part) || d.to < first || d.from > last {
@@ -331,6 +346,7 @@ pub fn areas_of(cal: &Calendar, first: Date, last: Date) -> Vec<Area> {
         .collect()
 }
 
+/// Days of one kind in a row as one span.
 fn spans(days: &[Kind], first: Date) -> Vec<Span> {
     let mut out: Vec<Span> = Vec::new();
     for (i, &k) in days.iter().enumerate() {
@@ -348,8 +364,9 @@ fn spans(days: &[Kind], first: Date) -> Vec<Span> {
 
 // ------------------------------------------------------------------ the grid
 
-/// Rasterises up to 64 areas (`(area_idx, rings_lon_lat)`, even-odd holes) onto a `step`-degree grid
-/// over `bounds = [west, south, east, north]`, sampled at `samples × samples` per cell.
+/// The cells' areas: which of `shapes` (an area's index, and its rings as (longitude, latitude); rings inside rings
+/// are holes, by the even-odd rule) each cell of the grid over `bounds` (west, south, east, north) holds, sampled at
+/// `samples` × `samples` points a cell. At most 64 areas.
 #[allow(clippy::type_complexity)]
 pub fn rasterize(bounds: [f64; 4], step: f64, samples: u32, shapes: &[(u16, Vec<Vec<(f64, f64)>>)]) -> (Grid, Vec<Vec<u16>>) {
     let [west, south, east, north] = bounds;
@@ -362,6 +379,7 @@ pub fn rasterize(bounds: [f64; 4], step: f64, samples: u32, shapes: &[(u16, Vec<
     for (area, rings) in shapes {
         assert!(*area < 64, "at most 64 areas");
         let bit = 1u64 << area;
+        // every crossing of a sample row (its y at the sample's middle) by an edge, by row
         let mut crossings: Vec<Vec<f64>> = vec![Vec::new(); sy];
         for ring in rings {
             for (i, &(x0, y0)) in ring.iter().enumerate() {
@@ -370,6 +388,7 @@ pub fn rasterize(bounds: [f64; 4], step: f64, samples: u32, shapes: &[(u16, Vec<
                     continue;
                 }
                 let (lo, hi) = (y0.min(y1), y0.max(y1));
+                // the sample rows whose y is in [lo, hi)
                 let mut j = (((lo - south) / sub) - 0.5).ceil().max(0.0) as usize;
                 while j < sy {
                     let y = south + (j as f64 + 0.5) * sub;
@@ -390,6 +409,7 @@ pub fn rasterize(bounds: [f64; 4], step: f64, samples: u32, shapes: &[(u16, Vec<
             xs.sort_by(f64::total_cmp);
             let row = j / k as usize;
             for &[x0, x1] in xs.as_chunks::<2>().0 {
+                // the sample columns whose x is in [x0, x1)
                 let a = (((x0 - west) / sub) - 0.5).ceil().max(0.0) as usize;
                 let b = ((((x1 - west) / sub) - 0.5).ceil().max(0.0) as usize).min(sx);
                 for i in a..b {
@@ -501,6 +521,7 @@ mod tests {
 
     #[test]
     fn a_place_is_in_its_areas_cells_and_a_border_cell_in_both() {
+        // two areas side by side, the border at x = 1.05 (inside a cell), the right one with a square hole
         let left = vec![vec![(0.0, 0.0), (1.05, 0.0), (1.05, 1.0), (0.0, 1.0)]];
         let right = vec![
             vec![(1.05, 0.0), (2.0, 0.0), (2.0, 1.0), (1.05, 1.0)],
@@ -518,6 +539,7 @@ mod tests {
         assert_eq!(h.areas_at(0.5, 1.75), [1]);
         assert!(h.areas_at(0.5, 1.5).is_empty(), "the hole");
         assert!(h.areas_at(0.5, 2.5).is_empty() && h.areas_at(-0.1, 0.5).is_empty(), "outside the grid");
+        // the cells the border crosses are in both: a day of one of them is a holiday there in part
         assert_eq!(h.areas_at(0.55, 1.07), [0, 1]);
         assert_eq!(h.public_at(0.55, 1.07, d("2026-01-01")), Kind::Part);
         assert_eq!(h.areas_at(0.55, 1.15), [1]);

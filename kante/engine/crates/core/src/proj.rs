@@ -1,11 +1,14 @@
-//! Projections and datums for German and Austrian open data to/from WGS84:
-//! - ETRS89 / UTM zones 32–33 (EPSG:25832, 25833): treated as equal to WGS84 (<1 m in Europe).
-//! - MGI / Austria Gauss–Krüger West, Central, East (EPSG:31254, 31255, 31256): Bessel ellipsoid
-//!   with EPSG 7-parameter position-vector shift "MGI to WGS 84 (3)" (~1 m).
-//! - MGI / Austria Lambert (EPSG:31287): Lambert conic conformal (EPSG method 9802).
+//! The projections and datums the German and Austrian open data come in, to and from WGS84:
 //!
-//! Transverse Mercator uses Krüger's 3rd-order series in `n` (Karney 2011; <1 mm within a few
-//! hundred km of the central meridian); Lambert follows EPSG Guidance Note 7-2.
+//! - ETRS89 / UTM zones 32 and 33 (EPSG:25832, 25833): the German states' address points and terrain models. ETRS89
+//!   and WGS84 differ by well under a metre in Europe (the plates' drift since 1989, some 0.8 m); taken as equal.
+//! - MGI / Austria Gauss–Krüger West, Central, East (EPSG:31254, 31255, 31256): BEV's address register. MGI is on
+//!   the Bessel ellipsoid; to WGS84 by EPSG's seven-parameter transformation for all of Austria (position
+//!   vector, "MGI to WGS 84 (3)"; about 1 m).
+//! - MGI / Austria Lambert (EPSG:31287): BEV's terrain model.
+//!
+//! Transverse Mercator by Krüger's series in n to the third order (Karney 2011; under a millimetre within a few
+//! hundred kilometres of the central meridian), Lambert by EPSG's Guidance Note 7-2.
 
 use crate::geo::LatLon;
 use std::f64::consts::PI;
@@ -54,7 +57,7 @@ impl Ellipsoid {
     }
 }
 
-/// Seven-parameter Helmert transformation (position-vector convention: metres, arc-seconds, ppm).
+/// A seven-parameter Helmert transformation, position-vector convention: metres, arc-seconds, parts per million.
 #[derive(Clone, Copy, Debug)]
 pub struct Helmert {
     pub t: [f64; 3],
@@ -62,7 +65,7 @@ pub struct Helmert {
     pub s_ppm: f64,
 }
 
-/// MGI → WGS84 for all of Austria: EPSG "MGI to WGS 84 (3)".
+/// MGI → WGS84 for all of Austria: EPSG's "MGI to WGS 84 (3)", as PROJ uses it.
 pub const MGI_TO_WGS84: Helmert = Helmert { t: [577.326, 90.129, 463.919], r_sec: [5.137, 1.474, 5.297], s_ppm: 2.4232 };
 
 impl Helmert {
@@ -77,7 +80,7 @@ impl Helmert {
         ]
     }
 
-    /// Inverse Helmert transformation (3 fixed-point iterations; sub-millimetre for small angles).
+    /// The transformation back (exact to well under a millimetre for these small angles: two rounds).
     pub fn invert(&self, p: [f64; 3]) -> [f64; 3] {
         let mut q = p;
         for _ in 0..3 {
@@ -88,10 +91,11 @@ impl Helmert {
     }
 }
 
+/// A transverse Mercator projection.
 #[derive(Clone, Copy, Debug)]
 pub struct TransverseMercator {
     pub ell: Ellipsoid,
-    /// Central meridian in degrees.
+    /// Central meridian, degrees.
     pub lon0: f64,
     pub k0: f64,
     pub false_e: f64,
@@ -129,7 +133,7 @@ impl TransverseMercator {
         }
     }
 
-    /// `(lat, lon)` degrees → `(easting, northing)`.
+    /// (latitude, longitude) in degrees → (easting, northing).
     pub fn forward(&self, lat: f64, lon: f64) -> (f64, f64) {
         let s = self.series();
         let (phi, dl) = (lat.to_radians(), (lon - self.lon0).to_radians());
@@ -146,7 +150,7 @@ impl TransverseMercator {
         (self.false_e + s.a_k0 * e, self.false_n + s.a_k0 * n)
     }
 
-    /// `(easting, northing)` → `(lat, lon)` degrees.
+    /// (easting, northing) → (latitude, longitude) in degrees.
     pub fn inverse(&self, e: f64, n: f64) -> (f64, f64) {
         let s = self.series();
         let xi = (n - self.false_n) / s.a_k0;
@@ -167,7 +171,7 @@ impl TransverseMercator {
     }
 }
 
-/// Lambert conic conformal projection with two standard parallels (EPSG method 9802).
+/// A Lambert conic conformal projection with two standard parallels (EPSG method 9802).
 #[derive(Clone, Copy, Debug)]
 pub struct Lambert {
     pub ell: Ellipsoid,
@@ -228,21 +232,23 @@ impl Lambert {
     }
 }
 
-/// Datum shift (degrees, heights taken as 0).
+/// Latitude, longitude (degrees) on `from` → on `to` through `h` (heights taken as 0).
 fn datum(lat: f64, lon: f64, from: Ellipsoid, to: Ellipsoid, h: impl Fn([f64; 3]) -> [f64; 3]) -> (f64, f64) {
     let (la, lo, _) = to.from_xyz(h(from.to_xyz(lat.to_radians(), lon.to_radians(), 0.0)));
     (la.to_degrees(), lo.to_degrees())
 }
 
+/// MGI (Bessel) latitude, longitude → WGS84.
 pub fn mgi_to_wgs84(lat: f64, lon: f64) -> (f64, f64) {
     datum(lat, lon, BESSEL, WGS84, |p| MGI_TO_WGS84.apply(p))
 }
 
+/// WGS84 latitude, longitude → MGI (Bessel).
 pub fn wgs84_to_mgi(lat: f64, lon: f64) -> (f64, f64) {
     datum(lat, lon, WGS84, BESSEL, |p| MGI_TO_WGS84.invert(p))
 }
 
-/// Supported projected coordinate systems for German and Austrian registers and DEMs.
+/// The coordinate systems the registers and terrain models of Germany and Austria use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Crs {
     /// ETRS89 / UTM zone 32 or 33 (EPSG:25832, 25833).
@@ -272,7 +278,7 @@ impl Crs {
         })
     }
 
-    /// `(easting, northing)` → WGS84.
+    /// (easting, northing) → WGS84.
     pub fn to_wgs84(&self, e: f64, n: f64) -> LatLon {
         let (lat, lon) = match *self {
             Crs::EtrsUtm(z) => TransverseMercator::utm(z).inverse(e, n),
@@ -288,7 +294,7 @@ impl Crs {
         LatLon::from_deg(lat, lon)
     }
 
-    /// WGS84 → `(easting, northing)`.
+    /// WGS84 → (easting, northing).
     pub fn from_wgs84(&self, p: &LatLon) -> (f64, f64) {
         let (lat, lon) = (p.lat_deg(), p.lon_deg());
         match *self {
@@ -315,6 +321,7 @@ mod tests {
         // 50°30'N 0°30'E ↔ E 577 274.99, N 69 740.50
         let airy = Ellipsoid { a: 6_377_563.396, f: 1.0 / 299.324_964_6 };
         let tm = TransverseMercator { ell: airy, lon0: -2.0, k0: 0.999_601_271_7, false_e: 400_000.0, false_n: 0.0 };
+        // (the grid's false northing −100 000 m is at 49° N: its meridian arc there is the northing of 49° N)
         let (_, n49) = tm.forward(49.0, -2.0);
         let (e, n) = tm.forward(50.5, 0.5);
         assert!((e - 577_274.99).abs() < 0.01 && (n - n49 - 100_000.0 - 69_740.50).abs() < 0.01, "{e} {}", n - n49 - 100_000.0);
@@ -332,7 +339,8 @@ mod tests {
         }
     }
 
-    /// PROJ 9.8.1 reference points across every supported EPSG code.
+    /// Points of every system and their WGS84 as PROJ 9.8.1 (pyproj 3.8.0, no grids, the operation named) gives them: "MGI to WGS 84
+    /// (3)" for the MGI systems, "ETRS89 to WGS 84 (1)" (the identity) for UTM. Some are rows of the registers.
     const PROJ: [(u32, f64, f64, f64, f64); 13] = [
         (31254, 50_000.0, 230_000.0, 47.206998573, 10.992984286),
         (31254, -70_000.0, 240_000.0, 47.295065934, 9.407537440),
@@ -363,10 +371,12 @@ mod tests {
 
     #[test]
     fn mgi_reference_points() {
-        // EPSG Guidance Note 7-2, 2.4.3.2.2 (position-vector Helmert)
+        // EPSG Guidance Note 7-2, 2.4.3.2.2 (position vector, WGS 72 → WGS 84): a worked example of the Helmert
+        // convention used here
         let h = Helmert { t: [0.0, 0.0, 4.5], r_sec: [0.0, 0.0, 0.554], s_ppm: 0.219 };
         let p = h.apply([3_657_660.66, 255_768.55, 5_201_382.11]);
         assert!((p[0] - 3_657_660.78).abs() < 0.01 && (p[1] - 255_778.43).abs() < 0.01 && (p[2] - 5_201_387.75).abs() < 0.01, "{p:?}");
+        // a round trip through every system
         for (crs, e, n) in [
             (Crs::MgiGk(31254), 50_000.0, 230_000.0),
             (Crs::MgiGk(31255), 10_000.0, 280_000.0),
@@ -375,8 +385,10 @@ mod tests {
         ] {
             let p = crs.to_wgs84(e, n);
             let (e2, n2) = crs.from_wgs84(&p);
+            // (LatLon holds 1e-7 degrees: about a centimetre)
             assert!((e - e2).abs() < 0.03 && (n - n2).abs() < 0.03, "{crs:?} {e} {n} → {e2} {n2}");
         }
+        // the Lambert origin is the grid's (400 000, 400 000), on the Bessel ellipsoid
         let (e, n) = AUSTRIA_LAMBERT.forward(47.5, 13.0 + 1.0 / 3.0);
         assert!((e - 400_000.0).abs() < 1e-6 && (n - 400_000.0).abs() < 1e-6);
     }
