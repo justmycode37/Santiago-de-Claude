@@ -23,7 +23,9 @@ translations = {"Köln": "Cologne", "München": "Munich", "Wien": "Vienna"}
 FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 for cc, _, key, station, lat, lon, name, *extra in stations:
-    town = "Wien" if key.startswith("at:49:") else towns.get(key, extra[0] if extra else "")
+    town = "Wien" if key.startswith("at:49:") else towns.get(key, "")
+    if not town and extra:
+        town = extra[0]
     plain = re.sub(r"^(?:S\+U |[SU] |D-)", "", name)
     if town:
         plain = re.sub(r"(?<!\w)" + re.escape(town).replace(r"\ ", r"\s*") + r"(?!\w)", "", plain, flags=re.I)
