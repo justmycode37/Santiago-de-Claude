@@ -1,4 +1,5 @@
-//! Map files and address registers share spatial ownership; partition order is part of search address ids.
+//! Map files and address registers share the same spatial ownership.
+//! The order of partitions is part of search address ids.
 use anyhow::{Context, Result};
 use kante_core::{region::Region, BBox, LatLon, Timetable};
 use kante_link::register::{self, Kind};
@@ -20,7 +21,8 @@ impl Part {
     fn count(&self) -> usize {
         self.cuts.len() + 1
     }
-    // First north-east corner strictly above and to the right; boundary points belong to the next partition.
+    // First north-east corner strictly above and to the right. Points
+    // on a boundary belong to the next partition. The last takes the rest.
     fn owner(&self, p: LatLon) -> usize {
         self.cuts.iter().position(|&[east, north]| p.lat_deg() < north && p.lon_deg() < east).unwrap_or(self.cuts.len())
     }
@@ -41,6 +43,8 @@ impl Part {
             });
             let count = match res {
                 Err(e) if self.region.search_policy.allow_register_failure => {
+                    // A reader can discover a truncated file after delivering rows.
+                    // Discard them before falling back to the map.
                     eprintln!("   warning: {}: {e:#}, using map addresses alone", path.display());
                     official.fill_with(empty);
                     break;
@@ -80,7 +84,9 @@ fn state(region: &Region, path: &Path) -> &'static str {
     region.search_policy.file_groups.iter().find(|(_, names)| names.contains(&stem)).map_or("", |&(st, _)| st)
 }
 
-/// Split extracts >1 GiB into one strip per GiB (or use region's stable `large_map_cuts`).
+/// A small extract stays whole. Split a large one into one strip per
+/// GiB of compressed input. A source with stable, non-uniform geographic
+/// boundaries supplies its own cuts so address ids survive map updates.
 fn cuts(region: &Region, bytes: u64) -> Vec<[f64; 2]> {
     let count = bytes.div_ceil(1 << 30);
     if count <= 1 {
@@ -101,6 +107,8 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
             let key = state(region, &file);
             groups.entry(key).or_insert_with(|| Part::new(region, key)).maps.push(file);
         }
+        // An ungrouped map covers the whole region. Its registers must
+        // follow the map's cuts, including registers named for a state.
         let whole = groups.contains_key("");
         if whole {
             let mut all = Part::new(region, "");
@@ -180,6 +188,8 @@ mod tests {
         for (i, (lat, lon)) in [(49.59, 9.99), (49.59, 10.), (49.6000001, 7.99), (51.2000001, 7.99), (51.2, 8.), (51.2, 11.5), (52., 10.79), (52., 10.8000001)].into_iter().enumerate() {
             assert_eq!(p.owner(LatLon::from_deg(lat, lon)), i);
         }
+        // These fixed-point coordinates round just below the decimal
+        // cut in degrees. Preserve the owner used by existing address ids.
         assert_eq!((p.owner(LatLon::from_deg(49.6, 7.99)), p.owner(LatLon::from_deg(51.2, 7.99)), p.owner(LatLon::from_deg(52., 10.8))), (0, 2, 6));
     }
 }

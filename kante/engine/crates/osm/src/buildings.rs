@@ -156,6 +156,7 @@ pub fn assemble(mut pieces: Vec<Piece>, pos: impl Fn(i64) -> LatLon, entrances: 
 
 fn mp_rings(pieces: &[Piece], pos: &impl Fn(i64) -> LatLon, mut emit: impl FnMut(Vec<i64>, Vec<Vec<i64>>) -> Result<()>) -> Result<()> {
     let rings = |inner: bool| -> Vec<Vec<i64>> {
+        // assemble_rings works on u32 node handles: number the ids of this relation
         let ps: Vec<&Piece> = pieces.iter().filter(|p| p.inner == inner).collect();
         let mut ids: Vec<i64> = ps.iter().flat_map(|p| p.refs.iter().copied()).collect();
         ids.sort_unstable();
@@ -216,9 +217,13 @@ fn read_building_rels(pbfs: &PbfSet) -> Result<RelMembers> {
     Ok(member_of)
 }
 
-/// Buildings whose outlines come near any of `boxes` (for outdoor-square obstacles in `kante-osm`).
+/// Buildings whose outlines come near any of `boxes` (for outdoor-square obstacles in `kante-osm`),
+/// avoiding loading all buildings of a country into RAM.
 pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&BBox>) -> Result<BuildingsRaw> {
     if boxes.is_empty() { return Ok(BuildingsRaw::default()); }
+    // Cell grid matching Obstacles::new (5000 × 1e-7° ≈ 38 × 55 m), padded by 4 cells (~200 m)
+    // so every building whose bounding box shares a cell with any open square has at least one
+    // vertex inside `cells`.
     const CELL: i32 = 5000;
     const PAD: i32 = 4;
     let mut cells: FxHashSet<(i32, i32)> = FxHashSet::default();
@@ -227,6 +232,7 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
             for cy in b.min.lat.div_euclid(CELL) - PAD..=b.max.lat.div_euclid(CELL) + PAD { cells.insert((cx, cy)); }
         }
     }
+    // 1. Nodes inside `cells` (only a tiny fraction of the map around outdoor squares).
     let mut near_nodes: Vec<(i64, LatLon)> = Vec::new();
     pbfs.for_each_batch(Section::Nodes, |_, b| { for v in b { near_nodes.extend(v); } Ok(()) }, |block| {
         let mut out = Vec::new();
@@ -234,11 +240,15 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
         (!out.is_empty()).then_some(out)
     })?;
     if near_nodes.is_empty() { return Ok(BuildingsRaw::default()); }
+    // First file wins on duplicate node ids (matching read.rs).
     near_nodes.sort_by_key(|x| x.0);
     near_nodes.dedup_by_key(|x| x.0);
     let near_ids: Vec<i64> = near_nodes.iter().map(|x| x.0).collect();
 
+    // 2. Building multipolygon relations (first file wins on a shared relation id).
     let member_of = read_building_rels(pbfs)?;
+    // 3. Building ways that touch at least one node in `near_ids` (plus all members of any
+    // building relation that touches one).
     let (mut pieces, mut hit_rels): (Vec<Piece>, FxHashSet<i64>) = Default::default();
     pbfs.for_each_batch(Section::Ways, |_, b| { for (ps, rs) in b { pieces.extend(ps); hit_rels.extend(rs); } Ok(()) }, |block| {
         let (mut out, mut rs) = (Vec::new(), Vec::new());
@@ -253,6 +263,7 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
         (!out.is_empty()).then_some((out, rs))
     })?;
 
+    // Complete any hit multipolygon building whose other member ways lay outside `near_ids`.
     if !hit_rels.is_empty() {
         let have: FxHashSet<(i64, i64, bool)> = pieces.iter().map(|p| (p.rel, p.way, p.inner)).collect();
         let mut need: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
@@ -275,6 +286,7 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
         }
     }
 
+    // 4. Resolve any vertices of kept buildings that fell just outside the padded cell set.
     let mut missing: Vec<i64> = pieces.iter().flat_map(|p| p.refs.iter().copied()).filter(|id| near_ids.binary_search(id).is_err()).collect();
     missing.par_sort_unstable();
     missing.dedup();
@@ -301,16 +313,21 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
 /// Spatial tiling parameters for streaming buildings into bounded-memory `doors` tiles.
 #[derive(Clone, Copy, Debug)]
 pub struct TileSpec {
+    /// Tile size `(dlat, dlon)` in `1e-7` degrees (`None` = single whole tile `(0, 0)`).
     pub size: Option<(i32, i32)>,
+    /// Overlap padding `(pad_lat, pad_lon)` in `1e-7` degrees (default ≈ 555 m × 640–760 m).
     pub pad: (i32, i32),
 }
 
 impl Default for TileSpec {
+    // 1.0° lat × 1.5° lon (~111 km × ~105 km at 50°N), with > 550 m overlap in every direction.
     fn default() -> Self { TileSpec { size: Some((10_000_000, 15_000_000)), pad: (50_000, 100_000) } }
 }
 
 impl TileSpec {
+    /// Single whole tile (no spatial splitting).
     pub fn whole() -> Self { TileSpec { size: None, pad: (0, 0) } }
+    /// Reads `KANTE_DOOR_TILE_DEG` if set (`0` = single tile; e.g. `0.5` = 0.5° × 0.75° tiles).
     pub fn from_env() -> Self {
         let Ok(d) = std::env::var("KANTE_DOOR_TILE_DEG").ok().and_then(|v| v.trim().parse::<f64>().ok()).ok_or(()) else { return Self::default() };
         if d <= 0.0 || !d.is_finite() { return Self::whole(); }
@@ -320,6 +337,7 @@ impl TileSpec {
     pub fn owner_of(&self, p: LatLon) -> (i32, i32) {
         self.size.map_or((0, 0), |(dlat, dlon)| (p.lon.div_euclid(dlon), p.lat.div_euclid(dlat)))
     }
+    /// Tiles whose padded bounding box intersects `bb`.
     pub fn touched_by(&self, bb: &BBox, out: &mut Vec<(i32, i32)>) {
         out.clear();
         let Some((dlat, dlon)) = self.size else { out.push((0, 0)); return; };
@@ -330,12 +348,15 @@ impl TileSpec {
     }
 }
 
+/// One mapped entrance stored in a [`TileRecord`].
 #[derive(Clone, Debug)]
 pub struct TileEntrance { pub pos: LatLon, pub kind: DoorKind, pub wheelchair: u8, pub addr: String }
 
+/// One building record in a spatial tile (owned, or overlap context from a neighbouring tile).
 #[derive(Clone, Debug)]
 pub struct TileRecord { pub owned: bool, pub seq: u32, pub origin: LatLon, pub packed_ring: Vec<[i16; 2]>, pub entrances: Vec<TileEntrance> }
 
+/// Buildings extracted from PBFs and spilled into per-tile temporary files.
 pub struct BuildingTiles {
     pub spec: TileSpec,
     pub total_owned: usize,
@@ -394,6 +415,7 @@ impl BuildingTiles {
     pub fn tile_keys(&self) -> Vec<(i32, i32)> {
         self.tiles.keys().copied().collect()
     }
+    /// Reads all records of tile `key` and immediately unlinks its temporary file.
     pub fn take_tile(&mut self, key: (i32, i32)) -> Result<Vec<TileRecord>> {
         let Some((tmp, _, n_total)) = self.tiles.remove(&key) else { return Ok(Vec::new()) };
         let mut r = BufReader::with_capacity(1 << 20, File::open(tmp.path())?);
@@ -495,9 +517,12 @@ fn read_way_piece(r: &mut impl Read, out: &mut Vec<i64>) -> Result<Option<i64>> 
     Ok(Some(i64::from_le_bytes(h[0..8].try_into().unwrap())))
 }
 
-/// Streams all buildings and mapped entrances from `pbfs` into per-tile temporary files.
+/// Streams all buildings and mapped entrances from `pbfs` into per-tile temporary files
+/// without holding `BuildingsRaw` in RAM (peak memory ≈ 4.3 GB on all of DACH).
 pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec) -> Result<BuildingTiles> {
+    // ---- 1. relations: multipolygon buildings (small: ~70k in all of DACH; first file wins)
     let member_of = read_building_rels(pbfs)?;
+    // ---- 2. ways: spill rel==0 building ways per file; keep rel!=0 pieces (~200k) in RAM
     let n_files = pbfs.files.len();
     let (mut way_tmps, mut way_writers) = (Vec::with_capacity(n_files), Vec::with_capacity(n_files));
     let (mut file_sorted, mut last_way) = (vec![true; n_files], vec![i64::MIN; n_files]);
@@ -539,6 +564,7 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
     refs_w.flush()?;
     drop(refs_w);
 
+    // If any input PBF was unsorted, sort its standalone building ways file by way_id.
     for fi in 0..n_files {
         if !file_sorted[fi] {
             let mut items: Vec<(i64, Vec<i64>)> = Vec::new();
@@ -559,9 +585,11 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
         }
     }
 
+    // ---- 3. unique referenced node ids (bucketed dedup on disk above 25 M refs)
     let ids = dedup_i64_file(refs_tmp.path(), total_refs)?;
     drop(refs_tmp);
 
+    // ---- 4. one node pass: resolve coordinates and collect mapped entrances
     let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
     let mut entrances: Vec<EntranceNode> = Vec::new();
     pbfs.for_each_batch(
@@ -575,6 +603,7 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
         |block| {
             fn one<'a>(id: i64, lat: i32, lon: i32, tags: impl Iterator<Item = (&'a str, &'a str)>, lk: &mut Lookup, coords: &[AtomicU64], ents: &mut Vec<EntranceNode>) {
                 let Some(i) = lk.find(id) else { return };
+                // First file wins on a shared node id (matching read.rs).
                 if coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed).is_err() {
                     return;
                 }
@@ -626,6 +655,7 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
             .map_or(LatLon::NONE, |v| LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 })
     };
 
+    // ---- 5. assemble in exact (rel, way, inner) order and spill into spatial tiles
     let mut sp = TileSpiller::new(spec);
     let mut raw_seq = 0u32;
     let mut claimed_ents = Vec::new();

@@ -1,22 +1,26 @@
-//! Layered terrain models: each point is asked of the first active layer whose area holds it,
-//! falling through to the next layer whose area holds it when a layer returns no finite height.
+//! Several terrain models, each for its own part of the map: a point is asked of the first model whose area holds
+//! it, and of the next whose area holds it where that one has no height there (the Swiss model ends somewhere beyond
+//! the border; the world's tiles go on). A model that failed (its tiles could not be read, or most of the heights the
+//! walks need are missing) is skipped: its points are asked of the next. Where no model answers, the map is timed
+//! flat, and a region most of whose nodes have no height is timed flat as a whole and says so ([`crate::step`]);
+//! no region is switched off by another's model.
 
 use crate::dem::Terrain;
 use kante_core::geo::BBox;
 use kante_core::LatLon;
 use rayon::prelude::*;
 
-/// Where a terrain layer is asked.
+/// Where a model is asked.
 #[derive(Clone, Debug)]
 pub enum Area {
     Everywhere,
     BBox(BBox),
-    /// Swiss LV95 `(east, north)` from min to max (inclusive).
+    /// Swiss LV95 (east, north) from (min) to (max).
     Lv95([f64; 2], [f64; 2]),
 }
 
 impl Area {
-    /// Whether some point in `b` may fall inside this area.
+    /// Whether some point in `b` may be in it.
     pub fn may_hold(&self, b: &BBox) -> bool {
         match self {
             Area::BBox(a) => a.intersects(b),
@@ -41,7 +45,7 @@ impl Area {
 pub struct Layer<'a> {
     pub area: Area,
     pub terrain: &'a dyn Terrain,
-    /// Disabled (failed): skipped during lookup.
+    /// Failed: skipped.
     pub off: bool,
 }
 
@@ -52,6 +56,7 @@ pub struct Layered<'a> {
 impl Terrain for Layered<'_> {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         let mut out = vec![f32::NAN; pts.len()];
+        // the points still to answer, and from which layer on
         let mut open: Vec<u32> = (0..pts.len() as u32).collect();
         for l in &self.layers {
             if open.is_empty() {
@@ -109,9 +114,11 @@ mod tests {
                 Layer { area: Area::Everywhere, terrain: &world, off: false },
             ],
         };
+        // in the Swiss model's area and with its height; in its area without; outside; outside everything
         let h = l.heights(&pts);
         assert_eq!(&h[..3], &[500.0, 100.0, 100.0]);
         assert!(h[3].is_nan());
+        // the Swiss model failed: the next answers
         l.layers[0].off = true;
         assert_eq!(&l.heights(&pts)[..3], &[100.0, 100.0, 100.0]);
     }

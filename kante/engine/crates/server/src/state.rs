@@ -299,7 +299,9 @@ pub fn modes_list(mask: u16) -> Vec<&'static str> {
     MODE_ORDER.iter().filter(|m| mask & m.bit() != 0).map(|m| m.as_str()).collect()
 }
 
-/// Whether `id` already encodes the station's 7-digit railway number (SLOID or 7 digits).
+/// Whether a station's id says its railway number (`Quay.station_number` is then left out): a Swiss station's
+/// SLOID (`Parentch:1:sloid:7000` is 8507000) or the number itself (`Parent8014584`, as the Swiss feed has the
+/// stations abroad). A German or Austrian registry key (`de:06412:10`) does not.
 pub fn id_says_number(id: &str) -> bool {
     let body = id.strip_prefix("Parent").unwrap_or(id);
     body.starts_with("ch:1:sloid:") || (body.len() == 7 && body.bytes().all(|b| b.is_ascii_digit()))
@@ -364,6 +366,10 @@ impl App {
         // Which caches still belong to the timetable and walk graph there, by the manifest `kante build` keeps
         // (manifest.rs): those that do not are not read at all.
         let m = Manifest::read(&built);
+        // What `kante build` wrote, by its manifest (manifest.rs): a cache that is there must be usable, else the
+        // engine does not start; one that is not there leaves its part out. The timetable and its indexes are
+        // always needed; without a walk graph the engine runs on the timetable alone (straight-line footpaths), and
+        // with one the caches made from it are needed too.
         let need = |file: &str| match m.check_file(file) {
             Check::Stale(why) => bail!("{why}: run `kante build --data {}`", data_dir.display()),
             _ => Ok(()),
@@ -463,6 +469,7 @@ impl App {
                 (None, BBox::from_deg(0.0, 0.0, 0.0, 0.0), None, fp.clone(), fp.clone(), fp)
             }
         };
+        // Doors refer to edges of the graph they were built with: the manifest says they belong to the graph loaded.
         let doors = doors_ok.then(|| timed("doors", || io::load::<kante_link::doors::DoorIndex>(&built.join(manifest::DOORS), DOORS_SCHEMA))).transpose()?;
         if let Some(ix) = &doors {
             let m = ix.breakdown_mb();
@@ -507,6 +514,7 @@ impl App {
             if search.is_some() { "full" } else { "stations only" },
         );
 
+        // what the caches were made from, by the manifest: the regions each covers
         let regions = kante_core::region::ALL;
         let built_with = |file: &str, f: &dyn Fn(&'static kante_core::region::Region) -> Vec<&'static str>| -> Vec<&'static str> {
             regions.iter().filter(|r| m.built_with_any(file, f(r).into_iter())).map(|r| r.id).collect()

@@ -1,5 +1,10 @@
-//! Split search index: monthly regional place indexes (`search-places.bin`) + timetable station indexes,
-//! and per-region query grouping so vocabularies and candidate budgets stay independent.
+//! Monthly place indexes and a small station index tied to the current timetable.
+//! One file for all the regions so cache replacement and manifest checks are atomic.
+//! The cache writer serializes once, in order. Drop each region before building the next.
+//!
+//! A region has its own vocabulary and candidate budget. Check each
+//! independently so a literal occurrence of a typo or a high posting
+//! count elsewhere cannot suppress local spelling and fallback matches.
 
 use crate::{build, tags, text, Country, Official, RawData, SearchIndex, KIND_POI};
 use anyhow::Result;
@@ -18,12 +23,15 @@ impl<F: FnMut(usize) -> Result<SearchIndex>> Serialize for Regions<F> {
         for i in 0..self.0 {
             let ix = (self.1.borrow_mut())(i).map_err(S::Error::custom)?;
             if ix.n_stations != 0 || ix.split { return Err(S::Error::custom("expected a places-only index")); }
+            // The configured bounds are for the station grid. The tighter
+            // footprint lets local queries skip other states in that country.
             seq.serialize_element(&(&ix, &ix.more, ix.footprint()))?;
         }
         seq.end()
     }
 }
 
+/// Write one index per map region.
 pub fn save_places(path: &Path, count: usize, make: impl FnMut(usize) -> Result<SearchIndex>) -> Result<()> {
     anyhow::ensure!(count > 0 && count < u16::MAX as usize, "invalid number of search regions");
     io::save(path, PLACES_SCHEMA, &Regions(count, std::cell::RefCell::new(make)))
@@ -40,8 +48,11 @@ fn places(path: &Path, for_query: bool) -> Result<Vec<SearchIndex>> {
     }).collect())
 }
 
+/// A timetable refresh needs only the mapped places cache beside path.
 pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
     let parts = places(path, false)?;
+    // Group the owners of a region together (for example all Austrian
+    // feeds). No feed position or id determines search precedence.
     let mut groups: Vec<(Option<Country>, Vec<u8>)> = Vec::new();
     for (i, feed) in tt.feeds.iter().enumerate() {
         let country = feed.countries.iter().find_map(|c| crate::country::from_code(c));
@@ -49,6 +60,8 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
         if let Some((_, owners)) = groups.iter_mut().find(|(c, _)| *c == country) { owners.push(id); } else { groups.push((country, vec![id])); }
     }
     if groups.is_empty() {
+        // A timetable without feed metadata can still share the
+        // vocabulary of a single region split over several map files.
         let country = parts[0].country.filter(|&c| parts.iter().all(|p| p.country == Some(c)));
         groups.push((country, vec![0]));
     }
@@ -128,6 +141,8 @@ impl SearchIndex {
     pub(crate) fn regions(&self, within: Option<&BBox>) -> Vec<Region> {
         let mut groups: Vec<Region> = Vec::new();
         for (id, ix) in self.indexes().enumerate() {
+            // A station can be across a border from its owner. Only
+            // the places files have a tight geographic footprint.
             if !ix.split && within.is_some_and(|b| ix.bounds.is_some_and(|a| !a.intersects(b))) { continue; }
             if let Some(g) = groups.iter_mut().find(|g| g.country == ix.country) { g.parts.push(id as u16); } else { groups.push(Region { country: ix.country, parts: vec![id as u16] }); }
         }
@@ -136,6 +151,8 @@ impl SearchIndex {
 }
 
 impl Region {
+    /// Physical map coverage, independent of the timetable owner or
+    /// overlapping extract bounding boxes. Use the closest few grid cells.
     pub fn distance(&self, index: &SearchIndex, p: LatLon) -> f32 {
         let mut nearest = f32::INFINITY;
         for &id in &self.parts {
@@ -151,6 +168,8 @@ impl Region {
         nearest
     }
 
+    /// Mark locality words together so "St. Gallen" and "Weil am Rhein"
+    /// supply evidence even when no individual token is a town.
     pub fn place_mask(&self, index: &SearchIndex, toks: &text::Toks, n: usize) -> u8 {
         let (mut mask, mut phrase) = (0, String::new());
         for i in 0..n {

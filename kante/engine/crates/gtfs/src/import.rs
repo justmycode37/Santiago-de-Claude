@@ -947,6 +947,10 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
 // ---------------------------------------------------------------------------
 // Working model, string pool and timetable builder
 // ---------------------------------------------------------------------------
+// Stations, boarding points, agencies and lines while a timetable is being made: with their texts as their own.
+// The timetable keeps them flat, their texts in one pool (`kante_core::Timetable::meta_strings`), so that it can
+// be read in place. While feeds are joined a station changes its name and its id, and a stop is compared by its
+// id: that is done on these, and `flatten` puts the texts into the pool at the end.
 
 #[derive(Clone, Debug)]
 pub(crate) struct Stop {
@@ -987,10 +991,11 @@ pub(crate) struct Line {
     pub mode: Mode,
     pub route_type: u16,
     pub agency: u32,
+    /// Its colour and the colour of text on it as `Timetable::line_colors` has them; zeros for none.
     pub colors: [u8; 8],
 }
 
-/// Flatten working structs into `Timetable`'s string pool, preserving single-feed Swiss interning order.
+/// What [`flatten`] makes.
 struct Flat {
     meta_strings: Strs,
     agencies: Vec<kante_core::Agency>,
@@ -998,12 +1003,17 @@ struct Flat {
     stations: Vec<kante_core::Station>,
     station_stops: Vec<Vec<StopIdx>>,
     stops: Vec<kante_core::Stop>,
+    /// Per line, or empty when no line has a colour.
     line_colors: Vec<[u8; 8]>,
 }
 
-/// Flattens working metadata into `Timetable` form. The string-pool interning order matches the single-feed
-/// Swiss import so single-feed Swiss timetables stay byte-identical: listed agencies, then routes (and unlisted
-/// agencies), then stops (and first-seen stations).
+/// The four as the timetable has them. `listed_agencies`: how many agencies the first feed's `agency.txt` gave
+/// (the rest were found in routes, or are other feeds').
+///
+/// The order of the texts in the pool is the order the import of one feed reads them in, which is what a timetable
+/// of the Swiss feed alone must be, byte for byte: the listed agencies (id, name); route by route its agency where
+/// that was not listed, then its id, name and category; boarding point by boarding point its station where that is
+/// new (id, name), then its id, registry id, label and sectors.
 fn flatten(
     agencies: Vec<Agency>,
     listed_agencies: usize,
@@ -1011,6 +1021,7 @@ fn flatten(
     stations: Vec<Station>,
     stops: Vec<Stop>,
 ) -> Flat {
+    // The pool of the timetable's texts: each once, in the order they were first put in; index 0 is the empty one.
     let mut strs = Strs::new();
     strs.push("");
     let mut map: FxHashMap<String, StrIdx> = FxHashMap::default();
@@ -1052,6 +1063,7 @@ fn flatten(
             intern(t);
         }
     }
+    // every text is in the pool now, but for what nothing refers to (an agency without routes)
     let flat_agencies = agencies.iter().map(|a| kante_core::Agency { gtfs_id: intern(&a.gtfs_id), name: intern(&a.name) }).collect();
     let line_colors = if lines.iter().any(|l| l.colors[0] != 0) { lines.iter().map(|l| l.colors).collect() } else { Vec::new() };
     let flat_lines = lines
@@ -1077,6 +1089,7 @@ fn flatten(
     Flat { meta_strings: strs, agencies: flat_agencies, lines: flat_lines, stations: flat_stations, station_stops, stops: flat_stops, line_colors }
 }
 
+/// A piece of a trip the join cut (`crate::join`): the calls `from..=to` of trip row `src`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Piece {
     pub src: u32,
@@ -1084,11 +1097,15 @@ pub(crate) struct Piece {
     pub to: u16,
 }
 
+/// Where a feed's trips went.
 pub(crate) struct Added {
+    /// Per trip row: the trip it became (`NONE`: dropped, cut into pieces only, or a frequency template).
     pub final_of_src: Vec<u32>,
+    /// Per piece: the trip it became.
     pub final_of_piece: Vec<u32>,
 }
 
+/// The days something holds, on the timetable's days (as a service's bits); `None`: whenever the trip runs.
 pub(crate) type DaySet = Option<Vec<u64>>;
 
 struct Pool<'a> {
@@ -1117,23 +1134,35 @@ impl<'a> Pool<'a> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// One feed, read
+// ---------------------------------------------------------------------------
+
+/// A feed as read: its tables in the feed's own numbers (rows of its files), and its stop times in compact form
+/// (`crate::runs`). Nothing here knows of other feeds.
 pub(crate) struct FeedData {
     pub version: String,
+    /// The first and the last service date it covers.
     pub start: Date,
     pub end: Date,
     pub agencies: Vec<Agency>,
+    /// How many of them `agency.txt` lists (the rest were found in routes).
     pub listed_agencies: usize,
     pub lines: Vec<Line>,
     pub stop_rows: Vec<StopRow>,
+    /// Per stop row: a stop time names it.
     pub used: Vec<bool>,
     pub cal: Calendar,
+    /// `trips.txt`, which the trip rows' texts point into.
     pub trips_buf: Vec<u8>,
     pub trip_rows: Vec<TripRow>,
     pub runs: Runs,
+    /// (start, end, headway) windows per template trip row.
     pub freq: FxHashMap<u32, Vec<(i32, i32, u32)>>,
     pub raw_tf: RawTransfers,
 }
 
+/// Reads a feed. Rows that reference unknown ids are skipped; a missing member or column is an error.
 pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> {
     let mut ar = zipio::open(zip)?;
     for m in ["agency.txt", "routes.txt", "trips.txt", "stops.txt", "stop_times.txt"] {
@@ -1202,6 +1231,8 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         }
         ph.mark(rep, "trips");
 
+        // ---- stop_times: trip by trip into compact runs ----------------------
+        // (a stop time at an entrance or a passage: at its station, else nowhere)
         let instead: Vec<u32> = stop_rows.iter().enumerate().map(|(r, row)| match (row.no_call, row.parent) {
             (false, _) => r as u32,
             (true, p) if p != NONE && stop_rows[p as usize].is_parent => p,
@@ -1210,6 +1241,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         let cols = match cols_rx.recv() {
             Ok(c) => c,
             Err(_) => {
+                // The inflater stopped before it got to the header: report why.
                 drop(rx);
                 wait(h_st, "stop_times.txt")?;
                 bail!("stop_times.txt: no header");
@@ -1219,6 +1251,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
             rx, &cols, &trip_map, &stop_map, n_workers,
             Compactor::new(n_trips, stop_rows.len()).instead(instead.clone()),
             |c, rows| { c.push(rows); !c.messy() },
+            // Meanwhile, on this thread: the other files that need the trip table.
             || -> Result<_> {
                 let raw_tf = match wait(h_tf, "transfers.txt")? { Some(buf) => parse_transfers(&buf, &stop_map, &route_ids, &trip_map, &cal.ids)?, None => RawTransfers::default() };
                 let freq = match &freq_buf { Some(buf) => parse_frequencies(buf, &trip_map, rep)?, None => FxHashMap::default() };
@@ -1229,6 +1262,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         let (runs, used, stats) = match comp.finish() {
             Some(x) => x,
             None => {
+                // Not grouped by trip and ordered by sequence: read once more, all rows at once, and sort.
                 rep.stop_times_resorted = true;
                 let ((tx, rx), (cols_tx, cols_rx)) = (sync_channel(stop_times::CHANNEL_CAP), channel());
                 let h_st = s.spawn(move || stop_times::inflate(zip, tx, cols_tx));
@@ -1264,14 +1298,20 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
     })
 }
 
+/// The timetable being made: every feed appends its stops, lines, patterns and trips to one [`Builder`], the first
+/// feed first, so that its stops, stations, patterns and trips have the indices they have when it is alone
+/// (kante/docs/JOIN.md, "Order"). A timetable of one feed is byte for byte what the importer of one feed made.
 #[derive(Default)]
 pub(crate) struct Builder {
+    /// The days of the whole timetable: every feed's.
     pub start: Date,
     pub n_days: u32,
     pub words: usize,
+    /// Service calendars, `words` each: the first feed's, then the next feed's, …, then the day sets the join made.
     pub bits: Vec<u64>,
     by_days: Option<FxHashMap<Vec<u64>, u32>>,
     pub agencies: Vec<Agency>,
+    /// How many of them the first feed's `agency.txt` lists ([`flatten`]).
     listed_agencies: usize,
     pub lines: Vec<Line>,
     pub stations: Vec<Station>,
@@ -1279,6 +1319,7 @@ pub(crate) struct Builder {
     pub stop_feed: Vec<FeedIdx>,
     pub stop_source: Vec<PosSource>,
     pub station_feed: Vec<FeedIdx>,
+    /// Per station: its registry key and its country.
     pub station_keys: Vec<(String, [u8; 2])>,
     pub pats: Vec<Pattern>,
     pub pattern_stops: Vec<StopIdx>,
@@ -1291,27 +1332,42 @@ pub(crate) struct Builder {
     pub official: Vec<OfficialTransfer>,
     pub guarantees: Vec<Guarantee>,
     pub trip_aliases: Vec<TripAlias>,
+    /// The platforms other feeds name at calls (`Timetable::call_stops`).
     pub call_stops: Vec<CallStop>,
     pub station_aliases: Vec<StationAlias>,
     pub sector_points: Vec<SectorPoint>,
+    /// The stops whose feed says which floor they are on, and the floor (`Timetable::stop_levels`).
     pub stop_levels: Vec<(StopIdx, i8)>,
+    /// Names feeds give stations beside the one shown (`Timetable::station_names`): station, kind, feed, name.
     station_names: Vec<(StationIdx, u8, FeedIdx, String)>,
+    /// Per station (as far as any has one): its town (`Timetable::station_towns`).
     station_towns: Vec<String>,
     pub feeds: Vec<Feed>,
+    /// Per feed: the patterns it brought (`from..to`).
     feed_pats: Vec<(u32, u32)>,
 }
 
+/// The least time of a change at a stop that stands for a whole station, where its feed gives none: where trains
+/// call, and elsewhere. DELFI's own `min_transfer_time` between the stops of a station is 300 s at the median of
+/// the 6,796 stations trains call at and 180 s at the median of the 211,049 others, whatever the station's size
+/// (kante/docs/JOIN.md, "Changes at a station without platforms").
 const CHANGE_RAIL_S: u16 = 300;
 const CHANGE_OTHER_S: u16 = 180;
+/// A feed's own time counts up to this (DELFI has 24 rows of 99 minutes).
 const CHANGE_MAX_S: u16 = 900;
+/// A train may wait this long at the station where one feed's part of it ends and the other's begins.
 const CHAIN_WAIT: i32 = 30 * 60;
+/// A vehicle's next trip of the same block is one to stay seated into when it leaves within this time.
 const BLOCK_WAIT: i32 = 15 * 60;
 
 impl Builder {
+    /// For feeds that cover `start..=end` between them.
     pub fn new(start: Date, end: Date) -> Builder {
         let n = (end - start + 1) as usize;
         Builder { start, n_days: n as u32, words: n.div_ceil(64), strings: vec![String::new()], ..Default::default() }
     }
+
+    // ---- calendars
 
     pub fn n_services(&self) -> usize {
         self.bits.len() / self.words
@@ -1322,6 +1378,7 @@ impl Builder {
         &self.bits[svc as usize * self.words..(svc as usize + 1) * self.words]
     }
 
+    /// Adds a feed's services, in its order, each on the timetable's days; returns the number of its first.
     pub fn add_services(&mut self, cal: &Calendar) -> u32 {
         let (base, shift) = (self.n_services() as u32, (cal.start - self.start) as usize);
         if shift == 0 && cal.words == self.words {
@@ -1344,6 +1401,7 @@ impl Builder {
         base
     }
 
+    /// The service that runs on exactly `days` (`words` long): one there is, else a new one.
     pub fn service_of(&mut self, days: &[u64]) -> ServiceIdx {
         debug_assert_eq!(days.len(), self.words);
         let words = self.words;
@@ -1363,6 +1421,12 @@ impl Builder {
         s
     }
 
+    // ---- lines
+
+    /// Adds a feed's agencies and lines; returns the number of its first line. `prefix`: what the ids of a feed
+    /// that is not the first begin with (`Timetable::feed_scoped_id`). `categories`: the feed gives its lines no
+    /// category (`route_desc`), so each gets one from its name and kind ([`category_of`]). A line keeps the colour
+    /// its feed gives it, else has the one of `listed` (by line: the region's lists, `colours.rs`), else none.
     pub fn add_lines(&mut self, data: &FeedData, prefix: &str, categories: bool, listed: &[[u8; 8]]) -> u32 {
         let (agency_base, line_base) = (self.agencies.len() as u32, self.lines.len() as u32);
         if agency_base == 0 && line_base == 0 {
@@ -1379,11 +1443,15 @@ impl Builder {
         line_base
     }
 
+    // ---- trips
+
+    /// The stops of a trip of the timetable.
     pub fn trip_stops(&self, t: TripIdx) -> &[StopIdx] {
         let pat = &self.pats[self.trips[t as usize].pattern as usize];
         &self.pattern_stops[pat.stops_off as usize..pat.stops_off as usize + pat.n_stops as usize]
     }
 
+    /// The running times of a trip of the timetable, and its start.
     pub fn trip_run(&self, t: TripIdx) -> (&[Secs], Secs) {
         let n = 2 * self.pats[self.trips[t as usize].pattern as usize].n_stops as usize;
         let TripTimes { off, start } = self.trip_times[t as usize];
@@ -1396,6 +1464,9 @@ impl Builder {
         format!("{} [{} {} -> {} {}]", self.strings[self.trips[t as usize].gtfs_id as usize], fmt_hms(start + rel[1]), name(st[0]), fmt_hms(start + rel[rel.len() - 2]), name(st[st.len() - 1]))
     }
 
+    /// Adds the trips of feed `f` (the next feed), as `units` say: groups them into patterns and appends patterns,
+    /// trips, times and texts. `stop_of_row`: the feed's stop rows as stops of the timetable; `line_base`:
+    /// [`Self::add_lines`]; `prefix`: what its trips' ids begin with.
     #[allow(clippy::too_many_arguments)]
     pub fn add_trips(&mut self, f: FeedIdx, prefix: &str, data: &FeedData, runs: &Runs, units: Vec<Unit>, pieces: &[Piece], stop_of_row: &[u32], line_base: u32, rep: &mut ImportReport) -> Result<Added> {
         let (chains, n_keys) = patterns::build_patterns(runs, units);
@@ -1410,6 +1481,7 @@ impl Builder {
         self.trips.reserve(n_out - self.trips.len());
         self.trip_times.reserve(n_out - self.trips.len());
         let mut added = Added { final_of_src: vec![NONE; data.trip_rows.len()], final_of_piece: vec![NONE; pieces.len()] };
+        // where each of the feed's running times is in `times`, once it is there
         let mut rel_off = vec![NONE; runs.rels.len()];
         let trips_buf = data.trips_buf.as_slice();
         let mut pool = Pool { strings: &mut self.strings, map: FxHashMap::default(), buf: trips_buf };
@@ -1434,8 +1506,11 @@ impl Builder {
                 let tr = &data.trip_rows[u.src as usize];
                 let mut piece = 0;
                 let gtfs_id = if u.freq {
+                    // One id per materialised departure, so that an instance
+                    // can be addressed in the API.
                     pool.push(format!("{prefix}{}@{}", tr.id.text(trips_buf), fmt_hms(u.start + rel[1])))
                 } else if u.sub != 0 {
+                    // a piece of a cut trip: an id of its own (`Timetable::trip_raw_id` takes the "#…" off again)
                     let pc = &pieces[u.sub as usize - 1];
                     added.final_of_piece[u.sub as usize - 1] = t;
                     piece = TRIP_PIECE;
@@ -1455,6 +1530,12 @@ impl Builder {
         Ok(added)
     }
 
+    // ---- transfers
+
+    /// Adds what a feed's `transfers.txt` says: minimum transfer times between stops, guaranteed connections, and
+    /// in-seat continuations. `line_base`: the feed's first line ([`Builder::add_lines`]). `extra`: further
+    /// continuations, from trip row to trip row on the days of a service of the timetable (a feed's blocks:
+    /// [`block_links`]).
     #[allow(clippy::too_many_arguments)]
     pub fn add_transfers(&mut self, data: &FeedData, stop_of_row: &[u32], svc_base: u32, line_base: u32, ends: &FeedEnds, extra: &[(u32, u32, ServiceIdx)], rep: &mut ImportReport) {
         let raw_tf = &data.raw_tf;
@@ -1488,6 +1569,8 @@ impl Builder {
 
         let mut from = Vec::new();
         let mut to = Vec::new();
+        // Trip-pair specific minimum times: not representable in the contract
+        // today; measure what a consumer would get.
         let mut secs_hist: FxHashMap<u32, u64> = FxHashMap::default();
         for &(a, b, secs, ta, tb) in &raw_tf.specific {
             let (a, b) = (stop_of_row[a as usize], stop_of_row[b as usize]);
@@ -1522,12 +1605,15 @@ impl Builder {
             ends.ends(a, &mut from);
             ends.starts(b, &mut to);
             if from.is_empty() || to.is_empty() {
+                // A dropped trip or a frequency template.
                 rep.continuations_unknown_trip += 1;
                 continue;
             }
             for (a, sa_days) in &from {
                 for (b, sb_days) in &to {
                     let (a, b) = (*a, *b);
+                    // The link must be "last stop of `from`" → "first stop of `to`";
+                    // that is the only shape `Continuation` can express.
                     let (sa, sb) = (self.trip_stops(a), self.trip_stops(b));
                     let from_ok = from_stop == NONE || stop_of_row[from_stop as usize] == sa[sa.len() - 1];
                     let to_ok = to_stop == NONE || stop_of_row[to_stop as usize] == sb[0];
@@ -1583,11 +1669,16 @@ impl Builder {
         self.continuations.append(&mut continuations);
     }
 
+    /// A feed's guaranteed connections (`transfers.txt` type 1) as [`Guarantee`]s, by one rule for every feed: the
+    /// stops as the timetable has them (the join's), a route as every line made of it, a trip as what stands for
+    /// it in the timetable and calls at the row's stop (a trip the join cut: its pieces there). A row with a side
+    /// that is not in the timetable is counted, not kept.
     fn add_guarantees(&mut self, data: &FeedData, stop_of_row: &[u32], line_base: u32, ends: &FeedEnds, rep: &mut ImportReport) {
         let raw = &data.raw_tf.guaranteed;
         if raw.is_empty() {
             return;
         }
+        // a route row's lines: its own, and those made of it by train kind (`lines_by_train_kind`), which keep its id
         let mut lines_of: FxHashMap<&str, Vec<LineIdx>> = FxHashMap::default();
         for (i, l) in data.lines.iter().enumerate() {
             lines_of.entry(l.gtfs_route_id.as_str()).or_default().push(line_base + i as LineIdx);
@@ -1636,6 +1727,8 @@ impl Builder {
         self.guarantees.append(&mut out);
     }
 
+    /// The days a link holds that is restricted to service `a`, `b` and `c` at once (`NONE`: no restriction):
+    /// `Some(NONE)` when none restricts it, `None` when no day is left.
     pub fn days_of_link(&mut self, a: ServiceIdx, b: ServiceIdx, c: ServiceIdx) -> Option<ServiceIdx> {
         let mut named = [a, b, c].into_iter().filter(|&s| s != NONE);
         let Some(first) = named.next() else { return Some(NONE) };
@@ -1652,12 +1745,17 @@ impl Builder {
         days.iter().any(|&w| w != 0).then(|| self.service_of(&days))
     }
 
+    // ---- stations' names
+
+    /// Another name of station `st` (`Timetable::station_names`); an empty one is none.
     pub fn add_name(&mut self, st: StationIdx, feed: FeedIdx, kind: u8, name: &str) {
         if !name.is_empty() {
             self.station_names.push((st, kind, feed, name.to_string()));
         }
     }
 
+    /// The town of station `st`: `town` where it has none yet, and in any case when `over` (the word of the feed
+    /// that owns the station) and `town` is one.
     pub fn set_town(&mut self, st: StationIdx, town: &str, over: bool) {
         let s = st as usize;
         if town.is_empty() || (!over && self.station_towns.get(s).is_some_and(|t| !t.is_empty())) {
@@ -1669,10 +1767,17 @@ impl Builder {
         self.station_towns[s] = town.to_string();
     }
 
+    /// Per station whose shown name has the town in front: the name as its feed writes it.
     pub fn names_as_written(&self) -> FxHashMap<StationIdx, &str> {
         self.station_names.iter().filter(|n| n.1 == NAME_AS_WRITTEN && self.station_feed[n.0 as usize] == n.2).map(|n| (n.0, n.3.as_str())).collect()
     }
 
+    /// `Timetable::stop_change_secs`: for every stop that stands for a whole station (`Precision::Station`) in a
+    /// country one of the feeds owns, Switzerland apart, the least time of a change there: the feed's own time for
+    /// the stop with itself, else the longest it gives between two stops of that station (it does not say which
+    /// platforms the two calls are at), else [`CHANGE_RAIL_S`] where trains call at the stop and
+    /// [`CHANGE_OTHER_S`] elsewhere. With how many of each: own, the station's, the default for trains, for others.
+    /// Call after the stops' modes are set and the official transfers sorted.
     fn change_secs(&self) -> (Vec<u16>, [u64; 4]) {
         let mut how = [0u64; 4];
         let owned: Vec<[u8; 2]> = self.feeds.iter().flat_map(|f| f.countries.iter()).filter(|c| c.len() == 2 && c.as_str() != "ch").map(|c| [c.as_bytes()[0], c.as_bytes()[1]]).collect();
@@ -1706,6 +1811,8 @@ impl Builder {
         (out, how)
     }
 
+    /// `Timetable::station_names` of what the feeds said: without the name the station is shown by and without
+    /// a name twice; a name as written is one only of the feed whose station it is now.
     fn station_names(&mut self) -> Vec<StationName> {
         let mut names = std::mem::take(&mut self.station_names);
         for n in &mut names {
@@ -1728,6 +1835,11 @@ impl Builder {
         out
     }
 
+    // ---- the join
+
+    /// The platform a trip's copy in another feed names at a call where the trip itself names none
+    /// (`Timetable::call_stops`; [`crate::join::cut`]: the loser's platforms). `stop_of_row`: per feed, its stop
+    /// rows as stops of the timetable. Returns how many calls got one.
     pub fn add_call_stops(&mut self, res: &Resolver, stop_of_row: &[Vec<u32>]) -> u64 {
         let mut offers: std::collections::BTreeMap<(TripIdx, u16, StopIdx, FeedIdx), Vec<u64>> = Default::default();
         for (trip, pos, feed, row, days) in res.platforms() {
@@ -1746,15 +1858,18 @@ impl Builder {
             let runs = self.days(self.trips[trip as usize].service);
             let days: Vec<u64> = days.iter().zip(runs).map(|(d, r)| d & r).collect();
             if days.iter().any(|&w| w != 0) {
+                // (every day the trip runs says the same with less)
                 let service = if days.as_slice() == runs { NONE } else { self.service_of(&days) };
                 self.call_stops.push(CallStop { trip, stop, service, pos, feed, pad: 0 });
             }
         }
+        // one stop for a call and its days: the first feed's word, where two feeds name one
         self.call_stops.sort_by_key(|c| (c.trip, c.pos, c.service, c.feed, c.stop));
         self.call_stops.dedup_by_key(|c| (c.trip, c.pos, c.service));
         self.call_stops.len() as u64
     }
 
+    /// What the join made of the cut trips: the in-seat continuations at the cuts, and the aliases.
     pub fn add_join(&mut self, res: &Resolver) -> (u64, u64) {
         let conts = res.continuations();
         let n_conts = conts.len() as u64;
@@ -1772,6 +1887,7 @@ impl Builder {
             });
             let last = self.pats[self.trips[trip as usize].pattern as usize].n_stops - 1;
             let service = match days {
+                // (every day the trip runs says the same with less)
                 Some(d) if d.as_slice() != self.days(self.trips[trip as usize].service) => self.service_of(&d),
                 _ => NONE,
             };
@@ -1780,6 +1896,19 @@ impl Builder {
         (n_conts, n_aliases)
     }
 
+    // ---- rides inside a region
+
+    /// Writes the regions' rule on rides inside them into the patterns (`Region::inland`; kante/docs/JOIN.md,
+    /// "Rides inside a region"): every call inside the territory of a region with the rule gets the region's number
+    /// in its flags ([`inland_of`]), and its pattern the mark ([`PATTERN_INLAND`]), where the trip is of another
+    /// region's feed, or of the region's own and stayed seated through with such a trip (tied to one by in-seat
+    /// continuations, on any day): a seated ride is judged whole (`kante_core::inland_ride`). `feed_region`: per feed
+    /// its region of the table (`None`: of no region). The report counts the other regions' trips.
+    ///
+    /// The rule is a region's that is built: of one of these feeds. Inside is where the call's station stands, by
+    /// the territory (a station without a position, its stop's): every boarding point of a station is on its side,
+    /// so a change of track, which keeps the station, keeps the side. Nothing is asked where every feed is of one region:
+    /// a timetable of Switzerland alone has no number and no mark.
     pub fn mark_inland(&mut self, feed_region: &[Option<&'static region::Region>]) -> Vec<InlandLine> {
         let mut ruled: Vec<(u8, &'static region::Region, &'static region::Territory)> = Vec::new();
         for r in feed_region.iter().flatten() {
@@ -1791,6 +1920,8 @@ impl Builder {
         if !own_of.iter().any(|&own| ruled.iter().any(|x| x.0 != own)) {
             return Vec::new();
         }
+        // Per trip's group of trips tied by in-seat continuations: the ruled regions (bit by number) that one of
+        // its trips is not of. A region's own trip in such a group is stayed seated through with another's.
         let n_trips = self.trips.len();
         let mut up = kante_core::Dsu::new(n_trips);
         for c in &self.continuations {
@@ -1804,9 +1935,11 @@ impl Builder {
         let (mut side, mut out) = (vec![u8::MAX; self.stations.len()], Vec::new());
         for (f, &(from, to)) in self.feed_pats.iter().enumerate() {
             let own = own_of[f];
+            // (region number, operator) → patterns, trips, and those of them with two calls inside
             let mut lines: FxHashMap<(u8, u32), [u64; 4]> = FxHashMap::default();
             for p in from as usize..to as usize {
                 let (off, n, t0, nt) = (self.pats[p].stops_off as usize, self.pats[p].n_stops as usize, self.pats[p].trips_off, self.pats[p].n_trips);
+                // the regions whose numbers its calls get: every other ruled one; its own where seated with another's
                 let seated = (t0..t0 + nt).fold(0u32, |m, t| m | group[up.find(t) as usize]);
                 let numbered = foreign_bits(own) | (seated & (1u32 << own) & !1);
                 if numbered == 0 {
@@ -1843,8 +1976,16 @@ impl Builder {
         out
     }
 
+    /// A train given in parts, end to end: by two feeds (the Swiss feed to the border station, the other feed
+    /// from there), or by one feed (ÖBB gives RJX 162 as Hegyeshalom to Kufstein and Kufstein to Buchs, and its
+    /// blocks do not always tie the two). The same number, the one ends where and when the other begins (up to
+    /// [`CHAIN_WAIT`] later), on a common day: they are tied by an in-seat continuation. `infer`: per feed, whether
+    /// its continuations may be inferred (`FeedSource::infer_continuations` of the region table); a pair is tied
+    /// when one of its two trips is of such a feed, whatever the number or order of the feeds. A feed that may
+    /// not (the Swiss feed) has its own trips tied as it says, and no further. Returns how many.
     pub fn chain_trains(&mut self, infer: &[bool]) -> u64 {
         let infers: Vec<bool> = self.trips.iter().map(|t| infer.get(t.feed as usize).copied().unwrap_or(false)).collect();
+        // rail trips by number, with their ends
         let mut by_num: FxHashMap<u64, Vec<TripIdx>> = FxHashMap::default();
         for t in 0..self.trips.len() as u32 {
             let trip = &self.trips[t as usize];
@@ -1873,6 +2014,7 @@ impl Builder {
                     }
                     let ((rx, x0), (ry, y0)) = (self.trip_run(x), self.trip_run(y));
                     let wait = (y0 + ry[1]) - (x0 + rx[rx.len() - 2]);
+                    // (a day apart where one feed counts a run past midnight to the day before)
                     let Some(k) = [0, 1, -1].into_iter().find(|k| (0..=CHAIN_WAIT).contains(&(wait + k * 86_400))) else { continue };
                     let common = crate::join::and_days(self.days(self.trips[x as usize].service), &crate::join::shift_days(self.days(self.trips[y as usize].service), -k, self.n_days));
                     if crate::join::any_day(&common) {
@@ -1887,8 +2029,13 @@ impl Builder {
         made
     }
 
+    // ---- the end
+
+    /// The timetable: the index of patterns by stop, the stops' modes and the stations' weights are made here.
+    /// `feed_version`: the first feed's.
     pub fn finish(mut self, feed_version: String) -> Timetable {
         let service_days: Vec<u32> = (0..self.n_services()).map(|s| self.days(s as u32).iter().map(|w| w.count_ones()).sum()).collect();
+        // (a station's weight is its departures a day: each feed's over that feed's own days)
         let mut stop_weight: Vec<Vec<f64>> = self.feed_pats.iter().map(|_| vec![0f64; self.stops.len()]).collect();
         let mut counts = vec![0u32; self.stops.len() + 1];
         for (f, &(from, to)) in self.feed_pats.iter().enumerate() {
@@ -1922,6 +2069,7 @@ impl Builder {
         }
         let feed_days: Vec<f64> = self.feeds.iter().map(|f| (f.end_date - f.start_date + 1) as f64).collect();
         for st in &mut self.stations {
+            // Mode-weighted departures per day, averaged over the feed.
             let mut per_day = 0f64;
             for (f, sw) in stop_weight.iter().enumerate() {
                 let w: f64 = st.stops.iter().map(|&s| sw[s as usize]).sum();
@@ -1934,6 +2082,9 @@ impl Builder {
             }
             st.weight = if per_day > 0.0 { (per_day.round() as u32).max(1) } else { 0 };
         }
+        // Sorted as `Timetable` documents them, which its lookups search by (`continuations_from` by `from`): each
+        // feed's own are, but two feeds may name the same pair of stops, and the join's continuations at its cuts
+        // and the trains chained end to end come after them, also with one feed alone.
         self.official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
         self.official.dedup_by_key(|o| (o.from, o.to));
         self.guarantees.sort_unstable_by_key(|g| g.key());
@@ -2001,6 +2152,7 @@ impl Builder {
             station_towns: station_towns.iter().map(|t| t.as_str()).collect(),
             call_stops: self.call_stops.into(),
             stop_change_secs: stop_change_secs.into(),
+            // (the region's station registries give them once the feeds are one timetable: crate::numbers)
             station_numbers: Default::default(),
         };
         tt.set_station_stops(&flat.station_stops);
@@ -2008,6 +2160,10 @@ impl Builder {
     }
 }
 
+/// A line's category (`Line::category`: what the page takes the mode, the colour and the vehicle's length from)
+/// for a feed that gives none (docs/line-colours.md, "Germany and Austria"): the letters its name begins with ("RE 5", "S3", "RJX",
+/// "ICE 71", "U6", "STR"), else by its kind for trains (DB's long-distance lines are named by number: 101 is an ICE,
+/// 102 an IC), else the mode's plain one.
 fn category_of(name: &str, route_type: u16, mode: Mode) -> String {
     let letters: String = name.trim().chars().take_while(|c| c.is_alphabetic()).flat_map(char::to_uppercase).collect();
     if (1..=4).contains(&letters.chars().count()) {
@@ -2027,6 +2183,11 @@ fn category_of(name: &str, route_type: u16, mode: Mode) -> String {
     .to_string()
 }
 
+/// A feed's blocks (`block_id`: the trips one vehicle runs one after the other) as continuations: on each day a trip
+/// runs, the vehicle's next trip is the block's first one to leave after it arrives that day; where that one begins
+/// at the station the trip ends at within [`BLOCK_WAIT`], the traveller may stay seated. One block can hold several
+/// trips leaving within that time on days they share (DELFI's do: other vehicles' or other weeks' runs), but on a
+/// day the vehicle goes on as one of them. `(from trip row, to trip row, the days)`.
 fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Vec<u64>) -> Vec<(u32, u32, Vec<u64>)> {
     let runs = &data.runs;
     let mut blocks: FxHashMap<&[u8], Vec<u32>> = FxHashMap::default();
@@ -2047,6 +2208,7 @@ fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Ve
         for &a in &trips {
             let (calls, rel) = (runs.calls(a), runs.rels.get(runs.rel[a as usize]));
             let (arr, end) = (runs.start[a as usize] + rel[rel.len() - 2], station_of_row[call_stop(calls[calls.len() - 1]) as usize]);
+            // the days on which the vehicle's next trip after `a` is not known yet
             let mut open: Option<Vec<u64>> = None;
             for (i, &b) in trips.iter().enumerate().skip(deps.partition_point(|&d| d < arr)) {
                 if deps[i] > arr + BLOCK_WAIT {
@@ -2076,6 +2238,8 @@ fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Ve
     out
 }
 
+/// The trips of a feed as it gives them: a unit for every trip row that has a run, a frequency template's
+/// departures in the template's place. `svc_base`: [`Builder::add_services`].
 fn units_of(data: &FeedData, min_headway: u32, svc_base: u32, rep: &mut ImportReport) -> Vec<Unit> {
     let runs = &data.runs;
     let mut units = Vec::with_capacity(data.trip_rows.len());
@@ -2106,6 +2270,9 @@ fn units_of(data: &FeedData, min_headway: u32, svc_base: u32, rep: &mut ImportRe
     units
 }
 
+/// Type 1 rows of a feed that a more specific type 2 or 3 row of it speaks against for some pairs of vehicles: same
+/// stops, each side the same or inside the type 1 row's (a trip of its route, anything at its stop), and not the
+/// same row. Counted for the report; the guaranteed connection is kept.
 fn narrower_rows(data: &FeedData) -> u64 {
     let raw = &data.raw_tf;
     if raw.guaranteed.is_empty() || raw.narrower.is_empty() {
@@ -2126,8 +2293,17 @@ fn narrower_rows(data: &FeedData) -> u64 {
     raw.guaranteed.iter().filter(|g| by_pair.get(&(g.0, g.1)).is_some_and(|v| v.iter().any(|&(f, t)| (f, t) != (g.2, g.3) && within(g.2, f) && within(g.3, t)))).count() as u64
 }
 
+// ---------------------------------------------------------------------------
+// The pipeline
+// ---------------------------------------------------------------------------
+
+/// Leaves out the calls no vehicle can make ([`crate::runs::possible_calls`]): of a feed whose stop rows are not
+/// all where its trips go. DELFI's are not: it has stops at 0° N 25° W, and stop times of buses in the Harz at a
+/// stop in Einbeck, 56 km off, a minute from the stops before and after. Counted in the report; a trip left with
+/// fewer than two calls is no trip.
 fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
     use crate::runs::{impossible, possible_calls};
+    // per sequence: has it a hop long enough at all (few have: most trips are buses)
     let (mut far, mut touched) = (vec![None; data.runs.seqs.len()], vec![false; data.stop_rows.len()]);
     let (mut pos, mut calls, mut rel) = (Vec::new(), Vec::new(), Vec::new());
     for t in 0..data.runs.seq.len() as u32 {
@@ -2170,6 +2346,7 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
     if rep.calls_impossible == 0 {
         return;
     }
+    // a stop row no trip calls at any more is no stop
     let (mut still, mut seen) = (vec![false; data.stop_rows.len()], vec![false; data.runs.seqs.len()]);
     for t in 0..data.runs.seq.len() as u32 {
         let s = data.runs.seq[t as usize];
@@ -2185,6 +2362,11 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
     }
 }
 
+/// Trains of a feed whose routes are named by something else than what the trains are (ÖBB: route "A11", trips
+/// "RJX 162", "NJ 466", "D 1130" on it): each kind of train on a route becomes a line of its own, named by the
+/// kind, as the Swiss feed has them ("RJX"). A trip's kind is the letters its `trip_short_name` begins with, before
+/// the number; a route whose own name begins with them is left alone ("S1", trips "S1 20341"). Returns the lines
+/// made.
 fn lines_by_train_kind(data: &mut FeedData) -> usize {
     let mut made: FxHashMap<(u32, String), u32> = FxHashMap::default();
     for t in 0..data.trip_rows.len() {
@@ -2210,6 +2392,8 @@ fn lines_by_train_kind(data: &mut FeedData) -> usize {
     made.len()
 }
 
+/// A feed's stops and stations go into the timetable: the Swiss feed's as they are, any other's joined to those
+/// that are there ([`stations`]). Returns the feed as the join sees it.
 #[allow(clippy::too_many_arguments)]
 fn place_feed<'a>(
     b: &mut Builder,
@@ -2230,6 +2414,7 @@ fn place_feed<'a>(
             (rep.atlas_boarding_points, rep.atlas_missing_files) = (atlas.points.len() as u64, atlas.missing.clone());
             let (stations, stops, stop_of_row, sides) = build_stops(&data.stop_rows, &data.used, &atlas, rep);
             (b.stop_feed, b.station_feed, b.stop_source, b.station_keys) = (vec![f; stops.len()], vec![f; stations.len()], sides.sources, sides.keys);
+            // the registry's sector signs: on the first boarding point with the id they hang on
             let mut first: FxHashMap<&str, u32> = FxHashMap::default();
             for (i, s) in stops.iter().enumerate().filter(|(_, s)| !s.sloid.is_empty()) {
                 first.entry(s.sloid.as_str()).or_insert(i as u32);
@@ -2255,6 +2440,7 @@ fn place_feed<'a>(
             let prefix = if f == 0 { String::new() } else { format!("{}:", input.id) };
             let local = ifopt::resolve(&prefix, &data.stop_rows, &data.used, &registry, rep);
             drop(registry);
+            // while its stations are joined, those not yet joined are numbered past the timetable's
             let n_there = b.stations.len() as u32;
             let station_of = |target: &[Option<(u32, How)>]| -> Vec<u32> {
                 local.stop_of_row.iter().map(|&s| if s == NONE { NONE } else { let l = local.stops[s as usize].station; target[l as usize].map_or(n_there + l, |t| t.0) }).collect()
@@ -2262,10 +2448,14 @@ fn place_feed<'a>(
             let mut target = vec![None; local.stations.len()];
             let mut ctx = FeedCtx { idx: f, id: &input.id, kind: input.kind, owns: owns[f as usize].clone(), data, svc_base, station_of_row: station_of(&target), trips: TripIndex::new(data, &station_of(&target)) };
             if f > 0 {
+                // (a train station: trains call there, or its registry says it has tracks)
                 let rail: Vec<bool> = stations::rail_stations(&ctx, n_there as usize + local.stations.len())[n_there as usize..].iter().zip(&local.stations).map(|(r, ls)| *r || ls.tracks).collect();
                 let own = stations::Owners { f, owns };
                 target = stations::by_key_and_name(b, places, own, &local, &rail, overrides);
+                // (before the calls: where this feed has one station for the trains and the buses in front and
+                // the timetable two, the buses' calls would give it to the bus stop)
                 stations::by_place(b, places, own, &local, &rail, n_there, &mut target, overrides);
+                // the stations the same journeys call at: found with what is joined so far, twice over
                 for _ in 0..3 {
                     ctx.station_of_row = station_of(&target);
                     ctx.trips.set_stations(data, &ctx.station_of_row);
@@ -2295,6 +2485,8 @@ fn place_feed<'a>(
     Ok(stop_of_row)
 }
 
+/// The trips of a feed after the join: as the feed gives them ([`units_of`]), but a cut trip is its
+/// pieces, and the trip itself only on the days it still runs whole.
 fn units_after_join(b: &mut Builder, f: FeedIdx, data: &mut FeedData, decided: &Decided, min_headway: u32, svc_base: u32, rep: &mut ImportReport) -> (Vec<Unit>, Vec<Piece>) {
     let mut units = units_of(data, min_headway, svc_base, rep);
     let pieces = &decided.pieces[f as usize];
@@ -2325,12 +2517,16 @@ fn units_after_join(b: &mut Builder, f: FeedIdx, data: &mut FeedData, decided: &
     (units, pieces.iter().map(|p| p.0).collect())
 }
 
+/// What importing feeds made: the timetable, what was read, skipped and repaired in each feed (in the feeds'
+/// order), and what the join did.
 pub struct Imported {
     pub timetable: Timetable,
     pub reports: Vec<ImportReport>,
     pub join: JoinReport,
 }
 
+/// Imports the feeds into one timetable, the first one first. `today`: the day of the build, to say which feeds
+/// have run out.
 pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imported> {
     let t_all = Instant::now();
     if inputs.is_empty() {
@@ -2373,6 +2569,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         let owns: Vec<Vec<[u8; 2]>> = inputs.iter().map(|i| i.countries.iter().filter(|c| c.len() == 2).map(|c| [c.as_bytes()[0], c.as_bytes()[1]]).collect()).collect();
         let prefix: Vec<String> = inputs.iter().enumerate().map(|(f, i)| if f == 0 { String::new() } else { format!("{}:", i.id) }).collect();
 
+        // ---- stops and stations, feed by feed
         let (overrides, mut places, mut ctxs, mut stop_of_row, mut atlas) = (Overrides::checked_in(), Places::default(), Vec::with_capacity(n), Vec::with_capacity(n), Some(wait(h_atlas, "atlas")?));
         for f in 0..n {
             let before = (b.stations.len(), b.stops.len());
@@ -2388,6 +2585,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             });
         }
 
+        // ---- the same journeys in two feeds, and who carries what
         let t_join = Instant::now();
         let decided = if n > 1 {
             let same_place = stations::near_other_feed(&b, &places);
@@ -2401,6 +2599,8 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             ph.mark(&mut reps[0], "join: same journeys, cuts");
         }
 
+        // ---- trips: the feeds' own, and the pieces of the cut ones (the feeds are changed for those: the join's
+        // view of them is put aside meanwhile)
         let parts: Vec<CtxParts> = ctxs.into_iter().map(FeedCtx::parts).collect();
         let (mut added, mut line_bases) = (Vec::with_capacity(n), Vec::with_capacity(n));
         for f in 0..n {
@@ -2428,6 +2628,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             }
         }
 
+        // ---- transfers, continuations, aliases
         let ctxs: Vec<FeedCtx> = parts.into_iter().enumerate().map(|(f, p)| p.with(&inputs[f].id, &feeds[f])).collect();
         let res = Resolver::new(&b, &decided, &ctxs, &added);
         for f in 0..n {
@@ -2444,6 +2645,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             (jr.continuations, jr.aliases) = b.add_join(&res);
             jr.call_stops = b.add_call_stops(&res, &stop_of_row);
         }
+        // (after the join's own continuations, which it does not make twice)
         let infer: Vec<bool> = inputs.iter().map(|i| i.infer_continuations).collect();
         jr.chain_links = b.chain_trains(&infer);
         if n > 1 {
@@ -2474,10 +2676,14 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
 }
 
 impl JoinReport {
+    /// The stations one feed has in another feed's country that did not meet that feed's, though that feed has a
+    /// train station within two kilometres (where it has none, it does not have the line: the Außerfern railway is
+    /// in DELFI and not in ÖBB's feed).
     fn unjoined(&mut self, b: &Builder, places: &Places, ctxs: &[FeedCtx], inputs: &[FeedInput], owns: &[Vec<[u8; 2]>]) {
         if ctxs.len() < 2 {
             return;
         }
+        // train departures a day per station
         let mut per_day = vec![0f64; b.stations.len()];
         for ctx in ctxs {
             let (days, mut seq_days) = ((ctx.data.end - ctx.data.start + 1) as f64, vec![0u64; ctx.data.runs.seqs.len()]);
@@ -2491,11 +2697,15 @@ impl JoinReport {
                 }
             }
         }
+        // the train stations of every feed, on a grid of about two kilometres
         let grid = Grid::new(50.0, b.stations.iter().enumerate().filter(|&(st, _)| places.rail[st]).map(|(st, s)| (st as u32, s.pos)));
         let mut found = Vec::new();
         for (st, station) in b.stations.iter().enumerate() {
             let country = b.station_keys[st].1;
             let Some(owner) = (0..owns.len()).find(|&f| country[0] != 0 && owns[f].contains(&country)) else { continue };
+            // (a station of a feed of that very country is not one abroad: where two feeds of a country name
+            // their stations by the same registry, the key says whether they are one, and the local railways of
+            // Austria's regional sets, the Traunseetram's Gmunden Seebahnhof, are in no other set)
             if owns[b.station_feed[st] as usize].contains(&country) || places.feeds_at[st] & (1 << owner) != 0 || per_day[st] < crate::join::report::BUSY_PER_DAY || station.pos.is_none() {
                 continue;
             }
@@ -2515,6 +2725,8 @@ impl JoinReport {
         self.unjoined = found;
     }
 
+    /// How many stations with trains have a UIC number, by country (of the countries a feed that is not the
+    /// Swiss one owns).
     fn numbered(&mut self, b: &Builder, places: &Places, owns: &[Vec<[u8; 2]>]) {
         let mut by: std::collections::BTreeMap<[u8; 2], (u64, u64)> = Default::default();
         for (st, station) in b.stations.iter().enumerate() {

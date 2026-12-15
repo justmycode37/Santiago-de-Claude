@@ -49,6 +49,7 @@ pub fn build(m: &Manifest, built: &Path) -> Result<()> {
             }
         },
     };
+    // (the map's floor of the platform it was matched to, else the floor its feed gives it)
     let level = |s: u32| links.as_ref().and_then(|l| crate::state::level_f(l.links[s as usize].level)).or_else(|| tt.stop_level(s));
     let s = platforms::build(&tt, &level, &built.join(manifest::PLATFORM_TILES), 11)?;
     let h = &s.head;
@@ -57,9 +58,12 @@ pub fn build(m: &Manifest, built: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The sets this engine serves (set once, by [`open`]): `Meta.tiles` lists them.
 static SERVED: OnceLock<Arc<Vec<Store>>> = OnceLock::new();
 
-/// Opens the usable tile sets under `<data>/built` and registers them for `GetMeta` ([`listed`]).
+/// The tile sets in `<data>/built` that belong to the caches the engine loaded (the build's manifest, as the server
+/// reads it): those are served and listed. A missing or stale one is said and left out (the app then keeps its own
+/// files).
 pub fn open(data: &Path) -> Arc<Vec<Store>> {
     let built = data.join("built");
     let mut sets = Vec::new();
@@ -78,7 +82,7 @@ pub fn open(data: &Path) -> Arc<Vec<Store>> {
     sets
 }
 
-/// The tile sets this engine serves (`Meta.tiles`).
+/// `Meta.tiles`: the sets served that have a tile.
 pub fn listed() -> Vec<pb::TileSet> {
     SERVED.get().map_or_else(Vec::new, |sets| sets.iter().filter(|s| !s.is_empty()).map(tile_set).collect())
 }
@@ -95,6 +99,7 @@ fn tile_set(s: &Store) -> pb::TileSet {
     }
 }
 
+/// The tiles' routes. Anything else under `/tiles/` is a 404 (not the app's page).
 pub fn router(sets: Arc<Vec<Store>>) -> axum::Router {
     let get = move |UrlPath(rest): UrlPath<String>, headers: HeaderMap| {
         let sets = sets.clone();
@@ -153,11 +158,13 @@ fn tile(sets: &[Store], kind: &str, hash: &str, z: &str, x: &str, file: &str, he
     hd.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     hd.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes.len()));
     if let Some(c) = coding {
+        // (the compression layer leaves an answer that has an encoding as it is)
         hd.insert(header::CONTENT_ENCODING, HeaderValue::from_static(c));
     }
     res
 }
 
+/// Whether an `Accept-Encoding` takes `coding` (named, with no `q=0`).
 fn accepts(header: &str, coding: &str) -> bool {
     header.split(',').any(|part| {
         let mut it = part.split(';');
@@ -211,6 +218,7 @@ mod tests {
         (parts.status, parts.headers, http_body_util::BodyExt::collect(body).await.unwrap().to_bytes().to_vec())
     }
 
+    /// A served tile, as a client reads it with engine.proto's `PlatformTile`.
     #[tokio::test]
     async fn a_tile_as_the_schema_reads_it() {
         let (_d, sets) = store("schema");
@@ -224,6 +232,7 @@ mod tests {
         assert_eq!((st.modes().collect::<Vec<_>>(), st.edges[1].modes().collect::<Vec<_>>()), (vec![pb::Mode::Rail], vec![pb::Mode::Rail]));
         let q: Vec<_> = st.edges.iter().map(|q| (q.id.as_str(), q.label.as_str(), q.sectors.as_str(), q.bearing, q.level, q.precision(), q.source.as_str())).collect();
         assert_eq!(q, vec![("ch:1:sloid:7000", "", "AB", None, None, pb::QuayPrecision::Station, ""), ("ch:1:sloid:7000:3:5", "5", "AB", Some(250.0), Some(-2.0), pb::QuayPrecision::Edge, "")]);
+        // the registry id, written out even where it is the id (the app's reader: empty is none)
         assert!(st.edges.iter().all(|q| q.sloid == q.id));
         drop(sets);
     }
@@ -245,6 +254,7 @@ mod tests {
         un.clear();
         flate2::read::GzDecoder::new(&gz[..]).read_to_end(&mut un).unwrap();
         assert_eq!(un, raw);
+        // HEAD: the headers, no body
         let (s, h, body) = get(&sets, "HEAD", &url, Some("gzip")).await;
         assert_eq!((s, body.len(), h[header::CONTENT_LENGTH].to_str().unwrap()), (StatusCode::OK, 0, gz.len().to_string().as_str()));
         drop(sets);
@@ -254,12 +264,15 @@ mod tests {
     async fn empty_unknown_and_wrong() {
         let (_d, sets) = store("codes");
         let path = sets[0].head().path();
+        // an empty tile of the set
         let (s, h, b) = get(&sets, "GET", &format!("{path}/12/2133/1441.pf1"), None).await;
         assert_eq!((s, &h[header::CACHE_CONTROL], b.len()), (StatusCode::NO_CONTENT, &HeaderValue::from_static(IMMUTABLE), 0));
+        // a set this engine has not got (an older build's), another zoom or format, a kind it has not got
         for u in ["/tiles/platforms/0123456789abcdef/12/2132/1441.pf1".into(), format!("{path}/13/2132/1441.pf1"), format!("{path}/12/2132/1441.pf2"), format!("{path}/12/2132/1441"), "/tiles/lines/x/12/1/1.ln1".into(), "/tiles/platforms".into(), format!("{path}/12/2132")] {
             let (s, h, b) = get(&sets, "GET", &u, None).await;
             assert_eq!((s, &h[header::CACHE_CONTROL], b.len()), (StatusCode::NOT_FOUND, &HeaderValue::from_static("no-store"), 0), "{u}");
         }
+        // not a tile of the grid
         for u in [format!("{path}/12/4096/1.pf1"), format!("{path}/12/1/-1.pf1"), format!("{path}/12/x/1.pf1"), format!("{path}/12/1/99999999999.pf1")] {
             assert_eq!(get(&sets, "GET", &u, None).await.0, StatusCode::BAD_REQUEST, "{u}");
         }

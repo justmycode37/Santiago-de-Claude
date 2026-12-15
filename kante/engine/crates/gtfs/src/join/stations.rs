@@ -1,4 +1,35 @@
-//! Station matching across feeds (by registry key, override, name, co-occurring journey calls, and place).
+//! Which stations of a feed are stations the timetable already has.
+//!
+//! Feeds are joined one after the other, each to what is there: the Swiss feed first, so its stations keep their
+//! numbers. A station of the feed being added *is* one that is there when
+//!
+//! - **key**: both have the same registry key (`ch:1:sloid:10` in DELFI is Basel SBB; `at:49:1349` is the same
+//!   station in DELFI and in Austria's feeds);
+//! - **override**: the checked-in file says so (`overrides.tsv`: `same`), and never when it says `differ`;
+//! - **name**: both have the same name ([`name_key`]: "Freiburg(Breisgau) Hbf" is "Freiburg (Breisgau) Hbf",
+//!   "Wien Hauptbahnhof" is "Wien Hbf") and lie within [`NAME_M`], or within [`RAIL_NAME_M`] when trains call at
+//!   both (a station's point is the middle of its tracks in one feed, the station building in another; and
+//!   "Feldkirch Bahnhof" is then "Feldkirch"). A station trains call at is never, by its name, one they do not
+//!   call at: the bus stop in front of the station is called "X, Bahnhof" too;
+//! - **calls**: trips that are the same journey ([`super::pairs`]) call at both at the same minute, in the same
+//!   place in their order, and the two lie close enough to be one ([`by_calls`]). This finds the stations whose
+//!   names differ ("Basel Bad Bf", "Basel Badischer Bahnhof");
+//! - **place**: what is left of train stations that lie on each other and whose names share a word ([`by_place`]).
+//!
+//! One station of a feed is one station at most, and two stations of one feed are never the same one: a registry
+//! names each of its stations once. Two keys of the same country are two stations for the same reason, when both
+//! come from feeds of that country (a feed's ids for stations abroad are its own: [`Owners`]).
+//!
+//! **Whose station it is** (kante/docs/JOIN.md, "Which stations are the same"). A joined station keeps its number. It is known by the
+//! record (id, name, place, key) of the feed that owns its country, and every other id it had is an alias: Konstanz
+//! is `de:08335:6554`, and `Parent8003400`, the Swiss feed's id for it, still finds it. Its UIC number, which only
+//! the Swiss feed gives, stays (`Station::didok`): that is where German and Austrian stations get theirs.
+//!
+//! **Its other names.** What the other feeds call it stays too, as names to find it by
+//! (`Timetable::station_names`): the Swiss feed's "Wien Hbf" beside ÖBB's "Wien Hauptbahnhof". The stations are
+//! compared by the names they are shown by ([`crate::registry::shown_name`]: DELFI's "Hauptbahnhof" in Stuttgart is "Stuttgart
+//! Hauptbahnhof" here, and so the Swiss feed's "Stuttgart Hbf") and by the names as written (the Swiss feed's
+//! "Bietingen, Zoll" is DELFI's "Bietingen, Zoll", which is shown as "Gottmadingen Bietingen, Zoll").
 
 use super::pairs::Pair;
 use super::{FeedCtx, Grid, RAIL};
@@ -7,22 +38,33 @@ use crate::import::{Builder, Station, Stop};
 use kante_core::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+/// Two stations with the same name this close are one.
 pub(crate) const NAME_M: f32 = 250.0;
+/// … and this close when trains call at both.
 pub(crate) const RAIL_NAME_M: f32 = 3000.0;
+/// Two stations the same journeys call at at the same minute are one when this close: trains, everything else.
 pub(crate) const RAIL_CALLS_M: f32 = 3000.0;
 pub(crate) const CALLS_M: f32 = 400.0;
+/// … on the word of a single journey only when this close.
 pub(crate) const CALLS_ONCE_M: f32 = 150.0;
+/// "The same minute".
 const CALLS_TOL: i32 = 60;
+/// Two stations of different feeds this close are one place to begin or end a journey ([`near_other_feed`]).
 pub(crate) const SAME_PLACE_M: f32 = 300.0;
+/// Two train stations this close are in the same place ([`by_place`]).
 pub(crate) const RAIL_PLACE_M: f32 = 200.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum How { Key, Override, Name, Calls }
 
+/// A station's name as it is compared: without case, marks, punctuation and spaces, and with the words feeds write
+/// in more than one way written in one.
 pub(crate) fn name_key(name: &str) -> String {
     words(name).concat()
 }
 
+/// A train station's name without the word that says it is one at its end ("Feldkirch Bahnhof" is "Feldkirch",
+/// "Böblingen Südbahnhof" is "Böblingen Süd"; "Wien Hbf" stays): for two stations trains call at.
 pub(crate) fn rail_name_key(name: &str) -> String {
     let mut w = words(name);
     if w.len() > 1 && w.last().is_some_and(|l| l == "bf") {
@@ -31,6 +73,7 @@ pub(crate) fn rail_name_key(name: &str) -> String {
     w.concat()
 }
 
+/// The words of a name as they are compared.
 pub(crate) fn words(name: &str) -> Vec<String> {
     let n = kante_core::text::normalize(name);
     let mut out = Vec::new();
@@ -44,6 +87,7 @@ pub(crate) fn words(name: &str) -> Vec<String> {
                 if let Some(stem) = t.strip_suffix("strasse") {
                     out.push(format!("{stem}str"));
                 } else if let Some(stem) = t.strip_suffix("bahnhof").filter(|s| !s.is_empty() && *s != "haupt") {
+                    // "Südbahnhof", "Stadtbahnhof"
                     out.push(stem.into());
                     out.push("bf".into());
                 } else {
@@ -55,13 +99,17 @@ pub(crate) fn words(name: &str) -> Vec<String> {
     out
 }
 
+/// The checked-in corrections of the station join.
 #[derive(Default)]
 pub(crate) struct Overrides {
+    /// Station ids (as a feed gives them, or as the timetable has them) that are one station.
     pub same: Vec<(String, String)>,
+    /// … that are not, whatever the rules find.
     pub differ: FxHashSet<(String, String)>,
 }
 
 impl Overrides {
+    /// The file: a line is `same<TAB>id<TAB>id` or `differ<TAB>id<TAB>id`; `#` begins a comment.
     pub fn parse(text: &str) -> Result<Overrides, String> {
         let mut o = Overrides::default();
         for (n, line) in text.lines().enumerate() {
@@ -87,17 +135,25 @@ impl Overrides {
     }
 }
 
+/// The stations of the timetable being made, as the join looks them up.
 #[derive(Default)]
 pub(crate) struct Places {
+    /// Station by registry key.
     pub by_key: FxHashMap<String, u32>,
+    /// Station by any id it has or had.
     pub by_id: FxHashMap<String, u32>,
+    /// Stop by registry id.
     pub stop_by_id: FxHashMap<String, u32>,
+    /// Per station: trains call there, or its registry says it has tracks.
     pub rail: Vec<bool>,
+    /// Per station: the feeds that have it, a bit a feed.
     pub feeds_at: Vec<u32>,
+    /// Per feed: its stations that are stations of a feed before it, by how that was found.
     pub joined: Vec<[u64; 4]>,
 }
 
 impl Places {
+    /// Takes in the stations and stops feed `f` brought as they are (the first feed's).
     pub fn index(&mut self, b: &Builder, from_station: usize, from_stop: usize) {
         for st in from_station..b.stations.len() {
             let key = &b.station_keys[st].0;
@@ -114,6 +170,7 @@ impl Places {
         self.rail.resize(b.stations.len(), false);
     }
 
+    /// Marks the stations feed `f`'s trains call at.
     pub fn mark_rail(&mut self, f: &FeedCtx) {
         for (st, on) in rail_stations(f, self.rail.len()).into_iter().enumerate() {
             self.rail[st] |= on;
@@ -121,6 +178,7 @@ impl Places {
     }
 }
 
+/// Per station (`n` of them): a train of the feed calls there.
 pub(crate) fn rail_stations(f: &FeedCtx, n: usize) -> Vec<bool> {
     let mut seq_rail = vec![false; f.data.runs.seqs.len()];
     for (row, &m) in f.trips.mode.iter().enumerate() {
@@ -137,6 +195,7 @@ pub(crate) fn rail_stations(f: &FeedCtx, n: usize) -> Vec<bool> {
     out
 }
 
+/// Whose word a station's key is: the feed joined now (`f`) and which countries each feed owns.
 #[derive(Clone, Copy)]
 pub(crate) struct Owners<'a> {
     pub f: FeedIdx,
@@ -148,13 +207,17 @@ impl Owners<'_> {
         c[0] != 0 && self.owns[feed as usize].contains(&c)
     }
 
-    /// Two distinct keys of the same country from feeds owning that country are never one station.
+    /// Two registry keys of the same country, each from a feed of that country: two stations, whatever else says
+    /// they are one. What a feed calls a station abroad is its own affair: ÖBB's `ch:23016:20309` is St.
+    /// Margrethen, `ch:1:sloid:…` in the Swiss feed.
     fn keys_differ(&self, b: &Builder, ls: &LocalStation, st: u32) -> bool {
         let (key, country) = &b.station_keys[st as usize];
         !ls.key.is_empty() && !key.is_empty() && ls.key != *key && ls.country == *country && self.owner(self.f, ls.country) && self.owner(b.station_feed[st as usize], *country)
     }
 }
 
+/// The stations of `local` that are stations of the timetable by key, override and name. `rail`: per local
+/// station, trains call there. Per local station: the station it is, and how that was found.
 pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: &Local, rail: &[bool], overrides: &Overrides) -> Vec<Option<(u32, How)>> {
     let mut target = vec![None; local.stations.len()];
     let mut taken = FxHashSet::default();
@@ -175,7 +238,9 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
             }
         }
     }
+    // by name: the stations there are, on a grid of about a kilometre
     let grid = Grid::new(100.0, b.stations.iter().enumerate().map(|(st, s)| (st as u32, s.pos)));
+    // (a name: as shown, and as written where that is another; the same when one of the one is one of the other)
     let written = b.names_as_written();
     let same = |a: &[String; 2], b: &[String; 2]| a.iter().any(|x| !x.is_empty() && b.contains(x));
     let mut names: FxHashMap<u32, ([String; 2], [String; 2])> = FxHashMap::default();
@@ -192,6 +257,7 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
         let (reach, limit) = if rail[i] { (4, RAIL_NAME_M) } else { (1, NAME_M) };
         grid.near(ls.pos, reach, |st| {
             let e = &b.stations[st as usize];
+            // a train station is a train station, and the bus stop in front of it ("X, Bahnhof") is not it
             if rail[i] != places.rail[st as usize] {
                 return;
             }
@@ -217,6 +283,8 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
     target
 }
 
+/// Which of the feed's train stations not yet joined may be which train station there: those within
+/// [`RAIL_CALLS_M`] of each other ([`super::pairs::Soft`]). `rail`: per local station, trains call there.
 pub(crate) fn near_rail(b: &Builder, places: &Places, own: Owners, local: &Local, rail: &[bool], n_there: u32, target: &[Option<(u32, How)>]) -> super::pairs::Soft {
     let taken: FxHashSet<u32> = target.iter().flatten().map(|t| t.0).collect();
     let grid = Grid::new(25.0, (0..n_there).filter(|&st| places.rail[st as usize] && !taken.contains(&st)).map(|st| (st, b.stations[st as usize].pos)));
@@ -234,7 +302,10 @@ pub(crate) fn near_rail(b: &Builder, places: &Places, own: Owners, local: &Local
     near
 }
 
+/// Stations of different feeds that lie within [`SAME_PLACE_M`] of each other, both ways round
+/// ([`super::pairs::Soft`]): not one station, but one place for a journey that begins or ends there.
 pub(crate) fn near_other_feed(b: &Builder, places: &Places) -> super::pairs::Soft {
+    // only where more than one feed is: the stations of two feeds, or of one beside another's
     let grid = Grid::new(200.0, b.stations.iter().enumerate().filter(|&(st, _)| places.feeds_at.get(st).is_some_and(|&m| m != 0)).map(|(st, s)| (st as u32, s.pos)));
     let mut near = super::pairs::Soft::default();
     for (&(cy, cx), here) in &grid.cells {
@@ -255,6 +326,10 @@ pub(crate) fn near_other_feed(b: &Builder, places: &Places) -> super::pairs::Sof
     near
 }
 
+/// The train stations left after every other rule that lie on a train station there ([`RAIL_PLACE_M`]) whose name
+/// has a word of theirs (of four letters or more), when neither has another such station that close: "Weil i. S.
+/// Troppel" is "Weil im Schönbuch Troppel", "Oberndorf (Rudersberg)" is "Rudersberg-Oberndorf", "FN Stadtbahnhof"
+/// is "Friedrichshafen Stadt". Counted with the names. Adds to `target`; returns how many.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn by_place(b: &Builder, places: &Places, own: Owners, local: &Local, rail: &[bool], n_there: u32, target: &mut [Option<(u32, How)>], overrides: &Overrides) -> usize {
     let near = near_rail(b, places, own, local, rail, n_there, target);
@@ -284,6 +359,9 @@ pub(crate) fn by_place(b: &Builder, places: &Places, own: Owners, local: &Local,
     made
 }
 
+/// The stations of the feed being joined (`feeds`' last) that are stations of the timetable because journeys
+/// that are the same call at both. `n_there`: the stations the timetable has: the feed's own not yet joined are
+/// numbered from there, in `local`'s order. Adds to `target`; returns how many.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn by_calls(
     b: &Builder,
@@ -297,17 +375,20 @@ pub(crate) fn by_calls(
     overrides: &Overrides,
 ) -> usize {
     let mut taken: FxHashSet<u32> = target.iter().flatten().map(|t| t.0).collect();
+    // (the station there, the local one) → journeys that say so
     let mut votes: FxHashMap<(u32, u32), u32> = FxHashMap::default();
     for p in pairs {
         let (fa, fb) = (&feeds[p.a.feed as usize], &feeds[p.b.feed as usize]);
         let (sa, sb) = (fa.stations(p.a.row), fb.stations(p.b.row));
         let ((ra, a0), (rb, b0)) = (fa.times(p.a.row), fb.times(p.b.row));
         let shift = p.k as i32 * 86_400;
+        // what the trains' numbers found: two stations close by, called at at the same time
         for &(i, j) in &p.m {
             if sb[j as usize] >= n_there && sa[i as usize] < n_there {
                 *votes.entry((sa[i as usize], sb[j as usize] - n_there)).or_default() += 1;
             }
         }
+        // the calls between two shared ones, before the first and after the last
         let (first, last) = (p.m[0], p.m[p.m.len() - 1]);
         let gaps = std::iter::once(((0, first.0 as usize), (0, first.1 as usize)))
             .chain(p.m.windows(2).map(|w| ((w[0].0 as usize + 1, w[1].0 as usize), (w[0].1 as usize + 1, w[1].1 as usize))))
@@ -347,6 +428,8 @@ pub(crate) fn by_calls(
     made
 }
 
+/// Puts the stops and stations of feed `f` into the timetable: a station that is one there joins it, every other
+/// is new, in `local`'s order. Returns, per stop row of the feed, its stop and its station.
 pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Vec<[u8; 2]>], local: Local, target: &[Option<(u32, How)>]) -> (Vec<u32>, Vec<u32>) {
     let (first_station, first_stop) = (b.stations.len(), b.stops.len());
     let (mut how, mut station_of_local, mut with_tracks) = ([0u64; 4], Vec::with_capacity(local.stations.len()), Vec::new());
@@ -370,6 +453,7 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
                 station_of_local.push(st);
                 let (s, theirs) = (st as usize, b.station_feed[st as usize]);
                 let other_id = if owner(f, ls.country) && !owner(theirs, ls.country) {
+                    // the feed's own country: its record is the station's from now on
                     let old = std::mem::replace(&mut b.stations[s].gtfs_id, ls.id.clone());
                     let old_name = std::mem::replace(&mut b.stations[s].name, ls.name.clone());
                     b.add_name(st, theirs, NAME_OTHER_FEED, &old_name);
@@ -406,6 +490,7 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
     for ls in local.stops {
         let station = station_of_local[ls.station as usize];
         match places.stop_by_id.get(&ls.stop.gtfs_id) {
+            // the same boarding point as another feed's: one stop
             Some(&s) if is_registry_id(&ls.stop.gtfs_id) => stop_of_local.push(s),
             _ => {
                 let s = b.stops.len() as u32;

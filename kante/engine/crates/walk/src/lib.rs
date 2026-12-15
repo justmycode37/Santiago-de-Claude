@@ -437,7 +437,8 @@ impl WalkRouter {
         self.islands = index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter());
     }
 
-    /// Computes stop-anchored [`WalkIslands`] to save to `walkislands.bin`.
+    /// Computes the stop-anchored [`WalkIslands`] bitset (1 bit per edge) to be saved to `walkislands.bin`
+    /// by `kante build` and loaded in place via [`WalkRouter::set_islands`].
     pub fn islands_for_stops(&self, edges: &[u32]) -> WalkIslands {
         WalkIslands { edges: self.graph.edges.len() as u64, bits: index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter()) }
     }

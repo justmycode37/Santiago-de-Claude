@@ -254,6 +254,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         for grp in block.groups() {
             for w in grp.ways() {
                 let rels = member_of.get(&w.id());
+                // First file wins on a shared way id (matching read.rs).
                 let walk = lk.find(w.id()).is_some_and(|idx| !seen_walk[idx].swap(true, Ordering::Relaxed));
                 if !walk && rels.is_none() && !w.tags().any(|(k, v)| k == "opening_hours" || (k == "leisure" && matches!(v, "park" | "garden"))) {
                     continue;

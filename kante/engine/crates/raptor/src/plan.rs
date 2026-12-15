@@ -312,8 +312,11 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     }
 }
 
+/// 4 kB page of `u8` + query-anchored 128k flat window (128 kB, constant in `k`).
 type StopFlags = Paged<u8, 12, { 1 << 17 }, 64, true>;
+/// 4 kB page of `u32` (stop → dense slot index) + query-anchored 128k flat window (512 kB, constant in `k`).
 type StopSlots = Paged<u32, 10, { 1 << 17 }, 256, true>;
+/// 4 kB page of `u16` (pattern → queue start position) + query-anchored 128k flat window (256 kB, constant in `k`).
 type PatPos = Paged<u16, 11, { 1 << 17 }, 256, false>;
 
 /// Upper bound on dense per-touched-stop slots retained between back-to-back queries
@@ -472,7 +475,7 @@ struct Scratch {
     n_patterns: usize,
     /// Paged `StopIdx -> dense slot index` (`NONE` when untouched in this query).
     stop_slot: StopSlots,
-    /// L1/L2-resident paged per-stop flags (`F_MARKED | F_ACCESS | F_SLOT`).
+    /// L1/L2-resident paged per-stop flags (`F_MARKED | F_ACCESS | F_SLOT`; 68 kB for CH).
     sflags: StopFlags,
     /// Dense per-touched-stop arrays, indexed by slot (`0 .. touched.len()`).
     hot: Vec<SlotHot>,

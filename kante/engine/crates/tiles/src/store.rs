@@ -1,15 +1,20 @@
-//! Single-file memory-mapped tile store, read in place.
+//! A tile set in one file, read in place.
 //!
 //! ```text
 //! "KTILES\0\x01"
-//! tiles in grid order (x, then y), each stored raw, gzip, and brotli back to back
-//! zero padding to an 8-byte boundary
-//! index: 32 bytes per tile (little-endian): x u32, y u32, offset u64, raw_len u32, gzip_len u32, brotli_len u32, zero u32
-//! head: JSON (StoreHead)
-//! trailer (40 bytes): index_off u64, tiles u64, head_off u64, head_len u64, "KTILEEND"
+//! the tiles, in grid order (x, then y), each as it is, gzipped and brotli-compressed, back to back
+//! zero bytes to a multiple of 8
+//! the index: per tile 32 bytes, little-endian: x u32, y u32, where its bytes start u64, the three lengths u32
+//!   (as it is, gzip, brotli), zero u32
+//! the head: JSON (StoreHead)
+//! the index's start u64, the number of tiles u64, the head's start u64, its length u64, "KTILEEND"
 //! ```
 //!
-//! Empty tiles are omitted; the file is written to `.tmp` and atomically renamed on [`Writer::finish`].
+//! One file rather than a file per tile: Germany's set has tens of thousands of tiles, which as files cost an inode
+//! and a write each, and a copy each at a deploy; one file is one entry in the build's manifest, written to a new
+//! name and renamed over the old (a server that has the old one mapped keeps reading it as it was), and served from
+//! the file mapped into memory: the server's own memory holds nothing of it (kante/docs/ARCHITECTURE.md, "kante-tiles").
+//! An empty tile is not stored: the index has the tiles that have something.
 
 use anyhow::{bail, Context, Result};
 use kante_core::flat::Mapping;
@@ -23,34 +28,46 @@ const MAGIC: &[u8; 8] = b"KTILES\0\x01";
 const END: &[u8; 8] = b"KTILEEND";
 const TRAILER: usize = 8 * 4 + 8;
 const ENTRY: usize = 32;
+/// The seed of a set's hash.
 const SEED: u64 = 0x5449_4c45;
 
+/// The version tag of a set: the first 16 hex digits of its 128-bit content hash.
 fn tag(h: Hasher128) -> String {
     format!("{:016x}", h.finish()[0])
 }
 
+/// What a store says of its set.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreHead {
+    /// "platforms".
     pub kind: String,
+    /// The tiles' format and its version, their file extension: "pf1".
     pub format: String,
+    /// The one zoom its tiles are at.
     pub zoom: u8,
+    /// The set's version tag ([`crate`]): what its path is named by.
     pub hash: String,
-    /// `[west, south, east, north]` in degrees × 10⁷ (empty store: `[0; 4]`).
+    /// West, south, east, north, degrees × 10⁷: the box of the tiles that have something (none: `[0; 4]`).
     pub bounds: [i32; 4],
+    /// Tiles that have something.
     pub tiles: u64,
+    /// Their bytes, as they are, gzipped and brotli-compressed.
     pub raw_bytes: u64,
     pub gzip_bytes: u64,
     pub brotli_bytes: u64,
+    /// What the set holds, by the kind's own names ("stations", "quays").
     pub counts: Vec<(String, u64)>,
 }
 
 impl StoreHead {
-    /// `/tiles/<kind>/<hash>`: path served by the engine (`Meta.tiles`).
+    /// `/tiles/<kind>/<hash>`: where the engine serves the set, `Meta.tiles`' `path`.
     pub fn path(&self) -> String {
         format!("/tiles/{}/{}", self.kind, self.hash)
     }
 }
 
+/// Writes a store: [`Writer::add`] each tile that has something, in grid order, then [`Writer::finish`]. Holds the
+/// index (32 bytes a tile) and nothing of the tiles once added.
 pub struct Writer {
     w: BufWriter<File>,
     tmp: PathBuf,
@@ -61,10 +78,12 @@ pub struct Writer {
     last: Option<(u32, u32)>,
     head: StoreHead,
     bounds: Option<[f64; 4]>,
+    /// How hard brotli works: 11, its best, unless a test wants it quick.
     pub brotli_quality: u32,
 }
 
 impl Writer {
+    /// A store of `kind` at `path`, written to a file beside it until [`Writer::finish`] renames it.
     pub fn create(path: &Path, kind: &str, format: &str, zoom: u8) -> Result<Writer> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -99,12 +118,15 @@ impl Writer {
         })
     }
 
+    /// Adds tile `(x, y)`: after every tile before it in grid order (x, then y). An empty one is left out.
     pub fn add(&mut self, x: u32, y: u32, raw: &[u8]) -> Result<()> {
         let gz = gzip(raw)?;
         let br = brotli(raw, self.brotli_quality)?;
         self.put(x, y, raw, &gz, &br)
     }
 
+    /// Adds tiles as [`Writer::add`] does, compressing them side by side (brotli at its best takes milliseconds a
+    /// tile): a batch of a few hundred tiles at a time keeps the build's memory small.
     pub fn add_batch(&mut self, tiles: &[(u32, u32, Vec<u8>)]) -> Result<()> {
         use rayon::prelude::*;
         let q = self.brotli_quality;
@@ -156,6 +178,7 @@ impl Writer {
         Ok(())
     }
 
+    /// Writes the index and the head, and puts the file in its place. `counts`: what the set holds.
     pub fn finish(mut self, counts: Vec<(String, u64)>) -> Result<StoreHead> {
         let pad = (8 - self.pos % 8) % 8;
         self.w.write_all(&[0u8; 8][..pad as usize])?;
@@ -186,13 +209,15 @@ impl Writer {
 }
 
 fn gzip(raw: &[u8]) -> Result<Vec<u8>> {
+    // no name and no time in the header (flate2 writes neither): the same tile gives the same bytes
     let mut e = flate2::write::GzEncoder::new(Vec::with_capacity(raw.len() / 2), flate2::Compression::best());
     e.write_all(raw)?;
     Ok(e.finish()?)
 }
 
 fn brotli(raw: &[u8], quality: u32) -> Result<Vec<u8>> {
-    // Window sized to the tile (min 64 kB) keeps brotli memory bounded at quality 11.
+    // a window as large as the tile (from 64 kB): brotli's memory at its best grows with the window, and a larger
+    // one than the tile compresses it no better
     let lgwin = (usize::BITS - raw.len().max(1).leading_zeros()).clamp(16, 24);
     let mut w = brotli::CompressorWriter::new(Vec::with_capacity(raw.len() / 2), 4096, quality, lgwin);
     w.write_all(raw)?;
@@ -200,6 +225,7 @@ fn brotli(raw: &[u8], quality: u32) -> Result<Vec<u8>> {
     Ok(w.into_inner())
 }
 
+/// One tile's bytes in the store.
 #[derive(Clone, Copy, Debug)]
 pub struct Tile<'a> {
     pub raw: &'a [u8],
@@ -207,6 +233,7 @@ pub struct Tile<'a> {
     pub brotli: &'a [u8],
 }
 
+/// A store, mapped: [`Store::get`] finds a tile by a binary search in the index, in the file.
 pub struct Store {
     map: Mapping,
     head: StoreHead,
@@ -231,6 +258,7 @@ impl Store {
         }
         let head: StoreHead = serde_json::from_slice(&b[head_off..head_off + head_len]).with_context(|| format!("{}: head", path.display()))?;
         let store = Store { head, index, n, map };
+        // every tile's bytes inside the part before the index
         for i in 0..n {
             let (_, off, lens) = store.entry(i);
             if off.checked_add(lens.iter().sum::<usize>()).is_none_or(|e| e > index) {
@@ -244,6 +272,7 @@ impl Store {
         &self.head
     }
 
+    /// The number of tiles that have something.
     pub fn len(&self) -> usize {
         self.n
     }
@@ -252,6 +281,7 @@ impl Store {
         self.n == 0
     }
 
+    /// The tile `(x, y)` of the i-th entry in grid order.
     pub fn key(&self, i: usize) -> (u32, u32) {
         self.entry(i).0
     }
@@ -263,6 +293,7 @@ impl Store {
         ((u(0), u(4)), off, [u(16) as usize, u(20) as usize, u(24) as usize])
     }
 
+    /// Tile `(x, y)`, or None when it is empty.
     pub fn get(&self, x: u32, y: u32) -> Option<Tile<'_>> {
         let (mut lo, mut hi) = (0, self.n);
         while lo < hi {
@@ -312,7 +343,7 @@ pub(crate) mod tests {
         w.brotli_quality = 5;
         let big: Vec<u8> = (0..5000u32).flat_map(|i| (i % 251).to_le_bytes()).collect();
         w.add(2132, 1442, b"bern").unwrap();
-        w.add(2132, 1443, b"").unwrap();
+        w.add(2132, 1443, b"").unwrap(); // empty: left out
         w.add(2145, 1434, &big).unwrap();
         assert!(w.add(2145, 1434, b"again").is_err() && w.add(2000, 1, b"back").is_err());
         let head = w.finish(vec![("stations".into(), 2)]).unwrap();
@@ -333,6 +364,7 @@ pub(crate) mod tests {
         brotli::Decompressor::new(t.brotli, 4096).read_to_end(&mut un).unwrap();
         assert_eq!(un, big);
         assert!(t.gzip.len() < big.len() / 2 && t.brotli.len() < big.len() / 2);
+        // the box of the two tiles: west and south of the first, east and north of the second
         let (a, b) = (crate::tile_box(12, 2132, 1442), crate::tile_box(12, 2145, 1434));
         let want = [(a[0] * 1e7).floor(), (a[1] * 1e7).floor(), (b[2] * 1e7).ceil(), (b[3] * 1e7).ceil()].map(|v| v as i32);
         assert_eq!(head.bounds, want);
@@ -354,9 +386,11 @@ pub(crate) mod tests {
         let hb = make("b", &[(1, 2, b"one"), (1, 3, b"two")]);
         assert_eq!(ha.hash, hb.hash);
         assert_eq!(std::fs::read(d_hash.0.join("a")).unwrap(), std::fs::read(d_hash.0.join("b")).unwrap());
+        // other bytes, the same bytes under another tile, a tile more: another hash
         assert_ne!(ha.hash, make("c", &[(1, 2, b"one"), (1, 3, b"twO")]).hash);
         assert_ne!(ha.hash, make("d", &[(1, 2, b"one"), (1, 4, b"two")]).hash);
         assert_ne!(ha.hash, make("e", &[(1, 2, b"one"), (1, 3, b"two"), (5, 0, b"x")]).hash);
+        // the hash over what the module says, by hand
         let mut h = Hasher128::new(SEED);
         for (x, y, b) in [(1u32, 2u32, &b"one"[..]), (1, 3, b"two")] {
             for v in [12u32, x, y] {
@@ -365,6 +399,7 @@ pub(crate) mod tests {
             h.bytes(b);
         }
         assert_eq!(ha.hash, tag(h));
+        // an empty set
         let e = make("f", &[]);
         assert_eq!((e.tiles, e.bounds), (0, [0; 4]));
         let st = Store::open(&d_hash.0.join("f")).unwrap();

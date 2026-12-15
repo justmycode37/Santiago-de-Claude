@@ -1,6 +1,12 @@
 //! Sparse two-level tiled grid over edge geometry: nearest-edge snapping and box queries.
-//! Each cell ([`CELL_M`] conformal metres in an `8 × 8` [`TiledGrid`]) lists the edges whose
-//! polyline passes through it (exact rasterisation, fixed density independent of bounding box).
+//!
+//! Each cell (fixed [`CELL_M`] conformal metres, grouped into `8 × 8` tiles in a
+//! [`TiledGrid`]) lists the edges whose polyline passes through it (exact
+//! rasterisation, so a ring search may stop as soon as the best hit is closer
+//! than the next ring). Because the cell size is fixed and only populated tiles
+//! are stored (grouped by latitude row), snap latency, cell density, and
+//! resident memory for a region do not depend on how large the total bounding
+//! box is.
 
 use crate::net::{class_cost, lvl0, C_ROUGH, C_WC_BLOCK, C_X};
 use crate::SnapOptions;
@@ -131,6 +137,7 @@ impl Grid {
         for ch in chunks {
             entries.extend(ch);
         }
+        // Sorting by (cell_key, edge_id) groups by tile/cell and orders edge ids ascending within each cell.
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(CELL_M, entries) }
     }
@@ -261,6 +268,7 @@ impl Grid {
             let inside = cx as f64 * cell > x0 + eps && (cx + 1) as f64 * cell < x1 - eps
                 && cy as f64 * cell > y0 + eps && (cy + 1) as f64 * cell < y1 - eps;
             if inside {
+                // Cell entirely inside the box (even allowing for raster margin): everything in it intersects.
                 out.extend_from_slice(items);
             } else {
                 out.extend(items.iter().copied().filter(|&e| geom_hits_box(g.edge_geom(e), bbox)));
@@ -359,16 +367,19 @@ mod tests {
 
     #[test]
     fn raster_east_west_on_a_row_boundary() {
+        // 10 conformal-metre cells around Hamburg latitude (53.55°N), aligned to cell boundaries.
         let cell = 10.0;
         let (rx, ry) = conformal::xy(LatLon::from_deg(53.55, 10.0));
         let (bx, by) = ((rx / cell).floor() * cell, (ry / cell).floor() * cell);
         let (cx0, cy0) = cell_of(cell, bx + 0.5, by + 0.5);
         let ll = |x, y| conformal::ll(bx + x, by + y);
         let mut out = Vec::new();
+        // Exactly on the boundary between rows cy0+1 and cy0+2, across columns cx0+1 and cx0+2.
         raster_poly(cell, 0.1, &[ll(15.0, 20.0), ll(25.0, 20.0)], &mut out);
         for (dcx, dcy) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
             assert!(out.contains(&pack_cell_key(cx0 + dcx, cy0 + dcy)), "cell ({}, {}) missing", cx0 + dcx, cy0 + dcy);
         }
+        // A zero-length segment on a cell corner.
         out.clear();
         raster_poly(cell, 0.1, &[ll(20.0, 20.0), ll(20.0, 20.0)], &mut out);
         assert!(out.contains(&pack_cell_key(cx0 + 2, cy0 + 2)));

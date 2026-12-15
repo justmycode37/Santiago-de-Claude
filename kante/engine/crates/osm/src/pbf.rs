@@ -1,8 +1,10 @@
-//! Buffered, blob-indexed OSM PBF reader and disk spill helpers.
+//! Fast buffered, blob-indexed OpenStreetMap PBF reader and spill helpers.
 //!
-//! Scans blob headers once sequentially (zero `lseek`) so sorted extracts
-//! (`Sort.Type_then_ID`) read only the section each pass needs, in parallel
-//! batches of 64 blobs.
+//! Geofabrik PBF extracts carry `Sort.Type_then_ID` in their header: all nodes
+//! come first, then all ways, then all relations. Scanning only the small blob
+//! headers once (seeking past the compressed blob bodies) lets each pass read
+//! solely the section it needs, using a 4 MiB read buffer and bounded batches
+//! of 64 blobs decoded in parallel with rayon.
 
 use anyhow::{Context, Result};
 use kante_core::walk::DoorKind;
@@ -20,6 +22,7 @@ const BATCH_BLOBS: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section { Nodes, Ways, Relations, All }
 
+/// Byte-offset index of a PBF file's `OSMData` blobs and its sorted type ranges.
 #[derive(Clone, Debug)]
 pub struct PbfIndex {
     pub path: PathBuf,
@@ -38,6 +41,7 @@ fn block_kind_bounds(block: &PrimitiveBlock) -> Option<(u8, u8)> {
     any.then_some((lo, hi))
 }
 
+/// Reads a protobuf varint from `buf[pos..]`.
 #[inline]
 fn read_varint(buf: &[u8], pos: &mut usize) -> Option<u64> {
     let (mut val, mut shift) = (0u64, 0u32);
@@ -51,7 +55,8 @@ fn read_varint(buf: &[u8], pos: &mut usize) -> Option<u64> {
     None
 }
 
-/// Skips `n` bytes sequentially without `lseek` (avoids discarding `BufReader`'s buffer on 9p/FUSE).
+/// Skips `n` bytes sequentially through a `BufReader` without issuing `lseek`
+/// (which discards `BufReader`'s buffer and stalls badly on 9p/FUSE mounts).
 fn skip_seq(r: &mut BufReader<File>, mut n: u64) -> std::io::Result<()> {
     while n > 0 {
         let buf = r.fill_buf()?;
@@ -63,6 +68,7 @@ fn skip_seq(r: &mut BufReader<File>, mut n: u64) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Parses a PBF `BlobHeader` message, returning `(type_bytes, datasize)`.
 fn parse_blob_header(hdr: &[u8]) -> Option<(&[u8], u64)> {
     let (mut pos, mut btype, mut dsize) = (0usize, &b""[..], None);
     while pos < hdr.len() {
@@ -83,6 +89,8 @@ fn parse_blob_header(hdr: &[u8]) -> Option<(&[u8], u64)> {
     Some((btype, dsize?))
 }
 
+/// Scans all blob offsets in `path` in a single sequential 4 MiB-buffered pass
+/// with zero `lseek` calls.
 fn scan_blob_offsets(path: &Path) -> Result<(Option<ByteOffset>, Vec<ByteOffset>)> {
     let f = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut r = BufReader::with_capacity(READ_BUF, f);
@@ -123,7 +131,7 @@ impl PbfIndex {
     pub fn open(path: &Path) -> Result<Self> {
         let (header_off, offsets) = scan_blob_offsets(path)?;
         let f = File::open(path).with_context(|| format!("open {}", path.display()))?;
-        // 128 KiB buffer for ~40 random probes so each seek reads ~1 blob, not 4 MiB.
+        // Small 128 KiB buffer for the ~40 random probe seeks so each seek reads ~1 blob, not 4 MiB.
         let mut reader = BlobReader::new_seekable(BufReader::with_capacity(128 << 10, f)).with_context(|| format!("open {}", path.display()))?;
         let sorted = match header_off {
             Some(off) => matches!(reader.blob_from_offset(off)?.decode()?, BlobDecode::OsmHeader(h) if h.optional_features().iter().any(|x| x == "Sort.Type_then_ID")),
@@ -132,6 +140,7 @@ impl PbfIndex {
         let n = offsets.len();
         let mut ranges = [0..n, 0..n, 0..n];
         if sorted && n > 0 {
+            // Find first index where pred(bounds) is false using binary search.
             let mut part = |pred: fn((u8, u8)) -> bool| -> Result<Option<usize>> {
                 let (mut lo, mut hi) = (0usize, n);
                 while lo < hi {
@@ -142,6 +151,7 @@ impl PbfIndex {
                 }
                 Ok(Some(lo))
             };
+            // For sorted PBFs: min_kind and max_kind are monotonically non-decreasing.
             if let (Some(fw), Some(en), Some(fr), Some(ew)) = (part(|(_, mx)| mx < 1)?, part(|(mn, _)| mn == 0)?, part(|(_, mx)| mx < 2)?, part(|(mn, _)| mn <= 1)?) {
                 ranges = [0..(en + 1).min(n), fw.saturating_sub(1)..(ew + 1).min(n), fr.saturating_sub(1)..n];
             }
@@ -153,6 +163,8 @@ impl PbfIndex {
         match section { Section::Nodes => self.ranges[0].clone(), Section::Ways => self.ranges[1].clone(), Section::Relations => self.ranges[2].clone(), Section::All => 0..self.offsets.len() }
     }
 
+    /// Streams blobs in `section` through `f` in bounded parallel batches, delivering
+    /// per-batch results to `sink` in blob order.
     pub fn for_each_batch<T: Send>(&self, section: Section, mut sink: impl FnMut(Vec<T>) -> Result<()>, f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<()> {
         let range = self.range(section);
         if range.is_empty() { return Ok(()); }
@@ -178,6 +190,7 @@ impl PbfIndex {
     }
 }
 
+/// An indexed sequence of PBF files read in order.
 #[derive(Clone, Debug)]
 pub struct PbfSet { pub files: Vec<PbfIndex> }
 
@@ -211,10 +224,12 @@ pub(crate) fn for_each_node_pos(block: &PrimitiveBlock, mut f: impl FnMut(i64, i
 // ---- spill & binary record helpers
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+/// Directory for temporary spill files (`KANTE_TMPDIR`, else `std::env::temp_dir()`).
 pub fn temp_dir() -> PathBuf {
     std::env::var_os("KANTE_TMPDIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
 }
 
+/// A temporary file removed automatically on drop.
 pub struct TempFile {
     path: PathBuf,
 }
@@ -246,7 +261,9 @@ pub fn door_kind_from_u8(b: u8) -> DoorKind {
     KINDS.get(b as usize).copied().unwrap_or(DoorKind::Address)
 }
 
+/// Write a slice of `i64` values as raw little-endian bytes.
 pub fn write_i64s(w: &mut impl Write, vals: &[i64]) -> Result<()> {
+    // 4096 i64s = 32 KiB stack buffer
     let mut buf = [0u8; 4096 * 8];
     for chunk in vals.chunks(4096) {
         for (i, &v) in chunk.iter().enumerate() {
@@ -257,6 +274,7 @@ pub fn write_i64s(w: &mut impl Write, vals: &[i64]) -> Result<()> {
     Ok(())
 }
 
+/// Read up to `out.capacity()` `i64` values from `r` into `out` (clears `out` first).
 pub fn read_i64_chunk(r: &mut impl Read, raw: &mut [u8], out: &mut Vec<i64>) -> Result<usize> {
     out.clear();
     let cap = raw.len() - (raw.len() % 8);

@@ -1,8 +1,12 @@
-//! Zone-ring fare loading (`fares.bin`, [`FARES_SCHEMA`]) and journey pricing for [`ZoneTariff`].
+//! Fares inside a tariff of zones (`region::ZoneTariff`, MVV's): the stops' zones from the network's file (the
+//! `fares` step of the build makes `fares.bin`, [`FARES_SCHEMA`]), and the price of a journey from them and the
+//! tariff's price lists. The server answers GetFare with it. How it is read: docs/regions.md, "Fares and passes".
 //!
-//! A ticket pays every ring from the innermost to the outermost ring touched by the journey's calls,
-//! each once. A border stop (two rings) counts in whichever ring makes the ticket cheaper. Where the
-//! tariff defines a short trip and the journey qualifies, the cheaper of the two prices wins.
+//! A ticket pays every ring from the innermost to the outermost one the journey's calls are in (a call: a stop the
+//! vehicle calls at or passes, from boarding to getting off, on every ride), each once. A stop on a border is in two
+//! rings and counts in whichever makes the ticket cheaper. The rings are counted (a double ring as two; one that
+//! counts as two alone, so) and the price list of the day the journey starts gives the price of that many zones.
+//! Where the tariff has a short trip and the journey is one, it costs the cheaper of the two.
 
 use crate::region::{PriceList, ShortTrip, ZoneArea, ZoneTariff};
 use crate::time::{self, Date};
@@ -12,32 +16,32 @@ use std::path::Path;
 
 pub const FARES_SCHEMA: &str = "fares-v1";
 
-/// Zone data for every zone network of the built regions (`fares.bin`).
+/// The stops' zones of every zone network of the regions built (`fares.bin`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fares {
     pub networks: Vec<NetworkStops>,
 }
 
-/// A network's stops keyed by station registry key (`"de:09162:6"`).
+/// A network's stops, by the key of their station in its registry.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkStops {
-    /// `region::FareNetwork::id` (e.g. `"mvv"`).
+    /// `region::FareNetwork::id`: "mvv".
     pub network: String,
-    /// Contents of `SOURCE` (dataset, date, retrieval date) for attribution.
+    /// What the file is, its date and the day it was taken (its `SOURCE`), for the credit.
     pub source: String,
-    /// Sorted by `key`, unique.
+    /// Sorted by `key`, each once.
     pub stops: Vec<ZoneStop>,
-    /// Municipality names indexed by [`ZoneStop::place`].
+    /// The municipalities, by [`ZoneStop::place`].
     pub places: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ZoneStop {
-    /// Station registry key (three-field DHID `"de:09162:6"`).
+    /// The station's key in its registry: a DHID of three fields, "de:09162:6".
     pub key: String,
-    /// Ring indexes into `ZoneTariff::rings` (one, or two on a border `"M/1"`).
+    /// Its rings, as indexes into the tariff's `rings`: one, or two for a stop on a border ("M/1").
     pub rings: Vec<u8>,
-    /// Index into [`NetworkStops::places`].
+    /// Its municipality, an index into [`NetworkStops::places`].
     pub place: u32,
 }
 
@@ -53,9 +57,9 @@ impl NetworkStops {
     }
 }
 
-/// Reads a network's stop zones from `dir` (format `"mvv-zones"`: one `;`-separated `*.csv` with
-/// `Globale ID`, `Tarifzone TSR`, `Gemeindegebiet`, plus optional `SOURCE`). Invalid rows are
-/// returned in `skipped`; duplicate keys merge their rings.
+/// Reads a network's stops from its folder (`region::Source` of format "mvv-zones": `*.csv` of MVV's columns
+/// `Globale ID`, `Tarifzone TSR` and `Gemeindegebiet`, `;`-separated, and `SOURCE`). Rows without a key, or with a
+/// zone the tariff has no ring for, are left out and named in `skipped`; a key on two rows has both rows' rings.
 pub fn read_zones(dir: &Path, format: &str, network: &str, tariff: &ZoneTariff) -> Result<(NetworkStops, Vec<String>)> {
     if format != "mvv-zones" {
         bail!("{network}: no reader for fare zones of format {format:?}");
@@ -111,7 +115,7 @@ pub fn read_zones(dir: &Path, format: &str, network: &str, tariff: &ZoneTariff) 
     Ok((out, skipped))
 }
 
-/// Rings paid (`inner..=outer` into `ZoneTariff::rings`) and their zone count.
+/// What a journey pays: the rings from `inner` to `outer` (indexes into the tariff's `rings`), counted as `zones`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Paid {
     pub inner: u8,
@@ -119,7 +123,8 @@ pub struct Paid {
     pub zones: u32,
 }
 
-/// Minimum zone count over all border-stop ring choices; `None` if `calls` is empty or >16 open borders.
+/// The rings a journey pays and how many zones they count, from its calls' rings (each one ring, or two on a
+/// border): of every choice of ring at the border stops, the one that counts least. None without a call.
 pub fn paid(tariff: &ZoneTariff, calls: &[&[u8]]) -> Option<Paid> {
     let weight = |r: u8| if tariff.double.contains(&tariff.rings[r as usize]) { 2 } else { 1 };
     let count = |inner: u8, outer: u8| -> u32 {
@@ -130,6 +135,7 @@ pub fn paid(tariff: &ZoneTariff, calls: &[&[u8]]) -> Option<Paid> {
             all
         }
     };
+    // the rings that must be paid (stops in one ring), and the different choices left (border stops outside them)
     let fixed: Vec<u8> = calls.iter().filter(|c| c.len() == 1).map(|c| c[0]).collect();
     let span = |rings: &mut dyn Iterator<Item = u8>| rings.fold(None, |acc: Option<(u8, u8)>, r| Some(acc.map_or((r, r), |(a, b)| (a.min(r), b.max(r)))));
     let fixed_span = span(&mut fixed.iter().copied());
@@ -141,7 +147,7 @@ pub fn paid(tariff: &ZoneTariff, calls: &[&[u8]]) -> Option<Paid> {
         }
     }
     if open.len() > 16 {
-        return None;
+        return None; // (rings of one network: never)
     }
     let mut best: Option<Paid> = None;
     for choice in 0u32..1 << open.len() {
@@ -157,12 +163,13 @@ pub fn paid(tariff: &ZoneTariff, calls: &[&[u8]]) -> Option<Paid> {
     best
 }
 
-/// Active price list on `day` (latest list with `from <= day`), or `None` before the first.
+/// The price list of a day: the last one from that day or before. None before the first.
 pub fn price_list(tariff: &ZoneTariff, day: Date) -> Option<&'static PriceList> {
     tariff.prices.iter().rev().find(|p| time::parse_date(p.from).is_some_and(|from| from <= day))
 }
 
-/// Price in cents for `zones` over `seconds`; `None` if duration exceeds validity hours.
+/// The price of `zones` zones in cents by a list, for a journey of `seconds` from its first departure to its last
+/// arrival; None when the ticket would not hold that long.
 pub fn price(list: &PriceList, zones: u32, seconds: i64) -> Option<u32> {
     let hours = list.hours.iter().rev().find(|(from, _)| *from <= zones).map(|&(_, h)| h)?;
     if seconds > hours as i64 * 3600 {
@@ -172,7 +179,8 @@ pub fn price(list: &PriceList, zones: u32, seconds: i64) -> Option<u32> {
     Some(list.cents[i])
 }
 
-/// One ride and its called/passed stations `(registry_key, station_name)`.
+/// A ride as a tariff prices it: what it is on, and the stations it calls at or passes from boarding to getting off
+/// (each its key in its registry and its name).
 pub struct Ride<'a> {
     pub mode: crate::Mode,
     pub route_type: u16,
@@ -181,19 +189,29 @@ pub struct Ride<'a> {
     pub stations: Vec<(&'a str, &'a str)>,
 }
 
-/// Priced journey quote (`zones == ""` and `zone_count == 0` for a short trip).
+/// A journey's price in a tariff.
 #[derive(Debug)]
 pub struct Quote {
+    /// In cents.
     pub cents: u32,
+    /// What it is a price of: the tariff's `product`, or its short trip's.
     pub product: &'static str,
+    /// The rings paid as people say them ("M–2") and how many zones they count; "" and 0 for a short trip, which
+    /// is not priced by zones.
     pub zones: String,
     pub zone_count: u32,
     pub list: &'static PriceList,
 }
 
-/// Prices `rides` from `start` to `end` (timetable-day seconds since 1970-01-01). Stations absent
-/// from `stops` fall back to matching [`ZoneArea`] readings; fails if those readings disagree.
+/// The price of a journey of `rides` in network `name`'s tariff, from its first departure `start` to its last arrival
+/// `end` (seconds from 1970-01-01 in the timetable's days: day × 86,400 + the seconds of the day). Err says why it has
+/// none: a ride on a trip the tickets do not hold on, a station the network has no zone for, a day before its first
+/// price list, a journey longer than its ticket holds. A journey that is a short trip costs the cheaper of the two.
+///
+/// A station the stops' file lacks takes its zone from the tariff's area it is in ([`ZoneArea`]): its ring, or that
+/// ring's border; the journey is priced when every reading gives the same ticket, and has none otherwise.
 pub fn quote(name: &str, tariff: &ZoneTariff, stops: &NetworkStops, rides: &[Ride], start: i64, end: i64) -> Result<Quote, String> {
+    // each call's readings: its stop of the file, or those of its area
     let mut readings: Vec<Vec<ZoneStop>> = Vec::new();
     let mut unsure: Vec<(String, &ZoneArea)> = Vec::new();
     for r in rides {
@@ -255,6 +273,7 @@ pub fn quote(name: &str, tariff: &ZoneTariff, stops: &NetworkStops, rides: &[Rid
     first.ok_or_else(|| format!("{name}: no call"))
 }
 
+/// The price of a journey whose calls are in these stops (in order).
 fn quote_calls(name: &str, tariff: &ZoneTariff, stops: &NetworkStops, rides: &[Ride], calls: &[&ZoneStop], start: i64, end: i64) -> Result<Quote, String> {
     let rings: Vec<&[u8]> = calls.iter().map(|s| s.rings.as_slice()).collect();
     let paid = paid(tariff, &rings).ok_or_else(|| format!("{name}: no call"))?;
@@ -276,11 +295,13 @@ fn quote_calls(name: &str, tariff: &ZoneTariff, stops: &NetworkStops, rides: &[R
     }
 }
 
+/// Whether a journey of `rides` (their stations' stops `calls`, in order) taking `seconds` is a short trip.
 fn short_trip(rule: &ShortTrip, stops: &NetworkStops, rides: &[Ride], calls: &[&ZoneStop], seconds: i64) -> bool {
     if seconds > rule.minutes as i64 * 60 {
         return false;
     }
     let fast = |r: &Ride| rule.fast_modes.contains(&r.mode) || (r.mode == crate::Mode::Bus && rule.fast_lines.iter().any(|p| r.line.starts_with(p)));
+    // one bus ride in one municipality, where the tariff has that rule
     if let (Some(except), [ride]) = (rule.town_bus_except, rides) {
         let place = calls.first().map(|s| s.place);
         if ride.mode == crate::Mode::Bus
@@ -297,7 +318,7 @@ fn short_trip(rule: &ShortTrip, stops: &NetworkStops, rides: &[Ride], calls: &[&
     all <= rule.stops && by_fast <= rule.fast_stops
 }
 
-/// Human-readable ring span: `"M–2"`, `"3–4"`, or `"M"`.
+/// The rings paid as people say them: "M–2", "3–4", "M".
 pub fn zones_label(tariff: &ZoneTariff, paid: Paid) -> String {
     let (a, b) = (tariff.rings[paid.inner as usize], tariff.rings[paid.outer as usize]);
     if a == b {
@@ -331,6 +352,8 @@ mod tests {
         Ride { mode, route_type, category, line, stations: at.iter().map(|&k| (k, k)).collect() }
     }
 
+    /// The zones as MVV's price lists count them: M twice, every ring between the innermost and the outermost,
+    /// a border stop in the cheaper ring, zone 1 alone as M.
     #[test]
     fn rings_are_counted_as_the_price_lists_do() {
         let cases: &[(&[&str], &str, u32)] = &[
@@ -339,11 +362,14 @@ mod tests {
             (&["1", "1"], "1", 2),
             (&["M", "1", "2"], "M–2", 4),
             (&["3", "4"], "3–4", 2),
+            // through the middle and out the other side: every ring once
             (&["3", "2", "1", "M", "1", "2", "3"], "M–3", 5),
+            // a border stop at either end: the cheaper ring
             (&["M", "M/1"], "M", 2),
             (&["M/1", "1", "1/2"], "1", 2),
             (&["M/1", "1/2", "2"], "1–2", 2),
             (&["4/5", "5/6"], "5", 1),
+            // from a stop on the border of 1 and 2 to one on that of 3 and 4: rings 2 and 3 (no ring between is skipped)
             (&["1/2", "3", "3/4"], "2–3", 2),
             (&["1/2", "3/4"], "2–3", 2),
             (&["1/2", "3"], "2–3", 2),
@@ -367,12 +393,15 @@ mod tests {
         assert_eq!(price(y26, 1, 600), Some(270));
         assert_eq!(price(y26, 2, 3600), Some(420));
         assert_eq!(price(y27, 9, 3600), Some(1890));
+        // more zones than the list has: its last price
         assert_eq!(price(y27, 16, 3600), Some(2940));
+        // longer than the ticket holds: two hours for two zones, three for three
         assert_eq!(price(y27, 2, 2 * 3600 + 1), None);
         assert_eq!(price(y27, 3, 2 * 3600 + 1), Some(640));
         assert_eq!(price(y27, 7, 5 * 3600), Some(1510));
     }
 
+    /// A journey: every ride on a trip the tickets hold on, every station with a zone; priced by the list of its day.
     #[test]
     fn a_journey_is_priced_whole_or_not_at_all() {
         let s0 = mk_stops(&["München"], &[("de:1:a", "M", 0), ("de:1:b", "M/1", 0), ("de:1:c", "1", 0), ("de:1:d", "2", 0)]);
@@ -380,15 +409,20 @@ mod tests {
         let at = |h: i64| day + h * 3600;
         let q = quote("MVV", mvv(), &s0, &[ride(Metro, 3, "U", "1", &["de:1:a", "de:1:b"]), ride(Bus, 3, "B", "1", &["de:1:c", "de:1:d"])], at(8), at(9) + 60).unwrap();
         assert_eq!((q.cents, q.zones.as_str(), q.zone_count, q.list.from, q.product), (860, "M–2", 4, "2027-01-01", "single ticket"));
+        // the same in 2026: that year's list
         let q26 = quote("MVV", mvv(), &s0, &[ride(Tram, 3, "T", "1", &["de:1:a", "de:1:b", "de:1:c", "de:1:d", "de:1:b"])], at(8) - 400 * 86_400, at(9) + 60 - 400 * 86_400).unwrap();
         assert_eq!((q26.cents, q26.zones.as_str(), q26.list.from), (860, "M–2", "2026-01-01"));
+        // an ICE, a station without a zone, a journey longer than its ticket: none
         assert!(quote("MVV", mvv(), &s0, &[ride(Rail, 2, "ICE", "1", &["de:1:a", "de:1:c"])], at(8), at(9)).unwrap_err().contains("ICE"));
         assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 3, "B", "1", &["de:1:a", "de:1:zz"])], at(8), at(9)).unwrap_err().contains("de:1:zz"));
         assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 3, "B", "1", &["de:1:a", "de:1:b", "de:1:c", "de:1:d", "de:1:c"])], at(8), at(12)).is_err());
         assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 3, "B", "1", &["de:1:a"])], at(8) - 800 * 86_400, at(9) - 800 * 86_400).unwrap_err().contains("no price list"));
+        // a long-distance route type or a coach, whatever its category
         assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 201, "B", "1", &["de:1:a", "de:1:b"])], at(8), at(9)).is_err());
     }
 
+    /// A short trip: at most 4 stops after boarding, at most 2 of them fast, within an hour; one bus ride inside a
+    /// municipality other than Munich whatever its stops. It costs the cheaper of it and the zones.
     #[test]
     fn a_short_trip_is_the_cheaper_where_it_holds() {
         let day = time::parse_date("2027-03-01").unwrap() as i64 * 86_400 + 8 * 3600;
@@ -408,16 +442,24 @@ mod tests {
                 ("de:1:d1", "1", 1), ("de:1:d2", "1", 1), ("de:1:d3", "1", 1), ("de:1:d4", "1", 1), ("de:1:d5", "1", 1), ("de:1:d6", "1/2", 1), ("de:1:k1", "2", 2),
             ],
         );
+        // four stops by tram: a short trip, cheaper than M (two zones)
         assert_eq!(pr(&s1, &[ride(Tram, 3, "", "19", &["de:1:m1", "de:1:m2", "de:1:m3", "de:1:m4", "de:1:m5"])], 12), short);
+        // five: the zones
         assert_eq!(pr(&s1, &[ride(Tram, 3, "", "19", &["de:1:m1", "de:1:m2", "de:1:m3", "de:1:m4", "de:1:m5", "de:1:m6"])], 12), Ok((420, "single ticket", "M".into())));
+        // two by U-Bahn and two by bus after a change: four in all, two fast
         assert_eq!(pr(&s1, &[ride(Metro, 3, "", "U3", &["de:1:m1", "de:1:m2", "de:1:m3"]), ride(Bus, 3, "", "58", &["de:1:m3", "de:1:m4", "de:1:m5"])], 20), short);
+        // a town bus outside Munich: any number of stops, as long as it stays in the municipality
         assert_eq!(pr(&s1, &[ride(Bus, 3, "", "722", &["de:1:d1", "de:1:d2", "de:1:d3", "de:1:d4", "de:1:d5", "de:1:d6"])], 25), short);
+        // where a single zone costs no more (zone 2 alone, €2.70 against €2.10): still the short trip, the cheaper
         assert_eq!(pr(&s1, &[ride(Bus, 3, "", "722", &["de:1:d6", "de:1:k1"])], 5), short);
         for (r, min) in [
+            // three by U-Bahn, or three by ExpressBus: too many fast stops
             (ride(Metro, 3, "", "U3", &["de:1:m1", "de:1:m2", "de:1:m3", "de:1:m4"]), 8),
             (ride(Bus, 3, "", "X30", &["de:1:m1", "de:1:m2", "de:1:m3", "de:1:m4"]), 8),
+            // longer than an hour
             (ride(Tram, 3, "", "19", &["de:1:m1", "de:1:m2"]), 61),
             (ride(Bus, 3, "", "722", &["de:1:d1", "de:1:d2", "de:1:d3", "de:1:d4", "de:1:d5", "de:1:k1"]), 25),
+            // not in Munich, not by train, not an ExpressBus
             (ride(Bus, 3, "", "58", &["de:1:m1", "de:1:m2", "de:1:m3", "de:1:m4", "de:1:m5", "de:1:m6"]), 25),
             (ride(Rail, 3, "", "S2", &["de:1:d1", "de:1:d2", "de:1:d3", "de:1:d4", "de:1:d5"]), 25),
             (ride(Bus, 3, "", "X80", &["de:1:d1", "de:1:d2", "de:1:d3", "de:1:d4", "de:1:d5"]), 25),
@@ -426,6 +468,9 @@ mod tests {
         }
     }
 
+    /// A station of München the zone file lacks (Carl-Wery-Straße) is in M, perhaps on the border of M and 1: a
+    /// journey through it is priced where both give the same ticket, and has none, with the reason, where they do not.
+    /// A station of no such area has none.
     #[test]
     fn a_station_missing_from_the_file_is_read_by_its_area() {
         let day = time::parse_date("2027-03-01").unwrap() as i64 * 86_400 + 8 * 3600;
@@ -436,16 +481,21 @@ mod tests {
         );
         let aride = |mode, line: &'static str, at: &[&'static str]| Ride { mode, route_type: 3, category: "", line, stations: at.iter().map(|k| (*k, "S")).collect() };
         let cw = "de:09162:1063";
+        // Marienplatz, S3 and U5 to Carl-Wery-Straße's neighbours, bus 210 on to Ottobrunn: M either way
         let journey = [
             aride(Rail, "S3", &["de:09162:1", "de:09162:5"]),
             aride(Metro, "U5", &["de:09162:5", cw]),
             aride(Bus, "210", &[cw, "de:09184:2235", "de:09184:2235", "de:09184:2235"]),
         ];
         assert_eq!(pr(&s2, &journey, 40), Ok((420, "single ticket", "M".into())));
+        // within an hour and four stops: the short trip either way
         assert_eq!(pr(&s2, &[aride(Bus, "55", &[cw, "de:09162:1"])], 10), Ok((210, "short trip", String::new())));
+        // to zone 1: M–1 if it is in M alone, 1 alone if it is on the border: no price, and why
         let e = pr(&s2, &[aride(Bus, "210", &[cw, "de:09184:3000"])], 70).unwrap_err();
         assert!(e.contains("de:09162:1063") && e.contains("München") && e.contains("not the same"), "{e}");
+        // to zone 2: M–2 or 1–2, not the same either
         assert!(pr(&s2, &[aride(Bus, "210", &[cw, "de:09184:4000"])], 70).is_err());
+        // a station of no area the tariff names: no zone
         let e = pr(&s2, &[aride(Bus, "210", &["de:09184:2235", "de:09184:9999"])], 70).unwrap_err();
         assert!(e.contains("no zone for") && e.contains("de:09184:9999"), "{e}");
     }
@@ -472,6 +522,7 @@ mod tests {
         assert_eq!(n.source, "MVV, Haltestellen_Tarifzonen_s26.csv, Stand 2026-04-28, retrieved 2026-12-15");
         assert_eq!(n.stops.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["de:09162:1", "de:09162:5", "de:09174:11"]);
         assert_eq!(n.stop("de:09162:5").unwrap().rings, [ring("M"), ring("1")]);
+        // a key on two rows: both rows' rings
         assert_eq!(n.stop("de:09174:11").unwrap().rings, [ring("1"), ring("2")]);
         assert_eq!(n.places[n.stop("de:09174:11").unwrap().place as usize], "Dachau");
         assert!(n.stop("de:09162:2").is_none());

@@ -116,8 +116,11 @@ pub const STEPS: &[Step] = &[
     Step { name: "shapes", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Cache(SHAPES_NET)]), outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
     Step { name: "search-places", inputs: Cow::Borrowed(&[]), outputs: &[(kante_search::PLACES_FILE, kante_search::PLACES_SCHEMA)] },
     Step { name: "search", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Cache(kante_search::PLACES_FILE)]), outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)] },
+    // the app's tiles from the timetable's stops; the links give floors where they have them
     Step { name: "tiles", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Soft(LINKS)]), outputs: &[(PLATFORM_TILES, kante_tiles::platforms::SCHEMA)] },
+    // the regions' calendars, placed on their countries' and states' boundaries from the map
     Step { name: "holidays", inputs: Cow::Borrowed(&[]), outputs: &[(HOLIDAYS, kante_core::holidays::HOLIDAYS_SCHEMA)] },
+    // the stops' zones of the regions' fare networks (joined to the timetable's stations as the server loads it)
     Step { name: "fares", inputs: Cow::Borrowed(&[]), outputs: &[(FARES, kante_core::fares::FARES_SCHEMA)] },
 ];
 
@@ -517,6 +520,8 @@ mod tests {
         assert!(m.check(step("links"), None).usable());
     }
 
+    /// A step's raw inputs are the selected regions' and no other's, however the option is written; a step that
+    /// reads no region has none.
     #[test]
     fn a_steps_raw_inputs_are_the_selected_regions() {
         use region::{AT, CH, DE};
@@ -532,9 +537,11 @@ mod tests {
             }
             let tt = raws(&step_for("timetable", &regions));
             for r in &want {
+                // a changed colour list makes the timetable again
                 assert!(r.feeds.iter().all(|f| tt.contains(&f.path)) && r.registries.iter().all(|s| tt.contains(&s.path)) && r.colours.iter().all(|c| tt.contains(&c.path)));
             }
         }
+        // Switzerland's, as its hosts' manifests have them (and its line colours)
         let ch = region::parse("ch").unwrap();
         assert_eq!(raws(&step_for("timetable", &ch)), ["raw/gtfs/gtfs.zip", "raw/colours/ch-lines.tsv", "raw/atlas"]);
         assert_eq!(raws(&step_for("osm", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/osm/border"]);
@@ -543,12 +550,15 @@ mod tests {
         assert_eq!(raws(&step_for("elevation", &ch)), ["raw/dem/swissaltiregio.tif", "raw/dem/URL"]);
         assert_eq!(raws(&step_for("search-places", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/register/adr.csv.zip", "raw/localities/plz.csv.zip", "raw/names/swissnames3d.csv.zip", "raw/wikidata/pictures.tsv"]);
         assert_eq!(raws(&step_for("holidays", &ch)), ["raw/calendar/openholidays", "raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf"]);
+        // Switzerland's fare is an outside service's: no zones to read; Germany's MVV zones
         assert!(raws(&step_for("fares", &ch)).is_empty() && raws(&step_for("fares", &[&DE])) == ["raw/de/fares/mvv"]);
         for name in ["ttindex", "walkindex", "links", "raptorindex", "shapes", "search", "tiles"] {
             assert!(raws(&step_for(name, region::ALL)).is_empty() && step_for(name, region::ALL).inputs == step(name).inputs);
         }
     }
 
+    /// The same data folder, every file there and none changing, built for one selection and then asked for
+    /// another: every step that reads regions is made again, the timetable first; asked for the same again, none.
     #[test]
     fn other_regions_on_the_same_data_run_the_steps_again() {
         let raw = |_: &Input| "same".to_string();

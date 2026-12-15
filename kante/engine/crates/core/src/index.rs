@@ -1,8 +1,14 @@
 //! Prebuilt read-in-place lookup index over a [`Timetable`] (`ttindex.bin`).
 //!
-//! Built once by `kante build` and mapped via [`crate::io::load`] so startup private heap is 0 MB.
-//! String indexes use 64-bit ASCII case-insensitive hashes (FNV-1a + SplitMix64) and verify the
-//! string on hit, serving both exact API lookups and case-insensitive live matching.
+//! Replaces the per-start heap hash maps and sorted arrays previously built separately by the server
+//! (`station_ids`, `stop_ids`, `sloid_stops`, `station_norm`, `stop_grid`), the router (`IdMaps`), and
+//! the live matcher (`StrIndex`, `sloid_station`, `didok_station`). Built once by `kante build` from
+//! `timetable.bin` and mapped into memory via [`crate::io::load`], so private memory at start is 0 MB
+//! regardless of network size.
+//!
+//! All string indexes use 64-bit ASCII case-insensitive hashes (FNV-1a + SplitMix64 finalizer) and verify
+//! the string on a hash hit, so the same sorted array serves both exact API lookups and case-insensitive
+//! live matching without collisions.
 
 use crate::flat::{Arr, Flat, Strs};
 use crate::geo::conformal;
@@ -91,11 +97,12 @@ pub struct TimetableIndex {
     pub trip_alias_keys: Arr<u64>,
     pub trip_alias_vals: Arr<u32>,
 
-    /// Trips with non-empty `sjyid`, sorted by `(hash64_ci(sjyid), exact_sjyid, trip)`.
+    /// Trips with non-empty `sjyid`, sorted by `(hash64_ci(sjyid), exact_sjyid, trip)` so exact matches are contiguous.
     pub sjyid_keys: Arr<u64>,
     pub sjyid_vals: Arr<TripIdx>,
 
-    /// Stations by `hash64_ci(gtfs_id)` and `StationAlias`es (`ALIAS_BIT` set), direct ids before aliases.
+    /// Stations by `hash64_ci(gtfs_id)` and `StationAlias`es by `hash64_ci(alias.id)`.
+    /// Entries without [`ALIAS_BIT`] are `StationIdx`; entries with [`ALIAS_BIT`] index `tt.station_aliases`.
     pub station_id_keys: Arr<u64>,
     pub station_id_vals: Arr<u32>,
 
@@ -111,7 +118,7 @@ pub struct TimetableIndex {
     pub stop_sloid_keys: Arr<u64>,
     pub stop_sloid_vals: Arr<StopIdx>,
 
-    /// Sorted `(didok, station)` pairs (station didoks take priority over stop numeric fallbacks).
+    /// Sorted `(didok, station)` pairs (from `Station::didok` and numeric `Stop::sloid` fallbacks).
     pub didok_keys: Arr<u32>,
     pub didok_vals: Arr<StationIdx>,
 
@@ -119,7 +126,7 @@ pub struct TimetableIndex {
     pub sloid_num_keys: Arr<u32>,
     pub sloid_num_vals: Arr<StationIdx>,
 
-    /// Sparse two-level spatial grid over stops with coordinates, in conformal metres (`250 m` cells).
+    /// Sparse two-level spatial grid over all stops with coordinates, in conformal metres (`250 m` cells).
     pub stop_grid: TiledGrid<StopIdx>,
 
     /// Normalised station names (`text::normalize`), for fallback search when `search.bin` is absent.
@@ -146,8 +153,7 @@ fn push_ci(v: &mut Vec<(u64, u32)>, s: &str, idx: u32) {
 }
 
 impl TimetableIndex {
-    /// Builds all lookup tables from `tt`. Converts and drops each temporary buffer immediately
-    /// after its group to minimise peak heap memory.
+    /// Builds all lookup tables from `tt`. Run once during `kante build` (or on the fly for tests).
     pub fn build(tt: &Timetable) -> Self {
         // 1. Trips by gtfs_id and sjyid.
         let mut gtfs: Vec<(u64, TripIdx)> = Vec::with_capacity(tt.trips.len());
@@ -194,6 +200,7 @@ impl TimetableIndex {
         for (i, a) in tt.station_aliases.iter().enumerate() {
             push_ci(&mut st_id, tt.str(a.id), (i as u32) | ALIAS_BIT);
         }
+        // Sort so direct station ids precede aliases on equal hash.
         st_id.sort_unstable();
         st_key.sort_unstable();
         let (station_id_keys, station_id_vals) = unzip(st_id);
@@ -224,7 +231,7 @@ impl TimetableIndex {
         }
         sp_id.sort_unstable();
         sp_sloid.sort_unstable();
-        // Stable sort preserves first-seen station (direct station didoks before stop fallbacks).
+        // Preserve first-seen station for each didok / sloid_num (stations before stop fallbacks).
         didok.sort_by_key(|&(k, _)| k);
         didok.dedup_by_key(|x| x.0);
         sloid_num.sort_by_key(|&(k, _)| k);
@@ -283,7 +290,7 @@ impl TimetableIndex {
         }
     }
 
-    /// Whether this index matches `tt`'s counts.
+    /// Whether this index matches the timetable's counts.
     pub fn fits(&self, tt: &Timetable) -> bool {
         self.n_stations as usize == tt.stations.len()
             && self.n_stops as usize == tt.stops.len()
@@ -364,7 +371,7 @@ impl TimetableIndex {
             .filter(move |a| a.feed == feed && tt.str(a.id).eq_ignore_ascii_case(raw_id))
     }
 
-    /// Exact lookup of trips carrying `Trip::sjyid`.
+    /// Exact lookup of trips carrying this Swiss journey id (`Trip::sjyid`).
     pub fn find_sjyid<'a>(&'a self, tt: &'a Timetable, id: &str) -> &'a [TripIdx] {
         let run = Self::str_bucket(&self.sjyid_keys, &self.sjyid_vals, id);
         let sj = |t: TripIdx| tt.str(tt.trips[t as usize].sjyid);
@@ -373,7 +380,7 @@ impl TimetableIndex {
         &run[a..b]
     }
 
-    /// ASCII case-insensitive lookup of trips carrying `Trip::sjyid`.
+    /// ASCII case-insensitive lookup of trips carrying this journey id (used by live matching).
     pub fn find_sjyid_ci<'a>(&'a self, tt: &'a Timetable, id: &'a str) -> impl Iterator<Item = TripIdx> + 'a {
         Self::str_bucket(&self.sjyid_keys, &self.sjyid_vals, id)
             .iter()
@@ -381,7 +388,7 @@ impl TimetableIndex {
             .filter(move |&t| tt.str(tt.trips[t as usize].sjyid).eq_ignore_ascii_case(id))
     }
 
-    /// Station lookup by `Station::gtfs_id` or `StationAlias::id` (canonical ids take precedence).
+    /// Station lookup by `Station::gtfs_id` or `StationAlias::id` (canonical ids take precedence over aliases).
     pub fn find_station(&self, tt: &Timetable, id: &str) -> Option<StationIdx> {
         let mut alias_hit = None;
         for &v in Self::str_bucket(&self.station_id_keys, &self.station_id_vals, id) {
@@ -423,7 +430,7 @@ impl TimetableIndex {
             .filter(move |&s| tt.stop_sloid(s) == sloid)
     }
 
-    /// Stops whose `Stop::sloid` or `Stop::gtfs_id` matches `r` (ASCII case-insensitive), deduplicated.
+    /// Stops whose `Stop::sloid` or `Stop::gtfs_id` matches `r` (ASCII case-insensitive), without duplicates.
     pub fn stops_of_ref_ci<'a>(&'a self, tt: &'a Timetable, r: &'a str) -> impl Iterator<Item = StopIdx> + 'a {
         let (sl_vals, id_vals) = if r.is_empty() {
             (&[][..], &[][..])
@@ -449,7 +456,7 @@ impl TimetableIndex {
         self.sloid_num_keys.binary_search(&num).ok().map(|i| self.sloid_num_vals[i])
     }
 
-    /// Calls `f` for every stop in cells within `radius_m` true metres of `p` (superset; filter by `dist_m`).
+    /// Calls `f` for every stop in cells within `radius_m` true metres of `p` (a superset; filter by `dist_m`).
     pub fn stops_around(&self, p: LatLon, radius_m: f32, f: impl FnMut(StopIdx)) {
         let (x, y) = conformal::xy(p);
         let r = conformal::radius_bound(p, radius_m as f64);
@@ -544,6 +551,7 @@ mod tests {
         assert_eq!(m.busiest(2), &[1, 0]);
         assert_eq!(&m.station_norm[0], "bern");
 
+        // Conformal spatial lookup works both in Switzerland and in Berlin (52.5°N).
         let mut near_berlin = Vec::new();
         m.stops_around(pos_berlin, 500.0, |s| near_berlin.push(s));
         assert_eq!(near_berlin, vec![2]);

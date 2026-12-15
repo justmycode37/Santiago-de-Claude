@@ -357,6 +357,9 @@ pub fn read_ways_set(pbfs: &PbfSet, rels: &Relations) -> Result<Ways> {
         }
         Ok(())
     };
+    // Stream file by file in blob order: a way in two files is kept as the first file has it
+    // (stable sort by id below preserves file order). Way node references spill to disk so
+    // chunks, refs64, and deduplicated node_ids never coexist in RAM.
     pbfs.for_each_batch(Section::Ways, |_, batch| { for ch in batch { push_ch(ch)?; } Ok(()) }, read)?;
     refs_w.flush()?;
     drop((refs_w, name_ix));
@@ -369,6 +372,7 @@ pub fn read_ways_set(pbfs: &PbfSet, rels: &Relations) -> Result<Ways> {
 
     let ids = dedup_i64_file(refs_tmp.path(), total_refs)?;
     anyhow::ensure!(ids.len() < u32::MAX as usize - 1, "too many referenced nodes ({} >= u32::MAX - 1)", ids.len());
+    // Resolve spilled i64 node ids to u32 indices in parallel 4M-ref chunks (~32 MB buffer).
     let (mut resolved, mut raw, mut chunk, mut mapped) = (Vec::with_capacity(total_refs), vec![0u8; 32 << 20], Vec::with_capacity(4 << 20), Vec::with_capacity(4 << 20));
     let mut r = BufReader::with_capacity(4 << 20, File::open(refs_tmp.path())?);
     while read_i64_chunk(&mut r, &mut raw, &mut chunk)? > 0 {
@@ -540,6 +544,7 @@ fn read_nodes_inner(pbfs: &PbfSet, borrowed: Option<&[i64]>, owned: &mut Vec<i64
         read,
     )?;
     if borrowed.is_none() {
+        // Free the node-id lookup table before allocating the unpacked LatLon vector.
         *owned = Vec::new();
     }
     tags.sort_by_key(|t: &NodeTag| t.idx);

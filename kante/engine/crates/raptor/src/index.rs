@@ -78,6 +78,7 @@ fn cluster_service_days(day_pat_bits: &[u64], n_days: usize, pat_words: usize, k
     if n_days <= k || pat_words == 0 {
         return (0..n_days).map(|d| (d % k.max(1)) as u8).collect();
     }
+    // Deduplicate identical day bitsets first.
     struct Group { bits: Vec<u64>, days: Vec<usize>, pop: u64, alive: bool }
     let mut g: Vec<Group> = Vec::new();
     let mut seen: FxHashMap<&[u64], usize> = FxHashMap::default();

@@ -843,6 +843,7 @@ fn house_merge_radius_is_independent_of_postcode_splitting_and_country() {
         search_policy: SearchPolicy { house_merge_m: 50., ..SearchPolicy::DEFAULT },
         ..CH
     };
+    // Two points on one street, about 67 metres apart.
     for (region, expected) in [(&CH, 1), (&SMALL_RADIUS, 2)] {
         let p = ll(47.0, 8.0);
         let mut raw = RawData::default();
@@ -1030,6 +1031,8 @@ fn a_swiss_street_survives_five_thousand_german_namesakes() {
 #[test]
 fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
     use kante_search::{build_from_raw_with, load, save_stations, Official};
+    // Multiple regions have a town called Berg and the street Am Berg.
+    // The nearest one has a town beginning with the requested name.
     let near = ll(47.4, 8.5);
     with_split("named-town", 6, |i| {
         let p = ll(47.4 + i as f64 * 0.3, 8.5);
@@ -1146,6 +1149,7 @@ fn unrelated_foreign_departures_do_not_rescale_swiss_stations() {
         assert_eq!(before.len(), 2);
         assert_eq!(before[0].0, Some(0));
         assert_eq!(before[1], (Some(1), before[0].1));
+        // Joining also adds departures at a Swiss hub.
         rows[2].4 += 500;
         let mut joined = tt_with_stations("", &rows);
         joined.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "de".into(), ..Default::default() }];
@@ -1195,6 +1199,7 @@ fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
             for c in [Some(a), Some(b), None] {
                 assert_eq!(ix.search("Grenzdorf", c, 6)[0].id, "st:de:2");
             }
+            // A highly popular generic name cannot win by dropping the town.
             assert_eq!(ix.search("Seeburg main train station", Some(b), 1)[0].id, "st:de:3");
             assert_eq!(ix.search("Seest", None, 1)[0].id, "st:de:6");
             let order: Vec<_> = ix.search("Marktgasse 1", None, 2).iter().map(|h| h.pos).collect();
