@@ -40,6 +40,7 @@ pub(crate) fn key(g: &Grid, col: u32, row: u32) -> u64 {
     ((row / B) as u64 * across + (col / B) as u64) << 6 | ((row % B) * B + col % B) as u64
 }
 
+#[cfg(test)]
 #[inline]
 fn unkey(g: &Grid, k: u64) -> (u32, u32) {
     let across = g.width.div_ceil(B) as u64;
@@ -70,20 +71,6 @@ impl Store {
         self.get_key(key(&self.grid, col, row))
     }
 
-    /// The store's file written from its parts ([`crate::bands::Parts`]), as [`kante_core::io::save`] writes it.
-    pub(crate) fn save_parts(path: &std::path::Path, source: &str, grid: Grid, parts: crate::bands::Parts) -> Result<()> {
-        #[derive(Serialize)]
-        struct Head<'a> {
-            source: &'a str,
-            grid: Grid,
-            blocks: (u64, u64),
-            masks: (u64, u64),
-            first: (u64, u64),
-            values: (u64, u64),
-        }
-        parts.save(path, TERRAIN_SCHEMA, |at| Head { source, grid, blocks: at[0], masks: at[1], first: at[2], values: at[3] })
-    }
-
     /// From pixels as [`key`]s, ascending, and their values.
     pub(crate) fn from_keys(source: String, grid: Grid, keys: impl Iterator<Item = (u64, f32)>) -> Store {
         let mut s = Store { source, grid, ..Default::default() };
@@ -112,32 +99,9 @@ impl Terrain for Store {
     }
 }
 
-/// Collects the pixels the heights asked for read (those of them in `within`).
-pub(crate) struct Collect<'a> {
-    pub grid: &'a Grid,
-    pub keys: Mutex<Vec<u64>>,
-    pub within: std::ops::Range<u64>,
-}
-
-impl Terrain for Collect<'_> {
-    fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
-        let g = self.grid;
-        let mut k: Vec<u64> = pts
-            .par_iter()
-            .filter_map(|p| g.pixels_at(wgs84_to_lv95(p)))
-            .flat_map_iter(|px| px.map(|(c, r)| key(g, c, r)))
-            .filter(|k| self.within.contains(k))
-            .collect();
-        k.par_sort_unstable();
-        k.dedup();
-        self.keys.lock().unwrap_or_else(|e| e.into_inner()).extend(k);
-        vec![f32::NAN; pts.len()]
-    }
-}
-
 /// The pixels of a model laid out as `grid` that the slopes of `g`'s edges read ([`crate::build`]), as keys.
 pub fn needed(g: &WalkGraph, grid: &Grid) -> Vec<u64> {
-    let c = Collect { grid, keys: Mutex::new(Vec::new()), within: 0..u64::MAX };
+    let c = crate::bands::Collect { keys: Mutex::new(Vec::new()), within: 0..u64::MAX, map: |p: &LatLon| grid.pixels_at(wgs84_to_lv95(p)).map(|px| px.map(|(c, r)| key(grid, c, r))) };
     crate::build(g, &c);
     let mut k = c.keys.into_inner().unwrap_or_else(|e| e.into_inner());
     k.par_sort_unstable();
@@ -164,90 +128,34 @@ const TILES_AT_ONCE: usize = 512;
 /// A store of exactly the pixels `keys` (from [`needed`]): their values from `old` when it is of the same model as
 /// `dem` (or there is no `dem`), the others read from `dem`.
 pub fn make(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Made> {
-    let f = fill(keys, old, dem)?;
-    let old = usable(old, dem);
-    let changed = f.read > 0 || old.is_none_or(|o| o.len() != f.kept);
-    let store = Store::from_keys(f.source.clone(), f.grid, f.pairs(keys));
+    let (source, grid, f) = fill(keys, old, dem)?;
+    let changed = f.read > 0 || usable(old, dem).is_none_or(|o| o.len() != f.kept);
+    let store = Store::from_keys(source, grid, f.pairs(keys));
     Ok(Made { store, kept: f.kept, read: f.read, tiles: f.tiles, missing: f.missing, changed })
 }
 
-/// The store kept, when it is of the model `dem` (or there is none).
 pub(crate) fn usable<'a>(old: Option<&'a Store>, dem: Option<&Dem>) -> Option<&'a Store> {
     old.filter(|o| dem.is_none_or(|d| o.source == d.identity() && o.grid == d.grid))
 }
 
-/// The heights of pixels `keys` (ascending), as [`make`] finds them.
-pub(crate) struct Filled {
-    pub source: String,
-    pub grid: Grid,
-    pub values: Vec<f32>,
-    pub have: Vec<bool>,
-    pub kept: usize,
-    pub read: usize,
-    pub tiles: usize,
-    pub missing: usize,
-}
-
-impl Filled {
-    /// The pixels found, with their heights.
-    pub fn pairs<'a>(&'a self, keys: &'a [u64]) -> impl Iterator<Item = (u64, f32)> + 'a {
-        keys.iter().zip(self.values.iter().zip(&self.have)).filter(|(_, (_, h))| **h).map(|(&k, (&v, _))| (k, v))
-    }
-}
-
-/// The heights of pixels `keys` (ascending): from `old` when it is of the same model as `dem` (or there is no `dem`),
-/// the others read from `dem`.
-pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Filled> {
+pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<(String, Grid, crate::bands::Filled)> {
     let old = usable(old, dem);
     let Some(grid) = dem.map(|d| d.grid).or(old.map(|o| o.grid)) else {
         anyhow::bail!("no terrain model, and no heights kept from one");
     };
     let source = dem.map(|d| d.identity()).or(old.map(|o| o.source.clone())).unwrap_or_default();
-    let mut values: Vec<f32> = vec![f32::NAN; keys.len()];
-    let mut have: Vec<bool> = vec![false; keys.len()];
-    if let Some(o) = old {
-        values.par_iter_mut().zip(have.par_iter_mut()).zip(keys.par_iter()).for_each(|((v, h), &k)| {
-            if let Some(x) = o.get_key(k) {
-                *v = x;
-                *h = true;
-            }
-        });
-    }
-    let kept = have.iter().filter(|h| **h).count();
-    // the others by tile
-    let mut by_tile: Vec<(u32, u32)> = (0..keys.len() as u32)
-        .into_par_iter()
-        .filter(|&i| !have[i as usize])
-        .map(|i| {
-            let (c, r) = unkey(&grid, keys[i as usize]);
-            (grid.tile_of(c, r), i)
-        })
-        .collect();
-    by_tile.par_sort_unstable();
-    let mut tiles: Vec<u32> = by_tile.iter().map(|t| t.0).collect();
-    tiles.dedup();
-    let mut read = 0;
-    if let Some(d) = dem {
-        let mut at = 0;
-        for batch in tiles.chunks(TILES_AT_ONCE) {
-            for (t, tile) in d.read_tiles(batch) {
-                let end = at + by_tile[at..].partition_point(|x| x.0 == t);
-                if let Some(tile) = tile {
-                    for &(_, i) in &by_tile[at..end] {
-                        let (c, r) = unkey(&grid, keys[i as usize]);
-                        if let Some(&v) = tile.v.get(((r % grid.tile_h) * tile.w + c % grid.tile_w) as usize) {
-                            values[i as usize] = v;
-                            have[i as usize] = true;
-                            read += 1;
-                        }
-                    }
-                }
-                at = end;
-            }
-        }
-    }
-    let missing = keys.len() - kept - read;
-    Ok(Filled { source, grid, values, have, kept, read, tiles: tiles.len(), missing })
+    let old_get = |k: u64| old.unwrap().get_key(k);
+    let read = |batch: &[u32]| dem.unwrap().read_tiles(batch);
+    let f = crate::bands::fill_keys(
+        keys,
+        grid.width.div_ceil(B) as u64,
+        old.map(|_| &old_get as &(dyn Fn(u64) -> Option<f32> + Sync)),
+        |c, r| grid.tile_of(c, r),
+        TILES_AT_ONCE,
+        dem.map(|_| &read as &dyn Fn(&[u32]) -> Vec<(u32, Option<crate::dem::Tile>)>),
+        |tile, c, r| tile.v.get(((r % grid.tile_h) * tile.w + c % grid.tile_w) as usize).copied(),
+    );
+    Ok((source, grid, f))
 }
 
 #[cfg(test)]
