@@ -108,7 +108,6 @@ mod pictures;
 mod parts;
 pub use parts::{save_places, save_stations, PLACES_FILE, PLACES_SCHEMA};
 mod query;
-mod route;
 mod tags;
 mod text;
 
@@ -123,18 +122,8 @@ pub use official::{Official, PlaceStats};
 pub use osm::{read_parts, RawData};
 pub use pictures::Pictures;
 
-/// Schema tag of the index file ([`save`], [`load`]). `search-v14` stores independent regional station
-/// vocabularies with rail and name qualifier flags. `search-v13` uses a fixed station prominence scale.
-/// `search-v12` routes postcodes by locality.
-/// `search-v11` stores the station
-/// name masks, separate feed vocabularies and a regional word directory.
-/// `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
-/// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
-/// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
-/// a new schema makes `kante build` build the search step again.
+/// Index schema tag (`search-v14`: independent regional station vocabularies + rail/qualifier flags).
 pub const SEARCH_SCHEMA: &str = "search-v14";
-
-/// Low four bits of a station category store the number of town tokens.
 const RAIL: u16 = 1 << 4;
 const QUALIFIED: u16 = 1 << 5;
 
@@ -363,29 +352,13 @@ impl Grid {
         if bb.min.lat > bb.max.lat {
             return Grid::default();
         }
-        let mut g = Grid {
-            lat0: bb.min.lat,
-            lon0: bb.min.lon,
-            dlat,
-            dlon,
-            ..Grid::default()
-        };
-        let mut cells: Vec<_> = pts
-            .iter()
-            .filter(|(p, _)| valid(p))
-            .map(|&(p, id)| {
-                let (x, y) = g.xy(p);
-                (y, x, id)
-            })
-            .collect();
-        // Both callers supply ids in ascending order, so ties preserve prominence.
+        let mut g = Grid { lat0: bb.min.lat, lon0: bb.min.lon, dlat, dlon, ..Grid::default() };
+        let mut cells: Vec<_> = pts.iter().filter(|(p, _)| valid(p)).map(|&(p, id)| { let (x, y) = g.xy(p); (y, x, id) }).collect();
         cells.sort_unstable();
         let mut prev = None;
         for (y, x, id) in cells {
             if prev != Some((y, x)) {
-                while g.rows.len() <= y as usize {
-                    g.rows.push(g.cols.len() as u32);
-                }
+                while g.rows.len() <= y as usize { g.rows.push(g.cols.len() as u32); }
                 g.cols.push(x);
                 g.off.push(g.items.len() as u32);
                 prev = Some((y, x));
@@ -403,24 +376,15 @@ impl Grid {
         if self.dlat == 0 {
             return (-1, -1);
         }
-        (
-            (p.lon as i64 - self.lon0 as i64).div_euclid(self.dlon as i64) as i32,
-            (p.lat as i64 - self.lat0 as i64).div_euclid(self.dlat as i64) as i32,
-        )
+        ((p.lon as i64 - self.lon0 as i64).div_euclid(self.dlon as i64) as i32, (p.lat as i64 - self.lat0 as i64).div_euclid(self.dlat as i64) as i32)
     }
 
     #[inline]
     pub fn cell(&self, x: i32, y: i32) -> &[u32] {
-        if x < 0 || y < 0 || y as usize + 1 >= self.rows.len() {
-            return &[];
-        }
-        let a = self.rows[y as usize] as usize;
-        let b = self.rows[y as usize + 1] as usize;
-        let Ok(i) = self.cols[a..b].binary_search(&x) else {
-            return &[];
-        };
-        let c = a + i;
-        &self.items[self.off[c] as usize..self.off[c + 1] as usize]
+        if x < 0 || y < 0 || y as usize + 1 >= self.rows.len() { return &[]; }
+        let (a, b) = (self.rows[y as usize] as usize, self.rows[y as usize + 1] as usize);
+        let Ok(i) = self.cols[a..b].binary_search(&x) else { return &[]; };
+        &self.items[self.off[a + i] as usize..self.off[a + i + 1] as usize]
     }
 
     fn heap(&self) -> usize {
@@ -434,23 +398,14 @@ impl Grid {
 pub struct SearchIndex {
     country: Option<Country>,
     bounds: Option<BBox>,
-    // Only a station cache refers to its sibling places file. Standalone indexes
-    // (including search-cli) remain self-contained.
     split: bool,
-    #[serde(skip)]
-    parts: Vec<SearchIndex>,
-    // (document, forward token mask) of each complete station alias.
-    #[serde(skip)]
-    forms: Arr<u64>,
-    #[serde(skip)]
-    address_base: u64,
-    // Derived during the map pass. The station pass reads just these small
-    // lists to recognise multi-word towns and avoid duplicate cable stations.
+    #[serde(skip)] parts: Vec<SearchIndex>,
+    #[serde(skip)] forms: Arr<u64>,
+    #[serde(skip)] address_base: u64,
     city_keys: kante_core::flat::Strs,
     cable: Arr<u32>,
     hidden: Vec<Arr<u32>>,
-    #[serde(skip)]
-    suppressed: Arr<u32>,
+    #[serde(skip)] suppressed: Arr<u32>,
     /// `Timetable::feed_version` and station count the station part was built from.
     pub(crate) feed_version: String,
     pub(crate) n_stations: u32,
@@ -539,14 +494,10 @@ pub fn save(path: &Path, ix: &SearchIndex) -> anyhow::Result<()> {
 pub fn load(path: &Path) -> anyhow::Result<SearchIndex> {
     type Stored = (SearchIndex, tags::More, Arr<u64>, Vec<(SearchIndex, Arr<u64>)>);
     let (mut ix, more, forms, other): Stored = kante_core::io::load(path, SEARCH_SCHEMA)?;
-    ix.forms = forms;
-    ix.more = more;
+    (ix.forms, ix.more) = (forms, more);
     if ix.split {
         ix.attach_places(path)?;
-        for (mut part, forms) in other {
-            part.forms = forms;
-            ix.parts.push(part);
-        }
+        ix.parts.extend(other.into_iter().map(|(mut part, forms)| { part.forms = forms; part }));
     }
     Ok(ix)
 }
@@ -592,16 +543,7 @@ pub fn build_with(
     Ok(build_from_map(tt, raw, pbfs, off, pictures, log))
 }
 
-/// Finish one partition of a map already read by [`read_parts`]. Pictures
-/// and official inputs apply in the same order regardless of map size.
-pub fn build_from_map(
-    tt: &Timetable,
-    mut raw: RawData,
-    pbfs: &[PathBuf],
-    off: &Official,
-    pictures: Option<&Path>,
-    log: &mut dyn FnMut(String),
-) -> SearchIndex {
+pub fn build_from_map(tt: &Timetable, mut raw: RawData, pbfs: &[PathBuf], off: &Official, pictures: Option<&Path>, log: &mut dyn FnMut(String)) -> SearchIndex {
     // every picture the places could have from Wikidata is in (a client need not ask Wikidata: "pictures")
     let mut complete = false;
     if let Some(path) = pictures {
@@ -626,20 +568,16 @@ pub fn build_from_map(
     if complete {
         ix.sources.push("pictures".into());
     }
-    // Advertise the additional full extracts actually present alongside
-    // the primary map. Border cuts alone do not establish coverage.
     if let Some(region) = off.region {
-        for source in region.extracts.iter().filter(|s| s.format == "pbf").skip(1) {
-            if pbfs.iter().any(|p| p.ends_with(source.path)) {
-                ix.sources.push(source.id.into());
-            }
+        for s in region.extracts.iter().filter(|s| s.format == "pbf").skip(1) {
+            if pbfs.iter().any(|p| p.ends_with(s.path)) { ix.sources.push(s.id.into()); }
         }
     }
     ix
 }
 
 fn region_country(region: &kante_core::region::Region) -> Option<Country> {
-    region.countries.first().and_then(|code| country::from_code(code))
+    region.countries.first().and_then(|c| country::from_code(c))
 }
 
 fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
@@ -732,15 +670,9 @@ impl SearchIndex {
         };
         for part in &self.parts {
             let st = part.stats();
-            total.stations += st.stations;
-            total.places += st.places;
-            total.streets += st.streets;
-            total.houses += st.houses;
-            total.tokens += st.tokens;
-            total.localities += st.localities;
-            total.street_points += st.street_points;
-            total.heavy_prefixes += st.heavy_prefixes;
-            total.heap_bytes += st.heap_bytes;
+            total.stations += st.stations; total.places += st.places; total.streets += st.streets;
+            total.houses += st.houses; total.tokens += st.tokens; total.localities += st.localities;
+            total.street_points += st.street_points; total.heavy_prefixes += st.heavy_prefixes; total.heap_bytes += st.heap_bytes;
         }
         total
     }
@@ -759,18 +691,8 @@ impl SearchIndex {
         &self.sources
     }
 
-    /// Regional coverage for GetMeta. Only advertise a loaded places index.
-    pub fn covers(&self, region: &str) -> bool {
-        self.region_indexes(region).any(|ix| !ix.street_doc.is_empty() || !ix.poi_code.is_empty())
-    }
-
-    /// Only regions with a register get the corresponding address feature.
-    pub fn has_register(&self, region: &str) -> bool {
-        self.region_indexes(region).any(|ix| ix.sources.iter().any(|s| s == "register"))
-    }
-
-    /// The parts of places of `region` (`kante_core::region`): those whose country is one of its countries. A part
-    /// without a country (a standalone index, `search-cli`'s) is of no region.
+    pub fn covers(&self, region: &str) -> bool { self.region_indexes(region).any(|ix| !ix.street_doc.is_empty() || !ix.poi_code.is_empty()) }
+    pub fn has_register(&self, region: &str) -> bool { self.region_indexes(region).any(|ix| ix.sources.iter().any(|s| s == "register")) }
     fn region_indexes<'a>(&'a self, region: &'a str) -> impl Iterator<Item = &'a Self> {
         self.indexes().filter(move |ix| !ix.split && ix.country.and_then(|c| kante_core::region::of_country(c.code())).is_some_and(|r| r.id == region))
     }
@@ -786,12 +708,9 @@ impl SearchIndex {
     }
 
     /// Display name of document `i` (for benchmarks and debugging).
-    pub fn doc_name(&self, i: usize) -> &str {
-        let mut i = i;
+    pub fn doc_name(&self, mut i: usize) -> &str {
         for ix in self.indexes() {
-            if i < ix.kind.len() {
-                return ix.strs.str(i).split('\x1f').next().unwrap_or("");
-            }
+            if i < ix.kind.len() { return ix.strs.str(i).split('\x1f').next().unwrap_or(""); }
             i -= ix.kind.len();
         }
         ""

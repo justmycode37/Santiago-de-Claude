@@ -52,10 +52,7 @@ fn words() -> &'static [(String, Country)] {
 /// The country the canonical query token `tok` names: the whole word, or — for the word still being typed (`last`)
 /// — its first five letters or more ("liecht").
 pub fn named(tok: &str, last: bool) -> Option<Country> {
-    words()
-        .iter()
-        .find(|(w, _)| w == tok || (last && tok.len() >= 5 && w.starts_with(tok)))
-        .map(|(_, c)| *c)
+    words().iter().find(|(w, _)| w == tok || (last && tok.len() >= 5 && w.starts_with(tok))).map(|(_, c)| *c)
 }
 
 /// Liechtenstein's border (OpenStreetMap's, simplified to about 100 m: the Rhine keeps the Swiss villages along it
@@ -103,37 +100,18 @@ pub fn station_bits(code: &str) -> u16 {
 }
 
 impl Country {
-    /// Its ISO 3166-1 alpha-2 code, lowercase: what `kante_core::region` names countries by.
     pub fn code(self) -> &'static str {
-        match self {
-            Country::Switzerland => "ch",
-            Country::Liechtenstein => "li",
-            Country::Germany => "de",
-            Country::Austria => "at",
-        }
+        match self { Country::Switzerland => "ch", Country::Liechtenstein => "li", Country::Germany => "de", Country::Austria => "at" }
     }
 }
 
 pub(crate) fn from_code(code: &str) -> Option<Country> {
-    match code {
-        "at" | "AT" => Some(Country::Austria),
-        "de" | "DE" => Some(Country::Germany),
-        "li" | "LI" => Some(Country::Liechtenstein),
-        "ch" | "CH" => Some(Country::Switzerland),
-        _ => None,
-    }
+    match code { "at" | "AT" => Some(Country::Austria), "de" | "DE" => Some(Country::Germany), "li" | "LI" => Some(Country::Liechtenstein), "ch" | "CH" => Some(Country::Switzerland), _ => None }
 }
 
 pub fn region(region: Option<Country>, station: Option<(u16, &str)>, p: LatLon) -> Option<Country> {
-    // The Austrian railway's UIC series 81 includes Schaan-Vaduz and
-    // other stations physically in Liechtenstein.
-    if in_liechtenstein(p) {
-        return Some(Country::Liechtenstein);
-    }
-    let code = station.and_then(|(bits, id)| match bits >> 8 {
-        0 => id.split_once(':').map(|(prefix, _)| prefix),
-        i => STATION_CODES.get(i as usize).copied(),
-    });
+    if in_liechtenstein(p) { return Some(Country::Liechtenstein); }
+    let code = station.and_then(|(bits, id)| match bits >> 8 { 0 => id.split_once(':').map(|(p, _)| p), i => STATION_CODES.get(i as usize).copied() });
     code.and_then(from_code).or(region)
 }
 

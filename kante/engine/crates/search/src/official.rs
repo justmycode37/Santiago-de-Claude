@@ -254,19 +254,9 @@ fn hash64(s: &str) -> u64 {
 }
 
 impl Official {
-    /// Use the same source conventions for a regional map and its registers.
-    pub fn for_region(region: &'static Region, bounds: BBox) -> Self {
-        Self { region: Some(region), bounds: Some(bounds), ..Self::default() }
-    }
-
-    pub(crate) fn policy(&self) -> &SearchPolicy {
-        self.region.map_or(&SearchPolicy::DEFAULT, |r| &r.search_policy)
-    }
-
-    /// Fallback ISO 3166-2 code where the register has no more specific evidence.
-    pub fn set_state(&mut self, state: &str) {
-        self.state = self.put(state);
-    }
+    pub fn for_region(region: &'static Region, bounds: BBox) -> Self { Self { region: Some(region), bounds: Some(bounds), ..Self::default() } }
+    pub(crate) fn policy(&self) -> &SearchPolicy { self.region.map_or(&SearchPolicy::DEFAULT, |r| &r.search_policy) }
+    pub fn set_state(&mut self, state: &str) { self.state = self.put(state); }
 
     fn put(&mut self, s: &str) -> u32 {
         let s = s.trim();
@@ -291,13 +281,8 @@ impl Official {
         if street.trim().is_empty() || number.trim().is_empty() || pos.is_none() {
             return;
         }
-        // zHV and HK-DE sometimes append an administrative title to a
-        // German municipality, e.g. "Kiel, Landeshauptstadt".
-        fn city(s: &str) -> &str {
-            s.split_once(',').map_or(s, |(town, _)| town)
-        }
         let (locality, municipality) = if self.policy().municipal_titles {
-            (city(locality), city(municipality))
+            (locality.split_once(',').map_or(locality, |(t, _)| t), municipality.split_once(',').map_or(municipality, |(t, _)| t))
         } else { (locality, municipality) };
         let a = OffAddr {
             street: self.put(street),
@@ -311,7 +296,6 @@ impl Official {
         self.addrs.push(a);
     }
 
-    /// Keep directory points and names in their owning map partition.
     pub fn retain_places(&mut self, owns: impl Fn(LatLon) -> bool) {
         self.localities.retain(|l| owns(l.pos));
         self.names.retain(|n| owns(n.pos));
@@ -493,31 +477,22 @@ pub(crate) fn match_key(name: &str) -> String {
     t.join(" ")
 }
 
-/// In the absence of a postcode directory, group complete addresses by postcode and
-/// locality. The point is their mean. Keep leading zeroes and country in the id.
+/// Synthesize postcode POIs from address centroids when no postcode directory is provided.
 pub(crate) fn postcodes(raw: &mut RawData, off: &Official) {
-    let Some(region) = off.region else { return };
-    let Some(digits) = region.search_policy.postcode_digits else { return };
+    let Some((region, digits)) = off.region.and_then(|r| r.search_policy.postcode_digits.map(|d| (r, d))) else { return };
     let country = region.countries.first().copied().unwrap_or(region.id).to_ascii_uppercase();
     let mut groups = FxHashMap::default();
     let osm = raw.addrs.iter().map(|a| (raw.s(a.postcode), raw.s(a.city), a.pos));
     let reg = off.addrs.iter().map(|a| (off.s(a.pc), off.s(a.loc), a.pos));
     for (pc, city, p) in reg.chain(osm) {
-        if pc.len() != digits || !pc.bytes().all(|c| c.is_ascii_digit()) || city.is_empty() || p.is_none() {
-            continue;
-        }
+        if pc.len() != digits || !pc.bytes().all(|c| c.is_ascii_digit()) || city.is_empty() || p.is_none() { continue; }
         let (lat, lon, n) = groups.entry((pc, city)).or_insert((0i64, 0i64, 0i64));
-        *lat += i64::from(p.lat);
-        *lon += i64::from(p.lon);
-        *n += 1;
+        (*lat, *lon, *n) = (*lat + i64::from(p.lat), *lon + i64::from(p.lon), *n + 1);
     }
-    let mut centres: Vec<_> = groups.into_iter().map(|((pc, city), (lat, lon, n))| {
-        (pc.to_owned(), city.to_owned(), LatLon { lat: (lat / n) as i32, lon: (lon / n) as i32 })
-    }).collect();
+    let mut centres: Vec<_> = groups.into_iter().map(|((pc, city), (lat, lon, n))| (pc.to_owned(), city.to_owned(), LatLon { lat: (lat / n) as i32, lon: (lon / n) as i32 })).collect();
     centres.sort_unstable_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
     for (pc, city, pos) in centres {
-        let code = official_code(NS_POSTCODE, hash64(&format!("{country}:{pc}:{city}")));
-        raw.add_poi(&pc, "", "Postcode", 40, CLASS_POI, &pc, &city, pos, code);
+        raw.add_poi(&pc, "", "Postcode", 40, CLASS_POI, &pc, &city, pos, official_code(NS_POSTCODE, hash64(&format!("{country}:{pc}:{city}"))));
         raw.add_poi_info(&crate::PoiInfo::default(), "plz postleitzahl postcode zip");
     }
 }
@@ -645,22 +620,14 @@ mod tests {
 
     #[test]
     fn postcode_places_follow_the_source_even_without_a_country_enum_value() {
-        static SOURCE: Region = Region {
-            id: "sample",
-            countries: &["zz"],
-            search_policy: SearchPolicy { postcode_digits: Some(5), municipal_titles: true, ..SearchPolicy::DEFAULT },
-            ..kante_core::region::CH
-        };
+        static SOURCE: Region = Region { id: "sample", countries: &["zz"], search_policy: SearchPolicy { postcode_digits: Some(5), municipal_titles: true, ..SearchPolicy::DEFAULT }, ..kante_core::region::CH };
         let pos = LatLon::from_deg(47., 8.);
         let mut off = Official::for_region(&SOURCE, BBox::around(pos, 500.));
         off.add_address("A", "1", "01234", "Hafen, Stadt", "", "", pos);
         off.add_address("B", "2", "1234", "Dorf", "", "", pos);
         let mut raw = RawData::default();
         postcodes(&mut raw, &off);
-        assert_eq!(raw.pois.len(), 1);
-        assert_eq!(raw.s(raw.pois[0].name), "01234");
-        assert_eq!(raw.s(raw.pois[0].city), "Hafen");
-        assert_eq!(raw.pois[0].code, official_code(NS_POSTCODE, hash64("ZZ:01234:Hafen")));
+        assert_eq!((raw.pois.len(), raw.s(raw.pois[0].name), raw.s(raw.pois[0].city), raw.pois[0].code), (1, "01234", "Hafen", official_code(NS_POSTCODE, hash64("ZZ:01234:Hafen"))));
     }
 
     #[test]

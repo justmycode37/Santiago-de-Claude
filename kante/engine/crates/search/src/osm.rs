@@ -206,24 +206,19 @@ impl RawData {
     fn distribute(self, out: &mut [RawData], part: impl Fn(LatLon) -> usize + Copy, bbox: Option<&BBox>) -> Result<()> {
         let inside = |p: &LatLon| !p.is_none() && bbox.is_none_or(|b| b.contains(p));
         let copy = |dst: &mut RawData, span: Span| -> Result<Span> {
-            let s = &self.text[span.off as usize..(span.off + span.len) as usize];
             let off = dst.text.len().try_into()?;
-            dst.text.push_str(s);
+            dst.text.push_str(&self.text[span.off as usize..(span.off + span.len) as usize]);
             Ok(Span { off, len: span.len })
         };
         for mut a in self.addrs.into_iter().filter(|a| inside(&a.pos)) {
             let dst = &mut out[part(a.pos)];
-            for sp in [&mut a.street, &mut a.hn, &mut a.city, &mut a.postcode] {
-                *sp = copy(dst, *sp)?;
-            }
+            for sp in [&mut a.street, &mut a.hn, &mut a.city, &mut a.postcode] { *sp = copy(dst, *sp)?; }
             dst.addrs.push(a);
         }
         for (items, extra) in [(self.pois, false), (self.extra, true)] {
             for mut p in items.into_iter().filter(|p| inside(&p.pos)) {
                 let dst = &mut out[part(p.pos)];
-                for sp in [&mut p.name, &mut p.alt, &mut p.label, &mut p.city, &mut p.postcode, &mut p.street, &mut p.hn, &mut p.kw, &mut p.info, &mut p.tags] {
-                    *sp = copy(dst, *sp)?;
-                }
+                for sp in [&mut p.name, &mut p.alt, &mut p.label, &mut p.city, &mut p.postcode, &mut p.street, &mut p.hn, &mut p.kw, &mut p.info, &mut p.tags] { *sp = copy(dst, *sp)?; }
                 if extra { dst.extra.push(p); } else { dst.pois.push(p); }
             }
         }
@@ -730,15 +725,10 @@ pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: imp
         }
         Ok(())
     };
-    let mut lat = vec![i32::MIN; needed.len()];
-    let mut lon = vec![i32::MIN; needed.len()];
-    // Keep only one batch of temporary node coordinates beside the lookup.
+    let (mut lat, mut lon) = (vec![i32::MIN; needed.len()], vec![i32::MIN; needed.len()]);
     for batch in node_blobs.chunks(256) {
         for ch in node_phase(batch, &needed, bbox.as_ref(), services) {
-            for (i, la, lo) in ch.coords {
-                lat[i as usize] = la;
-                lon[i as usize] = lo;
-            }
+            for (i, la, lo) in ch.coords { (lat[i as usize], lon[i as usize]) = (la, lo); }
             absorb(ch.data)?;
         }
     }
@@ -748,28 +738,16 @@ pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: imp
     for chunks in [&mut way_chunks, &mut rel_chunks] {
         for batch in chunks.chunks_mut(256) {
             batch.par_iter_mut().for_each(|ch| resolve_chunk(ch, &needed, &lat, &lon));
-            for ch in batch {
-                absorb(std::mem::take(ch).data)?;
-            }
+            for ch in batch { absorb(std::mem::take(ch).data)?; }
         }
     }
     drop((needed, lat, lon));
     for out in &mut out {
-        // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once
-        // (by its OpenStreetMap id), as `tags.rs` keeps the places found by kind only once.
         if paths.len() > 1 {
-            let mut seen: rustc_hash::FxHashSet<u64> = rustc_hash::FxHashSet::default();
+            let mut seen = rustc_hash::FxHashSet::default();
             out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
         }
-        log(format!(
-            "pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s",
-            out.addrs.len(),
-            out.pois.len(),
-            out.extra.len(),
-            out.segs.len(),
-            out.seg_pts.len(),
-            t0.elapsed().as_secs_f32()
-        ));
+        log(format!("pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s", out.addrs.len(), out.pois.len(), out.extra.len(), out.segs.len(), out.seg_pts.len(), t0.elapsed().as_secs_f32()));
     }
     Ok(out)
 }
