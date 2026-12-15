@@ -507,7 +507,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn signs_and_tracks() {
+    fn signs() {
         for (name, sign) in [
             ("Gleis 7", Some("7")),
             ("Bahnsteig Gleis 12", Some("12")),
@@ -530,6 +530,10 @@ mod tests {
         ] {
             assert_eq!(sign_of(name), sign, "{name}");
         }
+    }
+
+    #[test]
+    fn tracks() {
         for (name, track) in [
             ("Gleis 2", Some("2")),
             ("Bahnsteig Gleis 3a", Some("3a")),
@@ -545,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_zhv_and_austria() {
+    fn zhv_rows() {
         let csv = "\u{feff}\"SeqNo\";\"Type\";\"DHID\";\"Parent\";\"Name\";\"Latitude\";\"Longitude\"\r\n\
             \"0\";\"S\";\"de:04011:13927\";\"de:04011:13927\";\"Bremen Hbf\";\"53,083257\";\"8,813857\"\r\n\
             \"1\";\"A\";\"de:04011:13927:7\";\"de:04011:13927\";\"Bahnsteig 7+8\";\"53,083436\";\"8,813899\"\r\n\
@@ -562,7 +566,10 @@ mod tests {
         assert!(z.point("de:04011:13927:7").is_none(), "an area is no boarding point");
         assert!(z.has_tracks("de:04011:13927") && !z.has_tracks("de:04011:1"));
         assert_eq!((z.town("de:04011:13927"), z.towns_named("bremen").len()), (None, 0));
+    }
 
+    #[test]
+    fn zhv_towns() {
         let csv = "\"Type\";\"DHID\";\"Parent\";\"Name\";\"Latitude\";\"Longitude\";\"MunicipalityCode\";\"Municipality\"\n\
             \"S\";\"de:08111:6115\";\"\";\"Hauptbahnhof\";\"48,784\";\"9,182\";\"08111000\";\"Stuttgart\"\n\
             \"S\";\"de:08111:6112\";\"\";\"Charlottenplatz\";\"48,776\";\"9,184\";\"08111000\";\"Stuttgart\"\n\
@@ -576,7 +583,10 @@ mod tests {
         assert_eq!((s.len(), s[0].1), (1, 2));
         assert!((s[0].0.lat_deg() - 48.78).abs() < 1e-3);
         assert_eq!(z.towns_named("berg").len(), 2);
+    }
 
+    #[test]
+    fn austrias_register() {
         let stations = "FID,hst_id,hst_name,hst_globid,hst_x,hst_y,hst_gem_name\n\
             a,1,Klagenfurt Hauptbahnhof,at:42:3642,14.3131359,46.6162086,Klagenfurt\n\
             b,2,\"Schüttdorf Tischlerhäusl\",at:45:54364,12.79,47.30,Schüttdorf\n\
@@ -596,7 +606,10 @@ mod tests {
         assert_eq!((z.has_tracks("at:42:3642"), z.has_tracks("at:45:54364")), (true, false));
         assert_eq!((z.town("at:42:3642"), z.town("at:45:54364"), z.town("ch:23026:6")), (Some("Klagenfurt"), Some("Schüttdorf"), None));
         assert_eq!(z.towns_named(&town_phrase("Schüttdorf")).len(), 2);
+    }
 
+    #[test]
+    fn austrias_railway_numbers() {
         let nums = "FID,stg_id,stg_name,stg_globid,extids_obb,stg_x\n\
             a,1,Salzburg Hbf,at:45:50002:0:1,8100002,13.04\n\
             b,2,Salzburg Hbf,at:45:50002:0:3,8100002,13.04\n\
@@ -611,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn town_names_and_prefixes() {
+    fn cores() {
         for (town, c) in [
             ("Frankfurt am Main", "frankfurt"),
             ("Bad Homburg v. d. Höhe", "bad homburg"),
@@ -628,7 +641,10 @@ mod tests {
             assert_eq!(town_phrase(town), c, "{town}");
         }
         assert_eq!((town_name("Suhl, Stadt"), town_name("-"), town_name(" Stuttgart ")), ("Suhl", "", "Stuttgart"));
+    }
 
+    #[test]
+    fn the_town_in_a_name() {
         let mut reg = Zhv::default();
         for (i, (ph, lat, lon, n)) in [("gottingen", 51.53, 9.93, 291), ("berlin", 51.40, 9.93, 3148), ("berg", 51.38, 9.93, 12), ("berg", 48.0, 11.0, 30)].into_iter().enumerate() {
             reg.towns.push((ph.into(), LatLon::from_deg(lat, lon), n));

@@ -776,17 +776,25 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn parse_and_table_invariants() {
-        let ids = |l: &str| parse(l).map(|v| v.iter().map(|r| r.id).collect::<Vec<_>>());
-        assert_eq!(ids(DEFAULT).unwrap(), [DEFAULT]);
+    fn the_default_is_one_region_of_the_table() {
+        let r = parse(DEFAULT).unwrap();
+        assert_eq!(r.iter().map(|r| r.id).collect::<Vec<_>>(), [DEFAULT]);
         assert_eq!(of_country("li").map(|r| r.id), Some("ch"));
         assert_eq!(of_country("fr").map(|r| r.id), None);
+    }
+
+    #[test]
+    fn regions_come_in_the_tables_order() {
+        let ids = |l: &str| parse(l).map(|v| v.iter().map(|r| r.id).collect::<Vec<_>>());
         assert_eq!(ids("at, ch,de,ch").unwrap(), ["ch", "de", "at"]);
         assert_eq!(ids("de").unwrap(), ["de"]);
         assert!(ids("ch,fr").unwrap_err().contains("\"fr\""));
         assert!(ids(" , ").is_err());
         assert_eq!(ids("at,de").unwrap(), ids("de,at").unwrap());
+    }
 
+    #[test]
+    fn live_sources_are_well_formed() {
         assert_eq!((live_bit("siri-et"), live_bit("gtfs-rt"), live_bit("delfi-rt"), live_bit("nope")), (crate::SOURCE_SIRI_ET, crate::SOURCE_GTFS_RT, 4, 0));
         let lids: Vec<&str> = live_sources().map(|l| l.id).collect();
         assert!(lids.len() <= 8);
@@ -797,15 +805,16 @@ mod tests {
             assert!(l.poll.interval_s >= l.poll.min_interval_s && l.poll.min_interval_s >= 30 && l.poll.per_day > 0, "{}", l.id);
         }
         assert!(!CH.feeds[0].infer_continuations && DE.feeds[0].infer_continuations && AT.feeds.iter().all(|f| f.infer_continuations));
+    }
 
+    #[test]
+    fn the_table_is_well_formed() {
         let mut feeds = HashSet::new();
         let mut paths = HashSet::new();
-        let mut fare_ids = HashSet::new();
         for r in ALL {
             assert!(r.bounds[0] < r.bounds[2] && r.bounds[1] < r.bounds[3], "{}", r.id);
             assert!(inland_code(r) <= 15 && (inland_code(r) != 0) == r.inland.is_some(), "{}", r.id);
             assert!(of_country(r.countries[0]).is_some_and(|o| o.id == r.id), "{}", r.id);
-            assert!(r.calendar.len() == 1 && r.calendar[0].format == "openholidays" && r.calendar[0].credit == HOLIDAYS_CREDIT);
             for f in r.feeds {
                 assert!(["gtfs-sloid", "gtfs-ifopt"].contains(&f.format), "{}: {}", f.id, f.format);
                 assert!(feeds.insert(f.id), "feed {} twice", f.id);
@@ -828,6 +837,13 @@ mod tests {
                     && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id)));
                 assert!(p.starts_with(&own) || flat, "{p} is not under {own}");
             }
+        }
+    }
+
+    #[test]
+    fn tariffs_are_well_formed() {
+        let mut fare_ids = HashSet::new();
+        for r in ALL {
             for n in r.fare_networks {
                 assert!(fare_ids.insert(n.id), "fare network {} twice", n.id);
             }
@@ -855,16 +871,20 @@ mod tests {
         }
         assert!(matches!(CH.fare_networks, [FareNetwork { pricing: Pricing::Service { .. }, .. }]));
         assert_eq!(DE.zone_tariffs().map(|(n, _)| n.id).collect::<Vec<_>>(), ["mvv"]);
+    }
 
+    #[test]
+    fn credits_once_each() {
         assert_eq!(
             CH.credit_lines(),
             [
                 "Timetable and real-time data: opentransportdata.swiss",
                 "Walking network: © OpenStreetMap contributors (ODbL)",
                 "Base map and heights: © swisstopo",
-                "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)",
+                HOLIDAYS_CREDIT,
             ]
         );
+        assert!(ALL.iter().all(|r| r.calendar.len() == 1 && r.calendar[0].format == "openholidays" && r.calendar[0].credit == HOLIDAYS_CREDIT));
         assert_eq!(credit_lines(&[&CH]), CH.credit_lines());
         let de_at = credit_lines(&[&DE, &AT]);
         assert!(de_at.iter().all(|c| !c.contains("swiss")), "{de_at:?}");
@@ -877,12 +897,17 @@ mod tests {
     }
 
     #[test]
-    fn territory_border_points() {
+    fn the_file_parses_and_names_the_regions_countries() {
         let t = CH.inland.expect("a territory");
         let codes: Vec<String> = t.codes().iter().map(|c| String::from_utf8_lossy(c).into_owned()).collect();
         assert_eq!(codes, CH.countries);
         assert!(parse_territory(&t.raw[..t.raw.len() - 1]).is_err());
         assert!(parse_territory(b"KTERR1\0\0\x01\0\0\0").is_err());
+    }
+
+    #[test]
+    fn stops_at_the_border() {
+        let t = CH.inland.expect("a territory");
         assert_eq!(t.country(LatLon::NONE), None);
         for &(lat, lon, want) in &[
             (46.9480, 7.4474, Some(*b"ch")),

@@ -288,7 +288,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn alignment_and_soft_places() {
+    fn alignment() {
         let align = |sa, ta, sb, tb, tol| align_by(sa, ta, sb, tb, tol, None, 2);
         let ra = [0, 0, 600, 660, 1200, 1260, 1800, 1800];
         let rb = [0, 0, 540, 600, 1200, 1200];
@@ -298,7 +298,10 @@ mod tests {
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[3, 4, 5], (&rb, 37_560), RAIL_TOL).is_some());
         assert!(align(&[1, 2, 3], (&ra[..6], 0), &[3, 5, 6], (&rb, 1200), 120).is_none());
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[4, 3], (&rb[..4], 37_260), 3600).is_none());
+    }
 
+    #[test]
+    fn one_place_two_stations() {
         let r = [0, 0, 600, 660, 1200, 1200];
         let near: Soft = [(1, 9), (9, 1)].into_iter().collect();
         assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&r, 0), 120, None, 2).unwrap().1, vec![(1, 1), (2, 2)]);

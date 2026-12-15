@@ -212,9 +212,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tiles_schema_compression_codes_and_meta() {
-        use std::io::Read;
-        let (_d, sets) = store("all");
+    async fn a_tile_as_the_schema_reads_it() {
+        let (_d, sets) = store("schema");
         let path = sets[0].head().path();
         let url = format!("{path}/12/2132/1441.pf1");
         let (s, h, raw) = get(&sets, "GET", &url, None).await;
@@ -226,7 +225,16 @@ mod tests {
         let q: Vec<_> = st.edges.iter().map(|q| (q.id.as_str(), q.label.as_str(), q.sectors.as_str(), q.bearing, q.level, q.precision(), q.source.as_str())).collect();
         assert_eq!(q, vec![("ch:1:sloid:7000", "", "AB", None, None, pb::QuayPrecision::Station, ""), ("ch:1:sloid:7000:3:5", "5", "AB", Some(250.0), Some(-2.0), pb::QuayPrecision::Edge, "")]);
         assert!(st.edges.iter().all(|q| q.sloid == q.id));
+        drop(sets);
+    }
 
+    #[tokio::test]
+    async fn compressed_as_the_client_takes_it() {
+        use std::io::Read;
+        let (_d, sets) = store("compressed");
+        let path = sets[0].head().path();
+        let url = format!("{path}/12/2132/1441.pf1");
+        let (_, _, raw) = get(&sets, "GET", &url, None).await;
         let (s, h, br) = get(&sets, "GET", &url, Some("gzip, deflate, br, zstd")).await;
         assert_eq!((s, &h[header::CONTENT_ENCODING], &h[header::VARY]), (StatusCode::OK, &HeaderValue::from_static("br"), &HeaderValue::from_static("accept-encoding")));
         let mut un = Vec::new();
@@ -239,7 +247,13 @@ mod tests {
         assert_eq!(un, raw);
         let (s, h, body) = get(&sets, "HEAD", &url, Some("gzip")).await;
         assert_eq!((s, body.len(), h[header::CONTENT_LENGTH].to_str().unwrap()), (StatusCode::OK, 0, gz.len().to_string().as_str()));
+        drop(sets);
+    }
 
+    #[tokio::test]
+    async fn empty_unknown_and_wrong() {
+        let (_d, sets) = store("codes");
+        let path = sets[0].head().path();
         let (s, h, b) = get(&sets, "GET", &format!("{path}/12/2133/1441.pf1"), None).await;
         assert_eq!((s, &h[header::CACHE_CONTROL], b.len()), (StatusCode::NO_CONTENT, &HeaderValue::from_static(IMMUTABLE), 0));
         for u in ["/tiles/platforms/0123456789abcdef/12/2132/1441.pf1".into(), format!("{path}/13/2132/1441.pf1"), format!("{path}/12/2132/1441.pf2"), format!("{path}/12/2132/1441"), "/tiles/lines/x/12/1/1.ln1".into(), "/tiles/platforms".into(), format!("{path}/12/2132")] {
@@ -249,8 +263,24 @@ mod tests {
         for u in [format!("{path}/12/4096/1.pf1"), format!("{path}/12/1/-1.pf1"), format!("{path}/12/x/1.pf1"), format!("{path}/12/1/99999999999.pf1")] {
             assert_eq!(get(&sets, "GET", &u, None).await.0, StatusCode::BAD_REQUEST, "{u}");
         }
-        assert!(accepts("gzip, deflate, br", "br") && accepts("gzip, deflate, br", "gzip") && !accepts("gzip, deflate", "br") && !accepts("br;q=0, gzip", "br") && accepts("br;q=0.5", "br") && !accepts("", "gzip") && accepts("GZIP", "gzip") && !accepts("x-gzip-not", "gzip"));
+        drop(sets);
+    }
 
+    #[test]
+    fn accept_encoding() {
+        assert!(accepts("gzip, deflate, br", "br"));
+        assert!(accepts("gzip, deflate, br", "gzip"));
+        assert!(!accepts("gzip, deflate", "br"));
+        assert!(!accepts("br;q=0, gzip", "br"));
+        assert!(accepts("br;q=0.5", "br"));
+        assert!(!accepts("", "gzip"));
+        assert!(accepts("GZIP", "gzip"));
+        assert!(!accepts("x-gzip-not", "gzip"));
+    }
+
+    #[test]
+    fn meta_lists_a_set_with_its_bounds() {
+        let (_d, sets) = store("meta");
         let ts = tile_set(&sets[0]);
         assert_eq!((ts.kind.as_str(), ts.zoom, ts.format.as_str()), ("platforms", 12, "pf1"));
         assert!(ts.path.starts_with("/tiles/platforms/") && ts.path.len() == "/tiles/platforms/".len() + 16);

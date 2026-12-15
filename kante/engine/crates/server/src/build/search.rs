@@ -154,10 +154,14 @@ mod tests {
     use kante_core::region::{SearchPolicy, AT, DE};
 
     #[test]
-    fn search_partitions_states_bounds_and_cuts() {
+    fn map_and_register_share_one_state() {
         for (map, reg, code) in [("berlin-latest.osm.pbf", "be.zip", "DE-BE"), ("nordrhein-westfalen-latest.osm.pbf", "nw.zip", "DE-NW"), ("freiburg-regbez-latest.osm.pbf", "bw.zip", "DE-BW")] {
             assert_eq!((state(&DE, Path::new(map)), state(&DE, Path::new(reg)), state(&AT, Path::new(map))), (code, code, ""));
         }
+    }
+
+    #[test]
+    fn unlisted_region_uses_its_own_bounds_and_data() {
         static OTHER: Region = Region { id: "other", countries: &["zz"], bounds: [-10., 10., 10., 18.], search_policy: SearchPolicy::DEFAULT, ..AT };
         let mut p = Part::new(&OTHER, "");
         p.cuts = cuts(&OTHER, 1 << 30);
@@ -166,7 +170,10 @@ mod tests {
         assert_eq!((p.count(), p.owner(LatLon::from_deg(13.999, 0.)), p.owner(LatLon::from_deg(14., 0.))), (2, 0, 1));
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("missing-data");
         assert_eq!(parts(&dir, &[&OTHER]).unwrap()[0].read(&dir).unwrap().len(), 1);
+    }
 
+    #[test]
+    fn stable_address_ids_at_map_boundaries() {
         let mut p = Part::new(&DE, "");
         p.cuts = cuts(&DE, 4_902_536_754);
         assert_eq!(p.count(), 8);

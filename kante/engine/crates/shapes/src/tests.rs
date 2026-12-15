@@ -231,8 +231,7 @@ fn a_repeated_end_point_keeps_the_heading() {
 }
 
 #[test]
-fn dach_metric_grid_derived_cache_and_long_hops() {
-    // True metric snapping & lengths at Flensburg (54.78°N)
+fn matching_is_metric_at_flensburg_latitude() {
     let f = LocalFrame::at_deg(54.7836, 9.4321);
     let st = |x: f32, y: f32| (f.ll((x as f64, y as f64)), "");
     let net = from_parts_at(f, &[[0.0, 0.0], [0.0, 1000.0]], &[(SECONDARY, BOTH, "", vec![0, 1])], &[]);
@@ -242,14 +241,18 @@ fn dach_metric_grid_derived_cache_and_long_hops() {
     let net_ew = from_parts_at(f, &[[0.0, 0.0], [1000.0, 0.0]], &[(RAIL, BOTH, "", vec![0, 1])], &[]);
     assert!((net_ew.e_len[0] - 1000.0).abs() < 1.0, "east-west edge length: {}", net_ew.e_len[0]);
     assert!(off_line_in(f, &run(&net_ew, Mode::Rail, "", &[st(100.0, 5.0), st(900.0, 5.0)]), 0.0) < 0.05);
+}
 
-    // Sparse tiled grid stays tiny across 1000 km span
+#[test]
+fn shapes_grid_stays_sparse_across_dach_span() {
     let sparse = from_parts(&[[0.0, 0.0], [100.0, 0.0], [100_000.0, 900_000.0], [100_100.0, 900_000.0]], &[(RAIL, BOTH, "", vec![0, 1]), (RAIL, BOTH, "", vec![2, 3])], &[]);
     assert!(sparse.grid.tiled.tiles() <= 8, "tiles = {}", sparse.grid.tiled.tiles());
     assert!(sparse.grid.tiled.byte_size() < 4096, "bytes = {}", sparse.grid.tiled.byte_size());
+}
 
-    // Derived lengths/boxes roundtrip in place + net cache + incremental byte-identity
-    let dir = std::env::temp_dir().join(format!("kante-shapes-dach-test-{}", std::process::id()));
+#[test]
+fn shapes_derived_lengths_and_boxes_roundtrip_in_place() {
+    let dir = std::env::temp_dir().join(format!("kante-shapes-derived-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let p = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
     let mut sh = crate::Shapes {
@@ -271,7 +274,13 @@ fn dach_metric_grid_derived_cache_and_long_hops() {
     assert_eq!(&loaded.pattern_bbox[..], &sh.pattern_bbox[..]);
     assert_eq!(&loaded.hop_bbox[..], &sh.hop_bbox[..]);
     drop(loaded);
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
+#[test]
+fn shapes_net_cache_and_incremental_build_are_byte_identical() {
+    let dir = std::env::temp_dir().join(format!("kante-shapes-net-cache-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     let (ox, oy) = (1000.0, 1000.0);
     let pts = vec![[ox, oy], [ox + 1000.0, oy], [ox + 2000.0, oy], [ox + 3000.0, oy], [ox, oy + 40.0], [ox + 1000.0, oy + 40.0], [ox + 2000.0, oy + 40.0]];
     let net = from_parts(&pts, &[(RAIL, BOTH, "", vec![0, 1, 2, 3]), (SECONDARY, BOTH, "", vec![4, 5, 6])], &[(RK_TRAIN, "S1", vec![0])]);
@@ -318,8 +327,10 @@ fn dach_metric_grid_derived_cache_and_long_hops() {
     assert_eq!(std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap(), "incremental shapes must be byte-for-byte identical to clean build");
     drop(net2);
     let _ = std::fs::remove_dir_all(&dir);
+}
 
-    // Long DACH ICE hop pop scaling + ModeComps equivalence
+#[test]
+fn hop_max_pops_scales_for_long_dach_hops() {
     assert_eq!(hop_max_pops(1_000.0), 3_000_000);
     assert_eq!(hop_max_pops(150_000.0), 3_000_000);
     let berlin_hannover = hop_max_pops(250_000.0);

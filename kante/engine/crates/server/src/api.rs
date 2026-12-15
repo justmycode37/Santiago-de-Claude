@@ -754,7 +754,7 @@ mod region_tests {
     use kante_core::region;
 
     #[test]
-    fn regions_selections_and_credits() {
+    fn the_regions_are_those_of_the_feeds() {
         let mut tt = Timetable { start_date: 20_000, n_days: 365, ..Default::default() };
         assert!(regions_of(&tt, &[], None).is_empty());
         let src = &region::CH.feeds[0];
@@ -763,15 +763,7 @@ mod region_tests {
         assert_eq!((r.len(), r[0].id, r[0].countries.as_slice(), r[0].bounds), (1, "ch", &["ch", "li"][..], [5.7, 45.6, 10.7, 48.0]));
         assert_eq!((r[0].valid_from.as_str(), r[0].valid_to.as_str(), r[0].feeds[0].id.as_str(), r[0].feeds[0].version.as_str()), (time::fmt_date(20_010).as_str(), time::fmt_date(20_300).as_str(), "ch", "v"));
         assert!(r[0].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
-        assert_eq!(
-            r[0].attribution,
-            [
-                "Timetable and real-time data: opentransportdata.swiss",
-                "Walking network: © OpenStreetMap contributors (ODbL)",
-                "Base map and heights: © swisstopo",
-                kante_core::region::HOLIDAYS_CREDIT,
-            ]
-        );
+        assert_eq!(r[0].attribution, region::CH.credit_lines());
 
         tt.feeds.extend([
             Feed { id: "delfi".into(), start_date: 20_100, end_date: 20_200, ..Default::default() },
@@ -787,7 +779,10 @@ mod region_tests {
         tt.feeds.retain(|f| f.id != "mvo-rail");
         let r = regions_of(&tt, &[], None);
         assert_eq!((r[2].valid_from.as_str(), r[2].valid_to.as_str()), (time::fmt_date(20_250).as_str(), time::fmt_date(20_400).as_str()));
+    }
 
+    #[test]
+    fn a_selection_is_its_regions() {
         for list in ["ch", "de", "at", "de,at", "at,de", "ch,de,at", "at,de,ch"] {
             let regions = region::parse(list).unwrap();
             let mut tt = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
@@ -798,98 +793,100 @@ mod region_tests {
             let got = regions_of(&app.tt, &f, Some(&app));
             assert_eq!(got.iter().map(|r| r.id).collect::<Vec<_>>(), regions.iter().map(|r| r.id).collect::<Vec<_>>(), "{list}");
             for (g, r) in got.iter().zip(&regions) {
-                assert!(g.features.iter().all(|x| r.features.contains(x)) && g.features.contains(&"platforms"), "{list}: {}", r.id);
+                assert!(g.features.iter().all(|x| r.features.contains(x)), "{list}: {}: {:?}", r.id, g.features);
+                assert!(g.features.contains(&"platforms"), "{list}: {}", r.id);
             }
             assert_eq!(f.contains(&"formation"), regions.iter().any(|r| r.features.contains(&region::feature::FORMATION)), "{list}");
         }
+    }
 
+    #[test]
+    fn the_engine_credits_its_regions() {
         let credits = |ids: &[&str]| {
             let mut tt = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
             tt.feeds = ids.iter().map(|id| Feed { id: (*id).into(), attribution: region::of_feed(id).unwrap().1.credit.into(), start_date: 20_000, end_date: 20_029, ..Default::default() }).collect();
             meta_of(&App::bare(tt)).attribution
         };
-        assert_eq!(
-            credits(&["ch"]),
-            [
-                "Timetable and real-time data: opentransportdata.swiss",
-                "Walking network: © OpenStreetMap contributors (ODbL)",
-                "Base map and heights: © swisstopo",
-                kante_core::region::HOLIDAYS_CREDIT,
-            ]
-        );
-        let (de_at, all) = (credits(&["delfi", "mvo-rail"]), credits(&["ch", "delfi", "mvo-rail"]));
-        assert!(!de_at.iter().any(|c| c.contains("swiss")) && de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("Mobilitätsverbünde")));
-        assert_eq!(
-            all[..4],
-            [
-                "Timetable and real-time data: opentransportdata.swiss",
-                "Walking network: © OpenStreetMap contributors (ODbL)",
-                "Base map and heights: © swisstopo",
-                kante_core::region::HOLIDAYS_CREDIT,
-            ]
-        );
-        assert!(de_at.iter().all(|c| all.contains(c)) && all.iter().filter(|c| c.contains("Walking network: © OpenStreetMap")).count() == 1 && all.iter().filter(|c| c.contains(region::HOLIDAYS_CREDIT)).count() == 1);
+        assert_eq!(credits(&["ch"]), region::CH.credit_lines());
+        let de_at = credits(&["delfi", "mvo-rail"]);
+        assert!(!de_at.iter().any(|c| c.contains("swiss")), "{de_at:?}");
+        assert!(de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("Mobilitätsverbünde")));
+        let all = credits(&["ch", "delfi", "mvo-rail"]);
+        assert_eq!(all[..4], region::CH.credit_lines()[..]);
+        let once = |line: &str| all.iter().filter(|c| c.contains(line)).count() == 1;
+        assert!(de_at.iter().all(|c| all.contains(c)));
+        assert!(once("Walking network: © OpenStreetMap"));
+        assert!(once(region::HOLIDAYS_CREDIT));
     }
 
     #[test]
-    fn per_region_features_and_per_feed_live_isolation() {
-        let mut app = crate::state::testutil::dach_app("mvo-rail");
+    fn region_meta_and_departures_report_live_per_feed() {
+        let app = crate::state::testutil::dach_app("mvo-rail");
         let ch_rt = model::RealtimeMeta { enabled: true, source: Some("siri-et".into()), updated_at: Some(1_700_000_000), ..Default::default() };
         let de_pending = model::RealtimeMeta { enabled: true, ..Default::default() };
-        let de_live = model::RealtimeMeta { enabled: true, source: Some("gtfs-rt".into()), updated_at: Some(1_700_000_050), trips: Some(123_163), extras: Some(0), ..Default::default() };
+        let de_live = model::RealtimeMeta { enabled: true, source: Some("gtfs-rt".into()), updated_at: Some(1_700_000_050), ..Default::default() };
         {
             let mut live = app.live.write();
             live.meta = ch_rt.clone();
             live.by_feed.insert("ch".into(), ch_rt);
             live.by_feed.insert("delfi".into(), de_pending);
         }
-        fn get<'a>(m: &'a model::MetaResponse, id: &str) -> &'a model::Region {
-            m.regions.iter().find(|r| r.id == id).unwrap()
-        }
         let meta = meta_of(&app);
-        let (ch, de, at) = (get(&meta, "ch"), get(&meta, "de"), get(&meta, "at"));
-        assert!(ch.features.contains(&"live") && de.features.contains(&"live") && !at.features.contains(&"live"));
+        let ch = meta.regions.iter().find(|r| r.id == "ch").unwrap();
+        let de = meta.regions.iter().find(|r| r.id == "de").unwrap();
+        let at = meta.regions.iter().find(|r| r.id == "at").unwrap();
+        assert!(ch.features.contains(&"live"));
+        assert!(de.features.contains(&"live"));
+        assert!(!at.features.contains(&"live"));
         assert_eq!(ch.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), Some(1_700_000_000));
         assert_eq!(de.feeds[0].realtime.as_ref().and_then(|m| m.updated_at), None);
         assert!(at.feeds[0].realtime.is_none());
         assert!(app.departures_realtime(&[], &[], 0), "CH has live data");
         assert!(!app.departures_realtime(&[], &[], 1), "DE has no snapshot yet");
         assert!(!app.departures_realtime(&[], &[], 2), "AT has no live feed");
-        app.live.write().by_feed.insert("delfi".into(), de_live.clone());
+        app.live.write().by_feed.insert("delfi".into(), de_live);
         assert!(app.departures_realtime(&[], &[], 1), "DE live once its snapshot arrives");
         assert!(!app.departures_realtime(&[], &[], 2), "AT still false");
-        assert!(ch.features.contains(&"formation") && !de.features.contains(&"formation") && !de.features.contains(&"occupancy") && !at.features.contains(&"formation") && !at.features.contains(&"occupancy"));
+        assert!(ch.features.contains(&"formation"));
+        assert!(!de.features.contains(&"formation") && !de.features.contains(&"occupancy"));
+        assert!(!at.features.contains(&"formation") && !at.features.contains(&"occupancy"));
 
-        // DE-only engine advertises neither formation nor occupancy.
         let de_meta = meta_of(&App::bare(Timetable { start_date: 20_000, n_days: 30, feeds: vec![Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }], ..Default::default() }));
         assert!(!de_meta.features.contains(&"formation") && !de_meta.features.contains(&"formation-stops") && !de_meta.features.contains(&"occupancy"));
         assert_eq!(de_meta.regions.len(), 1);
         assert_eq!(de_meta.regions[0].id, "de");
         assert!(!de_meta.regions[0].features.contains(&"formation") && !de_meta.regions[0].features.contains(&"occupancy"));
+    }
 
-        // Per-region walk/platforms/hills and no DE->CH live leak.
+    #[test]
+    fn meta_features_and_live_are_per_region_without_first_region_fallback() {
+        let mut app = crate::state::testutil::dach_app("mvo-rail");
         let mut g = WalkGraph::default();
         (g.adj_off, g.slopes) = (vec![0u32].into(), vec![EdgeSlope::default()].into());
         app.walk = Some(kante_walk::WalkRouter::new(Arc::new(g)));
         (app.walk_regions, app.platform_tiles, app.hill_regions) = (vec!["ch", "de", "at"], true, vec!["ch".into()]);
+        let de_live = model::RealtimeMeta { enabled: true, source: Some("gtfs-rt".into()), updated_at: Some(1_797_277_461), trips: Some(123_163), extras: Some(0), ..Default::default() };
         {
             let mut live = app.live.write();
-            live.by_feed.clear();
             live.meta = de_live.clone();
             live.by_feed.insert("delfi".into(), de_live);
         }
+        fn get<'a>(m: &'a model::MetaResponse, id: &str) -> &'a model::Region {
+            m.regions.iter().find(|r| r.id == id).unwrap()
+        }
         let m = meta_of(&app);
         let (ch, de, at) = (get(&m, "ch"), get(&m, "de"), get(&m, "at"));
-        assert!(ch.features.contains(&"walk") && ch.features.contains(&"platforms") && ch.features.contains(&"hills") && !ch.features.contains(&"live"));
+        assert!(ch.features.contains(&"walk") && ch.features.contains(&"platforms") && ch.features.contains(&"hills"));
         assert!(de.features.contains(&"walk") && de.features.contains(&"platforms") && de.features.contains(&"live") && !de.features.contains(&"hills"));
         assert!(at.features.contains(&"walk") && at.features.contains(&"platforms") && !at.features.contains(&"live") && !at.features.contains(&"hills"));
-        let ch_rt = ch.feeds[0].realtime.as_ref().unwrap();
-        assert!(!ch_rt.enabled && ch_rt.trips.is_none() && ch_rt.updated_at.is_none());
+        assert!(!ch.features.contains(&"live"));
+        let ch_rt = ch.feeds[0].realtime.as_ref().expect("ch has live sources in region table");
+        assert!(!ch_rt.enabled && ch_rt.trips.is_none() && ch_rt.updated_at.is_none(), "ch.feeds[0].realtime leaked: enabled={} trips={:?}", ch_rt.enabled, ch_rt.trips);
         assert_eq!(de.feeds[0].realtime.as_ref().and_then(|m| m.trips), Some(123_163));
         assert!(at.feeds[0].realtime.is_none());
         (app.walk_regions, app.platform_tiles) = (vec!["ch", "at"], false);
         let m2 = meta_of(&app);
-        assert!(get(&m2, "ch").features.contains(&"walk") && !get(&m2, "de").features.contains(&"walk") && get(&m2, "at").features.contains(&"walk"));
+        assert!(!get(&m2, "de").features.contains(&"walk") && get(&m2, "ch").features.contains(&"walk") && get(&m2, "at").features.contains(&"walk"));
         assert!(["ch", "de", "at"].into_iter().all(|id| !get(&m2, id).features.contains(&"platforms")));
     }
 }

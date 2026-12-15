@@ -467,23 +467,39 @@ mod tests {
         Request::new(pb::WalkRequest { from: place(46.949, 7.439), to: place(46.95, 7.44), time, ..Default::default() })
     }
 
+    async fn has_feat(s: &Service, f: &str) -> bool {
+        s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|x| x == f)
+    }
+
     #[tokio::test]
-    async fn fares_and_holidays_endpoints() {
-        use kante_core::holidays::{Area, Grid, Holidays, Kind, Span};
+    async fn fares_only_with_their_zones() {
         let s = svc();
         let ride = |trip: &str, date: &str, from_seq, to_seq| pb::FareRide { trip_id: trip.into(), date: date.into(), from_seq, to_seq };
         let ask_f = |rides| Request::new(pb::FareRequest { rides });
-        let ask_h = |from_day, to_day| Request::new(pb::HolidaysRequest { from_day, to_day });
-        async fn has_feat(s: &Service, f: &str) -> bool {
-            s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|x| x == f)
-        }
         assert_eq!(s.get_fare(ask_f(vec![ride("t", "2026-12-15", 0, 1)])).await.unwrap_err().code(), tonic::Code::FailedPrecondition);
+        assert!(!has_feat(&s, "fare").await);
+
+        let mut app = Arc::into_inner(s.app).unwrap();
+        app.fares = Some(kante_core::fares::Fares { networks: vec![kante_core::fares::NetworkStops { network: "mvv".into(), ..Default::default() }] });
+        let s = Service { app: Arc::new(app), shares: s.shares };
+        assert!(has_feat(&s, "fare").await);
+        for bad in [vec![], vec![ride("t", "15.12.2026", 0, 1)], vec![ride("t", "2026-12-15", 1, 1)], (0..33).map(|_| ride("t", "2026-12-15", 0, 1)).collect()] {
+            assert_eq!(s.get_fare(ask_f(bad)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+        let none = s.get_fare(ask_f(vec![ride("nope", "2026-12-15", 0, 1)])).await.unwrap().into_inner();
+        assert!(none.fare.is_none() && none.reason.contains("unknown trip"), "{none:?}");
+    }
+
+    #[tokio::test]
+    async fn holidays_in_the_days_asked_and_the_grid_as_runs() {
+        use kante_core::holidays::{Area, Grid, Holidays, Kind, Span};
+        let s = svc();
+        let ask_h = |from_day, to_day| Request::new(pb::HolidaysRequest { from_day, to_day });
         assert_eq!(s.get_holidays(ask_h(0, 0)).await.unwrap_err().code(), tonic::Code::FailedPrecondition, "without holidays.bin");
-        assert!(!has_feat(&s, "fare").await && !has_feat(&s, "holidays").await);
+        assert!(!has_feat(&s, "holidays").await);
 
         let span = |from, to, kind| Span { from, to, kind };
         let mut app = Arc::into_inner(s.app).unwrap();
-        app.fares = Some(kante_core::fares::Fares { networks: vec![kante_core::fares::NetworkStops { network: "mvv".into(), ..Default::default() }] });
         app.holidays = Some(Holidays {
             areas: vec![Area { code: "CH-ZH".into(), country: "ch".into(), name: "Zürich".into(), public: vec![span(100, 100, Kind::All), span(200, 202, Kind::Part)], school: vec![span(150, 180, Kind::All)] }],
             sets: vec![vec![], vec![0]],
@@ -491,12 +507,7 @@ mod tests {
             first: 50, last: 400, source: "test".into(),
         });
         let s = Service { app: Arc::new(app), shares: s.shares };
-        assert!(has_feat(&s, "fare").await && has_feat(&s, "holidays").await);
-        for bad in [vec![], vec![ride("t", "15.12.2026", 0, 1)], vec![ride("t", "2026-12-15", 1, 1)], (0..33).map(|_| ride("t", "2026-12-15", 0, 1)).collect()] {
-            assert_eq!(s.get_fare(ask_f(bad)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
-        }
-        let none = s.get_fare(ask_f(vec![ride("nope", "2026-12-15", 0, 1)])).await.unwrap().into_inner();
-        assert!(none.fare.is_none() && none.reason.contains("unknown trip"), "{none:?}");
+        assert!(has_feat(&s, "holidays").await);
 
         let all = s.get_holidays(ask_h(0, 0)).await.unwrap().into_inner();
         let grid = all.grid.unwrap();

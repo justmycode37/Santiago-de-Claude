@@ -749,16 +749,29 @@ mod tests {
             let set = crate::pbf::PbfSet::open(&pbfs).unwrap();
             let (g, _, _) = crate::import_with_set(&set, None, None, false).unwrap();
             let (attrs, _) = crate::attrs::import_attrs_set(&set, &g, None).unwrap();
-            let (e10, e11) = (g.edge_way.iter().position(|&w| w == 10).unwrap(), g.edge_way.iter().position(|&w| w == 11).unwrap());
-            assert_eq!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE != 0, !is_new);
-            assert_eq!(attrs.edge[e11] & EA_HOURS != 0, is_new);
-            if is_new { assert!(attrs.kerb[e10] & KB_LEFT != 0 && attrs.kerb[e10] & KB_RIGHT == 0 && attrs.hours == ["oh:06:00-22:00"]); }
-            else { assert!(attrs.hours.contains(&"oh:08:00-18:00".to_string())); }
+            let e10 = g.edge_way.iter().position(|&w| w == 10).expect("road way 10");
+            let e11 = g.edge_way.iter().position(|&w| w == 11).expect("path way 11");
+            if is_new {
+                assert_eq!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "new file has no separate sidewalk");
+                assert_ne!(attrs.kerb[e10] & KB_LEFT, 0, "new file has sidewalk=left");
+                assert_eq!(attrs.kerb[e10] & KB_RIGHT, 0, "old file's sidewalk=right must not overwrite");
+                assert_ne!(attrs.edge[e11] & EA_HOURS, 0, "new file's park covers path 11");
+                assert_eq!(attrs.hours, vec!["oh:06:00-22:00"]);
+            } else {
+                assert_ne!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "old file has separate sidewalk");
+                assert_eq!(attrs.edge[e11] & EA_HOURS, 0, "old file's shifted park does not cover path 11");
+                assert!(attrs.hours.contains(&"oh:08:00-18:00".to_string()));
+            }
             let want_lat = if is_new { 470_010_000 } else { 470_012_000 };
+            let want_kind = if is_new { DoorKind::Main } else { DoorKind::Service };
             let near = crate::buildings::import_buildings_near_boxes(&set, &[kante_core::geo::BBox { min: LatLon { lat: 470_009_000, lon: 90_009_000 }, max: LatLon { lat: 470_013_000, lon: 90_013_000 } }], None).unwrap();
-            assert_eq!((near.buildings.len(), near.buildings[0].outer[0].lat), (1, want_lat));
+            assert_eq!(near.buildings.len(), 1);
+            assert_eq!(near.buildings[0].outer[0].lat, want_lat, "import_buildings_near_boxes first file wins");
             let recs = crate::buildings::extract_building_tiles(&set, None, crate::buildings::TileSpec::whole()).unwrap().take_tile((0, 0)).unwrap();
-            assert_eq!((recs.len(), recs[0].origin.lat, recs[0].entrances.len(), recs[0].entrances[0].kind), (1, want_lat, 1, if is_new { DoorKind::Main } else { DoorKind::Service }));
+            assert_eq!(recs.len(), 1);
+            assert_eq!(recs[0].origin.lat, want_lat, "extract_building_tiles first file wins on coords");
+            assert_eq!(recs[0].entrances.len(), 1);
+            assert_eq!(recs[0].entrances[0].kind, want_kind, "extract_building_tiles first file wins on entrance");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -435,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn calendars_states_groups_and_skips() {
+    fn a_state_has_its_own_days_and_part_of_a_state_is_part() {
         let de = cal(
             "de",
             "de",
@@ -457,7 +457,10 @@ mod tests {
         assert_eq!((by.school_on(d("2026-08-03")), by.school_on(d("2026-09-14")), by.school_on(d("2026-09-15"))), (Kind::All, Kind::All, Kind::None));
         assert_eq!(sn.school_on(d("2026-08-10")), Kind::None);
         assert_eq!(by.school, [Span { from: d("2026-08-03"), to: d("2026-09-14"), kind: Kind::All }]);
+    }
 
+    #[test]
+    fn school_types_and_half_days() {
         let ch = cal(
             "ch",
             "ch",
@@ -475,7 +478,10 @@ mod tests {
         assert_eq!(zh.school_on(d("2026-07-20")), Kind::Part, "one school type is off");
         assert_eq!(zh.school_on(d("2026-12-31")), Kind::All, "the rows' last day is clamped to the range");
         assert_eq!(so.school_on(d("2026-04-04")), Kind::None);
+    }
 
+    #[test]
+    fn a_country_without_states_is_one_area() {
         let li = cal(
             "li",
             "li",
@@ -494,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn grid_rasterize_holes_and_borders() {
+    fn a_place_is_in_its_areas_cells_and_a_border_cell_in_both() {
         let left = vec![vec![(0.0, 0.0), (1.05, 0.0), (1.05, 1.0), (0.0, 1.0)]];
         let right = vec![
             vec![(1.05, 0.0), (2.0, 0.0), (2.0, 1.0), (1.05, 1.0)],

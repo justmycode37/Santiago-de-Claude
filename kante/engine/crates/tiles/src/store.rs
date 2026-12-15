@@ -305,7 +305,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn store_roundtrip_compression_hashing_and_validation() {
+    fn written_and_read_in_place() {
         let d = temp("store");
         let p = d.0.join("x.tiles");
         let mut w = Writer::create(&p, "platforms", "pf1", 12).unwrap();
@@ -337,7 +337,10 @@ pub(crate) mod tests {
         let want = [(a[0] * 1e7).floor(), (a[1] * 1e7).floor(), (b[2] * 1e7).ceil(), (b[3] * 1e7).ceil()].map(|v| v as i32);
         assert_eq!(head.bounds, want);
         drop(s);
+    }
 
+    #[test]
+    fn the_hash_names_the_content() {
         let d_hash = temp("hash");
         let make = |name: &str, tiles: &[(u32, u32, &[u8])]| {
             let mut w = Writer::create(&d_hash.0.join(name), "platforms", "pf1", 12).unwrap();
@@ -366,7 +369,11 @@ pub(crate) mod tests {
         assert_eq!((e.tiles, e.bounds), (0, [0; 4]));
         let st = Store::open(&d_hash.0.join("f")).unwrap();
         assert!(st.is_empty() && st.get(1, 2).is_none());
+        drop(st);
+    }
 
+    #[test]
+    fn a_batch_writes_what_one_by_one_writes() {
         let d_batch = temp("batch");
         let tiles: Vec<(u32, u32, Vec<u8>)> = (0..40u32).map(|i| (i / 7, i % 7, (0..i * 13).map(|b| (b % 7) as u8).collect())).collect();
         let mut wa = Writer::create(&d_batch.0.join("a"), "platforms", "pf1", 12).unwrap();
@@ -378,7 +385,10 @@ pub(crate) mod tests {
         wb.add_batch(&tiles[25..]).unwrap();
         assert_eq!(wa.finish(Vec::new()).unwrap(), wb.finish(Vec::new()).unwrap());
         assert_eq!(std::fs::read(d_batch.0.join("a")).unwrap(), std::fs::read(d_batch.0.join("b")).unwrap());
+    }
 
+    #[test]
+    fn a_damaged_store_is_refused() {
         let d_bad = temp("bad");
         let bad = d_bad.0.join("x");
         let mut w = Writer::create(&bad, "platforms", "pf1", 12).unwrap();

@@ -308,11 +308,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn terrarium_grid_and_store_roundtrip() {
+    fn terrarium_is_exact() {
         assert_eq!(terrarium(128, 0, 0), 0.0);
         assert_eq!(terrarium(130, 47, 128), 2.0 * 256.0 + 47.0 + 0.5);
         assert_eq!(terrarium(255, 255, 255), 32767.0 + 255.0 / 256.0);
+    }
 
+    #[test]
+    fn pixels_and_keys() {
         let g = MercGrid { zoom: 12, tile: 512 };
         let (x, y) = g.pixel(&LatLon::from_deg(0.0, 0.0));
         assert!((x + 0.5 - g.width() as f64 / 2.0).abs() < 1e-6 && (y + 0.5 - g.width() as f64 / 2.0).abs() < 1e-3, "{x} {y}");
@@ -320,7 +323,10 @@ pub(crate) mod tests {
         for (c, r) in [(0, 0), (7, 7), (8, 0), (1_100_003, 700_001), (2_097_151, 2_097_151)] {
             assert_eq!(g.unkey(g.key(c, r)), (c, r));
         }
+    }
 
+    #[test]
+    fn heights_from_an_archive_and_from_the_store_agree() {
         let size = 16;
         let f = |tx: u32, ty: u32| move |c: u32, r: u32| 400.0 + (tx * size + c - 16_000) as f32 * 0.25 + (ty * size + r - 11_200) as f32 * 1.5 + 0.0078125;
         let tiles: Vec<_> = [(1000, 700), (1001, 700), (1000, 701)]
