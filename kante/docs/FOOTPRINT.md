@@ -136,29 +136,35 @@ core; the others wait their turn): with `KANTE_PLAN_SLOTS=2` under `MemoryMax=10
 answered (696 requests, no errors; Plan median 220 ms, 95th percentile 548 ms, as they queue). So: 1 GB for one
 request at a time, or with `KANTE_PLAN_SLOTS=2`; about 1.5 GB for 8 at once on every core.
 
-**Plans through vias.** A plan's search keeps labels of 313 bytes per stop (`plan.rs`, `Scratch::ensure`); through
-vias it keeps a set per via and one more, so up to four times that. The server splits a plan's departures over 4–6
-windows searched at once, each with its own labels; through vias it splits them over as many times fewer (at least
-one), so a plan through vias holds no more labels at once than one without.
+**Plans through vias.** A plan's search keeps labels of 313 bytes per stop (`plan.rs`, `Scratch::ensure`); through vias
+it keeps a set per via and one more, so up to four times that. The server splits a plan's departures over 4–6 windows
+searched at once, each with its own labels; through vias it splits them over as many times fewer (at least one), so a
+plan through vias holds no more labels at once than one without.
 A search through vias does not keep its labels for the next one (only searches without vias do; kept, they stacked
 beside the plain sets and only grew, up to 528 MB more under `KANTE_PLAN_SLOTS=2`). It makes its own in the room of as
-many sets the plain searches keep idle, dropping those first (`Pool::shed`), and hands its memory back to the system
-when it ends (`pool::released`, `malloc_trim`; glibc would keep blocks of up to 32 MB in its arenas). So the label sets
-in memory, kept and in use, are never more than plain searches alone make, and the limits above hold with vias too
-(the `malloc_trim` not yet measured on Linux). The price: a via search allocates and clears its labels anew, 4.6 ms
-per window for one via and 9 ms for three on a synthetic 70,000-stop network (release build on Windows, 20 plans each;
-a kept set clears only the entries its last search touched), and a plain search after it allocates again the sets it
-dropped. The test `crates/raptor/tests/scratch_kept.rs` counts the heap for 10,005 stops (timetable, router and one
-plain set of 3.1 MB): 7.5 MB after a plain search, and 7.5 MB again after a 3-via, a 1-via and a plain search more
-(20.1 MB when via searches kept theirs); at most 16.9 MB during the 3-via search, its four sets in the plain set's room
-(20.1 MB without).
+many sets the plain searches keep idle, dropping those first (`Pool::shed`), and asks the allocator to hand its memory
+back to the system when it ends (`pool::released`, `malloc_trim`, which may release nothing; glibc would otherwise keep
+blocks of up to 32 MB in its arenas; not yet measured on Linux). So the label sets in memory, kept and in use, are no
+more than plain searches make as long as the plans' windows do not outnumber the cores: with `KANTE_PLAN_SLOTS=2` (2 ×
+4–6 windows), and so the 1 GB limit above holds with vias too. With a slot per core they can: plain windows queue for
+the cores (16 sets at most on 16), while eight 3-via plans run one window of four sets each, 32 sets (about 700 MB on
+70,000 stops against 350 MB). Eight at once through three vias need about 0.35 GB more than the 1.5 GB above. The price:
+a via search allocates and clears its labels anew, 4.6 ms per window for one via and 9 ms for three on a synthetic
+70,000-stop network (release build on Windows, 20 plans each; a kept set clears only the entries its last search
+touched), and a plain search after it allocates again the sets it dropped (about 2.3 ms per set, the windows in
+parallel). The test `crates/raptor/tests/scratch_kept.rs` counts the heap for 10,005 stops (timetable, router and one
+plain set of 3.1 MB): 7.5 MB after a plain search, and 7.5 MB again after a 3-via, a 1-via and a plain search more (20.1
+MB when via searches kept theirs); at most 16.9 MB during the 3-via search, its four sets in the plain set's room (20.1
+MB without). With four plain sets kept from searches at once (17.0 MB), a 3-via search holds no more (26.6 MB when it
+dropped one).
 
 ## Against the 10 % target
 
 - Memory at rest: 11 % of main's (private, idle); 12 % started.
 - Memory under load: 17 % private; about 40 % counting the cache pages a fast engine keeps resident (3 GB of 7 GB in
   the service's own count). Still fast down to about 1.5–2 GB; 1 GB works at three times the plan time for one request at a time, and
-  for many at once only with `KANTE_PLAN_SLOTS=2` (8 at once on every core need about 1.5 GB).
+  for many at once only with `KANTE_PLAN_SLOTS=2` (8 at once on every core need about 1.5 GB; through three vias, by
+  the labels alone, about 1.9 GB).
 - Disk: a third (about 5.5 GB of 16.6 GB, not counting the build's `target/`), and 2.8 GB more while a release is
   built. The raw inputs (1.4 GB), the terrain heights (0.4 GB) and one set of caches (2.8 GB) are the floor without
   giving up building on the host, reading the caches in place, or going back to the release before.

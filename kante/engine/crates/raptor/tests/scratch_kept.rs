@@ -37,6 +37,7 @@ fn via_searches_keep_no_more_than_plain_ones() {
         assert!(!js.is_empty());
     };
 
+    let base = heap();
     plan(&[]);
     let plain = heap();
     assert!(plain > 0, "the counting allocator is not in use");
@@ -57,4 +58,29 @@ fn via_searches_keep_no_more_than_plain_ones() {
     );
     assert!(peak < plain + 3 * layer + layer / 4, "the 3-via search held {} bytes more", peak - plain);
     assert!(mixed < plain + layer / 4, "via searches kept {} bytes more", mixed as isize - plain as isize);
+
+    // Several plain sets kept idle (plain searches at once): the 3-via search's four sets take the room of as many.
+    let sets = |h: usize| ((h as f64 - base as f64) / layer as f64).round() as usize;
+    for _ in 0..20 {
+        let go = std::sync::Barrier::new(4);
+        std::thread::scope(|t| {
+            for _ in 0..4 {
+                t.spawn(|| {
+                    go.wait();
+                    plan(&[]);
+                });
+            }
+        });
+        if sets(heap()) >= 4 {
+            break;
+        }
+    }
+    let warm = heap();
+    let k = sets(warm);
+    assert!(k >= 2, "plain searches at once kept only {k} sets");
+    reset_peak();
+    plan(&three);
+    let peak = heap_peak();
+    eprintln!("{k} plain sets kept: {:.1} MB; at most {:.1} MB during a 3-via search", warm as f64 / 1e6, peak as f64 / 1e6);
+    assert!(peak < warm + 4usize.saturating_sub(k) * layer + layer / 4, "the 3-via search held {} bytes more", peak - warm);
 }

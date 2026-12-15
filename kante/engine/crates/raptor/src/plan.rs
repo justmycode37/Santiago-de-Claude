@@ -365,8 +365,9 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
         // A via search's labels are not kept (they would stay beside the plain ones): it makes its own, in the room of
         // as many idle plain sets, so the sets in memory are no more than plain searches alone make. Its memory goes
         // back to the system when it ends, also when it panics.
-        // shortcut: a plain search after it allocates the sets it shed again; pool label layers across both kinds if that
-        // shows in plain times
+        // shortcut: a plain search after it allocates the sets it shed again, and via windows running on every core hold
+        // more sets than plain ones can (see FOOTPRINT.md); pool label layers across both kinds, counted against the
+        // cores, if either shows in plain times or memory
         struct Fresh(Scratch);
         impl Drop for Fresh {
             fn drop(&mut self) {
