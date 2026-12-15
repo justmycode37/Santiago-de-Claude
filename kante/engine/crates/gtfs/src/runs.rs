@@ -1,25 +1,14 @@
-//! A feed's stop times in compact form, made trip by trip while `stop_times.txt` is read.
-//!
-//! A trip's rows are two things many trips share: where it calls (the stops with their pickup and drop-off flags:
-//! its *sequence*) and how it runs (arrival and departure at every call, counted from its first arrival: its
-//! *running times*). Both are kept once ([`Store`]), and a trip is three numbers: its sequence, its running times
-//! and when it starts. DELFI's 76 million rows (1.5 GB as rows) are 315,000 sequences and 436,000 running times.
-//!
-//! Rows of a trip are consecutive and in order in every feed seen so far, so a trip is closed as soon as the next
-//! one begins ([`Compactor::push`]). A file that is not like that is noticed ([`Compactor::messy`]) and read again
-//! as a whole, sorted, and then fed trip by trip the same way ([`Compactor::add_trip`]).
+//! Compact interned stop-time runs (`Store`/`Runs`/`Compactor`) and impossible-hop filtering.
 
 use crate::patterns::{normalise_trip, NormStats};
 use crate::stop_times::StRow;
 use kante_core::{LatLon, NONE};
 use rustc_hash::{FxHashMap, FxHasher};
-use std::hash::Hasher;
+use std::hash::{Hash, Hasher};
 
-/// Slices kept once each: `get(id)` is the slice `intern` was given.
 pub struct Store<T> {
     off: Vec<u32>,
     vals: Vec<T>,
-    /// Hash of a slice (moved on while another slice has it) → its id.
     map: FxHashMap<u64, u32>,
 }
 
@@ -33,19 +22,14 @@ impl<T: Copy + PartialEq> Store<T> {
     pub fn len(&self) -> usize {
         self.off.len() - 1
     }
-
     #[inline]
     pub fn get(&self, id: u32) -> &[T] {
         &self.vals[self.off[id as usize] as usize..self.off[id as usize + 1] as usize]
     }
-
-    /// The id of `v`, `hash` being a hash of it. Panics past 4 G values (no feed is near: the caller checks rows).
-    pub fn intern(&mut self, v: &[T], hash: u64) -> u32 {
-        let mut h = hash;
+    pub fn intern(&mut self, v: &[T], mut h: u64) -> u32 {
         loop {
             match self.map.get(&h) {
                 Some(&id) if self.get(id) == v => return id,
-                // another slice with this hash: look on
                 Some(_) => h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1),
                 None => {
                     let id = self.len() as u32;
@@ -57,31 +41,17 @@ impl<T: Copy + PartialEq> Store<T> {
             }
         }
     }
-
     pub fn values(&self) -> usize {
         self.vals.len()
     }
 }
 
-fn hash_u64s(v: &[u64]) -> u64 {
+fn hash_slice<T: Hash>(v: &[T]) -> u64 {
     let mut h = FxHasher::default();
-    h.write_usize(v.len());
-    for &x in v {
-        h.write_u64(x);
-    }
+    v.hash(&mut h);
     h.finish()
 }
 
-fn hash_i32s(v: &[i32]) -> u64 {
-    let mut h = FxHasher::default();
-    h.write_usize(v.len());
-    for &x in v {
-        h.write_i32(x);
-    }
-    h.finish()
-}
-
-/// One call of a sequence: `stop row << 8 | pattern flags`.
 #[inline]
 pub fn call(stop: u32, flags: u8) -> u64 {
     (stop as u64) << 8 | flags as u64
@@ -95,18 +65,12 @@ pub fn call_flags(c: u64) -> u8 {
     c as u8
 }
 
-/// The stop times of a feed's trips ([module docs](self)).
 #[derive(Default)]
 pub struct Runs {
-    /// Sequences: per call [`call`].
     pub seqs: Store<u64>,
-    /// Running times: `2 * calls` values (arr₀, dep₀, arr₁, dep₁, …) from the first arrival.
     pub rels: Store<i32>,
-    /// Per trip row: its sequence, `NONE` for a trip without usable stop times.
     pub seq: Vec<u32>,
-    /// Per trip row: its running times.
     pub rel: Vec<u32>,
-    /// Per trip row: its first arrival.
     pub start: Vec<i32>,
 }
 
@@ -115,7 +79,6 @@ impl Runs {
     pub fn has(&self, t: u32) -> bool {
         self.seq[t as usize] != NONE
     }
-    /// The calls of trip row `t` (empty when it has none).
     #[inline]
     pub fn calls(&self, t: u32) -> &[u64] {
         match self.seq[t as usize] {
@@ -123,7 +86,6 @@ impl Runs {
             s => self.seqs.get(s),
         }
     }
-    /// The running times of trip row `t` and its start.
     #[inline]
     pub fn times(&self, t: u32) -> (&[i32], i32) {
         match self.seq[t as usize] {
@@ -131,29 +93,23 @@ impl Runs {
             _ => (self.rels.get(self.rel[t as usize]), self.start[t as usize]),
         }
     }
-    /// Gives trip row `t` other calls and running times (`start`: its first arrival), or none at all.
     pub fn set(&mut self, t: u32, run: Option<(&[u64], &[i32], i32)>) {
         match run {
             Some((calls, rel, start)) => {
                 let (seq, rel) = self.intern(calls, rel);
-                self.seq[t as usize] = seq;
-                self.rel[t as usize] = rel;
-                self.start[t as usize] = start;
+                (self.seq[t as usize], self.rel[t as usize], self.start[t as usize]) = (seq, rel, start);
             }
             None => self.seq[t as usize] = NONE,
         }
     }
-    /// Adds a run that is no trip row's own (a piece of a cut trip): its sequence and running times.
     pub fn intern(&mut self, calls: &[u64], rel: &[i32]) -> (u32, u32) {
-        (self.seqs.intern(calls, hash_u64s(calls)), self.rels.intern(rel, hash_i32s(rel)))
+        (self.seqs.intern(calls, hash_slice(calls)), self.rels.intern(rel, hash_slice(rel)))
     }
 }
 
-/// A hop of more than [`HOP_FAR_M`] at more than [`HOP_MPS`] is one no vehicle makes.
 pub const HOP_FAR_M: f32 = 20_000.0;
 pub const HOP_MPS: f32 = 400.0 / 3.6;
 
-/// No vehicle gets from `a` to `b` in `secs`.
 #[inline]
 pub fn impossible(a: LatLon, b: LatLon, secs: i32) -> bool {
     !a.is_none() && !b.is_none() && {
@@ -162,11 +118,7 @@ pub fn impossible(a: LatLon, b: LatLon, secs: i32) -> bool {
     }
 }
 
-/// The calls of a run a vehicle can make, when it cannot make all of them: the most of them that it can make one
-/// after the other (their places in the run). `pos`: where each call is; `rel`: the running times, two a call.
-///
-/// A call 100 km off between two calls a minute apart is a stop row in the wrong place, or a stop time at a row
-/// that is not the stop the feed means: the trip does not go there, and a planner must not ride it there.
+/// Longest subsequence of calls reachable without impossible hops (>20 km at >400 km/h); `None` if all hops are valid.
 pub fn possible_calls(pos: &[LatLon], rel: &[i32]) -> Option<Vec<usize>> {
     let n = pos.len();
     if !(1..n).any(|j| impossible(pos[j - 1], pos[j], rel[2 * j] - rel[2 * j - 1])) {
@@ -176,8 +128,7 @@ pub fn possible_calls(pos: &[LatLon], rel: &[i32]) -> Option<Vec<usize>> {
     for j in 1..n {
         for i in 0..j {
             if best[i] + 1 > best[j] && !impossible(pos[i], pos[j], rel[2 * j] - rel[2 * i + 1]) {
-                best[j] = best[i] + 1;
-                prev[j] = i;
+                (best[j], prev[j]) = (best[i] + 1, i);
             }
         }
     }
@@ -192,27 +143,21 @@ pub fn possible_calls(pos: &[LatLon], rel: &[i32]) -> Option<Vec<usize>> {
     Some(keep)
 }
 
-/// What reading the stop times counted (`ImportReport`).
 #[derive(Default)]
 pub struct CompactStats {
     pub norm: NormStats,
     pub trips_single_stop: u64,
     pub trips_too_long: u64,
     pub trips_without_stop_times: u64,
-    /// Rows whose stop is no place a vehicle calls at ([`Compactor::instead`]): left out, and taken as calls at
-    /// the station.
     pub calls_not_at_a_stop: u64,
     pub calls_at_the_station: u64,
 }
 
-/// Turns rows into [`Runs`], a trip at a time.
 pub struct Compactor {
     pub runs: Runs,
-    /// Per stop row: a stop time names it.
     pub used: Vec<bool>,
     pub stats: CompactStats,
     seen: Vec<bool>,
-    /// Per stop row: the row a call there is a call at (itself; `NONE`: nowhere); empty when every row is itself.
     instead: Vec<u32>,
     cur: Vec<StRow>,
     messy: bool,
@@ -235,26 +180,21 @@ impl Compactor {
         }
     }
 
-    /// Takes the rows [pushed](Self::push) at stop row `r` for rows at `instead[r]`, and leaves them out where
-    /// that is `NONE`: for an entrance or a passage, where no vehicle calls (its station; nowhere when it has
-    /// none). The trip keeps its other calls and their times.
     pub fn instead(mut self, instead: Vec<u32>) -> Compactor {
         self.instead = if instead.iter().enumerate().any(|(r, &to)| to != r as u32) { instead } else { Vec::new() };
         self
     }
 
-    /// The rows were not grouped by trip and ordered by sequence: what was made of them is to be thrown away.
     pub fn messy(&self) -> bool {
         self.messy
     }
 
-    /// The next rows of the file, in the file's order.
     pub fn push(&mut self, rows: &[StRow]) {
         if self.messy {
             return;
         }
-        for r in rows {
-            let mut r = *r;
+        for &r in rows {
+            let mut r = r;
             match self.instead.get(r.stop as usize) {
                 Some(&NONE) => {
                     self.stats.calls_not_at_a_stop += 1;
@@ -293,7 +233,6 @@ impl Compactor {
         self.cur = cur;
     }
 
-    /// All the rows of trip row `t`, in order of sequence, each sequence once.
     pub fn add_trip(&mut self, t: u32, rows: &mut [StRow]) {
         self.seen[t as usize] = true;
         for r in rows.iter() {
@@ -319,16 +258,12 @@ impl Compactor {
         self.rel.clear();
         for r in rows.iter() {
             self.calls.push(call(r.stop, r.flags()));
-            self.rel.push(r.arr - start);
-            self.rel.push(r.dep - start);
+            self.rel.extend([r.arr - start, r.dep - start]);
         }
         let (seq, rel) = self.runs.intern(&self.calls, &self.rel);
-        self.runs.seq[t as usize] = seq;
-        self.runs.rel[t as usize] = rel;
-        self.runs.start[t as usize] = start;
+        (self.runs.seq[t as usize], self.runs.rel[t as usize], self.runs.start[t as usize]) = (seq, rel, start);
     }
 
-    /// The runs, the stop rows used and the counts; `None` when the file was [messy](Self::messy).
     pub fn finish(mut self) -> Option<(Runs, Vec<bool>, CompactStats)> {
         if !self.messy {
             self.flush();
@@ -350,25 +285,15 @@ mod tests {
     }
 
     #[test]
-    fn trips_that_run_the_same_share_their_runs() {
+    fn compactor_and_store() {
         let mut c = Compactor::new(5, 10);
         c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 200, 200), row(1, 1, 1, 1100, 1110)]);
-        // (a trip may go on in the next lot of rows)
         c.push(&[row(1, 2, 5, 1200, 1200), row(2, 1, 1, 0, 10), row(2, 3, 2, 100, 100), row(3, 7, 1, 5, 5)]);
         let (runs, used, stats) = c.finish().unwrap();
-        assert_eq!((runs.seqs.len(), runs.rels.len()), (2, 1));
-        assert_eq!((runs.seq[0], runs.rel[0], runs.start[0]), (runs.seq[1], runs.rel[1], 100));
-        assert_eq!(runs.start[1], 1100);
-        assert_eq!(runs.calls(2).iter().map(|&c| call_stop(c)).collect::<Vec<_>>(), [1, 3]);
-        assert_eq!(runs.times(2), (&[0, 10, 100, 100][..], 0));
-        assert!(!runs.has(3) && !runs.has(4));
-        assert_eq!((stats.trips_single_stop, stats.trips_without_stop_times), (1, 1));
-        assert_eq!(used.iter().filter(|u| **u).count(), 4);
-    }
+        assert_eq!((runs.seqs.len(), runs.rels.len(), runs.seq[0], runs.rel[0], runs.start[0], runs.start[1]), (2, 1, runs.seq[1], runs.rel[1], 100, 1100));
+        assert_eq!((runs.calls(2).iter().map(|&c| call_stop(c)).collect::<Vec<_>>(), runs.times(2)), (vec![1, 3], (&[0, 10, 100, 100][..], 0)));
+        assert!(!runs.has(3) && !runs.has(4) && (stats.trips_single_stop, stats.trips_without_stop_times) == (1, 1) && used.iter().filter(|u| **u).count() == 4);
 
-    #[test]
-    fn a_row_at_an_entrance_is_at_its_station_or_left_out() {
-        // stop row 2 is an entrance without a station, 5 one of the station that is row 6
         let mut instead: Vec<u32> = (0..10).collect();
         (instead[2], instead[5]) = (NONE, 6);
         let mut c = Compactor::new(4, 10).instead(instead);
@@ -376,54 +301,36 @@ mod tests {
         c.push(&[row(3, 5, 1, 0, 0), row(3, 4, 2, 50, 50)]);
         let (runs, used, stats) = c.finish().unwrap();
         let stops = |t: u32| runs.calls(t).iter().map(|&c| call_stop(c)).collect::<Vec<_>>();
-        assert_eq!((stops(0), stops(3)), (vec![1, 3], vec![6, 4]));
-        assert_eq!(runs.times(0), (&[0, 10, 100, 100][..], 100));
-        // what is left of a trip may be too little to be one
+        assert_eq!((stops(0), stops(3), runs.times(0)), (vec![1, 3], vec![6, 4], (&[0, 10, 100, 100][..], 100)));
         assert!(!runs.has(1) && !runs.has(2) && !used[2] && !used[5] && used[6]);
         assert_eq!((stats.calls_not_at_a_stop, stats.calls_at_the_station, stats.trips_single_stop, stats.trips_without_stop_times), (3, 1, 1, 1));
-        // every row itself: nothing changes
         let mut c = Compactor::new(1, 10).instead((0..10).collect());
         c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 150, 150)]);
         assert_eq!(c.finish().unwrap().0.calls(0).len(), 2);
-    }
 
-    #[test]
-    fn calls_no_vehicle_can_make() {
-        let at = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
-        // a bus through three villages, a minute apart each
-        let (a, b, c) = (at(47.70, 8.60), at(47.71, 8.62), at(47.72, 8.64));
-        let far = at(53.5, 10.0);
-        let rel = |n: usize| (0..n as i32).flat_map(|i| [i * 60, i * 60]).collect::<Vec<_>>();
-        assert_eq!(possible_calls(&[a, b, c], &rel(3)), None);
-        // a stop in the middle that is 600 km off: the trip does not go there
-        assert_eq!(possible_calls(&[a, far, b, c], &rel(4)), Some(vec![0, 2, 3]));
-        // at an end, and two of them (each is as far from the other as from the trip)
-        assert_eq!(possible_calls(&[far, a, b, c], &rel(4)), Some(vec![1, 2, 3]));
-        assert_eq!(possible_calls(&[a, b, at(40.0, 20.0), far, c], &rel(5)), Some(vec![0, 1, 4]));
-        // a place nobody knows is not a place too far
-        assert_eq!(possible_calls(&[a, LatLon::NONE, c], &rel(3)), None);
-        // a train may be fast and go far: 80 km in 20 minutes
-        assert_eq!(possible_calls(&[a, at(47.70, 9.66)], &[0, 0, 1200, 1200]), None);
-        // two calls and no telling which is the wrong one: one is left, which is no trip
-        assert_eq!(possible_calls(&[a, far], &rel(2)).map(|k| k.len()), Some(1));
-    }
-
-    #[test]
-    fn rows_out_of_order_are_noticed() {
         let mut c = Compactor::new(2, 10);
         c.push(&[row(0, 1, 2, 0, 0), row(0, 2, 1, 5, 5)]);
         assert!(c.messy() && c.finish().is_none());
         let mut c = Compactor::new(2, 10);
         c.push(&[row(0, 1, 1, 0, 0), row(1, 2, 1, 5, 5), row(0, 2, 2, 9, 9)]);
         assert!(c.finish().is_none());
+
+        let mut s: Store<i32> = Store::default();
+        assert_eq!((s.intern(&[1, 2], 7), s.intern(&[3], 7), s.intern(&[1, 2], 7), s.intern(&[3], 7)), (0, 1, 0, 1));
+        assert_eq!((s.get(0), s.get(1)), (&[1, 2][..], &[3][..]));
     }
 
     #[test]
-    fn slices_with_one_hash_stay_apart() {
-        let mut s: Store<i32> = Store::default();
-        let (a, b, c) = (s.intern(&[1, 2], 7), s.intern(&[3], 7), s.intern(&[1, 2], 7));
-        assert_eq!((a, b, c), (0, 1, 0));
-        assert_eq!(s.intern(&[3], 7), 1);
-        assert_eq!((s.get(0), s.get(1)), (&[1, 2][..], &[3][..]));
+    fn impossible_hops() {
+        let at = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
+        let (a, b, c, far) = (at(47.70, 8.60), at(47.71, 8.62), at(47.72, 8.64), at(53.5, 10.0));
+        let rel = |n: usize| (0..n as i32).flat_map(|i| [i * 60, i * 60]).collect::<Vec<_>>();
+        assert_eq!(possible_calls(&[a, b, c], &rel(3)), None);
+        assert_eq!(possible_calls(&[a, far, b, c], &rel(4)), Some(vec![0, 2, 3]));
+        assert_eq!(possible_calls(&[far, a, b, c], &rel(4)), Some(vec![1, 2, 3]));
+        assert_eq!(possible_calls(&[a, b, at(40.0, 20.0), far, c], &rel(5)), Some(vec![0, 1, 4]));
+        assert_eq!(possible_calls(&[a, LatLon::NONE, c], &rel(3)), None);
+        assert_eq!(possible_calls(&[a, at(47.70, 9.66)], &[0, 0, 1200, 1200]), None);
+        assert_eq!(possible_calls(&[a, far], &rel(2)).map(|k| k.len()), Some(1));
     }
 }
