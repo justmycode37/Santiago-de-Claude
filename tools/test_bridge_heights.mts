@@ -18,7 +18,7 @@ fake('map.ts', { map: { triggerRepaint: () => {} } });
 fake('vehicle-3d.ts', { setBridges: () => {} });
 
 // two zoom-12 tiles by Zürich: A fails at first and then comes; B fails 5 s after A, each time
-const A = 'bridges/12-2145-1434.json', B = 'bridges/12-2146-1434.json';
+const A = 'bridges/12-2145-1434.json', B = 'bridges/12-2146-1434.json', C = 'bridges/12-2147-1434.json';
 const asked = new Map<string, number>();
 let failB: (() => void) | null = null;
 const g = globalThis as Record<string, unknown>;
@@ -27,7 +27,8 @@ g.fetch = (url: string) => {
   const n = (asked.get(url) ?? 0) + 1;
   asked.set(url, n);
   const ok = (body: object) => Promise.resolve({ ok: true, status: 200, json: async () => body });
-  if (url === 'bridges/index.json') return ok({ tiles: ['2145-1434', '2146-1434'] });
+  if (url === 'bridges/index.json') return ok({ tiles: ['2145-1434', '2146-1434', '2147-1434'] });
+  if (url === C) return Promise.reject(new Error('offline'));
   if (url === A) return n === 1 ? Promise.reject(new Error('offline')) : ok({ bridges: [] });
   return new Promise((_, reject) => { failB = () => reject(new Error('offline')); });
 };
@@ -49,6 +50,22 @@ check(asked.get(A) === 2, 'A asked for again after its wait');
 check(asked.get(B) === 1, 'B not yet: its wait is not over');
 await wait(30000);
 check(asked.get(B) === 2, 'B asked for again after its wait, the map still');
+
+// C fails at 81 s, while the timer B's failure set (for 91 s) is on; the map moves away from it before that fires, and
+// back while C's wait (till 111 s) is on: C is asked for again once it is over, the map still
+failB!();
+await flush();
+await wait(20000);
+const wide = [[8.54, 47.369, 8.75, 47.371]], aOnly = [[8.54, 47.369, 8.545, 47.371]];
+H.realHeights([bridge], wide);
+await flush();
+check(asked.get(C) === 1, 'C asked for');
+H.realHeights([bridge], aOnly);
+await wait(10500); // the timer has fired, nothing wanted then
+H.realHeights([bridge], wide);
+await flush();
+await wait(31000);
+check(asked.get(C) === 2, `C asked for again after the map moved away and back (${asked.get(C)})`);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 mock.timers.reset();

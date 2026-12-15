@@ -136,14 +136,14 @@ function prepare(g: WebGL2RenderingContext) {
   frame.length = 0;
   const found = collected();
   if (found !== list) {
-    // all made so far is old now: kept, the newest of each bridge found again (by an end: it may have grown), the rest
-    // let go (found again before the last were all made, as following a vehicle: no more than one a bridge)
-    const ends = new Set(found.flatMap(endsOf)), old = [...gpus.values(), ...stale], kept = new Set<string>();
+    // all made so far is old now: kept, the newest at each end of a bridge found again (by an end: it may have grown
+    // or shrunk), the rest let go (found again before the last were all made, as following a vehicle: no more than one
+    // an end)
+    const ends = new Set(found.flatMap(endsOf)), old = [...gpus.values(), ...stale];
     gpus.clear(); stale = []; staleEnds.clear(); list = found;
     for (const x of old) {
-      const id = x.ends.join(' ');
-      if (kept.has(id) || !x.ends.some((k) => ends.has(k))) { free(g, x); continue; }
-      kept.add(id); stale.push(x);
+      if (!x.ends.some((k) => ends.has(k) && !staleEnds.has(k))) { free(g, x); continue; }
+      stale.push(x);
       for (const k of x.ends) staleEnds.add(k);
     }
   }

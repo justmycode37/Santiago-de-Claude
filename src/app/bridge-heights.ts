@@ -17,7 +17,8 @@ let last: Bridge[] = [], around: string[] = [], retry = 0;
 
 const retryLater = (key: string) => (Date.now() - (failed.get(key) ?? -Infinity) < RETRY_MS);
 function load(key: string, url: string, got: (json: unknown) => void) {
-  if (loading.has(key) || retryLater(key)) return;
+  if (loading.has(key)) return;
+  if (retryLater(key)) { retrySoon(); return; } // (asked for again once its wait is over, though the map stays still)
   loading.add(key);
   fetch(url, { cache: 'no-cache' }).then((res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -28,14 +29,10 @@ function load(key: string, url: string, got: (json: unknown) => void) {
   })
     .finally(() => loading.delete(key));
 }
-/** One timer for all that failed; asked again only while the bridges still need them (kick()), and again while one
- *  that failed after the timer was set is still waiting. */
+/** One timer for all that failed; asked again only while the bridges still need them (kick(): a tile still waiting
+ *  sets it again, load()). */
 function retrySoon() {
-  if (!retry) retry = window.setTimeout(() => {
-    retry = 0;
-    kick();
-    if (last.length && [...failed.keys()].some((k) => !loading.has(k) && (k === 'index' || around.includes(k)))) retrySoon();
-  }, RETRY_MS + 100);
+  if (!retry) retry = window.setTimeout(() => { retry = 0; kick(); }, RETRY_MS + 100);
 }
 
 /** Matches each bridge to the real ones of the tiles loaded, and asks for the tiles of `boxes` (the base map's tiles

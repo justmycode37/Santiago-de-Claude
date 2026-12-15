@@ -94,5 +94,17 @@ for (const b of found) ready.add(b);
 const done = frame();
 check(done.length === 3 && alive.size === 3, `all made: three drawn, three on the GPU (${done.length}, ${alive.size})`);
 
+// a bridge found again grown (a tile more of it), then found again before all are made: one old deck of it, not the
+// grown one's and the short one's both
+const span = (x0: number, x1: number): B => ({ cls: 'rail', pts: [[x0, 47.5], [x1, 47.5]], box: [x0, 47.5, x1, 47.5] });
+found = [span(8.4, 8.401)]; ready.add(found[0]);
+frame();
+found = [span(8.4, 8.402), bridge(8.6)]; ready.add(found[0]); // (8.6 never made: the rebuild goes on)
+frame();
+found = [span(8.4, 8.402), bridge(8.6)]; ready.add(found[0]);
+const grown = frame();
+check(grown.length === 1, `the grown bridge drawn once (${grown.length})`);
+check(alive.size === 2, `its newest old mesh and its new one on the GPU, the short one let go (${alive.size})`);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -133,6 +133,12 @@ function floorAt(b: Bridge) {
   return Float64Array.from({ length: k + 1 }, (_, i) => (len * i) / k);
 }
 const floorGround = (view: View3D, b: Bridge, at: Float64Array) => Float64Array.from(at, (s) => groundAt(view, pointAtKm(b.pts, b.along, s)));
+/** Whether the ground at each of `at` is its drawn tile's own (not a coarser tile's in its place till that comes). */
+const ownGround = (b: Bridge, at: Float64Array) => at.every((s) => {
+  const p = pointAtKm(b.pts, b.along, s);
+  LL.lng = p[0]; LL.lat = p[1];
+  return map.terrain?.getDrawnElevationForLngLat(LL, true) !== undefined;
+});
 /** A bridge's real heights (m, about over the sea) as drawn: exaggerated as the terrain, and moved to it by the
  *  difference at its solid ends (any difference between the two models' heights cancels). */
 const realOffset = (b: Bridge, z: number, i: number) => z - EXAGGERATION * b.real![i];
@@ -178,7 +184,7 @@ function ownDeck(view: View3D, b: Bridge): ((s: number) => number) | null {
   } else base = bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB);
   ground ??= floorGround(view, b, at);
   const floor = deckFloor(at, ground, CLEAR), deck = base && ((s: number) => Math.max(base(s), floor(s)));
-  decks.set(b, d = { zA, zB, real, deck, floor, at, ground, full: ground.every((g) => g > 0), gen: terrainTiles, tileZoom: view.tileZoom });
+  decks.set(b, d = { zA, zB, real, deck, floor, at, ground, full: ground.every((g) => g > 0) && ownGround(b, at), gen: terrainTiles, tileZoom: view.tileZoom });
   return d.deck;
 }
 /** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null
