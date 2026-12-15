@@ -63,22 +63,17 @@ mod tests {
 
     #[test]
     fn crowfly_exact_at_flensburg_latitude() {
-        // At 55°N (Flensburg), legacy LatLon::xy() stretches east–west by ~19 %,
-        // which would push a 390 m pair past a 1.03× cell boundary and miss it.
+        // At 55°N (Flensburg), legacy LatLon::xy() stretches E–W by ~19% and misses a 390 m pair.
         let mut b = Builder::new();
-        let lat: f64 = 55.0;
-        let lon0 = 9.43;
+        let (lat, lon0) = (55.0_f64, 9.43);
         let dlon = 390.0 / (M_PER_DEG_LAT * lat.to_radians().cos());
-        let a = b.stop("A");
-        let c = b.stop("C");
+        let (a, c) = (b.stop("A"), b.stop("C"));
         let mut tt = b.build().tt;
         tt.stops.to_mut()[a as usize].pos = LatLon::from_deg(lat, lon0);
         tt.stops.to_mut()[c as usize].pos = LatLon::from_deg(lat, lon0 + dlon);
-
         let fp = crowfly_footpaths(&tt, 400.0, 1.0);
         assert_eq!(&fp.to[fp.off[a as usize] as usize..fp.off[a as usize + 1] as usize], &[c]);
         assert_eq!(&fp.to[fp.off[c as usize] as usize..fp.off[c as usize + 1] as usize], &[a]);
-        let d = fp.var_m[fp.off[a as usize] as usize];
-        assert!((388..=392).contains(&d), "unexpected distance {d} m");
+        assert!((388..=392).contains(&fp.var_m[fp.off[a as usize] as usize]));
     }
 }

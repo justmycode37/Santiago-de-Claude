@@ -1,8 +1,4 @@
 //! Prebuilt read-in-place routing tables for [`crate::Router`] (`raptorindex.bin`).
-//!
-//! Built once by `kante build` from `timetable.bin` and mapped into memory via
-//! [`kante_core::io::load`], so the engine holds no per-date or per-trip day
-//! tables on the heap and answers any service date without a cold-date scan.
 
 use crate::lower_bounds::{build_graph_and_landmarks, LmRow, MappedWalks};
 use kante_core::flat::Arr;
@@ -20,51 +16,33 @@ pub const RAPTORINDEX_SCHEMA: &str = "raptorindex-v10";
 /// Grid cell size for `RaptorIndex::pat_grid` in `1e-7` degrees (0.05° ≈ 5.5 km N–S × 3.8 km E–W).
 pub(crate) const VEH_CELL: f64 = 500_000.0;
 
-/// Bits of a packed stop departure that hold the index into
-/// `RaptorIndex::static_boardable(stop)`. Supports up to 8,192 boardable patterns
-/// per stop and departure times up to 524,287 s (~145.6 h); any stop that does not
-/// fit overflows individually without disabling the fast path for other stops.
+/// Packed stop departure `((dep << ENT_BITS) | local_board_idx)`: up to 8,192 patterns/stop and 524,287 s.
 pub(crate) const ENT_BITS: u32 = 13;
 pub(crate) const ENT_MASK: u32 = (1 << ENT_BITS) - 1;
 pub(crate) const MAX_PACKED_TIME: Secs = 1 << (32 - ENT_BITS);
 
-/// Sentinel in `day_stop_var`: stop has no active boardable patterns on that day.
 pub(crate) const STOP_VAR_EMPTY: u8 = 255;
-/// Maximum exact per-stop day variants kept per stop (`0..16`). Hubs with more
-/// than 16 exact day variants are bucketed into the global [`NUM_DAY_CLUSTERS`]
-/// schedule regimes instead of falling back to the 5× year-union `static_board`.
 const MAX_STOP_VARS: usize = 16;
 const NUM_DAY_CLUSTERS: usize = 16;
 const STOP_VAR_OV_FLAG: u32 = 1 << 31;
 const STOP_VAR_EXACT_FLAG: u32 = 1 << 30;
 const STOP_VAR_LEN_MASK: u32 = (1 << 30) - 1;
 
-/// One distinct non-empty active-pattern / departure-list day variant of a stop.
+/// One distinct non-empty day variant of a stop (`board_len_flags`: bits 0..30 len, 30 exact, 31 sd overflow).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct StopVar {
     pub sd_off: u32,
     pub sd_len: u32,
     pub board_off: u32,
-    /// Bits `0..30`: `board_len`; bit 30: exact per-day variant (no `day_pat_bits` check needed);
-    /// bit 31: `sd` overflowed `ENT_BITS` or `MAX_PACKED_TIME`.
     pub board_len_flags: u32,
 }
 kante_core::flat_struct!(StopVar: u32, u32, u32, u32);
 
 impl StopVar {
-    #[inline(always)]
-    pub fn board_len(self) -> usize {
-        (self.board_len_flags & STOP_VAR_LEN_MASK) as usize
-    }
-    #[inline(always)]
-    pub fn is_exact(self) -> bool {
-        (self.board_len_flags & STOP_VAR_EXACT_FLAG) != 0
-    }
-    #[inline(always)]
-    pub fn sd_overflow(self) -> bool {
-        (self.board_len_flags & STOP_VAR_OV_FLAG) != 0
-    }
+    #[inline(always)] pub fn board_len(self) -> usize { (self.board_len_flags & STOP_VAR_LEN_MASK) as usize }
+    #[inline(always)] pub fn is_exact(self) -> bool { (self.board_len_flags & STOP_VAR_EXACT_FLAG) != 0 }
+    #[inline(always)] pub fn sd_overflow(self) -> bool { (self.board_len_flags & STOP_VAR_OV_FLAG) != 0 }
 }
 
 /// Agglomeratively cluster service days (`0..n_days`) into at most `k` schedule regimes
@@ -78,73 +56,52 @@ fn cluster_service_days(day_pat_bits: &[u64], n_days: usize, pat_words: usize, k
     if n_days <= k || pat_words == 0 {
         return (0..n_days).map(|d| (d % k.max(1)) as u8).collect();
     }
-    // Deduplicate identical day bitsets first.
-    let mut g_bits: Vec<Vec<u64>> = Vec::new();
-    let mut g_days: Vec<Vec<usize>> = Vec::new();
-    let mut g_pop: Vec<u64> = Vec::new();
-    let mut g_n: Vec<u64> = Vec::new();
+    struct Group { bits: Vec<u64>, days: Vec<usize>, pop: u64, alive: bool }
+    let mut g: Vec<Group> = Vec::new();
     let mut seen: FxHashMap<&[u64], usize> = FxHashMap::default();
     for d in 0..n_days {
         let row = &day_pat_bits[d * pat_words..(d + 1) * pat_words];
         if let Some(&gi) = seen.get(row) {
-            g_days[gi].push(d);
-            g_n[gi] += 1;
+            g[gi].days.push(d);
         } else {
-            let gi = g_bits.len();
-            seen.insert(row, gi);
+            seen.insert(row, g.len());
             let pop: u64 = row.iter().map(|w| w.count_ones() as u64).sum();
-            g_bits.push(row.to_vec());
-            g_days.push(vec![d]);
-            g_pop.push(pop);
-            g_n.push(1);
+            g.push(Group { bits: row.to_vec(), days: vec![d], pop, alive: true });
         }
     }
-    let m = g_bits.len();
-    let mut alive = vec![true; m];
+    let m = g.len();
     let mut rem = m;
     if rem > k {
-        let union_pop = |a: &[u64], b: &[u64]| -> u64 {
-            a.iter().zip(b.iter()).map(|(&x, &y)| (x | y).count_ones() as u64).sum()
+        let pair_cost = |a: &Group, b: &Group| -> (u64, u64) {
+            let up: u64 = a.bits.iter().zip(&b.bits).map(|(&x, &y)| (x | y).count_ones() as u64).sum();
+            let (na, nb) = (a.days.len() as u64, b.days.len() as u64);
+            (up * (na + nb) - a.pop * na - b.pop * nb, up)
         };
-        let initial: Vec<(Reverse<u64>, usize, usize, u64)> = (0..m)
+        let initial: Vec<_> = (0..m)
             .into_par_iter()
-            .flat_map_iter(|i| {
-                let bi = &g_bits[i];
-                let (pi, ni) = (g_pop[i], g_n[i]);
-                let g_bits = &g_bits;
-                let g_pop = &g_pop;
-                let g_n = &g_n;
-                (i + 1..m).map(move |j| {
-                    let up = union_pop(bi, &g_bits[j]);
-                    let cost = up * (ni + g_n[j]) - pi * ni - g_pop[j] * g_n[j];
-                    (Reverse(cost), i, j, up)
-                })
+            .flat_map_iter(|i| (i + 1..m).map(move |j| (i, j)))
+            .map(|(i, j)| {
+                let (cost, up) = pair_cost(&g[i], &g[j]);
+                (Reverse(cost), i, j, up)
             })
             .collect();
-        let mut heap: BinaryHeap<(Reverse<u64>, usize, usize, u64)> = BinaryHeap::from(initial);
+        let mut heap = BinaryHeap::from(initial);
         while rem > k {
             let Some((_, i, j, up)) = heap.pop() else { break };
-            if !alive[i] || !alive[j] {
+            if !g[i].alive || !g[j].alive {
                 continue;
             }
-            alive[i] = false;
-            alive[j] = false;
-            let nid = g_bits.len();
-            let nb: Vec<u64> = g_bits[i].iter().zip(&g_bits[j]).map(|(&x, &y)| x | y).collect();
-            let mut nd = std::mem::take(&mut g_days[i]);
-            nd.extend_from_slice(&g_days[j]);
-            g_days[j].clear();
-            let nn = g_n[i] + g_n[j];
-            g_bits.push(nb);
-            g_days.push(nd);
-            g_pop.push(up);
-            g_n.push(nn);
-            alive.push(true);
-            let nb_ref = &g_bits[nid];
+            g[i].alive = false;
+            g[j].alive = false;
+            let nid = g.len();
+            let bits: Vec<u64> = g[i].bits.iter().zip(&g[j].bits).map(|(&x, &y)| x | y).collect();
+            let mut days = std::mem::take(&mut g[i].days);
+            days.extend_from_slice(&g[j].days);
+            g[j].days.clear();
+            g.push(Group { bits, days, pop: up, alive: true });
             for o in 0..nid {
-                if alive[o] {
-                    let u2 = union_pop(nb_ref, &g_bits[o]);
-                    let c2 = u2 * (nn + g_n[o]) - up * nn - g_pop[o] * g_n[o];
+                if g[o].alive {
+                    let (c2, u2) = pair_cost(&g[nid], &g[o]);
                     heap.push((Reverse(c2), o, nid, u2));
                 }
             }
@@ -152,13 +109,9 @@ fn cluster_service_days(day_pat_bits: &[u64], n_days: usize, pat_words: usize, k
         }
     }
     let mut day_cluster = vec![0u8; n_days];
-    let mut ci = 0u8;
-    for (i, &ok) in alive.iter().enumerate() {
-        if ok {
-            for &d in &g_days[i] {
-                day_cluster[d] = ci;
-            }
-            ci += 1;
+    for (ci, grp) in g.iter().filter(|x| x.alive).enumerate() {
+        for &d in &grp.days {
+            day_cluster[d] = ci as u8;
         }
     }
     day_cluster
@@ -184,46 +137,36 @@ fn temporal_cluster_key(wmask: u8, cnt: u16, first_d: u16, last_d: u16, id: usiz
     (bucket << 32) | (id as u64)
 }
 
-/// A pattern that can be boarded at a stop (pickup allowed, not the last stop).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Boardable {
     pub pattern: PatternIdx,
     pub pos: u16,
-    /// `Mode::bit` of the pattern's line.
     pub mode: u16,
 }
 kante_core::flat_struct!(Boardable: u32, u16, u16);
 
-/// Static per-pattern metadata with its most frequent day-variant (`lv == 0`)
-/// stored inline so common service days avoid a second lookup into `pat_vars`.
+/// Static per-pattern metadata with its most frequent day-variant (`lv == 0`) inlined.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct PatMeta {
-    /// First entry of this pattern's non-primary variants (`lv >= 1`) in `RaptorIndex::pat_vars`.
     pub var_off: u32,
-    /// Earliest and latest time of any trip of the pattern (service-day seconds).
     pub min: Secs,
     pub max: Secs,
-    /// `Mode::bit` of the pattern's line.
     pub mode: u16,
     pub pad: u16,
-    /// Inline variant 0 (`lv == 0`, most frequent service day).
     pub v0_col: u64,
     pub v0_trip: u32,
     pub v0_n: u32,
 }
 kante_core::flat_struct!(PatMeta: u32, i32, i32, u16, u16, u64, u32, u32);
 
-/// One distinct non-empty set of active trips of a pattern (`lv >= 1`).
+/// Non-primary (`lv >= 1`) pattern day variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct PatVar {
-    /// Start of this variant's column-major departures in `RaptorIndex::var_deps`.
     pub col_off: u64,
-    /// Start of this variant's trips in `RaptorIndex::var_trips`.
     pub trip_off: u32,
-    /// Number of active trips in this variant.
     pub n_trips: u32,
 }
 kante_core::flat_struct!(PatVar: u64, u32, u32);
@@ -237,64 +180,34 @@ pub struct RaptorIndex {
     pub n_stops: u32,
     pub n_patterns: u32,
     pub n_trips: u32,
-    /// Earliest and latest boardable departure per service day (`n_days`), for exact day-range pruning.
     pub day_t_min: Arr<Secs>,
     pub day_t_max: Arr<Secs>,
-
-    /// Bitset over trips: has at least one in-seat continuation.
     pub has_cont: Arr<u64>,
-
-    /// Number of `u64` words per service day in `day_pat_bits` (`n_patterns.div_ceil(64)`).
     pub pat_words: u32,
-    /// Per service day bitset of active patterns (`n_days * pat_words`, ~13.5 kB/day for CH).
     pub day_pat_bits: Arr<u64>,
-
-    /// Static per-pattern metadata (`n_patterns`), with variant 0 inlined.
     pub pat_meta: Arr<PatMeta>,
-    /// Day-major `[day * n_patterns + pattern]` → local variant index (`u16::MAX` = no trips on that day).
     pub day_pat_var: Arr<u16>,
-    /// Non-primary (`lv >= 1`) pattern day variants, grouped by pattern (`PatMeta::var_off`).
     pub pat_vars: Arr<PatVar>,
-    /// Active trips per variant (`trip_off .. + n_trips`), frequency-tiered (all v0 contiguous first).
     pub var_trips: Arr<TripIdx>,
-    /// Column-major scheduled departures per variant (`col_off + pos * n_trips .. + n_trips`),
-    /// frequency-tiered (all v0 contiguous first for L3/TLB locality).
+    /// Column-major departures per variant (`col_off + pos * n_trips .. + n_trips`); column `n - 1` holds prefix-max trip end.
     pub var_deps: Arr<Secs>,
-
-    /// Static boardable `(pattern, pos, mode)` per stop (all days, CSR by stop).
     pub static_board_off: Arr<u32>,
     pub static_board: Arr<Boardable>,
-    /// Exact `[min_dep, max_dep]` scheduled departure span per stop across all boardable patterns (`[MAX, MIN]` if none).
-    /// Lets `scan_round` skip `d = 0` (previous service day) and `d = 2` (next service day) in O(1) before touching stop variants.
     pub stop_span: Arr<[Secs; 2]>,
-    /// Day-major `[day * n_stops + stop]` → local stop-variant index (`0..16`, `STOP_VAR_EMPTY = 255`).
     pub day_stop_var: Arr<u8>,
-    /// Inline primary stop variant (`lv == 0`, most frequent service day) per stop (`n_stops`).
     pub stop_v0: Arr<StopVar>,
-    /// Per-stop CSR offsets into non-primary `stop_vars` (`lv >= 1`, `n_stops + 1`).
     pub stop_var_off: Arr<u32>,
-    /// Non-primary (`lv >= 1`) per-stop day variants, clustered by schedule regime in stop-ID order.
     pub stop_vars: Arr<StopVar>,
-    /// Per-stop-variant `Boardable` slices (bucketed by schedule regime in stop-ID order for L3/`RssFile` locality).
     pub stop_var_board: Arr<Boardable>,
-    /// Per-stop-variant packed departures `((dep << ENT_BITS) | local_board_idx)`, bucketed by schedule regime in stop-ID order.
     pub stop_var_sd: Arr<u32>,
-
-    /// Stop-based bounding box per pattern (`n_patterns`, read in place for `vehicles()`).
     pub pat_bbox: Arr<BBox>,
-    /// Maximum scheduled dwell at stop 0 (`dep(0) - arr(0) >= 0`) per pattern (`n_patterns`).
     pub pat_max_dwell0: Arr<Secs>,
-    /// Static tiled spatial index (`VEH_CELL = 0.05°`) mapping map cells → patterns touching them.
     pub pat_grid: TiledGrid<PatternIdx>,
-
-    /// Precomputed lower-bound station graph (read in place for target pruning; 0 MB heap).
     pub lb_stop_st: Arr<u32>,
     pub lb_off: Arr<u32>,
     pub lb_from: Arr<u32>,
     pub lb_w: Arr<Secs>,
-    /// Interleaved 1-second-resolution ALT landmark distances per station (`n_stations`).
     pub lm: Arr<LmRow>,
-    /// Precomputed station-level footpath graphs (e.g. `normal`, `step_free`, `few`), read in place.
     pub lb_walks: Vec<MappedWalks>,
 }
 
@@ -376,8 +289,7 @@ fn sort_variants_by_freq<T>(day_var: &mut [u16], variants: &mut Vec<T>) {
 
 fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
     let pat = &tt.patterns[p];
-    let n_days = tt.n_days as usize;
-    let m = pat.n_trips as usize;
+    let (n_days, m) = (tt.n_days as usize, pat.n_trips as usize);
     let mode = tt.lines[pat.line as usize].mode.bit();
     let (min, max) = if m == 0 {
         (0, 0)
@@ -386,16 +298,11 @@ fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
         (first.iter().min().unwrap_or(0), last.iter().max().unwrap_or(0))
     };
     let meta = PatMeta { var_off: 0, min, max, mode, pad: 0, v0_col: 0, v0_trip: 0, v0_n: 0 };
-    let mut max_dwell0 = 0 as Secs;
-    if pat.n_stops > 0 {
-        for j in 0..pat.n_trips {
-            let tm = tt.trip_times(pat.trips_off + j);
-            let d0 = (tm.get(1) - tm.get(0)).max(0);
-            if d0 > max_dwell0 {
-                max_dwell0 = d0;
-            }
-        }
-    }
+    let max_dwell0 = if pat.n_stops == 0 {
+        0
+    } else {
+        (0..pat.n_trips).map(|j| { let tm = tt.trip_times(pat.trips_off + j); (tm.get(1) - tm.get(0)).max(0) }).max().unwrap_or(0)
+    };
     if m == 0 || n_days == 0 {
         return BuiltPat { meta, max_dwell0, day_var: vec![u16::MAX; n_days], variants: Vec::new(), var_span: Vec::new() };
     }
@@ -403,52 +310,31 @@ fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
     let mut svcs: Vec<ServiceIdx> = (0..m).map(|j| tt.trips[pat.trips_off as usize + j].service).collect();
     svcs.sort_unstable();
     svcs.dedup();
-    let n_svcs = svcs.len();
-    let trip_svc: Vec<u32> = (0..m)
-        .map(|j| {
-            let s = tt.trips[pat.trips_off as usize + j].service;
-            svcs.binary_search(&s).unwrap() as u32
-        })
-        .collect();
+    let trip_svc: Vec<u32> = (0..m).map(|j| svcs.binary_search(&tt.trips[pat.trips_off as usize + j].service).unwrap() as u32).collect();
 
     let mut day_var = vec![u16::MAX; n_days];
     let mut variants: Vec<Vec<TripIdx>> = Vec::new();
+    let collect_trips = |has: &dyn Fn(u32) -> bool| -> Vec<TripIdx> {
+        trip_svc.iter().enumerate().filter(|&(_, &si)| has(si)).map(|(j, _)| pat.trips_off + j as u32).collect()
+    };
 
-    if n_svcs <= 64 {
+    if svcs.len() <= 64 {
         let mut seen: FxHashMap<u64, u16> = FxHashMap::default();
-        for d in 0..n_days {
+        for (d, dv) in day_var.iter_mut().enumerate() {
             let date = tt.start_date + d as Date;
-            let mut smask = 0u64;
-            for (si, &svc) in svcs.iter().enumerate() {
-                if tt.service_active(svc, date) {
-                    smask |= 1u64 << si;
-                }
-            }
-            if smask == 0 {
-                continue;
-            }
-            let lv = match seen.get(&smask) {
-                Some(&v) => v,
-                None => {
+            let smask = svcs.iter().enumerate().fold(0u64, |acc, (si, &svc)| acc | ((tt.service_active(svc, date) as u64) << si));
+            if smask != 0 {
+                *dv = *seen.entry(smask).or_insert_with(|| {
                     let v = variants.len() as u16;
-                    let mut active = Vec::new();
-                    for (j, &si) in trip_svc.iter().enumerate() {
-                        if (smask >> si) & 1 != 0 {
-                            active.push(pat.trips_off + j as u32);
-                        }
-                    }
-                    variants.push(active);
-                    seen.insert(smask, v);
+                    variants.push(collect_trips(&|si| (smask >> si) & 1 != 0));
                     v
-                }
-            };
-            day_var[d] = lv;
+                });
+            }
         }
     } else {
-        let words = n_svcs.div_ceil(64);
         let mut seen: FxHashMap<Vec<u64>, u16> = FxHashMap::default();
-        let mut smask = vec![0u64; words];
-        for d in 0..n_days {
+        let mut smask = vec![0u64; svcs.len().div_ceil(64)];
+        for (d, dv) in day_var.iter_mut().enumerate() {
             let date = tt.start_date + d as Date;
             smask.fill(0);
             let mut any = false;
@@ -458,30 +344,22 @@ fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
                     any = true;
                 }
             }
-            if !any {
-                continue;
-            }
-            let lv = match seen.get(&smask) {
-                Some(&v) => v,
-                None => {
-                    let v = variants.len() as u16;
-                    let mut active = Vec::new();
-                    for (j, &si) in trip_svc.iter().enumerate() {
-                        if (smask[si as usize >> 6] >> (si & 63)) & 1 != 0 {
-                            active.push(pat.trips_off + j as u32);
-                        }
+            if any {
+                *dv = match seen.get(&smask) {
+                    Some(&v) => v,
+                    None => {
+                        let v = variants.len() as u16;
+                        variants.push(collect_trips(&|si| (smask[si as usize >> 6] >> (si & 63)) & 1 != 0));
+                        seen.insert(smask.clone(), v);
+                        v
                     }
-                    variants.push(active);
-                    seen.insert(smask.clone(), v);
-                    v
-                }
-            };
-            day_var[d] = lv;
+                };
+            }
         }
     }
 
     sort_variants_by_freq(&mut day_var, &mut variants);
-    let var_span: Vec<(Secs, Secs)> = variants
+    let var_span = variants
         .iter()
         .map(|trips| {
             let (first, last) = (tt.trip_times(trips[0]), tt.trip_times(*trips.last().unwrap()));
@@ -489,6 +367,44 @@ fn build_pattern(tt: &Timetable, p: usize) -> BuiltPat {
         })
         .collect();
     BuiltPat { meta, max_dwell0, day_var, variants, var_span }
+}
+
+/// Build the packed `(dep << ENT_BITS) | local_bi` departure list for one stop variant.
+fn build_stop_sd(
+    all: &[Boardable],
+    board_len: usize,
+    pairs: impl Iterator<Item = (u32, u32, u16)>,
+    pat_meta: &[PatMeta],
+    pat_vars: &[PatVar],
+    var_deps: &[Secs],
+) -> (Vec<u32>, bool) {
+    if board_len > (1 << ENT_BITS) {
+        return (Vec::new(), true);
+    }
+    if board_len <= 1 {
+        return (Vec::new(), false);
+    }
+    let mut sd = Vec::new();
+    for (local_bi, bi, lv) in pairs {
+        let b = all[bi as usize];
+        let meta = pat_meta[b.pattern as usize];
+        let (col_off, m) = if lv == 0 {
+            (meta.v0_col, meta.v0_n as usize)
+        } else {
+            let v = pat_vars[meta.var_off as usize + lv as usize - 1];
+            (v.col_off, v.n_trips as usize)
+        };
+        let start = col_off as usize + b.pos as usize * m;
+        for &dep in &var_deps[start..start + m] {
+            if !(0..MAX_PACKED_TIME).contains(&dep) {
+                return (Vec::new(), true);
+            }
+            sd.push(((dep as u32) << ENT_BITS) | local_bi);
+        }
+    }
+    sd.sort_unstable();
+    sd.dedup();
+    (sd, false)
 }
 
 impl RaptorIndex {
@@ -698,27 +614,21 @@ impl RaptorIndex {
                         span: [Secs::MAX, Secs::MIN],
                     };
                 }
-                let mut s_min = Secs::MAX;
-                let mut s_max = Secs::MIN;
-                for &b in all {
-                    let p = b.pattern as usize;
-                    let meta = pat_meta[p];
-                    let pos = b.pos as usize;
-                    if meta.v0_n > 0 {
-                        let m = meta.v0_n as usize;
-                        let start = meta.v0_col as usize + pos * m;
+                let (mut s_min, mut s_max) = (Secs::MAX, Secs::MIN);
+                let mut add_span = |col_off: u64, m: usize, pos: usize| {
+                    if m > 0 {
+                        let start = col_off as usize + pos * m;
                         s_min = s_min.min(var_deps[start]);
                         s_max = s_max.max(var_deps[start + m - 1]);
                     }
-                    let v_lo = meta.var_off as usize;
+                };
+                for &b in all {
+                    let (p, pos) = (b.pattern as usize, b.pos as usize);
+                    let meta = pat_meta[p];
+                    add_span(meta.v0_col, meta.v0_n as usize, pos);
                     let v_hi = if p + 1 < np { pat_meta[p + 1].var_off as usize } else { pat_vars.len() };
-                    for v in &pat_vars[v_lo..v_hi] {
-                        let m = v.n_trips as usize;
-                        if m > 0 {
-                            let start = v.col_off as usize + pos * m;
-                            s_min = s_min.min(var_deps[start]);
-                            s_max = s_max.max(var_deps[start + m - 1]);
-                        }
+                    for v in &pat_vars[meta.var_off as usize..v_hi] {
+                        add_span(v.col_off, v.n_trips as usize, pos);
                     }
                 }
                 let mut raw_day_var = vec![u32::MAX; n_days];
@@ -738,16 +648,12 @@ impl RaptorIndex {
                         continue;
                     }
                     let id = match seen.get(&cur) {
-                        Some(&v) => {
-                            freqs[v as usize] += 1;
-                            v
-                        }
+                        Some(&v) => { freqs[v as usize] += 1; v }
                         None => {
                             let v = keys.len() as u32;
-                            let k = cur.clone();
-                            keys.push(k.clone());
+                            keys.push(cur.clone());
                             freqs.push(1);
-                            seen.insert(k, v);
+                            seen.insert(cur.clone(), v);
                             v
                         }
                     };
@@ -778,51 +684,14 @@ impl RaptorIndex {
                     for (i, &old_i) in order.iter().enumerate() {
                         let key = &keys[old_i];
                         let board: Vec<Boardable> = key.iter().map(|&(bi, _)| all[bi as usize]).collect();
-                        let mut sd = Vec::new();
-                        let mut ov = false;
-                        if board.len() > (1 << ENT_BITS) {
-                            ov = true;
-                        } else if board.len() > 1 {
-                            'build_sd: for (local_bi, &(bi, lv)) in key.iter().enumerate() {
-                                let b = all[bi as usize];
-                                let p = b.pattern as usize;
-                                let meta = pat_meta[p];
-                                let (col_off, m) = if lv == 0 {
-                                    (meta.v0_col, meta.v0_n as usize)
-                                } else {
-                                    let v = pat_vars[meta.var_off as usize + lv as usize - 1];
-                                    (v.col_off, v.n_trips as usize)
-                                };
-                                let start = col_off as usize + b.pos as usize * m;
-                                for &dep in &var_deps[start..start + m] {
-                                    if !(0..MAX_PACKED_TIME).contains(&dep) {
-                                        sd.clear();
-                                        ov = true;
-                                        break 'build_sd;
-                                    }
-                                    sd.push(((dep as u32) << ENT_BITS) | local_bi as u32);
-                                }
-                            }
-                            if !ov {
-                                sd.sort_unstable();
-                                sd.dedup();
-                            }
-                        }
-                        let bucket: u64 = if tot_cnt[i] >= 180 {
-                            0
-                        } else {
-                            let best_c = (0..NUM_DAY_CLUSTERS).max_by_key(|&c| c_counts[i][c]).unwrap_or(0);
-                            1 + best_c as u64
-                        };
-                        let sort_key = (bucket << 32) | (s as u64);
-                        vars.push(BuiltStopVar { board, sd, ov, exact: true, sort_key });
+                        let (sd, ov) = build_stop_sd(all, board.len(), key.iter().enumerate().map(|(l, &(bi, lv))| (l as u32, bi, lv)), &pat_meta, &pat_vars, &var_deps);
+                        let bucket: u64 = if tot_cnt[i] >= 180 { 0 } else { 1 + (0..NUM_DAY_CLUSTERS).max_by_key(|&c| c_counts[i][c]).unwrap_or(0) as u64 };
+                        vars.push(BuiltStopVar { board, sd, ov, exact: true, sort_key: (bucket << 32) | (s as u64) });
                     }
                 } else {
                     // Hub with > MAX_STOP_VARS exact day variants: group days by global schedule regime (<= 16).
                     let mut cl_pairs: Vec<Vec<(u32, u16)>> = vec![Vec::new(); NUM_DAY_CLUSTERS];
-                    let mut cl_cnt = [0u16; NUM_DAY_CLUSTERS];
-                    let mut cl_first_raw = [u32::MAX; NUM_DAY_CLUSTERS];
-                    let mut cl_exact = [true; NUM_DAY_CLUSTERS];
+                    let (mut cl_cnt, mut cl_first_raw, mut cl_exact) = ([0u16; NUM_DAY_CLUSTERS], [u32::MAX; NUM_DAY_CLUSTERS], [true; NUM_DAY_CLUSTERS]);
                     for d in 0..n_days {
                         let raw = raw_day_var[d];
                         if raw == u32::MAX {
@@ -830,11 +699,7 @@ impl RaptorIndex {
                         }
                         let c = day_cluster[d] as usize;
                         cl_cnt[c] += 1;
-                        if cl_first_raw[c] == u32::MAX {
-                            cl_first_raw[c] = raw;
-                        } else if cl_first_raw[c] != raw {
-                            cl_exact[c] = false;
-                        }
+                        if cl_first_raw[c] == u32::MAX { cl_first_raw[c] = raw; } else if cl_first_raw[c] != raw { cl_exact[c] = false; }
                         cl_pairs[c].extend_from_slice(&keys[raw as usize]);
                     }
                     let mut order: Vec<usize> = (0..NUM_DAY_CLUSTERS).filter(|&c| cl_cnt[c] > 0).collect();
@@ -853,54 +718,19 @@ impl RaptorIndex {
                         let pairs = &mut cl_pairs[c];
                         pairs.sort_unstable();
                         pairs.dedup();
-                        // Distinct boardable indices in this regime.
-                        let mut board: Vec<Boardable> = Vec::new();
-                        let mut bi_to_local: Vec<(u32, u32)> = Vec::new();
-                        for &(bi, _) in pairs.iter() {
-                            if bi_to_local.last().is_none_or(|&(last_bi, _)| last_bi != bi) {
-                                let local = board.len() as u32;
+                        let mut board = Vec::new();
+                        let mut last_bi = u32::MAX;
+                        let mut local_pairs = Vec::with_capacity(pairs.len());
+                        for &(bi, lv) in pairs.iter() {
+                            if bi != last_bi {
                                 board.push(all[bi as usize]);
-                                bi_to_local.push((bi, local));
+                                last_bi = bi;
                             }
+                            local_pairs.push((board.len() as u32 - 1, bi, lv));
                         }
-                        let mut sd = Vec::new();
-                        let mut ov = false;
-                        if board.len() > (1 << ENT_BITS) {
-                            ov = true;
-                        } else if board.len() > 1 {
-                            let mut li = 0usize;
-                            'cl_sd: for &(bi, lv) in pairs.iter() {
-                                while bi_to_local[li].0 < bi {
-                                    li += 1;
-                                }
-                                let local_bi = bi_to_local[li].1;
-                                let b = all[bi as usize];
-                                let p = b.pattern as usize;
-                                let meta = pat_meta[p];
-                                let (col_off, m) = if lv == 0 {
-                                    (meta.v0_col, meta.v0_n as usize)
-                                } else {
-                                    let v = pat_vars[meta.var_off as usize + lv as usize - 1];
-                                    (v.col_off, v.n_trips as usize)
-                                };
-                                let start = col_off as usize + b.pos as usize * m;
-                                for &dep in &var_deps[start..start + m] {
-                                    if !(0..MAX_PACKED_TIME).contains(&dep) {
-                                        sd.clear();
-                                        ov = true;
-                                        break 'cl_sd;
-                                    }
-                                    sd.push(((dep as u32) << ENT_BITS) | local_bi);
-                                }
-                            }
-                            if !ov {
-                                sd.sort_unstable();
-                                sd.dedup();
-                            }
-                        }
+                        let (sd, ov) = build_stop_sd(all, board.len(), local_pairs.into_iter(), &pat_meta, &pat_vars, &var_deps);
                         let bucket: u64 = if cl_cnt[c] >= 180 { 0 } else { 1 + c as u64 };
-                        let sort_key = (bucket << 32) | (s as u64);
-                        vars.push(BuiltStopVar { board, sd, ov, exact: cl_exact[c], sort_key });
+                        vars.push(BuiltStopVar { board, sd, ov, exact: cl_exact[c], sort_key: (bucket << 32) | (s as u64) });
                     }
                 }
                 BuiltStop { day_var, vars, span: [s_min, s_max] }
@@ -1037,133 +867,54 @@ impl RaptorIndex {
         }
     }
 
-    /// Whether this index matches `tt`.
     pub fn matches(&self, tt: &Timetable) -> bool {
-        self.feed_version == tt.feed_version
-            && self.start_date == tt.start_date
-            && self.n_days == tt.n_days
-            && self.n_stops as usize == tt.stops.len()
-            && self.n_patterns as usize == tt.patterns.len()
-            && self.n_trips as usize == tt.trips.len()
-            && self.stop_span.len() == tt.stops.len()
-            && self.stop_v0.len() == tt.stops.len()
-            && self.lb_stop_st.len() == tt.stops.len()
-            && self.lb_off.len() == tt.stations.len() + 1
-            && self.lm.len() == tt.stations.len()
+        self.feed_version == tt.feed_version && self.start_date == tt.start_date && self.n_days == tt.n_days
+            && self.n_stops as usize == tt.stops.len() && self.n_patterns as usize == tt.patterns.len() && self.n_trips as usize == tt.trips.len()
+            && self.stop_span.len() == tt.stops.len() && self.stop_v0.len() == tt.stops.len()
+            && self.lb_stop_st.len() == tt.stops.len() && self.lb_off.len() == tt.stations.len() + 1 && self.lm.len() == tt.stations.len()
     }
 
-    #[inline]
-    pub(crate) fn day_index(&self, date: Date) -> Option<usize> {
-        let d = date - self.start_date;
-        (d >= 0 && (d as u32) < self.n_days).then_some(d as usize)
-    }
+    #[inline] pub(crate) fn day_index(&self, date: Date) -> Option<usize> { let d = date - self.start_date; (d >= 0 && (d as u32) < self.n_days).then_some(d as usize) }
+    #[inline] pub(crate) fn trip_has_cont(&self, t: TripIdx) -> bool { (self.has_cont[t as usize >> 6] >> (t & 63)) & 1 == 1 }
+    #[inline] pub(crate) fn static_boardable(&self, s: StopIdx) -> &[Boardable] { &self.static_board[self.static_board_off[s as usize] as usize..self.static_board_off[s as usize + 1] as usize] }
+    #[inline] pub(crate) fn day_pat_bits_row(&self, day_idx: usize) -> &[u64] { let w = self.pat_words as usize; &self.day_pat_bits[day_idx * w..(day_idx + 1) * w] }
+    #[inline] pub(crate) fn day_stop_var_row(&self, day_idx: usize) -> &[u8] { let ns = self.n_stops as usize; &self.day_stop_var[day_idx * ns..(day_idx + 1) * ns] }
 
-    #[inline]
-    pub(crate) fn trip_has_cont(&self, t: TripIdx) -> bool {
-        (self.has_cont[t as usize >> 6] >> (t & 63)) & 1 == 1
-    }
-
-    #[inline]
-    pub(crate) fn static_boardable(&self, s: StopIdx) -> &[Boardable] {
-        &self.static_board[self.static_board_off[s as usize] as usize..self.static_board_off[s as usize + 1] as usize]
-    }
-
-    #[inline]
-    pub(crate) fn day_pat_bits_row(&self, day_idx: usize) -> &[u64] {
-        let w = self.pat_words as usize;
-        &self.day_pat_bits[day_idx * w..(day_idx + 1) * w]
-    }
-
-    #[inline]
-    pub(crate) fn day_stop_var_row(&self, day_idx: usize) -> &[u8] {
-        let ns = self.n_stops as usize;
-        &self.day_stop_var[day_idx * ns..(day_idx + 1) * ns]
-    }
-
-    #[cfg(test)]
-    pub(crate) fn stop_sd_overflow_on(&self, date: Date, s: StopIdx) -> bool {
-        let Some(di) = self.day_index(date) else { return false };
-        let lv = self.day_stop_var_row(di)[s as usize];
-        if lv == STOP_VAR_EMPTY {
-            return false;
-        }
-        let sv = if lv == 0 {
-            self.stop_v0[s as usize]
-        } else {
-            self.stop_vars[self.stop_var_off[s as usize] as usize + lv as usize - 1]
-        };
-        sv.sd_overflow()
-    }
-
-    /// Total number of distinct non-empty pattern day variants (including inline v0).
     pub fn variant_count(&self) -> usize {
         self.pat_meta.iter().filter(|m| m.v0_n > 0).count() + self.pat_vars.len()
     }
 
     /// Approximate size of all flat arrays in bytes (on disk, or on heap when not mapped).
     pub fn array_bytes(&self) -> usize {
-        self.day_t_min.len() * 4
-            + self.day_t_max.len() * 4
-            + self.has_cont.len() * 8
-            + self.day_pat_bits.len() * 8
-            + self.pat_meta.len() * std::mem::size_of::<PatMeta>()
-            + self.day_pat_var.len() * 2
-            + self.pat_vars.len() * std::mem::size_of::<PatVar>()
-            + self.var_trips.len() * 4
-            + self.var_deps.len() * 4
-            + self.static_board_off.len() * 4
-            + self.static_board.len() * std::mem::size_of::<Boardable>()
-            + self.stop_span.len() * 8
-            + self.day_stop_var.len()
-            + self.stop_v0.len() * std::mem::size_of::<StopVar>()
-            + self.stop_var_off.len() * 4
-            + self.stop_vars.len() * std::mem::size_of::<StopVar>()
-            + self.stop_var_board.len() * std::mem::size_of::<Boardable>()
-            + self.stop_var_sd.len() * 4
-            + self.pat_bbox.len() * std::mem::size_of::<BBox>()
-            + self.pat_max_dwell0.len() * 4
-            + self.pat_grid.byte_size()
-            + self.lb_stop_st.len() * 4
-            + self.lb_off.len() * 4
-            + self.lb_from.len() * 4
-            + self.lb_w.len() * 4
-            + self.lm.len() * std::mem::size_of::<LmRow>()
-            + self.lb_walks.iter().map(MappedWalks::array_bytes).sum::<usize>()
+        use std::mem::size_of;
+        (self.day_t_min.len() + self.day_t_max.len() + self.var_trips.len() + self.var_deps.len()
+            + self.static_board_off.len() + self.stop_var_off.len() + self.stop_var_sd.len()
+            + self.pat_max_dwell0.len() + self.lb_stop_st.len() + self.lb_off.len() + self.lb_from.len() + self.lb_w.len()) * 4
+            + (self.has_cont.len() + self.day_pat_bits.len() + self.stop_span.len()) * 8
+            + self.day_pat_var.len() * 2 + self.day_stop_var.len()
+            + self.pat_meta.len() * size_of::<PatMeta>() + self.pat_vars.len() * size_of::<PatVar>()
+            + (self.static_board.len() + self.stop_var_board.len()) * size_of::<Boardable>()
+            + (self.stop_v0.len() + self.stop_vars.len()) * size_of::<StopVar>()
+            + self.pat_bbox.len() * size_of::<BBox>() + self.lm.len() * size_of::<LmRow>()
+            + self.pat_grid.byte_size() + self.lb_walks.iter().map(MappedWalks::array_bytes).sum::<usize>()
     }
 
     /// Bytes held on the heap by the lower-bound graph, ALT landmarks, and prebuilt footpath sets (0 when mapped).
     pub fn lb_heap_bytes(&self) -> usize {
-        self.lb_stop_st.heap_bytes()
-            + self.lb_off.heap_bytes()
-            + self.lb_from.heap_bytes()
-            + self.lb_w.heap_bytes()
-            + self.lm.heap_bytes()
+        self.lb_stop_st.heap_bytes() + self.lb_off.heap_bytes() + self.lb_from.heap_bytes()
+            + self.lb_w.heap_bytes() + self.lm.heap_bytes()
             + self.lb_walks.iter().map(MappedWalks::heap_bytes).sum::<usize>()
     }
 
     /// Bytes currently held on the heap (0 when loaded via `io::load` / mmap).
     pub fn heap_bytes(&self) -> usize {
-        self.day_t_min.heap_bytes()
-            + self.day_t_max.heap_bytes()
-            + self.has_cont.heap_bytes()
-            + self.day_pat_bits.heap_bytes()
-            + self.pat_meta.heap_bytes()
-            + self.day_pat_var.heap_bytes()
-            + self.pat_vars.heap_bytes()
-            + self.var_trips.heap_bytes()
-            + self.var_deps.heap_bytes()
-            + self.static_board_off.heap_bytes()
-            + self.static_board.heap_bytes()
-            + self.stop_span.heap_bytes()
-            + self.day_stop_var.heap_bytes()
-            + self.stop_v0.heap_bytes()
-            + self.stop_var_off.heap_bytes()
-            + self.stop_vars.heap_bytes()
-            + self.stop_var_board.heap_bytes()
-            + self.stop_var_sd.heap_bytes()
-            + self.pat_bbox.heap_bytes()
-            + self.pat_max_dwell0.heap_bytes()
-            + self.pat_grid.heap_bytes()
+        self.day_t_min.heap_bytes() + self.day_t_max.heap_bytes() + self.has_cont.heap_bytes()
+            + self.day_pat_bits.heap_bytes() + self.pat_meta.heap_bytes() + self.day_pat_var.heap_bytes()
+            + self.pat_vars.heap_bytes() + self.var_trips.heap_bytes() + self.var_deps.heap_bytes()
+            + self.static_board_off.heap_bytes() + self.static_board.heap_bytes() + self.stop_span.heap_bytes()
+            + self.day_stop_var.heap_bytes() + self.stop_v0.heap_bytes() + self.stop_var_off.heap_bytes()
+            + self.stop_vars.heap_bytes() + self.stop_var_board.heap_bytes() + self.stop_var_sd.heap_bytes()
+            + self.pat_bbox.heap_bytes() + self.pat_max_dwell0.heap_bytes() + self.pat_grid.heap_bytes()
             + self.lb_heap_bytes()
     }
 }
@@ -1179,45 +930,39 @@ mod tests {
     #[test]
     fn mapped_round_trip_and_per_stop_overflow() {
         let mut b = Builder::new();
-        let a = b.stop("A");
-        let mid = b.stop("M");
-        let c = b.stop("C");
+        let (a, mid, c) = (b.stop("A"), b.stop("M"), b.stop("C"));
         let l = b.line("L", Mode::Rail);
-        let p1 = b.pattern(l, &[a, mid]);
-        let p2 = b.pattern(l, &[mid, c]);
-        let p3 = b.pattern(l, &[mid, a]);
+        let (p1, p2, p3) = (b.pattern(l, &[a, mid]), b.pattern(l, &[mid, c]), b.pattern(l, &[mid, a]));
         b.trip(p1, &[hm(8, 0), hm(8, 10)]);
         b.trip(p1, &[hm(9, 0), hm(9, 10)]);
         b.trip(p2, &[hm(8, 15), hm(8, 30)]);
         b.trip(p2, &[MAX_PACKED_TIME + 100, MAX_PACKED_TIME + 200]);
         b.trip(p3, &[hm(8, 20), hm(8, 30)]);
-        let built = b.build();
-        let tt = Arc::new(built.tt);
+        let tt = Arc::new(b.build().tt);
 
-        let ix = Router::index(&tt);
         let dir = std::env::temp_dir().join(format!("kante-raptor-ix-test-{}", std::process::id()));
         let path = dir.join("raptorindex.bin");
-        io::save(&path, RAPTORINDEX_SCHEMA, &ix).unwrap();
+        io::save(&path, RAPTORINDEX_SCHEMA, &Router::index(&tt)).unwrap();
         let mapped: RaptorIndex = io::load(&path, RAPTORINDEX_SCHEMA).unwrap();
-        assert_eq!(mapped.heap_bytes(), 0, "mapped index must hold 0 bytes on heap");
-        assert!(mapped.var_deps.is_mapped());
-        assert!(mapped.day_pat_var.is_mapped());
+        assert_eq!(mapped.heap_bytes(), 0);
+        assert!(mapped.var_deps.is_mapped() && mapped.day_pat_var.is_mapped());
 
         let fp = footpaths(tt.stops.len(), &[]);
         let rt_mem = Router::new(tt.clone());
         let rt_map = Router::with_index(tt.clone(), mapped).expect("index matches");
-        assert!(!rt_map.index_ref().stop_sd_overflow_on(D0, a), "stop A should stay on the packed fast path");
-        assert!(rt_map.index_ref().stop_sd_overflow_on(D0, mid), "stop M should overflow on its own");
+        let ov = |s: StopIdx| {
+            let ix = rt_map.index_ref();
+            let lv = ix.day_stop_var_row(ix.day_index(D0).unwrap())[s as usize];
+            (if lv == 0 { ix.stop_v0[s as usize] } else { ix.stop_vars[ix.stop_var_off[s as usize] as usize + lv as usize - 1] }).sd_overflow()
+        };
+        assert!(!ov(a) && ov(mid));
 
-        let acc = [(a, 0)];
-        let egr = [(c, 0)];
+        let (acc, egr) = ([(a, 0)], [(c, 0)]);
         let mut q = Query::new(D0, hm(7, 30), &acc, &egr, &fp);
         q.window = 7200;
-        let js_mem = rt_mem.plan(&q);
         let js_map = rt_map.plan(&q);
-        assert_eq!(js_mem, js_map);
+        assert_eq!(rt_mem.plan(&q), js_map);
         assert!(!js_map.is_empty());
-
         drop(rt_map);
         let _ = std::fs::remove_dir_all(&dir);
     }
