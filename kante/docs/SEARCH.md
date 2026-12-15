@@ -199,76 +199,11 @@ Without it the index is built as before, with OpenStreetMap's photos only.
 
 ## Germany and Austria
 
-Each region searches its own station and map vocabulary, with its own corrections and shorter readings; the merge
-weighs the country, town and postcode the query names and where the matches lie. With no location evidence every
-region stands equal: no default country.
-
-- **Stations.** Feeds of one region share one station vocabulary. A station is found by its shown name, by the
-  names other feeds give it and by the name as its feed writes it together with its town
-  ([JOIN.md](JOIN.md), "Names and towns"); "Hbf" is "Hauptbahnhof", "Bf" "Bahnhof". A town typed alone gives its
-  rail hub before its bus platforms or a nearby attraction. Prominence uses a fixed calibration (the Swiss 2026
-  busiest station's 16,134 weighted departures a day), so joining feeds does not reorder Swiss stations by
-  rescaling.
-- **Near a centre**, the nearest mapped points decide which maps answer; other regions contribute real matches
-  within 25 km, or stations within 750 m of the leading local stop. A box filters each reading. A numbered street
-  with a named town checks the regions that know that town; an exact number, street and locality beat a nearer
-  partial match.
-- **Addresses.** The German registers differ by state ([docs/regions.md](../../docs/regions.md), "Germany"): the
-  index takes a missing postcode from a matching map point before merging the two, carries the state over,
-  normalises "Str." and drops municipal titles. A register number keeps the map's spelling where the two are equal
-  after case and space folding ("7A" and "7a"). Map and register points of one house are merged within 50 m.
-- **Liechtenstein** is told from Switzerland by its OpenStreetMap boundary simplified to about 100 m
-  (`search/src/country.rs`).
+Each region searches its own station and map vocabulary with no default country; the merge weighs explicit country/town/postcode cues and match proximity.
+- **Stations**: searched by shown name, `NAME_OTHER_FEED`, and `NAME_AS_WRITTEN` + town (`Hbf`=`Hauptbahnhof`, `Bf`=`Bahnhof`); bare town queries prefer the rail hub; fixed prominence calibration (CH 2026 peak 16,134) avoids rescaling CH stations.
+- **Near a centre**: nearest mapped points select primary indexes; other regions contribute within 25 km (or stations within 750 m of top local stop); exact numbered street + town beats nearer partials.
+- **Addresses & LI**: merges map/register houses within 50 m (borrowing missing postcode, keeping map number casing, normalising `Str.`, dropping municipal titles); LI separated from CH by simplified OSM boundary (`search/src/country.rs`).
 
 ### Measuring
 
-Cases come from the source files, not the index: reservoir samples of OpenStreetMap nodes (seed 20261214) and the
-busiest stations of the joined timetable. Keep the generated files outside the repository. From the repository root,
-one empty output directory per country:
-
-```sh
-uv run --no-project --python 3.12 --with osmium python -I tools/search-eval/dach.py de "$DE" \
-  "$OSM/berlin-latest.osm.pbf" "$OSM/bremen-latest.osm.pbf" "$OSM/freiburg-regbez-latest.osm.pbf" \
-  --gtfs "$RAW/de/gtfs/delfi.zip" --swiss "$RAW/gtfs/gtfs.zip"
-uv run --no-project --python 3.12 --with osmium python -I tools/search-eval/dach.py at "$AT" \
-  "$OSM/austria-latest.osm.pbf" --gtfs "$RAW/at/gtfs/mvo-rail.zip"
-cd kante/engine
-cargo run --locked --release -p kante-search --example dach-eval -- "$DE" \
-  "$OSM/berlin-latest.osm.pbf" "$OSM/bremen-latest.osm.pbf" "$OSM/freiburg-regbez-latest.osm.pbf"
-cargo run --locked --release -p kante-search --example dach-eval -- "$AT" "$OSM/austria-latest.osm.pbf"
-```
-
-`dach-eval` without map files uses the `search-places.bin` in the case directory (one made by `kante build` with
-registers, say). A hit is an address in the top three with the exact number suffix within 60 m; reverse is asked
-3 m north of a sampled house; kinds within 1.5 km, scored by OpenStreetMap id; station names grouped by the first
-three id fields. `KANTE_EVAL_MISSES=1` prints each miss with its reason.
-
-The station suite replays a frozen set of names for the busiest 300 German and 100 Austrian stations, expecting the
-exact timetable station id (`station-eval`: `sample`, `isolated`, `owners`, `stations`, `measure`):
-
-```sh
-cargo build --locked --release -p kante-search --example station-eval
-E=target/release/examples/station-eval
-$E sample "$TT" > busy.tsv                       # $TT: a built timetable.bin
-python3 ../../tools/search-eval/stations.py busy.tsv "$ZHV" > station.tsv   # $ZHV: raw/de/registry/zhv.zip
-$E isolated "$TT" station.tsv                   # the stations alone
-$E owners "$TT" station.tsv                     # the owning feeds' names only, for comparison
-$E stations "$TT" "$OUT/search.bin"             # $OUT holds a search-places.bin of the sampled maps
-$E measure "$OUT/search.bin" station.tsv        # the stations with the places
-```
-
-`compare A.bin B.bin queries.tsv` lists the answers that differ between two indexes; `memory` what an index adds.
-
-Figures of December 2026 (search-v14, the three-country timetable of 320,553 stations):
-
-| Suite | Germany | Austria |
-|---|---:|---:|
-| Addresses, variants, reverse, kinds, typos, stations (strict, top three) | 422/450 (93.8 %) | 396/440 (90.0 %) |
-| Busiest stations, first | 1,552/1,585 | 458/458 |
-| Busiest stations, top three | 1,585/1,585 | 458/458 |
-
-The Swiss comparison (`same.py`, the 373 Search and 300 Reverse rows of `same-requests.jsonl`): an engine of Switzerland
-alone gives 346 identical Search answers (356 the same first result) and all 300 Reverse; the 27 that differ from
-`main` are deliberate (15 platform queries now answered by the station, 12 where dropped words keep the
-destination). A three-country engine gives 311 identical (350 the same first) and 288 Reverse: the rest are matches
-from the added maps and feeds near the border.
+Generate source-derived suites outside the repo (`tools/search-eval/dach.py`, `tools/search-eval/stations.py`) and run `kante-search` examples `dach-eval` (`KANTE_EVAL_MISSES=1` for details) and `station-eval` (`sample`, `isolated`, `owners`, `stations`, `measure`, `compare`, `memory`). Dec 2026 (`search-v14`): `dach-eval` top-3 DE 422/450 (93.8%), AT 396/440 (90.0%); busiest stations top-3 DE 1,585/1,585, AT 458/458.
