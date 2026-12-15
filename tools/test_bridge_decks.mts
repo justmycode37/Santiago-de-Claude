@@ -1,8 +1,8 @@
 // Tests for joining the base map's bridge pieces into whole bridges and finding the one a point lies on
-// (src/bridge-decks.ts). Offline; exit code 1 on any failure.
+// (src/bridge-decks.ts), and giving them the real deck heights of bridges/. Offline; exit code 1 on any failure.
 //
 //   node tools/test_bridge_decks.mts
-import { bridgeChains, clipToBox, nearestBridge } from '../src/bridge-decks.ts';
+import { bridgeChains, clipToBox, decodeBridges, matchReal, nearestBridge, type RealBridgeFile } from '../src/bridge-decks.ts';
 import { distM, kxAt, M_PER_DEG } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
@@ -85,6 +85,68 @@ console.log('the bridge a point is on');
   check(near(nearestBridge(all, before, before, east(before))?.s, endA), 'past the other: at that one');
   const onNs: LngLat = [7.0015 + 2 * kx, 45.9995];
   check(nearestBridge(all, onNs, onNs, [onNs[0], onNs[1] - 10 * ky])?.bridge === ns[0], 'the other bridge, going the other way along it');
+}
+console.log('real bridges (bridges/)');
+{
+  // as tools/build_bridges.py writes them: the first point lon·1e6, lat·1e6, h·10, then differences
+  const enc = (pts: [number, number, number][]) => {
+    const q = pts.map(([x, y, h]) => [Math.round(x * 1e6), Math.round(y * 1e6), Math.round(h * 10)]);
+    return q.flatMap((v, k) => (k ? v.map((c, j) => c - q[k - 1][j]) : v));
+  };
+  // a curved viaduct: a quarter circle of 200 m radius round (7, 46), rising 10 m from 600 m over the ellipsoid
+  const R = 200, arc = (n: number) => Array.from({ length: n + 1 }, (_, k) => {
+    const t = (k / n) * Math.PI / 2;
+    return [7 + R * Math.cos(t) * kx, 46 + R * Math.sin(t) * ky, 600 + 10 * k / n] as [number, number, number];
+  });
+  const file: RealBridgeFile = { bridges: [
+    { i: 1, c: 'rail', s: 'arch', p: enc(arc(24)) },
+    // a road bridge alongside a straight one, 12 m to the north
+    { i: 2, c: 'road', s: 'beam', p: enc([[7.01, 46 + 12 * ky, 500], [7.01 + 100 * kx, 46 + 12 * ky, 504]]) },
+    { i: 3, c: 'other', p: enc([[7.02, 46, 1]]) },
+  ] };
+  const reals = decodeBridges(file);
+  check(reals.length === 2, `decoded, the one of a single point left out (${reals.length})`);
+  const [r] = reals;
+  check(r.i === 1 && r.c === 'rail' && r.s === 'arch' && reals[1].s === 'beam', 'its id, class and structure');
+  check(near(r.pts[24][0], 7, 1e-6) && near(r.pts[24][1], 46 + R * ky, 1e-6) && near(r.h[0], 600) && near(r.h[24], 610), 'its points and heights');
+  check(near(r.along[24], (Math.PI / 2) * R, 0.5) && near(r.box[3], 46 + R * ky, 1e-6), `metres along it (${r.along[24].toFixed(1)}), its box`);
+
+  // the base map's bridge on it: the same arc in 6 points (its chords up to 3 m inside the arc), the other way round
+  const chain = (pts: LngLat[]) => bridgeChains([{ cls: 'rail', pts }], [], () => false)[0];
+  const curved = chain(arc(5).reverse().map(([x, y]) => [x, y]));
+  matchReal(curved, reals);
+  check(!!curved.real && curved.real.length === 6 && near(curved.real[0], 610, 0.05) && near(curved.real[5], 600, 0.05),
+    `a curved bridge: its heights at its points (${curved.real && [...curved.real].map((h) => h.toFixed(1)).join(' ')})`);
+  check(curved.structure === 'arch', 'its structure');
+  // a railway bridge 12 m off the road bridge: not on it
+  const beside = chain([[7.01, 46], [7.01 + 50 * kx, 46], [7.01 + 100 * kx, 46]]);
+  matchReal(beside, reals);
+  check(beside.real === null && beside.structure === undefined, 'a parallel bridge 12 m off: not matched');
+  // …but one 3 m off is
+  const close = chain([[7.01, 46 + 9 * ky], [7.01 + 50 * kx, 46 + 9 * ky], [7.01 + 100 * kx, 46 + 9 * ky]]);
+  matchReal(close, reals);
+  check(!!close.real && near(close.real[1], 502) && close.structure === 'beam', 'one 3 m off: matched, interpolated along the real one');
+  // across it: not on it
+  const across = chain([[7.01 + 50 * kx, 46 - 50 * ky], [7.01 + 50 * kx, 46 + 12 * ky], [7.01 + 50 * kx, 46 + 60 * ky]]);
+  matchReal(across, reals);
+  check(across.real === null, 'one crossing it: not matched');
+  // partly on it: 4 of 5 points (80 %) on the road bridge, the last 40 m past its end
+  const part = chain([0, 25, 50, 100, 140].map((m) => [7.01 + m * kx, 46 + 12 * ky] as LngLat));
+  matchReal(part, reals);
+  const first = same(part.pts[0], [7.01, 46 + 12 * ky]);
+  const h = part.real && (first ? [...part.real] : [...part.real].reverse());
+  check(!!h && near(h[0], 500) && near(h[2], 502) && near(h[3], 504) && near(h[4], 504), `a partial match: the point off it at the last height (${h?.map((v) => v.toFixed(1)).join(' ')})`);
+  // only 3 of 6 on it: none
+  const half = chain([0, 50, 100, 140, 180, 220].map((m) => [7.01 + m * kx, 46 + 12 * ky] as LngLat));
+  matchReal(half, reals);
+  check(half.real === null, 'half on it: not matched');
+  // a gap in the middle filled along the bridge
+  const gap = chain([0, 25, 50, 75, 100].map((m, k) => [7.01 + m * kx, 46 + (k === 2 ? 30 : 12) * ky] as LngLat));
+  matchReal(gap, reals);
+  const gh = gap.real && (same(gap.pts[0], [7.01, 46 + 12 * ky]) ? [...gap.real] : [...gap.real].reverse());
+  check(!!gh && near(gh[2], 502, 0.1), `a point off it between two on it: between their heights (${gh?.[2].toFixed(2)})`);
+  matchReal(curved, []);
+  check(curved.real === null, 'no real bridges: none');
 }
 console.log('cutting lines to a box');
 {

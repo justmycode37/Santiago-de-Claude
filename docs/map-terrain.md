@@ -495,10 +495,26 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 (`brunnel: bridge` on rail, transit and road lines, footbridges too) stands in 3D:
 
 - **Its deck:** a slab 1.5 m thick at the deck's height, as wide as the line (rail 5 m, tram 4 m, a road as the
-  map draws it plus 1 m). The height is `bridgeProfile()` from the ground at the bridge's ends, as for a train above.
-  It is the one height everything uses (`vehicle-3d.ts deckOf()`): the drawn deck, a train on it (its way is matched to
+  map draws it plus 1 m). Its height is measured where we have it (below), else `bridgeProfile()` from the ground at
+  the bridge's ends, as for a train above. It is the one height everything uses (`vehicle-3d.ts deckOf()`): the drawn deck, a train on it (its way is matched to
   the nearest drawn bridge within 8 m running its way) and a tunnel's mouth at it. The deck is made again as soon as
   the ground at its ends changes (the terrain coming in). Where no bridge is drawn, a train keeps its way's own deck.
+- **Its real height** (`src/app/bridge-heights.ts`): `bridges/` holds every bridge's deck line with its height from
+  swisstopo's swissTLM3D (its 3D Tiles, `ch.swisstopo.swisstlm3d.3d`), 60,696 bridges in 1004 files of web-Mercator
+  zoom-12 tiles, 6.4 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
+  again after 30 s at the earliest). A drawn bridge takes a measured one when at least 70% of its points lie within
+  6 m of it, running its way (`matchReal()`). The measured heights are kept as they rise and fall along the bridge
+  (×1.3, as the terrain) and set on the drawn ground at the bridge's solid ends, so they meet the land however the
+  two heights differ; with one solid end the shift at that end is used throughout, with none the middle shift of the
+  bridges in view. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
+- **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
+  `man_made=bridge` outline round it), known for 2,368 bridges, kept with the heights and taken when half the
+  bridge's points agree (`src/bridge-shapes.ts` has the shapes' sums):
+  - **arch:** walls down to the ground between the piers, arches about 20 m wide whose tops are 1.5 m under the deck;
+  - **truss:** a girder of lines over the deck (5 m on a railway, 4 m on a road), piers every 40 m;
+  - **suspension:** towers at a fifth and four fifths, the cable hanging between them, hangers every 10 m;
+  - **cable-stayed:** one or two towers with their stays fanned to the deck;
+  - **beam** and the rest: the deck on piers.
 - **Its piers:** where the deck is over 4 m above the ground, a pier about every 20 m down to the land.
 - **Whole bridges:** the map's tiles cut a bridge at their edges. Each tile's pieces are cut to the tile exactly and
   joined end to end (`bridgeChains()`, the ends kept in cells of about 4 m). An end is on solid ground unless a tunnel
@@ -509,8 +525,10 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 - **Drawn** on the vehicles' canvas before the vehicles, in the map's own frames, with or without live vehicles: only
   the faces turned to the camera (the deck's underside too, seen from below on a valley's side), the far pieces first,
   lit as the vehicles are. A bridge less than 4 px long on the screen is left out.
-- **Not done:** the base map still drapes the bridge's band in the valley under it. Arches and real deck heights
-  are not drawn. A vehicle passing under a bridge is drawn over it, since the bridges come first.
+- **Not done:** the base map still drapes the bridge's band in the valley under it. Heights are taken at the drawn
+  line's own points, so a two-point bridge loses a rise in its middle. The shapes are the type's, not the bridge's
+  own (the number of arches, the towers' places). A vehicle passing under a bridge is drawn over it, since the
+  bridges come first.
 
 ### Switching it off
 
