@@ -100,6 +100,7 @@ pub fn station_bits(code: &str) -> u16 {
 }
 
 impl Country {
+    /// Its ISO 3166-1 alpha-2 code, lowercase: what `kante_core::region` names countries by.
     pub fn code(self) -> &'static str {
         match self { Country::Switzerland => "ch", Country::Liechtenstein => "li", Country::Germany => "de", Country::Austria => "at" }
     }
@@ -110,6 +111,8 @@ pub(crate) fn from_code(code: &str) -> Option<Country> {
 }
 
 pub fn region(region: Option<Country>, station: Option<(u16, &str)>, p: LatLon) -> Option<Country> {
+    // The Austrian railway's UIC series 81 includes Schaan-Vaduz and
+    // other stations physically in Liechtenstein.
     if in_liechtenstein(p) { return Some(Country::Liechtenstein); }
     let code = station.and_then(|(bits, id)| match bits >> 8 { 0 => id.split_once(':').map(|(p, _)| p), i => STATION_CODES.get(i as usize).copied() });
     code.and_then(from_code).or(region)

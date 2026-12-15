@@ -371,6 +371,8 @@ fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cit
             .filter_map(|i| { let d = addrs[i as usize].pos.dist_m(&a.pos); (d < 50.0).then_some((d, i)) })
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map_or(NONE, |(_, i)| i)
     }).collect();
+    // Some HK-DE files, including NRW, have no postcode column. Carry the
+    // matching OSM address's postcode over before discarding its duplicate.
     let mut n_twins = 0;
     for (i, &j) in twin.iter().enumerate() {
         if j == NONE { continue; }
@@ -379,8 +381,12 @@ fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cit
         let reg = &mut addrs[j as usize];
         if reg.pid == 0 {
             reg.pid = osm.pid;
+            // A state without postcodes originally voted for (0, city).
+            // Retain its state and municipality after filling the code.
             if let Some(&r) = regions.by_loc.get(&(0, reg.cid)) { regions.by_loc.entry((reg.pid, reg.cid)).or_insert(r); }
         }
+        // Keep familiar typography on the map while using the official
+        // position. Never swap a slash for a range or lose a suffix.
         if off.policy().map_number_spelling && reg.hn != osm.hn {
             let compact = |id: u32| hns.items[id as usize].split_whitespace().collect::<String>().to_lowercase();
             if compact(osm.hn) == compact(reg.hn) { reg.hn = osm.hn; }
@@ -897,11 +903,17 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 None if n_name == 2 && name_buf.rsplit(' ').next().is_some_and(is_canton) => 0,
                 None => (n_name >= 2) as usize,
             };
+            // An administrative suffix or a bracketed disambiguator
+            // can sit between the town and the word Bahnhof.
             let qualified = name_buf.rsplit(' ').next().is_some_and(is_canton) || name_buf.contains('(');
             cat = crate::country::station_bits(tt.station_country(d.src))
                 | if tt.stations[d.src as usize].modes & kante_core::Mode::Rail.bit() != 0 { RAIL } else { 0 }
                 | if qualified { QUALIFIED } else { 0 }
                 | if sub < n_name { sub as u16 } else { 0 };
+            // NAME_AS_WRITTEN is already in the display name after the town.
+            // A different feed's complete name deserves a full match, even
+            // if it shares only some words with the display name. Store its
+            // positions in the deduplicated forward row, not another hit.
             for a in tt.station_alt_names(d.src).iter().filter(|a| a.kind == kante_core::NAME_OTHER_FEED) {
                 toks.clear();
                 text::tokenize_into(tt.str(a.name), &mut toks);

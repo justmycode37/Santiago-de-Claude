@@ -122,8 +122,18 @@ pub use official::{Official, PlaceStats};
 pub use osm::{read_parts, RawData};
 pub use pictures::Pictures;
 
-/// Index schema tag (`search-v14`: independent regional station vocabularies + rail/qualifier flags).
+/// Schema tag of the index file ([`save`], [`load`]). `search-v14` stores independent regional station
+/// vocabularies with rail and name qualifier flags. `search-v13` uses a fixed station prominence scale.
+/// `search-v12` routes postcodes by locality.
+/// `search-v11` stores the station
+/// name masks, separate feed vocabularies and a regional word directory.
+/// `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
+/// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
+/// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
+/// a new schema makes `kante build` build the search step again.
 pub const SEARCH_SCHEMA: &str = "search-v14";
+
+/// Low four bits of a station category store the number of town tokens.
 const RAIL: u16 = 1 << 4;
 const QUALIFIED: u16 = 1 << 5;
 
@@ -354,6 +364,7 @@ impl Grid {
         }
         let mut g = Grid { lat0: bb.min.lat, lon0: bb.min.lon, dlat, dlon, ..Grid::default() };
         let mut cells: Vec<_> = pts.iter().filter(|(p, _)| valid(p)).map(|&(p, id)| { let (x, y) = g.xy(p); (y, x, id) }).collect();
+        // Both callers supply ids in ascending order, so ties preserve prominence.
         cells.sort_unstable();
         let mut prev = None;
         for (y, x, id) in cells {
@@ -398,10 +409,15 @@ impl Grid {
 pub struct SearchIndex {
     country: Option<Country>,
     bounds: Option<BBox>,
+    // Only a station cache refers to its sibling places file. Standalone indexes
+    // (including search-cli) remain self-contained.
     split: bool,
     #[serde(skip)] parts: Vec<SearchIndex>,
+    // (document, forward token mask) of each complete station alias.
     #[serde(skip)] forms: Arr<u64>,
     #[serde(skip)] address_base: u64,
+    // Derived during the map pass. The station pass reads just these small
+    // lists to recognise multi-word towns and avoid duplicate cable stations.
     city_keys: kante_core::flat::Strs,
     cable: Arr<u32>,
     hidden: Vec<Arr<u32>>,
@@ -543,6 +559,8 @@ pub fn build_with(
     Ok(build_from_map(tt, raw, pbfs, off, pictures, log))
 }
 
+/// Finish one partition of a map already read by [`read_parts`]. Pictures
+/// and official inputs apply in the same order regardless of map size.
 pub fn build_from_map(tt: &Timetable, mut raw: RawData, pbfs: &[PathBuf], off: &Official, pictures: Option<&Path>, log: &mut dyn FnMut(String)) -> SearchIndex {
     // every picture the places could have from Wikidata is in (a client need not ask Wikidata: "pictures")
     let mut complete = false;
@@ -568,6 +586,8 @@ pub fn build_from_map(tt: &Timetable, mut raw: RawData, pbfs: &[PathBuf], off: &
     if complete {
         ix.sources.push("pictures".into());
     }
+    // Advertise the additional full extracts actually present alongside
+    // the primary map. Border cuts alone do not establish coverage.
     if let Some(region) = off.region {
         for s in region.extracts.iter().filter(|s| s.format == "pbf").skip(1) {
             if pbfs.iter().any(|p| p.ends_with(s.path)) { ix.sources.push(s.id.into()); }
@@ -697,8 +717,12 @@ impl SearchIndex {
         &self.sources
     }
 
+    /// Regional coverage for GetMeta. Only advertise a loaded places index.
     pub fn covers(&self, region: &str) -> bool { self.region_indexes(region).any(|ix| !ix.street_doc.is_empty() || !ix.poi_code.is_empty()) }
+    /// Only regions with a register get the corresponding address feature.
     pub fn has_register(&self, region: &str) -> bool { self.region_indexes(region).any(|ix| ix.sources.iter().any(|s| s == "register")) }
+    /// The parts of places of `region` (`kante_core::region`): those whose country is one of its countries. A part
+    /// without a country (a standalone index, `search-cli`'s) is of no region.
     fn region_indexes<'a>(&'a self, region: &'a str) -> impl Iterator<Item = &'a Self> {
         self.indexes().filter(move |ix| !ix.split && ix.country.and_then(|c| kante_core::region::of_country(c.code())).is_some_and(|r| r.id == region))
     }

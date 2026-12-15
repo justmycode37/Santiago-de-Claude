@@ -254,8 +254,10 @@ fn hash64(s: &str) -> u64 {
 }
 
 impl Official {
+    /// Use the same source conventions for a regional map and its registers.
     pub fn for_region(region: &'static Region, bounds: BBox) -> Self { Self { region: Some(region), bounds: Some(bounds), ..Self::default() } }
     pub(crate) fn policy(&self) -> &SearchPolicy { self.region.map_or(&SearchPolicy::DEFAULT, |r| &r.search_policy) }
+    /// Fallback ISO 3166-2 code where the register has no more specific evidence.
     pub fn set_state(&mut self, state: &str) { self.state = self.put(state); }
 
     fn put(&mut self, s: &str) -> u32 {
@@ -281,6 +283,8 @@ impl Official {
         if street.trim().is_empty() || number.trim().is_empty() || pos.is_none() {
             return;
         }
+        // zHV and HK-DE sometimes append an administrative title to a
+        // German municipality, e.g. "Kiel, Landeshauptstadt".
         let (locality, municipality) = if self.policy().municipal_titles {
             (locality.split_once(',').map_or(locality, |(t, _)| t), municipality.split_once(',').map_or(municipality, |(t, _)| t))
         } else { (locality, municipality) };
@@ -296,6 +300,7 @@ impl Official {
         self.addrs.push(a);
     }
 
+    /// Keep directory points and names in their owning map partition.
     pub fn retain_places(&mut self, owns: impl Fn(LatLon) -> bool) {
         self.localities.retain(|l| owns(l.pos));
         self.names.retain(|n| owns(n.pos));
@@ -477,7 +482,8 @@ pub(crate) fn match_key(name: &str) -> String {
     t.join(" ")
 }
 
-/// Synthesize postcode POIs from address centroids when no postcode directory is provided.
+/// In the absence of a postcode directory, group complete addresses by postcode and
+/// locality. The point is their mean. Keep leading zeroes and country in the id.
 pub(crate) fn postcodes(raw: &mut RawData, off: &Official) {
     let Some((region, digits)) = off.region.and_then(|r| r.search_policy.postcode_digits.map(|d| (r, d))) else { return };
     let country = region.countries.first().copied().unwrap_or(region.id).to_ascii_uppercase();

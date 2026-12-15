@@ -726,6 +726,7 @@ pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: imp
         Ok(())
     };
     let (mut lat, mut lon) = (vec![i32::MIN; needed.len()], vec![i32::MIN; needed.len()]);
+    // Keep only one batch of temporary node coordinates beside the lookup.
     for batch in node_blobs.chunks(256) {
         for ch in node_phase(batch, &needed, bbox.as_ref(), services) {
             for (i, la, lo) in ch.coords { (lat[i as usize], lon[i as usize]) = (la, lo); }
@@ -743,6 +744,8 @@ pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: imp
     }
     drop((needed, lat, lon));
     for out in &mut out {
+        // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once
+        // (by its OpenStreetMap id), as `tags.rs` keeps the places found by kind only once.
         if paths.len() > 1 {
             let mut seen = rustc_hash::FxHashSet::default();
             out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
