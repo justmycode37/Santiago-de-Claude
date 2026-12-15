@@ -509,25 +509,28 @@ impl App {
                 }
                 Leg::FromVia { via, to: s, dep, arr } => {
                     let v = &vias[via as usize];
+                    // The router's time from the stop walked to (`arr`) to the ride: the change margin after a ride,
+                    // then the stays at the vias after this one at that stop's station (boarded in a later layer).
+                    let next = match j.legs.get(li + 1) {
+                        Some(&Leg::Ride { dep, .. }) => dep,
+                        _ => arr,
+                    };
+                    let m = if legs.iter().any(|l| matches!(l, JLeg::Ride(_))) { margin } else { 0 };
+                    let later = if s == NONE { 0 } else { (next - arr - m).max(0) as i64 };
                     // (to its station's own stop: there already, as a walk to it from one is)
                     if s != NONE && v.station == Some(tt.stops[s as usize].station) && arr - dep <= 0 {
-                        // the router's time from here to the ride: the change margin after a ride, then the stays at
-                        // the vias after this one at the same station (boarded in a later layer)
-                        let next = match j.legs.get(li + 1) {
-                            Some(&Leg::Ride { dep, .. }) => dep,
-                            _ => arr,
-                        };
-                        let m = if legs.iter().any(|l| matches!(l, JLeg::Ride(_))) { margin } else { 0 };
-                        let later = (next - arr - m).max(0) as i64;
                         // the walk there straight on to the ride: the stays and the margin are no slack
                         if matches!(legs.last(), Some(JLeg::Walk(w)) if w.kind == "to_via") {
                             via_stays.push((legs.len() - 1, v.stay + (next - arr) as i64));
                         }
                         // The walk there drawn longer than the router timed it, past the margin, cuts the stays: the
                         // walk on is drawn after them, and the journey left out when it then misses its ride (below).
-                        match place_at.take() {
-                            Some(t) if t + v.stay + later > ux(next) => place_at = Some(t + later),
-                            _ => continue,
+                        match place_at {
+                            Some(t) if t + v.stay + later > ux(next) => {}
+                            _ => {
+                                place_at = None;
+                                continue;
+                            }
                         }
                     }
                     let mut w = match s {
@@ -544,6 +547,15 @@ impl App {
                     // journey that then misses its ride is left out (`keep_forward`), the stay is not cut short.
                     if let Some(t) = place_at.take().map(|t| t + v.stay).filter(|&t| w.dep < t) {
                         (w.dep, w.arr) = (t, t + w.duration_s);
+                    }
+                    if s != NONE {
+                        // nor the stays at the station after the walk: a journey left with too little time for them
+                        // before its ride is no journey (shown after them, past the ride, for `keep_forward`)
+                        if w.arr + later > ux(next) {
+                            (w.dep, w.arr) = (w.dep + later, w.arr + later);
+                        }
+                        // and they are no slack
+                        via_stays.push((legs.len(), later));
                     }
                     let long = if s == NONE { w.duration_s } else { (arr - dep) as i64 };
                     if long > longest_walk as i64 {
@@ -1767,6 +1779,58 @@ mod tests {
         // the router had it on at 10:22 (the walk there drawn longer than it timed it): the walk on after the stay
         let after = time::to_unix(0, 625 * M);
         assert_eq!(from_via(622 * M), [(after, after)]);
+    }
+
+    /// Stations `q`, `b` and `c` 1 km apart (one stop each, `0`, `1` and `2`), and `t1` and `t2` from `q` by `b` to `c`
+    /// at these minutes (on date 0).
+    fn q_b_c(mins: [i32; 6]) -> App {
+        use kante_core::*;
+        let mut tt = Timetable { start_date: 0, n_days: 1, service_words: 1, strings: ["", "t1", "t2"].into_iter().collect(), ..Timetable::default() };
+        for (n, id) in ["q", "b", "c"].into_iter().enumerate() {
+            let pos = LatLon::from_deg(46.949 + 0.009 * n as f64, 7.439);
+            tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n as u32], weight: 1, modes: 0 });
+            let (sloid, label, sectors) = (String::new(), String::new(), String::new());
+            tt.stops.push(Stop { gtfs_id: id.into(), sloid, station: n as u32, pos, label, sectors, precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0 });
+        }
+        tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+        tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+        tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }].into();
+        (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
+        let trip = |gtfs_id| Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+        tt.trips = vec![trip(1), trip(2)].into();
+        tt.set_times(&mins.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+        tt.service_bits = vec![0b1, 0b1].into();
+        (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
+        App::bare(tt)
+    }
+
+    #[test]
+    fn the_stays_at_a_station_after_a_place_are_neither_slack_nor_cut() {
+        // `t1` 09:50 from `q` to `b` (10:00), a hut by `b` (1 min there), `b` itself after it (4 min there), on with
+        // `t2` at 10:10 from `b`, with a minute's margin: the router has the walk from the hut reach `b` at 10:05
+        let app = q_b_c([590, 600, 610, 600, 610, 620]);
+        let at = |m: Secs| time::to_unix(0, m);
+        let end = |name: &str| WalkEnd { name: name.into(), pos: app.tt.stops[1].pos, stop: None, end: End::exact(app.tt.stops[1].pos, None) };
+        let vias = [ViaEnd { to: end("hut"), from: end("hut"), station: None, stay: 60 }, ViaEnd { to: end("b"), from: end("b"), station: Some(1), stay: 240 }];
+        let ride = |trip, from_pos: u16, dep, arr| Leg::Ride { trip, date: 0, from_pos, to_pos: from_pos + 1, dep, arr, stay_seated: false, onboard: false };
+        // at the hut at `hut`: the walk on from it, and whether the journey is kept
+        let shape = |hut: Secs| {
+            let legs = vec![ride(0, 0, 590 * M, 600 * M), Leg::ToVia { via: 0, from: 1, dep: 600 * M, arr: hut }, Leg::FromVia { via: 0, to: 1, dep: 36154, arr: 36300 }, ride(1, 1, 610 * M, 620 * M)];
+            let j = app.journey(&Journey { dep: 590 * M, arr: 620 * M, transfers: 1, legs }, 0, &end("q"), &end("c"), None, None, &WalkProfile::normal(1.3), 60, false, 1200, None, &vias);
+            let w = j.legs.iter().find_map(|l| match l {
+                JLeg::Walk(w) if w.kind == "from_via" => Some(w.clone()),
+                _ => None,
+            });
+            (w.unwrap(), runs_forward(&j))
+        };
+        // there in time: the 4 min at `b` and the margin are no slack
+        let (w, kept) = shape(36090);
+        assert!(kept);
+        assert_eq!(w.slack_s, Some(at(610 * M) - w.dep - w.duration_s - 60 - 240));
+        // the walk there drawn longer than the router timed it: after the minute at the hut and the walk, too little
+        // time is left for the 4 min at `b`: no journey
+        let (w, kept) = shape(36270);
+        assert!(!kept, "{} {}", w.dep, w.arr);
     }
 
     #[test]

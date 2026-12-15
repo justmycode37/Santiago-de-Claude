@@ -943,6 +943,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_stays_at_a_station_after_a_place_are_no_slack_on_the_walk_from_it() {
+        // from a point by Bern to a hut (2 min there), then `b` twice (5 min and 1 min there), on with `t2` at 10:40
+        let s = bern_b_c();
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let hut = pb::Via { place: Some(pb::PlaceRef { pos: coord(46.957, 7.439), name: Some("Hut".into()), ..Default::default() }), stay_s: 120, ..Default::default() };
+        let via = vec![hut, pb::Via { place: st("b"), stay_s: 300, ..Default::default() }, pb::Via { place: st("b"), stay_s: 60, ..Default::default() }];
+        let start = Some(pb::plan_request::Start::From(place(46.955, 7.439).unwrap()));
+        let req = pb::PlanRequest { start, to: st("c"), time: Some(time::to_unix(today, 9 * 3600) as u32), via, ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let j = &r.journeys[0];
+        let ride = j.legs.iter().find_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Ride(r)) => r.from.as_ref().unwrap().dep,
+            _ => None,
+        }).unwrap();
+        let from_hut = j.legs.iter().find_map(|l| match &l.kind {
+            Some(pb::leg::Kind::Walk(w)) if w.kind == pb::WalkKind::FromVia as i32 => Some(w.clone()),
+            _ => None,
+        }).unwrap();
+        // (no margin asked for)
+        assert_eq!(from_hut.slack_s, Some((ride - from_hut.dep) as i32 - from_hut.duration_s as i32 - 360), "{from_hut:?}");
+        assert!(from_hut.arr + 360 <= ride);
+    }
+
+    #[tokio::test]
     async fn a_place_past_the_last_stop_takes_the_journey_to_an_end_with_no_stop_near() {
         // arriving by 12:30 at a point 4 km past `c`, through a hut half way (35 min from each, within the longest walk
         // of 40 min; no stop within an hour of the end): `t2` to `c`, on foot to the hut, ten minutes there, on foot
