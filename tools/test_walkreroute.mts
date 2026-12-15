@@ -786,19 +786,44 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   console.log('a journey from on board (pill.ts: offered, and asked again on "Update route"): the via as a Replan has it');
   // on another vehicle (off the route), GPS last on the trip on the ride before the via: the timetable's guess has you
   // past it (the stay over at T+55), or 20 min into the stay at T+35; you have not been there
-  const onBoard = (via: object, at: number, gps: () => void) => { S.journey.via = via; clock = T + at * MIN;
-    LOC.onPosition({ coords: { longitude: O[0], latitude: O[1], accuracy: 10 }, timestamp: clock }); S.tracking.track = null; gps(); return TR.viaOnBoard(); };
+  const onBoard = (via: object, at: number, gps: () => void, fixAt: LngLat = O) => { S.journey.via = via; clock = T + at * MIN;
+    LOC.onPosition({ coords: { longitude: fixAt[0], latitude: fixAt[1], accuracy: 10 }, timestamp: clock }); S.tracking.track = null; gps(); return TR.viaOnBoard(); };
   const beforeIt = onWalk(true, { i: 0, kmIn: 0 }, 0);
   const st = { ...pin, kanteId: 'st:b' };
   check(onBoard(pin, 60, beforeIt) === pin && onBoard(st, 60, beforeIt) === st, 'the scheduled stay over, last on the trip before the via: through it, its whole stay');
   check(onBoard(pin, 35, beforeIt) === pin && onBoard(st, 35, beforeIt) === st, '…during the scheduled stay: its whole stay, not what the timetable leaves of it');
   check(onBoard(pin, 35, onFrom) === null && onBoard(st, 35, onFrom)?.stayS === 1200, 'been at it by GPS: a place behind you on board; a station, the stay left');
+  // never on the trip by GPS, a vehicle passing the via place: not there for all that (a Replan there would be)
+  check(onBoard(pin, 60, onWalk(true), pin.lngLat as LngLat) === pin, 'never on the trip, passing within 30 m of the via place: through it, its whole stay');
   S.searchState.tripStart = start;
   check(onBoard(pin, 35, onFrom) === null && onBoard(st, 35, onFrom)?.stayS === 1200, '…from a picked start too, once GPS follows you on the trip');
   check(onBoard(pin, 60, () => {}) === pin, '…not before: through it, its whole stay');
   S.searchState.tripStart = null;
   S.tracking.track = null;
   clock = was;
+  S.journey.via = null;
+}
+
+{
+  console.log('the live line on the walk to a via station with no line to follow: the stay counted once GPS has you near it');
+  // walk (no line) to the station st:a, there at T+10, a 30 min stay, the ride from it at T+45; GPS 20 m from the station
+  // at T+100+20: the walk's "end" says nothing (no line), being within 30 m of it does (as a Replan counts it)
+  const T = 1_800_000_000_000 + 100 * 60000, MIN = 60000, here = at(0, 0), station = at(0, 20);
+  const ride = { type: 'ride', s: { stops: [{ quay: { stationId: 'st:a' } }, { quay: { stationId: 'st:b' } }], from: { quay: { stationId: 'st:a' }, dep: (T + 45 * MIN) / 1000 },
+    to: { quay: { stationId: 'st:b' } }, line: { name: 'S1' }, legs: [] }, t0: T + 45 * MIN, t1: T + 60 * MIN, path: [] };
+  const walk = { type: 'walk', lines: [[at(0, -100), at(0, 0)]], t0: T, t1: T + 10 * MIN, nextRide: ride };
+  S.journey.steps = [walk, ride, { type: 'arrive' }] as unknown as Foot[];
+  S.journey.via = { title: 'A', lngLat: station, kanteId: 'st:a', stayS: 1800 };
+  clock = T + 20 * MIN;
+  follow = nothing;
+  LOC.onPosition({ coords: { longitude: here[0], latitude: here[1], accuracy: 10 }, timestamp: clock });
+  follow = () => TR.trackJourney();
+  S.tracking.geoVersion++;
+  S.tracking.track = { i: 0, kmIn: 0.06, km: 0.06, d: 0, off: false }; // (40 m of the walk left)
+  const lp = LL.liveParts(clock);
+  // 25 min to the ride, 20 of the stay left: 5 min less the 40 m
+  check(lp?.kind === 'gps' && lp.rest === `${Math.round(25 * 60 - 1200 - 40 / (4.68 / 3.6))} s spare`, `the stay left counted, not all of it (${lp && lp.rest})`);
+  S.tracking.track = null;
   S.journey.via = null;
 }
 

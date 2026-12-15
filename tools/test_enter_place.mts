@@ -55,7 +55,8 @@ fake('../src/app/state.ts', ['placeView', 'planOrigin'], { journey: {}, searchSt
 fake('../src/layers.ts', ['LAYERS']);
 fake('../src/app/journey-nav.ts', ['followLayer']);
 fake('../src/toast.ts', ['showToast']);
-fake('../src/geo.ts', ['distKm']);
+// (no distances here: the same place only by the engine's id, as with distKm stubbed before)
+fake('../src/geo.ts', ['distKm'], { sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId });
 fake('../src/app/wake-lock.ts', ['keepScreenOn']);
 fake('../src/engine.ts', ['KANTE']);
 fake('../src/app/journey-copy.ts', ['planChanged']);

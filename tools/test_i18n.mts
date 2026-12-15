@@ -27,6 +27,15 @@ for (const l of LANGS) {
     assert(!bad.length, bad.slice(0, 5).join('; '));
   });
 }
+for (const l of LANGS) test(`${l}: a key's numbers are {1}, {2}… in order, as translate.ts masks them (else it is never found)`, () => {
+  const bad = Object.keys(dicts[l]).filter((en) => (en.match(/\{\d+\}/g) || []).some((x, i) => x !== `{${i + 1}}`));
+  assert(!bad.length, bad.slice(0, 5).join('; '));
+});
+// What a place's name is written beside, as written (sheet-content.ts, live-line.ts): in the app's own words offline too
+for (const l of LANGS) test(`${l}: the words a name is put beside`, () => {
+  const want = ['Walk to', 'Change to', 'Arrive at', 'The way to', '{1} m to', '{1} km to'].filter((en) => !dicts[l][en]);
+  assert(!want.length, want.join('; '));
+});
 test('de: Swiss spelling, never ß', () => {
   const bad = Object.values(dicts.de).filter((t) => t.includes('ß'));
   assert(!bad.length, bad.slice(0, 3).join('; '));

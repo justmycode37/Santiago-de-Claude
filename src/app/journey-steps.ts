@@ -362,11 +362,11 @@ export function viaReached(steps: JourneyStep[], p: { i: number; kmIn?: number }
 }
 /** journey.via while it is still ahead (null once past it), with the stay left there (viaStayLeft()): what the trip
  *  planned again on the way goes through. journey.via itself while its stay is as asked. `p`: where GPS has you on the
- *  trip (tracking.ts viaForReplan()), `near`: within 30 m of the via. */
-export function viaAhead(p: { i: number; kmIn: number } | null, near = false) {
+ *  trip (tracking.ts viaForReplan()), `near`: within 30 m of the via (tracking.ts nearVia()). */
+export function viaAhead(p: { i: number; kmIn: number } | null, near = false, now = nowMs()) {
   const via = journey.via;
-  if (!via || viaBehind(journey.steps, via.kanteId, p)) return null;
-  const stayS = viaStayLeft(journey.steps, via.kanteId, via.stayS, p, nowMs(), near);
+  if (!via || viaBehind(journey.steps, via.kanteId, p, now)) return null;
+  const stayS = viaStayLeft(journey.steps, via.kanteId, via.stayS, p, now, near);
   return stayS === via.stayS ? via : { ...via, stayS };
 }
 // The station's UIC number ("8507000"), as platforms.js and the 3D models know it; else the engine's own id

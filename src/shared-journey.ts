@@ -3,7 +3,7 @@ import type { JourneyQuery } from './app/time-picker.ts';
 import { swissParts } from './swiss-time.ts';
 import { TimeMode, coord as posOf, ll, type PlanOptionsSchema, type SharedJourney as SharedMessage, type SharedJourneySchema } from './kante-api.ts';
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { distKm } from './geo.ts';
+import { sameEnds } from './geo.ts';
 
 /** The sender's routing options, as the engine's PlanOptions (a plain object; any of them may be missing). */
 export type SharedOptions = MessageInitShape<typeof PlanOptionsSchema>;
@@ -99,14 +99,7 @@ export function withoutDistance(sub: string | undefined): string | undefined {
   return sub.split(' · ').filter((p) => !/^\d+(?:[.,']\d+)*\s?k?m$/.test(p.trim())).join(' · ') || undefined;
 }
 
-// The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
-// (two stations by their ids alone: two of them side by side are two places, as the engine has them)
-const SAME_M = 25;
-export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
-  if (!a || !b) return false;
-  if (a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')) return a.kanteId === b.kanteId;
-  return (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
-}
+export { sameEnds }; // (geo.ts; trip-ends.ts takes it from here)
 
 // ---- The link without the engine: '#r=' and eleven fields, separated by '~' (escaped inside a field): d|a + the time in base 36 ~ the
 //      rides' key ~ start ~ its subtitle ~ destination ~ its subtitle ~ the destination's station id ~ start lng ~ lat
@@ -128,9 +121,11 @@ export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
   const url = new URL(page);
   url.search = '';
   const { from, to } = shared;
-  // (without its id the start is any place: one end beside it would be the start itself)
-  const bare = { ...from, kanteId: undefined };
-  const fromId = from.kanteId?.startsWith('st:') && [to, shared.via].some((e) => !!e && !sameEnds(e, from) && sameEnds(e, bare)) ? [enc(from.kanteId)] : [];
+  // (without its id the start is any place: one end beside it would be the start itself; told by the places as the
+  // link writes them, to 6 decimals, as the receiver reads them)
+  const put = <T extends JourneyDest>(e: T): T => ({ ...e, lngLat: e.lngLat.map((n) => Number(coord(n))) as LngLat });
+  const sent = put(from), bare = { ...sent, kanteId: undefined };
+  const fromId = from.kanteId?.startsWith('st:') && [to, shared.via].some((e) => !!e && !sameEnds(put(e), sent) && sameEnds(put(e), bare)) ? [enc(from.kanteId)] : [];
   url.hash = 'r=' + [(shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
     enc(from.title), enc(withoutDistance(from.subtitle)), enc(to.title), enc(withoutDistance(to.subtitle)), enc(to.kanteId?.startsWith('st:') ? to.kanteId : ''),
     ...fromId, ...[...from.lngLat, ...to.lngLat].map(coord),

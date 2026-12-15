@@ -4,12 +4,14 @@
 // is against a small stand-in for the page (below: only what translate.ts and the sheet use of the DOM), and a journey
 // through a via place is planned and drawn as the app does it (KanteJourney.plans(), buildSteps(), renderSheet(),
 // a GPS fix through onPosition(), a walking direction stepped to and said by announce()). The app's own German
-// (src/i18n/de.json) is answered as missing, so every text the page lets through goes to Google, and a name would
-// show. What is checked: no request holds a word of the names, and the ordinary words around them were asked for.
+// (src/i18n/de.json) is served as the app has it: what it does not know goes to Google, and a name would show. What
+// is checked: no request holds a word of the names; the words around them come from the app's own German (offline,
+// never Google); and a card to a platform is still one text that German knows ("Zu Gleis 7 gehen").
 // The modules are imported as they are, with the parts of the page they import stubbed. Offline; exit code 1 on any
 // failure.
 //
 //   node --experimental-test-module-mocks tools/test_translate_names.mts
+import fs from 'node:fs';
 import { mock } from 'node:test';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay, type WalkPointSchema } from '../src/kante-api.ts';
@@ -204,8 +206,12 @@ const page = {
 // ---- Google Translate, and the app's own German: every request kept ----
 /** Each text asked of Google Translate (a request's q values). */
 const asked: string[] = [];
+const DE: Record<string, string> = JSON.parse(fs.readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8'));
+/** What a text becomes: the app's own German, else Google's answer here. */
+const tr = (en: string) => DE[en] ?? `de: ${en}`;
 const fetched = async (url: unknown, init?: { body?: URLSearchParams }) => {
-  if (!String(url).startsWith('https://translate.googleapis.com/')) return { ok: false, status: 404, json: async () => ({}) }; // (src/i18n/de.json: none of the app's own, so Google is asked for all)
+  if (String(url).endsWith('/i18n/de.json')) return { ok: true, status: 200, json: async () => DE };
+  if (!String(url).startsWith('https://translate.googleapis.com/')) return { ok: false, status: 404, json: async () => ({}) };
   const q = new URLSearchParams(init!.body).getAll('q');
   asked.push(...q);
   return { ok: true, status: 200, json: async () => q.map((t) => `de: ${t}`) };
@@ -241,7 +247,8 @@ fake('journey-map.ts', { jBody, jFoot, jHead, jHandle: el('div', 'jHandle'), jou
 fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 fake('live-engine.ts', { rideTrip: () => null, livePoll: nothing, liveStale: () => null });
-fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}), vehUpdate: nothing,
+fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: (c: { quay?: Quay }) => c.quay?.label || '–', platformWord: () => 'Platform',
+  splitPlatform: (s: string) => ({ num: s }), vehUpdate: nothing,
   cap: (s: string) => s, compassWord: () => 'north' });
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
 fake('pill.ts', { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, nearTrips: () => [], renderBar: nothing, renderJourney: nothing, retryJourney: nothing,
@@ -299,14 +306,14 @@ const settle = () => new Promise((r) => setTimeout(r, 250));
 
 // ---- the journey: on foot to the via place (120 m east), on from it to the stop Q, a bus to R, on foot to the pin ----
 const V = at(120, 0), Q = at(300, 0), R0 = at(300, -500), PIN = at(300, -520);
-const quay = (id: string, ll: LngLat, name: string): Quay => create(QuaySchema, { id, sloid: id, stationId: `st:${id}`, stationName: name, label: '', noun: QuayNoun.STOP,
+const quay = (id: string, ll: LngLat, name: string, label = ''): Quay => create(QuaySchema, { id, sloid: id, stationId: `st:${id}`, stationName: name, label, noun: QuayNoun.STOP,
   pos: coord(ll), precision: QuayPrecision.STATION, level: 0, modes: [Mode.BUS] });
 type PointInit = MessageInitShape<typeof WalkPointSchema>;
 const walkLeg = (kind: WalkKind, g: LngLat[], from: PointInit, to: PointInit, dep: number, durationS: number): Leg => create(LegSchema, { kind: { case: 'walk', value: create(WalkSchema, {
   kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(G.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
   escalators: 0, stepFree: true, approximate: false, geometry: pathOf(g), levels: g.map(() => ({ level: 0 })),
   steps: [{ kind: WalkStepKind.DEPART, text: 'Head east', distM: 50, durS: 40, from: 0, to: g.length - 1 }] }) } });
-const qQ = quay('q', Q, 'Bern, Zytglogge'), qR = quay('r', R0, 'Bern, Kornhausplatz');
+const qQ = quay('q', Q, 'Bern, Zytglogge', '7'), qR = quay('r', R0, 'Bern, Kornhausplatz');
 const NOW = Math.floor(clock / 1000) + 120, STAY = 600, DEP = NOW + 100 + STAY + 200;
 planned = create(PlanResponseSchema, { journeys: [{ id: 'j1', dep: NOW, arr: DEP + 320, durationS: DEP + 320 - NOW, transfers: 0, walkS: 260, walkM: 320, legs: [
   walkLeg(WalkKind.TO_VIA, [O, at(60, 0), V], { name: 'Start', pos: coord(O) }, { name: VIA, pos: coord(V) }, NOW, 100),
@@ -341,14 +348,17 @@ console.log('2. the journey opened: its chain of badges, the walks\' cards and t
   SC.renderSheet();
   await settle();
   check(shown('.chain .chain-via').some((t) => t.includes(VIA)), `the chain marks the via by its name (${shown('.chain .chain-via').join(' | ')})`);
-  check(shown('.walk-sum strong').some((t) => t.includes('Walk to') && t.includes(VIA)), `the walk's card leads to the via (${shown('.walk-sum strong').join(' | ')})`);
-  check(shown('.steps .step-text').some((t) => t.includes('Arrive at') && t.includes(VIA)), `its last direction arrives there (${shown('.steps .step-text').join(' | ')})`);
+  check(shown('.walk-sum strong').includes(`${tr('Walk to')} ${VIA}`), `the walk's card leads to the via (${shown('.walk-sum strong').join(' | ')})`);
+  check(shown('.steps .step-text').includes(`${tr('Arrive at')} ${VIA}`), `its last direction arrives there (${shown('.steps .step-text').join(' | ')})`);
   check(shown('.tl-place.via .tl-name strong').join() === VIA && shown('.tl-place.to .tl-name strong').join() === DEST && shown('.tl-place.from .tl-name strong').join() === FROM,
     'the timeline has the start, the via and the destination by name');
   none('drawn');
   check(journeyEl.querySelectorAll('[aria-label]').every((e) => !NAME_WORDS.some((w) => e.getAttribute('aria-label')!.toLowerCase().includes(w))), 'no aria-label holds a name');
-  for (const text of ['Via', 'Walk to', 'Arrive at', 'Head east', 'Close journey', 'Start']) check(asked.includes(text), `"${text}" was asked for`);
-  check(shown('.chain .chain-via').some((t) => t === `de: Via ${VIA}`), `…and its answer written beside the name as it was (${shown('.chain .chain-via').join(' | ')})`);
+  check(asked.includes('Head east'), '"Head east" (not in the app\'s own German) was asked of Google');
+  for (const text of ['Via', 'Walk to', 'Arrive at', 'Close journey']) check(!asked.includes(text), `"${text}" from the app's own German, not Google`);
+  // a walk to a platform, no name in it: one text, as the app's own German has it (not "Fussweg nach Gleis 7")
+  check(shown('.walk-sum strong').includes(tr('Walk to Platform {1}').replace('{1}', '7')), `the card to a platform: "${tr('Walk to Platform {1}').replace('{1}', '7')}"`);
+  check(!asked.some((q) => q.startsWith('Walk to Platform')), `its title and label not asked of Google (${asked.filter((q) => q.startsWith('Walk to')).join(' | ')})`);
 }
 
 console.log('3. following by GPS on the walk to the via: the live line in the header');
@@ -361,7 +371,7 @@ console.log('3. following by GPS on the walk to the via: the live line in the he
   const live = shown('.jhead-act .jrow-act').join(' | ');
   check(S.tracking.track?.i === 0 && live.includes(VIA) && / m /.test(live), `it counts the metres to the via (${live})`);
   none('followed');
-  check(asked.includes('{1} m to'), '"{1} m to" was asked for');
+  check(!asked.includes('{1} m to') && live.includes(`${tr('{1} m to').replace('{1} ', '')} ${VIA}`), '"{1} m to" from the app\'s own German');
 }
 
 console.log('4. a walking direction stepped to: shown in the header, and said');
@@ -372,7 +382,7 @@ console.log('4. a walking direction stepped to: shown in the header, and said');
   SC.renderHead(true);
   await settle();
   check(shown('.stepnav-text strong').join().includes(VIA), `the header has it (${shown('.stepnav-text').join(' | ')})`);
-  check(srSay.textContent.includes(VIA) && srSay.textContent.includes('de: Arrive at'), `a screen reader is told it, the name as written (${srSay.textContent})`);
+  check(srSay.textContent.includes(`${tr('Arrive at')} ${VIA}`), `a screen reader is told it, the name as written (${srSay.textContent})`);
   none('said');
   check(asked.includes('{1} of {2}.'), '"{1} of {2}." was asked for');
 }

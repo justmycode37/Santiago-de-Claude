@@ -678,9 +678,9 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     whole.dataset.k = 'whole';
     bar.append(start, whole);
   } else if (step < 0) {
-    const chips = el('div', 'stv-chips');
+    const chips = el('div', 'stv-chips'), end = endName(r); // (a name as written: a node; else one text to translate)
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
-    g.append(el('div', 'stv-text', ...(r.same ? ['You are already there.'] : v.model.layoutNote ? ['Your walk through ' + v.model.name] : ['The way to ', endName(r)])), chips);
+    g.append(el('div', 'stv-text', ...(r.same ? ['You are already there.'] : v.model.layoutNote ? ['Your walk through ' + v.model.name] : typeof end === 'string' ? [`The way to ${end}`] : ['The way to ', end])), chips);
     if (v.model.layoutNote) g.append(el('div', 'stv-meta', v.model.layoutNote));
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)

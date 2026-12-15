@@ -8,7 +8,7 @@
 //   node tools/test_ski.mts
 import fs from 'node:fs';
 import { areasAt, skiRoute, skiRouteOptions, skiStations, skiTimes, distM, downAt, valleyStop, viaOnLifts, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
-import { loadedThere, pickArea, startOn, triedIn } from '../src/extensions/mtb/plan.ts';
+import { loadedThere, pickArea, startOn, triedIn, viaToTop } from '../src/extensions/mtb/plan.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
@@ -237,6 +237,13 @@ const tops: SkiArea = { ...area('gondola'), lifts: [...area('gondola').lifts, { 
 const st = skiStations(tops, H, DEFAULT_PREFS);
 check(st.map((x) => x.ll.join()).join(' ') === '8,46.0178 8,46.009', `to the hut: the gondola's top, then halfway up; a station once, no chair lift (${st.map((x) => x.ll.join()).join(' ')})`);
 check(Math.abs(st[0].s - skiRoute(tops, st[0].ll, H, DEFAULT_PREFS)!.s) < 1e-6, 'with the time on skis from there');
+
+// the trip's via at a top station itself (a pin 8 m off it): not asked of the engine with it (it refuses a via at the
+// destination), its stay counted at the top; a via elsewhere goes along, no stay added
+const pin = { title: 'Dropped pin', lngLat: [8.0001, 46.0178] as LngLat, stayS: 900 }, top: LngLat = [8, 46.0178];
+check(JSON.stringify(viaToTop(pin, top)) === '{"via":null,"stayS":900}', 'a via at the top station: planned there without it, its stay added');
+check(viaToTop({ ...pin, lngLat: [8.01, 46.0178] }, top).via?.stayS === 900 && viaToTop({ ...pin, lngLat: [8.01, 46.0178] }, top).stayS === 0
+  && viaToTop(null, top).via === null, 'a via elsewhere, or none: as the list\'s journeys go');
 
 console.log('the piste maps');
 // a map that is a plain affine picture of the ground, then the same with one point drawn 40 px off

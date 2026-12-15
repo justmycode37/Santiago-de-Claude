@@ -907,13 +907,18 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     spare && spare.easy ? spare.text : '',
   ].filter(Boolean).join(' · ');
   const active = !journey.overview && journey.step === i;
-  // (named by what it shows: where it leads, then in words for a screen reader what the eye reads in its line below;
-  // the name as written, in no aria-label: walkTarget())
-  const title = h('strong', null, `${transfer ? 'Change to' : 'Walk to'} `, target.name != null ? nameSpan(target.name) : target.words);
-  const said = kSaid(`, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`);
+  const lead = transfer ? 'Change to' : 'Walk to';
+  const rest = `, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`;
   const line = meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
-  line?.setAttribute('aria-hidden', 'true');
-  const sum = kBtn('walk-sum', null, () => goToStep(i), title, said, line);
+  // to a platform: one text each, as the app's own translations know them ("Walk to Platform 7", its label); to a
+  // place's name: the name as written, in no aria-label (walkTarget()), the rest said in words the eye does not see
+  // what its line below shows
+  let sum: HTMLButtonElement;
+  if (target.name == null) sum = kBtn('walk-sum', `${lead} ${target.words}${rest}`, () => goToStep(i), h('strong', null, `${lead} ${target.words}`), line);
+  else {
+    line?.setAttribute('aria-hidden', 'true');
+    sum = kBtn('walk-sum', null, () => goToStep(i), h('strong', null, `${lead} `, nameSpan(target.name)), kSaid(rest), line);
+  }
   sum.dataset.step = String(i);
   const main = h('div', 'tl-main', sum);
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(spare!)); // a tight or missed change gets its own line

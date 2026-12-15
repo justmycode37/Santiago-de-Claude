@@ -532,21 +532,24 @@ export function journeyProgress(): TripPlace | null {
  *  board: pill.ts): viaAhead() from where GPS following you has you on the trip (off the route, or maybe off it: where
  *  a fix within its reach last had you), never the timetable's guess; GPS not on the trip (a picked start not left):
  *  journey.via as it is, nothing to go by. `reached`: at a via place (not a station), its stay running (viaReached()):
- *  a trip from there cannot go through it, the engine takes no via place where a trip starts. */
-export function viaForReplan(): { via: JourneyVia | null; reached: boolean } {
+ *  a trip from there cannot go through it, the engine takes no via place where a trip starts. `onBoard`: for viaOnBoard(). */
+/** Whether `here` is at the via: within 30 m of it (a sign you are there: journey-steps.ts viaThere()). */
+export const nearVia = (here: LngLat | null | undefined) => !!here && !!journey.via && distKm(here, journey.via.lngLat) < 0.03;
+export function viaForReplan(onBoard = false): { via: JourneyVia | null; reached: boolean } {
   const v = journey.via;
   // (a picked start counts only until GPS follows you on the trip: tracking.track; a Replan then plans from you)
   const t = userLngLat && gpsOn() ? tracking.track : null;
   const here = t || !searchState.tripStart ? userLngLat : null;
   const p = !t ? null : t.off || t.offCount ? t.lastOn ?? null : journeyProgress();
-  const near = !!here && !!v && distKm(here, v.lngLat) < 0.03;
+  const near = nearVia(here);
   const via = v && (p ? viaAhead(p, near) : v);
   const place = !!v && !v.kanteId?.startsWith('st:');
-  return { via, reached: !!via && place && (p ? viaReached(journey.steps, p, near) : near) };
+  // (never on the trip by GPS: near it is the sign for a Replan, not on board, where a vehicle can pass it by)
+  return { via, reached: !!via && place && (p ? viaReached(journey.steps, p, near) : near && !onBoard) };
 }
 /** The via of a journey from on board (pill.ts: the one offered, and the one asked again on "Update route"): as a
  *  Replan has it (viaForReplan()); a via place you have been at is behind you once you are on board. */
-export const viaOnBoard = () => { const v = viaForReplan(); return v.reached ? null : v.via; };
+export const viaOnBoard = () => { const v = viaForReplan(true); return v.reached ? null : v.via; };
 // …as a moment of the trip, for the bar at the top
 export function progressTime() {
   const t = tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null;

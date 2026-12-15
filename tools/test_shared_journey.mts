@@ -148,6 +148,13 @@ for (const [j, n] of [[{ ...full, from: matte, via: { ...muenster, stayS: 600 } 
 // ...only then: a start far from the rest goes without it, as before (readers made before it open the link)
 assert.equal(new URL(sharedJourneyUrl(url.href, { ...full, from: matte })).hash.split('~').length, 11);
 assert.equal(new URL(sharedJourneyUrl(url.href, { ...withVia, from: matte })).hash.split('~').length, 16);
+// told apart by the places as the link writes them (6 decimals), as the receiver reads them: 25.02 m apart as given,
+// 24.91 m in the link (each rounded towards the other)
+const L = 46.9465;
+const a = { ...matte, lngLat: [7.4512, L + 0.000224 + 0.00000049] }, b = { ...muenster, lngLat: [7.4512, L - 0.00000049] };
+const ab = sharedJourneyUrl(url.href, { ...full, from: a, to: b });
+assert.equal(new URL(ab).hash.split('~').length, 12, 'apart as given, together as written: the start\'s id goes along');
+assert.ok(!sameEnds(readSharedJourney(new URL(ab).hash).to, readSharedJourney(new URL(ab).hash).from));
 const twelve = new URL(sharedJourneyUrl(url.href, { ...full, from: matte, to: muenster })).hash.split('~');
 twelve[7] = 'poi:1';
 assert.equal(readSharedJourney(twelve.join('~')), null, 'a twelfth field that is no station');
