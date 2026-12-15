@@ -21,14 +21,18 @@ use kante_core::LatLon;
 use std::path::PathBuf;
 use std::time::Instant;
 
-/// The app's map, south-west and north-east corners as (lat, lon) (`src/map-start.ts` `CH_BOUNDS`): where a dropped
-/// pin and a position can be, so where a walk can start or end away from a stop.
+/// Switzerland's box, south-west and north-east corners as (lat, lon) (`CH.bounds`): kept as a
+/// constant for callers and for `ch`-only clips.
 #[allow(dead_code)]
 pub const NEAR: [(f64, f64); 2] = [(45.6, 5.7), (48.0, 10.7)];
 
+/// Whether `p` lies inside the coverage box of any selected region (`Region::bounds` is `[w, s, e, n]`).
 pub fn in_regions(p: &LatLon, regions: &[&Region]) -> bool {
     let (lat, lon) = (p.lat_deg(), p.lon_deg());
-    regions.iter().any(|r| { let [w, s, e, n] = r.bounds; lat >= s && lat <= n && lon >= w && lon <= e })
+    regions.iter().any(|r| {
+        let [w, s, e, n] = r.bounds;
+        lat >= s && lat <= n && lon >= w && lon <= e
+    })
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -39,7 +43,9 @@ pub fn run(args: &Args) -> Result<()> {
     let t = Instant::now();
     if let Some(bbox_s) = args.get("bbox") {
         let v: Vec<f64> = bbox_s.split(',').map(|x| x.trim().parse::<f64>()).collect::<Result<_, _>>().context("--bbox")?;
-        if v.len() != 4 { bail!("--bbox takes south,west,north,east"); }
+        if v.len() != 4 {
+            bail!("--bbox takes south,west,north,east");
+        }
         let st = kante_osm::clip::clip_bbox(input.as_ref(), &kante_core::geo::BBox::from_deg(v[0], v[1], v[2], v[3]), out.as_ref())?;
         eprintln!("{out}: bbox {bbox_s}; of {} nodes kept {} nodes, {} ways, {} relations, {:.1} MB in {:.1}s", st.nodes_read, st.nodes, st.ways, st.relations, st.bytes as f64 / 1e6, t.elapsed().as_secs_f32());
         return Ok(());
@@ -49,7 +55,9 @@ pub fn run(args: &Args) -> Result<()> {
         Some(list) => list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
         None => {
             let ps: Vec<PathBuf> = regions.iter().flat_map(|r| r.feeds.iter().map(|f| data.join(f.path))).filter(|p| p.exists()).collect();
-            if ps.is_empty() { bail!("no timetable feed of {} under {} (--gtfs names one)", regions.iter().map(|r| r.id).collect::<Vec<_>>().join(", "), data.display()); }
+            if ps.is_empty() {
+                bail!("no timetable feed of {} under {} (--gtfs names one)", regions.iter().map(|r| r.id).collect::<Vec<_>>().join(", "), data.display());
+            }
             ps
         }
     };

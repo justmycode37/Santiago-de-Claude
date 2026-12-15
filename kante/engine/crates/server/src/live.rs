@@ -1,5 +1,13 @@
-//! Real-time polling of `kante_core::region::live_sources` for the loaded timetable's feeds into one [`LiveSnapshot`].
-//! Offline replay: a source's `replay_env` reads one saved file instead of polling.
+//! Real-time polling of the region table's live sources ([`kante_core::region::live_sources`]) for the feeds of the
+//! loaded timetable: each is polled on a thread of its own at its publisher's limits, with its key where it needs
+//! one (`LiveSource::key`: an environment variable, else a field of `<data>/secrets/otd.json`).
+//!
+//! What all of them reported goes into one [`LiveSnapshot`] ([`LiveSnapshotBuilder::add_source`]): a trip's own
+//! feed's sources first, another feed's only where they are silent, and a vehicle's lateness carried on over all
+//! of it into the trips it goes on as, whichever feed's.
+//!
+//! Offline replay: a source's `replay_env` (`KANTE_RT_FILE`, `KANTE_RT_GTFS_FILE`, `KANTE_RT_DELFI_FILE`) names a
+//! document to read once instead of polling; with any of them set, nothing is polled.
 
 use crate::model::{FeedStatus, RealtimeMeta};
 use crate::state::App;
@@ -11,26 +19,33 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// A live source of the region table, as this engine reads it.
 #[derive(Clone)]
 struct ConfiguredSource {
     def: &'static LiveSource,
+    /// The timetable feed it reports on.
     feed: FeedIdx,
     kind: FeedKind,
     url: String,
     key: Option<String>,
     policy: PollPolicy,
+    /// Its bit in `TripLive::sources` ([`region::live_bit`]).
     bit: u8,
+    /// A document to read instead of polling.
     replay: Option<String>,
 }
 
+/// What one live source contributed at its last successful poll.
 struct SourceState {
     src: ConfiguredSource,
     trips: Vec<SharedMatched>,
     extras: Vec<ExtraTrip>,
     meta: Option<FeedMeta>,
     journeys: usize,
+    /// Unix time of the last successful poll, and the last error since.
     ok_at: Option<i64>,
     error: Option<String>,
+    /// Its data was dropped: not current for [`EXPIRE_S`] ([`current_at`]); cleared by the next current document.
     expired: bool,
 }
 
@@ -38,10 +53,18 @@ impl SourceState {
     fn new(src: ConfiguredSource) -> Self {
         SourceState { src, trips: Vec::new(), extras: Vec::new(), meta: None, journeys: 0, ok_at: None, error: None, expired: false }
     }
-    fn live(&self) -> bool { self.ok_at.is_some() && !self.expired }
-    fn current_at(&self) -> Option<i64> { current_at(self.ok_at, self.meta.as_ref().map(|m| m.timestamp)) }
+
+    /// The source's data is in use: it answered, and its data is not so old that it was dropped.
+    fn live(&self) -> bool {
+        self.ok_at.is_some() && !self.expired
+    }
+
+    fn current_at(&self) -> Option<i64> {
+        current_at(self.ok_at, self.meta.as_ref().map(|m| m.timestamp))
+    }
 }
 
+/// The live sources in use and the snapshot made of them.
 #[derive(Default)]
 pub struct Feeds {
     sources: Vec<SourceState>,
@@ -62,10 +85,15 @@ fn now_unix() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// Freshness timestamp: `min(polled_at, document_at)` when document time > 0, else `polled_at`.
+/// When a live source's data was last current: its last successful poll, or its document's own time where that is
+/// older (a source can keep serving a frozen document). `None`: it never answered. The one freshness of the
+/// engine: of `liveInfo` (`stale`), of a board's completeness and of dropping a source's data ([`EXPIRE_S`]).
 pub fn current_at(polled_at: Option<i64>, document_at: Option<i64>) -> Option<i64> {
     let polled = polled_at?;
-    Some(document_at.filter(|&d| d > 0).map_or(polled, |d| polled.min(d)))
+    Some(match document_at {
+        Some(d) if d > 0 => polled.min(d),
+        _ => polled,
+    })
 }
 
 pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
@@ -80,11 +108,17 @@ pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
 }
 
 fn feed_kind_of(format: &str) -> Option<FeedKind> {
-    match format { "siri-et" => Some(FeedKind::SiriEt), "gtfs-rt" => Some(FeedKind::GtfsRt), _ => None }
+    match format {
+        "siri-et" => Some(FeedKind::SiriEt),
+        "gtfs-rt" => Some(FeedKind::GtfsRt),
+        _ => None,
+    }
 }
 
+/// The live sources of the loaded feeds, as the region table defines them: a source that needs a key and has none
+/// is not read (unless it is replayed), nor one its `off_env` switches off.
 fn configured_sources(app: &App) -> Vec<ConfiguredSource> {
-    let env = |n: &str| (!n.is_empty()).then(|| std::env::var(n).ok()).flatten().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let env = |name: &str| (!name.is_empty()).then(|| std::env::var(name).ok()).flatten().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let mut out = Vec::new();
     for l in region::live_sources() {
         let (Some(feed), Some(kind)) = (app.tt.feed_by_id(l.feed), feed_kind_of(l.format)) else { continue };
@@ -92,18 +126,30 @@ fn configured_sources(app: &App) -> Vec<ConfiguredSource> {
             eprintln!("live: {}: switched off by {}", l.id, l.off_env);
             continue;
         }
-        let (replay, key) = (env(l.replay_env), l.key.iter().find_map(|(var, field)| secret(app, var, field)));
+        let replay = env(l.replay_env);
+        let key = l.key.iter().find_map(|(var, field)| secret(app, var, field));
         if !l.key.is_empty() && key.is_none() && replay.is_none() {
             eprintln!("live: {}: no key ({} or data/secrets/otd.json) — not read", l.id, l.key.iter().map(|k| k.0).collect::<Vec<_>>().join(", "));
             continue;
         }
-        out.push(ConfiguredSource { def: l, feed, kind, url: env(l.url_env).unwrap_or_else(|| l.url.into()), key, policy: PollPolicy::of(&l.poll), bit: region::live_bit(l.id), replay });
+        out.push(ConfiguredSource {
+            def: l,
+            feed,
+            kind,
+            url: env(l.url_env).unwrap_or_else(|| l.url.to_string()),
+            key,
+            policy: PollPolicy::of(&l.poll),
+            bit: region::live_bit(l.id),
+            replay,
+        });
     }
     out
 }
 
+/// Parse one document of `src` (streaming; its incremental cache for GTFS-RT) and publish a new snapshot.
 fn ingest(app: &App, matcher: &Matcher, gtfs_cache: &mut IncrementalGtfsCache, src: &ConfiguredSource, bytes: &[u8]) {
-    let (t, tt) = (Instant::now(), &app.tt);
+    let t = Instant::now();
+    let tt = &app.tt;
     let parsed = match src.kind {
         FeedKind::SiriEt => kante_rt::match_siri_et(tt, matcher, src.feed, src.bit, bytes).map(|(m, tr, ex, c)| (m, tr, ex, c.journeys, None)),
         FeedKind::GtfsRt => gtfs_cache.ingest(bytes, tt, matcher, src.feed, src.bit, src.def.check_version).map(|(m, tr, s)| (m, tr, Vec::new(), s.entities, Some(s))),
@@ -119,13 +165,17 @@ fn ingest(app: &App, matcher: &Matcher, gtfs_cache: &mut IncrementalGtfsCache, s
             return;
         }
     };
-    let (mb, dt) = (bytes.len() as f32 / 1e6, t.elapsed().as_secs_f32());
+    let mb = bytes.len() as f32 / 1e6;
+    let dt = t.elapsed().as_secs_f32();
     match inc {
         Some(s) => eprintln!("live: {}: {} trips from {journeys} journeys (reused {}, decoded {}), {mb:.1} MB in {dt:.2}s", src.def.id, trips.len(), s.reused, s.decoded),
         None => eprintln!("live: {}: {} trips from {journeys} journeys, {} extra, {mb:.1} MB in {dt:.2}s", src.def.id, trips.len(), extras.len()),
     }
     let now = now_unix();
-    (st.ok_at, st.meta, st.journeys) = (Some(now), Some(meta), journeys);
+    st.ok_at = Some(now);
+    st.meta = Some(meta);
+    st.journeys = journeys;
+    // a document that is already too old to plan with is not taken (the source serves a frozen one)
     if st.current_at().is_some_and(|c| now - c > EXPIRE_S) {
         eprintln!("live: {}: its document is {} min old: not used", src.def.id, (now - st.current_at().unwrap_or(now)) / 60);
         st.trips.clear();
@@ -133,40 +183,58 @@ fn ingest(app: &App, matcher: &Matcher, gtfs_cache: &mut IncrementalGtfsCache, s
         st.expired = true;
         st.error = Some(format!("its document is more than {} min old", EXPIRE_S / 60));
     } else {
-        (st.trips, st.extras, st.expired, st.error) = (trips, extras, false, None);
+        st.trips = trips;
+        st.extras = extras;
+        st.expired = false;
+        st.error = None;
     }
     publish(app, &mut feeds, true);
 }
 
+/// One snapshot of what every source in use reported: the primary sources (SIRI-ET) before the others.
 fn snapshot_of(tt: &Timetable, sources: &[SourceState]) -> Option<Arc<LiveSnapshot>> {
     let live: Vec<&SourceState> = sources.iter().filter(|s| s.live()).collect();
-    if live.is_empty() { return None; }
+    if live.is_empty() {
+        return None;
+    }
     let primary = |s: &&&SourceState| s.src.kind == FeedKind::SiriEt;
     let mut b = LiveSnapshotBuilder::with_capacity(live.iter().map(|s| s.trips.len()).sum::<usize>() + 1024);
     for s in live.iter().filter(primary).chain(live.iter().filter(|s| !primary(s))) {
         b.add_source(tt, &SourceReports { feed: s.src.feed, primary: s.src.kind == FeedKind::SiriEt, trips: &s.trips, extras: &s.extras });
-        if let Some(meta) = &s.meta { b.feed(meta.clone()); }
+        if let Some(meta) = &s.meta {
+            b.feed(meta.clone());
+        }
     }
     Some(Arc::new(b.build_indexed(tt)))
 }
 
+/// Publish the snapshot (made anew when `data` changed) and the metadata into `app.live`.
 fn publish(app: &App, feeds: &mut Feeds, data: bool) {
     let tt = &app.tt;
-    if data { feeds.snapshot = snapshot_of(tt, &feeds.sources); }
+    if data {
+        feeds.snapshot = snapshot_of(tt, &feeds.sources);
+    }
     let snap = feeds.snapshot.as_deref();
     let mut by_feed = FxHashMap::default();
     for (f, feed) in tt.feeds.iter().enumerate() {
         let of: Vec<&SourceState> = feeds.sources.iter().filter(|s| s.src.feed as usize == f).collect();
-        if !of.is_empty() { by_feed.insert(feed.id.clone(), meta_of(tt, &of, snap, Some(f as FeedIdx))); }
+        if !of.is_empty() {
+            by_feed.insert(feed.id.clone(), meta_of(tt, &of, snap, Some(f as FeedIdx)));
+        }
     }
     let meta = meta_of(tt, &feeds.sources.iter().collect::<Vec<_>>(), snap, None);
     let view = feeds.snapshot.clone().map(|s| s as Arc<dyn LiveView>);
     {
         let mut live = app.live.write();
-        (live.meta, live.by_feed) = (meta, by_feed);
-        if data { live.view = view; }
+        live.meta = meta;
+        live.by_feed = by_feed;
+        if data {
+            live.view = view;
+        }
     }
-    if data { app.bump_live(); }
+    if data {
+        app.bump_live();
+    }
 }
 
 fn dropped_error(f: &SourceState) -> Option<String> {
@@ -175,15 +243,25 @@ fn dropped_error(f: &SourceState) -> Option<String> {
 
 fn status(f: &SourceState) -> FeedStatus {
     FeedStatus {
-        name: f.src.kind.as_str(), source: f.src.def.id, updated_at: f.meta.as_ref().map(|m| m.timestamp),
-        polled_at: f.ok_at, journeys: f.live().then_some(f.journeys), matched: f.live().then_some(f.trips.len()), error: dropped_error(f),
+        name: f.src.kind.as_str(),
+        source: f.src.def.id,
+        updated_at: f.meta.as_ref().map(|m| m.timestamp),
+        // when it last answered, also after its data was dropped
+        polled_at: f.ok_at,
+        journeys: f.live().then_some(f.journeys),
+        matched: f.live().then_some(f.trips.len()),
+        error: dropped_error(f),
     }
 }
 
+/// The metadata of `sources`: of timetable feed `feed`'s, or of all (`None`).
 fn meta_of(tt: &Timetable, sources: &[&SourceState], snap: Option<&LiveSnapshot>, feed: Option<FeedIdx>) -> RealtimeMeta {
-    let live = |k: FeedKind| sources.iter().any(|s| s.src.kind == k && s.live());
+    let live = |kind: FeedKind| sources.iter().any(|s| s.src.kind == kind && s.live());
     let source = match (live(FeedKind::SiriEt), live(FeedKind::GtfsRt)) {
-        (true, true) => Some("siri-et+gtfs-rt".into()), (true, false) => Some("siri-et".into()), (false, true) => Some("gtfs-rt".into()), _ => None,
+        (true, true) => Some("siri-et+gtfs-rt".to_string()),
+        (true, false) => Some("siri-et".to_string()),
+        (false, true) => Some("gtfs-rt".to_string()),
+        (false, false) => None,
     };
     let in_use: Vec<&&SourceState> = sources.iter().filter(|s| s.live()).collect();
     let (updated_at, trips, extras) = match (snap, in_use.is_empty()) {
@@ -195,7 +273,11 @@ fn meta_of(tt: &Timetable, sources: &[&SourceState], snap: Option<&LiveSnapshot>
         _ => (None, None, None),
     };
     RealtimeMeta {
-        enabled: !sources.is_empty(), source, updated_at, trips, extras,
+        enabled: !sources.is_empty(),
+        source,
+        updated_at,
+        trips,
+        extras,
         error: sources.iter().filter(|f| !f.live()).find_map(|f| dropped_error(f)),
         feeds: sources.iter().map(|s| status(s)).collect(),
     }

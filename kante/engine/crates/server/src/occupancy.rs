@@ -1,5 +1,26 @@
-//! Trip occupancy forecasts from `Region::occupancy`, reloaded every 10 minutes on change.
-//! Supports `otd-occupancy` (CH train ZIP) and `mvv-load` (DE MVV bus CSV + `SOURCE`, using `holidays.bin`).
+//! How full trips are expected to be, from the region table's occupancy inputs (`Region::occupancy`): files the
+//! running engine reads, each by its `format`, and reads again when it changes (looked at every ten minutes; one that
+//! cannot be read leaves what was loaded from it before). A trip is asked only of its own region's inputs. Without
+//! any, the region does not list "occupancy" in GetMeta.
+//!
+//! **`otd-occupancy`** (Switzerland): opentransportdata.swiss's occupancy forecast ("Occupancy Forecast", JSON
+//! variant; https://opentransportdata.swiss/en/cookbook/occupancy-forecast/), per class and per section between two
+//! stops, for SBB, BLS, Thurbo, SOB and zb, today and about three months ahead. The file is the dataset's daily ZIP as
+//! published (`YYYY-MM-DD/operator-NN.json`, one file per operating day and operator), fetched by
+//! `kante/scripts/fetch-data.sh --occupancy` (daily on the hosted engine: `deploy/refresh-data.sh`). A section is
+//! matched to the timetable's call by operator (the dataset's `operatorRef` is the timetable's `agency_id`), train
+//! number, the station it leaves (UIC number) and the time it leaves. The dataset's operating day is the day the train
+//! runs in Switzerland: a night train from abroad has its first sections on the day before (`departureDayShift` -1),
+//! where the timetable has the whole trip on the day it set off, so the day before and after are tried too.
+//!
+//! **`mvv-load`** (Germany): MVV's regional buses, how full each counted bus was between two stops over a year (a
+//! folder: one `;`-separated CSV, Latin-1 as published, and `SOURCE`; `kante/scripts/fetch/de.sh`). A bus of the
+//! timetable takes the load of the row of its line (`Linie`), the station it leaves (`Global ID`, as the timetable's
+//! station key) and the day type, leaving within two minutes of it (`AbZeit Soll`), a row to the same next stop first.
+//! The day type is the file's: `MFS` Monday to Friday in school time, `MFF` Monday to Friday in the school holidays,
+//! `Sa`, and `So` for Sundays and public holidays, from the holidays at the station (`holidays.bin`; without it, or
+//! where the station's area has a holiday in part of it only, the day has no type and the bus no load). The load's
+//! four levels are 1, 2, 3 and 3 of the API's, in second class; rows without a load or a next stop are left out.
 
 use crate::state::App;
 use kante_core::holidays::{Holidays, Kind};
@@ -17,15 +38,37 @@ use std::time::SystemTime;
 /// The forecast's three levels, as the API has them (`OccupancyLevel`): 1 low, 2 medium, 3 high; 0 not known.
 pub type Level = u8;
 
+/// What is loaded: each input of the region table that could be read, with its region, in the table's order.
 #[derive(Default)]
-pub struct Forecast { pub inputs: Vec<Arc<Loaded>> }
-pub struct Loaded { pub region: &'static str, pub source: &'static Source, pub data: Data }
-pub enum Data { Trains(Trains), Lines(Lines) }
+pub struct Forecast {
+    pub inputs: Vec<Arc<Loaded>>,
+}
+
+pub struct Loaded {
+    /// `Region::id`.
+    pub region: &'static str,
+    pub source: &'static Source,
+    pub data: Data,
+}
+
+/// An input as its format reads it.
+pub enum Data {
+    Trains(Trains),
+    Lines(Lines),
+}
 
 impl Forecast {
-    pub fn loaded(&self) -> bool { !self.inputs.is_empty() }
-    pub fn loaded_in(&self, region: &str) -> bool { self.inputs.iter().any(|l| l.region == region) }
-    pub fn input(&self, source: &Source) -> Option<&Loaded> { self.inputs.iter().find(|l| std::ptr::eq(l.source, source)).map(|l| &**l) }
+    /// A forecast is loaded (GetMeta's "occupancy").
+    pub fn loaded(&self) -> bool {
+        !self.inputs.is_empty()
+    }
+    /// Region `region` has a forecast loaded (its "occupancy").
+    pub fn loaded_in(&self, region: &str) -> bool {
+        self.inputs.iter().any(|l| l.region == region)
+    }
+    pub fn input(&self, source: &Source) -> Option<&Loaded> {
+        self.inputs.iter().find(|l| std::ptr::eq(l.source, source)).map(|l| &**l)
+    }
 }
 
 /// A section's departure further than this from the timetable's is another call (or another train).
@@ -222,10 +265,19 @@ fn read_trains(path: &Path, from: Date, to: Date) -> anyhow::Result<Trains> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DayType { SchoolDay, HolidayWeekday, Saturday, Sunday }
+pub enum DayType {
+    SchoolDay,
+    HolidayWeekday,
+    Saturday,
+    Sunday,
+}
 
+/// The day type of `date` at `(lat, lon)`, from the holidays grid (`holidays.bin`). None when no area covers the
+/// point or when a holiday holds in only part of the area.
 pub fn day_type(h: &Holidays, lat: f64, lon: f64, date: Date) -> Option<DayType> {
-    if h.areas_at(lat, lon).is_empty() { return None; }
+    if h.areas_at(lat, lon).is_empty() {
+        return None;
+    }
     Some(match (time::weekday(date), h.public_at(lat, lon, date), h.school_at(lat, lon, date)) {
         (_, Kind::Part, _) => return None,
         (6, _, _) | (_, Kind::All, _) => DayType::Sunday,
@@ -237,7 +289,11 @@ pub fn day_type(h: &Holidays, lat: f64, lon: f64, date: Date) -> Option<DayType>
 }
 
 #[derive(Clone, Copy)]
-struct Dep { minute: i32, next: u32, second: Level }
+struct Dep {
+    minute: i32,
+    next: u32,
+    second: Level,
+}
 
 #[derive(Default)]
 pub struct Lines {
@@ -256,16 +312,23 @@ impl Lines {
         let next = self.stations.get(next).copied();
         let minute = secs.div_euclid(60);
         let from = deps.partition_point(|d| d.minute < minute - SLACK_MIN);
-        deps[from..].iter().take_while(|d| d.minute <= minute + SLACK_MIN)
+        deps[from..]
+            .iter()
+            .take_while(|d| d.minute <= minute + SLACK_MIN)
             .min_by_key(|d| (Some(d.next) != next, (d.minute - minute).abs()))
             .map(|d| (0, d.second))
     }
 }
 
 fn read_lines(dir: &Path) -> anyhow::Result<Lines> {
-    let mut files: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "csv")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "csv"))
+        .collect();
     files.sort();
-    let [file] = files.as_slice() else { anyhow::bail!("{}: one CSV file expected, {} found", dir.display(), files.len()) };
+    let [file] = files.as_slice() else {
+        anyhow::bail!("{}: one CSV file expected, {} found", dir.display(), files.len());
+    };
     let text = String::from_utf8(std::fs::read(file)?).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect());
     let mut rows = text.lines().map(|l| l.split(';').map(|f| f.trim().trim_matches('"')).collect::<Vec<_>>());
     let head = rows.next().unwrap_or_default();
@@ -273,40 +336,62 @@ fn read_lines(dir: &Path) -> anyhow::Result<Lines> {
     let (c_day, c_line, c_time, c_here, c_next, c_load) = (col("Tagtyp")?, col("Linie")?, col("AbZeit Soll")?, col("Global ID")?, col("Nach_Global ID")?, col("Auslastung")?);
     let source = std::fs::read_to_string(dir.join("SOURCE")).map(|t| t.trim().to_string()).unwrap_or_default();
     let mut out = Lines { source, ..Default::default() };
-    let intern = |map: &mut FxHashMap<String, u32>, s: String| -> u32 { let n = map.len() as u32; *map.entry(s).or_insert(n) };
+    let intern = |map: &mut FxHashMap<String, u32>, s: String| -> u32 {
+        let n = map.len() as u32;
+        *map.entry(s).or_insert(n)
+    };
     for r in rows {
         let field = |c: usize| r.get(c).copied().unwrap_or("");
-        let day = match field(c_day) { "MFS" => DayType::SchoolDay, "MFF" => DayType::HolidayWeekday, "Sa" => DayType::Saturday, "So" => DayType::Sunday, _ => continue };
+        let day = match field(c_day) {
+            "MFS" => DayType::SchoolDay,
+            "MFF" => DayType::HolidayWeekday,
+            "Sa" => DayType::Saturday,
+            "So" => DayType::Sunday,
+            _ => continue,
+        };
         let load = field(c_load).split(',').next().and_then(|l| l.parse::<u8>().ok()).filter(|l| (1..=4).contains(l));
         let (here, next) = (kante_core::timetable::station_key_of(field(c_here), 0).0, kante_core::timetable::station_key_of(field(c_next), 0).0);
         let t = field(c_time);
         let minute = if t.matches(':').count() == 1 { time::parse_hms(&format!("{t}:00")) } else { time::parse_hms(t) }.map(|s| s / 60);
         let (line, Some(load), Some(minute)) = (field(c_line), load, minute) else { continue };
-        if here.is_empty() || next.is_empty() || line.is_empty() { continue; }
+        if here.is_empty() || next.is_empty() || line.is_empty() {
+            continue;
+        }
         let key = (intern(&mut out.stations, here), intern(&mut out.lines, line.to_string()), day);
         let next = intern(&mut out.stations, next);
         out.deps.entry(key).or_default().push(Dep { minute, next, second: load.min(3) });
         out.rows += 1;
     }
     anyhow::ensure!(out.rows > 0, "{}: no row with a load", file.display());
-    for v in out.deps.values_mut() { v.sort_by_key(|d| d.minute); }
+    for v in out.deps.values_mut() {
+        v.sort_by_key(|d| d.minute);
+    }
     Ok(out)
 }
 
+/// The occupancy inputs of the regions the timetable has feeds of.
 fn inputs(app: &App) -> Vec<(&'static region::Region, &'static Source)> {
-    region::ALL.iter().copied()
+    region::ALL
+        .iter()
+        .copied()
         .filter(|r| r.features.contains(&region::feature::OCCUPANCY) && app.tt.feeds.iter().any(|f| r.feeds.iter().any(|s| s.id == f.id)))
-        .flat_map(|r| r.occupancy.iter().map(move |s| (r, s))).collect()
+        .flat_map(|r| r.occupancy.iter().map(move |s| (r, s)))
+        .collect()
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
+/// When an input last changed: its file's time, or a folder's newest file's.
 fn changed(p: &Path) -> Option<SystemTime> {
-    match std::fs::read_dir(p) { Ok(d) => d.filter_map(|e| e.ok().and_then(|e| mtime(&e.path()))).max(), Err(_) => mtime(p) }
+    match std::fs::read_dir(p) {
+        Ok(d) => d.filter_map(|e| e.ok().and_then(|e| mtime(&e.path()))).max(),
+        Err(_) => mtime(p),
+    }
 }
 
+/// Puts `data` in `app` as input `source` of `region`, in place of what was loaded from it.
 pub fn put(app: &App, region: &'static region::Region, source: &'static Source, data: Data) {
     let mut now = app.occupancy.write();
     let mut inputs: Vec<Arc<Loaded>> = now.inputs.iter().filter(|l| !std::ptr::eq(l.source, source)).cloned().collect();
@@ -315,9 +400,12 @@ pub fn put(app: &App, region: &'static region::Region, source: &'static Source, 
     *now = Arc::new(Forecast { inputs });
 }
 
+/// Reads input `source` of `region` into `app`. One that cannot be read leaves what was loaded from it before.
 fn load(app: &App, region: &'static region::Region, source: &'static Source) {
-    let (path, t0) = (app.data_dir.join(source.path), std::time::Instant::now());
+    let path = app.data_dir.join(source.path);
+    let t0 = std::time::Instant::now();
     let data = match source.format {
+        // from yesterday (a trip after midnight runs on yesterday's service day) to the timetable's end
         "otd-occupancy" => read_trains(&path, time::from_unix(crate::moment::now_unix()).0 - 1, app.tt.end_date()).map(Data::Trains),
         "mvv-load" => read_lines(&path).map(Data::Lines),
         other => Err(anyhow::anyhow!("no reader for format {other:?}")),
@@ -325,7 +413,10 @@ fn load(app: &App, region: &'static region::Region, source: &'static Source) {
     match data {
         Ok(data) => {
             let what = match &data {
-                Data::Trains(f) => { let (a, b) = f.days.unwrap_or_default(); format!("{} trains, {} sections, {} to {}", f.trains.len(), f.calls.len(), time::fmt_date(a), time::fmt_date(b)) }
+                Data::Trains(f) => {
+                    let (a, b) = f.days.unwrap_or_default();
+                    format!("{} trains, {} sections, {} to {}", f.trains.len(), f.calls.len(), time::fmt_date(a), time::fmt_date(b))
+                }
                 Data::Lines(f) => format!("{} rows, {} stations, {} lines; {}", f.rows, f.stations.len(), f.lines.len(), f.source),
             };
             eprintln!("occupancy: {}: {what} ({:.1} s)", source.id, t0.elapsed().as_secs_f32());
@@ -338,14 +429,18 @@ fn load(app: &App, region: &'static region::Region, source: &'static Source) {
 /// Load the forecast once, now, as [`start`] does first (`kante features`: what GetMeta would list).
 pub fn load_now(app: &App) {
     for (r, s) in inputs(app) {
-        if app.data_dir.join(s.path).exists() { load(app, r, s); }
+        if app.data_dir.join(s.path).exists() {
+            load(app, r, s);
+        }
     }
 }
 
-/// Load the forecast now, and again whenever the file changes.
+/// Load the forecast now, and each input again whenever it changes.
 pub fn start(app: Arc<App>) {
     let inputs = inputs(&app);
-    if inputs.is_empty() { return; }
+    if inputs.is_empty() {
+        return;
+    }
     std::thread::Builder::new()
         .name("occupancy".into())
         .spawn(move || {
@@ -412,13 +507,15 @@ mod tests {
     }
 
     const ROWS: &[&str] = &[
-        "MFS;S;0;210;;1;07:45;1;2235;de:09184:2235;Ottobrunn;07:46;2236;de:09184:2236;Bahnhof;2,0",
-        "MFS;S;0;210;;1;07:46;2;2236;de:09184:2236;Bahnhof;07:47;2189;de:09184:2189;Alte;4,0",
-        "MFS;S;0;210;;1;07:52;5;1010;de:09162:1010;Neuperlach;07:52;0;;;1,0",
-        "MFS;S;0;210;;1;07:55;1;2235;de:09184:2235;Ottobrunn;07:56;2236;de:09184:2236;Bahnhof;",
-        "Sa;G;0;210;;1;07:45;1;2235;de:09184:2235;Ottobrunn;07:46;2236;de:09184:2236;Bahnhof;1,0",
-        "MFS;S;0;210;;1;08:00;1;2235;de:09184:2235;Ottobrunn;08:01;9999;de:09184:9999;Elsewhere;3,0",
-        "MFS;S;0;210;V;1;08:01;1;2235;de:09184:2235:1;Ottobrunn;08:02;2236;de:09184:2236;Bahnhof;1,0",
+        "MFS;S;0;210;;1;07:45;1;2235;de:09184:2235;Ottobrunn, Jahnstraße;07:46;2236;de:09184:2236;Ottobrunn, Bahnhofstraße;2,0",
+        "MFS;S;0;210;;1;07:46;2;2236;de:09184:2236;Ottobrunn, Bahnhofstraße;07:47;2189;de:09184:2189;Ottobrunn, Alte Landstraße;4,0",
+        // the last stop, and a row without a load: left out
+        "MFS;S;0;210;;1;07:52;5;1010;de:09162:1010;Neuperlach Süd;07:52;0;;;1,0",
+        "MFS;S;0;210;;1;07:55;1;2235;de:09184:2235;Ottobrunn, Jahnstraße;07:56;2236;de:09184:2236;Ottobrunn, Bahnhofstraße;",
+        "Sa;G;0;210;;1;07:45;1;2235;de:09184:2235;Ottobrunn, Jahnstraße;07:46;2236;de:09184:2236;Ottobrunn, Bahnhofstraße;1,0",
+        // two a minute apart to different next stops; a "V" row with a quay's id (four fields)
+        "MFS;S;0;210;;1;08:00;1;2235;de:09184:2235;Ottobrunn, Jahnstraße;08:01;9999;de:09184:9999;Elsewhere;3,0",
+        "MFS;S;0;210;V;1;08:01;1;2235;de:09184:2235:1;Ottobrunn, Jahnstraße;08:02;2236;de:09184:2236;Ottobrunn, Bahnhofstraße;1,0",
     ];
 
     #[test]
@@ -427,14 +524,19 @@ mod tests {
         let l = lines(ROWS);
         assert_eq!((l.rows, l.source.as_str()), (5, "load.csv, as of 2026-03-01, retrieved 2026-12-15"));
         let (a, b, c) = ("de:09184:2235", "de:09184:2236", "de:09184:2189");
-        for (here, line, dt, hm, next, want) in [
-            (a, "210", DayType::SchoolDay, (7, 45), b, Some((0, 2))), (a, "210", DayType::SchoolDay, (7, 47), b, Some((0, 2))),
-            (a, "210", DayType::SchoolDay, (7, 48), b, None), (b, "210", DayType::SchoolDay, (7, 46), c, Some((0, 3))),
-            (a, "210", DayType::Saturday, (7, 45), b, Some((0, 1))), (a, "210", DayType::HolidayWeekday, (7, 45), b, None),
-            (a, "210", DayType::SchoolDay, (8, 0), b, Some((0, 1))), (a, "210", DayType::SchoolDay, (8, 0), "de:1:1", Some((0, 3))),
-            (a, "211", DayType::SchoolDay, (7, 45), b, None), ("de:09162:1010", "210", DayType::SchoolDay, (7, 52), b, None),
+        for (here, line, dt, hm, next, want, msg) in [
+            (a, "210", DayType::SchoolDay, (7, 45), b, Some((0, 2)), "exact"),
+            (a, "210", DayType::SchoolDay, (7, 47), b, Some((0, 2)), "two minutes off"),
+            (a, "210", DayType::SchoolDay, (7, 48), b, None, "three minutes off"),
+            (b, "210", DayType::SchoolDay, (7, 46), c, Some((0, 3)), "level 4 is the API's 3"),
+            (a, "210", DayType::Saturday, (7, 45), b, Some((0, 1)), "Saturday"),
+            (a, "210", DayType::HolidayWeekday, (7, 45), b, None, "holiday weekday"),
+            (a, "210", DayType::SchoolDay, (8, 0), b, Some((0, 1)), "the row to the same next stop first"),
+            (a, "210", DayType::SchoolDay, (8, 0), "de:1:1", Some((0, 3)), "else the nearest"),
+            (a, "211", DayType::SchoolDay, (7, 45), b, None, "other line"),
+            ("de:09162:1010", "210", DayType::SchoolDay, (7, 52), b, None, "last stop left out"),
         ] {
-            assert_eq!(l.at(here, line, dt, hm.0 * 3600 + hm.1 * 60, next), want);
+            assert_eq!(l.at(here, line, dt, hm.0 * 3600 + hm.1 * 60, next), want, "{msg}");
         }
 
         let pd = |s: &str| time::parse_date(s).unwrap();
@@ -458,7 +560,9 @@ mod tests {
         let st0 = tb.station("st0", "Bern", 46.9488, 7.4391, 8507000, 0);
         let st1 = tb.station("st1", "Olten", 47.35, 7.90, 8500218, 0);
         let (s0, s1) = (tb.stop(st0, "s0", "", 46.9488, 7.4391, 0), tb.stop(st1, "s1", "", 47.35, 7.90, 0));
-        for k in ["de:09184:2235", "de:09184:2236"] { tb.tt.station_keys.push(k); }
+        for k in ["de:09184:2235", "de:09184:2236"] {
+            tb.tt.station_keys.push(k);
+        }
         let (a0, a1, a2, a3) = (tb.agency("11", "SBB"), tb.agency("11", "DE-11"), tb.agency("DB-Fernverkehr", "DB"), tb.agency("oebb:81", "OeBB"));
         let times = [8 * 3600, 8 * 3600, 8 * 3600 + 1800, 8 * 3600 + 1800];
         for (ag, nm, cat, mode, tid, sn, feed) in [

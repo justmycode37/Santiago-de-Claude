@@ -222,10 +222,13 @@ fn trip_update(b: &[u8], feed_ts: i64) -> Result<RtJourney> {
 /// `expected_*` = absolute `time` where given, `arr_delay`/`dep_delay` =
 /// `delay` where given, `cancelled` = SKIPPED, `no_data` = NO_DATA.
 pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<FeedMeta> {
-    parse_gtfs_rt_streaming(bytes, |meta, _, raw| { sink(trip_update(raw, meta.timestamp)?); Ok(()) })
+    parse_gtfs_rt_streaming(bytes, |meta, _, raw| {
+        sink(trip_update(raw, meta.timestamp)?);
+        Ok(())
+    })
 }
 
-/// FNV-1a + SplitMix64 64-bit hash of raw protobuf bytes for incremental poll change detection.
+/// Fast 64-bit hash of raw protobuf bytes (FNV-1a + SplitMix64 finalizer) for incremental poll change detection.
 #[inline]
 pub fn hash_bytes(b: &[u8]) -> u64 {
     let mut h = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x0000_0100_0000_01b3));
@@ -234,9 +237,15 @@ pub fn hash_bytes(b: &[u8]) -> u64 {
     h ^ (h >> 31)
 }
 
-pub fn decode_trip_update(raw: &[u8], feed_ts: i64) -> Result<RtJourney> { trip_update(raw, feed_ts) }
+/// Decode one raw protobuf `TripUpdate` message (from [`parse_gtfs_rt_streaming`]) into an [`RtJourney`].
+pub fn decode_trip_update(raw: &[u8], feed_ts: i64) -> Result<RtJourney> {
+    trip_update(raw, feed_ts)
+}
 
-/// Stream a GTFS-RT `FeedMessage`, reading the header first wherever it appears and yielding raw `TripUpdate` bytes.
+/// Stream a GTFS-RT `FeedMessage` without decoding `TripUpdate` bodies up front: `on_entity` is called for each
+/// non-deleted `FeedEntity` with a `TripUpdate`, passing `(&header_meta, content_hash, raw_trip_update_bytes)` so
+/// unchanged updates across polls can skip protobuf decoding and timetable matching. The header is read before any
+/// entity, wherever the document puts it: every entity is judged by its document's time and timetable version.
 pub fn parse_gtfs_rt_streaming<E: FnMut(&FeedMeta, u64, &[u8]) -> Result<()>>(bytes: &[u8], mut on_entity: E) -> Result<FeedMeta> {
     let bytes: Cow<[u8]> = if crate::siri::is_gzip(bytes) {
         let mut out = Vec::with_capacity(bytes.len() * 4);

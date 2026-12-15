@@ -311,9 +311,12 @@ impl App {
         leg
     }
 
-    /// Boarding point to show at call `pos` of `trip` (using another feed's platform if `trip` has none).
+    /// The boarding point to show at call `pos` of `trip`: the trip's own, or, where its feed names no platform
+    /// there and another feed's copy of the same journey does, that one (`Timetable::call_stops`: a Swiss-feed train
+    /// at "München Hbf", which DELFI has on track 12). The route still begins and ends at the trip's own stop.
     pub fn call_quay(&self, trip: TripIdx, date: Date, pos: usize) -> StopIdx {
-        self.tt.call_stop_on(trip, pos, date).map_or_else(|| self.tt.pattern_stops(self.tt.trips[trip as usize].pattern)[pos], |c| c.stop)
+        let tt = &self.tt;
+        tt.call_stop_on(trip, pos, date).map_or_else(|| tt.pattern_stops(tt.trips[trip as usize].pattern)[pos], |c| c.stop)
     }
 
     pub fn stop_call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&TripLive>) -> model::StopCall {
@@ -1077,15 +1080,24 @@ impl App {
         })
     }
 
-    /// Whether a plan had live data for the feeds of its own trips (or `fallback_feeds` when empty).
+    /// Whether a plan response had live data for the feeds of its own trips (or, when no journeys were returned,
+    /// the feeds of its queried stops). An active live feed for another country (e.g. Germany's `delfi-rt`) never
+    /// marks a purely Swiss or Austrian plan `realtime: true`.
     fn journeys_realtime(&self, live: Option<&dyn LiveView>, journeys: &[model::Journey], fallback_feeds: &[FeedIdx]) -> bool {
-        if live.is_none() { return false; }
+        if live.is_none() {
+            return false;
+        }
         let live_state = self.live.read();
         let feed_live = |id: &str| live_state.by_feed.get(id).is_some_and(|m| m.updated_at.is_some());
         let mut any_ride = false;
-        for r in journeys.iter().flat_map(|j| &j.legs).filter_map(|l| match l { model::Leg::Ride(r) => Some(r), _ => None }) {
+        for r in journeys.iter().flat_map(|j| &j.legs).filter_map(|l| match l {
+            model::Leg::Ride(r) => Some(r),
+            _ => None,
+        }) {
             any_ride = true;
-            if r.live != "timetable" || self.resolve_api_feed(&r.feed).is_some_and(feed_live) { return true; }
+            if r.live != "timetable" || self.resolve_api_feed(&r.feed).is_some_and(feed_live) {
+                return true;
+            }
         }
         !any_ride && fallback_feeds.iter().any(|&fi| self.tt.feed(fi).is_some_and(|f| feed_live(&f.id)))
     }
@@ -1685,6 +1697,8 @@ mod tests {
         assert_eq!(f.extra_s, 0);
     }
 
+    /// With only Germany's `delfi-rt` live feed active (no Swiss key), a purely Swiss or Austrian plan
+    /// must answer `realtime: false` (matching `main` without live data), while a German plan answers `realtime: true`.
     #[test]
     fn swiss_plan_is_not_realtime_when_only_german_live_feed_is_active() {
         use crate::state::testutil::{shared, Tt};
@@ -1731,13 +1745,27 @@ mod tests {
         let (ch_a, ch_b, de_a, de_b, at_a, at_b) = ("st:Parentch:1:sloid:7000", "st:Parentch:1:sloid:218", "st:de:11000:900003201", "st:de:02000:10950", "st:at:49:1349", "st:at:45:1001");
         let q = time::to_unix(d, 9 * 3600);
         set_live("delfi", "gtfs-rt", Some(1));
-        let (ch_p, de_p, at_p) = (plan_between(ch_a, ch_b, q), plan_between(de_a, de_b, q), plan_between(at_a, at_b, q));
-        assert_eq!((ch_p.journeys.len(), ch_p.realtime, plan_between(ch_a, ch_b, time::to_unix(d, 15 * 3600)).realtime), (1, false, false));
-        assert_eq!((de_p.journeys.len(), de_p.realtime, at_p.journeys.len(), at_p.realtime), (1, true, 1, false));
-        assert!(!onboard("ch-t0", ch_b).realtime && onboard("delfi:t1", de_b).realtime);
+        let ch_p = plan_between(ch_a, ch_b, q);
+        assert_eq!(ch_p.journeys.len(), 1);
+        assert!(!ch_p.realtime, "purely Swiss plan must be realtime=false when only delfi-rt is active");
+        assert!(!plan_between(ch_a, ch_b, time::to_unix(d, 15 * 3600)).realtime, "Swiss plan with no journeys must still be realtime=false");
+        let de_p = plan_between(de_a, de_b, q);
+        assert_eq!(de_p.journeys.len(), 1);
+        assert!(de_p.realtime, "German plan must be realtime=true when delfi-rt is active");
+        let at_p = plan_between(at_a, at_b, q);
+        assert_eq!(at_p.journeys.len(), 1);
+        assert!(!at_p.realtime, "Austrian plan must be realtime=false without an Austrian live feed");
+        // On-board plans also judge realtime by the trip's feed.
+        assert!(!onboard("ch-t0", ch_b).realtime, "Swiss on-board plan must be realtime=false");
+        assert!(onboard("delfi:t1", de_b).realtime, "German on-board plan must be realtime=true");
 
+        // Conversely, with only Switzerland's live feed active, Swiss plans (whose RideLeg.feed is empty on the wire)
+        // must answer `realtime: true`, while German and Austrian plans answer `realtime: false`.
         set_live("ch", "siri-et", None);
-        assert!(plan_between(ch_a, ch_b, q).realtime && !plan_between(de_a, de_b, q).realtime && !plan_between(at_a, at_b, q).realtime);
-        assert!(onboard("ch-t0", ch_b).realtime && !onboard("delfi:t1", de_b).realtime);
+        assert!(plan_between(ch_a, ch_b, q).realtime, "Swiss plan must be realtime=true when ch live feed is active");
+        assert!(!plan_between(de_a, de_b, q).realtime, "German plan must be realtime=false when only ch live feed is active");
+        assert!(!plan_between(at_a, at_b, q).realtime, "Austrian plan must be realtime=false when only ch live feed is active");
+        assert!(onboard("ch-t0", ch_b).realtime, "Swiss on-board plan must be realtime=true when ch live feed is active");
+        assert!(!onboard("delfi:t1", de_b).realtime, "German on-board plan must be realtime=false when only ch live feed is active");
     }
 }

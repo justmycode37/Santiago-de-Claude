@@ -1,9 +1,17 @@
-//! GetFare: prices a journey's rides in the first matching zone tariff of `kante_core::region` using `fares.bin`.
-use crate::state::App;
-use kante_core::{fares::{self, Quote, Ride}, region::{self, FareNetwork, ZoneTariff}, time};
+//! GetFare: a journey's rides priced in a tariff of zones of the region table (`kante_core::fares`), by the stops'
+//! zones of `fares.bin`. The rides are the timetable's trips; the first tariff (in the table's order) that holds on
+//! every trip and has a zone for every station from boarding to getting off prices the journey whole.
 
+use crate::state::App;
+use kante_core::fares::{self, Quote, Ride};
+use kante_core::region::{self, FareNetwork, ZoneTariff};
+use kante_core::time;
+
+/// The most rides a request may have.
 pub const MAX_RIDES: usize = 32;
 
+/// A ride as asked: its trip, operating day ("2026-12-15"), and the calls (positions in the trip) boarded at and got
+/// off at.
 pub struct Asked<'a> {
     pub trip: &'a str,
     pub date: &'a str,
@@ -17,6 +25,8 @@ pub struct Priced {
     pub quote: Quote,
 }
 
+/// Prices `asked`. `Err` is a bad request (`InvalidArgument`); `Ok(Err(reason))` is a valid journey no loaded tariff
+/// prices.
 pub fn quote(app: &App, asked: &[Asked]) -> Result<Result<Priced, String>, String> {
     if asked.is_empty() || asked.len() > MAX_RIDES {
         return Err(format!("from 1 to {MAX_RIDES} rides, not {}", asked.len()));
@@ -25,11 +35,19 @@ pub fn quote(app: &App, asked: &[Asked]) -> Result<Result<Priced, String>, Strin
     let mut legs = Vec::with_capacity(asked.len());
     for a in asked {
         let date = time::parse_date(a.date).ok_or_else(|| format!("date {:?}: not YYYY-MM-DD", a.date))?;
-        if a.from >= a.to { return Err(format!("trip {}: from_seq {} is not before to_seq {}", a.trip, a.from, a.to)); }
-        let Some(trip) = app.router.find_trip(a.trip) else { return Ok(Err(format!("unknown trip {}", a.trip))) };
-        if !tt.trip_active(trip, date) { return Ok(Err(format!("trip {} does not run on {}", a.trip, a.date))); }
+        if a.from >= a.to {
+            return Err(format!("trip {}: from_seq {} is not before to_seq {}", a.trip, a.from, a.to));
+        }
+        let Some(trip) = app.router.find_trip(a.trip) else {
+            return Ok(Err(format!("unknown trip {}", a.trip)));
+        };
+        if !tt.trip_active(trip, date) {
+            return Ok(Err(format!("trip {} does not run on {}", a.trip, a.date)));
+        }
         let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
-        if a.to as usize >= n { return Err(format!("trip {} has {n} calls, not {}", a.trip, a.to + 1)); }
+        if a.to as usize >= n {
+            return Err(format!("trip {} has {n} calls, not {}", a.trip, a.to + 1));
+        }
         legs.push((trip, date, a.from as usize, a.to as usize));
     }
     let rides: Vec<Ride> = legs.iter().map(|&(trip, _, from, to)| {
