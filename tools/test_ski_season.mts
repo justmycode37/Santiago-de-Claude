@@ -1,4 +1,4 @@
-// Tests for ski season (skiSeason() of src/extensions/journey-rows.ts): with both the ski and the bike add-on on, the
+// Tests for ski season (skiSeason() of src/extensions/journey-rows.ts), and rideEnd() there: with both the ski and the bike add-on on, the
 // ski rows are offered December to April and the bike rows May to November, by the Swiss date. journey-rows.ts is
 // imported as it is, with the parts of the page it imports stubbed. Offline; exit code 1 on any failure.
 //
@@ -13,11 +13,12 @@ const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 &
 const fake = (file: string, exports: Record<string, unknown>) => mock.module(new URL(file, import.meta.url).href,
   (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {};
-fake('../src/app/sheet-content.ts', { connEnd: nothing, rideCancelled: nothing });
+fake('../src/app/sheet-content.ts', { connEnd: (c: { t1: number }) => c.t1, rideCancelled: nothing });
 fake('../src/app/sheet.ts', { chainIcon: nothing, kBadge: nothing });
-fake('../src/app/journey-steps.ts', { liveMs: nothing });
+fake('../src/app/journey-steps.ts', { liveMs: (stop: { live?: number } | null) => stop?.live ?? null });
 // (by its URL: the type checks of tools/ do not follow it into the page's modules)
-const { skiSeason }: { skiSeason(ms: number): boolean } = await import(new URL('../src/extensions/journey-rows.ts', import.meta.url).href);
+type Part = { type: 'ride'; to: { live?: number } } | { type: 'walk'; waitS?: number };
+const { skiSeason, rideEnd }: { skiSeason(ms: number): boolean; rideEnd(c: { parts: Part[]; t1: number }): number } = await import(new URL('../src/extensions/journey-rows.ts', import.meta.url).href);
 const { askedAt }: { askedAt(q: { date: string; time: string }, now: number): number } = await import(new URL('../src/extensions/ski/route.ts', import.meta.url).href);
 const { fromSwiss }: { fromSwiss(date: string, time: string): number } = await import(new URL('../src/swiss-time.ts', import.meta.url).href);
 
@@ -35,6 +36,14 @@ check(seasonOf({ date: '2026-04-30', time: '23:59' }, fromSwiss('2026-04-30', '1
 check(!seasonOf({ date: '2026-11-30', time: '23:59' }, fromSwiss('2026-11-30', '10:00')) && !seasonOf({ date: '', time: '' }, fromSwiss('2026-11-30', '23:59') + 30_000), '23:59 on 30 November, asked or now: bikes');
 check(seasonOf({ date: '2026-12-01', time: '08:00' }, fromSwiss('2026-11-30', '10:00')), 'a later day asked (1 December): its season, skis');
 check(!seasonOf({ date: '2026-04-01', time: '08:00' }, fromSwiss('2026-05-02', '10:00')), 'a day asked that has passed: now\'s season, bikes');
+
+// rideEnd(): the way on skis or by bike from the last stop starts once a stay at a via there is over (the walks after
+// the last ride wait for it: waitS); a stay before that ride is in its times already
+const ride = (live?: number): Part => ({ type: 'ride', to: { live } });
+check(rideEnd({ parts: [ride(1_000_000), { type: 'walk' }], t1: 9e9 }) === 1_000_000, 'no via at the last stop: its live arrival');
+check(rideEnd({ parts: [ride(1_000_000), { type: 'walk', waitS: 1800 }], t1: 9e9 }) === 1_000_000 + 1_800_000, 'a 30 min stay at a via there: 30 min later');
+check(rideEnd({ parts: [ride(500), { type: 'walk', waitS: 600 }, ride(1_000_000), { type: 'walk' }], t1: 9e9 }) === 1_000_000, 'a stay before the last ride: not counted again');
+check(rideEnd({ parts: [ride(), { type: 'walk', waitS: 1800 }], t1: 7_000_000 }) === 7_000_000, 'no time at the stop: the journey\'s end, which has the stay');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

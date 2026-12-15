@@ -51,7 +51,8 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   of the station, 2 minutes to get going; not for "Arrive by", not to a stop, nor while a trip's Ride down row is worked out or drawn
   (one bike row a trip). Worked out for the list on show only: another list meanwhile drops it, the next worked out at once. Tapped,
   the trip goes to that stop's platform (a journey to another of the station's platforms walks to it) and the way by
-  bike from there is the end of the journey's timeline, its arrival counted as the row's.
+  bike from there is the end of the journey's timeline, its arrival counted as the row's; a via at the stop as Ski
+  there's (its stay counted, kept in the timeline, given back with the place).
 - **Bikes on board**: both rows skip journeys with a ride the timetable marks as taking no bikes (no row when none is
   left), and say "bike reservation needed" when a ride takes them only with one; the way by bike in the timeline
   names such rides too. The marks (HRDF codes, `hints` in the timetable's trips.txt) are for a whole trip, and many

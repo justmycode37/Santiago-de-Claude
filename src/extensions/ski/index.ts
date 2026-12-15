@@ -10,12 +10,12 @@
 //      way on skis is then a part of the journey's timeline (journey.ends). ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
-import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin } from '../../app/state.ts';
+import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from '../../app/state.ts';
 import { startJourney } from '../../app/pill.ts';
 import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
 import { h, kBtn, kIcon } from '../../app/sheet.ts';
-import { fmtTime, stopName } from '../../app/journey-steps.ts';
-import { sameEnds, showDestinationJourney } from '../../app/trip-ends.ts';
+import { fmtTime, kDur, stopName } from '../../app/journey-steps.ts';
+import { sameEnds, setVia, showDestinationJourney } from '../../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../../engine-journey.ts';
 import { ll, type StopCall } from '../../kante-api.ts';
 import { nowMs } from '../../now.ts';
@@ -517,7 +517,8 @@ function dropTrip() {
   queueMicrotask(() => {
     ownTrip = true; // (its journey.started is not another sheet: a ski route picked meanwhile, still loading, stays)
     try {
-      if (t && journey.dest?.lngLat === t.pos) showDestinationJourney(t.to, true);
+      // (with the via the stop took the place of, unless another was picked meanwhile)
+      if (t && journey.dest?.lngLat === t.pos) { if (t.via && !journey.via) setVia(t.via, false, t.to); showDestinationJourney(t.to, true); }
       else if (d && journey.dest && journey.origin?.ll === d.valley.ll) { journey.origin = d.origin; startJourney(journey.dest, true); }
     } finally { ownTrip = false; }
   });
@@ -815,7 +816,7 @@ function onJourney(end: End) {
  *  on skis and its buffer, to the minute before) or ends (Ski there: at the place, its arrival `t` plus those, to the
  *  next minute, as the row counts it), ms, with the way on skis picked. */
 const skiStart = (t: number, r: Route) => Math.floor((t - downS(r.s) * 1000) / 60_000) * 60_000;
-const skiEnd = (t: number, r: Route) => upMin(t + skiS(r.s, THERE_BUFFER_S) * 1000);
+const skiEnd = (t: number, r: Route) => upMin(t + ((thereTrip?.via?.stayS || 0) + skiS(r.s, THERE_BUFFER_S)) * 1000);
 /** A journey of the trip with its way on skis: when it really starts or ends (journey.span), for the sheet's and
  *  the list's times and "Leave in" to say what the timeline does. */
 function skiSpan(c: Journey) {
@@ -835,7 +836,7 @@ function skiEnds({ at, time }: JourneyEnd): HTMLElement[] | null {
   name.translate = false;
   const block = tlSki(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way on skis`, openCard, name, h('span', 'walk-meta', kind)), legList(r));
   return dest.skisDown ? [placeRow(skiStart(time, r), downTrip!.origin.label, 'from'), block]
-    : [block, placeRow(skiEnd(time, r), dest.title, 'to')];
+    : [...viaRow(time), block, placeRow(skiEnd(time, r), dest.title, 'to')];
 }
 /** A row of the journey's timeline on skis: the time it takes, the skier on its rail (ski.css), what it says. */
 function tlSki(t: string, ...main: Node[]) {
@@ -873,7 +874,10 @@ const onSlopes = (a: SkiArea, ll: LL) =>
 /** The trip Ski there set: to the stop at `pos` in place of the place `to`, from `origin` at the trip's time (`query`,
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
-let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string } | null = null;
+let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; via: JourneyVia | null } | null = null;
+/** The trip's via at the stop Ski there goes to, which the stop took the place of (trip-ends.ts): its row, with the
+ *  least stay there before skiing on (skiEnd()), as the timeline has a via's (sheet-content.ts). */
+const viaRow = (t: number) => { const v = thereTrip?.via; return v ? [placeRow(t, v.title, 'via', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
 const thereOn = () => !!thereTrip && journey.dest?.lngLat === thereTrip.pos && JSON.stringify(journey.query) === thereTrip.query
   && sameOrigin(journey.origin, thereTrip.origin);
 
@@ -981,9 +985,10 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
  *  journey's timeline and on the map. */
 function skiThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
-  const pos = ll(stop.quay!.pos);
+  const pos = ll(stop.quay!.pos), via = journey.via;
   if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
-  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query) };
+  // (a via at the stop goes, as the destination's would: kept here, its stay spent before skiing on, given back with the place)
+  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via: journey.via === via ? null : via };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
 }

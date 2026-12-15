@@ -9,13 +9,13 @@
 //      is then a part of the journey's timeline (journey.ends). Made from the ski add-on, without its lift busyness and piste maps. ----
 import { map } from '../../app/map.ts';
 import { addMapTap, platformPopup } from '../../app/platforms.ts';
-import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin } from '../../app/state.ts';
+import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from '../../app/state.ts';
 import { startJourney } from '../../app/pill.ts';
 import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
 import { h, kBtn, kIcon } from '../../app/sheet.ts';
-import { fmtTime, lineLabel, stopName } from '../../app/journey-steps.ts';
+import { fmtTime, kDur, lineLabel, stopName } from '../../app/journey-steps.ts';
 import { userLngLat } from '../../app/location.ts';
-import { sameEnds, showDestinationJourney } from '../../app/trip-ends.ts';
+import { sameEnds, setVia, showDestinationJourney } from '../../app/trip-ends.ts';
 import { KanteJourney, lineOf, type Journey, type JourneyOptions } from '../../engine-journey.ts';
 import { Bikes, ll, type StopCall } from '../../kante-api.ts';
 import { nowMs } from '../../now.ts';
@@ -436,7 +436,8 @@ function dropTrip() {
   queueMicrotask(() => {
     ownTrip = true; // (its journey.started is not another sheet: a bike route picked meanwhile, still loading, stays)
     try {
-      if (t && journey.dest?.lngLat === t.pos) showDestinationJourney(t.to, true);
+      // (with the via the stop took the place of, unless another was picked meanwhile)
+      if (t && journey.dest?.lngLat === t.pos) { if (t.via && !journey.via) setVia(t.via, false, t.to); showDestinationJourney(t.to, true); }
       else if (d && journey.dest && journey.origin?.ll === d.valley.ll) { journey.origin = d.origin; startJourney(journey.dest, true); }
     } finally { ownTrip = false; }
   });
@@ -756,7 +757,7 @@ function onJourney(end: End) {
  *  by bike and its buffer, to the minute before) or ends (Ride there: at the place, its arrival `t` plus those, to the
  *  next minute, as the row counts it), ms, with the way by bike picked. */
 const bikeStart = (t: number, r: Route) => Math.floor((t - rideS(r.s) * 1000) / 60_000) * 60_000;
-const bikeEnd = (t: number, r: Route) => upMin(t + rideS(r.s) * 1000);
+const bikeEnd = (t: number, r: Route) => upMin(t + ((thereTrip?.via?.stayS || 0) + rideS(r.s)) * 1000);
 /** A journey of the trip with its way by bike: when it really starts or ends (journey.span), for the sheet's and the
  *  list's times and "Leave in" to say what the timeline does. */
 function bikeSpan(c: Journey) {
@@ -778,7 +779,7 @@ function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
   const block = tlBike(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way by bike`, openCard, name, h('span', 'walk-meta', kind)),
     ...(notes ? [h('span', 'walk-meta', notes)] : []), legList(r));
   return dest.down ? [placeRow(bikeStart(time, r), downTrip!.origin.label, 'from'), block]
-    : [block, placeRow(bikeEnd(time, r), dest.title, 'to')];
+    : [...viaRow(time), block, placeRow(bikeEnd(time, r), dest.title, 'to')];
 }
 /** The journey's rides the timetable marks as taking bikes only with a reservation, or none (each trip as a whole;
  *  most say nothing, and nothing is said of those). */
@@ -819,7 +820,10 @@ let theres = new WeakMap<JourneyOptions, There | null>();
 /** The trip Ride there set: to the stop at `pos` in place of the place `to`, from `origin` at the trip's time (`query`,
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
-let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string } | null = null;
+let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; via: JourneyVia | null } | null = null;
+/** The trip's via at the stop Ride there goes to, which the stop took the place of (trip-ends.ts): its row, with the
+ *  least stay there before riding on (bikeEnd()), as the timeline has a via's (sheet-content.ts). */
+const viaRow = (t: number) => { const v = thereTrip?.via; return v ? [placeRow(t, v.title, 'via', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
 const thereOn = () => !!thereTrip && journey.dest?.lngLat === thereTrip.pos && JSON.stringify(journey.query) === thereTrip.query
   && sameOrigin(journey.origin, thereTrip.origin);
 
@@ -929,9 +933,10 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
  *  journey's timeline and on the map. */
 function rideThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
-  const pos = ll(stop.quay!.pos);
+  const pos = ll(stop.quay!.pos), via = journey.via;
   if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
-  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query) };
+  // (a via at the stop goes, as the destination's would: kept here, its stay spent before riding on, given back with the place)
+  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via: journey.via === via ? null : via };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
 }
