@@ -4507,7 +4507,7 @@ export declare const CountsSchema: GenMessage<Counts>;
  * A tile of the "platforms" set, format "pf1" (`<path>/12/<x>/<y>.pf1`): every station whose own position is in the
  * tile, whole (all its boarding points that trips call at, wherever they lie), in the order of their ids. Written by
  * `kante build` from the engine's own timetable: the boarding points are those the planner uses.
- * The app reads them by hand (src/platform-tile.ts): it draws them before it loads the generated code.
+ * The app reads them by hand (src/platform-tiles.ts): it draws them before it loads the generated code.
  *
  * @generated from message kante.v1.PlatformTile
  */

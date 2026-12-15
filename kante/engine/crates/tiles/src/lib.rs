@@ -12,10 +12,10 @@ pub use store::{Store, StoreHead, Tile, Writer};
 
 use std::f64::consts::PI;
 
-/// Web Mercator latitude clamp (matches `src/platform-source.ts`).
+/// Web Mercator latitude clamp (matches `src/platform-tiles.ts`).
 const MAX_LAT: f64 = 85.05112878;
 
-/// Tile `(x, y)` at zoom `z` for degrees × 10⁷; matches `tileOf([lon, lat], z)` in `src/platform-source.ts`
+/// Tile `(x, y)` at zoom `z` for degrees × 10⁷; matches `tileOf([lon, lat], z)` in `src/platform-tiles.ts`
 /// operation for operation so stations land in the exact tile the client requests.
 pub fn tile_of(lat_e7: i32, lon_e7: i32, z: u8) -> (u32, u32) {
     let n = (1u64 << z) as f64;

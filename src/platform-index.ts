@@ -18,7 +18,7 @@ export interface PlatformEdge {
   ll: LngLat;
   /** The engine's id of the boarding point (a station of its tiles; the Swiss file has none). */
   id?: string;
-  /** Every boarding point the edge stands for (a track and its sector parts: src/platform-tile.ts dotEdges()). */
+  /** Every boarding point the edge stands for (a track and its sector parts: src/platform-tiles.ts dotEdges()). */
   ids?: string[];
 }
 /** A stop with its edges, as the page draws and opens it: one of PLATFORMS (by UIC number, "8507000"; at least one

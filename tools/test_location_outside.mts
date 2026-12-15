@@ -90,7 +90,7 @@ loc.onPosition(fix(...PARIS, true));
 loc.onPosition(fix(...PARIS, true));
 check(outside() === before + 1, `a simulated walk out of Switzerland says it once (${outside() - before})`);
 
-// ---- the engine names Germany and Austria too (its meta, src/map-regions.ts metaRegions()): a fix there is where you are ----
+// ---- the engine names Germany and Austria too (its meta, src/regions.ts metaRegions()): a fix there is where you are ----
 const regions: { metaRegions(meta: object): void } = await import(new URL('../src/regions.ts', import.meta.url).href);
 const { inCoverage }: { inCoverage(ll: readonly number[]): boolean } = await import(new URL('../src/regions.ts', import.meta.url).href);
 const e7 = (lng: number, lat: number) => ({ lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });

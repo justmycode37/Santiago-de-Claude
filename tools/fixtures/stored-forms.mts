@@ -1,5 +1,5 @@
 // What earlier builds of the app wrote, made by their own code (docs/storage.md, "Links and saved journeys across timetables"): the shared
-// links and what the browser keeps, so that tools/test_stored_forms.mts can hold today's readers against them. And the
+// links and what the browser keeps, so that tools/test_station_storage.mts can hold today's readers against them. And the
 // other way round: what today's code writes, read by the earlier builds' code, as a build the service worker still
 // serves would read it.
 //

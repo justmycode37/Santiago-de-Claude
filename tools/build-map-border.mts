@@ -52,5 +52,12 @@ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (grid[y * w + x]) { r
 const W = c1 - c0 + 1, H = r1 - r0 + 1, flush = () => { if (n) runs += 'OEI'[last] + n.toString(36); };
 for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) { const v = grid[y * w + x]; count[v]++; if (v === last) n++; else { flush(); last = v; n = 1; } }
 flush();
-fs.writeFileSync(path.join(ROOT, 'src/map-border-data.ts'), `// Made by tools/build-map-border.mts from swisstopo's own tiles: do not edit.\nexport const BORDER_ZOOM = ${TO}, BORDER_X = ${x0 + c0}, BORDER_Y = ${y0 + r0}, BORDER_W = ${W}, BORDER_H = ${H};\nexport const BORDER_RUNS = '${runs}';\n`);
+const out = `// Made by tools/build-map-border.mts from swisstopo's own tiles: do not edit.
+// Where swisstopo's base map has its data, by tiles of zoom ${TO}: ${W} × ${H} of them from ${x0 + c0}/${y0 + r0}, row by row, in runs
+// of O (none of it), E (on the border, or within ${MARGIN_M} m of it) and I (all of it), each with its length in base 36.
+// ${count[2]} tiles all inside, ${count[1]} on the border.
+export const BORDER_ZOOM = ${TO}, BORDER_X = ${x0 + c0}, BORDER_Y = ${y0 + r0}, BORDER_W = ${W}, BORDER_H = ${H};
+export const BORDER_RUNS = '${runs}';
+`;
+fs.writeFileSync(path.join(ROOT, 'src/map-border-data.ts'), out);
 console.log(`src/map-border-data.ts: ${W} × ${H} tiles, ${count[2]} inside, ${count[1]} on the border, ${runs.length} characters`);

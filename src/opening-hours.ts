@@ -6,7 +6,9 @@
 // ',' before a day (Mo-Fr 08:00-12:00, Sa 09:00-16:00: it adds to the days it names), each with days (Mo-Fr, Sa,Su,
 // Mo-Su, PH, SH, also none = every day) and times (08:00-12:00,13:30-18:00; past midnight as 18:00-02:00 or
 // 18:00-26:00) or 'off'/'closed'. Months, weeks, sunrise, open ends (18:00+) and the like are not (returns null).
-// Public/school holidays follow the place's canton/state via src/holidays.ts ('all' uses the rule, 'some' returns null).
+// PH (public holidays, plus 'PH -1 day'/'PH +1 day') and SH (school holidays, e.g. 'SH Mo-Fr 09:00-12:00', 'SH off')
+// follow the place's canton/state via src/holidays.ts: 'all' applies the rule, 'some' (partial area, border cell,
+// unloaded calendar, or PH+SH conflict) returns null unless the rule matches the normal weekday hours.
 
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
