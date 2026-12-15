@@ -1,40 +1,91 @@
 #!/usr/bin/env python3
-"""Fetch a state's INSPIRE AD 4.0 addresses from a non-paging WFS into a GML zip (kante_link::register_de).
-Keeps gzipped pieces in <out>.parts/ (resumable up to 7 days) and swaps <out> only on exact count match."""
-import argparse, collections, gzip, os, re, shutil, sys, time, urllib.parse, urllib.request, zipfile
+"""A state's INSPIRE addresses (AD 4.0) from its WFS, kept as the GML the service gives, in a zip that
+kante_link::register_de reads like a state's published INSPIRE file: for the states that offer them only as a
+service (Lower Saxony).
 
-SOURCES = {"ni": {"url": "https://www.inspire.niedersachsen.de/doorman/noauth/alkis-dls-ad", "crs": "urn:ogc:def:crs:EPSG::25832", "area": (330000, 5680000, 690000, 5990000)}}
+    python3 -I scripts/fetch/inspire_ad_wfs.py ni OUT.zip [--user-agent UA] [--max-seconds 10800]
+
+The service pages nothing, so the addresses are read in square tiles of the state's area (asked first how many a tile
+has: an empty one is skipped, a full one cut in four), the street names by the beginning of their ids (asked first how
+many: a beginning with too many split a digit further; the ids that go on with no digit, as many as the beginning has
+more than its ten digits together, fetched beside, by a filter long enough that Lower Saxony's gateway refuses it, so
+only where there are any; ids follow no pattern to rely on), the administrative units at once. Each piece is kept as it comes, gzipped, in OUT.zip.parts/, so
+that a run stopped (by --max-seconds, a failure) goes on where it stopped; pieces older than a week are not used.
+OUT.zip is written only when every feature type has as many records as the service counts (an id once, or as often as
+the service gives it by reference beside), then the pieces are removed; anything else leaves OUT.zip as it was and exits 1.
+Politely: one request at a time, a pause between two, a few tries each. Downloads are untrusted data: only ids and counts are read here, as text.
+"""
+import argparse
+import collections
+import gzip
+import os
+import re
+import shutil
+import sys
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+
+SOURCES = {
+    # LGLN's ALKIS addresses: the state's area in EPSG:25832 with a margin (Borkum to the Elbe east of Lüchow,
+    # Göttingen's south to Cuxhaven)
+    "ni": {
+        "url": "https://www.inspire.niedersachsen.de/doorman/noauth/alkis-dls-ad",
+        "crs": "urn:ogc:def:crs:EPSG::25832",
+        "area": (330000, 5680000, 690000, 5990000),
+    },
+}
 TYPES = ("ad:AdminUnitName", "ad:ThoroughfareName", "ad:Address")
 PIECES = {"admin": "ad:AdminUnitName", "streets": "ad:ThoroughfareName", "addresses": "ad:Address"}
-FILTER = '<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ad="http://inspire.ec.europa.eu/schemas/ad/4.0" xmlns:base="http://inspire.ec.europa.eu/schemas/base/3.3">{}</fes:Filter>'
-DIGITS, WEEK = "0123456789", 7 * 86400
+FILTER = (
+    '<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ad="http://inspire.ec.europa.eu/schemas/ad/4.0" '
+    'xmlns:base="http://inspire.ec.europa.eu/schemas/base/3.3">{}</fes:Filter>'
+)
+DIGITS = "0123456789"
+WEEK = 7 * 86400
 
 
 def like(prefix):
-    return f'<fes:PropertyIsLike wildCard="*" singleChar="." escapeChar="!"><fes:ValueReference>ad:inspireId/base:Identifier/base:localId</fes:ValueReference><fes:Literal>{prefix}*</fes:Literal></fes:PropertyIsLike>'
+    """The features whose id (inspireId's localId) begins with prefix."""
+    return (
+        '<fes:PropertyIsLike wildCard="*" singleChar="." escapeChar="!"><fes:ValueReference>ad:inspireId/'
+        f"base:Identifier/base:localId</fes:ValueReference><fes:Literal>{prefix}*</fes:Literal></fes:PropertyIsLike>"
+    )
 
 
 def id_filter(base, p, rest=False):
-    terms = ([like(base + p)] if p else []) + (["<fes:Not><fes:Or>" + "".join(like(base + p + d) for d in DIGITS) + "</fes:Or></fes:Not>"] if rest else [])
-    return {"FILTER": FILTER.format(terms[0] if len(terms) == 1 else "<fes:And>" + "".join(terms) + "</fes:And>")} if terms else {}
+    """Filter for features whose id begins with base + p; with rest, only those going on with no digit."""
+    terms = [like(base + p)] if p else []
+    if rest:
+        terms.append("<fes:Not><fes:Or>" + "".join(like(base + p + d) for d in DIGITS) + "</fes:Or></fes:Not>")
+    if not terms:
+        return {}
+    return {"FILTER": FILTER.format(terms[0] if len(terms) == 1 else "<fes:And>" + "".join(terms) + "</fes:And>")}
 
 
 class Service:
     def __init__(self, url, ua, pause, retry_pause, tries=4):
-        self.url, self.ua, self.pause, self.retry_pause, self.tries, self.last = url, ua, pause, retry_pause, tries, 0.0
+        self.url = url
+        self.ua = ua
+        self.pause = pause
+        self.retry_pause = retry_pause
+        self.tries = tries
+        self.last = 0.0
 
     def get(self, **params):
         q = urllib.parse.urlencode(dict({"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature"}, **params))
         for i in range(self.tries):
             time.sleep(max(0.0, self.last + self.pause - time.time()))
             try:
-                with urllib.request.urlopen(urllib.request.Request(self.url + "?" + q, headers={"User-Agent": self.ua}), timeout=900) as r:
+                req = urllib.request.Request(self.url + "?" + q, headers={"User-Agent": self.ua})
+                with urllib.request.urlopen(req, timeout=900) as r:
                     body = r.read()
                 self.last = time.time()
                 if b"ExceptionReport" in body[:2000]:
                     raise RuntimeError(body[:300].decode("utf-8", "replace"))
                 return body
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 (tried again, then the run stops and is resumed next time)
                 self.last = time.time()
                 if i + 1 == self.tries:
                     raise
@@ -51,14 +102,18 @@ class Service:
 
 
 def ids(body, kind):
+    """The gml:ids of the features of a kind ("Address") in a piece."""
     return re.findall(rb"<(?:[\w.-]+:)?" + kind.encode() + rb'\s[^>]*?gml:id="([^"]+)"', body)
 
 
 def refs(body):
+    """The ids of members given by reference (<wfs:member xlink:href="…/Kind_id"/>)."""
     return [re.split(rb"[/#]", h)[-1] for h in re.findall(rb'<(?:[\w.-]+:)?member\s+xlink:href="([^"]+)"\s*/>', body)]
 
 
 class Parts:
+    """The pieces fetched so far, a gzipped GML a piece, in <out>.parts/."""
+
     def __init__(self, out):
         self.dir = out + ".parts"
         stamp = os.path.join(self.dir, "started")
@@ -69,19 +124,29 @@ class Parts:
         if not os.path.exists(stamp):
             open(stamp, "w").close()
 
-    def path(self, name): return os.path.join(self.dir, name + ".gml.gz")
-    def have(self, name): return os.path.exists(self.path(name))
-    def names(self): return sorted(n[:-7] for n in os.listdir(self.dir) if n.endswith(".gml.gz"))
-    def read(self, name):
-        with gzip.open(self.path(name), "rb") as f: return f.read()
+    def path(self, name):
+        return os.path.join(self.dir, name + ".gml.gz")
+
+    def have(self, name):
+        return os.path.exists(self.path(name))
+
     def put(self, name, body):
         tmp = self.path(name) + ".tmp"
-        with gzip.open(tmp, "wb", compresslevel=6) as f: f.write(body)
+        with gzip.open(tmp, "wb", compresslevel=6) as f:
+            f.write(body)
         os.replace(tmp, self.path(name))
+
+    def names(self):
+        return sorted(n[: -len(".gml.gz")] for n in os.listdir(self.dir) if n.endswith(".gml.gz"))
+
+    def read(self, name):
+        with gzip.open(self.path(name), "rb") as f:
+            return f.read()
 
 
 def fetch(args, src, area, svc, parts):
     start = time.time()
+
     def in_time():
         if time.time() - start > args.max_seconds:
             print(f"error: {args.state}: not done within {args.max_seconds:.0f} s; the pieces are kept for the next run", file=sys.stderr)
@@ -91,13 +156,18 @@ def fetch(args, src, area, svc, parts):
     if not parts.have("admin"):
         parts.put("admin", svc.get(TYPENAMES="ad:AdminUnitName"))
 
-    street, base, todo = "ad:ThoroughfareName", "ThoroughfareName_", [("", None)]
+    street = "ad:ThoroughfareName"
+    base = "ThoroughfareName_"
+    todo = [("", None)]
     while todo:
         p, n = todo.pop(0)
         name = f"streets-{p or 'all'}"
-        if parts.have(name) or parts.have(f"empty-{name}"): continue
-        if not in_time(): return 1
-        n = svc.hits(street, **id_filter(base, p)) if n is None else n
+        if parts.have(name) or parts.have(f"empty-{name}"):
+            continue
+        if not in_time():
+            return 1
+        if n is None:
+            n = svc.hits(street, **id_filter(base, p))
         if n == 0:
             parts.put(f"empty-{name}", b"")
         elif n > args.split_above and len(p) < 30:
@@ -111,27 +181,33 @@ def fetch(args, src, area, svc, parts):
             parts.put(name, svc.get(TYPENAMES=street, **id_filter(base, p)))
 
     x0, y0, x1, y1 = area
-    todo, fetched = [(x, y, args.tile_m) for x in range(x0, x1, args.tile_m) for y in range(y0, y1, args.tile_m)], 0
+    todo = [(x, y, args.tile_m) for x in range(x0, x1, args.tile_m) for y in range(y0, y1, args.tile_m)]
+    fetched = 0
     while todo:
         x, y, s = todo.pop(0)
         name = f"addresses-{x}-{y}-{s}"
-        if parts.have(name) or parts.have(f"empty-{x}-{y}-{s}"): continue
-        if not in_time(): return 1
+        if parts.have(name) or parts.have(f"empty-{x}-{y}-{s}"):
+            continue
+        if not in_time():
+            return 1
         bbox = f"{x},{y},{x + s},{y + s},{src['crs']}"
         n = svc.hits("ad:Address", BBOX=bbox)
         if n == 0:
             parts.put(f"empty-{x}-{y}-{s}", b"")
-        elif n > args.split_above and s > 500:
+            continue
+        if n > args.split_above and s > 500:
             h = s // 2
             todo[:0] = [(x, y, h), (x + h, y, h), (x, y + h, h), (x + h, y + h, h)]
-        else:
-            parts.put(name, svc.get(TYPENAMES="ad:Address", BBOX=bbox))
-            fetched += n
-            print(f"  {args.state}: tile {x},{y} ({s} m): {n} addresses ({fetched} this run, {time.time() - start:.0f} s)", file=sys.stderr, flush=True)
+            continue
+        parts.put(name, svc.get(TYPENAMES="ad:Address", BBOX=bbox))
+        fetched += n
+        print(f"  {args.state}: tile {x},{y} ({s} m): {n} addresses ({fetched} this run, {time.time() - start:.0f} s)", file=sys.stderr, flush=True)
 
-    counted, records = {t: svc.hits(t) for t in TYPES}, {t: {} for t in TYPES}
+    counted = {t: svc.hits(t) for t in TYPES}
+    records = {t: {} for t in TYPES}
     for p in parts.names():
-        if p.startswith("empty-"): continue
+        if p.startswith("empty-"):
+            continue
         t = PIECES[p.split("-")[0]]
         body = parts.read(p)
         here = collections.Counter(ids(body, t.split(":")[1]))
@@ -161,17 +237,19 @@ def main():
     a.add_argument("--user-agent", default="kante-prototype/0.1")
     a.add_argument("--max-seconds", type=float, default=10800)
     a.add_argument("--pause", type=float, default=0.5)
-    a.add_argument("--retry-pause", type=float, default=10)
+    a.add_argument("--retry-pause", type=float, default=10, help="seconds before the first retry, more before each next")
     a.add_argument("--tile-m", type=int, default=10000)
     a.add_argument("--split-above", type=int, default=30000)
-    a.add_argument("--url")
-    a.add_argument("--area")
+    a.add_argument("--url", help="another address of the service (a stand-in, for tests)")
+    a.add_argument("--area", help="x0,y0,x1,y1 in the service's CRS instead of the state's (for tests)")
     args = a.parse_args()
     src = SOURCES[args.state]
     area = tuple(int(v) for v in args.area.split(",")) if args.area else src["area"]
+    svc = Service(args.url or src["url"], args.user_agent, args.pause, args.retry_pause)
+    parts = Parts(args.out)
     try:
-        return fetch(args, src, area, Service(args.url or src["url"], args.user_agent, args.pause, args.retry_pause), Parts(args.out))
-    except Exception as e:
+        return fetch(args, src, area, svc, parts)
+    except Exception as e:  # noqa: BLE001 (a request that failed every try: the pieces stay for the next run)
         print(f"error: {args.state}: {e}; the pieces are kept for the next run", file=sys.stderr)
         return 1
 
