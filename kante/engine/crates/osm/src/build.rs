@@ -266,46 +266,20 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
     const RUNG_M: f64 = 20.0;
     let ground = |l: Level2| if l == LEVEL_NONE { 0 } else { l };
     let cell = |p: LatLon| ((p.lat as i64) / 3000, (p.lon as i64) / 4000); // about 33 × 30 m
-    // Only index nodes that lie in a grid cell covered by at least one eligible area polygon
-    // (cuts memory from ~4 GB to ~20 MB on DACH with identical results).
     let mut area_cells: FxHashSet<(i64, i64)> = FxHashSet::default();
     for (ai, a) in areas.iter().enumerate() {
-        if outline[ai].is_empty() || a.class.kind == EdgeKind::Lift || a.rings.iter().map(|r| r.len()).sum::<usize>() > 6000 {
-            continue;
-        }
-        let mut bb = BBox::empty();
-        let mut any = false;
+        if outline[ai].is_empty() || a.class.kind == EdgeKind::Lift || a.rings.iter().map(Vec::len).sum::<usize>() > 6000 { continue; }
+        let (mut bb, mut any) = (BBox::empty(), false);
         for r in &a.rings {
-            let mut n = 0usize;
-            for &i in r {
-                let p = coords[i as usize];
-                if !p.is_none() {
-                    n += 1;
-                }
-            }
-            if n >= 3 {
-                for &i in r {
-                    let p = coords[i as usize];
-                    if !p.is_none() {
-                        bb.extend(&p);
-                        any = true;
-                    }
-                }
+            if r.iter().filter(|&&i| !coords[i as usize].is_none()).count() >= 3 {
+                for &i in r { let p = coords[i as usize]; if !p.is_none() { bb.extend(&p); any = true; } }
             }
         }
-        if !any || bb.max.dist_m(&bb.min) > 1000.0 {
-            continue;
-        }
+        if !any || bb.max.dist_m(&bb.min) > 1000.0 { continue; }
         let (c0, c1) = (cell(bb.min), cell(bb.max));
-        for cy in c0.0..=c1.0 {
-            for cx in c0.1..=c1.1 {
-                area_cells.insert((cy, cx));
-            }
-        }
+        for cy in c0.0..=c1.0 { for cx in c0.1..=c1.1 { area_cells.insert((cy, cx)); } }
     }
-    if area_cells.is_empty() {
-        return 0;
-    }
+    if area_cells.is_empty() { return 0; }
     // per node: (floor, tunnel/bridge bits) of each non-area way ending or passing there
     let mut at: FxHashMap<u32, Vec<(Level2, u16)>> = FxHashMap::default();
     for e in &b.edges {
@@ -992,46 +966,22 @@ fn morton(p: LatLon) -> u64 {
     spread(x) | (spread(y) << 1)
 }
 
+type RawBuilt = (Vec<LatLon>, Vec<u8>, Vec<WalkEdge>, Vec<i64>, Vec<LatLon>, Vec<String>, Vec<bool>, OsmExtract, BuildStats);
+
 pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, stats: BuildStats) -> Built {
-    let raw = build_raw(rels, ways, nodes, bbox, obstacles, None, stats).expect("build without pbfs cannot fail on I/O");
-    finalize_raw(raw).expect("walk graph exceeds u32 index limits")
+    finish_built(build_raw(rels, ways, nodes, bbox, obstacles, None, stats).expect("build without pbfs cannot fail on I/O")).expect("walk graph exceeds u32 index limits")
 }
 
-/// Like [`build`], taking ownership of `rels`, `ways`, and `nodes` so they are freed before
-/// [`finalize`], and optionally loading only the obstacle buildings near outdoor squares from `pbfs`.
-pub fn build_owned(
-    rels: Relations,
-    ways: Ways,
-    nodes: Nodes,
-    bbox: Option<&BBox>,
-    obstacles: Option<&Obstacles>,
-    pbfs: Option<&crate::pbf::PbfSet>,
-    stats: BuildStats,
-) -> anyhow::Result<Built> {
+pub(crate) fn build_owned(rels: Relations, ways: Ways, nodes: Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, pbfs: Option<&crate::pbf::PbfSet>, stats: BuildStats) -> anyhow::Result<Built> {
     let raw = build_raw(&rels, &ways, &nodes, bbox, obstacles, pbfs, stats)?;
     drop((rels, ways, nodes));
-    finalize_raw(raw)
+    finish_built(raw)
 }
 
-struct RawBuilt {
-    gpos: Vec<LatLon>,
-    gflags: Vec<u8>,
-    edges: Vec<WalkEdge>,
-    edge_way: Vec<i64>,
-    geom: Vec<LatLon>,
-    names: Vec<String>,
-    dead: Vec<bool>,
-    extract: OsmExtract,
-    stats: BuildStats,
-}
-
-fn finalize_raw(raw: RawBuilt) -> anyhow::Result<Built> {
-    let RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, mut extract, stats } = raw;
+fn finish_built((gpos, gflags, edges, edge_way, geom, names, dead, mut extract, stats): RawBuilt) -> anyhow::Result<Built> {
     let (graph, edge_map) = try_finalize(gpos, gflags, edges, edge_way, geom, names, &dead)?;
     for p in extract.platforms.iter_mut() {
-        for e in p.edges.iter_mut() {
-            *e = edge_map[*e as usize];
-        }
+        for e in p.edges.iter_mut() { *e = edge_map[*e as usize]; }
         p.edges.retain(|e| *e != NO_IDX);
         p.edges.sort_unstable();
         p.edges.dedup();
@@ -1039,15 +989,7 @@ fn finalize_raw(raw: RawBuilt) -> anyhow::Result<Built> {
     Ok(Built { graph, extract, stats })
 }
 
-fn build_raw(
-    rels: &Relations,
-    ways: &Ways,
-    nodes: &Nodes,
-    bbox: Option<&BBox>,
-    obstacles: Option<&Obstacles>,
-    pbfs: Option<&crate::pbf::PbfSet>,
-    mut stats: BuildStats,
-) -> anyhow::Result<RawBuilt> {
+fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, pbfs: Option<&crate::pbf::PbfSet>, mut stats: BuildStats) -> anyhow::Result<RawBuilt> {
     let nn = nodes.coords.len();
     let coords = &nodes.coords;
     let recs = &ways.recs;
@@ -1135,35 +1077,16 @@ fn build_raw(
         rings.extend(collect(&r.inners));
         areas.push(AreaDef { id: r.id, class: r.class, name: r.name.clone(), rings, way: NO_IDX, rel: ri as u32 });
     }
-    let owned_obstacles: Option<Obstacles> = if obstacles.is_none() {
-        if let Some(pbfs) = pbfs {
-            let open_boxes: Vec<BBox> = areas
-                .iter()
-                .filter(|a| open_square(&a.class))
-                .filter_map(|a| {
-                    let mut bb = BBox::empty();
-                    let mut any = false;
-                    for &i in a.rings.iter().flatten() {
-                        let p = coords[i as usize];
-                        if !p.is_none() {
-                            bb.extend(&p);
-                            any = true;
-                        }
-                    }
-                    any.then_some(bb)
-                })
-                .collect();
-            if open_boxes.is_empty() {
-                None
-            } else {
-                let raw = crate::buildings::import_buildings_near_boxes(pbfs, &open_boxes, bbox)?;
-                Some(Obstacles::new(&raw))
-            }
-        } else {
-            None
+    let owned_obstacles = match (obstacles, pbfs) {
+        (None, Some(pbfs)) => {
+            let open_boxes: Vec<BBox> = areas.iter().filter(|a| open_square(&a.class)).filter_map(|a| {
+                let (mut bb, mut any) = (BBox::empty(), false);
+                for &i in a.rings.iter().flatten() { let p = coords[i as usize]; if !p.is_none() { bb.extend(&p); any = true; } }
+                any.then_some(bb)
+            }).collect();
+            if open_boxes.is_empty() { None } else { Some(Obstacles::new(&crate::buildings::import_buildings_near_boxes(pbfs, &open_boxes, bbox)?)) }
         }
-    } else {
-        None
+        _ => None,
     };
     let obstacles = obstacles.or(owned_obstacles.as_ref());
     let pairs: Vec<Vec<(u32, u32)>> = areas.par_iter().map(|a| area_pairs(a, coords, &cnt, obstacles)).collect();
@@ -1722,7 +1645,7 @@ fn build_raw(
     }
 
     let Builder { gpos, gflags, edges, edge_way, geom, names, stats, dead, .. } = b;
-    Ok(RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, extract, stats })
+    Ok((gpos, gflags, edges, edge_way, geom, names, dead, extract, stats))
 }
 
 /// Renumber nodes and edges along a Z-order curve (neighbours in space are
@@ -1801,21 +1724,7 @@ pub fn try_finalize(
     drop((edges, edge_way, geom, eorder, new_of));
 
     let csr = Csr::new(nodes.len(), &out_edges);
-    Ok((
-        WalkGraph {
-            nodes: nodes.into(),
-            node_flags: node_flags.into(),
-            adj_off: csr.off.into(),
-            adj: csr.adj.into(),
-            edges: out_edges.into(),
-            edge_way: out_way.into(),
-            geom: out_geom.into(),
-            names: names.into(),
-            slopes: Default::default(),
-            attrs: WalkAttrs::default(),
-        },
-        edge_map,
-    ))
+    Ok((WalkGraph { nodes: nodes.into(), node_flags: node_flags.into(), adj_off: csr.off.into(), adj: csr.adj.into(), edges: out_edges.into(), edge_way: out_way.into(), geom: out_geom.into(), names: names.into(), slopes: Default::default(), attrs: WalkAttrs::default() }, edge_map))
 }
 
 #[cfg(test)]

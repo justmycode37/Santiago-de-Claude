@@ -723,96 +723,43 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kante-clip-first-ab-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-
-        let write_variant = |name: &str, is_new: bool| {
-            let mut b = BlockWriter::default();
-            // Road way 10 (~300 m, above crumb pruning): nodes 1..=2
-            b.node(1, 470_000_000, 90_000_000, std::iter::empty());
-            b.node(2, 470_000_000, 90_040_000, std::iter::empty());
-            // Footway 11 inside park (~250 m): nodes 3..=4
-            b.node(3, 470_005_000, 90_005_000, std::iter::empty());
-            b.node(4, 470_005_000, 90_035_000, std::iter::empty());
-            // Park multipolygon outer ring: nodes 20..=23 (in `new` encloses footway 11; in `old` shifted south)
-            let park_lat_shift = if is_new { 0 } else { -20_000 };
-            b.node(20, 470_002_000 + park_lat_shift, 90_002_000, std::iter::empty());
-            b.node(21, 470_002_000 + park_lat_shift, 90_038_000, std::iter::empty());
-            b.node(22, 470_008_000 + park_lat_shift, 90_038_000, std::iter::empty());
-            b.node(23, 470_008_000 + park_lat_shift, 90_002_000, std::iter::empty());
-            // Building way 200: nodes 30..=33 (node 30 shifted and different entrance tag in `old`)
-            let bld_lat0 = if is_new { 470_010_000 } else { 470_012_000 };
-            let ent_tag = if is_new { "main" } else { "service" };
-            b.node(30, bld_lat0, 90_010_000, [("entrance", ent_tag)].into_iter());
-            b.node(31, 470_010_000, 90_012_000, std::iter::empty());
-            b.node(32, 470_012_000, 90_012_000, std::iter::empty());
-            b.node(33, 470_012_000, 90_010_000, std::iter::empty());
-
-            // Way 10: road with different sidewalk/kerb/hours in new vs old
-            if is_new {
-                b.way(10, [1, 2].into_iter(), [("highway", "residential"), ("sidewalk", "left")].into_iter());
-            } else {
-                b.way(
-                    10,
-                    [1, 2].into_iter(),
-                    [("highway", "residential"), ("sidewalk:right", "separate"), ("opening_hours", "08:00-18:00")].into_iter(),
-                );
-            }
+        let write_var = |name: &str, is_new: bool| {
+            let (mut b, dy) = (BlockWriter::default(), if is_new { 0 } else { -20_000 });
+            for (id, lat, lon, ts) in [
+                (1, 470_000_000, 90_000_000, &[][..]), (2, 470_000_000, 90_040_000, &[]),
+                (3, 470_005_000, 90_005_000, &[]), (4, 470_005_000, 90_035_000, &[]),
+                (20, 470_002_000 + dy, 90_002_000, &[]), (21, 470_002_000 + dy, 90_038_000, &[]),
+                (22, 470_008_000 + dy, 90_038_000, &[]), (23, 470_008_000 + dy, 90_002_000, &[]),
+                (30, if is_new { 470_010_000 } else { 470_012_000 }, 90_010_000, &[("entrance", if is_new { "main" } else { "service" })]),
+                (31, 470_010_000, 90_012_000, &[]), (32, 470_012_000, 90_012_000, &[]), (33, 470_012_000, 90_010_000, &[]),
+            ] { b.node(id, lat, lon, ts.iter().copied()); }
+            let w10: &[(&str, &str)] = if is_new { &[("highway", "residential"), ("sidewalk", "left")] } else { &[("highway", "residential"), ("sidewalk:right", "separate"), ("opening_hours", "08:00-18:00")] };
+            b.way(10, [1, 2].into_iter(), w10.iter().copied());
             b.way(11, [3, 4].into_iter(), [("highway", "path")].into_iter());
             b.way(20, [20, 21, 22, 23, 20].into_iter(), std::iter::empty());
             b.way(200, [30, 31, 32, 33, 30].into_iter(), [("building", "yes")].into_iter());
-
-            let park_oh = if is_new { "06:00-22:00" } else { "09:00-17:00" };
-            b.relation(
-                100,
-                [(1u8, 20i64, "outer")].into_iter(),
-                [("type", "multipolygon"), ("leisure", "park"), ("opening_hours", park_oh)].into_iter(),
-            );
-
+            b.relation(100, [(1u8, 20i64, "outer")].into_iter(), [("type", "multipolygon"), ("leisure", "park"), ("opening_hours", if is_new { "06:00-22:00" } else { "09:00-17:00" })].into_iter());
             let p = dir.join(name);
             let mut w = PbfWriter::create(&p).unwrap();
-            w.header(true).unwrap();
-            w.data(&b.finish().unwrap()).unwrap();
-            w.finish().unwrap();
+            w.header(true).unwrap(); w.data(&b.finish().unwrap()).unwrap(); w.finish().unwrap();
             p
         };
-
-        let new = write_variant("new.osm.pbf", true);
-        let old = write_variant("old.osm.pbf", false);
-
-        let check = |pbfs: &[std::path::PathBuf], expect_new: bool| {
-            let pbf_set = crate::pbf::PbfSet::open(pbfs).unwrap();
-            let (g, _, _) = crate::import_with_set(&pbf_set, None, None, false).unwrap();
-            let (attrs, _) = crate::attrs::import_attrs_set(&pbf_set, &g, None).unwrap();
-            let e10 = g.edge_way.iter().position(|&w| w == 10).expect("road way 10");
-            let e11 = g.edge_way.iter().position(|&w| w == 11).expect("path way 11");
-            if expect_new {
-                assert_eq!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "new file has no separate sidewalk");
-                assert_ne!(attrs.kerb[e10] & KB_LEFT, 0, "new file has sidewalk=left");
-                assert_eq!(attrs.kerb[e10] & KB_RIGHT, 0, "old file's sidewalk=right must not overwrite");
-                assert_ne!(attrs.edge[e11] & EA_HOURS, 0, "new file's park covers path 11");
-                assert_eq!(attrs.hours, vec!["oh:06:00-22:00"]);
-            } else {
-                assert_ne!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "old file has separate sidewalk");
-                assert_eq!(attrs.edge[e11] & EA_HOURS, 0, "old file's shifted park does not cover path 11");
-                assert!(attrs.hours.contains(&"oh:08:00-18:00".to_string()));
-            }
-
-            let want_lat0 = if expect_new { 470_010_000 } else { 470_012_000 };
-            let want_kind = if expect_new { DoorKind::Main } else { DoorKind::Service };
-            let near_box = kante_core::geo::BBox { min: LatLon { lat: 470_009_000, lon: 90_009_000 }, max: LatLon { lat: 470_013_000, lon: 90_013_000 } };
-            let near = crate::buildings::import_buildings_near_boxes(&pbf_set, &[near_box], None).unwrap();
-            assert_eq!(near.buildings.len(), 1);
-            assert_eq!(near.buildings[0].outer[0].lat, want_lat0, "import_buildings_near_boxes first file wins");
-
-            let mut tiles = crate::buildings::extract_building_tiles(&pbf_set, None, crate::buildings::TileSpec::whole()).unwrap();
-            let recs = tiles.take_tile((0, 0)).unwrap();
-            assert_eq!(recs.len(), 1);
-            assert_eq!(recs[0].origin.lat, want_lat0, "extract_building_tiles first file wins on coords");
-            assert_eq!(recs[0].entrances.len(), 1);
-            assert_eq!(recs[0].entrances[0].kind, want_kind, "extract_building_tiles first file wins on entrance");
-        };
-
-        check(&[new.clone(), old.clone()], true);
-        check(&[old, new], false);
+        let (new, old) = (write_var("new.osm.pbf", true), write_var("old.osm.pbf", false));
+        for (pbfs, is_new) in [([new.clone(), old.clone()], true), ([old, new], false)] {
+            let set = crate::pbf::PbfSet::open(&pbfs).unwrap();
+            let (g, _, _) = crate::import_with_set(&set, None, None, false).unwrap();
+            let (attrs, _) = crate::attrs::import_attrs_set(&set, &g, None).unwrap();
+            let (e10, e11) = (g.edge_way.iter().position(|&w| w == 10).unwrap(), g.edge_way.iter().position(|&w| w == 11).unwrap());
+            assert_eq!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE != 0, !is_new);
+            assert_eq!(attrs.edge[e11] & EA_HOURS != 0, is_new);
+            if is_new { assert!(attrs.kerb[e10] & KB_LEFT != 0 && attrs.kerb[e10] & KB_RIGHT == 0 && attrs.hours == ["oh:06:00-22:00"]); }
+            else { assert!(attrs.hours.contains(&"oh:08:00-18:00".to_string())); }
+            let want_lat = if is_new { 470_010_000 } else { 470_012_000 };
+            let near = crate::buildings::import_buildings_near_boxes(&set, &[kante_core::geo::BBox { min: LatLon { lat: 470_009_000, lon: 90_009_000 }, max: LatLon { lat: 470_013_000, lon: 90_013_000 } }], None).unwrap();
+            assert_eq!((near.buildings.len(), near.buildings[0].outer[0].lat), (1, want_lat));
+            let recs = crate::buildings::extract_building_tiles(&set, None, crate::buildings::TileSpec::whole()).unwrap().take_tile((0, 0)).unwrap();
+            assert_eq!((recs.len(), recs[0].origin.lat, recs[0].entrances.len(), recs[0].entrances[0].kind), (1, want_lat, 1, if is_new { DoorKind::Main } else { DoorKind::Service }));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

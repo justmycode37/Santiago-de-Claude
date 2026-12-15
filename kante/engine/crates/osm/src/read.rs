@@ -315,60 +315,51 @@ pub fn read_ways_set(pbfs: &PbfSet, rels: &Relations) -> Result<Ways> {
     let mut refs_w = BufWriter::with_capacity(4 << 20, refs_file);
     let mut total_refs: usize = 0;
 
-    // Stream file by file in blob order: a way in two files is kept as the first file has it
-    // (stable sort by id below preserves file order). Way node references spill to disk so
-    // chunks, refs64, and deduplicated node_ids never coexist in RAM.
-    pbfs.for_each_batch(
-        Section::Ways,
-        |_, batch| {
-            for ch in batch {
-                out.n_ways += ch.n;
-                let next_total = total_refs.checked_add(ch.refs.len()).ok_or_else(|| anyhow::anyhow!("way node count overflow"))?;
-                anyhow::ensure!(next_total < u32::MAX as usize, "too many way nodes ({next_total} >= u32::MAX)");
-                let ro = total_refs as u32;
-                let po = u32::try_from(out.plats.len()).map_err(|_| anyhow::anyhow!("too many platform ways"))?;
-                let lo = u32::try_from(out.lift_levels.len()).map_err(|_| anyhow::anyhow!("too many lift ways"))?;
-                write_i64s(&mut refs_w, &ch.refs)?;
-                total_refs = next_total;
-                let WayChunk { recs, names, plats, lift_levels, .. } = ch;
-                let name_map: Vec<u32> = names
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, s)| {
-                        if i == 0 {
-                            return 0;
-                        }
-                        if let Some(&x) = name_ix.get(&s) {
-                            x
-                        } else {
-                            let x = u32::try_from(out.names.len()).expect("way name count exceeds u32::MAX");
-                            out.names.push(s.clone());
-                            name_ix.insert(s, x);
-                            x
-                        }
-                    })
-                    .collect();
-                out.plats.extend(plats);
-                out.lift_levels.extend(lift_levels);
-                for mut r in recs {
-                    r.refs_off += ro;
-                    r.name = name_map[r.name as usize];
-                    if r.plat != NO_IDX {
-                        r.plat += po;
-                    }
-                    if r.lift != NO_IDX {
-                        r.lift += lo;
-                    }
-                    out.recs.push(r);
+    let mut push_ch = |ch: WayChunk| -> Result<()> {
+        out.n_ways += ch.n;
+        let next_total = total_refs.checked_add(ch.refs.len()).ok_or_else(|| anyhow::anyhow!("way node count overflow"))?;
+        anyhow::ensure!(next_total < u32::MAX as usize, "too many way nodes ({next_total} >= u32::MAX)");
+        let ro = total_refs as u32;
+        let po = u32::try_from(out.plats.len()).map_err(|_| anyhow::anyhow!("too many platform ways"))?;
+        let lo = u32::try_from(out.lift_levels.len()).map_err(|_| anyhow::anyhow!("too many lift ways"))?;
+        write_i64s(&mut refs_w, &ch.refs)?;
+        total_refs = next_total;
+        let WayChunk { recs, names, plats, lift_levels, .. } = ch;
+        let name_map: Vec<u32> = names
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| {
+                if i == 0 {
+                    return 0;
                 }
+                if let Some(&x) = name_ix.get(&s) {
+                    x
+                } else {
+                    let x = u32::try_from(out.names.len()).expect("way name count exceeds u32::MAX");
+                    out.names.push(s.clone());
+                    name_ix.insert(s, x);
+                    x
+                }
+            })
+            .collect();
+        out.plats.extend(plats);
+        out.lift_levels.extend(lift_levels);
+        for mut r in recs {
+            r.refs_off += ro;
+            r.name = name_map[r.name as usize];
+            if r.plat != NO_IDX {
+                r.plat += po;
             }
-            Ok(())
-        },
-        read,
-    )?;
+            if r.lift != NO_IDX {
+                r.lift += lo;
+            }
+            out.recs.push(r);
+        }
+        Ok(())
+    };
+    pbfs.for_each_batch(Section::Ways, |_, batch| { for ch in batch { push_ch(ch)?; } Ok(()) }, read)?;
     refs_w.flush()?;
-    drop(refs_w);
-    drop(name_ix);
+    drop((refs_w, name_ix));
 
     // a way in two of the files once, as the first of them has it (a stable sort keeps the files' order; the node
     // references of the others stay unused)
@@ -378,21 +369,13 @@ pub fn read_ways_set(pbfs: &PbfSet, rels: &Relations) -> Result<Ways> {
 
     let ids = dedup_i64_file(refs_tmp.path(), total_refs)?;
     anyhow::ensure!(ids.len() < u32::MAX as usize - 1, "too many referenced nodes ({} >= u32::MAX - 1)", ids.len());
-
-    // Resolve spilled i64 node ids to u32 indices in parallel 4M-ref chunks (~32 MB buffer).
-    let mut resolved: Vec<u32> = Vec::with_capacity(total_refs);
-    {
-        let mut r = BufReader::with_capacity(4 << 20, File::open(refs_tmp.path())?);
-        let mut raw = vec![0u8; 32 << 20];
-        let mut chunk = Vec::with_capacity(raw.len() / 8);
-        let mut mapped = Vec::with_capacity(raw.len() / 8);
-        while read_i64_chunk(&mut r, &mut raw, &mut chunk)? > 0 {
-            mapped.clear();
-            chunk.par_iter().map(|id| ids.binary_search(id).unwrap() as u32).collect_into_vec(&mut mapped);
-            resolved.extend_from_slice(&mapped);
-        }
+    let (mut resolved, mut raw, mut chunk, mut mapped) = (Vec::with_capacity(total_refs), vec![0u8; 32 << 20], Vec::with_capacity(4 << 20), Vec::with_capacity(4 << 20));
+    let mut r = BufReader::with_capacity(4 << 20, File::open(refs_tmp.path())?);
+    while read_i64_chunk(&mut r, &mut raw, &mut chunk)? > 0 {
+        chunk.par_iter().map(|id| ids.binary_search(id).unwrap() as u32).collect_into_vec(&mut mapped);
+        resolved.extend_from_slice(&mapped);
     }
-    drop(refs_tmp);
+    drop((r, refs_tmp));
     out.refs = resolved;
     out.node_ids = ids;
     Ok(out)
@@ -515,58 +498,33 @@ fn one_node<'a>(
 }
 
 pub fn read_nodes<P: AsRef<Path>>(pbfs: &[P], node_ids: &[i64], bbox: Option<&BBox>) -> Result<Nodes> {
-    read_nodes_set(&PbfSet::open(pbfs)?, node_ids, bbox)
+    read_nodes_inner(&PbfSet::open(pbfs)?, node_ids, None, bbox)
 }
 
-pub fn read_nodes_set(pbfs: &PbfSet, node_ids: &[i64], bbox: Option<&BBox>) -> Result<Nodes> {
-    let mut ids = Vec::new();
-    read_nodes_inner(pbfs, Some(node_ids), &mut ids, bbox)
+pub(crate) fn read_nodes_taking(pbfs: &PbfSet, node_ids: &mut Vec<i64>, bbox: Option<&BBox>) -> Result<Nodes> {
+    let owned = std::mem::take(node_ids);
+    read_nodes_inner(pbfs, &[], Some(owned), bbox)
 }
 
-/// Like [`read_nodes_set`], but frees `node_ids` immediately after scanning the PBFs
-/// before converting the coordinate table to `Vec<LatLon>`.
-pub fn read_nodes_taking(pbfs: &PbfSet, node_ids: &mut Vec<i64>, bbox: Option<&BBox>) -> Result<Nodes> {
-    read_nodes_inner(pbfs, None, node_ids, bbox)
-}
-
-fn read_nodes_inner(pbfs: &PbfSet, borrowed: Option<&[i64]>, owned: &mut Vec<i64>, bbox: Option<&BBox>) -> Result<Nodes> {
-    let ids_ref: &[i64] = borrowed.unwrap_or(owned.as_slice());
-    let coords: Vec<AtomicU64> = (0..ids_ref.len()).into_par_iter().map(|_| AtomicU64::new(UNSET)).collect();
-    let mut tags = Vec::new();
-    let mut stops = Vec::new();
-    let mut n_nodes = 0u64;
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, batch: Vec<NodeChunk>| {
-            for ch in batch {
-                n_nodes += ch.n;
-                tags.extend(ch.tags);
-                stops.extend(ch.stops);
+fn read_nodes_inner(pbfs: &PbfSet, borrowed: &[i64], owned: Option<Vec<i64>>, bbox: Option<&BBox>) -> Result<Nodes> {
+    let node_ids: &[i64] = owned.as_deref().unwrap_or(borrowed);
+    let coords: Vec<AtomicU64> = (0..node_ids.len()).into_par_iter().map(|_| AtomicU64::new(UNSET)).collect();
+    let (mut tags, mut stops, mut n_nodes) = (Vec::new(), Vec::new(), 0u64);
+    let read = |block: &PrimitiveBlock| {
+        let mut ch = NodeChunk { tags: Vec::new(), stops: Vec::new(), n: 0 };
+        let mut lk = Lookup { ids: node_ids, cur: usize::MAX, last: i64::MIN };
+        for g in block.groups() {
+            for n in g.dense_nodes() {
+                one_node(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, bbox, &mut ch);
             }
-            Ok(())
-        },
-        |block| {
-            let mut ch = NodeChunk { tags: Vec::new(), stops: Vec::new(), n: 0 };
-            let mut lk = Lookup::new(ids_ref);
-            for g in block.groups() {
-                for n in g.dense_nodes() {
-                    one_node(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, bbox, &mut ch);
-                }
-                for n in g.nodes() {
-                    one_node(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, bbox, &mut ch);
-                }
+            for n in g.nodes() {
+                one_node(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, bbox, &mut ch);
             }
-            if ch.n == 0 {
-                None
-            } else {
-                Some(ch)
-            }
-        },
-    )?;
-    if borrowed.is_none() {
-        // Free the node-id lookup table before allocating the unpacked LatLon vector.
-        *owned = Vec::new();
-    }
+        }
+        (ch.n > 0).then_some(ch)
+    };
+    pbfs.for_each_batch(Section::Nodes, |_, b: Vec<NodeChunk>| { for ch in b { n_nodes += ch.n; tags.extend(ch.tags); stops.extend(ch.stops); } Ok(()) }, read)?;
+    drop(owned);
     tags.sort_by_key(|t: &NodeTag| t.idx);
     tags.dedup_by_key(|t| t.idx);
     stops.sort_by_key(|s: &StopNode| s.id);
