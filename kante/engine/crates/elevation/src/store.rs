@@ -134,10 +134,13 @@ pub fn make(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Made
     Ok(Made { store, kept: f.kept, read: f.read, tiles: f.tiles, missing: f.missing, changed })
 }
 
+/// The store kept, when it is of the model `dem` (or there is none).
 pub(crate) fn usable<'a>(old: Option<&'a Store>, dem: Option<&Dem>) -> Option<&'a Store> {
     old.filter(|o| dem.is_none_or(|d| o.source == d.identity() && o.grid == d.grid))
 }
 
+/// The heights of pixels `keys` (ascending): from `old` when it is of the same model as `dem` (or there is no `dem`),
+/// the others read from `dem`.
 pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<(String, Grid, crate::bands::Filled)> {
     let old = usable(old, dem);
     let Some(grid) = dem.map(|d| d.grid).or(old.map(|o| o.grid)) else {

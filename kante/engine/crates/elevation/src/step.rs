@@ -1,10 +1,13 @@
-//! Build elevation step: computes walk-graph slopes from layered terrain models ([`crate::layers`]),
-//! updating each model's kept sparse pixel store band by band ([`crate::bands`]).
+//! The build's elevation step: the slopes of the walk graph from one terrain model or several, each for its part of
+//! the map ([`crate::layers`]), with the heights the walks read kept beside each model ([`crate::store`],
+//! [`crate::mercator`]).
 //!
-//! - **Swiss LV95 GeoTIFF** comes first; alone, its slopes are byte-identical to single-model builds.
-//! - **Terrarium PMTiles** fill points not answered by earlier layers.
-//! - **Per-region flat fallback**: a region where more than half of its nodes have no height is timed
-//!   flat as a whole without affecting other regions; a failed model is skipped so later models can answer.
+//! - **The Swiss model** (swisstopo's LV95 GeoTIFF: a file, its URL, the heights kept) is read exactly as before;
+//!   alone (Switzerland's configuration) its slopes are those it always gave, byte for byte.
+//! - **Terrarium tiles** (Mapterhorn) for everything the models before them do not answer.
+//! - **Missing terrain is per region**: a region most of whose nodes have no height is timed flat as a whole and
+//!   said so in the [`Report`]; the others keep their slopes. A model that cannot be read is skipped (its points are
+//!   asked of the next). Only when no region has heights are there no slopes at all.
 
 use crate::bands::{Bands, Collect, Filled, Parts, Rows};
 use crate::dem::{Dem, Grid, Terrain};
@@ -18,40 +21,45 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// One configured terrain model, queried in order.
+/// One terrain model of the configuration, in the order they are asked.
 #[derive(Clone, Debug)]
 pub enum Model {
-    /// swisstopo LV95 GeoTIFF (optional local file, optional URL file, kept store).
+    /// swisstopo's model: the GeoTIFF (optional), the file holding its URL (optional), the heights kept.
     Lv95 { dem: PathBuf, url: PathBuf, kept: PathBuf },
-    /// Web-Mercator Terrarium PMTiles archive (URL file, kept store, active area).
+    /// Terrarium tiles in a PMTiles archive: the file holding its URL, the heights kept; asked where `area` holds.
     Terrarium { url: PathBuf, kept: PathBuf, area: Area },
 }
 
-/// Map region whose terrain coverage is judged independently.
+/// A part of the map whose missing terrain is judged on its own.
 #[derive(Clone, Debug)]
 pub struct Region {
     pub id: String,
     pub area: Area,
 }
 
+/// What one region got.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RegionReport {
     pub id: String,
     pub nodes: usize,
+    /// Nodes without a height (no model answers there).
     pub no_height: usize,
-    /// Timed flat because more than half of its nodes had no finite height.
+    /// Timed flat: most of its nodes have no height.
     pub flat: bool,
 }
 
+/// What one model gave.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ModelReport {
     pub name: String,
     pub source: String,
+    /// Heights the walks read of it: kept from before, read from its tiles now (from how many), missing.
     pub needed: usize,
     pub kept: usize,
     pub read: usize,
     pub tiles: usize,
     pub missing: usize,
+    /// Why it is not used, when it is not.
     pub skipped: Option<String>,
 }
 
@@ -64,10 +72,11 @@ pub struct Report {
 pub struct Outcome {
     pub edges: Vec<EdgeSlope>,
     pub stats: crate::SlopeStats,
-    /// Active models' identities joined by `" + "`.
+    /// The models' identities, " + " between them.
     pub source: String,
 }
 
+/// A model opened, with the heights the walks read.
 enum Ready {
     Lv95(store::Store),
     Merc(mercator::MercStore, Area),
@@ -93,6 +102,7 @@ impl Ready {
     }
 }
 
+/// What a model's bands found, summed.
 #[derive(Default)]
 struct Sums {
     needed: usize,
@@ -112,6 +122,7 @@ impl Sums {
     }
 }
 
+/// The layers `before` and `last` after them.
 fn with<'a>(before: &[Layer<'a>], last: Layer<'a>) -> Layered<'a> {
     let mut layers = before.to_vec();
     layers.push(last);
@@ -129,7 +140,8 @@ fn load_old<T: serde::de::DeserializeOwned>(path: &Path, schema: &str, log: &mut
     })
 }
 
-/// Compute walk-graph slopes from `models`; returns `None` (with reason) if no region has usable terrain.
+/// The slopes of `graph` from `models`; `None` (with why) when there are none: no model, or none with heights.
+/// `regions` (none: the whole map is one) are judged apart.
 pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dyn FnMut(String)) -> Result<(Option<Outcome>, Report, Option<String>)> {
     let mut report = Report::default();
     let mut ready: Vec<Ready> = Vec::new();
@@ -148,13 +160,17 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
         let why = report.models.iter().filter_map(|m| m.skipped.clone()).collect::<Vec<_>>().join("; ");
         return Ok((None, report, Some(if why.is_empty() { "no terrain model".into() } else { why })));
     }
+    // (a model left out while others answer: said here, its regions then timed flat below)
     for m in report.models.iter().filter(|m| m.skipped.is_some()) {
         log(format!("{}: not used: {}", m.name, m.skipped.as_deref().unwrap_or_default()));
     }
     let source = ready.iter().map(Ready::source).collect::<Vec<_>>().join(" + ");
     let layered = Layered { layers: ready.iter().map(Ready::layer).collect() };
+    // one model: asked directly, as it always was
     let terrain: &dyn Terrain = if ready.len() == 1 { layered.layers[0].terrain } else { &layered };
 
+    // ---- per region: how many of its nodes have a height
+    // (no regions given: one a model, its area, the last everything left; one model: the whole map)
     let own: Vec<Region> = if ready.len() == 1 {
         vec![Region { id: "all".into(), area: Area::Everywhere }]
     } else {
@@ -165,11 +181,14 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
             .collect()
     };
     let regions = if regions.is_empty() { &own[..] } else { regions };
+    // (the graph and the heights kept are mapped: the pages read are let go a part of the map at a time)
     let release = || {
         graph.nodes.release();
         terrain.release();
     };
     let hn = crate::heights_in_parts(terrain, &graph.nodes, &release);
+    // a region is judged on every node its area holds: where areas overlap (the boxes round neighbours do), a node
+    // counts in each of them
     let mut flat = vec![false; regions.len()];
     for (i, r) in regions.iter().enumerate() {
         let (mut nodes, mut no_height) = (0, 0);
@@ -195,6 +214,7 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
         let why = format!("{} of the {} nodes have no height", report.regions.iter().map(|r| r.no_height).sum::<usize>(), graph.nodes.len());
         return Ok((None, report, Some(why)));
     }
+    // ---- the slopes, the flat regions' nodes without heights
     let (edges, stats) = if flat.iter().any(|f| *f) {
         let masked = Masked { inner: terrain, regions, flat: &flat };
         crate::build_with(graph, &masked, &release)
@@ -204,7 +224,8 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
     Ok((Some(Outcome { edges, stats, source }), report, None))
 }
 
-/// Masks points to `NaN` only where every region containing them is timed flat.
+/// Heights but where every region whose area holds the point is timed flat: a point takes the height of the first
+/// region holding it that has heights.
 struct Masked<'a> {
     inner: &'a dyn Terrain,
     regions: &'a [Region],
@@ -247,6 +268,8 @@ fn run_bands<S: BandSource>(
     area: &Area,
     log: &mut dyn FnMut(String),
 ) -> Result<(Sums, Parts, S::Grid)> {
+    // band by band ([`crate::bands`]); the model at its URL opened when the first pixels are missing that nothing
+    // else has, and the bands made again from the first if the heights kept are not of that model
     let mut tried = false;
     'model: loop {
         let grid = src.grid();
@@ -261,6 +284,7 @@ fn run_bands<S: BandSource>(
                 continue;
             }
             let mut f = src.fill(&keys)?;
+            // pixels a new map reads beside those kept: from the model at its URL
             if f.missing > 0 && !tried {
                 tried = true;
                 if let Some(usable) = src.try_open(log) {
@@ -274,6 +298,7 @@ fn run_bands<S: BandSource>(
             for (k, v) in f.pairs(&keys) {
                 parts.push(k, v)?;
             }
+            // (the pages of the mapped files read let go after each band)
             graph.nodes.release();
             src.release();
         }
@@ -343,6 +368,7 @@ impl BandSource for Lv95Src<'_> {
     }
 }
 
+/// The Swiss model, as the build always read it.
 fn lv95(
     graph: &WalkGraph,
     before: &[Layer],
@@ -353,9 +379,12 @@ fn lv95(
 ) -> Result<(ModelReport, Option<Ready>)> {
     let mut rep = ModelReport { name: "swisstopo LV95".into(), ..Default::default() };
     if !before.is_empty() {
+        // (only ever first: the area it is asked in is its own grid)
         rep.skipped = Some("the Swiss model must come first".into());
         return Ok((rep, None));
     }
+    // the heights kept, the model as a file, the model's URL: each optional, and one that cannot be read is said, not a
+    // reason to stop the build
     let old: Option<store::Store> = load_old(terrain_path, store::TERRAIN_SCHEMA, log);
     let local = dem_path.exists().then(|| Dem::open(dem_path)).transpose().unwrap_or_else(|e| {
         log(format!("warning: the terrain model {} cannot be read ({e:#})", dem_path.display()));
@@ -397,6 +426,7 @@ fn lv95(
     let changed = sums.read > 0 || store::usable(old.as_ref(), dem).is_none_or(|o| o.len() != sums.kept);
     drop(src);
     let kept = if changed {
+        // (the store read is mapped: let go before it is replaced)
         drop(old);
         parts.save_store(terrain_path, store::TERRAIN_SCHEMA, &source, grid)?;
         io::load(terrain_path, store::TERRAIN_SCHEMA)?
@@ -406,6 +436,7 @@ fn lv95(
     Ok((rep, Some(Ready::Lv95(kept))))
 }
 
+/// The Terrarium tiles at the URL in `url_path`.
 fn open_tiles(url_path: &Path, log: &mut dyn FnMut(String)) -> Option<mercator::Tiles> {
     let u = read_url(url_path)?;
     log(format!("reading the terrain tiles at {u}"));
@@ -477,6 +508,7 @@ impl BandSource for MercSrc<'_> {
     }
 }
 
+/// Terrarium tiles for what the models before do not answer; `open` opens them.
 fn terrarium(
     graph: &WalkGraph,
     before: &[Layer],
@@ -524,7 +556,8 @@ fn terrarium(
     (rep.needed, rep.kept, rep.read, rep.tiles, rep.missing) = (sums.needed, sums.kept, sums.read, sums.tiles, sums.missing);
     rep.source = source.clone();
     let changed = sums.read > 0 || mercator::usable(old.as_ref(), tiles.as_ref()).is_none_or(|o| o.len() != sums.kept);
-    // Keep partial heights even when >1% of tiles failed so the next build only retries failed tiles.
+    // a few tiles that could not be read (a network hiccup) leave their pixels missing, to be read by the next build;
+    // more, and the model is not used (the heights read are kept: the next build reads only the tiles that failed)
     let failed = tiles
         .as_ref()
         .filter(|t| t.failed_tiles() * 100 > sums.tiles.max(1))
@@ -561,6 +594,7 @@ mod tests {
         }
     }
 
+    /// Roads in a lattice `n` × `n`, `step` metres apart, around the test origin, some of them bent.
     fn lattice(n: i32, step: f32) -> WalkGraph {
         let mut b = Gb::new();
         let mut id = std::collections::HashMap::new();
@@ -579,6 +613,7 @@ mod tests {
                 }
             }
         }
+        // a long one across all of it, and a bridge
         b.edge(id[&(-n, -n)], id[&(n, n)], EdgeKind::Path, 0);
         b.edge(id[&(-n, n)], id[&(0, 0)], EdgeKind::Road, kante_core::EF_BRIDGE);
         b.done()
@@ -591,6 +626,7 @@ mod tests {
         std::fs::create_dir_all(&d.0).unwrap();
 
         let g = lattice(12, 1_000.0);
+        // 500 m pixels in tiles of 16: bands of 16 rows, four of them
         let (e0, n0) = crate::dem::wgs84_to_lv95(&pt(-15_000.0, 15_000.0));
         let grid = Grid { e0, n0, px: 500.0, width: 64, height: 60, tile_w: 16, tile_h: 16 };
         let f = |c: u32, r: u32| 500.0 + c as f32 * 3.25 + (r as f32 * 0.7).sin() * 40.0 + 0.125;
@@ -599,6 +635,7 @@ mod tests {
         let old = store::Store::from_keys("the model".into(), grid, all.into_iter());
         let kept = d.0.join("raw/dem/terrain.bin");
         io::save(&kept, store::TERRAIN_SCHEMA, &old).unwrap();
+        // as it was made: all the pixels the walks read, at once
         let keys = store::needed(&g, &grid);
         let whole = store::make(&keys, Some(&old), None).unwrap();
         assert!(whole.changed && whole.missing == 0 && keys.len() > 500);
@@ -609,6 +646,7 @@ mod tests {
         let Some(Ready::Lv95(s)) = ready else { panic!("no store") };
         assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(d.0.join("whole.bin")).unwrap());
         assert_eq!(crate::build(&g, &s).0, crate::build(&g, &whole.store).0);
+        // made again: the same pixels, nothing written
         let t0 = std::fs::metadata(&kept).unwrap().modified().unwrap();
         drop(s);
         let (_, ready) = lv95(&g, &[], &d.0.join("none.tif"), &d.0.join("none.url"), &kept, &mut |_| {}).unwrap();
@@ -624,6 +662,7 @@ mod tests {
                 vec![500.0; pts.len()]
             }
         }
+        // Switzerland's box, timed flat, overlaps Germany's, which has heights: Konstanz is in both
         let regions = [
             Region { id: "ch".into(), area: Area::BBox(BBox::from_deg(45.8, 5.9, 47.9, 10.5)) },
             Region { id: "de".into(), area: Area::BBox(BBox::from_deg(47.2, 5.8, 55.1, 15.1)) },
@@ -645,6 +684,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d.0);
         std::fs::create_dir_all(&d.0).unwrap();
 
+        /// Heights to the north-west of the origin.
         struct Corner;
         impl Terrain for Corner {
             fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
@@ -653,6 +693,7 @@ mod tests {
                     .collect()
             }
         }
+        // Terrarium tiles at zoom 11, 16 pixels wide (some 13 km at the test origin), around it, but one.
         let mk_tiles = || {
             let size = 16;
             let f = |tx: u32, ty: u32| move |c: u32, r: u32| 600.0 + ((tx * size + c) % 97) as f32 * 2.5 + ((ty * size + r) as f32 * 0.3).cos() * 30.0 + 0.0078125;
@@ -681,6 +722,7 @@ mod tests {
             k.dedup();
             k
         };
+        // as they were made: all the pixels the walks read, at once
         let keys = collect(&g);
         let (whole_s, whole, _) = mercator::tests::make(&keys, None, Some(&t)).unwrap();
         assert!(whole.missing > 0 && whole.read > 1000 && whole.tiles > 10, "{} {} {}", whole.missing, whole.read, whole.tiles);
@@ -695,6 +737,7 @@ mod tests {
         assert_eq!(crate::build(&g, &layered(&s)).0, crate::build(&g, &layered(&whole_s)).0);
         drop(s);
 
+        // a smaller map with those kept: what it reads of them, written again as they would have been
         let small = lattice(5, 1_200.0);
         let keys = collect(&small);
         let old: mercator::MercStore = io::load(&kept_m, mercator::MERC_SCHEMA).unwrap();
@@ -707,6 +750,7 @@ mod tests {
         assert!(ready.is_some());
         drop(ready);
         assert_eq!(std::fs::read(&kept_m).unwrap(), std::fs::read(d.0.join("small.bin")).unwrap());
+        // and nothing left beside it
         let left: Vec<_> = std::fs::read_dir(kept_m.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left.len(), 1, "{left:?}");
     }

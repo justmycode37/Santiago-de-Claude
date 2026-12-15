@@ -135,14 +135,18 @@ fn profile(h: &[f32], run: f32, clamped: &mut usize) -> EdgeSlope {
     finish(fwd, back, up, down)
 }
 
+/// Whether the edge's slope is read along it from the terrain (an edge on the ground: [`samples`]).
 pub(crate) fn on_ground(ed: &WalkEdge) -> bool {
     class_of(ed) == Class::Ground
 }
 
+/// The points an edge on the ground is read at: evenly along it, at most [`SAMPLE_M`] apart, its ends (its nodes)
+/// not among them; appended to `out`. Gives its length and the number of steps between them.
 pub(crate) fn samples(g: &WalkGraph, e: u32, out: &mut Vec<LatLon>) -> (f32, usize) {
     let pts = g.edge_geom(e);
     let cum = polyline::cum_m(pts);
     let len = cum.last().copied().unwrap_or(0.0);
+    // evenly spaced, so that smoothing keeps an even grade even
     let steps = ((len / SAMPLE_M).ceil() as usize).max(1);
     for k in 1..steps {
         out.push(polyline::point_at(pts, &cum, len * k as f32 / steps as f32));
@@ -150,9 +154,12 @@ pub(crate) fn samples(g: &WalkGraph, e: u32, out: &mut Vec<LatLon>) -> (f32, usi
     (len, steps)
 }
 
+/// Points asked of the terrain at once.
 const POINTS_AT_ONCE: usize = 1 << 22;
+/// Edges gone through between letting the pages read go, where a pass reads all of them.
 const EDGES_AT_ONCE: usize = 1 << 20;
 
+/// The heights of `pts`, asked a part at a time, `release` after each (the pages of the mapped files read let go).
 pub(crate) fn heights_in_parts(terrain: &dyn Terrain, pts: &[LatLon], release: &dyn Fn()) -> Vec<f32> {
     let mut h = Vec::with_capacity(pts.len());
     for part in pts.chunks(POINTS_AT_ONCE) {
@@ -162,10 +169,14 @@ pub(crate) fn heights_in_parts(terrain: &dyn Terrain, pts: &[LatLon], release: &
     h
 }
 
+/// The slopes of every edge of `g`.
 pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStats) {
     build_with(g, terrain, &|| {})
 }
 
+/// [`build`], calling `release` whenever a part of the graph is done: the pages of the mapped files read (the graph's,
+/// the terrain's) can be let go, so that what the pass holds does not grow with the map. (The graph's nodes and edges
+/// are in space-filling-curve order: a part of them is a part of the map.)
 pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (Vec<EdgeSlope>, SlopeStats) {
     let mut st = SlopeStats::default();
     let mut classes: Vec<Class> = Vec::with_capacity(g.edges.len());
@@ -193,6 +204,7 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
     // ---- edges on the ground: sampled along their geometry
     st.ground = classes.iter().filter(|c| **c == Class::Ground).count();
     let mut out = vec![EdgeSlope::default(); g.edges.len()];
+    // in batches of 400 000 in the graph's order, so the sample points of the whole country are never held at once
     let (mut clamped, mut next, mut chunk) = (0usize, 0usize, Vec::with_capacity(400_000));
     loop {
         chunk.clear();
@@ -205,6 +217,7 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
         if chunk.is_empty() {
             break;
         }
+        // per edge: (length, number of steps, offset of its interior samples)
         let (mut plan, mut sample_pts) = (Vec::with_capacity(chunk.len()), Vec::new());
         for &e in &chunk {
             let off = sample_pts.len();
@@ -312,6 +325,7 @@ fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut
     // components of the span edges (union-find over their nodes)
     let mut dsu = kante_core::Dsu::new(n);
     let spans: Vec<u32> = (0..g.edges.len() as u32).filter(|&e| classes[e as usize] == Class::Span).collect();
+    // their ends, read once (they are all over the graph: the pages read let go a part at a time)
     let mut ends: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
     for part in spans.chunks(1 << 16) {
         ends.extend(part.iter().map(|&e| (g.edges[e as usize].a, g.edges[e as usize].b)));
@@ -320,6 +334,7 @@ fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut
     for &(a, b) in &ends {
         dsu.union(a, b);
     }
+    // nodes of each component
     let mut comp: rustc_hash::FxHashMap<u32, Vec<u32>> = rustc_hash::FxHashMap::default();
     for &(a, b) in &ends {
         for v in [a, b] {

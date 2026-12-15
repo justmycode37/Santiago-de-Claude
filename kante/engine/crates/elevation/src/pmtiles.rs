@@ -1,4 +1,8 @@
-//! Minimal PMTiles v3 reader (header, gzip/raw root and leaf directories, Hilbert tile IDs, range-fetched tiles).
+//! A PMTiles (version 3) archive read in ranges, from a file or over HTTP: its header, its directories (gzip-
+//! compressed varints, a root directory and leaf directories found through it) and single tiles. Only what reading
+//! tiles needs; the format is <https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md>.
+//!
+//! Every tile asked for costs one range request; a leaf directory is read once and kept.
 
 use anyhow::{bail, Context, Result};
 use std::io::Read;
@@ -12,14 +16,17 @@ pub const HEADER_LEN: usize = 127;
 const COMPRESSION_NONE: u8 = 1;
 const COMPRESSION_GZIP: u8 = 2;
 
+/// Where an archive's bytes are.
 #[derive(Clone, Debug)]
 pub enum Bytes {
     File(PathBuf),
     Url(String),
+    /// For tests.
     Mem(Arc<Vec<u8>>),
 }
 
 impl Bytes {
+    /// `len` bytes from `off` (fewer at the end of the archive).
     pub fn read(&self, off: u64, len: u64) -> Result<Vec<u8>> {
         match self {
             Bytes::File(p) => {
@@ -38,6 +45,7 @@ impl Bytes {
         }
     }
 
+    /// The archive's length.
     pub fn len(&self) -> Result<u64> {
         match self {
             Bytes::File(p) => Ok(std::fs::metadata(p).with_context(|| format!("{}", p.display()))?.len()),
@@ -47,6 +55,7 @@ impl Bytes {
     }
 }
 
+/// The fixed 127-byte header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
     pub root_off: u64,
@@ -60,6 +69,7 @@ pub struct Header {
     pub tile_type: u8,
     pub min_zoom: u8,
     pub max_zoom: u8,
+    /// Bounds in degrees × 1e7: west, south, east, north.
     pub bounds_e7: [i32; 4],
 }
 
@@ -90,7 +100,7 @@ impl Header {
     }
 }
 
-/// Directory entry: `run == 0` points to a leaf directory at `leaf_off + offset`; `run > 0` is a tile run.
+/// One directory entry: tiles `tile_id .. tile_id + run` (all the same bytes), or with `run == 0` a leaf directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub tile_id: u64,
@@ -112,6 +122,7 @@ fn varint(b: &[u8], at: &mut usize) -> Result<u64> {
     bail!("a varint longer than 64 bits")
 }
 
+/// A directory's entries from its (decompressed) bytes.
 pub fn parse_directory(b: &[u8]) -> Result<Vec<Entry>> {
     let mut at = 0;
     let n = varint(b, &mut at)? as usize;
@@ -141,13 +152,14 @@ pub fn parse_directory(b: &[u8]) -> Result<Vec<Entry>> {
     Ok(e)
 }
 
+/// The entry for `id` in a sorted directory: a tile run that holds it, or the leaf directory that may.
 pub fn find(entries: &[Entry], id: u64) -> Option<Entry> {
     let i = entries.partition_point(|e| e.tile_id <= id).checked_sub(1)?;
     let e = entries[i];
     (e.run == 0 || id < e.tile_id + e.run as u64).then_some(e)
 }
 
-/// PMTiles v3 Hilbert tile id for `(z, x, y)`.
+/// The tile id of (z, x, y): the tiles of the zooms below, then the position along a Hilbert curve.
 pub fn tile_id(z: u8, x: u32, y: u32) -> u64 {
     let base = ((1u64 << (2 * z as u32)) - 1) / 3;
     let n = 1u64 << z;
@@ -182,18 +194,22 @@ fn decompress(c: u8, b: Vec<u8>) -> Result<Vec<u8>> {
     }
 }
 
+/// An open archive.
 pub struct Archive {
     pub bytes: Bytes,
     pub header: Header,
     pub len: u64,
     root: Arc<Vec<Entry>>,
+    /// Leaf directories read so far, by their offset.
     leaves: Mutex<rustc_hash::FxHashMap<u64, Arc<Vec<Entry>>>>,
+    /// Bytes read: directories, tiles.
     pub fetched: AtomicU64,
 }
 
 impl Archive {
     pub fn open(bytes: Bytes) -> Result<Archive> {
         let len = bytes.len()?;
+        // the header and, in most archives, the root directory right after it
         let first = bytes.read(0, 16_384.min(len))?;
         let header = Header::parse(&first)?;
         if header.root_off + header.root_len > len || header.data_off + header.data_len > len || header.leaf_off + header.leaf_len > len {
@@ -219,6 +235,7 @@ impl Archive {
         Ok(l)
     }
 
+    /// Where tile (z, x, y) is in the tile data: (offset, length); `None` for a tile the archive does not have.
     pub fn locate(&self, z: u8, x: u32, y: u32) -> Result<Option<(u64, u32)>> {
         let id = tile_id(z, x, y);
         let mut dir = self.root.clone();
@@ -234,6 +251,7 @@ impl Archive {
         bail!("leaf directories nested more than 3 deep")
     }
 
+    /// The bytes of tile (z, x, y), as stored (compressed as the header says); `None` where there is no tile.
     pub fn tile(&self, z: u8, x: u32, y: u32) -> Result<Option<Vec<u8>>> {
         let Some((off, len)) = self.locate(z, x, y)? else {
             return Ok(None);
@@ -283,6 +301,7 @@ pub(crate) mod tests {
         gz.finish().unwrap()
     }
 
+    /// An archive of `tiles` ((z, x, y), bytes), with its directory split into leaves of `per_leaf` entries.
     pub(crate) fn archive(tiles: &[((u8, u32, u32), Vec<u8>)], tile_type: u8, per_leaf: usize) -> Vec<u8> {
         let mut t: Vec<_> = tiles.iter().map(|((z, x, y), b)| (tile_id(*z, *x, *y), b)).collect();
         t.sort_by_key(|x| x.0);
@@ -321,7 +340,9 @@ pub(crate) mod tests {
 
     #[test]
     fn tile_ids_follow_the_spec() {
+        // the spec's examples
         assert_eq!([(0, 0, 0), (1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0), (2, 0, 0)].map(|(z, x, y)| tile_id(z, x, y)), [0, 1, 2, 3, 4, 5]);
+        // every id of a zoom once
         let mut ids: Vec<u64> = (0..16).flat_map(|x| (0..16).map(move |y| tile_id(4, x, y))).collect();
         ids.sort_unstable();
         assert_eq!(ids, (85..85 + 256).collect::<Vec<_>>());

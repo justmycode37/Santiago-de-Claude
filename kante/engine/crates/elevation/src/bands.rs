@@ -1,9 +1,9 @@
-//! Band-by-band terrain store construction ([`crate::step`]) and shared 8×8 sparse block-store helpers.
-//!
-//! A kept store's pixels are ordered by 8×8 block, row of blocks after row of blocks ([`crate::store`],
-//! [`crate::mercator`]), so a band of model rows is one contiguous run of the store. Each band is a
-//! multiple of 8 rows and of the model's tile height so every tile is read at most once, and the output
-//! file is byte-for-byte identical to one built whole.
+//! The heights the walks read, kept, made a band of the model's rows at a time ([`crate::step`]), so that what the
+//! elevation step holds does not grow with the map: a kept store's pixels are in the order of their blocks of 8 × 8,
+//! row of blocks after row of blocks ([`crate::store`], [`crate::mercator`]), so a band of rows is a run of the store.
+//! Per band, the pixels the heights of the nodes and of the edges on the ground in it read are found ([`Bands::keys`]),
+//! their heights taken from the store kept or the model's tiles (the bands are whole rows of tiles: each tile is read
+//! once), and written on to the store's arrays ([`Parts`]); the store's file is the one made whole, byte for byte.
 
 use crate::dem::Terrain;
 use crate::layers::Area;
@@ -18,9 +18,11 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Target band height in metres.
+/// Metres a band is high, about.
 const BAND_M: f64 = 5_000.0;
+/// Items placed at once.
 const ITEMS_AT_ONCE: usize = 1 << 20;
+/// Edges whose points are asked at once.
 const EDGES_AT_ONCE: usize = 1 << 18;
 
 /// Pixel `(col, row)` packed as `(block_index << 6) | bit_in_8x8_block`.
@@ -46,7 +48,7 @@ pub(crate) fn block_get(i: Option<usize>, masks: &[u64], first: &[u32], values: 
     (m >> bit & 1 == 1).then(|| values[first[i] as usize + (m & ((1u64 << bit) - 1)).count_ones() as usize])
 }
 
-/// Collects pixel keys read by `Terrain::heights` that fall within `within`.
+/// Collects the pixels the heights asked for read (those of them in `within`).
 pub(crate) struct Collect<F> {
     pub keys: Mutex<Vec<u64>>,
     pub within: Range<u64>,
@@ -79,6 +81,7 @@ pub(crate) struct Filled {
 }
 
 impl Filled {
+    /// The pixels found, with their heights.
     pub fn pairs<'a>(&'a self, keys: &'a [u64]) -> impl Iterator<Item = (u64, f32)> + 'a {
         keys.iter()
             .zip(self.values.iter().zip(&self.have))
@@ -117,6 +120,7 @@ where
         });
     }
     let kept = have.iter().filter(|h| **h).count();
+    // the others by tile
     let mut by_tile: Vec<(T, u32)> = (0..keys.len() as u32)
         .into_par_iter()
         .filter(|&i| !have[i as usize])
@@ -152,18 +156,20 @@ where
     Filled { values, have, kept, read, tiles: need.len(), missing }
 }
 
-/// A model's pixel grid partitioned into horizontal bands.
+/// A model's grid of pixels, its rows cut into bands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rows {
+    /// Pixels the grid is wide and high.
     pub cols: u32,
     pub rows: u32,
-    /// Rows per band: a multiple of 8 (block height) and of the model's tile height.
+    /// Rows a band is high: a multiple of 8 (a block's) and of the rows of the model's tiles.
     pub band: u32,
-    /// Blocks per block-row: first key of block-row `r` is `(r * across) << 6`.
+    /// Blocks a row of blocks has: the first key of block row `r` is `r × across << 6`.
     pub across: u64,
 }
 
 impl Rows {
+    /// Bands of whole rows of tiles `tile_rows` high, some [`BAND_M`] high at `px_m` metres a pixel.
     pub fn new(cols: u32, rows: u32, across: u64, tile_rows: u32, px_m: f64) -> Rows {
         fn gcd(a: u32, b: u32) -> u32 {
             if b == 0 { a } else { gcd(b, a % b) }
@@ -178,13 +184,18 @@ impl Rows {
         self.rows.div_ceil(self.band)
     }
 
+    /// The keys of band `b`.
     pub fn keys(&self, b: u32) -> Range<u64> {
         let first = |b: u32| ((b as u64 * self.band as u64 / 8) * self.across) << 6;
         let end = if b + 1 >= self.bands() { u64::MAX } else { first(b + 1) };
         first(b)..end
     }
 
+    /// The bands the pixels read around the points from pixel position `lo` to `hi` (pixel-centre units, the corners
+    /// of their box) may be in; none when they are all outside the grid.
     fn bands_of(&self, lo: (f64, f64), hi: (f64, f64)) -> Option<(u32, u32)> {
+        // (a row more on either side: a point's pixels are its row and the next, clamped at the grid's edge; and a
+        // straight line in degrees bends a little in the model's projection)
         if !(hi.0 >= -3.0 && hi.1 >= -3.0 && lo.0 <= self.cols as f64 + 2.0 && lo.1 <= self.rows as f64 + 2.0) {
             return None;
         }
@@ -195,9 +206,10 @@ impl Rows {
     }
 }
 
-/// Nodes and ground edges bucketed by which horizontal bands their samples touch.
+/// The nodes and the edges on the ground of a graph by the bands whose pixels their heights may read.
 pub(crate) struct Bands {
     pub rows: Rows,
+    /// Band `b`'s are `nodes[node_at[b]..node_at[b + 1]]`, ascending; the same for the edges.
     node_at: Vec<usize>,
     nodes: Vec<u32>,
     edge_at: Vec<usize>,
@@ -205,6 +217,8 @@ pub(crate) struct Bands {
 }
 
 impl Bands {
+    /// `pos`: a point's pixel position in the grid (pixel-centre units); only the points in `area` are asked of the
+    /// model (none of an edge wholly outside it); `release` lets the pages of the graph read go.
     pub fn new(
         g: &WalkGraph,
         rows: Rows,
@@ -228,6 +242,7 @@ impl Bands {
                 if !crate::on_ground(&g.edges[e]) {
                     return None;
                 }
+                // (its points are between those of its geometry, in degrees)
                 let mut bb = BBox::empty();
                 let mut lo = (f64::INFINITY, f64::INFINITY);
                 let mut hi = (f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -248,6 +263,8 @@ impl Bands {
         self.rows.bands()
     }
 
+    /// The pixels of band `b` the heights of its nodes and edges on the ground read, ascending: `keys_in(keys, points)`
+    /// gives those in `keys` that the heights at `points` read.
     pub fn keys(&self, g: &WalkGraph, b: u32, keys_in: impl Fn(Range<u64>, &[LatLon]) -> Vec<u64>) -> Vec<u64> {
         let range = self.rows.keys(b);
         let nodes = &self.nodes[self.node_at[b as usize]..self.node_at[b as usize + 1]];
@@ -276,6 +293,8 @@ impl Bands {
     }
 }
 
+/// Items `0..n` by the bands `bands_of` gives each (a range of them, or none): per band where its items start in the
+/// list, and the list (each band's ascending). `release` after each part of them.
 fn lists(
     n: usize,
     bands: u32,
@@ -292,6 +311,7 @@ fn lists(
                 let Some((lo, hi)) = *r else { continue };
                 for b in lo as usize..=hi as usize {
                     match list.as_deref_mut() {
+                        // (counted first, at the next band's place, then summed)
                         None => at[b + 1] += 1,
                         Some(list) => {
                             list[at[b]] = (s + i) as u32;
@@ -312,12 +332,15 @@ fn lists(
     (at, list)
 }
 
-/// Out-of-core writer for a sparse block store's four flat arrays (`blocks`, `masks`, `first`, `values`).
-/// Temporary `.part` files live beside the destination store and are removed on drop.
+/// A kept store's arrays (`blocks`, `masks`, `first`, `values`) written a pixel at a time in the order of their keys,
+/// each to a file of its own beside the store, until the store's file is written from them ([`Parts::save_store`]): the
+/// bytes [`kante_core::io::save`] writes for the store made whole. The files are removed when it is dropped.
 pub(crate) struct Parts {
     paths: [PathBuf; 4],
     w: Option<[BufWriter<File>; 4]>,
+    /// Bytes of a block's number: 4 (the Swiss store's are `u32`) or 8.
     block_bytes: usize,
+    /// The block being written: its number and which of its pixels are kept.
     block: Option<(u64, u64)>,
     values: u64,
 }
@@ -340,6 +363,7 @@ impl Parts {
         Ok(Parts { paths, w: Some(w), block_bytes, block: None, values: 0 })
     }
 
+    /// Pixel `k` (after those written before) and its height.
     pub fn push(&mut self, k: u64, v: f32) -> Result<()> {
         let b = k >> 6;
         if self.block.map(|x| x.0) != Some(b) {
@@ -370,6 +394,7 @@ impl Parts {
         Ok(())
     }
 
+    /// The store's file at `path`, written from its parts, as [`kante_core::io::save`] writes it.
     pub fn save_store<G: Serialize>(mut self, path: &Path, schema: &str, source: &str, grid: G) -> Result<()> {
         #[derive(Serialize)]
         struct Head<'a, G> {
