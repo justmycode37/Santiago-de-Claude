@@ -13,7 +13,7 @@ import { bridgeChains, clipToBox, type Bridge } from '../bridge-decks.ts';
 import { EQUATOR_M, kxAt, M_PER_DEG, mercX, mercY, tileLat, tileLng } from '../geo.ts';
 import { ROAD_CLASSES, ROAD_HALF } from '../live-lines.ts';
 import { realHeights } from './bridge-heights.ts';
-import { area, deckOf, face, groundAt, LIGHT, setBridges, TILTED, toScreen, view3D, type Pt3, type View3D } from './vehicle-3d.ts';
+import { area, deckOf, face, groundAt as ground, LIGHT, PROFILE_MS, setBridges, TILTED, toScreen, view3D, type Pt3, type View3D } from './vehicle-3d.ts';
 import type { Structure } from '../bridge-decks.ts';
 import { archCurve, archRise, cableZ, nodesOf, towerHeight, towersOf } from '../bridge-shapes.ts';
 
@@ -120,14 +120,17 @@ const SIDE = ARCH_K + 7, ARCH_REC = 2 + ARCH_K + 6 * SIDE;
 interface Model {
   deck: ((s: number) => number) | null; st: Structure; x: number[]; y: number[]; z: number[]; ox: number[]; oy: number[];
   piers: number[]; legs: number[]; arches: number[]; lines: number[]; lw: number;
+  /** Made while some of the ground under it had not come in: made again every PROFILE_MS until it has. */
+  partial: number | null;
 }
 const models = new WeakMap<Bridge, Model>();
 function modelOf(view: View3D, b: Bridge): Model | null {
-  const deck = deckOf(view, b), st = structureOf(b), got = models.get(b);
-  if (got && got.deck === deck && got.st === st) return deck ? got : null;
-  const m: Model = { deck, st, x: [], y: [], z: [], ox: [], oy: [], piers: [], legs: [], arches: [], lines: [], lw: 1 };
+  const deck = deckOf(view, b), st = structureOf(b), got = models.get(b), now = Math.floor(performance.now() / PROFILE_MS);
+  if (got && got.deck === deck && got.st === st && (got.partial == null || got.partial === now)) return deck ? got : null;
+  const m: Model = { deck, st, x: [], y: [], z: [], ox: [], oy: [], piers: [], legs: [], arches: [], lines: [], lw: 1, partial: null };
   models.set(b, m);
   if (!deck) return null;
+  const groundAt = (v: View3D, ll: LngLat) => { const g = ground(v, ll); if (!(g > 0)) m.partial = now; return g; };
   const { pts, along } = b, last = pts.length - 1, len = along[last];
   const k = 1 / (EQUATOR_M * Math.cos(((pts[0][1] + pts[last][1]) / 2) * Math.PI / 180)); // Mercator units a metre
   const halfM = widthOf(b.cls) / 2, half = halfM * k;
@@ -177,8 +180,9 @@ function modelOf(view: View3D, b: Bridge): Model | null {
     // (at the bridge's end it springs from the land: not where that is under it, the arch hanging in the air)
     spring.push(r != null && (ha || foot[j] >= crown - r - 1) && (hb || foot[j + 1] >= crown - r - 1) ? crown - r : null);
   }
-  /** A support's top: the lower springing of its arches, else the deck's underside. */
-  const topAt = (p: number) => Math.min(spring[p - 1] ?? under(supports[p]), spring[p] ?? under(supports[p]));
+  /** A support's top: the lower springing of its arches when it has one on both sides, else the deck's underside (an
+   *  arch's side covers the wall's half by it up to there). */
+  const topAt = (p: number) => spring[p - 1] != null && spring[p] != null ? Math.min(spring[p - 1]!, spring[p]!) : under(supports[p]);
   // the piers: by an arch a wall as wide as the deck; else where the deck is high over the ground there
   for (let p = 1; p + 1 < supports.length; p++) {
     const s = supports[p], wall = spring[p - 1] != null || spring[p] != null;
@@ -198,6 +202,11 @@ function modelOf(view: View3D, b: Bridge): Model | null {
     // support to its top, the arch back, down to the near support's top
     const side: number[][] = [[0, under(s0)], [L, under(s1)], [L, topAt(j + 1)], [L - hb, topAt(j + 1)],
       ...curve.map(([u, z]) => [ha + u, z0 + z]), [ha, topAt(j)], [0, topAt(j)]];
+    // (a span at the bridge's end springs from the hillside: its side not drawn into the land)
+    if (j === 0 || j + 2 === supports.length) for (const q of side) {
+      const g = groundAt(view, pointAt(s0 + q[0]));
+      if (g > 0) q[1] = Math.min(under(s0 + q[0]), Math.max(q[1], g));
+    }
     m.arches.push(lit(-uy, ux, 0), lit(uy, -ux, 0));
     // its underside's pieces, each lit by the way it faces (into the arch)
     for (let i = 0; i < ARCH_K; i++) {

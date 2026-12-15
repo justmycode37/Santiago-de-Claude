@@ -21,7 +21,7 @@ function load(key: string, url: string, got: (json: unknown) => void) {
   fetch(url, { cache: 'no-cache' }).then((res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
-  }).then((json) => { failed.delete(key); got(json); }, () => { failed.set(key, Date.now()); })
+  }).then((json) => { failed.delete(key); got(json); }, () => { failed.set(key, Date.now()); setTimeout(kick, RETRY_MS + 100); })
     .finally(() => loading.delete(key));
 }
 
@@ -29,10 +29,16 @@ function load(key: string, url: string, got: (json: unknown) => void) {
  *  the bridges are from) not yet there. */
 export function realHeights(bridges: Bridge[], boxes: Box[]) {
   last = bridges;
-  around = [...new Set(boxes.flatMap((b) => tilesInBox(b, Z).map((k) => k.replace('/', '-'))))];
+  // (each box a hair smaller: its edges lie on zoom-12 tiles' edges, and would take in the tiles beyond)
+  const in1 = (b: Box): Box => [b[0] + 1e-9, b[1] + 1e-9, b[2] - 1e-9, b[3] - 1e-9];
+  around = [...new Set(boxes.flatMap((b) => tilesInBox(in1(b), Z).map((k) => k.replace('/', '-'))))];
+  kick();
+  match();
+}
+/** Asks for what is not there yet (again after a failure, without waiting for the map to move). */
+function kick() {
   if (index) fetchTiles();
   else load('index', 'bridges/index.json', (json) => { index = new Set((json as { tiles: string[] }).tiles); fetchTiles(); });
-  match();
 }
 function fetchTiles() {
   for (const k of around) if (index!.has(k) && !tiles.has(k)) load(k, `bridges/${Z}-${k}.json`, (json) => {

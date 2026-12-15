@@ -43,7 +43,8 @@ export function groundAt(view: View3D, p: LngLat): number {
 /** A tunnel's heights along a run of a way's points (tunnel-depth.ts), with a sample of the ground every SAMPLE_M, or
  *  a bridge's deck from the ground at its ends: made again every PROFILE_MS (the terrain the map has changes), kept per
  *  way and run meanwhile. */
-const SAMPLE_M = 100, PROFILE_MS = 2000;
+const SAMPLE_M = 100;
+export const PROFILE_MS = 2000;
 type Height = (s: number, zs: number | null) => number | null;
 const profiles = new WeakMap<object, Map<string, { at: number; height: Height }>>();
 function profileOf(view: View3D, spot: TunnelSpot): Height {
