@@ -1007,7 +1007,7 @@ mod tests {
         let reg = [Address { pos: pt(2.0, 10.0), label: "Seamstrasse 1".into() }, Address { pos: pt(50.0, 45.0), label: "Bahnweg 9".into() }];
         let (whole_ix, whole_st) = build_tiled(&mut BuildingTiles::from_raw(&raw, TileSpec::whole()).unwrap(), &reg, router.graph(), &extract).unwrap();
         let mut tiles = BuildingTiles::from_raw(&raw, TileSpec { size: Some((5_000, 7_000)), pad: (25_000, 35_000) }).unwrap();
-        assert!(tiles.tile_keys().len() >= 2);
+        assert!(tiles.tile_keys().len() >= 2, "expected buildings to span multiple tiles");
         let (tiled_ix, tiled_st) = build_tiled(&mut tiles, &reg, router.graph(), &extract).unwrap();
         assert_eq!((tiled_st.buildings, tiled_st.osm_doors, tiled_st.register_doors, tiled_st.unattached, tiled_st.through_only), (whole_st.buildings, whole_st.osm_doors, whole_st.register_doors, whole_st.unattached, whole_st.through_only));
         let dir = std::env::temp_dir().join(format!("kante-doors-tiled-test-{}", std::process::id()));
