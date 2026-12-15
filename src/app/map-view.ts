@@ -36,29 +36,16 @@ let preview: MapView | null = null;
 let previewTimer = 0;
 let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
 let normalLoad: Promise<void> | null = null;
-// swisstopo's two styles as they came: the plain map (STYLES, src/map-style.ts: light, and the dark one made of it)
-// and the satellite view, fetched the first time it is shown (the same in light and dark: photos).
 let swissNormal: maplibregl.StyleSpecification | null = null, swissSatellite: maplibregl.StyleSpecification | null = null;
-
-// ---- the map beyond the border (src/map-outside.ts), once the app covers more than Switzerland ----
-// It is in the style only from the moment the view comes within reach of the border. Until then the map has
-// swisstopo's style as it came, the very one of an app that covers Switzerland alone: a view in Bern pays nothing
-// for the map of Berlin (measured: 48 more layers made, sent to the workers and gone through in every frame cost a
-// first view in Bern 250–400 ms at 4x CPU slowdown; docs/map-terrain.md, "One style from two tile sets"). From then on it stays in, for the visit:
-// it comes into the style in place (the same sources of swisstopo's, so none of its tiles is fetched or laid out again).
-/** The view has come within reach of the border in this visit. */
 let beyond = false;
-/** The styles with the outside map in, made when first wanted (the satellite one with the plain map it was made with). */
 const WHOLE: Record<Theme, maplibregl.StyleSpecification | null> = { light: null, dark: null };
 const WHOLE_SATELLITE: Record<Theme, { style: maplibregl.StyleSpecification; plain: maplibregl.StyleSpecification | null } | null> = { light: null, dark: null };
 const outsideIn = () => beyond && !swissOnly();
-/** The plain map's style for a theme. */
 function plainStyle(theme: Theme): maplibregl.StyleSpecification | null {
   if (!outsideIn() || !swissNormal) return STYLES[theme];
   WHOLE.light ??= withOutside(swissNormal);
   return theme === 'light' ? WHOLE.light : (WHOLE.dark ??= makeDarkStyle(WHOLE.light));
 }
-/** The satellite view's style for a theme: beyond the photos the plain map of the theme shows (src/map-outside.ts). */
 function satelliteStyle(theme: Theme): maplibregl.StyleSpecification | null {
   if (!swissSatellite || !outsideIn()) return swissSatellite;
   const plain = plainStyle(theme), had = WHOLE_SATELLITE[theme];
@@ -67,46 +54,27 @@ function satelliteStyle(theme: Theme): maplibregl.StyleSpecification | null {
   WHOLE_SATELLITE[theme] = { style, plain };
   return style;
 }
-// ---- whose map it is: the credit line under the map ----
-// It names the sources of what the view shows, of those the style has (plainStyle() and satelliteStyle() above):
-// swisstopo where the view has a tile of its data (its base map, and in the satellite view its photos, which are
-// shown in those same tiles), the outside source where it is in the style and the view has ground beyond that data.
-// So a view of Bern names swisstopo, one of Konstanz both, one of Berlin the outside source alone. Both base maps are
-// made of OpenStreetMap's data, which is named with either. A view of Switzerland gets the line index.html has.
 const SWISS_CREDIT = '© <a translate="no" href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a>';
 const OSM_CREDIT = '© <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
-/** Which of the two base maps the view shows (the style without the outside map: swisstopo's, whatever the view). */
-function basesInView(): { swiss: boolean; outside: boolean } {
-  if (!outsideIn()) return { swiss: true, outside: false };
-  const b = map.getBounds();
-  const { inside, beyond: outside } = sidesIn(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
-  return { swiss: inside || !outside, outside };
-}
-let credited = '', creditedAt = 0;
-/** The credit line for the style and the view of now. `now`: looked at whenever asked (else five times a second,
- *  while the map moves). */
+let credited = '', creditedAt = 0, reached = 0;
 function credit(now = true) {
   const t = performance.now();
   if (!now && t - creditedAt < 200) return;
   creditedAt = t;
-  const { swiss, outside } = basesInView();
-  const text = [swiss ? SWISS_CREDIT : '', OSM_CREDIT, outside ? OUTSIDE.credit : ''].filter(Boolean).join(' · ');
+  const b = outsideIn() ? map.getBounds() : null;
+  const s = b ? sidesIn(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()) : { inside: true, beyond: false };
+  const text = [s.inside || !s.beyond ? SWISS_CREDIT : '', OSM_CREDIT, s.beyond ? OUTSIDE.credit : ''].filter(Boolean).join(' · ');
   if (text === credited) return;
   credited = text;
   document.querySelectorAll('.map-attrib').forEach((el) => { if (el.innerHTML !== text) el.innerHTML = text; });
 }
-/** Whether the view, and half as much again on every side, has a tile in it that is not whole inside swisstopo's data. */
 function nearBorder(): boolean {
   const b = map.getBounds(), w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
   const dx = (e - w) / 2, dy = (n - s) / 2;
   return !allInside(w - dx, s - dy, e + dx, n + dy, map.getZoom());
 }
-let reached = 0;
-/** The view has moved (or the regions have changed): the outside map comes into the style when it is within reach.
- *  True when that set the map's style. */
 function reach(now = false): boolean {
   if (beyond || swissOnly()) return false;
-  // (ten times a second while the map moves, and at the end of the move)
   const t = performance.now();
   if (!now && t - reached < 100) return false;
   reached = t;
@@ -117,29 +85,20 @@ function reach(now = false): boolean {
   join();
   return true;
 }
-/** The outside map comes into the style that is shown. That style with it is the same style with a source and
- *  layers more (src/map-outside.ts leaves swisstopo's as they are), so they are put in where they belong, as an
- *  add-on's are (addMissing()). Setting the whole style would have MapLibre write out the style it has and compare
- *  the two, every layer and the platforms' data: measured, 410–590 ms of one frame of the pan that brings the border
- *  near, at 4x CPU slowdown (docs/map-terrain.md, "One style from two tile sets"). The whole style all the same when the layers do not end up in its
- *  order, or the map refuses one. */
 function join() {
   const want = wanted();
   if (want && shown && want.theme === shown.theme && !styleLoading()) {
     try {
       const style = addMissing(true);
-      if (style && sameOrder(style)) { shown = want; return; }
+      if (style) {
+        const ids = new Set(style.layers.map((l) => l.id));
+        const has = map.getLayersOrder().filter((id) => ids.has(id));
+        if (has.length === style.layers.length && style.layers.every((l, i) => l.id === has[i])) { shown = want; return; }
+      }
     } catch (e) { console.warn(e); }
   }
   applyMapTheme(true);
-  fewerTiles(); // (as addMissing() does, for the source that came)
-}
-/** Whether the map has the style's layers, in its order (among those that others put on the map themselves: the
- *  buildings, the tilted map's parts, the add-ons' own). */
-function sameOrder(style: maplibregl.StyleSpecification): boolean {
-  const ids = new Set(style.layers.map((l) => l.id));
-  const has = map.getLayersOrder().filter((id) => ids.has(id));
-  return has.length === style.layers.length && style.layers.every((l, i) => l.id === has[i]);
+  fewerTiles();
 }
 /** The normal view's style (light, and the dark variant made of it): the first time the one on its way since the
  *  <head> (EARLY_STYLE), else fetched; tried again on the next call when it fails. */
@@ -258,61 +217,37 @@ export function restyle(added = false): void {
   }
   applyMapTheme(true);
 }
-/** Whether the style last set is still to be loaded. MapLibre loads a style that is set whole in the next frame
- *  (its Style.loadJSON waits for one), and a frame can be long while a first view loads or a tilted one draws. Until
- *  then nothing can be added to that style and no style can be compared with it ("Style is not done loading": seen
- *  once in a tilted Konstanz, from addMissing(), as an add-on's overlay came in that frame), so what is wanted then
- *  is set whole in its place, which loads in the same next frame. */
+// MapLibre loads setStyle() on the next frame; adding/diffing before _loaded throws "Style is not done loading".
 const styleLoading = () => own().style?._loaded === false;
-/** MapLibre's map with its style, for what the map's own calls do not pass on (the app pins MapLibre's version). */
 type OwnStyle = {
   _loaded?: boolean;
   addSource(id: string, source: maplibregl.SourceSpecification, options?: { validate?: boolean }): void;
   addLayer(layer: maplibregl.LayerSpecification, before?: string, options?: { validate?: boolean }): void;
 };
 const own = () => map as unknown as { style?: OwnStyle; _update(style?: boolean): void };
-/** The base map and theme of the style last set (null before the first): what the map shows, or soon will. */
 let shown: Wanted | null = null;
 type Wanted = { base: maplibregl.StyleSpecification; theme: Theme; photos: boolean };
-/** The base map and theme the style should have now, for the view drawn (`photos`: the base map is the satellite
- *  view's; until its style has come, the plain map), with the outside map in once the view has come near the border. */
 function wanted(): Wanted | null {
-  const theme = currentTheme();
-  const photos = (displayView === 'satellite' && satelliteStyle(theme)) || null;
-  const base = photos || plainStyle(theme);
+  const theme = currentTheme(), photos = (displayView === 'satellite' && satelliteStyle(theme)) || null, base = photos || plainStyle(theme);
   return base ? { base, theme, photos: !!photos } : null;
 }
-/** Adds the sources and layers of the style for now that the map's style lacks (the style, when it could): only
- *  onto the style last set, when it is of the same base map and theme (not the plain background before the first,
- *  say); `joining`: or of the base map that is the one shown with the outside map in (join()). */
 function addMissing(joining = false): maplibregl.StyleSpecification | null {
   const want = wanted();
   if (!want || !shown || (want.base !== shown.base && !joining) || want.theme !== shown.theme) return null;
-  const style = styleNow();
-  const m = own(), into = m.style;
+  const style = styleNow(), m = own(), into = m.style;
   if (!style || !into) return null;
-  // Through the style itself: map.addLayer() and map.addSource() check what they get against the style's rules also
-  // where the map was told not to (validateStyle, map.ts: a release), 5–7 ms a layer at 4x CPU slowdown.
   const check = { validate: CHECK_STYLES };
-  // (a source id two overlays share: the map keeps the one it has, where the whole style would take the last one's)
   let sources = false;
-  for (const [id, source] of Object.entries(style.sources)) {
-    if (!map.getSource(id)) { into.addSource(id, source, check); sources = true; }
-  }
-  if (sources) fewerTiles(); // (as a new style's sources get at its 'style.load', which adding one does not fire)
-  // from the top down, each under the one above it in the style
+  for (const [id, source] of Object.entries(style.sources)) if (!map.getSource(id)) { into.addSource(id, source, check); sources = true; }
+  if (sources) fewerTiles();
   let above: string | undefined;
   for (const layer of [...style.layers].reverse()) {
     if (!map.getLayer(layer.id)) into.addLayer(layer, above, check);
     if (map.getLayer(layer.id)) above = layer.id;
   }
-  // The one thing the style with the outside map in changes in a layer the map has: the satellite view's ground,
-  // which beyond the photos is the plain map's land, not the grey the photos lie on (src/map-outside.ts).
   const ground = joining && style.layers.find((l) => l.type === 'background');
-  if (ground) {
-    for (const [name, value] of Object.entries(ground.paint ?? {})) map.setPaintProperty(ground.id, name as Parameters<typeof map.setPaintProperty>[1], value, check);
-  }
-  m._update(true); // (as map.addLayer() does: the style has changed, a frame is due)
+  if (ground) for (const [name, value] of Object.entries(ground.paint ?? {})) map.setPaintProperty(ground.id, name as Parameters<typeof map.setPaintProperty>[1], value, check);
+  m._update(true);
   return style;
 }
 function applyMapTheme(diff: boolean) {
