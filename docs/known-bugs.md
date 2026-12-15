@@ -155,8 +155,8 @@ from the feeds and builds of 14 December 2026. Switzerland alone is not affected
   (Erfurt Hbf and "Erfurt, Hauptbahnhof").
 - The search crate has its own country list (`Country`, `STATION_CODES` in `search/src/country.rs`, and the match in
   `region_indexes`): a fourth region needs a change there and a new index format. It should read the region table.
-- 53,681 German address points have no town or postcode after map matching. Bavaria, Lower Saxony and Thuringia
-  have OpenStreetMap's addresses only.
+- 53,681 German address points have no town or postcode after map matching (counted before Lower Saxony's and
+  Thuringia's registers were read; neither gives postcodes). Bavaria has OpenStreetMap's addresses only.
 - Swiss warm latency on the combined index was about 8 % slower at p50 and p95 in the first paired run; to recheck.
 
 ### Terrain and addresses
@@ -168,7 +168,6 @@ from the feeds and builds of 14 December 2026. Switzerland alone is not affected
   that drops the model: name the Swiss URL in three-country builds (`fetch-data.sh --elevation`).
 - Swiss-map slopes made from the wider store of a three-country build differ in their bytes from those made from
   Switzerland's own store; not explained.
-- Thuringia's house coordinates are not read (bot challenge on its portal).
 
 ### Walking, links and shapes
 
