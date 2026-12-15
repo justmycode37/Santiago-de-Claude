@@ -647,10 +647,16 @@ impl Net {
     }
     /// Evaluates whether opening-hours entry `idx` is closed at `t`, lazily parsing and caching it.
     pub fn hour_closed_at(&self, idx: u32, t: WalkTime) -> bool {
-        if let Ok(m) = self.parsed_hours.read() { if let Some(h) = m.get(&idx) { return h.as_ref().is_some_and(|x| x.closed_at(t)); } }
+        if let Ok(m) = self.parsed_hours.read() {
+            if let Some(h) = m.get(&idx) {
+                return h.as_ref().is_some_and(|x| x.closed_at(t));
+            }
+        }
         let parsed = self.hours_str.get(idx as usize).and_then(parse_hours_entry);
         let closed = parsed.as_ref().is_some_and(|x| x.closed_at(t));
-        if let Ok(mut m) = self.parsed_hours.write() { m.entry(idx).or_insert(parsed); }
+        if let Ok(mut m) = self.parsed_hours.write() {
+            m.entry(idx).or_insert(parsed);
+        }
         closed
     }
 
@@ -866,10 +872,23 @@ pub(crate) fn lvl0(l: Level2) -> Level2 {
 
 impl Net {
     pub fn build(g: &WalkGraph) -> Net {
-        let n0 = u32::try_from(g.nodes.len()).ok().filter(|&v| v < NO_NODE).expect("walk graph node count exceeds u32::MAX - 1");
-        assert!(g.edges.len() < (u32::MAX / 2) as usize, "walk graph has {} edges, exceeding directed-edge u32 limit", g.edges.len());
-        assert!(g.geom.len() <= u32::MAX as usize, "walk graph geometry has {} points, exceeding u32 limit", g.geom.len());
-        assert!(g.attrs.hours.len() < u32::MAX as usize, "walk graph opening-hours table exceeds u32::MAX");
+        let n0 = u32::try_from(g.nodes.len()).expect("walk graph node count exceeds u32::MAX");
+        assert!(g.nodes.len() < u32::MAX as usize, "walk graph node count reaches NO_NODE sentinel (u32::MAX)");
+        assert!(
+            g.edges.len() < (u32::MAX / 2) as usize,
+            "walk graph has {} edges, exceeding directed-edge u32 limit ({})",
+            g.edges.len(),
+            u32::MAX / 2
+        );
+        assert!(
+            g.geom.len() <= u32::MAX as usize,
+            "walk graph geometry has {} points, exceeding WalkEdge.geom_off u32 limit",
+            g.geom.len()
+        );
+        assert!(
+            g.attrs.hours.len() < u32::MAX as usize,
+            "walk graph opening-hours table exceeds u32::MAX entries"
+        );
         let flipped = upside_down(g);
         let is_flipped = |e: u32| flipped.binary_search(&e).is_ok();
         let nflag = |n: u32| g.node_flags.get(n as usize).copied().unwrap_or(0);
@@ -1494,24 +1513,48 @@ impl Net {
             for a in &self.arcs[self.out(u)] {
                 let e = a.edge();
                 if e == NO_EDGE {
-                    if table.usable[a.cls as usize] { dsu.union(u, a.head); }
+                    if table.usable[a.cls as usize] {
+                        dsu.union(u, a.head);
+                    }
                     continue;
                 }
                 let eu = e as usize;
-                if !a.rev() { e_ia[eu] = u; if table.through(a) { eflags[eu] |= 1; } }
-                else { e_ib[eu] = u; if table.through(a) { eflags[eu] |= 2; } }
-                if table.usable[a.cls as usize] { eflags[eu] |= 4; }
+                if !a.rev() {
+                    e_ia[eu] = u;
+                    if table.through(a) {
+                        eflags[eu] |= 1;
+                    }
+                } else {
+                    e_ib[eu] = u;
+                    if table.through(a) {
+                        eflags[eu] |= 2;
+                    }
+                }
+                if table.usable[a.cls as usize] {
+                    eflags[eu] |= 4;
+                }
             }
         }
         for (e, ed) in g.edges.iter().enumerate() {
-            let (f, b, oneway) = (eflags[e] & 1 != 0, eflags[e] & 2 != 0, ed.flags & (EF_ONEWAY_AB | EF_ONEWAY_BA) != 0);
-            if (f && b) || (oneway && (f || b)) { dsu.union(e_ia[e], e_ib[e]); }
+            let (f, b) = (eflags[e] & 1 != 0, eflags[e] & 2 != 0);
+            let oneway = ed.flags & (EF_ONEWAY_AB | EF_ONEWAY_BA) != 0;
+            if (f && b) || (oneway && (f || b)) {
+                dsu.union(e_ia[e], e_ib[e]);
+            }
         }
         let check_barrier = table.head_mask & ARC_BARRIER != 0;
         let open = |n: u32| !check_barrier || g.node_flags.get(self.orig_node(n) as usize).copied().unwrap_or(0) & NF_NO_WHEELCHAIR == 0;
         for e in 0..ne {
             let (a, b) = (e_ia[e], e_ib[e]);
-            e_ia[e] = if eflags[e] & 4 == 0 { u32::MAX } else if open(a) { dsu.find(a) } else if open(b) { dsu.find(b) } else { u32::MAX - 1 - e as u32 };
+            e_ia[e] = if eflags[e] & 4 == 0 {
+                u32::MAX
+            } else if open(a) {
+                dsu.find(a)
+            } else if open(b) {
+                dsu.find(b)
+            } else {
+                u32::MAX - 1 - e as u32
+            };
         }
         e_ia
     }
