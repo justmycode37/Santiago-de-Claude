@@ -129,82 +129,33 @@ pub struct Net {
     pub grid: Grid,
 }
 
-/// Saves a [`Net`] to `shapes-net.bin` (flat arrays read in place).
-pub fn save(path: &Path, net: &Net) -> Result<()> {
-    kante_core::io::save(path, SHAPES_NET_SCHEMA, net)
-}
+pub fn save(path: &Path, net: &Net) -> Result<()> { kante_core::io::save(path, SHAPES_NET_SCHEMA, net) }
+pub fn load_cache(path: &Path) -> Result<Net> { kante_core::io::load(path, SHAPES_NET_SCHEMA) }
 
-/// Loads a cached [`Net`] from `shapes-net.bin`, mapping its arrays in place.
-pub fn load_cache(path: &Path) -> Result<Net> {
-    kante_core::io::load(path, SHAPES_NET_SCHEMA)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn net_fingerprint(
-    node_pos: &[LatLon],
-    ea: &[u32],
-    eb: &[u32],
-    e_class: &[u8],
-    e_flags: &[u8],
-    e_way: &[u32],
-    e_geom: &[u32],
-    pts: &[LatLon],
-    way_track: &[u32],
-    tracks: &Strs,
-    rel_id: &[i64],
-    rel_kind: &[u8],
-    rel_ref: &Strs,
-    rel_mem_off: &[u32],
-    rel_mem: &[u32],
-) -> u64 {
+fn net_fingerprint(n: &Net) -> u64 {
     let mut h = kante_core::hash::Hasher128::new(0x5348_4150);
-    h.u64(node_pos.len() as u64);
-    h.u64(ea.len() as u64);
-    h.u64(pts.len() as u64);
-    h.u64(way_track.len() as u64);
-    h.u64(rel_id.len() as u64);
-    h.u64(rel_mem.len() as u64);
-    for (i, (&a, &b)) in ea.iter().zip(eb).enumerate() {
+    for v in [n.node_pos.len(), n.ea.len(), n.pts.len(), n.way_track.len(), n.rel_id.len(), n.rel_mem.len()] { h.u64(v as u64); }
+    for (i, (&a, &b)) in n.ea.iter().zip(n.eb.iter()).enumerate() {
         h.u64(((a as u64) << 32) | b as u64);
-        h.u64(((e_way[i] as u64) << 16) | ((e_class[i] as u64) << 8) | e_flags[i] as u64);
+        h.u64(((n.e_way[i] as u64) << 16) | ((n.e_class[i] as u64) << 8) | n.e_flags[i] as u64);
     }
-    for &o in e_geom {
-        h.u32(o);
-    }
-    for p in pts {
-        h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
-    }
-    for &t in way_track {
-        h.u32(t);
-    }
-    h.u64(tracks.len() as u64);
-    for i in 0..tracks.len() {
-        h.str(&tracks[i]);
-    }
-    for (i, &id) in rel_id.iter().enumerate() {
-        h.u64(id as u64);
-        h.u64(rel_kind[i] as u64);
-    }
-    h.u64(rel_ref.len() as u64);
-    for i in 0..rel_ref.len() {
-        h.str(&rel_ref[i]);
-    }
-    for &o in rel_mem_off {
-        h.u32(o);
-    }
-    for &m in rel_mem {
-        h.u32(m);
-    }
+    for &o in &n.e_geom { h.u32(o); }
+    for p in &n.pts { h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64); }
+    for &t in &n.way_track { h.u32(t); }
+    h.u64(n.tracks.len() as u64);
+    for i in 0..n.tracks.len() { h.str(&n.tracks[i]); }
+    for (i, &id) in n.rel_id.iter().enumerate() { h.u64(id as u64); h.u64(n.rel_kind[i] as u64); }
+    h.u64(n.rel_ref.len() as u64);
+    for i in 0..n.rel_ref.len() { h.str(&n.rel_ref[i]); }
+    for &o in &n.rel_mem_off { h.u32(o); }
+    for &m in &n.rel_mem { h.u32(m); }
     let [lo, hi] = h.finish();
     lo ^ hi
 }
 
-/// Fixed cell size for the shapes spatial grid (100 conformal metres, `8 × 8` tiles = 800 m).
 const GRID_CELL_M: f64 = 100.0;
 const GRID_EPS: f64 = 0.2;
 
-/// Segments by fixed 100 conformal-metre cells in a sparse two-level [`TiledGrid`].
-/// Only populated `8 × 8` tiles are stored, so the grid does not grow dense with the bounding box.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grid {
     pub tiled: TiledGrid<[u32; 2]>,
@@ -212,43 +163,29 @@ pub struct Grid {
 
 impl Grid {
     pub fn build(ne: usize, e_geom: &[u32], pts: &[LatLon]) -> Grid {
-        if ne == 0 || pts.is_empty() {
-            return Grid { tiled: TiledGrid::empty(GRID_CELL_M) };
-        }
-        const CHUNK: usize = 4096;
-        let chunks: Vec<Vec<(u64, [u32; 2])>> = (0..ne)
-            .into_par_iter()
-            .chunks(CHUNK)
-            .map(|es| {
-                let mut out: Vec<(u64, [u32; 2])> = Vec::with_capacity(es.len() * 3);
-                let mut tmp: Vec<u64> = Vec::new();
-                for e in es {
-                    let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-                    for s in 0..g.len().saturating_sub(1) {
-                        tmp.clear();
-                        raster_seg(GRID_CELL_M, GRID_EPS, g[s], g[s + 1], &mut tmp);
-                        tmp.sort_unstable();
-                        tmp.dedup();
-                        out.extend(tmp.iter().map(|&k| (k, [e as u32, s as u32])));
-                    }
+        if ne == 0 || pts.is_empty() { return Grid { tiled: TiledGrid::empty(GRID_CELL_M) }; }
+        let chunks: Vec<Vec<(u64, [u32; 2])>> = (0..ne).into_par_iter().chunks(4096).map(|es| {
+            let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 3), Vec::new());
+            for e in es {
+                let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
+                for s in 0..g.len().saturating_sub(1) {
+                    tmp.clear();
+                    raster_seg(GRID_CELL_M, GRID_EPS, g[s], g[s + 1], &mut tmp);
+                    tmp.sort_unstable();
+                    tmp.dedup();
+                    out.extend(tmp.iter().map(|&k| (k, [e as u32, s as u32])));
                 }
-                out
-            })
-            .collect();
-        let total: usize = chunks.iter().map(Vec::len).sum();
-        let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(total);
-        for ch in chunks {
-            entries.extend(ch);
-        }
+            }
+            out
+        }).collect();
+        let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(chunks.iter().map(Vec::len).sum());
+        for ch in chunks { entries.extend(ch); }
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(GRID_CELL_M, entries) }
     }
 
-    /// Every (edge, segment) in the cells around `p` within `r` true metres (a segment may come more than once).
     pub fn around(&self, p: LatLon, r: f32, mut f: impl FnMut(u32, u32)) {
-        if self.tiled.is_empty() {
-            return;
-        }
+        if self.tiled.is_empty() { return; }
         let (px, py) = conformal::xy(p);
         let rc = conformal::radius_bound(p, r as f64) + 1.0;
         self.tiled.for_box(px - rc, py - rc, px + rc, py + rc, |[e, s]| f(e, s));
@@ -814,61 +751,17 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     }
     drop(ways);
 
-    // the sparse tiled grid over segments (conformal coordinates)
     let grid = Grid::build(ne, &e_geom, &pts);
     let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
-    let fp = net_fingerprint(
-        &node_pos,
-        &ea,
-        &eb,
-        &e_class,
-        &e_flags,
-        &e_way,
-        &e_geom,
-        &pts,
-        &way_track,
-        &tracks_strs,
-        &rel_id,
-        &rel_kind,
-        &rel_ref,
-        &rel_mem_off,
-        &rel_mem,
-    );
-    eprintln!(
-        "   network: {} junctions, {} edges, {} points, {} route relations, {} grid tiles ({:.1} MB); {:.1}s",
-        nn,
-        ne,
-        pts.len(),
-        rel_id.len(),
-        grid.tiled.tiles(),
-        grid.tiled.byte_size() as f64 / 1e6,
-        t0.elapsed().as_secs_f32()
-    );
-    Ok(Net {
-        fp,
-        node_pos: node_pos.into(),
-        ea: ea.into(),
-        eb: eb.into(),
-        e_len: e_len.into(),
-        e_class: e_class.into(),
-        e_flags: e_flags.into(),
-        e_way: e_way.into(),
-        e_geom: e_geom.into(),
-        pts: pts.into(),
-        adj_off: adj_off.into(),
-        adj: adj.into(),
-        way_track: way_track.into(),
-        tracks: tracks_strs,
-        way_kinds: way_kinds.into(),
-        rel_id: rel_id.into(),
-        rel_kind: rel_kind.into(),
-        rel_ref,
-        rel_mem_off: rel_mem_off.into(),
-        rel_mem: rel_mem.into(),
-        way_rel_off: way_rel_off.into(),
-        way_rel: way_rel.into(),
-        grid,
-    })
+    eprintln!("   network: {} junctions, {} edges, {} points, {} route relations, {} grid tiles ({:.1} MB); {:.1}s", nn, ne, pts.len(), rel_id.len(), grid.tiled.tiles(), grid.tiled.byte_size() as f64 / 1e6, t0.elapsed().as_secs_f32());
+    let mut net = Net {
+        fp: 0, node_pos: node_pos.into(), ea: ea.into(), eb: eb.into(), e_len: e_len.into(), e_class: e_class.into(), e_flags: e_flags.into(),
+        e_way: e_way.into(), e_geom: e_geom.into(), pts: pts.into(), adj_off: adj_off.into(), adj: adj.into(), way_track: way_track.into(),
+        tracks: tracks_strs, way_kinds: way_kinds.into(), rel_id: rel_id.into(), rel_kind: rel_kind.into(), rel_ref,
+        rel_mem_off: rel_mem_off.into(), rel_mem: rel_mem.into(), way_rel_off: way_rel_off.into(), way_rel: way_rel.into(), grid,
+    };
+    net.fp = net_fingerprint(&net);
+    Ok(net)
 }
 
 
@@ -974,48 +867,14 @@ pub fn from_parts_at(frame: LocalFrame, points: &[[f32; 2]], ways: &[(u8, u8, &s
     }
     let grid = Grid::build(ne, &e_geom, &pts);
     let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
-    let fp = net_fingerprint(
-        &node_pos,
-        &ea,
-        &eb,
-        &e_class,
-        &e_flags,
-        &e_way,
-        &e_geom,
-        &pts,
-        &way_track,
-        &tracks_strs,
-        &rel_id,
-        &rel_kind,
-        &rel_ref,
-        &rel_mem_off,
-        &rel_mem,
-    );
-    Net {
-        fp,
-        node_pos: node_pos.into(),
-        ea: ea.into(),
-        eb: eb.into(),
-        e_len: e_len.into(),
-        e_class: e_class.into(),
-        e_flags: e_flags.into(),
-        e_way: e_way.into(),
-        e_geom: e_geom.into(),
-        pts: pts.into(),
-        adj_off: adj_off.into(),
-        adj: adj.into(),
-        way_track: way_track.into(),
-        tracks: tracks_strs,
-        way_kinds: way_kinds.into(),
-        rel_id: rel_id.into(),
-        rel_kind: rel_kind.into(),
-        rel_ref,
-        rel_mem_off: rel_mem_off.into(),
-        rel_mem: rel_mem.into(),
-        way_rel_off: way_rel_off.into(),
-        way_rel: way_rel.into(),
-        grid,
-    }
+    let mut net = Net {
+        fp: 0, node_pos: node_pos.into(), ea: ea.into(), eb: eb.into(), e_len: e_len.into(), e_class: e_class.into(), e_flags: e_flags.into(),
+        e_way: e_way.into(), e_geom: e_geom.into(), pts: pts.into(), adj_off: adj_off.into(), adj: adj.into(), way_track: way_track.into(),
+        tracks: tracks_strs, way_kinds: way_kinds.into(), rel_id: rel_id.into(), rel_kind: rel_kind.into(), rel_ref,
+        rel_mem_off: rel_mem_off.into(), rel_mem: rel_mem.into(), way_rel_off: way_rel_off.into(), way_rel: way_rel.into(), grid,
+    };
+    net.fp = net_fingerprint(&net);
+    net
 }
 
 #[cfg(test)]
@@ -1062,26 +921,18 @@ mod first_file_tests {
     #[test]
     fn net_fingerprint_covers_tracks_relations_and_way_mapping() {
         let pts = [[0.0, 0.0], [100.0, 0.0], [200.0, 0.0]];
-        let base = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]);
-        let diff_track = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "2", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]);
-        let diff_ref = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S2", vec![0])]);
-        let diff_kind = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAM, "S1", vec![0])]);
-        let diff_mem = from_parts(&pts, &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![])]);
-        // Two separate ways sharing junction 1 vs one way split at 1 (different e_way).
-        let two_ways = from_parts(
-            &pts,
-            &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1]), (RAIL, F_FWD | F_BWD, "1", vec![1, 2])],
-            &[(RK_TRAIN, "S1", vec![0, 1])],
-        );
-        let one_way_split = from_parts(
-            &pts,
-            &[(RAIL, F_FWD | F_BWD, "1", vec![0, 1, 2]), (RAIL, F_FWD | F_BWD, "1", vec![1, 2])],
-            &[(RK_TRAIN, "S1", vec![0])],
-        );
-        assert_ne!(base.fp, diff_track.fp, "tracks/way_track change must change fp");
-        assert_ne!(base.fp, diff_ref.fp, "rel_ref change must change fp");
-        assert_ne!(base.fp, diff_kind.fp, "rel_kind change must change fp");
-        assert_ne!(base.fp, diff_mem.fp, "rel_mem change must change fp");
-        assert_ne!(two_ways.fp, one_way_split.fp, "e_way change must change fp");
+        let b = F_FWD | F_BWD;
+        let base = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp;
+        for fp in [
+            from_parts(&pts, &[(RAIL, b, "2", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp,
+            from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S2", vec![0])]).fp,
+            from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAM, "S1", vec![0])]).fp,
+            from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![])]).fp,
+        ] {
+            assert_ne!(base, fp);
+        }
+        let two = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1]), (RAIL, b, "1", vec![1, 2])], &[(RK_TRAIN, "S1", vec![0, 1])]).fp;
+        let split = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2]), (RAIL, b, "1", vec![1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp;
+        assert_ne!(two, split);
     }
 }

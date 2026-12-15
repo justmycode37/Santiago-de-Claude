@@ -346,30 +346,19 @@ impl SearchIndex {
     /// name, and the named ones a little farther stay within reach.
     #[allow(clippy::too_many_arguments)]
     pub fn search_tags_named(&self, tags: &[&str], q: &str, near: LatLon, within: Option<BBox>, radius_m: f32, limit: usize, named: usize) -> Vec<Hit> {
-        if limit == 0 || near.is_none() {
-            return Vec::new();
-        }
+        if limit == 0 || near.is_none() { return Vec::new(); }
         let area = within.unwrap_or_else(|| BBox::around(near, radius_m));
-        let mut candidates = Vec::new();
-        for ix in self.indexes().filter(|ix| ix.more.present && ix.bounds.is_none_or(|b| b.intersects(&area))) {
-            candidates.extend(ix.tag_hits(tags, q, near, within, radius_m, limit, named));
-        }
+        let mut candidates: Vec<_> = self.indexes().filter(|ix| ix.more.present && ix.bounds.is_none_or(|b| b.intersects(&area)))
+            .flat_map(|ix| ix.tag_hits(tags, q, near, within, radius_m, limit, named)).collect();
         candidates.sort_by(|a, b| a.0.score.total_cmp(&b.0.score));
-        let mut hits = Vec::new();
-        let mut with_name = 0;
+        let (mut hits, mut with_name) = (Vec::new(), 0);
         for (h, unnamed) in candidates {
-            if hits.len() >= limit && unnamed {
-                continue;
-            }
-            let apart = if unnamed { 25.0 } else { 80.0 };
-            if hits.iter().any(|o: &Hit| o.name == h.name && o.category == h.category && o.pos.dist_m(&h.pos) < apart) {
+            if (hits.len() >= limit && unnamed) || hits.iter().any(|o: &Hit| o.name == h.name && o.category == h.category && o.pos.dist_m(&h.pos) < if unnamed { 25.0 } else { 80.0 }) {
                 continue;
             }
             hits.push(h);
             with_name += !unnamed as usize;
-            if hits.len() >= limit && with_name >= named {
-                break;
-            }
+            if hits.len() >= limit && with_name >= named { break; }
         }
         hits
     }

@@ -147,30 +147,12 @@ impl Spec {
     }
 }
 
-/// Each region widens independently. A spelling correction can still
-/// match the entire query. Dropping words is a weaker reading.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Reading {
-    Weak,
-    Partial,
-    WithPlace,
-    Complete,
-    Platform,
-    Address,
-}
+enum Reading { Weak, Partial, WithPlace, Complete, Platform, Address }
 
-/// Compared in declaration order. A named destination can override the
-/// map centre. Among equally complete answers, prefer its local namesake.
+/// Compared in declaration order across regions.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Priority {
-    named_country: bool,
-    specific: bool,
-    local_or_named: bool,
-    reading: Reading,
-    named_place: bool,
-    numbered: bool,
-    local: bool,
-}
+struct Priority { named_country: bool, specific: bool, local_or_named: bool, reading: Reading, named_place: bool, numbered: bool, local: bool }
 
 #[derive(Clone, Copy)]
 struct Res {
@@ -201,14 +183,10 @@ fn lift_towns(res: &mut [Res]) {
 /// "Lörrach": Lörrach Hbf before Lörrach-Stetten nearer the map. The main station of the town typed goes just above
 /// the best of the town's other stops; nothing else moves.
 fn lift_main_stations(index: &SearchIndex, res: &mut [Res]) {
-    let Some(stop) = res.iter().filter(|r| r.full == TOWN_STOP)
-        .max_by(|a, b| a.score.total_cmp(&b.score)) else { return; };
-    let centre = index.position(stop);
-    let floor = stop.score;
+    let Some(stop) = res.iter().filter(|r| r.full == TOWN_STOP).max_by(|a, b| a.score.total_cmp(&b.score)) else { return };
+    let (centre, floor) = (index.position(stop), stop.score);
     for r in res.iter_mut().filter(|r| r.full == MAIN_STATION) {
-        if centre.dist_m(&index.position(r)) <= LOCAL_M {
-            r.score = r.score.max(floor + 0.5 + r.score * 1e-3);
-        }
+        if centre.dist_m(&index.position(r)) <= LOCAL_M { r.score = r.score.max(floor + 0.5 + r.score * 1e-3); }
     }
 }
 
@@ -260,22 +238,14 @@ fn bsearch(mut lo: usize, mut hi: usize, pred: impl Fn(usize) -> bool) -> usize 
     lo
 }
 
-/// Select the same most prominent documents as a full selection over the
-/// concatenated postings. Discarded ids cannot enter the top k later, so
-/// at most two batches are resident even for the commonest locality words.
+/// Streaming top-k smallest ids (bounded to 2k resident).
 fn top_postings(v: &mut Vec<u32>, at: usize, k: usize, ids: impl Iterator<Item = u32>) -> bool {
     let mut truncated = false;
     for id in ids {
         v.push(id);
-        if v.len() == at + 2 * k {
-            v[at..].select_nth_unstable(k);
-            v.truncate(at + k);
-            truncated = true;
-        }
+        if v.len() == at + 2 * k { v[at..].select_nth_unstable(k); v.truncate(at + k); truncated = true; }
     }
-    if v.len() <= at + k {
-        return truncated;
-    }
+    if v.len() <= at + k { return truncated; }
     v[at..].select_nth_unstable(k);
     v.truncate(at + k);
     true
@@ -283,14 +253,9 @@ fn top_postings(v: &mut Vec<u32>, at: usize, k: usize, ids: impl Iterator<Item =
 
 fn category_match(toks: &Toks, label: &str) -> bool {
     let mut words = label.split_ascii_whitespace();
-    for t in toks.iter() {
-        let Some(word) = words.next() else { return false; };
-        if word.eq_ignore_ascii_case(t) { continue; }
-        if t.len() < 5 || t.len().abs_diff(word.len()) > 1 || !text::within1(t.as_bytes(), word.to_ascii_lowercase().as_bytes(), false) {
-            return false;
-        }
-    }
-    words.next().is_none()
+    toks.iter().all(|t| words.next().is_some_and(|w| w.eq_ignore_ascii_case(t)
+        || (t.len() >= 5 && t.len().abs_diff(w.len()) <= 1 && text::within1(t.as_bytes(), w.to_ascii_lowercase().as_bytes(), false))))
+        && words.next().is_none()
 }
 
 impl SearchIndex {
@@ -316,11 +281,7 @@ impl SearchIndex {
     fn search_in(&self, sc: &mut Scratch, query: &str, near: Option<LatLon>, within: Option<&BBox>, limit: usize) -> Vec<Hit> {
         let Scratch { toks, specs, cand, res, streets, tmp } = sc;
         toks.clear();
-        if query.contains(['/', '-', '–']) {
-            text::tokenize_address_query(query, toks);
-        } else {
-            text::tokenize_query(query, toks);
-        }
+        if query.contains(['/', '-', '–']) { text::tokenize_address_query(query, toks); } else { text::tokenize_query(query, toks); }
         let n = toks.len().min(MAX_Q);
         if n == 0 {
             return Vec::new();
@@ -346,17 +307,9 @@ impl SearchIndex {
                     let mut more = Vec::new();
                     self.read(&rest, specs, near.as_ref(), within, Some(c), cand, streets, tmp, true, &mut more);
                     for r in &mut more {
-                        r.score -= match self.country_of(r) {
-                            Some(found) if found == c => P_FILLER,
-                            Some(_) => P_OTHER_COUNTRY,
-                            None => P_OTHER_COUNTRY * 0.5,
-                        };
+                        r.score -= match self.country_of(r) { Some(f) if f == c => P_FILLER, Some(_) => P_OTHER_COUNTRY, None => P_OTHER_COUNTRY * 0.5 };
                     }
-                    // Do not add a partial name from another country
-                    // just because a term also matched its locality.
-                    if more.iter().any(|r| self.country_of(r) == Some(c)) {
-                        res.retain(|r| r.full != 0 || self.country_of(r) == Some(c));
-                    }
+                    if more.iter().any(|r| self.country_of(r) == Some(c)) { res.retain(|r| r.full != 0 || self.country_of(r) == Some(c)); }
                     // the whole name typed, the country's name in it ("Hotel Schweiz"), still comes first
                     let floor = more.iter().filter(|r| !r.weak).map(|r| r.score).fold(f32::NEG_INFINITY, f32::max);
                     for r in res.iter_mut().filter(|r| r.full != 0 && floor.is_finite()) {
@@ -367,27 +320,17 @@ impl SearchIndex {
             }
         }
 
-        // A transposition can accidentally create an umlaut digraph
-        // ("Prtaerbrücke"). Try the uncollapsed spelling only after a miss.
         if res.is_empty() && n == 1 {
             let raw = kante_core::text::normalize(query);
             if raw != toks.get(0) && !raw.contains(' ') && !raw.is_empty() {
-                toks.clear();
-                toks.push(&raw);
+                toks.clear(); toks.push(&raw);
                 self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, false, res);
             }
         }
-        // A category typed without a centre has no proximity signal.
-        // Prefer a member of that category to an attraction whose name
-        // happens to contain it (a pharmacy versus a pharmacy museum).
         if near.is_none() {
             for r in res.iter_mut().filter(|r| !r.house) {
-                let ix = self.part(r.part);
-                let i = r.id as usize;
-                if ix.kind[i] == KIND_POI && ix.cats.get((ix.cat[i] & 0xfff) as usize)
-                    .is_some_and(|label| category_match(toks, label)) {
-                    r.score += 10.;
-                }
+                let (ix, i) = (self.part(r.part), r.id as usize);
+                if ix.kind[i] == KIND_POI && ix.cats.get((ix.cat[i] & 0xfff) as usize).is_some_and(|l| category_match(toks, l)) { r.score += 10.; }
             }
         }
 
@@ -395,20 +338,9 @@ impl SearchIndex {
         let want = (limit * 2 + 8).min(res.len());
         let by_score = |a: &Res, b: &Res| (b.full == FULL_ADDRESS).cmp(&(a.full == FULL_ADDRESS))
             .then_with(|| b.score.total_cmp(&a.score)).then(a.house.cmp(&b.house)).then_with(|| {
-            // Within a part document ids already order by prominence,
-            // kind and source order. Compare those same keys across
-            // parts, then by source order and position, independent of load order.
-            let key = |r: &Res| {
-                let ix = self.part(r.part);
-                let i = r.id as usize;
-                (std::cmp::Reverse(ix.stat[i]), ix.kind[i])
-            };
-            let order = if a.house { std::cmp::Ordering::Equal } else { key(a).cmp(&key(b)) };
-            order.then(a.id.cmp(&b.id)).then_with(|| {
-                let p = self.position(a);
-                let q = self.position(b);
-                (p.lat, p.lon).cmp(&(q.lat, q.lon))
-            })
+            let key = |r: &Res| { let (ix, i) = (self.part(r.part), r.id as usize); (std::cmp::Reverse(ix.stat[i]), ix.kind[i]) };
+            let order = if a.house { Ordering::Equal } else { key(a).cmp(&key(b)) };
+            order.then(a.id.cmp(&b.id)).then_with(|| { let (p, q) = (self.position(a), self.position(b)); (p.lat, p.lon).cmp(&(q.lat, q.lon)) })
         });
         if res.len() > want {
             res.select_nth_unstable_by(want, by_score);
@@ -432,13 +364,9 @@ impl SearchIndex {
         hits
     }
 
-    /// The results for the words `toks` into `res` (empty): as typed, then with typos allowed when that finds next to
-    /// nothing, then (`relax`) without the words that stop it from matching.
     #[allow(clippy::too_many_arguments)]
     fn read(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, country: Option<Country>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
-        let mut closest = f32::INFINITY;
-        let mut groups = Vec::new();
-        let mut has_place = false;
+        let (mut closest, mut groups, mut has_place) = (f32::INFINITY, Vec::new(), false);
         for region in self.regions(within) {
             let distance = near.map_or(0., |n| region.distance(self, n.0.origin));
             closest = closest.min(distance);
@@ -452,18 +380,12 @@ impl SearchIndex {
                 groups.push((distance, stage, named, anchored, hits));
             }
         }
-
-        // Follow a cross-border stop to the same site in another feed,
-        // even if the user is typing a prefix from farther away.
         let mut centres = Vec::new();
         if near.is_some() && groups.len() > 1 {
-            for (distance, stage, _, _, hits) in &groups {
-                if *distance <= closest + 100. && *stage >= Reading::Complete {
-                    if let Some(r) = hits.iter().filter(|r| !r.house && !r.weak)
-                        .max_by(|a, b| a.score.total_cmp(&b.score)) {
-                        if self.part(r.part).kind[r.id as usize] == KIND_STATION {
-                            centres.push(self.position(r));
-                        }
+            for (d, stage, _, _, hits) in &groups {
+                if *d <= closest + 100. && *stage >= Reading::Complete {
+                    if let Some(r) = hits.iter().filter(|r| !r.house && !r.weak).max_by(|a, b| a.score.total_cmp(&b.score)) {
+                        if self.part(r.part).kind[r.id as usize] == KIND_STATION { centres.push(self.position(r)); }
                     }
                 }
             }
@@ -471,96 +393,53 @@ impl SearchIndex {
         let nearby_place = groups.iter().any(|(d, _, _, place, _)| *place && *d <= closest + 100.);
         let mut best = None;
         for (distance, stage, named, anchored, mut hits) in groups {
-            // A nearby map supplies wider completions. Admit matches
-            // across its edge and widen beyond it for a named destination
-            // or if no local reading works.
             let home = distance <= closest + 100.;
             let mut local = home;
             if !home && !named {
-                if has_place && stage == Reading::Partial {
-                    continue;
-                }
+                if has_place && stage == Reading::Partial { continue; }
                 if let Some(n) = near {
-                    let close = |r: &Res| self.distance(r, n) <= LOCAL_M ||
-                        (!r.house && self.part(r.part).kind[r.id as usize] == KIND_STATION
-                            && centres.iter().any(|c| c.dist_m(&self.position(r)) < 750.));
+                    let close = |r: &Res| self.distance(r, n) <= LOCAL_M
+                        || (!r.house && self.part(r.part).kind[r.id as usize] == KIND_STATION && centres.iter().any(|c| c.dist_m(&self.position(r)) < 750.));
                     if hits.iter().any(|r| !r.weak && close(r)) {
-                        if !anchored || (nearby_place && stage <= Reading::Complete) {
-                            hits.retain(close);
-                        }
+                        if !anchored || (nearby_place && stage <= Reading::Complete) { hits.retain(close); }
                         local = true;
                     }
                 }
             }
-            let rank = Priority {
-                named_country: named,
-                specific: stage >= Reading::Platform,
-                local_or_named: anchored || local,
-                reading: stage,
-                named_place: anchored,
-                numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house),
-                local,
-            };
-            if best.as_ref().is_some_and(|b| rank < *b) {
-                continue;
-            }
-            if best.as_ref() != Some(&rank) {
-                res.clear();
-                best = Some(rank);
-            }
+            let rank = Priority { named_country: named, specific: stage >= Reading::Platform, local_or_named: anchored || local, reading: stage, named_place: anchored, numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house), local };
+            if best.as_ref().is_some_and(|b| rank < *b) { continue; }
+            if best.as_ref() != Some(&rank) { res.clear(); best = Some(rank); }
             res.append(&mut hits);
         }
         self.prefer_rail(res, near);
     }
 
     fn country_of(&self, r: &Res) -> Option<Country> {
-        let ix = self.part(r.part);
-        let i = r.id as usize;
+        let (ix, i) = (self.part(r.part), r.id as usize);
         let station = (!r.house && ix.kind[i] == KIND_STATION).then(|| (ix.cat[i], &ix.st_ids[ix.ext[i] as usize]));
         country::region(ix.country, station, self.position(r))
     }
 
-    fn distance(&self, r: &Res, near: &Near) -> f32 {
-        let p = self.position(r);
-        near.dist(p.lat, p.lon)
-    }
+    fn distance(&self, r: &Res, near: &Near) -> f32 { let p = self.position(r); near.dist(p.lat, p.lon) }
 
     fn position(&self, r: &Res) -> LatLon {
-        let ix = self.part(r.part);
-        let i = r.id as usize;
+        let (ix, i) = (self.part(r.part), r.id as usize);
         if r.house { LatLon { lat: ix.h_lat[i], lon: ix.h_lon[i] } } else { ix.doc_pos(i) }
     }
 
-    // Where a town name denotes a rail hub, keep a nearby bus platform
-    // or a prominent attraction from displacing that hub. Resolve
-    // namesakes by the same scores as other station matches.
     fn prefer_rail(&self, res: &mut [Res], near: Option<&Near>) {
-        let mut rail = f32::NEG_INFINITY;
-        let mut floor = f32::NEG_INFINITY;
+        let (mut rail, mut floor) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
         let eligible = |r: &Res| {
-            if r.house || !matches!(r.full, FULL_NAME | MAIN_STATION) {
-                return false;
-            }
-            let ix = self.part(r.part);
-            let j = r.id as usize;
-            ix.kind[j] == KIND_STATION && ix.cat[j] & RAIL != 0
-                && near.is_none_or(|n| n.dist(ix.lat[j], ix.lon[j]) <= LOCAL_M)
+            if r.house || !matches!(r.full, FULL_NAME | MAIN_STATION) { return false; }
+            let (ix, j) = (self.part(r.part), r.id as usize);
+            ix.kind[j] == KIND_STATION && ix.cat[j] & RAIL != 0 && near.is_none_or(|n| n.dist(ix.lat[j], ix.lon[j]) <= LOCAL_M)
         };
-        for r in res.iter() {
-            floor = floor.max(r.score);
-            if eligible(r) {
-                rail = rail.max(r.score);
-            }
-        }
+        for r in res.iter() { floor = floor.max(r.score); if eligible(r) { rail = rail.max(r.score); } }
         if rail.is_finite() && res.iter().any(|r| r.score == floor && !eligible(r)) {
-            for r in res.iter_mut().filter(|r| r.score == rail && eligible(r)) {
-                r.score = floor + 0.5;
-            }
+            for r in res.iter_mut().filter(|r| r.score == rail && eligible(r)) { r.score = floor + 0.5; }
         }
     }
 
-    // Strongest reading in this region: explicit platform, whole query,
-    // spelling correction, dropped words, or locality-only.
     #[allow(clippy::too_many_arguments)]
     fn read_region(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>, parts: Vec<u16>, place: u8) -> Reading {
         let n = toks.len().min(MAX_Q);
@@ -569,103 +448,61 @@ impl SearchIndex {
             *part = id;
             let ix = self.part(id);
             local.resize_with(n, Spec::default);
-            for (i, spec) in local.iter_mut().enumerate() {
-                ix.make_spec(toks.get(i), i + 1 == n, spec);
-            }
+            for (i, spec) in local.iter_mut().enumerate() { ix.make_spec(toks.get(i), i + 1 == n, spec); }
         }
         let all: Vec<u8> = (0..n as u8).collect();
-        // A platform number belongs to the stop, even if the timetable
-        // joins the individual platforms into one station. Try the whole
-        // station first. "Bahnhof 1" can also be a street address so keep
-        // that reading too. A literal platform label need not search streets.
-        if n >= 3
-            && toks.get(n - 1).len() <= 3 && toks.get(n - 1).bytes().all(|b| b.is_ascii_digit()) {
+        if n >= 3 && toks.get(n - 1).len() <= 3 && toks.get(n - 1).bytes().all(|b| b.is_ascii_digit()) {
             let prior = toks.get(n - 2);
             let explicit = matches!(prior, "gleis" | "gl" | "bahnsteig" | "steig" | "platform" | "voie" | "binario" | "quai");
             if explicit || matches!(prior, "bahnhof" | "hbf" | "bf" | "bhf" | "zob") {
                 let mut end = if explicit { n - 2 } else { n - 1 };
-                while explicit && end > 1 && matches!(toks.get(end - 1), "train" | "station" | "bus" | "stop") {
-                    end -= 1;
-                }
+                while explicit && end > 1 && matches!(toks.get(end - 1), "train" | "station" | "bus" | "stop") { end -= 1; }
                 for (id, local) in specs.iter() {
                     let ix = self.part(*id);
                     if ix.n_stations != 0 {
                         let start = res.len();
                         ix.run(local, &all[..end], false, near, cand, res);
-                        for r in &mut res[start..] {
-                            r.part = *id;
-                        }
+                        for r in &mut res[start..] { r.part = *id; }
                     }
                 }
-                // A combined in-memory index can also return a matching
-                // street or POI. Only stations can own a platform.
-                res.retain(|r| !r.house && matches!(r.full, FULL_NAME | MAIN_STATION)
-                    && self.part(r.part).kind[r.id as usize] == KIND_STATION
-                    && within.is_none_or(|b| b.contains(&self.position(r))));
-                if explicit && !res.is_empty() {
-                    lift_main_stations(self, res);
-                    return Reading::Platform;
-                }
+                res.retain(|r| !r.house && matches!(r.full, FULL_NAME | MAIN_STATION) && self.part(r.part).kind[r.id as usize] == KIND_STATION && within.is_none_or(|b| b.contains(&self.position(r))));
+                if explicit && !res.is_empty() { lift_main_stations(self, res); return Reading::Platform; }
             }
         }
         self.run_parts(toks, specs, &all, near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
-        if let Some(b) = within {
-            res.retain(|r| b.contains(&self.position(r)));
-        }
+        if let Some(b) = within { res.retain(|r| b.contains(&self.position(r))); }
         if strong(res) < 3 {
             let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|(_, local)| local[i].ranges.is_empty())).collect();
             let any_empty = empty.contains(&true);
             let mut changed = false;
             for (i, &missing) in empty.iter().enumerate() {
                 let t = toks.get(i);
-                if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !missing) {
-                    continue;
-                }
+                if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !missing) { continue; }
                 for (id, local) in specs.iter_mut() {
-                    let ix = self.part(*id);
-                    if let Some(spec) = local.get_mut(i) {
-                        changed |= ix.add_fuzzy(t, i + 1 == n, spec, tmp);
-                    }
+                    if let Some(spec) = local.get_mut(i) { changed |= self.part(*id).add_fuzzy(t, i + 1 == n, spec, tmp); }
                 }
             }
-            if changed {
-                self.run_parts(toks, specs, &all, near, cand, streets, res);
-            }
+            if changed { self.run_parts(toks, specs, &all, near, cand, streets, res); }
         }
-        if let Some(b) = within {
-            res.retain(|r| b.contains(&self.position(r)));
-        }
+        if let Some(b) = within { res.retain(|r| b.contains(&self.position(r))); }
         let complete = strong(res);
-        let retained = relax && complete < 3 && n >= 2
-            && self.relax(toks, specs, near, within, cand, streets, res, place);
+        let retained = relax && complete < 3 && n >= 2 && self.relax(toks, specs, near, within, cand, streets, res, place);
         lift_main_stations(self, res);
         lift_towns(res);
-        if res.iter().any(|r| r.full == FULL_ADDRESS) {
-            Reading::Address
-        } else if complete > 0 {
-            Reading::Complete
-        } else if retained {
-            Reading::WithPlace
-        } else if strong(res) > 0 {
-            Reading::Partial
-        } else {
-            Reading::Weak
-        }
+        if res.iter().any(|r| r.full == FULL_ADDRESS) { Reading::Address }
+        else if complete > 0 { Reading::Complete }
+        else if retained { Reading::WithPlace }
+        else if strong(res) > 0 { Reading::Partial }
+        else { Reading::Weak }
     }
 
-    /// Every reading of the query: all words as text, and each number as a house number.
     #[allow(clippy::too_many_arguments)]
     fn run_parts(&self, toks: &Toks, specs: &[(u16, Vec<Spec>)], keep: &[u8], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
         for (id, local) in specs {
-            let ix = self.part(*id);
             let at = res.len();
-            if !local.is_empty() {
-                ix.run_kept(toks, local, keep, near, cand, streets, res);
-            }
-            for r in &mut res[at..] {
-                r.part = *id;
-            }
+            if !local.is_empty() { self.part(*id).run_kept(toks, local, keep, near, cand, streets, res); }
+            for r in &mut res[at..] { r.part = *id; }
         }
     }
 
@@ -709,23 +546,15 @@ impl SearchIndex {
     fn relax(&self, toks: &Toks, specs: &[(u16, Vec<Spec>)], near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>, place: u8) -> bool {
         let n = toks.len().min(MAX_Q);
         let mut base: Vec<(usize, u8)> = Vec::with_capacity(n);
-        // A trailing transport type describes what is sought at the
-        // named place. Dropping the name instead loses the destination.
-        let suffix = if n > 3 && toks.get(n - 1) == "station" && matches!(
-            (toks.get(n - 3), toks.get(n - 2)), ("main", "train") | ("cable", "car")
-        ) { 3 } else if n > 2 && toks.get(n - 2) == "train" && toks.get(n - 1) == "station" { 2 } else { 0 };
+        // Trailing transport type describes what is sought at the named place.
+        let suffix = if n > 3 && toks.get(n - 1) == "station" && matches!((toks.get(n - 3), toks.get(n - 2)), ("main", "train") | ("cable", "car")) { 3 }
+            else if n > 2 && toks.get(n - 2) == "train" && toks.get(n - 1) == "station" { 2 } else { 0 };
         let mut base_cost = 0.0;
         for i in 0..n {
-            let count = specs.iter().map(|(id, local)| {
-                let ix = self.part(*id);
-                let (nn, l) = ix.counts(&local[i]);
-                nn + l
-            }).sum::<usize>();
+            let count: usize = specs.iter().map(|(id, local)| { let (nn, l) = self.part(*id).counts(&local[i]); nn + l }).sum();
             let t = toks.get(i);
             // (a house number has no postings of its own: it is looked for in the streets the other words find)
-            if i >= n - suffix {
-                base_cost += P_FILLER;
-            } else if count == 0 && !text::is_house_number(t) {
+            if i >= n - suffix { base_cost += P_FILLER; } else if count == 0 && !text::is_house_number(t) {
                 base_cost += P_NO_MATCH;
             } else if text::is_filler(t) {
                 base_cost += P_FILLER;
@@ -743,23 +572,15 @@ impl SearchIndex {
         let base: Vec<u8> = base.iter().map(|&(_, i)| i).collect();
         let mut floor = res.iter().filter(|r| !r.weak).map(|r| r.score).fold(f32::INFINITY, f32::min);
         let mut found = res.iter().filter(|r| !r.weak).count();
-        // A recognised town or postcode is stronger evidence than a
-        // generic word left after dropping it ("Lausanne main station").
         let mut kept_place = false;
         // one step: its readings, ranked below what was found before
         let mut step = |readings: &[(Vec<u8>, f32)], res: &mut Vec<Res>, floor: &mut f32| {
             let at = res.len();
             for (keep, penalty) in readings {
-                // Articles left after dropping the name ("in der Nähe")
-                // cannot identify a destination on their own.
-                if base.len() < n && keep.iter().all(|&i| text::is_minor(toks.get(i as usize))) {
-                    continue;
-                }
+                if base.len() < n && keep.iter().all(|&i| text::is_minor(toks.get(i as usize))) { continue; }
                 let a = res.len();
                 self.run_parts(toks, specs, keep, near, cand, streets, res);
-                if let Some(b) = within {
-                    res.extract_if(a.., |r| !b.contains(&self.position(r))).for_each(drop);
-                }
+                if let Some(b) = within { res.extract_if(a.., |r| !b.contains(&self.position(r))).for_each(drop); }
                 kept_place |= res[a..].iter().any(|r| !r.weak) && keep.iter().any(|&i| place & (1 << i) != 0);
                 for r in &mut res[a..] {
                     r.score -= penalty;
@@ -1067,9 +888,7 @@ impl SearchIndex {
     /// Does document `d` match all tokens, and how well?
     fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool, streets_only: bool) -> Option<(f32, bool, u8)> {
         let di = d as usize;
-        if !self.suppressed.is_empty() && self.suppressed.binary_search(&d).is_ok() {
-            return None;
-        }
+        if !self.suppressed.is_empty() && self.suppressed.binary_search(&d).is_ok() { return None; }
         let f = &self.fwd[self.fwd_off[di] as usize..self.fwd_off[di + 1] as usize];
         let n_name = f.iter().take_while(|&&e| e >> CLS_SHIFT == CLS_NAME).count();
         let n_alt = f[n_name..].iter().take_while(|&&e| e >> CLS_SHIFT == CLS_ALT).count();
@@ -1102,12 +921,9 @@ impl SearchIndex {
                     }
                 }
             }
-            // "Hbf" in the other feed's name can be exact even though
-            // the owner's "Hauptbahnhof" matched it as an abbreviation.
+            // Exact "Hbf" in another feed's name beats abbreviation match on "Hauptbahnhof".
             if m > 1 && bq > 0 && bq < Q_EXACT && sp.exact != NONE && self.kind[di] == KIND_STATION
-                && alt.iter().any(|&e| e & MINOR == 0 && e & ID_MASK == sp.exact) {
-                bq = 0;
-            }
+                && alt.iter().any(|&e| e & MINOR == 0 && e & ID_MASK == sp.exact) { bq = 0; }
             if bq > 0 {
                 used |= 1 << bj;
                 qual[i] = bq;
@@ -1130,9 +946,7 @@ impl SearchIndex {
                 qual[i] = bq;
                 wher[i] = 2;
                 plain_alt |= alt[bj] & MINOR == 0;
-                if n_name + bj < 32 {
-                    alt_used |= 1 << (n_name + bj);
-                }
+                if n_name + bj < 32 { alt_used |= 1 << (n_name + bj); }
                 continue;
             }
             // (a word of the municipality or canton only, marked minor, counts for less)
@@ -1190,17 +1004,13 @@ impl SearchIndex {
             }
         }
 
-        // For a bare station type, a town in the displayed name must not
-        // keep the nearby main station below a distant "Hauptbahnhof".
         let main = self.kind[di] == KIND_STATION && m == 1 && in_name == 1 && name_exact
             && matches!(self.vocab.get((name[at[0] as usize] & ID_MASK) as usize), b"hbf" | b"hauptbahnhof");
         let feed_name = !self.forms.is_empty() && self.kind[di] == KIND_STATION
             && in_loc == 0 && !shared && (used | alt_used).count_ones() as usize == m
             && qual[..m].iter().all(|&q| q >= Q_ALIAS)
             && self.forms.binary_search(&(((di as u64) << 32) | (used | alt_used) as u64)).is_ok();
-        let bonus = if main || feed_name {
-            B_FULL
-        } else if minor_only {
+        let bonus = if main || feed_name { B_FULL } else if minor_only {
             B_LOC_ONLY
         } else if shared {
             B_IN_NAME - P_SHARED
@@ -1268,11 +1078,7 @@ impl SearchIndex {
             match qual[i] {
                 Q_FUZZY => {
                     s -= P_FUZZY;
-                    // Correcting a whole word is stronger than correcting
-                    // a prefix of a longer word.
-                    if specs.len() == 1 && wher[i] == 1 && self.vocab.get((name[at[i] as usize] & ID_MASK) as usize).len() > specs[si as usize].len + 1 {
-                        s -= P_MID_PREFIX;
-                    }
+                    if specs.len() == 1 && wher[i] == 1 && self.vocab.get((name[at[i] as usize] & ID_MASK) as usize).len() > specs[si as usize].len + 1 { s -= P_MID_PREFIX; }
                 }
                 Q_PREFIX if !last => s -= P_MID_PREFIX,
                 Q_ALIAS => s -= P_ALIAS,
@@ -1285,22 +1091,16 @@ impl SearchIndex {
         }
         let whole = feed_name || (!minor_only && !shared && in_name == m && covered == n_name && name_exact);
         let town_stop = sub > 0 && !shared && in_name == m && name_exact && used == (1u32 << sub) - 1;
-        let full = if streets_only && covered == n_name && !shared && in_loc > 0
-            && n_region == 0 && qual[..m].iter().all(|&q| q >= Q_ALIAS) {
+        let full = if streets_only && covered == n_name && !shared && in_loc > 0 && n_region == 0 && qual[..m].iter().all(|&q| q >= Q_ALIAS) {
             FULL_ADDRESS
-        } else if self.kind[di] == KIND_STATION && self.cat[di] & RAIL != 0 && name_exact
-            && in_name == m && !shared && in_order && covered < n_name
+        } else if self.kind[di] == KIND_STATION && self.cat[di] & RAIL != 0 && name_exact && in_name == m && !shared && in_order && covered < n_name
             && name[covered..].iter().enumerate().all(|(i, &e)| {
-                let word = self.vocab.get((e & ID_MASK) as usize);
-                STATION_WORDS.contains(&word) || word.ends_with(b"bahnhof")
-                    || (i == 0 && self.cat[di] & QUALIFIED != 0)
+                let w = self.vocab.get((e & ID_MASK) as usize);
+                STATION_WORDS.contains(&w) || w.ends_with(b"bahnhof") || (i == 0 && self.cat[di] & QUALIFIED != 0)
             }) {
             MAIN_STATION
         } else if town_stop {
-            if name[sub..].iter().all(|&e| {
-                let word = self.vocab.get((e & ID_MASK) as usize);
-                STATION_WORDS.contains(&word)
-            }) {
+            if name[sub..].iter().all(|&e| STATION_WORDS.contains(&self.vocab.get((e & ID_MASK) as usize))) {
                 MAIN_STATION
             } else {
                 TOWN_STOP
@@ -1588,10 +1388,8 @@ impl SearchIndex {
             return None;
         }
         let area = BBox::around(pos, 8500.);
-        self.indexes()
-            .filter(|ix| !ix.split && ix.bounds.is_none_or(|b| b.intersects(&area)))
-            .filter_map(|ix| ix.reverse_local(pos))
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|(_, _, hit)| hit)
+        self.indexes().filter(|ix| !ix.split && ix.bounds.is_none_or(|b| b.intersects(&area)))
+            .filter_map(|ix| ix.reverse_local(pos)).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|(_, _, hit)| hit)
     }
 
     fn reverse_local(&self, pos: LatLon) -> Option<(u8, f32, Hit)> {

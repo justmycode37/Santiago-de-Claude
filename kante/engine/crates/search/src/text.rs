@@ -163,24 +163,15 @@ pub fn tokenize_query(s: &str, out: &mut Toks) {
     }
 }
 
-/// Keep a slash number or range together in an address. The house
-/// index uses the normalized spelling ("19-21/7" and "19 - 21/7" both
-/// become "19 21 7"). An ordinary space still separates number and postcode.
+/// Keep slash/range house numbers ("19-21/7") together as one token.
 pub fn tokenize_address_query(s: &str, out: &mut Toks) {
     let mut words = s.split_whitespace().peekable();
     while let Some(word) = words.next() {
         if word.starts_with(|c: char| c.is_ascii_digit()) && word.contains(['/', '-', '–']) {
             let n = normalize(word);
-            if n.contains(' ') && is_house_number(&n) {
-                out.push(&n);
-                continue;
-            }
+            if n.contains(' ') && is_house_number(&n) { out.push(&n); continue; }
         }
-        if words.peek().is_some() {
-            tokenize_into(word, out);
-        } else {
-            tokenize_query(word, out);
-        }
+        if words.peek().is_some() { tokenize_into(word, out); } else { tokenize_query(word, out); }
     }
 }
 
@@ -255,25 +246,11 @@ const ALIASES: &[(&str, &str)] = &[
     ("nuremberg", "nurnberg"),
 ];
 
-// These station abbreviations also match unrelated businesses
-// ("Subway BHF"). Use them in every station vocabulary.
 const EXTRA: &[(&str, &str)] = &[
-    ("bf", "bahnhof"),
-    ("bf", "bhf"),
-    ("bhf", "bf"),
-    ("bahnhof", "bhf"),
-    ("bahnhof", "bf"),
-    ("hb", "hauptbahnhof"),
-    ("hb", "hbf"),
-    ("hbf", "hauptbahnhof"),
-    ("hauptbahnhof", "hbf"),
-    ("zob", "busbahnhof"),
-    ("busbahnhof", "zob"),
-    ("pbf", "personenbahnhof"),
-    ("personenbahnhof", "pbf"),
-    ("pbf", "bahnhof"),
-    ("bf", "pbf"),
-    ("flughafen", "airport"),
+    ("bf", "bahnhof"), ("bf", "bhf"), ("bhf", "bf"), ("bahnhof", "bhf"), ("bahnhof", "bf"),
+    ("hb", "hauptbahnhof"), ("hb", "hbf"), ("hbf", "hauptbahnhof"), ("hauptbahnhof", "hbf"),
+    ("zob", "busbahnhof"), ("busbahnhof", "zob"), ("pbf", "personenbahnhof"), ("personenbahnhof", "pbf"),
+    ("pbf", "bahnhof"), ("bf", "pbf"), ("flughafen", "airport"),
 ];
 
 pub fn aliases(extended: bool) -> &'static [(String, String)] {
@@ -323,22 +300,13 @@ pub fn within1(q: &[u8], t: &[u8], prefix: bool) -> bool {
         || (qr.len() >= 2 && tr.len() >= 2 && qr[0] == tr[1] && qr[1] == tr[0] && eq(&qr[2..], &tr[2..]))
 }
 
-/// In a transposition a typed ß moves as one letter even though it
-/// occupies two bytes in the folded vocabulary ("Deßien" vs "Deißen").
+/// Transpositions treating folded `ss` (from `ß`) as a single letter ("Deßien" vs "Deißen").
 pub fn swap_ss(q: &[u8]) -> Vec<Vec<u8>> {
     let mut words = Vec::new();
     for (i, pair) in q.windows(2).take(40).enumerate() {
         if pair == b"ss" {
-            if i > 0 {
-                let mut w = q.to_vec();
-                w[i-1..i+2].rotate_left(1);
-                words.push(w);
-            }
-            if i+2 < q.len() {
-                let mut w = q.to_vec();
-                w[i..i+3].rotate_right(1);
-                words.push(w);
-            }
+            if i > 0 { let mut w = q.to_vec(); w[i - 1..i + 2].rotate_left(1); words.push(w); }
+            if i + 2 < q.len() { let mut w = q.to_vec(); w[i..i + 3].rotate_right(1); words.push(w); }
         }
     }
     words
