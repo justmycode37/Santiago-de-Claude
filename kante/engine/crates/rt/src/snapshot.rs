@@ -1381,8 +1381,8 @@ mod tests {
     }
 
     #[test]
-    fn dhid_aliases_cache_combine_and_own_feed_priority() {
-        let (mut tt, t_ch, t_de) = basel_karlsruhe();
+    fn dhid_stops_alias_stretches_and_incremental_cache() {
+        let (tt, t_ch, t_de) = basel_karlsruhe();
         let matcher = Matcher::new(&tt);
         let freiburg = tt.stops[matcher.stops_of_ref(&tt, 1, "de:08311:1001:0:2")[0] as usize].station;
         assert_eq!(matcher.station_of_ref(&tt, 1, "de:08311:1001:9:9"), Some(freiburg));
@@ -1405,8 +1405,12 @@ mod tests {
         let de2 = m2.iter().find(|m| m.trip == t_de).unwrap();
         assert!(Arc::ptr_eq(&de1.live, &de2.live), "unchanged TripUpdate must share Arc<TripLive> without cloning");
         assert_eq!(m2.iter().find(|m| m.trip == t_ch).unwrap().live.dep_delay, vec![0, 420, 420]);
+    }
 
-        // An update without a time of its own is as current as the document it is in, also when it did not change.
+    #[test]
+    fn an_unchanged_update_is_as_new_as_its_document() {
+        let (tt, _, t_de) = basel_karlsruhe();
+        let matcher = Matcher::new(&tt);
         let one_doc = |ts| delfi_doc(ts, &[("3515666694", &[("de:08311:1001:0:2", 180)])]);
         let mut cache_ts = IncrementalGtfsCache::default();
         let (_, u1, _) = cache_ts.ingest(&one_doc(1_797_250_000), &tt, &matcher, 1, 4, false).unwrap();
@@ -1415,8 +1419,11 @@ mod tests {
         let a = u1.iter().find(|m| m.trip == t_de).unwrap();
         let b = u2.iter().find(|m| m.trip == t_de).unwrap();
         assert_eq!((a.live.updated_at, b.live.updated_at), (1_797_250_000, 1_797_250_600));
+    }
 
-        // Two stretches of one trip in either order combine into one report.
+    #[test]
+    fn two_stretches_of_one_trip_in_one_document() {
+        let (mut tt, t_ch, _) = basel_karlsruhe();
         let id = tt.strings.len() as u32;
         tt.strings.push("3588888888");
         let mut aliases = tt.trip_aliases.to_vec();
@@ -1431,8 +1438,11 @@ mod tests {
             assert_eq!(on.len(), 1, "one report per trip and date");
             assert_eq!(&on[0].live.dep_delay[..], &[120, 600, 600], "Basel from the first, Freiburg on from the second");
         }
+    }
 
-        // Own feed wins over foreign in any order; cross-feed continuation carries delay unless cancelled.
+    #[test]
+    fn a_trips_own_feed_first_and_lateness_carried_once_over_all() {
+        let (mut tt, t_ch, t_de) = basel_karlsruhe();
         let d = day("2026-12-14");
         let rep = |trip: TripIdx, delay: i32, cancelled: bool, sources: u8| {
             let n = if trip == t_ch { 3 } else { 2 };
