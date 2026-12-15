@@ -83,7 +83,9 @@ mvv_csv() {
     echo "${url##*/}, as of $stamp, retrieved $(date -u +%F)" > "$tmp/SOURCE"; rm -f "$tmp/headers"
     swap_dir "$tmp" "$dest" && echo "wrote $dest ($(cat "$dest/SOURCE"))"; return 0
   fi
-  keep_or_warn "$dest/SOURCE" "nothing at $dest: $lost"; rm -rf "$tmp"
+  if [[ -s $dest/SOURCE ]]; then echo "keep  $dest (could not fetch a new one)"
+  else echo "warning: nothing at $dest: $lost" >&2; fi
+  rm -rf "$tmp"
 }
 mvv_csv "$REGION_RAW/fares/mvv" https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/Haltestellen_Tarifzonen_s26.csv \
   utf-8-sig 5000 "Germany will have no fares" "Globale ID" "Tarifzone TSR" "Gemeindegebiet"

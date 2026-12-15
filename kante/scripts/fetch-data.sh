@@ -85,7 +85,9 @@ fetch() { # fetch <url> <dest> [check [max seconds]]: check is a command run on 
     rm -f "$dest.part"
     return 1
   fi
-  [[ $dest == *.gz ]] && ! gzip -t "$dest.part" 2>/dev/null && gzip -n -c "$dest.part" > "$dest.part.gz" && mv "$dest.part.gz" "$dest.part"
+  if [[ $dest == *.gz ]] && ! gzip -t "$dest.part" 2>/dev/null; then
+    gzip -n -c "$dest.part" > "$dest.part.gz" && mv "$dest.part.gz" "$dest.part"
+  fi
   if [[ $dest == *.zip ]] && ! python3 -I -c 'import sys, zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).testzip() is None else 1)' "$dest.part" 2>/dev/null; then
     echo "error: $url gave a broken zip" >&2
     rm -f "$dest.part"
@@ -105,7 +107,7 @@ line_colours() {
   cmp -s "$list" "$dest" && { echo "have  $dest"; return 0; }
   mkdir -p "$(dirname "$dest")" && cp "$list" "$dest.part" && mv "$dest.part" "$dest" && echo "put   $dest"
 }
-(( only_colours )) && { line_colours; exit 0; }
+if (( only_colours )); then line_colours; exit 0; fi
 
 # The official building address register (~140 MB): an entrance point per building address. Optional: without it
 # the engine knows OpenStreetMap's doors only; a failed download keeps the file there is.
@@ -284,8 +286,8 @@ border_regions() {
       [[ ($regions == *,at,* && $r == austria) || ($regions == *,de,* && $r == germany/*) ]] && continue
       echo "$r"
     done
-    [[ $regions == *,de,* ]] && printf '%s\n' "${BORDER_REGIONS_DE[@]}"
-    [[ $regions == *,at,* ]] && printf '%s\n' "${BORDER_REGIONS_AT[@]}"
+    if [[ $regions == *,de,* ]]; then printf '%s\n' "${BORDER_REGIONS_DE[@]}"; fi
+    if [[ $regions == *,at,* ]]; then printf '%s\n' "${BORDER_REGIONS_AT[@]}"; fi
   } | awk '!seen[$0]++'
 }
 liechtenstein() {
@@ -588,7 +590,7 @@ if ! fetch "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf" "$R
   echo "keep  $RAW/osm/switzerland-latest.osm.pbf (could not fetch a new one)"
 fi
 liechtenstein
-[[ ${KANTE_REGIONS:-ch} == ch ]] && border
+if [[ ${KANTE_REGIONS:-ch} == ch ]]; then border; fi
 
 register
 occupancy || true
@@ -607,7 +609,7 @@ for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
     echo "warning: $part failed: region $region keeps the inputs there are" >&2; regions_failed=1
   fi
 done
-[[ ${KANTE_REGIONS:-ch} != ch ]] && border
+if [[ ${KANTE_REGIONS:-ch} != ch ]]; then border; fi
 if (( regions_failed )) && [[ ${KANTE_REQUIRE_REGIONS:-0} == 1 ]]; then
   echo "error: a region's inputs could not be fetched (KANTE_REQUIRE_REGIONS=1)" >&2; exit 1
 fi

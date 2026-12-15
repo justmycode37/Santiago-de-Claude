@@ -8,7 +8,7 @@ keep_or_warn() {
 
 swap_dir() {
   rm -rf "$2.old"; mkdir -p "$(dirname "$2")"
-  [[ -d $2 ]] && mv "$2" "$2.old"
+  if [[ -d $2 ]]; then mv "$2" "$2.old"; fi
   mv "$1" "$2" && rm -rf "$2.old"
 }
 
@@ -104,8 +104,7 @@ calendar() { # calendar <dest> <cc>...
   if curl -fsSL --retry 3 --max-time 120 --retry-max-time 120 -A "$UA" -o "$tmp/cal.tar.gz" "$OPENHOLIDAYS" &&
     check_py calendar "$tmp/cal.tar.gz" "$tmp/out" "$@"; then
     swap_dir "$tmp/out" "$dest" && echo "wrote $dest ($(cat "$dest/SOURCE"))"
-  else
-    keep_or_warn "$dest/SOURCE" "no calendar at $dest: the engine will have no holidays there"
-  fi
+  elif [[ -s $dest/SOURCE ]]; then echo "keep  $dest (could not fetch a new one)"
+  else echo "warning: no calendar at $dest: the engine will have no holidays there" >&2; fi
   rm -rf "$tmp"; return 0
 }
