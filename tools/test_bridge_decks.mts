@@ -195,6 +195,16 @@ console.log('grouping the lines of one structure');
   const ss = slip.spineS;
   check(!!slip.group && slip.group.spine === main, 'a branch that leaves at one end: grouped');
   check(!!ss && near(ss[1], 60, 0.1) && near(ss[2], 120, 0.1) && Number.isNaN(ss[3]), `its far point off the spine (${ss && [...ss].map((v) => v.toFixed(1))})`);
+  // one turning off sharply: the point it turns at is still on the spine
+  const main2 = line('secondary', [0, 0], [300, 0]), sharp = line('secondary', [0, 9], [100, 9], [110, 80]);
+  groupBridges([main2, sharp]);
+  const sh = sharp.spineS;
+  check(!!sh && near(sh[0], 0, 0.1) && near(sh[1], 100, 0.1) && Number.isNaN(sh[2]), `a sharp turn off: the turning point along the spine (${sh && [...sh].map((v) => v.toFixed(1))})`);
+  // the measured one the spine, though shorter
+  const measured = line('secondary', [0, 0], [200, 0]), longer = line('footway', [0, 6], [205, 6]);
+  measured.real = new Float64Array(2).fill(500);
+  groupBridges([measured, longer]);
+  check(measured.group?.spine === measured, 'a measured bridge beside a longer unmeasured one: the measured one is the spine');
 
   // a road, the tram tracks beside it and a footway beyond: one structure, the footway along the road too
   const r = line('secondary', [0, 0], [200, 0]), tram = line('transit', [0, 6.5], [180, 6.5]), foot = line('footway', [10, 11.2], [190, 11.2]);

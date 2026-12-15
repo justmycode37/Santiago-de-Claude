@@ -257,7 +257,7 @@ function neighbours(p: Bridge, q: Bridge, xp: XY[], xq: XY[]): number | null {
 
 /** Groups the bridges that are one structure: lines side by side, running the same way (within 30°), along at least
  *  30 m (or half the shorter), their decks' edges at most 3 m apart there, and, both measured, at most 2 m apart in
- *  height. A group is all those joined by such neighbours; each of them gets `group` (its spine is the longest),
+ *  height. A group is all those joined by such neighbours; each of them gets `group` (its spine is the longest measured one, else the longest),
  *  `widen` (half the gap to its nearest neighbour, at most 1.5 m) and `spineS`. What an earlier call set is cleared. */
 export function groupBridges(bridges: Bridge[]): void {
   for (const b of bridges) { delete b.group; delete b.widen; delete b.spineS; }
@@ -287,7 +287,9 @@ export function groupBridges(bridges: Bridge[]): void {
   for (let i = 0; i < n; i++) if (adj[i].length) { const r = find(i), g = groups.get(r); if (g) g.push(i); else groups.set(r, [i]); }
   for (const ids of groups.values()) {
     const members = ids.map((i) => bridges[i]);
-    const s = ids.reduce((x, y) => (lengthOf(bridges[y]) > lengthOf(bridges[x]) ? y : x)), spine = bridges[s];
+    // the spine: the longest measured one (its heights are the group's), else the longest
+    const rank = (i: number) => (bridges[i].real ? 1e9 : 0) + lengthOf(bridges[i]);
+    const s = ids.reduce((x, y) => (rank(y) > rank(x) ? y : x)), spine = bridges[s];
     const by = new Map<Structure, number>();
     for (const m of members) if (m.structure) by.set(m.structure, (by.get(m.structure) ?? 0) + 1);
     const structure = [...by].sort((x, y) => y[1] - x[1])[0]?.[0];
@@ -302,10 +304,14 @@ export function groupBridges(bridges: Bridge[]): void {
       const b = bridges[i], p = xy[i], last = p.length - 1, far = corridor.get(i)!;
       b.group = group;
       b.widen = Math.min(WIDEN_MAX, Math.max(0, Math.min(...adj[i].map((e) => e.gap)) / 2));
-      b.spineS = i === s ? Float64Array.from(b.along) : Float64Array.from(p, ([x, y], k) => {
-        const a = p[Math.max(0, k - 1)], c = p[Math.min(last, k + 1)];
+      // a point maps to the spine if the piece before it or the one after runs along it (a junction's point too)
+      const at = (x: number, y: number, a: XY, c: XY) => {
         const hit = onto(xy[s], spine.along, x, y, c[0] - a[0], c[1] - a[1]);
         return hit && !hit.off && hit.d <= far ? hit.s : NaN;
+      };
+      b.spineS = i === s ? Float64Array.from(b.along) : Float64Array.from(p, ([x, y], k) => {
+        const back = k > 0 ? at(x, y, p[k - 1], p[k]) : NaN;
+        return Number.isNaN(back) && k < last ? at(x, y, p[k], p[k + 1]) : back;
       });
     }
   }

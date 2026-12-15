@@ -498,7 +498,8 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   map draws it plus 1 m). Its height is measured where we have it (below), else `bridgeProfile()` from the ground at
   the bridge's ends, as for a train above. It is the one height everything uses (`vehicle-3d.ts deckOf()`): the drawn deck, a train on it (its way is matched to
   the nearest drawn bridge of its kind, a railway's or a road's, within 8 m running its way) and a tunnel's mouth at it. The deck is made again as soon as
-  the ground at its ends changes (the terrain coming in). Where no bridge is drawn, a train keeps its way's own deck.
+  the ground at its ends changes (the terrain coming in). Where no bridge is drawn (or none at all: zoomed out, or
+  not tilted), a train keeps its way's own deck.
 - **Its ends:** at an end on solid ground the deck runs on 8 m into the land, its top sloping down to 3 m under the
   ground there and its underside to 6 m, so the land hides where it stops and it seems to go into the map. An end at
   a tunnel's mouth or where the map's data stops is cut square.
@@ -508,8 +509,9 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   again after 30 s at the earliest). A drawn bridge takes a measured one of its kind (a railway's or a road's; a tram's
   either) when at least 70% of its points lie within 6 m of it, running its way (`matchReal()`). The measured heights are kept as they rise and fall along the bridge
   (×1.3, as the terrain) and set on the drawn ground at the bridge's solid ends, so they meet the land however the
-  two heights differ; with one solid end the shift at that end is used throughout, with none the middle shift of the
-  bridges in view. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
+  two heights differ. The shift at a solid end goes to none toward an end that is not solid (a tunnel's, as by the
+  Reuss in Lucerne, whose mouth is not the ground the shift was made for: kept throughout, it put the deck in the
+  river); with no solid end the measured heights are used as they are. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
 - **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
   `man_made=bridge` outline round it), known for 2,368 bridges, kept with the heights and taken when half the
   bridge's points agree (`src/bridge-shapes.ts` has the shapes' sums):
@@ -529,7 +531,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   way, the tram tracks, the footways), each its own bridge. Lines running the same way (within 30°) along at least
   30 m (or half the shorter), their decks' edges at most 3 m apart there, and, both measured, at most 2 m apart in
   height, are one group (`groupBridges()`, in `setBridges()`, again when the heights come in). Each takes the deck
-  height of its longest (the spine) where it runs along it, going back to its own over 10 m where it leaves (a
+  height of its spine (its longest measured line, else its longest) where it runs along it, going back to its own over 10 m where it leaves (a
   branch at a junction: `memberDeck()`), and is widened by half the gap to its nearest neighbour (at most 1.5 m a
   side), so the decks meet as one.
 - **A train's pictogram** (zoom 14 to 15) stands on the deck too: tilted, the vehicles' tracks are loaded from zoom

@@ -4,11 +4,11 @@
 // land), lit by the same shader chunk in the same colours (a deck's top as a roof, its sides and the piers as walls),
 // rising with the tilt and the zoom, and each over RISE_MS as it first comes. A bridge's mesh goes to the GPU when it
 // is made (a few milliseconds of making a frame at most) and is drawn with one call, and one for its lines.
-import type * as maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { overDraped } from './terrain.ts';
 import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
-import { LAYER as BUILDINGS_LAYER, LIT, LOOKS, RISE_MS, ease, eye, place, program, risen, type Program } from './buildings.ts';
+import { LAYER as BUILDINGS_LAYER, LIT, LOOKS, RISE_MS, ease, eye, mul, program, risen, type Program } from './buildings.ts';
 import { anyBridges, BRIDGE_ZOOM, collected, meshOf, type Mesh } from './bridge-3d.ts';
 import { view3D } from './vehicle-3d.ts';
 import { currentTheme } from '../theme.ts';
@@ -66,9 +66,12 @@ export function bridgeLift(b: Bridge): number {
   return t === undefined ? 0 : risen(BRIDGE_ZOOM) * ease(Math.min(1, (performance.now() - t) / RISE_MS));
 }
 
+/** Whether the bridges are drawn at all (risen, and the layer works). */
+export const bridgesDrawn = () => !broken && risen(BRIDGE_ZOOM) >= 0.01;
+
 // ---- On the GPU ----
 /** A bridge's mesh on the GPU, with its origin's Mercator x, y and metres a Mercator unit there (for the camera). */
-interface Gpu { vao: WebGLVertexArrayObject; buf: WebGLBuffer; mesh: Mesh; born: number; ox: number; oy: number; k: number }
+interface Gpu { vao: WebGLVertexArrayObject; buf: WebGLBuffer; mesh: Mesh; born: number; ox: number; oy: number; k: number; s: number }
 const gpus = new Map<Bridge, Gpu>();
 /** The bridges `gpus` is of; the meshes of those found before, drawn until the new ones are all made (no blink). */
 let list: Bridge[] = [], stale: Gpu[] = [];
@@ -84,7 +87,9 @@ function upload(g: WebGL2RenderingContext, b: Bridge, mesh: Mesh, gpu: Gpu | und
     g.enableVertexAttribArray(0);
     g.vertexAttribPointer(0, 4, g.FLOAT, false, 16, 0);
     g.bindVertexArray(null);
-    gpu = { vao, buf, mesh, born: bornOf(b, performance.now())!, ox: mercX(lng), oy: mercY(lat), k: EQUATOR_M * Math.cos(lat * Math.PI / 180) };
+    // (MapLibre's own metre: its earth is not EQUATOR_M round, and heights of hundreds of metres show the difference)
+    const s = maplibregl.MercatorCoordinate.fromLngLat(mesh.origin, 0).meterInMercatorCoordinateUnits();
+    gpu = { vao, buf, mesh, born: bornOf(b, performance.now())!, ox: mercX(lng), oy: mercY(lat), k: EQUATOR_M * Math.cos(lat * Math.PI / 180), s };
   }
   gpu.mesh = mesh;
   g.bindBuffer(g.ARRAY_BUFFER, gpu.buf);
@@ -102,8 +107,9 @@ function freeAll(g: WebGL2RenderingContext | null) {
   gpus.clear(); stale = []; frame.length = 0; prog = null;
 }
 function setup(g: WebGL2RenderingContext): boolean {
+  if (g.isContextLost()) { freeAll(g); return false; } // (its handles are dead: made again once it is back)
   if (prog) return true;
-  if (broken || g.isContextLost()) return false;
+  if (broken) return false;
   try {
     prog = program(g, VS, FS, ['u_matrix', 'u_lift', 'u_eye', 'u_wall', 'u_roof', 'u_line']);
   } catch (e) {
@@ -121,22 +127,33 @@ function prepare(g: WebGL2RenderingContext) {
   const found = collected();
   if (found !== list) { for (const x of gpus.values()) stale.push(x); gpus.clear(); list = found; }
   const view = view3D();
-  if (!view || risen(BRIDGE_ZOOM) < 0.01) return;
+  if (!view || risen(BRIDGE_ZOOM) < 0.01) { for (const x of stale) free(g, x); stale = []; return; }
   const bounds = map.getBounds(), W = bounds.getWest(), S = bounds.getSouth(), E = bounds.getEast(), N = bounds.getNorth();
   const t0 = performance.now();
-  let left = false;
+  let left = false, built = false;
   for (const b of list) {
     const [w, s, e, n] = b.box;
     if (e < W || w > E || n < S || s > N) continue;
-    const mesh = meshOf(view, b, performance.now() - t0 < BUILD_MS);
+    // (one made a frame at least: a slow frame still gets on)
+    const mesh = meshOf(view, b, !built || performance.now() - t0 < BUILD_MS);
     let gpu = gpus.get(b);
     if (mesh === undefined) { left = true; if (gpu) frame.push(gpu); continue; }
     if (!mesh) { if (gpu) { free(g, gpu); gpus.delete(b); } continue; }
-    if (gpu?.mesh !== mesh) gpus.set(b, gpu = upload(g, b, mesh, gpu));
+    if (gpu?.mesh !== mesh) { gpus.set(b, gpu = upload(g, b, mesh, gpu)); built = true; }
     frame.push(gpu);
   }
   if (left) map.triggerRepaint();
   else if (stale.length) { for (const x of stale) free(g, x); stale = []; }
+}
+
+const local = new Float64Array(16), matrix = new Float32Array(16);
+/** A bridge's metres → clip space (as buildings.ts place(), from its origin's Mercator place made on upload). */
+function placeAt(main: ArrayLike<number>, x: Gpu): Float32Array {
+  const { s } = x;
+  local.fill(0);
+  local[0] = s; local[5] = -s; local[10] = s; local[12] = x.ox; local[13] = x.oy; local[15] = 1;
+  mul(matrix, main, local);
+  return matrix;
 }
 
 /** The bridges (render): each with its matrix and how far it has risen, its triangles, then its lines. */
@@ -156,7 +173,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   for (let i = 0, n = frame.length + stale.length; i < n; i++) {
     const x = i < frame.length ? frame[i] : stale[i - frame.length], { mesh } = x, rise = Math.min(1, (now - x.born) / RISE_MS);
     if (rise < 1) rising = true;
-    g.uniformMatrix4fv(u.u_matrix, false, place(main, mesh.origin));
+    g.uniformMatrix4fv(u.u_matrix, false, placeAt(main, x));
     g.uniform1f(u.u_lift, lift * ease(rise));
     g.uniform3f(u.u_eye, (cx - x.ox) * x.k + cam.east, -(cy - x.oy) * x.k + cam.north, cam.up);
     g.uniform1f(u.u_line, 0);
@@ -173,7 +190,7 @@ const layer: maplibregl.CustomLayerInterface = {
   type: 'custom',
   renderingMode: '3d',
   // (the same context again, a style rebuilt: the meshes on the GPU stay)
-  onAdd(_map, g) { if (gl !== g) freeAll(gl); gl = g; },
+  onAdd(_map, g) { if (gl !== g || g.isContextLost()) freeAll(gl); gl = g; },
   // (also as the context is lost)
   onRemove() { freeAll(gl); gl = null; },
   prerender(g) { if (setup(g)) prepare(g); else frame.length = 0; },
@@ -188,9 +205,8 @@ function syncShown() {
     if ((map.getLayoutProperty(LAYER, 'visibility') ?? 'visible') !== visibility) map.setLayoutProperty(LAYER, 'visibility', visibility, { validate: false });
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
-/** The layer next to the buildings' (either side: buildings.ts puts its own just under the first layer over the draped
- *  map, which may be this one, and moving this under it again each time would never end), else just under the glass
- *  stations, else over the draped map. Both are depth tested: their order hardly shows. */
+/** The layer just under the buildings', else just under the glass stations, else over the draped map. All are depth
+ *  tested: their order hardly shows. */
 function addLayer() {
   try {
     if (!map.getSource('route')) return;
