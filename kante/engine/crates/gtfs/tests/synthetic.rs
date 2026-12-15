@@ -450,39 +450,27 @@ fn imports_synthetic_feed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A line keeps the colour its feed gives it; else its feed's list gives it one: by operator and number, by where its
-/// rides go where the operator has several lines of the number, else the operator's; else it has none.
 #[test]
 fn line_colours_from_the_lists() {
     let dir = temp_dir("colours");
     let zip = dir.join("gtfs.zip");
-    // R2 (bus "10") coloured by the feed
-    let files: Vec<_> = feed()
-        .into_iter()
-        .map(|(n, body)| if n == "routes.txt" { (n, body.replacen("route_type\r\n", "route_type,route_color\r\n", 1).replacen("\"700\"", "\"700\",\"FF0000\"", 1)) } else { (n, body) })
-        .collect();
+    let files: Vec<_> = feed().into_iter().map(|(n, b)| if n == "routes.txt" { (n, b.replacen("route_type\r\n", "route_type,route_color\r\n", 1).replacen("\"700\"", "\"700\",\"FF0000\"", 1)) } else { (n, b) }).collect();
     write_zip(&zip, &files);
     let run = |list: &[u8]| {
         let path = dir.join("colours.tsv");
         std::fs::write(&path, list).unwrap();
-        let mut input = input(&zip, None, 300);
-        input.colours.push(ColourInput { id: "test".into(), format: "kante-colours".into(), path });
-        let imported = import_feeds(&[input], None).unwrap();
-        let tt = imported.timetable;
-        verify(&tt).unwrap();
-        let colour = |name: &str| tt.line_color((0..tt.lines.len() as LineIdx).find(|&i| tt.line_name(i) == name).unwrap()).0;
-        (colour("S1"), colour("10"), imported.reports.into_iter().next().unwrap())
+        let mut inp = input(&zip, None, 300);
+        inp.colours.push(ColourInput { id: "test".into(), format: "kante-colours".into(), path });
+        let imp = import_feeds(&[inp], None).unwrap();
+        verify(&imp.timetable).unwrap();
+        let col = |name: &str| imp.timetable.line_color((0..imp.timetable.lines.len() as LineIdx).find(|&i| imp.timetable.line_name(i) == name).unwrap()).0;
+        (col("S1"), col("10"), imp.reports.into_iter().next().unwrap())
     };
-    // S1's rides go to Gamma, and one to Alpha: the list's S1 to Gamma is the line's, and the ride to Alpha is counted
     let (s1, bus, rep) = run(b"# a list\ntest \"bahn\" ag\tS1\t00FF00\tGamma;Delta\ntest \"bahn\" ag\tS1\t0000FF\tOmega\ntest \"bahn\" ag\t10\t123456\n");
-    assert_eq!((s1.as_str(), bus.as_str()), ("00FF00", "FF0000"));
-    assert_eq!((rep.lines_own_colour, rep.lines_listed_colour.clone(), rep.lines_colour_split), (1, vec![("test".to_string(), 1)], 0));
-    assert!(rep.rides_colour_unlisted >= 1, "{}", rep.rides_colour_unlisted);
-    // two lines of the number among its rides: the operator's colour; a number the list does not have: none
+    assert!((s1.as_str(), bus.as_str(), rep.lines_own_colour, rep.lines_colour_split) == ("00FF00", "FF0000", 1, 0) && rep.lines_listed_colour == [("test".into(), 1)] && rep.rides_colour_unlisted >= 1);
     let (s1, _, rep) = run(b"Test \"Bahn\" AG\tS1\t00FF00\tGamma\nTest \"Bahn\" AG\tS1\t0000FF\tAlpha\ntest \"bahn\" ag\t*\tABCDEF\n");
     assert_eq!((s1.as_str(), rep.lines_colour_split), ("ABCDEF", 1));
-    let (s1, _, _) = run(b"test \"bahn\" ag\tS2\t00FF00\n");
-    assert_eq!(s1, "");
+    assert_eq!(run(b"test \"bahn\" ag\tS2\t00FF00\n").0, "");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

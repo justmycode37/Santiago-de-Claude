@@ -8,12 +8,6 @@
 //! gtfs-import --data DIR --regions ch,de,at [--today YYYY-MM-DD] [--join-report FILE]
 //!             [--train NUMBER]... [--inland OPERATOR|all]... [--numbers FILE] [--out FILE | --no-save] [--date YYYY-MM-DD]
 //! ```
-//! The second form imports the feeds of several regions (`kante_core::region`) from a data directory into one
-//! timetable, as `kante build --regions` does, and prints the join's report; `--train` prints every trip with
-//! that train number on `--date`: its calls with platforms, its aliases and what it continues as; `--inland`
-//! the patterns of an operator (part of its name, or `all`) that call inside a region which keeps the rides
-//! inside it for its own feeds, the calls inside in brackets; `--numbers` writes every station trains call at, of a
-//! country that has station numbers, as TSV (key, name, number: 0 where none), to check them.
 //! Paths default to `data/raw/gtfs/gtfs.zip`, `data/raw/atlas` and
 //! `data/built/timetable.bin` under the project root (found from the current
 //! directory or its parents). `--check FILE` loads an existing cache instead
@@ -203,8 +197,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// `--numbers`: every station trains call at, of a country some station has a number in, as TSV: its key, its
-/// name and its number (0 where none).
 fn write_numbers(tt: &Timetable, path: &Path) -> Result<()> {
     use std::fmt::Write as _;
     let n = tt.stations.len() as StationIdx;
@@ -217,45 +209,25 @@ fn write_numbers(tt: &Timetable, path: &Path) -> Result<()> {
     std::fs::write(path, out).with_context(|| format!("write {}", path.display()))
 }
 
-/// The patterns of the operators named `query` (part of the name; "all": every one) that carry the inland mark:
-/// each with its trips, one trip's id and its calls, those with an inland number in brackets.
 fn print_inland(tt: &Timetable, query: &str) {
-    println!("\n== patterns with calls inside a region that keeps its inland rides: operator {query} ==");
+    println!("\n== inland patterns: {query} ==");
     let (mut patterns, mut trips) = (0u64, 0u64);
-    for (p, pat) in tt.patterns.iter().enumerate() {
-        let operator = tt.agency_name(tt.lines[pat.line as usize].agency);
-        if pat.marks & PATTERN_INLAND == 0 || pat.n_trips == 0 || !(query == "all" || operator.contains(query)) {
+    for (p, pat) in tt.patterns.iter().enumerate().filter(|(_, p)| p.marks & PATTERN_INLAND != 0 && p.n_trips > 0) {
+        let op = tt.agency_name(tt.lines[pat.line as usize].agency);
+        if query != "all" && !op.contains(query) {
             continue;
         }
-        patterns += 1;
-        trips += pat.n_trips as u64;
-        let (stops, flags) = (tt.pattern_stops(p as u32), tt.pattern_flags(p as u32));
+        (patterns, trips) = (patterns + 1, trips + pat.n_trips as u64);
         let t = pat.trips_off;
-        let calls: Vec<String> = stops
-            .iter()
-            .zip(flags)
-            .map(|(&s, &f)| {
-                let name = tt.station_name(tt.stops[s as usize].station);
-                if inland_of(f) != 0 { format!("[{name}]") } else { name.to_string() }
-            })
-            .collect();
-        let line = &tt.lines[pat.line as usize];
-        println!(
-            "{} · {} {} · {} trips · {}{} {} · {}",
-            tt.feeds.get(tt.trip_feed(t) as usize).map_or("?", |f| f.id.as_str()),
-            operator,
-            tt.meta_str(line.name),
-            pat.n_trips,
-            tt.trip_gtfs_id(t),
-            if tt.trips[t as usize].flags & TRIP_PIECE != 0 { " (piece)" } else { "" },
-            hms(tt.dep(t, 0)),
-            calls.join(" – ")
-        );
+        let calls: Vec<String> = tt.pattern_stops(p as u32).iter().zip(tt.pattern_flags(p as u32)).map(|(&s, &f)| {
+            let n = tt.station_name(tt.stops[s as usize].station);
+            if inland_of(f) != 0 { format!("[{n}]") } else { n.into() }
+        }).collect();
+        println!("{} · {op} {} · {} trips · {}{} {} · {}", tt.feed(tt.trip_feed(t)).map_or("?", |f| f.id.as_str()), tt.meta_str(tt.lines[pat.line as usize].name), pat.n_trips, tt.trip_gtfs_id(t), if tt.trips[t as usize].flags & TRIP_PIECE != 0 { " (piece)" } else { "" }, hms(tt.dep(t, 0)), calls.join(" – "));
     }
     println!("{patterns} patterns, {trips} trips");
 }
 
-/// What each feed brought, and what runs of it on `date`.
 fn feeds(tt: &Timetable, date: Date) {
     println!("\n== feeds ==");
     for (f, feed) in tt.feeds.iter().enumerate() {
@@ -264,163 +236,64 @@ fn feeds(tt: &Timetable, date: Date) {
         let active = (0..tt.trips.len() as u32).filter(|&t| tt.trip_feed(t) == f && tt.trip_active(t, date)).count();
         let stations = (0..tt.stations.len() as u32).filter(|&s| tt.station_feed(s) == f).count();
         let stops = (0..tt.stops.len() as u32).filter(|&s| tt.stop_feed(s) == f).count();
-        let patterns = tt.patterns.iter().filter(|p| p.n_trips > 0 && tt.trip_feed(p.trips_off) == f).count();
-        println!(
-            "{} ({}): {} .. {}  stations {}  stops {}  patterns {}  trips {} ({} on {})",
-            feed.id,
-            feed.name,
-            time::fmt_date(feed.start_date),
-            time::fmt_date(feed.end_date),
-            stations,
-            stops,
-            patterns,
-            trips,
-            active,
-            time::fmt_date(date)
-        );
+        let pats = tt.patterns.iter().filter(|p| p.n_trips > 0 && tt.trip_feed(p.trips_off) == f).count();
+        println!("{} ({}): {} .. {}  stations {stations}  stops {stops}  patterns {pats}  trips {trips} ({active} on {})", feed.id, feed.name, time::fmt_date(feed.start_date), time::fmt_date(feed.end_date), time::fmt_date(date));
     }
     let mut src = [0usize; 6];
-    for s in 0..tt.stops.len() as u32 {
-        src[tt.stop_source(s) as usize] += 1;
-    }
-    println!("positions from: feed {}  atlas {}  zhv {}  osm {}  override {}", src[1], src[2], src[3], src[4], src[5]);
-    println!("trip aliases {}  station aliases {}  continuations {}", tt.trip_aliases.len(), tt.station_aliases.len(), tt.continuations.len());
-    let floors = (0..tt.stops.len() as u32).filter_map(|s| tt.stop_level(s)).collect::<Vec<_>>();
-    println!(
-        "lines with a colour {} of {}  stops with a floor from the feed {} ({} not the street)  sector signs {}",
-        tt.line_colors.iter().filter(|c| c[0] != 0).count(),
-        tt.lines.len(),
-        floors.len(),
-        floors.iter().filter(|l| **l != 0.0).count(),
-        tt.sector_points.len()
-    );
-    fast_hops(tt);
-}
-
-/// Hops no vehicle makes: more than 20 km at more than 400 km/h, by the first trip of each pattern. Each is a stop
-/// in the wrong place (or a stop time at something that is not the stop the feed means), and the planner would
-/// ride it.
-fn fast_hops(tt: &Timetable) {
-    let mut per_feed = vec![0usize; tt.feeds.len().max(1)];
-    // (and what is not a train: more than 5 km at more than 200 km/h)
-    let mut slow = vec![0usize; tt.feeds.len().max(1)];
-    let mut slow_found: Vec<(f32, i32, TripIdx, usize)> = Vec::new();
-    let mut found: Vec<(f32, i32, TripIdx, usize)> = Vec::new();
-    for p in tt.patterns.iter().filter(|p| p.n_trips > 0) {
-        let t = p.trips_off;
-        let (stops, times) = (tt.pattern_stops(tt.trips[t as usize].pattern), tt.trip_times(t));
-        for i in 0..stops.len().saturating_sub(1) {
-            let (a, b) = (&tt.stops[stops[i] as usize], &tt.stops[stops[i + 1] as usize]);
-            let (d, dt) = (a.pos.dist_m(&b.pos), times.arr(i + 1) - times.dep(i));
-            if d > 20_000.0 && d > dt.max(0) as f32 * (400.0 / 3.6) {
-                per_feed[tt.trip_feed(t) as usize] += 1;
-                found.push((d, dt, t, i));
-            } else if tt.trip_line(t).mode != Mode::Rail && d > 5_000.0 && d > dt.max(0) as f32 * (200.0 / 3.6) {
-                slow[tt.trip_feed(t) as usize] += 1;
-                slow_found.push((d, dt, t, i));
-            }
-        }
-    }
-    let per_feed: Vec<String> = per_feed.iter().enumerate().map(|(f, n)| format!("{} {n}", tt.feed(f as FeedIdx).map_or("?", |f| f.id.as_str()))).collect();
-    println!("hops of more than 20 km at more than 400 km/h (first trip of each pattern): {}", per_feed.join("  "));
-    println!("  not trains, more than 5 km at more than 200 km/h: {slow:?}");
-    slow_found.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for &(d, dt, t, i) in slow_found.iter().step_by((slow_found.len() / 5).max(1)) {
-        let stops = tt.pattern_stops(tt.trips[t as usize].pattern);
-        let name = |s: u32| format!("{} [{}]", tt.station_name(tt.stops[s as usize].station), tt.stop_gtfs_id(s));
-        println!("    {:.1} km in {dt} s: {} -> {}  ({} {}, trip {})", d / 1000.0, name(stops[i]), name(stops[i + 1]), tt.line_category(tt.trip_line_idx(t)), tt.line_name(tt.trip_line_idx(t)), tt.trip_gtfs_id(t));
-    }
-    found.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let far = found.iter().filter(|x| x.0 > 2_500_000.0).count();
-    println!("  {far} of them longer than 2500 km; the longest, and the longest of the others:");
-    for &(d, dt, t, i) in found.iter().take(4).chain(found.iter().skip(far).step_by(((found.len() - far) / 40).max(1))) {
-        let stops = tt.pattern_stops(tt.trips[t as usize].pattern);
-        let name = |s: u32| format!("{} [{}]", tt.station_name(tt.stops[s as usize].station), tt.stop_gtfs_id(s));
-        println!("  {:.0} km in {dt} s: {} -> {}  ({} {}, trip {})", d / 1000.0, name(stops[i]), name(stops[i + 1]), tt.line_category(tt.trip_line_idx(t)), tt.line_name(tt.trip_line_idx(t)), tt.trip_gtfs_id(t));
-    }
+    for s in 0..tt.stops.len() as u32 { src[tt.stop_source(s) as usize] += 1; }
+    let floors: Vec<_> = (0..tt.stops.len() as u32).filter_map(|s| tt.stop_level(s)).collect();
+    println!("positions: feed {} atlas {} zhv {} osm {} override {}  aliases {}/{}  conts {}  colours {}/{}  floors {} ({} non-zero)  sectors {}", src[1], src[2], src[3], src[4], src[5], tt.trip_aliases.len(), tt.station_aliases.len(), tt.continuations.len(), tt.line_colors.iter().filter(|c| c[0] != 0).count(), tt.lines.len(), floors.len(), floors.iter().filter(|l| **l != 0.0).count(), tt.sector_points.len());
 }
 
 fn digits(s: &str) -> u64 {
     s.bytes().filter(u8::is_ascii_digit).fold(0u64, |n, c| n.saturating_mul(10).saturating_add((c - b'0') as u64))
 }
 
-/// Every trip with train number `n` on `date` (and the day before, for runs past midnight): for checking by hand
-/// that a train two feeds have is in the timetable once, whole.
 fn train(tt: &Timetable, n: u64, date: Date) {
     println!("\n== train {n} on {} ==", time::fmt_date(date));
     let (mut found, mut other, mut alone) = (0, 0, 0);
-    // of the trips that do not run on the day: per feed, the nearest day one does
     let mut nearest: Vec<Option<Date>> = vec![None; tt.feeds.len().max(1)];
     for t in 0..tt.trips.len() as u32 {
         let trip = &tt.trips[t as usize];
-        let line = tt.trip_line(t);
-        if line.mode != Mode::Rail || digits(tt.str(trip.short_name)) != n || tt.str(trip.short_name).is_empty() {
+        if tt.trip_line(t).mode != Mode::Rail || digits(tt.str(trip.short_name)) != n || tt.str(trip.short_name).is_empty() {
             continue;
         }
         if !tt.trip_active(t, date) {
             other += 1;
             let near = (1..=60).flat_map(|d| [date - d, date + d]).find(|&d| tt.trip_active(t, d));
             let slot = &mut nearest[tt.trip_feed(t) as usize];
-            if let Some(d) = near.filter(|d| slot.map_or(true, |s| (d - date).abs() < (s - date).abs())) {
-                *slot = Some(d);
-            }
+            if let Some(d) = near.filter(|d| slot.is_none_or(|s| (d - date).abs() < (s - date).abs())) { *slot = Some(d); }
             continue;
         }
         found += 1;
-        // (the Swiss feed has the number on many small railways: only what touches another feed is shown)
         let tied = |a: TripIdx, b: TripIdx| tt.trip_feed(a) != tt.trip_feed(b);
         if tt.feeds.len() > 1 && tt.trip_feed(t) == 0 && tt.aliases_of_trip(t).is_empty() && !tt.continuations.iter().any(|c| (c.from == t && tied(t, c.to)) || (c.to == t && tied(t, c.from))) {
             alone += 1;
             continue;
         }
-        let feed = tt.feed(tt.trip_feed(t)).map_or("?", |f| f.id.as_str());
+        let feed_id = |f: FeedIdx| tt.feed(f).map_or("?", |f| f.id.as_str());
         let l = tt.trip_line_idx(t);
-        println!("-- [{feed}] {} \"{}\" {} {} -> {}", tt.trip_gtfs_id(t), tt.str(trip.short_name), tt.line_category(l), tt.line_name(l), tt.str(trip.headsign));
-        let times = tt.trip_times(t);
-        let stops = tt.pattern_stops(trip.pattern);
+        println!("-- [{}] {} \"{}\" {} {} -> {}", feed_id(tt.trip_feed(t)), tt.trip_gtfs_id(t), tt.str(trip.short_name), tt.line_category(l), tt.line_name(l), tt.str(trip.headsign));
+        let (times, stops) = (tt.trip_times(t), tt.pattern_stops(trip.pattern));
         for (i, &s) in stops.iter().enumerate() {
             let stop = &tt.stops[s as usize];
-            // (the platform another feed's copy of the train names, where this one names none)
-            let theirs = tt.call_stop_on(t, i, date).map(|c| format!("  pl. {} says {}", tt.stop_label(c.stop), tt.feed(c.feed).map_or("?", |f| f.id.as_str()))).unwrap_or_default();
-            println!(
-                "   {:>2} {} {}  {:<34} pl. {:<5} {:<8} {}  [{}]{theirs}",
-                i,
-                hms(times.arr(i)),
-                hms(times.dep(i)),
-                tt.station_name(stop.station),
-                tt.stop_label(s),
-                format!("{:?}", stop.precision).to_lowercase(),
-                tt.feed(tt.stop_feed(s)).map_or("?", |f| f.id.as_str()),
-                tt.stop_gtfs_id(s)
-            );
+            let theirs = tt.call_stop_on(t, i, date).map(|c| format!("  pl. {} says {}", tt.stop_label(c.stop), feed_id(c.feed))).unwrap_or_default();
+            println!("   {:>2} {} {}  {:<34} pl. {:<5} {:<8} {}  [{}]{theirs}", i, hms(times.arr(i)), hms(times.dep(i)), tt.station_name(stop.station), tt.stop_label(s), format!("{:?}", stop.precision).to_lowercase(), feed_id(tt.stop_feed(s)), tt.stop_gtfs_id(s));
         }
         for a in tt.aliases_of_trip(t) {
             let on = a.service == NONE || tt.service_active(a.service, date);
-            println!(
-                "   alias [{}] {} calls {}..{}{}",
-                tt.feed(a.feed).map_or("?", |f| f.id.as_str()),
-                tt.str(a.id),
-                a.from,
-                if a.to == TripAlias::WHOLE { "end".to_string() } else { a.to.to_string() },
-                if on { "" } else { " (not on this day)" }
-            );
+            println!("   alias [{}] {} calls {}..{}{}", feed_id(a.feed), tt.str(a.id), a.from, if a.to == TripAlias::WHOLE { "end".into() } else { a.to.to_string() }, if on { "" } else { " (not on this day)" });
         }
-        for c in tt.continuations_from(t) {
-            if c.service == NONE || tt.service_active(c.service, date) {
-                println!("   continues as [{}] {}", tt.feed(tt.trip_feed(c.to)).map_or("?", |f| f.id.as_str()), tt.trip_gtfs_id(c.to));
-            }
+        for c in tt.continuations_from(t).iter().filter(|c| c.service == NONE || tt.service_active(c.service, date)) {
+            println!("   continues as [{}] {}", feed_id(tt.trip_feed(c.to)), tt.trip_gtfs_id(c.to));
         }
-        for c in tt.continuations.iter().filter(|c| c.to == t) {
-            if c.service == NONE || tt.service_active(c.service, date) {
-                println!("   continued from [{}] {}", tt.feed(tt.trip_feed(c.from)).map_or("?", |f| f.id.as_str()), tt.trip_gtfs_id(c.from));
-            }
+        for c in tt.continuations.iter().filter(|c| c.to == t && (c.service == NONE || tt.service_active(c.service, date))) {
+            println!("   continued from [{}] {}", feed_id(tt.trip_feed(c.from)), tt.trip_gtfs_id(c.from));
         }
     }
     println!("   {found} trips on the day ({alone} of the first feed alone, not shown), {other} more with the number on other days");
-    for (f, d) in nearest.iter().enumerate() {
-        if let Some(d) = d {
-            println!("   nearest other day in feed {}: {}", tt.feed(f as FeedIdx).map_or("?", |f| f.id.as_str()), time::fmt_date(*d));
-        }
+    for (f, d) in nearest.iter().enumerate().filter_map(|(f, d)| d.map(|d| (f, d))) {
+        println!("   nearest other day in feed {}: {}", tt.feed(f as FeedIdx).map_or("?", |f| f.id.as_str()), time::fmt_date(d));
     }
 }
 
@@ -495,12 +368,8 @@ fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
     }
 }
 
-/// The stations whose name, or one of whose other names, has `query` in it (`--names`; "~17" for a sample of
-/// every 17th station that has a town or another name; "=at:" for the stations whose id begins so and whose name
-/// has the town put in front): id, name, town, other names.
 fn print_names(tt: &Timetable, query: &str) {
-    let q = kante_core::text::normalize(query);
-    let every: Option<usize> = query.strip_prefix('~').and_then(|n| n.parse().ok());
+    let (q, every) = (kante_core::text::normalize(query), query.strip_prefix('~').and_then(|n| n.parse::<usize>().ok()));
     println!("\n== station names: {query} ==");
     let (mut shown, mut seen) = (0, 0);
     for st in 0..tt.stations.len() as StationIdx {
@@ -510,13 +379,9 @@ fn print_names(tt: &Timetable, query: &str) {
             (Some(_), _) => !other.is_empty() || !tt.station_town(st).is_empty(),
             (None, None) => kante_core::text::normalize(tt.station_name(st)).contains(&q) || other.iter().any(|n| kante_core::text::normalize(tt.str(n.name)).contains(&q)),
         };
-        if !hit {
-            continue;
-        }
+        if !hit { continue; }
         seen += 1;
-        if every.is_some_and(|n| seen % n.max(1) != 0) || shown >= 400 {
-            continue;
-        }
+        if every.is_some_and(|n| seen % n.max(1) != 0) || shown >= 400 { continue; }
         shown += 1;
         let other: Vec<String> = other.iter().map(|n| format!("{}{}[{}]", if n.kind == NAME_AS_WRITTEN { "written " } else { "" }, tt.str(n.name), tt.feed(n.feed).map_or("?", |f| f.id.as_str()))).collect();
         println!("  {:<28} {:<44} town {:<24} weight {:>6}  {}", tt.station_gtfs_id(st), tt.station_name(st), tt.station_town(st), tt.stations[st as usize].weight, other.join(" | "));

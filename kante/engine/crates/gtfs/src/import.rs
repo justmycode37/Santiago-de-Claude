@@ -1,26 +1,26 @@
 //! The import pipeline: zip members → tables → patterns → `Timetable`.
 
-use crate::assemble::{self, Added, Builder, Piece};
 use crate::atlas::{self, Atlas};
+use crate::colours;
 use crate::csv::{self, Field, Header, Table};
 use crate::ifopt;
 use crate::join::cut::{self, Decided, FeedEnds, Resolver, Seg};
 use crate::join::pairs::{self, PairStats};
-use crate::join::report::{FeedLine, JoinReport, Unjoined};
+use crate::join::report::{FeedLine, InlandLine, JoinReport, Unjoined};
 use crate::join::stations::{self, How, Overrides, Places};
-use crate::join::{CtxParts, FeedCtx, Tk, TripIndex, UNUSABLE};
-use crate::model::{Agency, Line, Station, Stop};
+use crate::join::{CtxParts, FeedCtx, Grid, Tk, TripIndex, UNUSABLE};
 use crate::patterns::{self, Unit};
-use crate::registry::{NoRegistry, Registry, Zhv};
+use crate::registry::Zhv;
 use crate::report::ImportReport;
-use crate::runs::{Compactor, Runs};
+use crate::runs::{call_flags, call_stop, Compactor, Runs};
 use crate::stop_times::{self, StRow};
 use crate::{zipio, FeedInput, FeedKind};
 use anyhow::{anyhow, bail, Context, Result};
-use kante_core::time::{self, Date};
+use kante_core::flat::Strs;
+use kante_core::time::{self, Date, Secs};
 use kante_core::*;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::Path;
 use std::sync::mpsc::{channel, sync_channel};
 use std::thread::ScopedJoinHandle;
@@ -74,6 +74,20 @@ pub(crate) fn mode_of(route_type: u16) -> Mode {
         6 => Mode::Cableway,
         7 => Mode::Funicular,
         _ => Mode::Other,
+    }
+}
+
+/// Weight of one departure in `Station::weight`. Rail dominates so that the
+/// railway station outranks the bus stops named after it.
+fn mode_weight(m: Mode) -> f64 {
+    match m {
+        Mode::Rail => 10.0,
+        Mode::RackRail => 5.0,
+        Mode::Metro => 4.0,
+        Mode::Boat => 3.0,
+        Mode::Tram | Mode::Funicular => 2.0,
+        Mode::Bus | Mode::Cableway | Mode::Lift | Mode::Other => 1.0,
+        Mode::OnDemand => 0.5,
     }
 }
 
@@ -135,7 +149,7 @@ fn parse_routes(
             name = t.text_opt(c_long);
         }
         ids.insert(id.to_vec(), lines.len() as u32);
-        let colors = crate::model::colors_of(t.get_opt(c_color), t.get_opt(c_text));
+        let colors = colours::colors_of(t.get_opt(c_color), t.get_opt(c_text));
         lines.push(Line { gtfs_route_id: t.text(c_id), name, category: t.text_opt(c_desc), mode: mode_of(route_type), route_type, agency, colors });
     }
     Ok((lines, ids))
@@ -931,34 +945,183 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas, rep: &mut ImportR
 }
 
 // ---------------------------------------------------------------------------
-// One feed, read
+// Working model, string pool and timetable builder
 // ---------------------------------------------------------------------------
 
-/// A feed as read: its tables in the feed's own numbers (rows of its files), and its stop times in compact form
-/// (`crate::runs`). Nothing here knows of other feeds.
+#[derive(Clone, Debug)]
+pub(crate) struct Stop {
+    pub gtfs_id: String,
+    pub sloid: String,
+    pub station: StationIdx,
+    pub pos: LatLon,
+    pub label: String,
+    pub sectors: String,
+    pub precision: Precision,
+    pub compass: i16,
+    pub access: QuayAccess,
+    pub modes: u16,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Station {
+    pub gtfs_id: String,
+    pub name: String,
+    pub pos: LatLon,
+    pub didok: u32,
+    pub stops: Vec<StopIdx>,
+    pub weight: u32,
+    pub modes: u16,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Agency {
+    pub gtfs_id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Line {
+    pub gtfs_route_id: String,
+    pub name: String,
+    pub category: String,
+    pub mode: Mode,
+    pub route_type: u16,
+    pub agency: u32,
+    pub colors: [u8; 8],
+}
+
+/// Flatten working structs into `Timetable`'s string pool, preserving single-feed Swiss interning order.
+#[allow(clippy::type_complexity)]
+fn flatten(
+    agencies: Vec<Agency>,
+    listed_agencies: usize,
+    lines: Vec<Line>,
+    stations: Vec<Station>,
+    stops: Vec<Stop>,
+) -> (Strs, Vec<kante_core::Agency>, Vec<kante_core::Line>, Vec<kante_core::Station>, Vec<Vec<StopIdx>>, Vec<kante_core::Stop>, Vec<[u8; 8]>) {
+    let mut strs = Strs::new();
+    strs.push("");
+    let mut map: FxHashMap<String, StrIdx> = FxHashMap::default();
+    let mut intern = |s: &str| -> StrIdx {
+        if s.is_empty() {
+            return 0;
+        }
+        if let Some(&i) = map.get(s) {
+            return i;
+        }
+        let i = strs.len() as StrIdx;
+        strs.push(s);
+        map.insert(s.to_string(), i);
+        i
+    };
+    for a in &agencies[..listed_agencies.min(agencies.len())] {
+        intern(&a.gtfs_id);
+        intern(&a.name);
+    }
+    for l in &lines {
+        if l.agency as usize >= listed_agencies {
+            if let Some(a) = agencies.get(l.agency as usize) {
+                intern(&a.gtfs_id);
+                intern(&a.name);
+            }
+        }
+        intern(&l.gtfs_route_id);
+        intern(&l.name);
+        intern(&l.category);
+    }
+    let mut seen = vec![false; stations.len()];
+    for s in &stops {
+        let st = s.station as usize;
+        if !std::mem::replace(&mut seen[st], true) {
+            intern(&stations[st].gtfs_id);
+            intern(&stations[st].name);
+        }
+        for t in [&s.gtfs_id, &s.sloid, &s.label, &s.sectors] {
+            intern(t);
+        }
+    }
+    let flat_agencies = agencies.iter().map(|a| kante_core::Agency { gtfs_id: intern(&a.gtfs_id), name: intern(&a.name) }).collect();
+    let line_colors = if lines.iter().any(|l| l.colors[0] != 0) { lines.iter().map(|l| l.colors).collect() } else { Vec::new() };
+    let flat_lines = lines
+        .iter()
+        .map(|l| kante_core::Line { gtfs_route_id: intern(&l.gtfs_route_id), name: intern(&l.name), category: intern(&l.category), agency: l.agency, route_type: l.route_type, mode: l.mode, pad: 0 })
+        .collect();
+    let flat_stops = stops
+        .iter()
+        .map(|s| kante_core::Stop {
+            gtfs_id: intern(&s.gtfs_id), sloid: intern(&s.sloid), station: s.station, pos: s.pos,
+            label: intern(&s.label), sectors: intern(&s.sectors), compass: s.compass, modes: s.modes, precision: s.precision, access: s.access, pad: [0; 2],
+        })
+        .collect();
+    let mut station_stops = Vec::with_capacity(stations.len());
+    let flat_stations = stations
+        .into_iter()
+        .map(|s| {
+            let flat = kante_core::Station { gtfs_id: intern(&s.gtfs_id), name: intern(&s.name), pos: s.pos, didok: s.didok, weight: s.weight, modes: s.modes, pad: 0 };
+            station_stops.push(s.stops);
+            flat
+        })
+        .collect();
+    (strs, flat_agencies, flat_lines, flat_stations, station_stops, flat_stops, line_colors)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Piece {
+    pub src: u32,
+    pub from: u16,
+    pub to: u16,
+}
+
+pub(crate) struct Added {
+    pub final_of_src: Vec<u32>,
+    pub final_of_piece: Vec<u32>,
+}
+
+pub(crate) type DaySet = Option<Vec<u64>>;
+
+struct Pool<'a> {
+    strings: &'a mut Vec<String>,
+    map: FxHashMap<&'a [u8], u32>,
+    buf: &'a [u8],
+}
+
+impl<'a> Pool<'a> {
+    fn intern(&mut self, sp: Span) -> StrIdx {
+        let raw = sp.raw(self.buf);
+        if raw.is_empty() {
+            return 0;
+        }
+        if let Some(&i) = self.map.get(raw) {
+            return i;
+        }
+        let i = self.strings.len() as u32;
+        self.strings.push(sp.text(self.buf));
+        self.map.insert(raw, i);
+        i
+    }
+    fn push(&mut self, s: String) -> StrIdx {
+        self.strings.push(s);
+        self.strings.len() as u32 - 1
+    }
+}
+
 pub(crate) struct FeedData {
     pub version: String,
-    /// The first and the last service date it covers.
     pub start: Date,
     pub end: Date,
     pub agencies: Vec<Agency>,
-    /// How many of them `agency.txt` lists (the rest were found in routes).
     pub listed_agencies: usize,
     pub lines: Vec<Line>,
     pub stop_rows: Vec<StopRow>,
-    /// Per stop row: a stop time names it.
     pub used: Vec<bool>,
     pub cal: Calendar,
-    /// `trips.txt`, which the trip rows' texts point into.
     pub trips_buf: Vec<u8>,
     pub trip_rows: Vec<TripRow>,
     pub runs: Runs,
-    /// (start, end, headway) windows per template trip row.
     pub freq: FxHashMap<u32, Vec<(i32, i32, u32)>>,
     pub raw_tf: RawTransfers,
 }
 
-/// Reads a feed. Rows that reference unknown ids are skipped; a missing member or column is an error.
 pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> {
     let mut ar = zipio::open(zip)?;
     for m in ["agency.txt", "routes.txt", "trips.txt", "stops.txt", "stop_times.txt"] {
@@ -990,10 +1153,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         let calendar_buf = zipio::read_opt(&mut ar, "calendar.txt")?;
         let freq_buf = zipio::read_opt(&mut ar, "frequencies.txt")?;
         let feed_buf = zipio::read_opt(&mut ar, "feed_info.txt")?;
-        let levels = match zipio::read_opt(&mut ar, "levels.txt")? {
-            Some(buf) => parse_levels(&buf).unwrap_or_default(),
-            None => FxHashMap::default(),
-        };
+        let levels = zipio::read_opt(&mut ar, "levels.txt")?.and_then(|b| parse_levels(&b).ok()).unwrap_or_default();
 
         let (mut agencies, mut agency_ids) = parse_agencies(&agency_buf, rep)?;
         let listed_agencies = agencies.len();
@@ -1030,48 +1190,26 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         }
         ph.mark(rep, "trips");
 
-        // ---- stop_times: trip by trip into compact runs ----------------------
-        // (a stop time at an entrance or a passage: at its station, else nowhere)
-        let instead: Vec<u32> = stop_rows
-            .iter()
-            .enumerate()
-            .map(|(r, row)| match (row.no_call, row.parent) {
-                (false, _) => r as u32,
-                (true, p) if p != NONE && stop_rows[p as usize].is_parent => p,
-                (true, _) => NONE,
-            })
-            .collect();
+        let instead: Vec<u32> = stop_rows.iter().enumerate().map(|(r, row)| match (row.no_call, row.parent) {
+            (false, _) => r as u32,
+            (true, p) if p != NONE && stop_rows[p as usize].is_parent => p,
+            (true, _) => NONE,
+        }).collect();
         let cols = match cols_rx.recv() {
             Ok(c) => c,
             Err(_) => {
-                // The inflater stopped before it got to the header: report why.
                 drop(rx);
                 wait(h_st, "stop_times.txt")?;
                 bail!("stop_times.txt: no header");
             }
         };
         let (mut st_stats, comp, (raw_tf, freq)) = stop_times::parse(
-            rx,
-            &cols,
-            &trip_map,
-            &stop_map,
-            n_workers,
+            rx, &cols, &trip_map, &stop_map, n_workers,
             Compactor::new(n_trips, stop_rows.len()).instead(instead.clone()),
-            |c, rows| {
-                c.push(rows);
-                !c.messy()
-            },
-            // Meanwhile, on this thread: the other files that need the trip table.
+            |c, rows| { c.push(rows); !c.messy() },
             || -> Result<_> {
-                let tf_buf = wait(h_tf, "transfers.txt")?;
-                let raw_tf = match &tf_buf {
-                    Some(buf) => parse_transfers(buf, &stop_map, &route_ids, &trip_map, &cal.ids)?,
-                    None => RawTransfers::default(),
-                };
-                let freq = match &freq_buf {
-                    Some(buf) => parse_frequencies(buf, &trip_map, rep)?,
-                    None => FxHashMap::default(),
-                };
+                let raw_tf = match wait(h_tf, "transfers.txt")? { Some(buf) => parse_transfers(&buf, &stop_map, &route_ids, &trip_map, &cal.ids)?, None => RawTransfers::default() };
+                let freq = match &freq_buf { Some(buf) => parse_frequencies(buf, &trip_map, rep)?, None => FxHashMap::default() };
                 Ok((raw_tf, freq))
             },
         )?;
@@ -1079,25 +1217,11 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
         let (runs, used, stats) = match comp.finish() {
             Some(x) => x,
             None => {
-                // Not grouped by trip and ordered by sequence: read once more, all rows at once, and sort.
                 rep.stop_times_resorted = true;
-                let (tx, rx) = sync_channel(stop_times::CHANNEL_CAP);
-                let (cols_tx, cols_rx) = channel();
+                let ((tx, rx), (cols_tx, cols_rx)) = (sync_channel(stop_times::CHANNEL_CAP), channel());
                 let h_st = s.spawn(move || stop_times::inflate(zip, tx, cols_tx));
                 let cols = cols_rx.recv().map_err(|_| anyhow!("stop_times.txt: no header"))?;
-                let (stats, mut rows, ()) = stop_times::parse(
-                    rx,
-                    &cols,
-                    &trip_map,
-                    &stop_map,
-                    n_workers,
-                    Vec::new(),
-                    |v: &mut Vec<StRow>, rows| {
-                        v.extend_from_slice(rows);
-                        true
-                    },
-                    || Ok(()),
-                )?;
+                let (stats, mut rows, ()) = stop_times::parse(rx, &cols, &trip_map, &stop_map, n_workers, Vec::new(), |v: &mut Vec<StRow>, r| { v.extend_from_slice(r); true }, || Ok(()))?;
                 wait(h_st, "stop_times.txt")?;
                 st_stats = stats;
                 if rows.len() >= u32::MAX as usize {
@@ -1105,8 +1229,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
                 }
                 let before = rows.len();
                 rows.retain(|r| instead[r.stop as usize] != NONE);
-                let left_out = (before - rows.len()) as u64;
-                let mut moved = 0u64;
+                let (left_out, mut moved) = ((before - rows.len()) as u64, 0u64);
                 for r in rows.iter_mut().filter(|r| instead[r.stop as usize] != r.stop) {
                     r.stop = instead[r.stop as usize];
                     moved += 1;
@@ -1115,61 +1238,891 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
                 rep.stop_times_duplicate_seq = grouped.duplicate_seq;
                 let mut c = Compactor::new(n_trips, stop_rows.len());
                 (c.stats.calls_not_at_a_stop, c.stats.calls_at_the_station) = (left_out, moved);
-                for t in 0..n_trips {
-                    if grouped.len[t] > 0 {
-                        c.add_trip(t as u32, &mut rows[grouped.first[t] as usize..(grouped.first[t] + grouped.len[t]) as usize]);
-                    }
+                for t in (0..n_trips).filter(|&t| grouped.len[t] > 0) {
+                    c.add_trip(t as u32, &mut rows[grouped.first[t] as usize..(grouped.first[t] + grouped.len[t]) as usize]);
                 }
                 c.finish().ok_or_else(|| anyhow!("stop_times.txt: rows out of order after sorting"))?
             }
         };
-        rep.stop_time_rows = st_stats.rows;
-        rep.stop_times_malformed = st_stats.malformed;
-        rep.stop_times_unknown_trip = st_stats.unknown_trip;
-        rep.stop_times_unknown_stop = st_stats.unknown_stop;
-        rep.stop_times_not_a_stop = stats.calls_not_at_a_stop;
-        rep.stop_times_at_station = stats.calls_at_the_station;
-        rep.times_interpolated = stats.norm.interpolated;
-        rep.times_clamped = stats.norm.clamped;
-        rep.trips_no_times = stats.norm.trips_no_times;
-        rep.trips_single_stop = stats.trips_single_stop;
-        rep.trips_too_long = stats.trips_too_long;
-        rep.trips_without_stop_times = stats.trips_without_stop_times;
+        (rep.stop_time_rows, rep.stop_times_malformed, rep.stop_times_unknown_trip, rep.stop_times_unknown_stop) = (st_stats.rows, st_stats.malformed, st_stats.unknown_trip, st_stats.unknown_stop);
+        (rep.stop_times_not_a_stop, rep.stop_times_at_station, rep.times_interpolated, rep.times_clamped, rep.trips_no_times, rep.trips_single_stop, rep.trips_too_long, rep.trips_without_stop_times) = (stats.calls_not_at_a_stop, stats.calls_at_the_station, stats.norm.interpolated, stats.norm.clamped, stats.norm.trips_no_times, stats.trips_single_stop, stats.trips_too_long, stats.trips_without_stop_times);
         ph.mark(rep, "stop_times (inflate + parse + compact), transfers");
-        drop(trip_map);
-        drop(stop_map);
+        drop((trip_map, stop_map));
         Ok(FeedData { version, start, end, agencies, listed_agencies, lines, stop_rows, used, cal, trips_buf, trip_rows, runs, freq, raw_tf })
     })
 }
 
-// ---------------------------------------------------------------------------
-// The pipeline
-// ---------------------------------------------------------------------------
+#[derive(Default)]
+pub(crate) struct Builder {
+    pub start: Date,
+    pub n_days: u32,
+    pub words: usize,
+    pub bits: Vec<u64>,
+    by_days: Option<FxHashMap<Vec<u64>, u32>>,
+    pub agencies: Vec<Agency>,
+    listed_agencies: usize,
+    pub lines: Vec<Line>,
+    pub stations: Vec<Station>,
+    pub stops: Vec<Stop>,
+    pub stop_feed: Vec<FeedIdx>,
+    pub stop_source: Vec<PosSource>,
+    pub station_feed: Vec<FeedIdx>,
+    pub station_keys: Vec<(String, [u8; 2])>,
+    pub pats: Vec<Pattern>,
+    pub pattern_stops: Vec<StopIdx>,
+    pub pattern_flags: Vec<u8>,
+    pub trips: Vec<Trip>,
+    pub trip_times: Vec<TripTimes>,
+    pub times: Vec<Secs>,
+    pub strings: Vec<String>,
+    pub continuations: Vec<Continuation>,
+    pub official: Vec<OfficialTransfer>,
+    pub guarantees: Vec<Guarantee>,
+    pub trip_aliases: Vec<TripAlias>,
+    pub call_stops: Vec<CallStop>,
+    pub station_aliases: Vec<StationAlias>,
+    pub sector_points: Vec<SectorPoint>,
+    pub stop_levels: Vec<(StopIdx, i8)>,
+    station_names: Vec<(StationIdx, u8, FeedIdx, String)>,
+    station_towns: Vec<String>,
+    pub feeds: Vec<Feed>,
+    feed_pats: Vec<(u32, u32)>,
+}
 
-/// Trains of a feed whose routes are named by something else than what the trains are (ÖBB: route "A11", trips
-/// "RJX 162", "NJ 466", "D 1130" on it): each kind of train on a route becomes a line of its own, named by the
-/// kind, as the Swiss feed has them ("RJX"). A trip's kind is the letters its `trip_short_name` begins with, before
-/// the number; a route whose own name begins with them is left alone ("S1", trips "S1 20341"). Returns the lines
-/// made.
-/// Leaves out the calls no vehicle can make ([`crate::runs::possible_calls`]): of a feed whose stop rows are not
-/// all where its trips go. DELFI's are not: it has stops at 0° N 25° W, and stop times of buses in the Harz at a
-/// stop in Einbeck, 56 km off, a minute from the stops before and after. Counted in the report; a trip left with
-/// fewer than two calls is no trip.
-fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
-    use crate::runs::{call_stop, impossible, possible_calls, HOP_FAR_M};
-    // per sequence: has it a hop long enough at all (few have: most trips are buses)
-    let mut far: Vec<Option<bool>> = vec![None; data.runs.seqs.len()];
-    let mut touched = vec![false; data.stop_rows.len()];
-    let (mut pos, mut calls, mut rel): (Vec<LatLon>, Vec<u64>, Vec<i32>) = (Vec::new(), Vec::new(), Vec::new());
-    for t in 0..data.runs.seq.len() as u32 {
-        let s = data.runs.seq[t as usize] as usize;
-        if s == NONE as usize || s >= far.len() {
+const CHANGE_RAIL_S: u16 = 300;
+const CHANGE_OTHER_S: u16 = 180;
+const CHANGE_MAX_S: u16 = 900;
+const CHAIN_WAIT: i32 = 30 * 60;
+const BLOCK_WAIT: i32 = 15 * 60;
+
+impl Builder {
+    pub fn new(start: Date, end: Date) -> Builder {
+        let n = (end - start + 1) as usize;
+        Builder { start, n_days: n as u32, words: n.div_ceil(64), strings: vec![String::new()], ..Default::default() }
+    }
+
+    pub fn n_services(&self) -> usize {
+        self.bits.len() / self.words
+    }
+
+    #[inline]
+    pub fn days(&self, svc: ServiceIdx) -> &[u64] {
+        &self.bits[svc as usize * self.words..(svc as usize + 1) * self.words]
+    }
+
+    pub fn add_services(&mut self, cal: &Calendar) -> u32 {
+        let (base, shift) = (self.n_services() as u32, (cal.start - self.start) as usize);
+        if shift == 0 && cal.words == self.words {
+            self.bits.extend_from_slice(&cal.bits);
+            return base;
+        }
+        let at = self.bits.len();
+        self.bits.resize(at + cal.n_services() * self.words, 0);
+        for s in 0..cal.n_services() {
+            let dst = &mut self.bits[at + s * self.words..at + (s + 1) * self.words];
+            for (w, &word) in cal.bits[s * cal.words..(s + 1) * cal.words].iter().enumerate() {
+                let mut x = word;
+                while x != 0 {
+                    let d = w * 64 + x.trailing_zeros() as usize + shift;
+                    x &= x - 1;
+                    dst[d >> 6] |= 1 << (d & 63);
+                }
+            }
+        }
+        base
+    }
+
+    pub fn service_of(&mut self, days: &[u64]) -> ServiceIdx {
+        debug_assert_eq!(days.len(), self.words);
+        let words = self.words;
+        let m = self.by_days.get_or_insert_with(|| {
+            let mut m = FxHashMap::default();
+            for s in 0..self.bits.len() / words {
+                m.entry(self.bits[s * words..(s + 1) * words].to_vec()).or_insert(s as u32);
+            }
+            m
+        });
+        if let Some(&s) = m.get(days) {
+            return s;
+        }
+        let s = (self.bits.len() / words) as u32;
+        self.bits.extend_from_slice(days);
+        m.insert(days.to_vec(), s);
+        s
+    }
+
+    pub fn add_lines(&mut self, data: &FeedData, prefix: &str, categories: bool, listed: &[[u8; 8]]) -> u32 {
+        let (agency_base, line_base) = (self.agencies.len() as u32, self.lines.len() as u32);
+        if agency_base == 0 && line_base == 0 {
+            self.listed_agencies = data.listed_agencies;
+        }
+        self.agencies.extend(data.agencies.iter().map(|a| Agency { gtfs_id: format!("{prefix}{}", a.gtfs_id), name: a.name.clone() }));
+        self.lines.extend(data.lines.iter().enumerate().map(|(i, l)| Line {
+            gtfs_route_id: format!("{prefix}{}", l.gtfs_route_id),
+            agency: l.agency + agency_base,
+            category: if categories { category_of(&l.name, l.route_type, l.mode) } else { l.category.clone() },
+            colors: if l.colors != [0; 8] { l.colors } else { listed.get(i).copied().unwrap_or_default() },
+            ..l.clone()
+        }));
+        line_base
+    }
+
+    pub fn trip_stops(&self, t: TripIdx) -> &[StopIdx] {
+        let pat = &self.pats[self.trips[t as usize].pattern as usize];
+        &self.pattern_stops[pat.stops_off as usize..pat.stops_off as usize + pat.n_stops as usize]
+    }
+
+    pub fn trip_run(&self, t: TripIdx) -> (&[Secs], Secs) {
+        let n = 2 * self.pats[self.trips[t as usize].pattern as usize].n_stops as usize;
+        let TripTimes { off, start } = self.trip_times[t as usize];
+        (&self.times[off as usize..off as usize + n], start)
+    }
+
+    fn describe(&self, t: TripIdx) -> String {
+        let ((rel, start), st) = (self.trip_run(t), self.trip_stops(t));
+        let name = |s: StopIdx| self.stations[self.stops[s as usize].station as usize].name.as_str();
+        format!("{} [{} {} -> {} {}]", self.strings[self.trips[t as usize].gtfs_id as usize], fmt_hms(start + rel[1]), name(st[0]), fmt_hms(start + rel[rel.len() - 2]), name(st[st.len() - 1]))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_trips(&mut self, f: FeedIdx, prefix: &str, data: &FeedData, runs: &Runs, units: Vec<Unit>, pieces: &[Piece], stop_of_row: &[u32], line_base: u32, rep: &mut ImportReport) -> Result<Added> {
+        let (chains, n_keys) = patterns::build_patterns(runs, units);
+        rep.pattern_keys = n_keys as u64;
+        let n_out: usize = self.trips.len() + chains.iter().map(|c| c.len()).sum::<usize>();
+        let n_pstops: usize = self.pattern_stops.len() + chains.iter().map(|c| runs.seqs.get(c[0].seq).len()).sum::<usize>();
+        if n_out >= u32::MAX as usize || n_pstops >= u32::MAX as usize {
+            bail!("timetable too large: {n_out} trips, {n_pstops} pattern stops");
+        }
+        let first_pat = self.pats.len() as u32;
+        self.pats.reserve(chains.len());
+        self.trips.reserve(n_out - self.trips.len());
+        self.trip_times.reserve(n_out - self.trips.len());
+        let mut added = Added { final_of_src: vec![NONE; data.trip_rows.len()], final_of_piece: vec![NONE; pieces.len()] };
+        let mut rel_off = vec![NONE; runs.rels.len()];
+        let trips_buf = data.trips_buf.as_slice();
+        let mut pool = Pool { strings: &mut self.strings, map: FxHashMap::default(), buf: trips_buf };
+        for c in &chains {
+            let (calls, p) = (runs.seqs.get(c[0].seq), self.pats.len() as u32);
+            self.pats.push(Pattern { line: line_base + c[0].line, stops_off: self.pattern_stops.len() as u32, n_stops: calls.len() as u16, trips_off: self.trips.len() as u32, n_trips: c.len() as u32, marks: 0 });
+            for &cl in calls {
+                self.pattern_stops.push(stop_of_row[call_stop(cl) as usize]);
+                self.pattern_flags.push(call_flags(cl));
+            }
+            for u in c {
+                let rel = runs.rels.get(u.rel);
+                if rel_off[u.rel as usize] == NONE {
+                    if self.times.len() + rel.len() >= u32::MAX as usize {
+                        bail!("timetable too large: more than 4 G running times");
+                    }
+                    rel_off[u.rel as usize] = self.times.len() as u32;
+                    self.times.extend_from_slice(rel);
+                }
+                let t = self.trips.len() as u32;
+                self.trip_times.push(TripTimes { off: rel_off[u.rel as usize], start: u.start });
+                let tr = &data.trip_rows[u.src as usize];
+                let mut piece = 0;
+                let gtfs_id = if u.freq {
+                    pool.push(format!("{prefix}{}@{}", tr.id.text(trips_buf), fmt_hms(u.start + rel[1])))
+                } else if u.sub != 0 {
+                    let pc = &pieces[u.sub as usize - 1];
+                    added.final_of_piece[u.sub as usize - 1] = t;
+                    piece = TRIP_PIECE;
+                    pool.push(format!("{prefix}{}#{}-{}", tr.id.text(trips_buf), pc.from, pc.to))
+                } else {
+                    added.final_of_src[u.src as usize] = t;
+                    pool.push(format!("{prefix}{}", tr.id.text(trips_buf)))
+                };
+                self.trips.push(Trip {
+                    pattern: p, service: u.service, headsign: pool.intern(tr.headsign), short_name: pool.intern(tr.short), gtfs_id, sjyid: pool.intern(tr.sjyid),
+                    flags: if u.freq { TRIP_FREQUENCY } else { 0 } | tr.bikes << TRIP_BIKES_SHIFT | piece, headway_s: u.headway, feed: f,
+                });
+            }
+        }
+        debug_assert_eq!(self.feed_pats.len(), f as usize);
+        self.feed_pats.push((first_pat, self.pats.len() as u32));
+        Ok(added)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_transfers(&mut self, data: &FeedData, stop_of_row: &[u32], svc_base: u32, line_base: u32, ends: &FeedEnds, extra: &[(u32, u32, ServiceIdx)], rep: &mut ImportReport) {
+        let raw_tf = &data.raw_tf;
+        rep.transfer_rows = raw_tf.rows;
+        rep.transfers_type1 = raw_tf.type1;
+        rep.transfers_type1_unknown = raw_tf.type1_unknown;
+        rep.transfers_type1_narrower = narrower_rows(data);
+        self.add_guarantees(data, stop_of_row, line_base, ends, rep);
+        rep.transfers_other_type = raw_tf.other_type;
+        rep.transfers_malformed = raw_tf.malformed;
+        rep.transfers_type2_unknown_stop = raw_tf.type2_unknown_stop;
+        rep.transfers_type2_generic = raw_tf.generic.len() as u64;
+        rep.transfers_type2_trip_specific = raw_tf.specific.len() as u64;
+        rep.transfers_type4 = raw_tf.type4;
+        rep.continuations_unknown_service = raw_tf.cont_unknown_service;
+        rep.continuations_unknown_trip = raw_tf.cont_unknown_trip;
+
+        let mut official = Vec::with_capacity(raw_tf.generic.len());
+        for &(a, b, secs) in &raw_tf.generic {
+            let (a, b) = (stop_of_row[a as usize], stop_of_row[b as usize]);
+            if a == NONE || b == NONE {
+                rep.transfers_type2_not_a_stop += 1;
+            } else {
+                official.push(OfficialTransfer { from: a, to: b, secs: secs.min(u16::MAX as u32) as u16, pad: 0 });
+            }
+        }
+        official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
+        let before = official.len();
+        official.dedup_by_key(|o| (o.from, o.to));
+        rep.transfers_type2_duplicates = (before - official.len()) as u64;
+
+        let mut from = Vec::new();
+        let mut to = Vec::new();
+        let mut secs_hist: FxHashMap<u32, u64> = FxHashMap::default();
+        for &(a, b, secs, ta, tb) in &raw_tf.specific {
+            let (a, b) = (stop_of_row[a as usize], stop_of_row[b as usize]);
+            let generic = (a != NONE && b != NONE).then(|| official.binary_search_by(|o| (o.from, o.to).cmp(&(a, b))).ok().map(|i| official[i].secs as u32)).flatten();
+            match generic {
+                None => rep.trip_specific_no_generic += 1,
+                Some(g) if secs < g => rep.trip_specific_shorter += 1,
+                Some(g) if secs == g => rep.trip_specific_equal += 1,
+                Some(_) => rep.trip_specific_longer += 1,
+            }
+            *secs_hist.entry(secs).or_default() += 1;
+            from.clear();
+            to.clear();
+            if ta != NONE { ends.starts(ta, &mut from); }
+            if tb != NONE { ends.starts(tb, &mut to); }
+            if let (Some(fa), Some(fb)) = (from.first().map(|x| x.0), to.first().map(|x| x.0)) {
+                if a != NONE && b != NONE && self.trip_stops(fa).contains(&a) && self.trip_stops(fb).contains(&b) {
+                    rep.trip_specific_resolvable += 1;
+                }
+            }
+        }
+        if !secs_hist.is_empty() {
+            let mut h: Vec<(u32, u64)> = secs_hist.into_iter().collect();
+            h.sort_unstable_by_key(|&(s, n)| (std::cmp::Reverse(n), s));
+            rep.notes.push(format!("trip-specific type 2 minimum times, most frequent (seconds x rows): {}", h.iter().take(8).map(|(s, n)| format!("{s} x {n}")).collect::<Vec<_>>().join(", ")));
+        }
+        let (mut continuations, mut notes, mut examples) = (Vec::with_capacity(raw_tf.continuations.len()), Vec::new(), [0usize; 3]);
+        let rows = raw_tf.continuations.iter().map(|&(a, b, svc, f, t)| (a, b, if svc == NONE { NONE } else { svc + svc_base }, f, t));
+        for (a, b, svc, from_stop, to_stop) in rows.chain(extra.iter().map(|&(a, b, svc)| (a, b, svc, NONE, NONE))) {
+            from.clear();
+            to.clear();
+            ends.ends(a, &mut from);
+            ends.starts(b, &mut to);
+            if from.is_empty() || to.is_empty() {
+                rep.continuations_unknown_trip += 1;
+                continue;
+            }
+            for (a, sa_days) in &from {
+                for (b, sb_days) in &to {
+                    let (a, b) = (*a, *b);
+                    let (sa, sb) = (self.trip_stops(a), self.trip_stops(b));
+                    let from_ok = from_stop == NONE || stop_of_row[from_stop as usize] == sa[sa.len() - 1];
+                    let to_ok = to_stop == NONE || stop_of_row[to_stop as usize] == sb[0];
+                    if !from_ok || !to_ok {
+                        rep.continuations_not_at_trip_ends += 1;
+                        if examples[0] < 3 {
+                            examples[0] += 1;
+                            notes.push(format!("type 4 not at trip ends (dropped): {} at {} => {} at {}", self.describe(a), data.stop_rows.get(from_stop as usize).map_or("?", |r| r.id.as_str()), self.describe(b), data.stop_rows.get(to_stop as usize).map_or("?", |r| r.id.as_str())));
+                        }
+                        continue;
+                    }
+                    let sa_days = sa_days.as_ref().map_or(NONE, |d| self.service_of(d));
+                    let sb_days = sb_days.as_ref().map_or(NONE, |d| self.service_of(d));
+                    if let Some(service) = self.days_of_link(svc, sa_days, sb_days) {
+                        continuations.push(Continuation { from: a, to: b, service });
+                    }
+                }
+            }
+        }
+        continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
+        let before = continuations.len();
+        continuations.dedup_by_key(|c| (c.from, c.to, c.service));
+        rep.continuations_duplicate = (before - continuations.len()) as u64;
+        for c in &continuations {
+            let (sa, sb) = (self.trip_stops(c.from), self.trip_stops(c.to));
+            let (last, head) = (sa[sa.len() - 1], sb[0]);
+            if last == head {
+                rep.continuations_same_stop += 1;
+            } else if self.stops[last as usize].station == self.stops[head as usize].station {
+                rep.continuations_same_station += 1;
+            } else {
+                rep.continuations_other_station += 1;
+                if examples[1] < 3 {
+                    examples[1] += 1;
+                    notes.push(format!("continuation between stations: {} => {}", self.describe(c.from), self.describe(c.to)));
+                }
+            }
+            let ((ra, sa), (rb, sb)) = (self.trip_run(c.from), self.trip_run(c.to));
+            let wait = (sb + rb[1]) - (sa + ra[ra.len() - 2]);
+            if wait < 0 {
+                rep.continuations_negative_wait += 1;
+                rep.continuations_wait_about_minus_24h += (wait <= -(20 * 3600)) as u64;
+                if examples[2] < 4 {
+                    examples[2] += 1;
+                    notes.push(format!("continuation with negative wait ({wait} s): {} => {}", self.describe(c.from), self.describe(c.to)));
+                }
+            } else {
+                rep.continuations_wait_over_1h += (wait > 3600) as u64;
+            }
+        }
+        rep.notes.append(&mut notes);
+        self.official.append(&mut official);
+        self.continuations.append(&mut continuations);
+    }
+
+    fn add_guarantees(&mut self, data: &FeedData, stop_of_row: &[u32], line_base: u32, ends: &FeedEnds, rep: &mut ImportReport) {
+        let raw = &data.raw_tf.guaranteed;
+        if raw.is_empty() {
+            return;
+        }
+        let mut lines_of: FxHashMap<&str, Vec<LineIdx>> = FxHashMap::default();
+        for (i, l) in data.lines.iter().enumerate() {
+            lines_of.entry(l.gtfs_route_id.as_str()).or_default().push(line_base + i as LineIdx);
+        }
+        let mut found = Vec::new();
+        let mut side = |b: &Self, (scope, id): (GuaranteeScope, u32), at: StopIdx| -> Vec<u32> {
+            match scope {
+                GuaranteeScope::Stop => vec![NONE],
+                GuaranteeScope::Line => lines_of.get(data.lines[id as usize].gtfs_route_id.as_str()).cloned().unwrap_or_default(),
+                GuaranteeScope::Trip => {
+                    found.clear();
+                    ends.starts(id, &mut found);
+                    ends.ends(id, &mut found);
+                    let mut t: Vec<u32> = found.iter().map(|x| x.0).filter(|&t| b.trip_stops(t).contains(&at)).collect();
+                    t.sort_unstable();
+                    t.dedup();
+                    t
+                }
+            }
+        };
+        let mut out = Vec::new();
+        for &(a, b, from, to) in raw {
+            let (sa, sb) = (stop_of_row[a as usize], stop_of_row[b as usize]);
+            if sa == NONE || sb == NONE {
+                rep.guarantees_not_in_timetable += 1;
+                continue;
+            }
+            let (fs, ts) = (side(self, from, sa), side(self, to, sb));
+            if fs.is_empty() || ts.is_empty() {
+                rep.guarantees_not_in_timetable += 1;
+                continue;
+            }
+            match from.0.max(to.0) {
+                GuaranteeScope::Stop => rep.guarantees_stop += 1,
+                GuaranteeScope::Line => rep.guarantees_line += 1,
+                GuaranteeScope::Trip => rep.guarantees_trip += 1,
+            }
+            for &f in &fs {
+                for &t in &ts {
+                    out.push(Guarantee { from_stop: sa, to_stop: sb, from: f, to: t, from_scope: from.0, to_scope: to.0, pad: [0; 2] });
+                }
+            }
+        }
+        out.sort_unstable_by_key(|g| g.key());
+        out.dedup_by_key(|g| g.key());
+        self.guarantees.append(&mut out);
+    }
+
+    pub fn days_of_link(&mut self, a: ServiceIdx, b: ServiceIdx, c: ServiceIdx) -> Option<ServiceIdx> {
+        let mut named = [a, b, c].into_iter().filter(|&s| s != NONE);
+        let Some(first) = named.next() else { return Some(NONE) };
+        let rest: Vec<ServiceIdx> = named.filter(|&s| s != first).collect();
+        if rest.is_empty() {
+            return Some(first);
+        }
+        let mut days = self.days(first).to_vec();
+        for s in rest {
+            for (d, o) in days.iter_mut().zip(self.days(s)) {
+                *d &= o;
+            }
+        }
+        days.iter().any(|&w| w != 0).then(|| self.service_of(&days))
+    }
+
+    pub fn add_name(&mut self, st: StationIdx, feed: FeedIdx, kind: u8, name: &str) {
+        if !name.is_empty() {
+            self.station_names.push((st, kind, feed, name.to_string()));
+        }
+    }
+
+    pub fn set_town(&mut self, st: StationIdx, town: &str, over: bool) {
+        let s = st as usize;
+        if town.is_empty() || (!over && self.station_towns.get(s).is_some_and(|t| !t.is_empty())) {
+            return;
+        }
+        if self.station_towns.len() <= s {
+            self.station_towns.resize(s + 1, String::new());
+        }
+        self.station_towns[s] = town.to_string();
+    }
+
+    pub fn names_as_written(&self) -> FxHashMap<StationIdx, &str> {
+        self.station_names.iter().filter(|n| n.1 == NAME_AS_WRITTEN && self.station_feed[n.0 as usize] == n.2).map(|n| (n.0, n.3.as_str())).collect()
+    }
+
+    fn change_secs(&self) -> (Vec<u16>, [u64; 4]) {
+        let mut how = [0u64; 4];
+        let owned: Vec<[u8; 2]> = self.feeds.iter().flat_map(|f| f.countries.iter()).filter(|c| c.len() == 2 && c.as_str() != "ch").map(|c| [c.as_bytes()[0], c.as_bytes()[1]]).collect();
+        if owned.is_empty() {
+            return (Vec::new(), how);
+        }
+        let mut of_station: FxHashMap<StationIdx, u16> = FxHashMap::default();
+        for o in &self.official {
+            let a = self.stops[o.from as usize].station;
+            if a == self.stops[o.to as usize].station {
+                let e = of_station.entry(a).or_default();
+                *e = (*e).max(o.secs);
+            }
+        }
+        let mut out = vec![0u16; self.stops.len()];
+        for (s, stop) in self.stops.iter().enumerate() {
+            if stop.precision != Precision::Station || !owned.contains(&self.station_keys[stop.station as usize].1) {
+                continue;
+            }
+            let own = self.official.binary_search_by(|o| (o.from, o.to).cmp(&(s as u32, s as u32))).ok().map(|i| self.official[i].secs);
+            out[s] = match (own, of_station.get(&stop.station)) {
+                (Some(secs), _) => { how[0] += 1; secs.min(CHANGE_MAX_S) }
+                (None, Some(&secs)) => { how[1] += 1; secs.min(CHANGE_MAX_S) }
+                (None, None) if stop.modes & Mode::Rail.bit() != 0 => { how[2] += 1; CHANGE_RAIL_S }
+                (None, None) => { how[3] += 1; CHANGE_OTHER_S }
+            };
+        }
+        if how.iter().sum::<u64>() == 0 {
+            out.clear();
+        }
+        (out, how)
+    }
+
+    fn station_names(&mut self) -> Vec<StationName> {
+        let mut names = std::mem::take(&mut self.station_names);
+        for n in &mut names {
+            if n.1 == NAME_AS_WRITTEN && self.station_feed.get(n.0 as usize).copied().unwrap_or(0) != n.2 {
+                n.1 = NAME_OTHER_FEED;
+            }
+        }
+        names.sort();
+        let (mut out, mut first) = (Vec::<StationName>::with_capacity(names.len()), 0);
+        for (st, kind, feed, name) in names {
+            if out.len() > first && out[first].station != st {
+                first = out.len();
+            }
+            if name == self.stations[st as usize].name || out[first..].iter().any(|o| self.strings[o.name as usize] == name) {
+                continue;
+            }
+            self.strings.push(name);
+            out.push(StationName { name: self.strings.len() as u32 - 1, station: st, feed, kind, pad: [0; 2] });
+        }
+        out
+    }
+
+    pub fn add_call_stops(&mut self, res: &Resolver, stop_of_row: &[Vec<u32>]) -> u64 {
+        let mut offers: std::collections::BTreeMap<(TripIdx, u16, StopIdx, FeedIdx), Vec<u64>> = Default::default();
+        for (trip, pos, feed, row, days) in res.platforms() {
+            let (stop, own) = (stop_of_row[feed as usize][row as usize], self.trip_stops(trip).get(pos as usize).copied().unwrap_or(NONE));
+            if stop == NONE || own == NONE || stop == own {
+                continue;
+            }
+            let (theirs, ours) = (&self.stops[stop as usize], &self.stops[own as usize]);
+            let country = self.station_keys[ours.station as usize].1;
+            let owns = |f: FeedIdx| res.feeds[f as usize].owns(country);
+            if theirs.station == ours.station && ours.label.is_empty() && !theirs.label.is_empty() && owns(feed) && !owns(self.trips[trip as usize].feed) {
+                crate::join::or_into(offers.entry((trip, pos, stop, feed)).or_insert_with(|| vec![0; self.words]), &days);
+            }
+        }
+        for ((trip, pos, stop, feed), days) in offers {
+            let runs = self.days(self.trips[trip as usize].service);
+            let days: Vec<u64> = days.iter().zip(runs).map(|(d, r)| d & r).collect();
+            if days.iter().any(|&w| w != 0) {
+                let service = if days.as_slice() == runs { NONE } else { self.service_of(&days) };
+                self.call_stops.push(CallStop { trip, stop, service, pos, feed, pad: 0 });
+            }
+        }
+        self.call_stops.sort_by_key(|c| (c.trip, c.pos, c.service, c.feed, c.stop));
+        self.call_stops.dedup_by_key(|c| (c.trip, c.pos, c.service));
+        self.call_stops.len() as u64
+    }
+
+    pub fn add_join(&mut self, res: &Resolver) -> (u64, u64) {
+        let conts = res.continuations();
+        let n_conts = conts.len() as u64;
+        for (from, to, days) in conts {
+            let service = self.service_of(&days);
+            self.continuations.push(Continuation { from, to, service });
+        }
+        let aliases = res.aliases();
+        let n_aliases = aliases.len() as u64;
+        let mut ids: FxHashMap<Tk, StrIdx> = FxHashMap::default();
+        for (t, trip, from, to, days, shift) in aliases {
+            let id = *ids.entry(t).or_insert_with(|| {
+                self.strings.push(res.feeds[t.feed as usize].raw_id(t.row));
+                self.strings.len() as u32 - 1
+            });
+            let last = self.pats[self.trips[trip as usize].pattern as usize].n_stops - 1;
+            let service = match days {
+                Some(d) if d.as_slice() != self.days(self.trips[trip as usize].service) => self.service_of(&d),
+                _ => NONE,
+            };
+            self.trip_aliases.push(TripAlias { id, trip, service, from, to: if to >= last { TripAlias::WHOLE } else { to }, feed: t.feed, days: shift, pad: [0; 2] });
+        }
+        (n_conts, n_aliases)
+    }
+
+    pub fn mark_inland(&mut self, feed_region: &[Option<&'static region::Region>]) -> Vec<InlandLine> {
+        let mut ruled: Vec<(u8, &'static region::Region, &'static region::Territory)> = Vec::new();
+        for r in feed_region.iter().flatten() {
+            if let (Some(t), false) = (r.inland, ruled.iter().any(|x| x.1.id == r.id)) {
+                ruled.push((region::inland_code(r), r, t));
+            }
+        }
+        let own_of: Vec<u8> = (0..self.feed_pats.len()).map(|f| feed_region.get(f).copied().flatten().map_or(0, region::inland_code)).collect();
+        if !own_of.iter().any(|&own| ruled.iter().any(|x| x.0 != own)) {
+            return Vec::new();
+        }
+        let n_trips = self.trips.len();
+        let mut up = kante_core::Dsu::new(n_trips);
+        for c in &self.continuations {
+            up.union(c.from, c.to);
+        }
+        let foreign_bits = |own: u8| ruled.iter().filter(|x| x.0 != own).fold(0u32, |m, x| m | 1 << x.0);
+        let mut group = vec![0u32; n_trips];
+        for t in 0..n_trips as u32 {
+            group[up.find(t) as usize] |= foreign_bits(own_of[self.trips[t as usize].feed as usize]);
+        }
+        let (mut side, mut out) = (vec![u8::MAX; self.stations.len()], Vec::new());
+        for (f, &(from, to)) in self.feed_pats.iter().enumerate() {
+            let own = own_of[f];
+            let mut lines: FxHashMap<(u8, u32), [u64; 4]> = FxHashMap::default();
+            for p in from as usize..to as usize {
+                let (off, n, t0, nt) = (self.pats[p].stops_off as usize, self.pats[p].n_stops as usize, self.pats[p].trips_off, self.pats[p].n_trips);
+                let seated = (t0..t0 + nt).fold(0u32, |m, t| m | group[up.find(t) as usize]);
+                let numbered = foreign_bits(own) | (seated & (1u32 << own) & !1);
+                if numbered == 0 {
+                    continue;
+                }
+                let mut calls = [0u16; 16];
+                for i in off..off + n {
+                    let st = &self.stops[self.pattern_stops[i] as usize];
+                    let at = st.station as usize;
+                    if side[at] == u8::MAX {
+                        let pos = if self.stations[at].pos.is_none() { st.pos } else { self.stations[at].pos };
+                        side[at] = ruled.iter().find(|x| x.2.contains(pos)).map_or(0, |x| x.0);
+                    }
+                    if side[at] != 0 && numbered & 1 << side[at] != 0 {
+                        self.pattern_flags[i] |= side[at] << FLAG_INLAND_SHIFT;
+                        self.pats[p].marks |= PATTERN_INLAND;
+                        calls[side[at] as usize] += (side[at] != own) as u16;
+                    }
+                }
+                let agency = self.lines[self.pats[p].line as usize].agency;
+                for (code, &c) in calls.iter().enumerate().filter(|(_, &c)| c > 0) {
+                    let l = lines.entry((code as u8, agency)).or_default();
+                    let (trips, twice) = (self.pats[p].n_trips as u64, (c >= 2) as u64);
+                    *l = [l[0] + 1, l[1] + trips, l[2] + twice, l[3] + twice * trips];
+                }
+            }
+            let mut lines: Vec<_> = lines.into_iter().collect();
+            lines.sort_unstable_by(|a, b| (a.0 .0, b.1[3], b.1[1], &self.agencies[a.0 .1 as usize].name).cmp(&(b.0 .0, a.1[3], a.1[1], &self.agencies[b.0 .1 as usize].name)));
+            out.extend(lines.into_iter().map(|((code, agency), [patterns, trips, patterns_twice, trips_twice])| InlandLine {
+                region: ruled.iter().find(|x| x.0 == code).map_or("", |x| x.1.id).to_string(),
+                feed: f as FeedIdx, operator: self.agencies[agency as usize].name.clone(), patterns, trips, patterns_twice, trips_twice,
+            }));
+        }
+        out
+    }
+
+    pub fn chain_trains(&mut self, infer: &[bool]) -> u64 {
+        let infers: Vec<bool> = self.trips.iter().map(|t| infer.get(t.feed as usize).copied().unwrap_or(false)).collect();
+        let mut by_num: FxHashMap<u64, Vec<TripIdx>> = FxHashMap::default();
+        for t in 0..self.trips.len() as u32 {
+            let trip = &self.trips[t as usize];
+            if self.lines[self.pats[trip.pattern as usize].line as usize].mode == Mode::Rail && trip.flags & TRIP_FREQUENCY == 0 {
+                let n = crate::join::train_number(self.strings[trip.short_name as usize].as_bytes());
+                if n != 0 {
+                    by_num.entry(n).or_default().push(t);
+                }
+            }
+        }
+        let mut linked: FxHashSet<(TripIdx, TripIdx)> = self.continuations.iter().map(|c| (c.from, c.to)).collect();
+        let mut groups: Vec<Vec<TripIdx>> = by_num.into_values().filter(|g| g.len() > 1 && g.iter().any(|&t| infers[t as usize])).collect();
+        groups.sort_unstable();
+        let (mut made, mut begins): (u64, FxHashMap<u32, Vec<TripIdx>>) = (0, FxHashMap::default());
+        for g in groups {
+            begins.clear();
+            for &y in &g {
+                begins.entry(self.stops[self.trip_stops(y)[0] as usize].station).or_default().push(y);
+            }
+            for &x in &g {
+                let sx = self.trip_stops(x);
+                let Some(next) = begins.get(&self.stops[sx[sx.len() - 1] as usize].station) else { continue };
+                for &y in next {
+                    if x == y || !(infers[x as usize] || infers[y as usize]) || linked.contains(&(x, y)) {
+                        continue;
+                    }
+                    let ((rx, x0), (ry, y0)) = (self.trip_run(x), self.trip_run(y));
+                    let wait = (y0 + ry[1]) - (x0 + rx[rx.len() - 2]);
+                    let Some(k) = [0, 1, -1].into_iter().find(|k| (0..=CHAIN_WAIT).contains(&(wait + k * 86_400))) else { continue };
+                    let common = crate::join::and_days(self.days(self.trips[x as usize].service), &crate::join::shift_days(self.days(self.trips[y as usize].service), -k, self.n_days));
+                    if crate::join::any_day(&common) {
+                        let service = self.service_of(&common);
+                        self.continuations.push(Continuation { from: x, to: y, service });
+                        linked.insert((x, y));
+                        made += 1;
+                    }
+                }
+            }
+        }
+        made
+    }
+
+    pub fn finish(mut self, feed_version: String) -> Timetable {
+        let service_days: Vec<u32> = (0..self.n_services()).map(|s| self.days(s as u32).iter().map(|w| w.count_ones()).sum()).collect();
+        let mut stop_weight: Vec<Vec<f64>> = self.feed_pats.iter().map(|_| vec![0f64; self.stops.len()]).collect();
+        let mut counts = vec![0u32; self.stops.len() + 1];
+        for (f, &(from, to)) in self.feed_pats.iter().enumerate() {
+            for pat in &self.pats[from as usize..to as usize] {
+                let line = &self.lines[pat.line as usize];
+                let (bit, w) = (line.mode.bit(), mode_weight(line.mode));
+                let days: u64 = self.trips[pat.trips_off as usize..(pat.trips_off + pat.n_trips) as usize].iter().map(|t| service_days[t.service as usize] as u64).sum();
+                let n = pat.n_stops as usize;
+                for i in 0..n {
+                    let s = self.pattern_stops[pat.stops_off as usize + i] as usize;
+                    self.stops[s].modes |= bit;
+                    counts[s + 1] += 1;
+                    if i + 1 < n && self.pattern_flags[pat.stops_off as usize + i] & FLAG_NO_PICKUP == 0 {
+                        stop_weight[f][s] += w * days as f64;
+                    }
+                }
+            }
+        }
+        for i in 0..self.stops.len() {
+            counts[i + 1] += counts[i];
+        }
+        let stop_pattern_off = counts;
+        let mut cursor = stop_pattern_off.clone();
+        let mut stop_patterns = vec![StopPattern::default(); self.pattern_stops.len()];
+        for (p, pat) in self.pats.iter().enumerate() {
+            for i in 0..pat.n_stops as usize {
+                let s = self.pattern_stops[pat.stops_off as usize + i] as usize;
+                stop_patterns[cursor[s] as usize] = StopPattern::new(p as u32, i as u16);
+                cursor[s] += 1;
+            }
+        }
+        let feed_days: Vec<f64> = self.feeds.iter().map(|f| (f.end_date - f.start_date + 1) as f64).collect();
+        for st in &mut self.stations {
+            let mut per_day = 0f64;
+            for (f, sw) in stop_weight.iter().enumerate() {
+                let w: f64 = st.stops.iter().map(|&s| sw[s as usize]).sum();
+                if w > 0.0 {
+                    per_day += w / feed_days[f];
+                }
+            }
+            for &s in &st.stops {
+                st.modes |= self.stops[s as usize].modes;
+            }
+            st.weight = if per_day > 0.0 { (per_day.round() as u32).max(1) } else { 0 };
+        }
+        self.official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
+        self.official.dedup_by_key(|o| (o.from, o.to));
+        self.guarantees.sort_unstable_by_key(|g| g.key());
+        self.guarantees.dedup_by_key(|g| g.key());
+        self.continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
+        self.continuations.dedup_by_key(|c| (c.from, c.to, c.service));
+        self.trip_aliases.sort_unstable_by_key(|a| (a.trip, a.feed, a.from, a.to, a.service, a.id, a.days));
+        self.trip_aliases.dedup();
+        self.station_aliases.sort_unstable_by_key(|a| (a.station, a.feed, a.id));
+        self.station_aliases.dedup();
+        let mut stop_levels = Vec::new();
+        if !self.stop_levels.is_empty() {
+            stop_levels = vec![LEVEL_NONE; self.stops.len()];
+            for &(s, l) in &self.stop_levels {
+                stop_levels[s as usize] = l;
+            }
+        }
+        let (stop_change_secs, how) = self.change_secs();
+        if !stop_change_secs.is_empty() {
+            eprintln!("  changes at stops that stand for a station: {} with the feed's own time, {} with the longest of their station, {} with {CHANGE_RAIL_S} s (trains), {} with {CHANGE_OTHER_S} s", how[0], how[1], how[2], how[3]);
+        }
+        let station_names = self.station_names();
+        let mut station_towns = std::mem::take(&mut self.station_towns);
+        if !station_towns.is_empty() {
+            station_towns.resize(self.stations.len(), String::new());
+        }
+        let (meta_strings, agencies, lines, stations, station_stops, stops, line_colors) = flatten(self.agencies, self.listed_agencies, self.lines, self.stations, self.stops);
+        let mut tt = Timetable {
+            feed_version,
+            start_date: self.start,
+            n_days: self.n_days,
+            meta_strings,
+            agencies: agencies.into(),
+            lines: lines.into(),
+            stop_feed: self.stop_feed.into(),
+            stop_source: self.stop_source.into(),
+            station_feed: self.station_feed.into(),
+            station_country: self.station_keys.iter().map(|k| k.1).collect(),
+            station_keys: self.station_keys.iter().map(|k| k.0.as_str()).collect(),
+            stations: stations.into(),
+            station_stops_off: Default::default(),
+            station_stops: Default::default(),
+            stops: stops.into(),
+            patterns: self.pats.into(),
+            pattern_stops: self.pattern_stops.into(),
+            pattern_flags: self.pattern_flags.into(),
+            trips: self.trips.into(),
+            trip_times: self.trip_times.into(),
+            times: self.times.into(),
+            strings: self.strings.into(),
+            service_words: self.words as u32,
+            service_bits: self.bits.into(),
+            stop_pattern_off: stop_pattern_off.into(),
+            stop_patterns: stop_patterns.into(),
+            continuations: self.continuations.into(),
+            official_transfers: self.official.into(),
+            guarantees: self.guarantees.into(),
+            feeds: self.feeds,
+            trip_aliases: self.trip_aliases.into(),
+            station_aliases: self.station_aliases.into(),
+            line_colors: line_colors.into(),
+            sector_points: self.sector_points.into(),
+            stop_levels: stop_levels.into(),
+            station_names: station_names.into(),
+            station_towns: station_towns.iter().map(|t| t.as_str()).collect(),
+            call_stops: self.call_stops.into(),
+            stop_change_secs: stop_change_secs.into(),
+            station_numbers: Default::default(),
+        };
+        tt.set_station_stops(&station_stops);
+        tt
+    }
+}
+
+fn category_of(name: &str, route_type: u16, mode: Mode) -> String {
+    let letters: String = name.trim().chars().take_while(|c| c.is_alphabetic()).flat_map(char::to_uppercase).collect();
+    if (1..=4).contains(&letters.chars().count()) {
+        return letters;
+    }
+    match (mode, route_type) {
+        (Mode::Rail, 101) => "ICE",
+        (Mode::Rail, 102) => "IC",
+        (Mode::Rail | Mode::RackRail, _) => "R",
+        (Mode::Metro, _) => "U",
+        (Mode::Tram, _) => "T",
+        (Mode::Boat, _) => "BAT",
+        (Mode::Cableway | Mode::Lift, _) => "PB",
+        (Mode::Funicular, _) => "FUN",
+        (Mode::Bus | Mode::OnDemand | Mode::Other, _) => "B",
+    }
+    .to_string()
+}
+
+fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Vec<u64>) -> Vec<(u32, u32, Vec<u64>)> {
+    let runs = &data.runs;
+    let mut blocks: FxHashMap<&[u8], Vec<u32>> = FxHashMap::default();
+    for (t, tr) in data.trip_rows.iter().enumerate() {
+        let block = tr.block.raw(&data.trips_buf);
+        if !block.is_empty() && runs.has(t as u32) && !data.freq.contains_key(&(t as u32)) {
+            blocks.entry(block).or_default().push(t as u32);
+        }
+    }
+    let mut out = Vec::new();
+    let first_dep = |t: u32| runs.start[t as usize] + runs.rels.get(runs.rel[t as usize])[1];
+    for (_, mut trips) in blocks {
+        if trips.len() < 2 {
             continue;
         }
-        let rows = &data.stop_rows;
-        let all = data.runs.calls(t);
-        let is_far = *far[s].get_or_insert_with(|| all.windows(2).any(|w| impossible(rows[call_stop(w[0]) as usize].pos, rows[call_stop(w[1]) as usize].pos, 0)));
-        if !is_far {
+        trips.sort_unstable_by_key(|&t| (first_dep(t), t));
+        let deps: Vec<i32> = trips.iter().map(|&t| first_dep(t)).collect();
+        for &a in &trips {
+            let (calls, rel) = (runs.calls(a), runs.rels.get(runs.rel[a as usize]));
+            let (arr, end) = (runs.start[a as usize] + rel[rel.len() - 2], station_of_row[call_stop(calls[calls.len() - 1]) as usize]);
+            let mut open: Option<Vec<u64>> = None;
+            for (i, &b) in trips.iter().enumerate().skip(deps.partition_point(|&d| d < arr)) {
+                if deps[i] > arr + BLOCK_WAIT {
+                    break;
+                }
+                if b == a {
+                    continue;
+                }
+                let rest = open.get_or_insert_with(|| days(a));
+                let next: Vec<u64> = days(b).iter().zip(rest.iter()).map(|(x, y)| x & y).collect();
+                if next.iter().all(|&w| w == 0) {
+                    continue;
+                }
+                for (r, n) in rest.iter_mut().zip(&next) {
+                    *r &= !n;
+                }
+                if station_of_row[call_stop(runs.calls(b)[0]) as usize] == end {
+                    out.push((a, b, next));
+                }
+                if rest.iter().all(|&w| w == 0) {
+                    break;
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+fn units_of(data: &FeedData, min_headway: u32, svc_base: u32, rep: &mut ImportReport) -> Vec<Unit> {
+    let runs = &data.runs;
+    let mut units = Vec::with_capacity(data.trip_rows.len());
+    for (t, tr) in data.trip_rows.iter().enumerate() {
+        if !runs.has(t as u32) {
+            continue;
+        }
+        let unit = Unit { src: t as u32, sub: 0, seq: runs.seq[t], rel: runs.rel[t], start: runs.start[t], shift: 0, line: tr.route, service: svc_base + tr.service, headway: 0, freq: false };
+        match data.freq.get(&(t as u32)) {
+            None => units.push(unit),
+            Some(windows) => {
+                rep.frequency_templates += 1;
+                let first_dep = runs.start[t] + runs.rels.get(runs.rel[t])[1];
+                for &(start, end, headway) in windows {
+                    let Some(deps) = frequency_departures(start, end, headway, min_headway) else {
+                        rep.frequency_malformed += 1;
+                        continue;
+                    };
+                    for d in deps {
+                        rep.frequency_trips_materialised += 1;
+                        let shift = d - first_dep;
+                        units.push(Unit { start: runs.start[t] + shift, shift, headway: headway.min(u16::MAX as u32) as u16, freq: true, ..unit });
+                    }
+                }
+            }
+        }
+    }
+    units
+}
+
+fn narrower_rows(data: &FeedData) -> u64 {
+    let raw = &data.raw_tf;
+    if raw.guaranteed.is_empty() || raw.narrower.is_empty() {
+        return 0;
+    }
+    let pairs: FxHashSet<(u32, u32)> = raw.guaranteed.iter().map(|g| (g.0, g.1)).collect();
+    let mut by_pair: FxHashMap<(u32, u32), Vec<((GuaranteeScope, u32), (GuaranteeScope, u32))>> = FxHashMap::default();
+    for n in &raw.narrower {
+        if pairs.contains(&(n.0, n.1)) {
+            by_pair.entry((n.0, n.1)).or_default().push((n.2, n.3));
+        }
+    }
+    let within = |outer: (GuaranteeScope, u32), inner: (GuaranteeScope, u32)| match outer.0 {
+        GuaranteeScope::Stop => true,
+        GuaranteeScope::Line => inner == outer || (inner.0 == GuaranteeScope::Trip && data.trip_rows.get(inner.1 as usize).is_some_and(|t| t.route == outer.1)),
+        GuaranteeScope::Trip => inner == outer,
+    };
+    raw.guaranteed.iter().filter(|g| by_pair.get(&(g.0, g.1)).is_some_and(|v| v.iter().any(|&(f, t)| (f, t) != (g.2, g.3) && within(g.2, f) && within(g.3, t)))).count() as u64
+}
+
+fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
+    use crate::runs::{impossible, possible_calls};
+    let (mut far, mut touched) = (vec![None; data.runs.seqs.len()], vec![false; data.stop_rows.len()]);
+    let (mut pos, mut calls, mut rel) = (Vec::new(), Vec::new(), Vec::new());
+    for t in 0..data.runs.seq.len() as u32 {
+        let s = data.runs.seq[t as usize] as usize;
+        if s == NONE as usize || s >= far.len() { continue; }
+        let (rows, all) = (&data.stop_rows, data.runs.calls(t));
+        if !*far[s].get_or_insert_with(|| all.windows(2).any(|w| impossible(rows[call_stop(w[0]) as usize].pos, rows[call_stop(w[1]) as usize].pos, 0))) {
             continue;
         }
         pos.clear();
@@ -1179,11 +2132,11 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
         rep.calls_impossible += (all.len() - keep.len()) as u64;
         rep.trips_with_impossible_calls += 1;
         for i in (0..all.len()).filter(|i| !keep.contains(i)) {
-            touched[call_stop(all[i]) as usize] = true;
-            if rep.impossible_examples.len() < 12 && !rep.impossible_examples.iter().any(|e| e.starts_with(&rows[call_stop(all[i]) as usize].id)) {
-                let row = &rows[call_stop(all[i]) as usize];
+            let sr = call_stop(all[i]) as usize;
+            touched[sr] = true;
+            if rep.impossible_examples.len() < 12 && !rep.impossible_examples.iter().any(|e| e.starts_with(&rows[sr].id)) {
                 let near = &rows[call_stop(all[if i > 0 { i - 1 } else { 1 }]) as usize];
-                rep.impossible_examples.push(format!("{} \"{}\", {:.0} km from \"{}\"", row.id, row.name, row.pos.dist_m(&near.pos) / 1000.0, near.name));
+                rep.impossible_examples.push(format!("{} \"{}\", {:.0} km from \"{}\"", rows[sr].id, rows[sr].name, rows[sr].pos.dist_m(&near.pos) / 1000.0, near.name));
             }
         }
         if keep.len() < 2 {
@@ -1200,45 +2153,30 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
         }
         data.runs.set(t, Some((&calls, &rel, start + first)));
     }
-    if rep.calls_impossible == 0 {
-        return;
-    }
-    // a stop row no trip calls at any more is no stop
-    let mut still = vec![false; data.stop_rows.len()];
-    let mut seen = vec![false; data.runs.seqs.len()];
+    if rep.calls_impossible == 0 { return; }
+    let (mut still, mut seen) = (vec![false; data.stop_rows.len()], vec![false; data.runs.seqs.len()]);
     for t in 0..data.runs.seq.len() as u32 {
         let s = data.runs.seq[t as usize];
         if s != NONE && !std::mem::replace(&mut seen[s as usize], true) {
-            for &c in data.runs.calls(t) {
-                still[call_stop(c) as usize] = true;
-            }
+            for &c in data.runs.calls(t) { still[call_stop(c) as usize] = true; }
         }
     }
-    for r in 0..touched.len() {
-        if touched[r] && !still[r] {
-            data.used[r] = false;
-            rep.stops_only_impossible += 1;
-        }
+    for r in (0..touched.len()).filter(|&r| touched[r] && !still[r]) {
+        data.used[r] = false;
+        rep.stops_only_impossible += 1;
     }
-    let _ = HOP_FAR_M;
 }
 
 fn lines_by_train_kind(data: &mut FeedData) -> usize {
     let mut made: FxHashMap<(u32, String), u32> = FxHashMap::default();
     for t in 0..data.trip_rows.len() {
         let route = data.trip_rows[t].route;
-        if data.lines[route as usize].mode != Mode::Rail {
-            continue;
-        }
+        if data.lines[route as usize].mode != Mode::Rail { continue; }
         let short = data.trip_rows[t].short.text(&data.trips_buf);
         let short = short.trim();
         let letters = short.chars().take_while(|c| c.is_alphabetic()).count();
-        let kind: String = short.chars().take(letters).flat_map(|c| c.to_uppercase()).collect();
-        let rest = short.chars().nth(letters);
-        if !(1..=4).contains(&letters) || !rest.is_some_and(|c| c == ' ' || c.is_ascii_digit()) {
-            continue;
-        }
-        if data.lines[route as usize].name.to_uppercase().starts_with(&kind) {
+        let kind: String = short.chars().take(letters).flat_map(char::to_uppercase).collect();
+        if !(1..=4).contains(&letters) || !short.chars().nth(letters).is_some_and(|c| c == ' ' || c.is_ascii_digit()) || data.lines[route as usize].name.to_uppercase().starts_with(&kind) {
             continue;
         }
         let lines = &mut data.lines;
@@ -1252,8 +2190,6 @@ fn lines_by_train_kind(data: &mut FeedData) -> usize {
     made.len()
 }
 
-/// A feed's stops and stations go into the timetable: the Swiss feed's as they are, any other's joined to those
-/// that are there ([`stations`]). Returns the feed as the join sees it.
 #[allow(clippy::too_many_arguments)]
 fn place_feed<'a>(
     b: &mut Builder,
@@ -1267,90 +2203,66 @@ fn place_feed<'a>(
     overrides: &Overrides,
     rep: &mut ImportReport,
 ) -> Result<Vec<u32>> {
-    let f = done.len() as FeedIdx;
-    let (first_station, first_stop) = (b.stations.len(), b.stops.len());
+    let (f, first_station, first_stop) = (done.len() as FeedIdx, b.stations.len(), b.stops.len());
     let (stop_of_row, station_of_row, trips) = match input.kind {
         FeedKind::Swiss => {
             let atlas = atlas.unwrap_or_default();
-            rep.atlas_boarding_points = atlas.points.len() as u64;
-            rep.atlas_missing_files = atlas.missing.clone();
+            (rep.atlas_boarding_points, rep.atlas_missing_files) = (atlas.points.len() as u64, atlas.missing.clone());
             let (stations, stops, stop_of_row, sides) = build_stops(&data.stop_rows, &data.used, &atlas, rep);
-            b.stop_feed = vec![f; stops.len()];
-            b.station_feed = vec![f; stations.len()];
-            b.stop_source = sides.sources;
-            b.station_keys = sides.keys;
-            // the registry's sector signs: on the first boarding point with the id they hang on
+            (b.stop_feed, b.station_feed, b.stop_source, b.station_keys) = (vec![f; stops.len()], vec![f; stations.len()], sides.sources, sides.keys);
             let mut first: FxHashMap<&str, u32> = FxHashMap::default();
             for (i, s) in stops.iter().enumerate().filter(|(_, s)| !s.sloid.is_empty()) {
                 first.entry(s.sloid.as_str()).or_insert(i as u32);
             }
             for (sloid, signs) in &atlas.sectors {
-                let Some(&stop) = first.get(sloid.as_str()) else { continue };
-                for (sign, pos) in signs.iter().filter(|(sign, _)| sign.is_ascii() && sign.len() <= 4) {
-                    let mut name = [0u8; 4];
-                    name[..sign.len()].copy_from_slice(sign.as_bytes());
-                    b.sector_points.push(SectorPoint { stop, pos: *pos, name });
+                if let Some(&stop) = first.get(sloid.as_str()) {
+                    for (sign, pos) in signs.iter().filter(|(sign, _)| sign.is_ascii() && sign.len() <= 4) {
+                        let mut name = [0u8; 4];
+                        name[..sign.len()].copy_from_slice(sign.as_bytes());
+                        b.sector_points.push(SectorPoint { stop, pos: *pos, name });
+                    }
                 }
             }
             b.sector_points.sort_unstable_by_key(|p| (p.stop, p.name, p.pos.lat, p.pos.lon));
             drop(first);
-            b.stations = stations;
-            b.stops = stops;
+            (b.stations, b.stops) = (stations, stops);
             places.index(b, first_station, first_stop);
             let station_of_row = stop_of_row.iter().map(|&s| if s == NONE { NONE } else { b.stops[s as usize].station }).collect();
             (stop_of_row, station_of_row, None)
         }
         FeedKind::Ifopt => {
-            let registry: Box<dyn Registry> = match &input.registry {
-                Some(p) => Box::new(Zhv::load(p)?),
-                None => Box::new(NoRegistry),
-            };
+            let registry = match &input.registry { Some(p) => Zhv::load(p)?, None => Zhv::default() };
             let prefix = if f == 0 { String::new() } else { format!("{}:", input.id) };
-            let local = ifopt::resolve(&prefix, &data.stop_rows, &data.used, registry.as_ref(), rep);
+            let local = ifopt::resolve(&prefix, &data.stop_rows, &data.used, &registry, rep);
             drop(registry);
-            // while its stations are joined, those not yet joined are numbered past the timetable's
             let n_there = b.stations.len() as u32;
             let station_of = |target: &[Option<(u32, How)>]| -> Vec<u32> {
                 local.stop_of_row.iter().map(|&s| if s == NONE { NONE } else { let l = local.stops[s as usize].station; target[l as usize].map_or(n_there + l, |t| t.0) }).collect()
             };
-            let mut target: Vec<Option<(u32, How)>> = vec![None; local.stations.len()];
+            let mut target = vec![None; local.stations.len()];
             let mut ctx = FeedCtx { idx: f, id: &input.id, kind: input.kind, owns: owns[f as usize].clone(), data, svc_base, station_of_row: station_of(&target), trips: TripIndex::new(data, &station_of(&target)) };
             if f > 0 {
-                let rail = stations::rail_stations(&ctx, n_there as usize + local.stations.len());
-                // (a train station: trains call there, or its registry says it has tracks)
-                let rail: Vec<bool> = rail[n_there as usize..].iter().zip(&local.stations).map(|(r, ls)| *r || ls.tracks).collect();
-                let rail = rail.as_slice();
+                let rail: Vec<bool> = stations::rail_stations(&ctx, n_there as usize + local.stations.len())[n_there as usize..].iter().zip(&local.stations).map(|(r, ls)| *r || ls.tracks).collect();
                 let own = stations::Owners { f, owns };
-                target = stations::by_key_and_name(b, places, own, &local, rail, overrides);
-                // (before the calls: where this feed has one station for the trains and the buses in front and
-                // the timetable two, the buses' calls would give it to the bus stop)
-                stations::by_place(b, places, own, &local, rail, n_there, &mut target, overrides);
-                // the stations the same journeys call at: found with what is joined so far, twice over
+                target = stations::by_key_and_name(b, places, own, &local, &rail, overrides);
+                stations::by_place(b, places, own, &local, &rail, n_there, &mut target, overrides);
                 for _ in 0..3 {
                     ctx.station_of_row = station_of(&target);
                     ctx.trips.set_stations(data, &ctx.station_of_row);
                     done.push(ctx);
-                    let soft = stations::near_rail(b, places, own, &local, rail, n_there, &target);
+                    let soft = stations::near_rail(b, places, own, &local, &rail, n_there, &target);
                     let pairs = pairs::find(b, done, Some(f), Some(&soft), &mut PairStats::default());
                     let made = stations::by_calls(b, places, own, done, &pairs, &local, n_there, &mut target, overrides);
                     ctx = done.pop().expect("pushed above");
-                    if made == 0 {
-                        break;
-                    }
+                    if made == 0 { break; }
                 }
-                stations::by_place(b, places, own, &local, rail, n_there, &mut target, overrides);
+                stations::by_place(b, places, own, &local, &rail, n_there, &mut target, overrides);
             }
             let (stop_of_row, station_of_row) = stations::place(b, places, f, owns, local, &target);
             (stop_of_row, station_of_row, Some(ctx.trips))
         }
     };
-    let trips = match trips {
-        Some(mut t) => {
-            t.set_stations(data, &station_of_row);
-            t
-        }
-        None => TripIndex::new(data, &station_of_row),
-    };
+    let trips = match trips { Some(mut t) => { t.set_stations(data, &station_of_row); t } None => TripIndex::new(data, &station_of_row) };
     let ctx = FeedCtx { idx: f, id: &input.id, kind: input.kind, owns: owns[f as usize].clone(), data, svc_base, station_of_row, trips };
     places.mark_rail(&ctx);
     places.feeds_at.resize(b.stations.len(), 0);
@@ -1361,83 +2273,53 @@ fn place_feed<'a>(
     Ok(stop_of_row)
 }
 
-/// The trips of a feed after the join: as the feed gives them ([`assemble::units_of`]), but a cut trip is its
-/// pieces, and the trip itself only on the days it still runs whole.
 fn units_after_join(b: &mut Builder, f: FeedIdx, data: &mut FeedData, decided: &Decided, min_headway: u32, svc_base: u32, rep: &mut ImportReport) -> (Vec<Unit>, Vec<Piece>) {
-    let mut units = assemble::units_of(data, min_headway, svc_base, rep);
+    let mut units = units_of(data, min_headway, svc_base, rep);
     let pieces = &decided.pieces[f as usize];
     if decided.cuts.is_empty() {
         return (units, Vec::new());
     }
     let whole = &decided.whole[f as usize];
     units.retain_mut(|u| {
-        if !decided.cuts.contains_key(&Tk { feed: f, row: u.src }) {
-            return true;
-        }
-        match whole.get(&u.src) {
-            Some(days) => {
-                u.service = b.service_of(days);
-                true
-            }
-            None => false,
-        }
+        if !decided.cuts.contains_key(&Tk { feed: f, row: u.src }) { return true; }
+        match whole.get(&u.src) { Some(days) => { u.service = b.service_of(days); true } None => false }
     });
     for (i, (pc, days)) in pieces.iter().enumerate() {
-        let t = pc.src as usize;
         let calls: Vec<u64> = data.runs.calls(pc.src)[pc.from as usize..=pc.to as usize].to_vec();
         let (rel, start) = data.runs.times(pc.src);
         let base = rel[2 * pc.from as usize];
         let rel: Vec<i32> = rel[2 * pc.from as usize..2 * pc.to as usize + 2].iter().map(|r| r - base).collect();
         let (seq, rel) = data.runs.intern(&calls, &rel);
-        units.push(Unit { src: pc.src, sub: i as u32 + 1, seq, rel, start: start + base, shift: 0, line: data.trip_rows[t].route, service: b.service_of(days), headway: 0, freq: false });
+        units.push(Unit { src: pc.src, sub: i as u32 + 1, seq, rel, start: start + base, shift: 0, line: data.trip_rows[pc.src as usize].route, service: b.service_of(days), headway: 0, freq: false });
     }
     (units, pieces.iter().map(|p| p.0).collect())
 }
 
-/// What importing feeds made: the timetable, what was read, skipped and repaired in each feed (in the feeds'
-/// order), and what the join did.
 pub struct Imported {
     pub timetable: Timetable,
     pub reports: Vec<ImportReport>,
     pub join: JoinReport,
 }
 
-/// Imports the feeds into one timetable, the first one first. `today`: the day of the build, to say which feeds
-/// have run out.
 pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imported> {
     let t_all = Instant::now();
-    if inputs.is_empty() {
-        bail!("no timetable feed to import");
-    }
-    if inputs.len() > 32 {
-        bail!("{} feeds: more than 32 are not supported", inputs.len());
-    }
+    if inputs.is_empty() { bail!("no timetable feed to import"); }
+    if inputs.len() > 32 { bail!("{} feeds: more than 32 are not supported", inputs.len()); }
     for (i, input) in inputs.iter().enumerate() {
-        if input.kind == FeedKind::Swiss && i > 0 {
-            bail!("feed {}: the Swiss feed is the first feed or none", input.id);
-        }
-        if inputs[..i].iter().any(|o| o.id == input.id) {
-            bail!("feed {}: named twice", input.id);
-        }
+        if input.kind == FeedKind::Swiss && i > 0 { bail!("feed {}: the Swiss feed is the first feed or none", input.id); }
+        if inputs[..i].iter().any(|o| o.id == input.id) { bail!("feed {}: named twice", input.id); }
     }
-    let n = inputs.len();
-    let mut reps: Vec<ImportReport> = inputs.iter().map(|_| ImportReport::default()).collect();
-    let mut jr = JoinReport::default();
+    let (n, mut reps, mut jr) = (inputs.len(), vec![ImportReport::default(); inputs.len()], JoinReport::default());
     let tt = std::thread::scope(|s| -> Result<Timetable> {
-        let first = &inputs[0];
-        let atlas_dir = if first.kind == FeedKind::Swiss { first.registry.as_deref() } else { None };
+        let atlas_dir = (inputs[0].kind == FeedKind::Swiss).then(|| inputs[0].registry.as_deref()).flatten();
         let h_atlas = s.spawn(move || atlas::load(atlas_dir));
-
-        let mut ph = Phases { last: Instant::now() };
-        let mut feeds: Vec<FeedData> = Vec::with_capacity(n);
+        let (mut ph, mut feeds) = (Phases { last: Instant::now() }, Vec::with_capacity(n));
         for (input, rep) in inputs.iter().zip(reps.iter_mut()) {
             let mut data = read_feed(&input.zip, rep).with_context(|| format!("feed {} ({})", input.id, input.zip.display()))?;
             if input.kind == FeedKind::Ifopt {
                 drop_impossible_calls(&mut data, rep);
                 let made = lines_by_train_kind(&mut data);
-                if made > 0 {
-                    rep.notes.push(format!("{made} lines made of routes that are not named by their trains' kind (the kind is in trip_short_name)"));
-                }
+                if made > 0 { rep.notes.push(format!("{made} lines made of routes that are not named by their trains' kind (the kind is in trip_short_name)")); }
             }
             feeds.push(data);
         }
@@ -1451,93 +2333,61 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         let owns: Vec<Vec<[u8; 2]>> = inputs.iter().map(|i| i.countries.iter().filter(|c| c.len() == 2).map(|c| [c.as_bytes()[0], c.as_bytes()[1]]).collect()).collect();
         let prefix: Vec<String> = inputs.iter().enumerate().map(|(f, i)| if f == 0 { String::new() } else { format!("{}:", i.id) }).collect();
 
-        // ---- stops and stations, feed by feed
-        let overrides = Overrides::checked_in();
-        let mut places = Places::default();
-        let mut ctxs: Vec<FeedCtx> = Vec::with_capacity(n);
-        let mut stop_of_row: Vec<Vec<u32>> = Vec::with_capacity(n);
-        let mut atlas = Some(wait(h_atlas, "atlas")?);
+        let (overrides, mut places, mut ctxs, mut stop_of_row, mut atlas) = (Overrides::checked_in(), Places::default(), Vec::with_capacity(n), Vec::with_capacity(n), Some(wait(h_atlas, "atlas")?));
         for f in 0..n {
             let before = (b.stations.len(), b.stops.len());
-            let stops = place_feed(&mut b, &mut places, &mut ctxs, &inputs[f], &feeds[f], svc_base[f], &owns, atlas.take(), &overrides, &mut reps[f])?;
-            stop_of_row.push(stops);
+            stop_of_row.push(place_feed(&mut b, &mut places, &mut ctxs, &inputs[f], &feeds[f], svc_base[f], &owns, atlas.take(), &overrides, &mut reps[f])?);
             ph.mark(&mut reps[f], if f == 0 { "stops" } else { "stops, stations joined" });
             jr.feeds.push(FeedLine {
-                id: inputs[f].id.clone(),
-                name: inputs[f].name.clone(),
-                start: feeds[f].start,
-                end: feeds[f].end,
-                expired: today.is_some_and(|t| t > feeds[f].end),
-                stations: (b.stations.len() - before.0) as u64,
-                stops: (b.stops.len() - before.1) as u64,
+                id: inputs[f].id.clone(), name: inputs[f].name.clone(), start: feeds[f].start, end: feeds[f].end,
+                expired: today.is_some_and(|t| t > feeds[f].end), stations: (b.stations.len() - before.0) as u64, stops: (b.stops.len() - before.1) as u64,
                 joined: places.joined.get(f).copied().unwrap_or_default(),
                 trips_read: ctxs[f].trips.mode.iter().filter(|&&m| m != UNUSABLE).count() as u64 + feeds[f].freq.len() as u64,
-                calls_at_station: reps[f].stop_times_at_station,
-                calls_left_out: reps[f].stop_times_not_a_stop,
-                calls_impossible: reps[f].calls_impossible,
-                trips_impossible: reps[f].trips_impossible,
-                ..Default::default()
+                calls_at_station: reps[f].stop_times_at_station, calls_left_out: reps[f].stop_times_not_a_stop,
+                calls_impossible: reps[f].calls_impossible, trips_impossible: reps[f].trips_impossible, ..Default::default()
             });
         }
 
-        // ---- the same journeys in two feeds, and who carries what
         let t_join = Instant::now();
         let decided = if n > 1 {
             let same_place = stations::near_other_feed(&b, &places);
             let pairs = pairs::find(&b, &ctxs, None, Some(&same_place), &mut jr.pairs);
-            let country = |st: u32| b.station_keys[st as usize].1;
-            cut::decide(&b, &ctxs, &pairs, &country)
+            cut::decide(&b, &ctxs, &pairs, &|st| b.station_keys[st as usize].1)
         } else {
             Decided { pieces: vec![Vec::new()], whole: vec![FxHashMap::default()], ..Default::default() }
         };
         jr.unjoined(&b, &places, &ctxs, inputs, &owns);
-        if n > 1 {
-            ph.mark(&mut reps[0], "join: same journeys, cuts");
-        }
+        if n > 1 { ph.mark(&mut reps[0], "join: same journeys, cuts"); }
 
-        // ---- trips: the feeds' own, and the pieces of the cut ones (the feeds are changed for those: the join's
-        // view of them is put aside meanwhile)
-        let parts: Vec<CtxParts> = ctxs.into_iter().map(|c| c.parts()).collect();
-        let mut added: Vec<Added> = Vec::with_capacity(n);
-        let mut line_bases: Vec<u32> = Vec::with_capacity(n);
+        let parts: Vec<CtxParts> = ctxs.into_iter().map(FeedCtx::parts).collect();
+        let (mut added, mut line_bases) = (Vec::with_capacity(n), Vec::with_capacity(n));
         for f in 0..n {
             let (units, pieces) = units_after_join(&mut b, f as FeedIdx, &mut feeds[f], &decided, inputs[f].min_headway_s, svc_base[f], &mut reps[f]);
-            let lists = inputs[f].colours.iter().map(|c| Ok((c.id.clone(), crate::colours::List::load(c)?))).collect::<Result<Vec<_>>>()?;
-            let (outside, counts) = crate::colours::line_colours(&feeds[f], &lists);
-            let rep = &mut reps[f];
-            rep.lines_own_colour = feeds[f].lines.iter().filter(|l| l.colors != [0; 8]).count() as u64;
-            (rep.lines_listed_colour, rep.lines_colour_split, rep.rides_colour_unlisted) = (counts.listed, counts.split, counts.unlisted_rides);
+            let lists = inputs[f].colours.iter().map(|c| Ok((c.id.clone(), colours::List::load(c)?))).collect::<Result<Vec<_>>>()?;
+            let (outside, counts) = colours::line_colours(&feeds[f], &lists);
+            reps[f].lines_own_colour = feeds[f].lines.iter().filter(|l| l.colors != [0; 8]).count() as u64;
+            (reps[f].lines_listed_colour, reps[f].lines_colour_split, reps[f].rides_colour_unlisted) = (counts.listed, counts.split, counts.unlisted_rides);
             let line_base = b.add_lines(&feeds[f], &prefix[f], inputs[f].kind == FeedKind::Ifopt, &outside);
             line_bases.push(line_base);
             let (trips_before, pats_before) = (b.trips.len(), b.pats.len());
             added.push(b.add_trips(f as FeedIdx, &prefix[f], &feeds[f], &feeds[f].runs, units, &pieces, &stop_of_row[f], line_base, &mut reps[f])?);
             ph.mark(&mut reps[f], "patterns (group, sort, split), trips, times, strings");
             let line = &mut jr.feeds[f];
-            line.trips = (b.trips.len() - trips_before) as u64;
-            line.patterns = (b.pats.len() - pats_before) as u64;
-            line.pieces = pieces.len() as u64;
+            (line.trips, line.patterns, line.pieces) = ((b.trips.len() - trips_before) as u64, (b.pats.len() - pats_before) as u64, pieces.len() as u64);
             for (t, cut) in decided.cuts.iter().filter(|(t, _)| t.feed as usize == f) {
-                let (whole, piece) = (decided.whole[f].contains_key(&t.row), cut.groups.iter().any(|g| g.segs.iter().any(|s| matches!(s, Seg::Kept { piece, .. } if *piece != NONE))));
-                match (whole, piece) {
-                    (_, true) => line.trips_cut += 1,
-                    (true, false) => line.trips_fewer_days += 1,
-                    (false, false) => line.trips_gone += 1,
-                }
+                let piece = cut.groups.iter().any(|g| g.segs.iter().any(|s| matches!(s, Seg::Kept { piece, .. } if *piece != NONE)));
+                if piece { line.trips_cut += 1; } else if decided.whole[f].contains_key(&t.row) { line.trips_fewer_days += 1; } else { line.trips_gone += 1; }
             }
         }
 
-        // ---- transfers, continuations, aliases
         let ctxs: Vec<FeedCtx> = parts.into_iter().enumerate().map(|(f, p)| p.with(&inputs[f].id, &feeds[f])).collect();
         let res = Resolver::new(&b, &decided, &ctxs, &added);
         for f in 0..n {
-            let links = match inputs[f].infer_continuations {
-                false => Vec::new(),
-                true => {
-                    let ctx = &ctxs[f];
-                    assemble::block_links(&feeds[f], &ctx.station_of_row, &|row| b.days(ctx.service(row)).to_vec())
-                }
+            let links: Vec<(u32, u32, ServiceIdx)> = if inputs[f].infer_continuations {
+                block_links(&feeds[f], &ctxs[f].station_of_row, &|row| b.days(ctxs[f].service(row)).to_vec()).into_iter().map(|(x, y, d)| (x, y, b.service_of(&d))).collect()
+            } else {
+                Vec::new()
             };
-            let links: Vec<(u32, u32, ServiceIdx)> = links.into_iter().map(|(x, y, days)| (x, y, b.service_of(&days))).collect();
             jr.feeds[f].block_links = links.len() as u64;
             b.add_transfers(&feeds[f], &stop_of_row[f], svc_base[f], line_bases[f], &FeedEnds { res: &res, feed: f as FeedIdx }, &links, &mut reps[f]);
             ph.mark(&mut reps[f], "transfers, continuations");
@@ -1546,48 +2396,26 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             (jr.continuations, jr.aliases) = b.add_join(&res);
             jr.call_stops = b.add_call_stops(&res, &stop_of_row);
         }
-        // (after the join's own continuations, which it does not make twice)
         let infer: Vec<bool> = inputs.iter().map(|i| i.infer_continuations).collect();
         jr.chain_links = b.chain_trains(&infer);
         if n > 1 {
             let name = |f: u8| inputs[f as usize].id.clone();
-            jr.joined = crate::join::report::by_pair_lines(&decided.joined, &name);
-            jr.unclean = crate::join::report::by_pair_lines(&decided.unclean, &name);
-            jr.unclean_examples = decided.unclean_examples.clone();
-            jr.conflicts = decided.conflicts;
-            jr.too_many_covers = decided.too_many_covers;
-            jr.ends_given = decided.ends_given;
-            jr.secs = t_join.elapsed().as_secs_f64();
+            (jr.joined, jr.unclean, jr.unclean_examples) = (crate::join::report::by_pair_lines(&decided.joined, &name), crate::join::report::by_pair_lines(&decided.unclean, &name), decided.unclean_examples.clone());
+            (jr.conflicts, jr.too_many_covers, jr.ends_given, jr.secs) = (decided.conflicts, decided.too_many_covers, decided.ends_given, t_join.elapsed().as_secs_f64());
         }
         drop(res);
         drop(ctxs);
         for (f, input) in inputs.iter().enumerate() {
-            b.feeds.push(Feed {
-                id: input.id.clone(),
-                name: input.name.clone(),
-                version: feeds[f].version.clone(),
-                countries: input.countries.clone(),
-                start_date: feeds[f].start,
-                end_date: feeds[f].end,
-                attribution: input.credit.clone(),
-                timezone: input.timezone.clone(),
-            });
+            b.feeds.push(Feed { id: input.id.clone(), name: input.name.clone(), version: feeds[f].version.clone(), countries: input.countries.clone(), start_date: feeds[f].start, end_date: feeds[f].end, attribution: input.credit.clone(), timezone: input.timezone.clone() });
             if jr.feeds[f].expired {
-                jr.warnings.push(format!(
-                    "feed {} ({}) ended on {}: its trips are in the timetable, but none runs today or later; fetch a current file",
-                    input.id,
-                    input.name,
-                    time::fmt_date(feeds[f].end)
-                ));
+                jr.warnings.push(format!("feed {} ({}) ended on {}: its trips are in the timetable, but none runs today or later; fetch a current file", input.id, input.name, time::fmt_date(feeds[f].end)));
             }
         }
         let version = feeds[0].version.clone();
         drop(feeds);
-        jr.stations = b.stations.len() as u64;
-        jr.stops = b.stops.len() as u64;
-        jr.station_aliases = b.station_aliases.len() as u64;
+        (jr.stations, jr.stops, jr.station_aliases) = (b.stations.len() as u64, b.stops.len() as u64, b.station_aliases.len() as u64);
         jr.numbered(&b, &places, &owns);
-        let feed_region: Vec<Option<&'static region::Region>> = inputs.iter().map(|i| region::of_feed(&i.id).map(|(r, _)| r)).collect();
+        let feed_region: Vec<_> = inputs.iter().map(|i| region::of_feed(&i.id).map(|(r, _)| r)).collect();
         jr.inland = b.mark_inland(&feed_region);
         let tt = b.finish(version);
         ph.mark(&mut reps[0], "stop index, modes, weights");
@@ -1598,64 +2426,34 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
 }
 
 impl JoinReport {
-    /// The stations one feed has in another feed's country that did not meet that feed's, though that feed has a
-    /// train station within two kilometres (where it has none, it does not have the line: the Außerfern railway is
-    /// in DELFI and not in ÖBB's feed).
     fn unjoined(&mut self, b: &Builder, places: &Places, ctxs: &[FeedCtx], inputs: &[FeedInput], owns: &[Vec<[u8; 2]>]) {
-        if ctxs.len() < 2 {
-            return;
-        }
-        // train departures a day per station
+        if ctxs.len() < 2 { return; }
         let mut per_day = vec![0f64; b.stations.len()];
-        for (f, ctx) in ctxs.iter().enumerate() {
-            let days = (ctx.data.end - ctx.data.start + 1) as f64;
-            let mut seq_days = vec![0u64; ctx.data.runs.seqs.len()];
-            for (row, &m) in ctx.trips.mode.iter().enumerate() {
-                if m == Mode::Rail as u8 {
-                    seq_days[ctx.data.runs.seq[row] as usize] += crate::join::count_days(b.days(ctx.service(row as u32))) as u64;
-                }
+        for ctx in ctxs {
+            let (days, mut seq_days) = ((ctx.data.end - ctx.data.start + 1) as f64, vec![0u64; ctx.data.runs.seqs.len()]);
+            for (row, _) in ctx.trips.mode.iter().enumerate().filter(|(_, &m)| m == Mode::Rail as u8) {
+                seq_days[ctx.data.runs.seq[row] as usize] += crate::join::count_days(b.days(ctx.service(row as u32))) as u64;
             }
             for (seq, &d) in seq_days.iter().enumerate().filter(|(_, &d)| d > 0) {
                 let st = ctx.trips.seq_stations(seq as u32);
-                for &s in &st[..st.len() - 1] {
-                    per_day[s as usize] += d as f64 / days;
-                }
-            }
-            let _ = f;
-        }
-        // the train stations of every feed, on a grid of about two kilometres
-        let cell = |p: LatLon| ((p.lat_deg() * 50.0).floor() as i32, (p.lon_deg() * 50.0).floor() as i32);
-        let mut grid: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
-        for (st, station) in b.stations.iter().enumerate() {
-            if places.rail[st] && !station.pos.is_none() {
-                grid.entry(cell(station.pos)).or_default().push(st as u32);
+                for &s in &st[..st.len() - 1] { per_day[s as usize] += d as f64 / days; }
             }
         }
-        let mut found: Vec<Unjoined> = Vec::new();
+        let grid = Grid::new(50.0, b.stations.iter().enumerate().filter(|&(st, _)| places.rail[st]).map(|(st, s)| (st as u32, s.pos)));
+        let mut found = Vec::new();
         for (st, station) in b.stations.iter().enumerate() {
             let country = b.station_keys[st].1;
             let Some(owner) = (0..owns.len()).find(|&f| country[0] != 0 && owns[f].contains(&country)) else { continue };
-            // (a station of a feed of that very country is not one abroad: where two feeds of a country name
-            // their stations by the same registry, the key says whether they are one, and the local railways of
-            // Austria's regional sets, the Traunseetram's Gmunden Seebahnhof, are in no other set)
-            if owns[b.station_feed[st] as usize].contains(&country) {
+            if owns[b.station_feed[st] as usize].contains(&country) || places.feeds_at[st] & (1 << owner) != 0 || per_day[st] < crate::join::report::BUSY_PER_DAY || station.pos.is_none() {
                 continue;
             }
-            if places.feeds_at[st] & (1 << owner) != 0 || per_day[st] < crate::join::report::BUSY_PER_DAY || station.pos.is_none() {
-                continue;
-            }
-            let (cy, cx) = cell(station.pos);
-            let near = (cy - 1..=cy + 1).flat_map(|y| (cx - 1..=cx + 1).map(move |x| (y, x))).filter_map(|c| grid.get(&c)).flatten();
-            if !near.into_iter().any(|&o| places.feeds_at[o as usize] & (1 << owner) != 0 && b.stations[o as usize].pos.dist_m(&station.pos) <= 2000.0) {
-                continue;
-            }
-            found.push(Unjoined {
-                id: station.gtfs_id.clone(),
-                name: station.name.clone(),
-                feed: inputs[b.station_feed[st] as usize].id.clone(),
-                country: String::from_utf8_lossy(&country).into_owned(),
-                per_day: per_day[st],
+            let mut has_near = false;
+            grid.near(station.pos, 1, |o| {
+                if places.feeds_at[o as usize] & (1 << owner) != 0 && b.stations[o as usize].pos.dist_m(&station.pos) <= 2000.0 { has_near = true; }
             });
+            if has_near {
+                found.push(Unjoined { id: station.gtfs_id.clone(), name: station.name.clone(), feed: inputs[b.station_feed[st] as usize].id.clone(), country: String::from_utf8_lossy(&country).into_owned(), per_day: per_day[st] });
+            }
         }
         found.sort_by(|a, b| b.per_day.partial_cmp(&a.per_day).expect("numbers").then_with(|| a.id.cmp(&b.id)));
         self.unjoined_busy = found.len() as u64;
@@ -1663,18 +2461,14 @@ impl JoinReport {
         self.unjoined = found;
     }
 
-    /// How many stations with trains have a UIC number, by country (of the countries a feed that is not the
-    /// Swiss one owns).
     fn numbered(&mut self, b: &Builder, places: &Places, owns: &[Vec<[u8; 2]>]) {
-        let mut by: std::collections::BTreeMap<[u8; 2], (u64, u64)> = std::collections::BTreeMap::new();
+        let mut by: std::collections::BTreeMap<[u8; 2], (u64, u64)> = Default::default();
         for (st, station) in b.stations.iter().enumerate() {
             let country = b.station_keys[st].1;
-            if !places.rail[st] || !owns.iter().skip(1).any(|o| o.contains(&country)) {
-                continue;
+            if places.rail[st] && owns.iter().skip(1).any(|o| o.contains(&country)) {
+                let e = by.entry(country).or_default();
+                (e.0, e.1) = (e.0 + (station.didok != 0) as u64, e.1 + 1);
             }
-            let e = by.entry(country).or_default();
-            e.0 += (station.didok != 0) as u64;
-            e.1 += 1;
         }
         self.numbered = by.into_iter().map(|(c, (with, all))| (String::from_utf8_lossy(&c).into_owned(), with, all)).collect();
     }
