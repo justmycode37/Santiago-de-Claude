@@ -147,11 +147,11 @@ A line it does not have is shown as its kind is in Switzerland:
 
 `src/line-colors.ts` turns a colour into what is drawn (`colorsOf()`):
 
-- **The badge** has the line's colour on both themes, with white text where that can be read (contrast 3 or more),
-  else dark text; the line's own text colour where the source has one and it can be read.
-- **A line or bar in the colour** (the ride on the map, the timeline, a vehicle's body) is the colour itself where
-  it stands out from the background. Where it does not, it is moved: Zürich's white bus lines are drawn dark on the
-  light theme, a black line white on the dark one, a dark blue is lifted on the dark map.
-- **An outline** goes round a badge whose colour is the page's (white on light, black on dark).
+- **Badges** keep the line colour on both themes. The label uses the supplied text colour when it meets 4.5:1
+  contrast. Otherwise it uses white, dark ink or black to reach that minimum.
+- **Journey maps** keep the line colour and give it a light or dark outline for contrast. This keeps even a
+  black route legible at night. The timeline, progress bar and vehicles adapt the stroke to the theme.
+- **Zürich trams** use the INFO+ tram palette for the current VBZ and Glattal operator names.
+  Line 6 uses the orange-gold from the [ZVV city plan](https://www.zvv.ch/content/dam/fahrgastinfo/netzpl%C3%A4ne/stadt-zuerich.pdf).
 
-`tools/test_line_colors.mts` checks this for every colour of the table.
+`tools/test_line_colors.mts` checks badge contrast across the colour table.

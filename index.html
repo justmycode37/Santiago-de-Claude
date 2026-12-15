@@ -61,10 +61,8 @@
     .kj .ticket-fare-suggestions { min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; cursor: pointer; }
     .kj .ticket-fare-status { margin: 0; color: var(--ink); }
     .kj .ticket-fare-status:not(:empty) { margin-top: 6px; }
-    .kj.sheet-foot:has(.ticket-fare-form:not([hidden])) { max-height: 75dvh; overflow-y: auto; overscroll-behavior: contain; }
-    /* (a phone held sideways: at 75 % the form went over the whole journey's head, its Back and × included) */
-    @media (max-height: 500px) { .kj.sheet-foot:has(.ticket-fare-form:not([hidden])) { max-height: 45dvh; } }
     :root {
+      --sheet-slide: transform .32s cubic-bezier(.22,.8,.22,1);
       --bar-bg: #ffffff;
       --bar-text: #1c1c1e;
       --bar-secondary: #6c6c70;   /* small grey text: 4.5:1 on the grey rows (#8e8e93 was 2.9:1) */
@@ -504,6 +502,7 @@
       body.journey-mode.sheet-over-search :is(.menu, .north-btn, .locate-btn) { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
       /* a journey or place sheet raised to the top (or dragged up over the map buttons): its × and handle sit where
          these stood, and "Search this area" covered the place sheet's handle */
+      body.home-open:has(#searchWrap[data-detent="full"]) :is(.north-btn, .locate-btn),
       body.journey-mode:has(#journey[data-detent="full"]) :is(.north-btn, .locate-btn),
       body:has(#placeSheet.open[data-detent="full"]) :is(.north-btn, .locate-btn, #areaChip),
       body.sheet-high :is(.north-btn, .locate-btn, #areaChip) { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, visibility 0s .15s; }
@@ -881,16 +880,19 @@
       border-radius: 27px;
       box-shadow: 0 8px 30px rgba(0,0,0,.18), 0 0 0 .5px var(--hair);
     }
-    body.following .j-pill { display: flex; animation: pill-in .32s var(--spring) both; }
+    body.following:has(#journey[data-detent="full"]) .j-pill { display: flex; }
+    @media (prefers-reduced-motion: no-preference) {
+      body.following .j-pill { animation: pill-in .32s var(--spring) both; }
+    }
     @keyframes pill-in { from { transform: translateY(-130%); } to { transform: none; } }
-    body.following:not(.map-bar) .menu { top: calc(env(safe-area-inset-top) + 76px); }
+    body.following:has(#journey[data-detent="full"]):not(.map-bar) .menu { visibility: hidden; }
     body.searching .menu { opacity: 0; pointer-events: none; } /* the results list opens over its place */
     /* North up (src/app/follow-cam.ts): below the menu button while the map is turned or tilted and not following you;
        the needle points north. Out of the way while the menu is open (its buttons fan out there). */
     .north-btn { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 120px); z-index: 19; transition: top .28s var(--spring), opacity .15s ease; }
     .north-btn[hidden] { display: none; }
     .north-btn svg { width: 26px; height: 26px; }
-    body.following .north-btn { top: calc(env(safe-area-inset-top) + 130px); }
+    body.following .north-btn { top: calc(env(safe-area-inset-top) + 66px); }
     .menu.open ~ .north-btn, body.searching .north-btn { opacity: 0; pointer-events: none; }
     /* Show my location (src/app/map-controls.ts): below the menu button, the north button below it. Not under way: the
        map follows you then, and "Back to where you are" brings it back. */
@@ -941,7 +943,6 @@
       .view-pick { transform: none; transition: opacity .15s ease; }
       .toast { transform: translate(-50%, 0); transition: opacity .25s ease; }
       body.searching #toast, body:not(.map-bar):has(.menu.open) #toast { transform: translate(-50%, -100%); }
-      body.following .j-pill { animation: none; }
       .menu, .north-btn { transition: opacity .15s ease; }
       .trip { transition: background-color .3s ease, opacity .2s ease; }
       .pin-tok span { transition: none; }
@@ -949,8 +950,6 @@
       /* (html: these come before the rules they change, which are further down) */
       html .t-sheet { transform: none; opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s, background-color .3s ease; }
       html .t-sheet.open { opacity: 1; visibility: visible; transition: opacity .15s ease, visibility 0s, background-color .3s ease; }
-      html .kj.psheet { transition: none; }
-      html .kj.psheet.open { animation: rm-fade .2s ease; }
       html .ev-page { transform: none; opacity: 0; transition: opacity .15s ease, visibility 0s linear .15s, background-color .3s ease; }
       html .ev-page.open { opacity: 1; transition: opacity .15s ease, visibility 0s, background-color .3s ease; }
       html .ev-inner { animation-name: rm-fade; }
@@ -1093,7 +1092,7 @@
       border-radius: 28px 28px 0 0;
       box-shadow: var(--shadow-2);
       transform: translate3d(0, 110vh, 0);
-      transition: transform .26s var(--ease);
+      transition: var(--sheet-slide);
       will-change: transform;
     }
     body.journey-mode .kj.ksheet { display: flex; }
@@ -1104,15 +1103,13 @@
     .kj .sheet-head { padding: 0 16px 8px; }
     .kj .sheet-body { flex: 1; min-height: 0; overflow: hidden; overscroll-behavior: contain; padding: 0 8px; scrollbar-width: none; }
     .kj .sheet-body::-webkit-scrollbar { display: none; }
-    .kj.ksheet[data-detent="full"] .sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
-    /* When the header + footer take more than half of the raised sheet (landscape / 200 % text zoom), scroll the whole
-       sheet with a sticky handle so the timeline is never crushed to 0 px */
-    .kj.ksheet[data-detent="full"].sheet-scroll-all { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all::-webkit-scrollbar { display: none; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-top { display: contents; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-handle { flex: none; position: sticky; top: 0; z-index: 2; background: var(--surface); border-radius: 28px 28px 0 0; touch-action: none; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-head { flex: none; touch-action: pan-y; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-body { flex: none; overflow: visible; }
+    /* A single scroll surface from the first heading through the last stop. */
+    .kj.ksheet[data-detent="full"] { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+    .kj.ksheet[data-detent="full"]::-webkit-scrollbar { display: none; }
+    .kj.ksheet[data-detent="full"] .sheet-top { display: contents; }
+    .kj.ksheet[data-detent="full"] .sheet-handle { flex: none; position: sticky; top: 0; z-index: 2; background: var(--surface); border-radius: 28px 28px 0 0; touch-action: none; }
+    .kj.ksheet[data-detent="full"] .sheet-head { flex: none; touch-action: pan-y; }
+    .kj.ksheet[data-detent="full"] .sheet-body { flex: none; overflow: visible; }
     .kj .sheet-end { height: max(calc(88px + var(--safe-b)), calc(var(--foot-h, 0px) + 16px)); }
     .kj.sheet-foot { display: none; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 16px calc(8px + var(--safe-b)); }
     body.journey-mode .kj.sheet-foot:not(:empty) { display: block; }
@@ -1152,9 +1149,6 @@
     .kj .delay { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ok); }
     .kj .delay.late { color: var(--alarm); }
     .kj .live-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.333; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
-    .kj .live-tag.predicted { color: var(--ok); }
-    .kj .live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: kpulse 1.6s ease-in-out infinite; }
-    @keyframes kpulse { 50% { opacity: .35; } }
     /* the two shapes that mean start and destination */
     .kj .od-ring { display: block; width: 14px; height: 14px; border-radius: 50%; border: 4px solid var(--ink); background: var(--surface); }
     .kj .od-pin { display: block; width: 14px; height: 14px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg) translate(1px, -1px); background: var(--ink); box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 8px var(--brand); }
@@ -1516,8 +1510,8 @@
     .kj .stand-note.warn { padding: 6px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-weight: 700; }
     .kj .stand-go { flex: none; color: var(--ink-2); }
     @media (prefers-reduced-motion: reduce) {
-      .kj.ksheet { transition: none; }
-      .kj .skeleton, .kj .live-dot { animation: none; }
+      :root { --sheet-slide: none; }
+      .kj .skeleton { animation: none; }
     }
 
     /* Start and destination on the map (colours: .pin-art): both can be dragged to move that end of the trip */
@@ -1713,7 +1707,7 @@
       overscroll-behavior: contain;
       margin: 0 auto; /* sideways and on a tablet: a card in the middle, not a band across the screen */
       transform: translateY(130%);
-      transition: transform .3s var(--spring), background-color .3s ease;
+      transition: var(--sheet-slide), background-color .3s ease;
     }
     .t-sheet.open { transform: none; }
     .t-seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; margin-bottom: 14px; border-radius: 12px; background: var(--row-bg); }
@@ -1841,11 +1835,14 @@
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 12;
       display: none; flex-direction: column; height: 46vh;
       background: var(--surface); border-radius: 22px 22px 0 0; box-shadow: var(--shadow-2);
-      transition: height .26s var(--ease);
+      transition: var(--sheet-slide);
       padding-bottom: var(--safe-b);
     }
-    .kj.psheet.open { display: flex; animation: ps-in .28s var(--ease); }
-    @keyframes ps-in { from { transform: translateY(40%); opacity: 0; } }
+    .kj.psheet.open, .kj.psheet.sheet-leaving, .kj.ksheet.sheet-leaving { display: flex; }
+    .kj.sheet-foot.sheet-leaving { display: block; }
+    @media (max-width: 699px) {
+      .kj.psheet:not([data-detent="full"]) .ps-body { overflow: clip; }
+    }
     body.journey-mode .kj.psheet, body.following .kj.psheet { display: none; }
     @media (min-width: 700px) {
       .kj.psheet {

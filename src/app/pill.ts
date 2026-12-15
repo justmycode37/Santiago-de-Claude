@@ -13,7 +13,7 @@ import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from 
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, lineColor, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
@@ -467,7 +467,11 @@ function drawBarArt(g: SVGGElement, { segs }: { segs: BarSeg[] }) {
       // a big dot where the ride starts and where it ends, the line between them
       const xa = s === first ? s.x0 : s.x0 + BAR.inset, xb = Math.max(xa, s === last ? s.x1 : s.x1 - BAR.inset);
       // (thicker: the ride whose vehicle the map follows, vehicle-follow.ts)
-      g.appendChild(svgEl('line', { x1: xa, y1: BAR.lineY, x2: xb, y2: BAR.lineY, stroke: 'currentColor', 'stroke-width': followsRide(s.ride) ? 7 : 4, 'stroke-linecap': 'round' }));
+      const color = lineColor(s.ride.line);
+      const line = svgEl('line', { x1: xa, y1: BAR.lineY, x2: xb, y2: BAR.lineY, 'stroke-width': followsRide(s.ride) ? 7 : 5, 'stroke-linecap': 'round' });
+      line.style.setProperty('--line-day', color.line);
+      line.style.setProperty('--line-night', color.dline);
+      g.appendChild(line);
       if (s !== first) dot(xa, BAR.node);
       if (s !== last) dot(xb, BAR.node);
       return;
@@ -494,7 +498,7 @@ export function renderBar() {
   const H = jBar.clientHeight;
   // (the fonts: a line name that did not fit may fit once they are in)
   const key = [geo.W, H, document.fonts ? document.fonts.status : '',
-    ...geo.segs.map((s) => `${s.kind} ${s.x0} ${s.x1}` + (s.kind === 'ride' ? ` ${s.label} ${followsRide(s.ride)}` : ''))].join('|');
+    ...geo.segs.map((s) => `${s.kind} ${s.x0} ${s.x1}` + (s.kind === 'ride' ? ` ${s.label} ${lineColor(s.ride.line).bg} ${followsRide(s.ride)}` : ''))].join('|');
   if (!barDrawn || barDrawn.key !== key || !barDrawn.svg.isConnected) {
     jBar.replaceChildren();
     const svg = svgEl('svg', { viewBox: `0 0 ${geo.W} ${H}`, 'aria-hidden': 'true' });
@@ -635,12 +639,11 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
 export function mapPadding() {
   if (document.body.classList.contains('home-open')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
   const hgt = window.innerHeight;
-  // under way the menu button hangs below the pill; otherwise it is beside the card
-  // (with room for a pin, which stands above its point)
-  const top = document.body.classList.contains('following') ? 150 : Math.max(56, topUiBottom()) + 40;
+  // Leave room above a stop for its pin and label.
+  const top = Math.max(56, topUiBottom()) + 40;
   // the journey sheet, or the place sheet (place-sheet.ts): never both
   const covered = document.body.classList.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
-  const bottom = Math.max(40, Math.min(covered + 52, hgt - top - 76));
+  const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76));
   const side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48; // wide screens: the sheet is a panel on the left
   return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
 }
@@ -652,11 +655,11 @@ export function fitCoords(coords: LngLat[], maxZoom = 17) {
 export function fitJourney() {
   const all: LngLat[] = [];
   journey.steps.forEach((st) => all.push(...stepCoords(st)));
-  requestAnimationFrame(() => { if (journey.overview && !sheet.focus) fitCoords(all); });
+  requestAnimationFrame(() => { if (journey.overview && !sheet.focus) fitCoords(all, journey.steps.some(step => step.type === 'ride') ? 15.5 : 17); });
 }
 export function fitStep(i: number) {
   const st = journey.steps[i];
-  if (st) fitCoords(stepCoords(st));
+  if (st) fitCoords(stepCoords(st), st.type === 'ride' ? 15.5 : 17);
 }
 
 /** The trip whose start is being asked for (startJourney(): no fix, and the map's centre no place you chose). */

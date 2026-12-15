@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nearbyServices } from '../src/nearby.ts';
-import { overviewPath } from '../src/ride-overview.ts';
+import { overviewPath, rideStopLabel } from '../src/ride-overview.ts';
 import { changedElsewhere, textKey, useBackend } from '../src/store.ts';
 
 const dep = (time: number, headsign: string, cancelled = false) =>
@@ -18,6 +18,20 @@ const gps: LngLat = [7.025, 47];
 assert.deepEqual(overviewPath([...track.slice(0, 3), gps], stops, indices).at(-1), gps);
 assert.deepEqual(overviewPath([gps, ...track.slice(3)], stops, indices, 2), [gps, track[4], track[5]], 'Keep the progress cut and never reinsert a passed stop');
 assert.equal(overviewPath(track, stops, undefined), track, 'Unmatched geometry stays intact');
+
+assert.equal(rideStopLabel('Zürich, ETH', 'Zürich, Voltastrasse', 'Zürich, Platte'), 'Platte');
+assert.equal(rideStopLabel('Zürich, ETH', 'Zürich, Voltastrasse'), 'Voltastrasse');
+assert.equal(rideStopLabel('Bern, Bahnhof', 'Zürich, Bahnhof'), 'Zürich, Bahnhof');
+assert.equal(rideStopLabel('Bern, Bahnhof', 'Bern, Bahnhof', 'Muri, Bahnhof'), 'Muri, Bahnhof');
+
+// Load by address as this test project has no DOM types.
+const { snapTo } = await import(new URL('../src/app/sheet-motion.ts', import.meta.url).href);
+const pos = { low: 720, mid: 380, full: 60 };
+assert.equal(snapTo(pos, 'low', 690, -.8), 'mid');
+assert.equal(snapTo(pos, 'low', 106, -.8), 'full');
+assert.equal(snapTo(pos, 'full', 80, .8), 'mid');
+assert.equal(snapTo(pos, 'mid', 320, -.1), 'mid');
+assert.equal(snapTo({ ...pos, mid: pos.low }, 'low', 700, -.8), 'full');
 
 const values = new Map<string, string>();
 useBackend({ getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) });

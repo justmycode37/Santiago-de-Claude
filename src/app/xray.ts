@@ -91,7 +91,7 @@ function ensure() {
     if (!map.getLayer(LAYER)) {
       map.addLayer({
         id: LAYER, type: 'symbol', source: SOURCE, minzoom: ICON_ZOOM,
-        layout: { 'icon-image': id, 'icon-size': 1, 'icon-padding': 1 },
+        layout: { visibility: ['case', ['global-state', 'transit'], 'none', 'visible'], 'icon-image': id, 'icon-size': 1, 'icon-padding': 1 },
       }, before);
     } else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before); // (a rebuilt style)
     if (map.getLayoutProperty(LAYER, 'icon-image') !== id) map.setLayoutProperty(LAYER, 'icon-image', id);

@@ -215,10 +215,12 @@ let userMove = false;
 
 export function start() {
   if (window.ResizeObserver) {
-    new ResizeObserver(() => {
+    const topObserver = new ResizeObserver(() => {
       layoutTop();
-      if (document.body.classList.contains('journey-mode')) placeSheet(sheetDetent, false); // the sheet stops below the card
-    }).observe(form);
+      if (document.body.classList.contains('journey-mode')) placeSheet(sheetDetent, true); // the sheet stops below the card
+    });
+    topObserver.observe(form);
+    topObserver.observe(jPillEl);
   }
   layoutTop();
   // The search box left: the search closes, and the field shows what it stands for again

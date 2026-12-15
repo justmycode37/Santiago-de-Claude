@@ -31,7 +31,7 @@ fake('map.ts', { map, CHECK_STYLES: false });
 fake('terrain.ts', { overDraped: () => undefined, ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))) });
 fake('ghost-layer.ts', { LAYER: 'ghost' });
 fake('station-ghost.ts', { glassFootprints: () => ({ version: 0, stations: [] }) });
-fake('journey-map.ts', { ROUTE_FC: { features: [] } });
+fake('journey-map.ts', { transitView: false, ROUTE_FC: { features: [] } });
 fake('follow-cam.ts', { followCamOn: () => false });
 fake('tracking.ts', { tripHere: () => null });
 fake('../theme.ts', { currentTheme: () => 'light' });

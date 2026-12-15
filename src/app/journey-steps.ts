@@ -1,5 +1,5 @@
 // ---- The steps of a journey, and how its lines are named, coloured and timed ----
-import { overviewPath } from '../ride-overview.ts';
+import { overviewPath, rideStopLabel } from '../ride-overview.ts';
 import { destMarker } from './search.ts';
 import { kDur, kDurExact } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
@@ -10,7 +10,7 @@ import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, lineColorOf, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, routeColors, lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -515,6 +515,7 @@ export function stepFeatures(steps: JourneyStep[]) {
   const pt = (c: LngLat | null | undefined, props: RouteFeatureProps) => c && add({ type: 'Point', coordinates: c }, props);
   // where you are on the trip: everything before it is drawn faded ("done")
   const p = journeyProgress();
+  let previous: JourneyRideStep | undefined, previousDone = false;
   const doneLine = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov' | 'depth', step: number, from: number, extra?: Partial<RouteFeatureProps>) => { // from: km into its step where this line starts
     if (!cs || cs.length < 2) return;
     if (!p || step > p.i) return line(cs, kind, step, extra);
@@ -584,7 +585,7 @@ export function stepFeatures(steps: JourneyStep[]) {
       if (w.door && st.final) pt(w.door.ll, { kind: 'door', step: i, done: !!p && i < p.i });
     });
     if (st.type === 'ride') {
-      const c = lineColor(st.s.line), colors = { color: c.line, dcolor: c.dline };
+      const colors = routeColors(lineColor(st.s.line).bg);
       // Cut on the full path first so the faded and upcoming lines always
       // meet on the real track, even on the low-zoom schematic.
       const path = st.path;
@@ -605,10 +606,22 @@ export function stepFeatures(steps: JourneyStep[]) {
         }
       } else doneLine(st.path, 'ride', i, 0, colors);
       const kms = p && p.i === i ? stopKms(st) : null;
-      const passed = (m: number) => !!p && (i < p.i || (!!kms && kms[m] <= p.kmIn));
-      st.stops.slice(1, -1).forEach((q, m) => pt(q, { kind: 'stop', step: i, end: false, done: passed(m + 1), ...colors }));
-      pt(st.depLL, { kind: 'stop', step: i, end: true, name: stopName(st.s.from), done: passed(0), ...colors });
-      pt(st.arrLL, { kind: 'stop', step: i, end: true, name: stopName(st.s.to), done: !!p && i < p.i, ...colors });
+      const passed = (m: number) => !!p && (i < p.i || (!!kms && p.kmIn > 0 && kms[m] <= p.kmIn + .03));
+      const next = kms && p && p.kmIn > 0 ? kms.findIndex(km => km > p.kmIn + .03) : -1;
+      const from = stopName(st.s.from), to = stopName(st.s.to);
+      const label = (name: string) => rideStopLabel(from, to, name);
+      const transfer = !!previous && previous.s.to.quay?.stationId === st.s.from.quay?.stationId && !!st.s.from.quay?.stationId;
+      st.stops.slice(1, -1).forEach((q, m) => {
+        const call = st.s.stops[st.stopIdx[m + 1]];
+        pt(q, { kind: 'stop', step: i, end: false, done: passed(m + 1), next: next === m + 1,
+          ...(call ? { name: label(stopName(call)) } : {}), ...colors });
+      });
+      pt(st.depLL, { kind: 'stop', step: i, end: true, ...(!transfer || previousDone ? { name: label(from) } : {}),
+        transfer: transfer && !passed(0), done: passed(0), ...colors });
+      pt(st.arrLL, { kind: 'stop', step: i, end: true, name: label(to), alighting: next >= 0,
+        next: next === st.stops.length - 1, done: !!p && i < p.i, ...colors });
+      previous = st;
+      previousDone = !!p && i < p.i;
       pt(st.depLL, { kind: 'sign', step: i, img: signId(st), sort: 10 });
     }
     // floor changes: every one on a walk through a modelled station (st.floors), else the one the platform levels imply

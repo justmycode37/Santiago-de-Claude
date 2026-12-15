@@ -28,3 +28,12 @@ export function overviewPath(path: LngLat[], stops: LngLat[], indices: number[] 
   section(start, path.length - 1, path[path.length - 1]);
   return points;
 }
+
+/** Within one city the signed local stop name is enough. Keep the locality
+ * on intercity rides and calls in another municipality. */
+export function rideStopLabel(from: string, to: string, name = to) {
+  const comma = from.indexOf(', ');
+  if (comma < 1) return name;
+  const city = from.slice(0, comma + 2);
+  return to.startsWith(city) && name.startsWith(city) ? name.slice(city.length) : name;
+}

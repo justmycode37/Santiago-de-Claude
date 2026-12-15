@@ -19,6 +19,7 @@ import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
+import { dismissSheet } from './sheet-motion.ts';
 import { cancelSheetDrag, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
@@ -449,7 +450,15 @@ export function endJourney(keepPlan?: boolean) {
   journey.req++;
   forgetStationWalks();
   SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
-  document.body.classList.remove('journey-mode');
+  if (document.body.classList.contains('journey-mode')) {
+    dismissSheet(jHead.closest('section')!, () => {
+      jHead.replaceChildren();
+      jBody.replaceChildren();
+      jBody.style.paddingBottom = '';
+    });
+    dismissSheet(jFoot, () => jFoot.replaceChildren());
+    document.body.classList.remove('journey-mode');
+  }
   cancelSheetDrag();
   sheetOverSearch(false); // (the card back, should the sheet have covered it)
   setFollowing(false);
@@ -471,10 +480,6 @@ export function endJourney(keepPlan?: boolean) {
   sheet.msg = '';
   sheet.retry = false;
   sheet.headKey = '';
-  jHead.replaceChildren();
-  jBody.replaceChildren();
-  jBody.style.paddingBottom = '';
-  jFoot.replaceChildren();
   sheet.y = window.innerHeight;
   nowMarker.remove();
   vehMarker.remove();

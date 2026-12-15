@@ -45,6 +45,14 @@ export function contrast(a: string, b: string) {
   const la = luminance(a), lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+/** Keep the signed colour on the route. Use a contrasting outline on each map. */
+export function routeColors(color: string) {
+  return {
+    color,
+    edge: contrast(color, WHITE) >= 3 ? WHITE : '#151C26',
+    dedge: contrast(color, '#10151E') >= 3 ? '#10151E' : '#F5F7FC',
+  };
+}
 /** `a` with a share `t` of `b` mixed in. */
 function mix(a: string, b: string, t: number) {
   const ca = channels(a), cb = channels(b);
@@ -61,7 +69,9 @@ function onGround(colour: string, fg: string, ground: string, to: string, enough
 
 /** The colours of a badge with this background (and, where the line's own is known, this text). */
 export function colorsOf(bg: string, text?: string | null): LineColor {
-  const fg = text && contrast(bg, text) >= 3 ? text : contrast(bg, WHITE) >= 3 ? WHITE : INK;
+  // Some mid-tones need true black to reach 4.5:1 even when white and our usual ink both fall short.
+  const fg = text && contrast(bg, text) >= 4.5 ? text
+    : contrast(bg, WHITE) >= 4.5 ? WHITE : contrast(bg, INK) >= 4.5 ? INK : '#000000';
   return {
     bg, fg,
     line: onGround(bg, fg, WHITE, INK, 1.25, 1.45),
@@ -75,6 +85,14 @@ const FALLBACK: Record<LineKind, LineColor> = { sbb: colorsOf(SBB_RED), plain: c
 /** A line's number as the colour table writes it: "S 7" → "S7", "007" → "7". */
 const refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
 const known = new Map<string, LineColor>();
+// Kante now reports Zürich's trams under the bus operator names (including
+// Glattal for the 12). The colour table still has the trams under INFO+.
+const VBZ = 'verkehrsbetriebe zürich';
+const VBZ_INFO = VBZ + ' info+';
+const zurichTrams: Record<string, string> = {
+  ...LINE_COLOR_DATA[VBZ_INFO],
+  '6': 'D89D3E', // ZVV's Stadt Zürich network plan, line 6 legend (stadt-zuerich.pdf).
+};
 /** Which of an operator's lines of one number a ride is of ("COLOUR@place;place|COLOUR@…": SBB's S3 of Zürich,
  *  of Basel and of Luzern): the one that goes where the ride goes. '' when none does, or the ride does not say. */
 function lineTo(entry: string, to: string | null | undefined) {
@@ -89,7 +107,9 @@ function lineTo(entry: string, to: string | null | undefined) {
  *  table has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it. `to`, where
  *  the ride goes (its headsign), tells apart lines the operator runs under one number. */
 export function lineColorOf(operator: string | null | undefined, refs: string[], kind: LineKind, to?: string | null): LineColor {
-  const of = LINE_COLOR_DATA[(operator || '').trim().toLowerCase()];
+  const op = (operator || '').trim().toLowerCase();
+  const cityTram = (op === VBZ || op === 'vbz' || op === 'verkehrsbetriebe glattal') && refs.some((r) => /^T(?:RAM)?\s*\d+$/i.test(r));
+  const of = cityTram || op === VBZ_INFO ? zurichTrams : LINE_COLOR_DATA[op];
   let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);
   if (entry && entry.includes('@')) entry = lineTo(entry, to);
   entry = entry || (of && of['*']);

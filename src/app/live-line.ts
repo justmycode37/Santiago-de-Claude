@@ -1,4 +1,5 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
+import { rideStopLabel } from '../ride-overview.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
@@ -94,18 +95,23 @@ function onRide(st: JourneyRideStep, n: number, kind: 'gps' | 'est', following: 
   const alightKey = `${journey.steps.indexOf(st)}|${j.name}|${dest}`;
   const end = n <= 1;
   const late = lateTag(lateMin(st.s.to, 'arr'));
-  const to = following ? place(dest) : h('b', 'stop-name', dest);
+  const label = (name: string) => rideStopLabel(stopName(st.s.from), dest, name);
+  const to = following ? place(label(dest)) : h('b', 'stop-name', dest);
   const next = n > 1 ? st.s.stops[st.s.stops.length - n] : null;
   const change = journey.steps[journey.steps.indexOf(st) + 1];
   const transfer = change?.type === 'change' && change.nextRide && end ? change.nextRide : null;
   const parts = following
-    ? guide(['Get off at ', to], kBadge(j, 'lg'), n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null, at, late,
+    ? guide(['Get off at ', to], kBadge(j, 'lg'), n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null, at ? h('span', 'guide-arrival', at) : null, late,
       kind === 'est' ? 'Timetable' : null,
-      next ? h('span', 'guide-next', 'Next stop', place(stopName(next))) : null,
+      next ? h('span', 'guide-next', 'Next stop', place(label(stopName(next)))) : null,
       transfer ? h('span', 'guide-next', 'Change to ', kBadge(transfer.s.line), boardName(transfer), fmtTime(transfer.t0)) : null)
     : end ? [kBadge(j), n === 1 ? ' Next stop: ' : ' Get off at ', to, n === 1 ? ' · get off' : null]
     : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
   return { kind, alight: end, alightKey, parts };
+}
+
+export function waitingToBoard(st: JourneyRideStep, kmIn: number, now: number) {
+  return kmIn < .05 && (now < st.t0! || rideGone(st.s) !== 'measured');
 }
 
 export function liveParts(now: number, following = false): LiveLine | null {
@@ -134,7 +140,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
     if (st.type === 'ride') {
       const j = st.s.line;
       // waiting for it: also past its time while it is not measured gone (late without the live data saying so)
-      if (t.kmIn < 0.05 && (now < st.t0! || rideGone(st.s) !== 'measured')) {
+      if (waitingToBoard(st, t.kmIn, now)) {
         return { kind: 'gps', parts: following ? boarding(st, now) : [`At ${boardName(st)} · `, kBadge(j), ` ${leaves(st.t0!, now, st.s)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
       }
       // where to get off, how many stops it is, and when; once it is the next stop (or here) that is all it says
