@@ -23,7 +23,7 @@
 //! - **`crossing=no`** (`NA_CROSSING_NO`) on a node of the graph.
 
 use crate::area::assemble_rings;
-use crate::pbf::{PbfSet, Section};
+use crate::pbf::{for_each_node, PbfSet, Section};
 use crate::read::Lookup;
 use anyhow::Result;
 use kante_core::geo::{in_rings_deg, polyline, BBox, CellGrid, LatLon};
@@ -209,34 +209,24 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     let mut st = AttrStats::default();
     // ---- relations: multipolygon areas with hours, first file wins on a shared id
     let rel_chunks = pbfs.for_each_block(Section::Relations, |block| {
-        let mut out: Vec<(i64, AreaKind, Option<String>, Vec<(i64, bool)>)> = Vec::new();
+        let mut out = Vec::new();
         for grp in block.groups() {
             for r in grp.relations() {
                 let tags: Vec<(&str, &str)> = r.tags().collect();
-                if !tags.contains(&("type", "multipolygon")) {
-                    continue;
-                }
+                if !tags.contains(&("type", "multipolygon")) { continue; }
                 let Some((kind, hours)) = area_kind(&tags) else { continue };
-                let members: Vec<(i64, bool)> = r
-                    .members()
-                    .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
-                    .map(|m| (m.member_id, m.role().unwrap_or("") == "inner"))
-                    .collect();
-                if !members.is_empty() {
-                    out.push((r.id(), kind, hours, members));
-                }
+                let ms: Vec<_> = r.members().filter(|m| m.member_type == osmpbf::RelMemberType::Way).map(|m| (m.member_id, m.role().unwrap_or("") == "inner")).collect();
+                if !ms.is_empty() { out.push((r.id(), kind, hours, ms)); }
             }
         }
         (!out.is_empty()).then_some(out)
     })?;
     let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
     let mut rel_info: FxHashMap<i64, (AreaKind, Option<String>)> = FxHashMap::default();
-    for (r, kind, hours, members) in rel_chunks.into_iter().flatten() {
+    for (r, kind, hours, ms) in rel_chunks.into_iter().flatten() {
         if let std::collections::hash_map::Entry::Vacant(e) = rel_info.entry(r) {
             e.insert((kind, hours));
-            for (w, inner) in members {
-                member_of.entry(w).or_default().push((r, inner));
-            }
+            for (w, inner) in ms { member_of.entry(w).or_default().push((r, inner)); }
         }
     }
     // a way listed twice in the same relation once
@@ -258,83 +248,46 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         // (way, relation (0: a closed way of its own), inner, refs, kind, hours)
         pieces: Vec<(i64, i64, bool, Vec<i64>, Option<(AreaKind, Option<String>)>)>,
     }
+    let read_ways = |block: &osmpbf::PrimitiveBlock| {
+        let mut out = WayOut { attrs: Vec::new(), kerb: Vec::new(), pieces: Vec::new() };
+        let mut lk = Lookup::new(&ways_in_graph);
+        for grp in block.groups() {
+            for w in grp.ways() {
+                let rels = member_of.get(&w.id());
+                let walk = lk.find(w.id()).is_some_and(|idx| !seen_walk[idx].swap(true, Ordering::Relaxed));
+                if !walk && rels.is_none() && !w.tags().any(|(k, v)| k == "opening_hours" || (k == "leisure" && matches!(v, "park" | "garden"))) {
+                    continue;
+                }
+                let tags: Vec<(&str, &str)> = w.tags().collect();
+                if walk {
+                    let (bits, hours, cycleway) = way_attrs_full(&tags);
+                    if bits != 0 || hours.is_some() || cycleway {
+                        out.attrs.push((w.id(), bits | if cycleway { CYCLEWAY } else { 0 }, hours));
+                    }
+                    let kerb = if bits & EA_ROAD != RC_NONE { way_kerb(&tags) } else { 0 };
+                    if kerb != 0 {
+                        out.kerb.push((w.id(), kerb));
+                    }
+                }
+                let area = area_kind(&tags);
+                let closed = || {
+                    let refs: Vec<i64> = w.refs().collect();
+                    (refs.len() >= 4 && refs.first() == refs.last()).then_some(refs)
+                };
+                if let Some(a) = area {
+                    if let Some(refs) = closed() {
+                        out.pieces.push((w.id(), 0, false, refs, Some(a)));
+                    }
+                }
+                for &(rel, inner) in rels.map(|v| v.as_slice()).unwrap_or(&[]) {
+                    out.pieces.push((w.id(), rel, inner, w.refs().collect(), None));
+                }
+            }
+        }
+        (!out.attrs.is_empty() || !out.kerb.is_empty() || !out.pieces.is_empty()).then_some(out)
+    };
     let mut hours_ix: FxHashMap<String, u32> = FxHashMap::default();
     let mut hours: Vec<String> = Vec::new();
-    let mut way_bits: FxHashMap<i64, (u8, u32)> = FxHashMap::default();
-    let mut way_kerb_bits: FxHashMap<i64, u8> = FxHashMap::default();
-    let mut pieces = Vec::new();
-    pbfs.for_each_batch(
-        Section::Ways,
-        |_, batch: Vec<WayOut>| {
-            for ch in batch {
-                for (w, bits, h) in ch.attrs {
-                    if way_bits.contains_key(&w) {
-                        continue;
-                    }
-                    let hi = match h {
-                        Some(s) => {
-                            if let Some(&i) = hours_ix.get(&s) {
-                                i
-                            } else {
-                                let i = hours.len() as u32;
-                                hours.push(s.clone());
-                                hours_ix.insert(s, i);
-                                i
-                            }
-                        }
-                        None => u32::MAX,
-                    };
-                    way_bits.insert(w, (bits, hi));
-                }
-                for (w, k) in ch.kerb {
-                    way_kerb_bits.entry(w).or_insert(k);
-                }
-                pieces.extend(ch.pieces);
-            }
-            Ok(())
-        },
-        |block| {
-            let mut out = WayOut { attrs: Vec::new(), kerb: Vec::new(), pieces: Vec::new() };
-            let mut lk = Lookup::new(&ways_in_graph);
-            for grp in block.groups() {
-                for w in grp.ways() {
-                    let rels = member_of.get(&w.id());
-                    // First file wins on a shared way id (matching read.rs).
-                    let walk = lk.find(w.id()).is_some_and(|idx| !seen_walk[idx].swap(true, Ordering::Relaxed));
-                    if !walk && rels.is_none() && !w.tags().any(|(k, v)| k == "opening_hours" || (k == "leisure" && matches!(v, "park" | "garden"))) {
-                        continue;
-                    }
-                    let tags: Vec<(&str, &str)> = w.tags().collect();
-                    if walk {
-                        let (bits, hours, cycleway) = way_attrs_full(&tags);
-                        if bits != 0 || hours.is_some() || cycleway {
-                            out.attrs.push((w.id(), bits | if cycleway { CYCLEWAY } else { 0 }, hours));
-                        }
-                        let kerb = if bits & EA_ROAD != RC_NONE { way_kerb(&tags) } else { 0 };
-                        if kerb != 0 {
-                            out.kerb.push((w.id(), kerb));
-                        }
-                    }
-                    let area = area_kind(&tags);
-                    let closed = || {
-                        let refs: Vec<i64> = w.refs().collect();
-                        (refs.len() >= 4 && refs.first() == refs.last()).then_some(refs)
-                    };
-                    if let Some(a) = area {
-                        if let Some(refs) = closed() {
-                            out.pieces.push((w.id(), 0, false, refs, Some(a)));
-                        }
-                    }
-                    for &(rel, inner) in rels.map(|v| v.as_slice()).unwrap_or(&[]) {
-                        out.pieces.push((w.id(), rel, inner, w.refs().collect(), None));
-                    }
-                }
-            }
-            (!out.attrs.is_empty() || !out.kerb.is_empty() || !out.pieces.is_empty()).then_some(out)
-        },
-    )?;
-    drop(ways_in_graph);
-    drop(seen_walk);
     let mut intern = |h: String| -> u32 {
         if let Some(&i) = hours_ix.get(&h) {
             return i;
@@ -343,6 +296,18 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         hours_ix.insert(h, hours.len() as u32 - 1);
         hours.len() as u32 - 1
     };
+    let mut way_bits: FxHashMap<i64, (u8, u32)> = FxHashMap::default();
+    let mut way_kerb_bits: FxHashMap<i64, u8> = FxHashMap::default();
+    let mut pieces = Vec::new();
+    pbfs.for_each_batch(Section::Ways, |_, batch: Vec<WayOut>| {
+        for ch in batch {
+            for (w, bits, h) in ch.attrs { way_bits.entry(w).or_insert_with(|| (bits, h.map(&mut intern).unwrap_or(u32::MAX))); }
+            for (w, k) in ch.kerb { way_kerb_bits.entry(w).or_insert(k); }
+            pieces.extend(ch.pieces);
+        }
+        Ok(())
+    }, read_ways)?;
+    drop((ways_in_graph, seen_walk));
     // a way in two of the files once
     pieces.sort_by_key(|p| (p.1, p.0, p.2));
     pieces.dedup_by_key(|p| (p.1, p.0, p.2));
@@ -353,40 +318,14 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     ids.dedup();
     let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
     let mut no_cross: Vec<(i32, i32)> = Vec::new();
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, batch| {
-            for v in batch {
-                no_cross.extend(v);
-            }
-            Ok(())
-        },
-        |block| {
-            let mut out: Vec<(i32, i32)> = Vec::new();
-            let mut lk = Lookup::new(&ids);
-            let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
-                if let Some(i) = lk.find(id) {
-                    let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed);
-                }
-                let mut no = false;
-                for t in &mut *tags {
-                    no |= t == ("crossing", "no");
-                }
-                if no {
-                    out.push((lat, lon));
-                }
-            };
-            for grp in block.groups() {
-                for n in grp.dense_nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
-                }
-                for n in grp.nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
-                }
-            }
-            (!out.is_empty()).then_some(out)
-        },
-    )?;
+    pbfs.for_each_batch(Section::Nodes, |_, b| { for v in b { no_cross.extend(v); } Ok(()) }, |block| {
+        let (mut out, mut lk) = (Vec::new(), Lookup::new(&ids));
+        for_each_node(block, |id, lat, lon, tags| {
+            if let Some(i) = lk.find(id) { let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed); }
+            for t in tags { if t == ("crossing", "no") { out.push((lat, lon)); break; } }
+        });
+        (!out.is_empty()).then_some(out)
+    })?;
     let pos = |id: i64| match ids.binary_search(&id) {
         Ok(i) => {
             let v = coords[i].load(Ordering::Relaxed);

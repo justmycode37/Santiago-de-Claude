@@ -12,7 +12,7 @@
 //! nationally on 32 cores).
 
 use crate::area::assemble_rings;
-use crate::pbf::{dedup_i64_file, write_i64s, PbfSet, Section, TempFile};
+use crate::pbf::{dedup_i64_file, door_kind_from_u8, for_each_node, for_each_node_pos, read_exact_or_eof, write_i64s, PbfSet, Section, TempFile};
 use crate::read::Lookup;
 use anyhow::{Context, Result};
 use kante_core::geo::{in_ring_deg, BBox, LatLon};
@@ -20,7 +20,7 @@ use kante_core::walk::*;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{btree_map::Entry, BTreeMap, BinaryHeap};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -139,24 +139,7 @@ pub fn assemble(mut pieces: Vec<Piece>, pos: impl Fn(i64) -> LatLon, entrances: 
                 add(&mut out, r, Vec::new());
             }
         } else {
-            let rings = |inner: bool| -> Vec<Vec<i64>> {
-                // assemble_rings works on u32 node handles: number the ids of this relation
-                let ps: Vec<&Piece> = pieces[k..end].iter().filter(|p| p.inner == inner).collect();
-                let mut ids: Vec<i64> = ps.iter().flat_map(|p| p.refs.iter().copied()).collect();
-                ids.sort_unstable();
-                ids.dedup();
-                let parts: Vec<Vec<u32>> = ps.iter().map(|p| p.refs.iter().map(|r| ids.binary_search(r).unwrap() as u32).collect()).collect();
-                let slices: Vec<&[u32]> = parts.iter().map(|p| p.as_slice()).collect();
-                assemble_rings(&slices).into_iter().map(|r| r.into_iter().map(|i| ids[i as usize]).collect::<Vec<i64>>()).filter(|r| ok(r)).collect()
-            };
-            let outers = rings(false);
-            let mut inners = rings(true);
-            for o in outers {
-                let ring: Vec<LatLon> = o.iter().map(|&i| pos(i)).collect();
-                let (mine, rest): (Vec<Vec<i64>>, Vec<Vec<i64>>) = inners.into_iter().partition(|h| in_ring_deg(pos(h[0]), &ring));
-                inners = rest;
-                add(&mut out, o, mine);
-            }
+            let _ = mp_rings(&pieces[k..end], &pos, |o, mine| { add(&mut out, o, mine); Ok(()) });
         }
         k = end;
     }
@@ -171,246 +154,146 @@ pub fn assemble(mut pieces: Vec<Piece>, pos: impl Fn(i64) -> LatLon, entrances: 
     out
 }
 
-/// Buildings whose outlines come near any of `boxes` (for outdoor-square obstacles in `kante-osm`),
-/// avoiding loading all buildings of a country into RAM.
-pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&BBox>) -> Result<BuildingsRaw> {
-    if boxes.is_empty() {
-        return Ok(BuildingsRaw::default());
+fn mp_rings(pieces: &[Piece], pos: &impl Fn(i64) -> LatLon, mut emit: impl FnMut(Vec<i64>, Vec<Vec<i64>>) -> Result<()>) -> Result<()> {
+    let rings = |inner: bool| -> Vec<Vec<i64>> {
+        let ps: Vec<&Piece> = pieces.iter().filter(|p| p.inner == inner).collect();
+        let mut ids: Vec<i64> = ps.iter().flat_map(|p| p.refs.iter().copied()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let parts: Vec<Vec<u32>> = ps.iter().map(|p| p.refs.iter().map(|r| ids.binary_search(r).unwrap() as u32).collect()).collect();
+        let slices: Vec<&[u32]> = parts.iter().map(Vec::as_slice).collect();
+        assemble_rings(&slices).into_iter().map(|r| r.into_iter().map(|i| ids[i as usize]).collect::<Vec<i64>>()).filter(|r| r.len() >= 3 && r.iter().all(|&i| !pos(i).is_none())).collect()
+    };
+    let mut inners = rings(true);
+    for o in rings(false) {
+        let ring: Vec<LatLon> = o.iter().map(|&i| pos(i)).collect();
+        let (mine, rest): (Vec<_>, Vec<_>) = inners.into_iter().partition(|h| in_ring_deg(pos(h[0]), &ring));
+        inners = rest;
+        emit(o, mine)?;
     }
-    // Cell grid matching Obstacles::new (5000 × 1e-7° ≈ 38 × 55 m), padded by 4 cells (~200 m)
-    // so every building whose bounding box shares a cell with any open square has at least one
-    // vertex inside `cells`.
-    const CELL: i32 = 5000;
-    const PAD: i32 = 4;
-    let mut cells: FxHashSet<(i32, i32)> = FxHashSet::default();
-    for b in boxes {
-        let x0 = b.min.lon.div_euclid(CELL) - PAD;
-        let x1 = b.max.lon.div_euclid(CELL) + PAD;
-        let y0 = b.min.lat.div_euclid(CELL) - PAD;
-        let y1 = b.max.lat.div_euclid(CELL) + PAD;
-        for cx in x0..=x1 {
-            for cy in y0..=y1 {
-                cells.insert((cx, cy));
-            }
-        }
-    }
+    Ok(())
+}
 
-    // 1. Nodes inside `cells` (only a tiny fraction of the map around outdoor squares).
-    let mut near_nodes: Vec<(i64, LatLon)> = Vec::new();
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, batch| {
-            for v in batch {
-                near_nodes.extend(v);
-            }
-            Ok(())
-        },
-        |block| {
-            let mut out: Vec<(i64, LatLon)> = Vec::new();
-            for g in block.groups() {
-                for n in g.dense_nodes() {
-                    let (lat, lon) = (n.decimicro_lat(), n.decimicro_lon());
-                    if cells.contains(&(lon.div_euclid(CELL), lat.div_euclid(CELL))) {
-                        out.push((n.id(), LatLon { lat, lon }));
-                    }
-                }
-                for n in g.nodes() {
-                    let (lat, lon) = (n.decimicro_lat(), n.decimicro_lon());
-                    if cells.contains(&(lon.div_euclid(CELL), lat.div_euclid(CELL))) {
-                        out.push((n.id(), LatLon { lat, lon }));
-                    }
-                }
-            }
-            (!out.is_empty()).then_some(out)
-        },
-    )?;
-    if near_nodes.is_empty() {
-        return Ok(BuildingsRaw::default());
-    }
-    // First file wins on duplicate node ids (matching read.rs).
-    near_nodes.sort_by_key(|x| x.0);
-    near_nodes.dedup_by_key(|x| x.0);
-    let near_ids: Vec<i64> = near_nodes.iter().map(|x| x.0).collect();
+type RelMembers = FxHashMap<i64, Vec<(i64, bool)>>;
+type BuildingWay<'a> = (bool, Vec<i64>, &'a [(i64, bool)]);
 
-    // 2. Building multipolygon relations (first file wins on a shared relation id).
+/// Classifies a PBF way as a standalone building (if closed and not an outer MP member) and/or MP member pieces.
+fn classify_building_way<'a>(w: &osmpbf::Way, member_of: &'a RelMembers, keep_refs: impl FnOnce(&[i64]) -> bool) -> Option<BuildingWay<'a>> {
+    let rels = member_of.get(&w.id()).map(Vec::as_slice).unwrap_or(&[]);
+    let bld = w.tags().any(|(k, v)| k == "building" && is_building(v));
+    if !bld && rels.is_empty() { return None; }
+    let refs: Vec<i64> = w.refs().collect();
+    if refs.len() < 2 || !keep_refs(&refs) { return None; }
+    let standalone = bld && refs.len() >= 4 && refs.first() == refs.last() && rels.iter().all(|r| r.1);
+    Some((standalone, refs, rels))
+}
+
+/// Multipolygon building relations: way_id -> [(rel_id, inner)], first file wins per relation.
+fn read_building_rels(pbfs: &PbfSet) -> Result<RelMembers> {
     let rel_chunks = pbfs.for_each_block(Section::Relations, |block| {
-        let mut out: Vec<(i64, Vec<(i64, bool)>)> = Vec::new();
+        let mut out = Vec::new();
         for g in block.groups() {
             for r in g.relations() {
                 let (mut mp, mut bld) = (false, false);
                 for (k, v) in r.tags() {
-                    match k {
-                        "type" => mp = v == "multipolygon",
-                        "building" => bld = is_building(v),
-                        _ => {}
-                    }
+                    match k { "type" => mp = v == "multipolygon", "building" => bld = is_building(v), _ => {} }
                 }
-                if !(mp && bld) {
-                    continue;
-                }
-                let members: Vec<(i64, bool)> = r
-                    .members()
-                    .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
-                    .map(|m| (m.member_id, m.role().unwrap_or("") == "inner"))
-                    .collect();
-                if !members.is_empty() {
-                    out.push((r.id(), members));
+                if mp && bld {
+                    let ms: Vec<(i64, bool)> = r.members().filter(|m| m.member_type == osmpbf::RelMemberType::Way).map(|m| (m.member_id, m.role().unwrap_or("") == "inner")).collect();
+                    if !ms.is_empty() { out.push((r.id(), ms)); }
                 }
             }
         }
         (!out.is_empty()).then_some(out)
     })?;
-    let mut seen_rels: FxHashSet<i64> = FxHashSet::default();
-    let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
-    for (r, members) in rel_chunks.into_iter().flatten() {
-        if seen_rels.insert(r) {
-            for (w, inner) in members {
-                member_of.entry(w).or_default().push((r, inner));
-            }
+    let mut seen: FxHashSet<i64> = FxHashSet::default();
+    let mut member_of: RelMembers = FxHashMap::default();
+    for (r, ms) in rel_chunks.into_iter().flatten() {
+        if seen.insert(r) {
+            for (w, inner) in ms { member_of.entry(w).or_default().push((r, inner)); }
         }
     }
+    Ok(member_of)
+}
 
-    // 3. Building ways that touch at least one node in `near_ids` (plus all members of any
-    // building relation that touches one).
-    let mut pieces: Vec<Piece> = Vec::new();
-    let mut hit_rels: FxHashSet<i64> = FxHashSet::default();
-    pbfs.for_each_batch(
-        Section::Ways,
-        |_, batch| {
-            for (ps, rs) in batch {
-                pieces.extend(ps);
-                hit_rels.extend(rs);
-            }
-            Ok(())
-        },
-        |block| {
-            let mut out: Vec<Piece> = Vec::new();
-            let mut rs: Vec<i64> = Vec::new();
-            for g in block.groups() {
-                for w in g.ways() {
-                    let rels = member_of.get(&w.id());
-                    let bld = w.tags().any(|(k, v)| k == "building" && is_building(v));
-                    if !bld && rels.is_none() {
-                        continue;
-                    }
-                    let refs: Vec<i64> = w.refs().collect();
-                    if refs.len() < 2 {
-                        continue;
-                    }
-                    if !refs.iter().any(|id| near_ids.binary_search(id).is_ok()) {
-                        continue;
-                    }
-                    if bld && refs.len() >= 4 && refs.first() == refs.last() && rels.is_none_or(|v| v.iter().all(|r| r.1)) {
-                        out.push(Piece { way: w.id(), rel: 0, inner: false, refs: refs.clone() });
-                    }
-                    for &(rel, inner) in rels.map(|v| v.as_slice()).unwrap_or(&[]) {
-                        rs.push(rel);
-                        out.push(Piece { way: w.id(), rel, inner, refs: refs.clone() });
-                    }
-                }
-            }
-            (!out.is_empty()).then_some((out, rs))
-        },
-    )?;
+/// Buildings whose outlines come near any of `boxes` (for outdoor-square obstacles in `kante-osm`).
+pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&BBox>) -> Result<BuildingsRaw> {
+    if boxes.is_empty() { return Ok(BuildingsRaw::default()); }
+    const CELL: i32 = 5000;
+    const PAD: i32 = 4;
+    let mut cells: FxHashSet<(i32, i32)> = FxHashSet::default();
+    for b in boxes {
+        for cx in b.min.lon.div_euclid(CELL) - PAD..=b.max.lon.div_euclid(CELL) + PAD {
+            for cy in b.min.lat.div_euclid(CELL) - PAD..=b.max.lat.div_euclid(CELL) + PAD { cells.insert((cx, cy)); }
+        }
+    }
+    let mut near_nodes: Vec<(i64, LatLon)> = Vec::new();
+    pbfs.for_each_batch(Section::Nodes, |_, b| { for v in b { near_nodes.extend(v); } Ok(()) }, |block| {
+        let mut out = Vec::new();
+        for_each_node_pos(block, |id, lat, lon| if cells.contains(&(lon.div_euclid(CELL), lat.div_euclid(CELL))) { out.push((id, LatLon { lat, lon })); });
+        (!out.is_empty()).then_some(out)
+    })?;
+    if near_nodes.is_empty() { return Ok(BuildingsRaw::default()); }
+    near_nodes.sort_by_key(|x| x.0);
+    near_nodes.dedup_by_key(|x| x.0);
+    let near_ids: Vec<i64> = near_nodes.iter().map(|x| x.0).collect();
 
-    // Complete any hit multipolygon building whose other member ways lay outside `near_ids`.
-    if !hit_rels.is_empty() {
-        let mut need_ways: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
-        for (&w, rs) in &member_of {
-            for &(rel, inner) in rs {
-                if hit_rels.contains(&rel) {
-                    need_ways.entry(w).or_default().push((rel, inner));
+    let member_of = read_building_rels(pbfs)?;
+    let (mut pieces, mut hit_rels): (Vec<Piece>, FxHashSet<i64>) = Default::default();
+    pbfs.for_each_batch(Section::Ways, |_, b| { for (ps, rs) in b { pieces.extend(ps); hit_rels.extend(rs); } Ok(()) }, |block| {
+        let (mut out, mut rs) = (Vec::new(), Vec::new());
+        for g in block.groups() {
+            for w in g.ways() {
+                if let Some((standalone, refs, rels)) = classify_building_way(&w, &member_of, |rs| rs.iter().any(|id| near_ids.binary_search(id).is_ok())) {
+                    if standalone { out.push(Piece { way: w.id(), rel: 0, inner: false, refs: refs.clone() }); }
+                    for &(rel, inner) in rels { rs.push(rel); out.push(Piece { way: w.id(), rel, inner, refs: refs.clone() }); }
                 }
             }
         }
+        (!out.is_empty()).then_some((out, rs))
+    })?;
+
+    if !hit_rels.is_empty() {
         let have: FxHashSet<(i64, i64, bool)> = pieces.iter().map(|p| (p.rel, p.way, p.inner)).collect();
-        need_ways.retain(|w, rs| {
-            rs.retain(|&(rel, inner)| !have.contains(&(rel, *w, inner)));
-            !rs.is_empty()
-        });
-        if !need_ways.is_empty() {
-            pbfs.for_each_batch(
-                Section::Ways,
-                |_, batch| {
-                    for ps in batch {
-                        pieces.extend(ps);
-                    }
-                    Ok(())
-                },
-                |block| {
-                    let mut out: Vec<Piece> = Vec::new();
-                    for g in block.groups() {
-                        for w in g.ways() {
-                            if let Some(rs) = need_ways.get(&w.id()) {
-                                let refs: Vec<i64> = w.refs().collect();
-                                if refs.len() >= 2 {
-                                    for &(rel, inner) in rs {
-                                        out.push(Piece { way: w.id(), rel, inner, refs: refs.clone() });
-                                    }
-                                }
-                            }
+        let mut need: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
+        for (&w, rs) in &member_of {
+            for &(rel, inner) in rs { if hit_rels.contains(&rel) && !have.contains(&(rel, w, inner)) { need.entry(w).or_default().push((rel, inner)); } }
+        }
+        if !need.is_empty() {
+            pbfs.for_each_batch(Section::Ways, |_, b| { for ps in b { pieces.extend(ps); } Ok(()) }, |block| {
+                let mut out = Vec::new();
+                for g in block.groups() {
+                    for w in g.ways() {
+                        if let Some(rs) = need.get(&w.id()) {
+                            let refs: Vec<i64> = w.refs().collect();
+                            if refs.len() >= 2 { for &(rel, inner) in rs { out.push(Piece { way: w.id(), rel, inner, refs: refs.clone() }); } }
                         }
                     }
-                    (!out.is_empty()).then_some(out)
-                },
-            )?;
+                }
+                (!out.is_empty()).then_some(out)
+            })?;
         }
     }
 
-    // 4. Resolve any vertices of kept buildings that fell just outside the padded cell set.
-    let mut missing: Vec<i64> = pieces
-        .iter()
-        .flat_map(|p| p.refs.iter().copied())
-        .filter(|id| near_ids.binary_search(id).is_err())
-        .collect();
+    let mut missing: Vec<i64> = pieces.iter().flat_map(|p| p.refs.iter().copied()).filter(|id| near_ids.binary_search(id).is_err()).collect();
     missing.par_sort_unstable();
     missing.dedup();
     if !missing.is_empty() {
         let extra: Vec<AtomicU64> = (0..missing.len()).map(|_| AtomicU64::new(u64::MAX)).collect();
-        pbfs.for_each_batch(
-            Section::Nodes,
-            |_, _: Vec<()>| Ok(()),
-            |block| {
-                let mut lk = Lookup::new(&missing);
-                for g in block.groups() {
-                    for n in g.dense_nodes() {
-                        if let Some(i) = lk.find(n.id()) {
-                            let _ = extra[i].compare_exchange(
-                                u64::MAX,
-                                ((n.decimicro_lat() as u32 as u64) << 32) | n.decimicro_lon() as u32 as u64,
-                                Ordering::Relaxed,
-                                Ordering::Relaxed,
-                            );
-                        }
-                    }
-                    for n in g.nodes() {
-                        if let Some(i) = lk.find(n.id()) {
-                            let _ = extra[i].compare_exchange(
-                                u64::MAX,
-                                ((n.decimicro_lat() as u32 as u64) << 32) | n.decimicro_lon() as u32 as u64,
-                                Ordering::Relaxed,
-                                Ordering::Relaxed,
-                            );
-                        }
-                    }
-                }
-                None
-            },
-        )?;
+        pbfs.for_each_batch(Section::Nodes, |_, _: Vec<()>| Ok(()), |block| {
+            let mut lk = Lookup::new(&missing);
+            for_each_node_pos(block, |id, lat, lon| if let Some(i) = lk.find(id) {
+                let _ = extra[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed);
+            });
+            None
+        })?;
         for (id, a) in missing.into_iter().zip(extra) {
             let v = a.into_inner();
-            if v != u64::MAX {
-                near_nodes.push((id, LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 }));
-            }
+            if v != u64::MAX { near_nodes.push((id, LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 })); }
         }
         near_nodes.sort_unstable_by_key(|x| x.0);
     }
-
-    let pos = |id: i64| match near_nodes.binary_search_by_key(&id, |x| x.0) {
-        Ok(i) => near_nodes[i].1,
-        Err(_) => LatLon::NONE,
-    };
-    Ok(assemble(pieces, pos, Vec::new(), bbox))
+    Ok(assemble(pieces, |id| near_nodes.binary_search_by_key(&id, |x| x.0).map_or(LatLon::NONE, |i| near_nodes[i].1), Vec::new(), bbox))
 }
 
 // ---------------------------------------------------------------- spatially tiled building stream
@@ -418,97 +301,41 @@ pub fn import_buildings_near_boxes(pbfs: &PbfSet, boxes: &[BBox], bbox: Option<&
 /// Spatial tiling parameters for streaming buildings into bounded-memory `doors` tiles.
 #[derive(Clone, Copy, Debug)]
 pub struct TileSpec {
-    /// Tile size `(dlat, dlon)` in `1e-7` degrees (`None` = single whole tile `(0, 0)`).
     pub size: Option<(i32, i32)>,
-    /// Overlap padding `(pad_lat, pad_lon)` in `1e-7` degrees (default ≈ 555 m × 640–760 m).
     pub pad: (i32, i32),
 }
 
 impl Default for TileSpec {
-    fn default() -> Self {
-        // 1.0° lat × 1.5° lon (~111 km × ~105 km at 50°N), with > 550 m overlap in every direction.
-        TileSpec { size: Some((10_000_000, 15_000_000)), pad: (50_000, 100_000) }
-    }
+    fn default() -> Self { TileSpec { size: Some((10_000_000, 15_000_000)), pad: (50_000, 100_000) } }
 }
 
 impl TileSpec {
-    /// Single whole tile (no spatial splitting).
-    pub fn whole() -> Self {
-        TileSpec { size: None, pad: (0, 0) }
-    }
-
-    /// Reads `KANTE_DOOR_TILE_DEG` if set (`0` = single tile; e.g. `0.5` = 0.5° × 0.75° tiles).
+    pub fn whole() -> Self { TileSpec { size: None, pad: (0, 0) } }
     pub fn from_env() -> Self {
-        let Ok(v) = std::env::var("KANTE_DOOR_TILE_DEG") else { return Self::default() };
-        let Ok(d) = v.trim().parse::<f64>() else { return Self::default() };
-        if d <= 0.0 || !d.is_finite() {
-            return Self::whole();
-        }
-        let dlat = (d * 1e7).round().max(100_000.0) as i32;
-        let dlon = (d * 1.5 * 1e7).round().max(100_000.0) as i32;
-        TileSpec { size: Some((dlat, dlon)), pad: (50_000, 100_000) }
+        let Ok(d) = std::env::var("KANTE_DOOR_TILE_DEG").ok().and_then(|v| v.trim().parse::<f64>().ok()).ok_or(()) else { return Self::default() };
+        if d <= 0.0 || !d.is_finite() { return Self::whole(); }
+        TileSpec { size: Some(((d * 1e7).round().max(100_000.0) as i32, (d * 1.5 * 1e7).round().max(100_000.0) as i32)), pad: (50_000, 100_000) }
     }
-
     #[inline]
     pub fn owner_of(&self, p: LatLon) -> (i32, i32) {
-        match self.size {
-            Some((dlat, dlon)) => (p.lon.div_euclid(dlon), p.lat.div_euclid(dlat)),
-            None => (0, 0),
-        }
+        self.size.map_or((0, 0), |(dlat, dlon)| (p.lon.div_euclid(dlon), p.lat.div_euclid(dlat)))
     }
-
-    /// Tiles whose padded bounding box intersects `bb`.
     pub fn touched_by(&self, bb: &BBox, out: &mut Vec<(i32, i32)>) {
         out.clear();
-        let Some((dlat, dlon)) = self.size else {
-            out.push((0, 0));
-            return;
-        };
+        let Some((dlat, dlon)) = self.size else { out.push((0, 0)); return; };
         let (pl, pn) = self.pad;
-        let tx0 = (bb.min.lon.saturating_sub(pn)).div_euclid(dlon);
-        let tx1 = (bb.max.lon.saturating_add(pn)).div_euclid(dlon);
-        let ty0 = (bb.min.lat.saturating_sub(pl)).div_euclid(dlat);
-        let ty1 = (bb.max.lat.saturating_add(pl)).div_euclid(dlat);
-        for tx in tx0..=tx1 {
-            for ty in ty0..=ty1 {
-                out.push((tx, ty));
-            }
+        for tx in bb.min.lon.saturating_sub(pn).div_euclid(dlon)..=bb.max.lon.saturating_add(pn).div_euclid(dlon) {
+            for ty in bb.min.lat.saturating_sub(pl).div_euclid(dlat)..=bb.max.lat.saturating_add(pl).div_euclid(dlat) { out.push((tx, ty)); }
         }
     }
-
-    /// Owner bounding box of tile `(tx, ty)`, padded by `(pad_lat, pad_lon)`.
-    pub fn padded_bbox(&self, key: (i32, i32), extra_pad: (i32, i32)) -> Option<BBox> {
-        let (dlat, dlon) = self.size?;
-        let (pl, pn) = (self.pad.0.saturating_add(extra_pad.0), self.pad.1.saturating_add(extra_pad.1));
-        let min_lon = key.0.saturating_mul(dlon).saturating_sub(pn);
-        let max_lon = (key.0 + 1).saturating_mul(dlon).saturating_add(pn);
-        let min_lat = key.1.saturating_mul(dlat).saturating_sub(pl);
-        let max_lat = (key.1 + 1).saturating_mul(dlat).saturating_add(pl);
-        Some(BBox { min: LatLon { lat: min_lat, lon: min_lon }, max: LatLon { lat: max_lat, lon: max_lon } })
-    }
 }
 
-/// One mapped entrance stored in a [`TileRecord`].
 #[derive(Clone, Debug)]
-pub struct TileEntrance {
-    pub pos: LatLon,
-    pub kind: DoorKind,
-    pub wheelchair: u8,
-    pub addr: String,
-}
+pub struct TileEntrance { pub pos: LatLon, pub kind: DoorKind, pub wheelchair: u8, pub addr: String }
 
-/// One building record in a spatial tile (owned, or overlap context from a neighbouring tile).
 #[derive(Clone, Debug)]
-pub struct TileRecord {
-    pub owned: bool,
-    /// Global sequence number in `(rel, way, inner)` order.
-    pub seq: u32,
-    pub origin: LatLon,
-    pub packed_ring: Vec<[i16; 2]>,
-    pub entrances: Vec<TileEntrance>,
-}
+pub struct TileRecord { pub owned: bool, pub seq: u32, pub origin: LatLon, pub packed_ring: Vec<[i16; 2]>, pub entrances: Vec<TileEntrance> }
 
-/// Buildings extracted from PBFs and spilled into per-tile temporary files.
 pub struct BuildingTiles {
     pub spec: TileSpec,
     pub total_owned: usize,
@@ -516,542 +343,263 @@ pub struct BuildingTiles {
     tiles: BTreeMap<(i32, i32), (TempFile, usize, usize)>,
 }
 
-impl BuildingTiles {
-    pub fn tile_keys(&self) -> Vec<(i32, i32)> {
-        self.tiles.keys().copied().collect()
-    }
+type OpenTile = (TempFile, BufWriter<File>, usize, usize);
 
-    pub fn tile_counts(&self, key: (i32, i32)) -> (usize, usize) {
-        self.tiles.get(&key).map_or((0, 0), |t| (t.1, t.2))
-    }
+struct TileSpiller {
+    spec: TileSpec,
+    open: BTreeMap<(i32, i32), OpenTile>,
+    touched: Vec<(i32, i32)>,
+    total_owned: usize,
+    total_entrances: usize,
+}
 
-    /// Reads all records of tile `key` and immediately unlinks its temporary file.
-    pub fn take_tile(&mut self, key: (i32, i32)) -> Result<Vec<TileRecord>> {
-        let Some((tmp, _, n_total)) = self.tiles.remove(&key) else {
-            return Ok(Vec::new());
-        };
-        let mut r = BufReader::with_capacity(1 << 20, File::open(tmp.path())?);
-        let mut out = Vec::with_capacity(n_total);
-        for _ in 0..n_total {
-            out.push(read_tile_record(&mut r)?);
-        }
-        drop(tmp);
-        Ok(out)
-    }
-
-    /// Spills an in-memory [`BuildingsRaw`] into spatial tiles according to `spec` (for tests).
-    pub fn from_raw(raw: &BuildingsRaw, spec: TileSpec) -> Result<Self> {
-        let mut by_bld: Vec<Vec<TileEntrance>> = vec![Vec::new(); raw.buildings.len()];
-        for e in &raw.entrances {
-            if let Some(v) = by_bld.get_mut(e.building as usize) {
-                v.push(TileEntrance { pos: e.pos, kind: e.kind, wheelchair: e.wheelchair, addr: e.addr.clone() });
-            }
-        }
-        let mut writers: BTreeMap<(i32, i32), (TempFile, BufWriter<File>, usize, usize)> = BTreeMap::new();
-        let mut touched = Vec::new();
-        let mut total_owned = 0usize;
-        let mut total_entrances = 0usize;
-        for (bi, bl) in raw.buildings.iter().enumerate() {
-            let rings: Vec<&[LatLon]> = std::iter::once(bl.outer.as_slice()).chain(bl.holes.iter().map(|h| h.as_slice())).collect();
-            let Some(packed) = kante_core::walk::Doors::pack_rings(bl.outer[0], &rings).filter(|r| r.len() <= u16::MAX as usize) else {
-                continue;
-            };
-            let mut bb = BBox::empty();
-            for p in &bl.outer {
-                bb.extend(p);
-            }
-            let owner = spec.owner_of(bl.outer[0]);
-            spec.touched_by(&bb, &mut touched);
-            if !touched.contains(&owner) {
-                touched.push(owner);
-            }
-            let seq = total_owned as u32;
-            total_owned += 1;
-            total_entrances += by_bld[bi].len();
-            for &tk in &touched {
-                let owned = tk == owner;
-                let entry = match writers.entry(tk) {
-                    std::collections::btree_map::Entry::Occupied(o) => o.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(v) => {
-                        let (t, f) = TempFile::new(&format!("rawt_{}_{}", tk.0, tk.1))?;
-                        v.insert((t, BufWriter::with_capacity(64 << 10, f), 0, 0))
-                    }
-                };
-                let rec = TileRecord {
-                    owned,
-                    seq,
-                    origin: bl.outer[0],
-                    packed_ring: packed.clone(),
-                    entrances: if owned { by_bld[bi].clone() } else { Vec::new() },
-                };
-                write_tile_record(&mut entry.1, &rec)?;
-                if owned {
-                    entry.2 += 1;
+impl TileSpiller {
+    fn new(spec: TileSpec) -> Self { Self { spec, open: BTreeMap::new(), touched: Vec::new(), total_owned: 0, total_entrances: 0 } }
+    fn emit(&mut self, seq: u32, outer: &[LatLon], packed_ring: &[[i16; 2]], ents: &[TileEntrance]) -> Result<()> {
+        let (origin, mut bb) = (outer[0], BBox::empty());
+        for p in outer { bb.extend(p); }
+        let owner = self.spec.owner_of(origin);
+        self.spec.touched_by(&bb, &mut self.touched);
+        if !self.touched.contains(&owner) { self.touched.push(owner); }
+        self.total_owned += 1;
+        self.total_entrances += ents.len();
+        for &tk in &self.touched {
+            let owned = tk == owner;
+            let e = match self.open.entry(tk) {
+                Entry::Occupied(o) => o.into_mut(),
+                Entry::Vacant(v) => {
+                    let (tmp, f) = TempFile::new(&format!("tile_{}_{}", tk.0, tk.1))?;
+                    v.insert((tmp, BufWriter::with_capacity(64 << 10, f), 0, 0))
                 }
-                entry.3 += 1;
-            }
+            };
+            write_tile_record(&mut e.1, owned, seq, origin, packed_ring, if owned { ents } else { &[] })?;
+            if owned { e.2 += 1; }
+            e.3 += 1;
         }
+        Ok(())
+    }
+    fn finish(self) -> Result<BuildingTiles> {
         let mut tiles = BTreeMap::new();
-        for (tk, (tmp, mut w, n_owned, n_total)) in writers {
+        for (tk, (tmp, mut w, n_owned, n_total)) in self.open {
             w.flush()?;
-            tiles.insert(tk, (tmp, n_owned, n_total));
+            if n_owned > 0 { tiles.insert(tk, (tmp, n_owned, n_total)); }
         }
-        Ok(BuildingTiles { spec, total_owned, total_entrances, tiles })
+        Ok(BuildingTiles { spec: self.spec, total_owned: self.total_owned, total_entrances: self.total_entrances, tiles })
     }
 }
 
-fn write_tile_record(w: &mut impl Write, rec: &TileRecord) -> Result<()> {
-    w.write_all(&[rec.owned as u8])?;
-    w.write_all(&rec.seq.to_le_bytes())?;
-    w.write_all(&rec.origin.lat.to_le_bytes())?;
-    w.write_all(&rec.origin.lon.to_le_bytes())?;
-    let rlen = u16::try_from(rec.packed_ring.len()).context("packed_ring exceeds u16::MAX")?;
-    w.write_all(&rlen.to_le_bytes())?;
-    for &[a, b] in &rec.packed_ring {
-        w.write_all(&a.to_le_bytes())?;
-        w.write_all(&b.to_le_bytes())?;
+impl BuildingTiles {
+    pub fn tile_keys(&self) -> Vec<(i32, i32)> { self.tiles.keys().copied().collect() }
+    pub fn take_tile(&mut self, key: (i32, i32)) -> Result<Vec<TileRecord>> {
+        let Some((tmp, _, n_total)) = self.tiles.remove(&key) else { return Ok(Vec::new()) };
+        let mut r = BufReader::with_capacity(1 << 20, File::open(tmp.path())?);
+        (0..n_total).map(|_| read_tile_record(&mut r)).collect()
     }
-    let elen = u16::try_from(rec.entrances.len()).context("entrances exceeds u16::MAX")?;
-    w.write_all(&elen.to_le_bytes())?;
-    for e in &rec.entrances {
-        w.write_all(&e.pos.lat.to_le_bytes())?;
-        w.write_all(&e.pos.lon.to_le_bytes())?;
-        w.write_all(&[e.kind as u8, e.wheelchair])?;
+    pub fn from_raw(raw: &BuildingsRaw, spec: TileSpec) -> Result<Self> {
+        let mut by_bld: Vec<Vec<TileEntrance>> = vec![Vec::new(); raw.buildings.len()];
+        for e in &raw.entrances {
+            if let Some(v) = by_bld.get_mut(e.building as usize) { v.push(TileEntrance { pos: e.pos, kind: e.kind, wheelchair: e.wheelchair, addr: e.addr.clone() }); }
+        }
+        let mut sp = TileSpiller::new(spec);
+        for (bi, bl) in raw.buildings.iter().enumerate() {
+            let rings: Vec<&[LatLon]> = std::iter::once(bl.outer.as_slice()).chain(bl.holes.iter().map(Vec::as_slice)).collect();
+            let Some(packed) = Doors::pack_rings(bl.outer[0], &rings).filter(|r| r.len() <= u16::MAX as usize) else { continue };
+            sp.emit(sp.total_owned as u32, &bl.outer, &packed, &by_bld[bi])?;
+        }
+        sp.finish()
+    }
+}
+
+fn write_tile_record(w: &mut impl Write, owned: bool, seq: u32, origin: LatLon, ring: &[[i16; 2]], ents: &[TileEntrance]) -> Result<()> {
+    let mut h = [0u8; 15];
+    h[0] = owned as u8;
+    h[1..5].copy_from_slice(&seq.to_le_bytes());
+    h[5..9].copy_from_slice(&origin.lat.to_le_bytes());
+    h[9..13].copy_from_slice(&origin.lon.to_le_bytes());
+    h[13..15].copy_from_slice(&u16::try_from(ring.len()).context("packed_ring exceeds u16::MAX")?.to_le_bytes());
+    w.write_all(&h)?;
+    for &[a, b] in ring { w.write_all(&a.to_le_bytes())?; w.write_all(&b.to_le_bytes())?; }
+    w.write_all(&u16::try_from(ents.len()).context("entrances exceeds u16::MAX")?.to_le_bytes())?;
+    for e in ents {
         let alen = u16::try_from(e.addr.len()).unwrap_or(u16::MAX);
-        w.write_all(&alen.to_le_bytes())?;
+        let mut eh = [0u8; 12];
+        eh[0..4].copy_from_slice(&e.pos.lat.to_le_bytes());
+        eh[4..8].copy_from_slice(&e.pos.lon.to_le_bytes());
+        eh[8] = e.kind as u8;
+        eh[9] = e.wheelchair;
+        eh[10..12].copy_from_slice(&alen.to_le_bytes());
+        w.write_all(&eh)?;
         w.write_all(&e.addr.as_bytes()[..alen as usize])?;
     }
     Ok(())
 }
 
 fn read_tile_record(r: &mut impl Read) -> Result<TileRecord> {
-    let mut head = [0u8; 15];
-    r.read_exact(&mut head)?;
-    let owned = head[0] != 0;
-    let seq = u32::from_le_bytes(head[1..5].try_into().unwrap());
-    let origin = LatLon {
-        lat: i32::from_le_bytes(head[5..9].try_into().unwrap()),
-        lon: i32::from_le_bytes(head[9..13].try_into().unwrap()),
-    };
-    let rlen = u16::from_le_bytes(head[13..15].try_into().unwrap()) as usize;
+    let mut h = [0u8; 15];
+    r.read_exact(&mut h)?;
+    let origin = LatLon { lat: i32::from_le_bytes(h[5..9].try_into().unwrap()), lon: i32::from_le_bytes(h[9..13].try_into().unwrap()) };
+    let rlen = u16::from_le_bytes(h[13..15].try_into().unwrap()) as usize;
     let mut rbuf = vec![0u8; rlen * 4];
     r.read_exact(&mut rbuf)?;
-    let mut packed_ring = Vec::with_capacity(rlen);
-    for c in rbuf.chunks_exact(4) {
-        packed_ring.push([
-            i16::from_le_bytes(c[0..2].try_into().unwrap()),
-            i16::from_le_bytes(c[2..4].try_into().unwrap()),
-        ]);
-    }
-    let mut ebuf = [0u8; 2];
-    r.read_exact(&mut ebuf)?;
-    let elen = u16::from_le_bytes(ebuf) as usize;
+    let packed_ring = rbuf.as_chunks::<4>().0.iter().map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])]).collect();
+    let mut eb = [0u8; 2];
+    r.read_exact(&mut eb)?;
+    let elen = u16::from_le_bytes(eb) as usize;
     let mut entrances = Vec::with_capacity(elen);
     for _ in 0..elen {
         let mut eh = [0u8; 12];
         r.read_exact(&mut eh)?;
-        let pos = LatLon {
-            lat: i32::from_le_bytes(eh[0..4].try_into().unwrap()),
-            lon: i32::from_le_bytes(eh[4..8].try_into().unwrap()),
-        };
-        let kind = match eh[8] {
-            0 => DoorKind::Main,
-            1 => DoorKind::Yes,
-            2 => DoorKind::Shop,
-            3 => DoorKind::Home,
-            4 => DoorKind::Staircase,
-            5 => DoorKind::Service,
-            6 => DoorKind::Exit,
-            7 => DoorKind::Emergency,
-            8 => DoorKind::Garage,
-            9 => DoorKind::Private,
-            _ => DoorKind::Address,
-        };
-        let wheelchair = eh[9];
-        let alen = u16::from_le_bytes(eh[10..12].try_into().unwrap()) as usize;
-        let mut ab = vec![0u8; alen];
+        let mut ab = vec![0u8; u16::from_le_bytes(eh[10..12].try_into().unwrap()) as usize];
         r.read_exact(&mut ab)?;
-        let addr = String::from_utf8(ab).unwrap_or_default();
-        entrances.push(TileEntrance { pos, kind, wheelchair, addr });
+        entrances.push(TileEntrance {
+            pos: LatLon { lat: i32::from_le_bytes(eh[0..4].try_into().unwrap()), lon: i32::from_le_bytes(eh[4..8].try_into().unwrap()) },
+            kind: door_kind_from_u8(eh[8]),
+            wheelchair: eh[9],
+            addr: String::from_utf8(ab).unwrap_or_default(),
+        });
     }
-    Ok(TileRecord { owned, seq, origin, packed_ring, entrances })
+    Ok(TileRecord { owned: h[0] != 0, seq: u32::from_le_bytes(h[1..5].try_into().unwrap()), origin, packed_ring, entrances })
 }
 
 fn write_way_piece(w: &mut impl Write, way_id: i64, refs: &[i64]) -> Result<()> {
     w.write_all(&way_id.to_le_bytes())?;
-    let n = u32::try_from(refs.len()).context("building way refs exceed u32::MAX")?;
-    w.write_all(&n.to_le_bytes())?;
+    w.write_all(&u32::try_from(refs.len()).context("building way refs exceed u32::MAX")?.to_le_bytes())?;
     write_i64s(w, refs)
 }
 
 fn read_way_piece(r: &mut impl Read, out: &mut Vec<i64>) -> Result<Option<i64>> {
-    let mut head = [0u8; 12];
-    let mut filled = 0;
-    while filled < 12 {
-        let n = r.read(&mut head[filled..12])?;
-        if n == 0 {
-            if filled == 0 {
-                return Ok(None);
-            }
-            anyhow::bail!("truncated building way piece file");
-        }
-        filled += n;
-    }
-    let way_id = i64::from_le_bytes(head[0..8].try_into().unwrap());
-    let n = u32::from_le_bytes(head[8..12].try_into().unwrap()) as usize;
+    let mut h = [0u8; 12];
+    if !read_exact_or_eof(r, &mut h)? { return Ok(None); }
+    let n = u32::from_le_bytes(h[8..12].try_into().unwrap()) as usize;
     let mut buf = vec![0u8; n * 8];
     r.read_exact(&mut buf)?;
     out.clear();
-    out.reserve(n);
-    for c in buf.chunks_exact(8) {
-        out.push(i64::from_le_bytes(c.try_into().unwrap()));
-    }
-    Ok(Some(way_id))
+    out.extend(buf.as_chunks::<8>().0.iter().copied().map(i64::from_le_bytes));
+    Ok(Some(i64::from_le_bytes(h[0..8].try_into().unwrap())))
 }
 
-/// Streams all buildings and mapped entrances from `pbfs` into per-tile temporary files
-/// without holding `BuildingsRaw` in RAM (peak memory ≈ 4.3 GB on all of DACH).
+/// Streams all buildings and mapped entrances from `pbfs` into per-tile temporary files.
 pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec) -> Result<BuildingTiles> {
-    // ---- 1. relations: multipolygon buildings (small: ~70k in all of DACH; first file wins)
-    let rel_chunks = pbfs.for_each_block(Section::Relations, |block| {
-        let mut out: Vec<(i64, Vec<(i64, bool)>)> = Vec::new();
-        for g in block.groups() {
-            for r in g.relations() {
-                let (mut mp, mut bld) = (false, false);
-                for (k, v) in r.tags() {
-                    match k {
-                        "type" => mp = v == "multipolygon",
-                        "building" => bld = is_building(v),
-                        _ => {}
-                    }
-                }
-                if !(mp && bld) {
-                    continue;
-                }
-                let members: Vec<(i64, bool)> = r
-                    .members()
-                    .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
-                    .map(|m| (m.member_id, m.role().unwrap_or("") == "inner"))
-                    .collect();
-                if !members.is_empty() {
-                    out.push((r.id(), members));
-                }
-            }
-        }
-        (!out.is_empty()).then_some(out)
-    })?;
-    let mut seen_rels: FxHashSet<i64> = FxHashSet::default();
-    let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
-    for (r, members) in rel_chunks.into_iter().flatten() {
-        if seen_rels.insert(r) {
-            for (w, inner) in members {
-                member_of.entry(w).or_default().push((r, inner));
-            }
-        }
-    }
-
-    // ---- 2. ways: spill rel==0 building ways per file; keep rel!=0 pieces (~200k) in RAM
+    let member_of = read_building_rels(pbfs)?;
     let n_files = pbfs.files.len();
-    let mut way_tmps: Vec<TempFile> = Vec::with_capacity(n_files);
-    let mut way_writers: Vec<BufWriter<File>> = Vec::with_capacity(n_files);
-    let mut file_sorted: Vec<bool> = vec![true; n_files];
-    let mut last_way: Vec<i64> = vec![i64::MIN; n_files];
+    let (mut way_tmps, mut way_writers) = (Vec::with_capacity(n_files), Vec::with_capacity(n_files));
+    let (mut file_sorted, mut last_way) = (vec![true; n_files], vec![i64::MIN; n_files]);
     for fi in 0..n_files {
         let (t, f) = TempFile::new(&format!("bldw{fi}"))?;
         way_tmps.push(t);
         way_writers.push(BufWriter::with_capacity(2 << 20, f));
     }
     let (refs_tmp, refs_file) = TempFile::new("bldrefs")?;
-    let mut refs_w = BufWriter::with_capacity(4 << 20, refs_file);
-    let mut total_refs: usize = 0;
-    let mut mp_pieces: Vec<Piece> = Vec::new();
-
-    struct WayBatch {
-        standalone: Vec<(i64, Vec<i64>)>,
-        mp: Vec<Piece>,
-    }
-    pbfs.for_each_batch(
-        Section::Ways,
-        |fi, batch: Vec<WayBatch>| {
-            let w = &mut way_writers[fi];
-            for ch in batch {
-                for (wid, refs) in ch.standalone {
-                    if wid < last_way[fi] {
-                        file_sorted[fi] = false;
-                    }
-                    last_way[fi] = wid;
-                    write_way_piece(w, wid, &refs)?;
-                    write_i64s(&mut refs_w, &refs)?;
-                    total_refs += refs.len();
-                }
-                for p in ch.mp {
-                    write_i64s(&mut refs_w, &p.refs)?;
-                    total_refs += p.refs.len();
-                    mp_pieces.push(p);
+    let (mut refs_w, mut total_refs, mut mp_pieces) = (BufWriter::with_capacity(4 << 20, refs_file), 0usize, Vec::new());
+    type WayBatch = (Vec<(i64, Vec<i64>)>, Vec<Piece>);
+    pbfs.for_each_batch(Section::Ways, |fi, batch: Vec<WayBatch>| {
+        let w = &mut way_writers[fi];
+        for (standalone, mp) in batch {
+            for (wid, refs) in standalone {
+                if wid < last_way[fi] { file_sorted[fi] = false; }
+                last_way[fi] = wid;
+                write_way_piece(w, wid, &refs)?;
+                write_i64s(&mut refs_w, &refs)?;
+                total_refs += refs.len();
+            }
+            for p in mp { write_i64s(&mut refs_w, &p.refs)?; total_refs += p.refs.len(); mp_pieces.push(p); }
+        }
+        Ok(())
+    }, |block| {
+        let (mut standalone, mut mp) = (Vec::new(), Vec::new());
+        for g in block.groups() {
+            for w in g.ways() {
+                if let Some((is_std, refs, rels)) = classify_building_way(&w, &member_of, |_| true) {
+                    if is_std { standalone.push((w.id(), refs.clone())); }
+                    for &(rel, inner) in rels { mp.push(Piece { way: w.id(), rel, inner, refs: refs.clone() }); }
                 }
             }
-            Ok(())
-        },
-        |block| {
-            let mut standalone = Vec::new();
-            let mut mp = Vec::new();
-            for g in block.groups() {
-                for w in g.ways() {
-                    let rels = member_of.get(&w.id());
-                    let bld = w.tags().any(|(k, v)| k == "building" && is_building(v));
-                    if !bld && rels.is_none() {
-                        continue;
-                    }
-                    let refs: Vec<i64> = w.refs().collect();
-                    if refs.len() < 2 {
-                        continue;
-                    }
-                    if bld && refs.len() >= 4 && refs.first() == refs.last() && rels.is_none_or(|rs| rs.iter().all(|r| r.1)) {
-                        standalone.push((w.id(), refs.clone()));
-                    }
-                    for &(rel, inner) in rels.map(|v| v.as_slice()).unwrap_or(&[]) {
-                        mp.push(Piece { way: w.id(), rel, inner, refs: refs.clone() });
-                    }
-                }
-            }
-            (!standalone.is_empty() || !mp.is_empty()).then_some(WayBatch { standalone, mp })
-        },
-    )?;
+        }
+        (!standalone.is_empty() || !mp.is_empty()).then_some((standalone, mp))
+    })?;
     drop(member_of);
-    for w in &mut way_writers {
-        w.flush()?;
-    }
-    drop(way_writers);
+    for mut w in way_writers { w.flush()?; }
     refs_w.flush()?;
     drop(refs_w);
 
-    // If any input PBF was unsorted, sort its standalone building ways file by way_id.
     for fi in 0..n_files {
         if !file_sorted[fi] {
-            let mut items: Vec<(i64, Vec<i64>)> = Vec::new();
-            {
-                let mut r = BufReader::with_capacity(2 << 20, File::open(way_tmps[fi].path())?);
-                let mut tmp_refs = Vec::new();
-                while let Some(wid) = read_way_piece(&mut r, &mut tmp_refs)? {
-                    items.push((wid, tmp_refs.clone()));
-                }
-            }
+            let (mut items, mut tmp_refs) = (Vec::new(), Vec::new());
+            let mut r = BufReader::with_capacity(2 << 20, File::open(way_tmps[fi].path())?);
+            while let Some(wid) = read_way_piece(&mut r, &mut tmp_refs)? { items.push((wid, tmp_refs.clone())); }
             items.sort_by_key(|x| x.0);
             items.dedup_by_key(|x| x.0);
             let mut w = BufWriter::with_capacity(2 << 20, File::create(way_tmps[fi].path())?);
-            for (wid, refs) in items {
-                write_way_piece(&mut w, wid, &refs)?;
-            }
+            for (wid, refs) in items { write_way_piece(&mut w, wid, &refs)?; }
             w.flush()?;
         }
     }
 
-    // ---- 3. unique referenced node ids (bucketed dedup on disk above 25 M refs)
     let ids = dedup_i64_file(refs_tmp.path(), total_refs)?;
     drop(refs_tmp);
 
-    // ---- 4. one node pass: resolve coordinates and collect mapped entrances
     let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
     let mut entrances: Vec<EntranceNode> = Vec::new();
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, batch: Vec<Vec<EntranceNode>>| {
-            for ents in batch {
-                entrances.extend(ents);
+    pbfs.for_each_batch(Section::Nodes, |_, b: Vec<Vec<EntranceNode>>| { for e in b { entrances.extend(e); } Ok(()) }, |block| {
+        let (mut ents, mut lk) = (Vec::new(), Lookup::new(&ids));
+        for_each_node(block, |id, lat, lon, tags| {
+            let Some(i) = lk.find(id) else { return };
+            if coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed).is_err() { return; }
+            let (mut entrance, mut door, mut access, mut wc, mut street, mut number) = ("", "", "", "", "", "");
+            for (k, v) in tags {
+                match k { "entrance" => entrance = v, "door" => door = v, "access" => access = v, "wheelchair" => wc = v, "addr:street" | "addr:place" if street.is_empty() => street = v, "addr:housenumber" => number = v, _ => {} }
             }
-            Ok(())
-        },
-        |block| {
-            let mut ents: Vec<EntranceNode> = Vec::new();
-            let mut lk = Lookup::new(&ids);
-            let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
-                let Some(i) = lk.find(id) else { return };
-                // First file wins on a shared node id (matching read.rs).
-                if coords[i]
-                    .compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_err()
-                {
-                    return;
-                }
-                let (mut entrance, mut door, mut access, mut wc, mut street, mut number) = ("", "", "", "", "", "");
-                for (k, v) in tags {
-                    match k {
-                        "entrance" => entrance = v,
-                        "door" => door = v,
-                        "access" => access = v,
-                        "wheelchair" => wc = v,
-                        "addr:street" | "addr:place" if street.is_empty() => street = v,
-                        "addr:housenumber" => number = v,
-                        _ => {}
-                    }
-                }
-                if let Some(kind) = door_kind(entrance, door, access) {
-                    let w = match wc {
-                        "yes" | "designated" => DOOR_WC_YES,
-                        "no" => DOOR_WC_NO,
-                        "limited" => DOOR_WC_LIMITED,
-                        _ => DOOR_WC_UNKNOWN,
-                    };
-                    let addr = [street, number].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ");
-                    ents.push((id, LatLon { lat, lon }, kind, w, addr));
-                }
-            };
-            for g in block.groups() {
-                for n in g.dense_nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
-                }
-                for n in g.nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
-                }
+            if let Some(kind) = door_kind(entrance, door, access) {
+                let w = match wc { "yes" | "designated" => DOOR_WC_YES, "no" => DOOR_WC_NO, "limited" => DOOR_WC_LIMITED, _ => DOOR_WC_UNKNOWN };
+                let addr = [street, number].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                ents.push((id, LatLon { lat, lon }, kind, w, addr));
             }
-            (!ents.is_empty()).then_some(ents)
-        },
-    )?;
+        });
+        (!ents.is_empty()).then_some(ents)
+    })?;
     entrances.sort_by_key(|e| e.0);
     entrances.dedup_by_key(|e| e.0);
     let entrance_idx: FxHashMap<i64, u32> = entrances.iter().enumerate().map(|(i, e)| (e.0, i as u32)).collect();
-    let mut entrance_claimed: Vec<bool> = vec![false; entrances.len()];
+    let mut entrance_claimed = vec![false; entrances.len()];
+    let pos_of = |id: i64| ids.binary_search(&id).ok().map(|i| coords[i].load(Ordering::Relaxed)).filter(|&v| v != u64::MAX).map_or(LatLon::NONE, |v| LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 });
 
-    let pos_of = |id: i64| -> LatLon {
-        match ids.binary_search(&id) {
-            Ok(i) => {
-                let v = coords[i].load(Ordering::Relaxed);
-                if v == u64::MAX {
-                    LatLon::NONE
-                } else {
-                    LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 }
-                }
-            }
-            Err(_) => LatLon::NONE,
-        }
-    };
-
-    // ---- 5. assemble in exact (rel, way, inner) order and spill into spatial tiles
-    struct OpenTile {
-        tmp: TempFile,
-        w: BufWriter<File>,
-        n_owned: usize,
-        n_total: usize,
-    }
-    let mut open_tiles: BTreeMap<(i32, i32), OpenTile> = BTreeMap::new();
-    let mut total_owned: usize = 0;
-    let mut total_entrances: usize = 0;
-    let mut raw_seq: u32 = 0;
-    let mut touched: Vec<(i32, i32)> = Vec::new();
-    let mut claimed_ents: Vec<u32> = Vec::new();
-
+    let (mut sp, mut raw_seq, mut claimed_ents) = (TileSpiller::new(spec), 0u32, Vec::new());
     let mut emit_building = |outer_ids: &[i64], hole_ids: &[Vec<i64>]| -> Result<()> {
-        if outer_ids.len() < 3 {
-            return Ok(());
-        }
-        let mut outer = Vec::with_capacity(outer_ids.len());
-        for &id in outer_ids {
-            let p = pos_of(id);
-            if p.is_none() {
-                return Ok(());
-            }
-            outer.push(p);
-        }
-        if let Some(b) = bbox {
-            if !outer.iter().any(|p| b.contains(p)) {
-                return Ok(());
-            }
-        }
-        let mut holes: Vec<Vec<LatLon>> = Vec::with_capacity(hole_ids.len());
-        for h in hole_ids {
-            let mut ring = Vec::with_capacity(h.len());
-            for &id in h {
-                ring.push(pos_of(id));
-            }
-            holes.push(ring);
-        }
-
+        if outer_ids.len() < 3 { return Ok(()); }
+        let outer: Vec<LatLon> = outer_ids.iter().map(|&id| pos_of(id)).collect();
+        if outer.iter().any(LatLon::is_none) || bbox.is_some_and(|b| !outer.iter().any(|p| b.contains(p))) { return Ok(()); }
+        let holes: Vec<Vec<LatLon>> = hole_ids.iter().map(|h| h.iter().map(|&id| pos_of(id)).collect()).collect();
         // Claim mapped entrances in exact assemble() order BEFORE pack_rings filtering.
         let seq = raw_seq;
         raw_seq = raw_seq.checked_add(1).context("building count exceeds u32::MAX")?;
         claimed_ents.clear();
         for &id in outer_ids.iter().chain(hole_ids.iter().flatten()) {
             if let Some(&ei) = entrance_idx.get(&id) {
-                if !entrance_claimed[ei as usize] {
-                    entrance_claimed[ei as usize] = true;
-                    claimed_ents.push(ei);
-                }
+                if !entrance_claimed[ei as usize] { entrance_claimed[ei as usize] = true; claimed_ents.push(ei); }
             }
         }
         claimed_ents.sort_unstable();
-
-        let origin = outer[0];
-        let rings_slices: Vec<&[LatLon]> = std::iter::once(outer.as_slice()).chain(holes.iter().map(|h| h.as_slice())).collect();
-        let Some(packed_ring) = Doors::pack_rings(origin, &rings_slices).filter(|r| r.len() <= u16::MAX as usize && claimed_ents.len() <= u16::MAX as usize) else {
-            return Ok(());
-        };
-
-        let mut bb = BBox::empty();
-        for p in &outer {
-            bb.extend(p);
-        }
-        let own_key = spec.owner_of(origin);
-        spec.touched_by(&bb, &mut touched);
-        let ents: Vec<TileEntrance> = claimed_ents
-            .iter()
-            .map(|&ei| {
-                let (_, pos, kind, wheelchair, ref addr) = entrances[ei as usize];
-                TileEntrance { pos, kind, wheelchair, addr: addr.clone() }
-            })
-            .collect();
-        total_owned += 1;
-        total_entrances += ents.len();
-
-        for &tk in &touched {
-            let owned = tk == own_key;
-            let entry = match open_tiles.entry(tk) {
-                std::collections::btree_map::Entry::Occupied(o) => o.into_mut(),
-                std::collections::btree_map::Entry::Vacant(v) => {
-                    let (tmp, f) = TempFile::new(&format!("tile_{}_{}", tk.0, tk.1))?;
-                    v.insert(OpenTile { tmp, w: BufWriter::with_capacity(64 << 10, f), n_owned: 0, n_total: 0 })
-                }
-            };
-            let rec = TileRecord {
-                owned,
-                seq,
-                origin,
-                packed_ring: packed_ring.clone(),
-                entrances: if owned { ents.clone() } else { Vec::new() },
-            };
-            write_tile_record(&mut entry.w, &rec)?;
-            entry.n_total += 1;
-            if owned {
-                entry.n_owned += 1;
-            }
-        }
-        Ok(())
+        let rings: Vec<&[LatLon]> = std::iter::once(outer.as_slice()).chain(holes.iter().map(Vec::as_slice)).collect();
+        let Some(packed) = Doors::pack_rings(outer[0], &rings).filter(|r| r.len() <= u16::MAX as usize && claimed_ents.len() <= u16::MAX as usize) else { return Ok(()) };
+        let ents: Vec<TileEntrance> = claimed_ents.iter().map(|&ei| { let (_, pos, kind, wheelchair, ref addr) = entrances[ei as usize]; TileEntrance { pos, kind, wheelchair, addr: addr.clone() } }).collect();
+        sp.emit(seq, &outer, &packed, &ents)
     };
 
-    // 5a. k-way merge of rel == 0 standalone building ways in ascending way_id order
+    // 5a. k-way merge of standalone building ways (rel == 0) in ascending way_id order (first file wins)
     {
-        let mut readers: Vec<BufReader<File>> = Vec::with_capacity(n_files);
-        let mut cur_refs: Vec<Vec<i64>> = vec![Vec::new(); n_files];
-        let mut heap: BinaryHeap<Reverse<(i64, usize)>> = BinaryHeap::new();
+        let (mut readers, mut cur_refs, mut heap) = (Vec::with_capacity(n_files), vec![Vec::new(); n_files], BinaryHeap::new());
         for fi in 0..n_files {
             let mut r = BufReader::with_capacity(1 << 20, File::open(way_tmps[fi].path())?);
-            if let Some(wid) = read_way_piece(&mut r, &mut cur_refs[fi])? {
-                heap.push(Reverse((wid, fi)));
-            }
+            if let Some(wid) = read_way_piece(&mut r, &mut cur_refs[fi])? { heap.push(Reverse((wid, fi))); }
             readers.push(r);
         }
-        let mut prev_wid = i64::MIN;
-        let mut cur_way = Vec::new();
+        let (mut prev_wid, mut cur_way) = (i64::MIN, Vec::new());
         while let Some(Reverse((wid, fi))) = heap.pop() {
             std::mem::swap(&mut cur_way, &mut cur_refs[fi]);
-            if let Some(next_wid) = read_way_piece(&mut readers[fi], &mut cur_refs[fi])? {
-                heap.push(Reverse((next_wid, fi)));
-            }
-            if wid == prev_wid {
-                continue;
-            }
-            prev_wid = wid;
-            if cur_way.len() >= 4 {
-                emit_building(&cur_way[..cur_way.len() - 1], &[])?;
+            if let Some(next_wid) = read_way_piece(&mut readers[fi], &mut cur_refs[fi])? { heap.push(Reverse((next_wid, fi))); }
+            if wid != prev_wid {
+                prev_wid = wid;
+                if cur_way.len() >= 4 { emit_building(&cur_way[..cur_way.len() - 1], &[])?; }
             }
         }
     }
@@ -1060,42 +608,14 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
     // 5b. multipolygon buildings (rel > 0) in exact (rel, way, inner) order
     mp_pieces.sort_by_key(|p| (p.rel, p.way, p.inner));
     mp_pieces.dedup_by_key(|p| (p.rel, p.way, p.inner));
-    let ok_ring = |r: &[i64]| r.len() >= 3 && r.iter().all(|&i| !pos_of(i).is_none());
     let mut k = 0;
     while k < mp_pieces.len() {
-        let rel = mp_pieces[k].rel;
         let mut end = k + 1;
-        while end < mp_pieces.len() && mp_pieces[end].rel == rel {
-            end += 1;
-        }
-        let rings = |inner: bool| -> Vec<Vec<i64>> {
-            let ps: Vec<&Piece> = mp_pieces[k..end].iter().filter(|p| p.inner == inner).collect();
-            let mut rids: Vec<i64> = ps.iter().flat_map(|p| p.refs.iter().copied()).collect();
-            rids.sort_unstable();
-            rids.dedup();
-            let parts: Vec<Vec<u32>> = ps.iter().map(|p| p.refs.iter().map(|r| rids.binary_search(r).unwrap() as u32).collect()).collect();
-            let slices: Vec<&[u32]> = parts.iter().map(|p| p.as_slice()).collect();
-            assemble_rings(&slices).into_iter().map(|r| r.into_iter().map(|i| rids[i as usize]).collect::<Vec<i64>>()).filter(|r| ok_ring(r)).collect()
-        };
-        let outers = rings(false);
-        let mut inners = rings(true);
-        for o in outers {
-            let ring: Vec<LatLon> = o.iter().map(|&i| pos_of(i)).collect();
-            let (mine, rest): (Vec<Vec<i64>>, Vec<Vec<i64>>) = inners.into_iter().partition(|h| in_ring_deg(pos_of(h[0]), &ring));
-            inners = rest;
-            emit_building(&o, &mine)?;
-        }
+        while end < mp_pieces.len() && mp_pieces[end].rel == mp_pieces[k].rel { end += 1; }
+        mp_rings(&mp_pieces[k..end], &pos_of, |o, mine| emit_building(&o, &mine))?;
         k = end;
     }
-
-    let mut tiles = BTreeMap::new();
-    for (tk, mut ot) in open_tiles {
-        ot.w.flush()?;
-        if ot.n_owned > 0 {
-            tiles.insert(tk, (ot.tmp, ot.n_owned, ot.n_total));
-        }
-    }
-    Ok(BuildingTiles { spec, total_owned, total_entrances, tiles })
+    sp.finish()
 }
 
 #[cfg(test)]
