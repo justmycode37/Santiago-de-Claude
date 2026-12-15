@@ -492,7 +492,8 @@ impl App {
         for i in 0..j.legs.len().saturating_sub(2) {
             let (
                 Leg::Ride { trip: ta, date: da, from_pos: fa, to_pos: ta_to, stay_seated: sa_stay, onboard: oa, .. },
-                Leg::Transfer { dep: wd, arr: wa, .. },
+                // (a guaranteed connection is the feed's: it stays where it is)
+                Leg::Transfer { dep: wd, arr: wa, guaranteed: false, .. },
                 Leg::Ride { trip: tb, date: db, from_pos: fb, to_pos: tb_to, stay_seated: false, onboard: ob, .. },
             ) = (j.legs[i], j.legs[i + 1], j.legs[i + 2])
             else {
@@ -515,7 +516,7 @@ impl App {
             if let Leg::Ride { to_pos, arr, .. } = &mut j.legs[i] {
                 (*to_pos, *arr) = (best.p as u16, off);
             }
-            j.legs[i + 1] = Leg::Transfer { from, to, dep: off, arr: off + best.walk as Secs, var_m, fix_s };
+            j.legs[i + 1] = Leg::Transfer { from, to, dep: off, arr: off + best.walk as Secs, var_m, fix_s, guaranteed: false };
             if let Leg::Ride { from_pos, dep, .. } = &mut j.legs[i + 2] {
                 (*from_pos, *dep) = (best.q as u16, (self.live_dep(tb, db, best.q, lw.live) - base) as Secs);
             }
@@ -700,7 +701,7 @@ mod tests {
         let trip = |pattern, feed| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id: 0, sjyid: 0, headway_s: 0, flags: 0, feed };
         tt.trips = vec![trip(0, 1), trip(1, 1), trip(2, 0)].into();
         let ride = |trip, from_pos, to_pos, stay_seated, onboard| Leg::Ride { trip, date: 0, from_pos, to_pos, dep: 0, arr: 0, stay_seated, onboard };
-        let walk = Leg::Transfer { from: 0, to: 0, dep: 0, arr: 0, var_m: 0, fix_s: 0 };
+        let walk = Leg::Transfer { from: 0, to: 0, dep: 0, arr: 0, var_m: 0, fix_s: 0, guaranteed: false };
         // on abroad, seated into the second trip, off inside; then the train inside: each offered, and the first
         // could be left at any call inside
         let legs = [ride(0, 0, 2, false, false), ride(1, 0, 1, true, false), walk, ride(2, 0, 1, false, false)];

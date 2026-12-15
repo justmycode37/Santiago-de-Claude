@@ -40,6 +40,10 @@
 //!   region").
 //! - **Changes** use at most one footpath between two rides (no chaining).
 //!   Walking seconds are `ceil(walk_secs(var_m, fix_s, speed))`.
+//! - **Guaranteed connections** (`transfers.txt` type 1, `Timetable::guarantees`):
+//!   no margin and no change time; between two named trips no walk either,
+//!   else the footpath's walk. B must leave at or after A arrives (live).
+//!   Such a change is `Leg::Transfer { guaranteed: true, .. }`. See `plan.rs`.
 //! - **Live data**: times are scheduled + delay. Inside a pattern a trip is
 //!   boarded by earliest live departure; trips are assumed to run at most
 //!   [`EARLY_SLACK`] seconds early. When delays make trips of one pattern
@@ -122,6 +126,8 @@ pub struct Router {
     /// Per feed of the timetable, the number of its region if that keeps its inland rides
     /// (`Timetable::feed_inland_code`).
     feed_inland: Box<[u8]>,
+    /// Where the timetable's guaranteed connections start (`plan.rs`, "Guaranteed connections").
+    guar: plan::GuarIndex,
 }
 
 impl Router {
@@ -149,6 +155,7 @@ impl Router {
 
     fn from_parts(tt: Arc<Timetable>, ix: RaptorIndex) -> Self {
         let feed_inland = (0..tt.feeds.len()).map(|f| tt.feed_inland_code(f as kante_core::FeedIdx)).collect();
+        let guar = plan::GuarIndex::build(&tt);
         Router {
             tt,
             ix,
@@ -158,6 +165,7 @@ impl Router {
             lb_id: lower_bounds::next_graph_id(),
             target_bounds: AtomicBool::new(true),
             feed_inland,
+            guar,
         }
     }
 
@@ -346,9 +354,11 @@ pub enum Leg {
     /// relative to `Query::date`. `stay_seated`: reached by an in-seat
     /// continuation from the previous Ride. `onboard`: the trip the traveller is on.
     Ride { trip: TripIdx, date: Date, from_pos: u16, to_pos: u16, dep: Secs, arr: Secs, stay_seated: bool, onboard: bool },
-    /// Walk between two stops (`from == to` for a same-point change; then var_m = fix_s = 0).
-    /// `arr - dep` is the pure walking time; the margin is not included.
-    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16 },
+    /// Walk between two stops (`from == to` for a same-point change; then var_m = 0, and fix_s is the stop's
+    /// change time beyond the margin). `arr - dep` is the pure walking time; the margin is not included.
+    /// `guaranteed`: a guaranteed connection (`transfers.txt` type 1): no margin follows, and between two named
+    /// trips the walk is 0 (var_m = fix_s = 0, even between two stops).
+    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16, guaranteed: bool },
     /// Last stop → destination.
     Egress { from: StopIdx, dep: Secs, arr: Secs },
 }

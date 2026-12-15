@@ -2,6 +2,7 @@
 
 use kante_core::geo::LatLon;
 use kante_core::time::{Date, Secs};
+use kante_core::timetable::{Guarantee, GuaranteeScope};
 use kante_core::*;
 use rustc_hash::FxHashMap;
 
@@ -26,6 +27,15 @@ pub struct Builder {
     pats: Vec<(LineIdx, Vec<StopIdx>, Vec<u8>, bool, Vec<PTrip>)>,
     n_trips: usize,
     conts: Vec<(usize, usize, ServiceIdx)>,
+    guars: Vec<(StopIdx, StopIdx, GSide, GSide)>,
+}
+
+/// One side of a guaranteed connection ([`Builder::guarantee`]): any vehicle, a line, or a trip (declaration id).
+#[derive(Clone, Copy, Debug)]
+pub enum GSide {
+    Stop,
+    Line(LineIdx),
+    Trip(usize),
 }
 
 pub struct Built {
@@ -147,6 +157,11 @@ impl Builder {
         self.conts.push((from, to, service));
     }
 
+    /// A guaranteed connection (`transfers.txt` type 1) from `from_stop` to `to_stop`.
+    pub fn guarantee(&mut self, from_stop: StopIdx, to_stop: StopIdx, from: GSide, to: GSide) {
+        self.guars.push((from_stop, to_stop, from, to));
+    }
+
     pub fn stop_change_secs(&mut self, stop: StopIdx, secs: u16) {
         let n = self.tt.stops.len();
         if self.tt.stop_change_secs.len() < n {
@@ -203,6 +218,22 @@ impl Builder {
             tt.continuations.push(Continuation { from: map[a], to: map[b], service });
         }
         tt.continuations.sort_by_key(|c| c.from);
+        let side = |s: GSide| match s {
+            GSide::Stop => (GuaranteeScope::Stop, NONE),
+            GSide::Line(l) => (GuaranteeScope::Line, l),
+            GSide::Trip(t) => (GuaranteeScope::Trip, map[t]),
+        };
+        let mut gs: Vec<Guarantee> = self
+            .guars
+            .iter()
+            .map(|&(from_stop, to_stop, f, t)| {
+                let ((from_scope, from), (to_scope, to)) = (side(f), side(t));
+                Guarantee { from_stop, to_stop, from, to, from_scope, to_scope, pad: [0; 2] }
+            })
+            .collect();
+        gs.sort_by_key(Guarantee::key);
+        gs.dedup_by_key(|g| g.key());
+        tt.guarantees = gs.into();
         Built { tt: self.tt, trips: map }
     }
 }

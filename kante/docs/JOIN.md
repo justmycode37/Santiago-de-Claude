@@ -56,6 +56,25 @@ minutes on a common day), and a train a feed gives in parts under one number is 
 and the next begins within 30 minutes (`Builder::chain_trains`). `FeedSource::infer_continuations` says whether a
 feed may have them inferred.
 
+## Guaranteed connections
+
+Every feed's `transfers.txt` type 1 rows (GTFS's timed transfer: the departing vehicle waits for the arriving one)
+are read by one rule, Switzerland's 292 as DELFI's and the Austrian sets' (`Timetable::guarantees`, `kante-gtfs`
+`import.rs`; the router: `kante-raptor` `plan.rs`, "Guaranteed connections"):
+
+- **Between two trips** (Switzerland, Austria, and any such row of DELFI's): the change needs no walk, no margin and
+  no change time; it holds when the second trip departs at or after the first arrives.
+- **Between two stops, or two lines** (most of DELFI's): the margin, the change time and `stop_change_secs` are
+  waived, the walk between the two stops is kept (none at one stop). For a line, any trip of it counts: the earliest
+  of each of its patterns that serves the second stop at or after the arrival.
+- **Live times decide**, never an assumption that the vehicle waits: the second trip's live departure must be at or
+  after the first's live arrival.
+- For a pair of trips the most specific row counts (trip before line before stop). A type 1 row that a more specific
+  type 2 or 3 row of the feed speaks against for some pairs is counted in the import's report and kept.
+
+A journey says such a change is guaranteed (`Leg::Transfer::guaranteed`). Switzerland's 396 compared journeys are
+unchanged by it (`kante/tools/compare`, December 2026).
+
 ## Which stations are the same (`join/stations.rs`)
 
 A station of the feed being added is one already there when

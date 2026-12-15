@@ -61,12 +61,38 @@
 //! theirs past the stop where an earlier vehicle is caught by someone who gets on inside. A label at a stop
 //! carries no number: once off the vehicle, how one came there does not matter. So the labels, the bounds between
 //! iterations and the lower bounds are as they were (the rule only takes rides away: every bound stays one).
+//!
+//! # Guaranteed connections
+//!
+//! A feed's `transfers.txt` type 1 rows (`Timetable::guarantees`, `kante_core::timetable::Guarantee`): the vehicle
+//! B waits for the vehicle A, so the change needs no margin and no change time. Between two named trips it needs no
+//! walk either; otherwise the walk between the two stops stays (the footpath, 0 at one stop), and without a
+//! footpath there is no change. What decides is the live time alone: B leaves at or after A arrives (and the walk);
+//! nobody assumes B waits longer than that. Each row holds for the pairs it names; where rows overlap, the most
+//! specific one is the feed's (a trip over a line over a stop), and every type 1 row says the same: the change is
+//! guaranteed.
+//!
+//! - **A row from a stop to a stop** is a change time: `transfers` sets the `ready` label from the `ride` label with
+//!   the walk alone. Any vehicle at the stop is A, so the earliest arrival stands for every later one, as always.
+//! - **A row that names A's trip or line** holds for A's arrival only, which another vehicle's earlier arrival at
+//!   the stop does not stand for. So it is evaluated wherever a ride of A passes the stop (`guar_at`), whether or
+//!   not that arrival improves the stop's label, and also for the trips of the pattern a scan lets an earlier one
+//!   stand for (`scan_guar_trips`). A row from a stop to a trip or line is evaluated where the stop's `ride` label
+//!   improves. The rows triggered in round `k` are kept (`Scratch::pend`) and boarded at the start of round `k + 1`
+//!   (`ride_guarantees`): trip B on the service date whose scheduled departure is nearest A's arrival; for a line
+//!   or any vehicle, the earliest trip of each pattern that serves the stop then. B is ridden from there whatever
+//!   the stop's labels are, and its board record points at A's ride (`Board::via`, `Link`), not at the stop's
+//!   label, which an earlier vehicle may take over later. It is a change, and a new seated ride.
+//! - Across the iterations of a range query a vehicle boarded this way (trip, date, position) is ridden again only
+//!   in a lower round: the labels it set stay.
+//! - The lower bounds have a 0-weight edge for every row between two named trips, as for an in-seat continuation;
+//!   the other rows walk, which the footpath edges cover.
 
 use crate::days::{DaySet, PatDays, ENT_BITS, ENT_MASK, MAX_DAY, STOP_VAR_EMPTY};
 use crate::index::{Boardable, MAX_PACKED_TIME};
 use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
-use kante_core::timetable::{Pattern, Trip, TripTimes};
+use kante_core::timetable::{Guarantee, GuaranteeScope, Pattern, Trip, TripTimes};
 use kante_core::{inland_of, inland_refuses, walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE, PATTERN_INLAND};
 use rustc_hash::FxHashMap;
 
@@ -555,6 +581,90 @@ struct Board {
     /// Service date relative to the query date.
     day: i8,
     onboard: bool,
+    /// For a vehicle boarded by a guaranteed connection: the `Link` to the ride it was made from, else `NONE`.
+    via: u32,
+}
+
+/// A guaranteed connection a ride of round `k` makes (`Timetable::guarantees[g]`), to be boarded at the start of
+/// round `k + 1`: A is board record `rec`, getting off at position `pos` at `arr`.
+#[derive(Clone, Copy)]
+struct Pend {
+    g: u32,
+    rec: u32,
+    arr: Secs,
+    pos: u16,
+}
+
+/// The ride a vehicle boarded by a guaranteed connection was reached with: A's board record `rec`, got off at
+/// position `pos` (stop `from`), and the walk to B's stop.
+#[derive(Clone, Copy)]
+struct Link {
+    rec: u32,
+    from: StopIdx,
+    walk: Secs,
+    pos: u16,
+    var_m: u16,
+    fix_s: u16,
+}
+
+/// Where the guaranteed connections of a timetable start, for the search (built with the [`Router`]).
+#[derive(Default)]
+pub(crate) struct GuarIndex {
+    /// Patterns with a stop where a row naming one of their trips or their line starts (bit per pattern).
+    pat: Box<[u64]>,
+    /// The trips of a pattern that a row names as A.
+    trips: FxHashMap<PatternIdx, Box<[TripIdx]>>,
+    /// Stops where a row naming any vehicle as A starts (bit per stop).
+    stop: Box<[u64]>,
+}
+
+impl GuarIndex {
+    pub(crate) fn build(tt: &Timetable) -> GuarIndex {
+        if tt.guarantees.is_empty() {
+            return GuarIndex::default();
+        }
+        let mut pat = vec![0u64; tt.patterns.len().div_ceil(64)];
+        let mut stop = vec![0u64; tt.stops.len().div_ceil(64)];
+        let mut lines = rustc_hash::FxHashSet::default();
+        let mut trips: FxHashMap<PatternIdx, Vec<TripIdx>> = FxHashMap::default();
+        for g in tt.guarantees.iter() {
+            match g.from_scope {
+                GuaranteeScope::Stop => stop[g.from_stop as usize >> 6] |= 1 << (g.from_stop & 63),
+                GuaranteeScope::Line => {
+                    lines.insert(g.from);
+                }
+                GuaranteeScope::Trip => {
+                    let p = tt.trips[g.from as usize].pattern;
+                    pat[p as usize >> 6] |= 1 << (p & 63);
+                    trips.entry(p).or_default().push(g.from);
+                }
+            }
+        }
+        for (p, pt) in tt.patterns.iter().enumerate() {
+            if lines.contains(&pt.line) {
+                pat[p >> 6] |= 1 << (p & 63);
+            }
+        }
+        let trips = trips
+            .into_iter()
+            .map(|(p, mut v)| {
+                v.sort_unstable();
+                v.dedup();
+                (p, v.into_boxed_slice())
+            })
+            .collect();
+        GuarIndex { pat: pat.into(), trips, stop: stop.into() }
+    }
+
+    #[inline]
+    fn has_pat(&self, p: PatternIdx) -> bool {
+        self.pat.get(p as usize >> 6).is_some_and(|w| w >> (p & 63) & 1 != 0)
+    }
+
+    #[inline]
+    fn has_stop(&self, s: StopIdx) -> bool {
+        self.stop.get(s as usize >> 6).is_some_and(|w| w >> (s & 63) & 1 != 0)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -600,6 +710,11 @@ struct Scratch {
     /// at fewer stops than one without (`cont_done`), who makes its ride needless; one not foreign makes a foreign
     /// one's needless.
     cont_inland: FxHashMap<(TripIdx, i8, u8, bool), u8>,
+    /// Guaranteed connections made in the running round, boarded in the next (`ride_guarantees`).
+    pend: Vec<Pend>,
+    links: Vec<Link>,
+    /// (trip, day, position) of vehicles boarded by a guaranteed connection → lowest round.
+    guar_done: FxHashMap<(TripIdx, i8, u16), u8>,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
 
@@ -662,6 +777,8 @@ impl Scratch {
             + self.acc_stops.capacity() * std::mem::size_of::<(StopIdx, u32, Secs, Secs)>()
             + self.boards.capacity() * std::mem::size_of::<Board>()
             + self.seeds.capacity() * std::mem::size_of::<Seed>()
+            + self.pend.capacity() * std::mem::size_of::<Pend>()
+            + self.links.capacity() * std::mem::size_of::<Link>()
     }
 }
 
@@ -693,6 +810,8 @@ struct Cur<'a> {
     /// Whether the seated ride has ridden a trip that is not of the own feeds of region `code`
     /// (`Timetable::trip_foreign_to`): then it does not get off at a call with number `code`.
     foreign: bool,
+    /// `Board::via`.
+    via: u32,
 }
 
 impl Cur<'_> {
@@ -890,6 +1009,9 @@ impl<'a> Engine<'a> {
         s.seeds.clear();
         s.cont_done.clear();
         s.cont_inland.clear();
+        s.pend.clear();
+        s.links.clear();
+        s.guar_done.clear();
         if s.touched.capacity() > MAX_KEEP_SLOTS * 2 {
             s.touched.shrink_to(MAX_KEEP_SLOTS);
         }
@@ -922,6 +1044,7 @@ impl<'a> Engine<'a> {
             onboard: false,
             code: 0,
             foreign: false,
+            via: NONE,
         }
     }
 
@@ -929,7 +1052,7 @@ impl<'a> Engine<'a> {
     fn rec(&mut self, cur: &mut Cur<'a>) -> u32 {
         if cur.rec == NONE {
             cur.rec = self.s.boards.len() as u32;
-            self.s.boards.push(Board { trip: cur.trip, prev: cur.prev, pos: cur.pos, day: cur.day, onboard: cur.onboard });
+            self.s.boards.push(Board { trip: cur.trip, prev: cur.prev, pos: cur.pos, day: cur.day, onboard: cur.onboard, via: cur.via });
         }
         cur.rec
     }
@@ -1083,7 +1206,8 @@ impl<'a> Engine<'a> {
                 day: d as i8 - 1,
                 onboard: false,
                 code: 0,
-            foreign: false,
+                foreign: false,
+                via: NONE,
             }
         })
     }
@@ -1253,6 +1377,7 @@ impl<'a> Engine<'a> {
         let stops = &self.pattern_stops[off..off + n];
         let flags = &self.pattern_flags[off..off + n];
         let times = self.times;
+        let guar = self.rt.guar.has_pat(self.trips[cur.trip as usize].pattern);
         count!(7, n - from - 1);
         for i in from + 1..n {
             let s = stops[i];
@@ -1270,6 +1395,9 @@ impl<'a> Engine<'a> {
                     if slot != NONE {
                         loaded = true;
                     }
+                }
+                if guar {
+                    self.guar_at(k, cur, i, s, a);
                 }
             }
             if k >= 2 && sf & F_ACCESS != 0 {
@@ -1291,6 +1419,7 @@ impl<'a> Engine<'a> {
         let stops = &self.pattern_stops[off..off + n];
         let flags = &self.pattern_flags[off..off + n];
         let times = self.times;
+        let guar = self.rt.guar.has_pat(self.trips[cur.trip as usize].pattern);
         if cur.prev == NONE && !cur.onboard {
             // boarded here (not stayed seated into: that keeps what it had; nor found in the vehicle, where nobody
             // knows: that ride is not judged)
@@ -1306,6 +1435,9 @@ impl<'a> Engine<'a> {
                 let a = cur.arr(times, i);
                 if a.saturating_add(self.min_egress) < self.target_best[k] {
                     slot = self.arrive_checked(k, s, slot, a, cur, i);
+                }
+                if guar {
+                    self.guar_at(k, cur, i, s, a);
                 }
             }
             // (the traveller who walks here and boards has this call's number: they may get off wherever this
@@ -1400,7 +1532,7 @@ impl<'a> Engine<'a> {
             }
             let prev = self.rec(cur);
             let shift = self.days.shift(day as i32);
-            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code, foreign };
+            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code, foreign, via: NONE };
             self.ride(k, &mut child, 0);
         }
     }
@@ -1429,6 +1561,10 @@ impl<'a> Engine<'a> {
     /// Round `k >= 1`: scan pattern `p` from position `start`, boarding at marked stops.
     #[inline(never)]
     fn scan_pattern(&mut self, k: usize, p: PatternIdx, start: usize) {
+        let guar = self.rt.guar.has_pat(p);
+        if guar {
+            self.scan_guar_trips(k, p, start);
+        }
         let pat = &self.patterns[p as usize];
         if pat.marks & PATTERN_INLAND != 0 {
             return self.scan_inland(k, p, start);
@@ -1487,6 +1623,9 @@ impl<'a> Engine<'a> {
                             loaded = true;
                         }
                     }
+                    if guar {
+                        self.guar_at(k, &mut c, i, s, a);
+                    }
                 }
                 if k >= 2 && sf & F_ACCESS != 0 {
                     let sl = if loaded { slot } else { self.s.stop_slot.get(s) };
@@ -1531,6 +1670,7 @@ impl<'a> Engine<'a> {
     /// sooner. With no numbered call ahead of the first boarding this is the one vehicle of `scan_pattern`.
     #[inline(never)]
     fn scan_inland(&mut self, k: usize, p: PatternIdx, start: usize) {
+        let guar = self.rt.guar.has_pat(p);
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let stops = &self.pattern_stops[off..off + n];
@@ -1555,6 +1695,9 @@ impl<'a> Engine<'a> {
                     let a = c.arr(times, i);
                     if a.saturating_add(self.min_egress) < self.target_best[k] {
                         slot = self.arrive_checked(k, s, slot, a, c, i);
+                    }
+                    if guar {
+                        self.guar_at(k, c, i, s, a);
                     }
                 }
             }
@@ -1602,9 +1745,246 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The guaranteed connections from stop `s` (`Timetable::guarantees[range]`).
+    #[inline]
+    fn guar_range(&self, s: StopIdx) -> std::ops::Range<usize> {
+        let g = self.tt.guarantees.as_slice();
+        g.partition_point(|x| x.from_stop < s)..g.partition_point(|x| x.from_stop <= s)
+    }
+
+    /// The traveller in `cur` (round `k`) may get off at position `i` (stop `s`) at `a`: keep the guaranteed
+    /// connections there that name its trip or line, for round `k + 1`. Pruned on `a` itself: no margin follows.
+    #[inline(never)]
+    fn guar_at(&mut self, k: usize, cur: &mut Cur<'a>, i: usize, s: StopIdx, a: Secs) {
+        if k >= self.rounds {
+            return;
+        }
+        let r = self.guar_range(s);
+        if r.is_empty() || a.saturating_add(self.min_egress) >= self.target_best[k + 1] {
+            return;
+        }
+        let tt: &'a Timetable = self.tt;
+        let (trip, line) = (cur.trip, self.patterns[self.trips[cur.trip as usize].pattern as usize].line);
+        let gs = &tt.guarantees[r.clone()];
+        let named = |g: &Guarantee| match g.from_scope {
+            GuaranteeScope::Trip => g.from == trip,
+            GuaranteeScope::Line => g.from == line,
+            GuaranteeScope::Stop => false,
+        };
+        if !gs.iter().any(named) || self.lb.prune(s, a, self.target_best[k + 1]) {
+            return;
+        }
+        for (gi, g) in r.zip(gs) {
+            if named(g) {
+                let rec = self.rec(cur);
+                self.s.pend.push(Pend { g: gi as u32, rec, arr: a, pos: i as u16 });
+            }
+        }
+    }
+
+    /// The trips of pattern `p` that rows name as A, in round `k`: the scan lets the earliest vehicle stand for
+    /// the later ones, which a row naming a later one does not. Each is boarded where it first can be from a
+    /// marked stop, and again where whoever boards may get off somewhere the earlier boarding may not (another
+    /// inland number: as `scan_inland`), and its guaranteed connections are kept (`guar_at`) at every stop after.
+    #[inline(never)]
+    fn scan_guar_trips(&mut self, k: usize, p: PatternIdx, start: usize) {
+        let rt: &'a Router = self.rt;
+        let Some(list) = rt.guar.trips.get(&p) else { return };
+        let pat = &self.patterns[p as usize];
+        let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
+        let stops = &self.pattern_stops[off..off + n];
+        let flags = &self.pattern_flags[off..off + n];
+        let inland = pat.marks & PATTERN_INLAND != 0;
+        let times = self.times;
+        for &t in list.iter() {
+            for day in -1i8..=1 {
+                if !self.tt.trip_active(t, self.q.date + day as Date) {
+                    continue;
+                }
+                let mut on: Vec<Cur<'a>> = Vec::new();
+                for i in start..n {
+                    let (s, f) = (stops[i], flags[i]);
+                    let sf = self.s.sflags.get(s);
+                    let x = inland_of(f);
+                    for c in on.iter_mut() {
+                        if f & FLAG_NO_DROPOFF == 0 && !c.skipped(i) && !inland_refuses(c.code, c.foreign, f) {
+                            let a = c.arr(times, i);
+                            self.guar_at(k, c, i, s, a);
+                        }
+                    }
+                    if k >= 2 && sf & F_ACCESS != 0 {
+                        let sl = self.s.stop_slot.get(s);
+                        if sl != NONE {
+                            on.retain(|c| !((x == 0 || x == c.code) && self.walkable(sl, f, c, i, n)));
+                        }
+                    }
+                    let code = if inland { x } else { 0 };
+                    if i + 1 < n && f & FLAG_NO_PICKUP == 0 && sf & F_MARKED != 0 && !on.iter().any(|c| c.code == 0 || c.code == code) {
+                        let mut c = self.inst(t, day, i as u16);
+                        let si = self.s.stop_slot.get(s) as usize;
+                        if !c.skipped(i) && c.dep(times, i) >= self.s.lab[si][k - 1].ready {
+                            c.code = code;
+                            c.foreign = rt.trip_foreign_to(t, code);
+                            on.push(c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Start of round `k`: board the vehicles the guaranteed connections of round `k - 1` reach (`Scratch::pend`).
+    #[inline(never)]
+    fn ride_guarantees(&mut self, k: usize) {
+        if self.s.pend.is_empty() {
+            return;
+        }
+        let pend = std::mem::take(&mut self.s.pend);
+        let tt = self.tt;
+        let modes = self.q.modes;
+        for p in &pend {
+            let g = tt.guarantees[p.g as usize];
+            let trips_only = g.from_scope == GuaranteeScope::Trip && g.to_scope == GuaranteeScope::Trip;
+            let (walk, var_m, fix_s) = if trips_only || g.from_stop == g.to_stop {
+                (0, 0, 0)
+            } else {
+                let Some((v, f)) = self.fp.and_then(|fp| fp.get(g.from_stop, g.to_stop)) else { continue };
+                let w = ceil_walk_secs(v, f, self.speed);
+                if w > self.q.max_walk {
+                    continue;
+                }
+                (w, v, f)
+            };
+            let t = p.arr + walk;
+            if t.saturating_add(self.min_egress) >= self.target_best[k] {
+                continue;
+            }
+            let mut link = NONE;
+            let ab = (p, g.from_stop, walk, var_m, fix_s);
+            if g.to_scope == GuaranteeScope::Trip {
+                if let Some(c) = self.guar_trip(g.to, g.to_stop, t, p.arr) {
+                    self.board_guar(k, &mut link, ab, c);
+                }
+                continue;
+            }
+            let ix = self.days.ix;
+            for &Boardable { pattern: bp, pos, mode } in ix.static_boardable(g.to_stop) {
+                if mode & modes == 0 || !self.days.pat_active_any(bp) || (g.to_scope == GuaranteeScope::Line && self.patterns[bp as usize].line != g.to) {
+                    continue;
+                }
+                let mut h = self.days.pat(bp);
+                let i = pos as usize;
+                let Some(mut c) = self.earliest(&mut h, bp, i, t, INF) else { continue };
+                // (as `ride_alternatives`: the following vehicles too while this one leaves out a stop further on)
+                for n in 0..5 {
+                    let skips = n < 4 && Self::skips_after(&c, i);
+                    let next = if skips { self.next_after(&mut h, bp, i, &c, INF) } else { None };
+                    self.board_guar(k, &mut link, ab, c);
+                    match next {
+                        Some(x) => c = x,
+                        None => break,
+                    }
+                }
+            }
+        }
+        let mut pend = pend;
+        pend.clear();
+        if self.s.pend.is_empty() {
+            self.s.pend = pend;
+        }
+    }
+
+    /// Trip `b` as a guaranteed connection at stop `to` for a traveller there at `t`, who arrived at `arr`: on the
+    /// service date (of those the search reaches) whose scheduled departure from `to` is nearest `arr`, from the
+    /// first position at `to` where it takes passengers and leaves at or after `t` (live).
+    fn guar_trip(&self, b: TripIdx, to: StopIdx, t: Secs, arr: Secs) -> Option<Cur<'a>> {
+        let tt = self.tt;
+        if self.q.modes & tt.trip_line(b).mode.bit() == 0 {
+            return None;
+        }
+        let pat = &self.patterns[self.trips[b as usize].pattern as usize];
+        let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
+        let stops = &self.pattern_stops[off..off + n];
+        let flags = &self.pattern_flags[off..off + n];
+        let j0 = stops.iter().position(|&s| s == to)?;
+        let TripTimes { off: base, start } = self.trip_times[b as usize];
+        let sched = self.times[base as usize + 2 * j0 + 1] + start;
+        let mut best: Option<(i64, i8)> = None;
+        for d in -(MAX_DAY as i32)..=MAX_DAY as i32 {
+            if !tt.trip_active(b, self.q.date + d) {
+                continue;
+            }
+            let gap = (sched as i64 + self.days.shift(d) as i64 - arr as i64).abs();
+            if best.is_none_or(|(g, _)| gap < g) {
+                best = Some((gap, d as i8));
+            }
+        }
+        let mut c = self.inst(b, best?.1, 0);
+        let j = (j0..n - 1).find(|&j| stops[j] == to && flags[j] & FLAG_NO_PICKUP == 0 && !c.skipped(j) && c.dep(self.times, j) >= t)?;
+        c.pos = j as u16;
+        Some(c)
+    }
+
+    /// Ride `c` in round `k` as the guaranteed connection `ab` (pending row, A's stop, walk, footpath) makes it,
+    /// unless that vehicle was boarded so in this round or a lower one already.
+    fn board_guar(&mut self, k: usize, link: &mut u32, ab: (&Pend, StopIdx, Secs, u16, u16), mut c: Cur<'a>) {
+        let (p, from, walk, var_m, fix_s) = ab;
+        let key = (c.trip, c.day, c.pos);
+        if self.s.guar_done.get(&key).is_some_and(|&r| r as usize <= k) {
+            return;
+        }
+        self.s.guar_done.insert(key, k as u8);
+        if *link == NONE {
+            *link = self.s.links.len() as u32;
+            self.s.links.push(Link { rec: p.rec, from, walk, pos: p.pos, var_m, fix_s });
+        }
+        c.via = *link;
+        let i = c.pos as usize;
+        self.ride(k, &mut c, i);
+    }
+
+    /// `transfers` at stop `s` (slot `slot`), reached in round `k` at `ride`: its guaranteed connections that
+    /// name no vehicle as A. To a stop they set the `ready` label with the walk alone; to a trip or line they
+    /// are kept for round `k + 1` from the ride the label has now.
+    #[inline(never)]
+    fn guar_stop(&mut self, k: usize, s: StopIdx, slot: u32, ride: Secs) {
+        if ride.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, ride, self.target_best[k + 1]) {
+            return;
+        }
+        let tt = self.tt;
+        let si = slot as usize;
+        for gi in self.guar_range(s) {
+            let g = tt.guarantees[gi];
+            if g.from_scope != GuaranteeScope::Stop {
+                continue;
+            }
+            if g.to_scope != GuaranteeScope::Stop {
+                let rec = self.s.par[si].board[k];
+                let pos = self.s.par[si].pos[k];
+                self.s.pend.push(Pend { g: gi as u32, rec, arr: ride, pos });
+                continue;
+            }
+            let to = g.to_stop;
+            let w = if to == s {
+                0
+            } else {
+                let Some((v, f)) = self.fp.and_then(|fp| fp.get(s, to)) else { continue };
+                let w = ceil_walk_secs(v, f, self.speed);
+                if w > self.q.max_walk {
+                    continue;
+                }
+                w
+            };
+            let to_slot = self.s.stop_slot.get(to);
+            let best = if to_slot != NONE { self.ready_star(k, to_slot) } else { INF };
+            self.set_ready(k, to, to_slot, ride + w, s, best);
+        }
+    }
+
     #[inline(never)]
     fn scan_round(&mut self, k: usize) {
         self.ride_stamp = self.next_stamp();
+        self.ride_guarantees(k);
         let marked = std::mem::take(&mut self.s.marked);
         let mut queue = std::mem::take(&mut self.s.queue);
         let modes = self.q.modes;
@@ -1849,6 +2229,9 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let ride = self.s.lab[si][k].ride;
+            if self.rt.guar.has_stop(s) {
+                self.guar_stop(k, s, slot, ride);
+            }
             let a = ride + self.margin;
             if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, a, self.target_best[k + 1]) {
                 continue;
@@ -1889,7 +2272,7 @@ impl<'a> Engine<'a> {
 
     fn rounds_from(&mut self, first: usize) {
         let mut k = first;
-        while k <= self.rounds && !self.s.marked.is_empty() {
+        while k <= self.rounds && !(self.s.marked.is_empty() && self.s.pend.is_empty()) {
             self.scan_round(k);
             timed!(16, self.transfers(k));
             k += 1;
@@ -1960,6 +2343,20 @@ impl<'a> Engine<'a> {
                         // See `ride_alternatives`.
                         tries += 1;
                         next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(&mut h, p, i, &c, INF) } else { None };
+                    }
+                    // The earliest trip does not stand for a later one a guaranteed connection names (`scan_guar_trips`).
+                    let rt: &'a Router = self.rt;
+                    for &t in rt.guar.trips.get(&p).map_or(&[][..], |v| &v[..]) {
+                        for day in -1i8..=1 {
+                            if !self.tt.trip_active(t, q.date + day as Date) {
+                                continue;
+                            }
+                            let c = self.inst(t, day, pos);
+                            let dep = c.dep(self.times, i);
+                            if dep >= r0 && !c.skipped(i) {
+                                seeds.push(Seed { tau: dep - a, trip: t, pos, day });
+                            }
+                        }
                     }
                 } else {
                     self.trips_in(&mut h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day }));
@@ -2035,12 +2432,16 @@ impl<'a> Engine<'a> {
         let mut cur = self.inst(ob.trip, day as i8, ob.next_pos);
         cur.onboard = true;
         self.ride_stamp = self.next_stamp();
+        let guar = self.rt.guar.has_pat(tt.trips[ob.trip as usize].pattern);
         for i in ob.next_pos as usize..n {
             if tt.pattern_flags[off + i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
                 let a = cur.arr(&tt.times, i).max(self.q.from);
                 let st = tt.pattern_stops[off + i];
                 let slot = self.s.stop_slot.get(st);
                 self.arrive(0, st, slot, a, &mut cur, i);
+                if guar {
+                    self.guar_at(0, &mut cur, i, st, a);
+                }
             }
         }
         self.follow(0, &mut cur);
@@ -2063,12 +2464,12 @@ impl<'a> Engine<'a> {
         let a = s.lab[egr_slot as usize][k].ride;
         let arr = a + s.egress[egr_slot as usize];
         legs.push(Leg::Egress { from: stop, dep: a, arr });
-        let (mut k, mut slot) = (k, egr_slot);
+        let mut k = k;
+        let mut rec_i = s.par[egr_slot as usize].board[k];
+        let mut to_pos = s.par[egr_slot as usize].pos[k] as usize;
         let dep;
         loop {
-            let si = slot as usize;
-            let mut rec = *s.boards.get(s.par[si].board[k] as usize)?;
-            let mut to_pos = s.par[si].pos[k] as usize;
+            let mut rec = *s.boards.get(rec_i as usize)?;
             let (first_dep, board_stop);
             loop {
                 let c = self.inst(rec.trip, rec.day, rec.pos);
@@ -2103,6 +2504,18 @@ impl<'a> Engine<'a> {
             if k == 0 {
                 return None;
             }
+            if rec.via != NONE {
+                // Boarded by a guaranteed connection: back to the ride it was made from.
+                let l = *s.links.get(rec.via as usize)?;
+                let a = *s.boards.get(l.rec as usize)?;
+                let c = self.inst(a.trip, a.day, a.pos);
+                let t_dep = if a.onboard { c.arr(&tt.times, l.pos as usize).max(q.from) } else { c.arr(&tt.times, l.pos as usize) };
+                legs.push(Leg::Transfer { from: l.from, to: board_stop, dep: t_dep, arr: t_dep + l.walk, var_m: l.var_m, fix_s: l.fix_s, guaranteed: true });
+                k -= 1;
+                rec_i = l.rec;
+                to_pos = l.pos as usize;
+                continue;
+            }
             if k == 1 && !onboard_mode {
                 let acc = s.acc_stops.iter().find(|x| x.0 == board_stop)?.2;
                 dep = first_dep - acc;
@@ -2123,15 +2536,18 @@ impl<'a> Engine<'a> {
                 return None;
             }
             let t_dep = s.lab[from_slot as usize][k].ride;
+            // (a row from stop to stop is what `transfers` took wherever there is one: `guar_stop`)
+            let guaranteed = self.rt.guar.has_stop(from) && tt.guarantees_from(from).iter().any(|g| g.from_scope == GuaranteeScope::Stop && g.to_scope == GuaranteeScope::Stop && g.to_stop == board_stop);
             let (var_m, fix_s, walk) = if from == board_stop {
-                let fix = tt.stop_change_secs(from).saturating_sub(self.margin.min(u16::MAX as Secs) as u16);
+                let fix = if guaranteed { 0 } else { tt.stop_change_secs(from).saturating_sub(self.margin.min(u16::MAX as Secs) as u16) };
                 (0, fix, fix as Secs)
             } else {
                 let (v, f) = self.fp?.get(from, board_stop)?;
                 (v, f, walk_secs(v as f32, f as f32, self.speed).ceil() as Secs)
             };
-            legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s });
-            slot = from_slot;
+            legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s, guaranteed });
+            rec_i = s.par[from_slot as usize].board[k];
+            to_pos = s.par[from_slot as usize].pos[k] as usize;
         }
         legs.reverse();
         let rides = legs.iter().filter(|l| matches!(l, Leg::Ride { stay_seated: false, .. })).count();

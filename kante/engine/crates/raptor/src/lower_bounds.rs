@@ -19,6 +19,10 @@
 //! - **in-seat continuations**: last stop of a trip → first stop of the trip
 //!   it continues as, weight 0 (the search follows a continuation only when
 //!   its scheduled departure is not before the scheduled arrival).
+//! - **guaranteed connections between two named trips** (`Timetable::guarantees`):
+//!   A's stop → B's stop, weight 0 (no walk; B leaves at or after A arrives).
+//!   The other rows walk the footpath between their stops, which the footpath
+//!   edges cover.
 //! - **footpaths** between stations: `ceil(walk_secs(min var_m, min fix_s))`
 //!   over the footpaths between their stops at the query's speed, left out
 //!   above `max_walk` as the search does. Cached per footpath set.
@@ -55,6 +59,7 @@
 use crate::{Query, Router};
 use kante_core::flat::Arr;
 use kante_core::time::Secs;
+use kante_core::timetable::GuaranteeScope;
 use kante_core::{walk_secs, Footpaths, LiveView, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -415,6 +420,12 @@ pub(crate) fn build_graph_and_landmarks(
         let u = st[tt.pattern_stops[pa.stops_off as usize + pa.n_stops as usize - 1] as usize];
         let v = st[tt.pattern_stops[pb.stops_off as usize] as usize];
         if u != v {
+            edges.push((v, u, 0));
+        }
+    }
+    for g in tt.guarantees.iter() {
+        let (u, v) = (st[g.from_stop as usize], st[g.to_stop as usize]);
+        if g.from_scope == GuaranteeScope::Trip && g.to_scope == GuaranteeScope::Trip && u != v {
             edges.push((v, u, 0));
         }
     }

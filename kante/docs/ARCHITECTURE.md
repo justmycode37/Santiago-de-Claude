@@ -91,7 +91,8 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 - `Timetable`: `stations` ⊃ `stops` (boarding points); `patterns` (RAPTOR
   routes) with `pattern_stops`/`pattern_flags`; `trips` sorted within their
   pattern; `times` = `[arr, dep]` per stop per trip; service calendars as
-  bitsets; `stop_patterns` CSR; in-seat `continuations`; `official_transfers`.
+  bitsets; `stop_patterns` CSR; in-seat `continuations`; `official_transfers`; guaranteed connections
+  (`guarantees`, [JOIN.md](JOIN.md), "Guaranteed connections").
   `Timetable::day_index(date)` lists the trips running on a date per pattern.
 - `WalkGraph`: junction `nodes`, `edges` (`WalkEdge`: kind, level at both
   ends, flags, steps, length, name), polyline pool `geom`, CSR `adj`.
