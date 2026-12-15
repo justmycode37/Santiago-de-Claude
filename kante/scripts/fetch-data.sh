@@ -48,7 +48,7 @@
 #                                to the folder beside $KANTE_RAW (data/occupancy)
 #   - Public and school holidays OpenHolidays (github.com/openpotato/openholidaysapi.data, ODbL; optional: a place's
 #                                opening hours on a holiday), of Switzerland and Liechtenstein in raw/calendar/openholidays
-#                                (scripts/fetch/lib.sh; each further region's part fetches its own)
+#                                (scripts/fetch/calendar.sh; each further region's part fetches its own)
 #   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: the photos and brand logos the
 #                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata.py)
 #   - Line colours               not fetched: this repository's tools/line-colors.tsv, put to raw/colours/ch-lines.tsv
@@ -87,6 +87,7 @@ fetch() { # fetch <url> <dest> [check [max seconds]]: check is a command run on 
   # -L: the timetable permalink redirects to a signed storage URL.
   # Explicit returns: this runs inside `if`, where `set -e` does not stop a failed command.
   # max seconds (the register only, which is not worth holding up a build or the timetable for): each try, and the retries together.
+  # A .gz is kept compressed: asked for as gzip (and written as sent, not unpacked), compressed here if not sent so.
   local gz=()
   [[ $dest != *.gz ]] || gz=(-H 'Accept-Encoding: gzip')
   if ! curl -fSL --retry 3 ${max:+--max-time "$max" --retry-max-time "$max"} "${gz[@]}" -A "$UA" -o "$dest.part" "$url"; then
@@ -109,17 +110,16 @@ fetch() { # fetch <url> <dest> [check [max seconds]]: check is a command run on 
   mv "$dest.part" "$dest"
 }
 
-# Switzerland's line colours (docs/line-colours.md): copies tools/line-colors.tsv to raw/colours/ch-lines.tsv only on change.
+# Switzerland's line colours (docs/line-colours.md): the list tools/build-line-colors.mts makes, kept in this
+# repository (tools/line-colors.tsv), put where the timetable step reads it (`kante regions`). Copied only when it
+# differs from the one there: the build makes the timetable again after a new list, as after any changed input.
 line_colours() {
   local list=../tools/line-colors.tsv dest=$RAW/colours/ch-lines.tsv
   if [[ ! -s $list ]]; then
     echo "warning: no $list: Switzerland's lines keep the colours there are at $dest" >&2
     return 0
   fi
-  if cmp -s "$list" "$dest"; then
-    echo "have  $dest"
-    return 0
-  fi
+  if cmp -s "$list" "$dest"; then echo "have  $dest"; return 0; fi
   mkdir -p "$(dirname "$dest")"
   cp "$list" "$dest.part" && mv "$dest.part" "$dest" && echo "put   $dest"
 }
@@ -296,9 +296,11 @@ BORDER_REGIONS=(
   france/centre
   germany/saarland
 )
-# Neighbouring Geofabrik extracts added when Germany or Austria is selected (0.3–1.3 GB each where unsplit).
+# With Germany or Austria a region of its own (KANTE_REGIONS: its map is whole, raw/de/osm/germany-latest.osm.pbf or raw/at/osm/austria-latest.osm.pbf), its
+# parts leave the list above and the countries round it join it: those whose stops its timetable calls at
+# (kante/docs/BUILD.md, "Fetching"). Whole countries where Geofabrik has no parts of them (0.3–1.3 GB each to download).
 BORDER_REGIONS_DE=(
-  france/nord-pas-de-calais                   # Lille, Brussels/Paris corridor
+  france/nord-pas-de-calais                   # Lille, and the trains to Brussels and Paris
   belgium                                     # Aachen's side: Liège, Brussels
   netherlands                                 # Venlo, Enschede, Arnhem, Groningen; Amsterdam
   denmark                                     # Flensburg's side: Padborg; Copenhagen
@@ -313,7 +315,7 @@ BORDER_REGIONS_AT=(
   hungary                                     # Hegyeshalom, Sopron; Budapest
   slovenia                                    # Maribor, Jesenice; Ljubljana
 )
-border_regions() {
+border_regions() { # the list for KANTE_REGIONS: Switzerland alone, the one above as it is
   local regions=",${KANTE_REGIONS:-ch}," r
   {
     for r in "${BORDER_REGIONS[@]}"; do
@@ -343,24 +345,22 @@ cannot_cut() {
   echo "warning: $1: walks abroad have no ways" >&2
   return 0
 }
-border_cut() {
+border_cut() { # border_cut <kante> <regions> <in> <out> <timetable>…: Switzerland alone, as it always was cut
   local bin=$1 regions=$2 in=$3 out=$4
   shift 4
-  if [[ $regions == ch ]]; then
-    "$bin" clip --gtfs "$1" --in "$in" --out "$out"
-  else
-    "$bin" clip --regions "$regions" --gtfs "$(IFS=,; echo "$*")" --in "$in" --out "$out"
-  fi
+  if [[ $regions == ch ]]; then "$bin" clip --gtfs "$1" --in "$in" --out "$out"
+  else "$bin" clip --regions "$regions" --gtfs "$(IFS=,; echo "$*")" --in "$in" --out "$out"; fi
 }
 border() {
   local bin=${KANTE_BIN:-} tmp r name out lockfd f
   local regions=${KANTE_REGIONS:-ch} list=() by=("$RAW"/gtfs/gtfs.zip)
   mapfile -t list < <(border_regions)
+  # With further regions the cuts are made round their timetables' stops too (`kante clip --regions`), and a cut
+  # made for other regions than today's is made again (raw/osm/.border-for/<name> says for which; none: Switzerland
+  # alone), also when it is young. A cut that is no longer in the list is removed: its land is a region's now.
   if [[ $regions != ch ]]; then
     for r in $(tr ',' ' ' <<<"$regions"); do
-      for f in "$RAW/$r"/gtfs/*.zip; do
-        [[ ! -s $f ]] || by+=("$f")
-      done
+      for f in "$RAW/$r"/gtfs/*.zip; do [[ ! -s $f ]] || by+=("$f"); done
     done
   fi
   for f in "$RAW"/osm/border/*.osm.pbf; do
@@ -435,7 +435,13 @@ if (( only_border )); then
   exit 0
 fi
 
-# Wikidata P18/P154 pictures for each region in KANTE_REGIONS (scripts/wikidata.py pictures).
+# Wikidata's photos (P18) and brand logos (P154) for the places of the search index, fetched here and read by
+# `kante build`, never by the running engine. For each region KANTE_REGIONS names (Switzerland alone when it is not
+# set), the engine lists the items its maps' places name (`kante wikidata-wanted --regions`) and the file the region
+# table keeps them in (`kante regions`: its search input "pictures"); `scripts/wikidata.py pictures` asks Wikidata for
+# those not cached or a month old, politely, and may stop after KANTE_WIKIDATA_MAX_SECONDS (what it fetched is kept;
+# the rest next time). Optional: without it the places have the photos OpenStreetMap gives them, and a failure keeps
+# the file there is.
 if (( only_wikidata )); then
   bin=${KANTE_BIN:-engine/target/release/kante}
   [[ -x $bin || ! -x $bin.exe ]] || bin=$bin.exe
@@ -450,6 +456,7 @@ if (( only_wikidata )); then
     cache=$("$bin" regions --regions "$region" | awk -F'\t' '$2 == "search" && $3 == "pictures" { print $4 }')
     if [[ -z $cache ]]; then continue; fi
     cache=$data/$cache
+    # one fetch of a file at a time (deploy.sh and refresh-data.sh may both ask; they share it and its .part)
     mkdir -p "$(dirname "$cache")"
     exec {lockfd}>"$(dirname "$cache")/.lock"
     if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
@@ -475,10 +482,13 @@ DEM_URL=https://data.geo.admin.ch/ch.swisstopo.swissaltiregio/swissaltiregio/swi
 dem_ok() { # a little-endian BigTIFF of at least 5 GB
   [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 ))
 }
+# --elevation is every region's terrain: with KANTE_REGIONS naming more, first theirs (the URL of the terrain tiles,
+# $RAW/<region>/dem/URL, as each region's part writes it with its other inputs: scripts/fetch/registers-terrain.sh),
+# then Switzerland's below
 if (( only_elevation )); then
   for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
     [[ $region == ch ]] && continue
-    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/lib.sh; dem_tiles)
+    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/registers-terrain.sh; dem_tiles)
   done
 fi
 if (( only_elevation )) && [[ -z ${KANTE_DEM_FILE:-} ]]; then
@@ -639,16 +649,24 @@ if ! fetch "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf" "$R
   echo "keep  $RAW/osm/switzerland-latest.osm.pbf (could not fetch a new one)"
 fi
 liechtenstein
+# (with further regions the countries around are cut round their stops too: once their timetables are there, below)
 if [[ ${KANTE_REGIONS:-ch} == ch ]]; then border; fi
 
 register
 occupancy || true
 search_inputs
-source scripts/fetch/lib.sh
+# public and school holidays of Switzerland and Liechtenstein (scripts/fetch/calendar.sh)
+source scripts/fetch/calendar.sh
 calendar "$RAW"/calendar/openholidays ch li
+
 line_colours
 
-# Further regions named in KANTE_REGIONS: each runs in its own subshell via scripts/fetch/<region>.sh.
+# Further regions: those KANTE_REGIONS names, as `kante build` reads it ("ch,de,at"; Switzerland alone when it is not
+# set: nothing more is fetched then). Each region's inputs are fetched by its own part, scripts/fetch/<region>.sh
+# (scripts/fetch/README.md), run here in a shell of its own with fetch(), young(), $RAW, $UA and $refresh: it writes
+# under $RAW/<region>/, where the engine's region table expects each file (`kante regions`). A part that fails is a
+# warning, and the script's failure only with KANTE_REQUIRE_REGIONS=1: Switzerland's data does not wait for another
+# country's server.
 regions_failed=0
 for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
   [[ $region == ch ]] && continue

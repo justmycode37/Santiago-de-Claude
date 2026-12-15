@@ -403,7 +403,7 @@ const SESSIONS = {
     const trip = JSON.parse(form('search-history-v1', '373e7a21')).items.find((e) => e.k === 'j' && e.to.title === 'Konstanz');
     await plans('a recent trip by the app icon\'s shortcut', [KONSTANZ], () => link('#go=recent&id=' + trip.id));
     await plans('Work by its shortcut', [ZURICH], () => link('#go=work'));
-    // ---- every kind of link (the same trips; '#s=' needs the engine that kept the journey: tools/test_stored_forms.mts
+    // ---- every kind of link (the same trips; '#s=' needs the engine that kept the journey: tools/test_station_storage.mts
     //      reads its record)
     await plans('the first kind of link (#journey=) to a Swiss station', [ZURICH], () => link(form('#journey=', '3c712103', 'to a Swiss station')));
     await plans('#journey= to an address', [''], () => link(form('#journey=', '3c712103', 'to an address')));

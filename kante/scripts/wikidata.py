@@ -6,12 +6,11 @@
 
 pictures: the photos and logos of the search index's places (below). ibnr: the railway station numbers (IBNR, P954;
 not P722, the UIC number, which differs: Frankfurt (Main) Hbf is 8000105, not 8011068) of a country's railway
-stations and stops (P17; not its tram and bus stops), with their place (P625) and their name in --lang (de), for the
-stations the region's other station registries leave without a number (kante_gtfs's `numbers` matches them by place
-and name). One query to Wikidata's query service (query.wikidata.org) a country, a few thousand rows; an item with no
-number or several (where none is preferred) is left out. The file is a TSV: `qid`, `ibnr`, `lat`, `lon`, `name`;
-written whole, and kept as it was when the answer has fewer than --min-rows (100) rows or none comes. Wikidata's data
-is CC0.
+stations and stops (P17; not its tram and bus stops), with their place (P625) and their name in --lang (de), for the stations the region's other station registries
+leave without a number (kante_gtfs's `numbers` matches them by place and name). One query to Wikidata's query
+service (query.wikidata.org) a country, a few thousand rows; an item with no number or several (where none is
+preferred) is left out. The file is a TSV: `qid`, `ibnr`, `lat`, `lon`, `name`; written whole, and kept as it was
+when the answer has fewer than --min-rows (100) rows or none comes. Wikidata's data is CC0.
 
 pictures reads the Wikidata items the index wants (one id a line, on stdin or from --qids FILE: `kante wikidata-wanted` lists
 the items of the places without a photo of their own, and of every brand), and asks Wikidata for those the cache does
@@ -248,20 +247,17 @@ def run(wanted, path, fetch=ask, today=None, max_age_days=30, pause=PAUSE, max_s
 
 def ibnr_query(country, lang):
     """The query of a country's (`Q183`) railway stations and stops (Q55488, Q55678, and what is one of them) with an
-    IBNR and a place, and their names in `lang` (excluding tram/bus stops that also carry an IBNR)."""
-    return (
-        'SELECT ?item ?ibnr ?coord ?name WHERE { ?item wdt:P954 ?ibnr; wdt:P17 wd:%s; wdt:P625 ?coord. '
-        'VALUES ?kind { wd:Q55488 wd:Q55678 } ?item wdt:P31/wdt:P279* ?kind. '
-        'OPTIONAL { ?item rdfs:label ?name. FILTER(LANG(?name) = "%s") } }' % (country, lang)
-    )
+    IBNR and a place, and their names in `lang`. Not the tram and bus stops that have an IBNR too (Wien
+    Westbahnhof's tram stop, 8185004, is "Westbahnhof")."""
+    return ("SELECT ?item ?ibnr ?coord ?name WHERE { ?item wdt:P954 ?ibnr; wdt:P17 wd:%s; wdt:P625 ?coord. "
+            "VALUES ?kind { wd:Q55488 wd:Q55678 } ?item wdt:P31/wdt:P279* ?kind. "
+            "OPTIONAL { ?item rdfs:label ?name. FILTER(LANG(?name) = \"%s\") } }" % (country, lang))
 
 
 def ask_sparql(query, tries=5):
     """One query to the query service, as JSON; waits and asks again when told to (429, 5xx), as ask() does."""
-    req = urllib.request.Request(
-        SPARQL + "?" + urllib.parse.urlencode({"query": query}),
-        headers={"User-Agent": UA, "Accept": "application/sparql-results+json", "Accept-Encoding": "gzip"},
-    )
+    req = urllib.request.Request(SPARQL + "?" + urllib.parse.urlencode({"query": query}),
+                                 headers={"User-Agent": UA, "Accept": "application/sparql-results+json", "Accept-Encoding": "gzip"})
     for attempt in range(tries):
         wait = None
         try:
@@ -297,14 +293,16 @@ def point(wkt):
 
 
 def ibnr_rows(answer):
-    """[(qid, ibnr, lat, lon, name)] sorted by item: items with one 7-digit number, a place, and a name."""
+    """[(qid, ibnr, lat, lon, name)] of a query's answer, sorted by item: an item with exactly one number of seven
+    digits, its first place and its name (one line, no tabs; the item without a name is left out)."""
     items = {}
     for b in (answer.get("results") or {}).get("bindings") or []:
         q = (b.get("item") or {}).get("value", "").rsplit("/", 1)[-1]
         if not is_qid(q):
             continue
         it = items.setdefault(q, {"numbers": set(), "at": None, "name": ""})
-        it["numbers"].add(((b.get("ibnr") or {}).get("value") or "").strip())
+        n = ((b.get("ibnr") or {}).get("value") or "").strip()
+        it["numbers"].add(n)
         it["at"] = it["at"] or point((b.get("coord") or {}).get("value"))
         it["name"] = it["name"] or clean((b.get("name") or {}).get("value"))
     rows = []
@@ -321,7 +319,7 @@ def ibnr_rows(answer):
 def run_ibnr(country, lang, path, fetch=ask_sparql, min_rows=100, log=print):
     try:
         rows = ibnr_rows(fetch(ibnr_query(country, lang)))
-    except Exception as e:
+    except Exception as e:  # the file there stays
         log("wikidata: no station numbers for %s: %s; %s is left as it is" % (country, e, path))
         return 1
     if len(rows) < min_rows:

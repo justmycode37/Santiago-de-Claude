@@ -70,7 +70,8 @@ const FILE = filePlatformSource({
   index: PLATFORMS,
   pack: () => dots,
   start: () => startPlatforms(),
-  get ready() { return platformsReady; },
+  // (deferred: platformsReady is declared further down, and filePlatformSource() waits on this at once)
+  ready: new Promise<void>((ok) => queueMicrotask(() => platformsReady.then(ok))),
 });
 const TILES = tilePlatformSource({
   engine: () => (KANTE && KANTE.base) || null,

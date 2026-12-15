@@ -159,7 +159,7 @@ The low four bits of a call's flags (`FLAG_NO_PICKUP`, `FLAG_NO_DROPOFF`, the tw
 
 ### Regions in the code
 
-`kante_core::region` is a table in code, one file a region (`region/ch.rs`, `de.rs`, `at.rs`), with no parsing
+`kante_core::region` is a table in code, one entry a region (`region.rs`: `CH`, `DE`, `AT`), with no parsing
 dependency: `id`, `name`, `countries`, `bounds` (west, south, east, north), the input lists the build reads
 ([BUILD.md](BUILD.md), "Regions and the raw layout"), the live sources (`LiveSource`: feed, format, URL, key
 variables, polling limits, and the variables to replay, redirect or switch it off; `live_sources()`, `live_bit(id)`),

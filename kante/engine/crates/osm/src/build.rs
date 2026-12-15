@@ -1738,7 +1738,19 @@ pub fn try_finalize(
     drop((edges, edge_way, geom, eorder, new_of));
 
     let csr = Csr::new(nodes.len(), &out_edges);
-    Ok((WalkGraph { nodes: nodes.into(), node_flags: node_flags.into(), adj_off: csr.off.into(), adj: csr.adj.into(), edges: out_edges.into(), edge_way: out_way.into(), geom: out_geom.into(), names: names.into(), slopes: Default::default(), attrs: WalkAttrs::default() }, edge_map))
+    let graph = WalkGraph {
+        nodes: nodes.into(),
+        node_flags: node_flags.into(),
+        adj_off: csr.off.into(),
+        adj: csr.adj.into(),
+        edges: out_edges.into(),
+        edge_way: out_way.into(),
+        geom: out_geom.into(),
+        names: names.into(),
+        slopes: Default::default(),
+        attrs: WalkAttrs::default(),
+    };
+    Ok((graph, edge_map))
 }
 
 #[cfg(test)]

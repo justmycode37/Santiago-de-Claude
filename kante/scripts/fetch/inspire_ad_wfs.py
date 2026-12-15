@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A state's INSPIRE addresses (AD 4.0) from its WFS, kept as the GML the service gives, in a zip that
-kante_link::register_de reads like a state's published INSPIRE file: for the states that offer them only as a
+kante_link::register reads like a state's published INSPIRE file: for the states that offer them only as a
 service (Lower Saxony).
 
     python3 -I scripts/fetch/inspire_ad_wfs.py ni OUT.zip [--user-agent UA] [--max-seconds 10800]
@@ -12,9 +12,11 @@ more than its ten digits together, fetched beside, by a filter long enough that 
 only where there are any; ids follow no pattern to rely on), the administrative units at once. Each piece is kept as it comes, gzipped, in OUT.zip.parts/, so
 that a run stopped (by --max-seconds, a failure) goes on where it stopped; pieces older than a week are not used.
 OUT.zip is written only when every feature type has as many records as the service counts (an id once, or as often as
-the service gives it by reference beside), then the pieces are removed; anything else leaves OUT.zip as it was and exits 1.
-Politely: one request at a time, a pause between two, a few tries each. Downloads are untrusted data: only ids and counts are read here, as text.
+the service gives it by reference beside), then the
+pieces are removed; anything else leaves OUT.zip as it was and exits 1. Politely: one request at a time, a pause
+between two, a few tries each. Downloads are untrusted data: only ids and counts are read here, as text.
 """
+
 import argparse
 import collections
 import gzip
@@ -38,24 +40,21 @@ SOURCES = {
 }
 TYPES = ("ad:AdminUnitName", "ad:ThoroughfareName", "ad:Address")
 PIECES = {"admin": "ad:AdminUnitName", "streets": "ad:ThoroughfareName", "addresses": "ad:Address"}
-FILTER = (
-    '<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ad="http://inspire.ec.europa.eu/schemas/ad/4.0" '
-    'xmlns:base="http://inspire.ec.europa.eu/schemas/base/3.3">{}</fes:Filter>'
-)
+FILTER = ('<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ad="http://inspire.ec.europa.eu/schemas/ad/4.0" '
+          'xmlns:base="http://inspire.ec.europa.eu/schemas/base/3.3">{}</fes:Filter>')
 DIGITS = "0123456789"
 WEEK = 7 * 86400
 
 
 def like(prefix):
     """The features whose id (inspireId's localId) begins with prefix."""
-    return (
-        '<fes:PropertyIsLike wildCard="*" singleChar="." escapeChar="!"><fes:ValueReference>ad:inspireId/'
-        f"base:Identifier/base:localId</fes:ValueReference><fes:Literal>{prefix}*</fes:Literal></fes:PropertyIsLike>"
-    )
+    return ('<fes:PropertyIsLike wildCard="*" singleChar="." escapeChar="!"><fes:ValueReference>ad:inspireId/'
+            f"base:Identifier/base:localId</fes:ValueReference><fes:Literal>{prefix}*</fes:Literal></fes:PropertyIsLike>")
 
 
 def id_filter(base, p, rest=False):
-    """Filter for features whose id begins with base + p; with rest, only those going on with no digit."""
+    """The request's filter for the features whose id begins with base + p (p "": all); with rest, of those only the ones
+    that go on with no digit (p "": whose id does not begin with base and a digit)."""
     terms = [like(base + p)] if p else []
     if rest:
         terms.append("<fes:Not><fes:Or>" + "".join(like(base + p + d) for d in DIGITS) + "</fes:Or></fes:Not>")
@@ -66,11 +65,7 @@ def id_filter(base, p, rest=False):
 
 class Service:
     def __init__(self, url, ua, pause, retry_pause, tries=4):
-        self.url = url
-        self.ua = ua
-        self.pause = pause
-        self.retry_pause = retry_pause
-        self.tries = tries
+        self.url, self.ua, self.pause, self.retry_pause, self.tries = url, ua, pause, retry_pause, tries
         self.last = 0.0
 
     def get(self, **params):
@@ -107,7 +102,8 @@ def ids(body, kind):
 
 
 def refs(body):
-    """The ids of members given by reference (<wfs:member xlink:href="…/Kind_id"/>)."""
+    """The ids of the members a reply gives by reference (<wfs:member xlink:href="…/Kind_id"/>): a second record under
+    an id the reply has inline, which the service counts too."""
     return [re.split(rb"[/#]", h)[-1] for h in re.findall(rb'<(?:[\w.-]+:)?member\s+xlink:href="([^"]+)"\s*/>', body)]
 
 
@@ -144,6 +140,37 @@ class Parts:
             return f.read()
 
 
+def tiles(area, size):
+    x0, y0, x1, y1 = area
+    for x in range(x0, x1, size):
+        for y in range(y0, y1, size):
+            yield x, y, size
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("state", choices=sorted(SOURCES))
+    a.add_argument("out")
+    a.add_argument("--user-agent", default="kante-prototype/0.1")
+    a.add_argument("--max-seconds", type=float, default=10800)
+    a.add_argument("--pause", type=float, default=0.5)
+    a.add_argument("--retry-pause", type=float, default=10, help="seconds before the first retry, more before each next")
+    a.add_argument("--tile-m", type=int, default=10000)
+    a.add_argument("--split-above", type=int, default=30000)
+    a.add_argument("--url", help="another address of the service (a stand-in, for tests)")
+    a.add_argument("--area", help="x0,y0,x1,y1 in the service's CRS instead of the state's (for tests)")
+    args = a.parse_args()
+    src = SOURCES[args.state]
+    area = tuple(int(v) for v in args.area.split(",")) if args.area else src["area"]
+    svc = Service(args.url or src["url"], args.user_agent, args.pause, args.retry_pause)
+    parts = Parts(args.out)
+    try:
+        return fetch(args, src, area, svc, parts)
+    except Exception as e:  # noqa: BLE001 (a request that failed every try: the pieces stay for the next run)
+        print(f"error: {args.state}: {e}; the pieces are kept for the next run", file=sys.stderr)
+        return 1
+
+
 def fetch(args, src, area, svc, parts):
     start = time.time()
 
@@ -153,11 +180,12 @@ def fetch(args, src, area, svc, parts):
             return False
         return True
 
+    # the administrative units, at once
     if not parts.have("admin"):
         parts.put("admin", svc.get(TYPENAMES="ad:AdminUnitName"))
-
-    street = "ad:ThoroughfareName"
-    base = "ThoroughfareName_"
+    # the street names by the beginning of their ids ("ThoroughfareName_" and digits): one with too many split a digit
+    # further (its ten counted at once), and the ids that go on with none fetched beside where the counts leave any
+    street, base = "ad:ThoroughfareName", "ThoroughfareName_"
     todo = [("", None)]
     while todo:
         p, n = todo.pop(0)
@@ -179,9 +207,8 @@ def fetch(args, src, area, svc, parts):
                 parts.put(f"{name}-rest", svc.get(TYPENAMES=street, **id_filter(base, p, True)))
         else:
             parts.put(name, svc.get(TYPENAMES=street, **id_filter(base, p)))
-
-    x0, y0, x1, y1 = area
-    todo = [(x, y, args.tile_m) for x in range(x0, x1, args.tile_m) for y in range(y0, y1, args.tile_m)]
+    # the addresses, tile by tile: a tile with none skipped, one with too many cut in four
+    todo = list(tiles(area, args.tile_m))
     fetched = 0
     while todo:
         x, y, s = todo.pop(0)
@@ -203,6 +230,9 @@ def fetch(args, src, area, svc, parts):
         fetched += n
         print(f"  {args.state}: tile {x},{y} ({s} m): {n} addresses ({fetched} this run, {time.time() - start:.0f} s)", file=sys.stderr, flush=True)
 
+    # whole: as many records of each type as the service counts. A piece is of one type; a record is a feature inline
+    # or a member by reference (a second record under an id the reply has, as nine of Lower Saxony's street names
+    # are); an id in two pieces (a tile's edge) has as many records as the piece giving it the most
     counted = {t: svc.hits(t) for t in TYPES}
     records = {t: {} for t in TYPES}
     for p in parts.names():
@@ -228,30 +258,6 @@ def fetch(args, src, area, svc, parts):
     shutil.rmtree(parts.dir)
     print(f"  {args.state}: " + ", ".join(f"{len(records[t])} {t} ({seen[t]} records)" for t in TYPES) + f" in {time.time() - start:.0f} s")
     return 0
-
-
-def main():
-    a = argparse.ArgumentParser()
-    a.add_argument("state", choices=sorted(SOURCES))
-    a.add_argument("out")
-    a.add_argument("--user-agent", default="kante-prototype/0.1")
-    a.add_argument("--max-seconds", type=float, default=10800)
-    a.add_argument("--pause", type=float, default=0.5)
-    a.add_argument("--retry-pause", type=float, default=10, help="seconds before the first retry, more before each next")
-    a.add_argument("--tile-m", type=int, default=10000)
-    a.add_argument("--split-above", type=int, default=30000)
-    a.add_argument("--url", help="another address of the service (a stand-in, for tests)")
-    a.add_argument("--area", help="x0,y0,x1,y1 in the service's CRS instead of the state's (for tests)")
-    args = a.parse_args()
-    src = SOURCES[args.state]
-    area = tuple(int(v) for v in args.area.split(",")) if args.area else src["area"]
-    svc = Service(args.url or src["url"], args.user_agent, args.pause, args.retry_pause)
-    parts = Parts(args.out)
-    try:
-        return fetch(args, src, area, svc, parts)
-    except Exception as e:  # noqa: BLE001 (a request that failed every try: the pieces stay for the next run)
-        print(f"error: {args.state}: {e}; the pieces are kept for the next run", file=sys.stderr)
-        return 1
 
 
 if __name__ == "__main__":

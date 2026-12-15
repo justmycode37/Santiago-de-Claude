@@ -12,7 +12,7 @@ DIR/summary.json (per method: count, identical, within_tol, accepted, different,
 of B in ms, paired difference median + 95% CI in ms; geometry deviation distribution p50/p95/max). Exits 1 if any
 unaccepted difference remains.
 
-Geometry tolerance and accepted list:
+Geometry tolerance and accepted list (commit 437c9638):
   When enabled (default; disable with --exact or --no-ignore), ONLY fields derived from the drawn line of a ride
   (`RideLeg.path`, `RideLeg.pathAt`, `RideLeg.bearing`, `Trip.path`, `Trip.pathAt`, `Position`/`Vehicle` `point`,
   `heading`, `frac`, `way`/`behind`/`onward.way` `HopWay`, and `Identify`'s `confidence`, `score`, `distanceM`,
@@ -44,13 +44,24 @@ IGNORED = {
 BUILD = {
     'GetMeta': {'commit': 'the commit the binary was built from', 'release': "the name of the binary's folder"},
 }
-# Additive fields/items not on `main` (always stripped so Swiss comparisons compare shared fields).
-ADDED = {'GetMeta': {'regions': 'regions covered', 'tiles': 'static tiles served'}}
+# What the branch for more regions (docs/engine-contract.md, "Swiss answers stay as they were") adds to an answer and `main` has not got: left out always,
+# so that the Swiss gate compares what both engines say. Only additions that cannot be left unset for Switzerland are
+# here; every other added field is empty in a Swiss answer.
+ADDED = {
+    'GetMeta': {'regions': 'the regions the engine covers: main lists none', 'tiles': 'the static tiles the engine serves: main lists none'},
+}
+# Items the branch adds to a list both have, by method and field: left out of that list always, the rest compared.
 HOLIDAYS_CREDIT = "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)"
-ADDED_ITEMS = {'GetMeta': {'features': {'holidays': 'GetHolidays'}, 'attribution': {HOLIDAYS_CREDIT: 'holidays credit'}}}
+ADDED_ITEMS = {
+    'GetMeta': {
+        'features': {'holidays': 'the holidays of the regions (GetHolidays): main has none'},
+        'attribution': {HOLIDAYS_CREDIT: "the holidays' credit (OpenHolidays on OpenStreetMap's boundaries, ODbL)"},
+    },
+}
 # How many paths of one request's difference to write (the count is always whole)
 MAX_PATHS = 200
-LEN_REL_TOL = 0.025  # local-metre vs 46.8 N cos-frame length ratio (~1.8% at CH borders)
+# Local-metre vs 46.8 N cos-frame length ratio reaches ~1.8% at Swiss north/south borders (45.8 N / 47.8 N).
+LEN_REL_TOL = 0.025
 DEFAULT_ACCEPTED = Path(__file__).resolve().with_name('same-accepted.json')
 
 
@@ -152,37 +163,59 @@ def ignore(method, x):
     return x
 
 
+# ------------------------------------------------------------------ accepted list
+
 def load_accepted(path):
+    """Load checked-in accepted moved hops and known single diffs from JSON."""
     if not path or not os.path.exists(path):
         return None
     raw = json.loads(Path(path).read_text(encoding='utf-8'))
-    hops_ok, hops_worse = {}, {}
+    hops_ok = {}
+    hops_worse = {}
     for h in raw.get('hops', []):
         key = (h.get('mode', ''), h.get('line', ''), h.get('from', ''), h.get('to', ''))
-        (hops_ok if (h.get('verdict') or '').lower() in ('better', 'equal') else hops_worse)[key] = h
-    singles = [s for s in raw.get('single_diffs', []) if s.get('accepted', True)]
+        verdict = (h.get('verdict') or '').lower()
+        if verdict in ('better', 'equal'):
+            hops_ok[key] = h
+        else:
+            hops_worse[key] = h
+    singles = []
+    for s in raw.get('single_diffs', []):
+        if s.get('accepted', True):
+            singles.append(s)
     return {'path': str(path), 'hops_ok': hops_ok, 'hops_worse': hops_worse, 'singles': singles}
 
 
 def _match_single_diff(accepted, req_id, field_path, va, vb):
-    for rule in (accepted or {}).get('singles', ()):
+    if not accepted:
+        return None
+    for rule in accepted['singles']:
         if rule.get('id') != req_id:
             continue
-        rp, cp = rule.get('path'), rule.get('cascade_prefix')
-        if rp and field_path == rp and ('a' not in rule or rule['a'] == va) and ('b' not in rule or rule['b'] == vb):
+        rp = rule.get('path')
+        cp = rule.get('cascade_prefix')
+        if rp and field_path == rp:
+            if 'a' in rule and rule['a'] != va:
+                continue
+            if 'b' in rule and rule['b'] != vb:
+                continue
             return rule
         if cp and (field_path == cp or field_path.startswith(cp + '.')):
             return rule
     return None
 
 
+# ------------------------------------------------------------------ geometry helpers
+
 def _is_coord(v):
     return isinstance(v, dict) and 'lat' in v and 'lon' in v and len(v) == 2
 
 
 def coord_dist_m(a, b):
+    """Distance in local metres between two {'lat', 'lon'} dicts."""
+    lat0 = 0.5 * (a['lat'] + b['lat'])
     dy = (a['lat'] - b['lat']) * 111319.49079327358
-    dx = (a['lon'] - b['lon']) * 111319.49079327358 * math.cos(math.radians(0.5 * (a['lat'] + b['lat'])))
+    dx = (a['lon'] - b['lon']) * 111319.49079327358 * math.cos(math.radians(lat0))
     return math.hypot(dx, dy)
 
 
@@ -221,7 +254,7 @@ def _directed_polyline_max_m(pts_a, xy_a, xy_b):
                 worst_sq, worst_i = d2, i
         return math.sqrt(max(worst_sq, 0.0)), pts_a[worst_i]
 
-    # Precompute segment bounding boxes and a 20 m 2-D spatial grid for exact O(|A|+|B|) lookups
+    # Precompute segment bounding boxes and a 20 m spatial grid for exact O(|A|+|B|) lookups
     nseg = nb - 1
     segs = []
     grid = {}
@@ -258,20 +291,6 @@ def _directed_polyline_max_m(pts_a, xy_a, xy_b):
                 best_j = j
         if best_sq > 1e-8:
             best_d = math.sqrt(best_sq)
-
-            def scan(j):
-                nonlocal best_sq, best_d, best_j
-                if lo <= j < hi:
-                    return
-                ax, ay, bx, by, x0, x1, y0, y1 = segs[j]
-                if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1:
-                    return
-                d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
-                if d2 < best_sq:
-                    best_sq = d2
-                    best_d = math.sqrt(best_sq)
-                    best_j = j
-
             if best_d <= 2.0 * CELL:
                 gx0 = int(math.floor((px - best_d) / CELL))
                 gx1 = int(math.floor((px + best_d) / CELL))
@@ -280,12 +299,39 @@ def _directed_polyline_max_m(pts_a, xy_a, xy_b):
                 for gx in range(gx0, gx1 + 1):
                     for gy in range(gy0, gy1 + 1):
                         for j in grid.get((gx, gy), ()):
-                            scan(j)
+                            if lo <= j < hi:
+                                continue
+                            ax, ay, bx, by, x0, x1, y0, y1 = segs[j]
+                            if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1:
+                                continue
+                            d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
+                            if d2 < best_sq:
+                                best_sq = d2
+                                best_d = math.sqrt(best_sq)
+                                best_j = j
                 for j in long_segs:
-                    scan(j)
+                    if lo <= j < hi:
+                        continue
+                    ax, ay, bx, by, x0, x1, y0, y1 = segs[j]
+                    if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1:
+                        continue
+                    d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
+                    if d2 < best_sq:
+                        best_sq = d2
+                        best_d = math.sqrt(best_sq)
+                        best_j = j
             else:
                 for j in range(nseg):
-                    scan(j)
+                    if lo <= j < hi:
+                        continue
+                    ax, ay, bx, by, x0, x1, y0, y1 = segs[j]
+                    if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1:
+                        continue
+                    d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
+                    if d2 < best_sq:
+                        best_sq = d2
+                        best_d = math.sqrt(best_sq)
+                        best_j = j
         hint = best_j
         if best_sq > worst_sq:
             worst_sq = best_sq
@@ -294,11 +340,14 @@ def _directed_polyline_max_m(pts_a, xy_a, xy_b):
 
 
 def polyline_dist_m(a, b):
+    """Symmetric max point-to-polyline distance (both directions) in metres, plus worst coord."""
     if a == b:
         return 0.0, None
     if not a or not b:
         return float('inf'), (a[0] if a else (b[0] if b else None))
-    lat0, lon0, ky = a[0]['lat'], a[0]['lon'], 111319.49079327358
+    lat0 = a[0]['lat']
+    lon0 = a[0]['lon']
+    ky = 111319.49079327358
     kx = ky * math.cos(math.radians(lat0))
     xy_a = [((p['lon'] - lon0) * kx, (p['lat'] - lat0) * ky) for p in a]
     xy_b = [((p['lon'] - lon0) * kx, (p['lat'] - lat0) * ky) for p in b]
@@ -308,103 +357,156 @@ def polyline_dist_m(a, b):
 
 
 def _near_vertex_of(pt, poly, radius_m=2.5):
-    return bool(pt and poly and len(poly) >= 3 and any(coord_dist_m(pt, v) <= radius_m for v in poly[1:-1]))
+    """True when `pt` is within `radius_m` of an interior vertex of `poly` (where heading jumps across a bend)."""
+    if not pt or not poly or len(poly) < 3:
+        return False
+    for v in poly[1:-1]:
+        if coord_dist_m(pt, v) <= radius_m:
+            return True
+    return False
 
 
 def _stop_names(parent, ctx):
-    def name_of(c):
-        return ((c.get('quay') or {}).get('stationName') or c.get('name') or '') if isinstance(c, dict) else ''
+    """Extract ordered stop station names for a RideLeg (`ride`) or Trip (`trip`)."""
+    def name_of(call_obj):
+        if not isinstance(call_obj, dict):
+            return ''
+        q = call_obj.get('quay') or {}
+        return q.get('stationName') or call_obj.get('name') or ''
+
     if ctx == 'trip':
         return [name_of(c) for c in (parent.get('calls') or [])]
     if ctx == 'ride':
-        calls = ([parent['from']] if parent.get('from') else []) + list(parent.get('intermediate') or []) + ([parent['to']] if parent.get('to') else [])
+        calls = []
+        if parent.get('from'):
+            calls.append(parent['from'])
+        calls.extend(parent.get('intermediate') or [])
+        if parent.get('to'):
+            calls.append(parent['to'])
         return [name_of(c) for c in calls]
     return []
 
 
 def _moved_hops(parent_a, parent_b, ctx, path_tol_m):
-    pa, pb_pts = parent_a.get('path') or [], parent_b.get('path') or []
-    at_a, at_b = parent_a.get('pathAt') or [], parent_b.get('pathAt') or []
+    """Split a RideLeg/Trip polyline by `pathAt` into individual hops and return every hop moving > path_tol_m."""
+    pa = parent_a.get('path') or []
+    pb = parent_b.get('path') or []
+    at_a = parent_a.get('pathAt') or []
+    at_b = parent_b.get('pathAt') or []
     line_obj = parent_a.get('line') or {}
-    mode, line, names = line_obj.get('mode', ''), line_obj.get('name', ''), _stop_names(parent_a, ctx)
+    mode = line_obj.get('mode', '')
+    line = line_obj.get('name', '')
+    names = _stop_names(parent_a, ctx)
+
     moved = []
-    if len(at_a) == len(at_b) >= 2 and len(names) == len(at_a):
+    if len(at_a) == len(at_b) and len(at_a) >= 2 and len(names) == len(at_a):
         for i in range(len(at_a) - 1):
-            a0, a1, b0, b1 = at_a[i], at_a[i + 1], at_b[i], at_b[i + 1]
-            if a1 < a0 or b1 < b0 or a1 >= len(pa) or b1 >= len(pb_pts):
+            a0, a1 = at_a[i], at_a[i + 1]
+            b0, b1 = at_b[i], at_b[i + 1]
+            if a1 < a0 or b1 < b0 or a1 >= len(pa) or b1 >= len(pb):
                 continue
-            seg_a, seg_b = pa[a0:a1 + 1], pb_pts[b0:b1 + 1]
-            if seg_a != seg_b:
-                d, coord = polyline_dist_m(seg_a, seg_b)
-                if d > path_tol_m:
-                    moved.append({'hop_idx': i, 'mode': mode, 'line': line, 'from': names[i], 'to': names[i + 1], 'max_m': round(d, 3), 'coord': coord})
+            seg_a = pa[a0:a1 + 1]
+            seg_b = pb[b0:b1 + 1]
+            if seg_a == seg_b:
+                continue
+            d, coord = polyline_dist_m(seg_a, seg_b)
+            if d > path_tol_m:
+                moved.append({
+                    'hop_idx': i,
+                    'mode': mode,
+                    'line': line,
+                    'from': names[i],
+                    'to': names[i + 1],
+                    'max_m': round(d, 3),
+                    'coord': coord,
+                })
         if moved:
             return moved
-    d, coord = polyline_dist_m(pa, pb_pts)
-    return [{'hop_idx': -1, 'mode': mode, 'line': line, 'from': names[0] if names else '', 'to': names[-1] if names else '', 'max_m': round(d, 3), 'coord': coord}]
+
+    # Fallback: whole leg/trip as one entry if pathAt missing/mismatched
+    d, coord = polyline_dist_m(pa, pb)
+    return [{
+        'hop_idx': -1,
+        'mode': mode,
+        'line': line,
+        'from': names[0] if names else '',
+        'to': names[-1] if names else '',
+        'max_m': round(d, 3),
+        'coord': coord,
+    }]
 
 
-def _next_ctx(a, b, path, method, ctx):
-    if path == '' and method == 'GetTrip':
-        return 'trip'
-    if path == '' and method == 'Identify':
-        return 'identify'
-    if a.get('type') == 'ride' and b.get('type') == 'ride':
-        return 'ride'
-    if a.get('type') == 'walk' or b.get('type') == 'walk':
-        return 'walk'
-    if (path == 'position' or path.endswith('.position')) and ctx == 'trip':
-        return 'vehicle'
-    if method == 'Vehicles' and path.startswith('vehicles[') and path.endswith(']'):
-        return 'vehicle'
-    if ctx == 'vehicle' and path.endswith(('.way', '.behind')):
-        return 'hopway'
-    if ctx == 'vehicle' and path.endswith('.onward'):
-        return 'onward'
-    if ctx == 'onward' and path.endswith('.way'):
-        return 'hopway'
-    if ctx == 'hopway' and path.endswith('.span'):
-        return 'hopway_span'
-    if ctx == 'hopway' and path.endswith('.motion'):
-        return 'hopway_motion'
-    if ctx == 'identify' and path.startswith('candidates[') and path.endswith(']'):
-        return 'id_cand'
-    if ctx == 'id_cand' and path.endswith('.evidence'):
-        return 'id_ev'
-    return ctx
-
-
-def _record_single_or_diff(accepted, accepted_hits, req_id, p, va, vb, out, a_disp=None, b_disp=None):
-    if _match_single_diff(accepted, req_id, p, va, vb):
-        if accepted_hits is not None:
-            accepted_hits.append({'kind': 'single', 'path': p})
-    else:
-        out.append([p, va if a_disp is None else a_disp, vb if b_disp is None else b_disp])
-
+# ------------------------------------------------------------------ diff with optional ride-line tolerance & allowlist
 
 def diff(a, b, path='', out=None, geom_tol=None, devs=None, method=None, ctx=None,
          accepted=None, accepted_hits=None, req_id=None, unaccepted_hops=None, _leg_moved=None):
-    """Every path where a and b differ beyond tolerance and outside the accepted list."""
+    """Every path where a and b differ beyond tolerance and outside the accepted list.
+
+    `geom_tol` is None (exact) or {'m': 0.25, 'path_m': 2.0, 'deg': 5.0}.
+    """
     out = [] if out is None else out
     if isinstance(a, dict) and isinstance(b, dict):
-        my_ctx = _next_ctx(a, b, path, method, ctx)
+        my_ctx = ctx
+        if path == '' and method == 'GetTrip':
+            my_ctx = 'trip'
+        elif path == '' and method == 'Identify':
+            my_ctx = 'identify'
+        elif a.get('type') == 'ride' and b.get('type') == 'ride':
+            my_ctx = 'ride'
+        elif a.get('type') == 'walk' or b.get('type') == 'walk':
+            my_ctx = 'walk'
+        elif (path == 'position' or path.endswith('.position')) and my_ctx == 'trip':
+            my_ctx = 'vehicle'
+        elif method == 'Vehicles' and path.startswith('vehicles[') and path.endswith(']'):
+            my_ctx = 'vehicle'
+        elif my_ctx == 'vehicle' and (path.endswith('.way') or path.endswith('.behind')):
+            my_ctx = 'hopway'
+        elif my_ctx == 'vehicle' and path.endswith('.onward'):
+            my_ctx = 'onward'
+        elif my_ctx == 'onward' and path.endswith('.way'):
+            my_ctx = 'hopway'
+        elif my_ctx == 'hopway' and path.endswith('.span'):
+            my_ctx = 'hopway_span'
+        elif my_ctx == 'hopway' and path.endswith('.motion'):
+            my_ctx = 'hopway_motion'
+        elif my_ctx == 'identify' and path.startswith('candidates[') and path.endswith(']'):
+            my_ctx = 'id_cand'
+        elif my_ctx == 'id_cand' and path.endswith('.evidence'):
+            my_ctx = 'id_ev'
+
+        # Track whether this ride/trip has accepted moved hops (so its stop-vertex pathAt can move with the line)
         leg_moved_stops = set() if my_ctx in ('ride', 'trip') else _leg_moved
+
+        # Ensure `path` is evaluated before `pathAt` inside a ride/trip so accepted moved hops populate leg_moved_stops
         keys = list(a) + [k for k in b if k not in a]
         if my_ctx in ('ride', 'trip') and 'path' in keys and 'pathAt' in keys:
             keys.remove('path')
             keys.insert(0, 'path')
+
         for k in keys:
             p = f'{path}.{k}' if path else k
             if k not in b:
-                _record_single_or_diff(accepted, accepted_hits, req_id, p, a[k], '<absent>', out)
+                if _match_single_diff(accepted, req_id, p, a[k], '<absent>'):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, a[k], '<absent>'])
             elif k not in a:
-                _record_single_or_diff(accepted, accepted_hits, req_id, p, '<absent>', b[k], out)
+                if _match_single_diff(accepted, req_id, p, '<absent>', b[k]):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, '<absent>', b[k]])
             elif geom_tol is not None and _compare_tol_field(
-                k, p, a, b, my_ctx, geom_tol, out, devs, accepted, accepted_hits, req_id, unaccepted_hops, leg_moved_stops
+                k, p, a, b, my_ctx, geom_tol, out, devs,
+                accepted=accepted, accepted_hits=accepted_hits, req_id=req_id,
+                unaccepted_hops=unaccepted_hops, leg_moved_stops=leg_moved_stops,
             ):
                 continue
             else:
-                diff(a[k], b[k], p, out, geom_tol, devs, method, my_ctx, accepted, accepted_hits, req_id, unaccepted_hops, leg_moved_stops)
+                diff(a[k], b[k], p, out, geom_tol, devs, method, my_ctx,
+                     accepted=accepted, accepted_hits=accepted_hits, req_id=req_id,
+                     unaccepted_hops=unaccepted_hops, _leg_moved=leg_moved_stops)
     elif isinstance(a, list) and isinstance(b, list):
         for i in range(max(len(a), len(b))):
             p = f'{path}[{i}]'
@@ -413,42 +515,51 @@ def diff(a, b, path='', out=None, geom_tol=None, devs=None, method=None, ctx=Non
             elif i >= len(a):
                 out.append([p, '<absent>', b[i]])
             else:
-                diff(a[i], b[i], p, out, geom_tol, devs, method, ctx, accepted, accepted_hits, req_id, unaccepted_hops, _leg_moved)
+                diff(a[i], b[i], p, out, geom_tol, devs, method, ctx,
+                     accepted=accepted, accepted_hits=accepted_hits, req_id=req_id,
+                     unaccepted_hops=unaccepted_hops, _leg_moved=_leg_moved)
     elif a != b or type(a) is not type(b):
-        _record_single_or_diff(accepted, accepted_hits, req_id, path, a, b, out)
+        if _match_single_diff(accepted, req_id, path, a, b):
+            if accepted_hits is not None:
+                accepted_hits.append({'kind': 'single', 'path': path})
+        else:
+            out.append([path, a, b])
     return out
 
 
+def _record_dev(devs, kind, val, path, coord, within):
+    if devs is not None and val > 0:
+        devs.append({'kind': kind, 'val': round(float(val), 4), 'path': path, 'coord': coord, 'within': within})
+
+
 def _compare_tol_field(k, p, parent_a, parent_b, ctx, tol, out, devs,
-                       accepted=None, accepted_hits=None, req_id=None, unaccepted_hops=None, leg_moved_stops=None):
+                       accepted=None, accepted_hits=None, req_id=None,
+                       unaccepted_hops=None, leg_moved_stops=None):
+    """Return True if field `k` in `ctx` is handled under ride-line geometry tolerance."""
     va, vb = parent_a[k], parent_b[k]
-    tol_m, path_tol_m, tol_deg = tol['m'], tol.get('path_m', tol['m']), tol['deg']
-    num = isinstance(va, (int, float)) and isinstance(vb, (int, float))
+    tol_m = tol['m']
+    path_tol_m = tol.get('path_m', tol_m)
+    tol_deg = tol['deg']
 
-    def finish(ok, kind, val, coord, b_disp, a_disp=None):
-        if devs is not None and val > 0:
-            devs.append({'kind': kind, 'val': round(float(val), 4), 'path': p, 'coord': coord, 'within': ok})
-        if not ok:
-            _record_single_or_diff(accepted, accepted_hits, req_id, p, va, vb, out, a_disp, b_disp)
-        return True
-
+    # 1. RideLeg / Trip: `path`, `pathAt`, `bearing`
     if ctx in ('ride', 'trip'):
         if k == 'path' and isinstance(va, list) and isinstance(vb, list):
             if va == vb:
                 return True
             d, coord = polyline_dist_m(va, vb)
             ok = d <= path_tol_m
-            if devs is not None and d > 0:
-                devs.append({'kind': 'path_m', 'val': round(float(d), 4), 'path': p, 'coord': coord, 'within': ok})
+            _record_dev(devs, 'path_m', d, p, coord, ok)
             if not ok:
+                hops = _moved_hops(parent_a, parent_b, ctx, path_tol_m)
                 bad_hops = []
-                for h in _moved_hops(parent_a, parent_b, ctx, path_tol_m):
+                for h in hops:
                     key = (h['mode'], h['line'], h['from'], h['to'])
                     if accepted and key in accepted['hops_ok']:
                         if accepted_hits is not None:
                             accepted_hits.append({'kind': 'hop', 'path': p, **h, 'verdict': accepted['hops_ok'][key]['verdict']})
                         if leg_moved_stops is not None and h['hop_idx'] >= 0:
-                            leg_moved_stops.update((h['hop_idx'], h['hop_idx'] + 1))
+                            leg_moved_stops.add(h['hop_idx'])
+                            leg_moved_stops.add(h['hop_idx'] + 1)
                     else:
                         bad_hops.append(h)
                         if unaccepted_hops is not None:
@@ -465,9 +576,12 @@ def _compare_tol_field(k, p, parent_a, parent_b, ctx, tol, out, devs,
                 out.append([p, va, vb])
                 return True
             pa, pb_pts = parent_a.get('path') or [], parent_b.get('path') or []
-            stop_lim = path_tol_m if pa != pb_pts else tol_m
-            max_d = max_unmoved_d = 0.0
-            worst_c = worst_unmoved_c = None
+            # If the drawn line itself changed within path_tol (e.g. 1 m DP simplification),
+            # a stop vertex on that line can shift up to path_tol; on an unchanged line, <= tol_m (0.25 m).
+            line_changed = (pa != pb_pts)
+            stop_lim = path_tol_m if line_changed else tol_m
+            max_d, worst_c = 0.0, None
+            max_unmoved_d, worst_unmoved_c = 0.0, None
             for idx, (ia, ib) in enumerate(zip(va, vb)):
                 if ia >= len(pa) or ib >= len(pb_pts):
                     out.append([f'{p}[{idx}]', ia, ib])
@@ -475,88 +589,187 @@ def _compare_tol_field(k, p, parent_a, parent_b, ctx, tol, out, devs,
                 d = coord_dist_m(pa[ia], pb_pts[ib])
                 if d > max_d:
                     max_d, worst_c = d, pb_pts[ib]
-                if (leg_moved_stops is None or idx not in leg_moved_stops) and d > max_unmoved_d:
-                    max_unmoved_d, worst_unmoved_c = d, pb_pts[ib]
-            return finish(max_unmoved_d <= stop_lim, 'point_m', max_d, worst_c, f'{vb} (max_stop_vertex_dist={max_unmoved_d:.3f}m at {worst_unmoved_c})')
-        if k == 'bearing' and num:
+                if leg_moved_stops is None or idx not in leg_moved_stops:
+                    if d > max_unmoved_d:
+                        max_unmoved_d, worst_unmoved_c = d, pb_pts[ib]
+            ok = max_unmoved_d <= stop_lim
+            _record_dev(devs, 'point_m', max_d, p, worst_c, ok)
+            if not ok:
+                if _match_single_diff(accepted, req_id, p, va, vb):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, va, f'{vb} (max_stop_vertex_dist={max_unmoved_d:.3f}m at {worst_unmoved_c})'])
+            return True
+        if k == 'bearing' and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
             if va == vb:
                 return True
             ad = angle_diff_deg(va, vb)
-            return finish(ad <= tol_deg, 'heading_deg', ad, None, f'{vb} (diff={ad:.2f}deg)')
+            ok = ad <= tol_deg
+            _record_dev(devs, 'heading_deg', ad, p, None, ok)
+            if not ok:
+                if _match_single_diff(accepted, req_id, p, va, vb):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, va, f'{vb} (diff={ad:.2f}deg)'])
+            return True
 
+    # 2. Position / Vehicle: `point`, `heading`, `frac`
     if ctx == 'vehicle':
-        way_a, way_b = (parent_a.get('way') or {}).get('path') or [], (parent_b.get('way') or {}).get('path') or []
         if k == 'point' and _is_coord(va) and _is_coord(vb):
             if va == vb:
                 return True
-            d, pt_lim = coord_dist_m(va, vb), tol_m
+            d = coord_dist_m(va, vb)
+            # 0.25 m on an unchanged line; if the simplified HopWay.path itself moved by d_way <= path_tol,
+            # a vehicle interpolated on that simplified line may shift by up to min(path_tol, tol_m + d_way).
+            way_a = (parent_a.get('way') or {}).get('path') or []
+            way_b = (parent_b.get('way') or {}).get('path') or []
+            pt_lim = tol_m
             if way_a and way_b and way_a != way_b:
                 d_way, _ = polyline_dist_m(way_a, way_b)
                 if d_way <= path_tol_m:
                     pt_lim = min(path_tol_m, tol_m + d_way)
-            return finish(d <= pt_lim, 'point_m', d, vb, f'{vb} (dist={d:.3f}m)')
-        if k == 'heading' and num:
+            ok = d <= pt_lim
+            _record_dev(devs, 'point_m', d, p, vb, ok)
+            if not ok:
+                if _match_single_diff(accepted, req_id, p, va, vb):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, va, f'{vb} (dist={d:.3f}m)'])
+            return True
+        if k == 'heading' and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
             if va == vb:
                 return True
-            ad, pt = angle_diff_deg(va, vb), parent_b.get('point') or parent_a.get('point')
+            ad = angle_diff_deg(va, vb)
+            way_a = (parent_a.get('way') or {}).get('path') or []
+            way_b = (parent_b.get('way') or {}).get('path') or []
+            pt = parent_b.get('point') or parent_a.get('point')
             near_v = _near_vertex_of(pt, way_a) or _near_vertex_of(pt, way_b)
-            return finish(ad <= tol_deg or (near_v and ad <= 45.0), 'heading_deg', ad, pt, f'{vb} (diff={ad:.2f}deg, near_vertex={near_v})')
-        if k == 'frac' and num:
+            ok = ad <= tol_deg or (near_v and ad <= 45.0)
+            _record_dev(devs, 'heading_deg', ad, p, pt, ok)
+            if not ok:
+                if _match_single_diff(accepted, req_id, p, va, vb):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, va, f'{vb} (diff={ad:.2f}deg, near_vertex={near_v})'])
+            return True
+        if k == 'frac' and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
             if va == vb:
                 return True
             hop_len = ((parent_a.get('way') or {}).get('motion') or {}).get('lenM') or 100.0
             df = abs(va - vb)
-            return finish(df <= max(0.002, tol_m / max(hop_len, 10.0)), 'frac', df, parent_b.get('point'), f'{vb} (diff={df:.6f})')
+            ok = df <= max(0.002, tol_m / max(hop_len, 10.0))
+            _record_dev(devs, 'frac', df, p, parent_b.get('point'), ok)
+            if not ok:
+                if _match_single_diff(accepted, req_id, p, va, vb):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, va, f'{vb} (diff={df:.6f})'])
+            return True
 
     # 3. HopWay: precision-5 `path`, `span`, `motion`
     if ctx == 'hopway' and k == 'path' and isinstance(va, list) and isinstance(vb, list):
         if va == vb:
             return True
         d, coord = polyline_dist_m(va, vb)
-        return finish(
-            d <= path_tol_m, 'hop_path_m', d, coord,
-            f'hop_polyline({len(vb)} pts, max_dist={d:.3f}m at {coord})',
-            f'hop_polyline({len(va)} pts)',
-        )
-    if ctx == 'hopway_span' and k in ('start', 'end') and num:
+        ok = d <= path_tol_m
+        _record_dev(devs, 'hop_path_m', d, p, coord, ok)
+        if not ok:
+            if _match_single_diff(accepted, req_id, p, va, vb):
+                if accepted_hits is not None:
+                    accepted_hits.append({'kind': 'single', 'path': p})
+            else:
+                out.append([p, f'hop_polyline({len(va)} pts)', f'hop_polyline({len(vb)} pts, max_dist={d:.3f}m at {coord})'])
+        return True
+    if ctx == 'hopway_span' and k in ('start', 'end') and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
         if va == vb:
             return True
         ds = abs(va - vb)
-        return finish(ds <= 0.01, 'span', ds, None, f'{vb} (diff={ds:.5f})')
-    if ctx == 'hopway_motion' and k in ('lenM', 'accel', 'brake', 'cruise') and num:
+        ok = ds <= 0.01
+        _record_dev(devs, 'span', ds, p, None, ok)
+        if not ok:
+            if _match_single_diff(accepted, req_id, p, va, vb):
+                if accepted_hits is not None:
+                    accepted_hits.append({'kind': 'single', 'path': p})
+            else:
+                out.append([p, va, f'{vb} (diff={ds:.5f})'])
+        return True
+    if ctx == 'hopway_motion' and k in ('lenM', 'accel', 'brake', 'cruise') and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
         if va == vb:
             return True
         dm = abs(va - vb)
         if k == 'lenM':
             ok = dm <= max(path_tol_m, LEN_REL_TOL * max(abs(va), abs(vb)))
-            kind = 'len_m'
+            _record_dev(devs, 'len_m', dm, p, None, ok)
         else:
             ok = dm <= max(0.02, LEN_REL_TOL * max(abs(va), abs(vb)))
-            kind = 'motion'
-        return finish(ok, kind, dm, None, f'{vb} (diff={dm:.4f})')
+            _record_dev(devs, 'motion', dm, p, None, ok)
+        if not ok:
+            if _match_single_diff(accepted, req_id, p, va, vb):
+                if accepted_hits is not None:
+                    accepted_hits.append({'kind': 'single', 'path': p})
+            else:
+                out.append([p, va, f'{vb} (diff={dm:.4f})'])
+        return True
 
     # 4. Identify: `confidence`, `score`, `evidence.distanceM`, `evidence.bearingDiff`
-    if ctx == 'identify' and k == 'confidence' and num:
+    if ctx == 'identify' and k == 'confidence' and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
         if va == vb:
             return True
         ds = abs(va - vb)
-        return finish(ds <= 0.02, 'identify_score', ds, None, f'{vb} (diff={ds:.5f})')
-    if ctx == 'id_cand' and k == 'score' and num:
+        ok = ds <= 0.02
+        _record_dev(devs, 'identify_score', ds, p, None, ok)
+        if not ok:
+            if _match_single_diff(accepted, req_id, p, va, vb):
+                if accepted_hits is not None:
+                    accepted_hits.append({'kind': 'single', 'path': p})
+            else:
+                out.append([p, va, f'{vb} (diff={ds:.5f})'])
+        return True
+    if ctx == 'id_cand' and k == 'score' and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
         if va == vb:
             return True
         ds = abs(va - vb)
-        return finish(ds <= 0.02, 'identify_score', ds, None, f'{vb} (diff={ds:.5f})')
+        ok = ds <= 0.02
+        _record_dev(devs, 'identify_score', ds, p, None, ok)
+        if not ok:
+            if _match_single_diff(accepted, req_id, p, va, vb):
+                if accepted_hits is not None:
+                    accepted_hits.append({'kind': 'single', 'path': p})
+            else:
+                out.append([p, va, f'{vb} (diff={ds:.5f})'])
+        return True
     if ctx == 'id_ev':
-        if k == 'distanceM' and num:
+        if k == 'distanceM' and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
             if va == vb:
                 return True
             dd = abs(va - vb)
-            return finish(dd <= max(1, math.ceil(tol_m)), 'identify_dist_m', dd, None, f'{vb} (diff={dd}m)')
-        if k == 'bearingDiff' and num:
+            ok = dd <= max(1, math.ceil(tol_m))
+            _record_dev(devs, 'identify_dist_m', dd, p, None, ok)
+            if not ok:
+                if _match_single_diff(accepted, req_id, p, va, vb):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, va, f'{vb} (diff={dd}m)'])
+            return True
+        if k == 'bearingDiff' and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
             if va == vb:
                 return True
             ad = abs(va - vb)
-            return finish(ad <= tol_deg, 'heading_deg', ad, None, f'{vb} (diff={ad:.2f}deg)')
+            ok = ad <= tol_deg
+            _record_dev(devs, 'heading_deg', ad, p, None, ok)
+            if not ok:
+                if _match_single_diff(accepted, req_id, p, va, vb):
+                    if accepted_hits is not None:
+                        accepted_hits.append({'kind': 'single', 'path': p})
+                else:
+                    out.append([p, va, f'{vb} (diff={ad:.2f}deg)'])
+            return True
 
     return False
 
@@ -584,6 +797,7 @@ def paired_median_ci(secs_a, secs_b):
     if n == 1:
         lo_idx = hi_idx = 0
     elif n <= 100:
+        # Exact binomial 95% CI (two-sided alpha <= 0.05)
         denom = float(1 << n)
         cum = 0.0
         lo_idx = 0
@@ -595,15 +809,24 @@ def paired_median_ci(secs_a, secs_b):
             cum += p
         hi_idx = n - 1 - lo_idx
     else:
+        # Normal approximation to binomial(n, 0.5)
         lo_idx = max(0, int(math.floor(0.5 * n - 1.96 * math.sqrt(n) / 2.0)))
         hi_idx = min(n - 1, int(math.ceil(0.5 * n + 1.96 * math.sqrt(n) / 2.0)) - 1)
     if lo_idx > hi_idx:
         lo_idx, hi_idx = 0, n - 1
     ref_p50 = lat(secs_a)['p50']
     lo, hi = diffs[lo_idx], diffs[hi_idx]
-    out = {'n': n, 'median_ms': round(med, 3), 'ci95_low_ms': round(lo, 3), 'ci95_high_ms': round(hi, 3), 'mean_ms': round(mean, 3)}
+    out = {
+        'n': n,
+        'median_ms': round(med, 3),
+        'ci95_low_ms': round(lo, 3),
+        'ci95_high_ms': round(hi, 3),
+        'mean_ms': round(mean, 3),
+    }
     if ref_p50 and ref_p50 > 0:
-        out.update(median_pct=round(med / ref_p50 * 100.0, 1), ci95_low_pct=round(lo / ref_p50 * 100.0, 1), ci95_high_pct=round(hi / ref_p50 * 100.0, 1))
+        out['median_pct'] = round(med / ref_p50 * 100.0, 1)
+        out['ci95_low_pct'] = round(lo / ref_p50 * 100.0, 1)
+        out['ci95_high_pct'] = round(hi / ref_p50 * 100.0, 1)
     return out
 
 
@@ -611,9 +834,17 @@ def dist_summary(vals):
     if not vals:
         return None
     s = sorted(vals, key=lambda x: x['val'])
-    nums, worst = [x['val'] for x in s], s[-1]
-    return {'count': len(s), 'p50': round(pct(nums, 50), 4), 'p95': round(pct(nums, 95), 4), 'max': round(worst['val'], 4),
-            'worst_id': worst['id'], 'worst_path': worst['path'], 'worst_coord': worst['coord']}
+    nums = [x['val'] for x in s]
+    worst = s[-1]
+    return {
+        'count': len(s),
+        'p50': round(pct(nums, 50), 4),
+        'p95': round(pct(nums, 95), 4),
+        'max': round(worst['val'], 4),
+        'worst_id': worst['id'],
+        'worst_path': worst['path'],
+        'worst_coord': worst['coord'],
+    }
 
 
 def ask(engines, req, repeat, reverse_first=False):
@@ -673,13 +904,20 @@ def main():
         if args.ignore_build:
             for m, fields in BUILD.items():
                 IGNORED.setdefault(m, {}).update(fields)
-        geom_tol = None if (args.exact or (args.geom_tol <= 0 and args.path_tol <= 0)) else {'m': args.geom_tol, 'path_m': args.path_tol, 'deg': args.heading_tol}
+        geom_tol = None if (args.exact or (args.geom_tol <= 0 and args.path_tol <= 0)) else {
+            'm': args.geom_tol,
+            'path_m': args.path_tol,
+            'deg': args.heading_tol,
+        }
         accepted = None if (args.exact or args.no_accepted) else load_accepted(args.accepted)
     os.makedirs(args.out, exist_ok=True)
 
     t0 = time.time()
     with cf.ThreadPoolExecutor(args.threads) as pool:
-        futs = [pool.submit(ask, engines, r, args.repeat, reverse_first=(args.interleaved and idx % 2 == 1)) for idx, r in enumerate(reqs)]
+        futs = [
+            pool.submit(ask, engines, r, args.repeat, reverse_first=(args.interleaved and (idx % 2 == 1)))
+            for idx, r in enumerate(reqs)
+        ]
         results = []
         for i, f in enumerate(futs):
             results.append(f.result())
@@ -696,8 +934,14 @@ def main():
             summary[m].update(errors_b=0, unstable_b=0)
     secs = {m: [[] for _ in engines] for m in methods}
     paired_ok = {m: ([], []) for m in methods}
-    ndiff = nwithin = naccepted = 0
-    dev_by_kind, beyond_list, unaccepted_hops_all, accepted_hops_used, accepted_singles_used = {}, [], [], {}, []
+    ndiff = 0
+    nwithin = 0
+    naccepted = 0
+    dev_by_kind = {}
+    beyond_list = []
+    unaccepted_hops_all = []
+    accepted_hops_used = {}
+    accepted_singles_used = []
     with open(os.path.join(args.out, 'diffs.jsonl'), 'w', encoding='utf-8', newline='\n') as fd, \
             open(os.path.join(args.out, 'within-tol.jsonl'), 'w', encoding='utf-8', newline='\n') as fw, \
             open(os.path.join(args.out, 'unstable.jsonl'), 'w', encoding='utf-8', newline='\n') as fu:
@@ -716,22 +960,30 @@ def main():
             if 'error' not in res[0]['answer'] and 'error' not in res[1]['answer']:
                 paired_ok[r['method']][0].append(res[0]['secs'])
                 paired_ok[r['method']][1].append(res[1]['secs'])
-            devs, acc_hits, bad_hops = ([] if geom_tol is not None else None), ([] if accepted is not None else None), []
-            d = diff(res[0]['answer'], res[1]['answer'], geom_tol=geom_tol, devs=devs, method=r['method'],
-                     accepted=accepted, accepted_hits=acc_hits, req_id=r['id'], unaccepted_hops=bad_hops)
-            for dv in (devs or ()):
-                dev_by_kind.setdefault(dv['kind'], []).append({'id': r['id'], **dv})
+            devs = [] if geom_tol is not None else None
+            acc_hits = [] if accepted is not None else None
+            bad_hops = []
+            d = diff(
+                res[0]['answer'], res[1]['answer'],
+                geom_tol=geom_tol, devs=devs, method=r['method'],
+                accepted=accepted, accepted_hits=acc_hits, req_id=r['id'],
+                unaccepted_hops=bad_hops,
+            )
+            if devs:
+                for dv in devs:
+                    dev_by_kind.setdefault(dv['kind'], []).append({'id': r['id'], **dv})
             unaccepted_hops_all.extend(bad_hops)
-            for h in (acc_hits or ()):
-                if h['kind'] == 'hop':
-                    hk = f"{h['mode']} {h['line']}: {h['from']} -> {h['to']}"
-                    prev = accepted_hops_used.get(hk)
-                    if not prev or h['max_m'] > prev['max_m']:
-                        accepted_hops_used[hk] = {'verdict': h['verdict'], 'max_m': h['max_m'], 'count': (prev['count'] + 1) if prev else 1}
-                    else:
-                        prev['count'] += 1
-                elif h['kind'] == 'single':
-                    accepted_singles_used.append({'id': r['id'], 'path': h['path']})
+            if acc_hits:
+                for h in acc_hits:
+                    if h['kind'] == 'hop':
+                        hk = f"{h['mode']} {h['line']}: {h['from']} -> {h['to']}"
+                        prev = accepted_hops_used.get(hk)
+                        if not prev or h['max_m'] > prev['max_m']:
+                            accepted_hops_used[hk] = {'verdict': h['verdict'], 'max_m': h['max_m'], 'count': (prev['count'] + 1) if prev else 1}
+                        else:
+                            prev['count'] += 1
+                    elif h['kind'] == 'single':
+                        accepted_singles_used.append({'id': r['id'], 'path': h['path']})
             if d:
                 ndiff += 1
                 s['different'] += 1
@@ -747,8 +999,11 @@ def main():
                 s['within_tol'] += 1
                 max_by_kind = {}
                 for dv in devs:
-                    max_by_kind[dv['kind']] = max(max_by_kind.get(dv['kind'], -1.0), dv['val'])
-                fw.write(json.dumps({'id': r['id'], 'method': r['method'], 'fields': len(devs), 'max_dev': max_by_kind}, ensure_ascii=False) + '\n')
+                    k = dv['kind']
+                    if k not in max_by_kind or dv['val'] > max_by_kind[k]:
+                        max_by_kind[k] = dv['val']
+                fw.write(json.dumps({'id': r['id'], 'method': r['method'], 'fields': len(devs),
+                                     'max_dev': max_by_kind}, ensure_ascii=False) + '\n')
             else:
                 s['identical'] += 1
     for m in methods:
@@ -762,19 +1017,28 @@ def main():
              for k in ('count', 'identical', 'within_tol', 'accepted', 'different', 'errors_a', 'errors_b')}
     geom_report = None
     if geom_tol is not None and not args.only_latency:
+        # Collapse unaccepted moved hops by unique (mode, line, from, to)
         uniq_bad = {}
         for h in unaccepted_hops_all:
             k = (h['mode'], h['line'], h['from'], h['to'])
             prev = uniq_bad.get(k)
             if not prev or h['max_m'] > prev['max_m']:
                 uniq_bad[k] = {**h, 'requests': sorted({*(prev['requests'] if prev else ()), h['id']})}
-            elif h['id'] not in prev['requests']:
-                prev['requests'].append(h['id'])
+            else:
+                if h['id'] not in prev['requests']:
+                    prev['requests'].append(h['id'])
         geom_report = {
-            'path_tol_m': geom_tol['path_m'], 'tol_m': geom_tol['m'], 'tol_deg': geom_tol['deg'], 'len_rel_tol': LEN_REL_TOL,
-            'accepted_file': accepted['path'] if accepted else None, 'within_tol_requests': nwithin,
-            'accepted_requests': naccepted, 'beyond_tol_requests': ndiff, 'accepted_hops_used': accepted_hops_used,
-            'accepted_singles_used': accepted_singles_used, 'unaccepted_hops': sorted(uniq_bad.values(), key=lambda x: -x['max_m']),
+            'path_tol_m': geom_tol['path_m'],
+            'tol_m': geom_tol['m'],
+            'tol_deg': geom_tol['deg'],
+            'len_rel_tol': LEN_REL_TOL,
+            'accepted_file': accepted['path'] if accepted else None,
+            'within_tol_requests': nwithin,
+            'accepted_requests': naccepted,
+            'beyond_tol_requests': ndiff,
+            'accepted_hops_used': accepted_hops_used,
+            'accepted_singles_used': accepted_singles_used,
+            'unaccepted_hops': sorted(uniq_bad.values(), key=lambda x: -x['max_m']),
             'deviations': {k: dist_summary(v) for k, v in sorted(dev_by_kind.items())},
         }
     out = {'a': args.a, 'b': args.b, 'requests': args.requests, 'threads': args.threads, 'repeat': args.repeat,

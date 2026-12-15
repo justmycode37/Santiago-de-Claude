@@ -761,7 +761,15 @@ impl From<model::FeedStatus> for pb::FeedStatus {
 
 impl From<model::RealtimeMeta> for pb::RealtimeMeta {
     fn from(r: model::RealtimeMeta) -> Self {
-        pb::RealtimeMeta { enabled: r.enabled, source: r.source.as_deref().map_or(0, live_source), updated_at: r.updated_at.map(ts), trips: r.trips.map(|n| n as u32), extras: r.extras.map(|n| n as u32), error: r.error, feeds: r.feeds.into_iter().map(Into::into).collect() }
+        pb::RealtimeMeta {
+            enabled: r.enabled,
+            source: r.source.as_deref().map_or(0, live_source),
+            updated_at: r.updated_at.map(ts),
+            trips: r.trips.map(|n| n as u32),
+            extras: r.extras.map(|n| n as u32),
+            error: r.error,
+            feeds: r.feeds.into_iter().map(Into::into).collect(),
+        }
     }
 }
 

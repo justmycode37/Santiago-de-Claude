@@ -182,6 +182,7 @@ const SWISS = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.
   assert.strictEqual(kept('vector-out').has(tile(14, 8000, 5300)), false, 'oldest outside tile evicted');
   assert.strictEqual(kept('vector-out').has(tile(14, 8299, 5300)), true, 'newest outside tile retained');
   assert.strictEqual(kept('vector').size, swBefore, 'Swiss vector cache untouched');
+  assert.strictEqual(kept('vector').has(SWISS), true, 'Swiss tile still in vector cache after 300 outside tiles');
   net.set(SWISS, 'down');
   for (const u of [...kept('vector-out').keys()].slice(0, 5)) net.set(u, 'down');
   assert.strictEqual((await ask(SWISS)).res?.status, 200, 'Swiss cached tile served offline');

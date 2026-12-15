@@ -71,6 +71,8 @@ struct Spec {
     code: Option<&'static str>,
     modes: Option<&'static str>,
     prefix: &'static str,
+    /// The columns the file must have, checked first and in this order: a file lacking several is named by the first.
+    required: &'static [&'static str],
 }
 
 const ZHV_SPEC: Spec = Spec {
@@ -86,6 +88,7 @@ const ZHV_SPEC: Spec = Spec {
     code: Some("MunicipalityCode"),
     modes: None,
     prefix: "",
+    required: &["Type", "DHID", "Name", "Latitude", "Longitude"],
 };
 
 const AT_STOPS: Spec = Spec {
@@ -101,6 +104,7 @@ const AT_STOPS: Spec = Spec {
     code: None,
     modes: None,
     prefix: "at:",
+    required: &["hst_globid", "hst_name", "hst_gem_name", "hst_x", "hst_y"],
 };
 
 const AT_QUAYS: Spec = Spec {
@@ -116,6 +120,7 @@ const AT_QUAYS: Spec = Spec {
     code: None,
     modes: Some("umst_vm"),
     prefix: "at:",
+    required: &["stg_globid", "stg_name", "stg_x", "stg_y"],
 };
 
 /// Towns accumulated while reading a register: distinguished by `(code, name)`, each with coordinate sums.
@@ -173,6 +178,9 @@ fn coord(lat: &[u8], lon: &[u8]) -> Option<LatLon> {
 impl Zhv {
     fn ingest(&mut self, towns: &mut Towns, buf: &[u8], sp: &Spec) -> Result<()> {
         let mut t = Table::new(sp.file, buf, sp.sep)?;
+        for c in sp.required {
+            t.col(c)?;
+        }
         let c_id = t.col(sp.id)?;
         let c_name = t.col(sp.name)?;
         let c_lat = t.col(sp.lat)?;

@@ -87,19 +87,20 @@ pub fn features(app: &App) -> Vec<&'static str> {
 /// region.
 pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) -> Vec<model::Region> {
     use kante_core::region::{self, feature};
+    let loaded = |r: &region::Region| -> Vec<&Feed> { tt.feeds.iter().filter(|f| r.feeds.iter().any(|s| s.id == f.id)).collect() };
     let by_feed = app.map(|a| a.live.read().by_feed.clone());
-    let occupancy = app.map(|a| a.occupancy.read().clone());
     region::ALL
         .iter()
-        .filter_map(|r| {
-            let feeds: Vec<&Feed> = tt.feeds.iter().filter(|f| r.feeds.iter().any(|s| s.id == f.id)).collect();
-            if feeds.is_empty() {
-                return None;
-            }
+        .filter(|r| !loaded(r).is_empty())
+        .map(|r| {
+            let feeds = loaded(r);
+            // the first to the last day one of its feeds covers (each feed's own are in `feeds`)
             let from = feeds.iter().map(|f| f.start_date).min().expect("a loaded feed");
             let to = feeds.iter().map(|f| f.end_date).max().expect("a loaded feed");
+            // the tariffs of zones the engine prices here: those whose stops' zones are loaded
             let zones = |id: &str| app.and_then(|a| a.fares.as_ref()).and_then(|f| f.network(id));
             let fare_networks: Vec<&'static str> = r.zone_tariffs().filter(|(n, _)| zones(n.id).is_some()).map(|(n, _)| n.id).collect();
+            let occupancy = app.map(|a| a.occupancy.read().clone());
             let has = |name: &str| -> bool {
                 let Some(app) = app else { return false };
                 let search = app.search.as_ref();
@@ -122,6 +123,8 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                 }
             };
             let mut attribution: Vec<String> = r.credit_lines().into_iter().map(str::to_string).collect();
+            // (not the credit of a feed the table lists and this timetable was made without: Austria's national
+            // feeds are there only where the host has the account)
             let credits = |with: bool| -> Vec<&str> { r.feeds.iter().filter(|s| feeds.iter().any(|f| f.id == s.id) == with).map(|s| s.credit).collect() };
             let (with, left_out) = (credits(true), credits(false));
             attribution.retain(|c| !left_out.contains(&c.as_str()) || with.contains(&c.as_str()));
@@ -130,25 +133,27 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                     attribution.push(f.attribution.clone());
                 }
             }
-            let mut refresh_credit = |credit: &str, src: Option<&str>| {
-                attribution.retain(|c| c != credit);
-                if let Some(s) = src {
-                    attribution.push(if s.is_empty() { credit.to_string() } else { format!("{credit} ({s})") });
-                }
-            };
+            // a network's fare zones: credited while loaded, with the file's date and the day it was taken (its
+            // terms ask for both: SOURCE)
             for (n, t) in r.zone_tariffs() {
-                if let Some(s) = r.fares.iter().find(|s| s.id == t.stops) {
-                    refresh_credit(s.credit, zones(n.id).map(|z| z.source.as_str()));
+                let Some(s) = r.fares.iter().find(|s| s.id == t.stops) else { continue };
+                attribution.retain(|c| c != s.credit);
+                match zones(n.id) {
+                    Some(z) if !z.source.is_empty() => attribution.push(format!("{} ({})", s.credit, z.source)),
+                    Some(_) => attribution.push(s.credit.to_string()),
+                    None => {}
                 }
             }
+            // an occupancy input with a credit of its own: credited while loaded, with its SOURCE where it has one
             for s in r.occupancy.iter().filter(|s| !s.credit.is_empty()) {
-                let src = occupancy.as_ref().and_then(|o| o.input(s)).map(|l| match &l.data {
-                    crate::occupancy::Data::Lines(x) => x.source.as_str(),
-                    _ => "",
-                });
-                refresh_credit(s.credit, src);
+                attribution.retain(|c| c != s.credit);
+                match occupancy.as_ref().and_then(|o| o.input(s)).map(|l| &l.data) {
+                    Some(crate::occupancy::Data::Lines(l)) if !l.source.is_empty() => attribution.push(format!("{} ({})", s.credit, l.source)),
+                    Some(_) => attribution.push(s.credit.to_string()),
+                    None => {}
+                }
             }
-            Some(model::Region {
+            model::Region {
                 id: r.id,
                 name: r.name,
                 countries: r.countries.to_vec(),
@@ -166,10 +171,14 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                         version: f.version.clone(),
                         valid_from: time::fmt_date(f.start_date),
                         valid_to: time::fmt_date(f.end_date),
-                        realtime: r.live.iter().any(|l| l.feed == f.id).then(|| by_feed.as_ref().and_then(|bf| bf.get(&f.id).cloned()).unwrap_or_default()),
+                        // per-feed live status where the region table defines live sources for this feed;
+                        // never falls back to another feed's live state; None for feeds without live data.
+                        realtime: r.live.iter().any(|l| l.feed == f.id).then(|| {
+                            by_feed.as_ref().and_then(|bf| bf.get(&f.id).cloned()).unwrap_or_default()
+                        }),
                     })
                     .collect(),
-            })
+            }
         })
         .collect()
 }

@@ -114,13 +114,10 @@ with tempfile.TemporaryDirectory() as d:
     assert wp.run([], cache, fetch=fetch, today=day + datetime.timedelta(days=400), log=quiet) == 1
     assert open(cache, encoding="utf-8").read() == before
 
-# ---- ibnr: a country's station numbers, as the query service answers
+# ---- ibnr: a country's station numbers, as the query service answers (2026-12-15)
 def row(q, n, coord, name=None):
-    b = {
-        "item": {"type": "uri", "value": "http://www.wikidata.org/entity/" + q},
-        "ibnr": {"type": "literal", "value": n},
-        "coord": {"type": "literal", "value": coord},
-    }
+    b = {"item": {"type": "uri", "value": "http://www.wikidata.org/entity/" + q}, "ibnr": {"type": "literal", "value": n},
+         "coord": {"type": "literal", "value": coord}}
     if name is not None:
         b["name"] = {"xml:lang": "de", "type": "literal", "value": name}
     return b
@@ -148,21 +145,15 @@ def sparql(q):
     return ANSWER
 
 
-assert wp.ibnr_rows(ANSWER) == [
-    ("Q699", "8100002", 47.813, 13.0459, "Salzburg Hauptbahnhof"),
-    ("Q165368", "8103000", 48.1852, 16.3764, "Wien Hauptbahnhof"),
-]
-q40 = wp.ibnr_query("Q40", "de")
-assert "wdt:P954" in q40 and "wd:Q55678" in q40 and "wd:Q40" in q40 and "P722" not in q40
+assert wp.ibnr_rows(ANSWER) == [("Q699", "8100002", 47.813, 13.0459, "Salzburg Hauptbahnhof"), ("Q165368", "8103000", 48.1852, 16.3764, "Wien Hauptbahnhof")]
+assert "wdt:P954" in wp.ibnr_query("Q40", "de") and "wd:Q55678" in wp.ibnr_query("Q40", "de") and "wd:Q40" in wp.ibnr_query("Q40", "de") and "P722" not in wp.ibnr_query("Q40", "de")
 with tempfile.TemporaryDirectory() as d:
-    out = pathlib.Path(d, "at", "registry", "ibnr.tsv")
+    out = pathlib.Path(d) / "at" / "registry" / "ibnr.tsv"
     assert wp.run_ibnr("Q40", "de", str(out), fetch=sparql, min_rows=1, log=quiet) == 0 and len(asked_q) == 1
     lines = out.read_text(encoding="utf-8").splitlines()
-    assert lines == [
-        "qid\tibnr\tlat\tlon\tname",
-        "Q699\t8100002\t47.8130000\t13.0459000\tSalzburg Hauptbahnhof",
-        "Q165368\t8103000\t48.1852000\t16.3764000\tWien Hauptbahnhof",
-    ], lines
+    assert lines == ["qid\tibnr\tlat\tlon\tname", "Q699\t8100002\t47.8130000\t13.0459000\tSalzburg Hauptbahnhof",
+                     "Q165368\t8103000\t48.1852000\t16.3764000\tWien Hauptbahnhof"], lines
+    # too few rows, or no answer: the file there stays
     assert wp.run_ibnr("Q40", "de", str(out), fetch=sparql, min_rows=100, log=quiet) == 1
     assert wp.run_ibnr("Q40", "de", str(out), fetch=lambda q: (_ for _ in ()).throw(OSError("offline")), log=quiet) == 1
     assert out.read_text(encoding="utf-8").splitlines() == lines

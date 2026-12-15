@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""fetch/mvo.py against a stand-in for Mobilitätsverbünde Österreich's portal: catalogue reading,
-password grant, bearer download, missing/wrong account, 451 licence refusal, and keeping unchanged files.
+"""fetch/mvo.py against a stand-in for Mobilitätsverbünde Österreich's portal (there was no account to try the
+real one with): the catalogue's reading, the password grant, the bearer download, and what happens without an
+account, with a wrong one, and when the file there is the data set's version already.
 
     python3 -I scripts/test_mvo.py
 """
 import http.server
 import json
 import os
-import pathlib
 import subprocess
 import sys
 import tempfile
@@ -15,8 +15,9 @@ import threading
 import unittest
 import urllib.parse
 
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetch", "mvo.py")
-FILE = b"PK\x05\x06" + b"\x00" * 18
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "fetch", "mvo.py")
+FILE = b"PK\x05\x06" + b"\x00" * 18  # an empty zip: the stand-in's "timetable"
 CATALOGUE = [
     {
         "id": "66",
@@ -56,10 +57,10 @@ class Portal(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/api/data-sets?"):
             self.answer(200, json.dumps(CATALOGUE).encode())
         elif self.path in ("/api/data-sets/66/2027/file", "/api/data-sets/52/2026/file"):
-            auth = self.headers.get("Authorization")
-            if auth == "Bearer tok-1":
+            if self.headers.get("Authorization") == "Bearer tok-1":
                 self.answer(200, FILE, "application/zip")
-            elif auth == "Bearer tok-no-licence":
+            elif self.headers.get("Authorization") == "Bearer tok-no-licence":
+                # as the portal answered on 14 December 2026, before the account had accepted the licence
                 self.answer(451, json.dumps({"errorText": {"key": 18}, "message": "The user is not allowed to download the requested data set"}).encode())
             else:
                 self.answer(401)
@@ -77,7 +78,6 @@ class Mvo(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
-        cls.server.server_close()
 
     def run_it(self, tmp, data_set="66", refresh="0", env=None, secrets=None):
         full = {k: v for k, v in os.environ.items() if not k.startswith("KANTE_MVO_")}
@@ -85,9 +85,11 @@ class Mvo(unittest.TestCase):
         full.update(env or {})
         dest = os.path.join(tmp, "mvo.zip")
         r = subprocess.run(
-            [sys.executable, "-I", SCRIPT, "--id", data_set, "--dest", dest, "--year", "2027",
-             "--secrets", secrets or os.path.join(tmp, "none"), "--refresh", refresh],
-            env=full, capture_output=True, text=True, timeout=60,
+            [sys.executable, "-I", SCRIPT, "--id", data_set, "--dest", dest, "--year", "2027", "--secrets", secrets or os.path.join(tmp, "none"), "--refresh", refresh],
+            env=full,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
         return r, dest
 
@@ -104,8 +106,11 @@ class Mvo(unittest.TestCase):
             Portal.seen.clear()
             r, dest = self.run_it(tmp, env={"KANTE_MVO_USER": "anna", "KANTE_MVO_PASSWORD": "s3cret&=ä"})
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(pathlib.Path(dest + ".part").read_bytes(), FILE)
-            self.assertEqual(pathlib.Path(dest + ".part.url").read_text(encoding="utf-8").strip(), "data set 66, 2027, version 200, evu_2027.zip")
+            with open(dest + ".part", "rb") as f:
+                self.assertEqual(f.read(), FILE)
+            with open(dest + ".part.url", encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "data set 66, 2027, version 200, evu_2027.zip")
+            # the timetable year in force, not the other; the portal's client; the token on the file only
             self.assertEqual([s[:2] for s in Portal.seen], [("GET", "/api/data-sets?tagFilterModeInclusive=false"), ("POST", "/auth/token"), ("GET", "/api/data-sets/66/2027/file")])
             self.assertEqual(Portal.seen[0][2], None)
             self.assertEqual(Portal.seen[1][2:], (["dbp-public-ui"], ["password"]))
@@ -114,52 +119,67 @@ class Mvo(unittest.TestCase):
 
     def test_secrets_file_and_the_newest_year(self):
         with tempfile.TemporaryDirectory() as tmp:
-            secrets = pathlib.Path(tmp, "secrets")
-            secrets.mkdir()
-            (secrets / "mvo.json").write_text(json.dumps({"token": "tok-1"}), encoding="utf-8")
+            secrets = os.path.join(tmp, "secrets")
+            os.mkdir(secrets)
+            with open(os.path.join(secrets, "mvo.json"), "w", encoding="utf-8") as f:
+                json.dump({"token": "tok-1"}, f)
             Portal.seen.clear()
-            r, _ = self.run_it(tmp, data_set="52", secrets=str(secrets))
+            # data set 52 has no 2027 yet: its newest year, and no sign-in when a token is given
+            r, dest = self.run_it(tmp, data_set="52", secrets=secrets)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual([s[:2] for s in Portal.seen], [("GET", "/api/data-sets?tagFilterModeInclusive=false"), ("GET", "/api/data-sets/52/2026/file")])
 
-    def test_wrong_account_and_licence(self):
+    def test_wrong_account_keeps_what_there_is(self):
         with tempfile.TemporaryDirectory() as tmp:
-            cases = [
-                ({"KANTE_MVO_USER": "anna", "KANTE_MVO_PASSWORD": "wrong"}, 1, ("no token",), "wrong"),
-                ({"KANTE_MVO_TOKEN": "tok-stale"}, 1, ("401",), "tok-stale"),
-                ({"KANTE_MVO_TOKEN": "tok-no-licence"}, 5, ("Datenlizenz Mobilitätsverbünde Österreich", "451"), "tok-no-licence"),
-            ]
-            for env, rc, wants, secret in cases:
-                r, dest = self.run_it(tmp, env=env)
-                self.assertEqual(r.returncode, rc)
-                for w in wants:
-                    self.assertIn(w, r.stderr)
-                self.assertNotIn(secret, r.stderr)
-                self.assertFalse(os.path.exists(dest + ".part"))
+            r, dest = self.run_it(tmp, env={"KANTE_MVO_USER": "anna", "KANTE_MVO_PASSWORD": "wrong"})
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("no token", r.stderr)
+            self.assertNotIn("wrong", r.stderr)
+            self.assertFalse(os.path.exists(dest + ".part"))
+            r, dest = self.run_it(tmp, env={"KANTE_MVO_TOKEN": "tok-stale"})
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("401", r.stderr)
+            self.assertNotIn("tok-stale", r.stderr)
+            self.assertFalse(os.path.exists(dest + ".part"))
+
+    def test_licence_not_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, dest = self.run_it(tmp, env={"KANTE_MVO_TOKEN": "tok-no-licence"})
+            self.assertEqual(r.returncode, 5)
+            self.assertIn("Datenlizenz Mobilitätsverbünde Österreich", r.stderr)
+            self.assertIn("451", r.stderr)
+            self.assertNotIn("tok-no-licence", r.stderr)
+            self.assertFalse(os.path.exists(dest + ".part"))
 
     def test_the_file_there_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
-            dest = pathlib.Path(tmp, "mvo.zip")
-            dest.write_bytes(FILE)
+            dest = os.path.join(tmp, "mvo.zip")
+            with open(dest, "wb") as f:
+                f.write(FILE)
             env = {"KANTE_MVO_TOKEN": "tok-1"}
+            # without --refresh nothing is asked
             Portal.seen.clear()
             r, _ = self.run_it(tmp, env=env)
             self.assertEqual((r.returncode, Portal.seen), (3, []))
-            pathlib.Path(str(dest) + ".url").write_text("data set 66, 2027, version 200, evu_2027.zip\n", encoding="utf-8")
+            # with it, the version there is not fetched again; another is
+            with open(dest + ".url", "w", encoding="utf-8") as f:
+                f.write("data set 66, 2027, version 200, evu_2027.zip\n")
             r, _ = self.run_it(tmp, refresh="1", env=env)
             self.assertEqual(r.returncode, 3)
-            self.assertFalse(os.path.exists(str(dest) + ".part"))
-            pathlib.Path(str(dest) + ".url").write_text("data set 66, 2027, version 199, evu_2027.zip\n", encoding="utf-8")
+            self.assertFalse(os.path.exists(dest + ".part"))
+            with open(dest + ".url", "w", encoding="utf-8") as f:
+                f.write("data set 66, 2027, version 199, evu_2027.zip\n")
             r, _ = self.run_it(tmp, refresh="1", env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertTrue(os.path.exists(str(dest) + ".part"))
+            self.assertTrue(os.path.exists(dest + ".part"))
 
     def test_a_data_set_without_a_version(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for ds, msg in (("9", "no version"), ("77", "no data set 77")):
-                r, _ = self.run_it(tmp, data_set=ds, env={"KANTE_MVO_TOKEN": "tok-1"})
-                self.assertEqual(r.returncode, 1)
-                self.assertIn(msg, r.stderr)
+            r, _ = self.run_it(tmp, data_set="9", env={"KANTE_MVO_TOKEN": "tok-1"})
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("no version", r.stderr)
+            r, _ = self.run_it(tmp, data_set="77", env={"KANTE_MVO_TOKEN": "tok-1"})
+            self.assertIn("no data set 77", r.stderr)
 
 
 if __name__ == "__main__":

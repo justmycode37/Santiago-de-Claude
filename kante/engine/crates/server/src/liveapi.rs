@@ -188,7 +188,6 @@ pub struct Fresh {
 
 impl Fresh {
     pub fn load(app: &App) -> Self {
-        let now = wall_clock();
         let live = app.live.read();
         let mut at = [None; 8];
         let mut of_feed = vec![0u8; app.tt.feeds.len()];
@@ -201,7 +200,7 @@ impl Fresh {
                 }
             }
         }
-        Fresh { now, at, of_feed }
+        Fresh { now: wall_clock(), at, of_feed }
     }
 
     fn current(&self, i: usize) -> bool {

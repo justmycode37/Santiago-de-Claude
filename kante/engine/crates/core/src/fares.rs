@@ -388,6 +388,12 @@ mod tests {
         let day = time::parse_date("2027-03-01").unwrap() as i64 * 86_400 + 8 * 3600;
         let pr = |s: &NetworkStops, rs: &[Ride], min: i64| quote("MVV", mvv(), s, rs, day, day + min * 60).map(|q| (q.cents, q.product, q.zones));
         let short = Ok((210, "short trip", String::new()));
+        // (stops known by their registry key alone: no station name)
+        let ride = |mode, route_type, category, line, at: &[&'static str]| {
+            let mut r = ride(mode, route_type, category, line, at);
+            r.stations.iter_mut().for_each(|s| s.1 = "");
+            r
+        };
 
         let s1 = mk_stops(
             &["München", "Dachau", "Karlsfeld"],

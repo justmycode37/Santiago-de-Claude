@@ -14,6 +14,10 @@ Writes <dest>.part and <dest>.part.url (the version it is); the caller checks th
 Exit status: 0 fetched; 3 the file there is the data set's version now (nothing fetched); 4 no account; 5 the
 account has not accepted the data licence (the portal answers the file request with 451 then); 1 anything else
 (said on stderr).
+
+Run against the portal on 14 December 2026: the token by password grant and the download of the nine timetable
+sets, the stop register (46) and the transfer points (21). The answer 451 was met there, before the licence was
+accepted; the other failures are tested against a stand-in only (scripts/test_mvo.py).
 """
 import argparse
 import json
@@ -29,11 +33,6 @@ AUTH = os.environ.get("KANTE_MVO_AUTH", "https://user.mobilitaetsverbuende.at/au
 CLIENT = "dbp-public-ui"
 MAX_SECONDS = int(os.environ.get("KANTE_MVO_MAX_SECONDS", "1800"))
 MAX_BYTES = 2_000_000_000
-LICENCE = (
-    "the portal refuses the file (451): the account has not accepted the data licence. Log in at "
-    'https://data.mobilitaetsverbuende.at, open the data set and accept "Datenlizenz Mobilitätsverbünde Österreich"; '
-    "one acceptance covers every data set"
-)
 
 
 class NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
@@ -47,15 +46,8 @@ class NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """The account's name and password are sent to the portal's sign-in host only."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-class LicenceNotAccepted(RuntimeError):
-    pass
+def opener():
+    return urllib.request.build_opener(NoAuthOnRedirect)
 
 
 def credentials(secrets):
@@ -65,18 +57,17 @@ def credentials(secrets):
         try:
             with open(os.path.join(secrets, "mvo.json"), encoding="utf-8") as f:
                 d = json.load(f)
-            token = d.get("token") or None
-            user = d.get("user") or None
-            password = d.get("password") or None
+            token, user, password = d.get("token") or None, d.get("user") or None, d.get("password") or None
         except (OSError, ValueError):
             pass
     return token, user, password
 
 
 def version_now(data_set, year, agent):
-    """The data set's version to fetch: (year, version id, file name), of the timetable year in force else newest."""
+    """The data set's version to fetch: (year, version id, file name), of the timetable year in force where it has
+    one, else of its newest year."""
     req = urllib.request.Request(API + "/data-sets?tagFilterModeInclusive=false", headers={"User-Agent": agent, "Accept": "application/json"})
-    with urllib.request.build_opener(NoAuthOnRedirect).open(req, timeout=60) as r:
+    with opener().open(req, timeout=60) as r:
         catalogue = json.load(r)
     found = [d for d in catalogue if str(d.get("id")) == str(data_set)]
     if not found:
@@ -87,7 +78,8 @@ def version_now(data_set, year, agent):
     pick = [v for v in versions if str(v.get("year")) == str(year)] or sorted(versions, key=lambda v: str(v.get("year")))[-1:]
     v = pick[0]
     dsv = v.get("dataSetVersion") or {}
-    return str(v.get("year")), str(dsv.get("id") or ""), (dsv.get("file") or {}).get("originalName") or ""
+    name = (dsv.get("file") or {}).get("originalName") or ""
+    return str(v.get("year")), str(dsv.get("id") or ""), name
 
 
 def token_for(user, password, agent):
@@ -103,12 +95,30 @@ def token_for(user, password, agent):
     return token
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The account's name and password are sent to the portal's sign-in host only."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class LicenceNotAccepted(RuntimeError):
+    pass
+
+
+LICENCE = (
+    "the portal refuses the file (451): the account has not accepted the data licence. Log in at "
+    "https://data.mobilitaetsverbuende.at, open the data set and accept \"Datenlizenz Mobilitätsverbünde Österreich\"; "
+    "one acceptance covers every data set"
+)
+
+
 def download(url, token, dest, agent):
     req = urllib.request.Request(url, headers={"User-Agent": agent, "Authorization": "Bearer " + token})
     deadline = time.monotonic() + MAX_SECONDS
     size = 0
     try:
-        with urllib.request.build_opener(NoAuthOnRedirect).open(req, timeout=120) as r, open(dest, "wb") as f:
+        with opener().open(req, timeout=120) as r, open(dest, "wb") as f:
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk:

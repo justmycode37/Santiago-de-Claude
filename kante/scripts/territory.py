@@ -36,16 +36,13 @@ def lv95_to_wgs84(e, n):
 
 def dbf_rows(b):
     n, header, record = struct.unpack("<IHH", b[4:12])
-    fields = []
-    p = 32
+    fields, p = [], 32
     while b[p] != 0x0D:
         fields.append((b[p : p + 11].split(b"\0")[0].decode("ascii"), b[p + 16]))
         p += 32
     rows = []
     for i in range(n):
-        r = b[header + i * record : header + (i + 1) * record]
-        o = 1
-        row = {}
+        r, o, row = b[header + i * record : header + (i + 1) * record], 1, {}
         for name, length in fields:
             row[name] = r[o : o + length].decode("utf-8", "replace").strip()
             o += length
@@ -55,8 +52,7 @@ def dbf_rows(b):
 
 def shp_polygons(b):
     """The records' rings, each a list of (E, N)."""
-    out = []
-    p = 100
+    out, p = [], 100
     while p < len(b):
         (words,) = struct.unpack(">I", b[p + 4 : p + 8])
         rec = b[p + 8 : p + 8 + 2 * words]
@@ -80,12 +76,10 @@ def area_km2(ring):
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
-    archive = sys.argv[1]
-    out = sys.argv[2]
+    archive, out = sys.argv[1], sys.argv[2]
     want = [c.upper() for c in sys.argv[3:]] or ["CH", "LI"]
     z = zipfile.ZipFile(archive)
-    rows = dbf_rows(z.read(LAYER + ".dbf"))
-    shapes = shp_polygons(z.read(LAYER + ".shp"))
+    rows, shapes = dbf_rows(z.read(LAYER + ".dbf")), shp_polygons(z.read(LAYER + ".shp"))
     if len(rows) != len(shapes):
         raise SystemExit("the layer's table and its shapes differ in length")
     by_code = {row["ICC"]: rings for row, rings in zip(rows, shapes)}

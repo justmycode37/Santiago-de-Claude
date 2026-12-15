@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A state's house coordinates from its OGC API Features service, written as the HK-DE text kante_link::register_de
+"""A state's house coordinates from its OGC API Features service, written as the HK-DE text kante_link::register
 reads (a zip with one `;`-separated file): for the states that publish them only as a service (Brandenburg, Saarland).
 
     python3 -I scripts/fetch/ogc_hk.py bb OUT.zip [--user-agent UA] [--max-seconds 3600]
@@ -8,6 +8,7 @@ Pages through the collection with `limit`/`offset`, politely (one request at a t
 tries a page), and writes OUT.zip only when the pages hold at least 99 % of the addresses the service counts; anything
 else leaves OUT.zip as it was and exits 1. Downloads are untrusted data: only the fields below are read, as text.
 """
+
 import argparse
 import io
 import json
@@ -18,7 +19,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-# per state: the items URL, page size, and the state's code
+# per state: the items URL, page size, the HK-DE fields from a feature, and the state's code
 SOURCES = {
     # Brandenburg's gazetteer (with Berlin's addresses, left out by the state key); EPSG:25833 asked for
     "bb": {
@@ -37,6 +38,7 @@ SOURCES = {
         "name": "Saarland",
     },
 }
+
 COLUMNS = "nba;oid;qua;landschl;land;regbezschl;regbez;kreisschl;kreis;gmdschl;gmd;ottschl;ott;strschl;str;hnr;adz;zone;ostwert;nordwert;postplz;postonm"
 
 
@@ -64,6 +66,9 @@ def row_sl(f, src):
             "32", "%.3f" % float(p["XCOORD"]), "%.3f" % float(p["YCOORD"]), plz.zfill(5) if plz.isdigit() else plz, text(p.get("ONM"))]
 
 
+ROWS = {"bb": row_bb, "sl": row_sl}
+
+
 def get(url, ua, tries=4):
     for i in range(tries):
         try:
@@ -86,12 +91,9 @@ def main():
     a.add_argument("--max-seconds", type=float, default=3600)
     a.add_argument("--pause", type=float, default=0.5)
     args = a.parse_args()
-    src = SOURCES[args.state]
-    to_row = row_bb if args.state == "bb" else row_sl
+    src, to_row = SOURCES[args.state], ROWS[args.state]
     start = time.time()
-    rows = []
-    offset = 0
-    matched = None
+    rows, offset, matched = [], 0, None
     while True:
         q = dict(src["params"], limit=src["limit"], offset=offset)
         page = get(src["url"] + "?" + urllib.parse.urlencode(q), args.user_agent)

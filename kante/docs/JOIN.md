@@ -2,7 +2,7 @@
 
 How `kante-gtfs` (`engine/crates/gtfs/`) reads the feeds of the selected regions into one `Timetable`, and what it
 does where they overlap. The code says the same at more length (`src/join/`, `src/ifopt.rs`, `src/registry.rs`,
-`src/assemble.rs`, `src/names.rs`). The timetable's fields for several feeds are in
+`src/import.rs`). The timetable's fields for several feeds are in
 [ARCHITECTURE.md](ARCHITECTURE.md), "Several feeds in one timetable"; how to run it is in [BUILD.md](BUILD.md).
 
 ## Order
@@ -149,7 +149,7 @@ elsewhere (DELFI's medians), never more than 900 s. The router takes a change at
   follows a comma; Austria's register locality, `hst_gem_name`). Swiss stations have none: their names say the place.
 - **The name shown** is the owning feed's, with the town in front **unless the name says it already**: "Stuttgart
   Hauptbahnhof" for DELFI's "Hauptbahnhof"; "München Hbf", "S+U Berlin Hauptbahnhof" stay. A name says its town when
-  (`names.rs`, `says_town`) the town stands in it as whole words (the town being what comes before "am", "an der",
+  (`registry.rs`, `says_town`) the town stands in it as whole words (the town being what comes before "am", "an der",
   a bracket or a slash), or the last word of a town of several names, or an abbreviation of it with a full stop, or
   it begins with a neighbouring town's name (within 10 km, 20 km for a town of 100 stops). Austria's sets write the
   locality in front themselves; where they do not, the register's own name of the station is shown if it does.
@@ -178,7 +178,7 @@ off inside a region is offered only if every trip it rides is of the region's ow
 - **Not** the timetable's station country (that is registry numbering: the Swiss registry numbers stops abroad, and
   DELFI's coach stops in Switzerland have no registry id), **not** the regions' boxes (they overlap), **not** the
   stop's feed.
-- **What the import writes** (`assemble.rs`, `mark_inland`): the region's number in the upper four bits of each such
+- **What the import writes** (`import.rs`, `mark_inland`): the region's number in the upper four bits of each such
   call's flags, and `PATTERN_INLAND` on the pattern; the same on the region's own trips that are tied to another
   feed's by in-seat continuations (on any day), since a seated ride is judged whole. No trip is made twice:
   departures, vehicles, live matching and ids are unchanged.

@@ -124,6 +124,13 @@ fn ll_bits(p: LatLon) -> u64 {
     ((p.lat as u32 as u64) << 32) | p.lon as u32 as u64
 }
 
+/// Column-then-row `(cx, cy)` key for contiguous column-range binary searches (`lo..=hi`);
+/// distinct from `kante_core::geo::grid::pack_cell_key`'s 8×8 tile-order key.
+#[inline]
+fn pack_col_row_key(cx: i32, cy: i32) -> u64 {
+    (((cx ^ i32::MIN) as u32 as u64) << 32) | ((cy ^ i32::MIN) as u32 as u64)
+}
+
 #[inline]
 fn morton_u64(x: i32, y: i32) -> u64 {
     let split = |v: u32| -> u64 {
@@ -466,16 +473,32 @@ struct PlatformIndex<'a> {
 impl<'a> PlatformIndex<'a> {
     fn new(extract: &'a OsmExtract, graph: &'a WalkGraph) -> Self {
         let mut by_sloid: FxHashMap<&str, Vec<u32>> = FxHashMap::default();
+        let mut n_edge_refs = 0usize;
         for (i, p) in extract.platforms.iter().enumerate() {
             if !p.sloid.is_empty() {
                 by_sloid.entry(p.sloid.as_str()).or_default().push(i as u32);
             }
+            n_edge_refs += p.edges.len();
         }
-        let mut by_edge: Vec<(u32, u32)> = extract.platforms.iter().enumerate().flat_map(|(i, p)| p.edges.iter().map(move |&e| (e, i as u32))).collect();
-        // Keep last platform per edge (matching HashMap::insert semantics).
-        by_edge.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
-        by_edge.dedup_by_key(|x| x.0);
-        by_edge.shrink_to_fit();
+        let mut by_edge: Vec<(u32, u32)> = Vec::with_capacity(n_edge_refs);
+        for (i, p) in extract.platforms.iter().enumerate() {
+            for &e in &p.edges {
+                by_edge.push((e, i as u32));
+            }
+        }
+        // Sort ascending by `(edge, platform_idx)` and keep the last entry per edge (exact `HashMap::insert` semantics).
+        by_edge.par_sort_unstable();
+        if !by_edge.is_empty() {
+            let mut w = 0usize;
+            for r in 0..by_edge.len() {
+                if r + 1 == by_edge.len() || by_edge[r].0 != by_edge[r + 1].0 {
+                    by_edge[w] = by_edge[r];
+                    w += 1;
+                }
+            }
+            by_edge.truncate(w);
+            by_edge.shrink_to_fit();
+        }
         let grid = Grid::new(extract.platforms.iter().enumerate().map(|(i, p)| (i as u32, p.pos)), 200.0);
         PlatformIndex { extract, graph, by_sloid, by_edge, grid }
     }
@@ -628,63 +651,127 @@ fn angle_between(a: f32, b: f32) -> f32 {
     d.min(360.0 - d)
 }
 
-/// Carriageway segments near a spatial batch of stops, stored in a flat `FrozenGrid` (`(cw << 16) | seg`).
+/// Carriageway segments (roads, tram tracks, railways) near a spatial batch of
+/// stops: flat sorted `(packed_cell_key, carriageway, segment)` array built
+/// with a fast integer bbox pre-filter so memory is bounded by batch size.
 struct Lines<'a> {
     extract: &'a OsmExtract,
-    grid: FrozenGrid<u64>,
+    entries: Vec<(u64, u32, u16)>,
 }
 
 impl<'a> Lines<'a> {
+    /// Metres indexed around each stop (about 128 m at 46.8°N = 2 cells of 64 m; 3 cells at 54°N).
     const RADIUS_M: f64 = 128.0;
     const CELL_M: f64 = 64.0;
 
-    fn margin(p: LatLon) -> i32 { (conformal::scale_at(p.lat_deg()) * Self::RADIUS_M / Self::CELL_M).ceil().max(2.0) as i32 }
-
-    fn new(extract: &'a OsmExtract, stops: &[Stop]) -> Self {
-        let (mut wanted, mut bbox): (FxHashSet<(i32, i32)>, BBox) = (FxHashSet::default(), BBox::empty());
-        for s in stops.iter().filter(|s| !s.pos.is_none()) {
-            bbox.extend(&s.pos);
-            let ((x, y), m) = (conformal::xy(s.pos), Self::margin(s.pos));
-            let (cx, cy) = cell_of(Self::CELL_M, x, y);
-            for dx in -m..=m { for dy in -m..=m { wanted.insert((cx + dx, cy + dy)); } }
-        }
-        if wanted.is_empty() { return Lines { extract, grid: FrozenGrid::from_sorted_cells(Self::CELL_M, Vec::new()) }; }
-        let (min_lat, max_lat, min_lon, max_lon) = (bbox.min.lat.saturating_sub(45_000), bbox.max.lat.saturating_add(45_000), bbox.min.lon.saturating_sub(90_000), bbox.max.lon.saturating_add(90_000));
-        const CHUNK: usize = 4096;
-        let mut entries: Vec<([i32; 2], u64)> = extract.carriageways.par_chunks(CHUNK).enumerate().fold(Vec::new, |mut out, (chunk_i, cws)| {
-            for (j, cw) in cws.iter().enumerate() {
-                let geom = &extract.carriageway_geom[cw.geom_off as usize..cw.geom_off as usize + cw.geom_len as usize];
-                if geom.len() < 2 { continue; }
-                let (mut a, mut b, mut c, mut d) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
-                for p in geom { a = a.min(p.lat); b = b.max(p.lat); c = c.min(p.lon); d = d.max(p.lon); }
-                if b < min_lat || a > max_lat || d < min_lon || c > max_lon { continue; }
-                let ci = ((chunk_i * CHUNK + j) as u64) << 16;
-                for (si, w) in geom.windows(2).enumerate() {
-                    seg_cells(Self::CELL_M, conformal::xy(w[0]), conformal::xy(w[1]), |cell| {
-                        if wanted.contains(&cell) { out.push(([cell.0, cell.1], ci | si as u64)); }
-                    });
-                }
-            }
-            out
-        }).reduce(Vec::new, |mut a, mut b| { if a.len() < b.len() { std::mem::swap(&mut a, &mut b); } a.extend(b); a });
-        entries.par_sort_unstable();
-        Lines { extract, grid: FrozenGrid::from_sorted_cells(Self::CELL_M, entries) }
+    fn margin(p: LatLon) -> i32 {
+        (conformal::scale_at(p.lat_deg()) * Self::RADIUS_M / Self::CELL_M).ceil().max(2.0) as i32
     }
 
-    fn around(&self, p: &LatLon) -> (LocalFrame, Vec<Seg>) {
-        let (frame, mut out) = (LocalFrame::new(*p), Vec::new());
-        if p.is_none() { return (frame, out); }
-        let ((x, y), m) = (conformal::xy(*p), Self::margin(*p));
-        let (cx, cy) = cell_of(Self::CELL_M, x, y);
-        let mut seen = FxHashSet::default();
-        self.grid.for_box((cx - m) as f64 * Self::CELL_M + 1.0, (cy - m) as f64 * Self::CELL_M + 1.0, (cx + m) as f64 * Self::CELL_M + 1.0, (cy + m) as f64 * Self::CELL_M + 1.0, |v| {
-            let (ci, si) = ((v >> 16) as u32, v as u16);
-            if seen.insert((ci, si)) {
-                let cw = &self.extract.carriageways[ci as usize];
-                let o = cw.geom_off as usize + si as usize;
-                out.push(Seg { cw: ci, kind: cw.kind, name: cw.name, a: frame.xy32(self.extract.carriageway_geom[o]), b: frame.xy32(self.extract.carriageway_geom[o + 1]) });
+    fn new(extract: &'a OsmExtract, stops: &[Stop]) -> Self {
+        let mut wanted: FxHashSet<u64> = FxHashSet::default();
+        let mut bbox = BBox::empty();
+        for s in stops {
+            if s.pos.is_none() {
+                continue;
             }
-        });
+            bbox.extend(&s.pos);
+            let (x, y) = conformal::xy(s.pos);
+            let (cx, cy) = cell_of(Self::CELL_M, x, y);
+            let m = Self::margin(s.pos);
+            for dx in -m..=m {
+                for dy in -m..=m {
+                    wanted.insert(pack_col_row_key(cx + dx, cy + dy));
+                }
+            }
+        }
+        if wanted.is_empty() {
+            return Lines { extract, entries: Vec::new() };
+        }
+        // Conservative lat/lon pad (> 440 m in lat, > 500 m in lon even at 56°N) around batch stops.
+        let pad_min_lat = bbox.min.lat.saturating_sub(45_000);
+        let pad_max_lat = bbox.max.lat.saturating_add(45_000);
+        let pad_min_lon = bbox.min.lon.saturating_sub(90_000);
+        let pad_max_lon = bbox.max.lon.saturating_add(90_000);
+
+        const CHUNK: usize = 4096;
+        let mut entries: Vec<(u64, u32, u16)> = extract
+            .carriageways
+            .par_chunks(CHUNK)
+            .enumerate()
+            .fold(Vec::new, |mut out: Vec<(u64, u32, u16)>, (chunk_i, cws)| {
+                let base = chunk_i * CHUNK;
+                for (j, cw) in cws.iter().enumerate() {
+                    let geom = &extract.carriageway_geom[cw.geom_off as usize..cw.geom_off as usize + cw.geom_len as usize];
+                    if geom.len() < 2 {
+                        continue;
+                    }
+                    let (mut min_lat, mut max_lat, mut min_lon, mut max_lon) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+                    for p in geom {
+                        min_lat = min_lat.min(p.lat);
+                        max_lat = max_lat.max(p.lat);
+                        min_lon = min_lon.min(p.lon);
+                        max_lon = max_lon.max(p.lon);
+                    }
+                    if max_lat < pad_min_lat || min_lat > pad_max_lat || max_lon < pad_min_lon || min_lon > pad_max_lon {
+                        continue;
+                    }
+                    let ci = (base + j) as u32;
+                    for (si, w) in geom.windows(2).enumerate() {
+                        let (ax, ay) = conformal::xy(w[0]);
+                        let (bx, by) = conformal::xy(w[1]);
+                        seg_cells(Self::CELL_M, (ax, ay), (bx, by), |c| {
+                            let k = pack_col_row_key(c.0, c.1);
+                            if wanted.contains(&k) {
+                                out.push((k, ci, si as u16));
+                            }
+                        });
+                    }
+                }
+                out
+            })
+            .reduce(Vec::new, |mut a, b| {
+                if a.len() < b.len() {
+                    let mut b = b;
+                    b.extend(a);
+                    b
+                } else {
+                    a.extend(b);
+                    a
+                }
+            });
+        entries.par_sort_unstable();
+        Lines { extract, entries }
+    }
+
+    /// Every indexed segment around `p` (at least 128 m each way at any latitude), in `p`'s local frame.
+    fn around(&self, p: &LatLon) -> (LocalFrame, Vec<Seg>) {
+        let frame = LocalFrame::new(*p);
+        let mut out: Vec<Seg> = Vec::new();
+        if p.is_none() || self.entries.is_empty() {
+            return (frame, out);
+        }
+        let (x, y) = conformal::xy(*p);
+        let (cx, cy) = cell_of(Self::CELL_M, x, y);
+        let m = Self::margin(*p);
+        let mut seen: FxHashSet<(u32, u16)> = FxHashSet::default();
+        for dx in -m..=m {
+            let lo = pack_col_row_key(cx + dx, cy - m);
+            let hi = pack_col_row_key(cx + dx, cy + m);
+            let start = self.entries.partition_point(|&(k, _, _)| k < lo);
+            for &(k, ci, si) in &self.entries[start..] {
+                if k > hi {
+                    break;
+                }
+                if !seen.insert((ci, si)) {
+                    continue;
+                }
+                let cw = &self.extract.carriageways[ci as usize];
+                let a = self.extract.carriageway_geom[cw.geom_off as usize + si as usize];
+                let b = self.extract.carriageway_geom[cw.geom_off as usize + si as usize + 1];
+                out.push(Seg { cw: ci, kind: cw.kind, name: cw.name, a: frame.xy32(a), b: frame.xy32(b) });
+            }
+        }
         (frame, out)
     }
 }

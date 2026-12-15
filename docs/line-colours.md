@@ -4,9 +4,23 @@ A line is shown in the colour it is known by: Bern's tram 9 is yellow, Zürich's
 same colour is on its badge, on its ride on the map and in the timeline, and on its vehicle among the live vehicles
 (the pictogram, and from zoom 15 the vehicle's body).
 
-## Engine colour lists
+## One path: the engine's
 
-The engine assigns `Line.color`/`Line.text_color` (`kante/engine/crates/gtfs/src/colours.rs`) from feed `route_color`, else the region's colour list: CH `tools/line-colors.tsv` (copied to `raw/colours/ch-lines.tsv` by `fetch-data.sh`), DE Träwelling `line-colors.csv` (CC0), AT Wiener Linien GTFS `routes.txt` (CC BY 4.0). Conflicting keys are skipped.
+The engine gives every line its colour (`Line.color`, `Line.text_color`), and the app shows that colour. The
+timetable step decides it by one rule for every feed (`kante/engine/crates/gtfs/src/colours.rs`): a line keeps the
+colour its feed gives it (`route_color`); else the first of its region's colour lists that has the line gives it
+one (the region table's `colours`: `kante_core::region`); else it has none, and the app shows it as its kind
+(below). Every list is a file under the data directory, an input of the timetable step like the feeds: a build
+after a new list makes the timetable again. The lists:
+
+| Region | List | Keyed by | Format |
+|---|---|---|---|
+| Switzerland | its own (below), `tools/line-colors.tsv`, put to `raw/colours/ch-lines.tsv` by `kante/scripts/fetch-data.sh` | operator and number, and where the line goes | `kante-colours` |
+| Germany | Träwelling's `line-colors.csv` (CC0), fetched to `raw/de/colours/` | DELFI's agency id and the line's name | `traewelling` |
+| Austria | Wiener Linien's own GTFS (CC BY 4.0), fetched to `raw/at/colours/`, for the Eastern Region's set | operator and line, from its `routes.txt` | `gtfs-routes` |
+
+A key a list gives two colours is left out. In December 2026 the lists colour 2,750 Swiss lines (the feed none),
+7,209 German ones beside the 804 DELFI colours itself, and 173 of Vienna's beside 5 the Eastern Region's set colours.
 
 ## Switzerland's list
 
@@ -170,6 +184,35 @@ is tested with the engine (`colours.rs`).
 
 ## Germany and Austria
 
-- **Categories & labels** (`src/line-colors.ts`, `src/shown-line.ts`, `src/app/journey-steps.ts`): Adds train categories `ECE`/`ECM`/`FLX`/`WB`/`D`/`MEX`/`RS`/`CJX`/`REX`, tram `U`/`STR`, boat `Fähre`/`FAEHRE`/`SCH`. DELFI derives categories from line prefixes or route type (`assemble.rs`). `U` formats as `U2`; `STR` shows bare number.
-- **Fallback operator colours** (`OPERATOR_COLOR`): DB `#EC0016` and ÖBB `#E2002A` for long-distance/fast-regional without a feed/list colour; WESTbahn `#008FC8` and FlixTrain `#73D700` for all lines.
-- **Vehicle lengths** (`src/live-layout.ts`): Railjet `RJ`/`RJX` (19.3 m loco + 7×25.98 m), WESTbahn KISS (6×25 m), metro `U` (6×19 m), `ECE`/`ECM`/`FLX`/`D` long-distance default.
+**Categories.** The page takes a ride's mode from its category (`categoryMode()`, `src/line-colors.ts`), and a
+category it does not know is a bus (on-demand ALT, AST, RUF; rail replacement SEV, EV; N, X, EXB). Germany and
+Austria add ECE, ECM, FLX (FlixTrain), WB (WESTbahn), MEX, RS, CJX, REX and D among trains; U (the U-Bahn: the page
+draws a metro as a tram) and STR among trams; Fähre, FAEHRE and SCH among boats. DELFI gives no category
+(`route_desc` is empty), so the engine makes one (`category_of()`, `kante/engine/crates/gtfs/src/import.rs`): the
+letters a line's name begins with ("RE 5", "S3", "RJX", "STR"), else for trains the route type (DB's long-distance
+lines are named by number only: 101 is an ICE, 102 an IC), else the mode's plain category.
+
+**Colours.** A long-distance or fast regional train without a colour of its own is shown in its railway's red, not
+SBB's; FlixTrain and WESTbahn, one brand for every line, in theirs. The operator is matched as the timetables name
+it (`OPERATOR_COLOR`, `src/line-colors.ts`):
+
+| Operator | Colour | Applies to | Source |
+|---|---|---|---|
+| `DB …`, `Deutsche Bahn …` | #EC0016 | long-distance and fast regional | bahn.de's page |
+| `Österreichische Bundesbahnen`, `ÖBB …` | #E2002A | long-distance and fast regional | oebb.at's page |
+| `WESTbahn` | #008FC8 | every line | westbahn.at's `theme-color` |
+| `FlixTrain…` | #73D700 | every line | FlixTrain's `route_color` in DELFI |
+
+DB's and ÖBB's S-Bahn and other plain lines stay grey unless their feed or a list colours them. In the Swiss feed,
+DB Regio's RE lines (Basel, Schaffhausen) are DB red. A colour a feed gives its route (`route_color`), or a list of
+its region, comes with the line from the engine (`Line.color`).
+
+**Labels.** `LONG_DISTANCE` and `FAST_REGIONAL` (`src/app/journey-steps.ts`) include the new long-distance (ECE,
+ECM, FLX, WB, D) and fast regional (MEX, CJX, REX, RS) categories. U-Bahn lines are written like S-Bahn ones ("U2"),
+a tram as STR as a bare number, and the rest as category and number ("RJX 860", "FLX 10"): `src/shown-line.ts`.
+
+**Vehicle lengths** of the live vehicles on the map (`src/live-layout.ts`): a Railjet (RJ, RJX) is a Taurus of about
+19.3 m and 7 coaches of 25.98 m; a WESTbahn KISS 6 × 25 m; a metro 6 × 19 m (Munich's C: 115 m); ECE, ECM, FLX and D
+the long-distance default. An ICE is 133 to 374 m by type and the category does not say which, so it stays at the
+long-distance default (12 × 25 m), and a German S-Bahn at the regional default (100 m), since S is shared with
+Switzerland.

@@ -228,15 +228,31 @@ mod tests {
     #[test]
     fn openstation_ibnr_and_sources() {
         use std::io::Write;
-        let doc = r#"<PublicationDelivery><dataObjects><SiteFrame><stopPlaces>
-          <StopPlace id="dhid:de:06412:10:EdB"><keyList><KeyValue><Key>EVA</Key><Value>8000105</Value></KeyValue><KeyValue><Key>EVA</Key><Value>8098105</Value></KeyValue></keyList>
-            <quays><Quay id="dhid:de:06412:10:1:1"><keyList><KeyValue><Key>EVA</Key><Value>1234567</Value></KeyValue></keyList></Quay></quays></StopPlace>
-          <StopPlace id="dhid:de:06633:201485:EdB"><keyList><KeyValue><Key>RIL</Key><Value>FAHN</Value></KeyValue><KeyValue><Key>EVA</Key><Value>8000530</Value></KeyValue></keyList></StopPlace>
-          <StopPlace id="dbinfrago-temporary:63af3314"><keyList><KeyValue><Key>EVA</Key><Value>8000001</Value></KeyValue></keyList></StopPlace>
-          <StopPlace id="dhid:de:05334:1:EdB"><keyList><KeyValue><Key>EVA</Key><Value>8000002</Value></KeyValue></keyList></StopPlace>
-          <StopPlace id="dhid:de:05334:1:EdC"><keyList><KeyValue><Key>EVA</Key><Value>8000003</Value></KeyValue></keyList></StopPlace>
-          <StopPlace id="dhid:de:08111:6115:EdB"><keyList><KeyValue><Key>RIL</Key><Value>TS</Value></KeyValue></keyList></StopPlace>
-        </stopPlaces></SiteFrame></dataObjects></PublicationDelivery>"#;
+        // As the file has them (2026-12-15): a station with two numbers (its own first), one whose id is not a DHID,
+        // a quay's keys (not the station's), and two stations of one key that disagree.
+        let doc = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PublicationDelivery xmlns="http://www.netex.org.uk/netex"><dataObjects><SiteFrame><stopPlaces>
+  <StopPlace version="1" id="dhid:de:06412:10:EdB">
+    <keyList>
+      <KeyValue><Key>NORMALIZED_ID_URI</Key><Value>https://id.vdv.de/dhid/de%3A06412%3A10%3AEdB</Value></KeyValue>
+      <KeyValue><Key>EVA</Key><Value>8000105</Value></KeyValue>
+      <KeyValue><Key>EVA</Key><Value>8098105</Value></KeyValue>
+      <KeyValue><Key>RIL</Key><Value>FF</Value></KeyValue>
+    </keyList>
+    <Name lang="de">Frankfurt (Main) Hbf<Text lang="de">Frankfurt (Main) Hbf</Text></Name>
+    <ParentSiteRef ref="dhid:de:06412:10" versionRef="any"/>
+    <quays><Quay version="0" id="dhid:de:06412:10:1:1">
+      <keyList><KeyValue><Key>EVA</Key><Value>1234567</Value></KeyValue></keyList>
+    </Quay></quays>
+  </StopPlace>
+  <StopPlace version="0" id="dhid:de:06633:201485:EdB">
+    <keyList><KeyValue><Key>RIL</Key><Value>FAHN</Value></KeyValue><KeyValue><Key>EVA</Key><Value>8000530</Value></KeyValue></keyList>
+  </StopPlace>
+  <StopPlace version="0" id="dbinfrago-temporary:63af3314"><keyList><KeyValue><Key>EVA</Key><Value>8000001</Value></KeyValue></keyList></StopPlace>
+  <StopPlace version="0" id="dhid:de:05334:1:EdB"><keyList><KeyValue><Key>EVA</Key><Value>8000002</Value></KeyValue></keyList></StopPlace>
+  <StopPlace version="0" id="dhid:de:05334:1:EdC"><keyList><KeyValue><Key>EVA</Key><Value>8000003</Value></KeyValue></keyList></StopPlace>
+  <StopPlace version="0" id="dhid:de:08111:6115:EdB"><keyList><KeyValue><Key>RIL</Key><Value>TS</Value></KeyValue></keyList></StopPlace>
+</stopPlaces></SiteFrame></dataObjects></PublicationDelivery>"#;
         let m = parse_openstation(doc.as_bytes()).unwrap();
         assert_eq!(m.get("de:06412:10"), Some(&8000105));
         assert_eq!(m.get("de:06633:201485"), Some(&8000530));

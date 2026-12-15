@@ -302,7 +302,16 @@ impl Engine for Service {
             Err(msg) => Err(Status::invalid_argument(msg)),
             Ok(Err(reason)) => Ok(Response::new(pb::FareResponse { fare: None, reason })),
             Ok(Ok(p)) => Ok(Response::new(pb::FareResponse {
-                fare: Some(pb::Fare { network: p.network.id.into(), network_name: p.network.name.into(), product: p.quote.product.into(), amount: p.quote.cents, currency: p.tariff.currency.into(), zones: p.quote.zones, zone_count: p.quote.zone_count, price_source: p.quote.list.source.into() }),
+                fare: Some(pb::Fare {
+                    network: p.network.id.into(),
+                    network_name: p.network.name.into(),
+                    product: p.quote.product.into(),
+                    amount: p.quote.cents,
+                    currency: p.tariff.currency.into(),
+                    zones: p.quote.zones,
+                    zone_count: p.quote.zone_count,
+                    price_source: p.quote.list.source.into(),
+                }),
                 reason: String::new(),
             })),
         }

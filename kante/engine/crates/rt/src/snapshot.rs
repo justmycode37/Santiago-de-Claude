@@ -662,7 +662,16 @@ impl LiveSnapshotBuilder {
                     // measured to have left its first stop: it went (with another vehicle, or the feeds contradict
                     // each other), and is left as it is; the router does not stay seated into it
                     Some(lb) if lb.observed_pos > 0 || (lb.observed_pos == 0 && lb.observed_kind & OBSERVED_DEP != 0) => false,
-                    Some(lb) if !(0..lb.arr_delay.len().min(tb.len() / 2)).any(|p| (!(p == 0 && lb.observed_pos == 0) && (tb.get(2 * p) as i64 + lb.arr_delay[p] as i64) < floor) || (tb.get(2 * p + 1) as i64 + lb.dep_delay[p] as i64) < floor) => false,
+                    // nothing before the floor: nothing to move
+                    Some(lb)
+                        if !(0..lb.arr_delay.len().min(tb.len() / 2)).any(|p| {
+                            let a_hit = !(p == 0 && lb.observed_pos == 0) && (tb.get(2 * p) as i64 + lb.arr_delay[p] as i64) < floor;
+                            let d_hit = (tb.get(2 * p + 1) as i64 + lb.dep_delay[p] as i64) < floor;
+                            a_hit || d_hit
+                        }) =>
+                    {
+                        false
+                    }
                     Some(lb_arc) => {
                         let lb = Arc::make_mut(lb_arc);
                         let m = lb.arr_delay.len().min(tb.len() / 2);
