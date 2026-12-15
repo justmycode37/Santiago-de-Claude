@@ -27,7 +27,7 @@
 //!   that left late and makes up time is covered.
 //! - **via places**: per query, a node for each via's place, with its walks
 //!   (`Via::arrive` into it, `Via::leave` out of it; stays left out), which are
-//!   longer than the footpaths.
+//!   longer than the footpaths. The last one's is a source too (`Via::to_dest`).
 //!
 //! Moving between stops of one station costs 0. Transfer margins, waiting,
 //! mode filters and the walk profile only add time. Being *at* a stop covers
@@ -409,9 +409,10 @@ impl<'a> TargetBounds<'a> {
         }
         w.heap.clear();
         let st = w.stamp;
-        for &(s, secs) in self.q.egress {
-            if (s as usize) < g.st.len() && secs >= 0 {
-                let v = g.st[s as usize];
+        // (and the last via's place, walked from straight to the destination)
+        let last = self.q.via.iter().take(MAX_VIA).enumerate().last().and_then(|(j, v)| Some(((g.nodes() + j) as Node, v.to_dest?)));
+        for (v, secs) in self.q.egress.iter().filter(|&&(s, _)| (s as usize) < g.st.len()).map(|&(s, secs)| (g.st[s as usize], secs)).chain(last) {
+            if secs >= 0 {
                 let e = &mut w.d[v as usize];
                 if e.1 != st || secs < e.0 {
                     *e = (secs, st);
@@ -805,7 +806,9 @@ mod tests {
                     v
                 };
                 let (arrive, leave) = (walks(&mut rng), walks(&mut rng));
-                let place = [Via { stops: &[], stay: rng.range(0, 2) * 600, arrive: &arrive, leave: &leave }];
+                // (and walked to straight from the origin, and from it to the destination)
+                let (from_origin, to_dest) = ((rng.below(2) == 0).then(|| rng.range(0, 40) * 60), (rng.below(2) == 0).then(|| rng.range(0, 40) * 60));
+                let place = [Via { stops: &[], stay: rng.range(0, 2) * 600, arrive: &arrive, leave: &leave, from_origin, to_dest }];
                 let (mut acc, mut egr) = (Vec::new(), Vec::new());
                 let mut q = query(&mut rng, &tt, fp, &mut acc, &mut egr, date);
                 if rng.below(2) == 0 {

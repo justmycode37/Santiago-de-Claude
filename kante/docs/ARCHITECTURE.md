@@ -198,7 +198,9 @@ pub struct Query<'a> {
 /// (place → stop), each stop once; it is a node of its own in the search, the best arrival there each round
 /// starting the next layer from its `leave` stops once (`Leg::ToVia`/`FromVia`).
 pub struct Via<'a> { pub stops: &'a [StopIdx], pub stay: Secs,
-                     pub arrive: &'a [(StopIdx, Secs)], pub leave: &'a [(StopIdx, Secs)] }
+                     pub arrive: &'a [(StopIdx, Secs)], pub leave: &'a [(StopIdx, Secs)],
+                     // the walks straight from the origin to the first, from the last to the destination
+                     pub from_origin: Option<Secs>, pub to_dest: Option<Secs> }
 
 /// The traveller sits in `trip` (service date `date`) and its next stop is position `next_pos`.
 pub struct Onboard { pub trip: TripIdx, pub date: Date, pub next_pos: u16 }

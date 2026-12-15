@@ -59,9 +59,9 @@
 //!   Beyond its own stops a via is a place: a ride that ends at a stop of
 //!   `Via::arrive` reaches it on foot, and the next ride is boarded at a stop
 //!   of `Via::leave` after the stay and the walk there (plus the change time
-//!   after a ride). From the origin it is reached through an access stop of
-//!   its `arrive` list, and the destination from it through an egress stop of
-//!   its `leave` list (walks chained at that stop). Not from one of its own
+//!   after a ride; on through the next vias the stop is one of, with their
+//!   stays). From the origin it is walked to straight (`Via::from_origin`), and
+//!   the destination straight from it (`Via::to_dest`). Not from one of its own
 //!   stops on to another: that is a change at the station, walked as one.
 
 mod days;
@@ -299,6 +299,10 @@ pub struct Via<'a> {
     pub arrive: &'a [(StopIdx, Secs)],
     /// (stop, seconds from the place to it on foot), each stop once.
     pub leave: &'a [(StopIdx, Secs)],
+    /// First via only: seconds from the origin straight to the place on foot, if it is walked to so.
+    pub from_origin: Option<Secs>,
+    /// Last via only: seconds from the place straight to the destination on foot, if it is walked to so.
+    pub to_dest: Option<Secs>,
 }
 
 impl<'a> Query<'a> {

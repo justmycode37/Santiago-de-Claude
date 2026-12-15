@@ -338,10 +338,10 @@ struct Engine<'a> {
     vbest: [[[(Secs, u32); 2]; R]; MAX_VIA],
     /// Vias whose place was reached sooner in the running round.
     vdirty: u8,
-    /// Seconds from the origin to the first via's place (through an access stop not its own, one of its own), and
-    /// from the last via's place to the destination (from it reached either way): walks chained at a stop.
-    w0: [Secs; 2],
-    to_dest: [Secs; 2],
+    /// Seconds from the origin straight to the first via's place, and from the last via's place straight to the
+    /// destination (`Via::from_origin`, `Via::to_dest`; `INF`: not walked so).
+    w0: Secs,
+    to_dest: Secs,
 }
 
 /// Of a via's place reached two ways (from a stop not its own, from one of its own; see `Engine::vbest`), the earliest
@@ -409,8 +409,8 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
         stays,
         vbest: [[[(INF, NONE); 2]; R]; MAX_VIA],
         vdirty: 0,
-        w0: [INF; 2],
-        to_dest: [INF; 2],
+        w0: INF,
+        to_dest: INF,
     };
     let ok = e.set_egress();
     e.set_vias(vias);
@@ -487,38 +487,28 @@ impl<'a> Engine<'a> {
                 self.s.egress[vs] = self.s.egress[vs].min(secs);
             }
         }
-        // the destination walked to from the last via's place, through an egress stop of its `leave` list
-        if let Some((j, v)) = vias.iter().enumerate().last() {
-            let last = self.last_off();
-            for &(t, secs) in v.leave.iter().filter(|&&(t, secs)| (t as usize) < n && secs >= 0) {
-                let e = self.s.egress[last + t as usize];
-                if e != INF {
-                    let own = self.s.sflags[j * n + t as usize] & F_VIA != 0;
-                    for (o, d) in self.to_dest.iter_mut().enumerate() {
-                        if o == 0 || !own {
-                            *d = (*d).min(secs + e);
-                        }
-                    }
-                }
-            }
-            self.min_egress = self.min_egress.min(self.to_dest[0]);
+        // the first via's place walked to straight from the origin, the destination straight from the last's
+        let ok = |w: Option<Secs>| w.filter(|&w| w >= 0).unwrap_or(INF);
+        if let (Some(first), Some(last)) = (vias.first(), vias.last()) {
+            (self.w0, self.to_dest) = (ok(first.from_origin), ok(last.to_dest));
+            self.min_egress = self.min_egress.min(self.to_dest);
         }
     }
 
-    /// The layers a journey can start in at access stop `s` (walking to a via is going through it), with the stays
-    /// that adds, and whether to board there in that layer (not when the next layer has it as early: a via without
-    /// stay).
-    fn start_layers(&self, s: StopIdx) -> std::iter::Take<std::array::IntoIter<(usize, Secs, bool), L>> {
+    /// The layers a journey can start in at access stop `s` (walking to a via is going through it), from layer
+    /// `first` on, with the stays that adds, and whether to board there in that layer (not when the next layer has
+    /// it as early: a via without stay).
+    fn start_layers(&self, s: StopIdx, first: usize) -> std::iter::Take<std::iter::Skip<std::array::IntoIter<(usize, Secs, bool), L>>> {
         let n = self.s.n_stops;
-        let mut v = [(0, 0, true); L];
-        let (mut j, mut extra) = (0, 0);
+        let mut v = [(first, 0, true); L];
+        let (mut j, mut extra) = (first, 0);
         while j + 1 < self.nl && self.s.sflags[j * n + s as usize] & F_VIA != 0 {
             v[j].2 = self.stays[j] > 0;
             extra += self.stays[j];
             j += 1;
             v[j] = (j, extra, true);
         }
-        v.into_iter().take(j + 1)
+        v.into_iter().skip(first).take(j + 1 - first)
     }
 
     fn reset(&mut self) {
@@ -836,8 +826,9 @@ impl<'a> Engine<'a> {
         }
         self.vbest[j][k][o] = (at, vs as u32);
         self.vdirty |= 1 << j;
-        if j + 2 == self.nl {
-            let t = at.saturating_add(self.stays[j]).saturating_add(self.to_dest[o]);
+        // (no walk to the destination: `INF` plus a time before the query date's midnight is no arrival)
+        if j + 2 == self.nl && self.to_dest != INF {
+            let t = at + self.stays[j] + self.to_dest;
             if t < self.target_best[k] {
                 for x in &mut self.target_best[k..] {
                     *x = (*x).min(t);
@@ -848,7 +839,8 @@ impl<'a> Engine<'a> {
     }
 
     /// On from the place of via `j`, reached sooner in round `k`: boarding at the stops of its `leave` list, in the
-    /// next layer, after the stay, the walk and the change time (a ride came before).
+    /// next layer, after the stay, the walk and the change time (a ride came before); and on through the vias after
+    /// it that have the stop, after their stays.
     #[cold]
     #[inline(never)]
     fn via_left(&mut self, k: usize, j: usize) {
@@ -863,9 +855,10 @@ impl<'a> Engine<'a> {
             if b == INF {
                 continue;
             }
-            let vt = (j + 1) * n + t as usize;
+            let (vt, cand, from) = ((j + 1) * n + t as usize, b + self.stays[j] + w + self.margin, VIA_PAR + (2 * j + o) as u32);
             let star = self.ready_star(k, vt);
-            self.set_ready(k, vt, t, b + self.stays[j] + w + self.margin, VIA_PAR + (2 * j + o) as u32, star);
+            self.set_ready(k, vt, t, cand, from, star);
+            self.via_walked(k, vt, t, cand, from as usize);
         }
     }
 
@@ -1382,7 +1375,7 @@ impl<'a> Engine<'a> {
         #[cfg(feature = "stats")]
         let t_seeds = std::time::Instant::now();
         for (n, &s) in acc.iter().enumerate() {
-            for (layer, extra, board) in self.start_layers(s) {
+            for (layer, extra, board) in self.start_layers(s, 0) {
                 if !board {
                     continue;
                 }
@@ -1391,21 +1384,13 @@ impl<'a> Engine<'a> {
                 self.seeds_at(s, a, a - late[n], layer as u8, false, &mut seeds);
             }
         }
-        // the first via's place walked to from the origin, through an access stop of its `arrive` list (one that the
-        // traveller does not mind walking to), and on from it to the stops of its `leave` list
-        if self.nl > 1 {
-            for (n, &s) in acc.iter().enumerate() {
-                let f = self.s.sflags[s as usize];
-                if late[n] == 0 && f & F_EGRESS != 0 {
-                    let o = (f & F_VIA != 0) as usize;
-                    self.w0[o] = self.w0[o].min(self.s.access[s as usize] + self.s.egress[s as usize]);
-                }
-            }
+        // the first via's place walked to straight from the origin, and on from it to the stops of its `leave` list
+        // (and through the vias after it that have the stop)
+        if self.w0 != INF {
             for &(t, w) in q.via[0].leave.iter().filter(|&&(t, w)| (t as usize) < n_stops && w >= 0) {
-                let (w0, _) = pick(self.w0, self.s.sflags[t as usize] & F_VIA != 0);
-                if w0 != INF {
-                    let a = w0 + self.stays[0] + w;
-                    self.seeds_at(t, a, a, 1, true, &mut seeds);
+                for (layer, extra, _) in self.start_layers(t, 1).filter(|l| l.2) {
+                    let a = self.w0 + self.stays[0] + w + extra;
+                    self.seeds_at(t, a, a, layer as u8, true, &mut seeds);
                 }
             }
         }
@@ -1491,7 +1476,7 @@ impl<'a> Engine<'a> {
     fn set_access_ready(&mut self, acc: &[StopIdx], late: &[Secs], t: Secs) {
         let n = self.s.n_stops;
         for (i, &s) in acc.iter().enumerate() {
-            for (layer, extra, _) in self.start_layers(s) {
+            for (layer, extra, _) in self.start_layers(s, 0) {
                 let vs = layer * n + s as usize;
                 self.s.lab[vs * R].ready = if late[i] > 0 { INF } else { t + self.s.access[s as usize] + extra };
                 self.touch(vs);
@@ -1568,11 +1553,10 @@ impl<'a> Engine<'a> {
         let onboard_mode = q.onboard.is_some();
         let mut legs: Vec<Leg> = Vec::with_capacity(2 * k + 3);
         let (arr, vs) = if vs >= VIA_PAR {
-            let o = (vs - VIA_PAR) as usize % 2;
             let mut to = Vec::with_capacity(1);
             let (j, fv, at) = self.to_via(k, vs, &mut to)?;
             let dep = at + self.stays[j];
-            let arr = dep + self.to_dest[o];
+            let arr = dep + self.to_dest;
             legs.push(Leg::FromVia { via: j as u8, to: NONE, dep, arr });
             legs.extend(to);
             (arr, fv)
@@ -1624,13 +1608,16 @@ impl<'a> Engine<'a> {
                 return None;
             }
             let off = rec.layer as usize * n_st;
+            // (boarded in a later layer than the walk from via `j`'s place reaches: the stays at the vias after it
+            // that have the stop, before the ride)
+            let after = |j: usize| -> Secs { self.stays[j + 1..rec.layer as usize].iter().sum() };
             if rec.vstart {
                 // walked from the origin to the first via's place, and on from it (see `run_access`)
-                let (w0, _) = pick(self.w0, s.sflags[board_stop as usize] & F_VIA != 0);
                 let w = self.leave_walk(0, board_stop)?;
-                dep = first_dep - w - self.stays[0] - w0;
-                legs.push(Leg::FromVia { via: 0, to: board_stop, dep: first_dep - w, arr: first_dep });
-                legs.push(Leg::ToVia { via: 0, from: NONE, dep, arr: dep + w0 });
+                let on = first_dep - after(0);
+                dep = on - w - self.stays[0] - self.w0;
+                legs.push(Leg::FromVia { via: 0, to: board_stop, dep: on - w, arr: on });
+                legs.push(Leg::ToVia { via: 0, from: NONE, dep, arr: dep + self.w0 });
                 break;
             }
             if k == 1 && !onboard_mode {
@@ -1653,7 +1640,7 @@ impl<'a> Engine<'a> {
             if from_vs >= VIA_PAR {
                 // walked to a via's place and on from it, as late as catches the ride
                 let j = (from_vs - VIA_PAR) as usize / 2;
-                let on = first_dep - self.margin;
+                let on = first_dep - self.margin - after(j);
                 let w = self.leave_walk(j, board_stop)?;
                 legs.push(Leg::FromVia { via: j as u8, to: board_stop, dep: on - w, arr: on });
                 vs = self.to_via(k, from_vs, &mut legs)?.1;

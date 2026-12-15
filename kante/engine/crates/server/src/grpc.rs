@@ -843,6 +843,57 @@ mod tests {
         assert_eq!(walks(&r), vec![(to, "b".to_string(), "Hut".to_string()), (from, "Hut".to_string(), "b".to_string())]);
     }
 
+    #[tokio::test]
+    async fn a_plan_through_a_place_walks_straight_from_the_start_and_not_to_its_own_stop() {
+        // `t1` and `t2`, today at 10:00 and 10:30 from `q` (Bern), ten minutes later at `b` and ten more at `c`; `t3` at
+        // 09:50 from `q` to `x`, 110 m from `b`, at 10:00
+        let s = svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 47.06), ("x", 46.961)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            for t in ["t1", "t2", "t3"] {
+                tt.strings.push(t);
+            }
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }, Pattern { line: 0, stops_off: 3, n_stops: 2, trips_off: 2, n_trips: 1 }].into();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2, 0, 3].into(), vec![0; 5].into());
+            let trip = |pattern, gtfs_id| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, flags: 0, headway_s: 0, pad: 0 };
+            tt.trips = vec![trip(0, 1), trip(0, 2), trip(1, 3)].into();
+            tt.set_times(&[600, 610, 620, 630, 640, 650, 590, 600].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
+            tt.service_bits = vec![0b010; 3].into();
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 2, 3, 4, 5].into(), vec![(0, 0), (1, 0), (0, 1), (0, 2), (1, 1)].into());
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let st = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let walks = |r: &pb::PlanResponse| -> Vec<(i32, String)> {
+            r.journeys[0].legs.iter().filter_map(|l| match &l.kind {
+                Some(pb::leg::Kind::Walk(w)) => Some((w.kind, w.to.as_ref().unwrap().name.clone())),
+                _ => None,
+            }).collect()
+        };
+        let (to, from) = (pb::WalkKind::ToVia as i32, pb::WalkKind::FromVia as i32);
+        let at = |m: i32| time::to_unix(today, m * 60) as u32;
+        // from a point 600 m from `b`, through one 220 m on from it, 330 m from `b` (both 15 min from Bern): straight
+        // there and on to `b` for the 10:10, not by `b` (17 min), which leaves the 10:40
+        let hut = pb::Via { place: Some(pb::PlaceRef { pos: coord(46.957, 7.439), name: Some("Hut".into()), ..Default::default() }), ..Default::default() };
+        for (arrive_by, t) in [(false, at(9 * 60 + 55)), (true, at(620))] {
+            let start = Some(pb::plan_request::Start::From(place(46.955, 7.439).unwrap()));
+            let req = pb::PlanRequest { start, to: st("c"), time: Some(t), arrive_by, via: vec![hut.clone()], ..Default::default() };
+            let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+            assert_eq!(r.journeys[0].arr, at(620), "arrive by: {arrive_by}");
+            assert_eq!(walks(&r), vec![(to, "Hut".to_string()), (from, "b".to_string())]);
+        }
+        // through the station `b` with a stay, walked to from `x` off `t3`: on from `b` at once with `t1`, no walk from
+        // the station to its own stop
+        let start = Some(pb::plan_request::Start::From(st("st").unwrap()));
+        let req = pb::PlanRequest { start, to: st("c"), time: Some(at(9 * 60 + 45)), via: vec![pb::Via { place: st("b"), stay_s: 300, ..Default::default() }], ..Default::default() };
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        assert_eq!((r.journeys[0].arr, walks(&r)), (at(620), vec![(to, "b".to_string())]));
+    }
+
     #[test]
     fn a_shared_journey_needs_both_ends_and_their_positions() {
         let now = crate::moment::now_unix() as u32;
