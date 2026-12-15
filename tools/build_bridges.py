@@ -288,6 +288,7 @@ def plan_length(line):
 def trim(line, d):
     """`line` shortened by `d` metres (plan) at each end (the rail slabs run on past the line's ends by their half width)."""
     if d <= 0: return line
+    d = min(d, plan_length(line) / 4)  # (a bridge shorter than its run-on: its middle half, not one end cut)
     for _ in range(2):
         seg = np.hypot(*np.diff(line[:, :2], axis=0).T)
         cum = np.concatenate([[0], np.cumsum(seg)])
@@ -539,8 +540,9 @@ def main():
         lo, hi = line[:, :2].min(0), line[:, :2].max(0)
         if hi[0] < box[0] or lo[0] > box[2] or hi[1] < box[1] or lo[1] > box[3]: continue
         c = kind(at)
-        near = {id(w): w for x in range(int(np.floor(lo[0] * 100)), int(np.floor(hi[0] * 100)) + 1)
-                for y in range(int(np.floor(lo[1] * 100)), int(np.floor(hi[1] * 100)) + 1) for w in grid.get((x, y), [])}
+        glo, ghi = lo - 0.0002, hi + 0.0002  # (the cells within match_structure's 8 m too, across a cell's edge)
+        near = {id(w): w for x in range(int(np.floor(glo[0] * 100)), int(np.floor(ghi[0] * 100)) + 1)
+                for y in range(int(np.floor(glo[1] * 100)), int(np.floor(ghi[1] * 100)) + 1) for w in grid.get((x, y), [])}
         s = match_structure(line, c, near.values())
         i = -int(at['OBJECTID']) if c == 'rail' else int(at['OBJECTID'])
         if ids.setdefault(i, uuid) != uuid: count['same id'] += 1

@@ -180,9 +180,9 @@ function modelOf(view: View3D, b: Bridge): Model | null {
     // (at the bridge's end it springs from the land: not where that is under it, the arch hanging in the air)
     spring.push(r != null && (ha || foot[j] >= crown - r - 1) && (hb || foot[j + 1] >= crown - r - 1) ? crown - r : null);
   }
-  /** A support's top: the lower springing of its arches when it has one on both sides, else the deck's underside (an
-   *  arch's side covers the wall's half by it up to there). */
-  const topAt = (p: number) => spring[p - 1] != null && spring[p] != null ? Math.min(spring[p - 1]!, spring[p]!) : under(supports[p]);
+  /** A support's top: the higher springing of its arches when it has one on both sides (no hole under the higher one),
+   *  else the deck's underside (an arch's side covers the wall's half by it up to there). */
+  const topAt = (p: number) => spring[p - 1] != null && spring[p] != null ? Math.max(spring[p - 1]!, spring[p]!) : under(supports[p]);
   // the piers: by an arch a wall as wide as the deck; else where the deck is high over the ground there
   for (let p = 1; p + 1 < supports.length; p++) {
     const s = supports[p], wall = spring[p - 1] != null || spring[p] != null;
@@ -229,7 +229,10 @@ function modelOf(view: View3D, b: Bridge): Model | null {
       const ll = pointAt(t), [ux, uy] = dir(pieceAt(t)[0]), g = groundAt(view, ll), a = (LEG_M / 2) * k;
       for (const s of [1, -1]) {
         const o = (halfM + LEG_M / 2) * k * s;
-        m.legs.push(mercX(ll[0]) - uy * o, mercY(ll[1]) + ux * o, ux * a, uy * a, -uy * a, ux * a, deck(t) + top + 0.5, g > 0 ? Math.min(g, under(t)) : under(t));
+        // (in two: over and under the deck, each sorted by its own depth against the deck)
+        const lx = mercX(ll[0]) - uy * o, ly = mercY(ll[1]) + ux * o;
+        m.legs.push(lx, ly, ux * a, uy * a, -uy * a, ux * a, deck(t) + top + 0.5, under(t));
+        if (g > 0 && g < under(t)) m.legs.push(lx, ly, ux * a, uy * a, -uy * a, ux * a, under(t), g);
       }
     }
     // a suspension bridge's main cables (a piece between each two hangers, with the first), a cable-stayed one's stays

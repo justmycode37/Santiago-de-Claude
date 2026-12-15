@@ -22,7 +22,7 @@ function load(key: string, url: string, got: (json: unknown) => void) {
   fetch(url, { cache: 'no-cache' }).then((res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
-  }).then((json) => { failed.delete(key); got(json); }, () => { failed.set(key, Date.now()); setTimeout(kick, RETRY_MS + 100); })
+  }).then((json) => { got(json); failed.delete(key); }).catch(() => { failed.set(key, Date.now()); setTimeout(kick, RETRY_MS + 100); })
     .finally(() => loading.delete(key));
 }
 

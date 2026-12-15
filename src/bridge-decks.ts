@@ -180,6 +180,9 @@ export function interp(xs: ArrayLike<number>, ys: ArrayLike<number>, x: number):
 export function matchReal(bridge: Bridge, reals: RealBridge[]): void {
   const { pts, along } = bridge, n = pts.length - 1;
   const at: number[] = [], hs: number[] = [], by = new Map<Structure, number>();
+  // (a railway's bridge is not a road's, nor a road's a railway's; a tram's may be either)
+  const rail = bridge.cls === 'rail';
+  if (bridge.cls !== 'transit') reals = reals.filter((r) => (r.c === 'rail') === rail);
   for (let k = 0; k <= n; k++) {
     const hit = reals.length ? nearestBridge(reals, pts[k], pts[Math.max(0, k - 1)], pts[Math.min(n, k + 1)], MATCH_M) : null;
     if (!hit) continue;

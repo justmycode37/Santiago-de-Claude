@@ -118,12 +118,17 @@ console.log('real bridges (bridges/)');
   check(near(r.along[24], (Math.PI / 2) * R, 0.5) && near(r.box[3], 46 + R * ky, 1e-6), `metres along it (${r.along[24].toFixed(1)}), its box`);
 
   // the base map's bridge on it: the same arc in 6 points (its chords up to 3 m inside the arc), the other way round
-  const chain = (pts: LngLat[]) => bridgeChains([{ cls: 'rail', pts }], [], () => false)[0];
-  const curved = chain(arc(5).reverse().map(([x, y]) => [x, y]));
+  const chain = (pts: LngLat[], cls = 'minor') => bridgeChains([{ cls, pts }], [], () => false)[0];
+  const curved = chain(arc(5).reverse().map(([x, y]) => [x, y]), 'rail');
   matchReal(curved, reals);
   check(!!curved.real && curved.real.length === 6 && near(curved.real[0], 610, 0.05) && near(curved.real[5], 600, 0.05),
     `a curved bridge: its heights at its points (${curved.real && [...curved.real].map((h) => h.toFixed(1)).join(' ')})`);
   check(curved.structure === 'arch', 'its structure');
+  // the base map's railway on the road bridge: not its; a tram there: its
+  const onRoad = (cls: string) => chain([[7.01, 46 + 12 * ky], [7.01 + 50 * kx, 46 + 12 * ky], [7.01 + 100 * kx, 46 + 12 * ky]], cls);
+  const railOn = onRoad('rail'), tramOn = onRoad('transit'), roadOnRail = chain(arc(5).map(([x, y]) => [x, y]), 'minor');
+  matchReal(railOn, reals); matchReal(tramOn, reals); matchReal(roadOnRail, reals);
+  check(railOn.real === null && !!tramOn.real && roadOnRail.real === null, 'a railway on a road bridge, a road on a railway\'s: not matched; a tram: matched');
   // a railway bridge 12 m off the road bridge: not on it
   const beside = chain([[7.01, 46], [7.01 + 50 * kx, 46], [7.01 + 100 * kx, 46]]);
   matchReal(beside, reals);

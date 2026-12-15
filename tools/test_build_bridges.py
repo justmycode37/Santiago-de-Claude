@@ -75,6 +75,14 @@ class Bridges(unittest.TestCase):
         self.assertLess(np.abs(r - 50).max(), 0.2)  # on the centre line, not a side
         self.assertTrue(np.all((xyz[:, 2] > 999.9) & (xyz[:, 2] < 1003.2)))  # the top, not the bottom
 
+    def test_trim_a_short_bridge_at_both_ends(self):
+        line = np.array([[0, 0, 0], [4, 0, 0]], float)  # 4 m long, run-on 2.5 m: its middle half, centred
+        out = builder.trim(line, 2.5)
+        xs = sorted(out[:, 0])
+        self.assertAlmostEqual(xs[0], 1.0); self.assertAlmostEqual(xs[-1], 3.0)
+        long = builder.trim(np.array([[0, 0, 0], [20, 0, 0]], float), 2.5)
+        self.assertEqual(sorted(long[:, 0]), [2.5, 17.5])
+
     def test_tiles_across_an_edge(self):
         x, y = builder.tile_xy(8.6, 47.4)
         west = x * 360 / 4096 - 180  # the tile's west edge

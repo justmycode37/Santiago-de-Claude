@@ -502,8 +502,8 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 - **Its real height** (`src/app/bridge-heights.ts`): `bridges/` holds every bridge's deck line with its height from
   swisstopo's swissTLM3D (its 3D Tiles, `ch.swisstopo.swisstlm3d.3d`), 60,696 bridges in 1004 files of web-Mercator
   zoom-12 tiles, 6.4 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
-  again after 30 s at the earliest). A drawn bridge takes a measured one when at least 70% of its points lie within
-  6 m of it, running its way (`matchReal()`). The measured heights are kept as they rise and fall along the bridge
+  again after 30 s at the earliest). A drawn bridge takes a measured one of its kind (a railway's or a road's; a tram's
+  either) when at least 70% of its points lie within 6 m of it, running its way (`matchReal()`). The measured heights are kept as they rise and fall along the bridge
   (×1.3, as the terrain) and set on the drawn ground at the bridge's solid ends, so they meet the land however the
   two heights differ; with one solid end the shift at that end is used throughout, with none the middle shift of the
   bridges in view. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
