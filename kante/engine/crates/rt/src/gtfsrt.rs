@@ -212,34 +212,32 @@ fn trip_update(b: &[u8], feed_ts: i64) -> Result<RtJourney> {
     Ok(j)
 }
 
-/// Fast 64-bit hash of raw protobuf bytes (FNV-1a + SplitMix64 finalizer) for incremental poll change detection.
+/// Decode a GTFS-RT `FeedMessage` (gzip is detected and unpacked), calling
+/// `sink` once per entity that carries a `TripUpdate`, in feed order.
+///
+/// Mapping onto the shared model: `journey_ref` = `original_trip_id`,
+/// `trip_id` = `trip_id`, `operating_day` = `start_date`, `line_ref` =
+/// `route_id`, `cancelled` = CANCELED/DELETED, `extra` = ADDED/REPLACEMENT/
+/// DUPLICATED; per stop `stop_ref` = `stop_id`, `order` = `stop_sequence`,
+/// `expected_*` = absolute `time` where given, `arr_delay`/`dep_delay` =
+/// `delay` where given, `cancelled` = SKIPPED, `no_data` = NO_DATA.
+pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<FeedMeta> {
+    parse_gtfs_rt_streaming(bytes, |meta, _, raw| { sink(trip_update(raw, meta.timestamp)?); Ok(()) })
+}
+
+/// FNV-1a + SplitMix64 64-bit hash of raw protobuf bytes for incremental poll change detection.
 #[inline]
 pub fn hash_bytes(b: &[u8]) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for &x in b {
-        h ^= x as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h ^= h >> 30;
-    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    h ^= h >> 27;
-    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    let mut h = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x0000_0100_0000_01b3));
+    h = (h ^ (h >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h = (h ^ (h >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     h ^ (h >> 31)
 }
 
-/// Decode one raw protobuf `TripUpdate` message (from [`parse_gtfs_rt_streaming`]) into an [`RtJourney`].
-pub fn decode_trip_update(raw: &[u8], feed_ts: i64) -> Result<RtJourney> {
-    trip_update(raw, feed_ts)
-}
+pub fn decode_trip_update(raw: &[u8], feed_ts: i64) -> Result<RtJourney> { trip_update(raw, feed_ts) }
 
-/// Stream a GTFS-RT `FeedMessage` without decoding `TripUpdate` bodies up front: `on_entity` is called for each
-/// non-deleted `FeedEntity` with a `TripUpdate`, passing `(&header_meta, content_hash, raw_trip_update_bytes)` so
-/// unchanged updates across polls can skip protobuf decoding and timetable matching. The header is read before any
-/// entity, wherever the document puts it: every entity is judged by its document's time and timetable version.
-pub fn parse_gtfs_rt_streaming<E>(bytes: &[u8], mut on_entity: E) -> Result<FeedMeta>
-where
-    E: FnMut(&FeedMeta, u64, &[u8]) -> Result<()>,
-{
+/// Stream a GTFS-RT `FeedMessage`, reading the header first wherever it appears and yielding raw `TripUpdate` bytes.
+pub fn parse_gtfs_rt_streaming<E: FnMut(&FeedMeta, u64, &[u8]) -> Result<()>>(bytes: &[u8], mut on_entity: E) -> Result<FeedMeta> {
     let bytes: Cow<[u8]> = if crate::siri::is_gzip(bytes) {
         let mut out = Vec::with_capacity(bytes.len() * 4);
         flate2::read::MultiGzDecoder::new(bytes).read_to_end(&mut out)?;
@@ -264,9 +262,7 @@ where
     let mut pb = Pb::new(&bytes);
     while let Some((f, v)) = pb.next()? {
         if let (2, Val::Bytes(m)) = (f, v) {
-            let mut e = Pb::new(m);
-            let mut deleted = false;
-            let mut raw_tu: Option<&[u8]> = None;
+            let (mut e, mut deleted, mut raw_tu) = (Pb::new(m), false, None);
             while let Some((f, v)) = e.next()? {
                 match (f, v) {
                     (2, Val::Varint(x)) => deleted = x != 0,
@@ -281,22 +277,6 @@ where
         }
     }
     Ok(meta)
-}
-
-/// Decode a GTFS-RT `FeedMessage` (gzip is detected and unpacked), calling
-/// `sink` once per entity that carries a `TripUpdate`, in feed order.
-///
-/// Mapping onto the shared model: `journey_ref` = `original_trip_id`,
-/// `trip_id` = `trip_id`, `operating_day` = `start_date`, `line_ref` =
-/// `route_id`, `cancelled` = CANCELED/DELETED, `extra` = ADDED/REPLACEMENT/
-/// DUPLICATED; per stop `stop_ref` = `stop_id`, `order` = `stop_sequence`,
-/// `expected_*` = absolute `time` where given, `arr_delay`/`dep_delay` =
-/// `delay` where given, `cancelled` = SKIPPED, `no_data` = NO_DATA.
-pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<FeedMeta> {
-    parse_gtfs_rt_streaming(bytes, |meta, _, raw| {
-        sink(trip_update(raw, meta.timestamp)?);
-        Ok(())
-    })
 }
 
 /// Minimal protobuf writer, used by tests (here and in the matcher) to
@@ -436,22 +416,18 @@ mod tests {
         assert!(j.cancelled && j.journey_ref.is_empty() && j.calls.is_empty());
     }
 
-    /// The header is the document's wherever it stands: an entity before it is judged by the document's time and
-    /// timetable version, not by none.
     #[test]
     fn the_header_after_the_entities() {
-        let f = feed();
-        let head = header(1_795_211_721, "20261118");
+        let (f, head) = (feed(), header(1_795_211_721, "20261118"));
         let mut late = f[head.len()..].to_vec();
         late.extend(&head);
         let mut seen = Vec::new();
         let meta = parse_gtfs_rt_streaming(&late, |m, _, raw| {
             seen.push((m.timestamp, m.feed_version.clone(), decode_trip_update(raw, m.timestamp)?.recorded_at));
             Ok(())
-        })
-        .unwrap();
+        }).unwrap();
         assert_eq!((meta.timestamp, meta.journeys), (1_795_211_721, 3));
-        assert!(seen.iter().all(|s| *s == (1_795_211_721, "20261118".to_string(), 1_795_211_721)), "{seen:?}");
+        assert!(seen.iter().all(|s| *s == (1_795_211_721, "20261118".into(), 1_795_211_721)), "{seen:?}");
     }
 
     #[test]

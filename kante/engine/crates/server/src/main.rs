@@ -99,27 +99,15 @@ fn main() -> Result<()> {
     }
 }
 
-/// The regions an engine would be built for (`--regions`, else `KANTE_REGIONS`, else Switzerland alone:
-/// `kante_core::region`) and where each of their raw inputs is expected under the data directory, one a line:
-/// `region<TAB>kind<TAB>id<TAB>path`. For people and for scripts (kante/scripts/fetch/): the table is in the code.
 fn regions(args: &Args) -> Result<()> {
     use kante_core::region;
-    let regions = region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))?;
-    for r in regions {
-        for f in r.feeds {
-            println!("{}\tfeed\t{}\t{}", r.id, f.id, f.path);
-        }
-        for c in r.colours {
-            println!("{}\tcolours\t{}\t{}", r.id, c.id, c.path);
-        }
+    for r in region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))? {
+        for f in r.feeds { println!("{}\tfeed\t{}\t{}", r.id, f.id, f.path); }
+        for c in r.colours { println!("{}\tcolours\t{}\t{}", r.id, c.id, c.path); }
         for (name, list) in r.sources() {
-            for s in list {
-                println!("{}\t{name}\t{}\t{}", r.id, s.id, s.path);
-            }
+            for s in list { println!("{}\t{name}\t{}\t{}", r.id, s.id, s.path); }
         }
-        for l in r.live {
-            println!("{}\tlive\t{}\t{}", r.id, l.id, l.url);
-        }
+        for l in r.live { println!("{}\tlive\t{}\t{}", r.id, l.id, l.url); }
     }
     Ok(())
 }
@@ -141,10 +129,7 @@ fn wikidata_wanted(args: &Args) -> Result<()> {
     use std::io::Write;
     let pbfs = match args.get("pbf") {
         Some(p) => vec![PathBuf::from(p)],
-        None => {
-            let regions = kante_core::region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", kante_core::region::ENV))?;
-            build::extracts_for(&args.data_dir(), &regions, false)
-        }
+        None => build::extracts_for(&args.data_dir(), &kante_core::region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", kante_core::region::ENV))?, false),
     };
     if pbfs.is_empty() || pbfs.iter().any(|p| !p.exists()) {
         bail!("no OpenStreetMap extract ({})", pbfs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));

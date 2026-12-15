@@ -103,19 +103,7 @@ impl From<model::LineBadge> for pb::Line {
 }
 
 fn poi_info(i: kante_search::PoiInfo) -> pb::PoiInfo {
-    pb::PoiInfo {
-        cuisine: i.cuisine,
-        diet: i.diet,
-        opening_hours: i.opening_hours,
-        website: i.website,
-        phone: i.phone,
-        image: i.image,
-        wikidata: i.wikidata,
-        brand_wikidata: i.brand_wikidata,
-        stars: i.stars,
-        wheelchair: i.wheelchair,
-        logo: i.logo,
-    }
+    pb::PoiInfo { cuisine: i.cuisine, diet: i.diet, opening_hours: i.opening_hours, website: i.website, phone: i.phone, image: i.image, wikidata: i.wikidata, brand_wikidata: i.brand_wikidata, stars: i.stars, wheelchair: i.wheelchair, logo: i.logo }
 }
 
 impl From<model::Place> for pb::Place {
@@ -773,15 +761,7 @@ impl From<model::FeedStatus> for pb::FeedStatus {
 
 impl From<model::RealtimeMeta> for pb::RealtimeMeta {
     fn from(r: model::RealtimeMeta) -> Self {
-        pb::RealtimeMeta {
-            enabled: r.enabled,
-            source: r.source.as_deref().map_or(0, live_source),
-            updated_at: r.updated_at.map(ts),
-            trips: r.trips.map(|n| n as u32),
-            extras: r.extras.map(|n| n as u32),
-            error: r.error,
-            feeds: r.feeds.into_iter().map(Into::into).collect(),
-        }
+        pb::RealtimeMeta { enabled: r.enabled, source: r.source.as_deref().map_or(0, live_source), updated_at: r.updated_at.map(ts), trips: r.trips.map(|n| n as u32), extras: r.extras.map(|n| n as u32), error: r.error, feeds: r.feeds.into_iter().map(Into::into).collect() }
     }
 }
 
@@ -789,20 +769,11 @@ impl From<model::Region> for pb::Region {
     fn from(r: model::Region) -> Self {
         let [w, s, e, n] = r.bounds;
         pb::Region {
-            id: r.id.to_string(),
-            name: r.name.to_string(),
-            countries: r.countries.into_iter().map(str::to_string).collect(),
+            id: r.id.into(), name: r.name.into(), countries: r.countries.into_iter().map(str::to_string).collect(),
             bounds: Some(pb::BBox { south_west: Some(ll(s, w)), north_east: Some(ll(n, e)) }),
-            valid_from: r.valid_from,
-            valid_to: r.valid_to,
-            features: r.features.into_iter().map(str::to_string).collect(),
-            attribution: r.attribution,
-            fare_networks: r.fare_networks.into_iter().map(str::to_string).collect(),
-            feeds: r
-                .feeds
-                .into_iter()
-                .map(|f| pb::FeedInfo { id: f.id, name: f.name, version: f.version, valid_from: f.valid_from, valid_to: f.valid_to, realtime: f.realtime.map(Into::into) })
-                .collect(),
+            valid_from: r.valid_from, valid_to: r.valid_to, features: r.features.into_iter().map(str::to_string).collect(),
+            attribution: r.attribution, fare_networks: r.fare_networks.into_iter().map(str::to_string).collect(),
+            feeds: r.feeds.into_iter().map(|f| pb::FeedInfo { id: f.id, name: f.name, version: f.version, valid_from: f.valid_from, valid_to: f.valid_to, realtime: f.realtime.map(Into::into) }).collect(),
         }
     }
 }

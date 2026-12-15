@@ -7,8 +7,6 @@ pub struct LineBadge {
     pub category: String,
     pub mode: &'static str,
     pub operator: String,
-    /// The line's colour and the colour of text on it, `RRGGBB`; empty where the timetable has none
-    /// (`Timetable::line_colors`).
     pub color: String,
     pub text_color: String,
 }
@@ -64,7 +62,6 @@ pub struct Quay {
     pub side: Option<QuaySide>,
     pub access: Option<&'static str>,
     pub modes: Vec<&'static str>,
-    /// Its station's railway number where `station_id` does not say it (engine.proto, `Quay.station_number`).
     pub station_number: Option<u32>,
 }
 
@@ -231,7 +228,6 @@ pub struct RideLeg {
     pub change_stops: Vec<ChangeStop>,
     /// Bikes on the trip, as the timetable marks it: a `kante_core::BIKES_*`, 0 where it says nothing.
     pub bikes: u8,
-    /// Timetable feed id (`""` for the engine's first feed).
     pub feed: String,
 }
 
@@ -344,7 +340,6 @@ pub struct WalkLeg {
     pub network: Option<[u32; 2]>,
     /// Step-free: the destination building has doors, but none is step-free.
     pub no_step_free_door: bool,
-    /// A change the timetable guarantees (`Leg::Transfer::guaranteed`).
     pub guaranteed: bool,
     /// It starts or ends with a line through a building or onto another floor (not sent: a journey's alert says so).
     pub unsure_end: bool,
@@ -415,7 +410,6 @@ pub struct Departure {
     pub towards: Option<String>,
     pub bearing: Option<f32>,
     pub headway_s: Option<u16>,
-    /// Timetable feed id (`""` for the engine's first feed).
     pub feed: String,
 }
 
@@ -441,7 +435,6 @@ pub struct TripResponse {
     pub live_info: LiveInfo,
     pub position: Option<Position>,
     pub extra: bool,
-    /// Timetable feed id (`""` for the engine's first feed).
     pub feed: String,
 }
 
@@ -527,24 +520,19 @@ pub struct MetaResponse {
     /// release into a folder of its own, also the same commit again when the data is refreshed); null if the
     /// executable's path cannot be read.
     pub release: Option<String>,
-    /// The regions this engine covers (`kante_core::region`): those whose feeds its timetable was made from.
     pub regions: Vec<Region>,
 }
 
-/// One region the engine covers (`Meta.regions`).
 pub struct Region {
     pub id: &'static str,
     pub name: &'static str,
     pub countries: Vec<&'static str>,
-    /// west, south, east, north
     pub bounds: [f64; 4],
-    /// The earliest first day to the latest last day of its loaded feeds; empty with none loaded.
     pub valid_from: String,
     pub valid_to: String,
     pub features: Vec<&'static str>,
     pub attribution: Vec<String>,
     pub feeds: Vec<FeedInfo>,
-    /// The tariffs of zones it has loaded (GetFare), by id.
     pub fare_networks: Vec<&'static str>,
 }
 
@@ -554,7 +542,6 @@ pub struct FeedInfo {
     pub version: String,
     pub valid_from: String,
     pub valid_to: String,
-    /// None: the feed has no live data.
     pub realtime: Option<RealtimeMeta>,
 }
 
@@ -573,7 +560,6 @@ pub struct RealtimeMeta {
 #[derive(Clone)]
 pub struct FeedStatus {
     pub name: &'static str,
-    /// The live source of the region table ("siri-et", "gtfs-rt", "delfi-rt"): its bit in `TripLive::sources`.
     pub source: &'static str,
     /// The feed's own timestamp of its last document.
     pub updated_at: Option<i64>,

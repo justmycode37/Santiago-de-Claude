@@ -91,27 +91,14 @@ fn sends_change_stops(all: &[Shared], sa: &[StopIdx], sb: &[StopIdx]) -> bool {
     works >= 2 || all.iter().any(|c| c.planned && c.walk == 0 && sa[c.p] == sb[c.q])
 }
 
-/// The seated ride that leg `i` of `legs` is part of, as a region that keeps the rides inside it for its own feeds'
-/// trips judges it (`kante_core::inland_ride`): from boarding a vehicle to getting off it, across every trip
-/// stayed seated through.
-struct SeatedRide {
-    /// The flags of the call where it boards (none where it begins on board: that one is not judged).
-    on: Option<u8>,
-    /// The flags of the call where it gets off.
-    off: u8,
-    /// The trips it rides.
-    trips: Vec<TripIdx>,
-}
+/// Whole seated ride containing leg `i` (across `stay_seated` continuations), for `inland_ride` checks.
+struct SeatedRide { on: Option<u8>, off: u8, trips: Vec<TripIdx> }
 
 impl SeatedRide {
     fn of(tt: &Timetable, legs: &[Leg], i: usize) -> Self {
         let (mut a, mut b) = (i, i);
-        while a > 0 && matches!(legs[a], Leg::Ride { stay_seated: true, .. }) {
-            a -= 1;
-        }
-        while matches!(legs.get(b + 1), Some(Leg::Ride { stay_seated: true, .. })) {
-            b += 1;
-        }
+        while a > 0 && matches!(legs[a], Leg::Ride { stay_seated: true, .. }) { a -= 1; }
+        while matches!(legs.get(b + 1), Some(Leg::Ride { stay_seated: true, .. })) { b += 1; }
         let flags = |l: &Leg, end: bool| match *l {
             Leg::Ride { trip, from_pos, to_pos, .. } => tt.pattern_flags(tt.trips[trip as usize].pattern)[if end { to_pos } else { from_pos } as usize],
             _ => 0,
@@ -119,21 +106,9 @@ impl SeatedRide {
         let trips = legs[a..=b].iter().filter_map(|l| if let Leg::Ride { trip, .. } = *l { Some(trip) } else { None }).collect();
         SeatedRide { on: (!matches!(legs[a], Leg::Ride { onboard: true, .. })).then(|| flags(&legs[a], false)), off: flags(&legs[b], true), trips }
     }
-
-    /// Whether a trip it rides is not of the own feeds of the region whose number calls with flags `f` have.
-    fn foreign(&self, tt: &Timetable, f: u8) -> bool {
-        self.trips.iter().any(|&t| tt.trip_foreign_to(t, inland_of(f)))
-    }
-
-    /// Whether getting off at a call with flags `f` instead (in its last trip) makes it one not offered.
-    fn refuses_off(&self, tt: &Timetable, f: u8) -> bool {
-        self.on.is_some_and(|b| inland_ride(b, f, self.foreign(tt, b)))
-    }
-
-    /// Whether boarding at a call with flags `f` instead (in its first trip) makes it one not offered.
-    fn refuses_on(&self, tt: &Timetable, f: u8) -> bool {
-        inland_ride(f, self.off, self.foreign(tt, f))
-    }
+    fn foreign(&self, tt: &Timetable, f: u8) -> bool { self.trips.iter().any(|&t| tt.trip_foreign_to(t, inland_of(f))) }
+    fn refuses_off(&self, tt: &Timetable, f: u8) -> bool { self.on.is_some_and(|b| inland_ride(b, f, self.foreign(tt, b))) }
+    fn refuses_on(&self, tt: &Timetable, f: u8) -> bool { inland_ride(f, self.off, self.foreign(tt, f)) }
 }
 
 /// A way considered: when you are where the journey goes on, when you set off, and what it is.
@@ -684,43 +659,25 @@ mod tests {
         c.iter().filter(|c| c.spare >= 0).min_by_key(|c| change_rank(c)).unwrap().p
     }
 
-    // A coach of another feed (calls 1 and 2 inside a region that keeps its inland rides) that goes on as a second
-    // trip (call 1 inside); a train of the region's own.
     #[test]
     fn a_seated_ride_is_judged_whole() {
         const IN: u8 = 1 << FLAG_INLAND_SHIFT;
-        let mut tt = Timetable::default();
-        tt.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }];
-        tt.patterns = vec![
-            Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1, marks: PATTERN_INLAND },
-            Pattern { line: 0, stops_off: 3, n_stops: 3, trips_off: 1, n_trips: 1, marks: PATTERN_INLAND },
-            Pattern { line: 0, stops_off: 6, n_stops: 2, trips_off: 2, n_trips: 1, marks: PATTERN_INLAND },
-        ]
-        .into();
+        let mut tt = Timetable { feeds: vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }], ..Default::default() };
+        let pat = |stops_off, n_stops, trips_off| Pattern { line: 0, stops_off, n_stops, trips_off, n_trips: 1, marks: PATTERN_INLAND };
+        tt.patterns = vec![pat(0, 3, 0), pat(3, 3, 1), pat(6, 2, 2)].into();
         tt.pattern_flags = vec![0, IN, IN, IN, IN, 0, IN, IN].into();
-        // the coach and its second trip are another feed's (DELFI's), the train the region's own
         let trip = |pattern, feed| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id: 0, sjyid: 0, headway_s: 0, flags: 0, feed };
         tt.trips = vec![trip(0, 1), trip(1, 1), trip(2, 0)].into();
         let ride = |trip, from_pos, to_pos, stay_seated, onboard| Leg::Ride { trip, date: 0, from_pos, to_pos, dep: 0, arr: 0, stay_seated, onboard };
         let walk = Leg::Transfer { from: 0, to: 0, dep: 0, arr: 0, var_m: 0, fix_s: 0, guaranteed: false };
-        // on abroad, seated into the second trip, off inside; then the train inside: each offered, and the first
-        // could be left at any call inside
         let legs = [ride(0, 0, 2, false, false), ride(1, 0, 1, true, false), walk, ride(2, 0, 1, false, false)];
-        let first = SeatedRide::of(&tt, &legs, 1);
+        let (first, train) = (SeatedRide::of(&tt, &legs, 1), SeatedRide::of(&tt, &legs, 3));
         assert_eq!((first.on, first.off, &first.trips[..]), (Some(0), IN, &[0, 1][..]));
-        assert!(!first.refuses_off(&tt, IN));
-        let train = SeatedRide::of(&tt, &legs, 3);
-        assert_eq!((train.on, train.off), (Some(IN), IN));
-        assert!(!train.refuses_off(&tt, IN) && !train.refuses_on(&tt, IN));
-        // on inside, seated on, off abroad: offered; not off inside instead, in either trip
-        let legs = [ride(0, 1, 2, false, false), ride(1, 0, 2, true, false)];
-        let r = SeatedRide::of(&tt, &legs, 0);
-        assert_eq!((r.on, r.off), (Some(IN), 0));
-        assert!(!inland_ride(IN, r.off, r.foreign(&tt, IN)) && r.refuses_off(&tt, IN));
-        // off inside: not boarded inside instead
+        assert!(!first.refuses_off(&tt, IN) && (train.on, train.off) == (Some(IN), IN) && !train.refuses_off(&tt, IN) && !train.refuses_on(&tt, IN));
+        let r = SeatedRide::of(&tt, &[ride(0, 1, 2, false, false), ride(1, 0, 2, true, false)], 0);
+        assert_eq!((r.on, r.off, inland_ride(IN, r.off, r.foreign(&tt, IN)), r.refuses_off(&tt, IN)), (Some(IN), 0, false, true));
         let r = SeatedRide::of(&tt, &[ride(1, 0, 1, false, false)], 0);
         assert!(r.refuses_on(&tt, IN) && !r.refuses_on(&tt, 0));
-        // found in the vehicle: not judged
         assert_eq!(SeatedRide::of(&tt, &[ride(0, 1, 2, false, true)], 0).on, None);
     }
 

@@ -175,22 +175,17 @@ fn wall_clock() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// How current each live source is ([`crate::live::current_at`], the one freshness of the engine), taken once for a
-/// request: live data is judged by the sources that reported it (`TripLive::sources`), a board by those too and by
-/// the sources of the feeds whose runs are on it.
+/// Per-source live freshness (`crate::live::current_at`), loaded once per request.
 pub struct Fresh {
     now: i64,
-    /// Per bit of `TripLive::sources` ([`kante_core::region::live_bit`]): when its source was last current.
     at: [Option<i64>; 8],
-    /// Per timetable feed: the bits of its live sources.
     of_feed: Vec<u8>,
 }
 
 impl Fresh {
     pub fn load(app: &App) -> Self {
         let live = app.live.read();
-        let mut at = [None; 8];
-        let mut of_feed = vec![0u8; app.tt.feeds.len()];
+        let (mut at, mut of_feed) = ([None; 8], vec![0u8; app.tt.feeds.len()]);
         for (f, feed) in app.tt.feeds.iter().enumerate() {
             for s in live.by_feed.get(&feed.id).map(|m| m.feeds.as_slice()).unwrap_or_default() {
                 let bit = kante_core::region::live_bit(s.source);
@@ -203,24 +198,10 @@ impl Fresh {
         Fresh { now: wall_clock(), at, of_feed }
     }
 
-    fn current(&self, i: usize) -> bool {
-        self.at[i].is_some_and(|t| self.now - t <= STALE_S)
-    }
-
-    /// One of the sources `bits` is current.
-    pub fn any(&self, bits: u8) -> bool {
-        (0..8).any(|i| bits & (1 << i) != 0 && self.current(i))
-    }
-
-    /// There are sources `bits`, and every one is current.
-    pub fn all(&self, bits: u8) -> bool {
-        bits != 0 && (0..8).all(|i| bits & (1 << i) == 0 || self.current(i))
-    }
-
-    /// The live sources of timetable feed `feed`.
-    pub fn of_feed(&self, feed: FeedIdx) -> u8 {
-        self.of_feed.get(feed as usize).copied().unwrap_or(0)
-    }
+    fn current(&self, i: usize) -> bool { self.at[i].is_some_and(|t| self.now - t <= STALE_S) }
+    pub fn any(&self, bits: u8) -> bool { (0..8).any(|i| bits & (1 << i) != 0 && self.current(i)) }
+    pub fn all(&self, bits: u8) -> bool { bits != 0 && (0..8).all(|i| bits & (1 << i) == 0 || self.current(i)) }
+    pub fn of_feed(&self, feed: FeedIdx) -> u8 { self.of_feed.get(feed as usize).copied().unwrap_or(0) }
 }
 
 /// `now` is the moment asked about; staleness is judged by the wall clock: live data is current only while a
@@ -631,10 +612,7 @@ pub struct DueQuery {
     pub to: Option<StationIdx>,
 }
 
-/// Every live source a board depends on is current: those of the feeds whose runs are on it (when it is empty, of
-/// the feeds of the stations of `stops`), and those that reported its runs. A feed without a live source is never
-/// complete. Judged per source, so an outage in one country (Germany's DELFI) does not mark another's boards
-/// (Switzerland's, even at joined stations) incomplete, unless that source reported a run on it.
+/// Every live source the board depends on (feeds of runs/stops, plus reporting sources) is current.
 fn board_complete(app: &App, fresh: &Fresh, board: &[(FeedIdx, u8)], stops: &[StopIdx]) -> bool {
     let tt = &app.tt;
     let feeds: Vec<FeedIdx> = if !board.is_empty() {
@@ -646,14 +624,11 @@ fn board_complete(app: &App, fresh: &Fresh, board: &[(FeedIdx, u8)], stops: &[St
     };
     let mut need = 0u8;
     for f in feeds {
-        match fresh.of_feed(f) {
-            0 => return false,
-            b => need |= b,
-        }
+        let b = fresh.of_feed(f);
+        if b == 0 { return false; }
+        need |= b;
     }
-    for b in board {
-        need |= b.1;
-    }
+    for &(_, s) in board { need |= s; }
     fresh.all(need)
 }
 
@@ -669,21 +644,14 @@ fn calls_after(calls: impl Iterator<Item = (StationIdx, bool, bool)>, to: Statio
 /// How far past the window a forecast is still looked at: the profiles can bring a call forward into it.
 const PROFILE_MARGIN_S: i64 = 600;
 
-/// How early a live trip may run compared to its scheduled arrival when scanning pattern columns
-/// (matches `kante_raptor::EARLY_SLACK`).
-const ARRIVAL_EARLY_SLACK: i64 = 300;
+const ARRIVAL_EARLY_SLACK: i64 = 300; // matches kante_raptor::EARLY_SLACK
 
-/// Binary search the first `k` in `0..n` whose scheduled arrival at `(pat.trips_off + k, pos)` is `>= target`.
 #[inline]
 fn first_arrival_ge(tt: &Timetable, trips_off: TripIdx, n: u32, pos: usize, target: Secs) -> u32 {
     let (mut lo, mut hi) = (0u32, n);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        if tt.arr(trips_off + mid, pos) < target {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
+        if tt.arr(trips_off + mid, pos) < target { lo = mid + 1; } else { hi = mid; }
     }
     lo
 }
@@ -740,71 +708,35 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
         }
         out.push(trip_item(&run, e.trip, pos, Some(e.live_dep - e.dep)));
     }
-    // Vehicles that arrive here without being returned by `departures` above: terminating runs,
-    // set-down-only calls (`FLAG_NO_PICKUP`), and long-dwell through runs whose arrival is in the
-    // window while their departure falls past `win_hi`. Answered directly from the queried stations'
-    // own `stop_patterns` (FIFO-sorted arrival columns) across the service dates spanning the window,
-    // so work depends only on patterns calling here — never on the size of the whole network.
+    // Terminating, set-down-only, and long-dwell arrivals via queried stops' FIFO arrival columns.
     if !all.is_empty() && tt.n_days > 0 {
-        let (d_lo, _) = time::from_unix(win_lo);
-        let (d_hi, _) = time::from_unix(win_hi);
-        let tt_end = tt.end_date();
-        let max_delay = live.map_or(0, |l| l.max_delay().max(0));
-        let early = if live.is_some() { ARRIVAL_EARLY_SLACK } else { 0 };
+        let (d_lo, d_hi, tt_end) = (time::from_unix(win_lo).0, time::from_unix(win_hi).0, tt.end_date());
+        let (max_delay, early) = (live.map_or(0, |l| l.max_delay().max(0)), if live.is_some() { ARRIVAL_EARLY_SLACK } else { 0 });
         let service_days: Vec<(Date, i64, DelayBounds<'_>)> = (d_lo - 1..=d_hi + 1)
             .filter(|&d| d >= tt.start_date && d <= tt_end)
-            .map(|d| {
-                let day_start = time::service_day_start_unix(d);
-                let bounds = live.map_or(DelayBounds::NONE, |l| l.delay_bounds(d).fit(tt.patterns.len(), tt.stops.len()));
-                (d, day_start, bounds)
-            })
+            .map(|d| (d, time::service_day_start_unix(d), live.map_or(DelayBounds::NONE, |l| l.delay_bounds(d).fit(tt.patterns.len(), tt.stops.len()))))
             .collect();
         for &s in &all {
             for sp in tt.stop_patterns(s) {
                 let pos = sp.pos as usize;
-                // Position 0 has no arrival (`Run::of_trip` sets `calls[0].arr = None`).
-                if pos == 0 {
-                    continue;
-                }
                 let pat = &tt.patterns[sp.pattern as usize];
-                if pat.n_trips == 0 {
-                    continue;
-                }
-                let first_arr = tt.arr(pat.trips_off, pos);
-                let last_arr = tt.arr(pat.trips_off + pat.n_trips - 1, pos);
+                if pos == 0 || pat.n_trips == 0 { continue; }
+                let (first_arr, last_arr) = (tt.arr(pat.trips_off, pos), tt.arr(pat.trips_off + pat.n_trips - 1, pos));
                 for &(tdate, day_start, bounds) in &service_days {
                     let pat_delay = bounds.pattern(sp.pattern).map_or(0, |b| b.min(max_delay)) as i64;
                     let sched_lo = (win_lo - day_start - pat_delay).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
                     let sched_hi = (win_hi - day_start + early).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
-                    if last_arr < sched_lo || first_arr > sched_hi {
-                        continue;
-                    }
-                    let k0 = first_arrival_ge(tt, pat.trips_off, pat.n_trips, pos, sched_lo);
-                    for k in k0..pat.n_trips {
+                    if last_arr < sched_lo || first_arr > sched_hi { continue; }
+                    for k in first_arrival_ge(tt, pat.trips_off, pat.n_trips, pos, sched_lo)..pat.n_trips {
                         let trip = pat.trips_off + k;
                         let sched_arr = tt.arr(trip, pos);
-                        if sched_arr > sched_hi {
-                            break;
-                        }
-                        if !tt.trip_active(trip, tdate) {
-                            continue;
-                        }
+                        if sched_arr > sched_hi { break; }
+                        if !tt.trip_active(trip, tdate) { continue; }
                         let tl = live.and_then(|l| l.trip(tdate, trip));
-                        if tl.is_some_and(|l| l.cancelled) {
-                            continue;
-                        }
+                        if tl.is_some_and(|l| l.cancelled) { continue; }
                         let actual_stop = tl.and_then(|l| l.quay.get(pos).copied()).filter(|&q| q != NONE).unwrap_or(s);
-                        if !in_set(actual_stop) {
-                            continue;
-                        }
                         let a = time::to_unix(tdate, sched_arr + tl.map_or(0, |l| l.arr_delay_at(pos)));
-                        if a < win_lo || a > win_hi {
-                            continue;
-                        }
-                        let trip_id = tt.trip_gtfs_id(trip);
-                        if !seen.insert((trip_id, tdate, pos)) {
-                            continue;
-                        }
+                        if !in_set(actual_stop) || a < win_lo || a > win_hi || !seen.insert((tt.trip_gtfs_id(trip), tdate, pos)) { continue; }
                         let run = Run::of_trip(app, trip, tdate, tl);
                         out.push(trip_item(&run, trip, pos, None));
                     }
@@ -1349,321 +1281,77 @@ pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util:
 mod tests {
     use super::*;
 
-    fn dach_test_app() -> App {
-        let mut tt = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
-        tt.feeds = vec![
-            Feed { id: "ch".into(), name: "CH".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
-            Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
-            Feed { id: "oebb".into(), name: "AT".into(), start_date: 20_000, end_date: 20_029, ..Default::default() },
-        ];
-        let mut ms = kante_core::flat::Strs::new();
-        ms.push("");
-        let mut push = |s: &str| -> u32 {
-            let idx = ms.len() as u32;
-            ms.push(s);
-            idx
-        };
-        let mut stations = Vec::new();
-        let mut stops = Vec::new();
-        let mut st_off = Vec::new();
-        let mut st_stops = Vec::new();
-        for (i, (gid, name, lat, lon)) in [
-            ("Parentch:1:sloid:7000", "Bern", 46.9488, 7.4391),
-            ("de:11000:900003201", "Berlin Hbf", 52.525, 13.369),
-            ("at:49:1349", "Wien Hbf", 48.185, 16.376),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let i = i as u32;
-            st_off.push(st_stops.len() as u32);
-            st_stops.push(i);
-            stations.push(Station {
-                gtfs_id: push(gid),
-                name: push(name),
-                pos: LatLon::from_deg(lat, lon),
-                didok: 0,
-                weight: 0,
-                modes: Mode::Rail.bit(),
-                pad: 0,
-            });
-            stops.push(Stop {
-                gtfs_id: push(&format!("{gid}:1")),
-                sloid: 0,
-                station: i,
-                pos: LatLon::from_deg(lat, lon),
-                label: 0,
-                sectors: 0,
-                compass: -1,
-                modes: Mode::Rail.bit(),
-                precision: Precision::Edge,
-                access: QuayAccess::Unknown,
-                pad: [0; 2],
-            });
-        }
-        st_off.push(st_stops.len() as u32);
-        tt.meta_strings = ms;
-        tt.stations = stations.into();
-        tt.stops = stops.into();
-        tt.station_stops_off = st_off.into();
-        tt.station_stops = st_stops.into();
-        tt.stop_pattern_off = vec![0u32; 4].into();
-        tt.station_feed = vec![0, 1, 2].into();
-        tt.stop_feed = vec![0, 1, 2].into();
-        App::bare(tt)
-    }
-
-    /// The metadata of timetable feed sources: `(source id, polled, document time)`.
     fn meta(sources: &[(&'static str, Option<i64>, Option<i64>)]) -> model::RealtimeMeta {
-        model::RealtimeMeta {
-            enabled: true,
-            feeds: sources
-                .iter()
-                .map(|&(source, polled_at, updated_at)| model::FeedStatus { name: "gtfs-rt", source, updated_at, polled_at, journeys: None, matched: None, error: None })
-                .collect(),
-            ..Default::default()
-        }
-    }
-
-    fn facts(sources: u8) -> LiveFacts {
-        LiveFacts { live: true, observed_pos: -1, sources, ..Default::default() }
+        model::RealtimeMeta { enabled: true, feeds: sources.iter().map(|&(source, polled_at, updated_at)| model::FeedStatus { name: "gtfs-rt", source, updated_at, polled_at, journeys: None, matched: None, error: None }).collect(), ..Default::default() }
     }
 
     #[test]
     fn due_completeness_and_freshness_are_judged_per_source() {
-        let app = dach_test_app();
+        let app = crate::state::testutil::dach_app("oebb");
         let now = wall_clock();
         let (siri, gtfs, delfi) = (SOURCE_SIRI_ET, SOURCE_GTFS_RT, kante_core::region::live_bit("delfi-rt"));
-        let fresh_at = (Some(now - 5), Some(now - 10));
-        let stale_at = (Some(now - STALE_S - 120), Some(now - STALE_S - 120));
+        let (fresh_at, stale_at) = ((Some(now - 5), Some(now - 10)), (Some(now - STALE_S - 120), Some(now - STALE_S - 120)));
         let set = |ch: (Option<i64>, Option<i64>), de: (Option<i64>, Option<i64>)| {
             let mut live = app.live.write();
             live.by_feed.insert("ch".into(), meta(&[("siri-et", ch.0, ch.1), ("gtfs-rt", ch.0, ch.1)]));
             live.by_feed.insert("delfi".into(), meta(&[("delfi-rt", de.0, de.1)]));
         };
-        let snap = {
-            let mut b = kante_rt::LiveSnapshotBuilder::new();
-            b.feed(kante_rt::FeedMeta { timestamp: now - 10, journeys: 1, source: "siri-et", feed_version: String::new() });
-            Arc::new(b.build()) as Arc<dyn LiveView>
-        };
+        let mut b = kante_rt::LiveSnapshotBuilder::new();
+        b.feed(kante_rt::FeedMeta { timestamp: now - 10, journeys: 1, source: "siri-et", feed_version: String::new() });
+        let snap: Arc<dyn LiveView> = Arc::new(b.build());
         app.live.write().view = Some(snap.clone());
-        let q_at = |stop: StopIdx| DueQuery { stops: vec![stop], t: now, before: 60, after: 600, limit: 20, to: None };
+        let q = |stop: StopIdx| DueQuery { stops: vec![stop], t: now, before: 60, after: 600, limit: 20, to: None };
+        let facts = |sources: u8| LiveFacts { live: true, observed_pos: -1, sources, ..Default::default() };
 
-        // Switzerland current, Germany not, Austria without a live source
         set(fresh_at, stale_at);
         let f = Fresh::load(&app);
-        assert!(board_complete(&app, &f, &[], &[0]), "a German outage does not mark Swiss boards incomplete");
-        assert!(!board_complete(&app, &f, &[], &[1]), "it marks German boards incomplete");
-        assert!(!board_complete(&app, &f, &[], &[2]), "current Swiss sources do not make an Austrian board complete");
-        assert!(!board_complete(&app, &f, &[], &[0, 1]), "Swiss and German stops need both");
-        assert!(board_complete(&app, &f, &[(0, siri)], &[0, 1]), "a joined station's board of Swiss runs alone stays complete");
-        assert!(!board_complete(&app, &f, &[(0, siri | delfi)], &[0, 1]), "unless DELFI reported one of its runs");
-        assert!(due_in(&app, Some(snap.as_ref()), &q_at(0)).complete);
-        assert!(!due_in(&app, Some(snap.as_ref()), &q_at(1)).complete);
-        assert!(!due_in(&app, Some(snap.as_ref()), &q_at(2)).complete);
-        // live data is as current as the source that reported it, whoever's trip it is
-        assert_eq!(live_info(&facts(siri), &f, now).state, "predicted");
-        assert_eq!(live_info(&facts(delfi), &f, now).state, "stale", "DELFI's report on a Swiss trip");
-        assert_eq!(live_info(&facts(gtfs | delfi), &f, now).state, "predicted", "one current source is enough");
-        assert_eq!(live_info(&facts(delfi), &f, now).source, Some("gtfs-rt"));
+        assert!(board_complete(&app, &f, &[], &[0]) && !board_complete(&app, &f, &[], &[1]) && !board_complete(&app, &f, &[], &[2]) && !board_complete(&app, &f, &[], &[0, 1]));
+        assert!(board_complete(&app, &f, &[(0, siri)], &[0, 1]) && !board_complete(&app, &f, &[(0, siri | delfi)], &[0, 1]));
+        assert!(due_in(&app, Some(snap.as_ref()), &q(0)).complete && !due_in(&app, Some(snap.as_ref()), &q(1)).complete && !due_in(&app, Some(snap.as_ref()), &q(2)).complete);
+        assert_eq!((live_info(&facts(siri), &f, now).state, live_info(&facts(delfi), &f, now).state, live_info(&facts(gtfs | delfi), &f, now).state, live_info(&facts(delfi), &f, now).source), ("predicted", "stale", "predicted", Some("gtfs-rt")));
 
-        // Switzerland not current, Germany current
         set(stale_at, fresh_at);
         let f = Fresh::load(&app);
-        assert!(!board_complete(&app, &f, &[], &[0]));
-        assert!(board_complete(&app, &f, &[], &[1]));
-        assert!(!board_complete(&app, &f, &[(1, delfi | siri)], &[1]), "a German board with a run the Swiss source reported");
-        assert_eq!(live_info(&facts(delfi), &f, now).state, "predicted", "DELFI's report on a Swiss trip");
-        assert!(due_in(&app, Some(snap.as_ref()), &q_at(1)).complete);
-        assert!(!due_in(&app, Some(snap.as_ref()), &q_at(0)).complete);
+        assert!(!board_complete(&app, &f, &[], &[0]) && board_complete(&app, &f, &[], &[1]) && !board_complete(&app, &f, &[(1, delfi | siri)], &[1]));
+        assert_eq!(live_info(&facts(delfi), &f, now).state, "predicted");
+        assert!(due_in(&app, Some(snap.as_ref()), &q(1)).complete && !due_in(&app, Some(snap.as_ref()), &q(0)).complete);
 
-        // a source that answers with a frozen document is not current, for display and boards alike
         set((Some(now - 5), Some(now - STALE_S - 60)), fresh_at);
         let f = Fresh::load(&app);
-        assert!(!board_complete(&app, &f, &[], &[0]));
-        assert_eq!(live_info(&facts(siri), &f, now).state, "stale");
+        assert!(!board_complete(&app, &f, &[], &[0]) && live_info(&facts(siri), &f, now).state == "stale");
     }
 
     #[test]
     fn due_finds_terminating_setdown_changed_platform_and_delayed_arrivals_directly() {
-        let date: Date = 20_005;
+        use crate::state::testutil::{shared, Tt};
+        let (date, mut tb) = (20_005, Tt::new(20_000, 30, &["ch"]));
         let day_start = time::service_day_start_unix(date);
-        let mut tt = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
-        tt.feeds = vec![Feed { id: "ch".into(), name: "CH".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }];
-        let mut ms = kante_core::flat::Strs::new();
-        ms.push("");
-        let mut push_meta = |s: &str| -> u32 {
-            let idx = ms.len() as u32;
-            ms.push(s);
-            idx
-        };
-        let mut ts = kante_core::flat::Strs::new();
-        ts.push("");
-        let mut push_str = |s: &str| -> u32 {
-            let idx = ts.len() as u32;
-            ts.push(s);
-            idx
-        };
-        // Two stations: A (stop 0), B (stops 1 = track 1, 2 = track 2), C (stop 3).
-        let stations = vec![
-            Station { gtfs_id: push_meta("stA"), name: push_meta("A"), pos: LatLon::from_deg(47.0, 7.0), didok: 8500001, weight: 1, modes: Mode::Rail.bit(), pad: 0 },
-            Station { gtfs_id: push_meta("stB"), name: push_meta("B"), pos: LatLon::from_deg(47.1, 7.1), didok: 8500002, weight: 1, modes: Mode::Rail.bit(), pad: 0 },
-            Station { gtfs_id: push_meta("stC"), name: push_meta("C"), pos: LatLon::from_deg(47.2, 7.2), didok: 8500003, weight: 1, modes: Mode::Rail.bit(), pad: 0 },
-        ];
-        let stops = vec![
-            Stop { gtfs_id: push_meta("s0"), sloid: 0, station: 0, pos: LatLon::from_deg(47.0, 7.0), label: push_meta("1"), sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] },
-            Stop { gtfs_id: push_meta("s1"), sloid: 0, station: 1, pos: LatLon::from_deg(47.1, 7.1), label: push_meta("1"), sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] },
-            Stop { gtfs_id: push_meta("s2"), sloid: 0, station: 1, pos: LatLon::from_deg(47.1, 7.101), label: push_meta("2"), sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] },
-            Stop { gtfs_id: push_meta("s3"), sloid: 0, station: 2, pos: LatLon::from_deg(47.2, 7.2), label: push_meta("1"), sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] },
-        ];
-        tt.station_stops_off = vec![0u32, 1, 3, 4].into();
-        tt.station_stops = vec![0u32, 1, 2, 3].into();
-        tt.agencies = vec![Agency { gtfs_id: push_meta("11"), name: push_meta("SBB") }].into();
-        tt.lines = vec![Line { gtfs_route_id: push_meta("L1"), agency: 0, name: push_meta("IC 1"), category: push_meta("IC"), route_type: 100, mode: Mode::Rail, pad: 0 }].into();
-        // Service 0 active every day.
-        tt.service_bits = vec![u64::MAX].into();
-        // Pattern 0: A(0) -> B-track1(1) (terminates at B track 1)
-        // Pattern 1: A(0) -> B-track1(1, FLAG_NO_PICKUP) -> C(3) (set-down-only at B track 1)
-        tt.patterns = vec![
-            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 4, marks: 0 },
-            Pattern { line: 0, stops_off: 2, n_stops: 3, trips_off: 4, n_trips: 1, marks: 0 },
-        ]
-        .into();
-        tt.pattern_stops = vec![0u32, 1, 0, 1, 3].into();
-        tt.pattern_flags = vec![0u8, 0, 0, FLAG_NO_PICKUP, 0].into();
-        // Stop -> (pattern, pos):
-        // s0: (0,0), (1,0); s1: (0,1), (1,1); s2: none; s3: (1,2)
-        tt.stop_pattern_off = vec![0u32, 2, 4, 4, 5].into();
-        tt.stop_patterns = vec![
-            StopPattern { pattern: 0, pos: 0, pad: 0 },
-            StopPattern { pattern: 1, pos: 0, pad: 0 },
-            StopPattern { pattern: 0, pos: 1, pad: 0 },
-            StopPattern { pattern: 1, pos: 1, pad: 0 },
-            StopPattern { pattern: 1, pos: 2, pad: 0 },
-        ]
-        .into();
+        let (a, b, c) = (tb.station("stA", "A", 47.0, 7.0, 8500001, 0), tb.station("stB", "B", 47.1, 7.1, 8500002, 0), tb.station("stC", "C", 47.2, 7.2, 8500003, 0));
+        let (s0, s1, s2, s3) = (tb.stop(a, "s0", "1", 47.0, 7.0, 0), tb.stop(b, "s1", "1", 47.1, 7.1, 0), tb.stop(b, "s2", "2", 47.1, 7.101, 0), tb.stop(c, "s3", "1", 47.2, 7.2, 0));
+        let ag = tb.agency("11", "SBB");
+        let ln = tb.line(ag, "IC 1", "IC", Mode::Rail);
+        let t0 = tb.trip(ln, &[s0, s1], &[], "late-term", "100", "B", &[34800, 34800, 35400, 35400], 0);
+        let _t1 = tb.trip(ln, &[s0, s1], &[], "on-time-term", "101", "B", &[35520, 35520, 36120, 36120], 0);
+        let t2 = tb.trip(ln, &[s0, s1], &[], "plat-change", "102", "B", &[35640, 35640, 36240, 36240], 0);
+        let t3 = tb.trip(ln, &[s0, s1], &[], "cancelled-term", "103", "B", &[35760, 35760, 36360, 36360], 0);
+        let _t4 = tb.trip(ln, &[s0, s1, s3], &[0, FLAG_NO_PICKUP, 0], "setdown-only", "104", "C", &[35580, 35580, 36180, 36240, 37000, 37000], 0);
+        let app = App::bare(tb.finish());
 
-        // Trips on Pattern 0 (FIFO by time):
-        // trip 0 ("late-term"): arr B at 09:50 (35400), +900s live delay -> 10:05 (in window!)
-        // trip 1 ("on-time-term"): arr B at 10:02 (36120), on time (in window!)
-        // trip 2 ("plat-change"): arr B at 10:04 (36240), live moves stop 1 -> stop 2 (track 2!)
-        // trip 3 ("cancelled-term"): arr B at 10:06 (36360), whole-trip cancelled (excluded!)
-        // Trip on Pattern 1:
-        // trip 4 ("setdown-only"): arr B at 10:03 (36180), dep B at 10:04 (36240), FLAG_NO_PICKUP (in window!)
-        let mut times = Vec::new();
-        let mut trip_times = Vec::new();
-        let mut add_times = |vals: &[Secs]| {
-            let start = vals[0];
-            let off = times.len() as u32;
-            times.extend(vals.iter().map(|&v| v - start));
-            trip_times.push(TripTimes { off, start });
-        };
-        add_times(&[34800, 34800, 35400, 35400]); // trip 0
-        add_times(&[35520, 35520, 36120, 36120]); // trip 1
-        add_times(&[35640, 35640, 36240, 36240]); // trip 2
-        add_times(&[35760, 35760, 36360, 36360]); // trip 3
-        add_times(&[35580, 35580, 36180, 36240, 37000, 37000]); // trip 4
+        let mut sb = kante_rt::LiveSnapshotBuilder::new();
+        let ts = day_start + 36000;
+        sb.feed(kante_rt::FeedMeta { timestamp: ts, journeys: 3, source: "siri-et", feed_version: String::new() });
+        let base = TripLive { arr_delay: vec![0, 0], dep_delay: vec![0, 0], observed_pos: -1, updated_at: ts, sources: SOURCE_SIRI_ET, first_live: 0, ..Default::default() };
+        sb.push_shared(&shared(date, t0, TripLive { arr_delay: vec![0, 900], dep_delay: vec![0, 900], ..base.clone() }));
+        sb.push_shared(&shared(date, t2, TripLive { quay: vec![NONE, s2], ..base.clone() }));
+        sb.push_shared(&shared(date, t3, TripLive { cancelled: true, ..base }));
+        let snap = sb.build_indexed(&app.tt);
 
-        tt.trips = vec![
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("100"), gtfs_id: push_str("late-term"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("101"), gtfs_id: push_str("on-time-term"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("102"), gtfs_id: push_str("plat-change"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("103"), gtfs_id: push_str("cancelled-term"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 1, service: 0, headsign: push_str("C"), short_name: push_str("104"), gtfs_id: push_str("setdown-only"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-        ]
-        .into();
-        tt.times = times.into();
-        tt.trip_times = trip_times.into();
-        tt.meta_strings = ms;
-        tt.strings = ts;
-        tt.stations = stations.into();
-        tt.stops = stops.into();
-        tt.station_feed = vec![0, 0, 0].into();
-        tt.stop_feed = vec![0, 0, 0, 0].into();
-
-        let app = App::bare(tt);
-
-        // Live overlay: trip 0 delayed +900s, trip 2 changed platform 1 -> 2, trip 3 cancelled.
-        let mut b = kante_rt::LiveSnapshotBuilder::new();
-        b.feed(kante_rt::FeedMeta { timestamp: day_start + 36000, journeys: 3, source: "siri-et", feed_version: String::new() });
-        b.push_shared(&kante_rt::SharedMatched {
-            date,
-            trip: 0,
-            live: Arc::new(TripLive {
-                arr_delay: vec![0, 900],
-                dep_delay: vec![0, 900],
-                cancelled: false,
-                skipped: vec![],
-                quay: vec![],
-                observed_pos: -1,
-                observed_kind: 0,
-                updated_at: day_start + 36000,
-                sources: SOURCE_SIRI_ET,
-                inaccurate: false,
-                congestion: false,
-                first_live: 0,
-            }),
-            platform_changes: vec![],
-            reported: vec![3, 3],
-            own_timestamp: false,
-        });
-        b.push_shared(&kante_rt::SharedMatched {
-            date,
-            trip: 2,
-            live: Arc::new(TripLive {
-                arr_delay: vec![0, 0],
-                dep_delay: vec![0, 0],
-                cancelled: false,
-                skipped: vec![],
-                quay: vec![NONE, 2],
-                observed_pos: -1,
-                observed_kind: 0,
-                updated_at: day_start + 36000,
-                sources: SOURCE_SIRI_ET,
-                inaccurate: false,
-                congestion: false,
-                first_live: 0,
-            }),
-            platform_changes: vec![],
-            reported: vec![3, 3],
-            own_timestamp: false,
-        });
-        b.push_shared(&kante_rt::SharedMatched {
-            date,
-            trip: 3,
-            live: Arc::new(TripLive {
-                arr_delay: vec![0, 0],
-                dep_delay: vec![0, 0],
-                cancelled: true,
-                skipped: vec![],
-                quay: vec![],
-                observed_pos: -1,
-                observed_kind: 0,
-                updated_at: day_start + 36000,
-                sources: SOURCE_SIRI_ET,
-                inaccurate: false,
-                congestion: false,
-                first_live: 0,
-            }),
-            platform_changes: vec![],
-            reported: vec![3, 3],
-            own_timestamp: false,
-        });
-        let snap = b.build_indexed(&app.tt);
-
-        // Query track 1 (stop 1) around 10:00 (36000), window [09:59, 10:10]
-        let q1 = DueQuery { stops: vec![1], t: day_start + 36000, before: 60, after: 600, limit: 30, to: None };
-        let res1 = due_in(&app, Some(&snap), &q1);
-        let ids1: Vec<&str> = res1.due.iter().map(|d| d.trip_id.as_str()).collect();
-        assert_eq!(ids1, vec!["on-time-term", "setdown-only", "late-term"], "expected on-time terminus, set-down-only, and delayed terminus on track 1; plat-change moved away, cancelled excluded");
-        assert!(!res1.due[1].pickup, "set-down-only call has pickup=false");
-
-        // Query track 2 (stop 2) — has no scheduled patterns at all, yet receives trip 2 via live platform change!
-        let q2 = DueQuery { stops: vec![2], t: day_start + 36000, before: 60, after: 600, limit: 30, to: None };
-        let res2 = due_in(&app, Some(&snap), &q2);
-        let ids2: Vec<&str> = res2.due.iter().map(|d| d.trip_id.as_str()).collect();
-        assert_eq!(ids2, vec!["plat-change"], "changed platform brings terminating train onto queried quay");
-        assert_eq!(res2.due[0].planned_label.as_deref(), Some("1"));
+        let r1 = due_in(&app, Some(&snap), &DueQuery { stops: vec![s1], t: ts, before: 60, after: 600, limit: 30, to: None });
+        assert_eq!(r1.due.iter().map(|d| d.trip_id.as_str()).collect::<Vec<_>>(), ["on-time-term", "setdown-only", "late-term"]);
+        assert!(!r1.due[1].pickup);
+        let r2 = due_in(&app, Some(&snap), &DueQuery { stops: vec![s2], t: ts, before: 60, after: 600, limit: 30, to: None });
+        assert_eq!(r2.due.iter().map(|d| d.trip_id.as_str()).collect::<Vec<_>>(), ["plat-change"]);
+        assert_eq!(r2.due[0].planned_label.as_deref(), Some("1"));
     }
 
     #[test]
