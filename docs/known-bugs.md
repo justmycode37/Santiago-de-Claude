@@ -115,8 +115,6 @@ from the feeds and builds of 14 December 2026. Switzerland alone is not affected
   Linien's own file had 276, and lacks 1,742 of its trips, line 49B among them.
 - **Timed connections** in Austria's sets (`transfers.txt` type 1: 116,000 in the Eastern Region's, 157,000 in
   Styria's) are counted, not read.
-- **`tools/build_holiday_grid.py`** still takes ÖBB's and Wiener Linien's own files, which are no longer fetched;
-  the grid of December 2026 was made from them. It should read the national sets.
 - **Rides inside a region, left open**: ten patterns (54 trips) are pieces with two calls inside Switzerland,
   stretches of Swiss trains and buses the Swiss feed does not have itself on those days. And a vehicle that leaves
   the region and comes back (438 trips, none a coach) can be left abroad and caught again there, as two rides; the

@@ -534,7 +534,7 @@ builds byte for byte, and `tools/perf/kante-first-ask.mts` times the first plan 
 and from points near them.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
-engine builds: `kante/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
+engine builds: `kante/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `GetHolidays`, `Vehicles`, `StreamVehicles`, `Due`,
 `Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`crates/server/src/shares.rs`) are kept in
 `<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`.
 The server also serves the built app (`--app`, default `app/dist`).

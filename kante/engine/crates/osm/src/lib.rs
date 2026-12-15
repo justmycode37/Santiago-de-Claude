@@ -219,6 +219,7 @@
 
 pub mod area;
 pub mod attrs;
+pub mod boundaries;
 pub mod build;
 pub mod buildings;
 pub mod clip;

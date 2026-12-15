@@ -20,6 +20,7 @@ The engine says in `GetMeta` which regions it covers and what each has ([engine-
 | Walks, doors | OpenStreetMap + swisstopo's register | OpenStreetMap + 13 states' house coordinates | OpenStreetMap + BEV's register |
 | Hills | swissALTIRegio | Mapterhorn | Mapterhorn |
 | Search | map, register, localities, swissNAMES3D | map, registers | map, register |
+| Public and school holidays | OpenHolidays by canton (and Liechtenstein) | OpenHolidays by state | OpenHolidays by state |
 
 Germany and Austria publish no coach order, no occupancy forecast and no fare for a single journey in the open, so
 those regions do not list `formation`, `occupancy` or `fare`. ÖBB's coach order exists only on an unofficial web
@@ -79,22 +80,37 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
 - **Terrain**: Mapterhorn, as Germany's (built from BEV's and the states' models; 1.2–1.6 m error in Innsbruck and
   Salzburg against BEV's 5 m model).
 
-## Public holidays
+## Public and school holidays
 
-Opening hours say `PH off`; which days are public holidays depends on where the place is (`src/holidays.ts`, asked by
-`src/opening-hours.ts` at the place's position).
+Opening hours say `PH off`; which days are public holidays depends on where the place is. One rule for all three
+countries:
 
-- Switzerland: national days are "all", cantonal ones "some" (the text then says "may differ on holidays").
-- Austria: national holidays only. The states' patron saints' days are school holidays, not days shops close.
-- Germany: national days plus each state's own (`DE_STATES`). Days kept in parts of a state only (Corpus Christi in
-  parts of Saxony and Thuringia, Assumption in Bavaria's Catholic towns, Augsburg's Peace Festival) count as "some".
+- **Days**: OpenHolidays' calendars ([openholidaysapi.data](https://github.com/openpotato/openholidaysapi.data), ODbL;
+  each region's `calendar` in the table, `raw/calendar/openholidays` for Switzerland and Liechtenstein and
+  `raw/<region>/calendar/openholidays` for the others, fetched by `kante/scripts/fetch/calendar.sh`, the project's
+  main branch with its commit in `SOURCE`). Public and school holidays; days of other types (optional days off, bank
+  holidays) are not holidays here.
+- **Areas**: a German or Austrian state, a Swiss canton, or a country without either (Liechtenstein). A day holds in
+  the whole area (a row for the state, or for the whole country), or in part of it ("some": a row for some of its
+  municipalities or districts, a half day, a school holiday of some school types only).
+- **Where**: the areas' boundaries from the region's own map extract (the administrative relation with the area's
+  ISO 3166-2 code, `ISO3166-1` for a country; `kante_osm::boundaries`), drawn on a grid of 0.01° cells (about a
+  kilometre) by the `holidays` step of `kante build` (`holidays.bin`). A cell on a border is in both areas.
+- **At a place** (`src/holidays.ts`, asked by `src/opening-hours.ts` at the place's position): "all" when the day is a
+  holiday in the whole of each of its cell's areas, "some" when in one of them or in part of one, none otherwise. A
+  place in no area (abroad, Lake Constance), or no place, may be in any area. Until the app has the holidays
+  (`GetHolidays`, asked once the meta lists `holidays`; a year back and two ahead) every day is "some": a place
+  whose holiday hours differ from the week's is then not said to be open or closed.
 
-The app has no state boundaries. `src/holiday-grid-data.ts` (4.6 kB, loaded only when Germany or Austria is
-covered) is a grid of 0.1° cells over the three countries, made by `tools/build_holiday_grid.py` from the feeds'
-stops: a German DHID carries its municipality key, whose first two digits are the state. A cell keeps every state
-with at least two stops in it; a day is "all" only if it is a holiday in every one of them. An empty cell takes its
-neighbours' codes (up to two cells away), else every code. Cells shared with another country count that side as
-having no holidays. Rebuild it when the feeds change much (the script's docstring has the command).
+A row whose days cannot be read is left out and named in the build's log. Two errors in the data in December 2026
+(reported upstream): Vaud's Lundi du Jeûne 2026 is on Sunday 20 September (it is Monday 21 September), and Zug's
+spring holidays 2029 start on "2029-04-4" (left out).
+
+Switzerland had its own rules in the app before (national days "all", every cantonal day "some", Easter and Whit
+Sunday "some"). By canton the answer is now the canton's: Berchtoldstag, Good Friday, Easter and Whit Monday,
+Labour Day, 26 December and the like are "all" where they are holidays and none elsewhere; Easter and Whit Sunday
+are none (Sundays anyway); some municipalities' patron saints' days in Schwyz, Solothurn and Obwalden are new
+("some"). Liechtenstein has its own days (no 1 August; 8 September).
 
 ## Ticket shops
 
@@ -133,6 +149,7 @@ holds covers it; no price for a single journey is invented. Update the table whe
 | BEV address register | CC BY 4.0 | "© BEV" |
 | Mapterhorn terrain | the source models' licences | "Mapterhorn, from the states' terrain models" |
 | OpenStreetMap (walks, base map abroad) | ODbL | "© OpenStreetMap contributors" |
+| OpenHolidays (holidays), on OpenStreetMap's boundaries | ODbL | "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)", every region's |
 
 The base map beyond the border (OpenFreeMap) is credited by the app ([map-terrain.md](map-terrain.md), "Beyond the
 border"). Every outside host the app, the engine and the builds reach is in
@@ -148,6 +165,8 @@ border"). Every outside host the app, the engine and the builds reach is in
 - **basemap.de and basemap.at**: German-only or Austrian-only, other schemas than swisstopo's; see
   [map-terrain.md](map-terrain.md), "Beyond the border".
 - **Traewelling's line-colours list** (CC0): not read yet (below); the feeds' own `route_color` is.
+- **Eurostat GISCO's NUTS boundaries** (for the holidays' areas): not open for commercial use ("the data will not be
+  used for commercial purposes", © EuroGeographics); the areas come from OpenStreetMap's boundaries instead.
 
 ## Open sources found, not read yet
 
@@ -161,7 +180,6 @@ Checked in December 2026: each downloads without an account, under the licence n
 | `mvo-stops` (already fetched) | ÖBB station numbers (`extids_obb`) | Datenlizenz MVO | IFOPT |
 | Traewelling `line-colors.csv` | line colours; DELFI's coloured lines from 2.6% to about 26% | CC0 | DELFI agency id and line name |
 | Wiener Linien GTFS (36 MB) | Vienna's line colours | CC BY 4.0 | line name |
-| OpenHolidays data, Eurostat GISCO NUTS | school and public holidays for all three countries, and their areas | ODbL, CC BY 4.0 | region code |
 | Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
 | Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |
 | MVV `Haltestellen_Tarifzonen_s26.csv` | MVV fare zone of every stop: a single-journey fare inside Munich's network | CC BY | DHID |

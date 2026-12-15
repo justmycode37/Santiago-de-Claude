@@ -45,5 +45,9 @@ source scripts/fetch/registers-terrain.sh
 register_part https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip "$REGION_RAW/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip" at_register_ok
 dem_tiles
 
+# ---- public and school holidays ($REGION_RAW/calendar/openholidays/: OpenHolidays' at/, scripts/fetch/calendar.sh)
+source scripts/fetch/calendar.sh
+calendar "$REGION_RAW/calendar/openholidays" at
+
 # ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
 if [[ -n ${missing_inputs:-} ]]; then echo "error: region $REGION has no $missing_inputs" >&2; false; fi

@@ -50,6 +50,14 @@ BUILD = {
 ADDED = {
     'GetMeta': {'regions': 'the regions the engine covers: main lists none', 'tiles': 'the static tiles the engine serves: main lists none'},
 }
+# Items the branch adds to a list both have, by method and field: left out of that list always, the rest compared.
+HOLIDAYS_CREDIT = "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)"
+ADDED_ITEMS = {
+    'GetMeta': {
+        'features': {'holidays': 'the holidays of the regions (GetHolidays): main has none'},
+        'attribution': {HOLIDAYS_CREDIT: "the holidays' credit (OpenHolidays on OpenStreetMap's boundaries, ODbL)"},
+    },
+}
 # How many paths of one request's difference to write (the count is always whole)
 MAX_PATHS = 200
 # Local-metre vs 46.8 N cos-frame length ratio reaches ~1.8% at Swiss north/south borders (45.8 N / 47.8 N).
@@ -148,6 +156,10 @@ def ignore(method, x):
             drop(v[key], rest)
     for p in pats:
         drop(x, p)
+    if isinstance(x, dict):
+        for key, items in ADDED_ITEMS.get(method, {}).items():
+            if isinstance(x.get(key), list):
+                x[key] = [v for v in x[key] if v not in items]
     return x
 
 
@@ -885,6 +897,7 @@ def main():
     if args.no_ignore:
         IGNORED.clear()
         ADDED.clear()
+        ADDED_ITEMS.clear()
         geom_tol = None
         accepted = None
     else:

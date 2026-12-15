@@ -55,5 +55,9 @@ ogc_register bb "$R/bb.zip"
 ogc_register sl "$R/sl.zip"
 dem_tiles
 
+# ---- public and school holidays ($REGION_RAW/calendar/openholidays/: OpenHolidays' de/, scripts/fetch/calendar.sh)
+source scripts/fetch/calendar.sh
+calendar "$REGION_RAW/calendar/openholidays" de
+
 # ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
 if [[ -n ${missing_inputs:-} ]]; then echo "error: region $REGION has no $missing_inputs" >&2; false; fi

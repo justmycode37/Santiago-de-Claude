@@ -85,6 +85,8 @@ pub static DE: Region = Region {
         ],
     },
     search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" }],
+    // the states' public and school holidays (`de/`; scripts/fetch/de.sh)
+    calendar: &[Source { id: "openholidays", path: "raw/de/calendar/openholidays", format: "openholidays", required: false, credit: super::HOLIDAYS_CREDIT }],
     // no coach order, no occupancy, no fare for a journey (docs/regions.md, "What each region has")
     inland: None,
     features: &[feature::LIVE, feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],

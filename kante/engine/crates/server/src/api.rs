@@ -48,6 +48,10 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if app.any_feed_has(kante_core::region::feature::OCCUPANCY) && app.occupancy.read().loaded() {
         f.push("occupancy");
     }
+    // the regions' public and school holidays and where each holds (GetHolidays)
+    if app.holidays.is_some() {
+        f.push("holidays");
+    }
     // the walking network has the maps of the countries around: walks abroad and across the border have ways
     if app.walks_abroad {
         f.push("walks-abroad");
@@ -733,8 +737,11 @@ mod region_tests {
         assert_eq!((r[0].feeds[0].id.as_str(), r[0].feeds[0].version.as_str()), ("ch", "v"));
         // the Swiss feed has live feeds in the table: their state is said (here: not enabled)
         assert!(r[0].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
-        // the attribution the engine has always given
-        assert_eq!(r[0].attribution, ["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"]);
+        // the attribution the engine has always given, and the holidays' (their calendars on the map's boundaries)
+        assert_eq!(
+            r[0].attribution,
+            ["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo", kante_core::region::HOLIDAYS_CREDIT]
+        );
 
         // a second feed's region (Germany) is listed after it with its own live feed entry (disabled here);
         // Austria has no live feeds at all (`realtime: None`).
@@ -793,8 +800,9 @@ mod region_tests {
         assert!(!de_at.iter().any(|c| c.contains("swiss")), "{de_at:?}");
         assert!(de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("Mobilitätsverbünde")));
         let all = credits(&["ch", "delfi", "mvo-rail"]);
-        assert_eq!(all[..3], kante_core::region::CH.credit_lines()[..]);
-        assert!(de_at.iter().all(|c| all.contains(c)) && all.iter().filter(|c| c.contains("OpenStreetMap")).count() == 1);
+        assert_eq!(all[..4], kante_core::region::CH.credit_lines()[..]);
+        let once = |line: &str| all.iter().filter(|c| c.contains(line)).count() == 1;
+        assert!(de_at.iter().all(|c| all.contains(c)) && once("Walking network: © OpenStreetMap") && once(kante_core::region::HOLIDAYS_CREDIT));
     }
 
     #[test]

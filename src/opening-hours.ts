@@ -8,20 +8,20 @@
 // 18:00-26:00) or 'off'/'closed'. School holidays, months, weeks, sunrise, open ends (18:00+) and the like are
 // not: then null, and the card shows the hours as mapped without saying open or closed. The days before and after
 // public holidays ('Sa,PH -1 day 07:30-17:00') are: their own line on the card, and their hours on the day before
-// (after) one of the holidays that are everywhere.
+// (after) a holiday there.
 //
-// Public holidays ('PH off', 'Su,PH 10:00-17:00') are the cantons' own, and a place does not say which canton it is
-// in. So the PH rule is used on the four days that are holidays everywhere in Switzerland; on a day that is one in
-// some cantons only, nothing is said (null) unless the place keeps that weekday's hours on holidays anyway; every
-// other day follows the week. In Germany and Austria the same with the holidays of the state (Austria: the country)
-// the place's position gives (src/holidays.ts), where the caller passes it. Where the value can be read two ways (a weekday named again after the holidays,
-// hours past midnight into a holiday), nothing is said either.
+// Public holidays ('PH off', 'Su,PH 10:00-17:00') are those of the canton or state the place is in, by its position
+// (src/holidays.ts, where the caller passes it; without, those of every area the engine knows). The PH rule is used on
+// a day that is a holiday in the whole of the place's areas; on one that is a holiday in part of them only (some
+// municipalities, a cell on a border), or while the holidays are not known, nothing is said (null) unless the place
+// keeps that weekday's hours on holidays anyway; every other day follows the week. Where the value can be read two
+// ways (a weekday named again after the holidays, hours past midnight into a holiday), nothing is said either.
 // weekLines() writes the week out ('Monday: 08:00–18:30', and 'Public holidays: Closed') for the card, from the
 // same rules.
 
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
-import { holidayCodesAt, holidayKind, type HolidayKind } from './holidays.ts';
+import { holidayAreasAt, holidayKind } from './holidays.ts';
 
 /** Open or closed now, and the line the card and the list show ('Open · Closes 22:00', 'Closed · Opens Mon 08:00'). */
 export interface OpenState { open: boolean; text: string }
@@ -142,15 +142,15 @@ const same = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) =
  * cantons (states) only, or one everywhere on a weekday that a rule after the holidays' names again; the same for the
  * day before or after a holiday where the place names those.
  */
-function spansOn(hours: Hours, date: Date, codes: string): Span[] | null {
+function spansOn(hours: Hours, date: Date, areas: number[] | null): Span[] | null {
   const weekday = (date.getUTCDay() + 6) % 7, usual = hours.week[weekday];
   if (hours.holiday && !same(hours.holiday, usual)) {
-    const kind = holidayKind(date, codes);
+    const kind = holidayKind(date, areas);
     if (kind) return kind === 'all' && !hours.later.has(weekday) ? hours.holiday : null;
   }
   for (const [spans, offset] of [[hours.eve, 1], [hours.morrow, -1]] as const) {
     if (!spans || same(spans, usual)) continue;
-    const kind = holidayKind(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)), codes);
+    const kind = holidayKind(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)), areas);
     if (kind) return kind === 'all' ? spans : null;
   }
   return usual;
@@ -160,17 +160,17 @@ const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '
 
 /** Open or closed at `now` (its UTC fields are read: swissWallDate(); left out: the wall clock now of Switzerland,
  *  Germany and Austria, one zone, whatever zone the phone is set to), or null. `where`: the place, whose holidays
- *  are its canton's or state's (src/holidays.ts); left out: Switzerland's. */
+ *  are its canton's or state's (src/holidays.ts); left out: every area's. */
 export function openState(value: string | null | undefined, now = swissWallDate(nowMs()), where?: LngLat | null): OpenState | null {
   const hours = parsed(value);
   if (!hours) return null;
-  const codes = holidayCodesAt(where);
+  const areas = holidayAreasAt(where);
   const { week } = hours;
   const always = (d: Span[]) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 24 * 60;
   if (week.every(always) && (!hours.holiday || always(hours.holiday))) return { open: true, text: 'Open 24 hours' };
   const weekday = (now.getUTCDay() + 6) % 7;
   /** The hours `offset` days from today (null: see spansOn). */
-  const on = (offset: number) => spansOn(hours, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), codes);
+  const on = (offset: number) => spansOn(hours, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), areas);
   const t = now.getUTCHours() * 60 + now.getUTCMinutes();
   const today = on(0);
   if (!today) return null;
@@ -220,12 +220,12 @@ export function openState(value: string | null | undefined, now = swissWallDate(
  */
 export function todayLine(lines: string[], now = swissWallDate(nowMs()), where?: LngLat | null): number {
   const weekday = (now.getUTCDay() + 6) % 7;
-  const codes = holidayCodesAt(where);
+  const areas = holidayAreasAt(where);
   const hoursOf = (line: string) => line.slice(line.indexOf(': '));
   for (const [name, offset] of [['Public holidays', 0], ['Day before a public holiday', 1], ['Day after a public holiday', -1]] as const) {
     const i = lines.findIndex((line) => line.startsWith(`${name}: `));
     if (i < 0 || hoursOf(lines[i]) === hoursOf(lines[weekday])) continue;
-    const kind = holidayKind(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), codes);
+    const kind = holidayKind(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), areas);
     if (kind) return kind === 'all' ? i : -1;
   }
   return weekday;

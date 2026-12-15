@@ -20,6 +20,7 @@
 //! | `search-places` | its own extracts, registers, place names and pictures |                   | `search-places.bin` |
 //! | `search`    |                                         | `timetable.bin`, `search-places.bin` | `search.bin` (stations) |
 //! | `tiles`     |                                         | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/engine-contract.md, "Platform tiles") |
+//! | `holidays`  | its calendars, its own extracts (the states' boundaries) |                    | `holidays.bin` (none without a calendar) |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -43,6 +44,7 @@
 //! The search reads the registers too (every address with its postcode and locality), and a region's directory of
 //! localities and its names: all optional for it, each one missing or unreadable said and left out.
 
+mod holidays;
 mod search;
 
 use crate::manifest::{self, step_for, Check, Input, Manifest};
@@ -540,6 +542,11 @@ pub fn run(args: &Args) -> Result<()> {
     // the app's platform tiles: crate::tiles
     if b.wanted("tiles") {
         b.run("tiles", |m| crate::tiles::build(m, &built))?;
+    }
+    // the regions' public and school holidays, on their states' boundaries: build/holidays.rs
+    if b.wanted("holidays") {
+        let regions = b.regions.clone();
+        b.run("holidays", |_| holidays::build(&data, &built.join(manifest::HOLIDAYS), &regions))?;
     }
     eprintln!("build complete: {}", built.display());
     Ok(())

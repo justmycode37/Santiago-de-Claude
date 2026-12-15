@@ -7,10 +7,21 @@ sides. The regions themselves: [regions.md](regions.md).
 ## Swiss answers stay as they were
 
 Everything added for more regions is additive: no field renamed or renumbered. An engine built for Switzerland alone
-answers byte for byte as before, except that `GetMeta` also lists `regions` and `tiles`. That is why `feed` is empty
-for the first feed and a station's country and key are read from its id (below). `kante/tools/compare/same.py`
-leaves exactly those two `GetMeta` fields out (`ADDED`); a new field must be unset or empty on a Swiss-only engine,
-or be added there with a reason.
+answers byte for byte as before, except that `GetMeta` also lists `regions` and `tiles`, and the feature `holidays`
+with the holidays' credit line (below). That is why `feed` is empty for the first feed and a station's country and
+key are read from its id (below). `kante/tools/compare/same.py` leaves exactly those two `GetMeta` fields out
+(`ADDED`) and those two items of its lists (`ADDED_ITEMS`); a new field must be unset or empty on a Swiss-only
+engine, or be added there with a reason.
+
+## Holidays
+
+`GetHolidays` (feature `holidays`, `FAILED_PRECONDITION` without `holidays.bin`) gives the regions' public and school
+holidays and where each holds ([regions.md](regions.md), "Public and school holidays"): the areas (`code` ISO 3166-2,
+or 3166-1 for a country without states; `country`; `name`) with their days as spans (days counted from 1970-01-01,
+`part` where the day is a holiday in part of the area), and a grid of cells, each a set of areas (run-length coded,
+row by row from the south). The request names the days wanted; the answer says which it has (`first_day` …
+`last_day`), and a day outside them is not known. The app (`src/holidays.ts`, loaded by
+`src/app/holidays-load.ts`) asks a year back and two ahead.
 
 ## Regions in `GetMeta`
 

@@ -34,7 +34,7 @@
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
-  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, Formation, Meta, Place,
+  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, Formation, Holidays, Meta, Place,
   PlanRequestSchema, PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
@@ -392,6 +392,10 @@ export const KANTE = {
    *  a trip has one is its feed's to say (src/train-formation.ts). */
   formation: (evu: string, date: string, train: string): Promise<Formation> =>
     call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
+  /** The regions' public and school holidays and where each holds, days `fromDay` to `toDay` (counted from
+   *  1970-01-01): only while has('holidays') (src/app/holidays-load.ts). */
+  holidays: (fromDay: number, toDay: number): Promise<Holidays> =>
+    call((rpc, o) => rpc.getHolidays({ fromDay, toDay }, o), { timeout: 15000, quiet: true }),
   /** Keeps a shared journey (src/shared-journey.ts) → its id, and the app its /s/<id> page leads to. Quick: the Share
    *  button waits for it. */
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>): Promise<{ id: string; app: string }> =>

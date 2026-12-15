@@ -1,70 +1,95 @@
-// Tests for src/holidays.ts and the holidays of src/opening-hours.ts outside Switzerland: Germany's states, Austria,
-// and a place's state from the grid of stops (src/holiday-grid-data.ts). Offline.
+// Tests for src/holidays.ts (the engine's holidays: areas by a grid, their days) and the public holidays of
+// src/opening-hours.ts by where a place is. Offline: the engine's answer is a fixture in its shape (kante.v1.Holidays).
 //
 //   node tools/test_holidays.mts
 import assert from 'node:assert/strict';
-import { austrianHoliday, germanHoliday, holidayCodesAt, holidayKind, readGrid, swissHoliday, useHolidayGrid } from '../src/holidays.ts';
-import { HOLIDAY_GRID } from '../src/holiday-grid-data.ts';
+import { dayNumber, holidayAreasAt, holidayKind, readHolidays, useHolidays } from '../src/holidays.ts';
 import { openState } from '../src/opening-hours.ts';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log(`  ok    ${name}`); };
 const day = (iso: string) => new Date(iso + 'T00:00:00Z');
-const BY = 9, SN = 14, TH = 16, BE = 11;
+const d = (iso: string) => dayNumber(day(iso));
+const span = (from: string, to = from, part = false) => ({ fromDay: d(from), toDay: d(to), part });
 
-test('Switzerland: as before, also without a place', () => {
-  assert.equal(holidayKind(day('2026-08-01')), 'all');
-  assert.equal(holidayKind(day('2026-12-26')), 'some');
-  assert.equal(swissHoliday(day('2026-05-14')), 'all', 'Ascension');
-  assert.equal(holidayKind(day('2026-06-04'), 'C'), 'some', 'Corpus Christi: some cantons');
-  assert.equal(holidayCodesAt(), 'C');
-  assert.equal(holidayCodesAt([8.54, 47.38]), 'C', 'the app covering Switzerland alone: Swiss, wherever');
+// Four areas on a grid of 1° cells from 7° E, 46° N (8 × 6): Zürich in its cell, Ticino south of it, Bavaria round
+// München, Saxony round Dresden, and a cell on the border of Bavaria and Saxony.
+const ZH = 0, TI = 1, BY = 2, SN = 3;
+const sets = [[], [ZH], [TI], [BY], [SN], [BY, SN]];
+const cells = new Array(8 * 6).fill(0);
+const put = (lng: number, lat: number, set: number) => { cells[(lat - 46) * 8 + (lng - 7)] = set; };
+put(8, 47, 1); put(8, 46, 2); put(11, 48, 3); put(13, 51, 4); put(12, 50, 5);
+const runs: number[] = [];
+for (const c of cells) { if (runs.length && runs[runs.length - 2] === c) runs[runs.length - 1]++; else runs.push(c, 1); }
+const wire = {
+  firstDay: d('2026-01-01'), lastDay: d('2027-12-31'),
+  areas: [
+    { code: 'CH-ZH', name: 'Zürich', public: [span('2026-05-01'), span('2026-08-01')], school: [span('2026-07-11', '2026-08-15')] },
+    { code: 'CH-TI', name: 'Ticino', public: [span('2026-06-29'), span('2026-08-01')], school: [] },
+    { code: 'DE-BY', name: 'Bayern', public: [span('2026-06-04'), span('2026-08-15', '2026-08-15', true)], school: [span('2026-08-03', '2026-09-14')] },
+    { code: 'DE-SN', name: 'Sachsen', public: [span('2026-06-04', '2026-06-04', true), span('2026-10-31')], school: [span('2026-07-04', '2026-08-14', true)] },
+  ],
+  grid: { west: 7, south: 46, step: 1, cols: 8, rows: 6, runs, sets: sets.map((areas) => ({ areas })) },
+};
+
+test('not known yet: no areas, and every day maybe a holiday', () => {
+  useHolidays(null);
+  assert.equal(holidayAreasAt([8.54, 47.38]), null);
+  assert.equal(holidayKind(day('2026-11-25'), null), 'some');
+  assert.equal(openState('Mo-Fr 08:00-18:00; PH off', new Date('2026-11-25T10:00:00Z'), [8.54, 47.38]), null, 'holiday hours that differ: not said');
+  assert.equal(openState('Mo-Fr 08:00-18:00', new Date('2026-11-25T10:00:00Z'), [8.54, 47.38])?.open, true, 'without holiday hours: as ever');
 });
 
-test('Germany: national days, and the states\' own', () => {
-  assert.equal(germanHoliday(day('2026-10-03'), BY), true, 'German Unity Day');
-  assert.equal(germanHoliday(day('2026-04-03'), BE), true, 'Good Friday');
-  assert.equal(germanHoliday(day('2026-10-31'), SN), true, 'Reformation Day in Saxony');
-  assert.equal(germanHoliday(day('2026-10-31'), BY), false);
-  assert.equal(germanHoliday(day('2026-06-04'), BY), true, 'Corpus Christi in Bavaria');
-  assert.equal(germanHoliday(day('2026-06-04'), SN), 'part', '…in parts of Saxony');
-  assert.equal(germanHoliday(day('2026-11-18'), SN), true, 'Day of Repentance and Prayer');
-  assert.equal(germanHoliday(day('2026-11-18'), TH), false);
-  assert.equal(germanHoliday(day('2026-08-15'), BY), 'part', 'Assumption: Bavaria\'s Catholic towns');
-  assert.equal(germanHoliday(day('2026-03-08'), BE), true, 'Women\'s Day in Berlin');
-  assert.equal(germanHoliday(day('2026-08-01'), BY), false, 'not the Swiss national day');
-  assert.equal(holidayKind(day('2026-10-31'), 'n'), 'all');
-  assert.equal(holidayKind(day('2026-10-31'), 'in'), 'some', 'a cell on the border of Bavaria and Saxony');
-  assert.equal(holidayKind(day('2026-10-31'), 'i'), '');
+test('the engine\'s answer read: the cells from their runs, and a broken one refused', () => {
+  const h = readHolidays(wire);
+  assert.ok(h);
+  assert.equal(h.cells.length, 48);
+  assert.equal(h.cells[(47 - 46) * 8 + 1], 1);
+  assert.equal(readHolidays({ ...wire, grid: { ...wire.grid, runs: [0, 47] } }), null, 'one cell short');
+  assert.equal(readHolidays({ ...wire, grid: { ...wire.grid, sets: [{ areas: [] }, { areas: [9] }] } }), null, 'an area that is not there');
+  assert.equal(readHolidays({ ...wire, grid: undefined }), null);
+  useHolidays(h);
 });
 
-test('Austria: the same everywhere', () => {
-  for (const d of ['2026-01-06', '2026-04-06', '2026-06-04', '2026-10-26', '2026-12-08']) assert.equal(austrianHoliday(day(d)), true, d);
-  for (const d of ['2026-04-03', '2026-08-01', '2026-10-31']) assert.equal(austrianHoliday(day(d)), false, d);
+test('a place\'s areas: its cell\'s, both on a border, every one elsewhere', () => {
+  assert.deepEqual(holidayAreasAt([8.54, 47.38]), [ZH], 'Zürich');
+  assert.deepEqual(holidayAreasAt([8.95, 46.0]), [TI], 'Lugano');
+  assert.deepEqual(holidayAreasAt([11.575, 48.137]), [BY], 'München');
+  assert.deepEqual(holidayAreasAt([12.5, 50.5]), [BY, SN], 'a cell on the border');
+  assert.deepEqual(holidayAreasAt([10.5, 49.5]), [ZH, TI, BY, SN], 'in no area: any of them');
+  assert.deepEqual(holidayAreasAt([20, 60]), [ZH, TI, BY, SN], 'off the grid');
+  assert.deepEqual(holidayAreasAt(), [ZH, TI, BY, SN], 'no place');
 });
 
-useHolidayGrid(readGrid(HOLIDAY_GRID));
-test('a place\'s state from the grid of stops', () => {
-  const at = (ll: LngLat) => holidayCodesAt(ll);
-  assert.equal(at([11.575, 48.137]), 'i', 'München: Bavaria');
-  assert.equal(at([13.737, 51.05]), 'n', 'Dresden: Saxony');
-  assert.equal(at([8.682, 50.11]), 'f', 'Frankfurt: Hessen');
-  assert.equal(at([16.372, 48.208]), 'A', 'Wien');
-  assert.equal(at([11.4, 47.263]), 'A', 'Innsbruck');
-  assert.equal(at([8.54, 47.378]), 'C', 'Zürich');
-  assert.ok(at([7.59, 47.56]).includes('C') && at([7.59, 47.56]).includes('h'), `Basel: Switzerland or Baden-Württemberg (${at([7.59, 47.56])})`);
-  assert.ok(at([13.405, 52.52]).includes('k'), 'Berlin');
+test('a day at a place: in the whole of each area, in part, or not', () => {
+  const at = (iso: string, ll?: LngLat, school = false) => holidayKind(day(iso), holidayAreasAt(ll), school);
+  assert.equal(at('2026-10-31', [13.737, 51.05]), 'all', 'Reformation Day in Dresden');
+  assert.equal(at('2026-10-31', [11.575, 48.137]), '', '…not in München');
+  assert.equal(at('2026-10-31', [12.5, 50.5]), 'some', '…on the border: in one of its areas');
+  assert.equal(at('2026-06-04', [11.575, 48.137]), 'all', 'Corpus Christi in Bavaria');
+  assert.equal(at('2026-06-04', [13.737, 51.05]), 'some', '…in parts of Saxony');
+  assert.equal(at('2026-08-15', [11.575, 48.137]), 'some', 'Assumption: in part of Bavaria');
+  assert.equal(at('2026-08-01', [8.54, 47.38]), 'all', '1 August in Zürich');
+  assert.equal(at('2026-08-01'), 'some', '…without a place: not in Germany');
+  assert.equal(at('2026-05-01', [8.54, 47.38]), 'all');
+  assert.equal(at('2026-05-01', [8.95, 46.0]), '', 'Labour Day: Zürich\'s, not Ticino\'s');
+  assert.equal(at('2026-11-25', [8.54, 47.38]), '', 'an ordinary day');
+  assert.equal(at('2028-01-03', [8.54, 47.38]), 'some', 'a day the holidays loaded do not have: not known');
+  assert.equal(at('2026-08-10', [11.575, 48.137], true), 'all', 'school holidays in Bavaria');
+  assert.equal(at('2026-08-10', [13.737, 51.05], true), 'some', '…for some school types in Saxony');
+  assert.equal(at('2026-09-20', [11.575, 48.137], true), '');
 });
 
-test('opening hours: "PH off" follows the place\'s state', () => {
-  const reformation = new Date('2026-10-31T10:00:00Z'); // a Saturday
+test('opening hours: "PH off" follows the place\'s state or canton', () => {
   const hours = 'Mo-Sa 08:00-20:00; PH off';
+  const reformation = new Date('2026-10-31T10:00:00Z'); // a Saturday
   assert.equal(openState(hours, reformation, [13.737, 51.05])?.open, false, 'Dresden: closed on Reformation Day');
   assert.equal(openState(hours, reformation, [11.575, 48.137])?.open, true, 'München: open');
-  const swissDay = new Date('2026-08-01T10:00:00Z');
-  assert.equal(openState(hours, swissDay, [11.575, 48.137])?.open, true, 'München on 1 August: open');
-  assert.equal(openState(hours, swissDay, [8.54, 47.378])?.open, false, 'Zürich on 1 August: closed');
-  assert.equal(openState(hours, swissDay)?.open, false, 'no place: Swiss, as before');
+  assert.equal(openState(hours, reformation, [12.5, 50.5]), null, 'on the border: not said');
+  const labour = new Date('2026-05-01T10:00:00Z'); // a Friday
+  assert.equal(openState(hours, labour, [8.54, 47.38])?.open, false, 'Zürich on 1 May: closed');
+  assert.equal(openState(hours, labour, [8.95, 46.0])?.open, true, 'Lugano: open');
+  assert.equal(openState(hours, labour), null, 'no place: a holiday in some areas, not said');
 });
 
 console.log(`\n${n} passed`);

@@ -546,6 +546,76 @@ class GetShareRequest(_message.Message):
     id: str
     def __init__(self, id: _Optional[str] = ...) -> None: ...
 
+class HolidayArea(_message.Message):
+    __slots__ = ["code", "country", "name", "public", "school"]
+    CODE_FIELD_NUMBER: _ClassVar[int]
+    COUNTRY_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    PUBLIC_FIELD_NUMBER: _ClassVar[int]
+    SCHOOL_FIELD_NUMBER: _ClassVar[int]
+    code: str
+    country: str
+    name: str
+    public: _containers.RepeatedCompositeFieldContainer[HolidaySpan]
+    school: _containers.RepeatedCompositeFieldContainer[HolidaySpan]
+    def __init__(self, code: _Optional[str] = ..., country: _Optional[str] = ..., name: _Optional[str] = ..., public: _Optional[_Iterable[_Union[HolidaySpan, _Mapping]]] = ..., school: _Optional[_Iterable[_Union[HolidaySpan, _Mapping]]] = ...) -> None: ...
+
+class HolidayGrid(_message.Message):
+    __slots__ = ["cols", "rows", "runs", "sets", "south", "step", "west"]
+    COLS_FIELD_NUMBER: _ClassVar[int]
+    ROWS_FIELD_NUMBER: _ClassVar[int]
+    RUNS_FIELD_NUMBER: _ClassVar[int]
+    SETS_FIELD_NUMBER: _ClassVar[int]
+    SOUTH_FIELD_NUMBER: _ClassVar[int]
+    STEP_FIELD_NUMBER: _ClassVar[int]
+    WEST_FIELD_NUMBER: _ClassVar[int]
+    cols: int
+    rows: int
+    runs: _containers.RepeatedScalarFieldContainer[int]
+    sets: _containers.RepeatedCompositeFieldContainer[HolidaySet]
+    south: float
+    step: float
+    west: float
+    def __init__(self, west: _Optional[float] = ..., south: _Optional[float] = ..., step: _Optional[float] = ..., cols: _Optional[int] = ..., rows: _Optional[int] = ..., runs: _Optional[_Iterable[int]] = ..., sets: _Optional[_Iterable[_Union[HolidaySet, _Mapping]]] = ...) -> None: ...
+
+class HolidaySet(_message.Message):
+    __slots__ = ["areas"]
+    AREAS_FIELD_NUMBER: _ClassVar[int]
+    areas: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, areas: _Optional[_Iterable[int]] = ...) -> None: ...
+
+class HolidaySpan(_message.Message):
+    __slots__ = ["from_day", "part", "to_day"]
+    FROM_DAY_FIELD_NUMBER: _ClassVar[int]
+    PART_FIELD_NUMBER: _ClassVar[int]
+    TO_DAY_FIELD_NUMBER: _ClassVar[int]
+    from_day: int
+    part: bool
+    to_day: int
+    def __init__(self, from_day: _Optional[int] = ..., to_day: _Optional[int] = ..., part: bool = ...) -> None: ...
+
+class Holidays(_message.Message):
+    __slots__ = ["areas", "first_day", "grid", "last_day", "source"]
+    AREAS_FIELD_NUMBER: _ClassVar[int]
+    FIRST_DAY_FIELD_NUMBER: _ClassVar[int]
+    GRID_FIELD_NUMBER: _ClassVar[int]
+    LAST_DAY_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    areas: _containers.RepeatedCompositeFieldContainer[HolidayArea]
+    first_day: int
+    grid: HolidayGrid
+    last_day: int
+    source: str
+    def __init__(self, first_day: _Optional[int] = ..., last_day: _Optional[int] = ..., areas: _Optional[_Iterable[_Union[HolidayArea, _Mapping]]] = ..., grid: _Optional[_Union[HolidayGrid, _Mapping]] = ..., source: _Optional[str] = ...) -> None: ...
+
+class HolidaysRequest(_message.Message):
+    __slots__ = ["from_day", "to_day"]
+    FROM_DAY_FIELD_NUMBER: _ClassVar[int]
+    TO_DAY_FIELD_NUMBER: _ClassVar[int]
+    from_day: int
+    to_day: int
+    def __init__(self, from_day: _Optional[int] = ..., to_day: _Optional[int] = ...) -> None: ...
+
 class HopWay(_message.Message):
     __slots__ = ["motion", "path", "span", "straight"]
     MOTION_FIELD_NUMBER: _ClassVar[int]

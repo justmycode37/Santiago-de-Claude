@@ -55,6 +55,9 @@ service Engine {
   rpc GetTrip(TripRequest) returns (Trip);
   // A train's formation: its coaches in order and where each stands (the Train Formation Service).
   rpc GetFormation(FormationRequest) returns (Formation);
+  // The regions' public and school holidays and where each holds (Meta feature "holidays"; FAILED_PRECONDITION
+  // without).
+  rpc GetHolidays(HolidaysRequest) returns (Holidays);
 
   // The vehicles in a box at a moment.
   rpc Vehicles(VehiclesRequest) returns (VehiclesResponse);
@@ -548,6 +551,66 @@ message Trip {
   // The timetable feed it is from (`FeedInfo.id`, "delfi"); empty: the engine's first feed (`Meta.regions[0].feeds[0]`,
   // the Swiss one where Switzerland is loaded). What its region has (live data, a coach order) is `Region.features`.
   string feed = 100;
+}
+
+// ------------------------------------------------------------------ holidays
+
+// Days are counted from 1970-01-01 (day 0) here, the calendar's days, not Unix seconds.
+message HolidaysRequest {
+  // The days wanted, both included; 0: from the first (to the last) day the calendars have.
+  int32 from_day = 1;
+  int32 to_day = 2;
+}
+
+// The regions' calendars (OpenHolidays) on their areas: a German or Austrian state, a Swiss canton, or a country
+// without either (Liechtenstein), as OpenStreetMap's boundaries draw them (docs/regions.md, "Public and school
+// holidays"). A place is in the areas of its grid cell: none (abroad, or a lake no area has), one, or more along a
+// border. A day is a holiday there wholly when it is one wholly in each of them.
+message Holidays {
+  // The days the answer has (the request's, within the calendars'): a day outside them is not known.
+  int32 first_day = 1;
+  int32 last_day = 2;
+  repeated HolidayArea areas = 3;
+  HolidayGrid grid = 4;
+  // What the calendars are: "openpotato/openholidaysapi.data@a42b397…".
+  string source = 5;
+}
+
+message HolidayArea {
+  // ISO 3166-2 ("DE-BY", "AT-9", "CH-ZH"), or ISO 3166-1 for a country without states ("LI").
+  string code = 1;
+  // Lowercase ISO 3166-1 alpha-2: "de".
+  string country = 2;
+  // As the calendar names it, in its first language: "Bayern", "Zürich".
+  string name = 3;
+  // In order, apart.
+  repeated HolidaySpan public = 4;
+  repeated HolidaySpan school = 5;
+}
+
+// Days `from_day` to `to_day` (both included), each a holiday in the whole area, or in part of it (some of its
+// municipalities or districts, some of its school types, or half the day) when `part`.
+message HolidaySpan {
+  int32 from_day = 1;
+  int32 to_day = 2;
+  bool part = 3;
+}
+
+// Cells of `step` degrees from (`west`, `south`), `cols` a row, rows from the south. `runs` are pairs: a set's index
+// (into `sets`; 0 is none) and how many cells in a row, row after row, cols × rows cells in all.
+message HolidayGrid {
+  double west = 1;
+  double south = 2;
+  double step = 3;
+  uint32 cols = 4;
+  uint32 rows = 5;
+  repeated uint32 runs = 6;
+  repeated HolidaySet sets = 7;
+}
+
+// The areas of a cell, as indexes into `Holidays.areas`.
+message HolidaySet {
+  repeated uint32 areas = 1;
 }
 
 message FormationRequest {

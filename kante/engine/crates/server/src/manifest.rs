@@ -56,6 +56,8 @@ pub const LINKS: &str = "links.bin";
 pub const SHAPES_NET: &str = "shapes-net.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
+/// The regions' public and school holidays and where each holds (`kante_core::holidays::Holidays`).
+pub const HOLIDAYS: &str = "holidays.bin";
 /// The app's platform tiles, one store (`kante_tiles`, kante/docs/ARCHITECTURE.md, "kante-tiles").
 pub const PLATFORM_TILES: &str = kante_tiles::platforms::FILE;
 
@@ -150,6 +152,8 @@ pub const STEPS: &[Step] = &[
     },
     // the app's tiles from the timetable's stops; the links give floors where they have them
     Step { name: "tiles", inputs: Cow::Borrowed(&[Cache(TIMETABLE), Soft(LINKS)]), outputs: &[(PLATFORM_TILES, kante_tiles::platforms::SCHEMA)] },
+    // the regions' calendars, placed on their countries' and states' boundaries from the map
+    Step { name: "holidays", inputs: Cow::Borrowed(&[]), outputs: &[(HOLIDAYS, kante_core::holidays::HOLIDAYS_SCHEMA)] },
 ];
 
 pub fn step(name: &str) -> &'static Step {
@@ -172,6 +176,8 @@ pub fn region_inputs(step: &str, region: &Region) -> Vec<&'static str> {
         // (the places of the search, made from the map and the registers; `search` itself joins caches. Not from
         // the pieces of the countries around: the search has a region's own places)
         "search-places" => region.extracts.iter().filter(|s| s.format != CUTS).map(|s| s.path).chain(paths(region.registers)).chain(paths(region.search)).collect(),
+        // (the boundaries from the region's own map, not the pieces of the countries around)
+        "holidays" => paths(region.calendar).chain(region.extracts.iter().filter(|s| s.format != CUTS).map(|s| s.path)).collect(),
         _ => Vec::new(),
     }
 }
@@ -580,6 +586,10 @@ mod tests {
             raws(&step_for("search-places", &ch)),
             ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/register/adr.csv.zip", "raw/localities/plz.csv.zip", "raw/names/swissnames3d.csv.zip", "raw/wikidata/pictures.tsv"]
         );
+        assert_eq!(
+            raws(&step_for("holidays", &ch)),
+            ["raw/calendar/openholidays", "raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf"]
+        );
         for name in ["ttindex", "walkindex", "links", "raptorindex", "shapes", "search", "tiles"] {
             assert!(raws(&step_for(name, region::ALL)).is_empty(), "{name}");
             assert_eq!(step_for(name, region::ALL).inputs, step(name).inputs, "{name}");
@@ -601,7 +611,7 @@ mod tests {
             }
             for asked in lists {
                 let now = region::parse(asked).unwrap();
-                for name in ["timetable", "osm", "doors", "elevation", "shapes-net", "search-places"] {
+                for name in ["timetable", "osm", "doors", "elevation", "shapes-net", "search-places", "holidays"] {
                     let check = m.check(&step_for(name, &now), Some(&raw));
                     if asked == built {
                         assert_eq!(check, Check::Fresh, "{built} again: {name}");

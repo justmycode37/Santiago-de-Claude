@@ -77,6 +77,8 @@ pub static CH: Region = Region {
         Source { id: "names", path: "raw/names/swissnames3d.csv.zip", format: "swissnames3d", required: false, credit: "" },
         Source { id: "pictures", path: "raw/wikidata/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" },
     ],
+    // the cantons' and Liechtenstein's public and school holidays (`ch/`, `li/`; scripts/fetch-data.sh)
+    calendar: &[Source { id: "openholidays", path: "raw/calendar/openholidays", format: "openholidays", required: false, credit: super::HOLIDAYS_CREDIT }],
     inland: Some(&TERRITORY),
     features: &[
         feature::LIVE,

@@ -16,7 +16,7 @@
 //! **Paths.** Switzerland's inputs are straight under `raw/` (`raw/gtfs/gtfs.zip`, `raw/atlas`,
 //! `raw/osm/switzerland-latest.osm.pbf`, …), where hosts have had them. Every other region's are under
 //! `raw/<region>/<kind>/…` (`raw/de/gtfs/delfi.zip`), the kinds named as Switzerland's folders are: `gtfs`,
-//! `registry`, `osm`, `register`, `dem`, `search`.
+//! `registry`, `osm`, `register`, `dem`, `search`, `calendar`.
 //!
 //! **Which regions.** `kante build --regions ch,de,at`, else `KANTE_REGIONS`, else [`DEFAULT`]: [`select`]. The order
 //! is the table's, whatever the option's, so that a timetable's stops and trips do not depend on how the option was
@@ -32,6 +32,10 @@ pub use at::AT;
 pub use ch::CH;
 pub use de::DE;
 pub use territory::Territory;
+
+/// The credit of every region's calendar ([`Region::calendar`]): OpenHolidays' data, laid on OpenStreetMap's
+/// boundaries; both ODbL, and so what the engine serves of them (GetHolidays).
+pub const HOLIDAYS_CREDIT: &str = "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)";
 
 /// A raw input: a file, or a folder read as all its files, under the data directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,6 +218,9 @@ pub struct Region {
     pub terrain: &'static [Source],
     /// The search's own inputs (localities, names, pictures).
     pub search: &'static [Source],
+    /// Its countries' public and school holidays: a folder of OpenHolidays' calendars (`<cc>/…`, format
+    /// "openholidays"), laid on the areas of its map extracts' boundaries (`kante_core::holidays`).
+    pub calendar: &'static [Source],
     /// Address, map and register conventions for the places index.
     pub search_policy: SearchPolicy,
 
@@ -234,9 +241,9 @@ pub struct Region {
 }
 
 impl Region {
-    /// Its raw inputs beside the feeds, by kind: "registry", "extract", "register", "terrain", "search".
-    pub fn sources(&self) -> [(&'static str, &'static [Source]); 5] {
-        [("registry", self.registries), ("extract", self.extracts), ("register", self.registers), ("terrain", self.terrain), ("search", self.search)]
+    /// Its raw inputs beside the feeds, by kind: "registry", "extract", "register", "terrain", "search", "calendar".
+    pub fn sources(&self) -> [(&'static str, &'static [Source]); 6] {
+        [("registry", self.registries), ("extract", self.extracts), ("register", self.registers), ("terrain", self.terrain), ("search", self.search), ("calendar", self.calendar)]
     }
 
     /// Every credit line of it, each once, in the table's order.
@@ -387,16 +394,20 @@ mod tests {
     fn credits_once_each() {
         assert_eq!(
             CH.credit_lines(),
-            ["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"]
+            ["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo", HOLIDAYS_CREDIT]
         );
+        // one calendar a region, each a folder of OpenHolidays' countries
+        assert!(ALL.iter().all(|r| r.calendar.len() == 1 && r.calendar[0].format == "openholidays" && r.calendar[0].credit == HOLIDAYS_CREDIT));
         // an engine's credits are its regions', whichever they are: no line of a region it was not built for
         assert_eq!(credit_lines(&[&CH]), CH.credit_lines());
         let de_at = credit_lines(&[&DE, &AT]);
         assert!(de_at.iter().all(|c| !c.contains("swiss")), "{de_at:?}");
-        assert_eq!(de_at.iter().filter(|c| c.contains("OpenStreetMap")).count(), 1);
+        // (the map's credit once; the holidays' names the map's boundaries in its own line)
+        assert_eq!(de_at.iter().filter(|c| c.contains("OpenStreetMap") && **c != HOLIDAYS_CREDIT).count(), 1);
+        assert_eq!(de_at.iter().filter(|c| **c == HOLIDAYS_CREDIT).count(), 1);
         assert!(de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("BEV")));
         let all = credit_lines(ALL);
-        assert_eq!(all[..3], CH.credit_lines()[..]);
+        assert_eq!(all[..4], CH.credit_lines()[..]);
         assert!(de_at.iter().all(|c| all.contains(c)));
     }
 }

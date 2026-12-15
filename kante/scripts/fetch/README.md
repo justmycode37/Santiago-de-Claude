@@ -27,6 +27,9 @@ The terrain (`registers-terrain.sh`): `dem_tiles` writes `$REGION_RAW/dem/URL`, 
 build reads the heights of; `../fetch-data.sh --elevation` runs it alone for each region `KANTE_REGIONS` names, so that
 adding hills to data fetched before needs nothing else.
 
+The calendar (`calendar.sh`): `calendar <dest> <cc>…` writes OpenHolidays' folders of those countries and `SOURCE`
+(the commit) to `<dest>`, the region's `calendar` path; `../fetch-data.sh` runs it for Switzerland and Liechtenstein.
+
 The timetables and the registry (`feeds.sh`): a feed is fetched when it is not there, with `--refresh`
 unless its source still has the very file (`<file>.url`), and by itself when the one there runs out within two weeks.
 A download replaces the file there is only when it is a feed the importer reads, with service days still to come
