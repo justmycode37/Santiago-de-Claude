@@ -30,6 +30,7 @@ ADMIN = ["03", "031", "03101", "03159", "03101000", "03159034"]
 # 32 street names under "03" (more than 20: split by the next digit), and ids as Lower Saxony has them beside the
 # pattern: another state's key, a key without its 0, a letter where a digit goes, an id with no digit at all
 STREETS = [f"ThoroughfareName_03{d}{i:03d}" for d in "1234" for i in range(8)]
+TWICE = "ThoroughfareName_031000"
 STREETS += ["ThoroughfareName_0435301101923", "ThoroughfareName_31550116354009001", "ThoroughfareName_03K18","ThoroughfareName_X1"]
 
 
@@ -83,6 +84,9 @@ class Wfs(http.server.BaseHTTPRequestHandler):
             else:
                 inc, exc = (lits[0] if lits else ""), []
             members = [member("ThoroughfareName", s) for s in Wfs.streets if s.startswith(inc) and not any(s.startswith(e) for e in exc)]
+            # a second record under one id, counted, given by reference (as nine of Lower Saxony's are)
+            if any(f'"{TWICE}"' in m for m in members):
+                members.append(f'<wfs:member xlink:href="https://registry.example/id/{TWICE}"/>')
         else:
             members = [member("AdminUnitName", f"AdminUnitName_{a}") for a in ADMIN]
         body = collection(members, hits)

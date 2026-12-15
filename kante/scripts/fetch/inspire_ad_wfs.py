@@ -11,12 +11,14 @@ many: a beginning with too many split a digit further; the ids that go on with n
 more than its ten digits together, fetched beside, by a filter long enough that Lower Saxony's gateway refuses it, so
 only where there are any; ids follow no pattern to rely on), the administrative units at once. Each piece is kept as it comes, gzipped, in OUT.zip.parts/, so
 that a run stopped (by --max-seconds, a failure) goes on where it stopped; pieces older than a week are not used.
-OUT.zip is written only when every feature type has as many distinct features as the service counts, then the
+OUT.zip is written only when every feature type has as many records as the service counts (an id once, or as often as
+the service gives it by reference beside), then the
 pieces are removed; anything else leaves OUT.zip as it was and exits 1. Politely: one request at a time, a pause
 between two, a few tries each. Downloads are untrusted data: only ids and counts are read here, as text.
 """
 
 import argparse
+import collections
 import gzip
 import os
 import re
@@ -37,6 +39,7 @@ SOURCES = {
     },
 }
 TYPES = ("ad:AdminUnitName", "ad:ThoroughfareName", "ad:Address")
+PIECES = {"admin": "ad:AdminUnitName", "streets": "ad:ThoroughfareName", "addresses": "ad:Address"}
 FILTER = ('<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ad="http://inspire.ec.europa.eu/schemas/ad/4.0" '
           'xmlns:base="http://inspire.ec.europa.eu/schemas/base/3.3">{}</fes:Filter>')
 DIGITS = "0123456789"
@@ -96,6 +99,12 @@ class Service:
 def ids(body, kind):
     """The gml:ids of the features of a kind ("Address") in a piece."""
     return re.findall(rb"<(?:[\w.-]+:)?" + kind.encode() + rb'\s[^>]*?gml:id="([^"]+)"', body)
+
+
+def refs(body):
+    """The ids of the members a reply gives by reference (<wfs:member xlink:href="…/Kind_id"/>): a second record under
+    an id the reply has inline, which the service counts too."""
+    return [re.split(rb"[/#]", h)[-1] for h in re.findall(rb'<(?:[\w.-]+:)?member\s+xlink:href="([^"]+)"\s*/>', body)]
 
 
 class Parts:
@@ -221,16 +230,22 @@ def fetch(args, src, area, svc, parts):
         fetched += n
         print(f"  {args.state}: tile {x},{y} ({s} m): {n} addresses ({fetched} this run, {time.time() - start:.0f} s)", file=sys.stderr, flush=True)
 
-    # whole: as many distinct features of each type as the service counts
+    # whole: as many records of each type as the service counts. A piece is of one type; a record is a feature inline
+    # or a member by reference (a second record under an id the reply has, as nine of Lower Saxony's street names
+    # are); an id in two pieces (a tile's edge) has as many records as the piece giving it the most
     counted = {t: svc.hits(t) for t in TYPES}
-    seen = {t: set() for t in TYPES}
+    records = {t: {} for t in TYPES}
     for p in parts.names():
         if p.startswith("empty-"):
             continue
+        t = PIECES[p.split("-")[0]]
         body = parts.read(p)
-        for t in TYPES:
-            seen[t].update(ids(body, t.split(":")[1]))
-    short = [f"{t} {len(seen[t])} of {counted[t]}" for t in TYPES if len(seen[t]) != counted[t]]
+        here = collections.Counter(ids(body, t.split(":")[1]))
+        here.update(refs(body))
+        for i, k in here.items():
+            records[t][i] = max(records[t].get(i, 0), k)
+    seen = {t: sum(r.values()) for t, r in records.items()}
+    short = [f"{t} {seen[t]} of {counted[t]}" for t in TYPES if seen[t] != counted[t]]
     if short:
         print(f"error: {args.state}: the pieces hold {', '.join(short)}; kept for the next run", file=sys.stderr)
         return 1
@@ -241,7 +256,7 @@ def fetch(args, src, area, svc, parts):
                 z.writestr(p + ".gml", parts.read(p))
     os.replace(part, args.out)
     shutil.rmtree(parts.dir)
-    print(f"  {args.state}: " + ", ".join(f"{len(seen[t])} {t}" for t in TYPES) + f" in {time.time() - start:.0f} s")
+    print(f"  {args.state}: " + ", ".join(f"{len(records[t])} {t} ({seen[t]} records)" for t in TYPES) + f" in {time.time() - start:.0f} s")
     return 0
 
 
