@@ -84,14 +84,31 @@ fn parse_blob_header(hdr: &[u8]) -> Option<(&[u8], u64)> {
 }
 
 fn scan_blob_offsets(path: &Path) -> Result<(Option<ByteOffset>, Vec<ByteOffset>)> {
-    let mut r = BufReader::with_capacity(READ_BUF, File::open(path).with_context(|| format!("open {}", path.display()))?);
-    let (mut pos, mut header_off, mut offsets, mut len_buf, mut hdr_buf) = (0u64, None, Vec::new(), [0u8; 4], Vec::with_capacity(64));
-    while read_exact_or_eof(&mut r, &mut len_buf).with_context(|| format!("scan {}", path.display()))? {
+    let f = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut r = BufReader::with_capacity(READ_BUF, f);
+    let mut pos = 0u64;
+    let mut header_off: Option<ByteOffset> = None;
+    let mut offsets: Vec<ByteOffset> = Vec::new();
+    let mut len_buf = [0u8; 4];
+    let mut hdr_buf = Vec::with_capacity(64);
+    loop {
+        let mut filled = 0;
+        while filled < 4 {
+            let n = r.read(&mut len_buf[filled..4]).with_context(|| format!("scan {}", path.display()))?;
+            if n == 0 {
+                if filled == 0 {
+                    return Ok((header_off, offsets));
+                }
+                anyhow::bail!("truncated PBF header length in {}", path.display());
+            }
+            filled += n;
+        }
         let hlen = u32::from_be_bytes(len_buf) as usize;
         anyhow::ensure!(hlen <= 64 * 1024, "corrupt PBF header length {hlen} in {}", path.display());
         hdr_buf.resize(hlen, 0);
         r.read_exact(&mut hdr_buf).with_context(|| format!("scan {}", path.display()))?;
-        let (btype, dsize) = parse_blob_header(&hdr_buf).ok_or_else(|| anyhow::anyhow!("corrupt PBF BlobHeader at {pos} in {}", path.display()))?;
+        let (btype, dsize) = parse_blob_header(&hdr_buf)
+            .ok_or_else(|| anyhow::anyhow!("corrupt PBF BlobHeader at {pos} in {}", path.display()))?;
         match btype {
             b"OSMHeader" if header_off.is_none() => header_off = Some(ByteOffset(pos)),
             b"OSMData" => offsets.push(ByteOffset(pos)),
@@ -100,7 +117,6 @@ fn scan_blob_offsets(path: &Path) -> Result<(Option<ByteOffset>, Vec<ByteOffset>
         skip_seq(&mut r, dsize).with_context(|| format!("scan {}", path.display()))?;
         pos += 4 + hlen as u64 + dsize;
     }
-    Ok((header_off, offsets))
 }
 
 impl PbfIndex {
@@ -183,24 +199,26 @@ impl PbfSet {
 
 pub(crate) fn for_each_node_pos(block: &PrimitiveBlock, mut f: impl FnMut(i64, i32, i32)) {
     for g in block.groups() {
-        for n in g.dense_nodes() { f(n.id(), n.decimicro_lat(), n.decimicro_lon()); }
-        for n in g.nodes() { f(n.id(), n.decimicro_lat(), n.decimicro_lon()); }
-    }
-}
-
-pub(crate) fn for_each_node(block: &PrimitiveBlock, mut f: impl FnMut(i64, i32, i32, &mut dyn Iterator<Item = (&str, &str)>)) {
-    for g in block.groups() {
-        for n in g.dense_nodes() { f(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags()); }
-        for n in g.nodes() { f(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags()); }
+        for n in g.dense_nodes() {
+            f(n.id(), n.decimicro_lat(), n.decimicro_lon());
+        }
+        for n in g.nodes() {
+            f(n.id(), n.decimicro_lat(), n.decimicro_lon());
+        }
     }
 }
 
 // ---- spill & binary record helpers
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-pub fn temp_dir() -> PathBuf { std::env::var_os("KANTE_TMPDIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir) }
+pub fn temp_dir() -> PathBuf {
+    std::env::var_os("KANTE_TMPDIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
 
-pub struct TempFile { path: PathBuf }
+pub struct TempFile {
+    path: PathBuf,
+}
+
 impl TempFile {
     pub fn new(tag: &str) -> Result<(Self, File)> {
         let dir = temp_dir();
@@ -209,33 +227,31 @@ impl TempFile {
         let file = File::create(&path).with_context(|| format!("create {}", path.display()))?;
         Ok((TempFile { path }, file))
     }
-    pub fn path(&self) -> &Path { &self.path }
-}
-impl Drop for TempFile { fn drop(&mut self) { let _ = fs::remove_file(&self.path); } }
-
-/// Reads `buf.len()` bytes; returns `Ok(false)` on clean EOF at byte 0, or errors on partial read.
-pub fn read_exact_or_eof(r: &mut impl Read, buf: &mut [u8]) -> Result<bool> {
-    let mut filled = 0;
-    while filled < buf.len() {
-        let n = r.read(&mut buf[filled..])?;
-        if n == 0 {
-            if filled == 0 { return Ok(false); }
-            anyhow::bail!("unexpected EOF after {filled} of {} bytes", buf.len());
-        }
-        filled += n;
+    pub fn path(&self) -> &Path {
+        &self.path
     }
-    Ok(true)
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 pub fn door_kind_from_u8(b: u8) -> DoorKind {
-    const KINDS: [DoorKind; 10] = [DoorKind::Main, DoorKind::Yes, DoorKind::Shop, DoorKind::Home, DoorKind::Staircase, DoorKind::Service, DoorKind::Exit, DoorKind::Emergency, DoorKind::Garage, DoorKind::Private];
+    const KINDS: [DoorKind; 10] = [
+        DoorKind::Main, DoorKind::Yes, DoorKind::Shop, DoorKind::Home, DoorKind::Staircase,
+        DoorKind::Service, DoorKind::Exit, DoorKind::Emergency, DoorKind::Garage, DoorKind::Private,
+    ];
     KINDS.get(b as usize).copied().unwrap_or(DoorKind::Address)
 }
 
 pub fn write_i64s(w: &mut impl Write, vals: &[i64]) -> Result<()> {
     let mut buf = [0u8; 4096 * 8];
     for chunk in vals.chunks(4096) {
-        for (i, &v) in chunk.iter().enumerate() { buf[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes()); }
+        for (i, &v) in chunk.iter().enumerate() {
+            buf[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
+        }
         w.write_all(&buf[..chunk.len() * 8])?;
     }
     Ok(())
@@ -243,10 +259,13 @@ pub fn write_i64s(w: &mut impl Write, vals: &[i64]) -> Result<()> {
 
 pub fn read_i64_chunk(r: &mut impl Read, raw: &mut [u8], out: &mut Vec<i64>) -> Result<usize> {
     out.clear();
-    let (cap, mut filled) = (raw.len() - (raw.len() % 8), 0);
+    let cap = raw.len() - (raw.len() % 8);
+    let mut filled = 0;
     while filled < cap {
         let n = r.read(&mut raw[filled..cap])?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         filled += n;
     }
     anyhow::ensure!(filled % 8 == 0, "truncated i64 spill file");
@@ -254,41 +273,79 @@ pub fn read_i64_chunk(r: &mut impl Read, raw: &mut [u8], out: &mut Vec<i64>) -> 
     Ok(filled / 8)
 }
 
-/// Deduplicates and sorts `total` `i64` ids in `path` (16 disk buckets above 25 M ids).
+/// Deduplicates and sorts `total` `i64` ids stored in `path` without holding a
+/// full unsorted copy in memory (uses 16 hash buckets on disk above 25 M ids).
 pub fn dedup_i64_file(path: &Path, total: usize) -> Result<Vec<i64>> {
-    if total == 0 { return Ok(Vec::new()); }
-    let read_all = |p: &Path, cap: usize, raw: &mut [u8], chunk: &mut Vec<i64>| -> Result<Vec<i64>> {
-        let (mut r, mut v) = (BufReader::with_capacity(READ_BUF, File::open(p)?), Vec::with_capacity(cap));
-        while read_i64_chunk(&mut r, raw, chunk)? > 0 { v.extend_from_slice(chunk); }
-        v.par_sort_unstable();
-        v.dedup();
-        Ok(v)
-    };
-    let (mut raw, mut chunk) = (vec![0u8; 4 << 20], Vec::with_capacity((4 << 20) / 8));
-    if total <= 25_000_000 {
-        let mut ids = read_all(path, total, &mut raw, &mut chunk)?;
+    if total == 0 {
+        return Ok(Vec::new());
+    }
+    const IN_MEM_LIMIT: usize = 25_000_000;
+    if total <= IN_MEM_LIMIT {
+        let mut r = BufReader::with_capacity(READ_BUF, File::open(path)?);
+        let mut raw = vec![0u8; 4 << 20];
+        let mut ids = Vec::with_capacity(total);
+        let mut chunk = Vec::with_capacity(raw.len() / 8);
+        while read_i64_chunk(&mut r, &mut raw, &mut chunk)? > 0 {
+            ids.extend_from_slice(&chunk);
+        }
+        ids.par_sort_unstable();
+        ids.dedup();
         ids.shrink_to_fit();
         return Ok(ids);
     }
+
     const BUCKETS: usize = 16;
-    let (mut tmps, mut writers, mut counts) = (Vec::with_capacity(BUCKETS), Vec::with_capacity(BUCKETS), [0usize; BUCKETS]);
+    let mut tmps: Vec<TempFile> = Vec::with_capacity(BUCKETS);
+    let mut writers: Vec<BufWriter<File>> = Vec::with_capacity(BUCKETS);
+    let mut counts = [0usize; BUCKETS];
     for b in 0..BUCKETS {
         let (t, f) = TempFile::new(&format!("idb{b}"))?;
         tmps.push(t);
         writers.push(BufWriter::with_capacity(1 << 20, f));
     }
-    let mut r = BufReader::with_capacity(READ_BUF, File::open(path)?);
-    let mut per: Vec<Vec<i64>> = (0..BUCKETS).map(|_| Vec::with_capacity(4096)).collect();
-    while read_i64_chunk(&mut r, &mut raw, &mut chunk)? > 0 {
-        for &id in &chunk { per[((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 60) as usize].push(id); }
-        for b in 0..BUCKETS {
-            if !per[b].is_empty() { counts[b] += per[b].len(); write_i64s(&mut writers[b], &per[b])?; per[b].clear(); }
+    {
+        let mut r = BufReader::with_capacity(READ_BUF, File::open(path)?);
+        let mut raw = vec![0u8; 4 << 20];
+        let mut chunk = Vec::with_capacity(raw.len() / 8);
+        let mut per: Vec<Vec<i64>> = (0..BUCKETS).map(|_| Vec::with_capacity(4096)).collect();
+        while read_i64_chunk(&mut r, &mut raw, &mut chunk)? > 0 {
+            for &id in &chunk {
+                let b = ((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 60) as usize;
+                per[b].push(id);
+            }
+            for b in 0..BUCKETS {
+                if !per[b].is_empty() {
+                    counts[b] += per[b].len();
+                    write_i64s(&mut writers[b], &per[b])?;
+                    per[b].clear();
+                }
+            }
+        }
+        for w in &mut writers {
+            w.flush()?;
         }
     }
-    for mut w in writers { w.flush()?; }
-    let mut out = Vec::new();
+    drop(writers);
+
+    let mut out: Vec<i64> = Vec::new();
+    let mut raw = vec![0u8; 4 << 20];
+    let mut chunk = Vec::with_capacity(raw.len() / 8);
     for (b, tmp) in tmps.into_iter().enumerate() {
-        if counts[b] > 0 { out.extend_from_slice(&read_all(tmp.path(), counts[b], &mut raw, &mut chunk)?); }
+        let n = counts[b];
+        if n == 0 {
+            continue;
+        }
+        let mut buf = Vec::with_capacity(n);
+        {
+            let mut r = BufReader::with_capacity(READ_BUF, File::open(tmp.path())?);
+            while read_i64_chunk(&mut r, &mut raw, &mut chunk)? > 0 {
+                buf.extend_from_slice(&chunk);
+            }
+        }
+        drop(tmp); // unlink bucket file immediately
+        buf.par_sort_unstable();
+        buf.dedup();
+        out.extend_from_slice(&buf);
     }
     out.par_sort_unstable();
     out.shrink_to_fit();

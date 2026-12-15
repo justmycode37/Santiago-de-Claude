@@ -88,20 +88,27 @@ pub(crate) fn edge_allowed(e: u32, ed: &WalkEdge, opts: &SnapOptions, crumbs: Op
 
 impl Grid {
     pub fn build(g: &WalkGraph) -> Grid {
-        if g.edges.is_empty() { return Grid { tiled: TiledGrid::empty(CELL_M) }; }
+        if g.edges.is_empty() {
+            return Grid { tiled: TiledGrid::empty(CELL_M) };
+        }
         assert!(g.edges.len() < u32::MAX as usize, "walk graph edge count exceeds u32::MAX");
         assert!(g.geom.len() <= u32::MAX as usize, "walk graph geometry exceeds WalkEdge.geom_off u32 limit");
         const CHUNK: usize = 4096;
         let chunks = (0..g.edges.len().div_ceil(CHUNK))
             .into_par_iter()
-            .map(|ci| { let a = ci * CHUNK; Self::raster_edges(g, a as u32..(a + CHUNK).min(g.edges.len()) as u32) })
+            .map(|ci| {
+                let a = ci * CHUNK;
+                Self::raster_edges(g, a as u32..(a + CHUNK).min(g.edges.len()) as u32)
+            })
             .collect();
         Self::finish(chunks)
     }
 
     /// Builds a snap grid over a subset of edge ids from `g` (e.g. a spatial tile).
     pub fn build_edges(g: &WalkGraph, edge_ids: &[u32]) -> Grid {
-        if edge_ids.is_empty() { return Grid { tiled: TiledGrid::empty(CELL_M) }; }
+        if edge_ids.is_empty() {
+            return Grid { tiled: TiledGrid::empty(CELL_M) };
+        }
         Self::finish(edge_ids.par_chunks(4096).map(|es| Self::raster_edges(g, es.iter().copied())).collect())
     }
 
@@ -121,7 +128,9 @@ impl Grid {
 
     fn finish(chunks: Vec<Vec<(u64, u32)>>) -> Grid {
         let mut entries = Vec::with_capacity(chunks.iter().map(Vec::len).sum());
-        for ch in chunks { entries.extend(ch); }
+        for ch in chunks {
+            entries.extend(ch);
+        }
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(CELL_M, entries) }
     }
@@ -251,8 +260,11 @@ impl Grid {
         self.tiled.for_cell_box(cx0, cy0, cx1, cy1, |cx, cy, items| {
             let inside = cx as f64 * cell > x0 + eps && (cx + 1) as f64 * cell < x1 - eps
                 && cy as f64 * cell > y0 + eps && (cy + 1) as f64 * cell < y1 - eps;
-            if inside { out.extend_from_slice(items); }
-            else { out.extend(items.iter().copied().filter(|&e| geom_hits_box(g.edge_geom(e), bbox))); }
+            if inside {
+                out.extend_from_slice(items);
+            } else {
+                out.extend(items.iter().copied().filter(|&e| geom_hits_box(g.edge_geom(e), bbox)));
+            }
         });
         out.sort_unstable();
         out.dedup();

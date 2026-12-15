@@ -23,7 +23,7 @@
 //! - **`crossing=no`** (`NA_CROSSING_NO`) on a node of the graph.
 
 use crate::area::assemble_rings;
-use crate::pbf::{for_each_node, PbfSet, Section};
+use crate::pbf::{PbfSet, Section};
 use crate::read::Lookup;
 use anyhow::Result;
 use kante_core::geo::{in_rings_deg, polyline, BBox, CellGrid, LatLon};
@@ -318,14 +318,36 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     ids.dedup();
     let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
     let mut no_cross: Vec<(i32, i32)> = Vec::new();
-    pbfs.for_each_batch(Section::Nodes, |_, b| { for v in b { no_cross.extend(v); } Ok(()) }, |block| {
-        let (mut out, mut lk) = (Vec::new(), Lookup::new(&ids));
-        for_each_node(block, |id, lat, lon, tags| {
-            if let Some(i) = lk.find(id) { let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed); }
-            for t in tags { if t == ("crossing", "no") { out.push((lat, lon)); break; } }
-        });
-        (!out.is_empty()).then_some(out)
-    })?;
+    pbfs.for_each_batch(
+        Section::Nodes,
+        |_, b| {
+            for v in b {
+                no_cross.extend(v);
+            }
+            Ok(())
+        },
+        |block| {
+            fn one<'a>(id: i64, lat: i32, lon: i32, mut tags: impl Iterator<Item = (&'a str, &'a str)>, lk: &mut Lookup, coords: &[AtomicU64], out: &mut Vec<(i32, i32)>) {
+                if let Some(i) = lk.find(id) {
+                    let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed);
+                }
+                if tags.any(|t| t == ("crossing", "no")) {
+                    out.push((lat, lon));
+                }
+            }
+            let mut out = Vec::new();
+            let mut lk = Lookup::new(&ids);
+            for g in block.groups() {
+                for n in g.dense_nodes() {
+                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut out);
+                }
+                for n in g.nodes() {
+                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut out);
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        },
+    )?;
     let pos = |id: i64| match ids.binary_search(&id) {
         Ok(i) => {
             let v = coords[i].load(Ordering::Relaxed);

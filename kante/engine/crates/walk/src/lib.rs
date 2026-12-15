@@ -170,9 +170,13 @@ pub struct WalkIndex {
     islands: index::Crumbs,
 }
 
-/// Precomputed stop-anchored islands (`walkislands.bin`), read in place at server start.
+/// Precomputed stop-anchored islands of a [`WalkGraph`], kept in `walkislands.bin` and read in place
+/// so server start-up does not run `islands()` over the whole walk graph.
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct WalkIslands { edges: u64, bits: index::Crumbs }
+pub struct WalkIslands {
+    edges: u64,
+    bits: index::Crumbs,
+}
 
 pub struct WalkRouter {
     graph: Arc<WalkGraph>,
@@ -438,9 +442,12 @@ impl WalkRouter {
         WalkIslands { edges: self.graph.edges.len() as u64, bits: index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter()) }
     }
 
-    /// Replaces the router's islands with precomputed [`WalkIslands`] in O(1); returns `false` on edge-count mismatch.
+    /// Replaces the router's islands with a precomputed [`WalkIslands`] (read in place from `walkislands.bin`,
+    /// O(1) time and zero heap allocation). Returns `false` without changing anything if the edge count does not match.
     pub fn set_islands(&mut self, islands: WalkIslands) -> bool {
-        if islands.edges != self.graph.edges.len() as u64 { return false; }
+        if islands.edges != self.graph.edges.len() as u64 {
+            return false;
+        }
         self.islands = islands.bits;
         true
     }

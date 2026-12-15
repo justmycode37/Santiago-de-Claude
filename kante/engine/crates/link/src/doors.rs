@@ -29,7 +29,7 @@ use kante_core::geo::grid::{cell_of, FrozenGrid};
 use kante_core::geo::{planar, BBox, CellGrid, LatLon};
 use kante_core::walk::*;
 use kante_osm::buildings::{BuildingTiles, TileRecord, TileSpec};
-use kante_osm::pbf::{door_kind_from_u8, read_exact_or_eof, TempFile};
+use kante_osm::pbf::{door_kind_from_u8, TempFile};
 use kante_walk::{SnapGrid, SnapOptions, WalkRouter};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -445,11 +445,20 @@ fn attach_door(g: &WalkGraph, grid: &SnapGrid, plan: &Plan, rails: &Rails, pos: 
 
 // ---------------------------------------------------------------- spatially tiled doors build
 
+struct FinishedDoor {
+    pos: LatLon,
+    kind: DoorKind,
+    wheelchair: u8,
+    faces: u8,
+    addr: String,
+    attach: Vec<DoorAttach>,
+}
+
 struct FinishedBuilding {
     seq: u32,
     origin: LatLon,
     packed_ring: Vec<[i16; 2]>,
-    doors: Vec<(LatLon, DoorKind, u8, u8, String, Vec<DoorAttach>)>,
+    doors: Vec<FinishedDoor>,
 }
 
 fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[DoorTmp], facing: &[u8], attach: &[Vec<DoorAttach>]) -> Result<()> {
@@ -459,10 +468,14 @@ fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[D
     h[8..12].copy_from_slice(&rec.origin.lon.to_le_bytes());
     h[12..14].copy_from_slice(&u16::try_from(rec.packed_ring.len()).context("ring exceeds u16::MAX")?.to_le_bytes());
     w.write_all(&h)?;
-    for &[x, y] in &rec.packed_ring { w.write_all(&x.to_le_bytes())?; w.write_all(&y.to_le_bytes())?; }
+    for &[x, y] in &rec.packed_ring {
+        w.write_all(&x.to_le_bytes())?;
+        w.write_all(&y.to_le_bytes())?;
+    }
     w.write_all(&u16::try_from(ds.len()).context("building doors exceed u16::MAX")?.to_le_bytes())?;
     for &i in ds {
-        let (d, a) = (&doors[i], &attach[i]);
+        let d = &doors[i];
+        let a = &attach[i];
         let addr = &d.addr[..d.addr.floor_char_boundary(u16::MAX as usize)];
         let mut dh = [0u8; 14];
         dh[0..4].copy_from_slice(&d.pos.lat.to_le_bytes());
@@ -471,18 +484,37 @@ fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[D
         dh[12..14].copy_from_slice(&(addr.len() as u16).to_le_bytes());
         w.write_all(&dh)?;
         w.write_all(addr.as_bytes())?;
-        for x in a { w.write_all(&x.edge.to_le_bytes())?; w.write_all(&x.frac_q.to_le_bytes())?; w.write_all(&x.dist_dm.to_le_bytes())?; }
+        for x in a {
+            w.write_all(&x.edge.to_le_bytes())?;
+            w.write_all(&x.frac_q.to_le_bytes())?;
+            w.write_all(&x.dist_dm.to_le_bytes())?;
+        }
     }
     Ok(())
 }
 
 fn read_finished(r: &mut impl Read) -> Result<Option<FinishedBuilding>> {
     let mut h = [0u8; 14];
-    if !read_exact_or_eof(r, &mut h)? { return Ok(None); }
+    let mut filled = 0;
+    while filled < 14 {
+        let n = r.read(&mut h[filled..14])?;
+        if n == 0 {
+            if filled == 0 {
+                return Ok(None);
+            }
+            anyhow::bail!("truncated finished doors tile file");
+        }
+        filled += n;
+    }
     let rlen = u16::from_le_bytes(h[12..14].try_into().unwrap()) as usize;
     let mut rbuf = vec![0u8; rlen * 4];
     r.read_exact(&mut rbuf)?;
-    let packed_ring = rbuf.as_chunks::<4>().0.iter().map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])]).collect();
+    let packed_ring = rbuf
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])])
+        .collect();
     let mut db = [0u8; 2];
     r.read_exact(&mut db)?;
     let dlen = u16::from_le_bytes(db) as usize;
@@ -494,10 +526,37 @@ fn read_finished(r: &mut impl Read) -> Result<Option<FinishedBuilding>> {
         r.read_exact(&mut sbuf)?;
         let mut abuf = vec![0u8; dh[11] as usize * 8];
         r.read_exact(&mut abuf)?;
-        let attach = abuf.as_chunks::<8>().0.iter().map(|c| DoorAttach { edge: u32::from_le_bytes([c[0], c[1], c[2], c[3]]), frac_q: u16::from_le_bytes([c[4], c[5]]), dist_dm: u16::from_le_bytes([c[6], c[7]]) }).collect();
-        doors.push((LatLon { lat: i32::from_le_bytes(dh[0..4].try_into().unwrap()), lon: i32::from_le_bytes(dh[4..8].try_into().unwrap()) }, door_kind_from_u8(dh[8]), dh[9], dh[10], String::from_utf8(sbuf).unwrap_or_default(), attach));
+        let attach = abuf
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| DoorAttach {
+                edge: u32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+                frac_q: u16::from_le_bytes([c[4], c[5]]),
+                dist_dm: u16::from_le_bytes([c[6], c[7]]),
+            })
+            .collect();
+        doors.push(FinishedDoor {
+            pos: LatLon {
+                lat: i32::from_le_bytes(dh[0..4].try_into().unwrap()),
+                lon: i32::from_le_bytes(dh[4..8].try_into().unwrap()),
+            },
+            kind: door_kind_from_u8(dh[8]),
+            wheelchair: dh[9],
+            faces: dh[10],
+            addr: String::from_utf8(sbuf).unwrap_or_default(),
+            attach,
+        });
     }
-    Ok(Some(FinishedBuilding { seq: u32::from_le_bytes(h[0..4].try_into().unwrap()), origin: LatLon { lat: i32::from_le_bytes(h[4..8].try_into().unwrap()), lon: i32::from_le_bytes(h[8..12].try_into().unwrap()) }, packed_ring, doors }))
+    Ok(Some(FinishedBuilding {
+        seq: u32::from_le_bytes(h[0..4].try_into().unwrap()),
+        origin: LatLon {
+            lat: i32::from_le_bytes(h[4..8].try_into().unwrap()),
+            lon: i32::from_le_bytes(h[8..12].try_into().unwrap()),
+        },
+        packed_ring,
+        doors,
+    }))
 }
 
 /// Builds [`DoorIndex`] tile by tile over a mapped [`WalkGraph`], merging back into global building order.
@@ -603,10 +662,15 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
         }
         for r in &all_rails {
             let mut bb = BBox::empty();
-            bb.extend(&r[0]); bb.extend(&r[1]);
+            bb.extend(&r[0]);
+            bb.extend(&r[1]);
             edge_spec.touched_by(&bb, &mut touched);
             let seg = (r[0].xy(), r[1].xy());
-            for &tk in &touched { if let Some(v) = tile_rails.get_mut(&tk) { v.push(seg); } }
+            for &tk in &touched {
+                if let Some(v) = tile_rails.get_mut(&tk) {
+                    v.push(seg);
+                }
+            }
         }
     }
     let (mut st, mut out_files) = (DoorStats::default(), Vec::with_capacity(tile_keys.len()));
@@ -628,7 +692,10 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
         }
         while let Some(Reverse((_, fi))) = heap.pop() {
             let fb = cur[fi].take().unwrap();
-            if let Some(next) = read_finished(&mut readers[fi])? { heap.push(Reverse((next.seq, fi))); cur[fi] = Some(next); }
+            if let Some(next) = read_finished(&mut readers[fi])? {
+                heap.push(Reverse((next.seq, fi)));
+                cur[fi] = Some(next);
+            }
             let b_idx = u32::try_from(out.buildings.len()).context("Doors::buildings exceeds u32::MAX")?;
             let (ring_off, door_off) = (u32::try_from(out.ring.len()).context("Doors::ring exceeds u32::MAX")?, u32::try_from(out.doors.len()).context("Doors::doors exceeds u32::MAX")?);
             let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -639,16 +706,21 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
             push_box_cells(CELL, 2500, [x0, y0, x1, y1], b_idx, &mut grid_entries);
             out.buildings.push(DoorBuilding { origin: fb.origin, ring_off, ring_len: fb.packed_ring.len() as u16, door_off, door_len: fb.doors.len() as u16 });
             out.ring.extend_from_slice(&fb.packed_ring);
-            for (pos, kind, wheelchair, faces, addr, a) in fb.doors {
-                let addr = &addr[..addr.floor_char_boundary(u16::MAX as usize)];
+            for d in fb.doors {
+                let addr = &d.addr[..d.addr.floor_char_boundary(u16::MAX as usize)];
                 out.doors.push(Door {
-                    pos, kind, wheelchair, faces,
-                    addr_off: u32::try_from(out.addr.len()).context("Doors::addr exceeds 4 GiB")?, addr_len: addr.len() as u16,
+                    pos: d.pos,
+                    kind: d.kind,
+                    wheelchair: d.wheelchair,
+                    faces: d.faces,
+                    addr_off: u32::try_from(out.addr.len()).context("Doors::addr exceeds 4 GiB")?,
+                    addr_len: addr.len() as u16,
                     attach_off: u32::try_from(out.attach.len()).context("Doors::attach exceeds u32::MAX")?,
-                    attach_len: u8::try_from(a.len()).context("door attachments exceed u8::MAX")?, pad: [0; 2],
+                    attach_len: u8::try_from(d.attach.len()).context("door attachments exceed u8::MAX")?,
+                    pad: [0; 2],
                 });
                 out.addr.push_str(addr);
-                out.attach.extend_from_slice(&a);
+                out.attach.extend_from_slice(&d.attach);
             }
         }
     }
@@ -667,9 +739,16 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
 #[inline]
 fn push_box_cells(size: f64, max_cells: i64, [x0, y0, x1, y1]: [f32; 4], item: u32, out: &mut Vec<([i32; 2], u32)>) {
     let (x0, y0, x1, y1) = (x0 as f64, y0 as f64, x1 as f64, y1 as f64);
-    if kante_core::geo::grid::box_cell_count(size, x0, y0, x1, y1) > max_cells { return; }
-    let ((a, b), (c, d)) = (cell_of(size, x0, y0), cell_of(size, x1, y1));
-    for cx in a..=c { for cy in b..=d { out.push(([cx, cy], item)); } }
+    if kante_core::geo::grid::box_cell_count(size, x0, y0, x1, y1) > max_cells {
+        return;
+    }
+    let (a, b) = cell_of(size, x0, y0);
+    let (c, d) = cell_of(size, x1, y1);
+    for cx in a..=c {
+        for cy in b..=d {
+            out.push(([cx, cy], item));
+        }
+    }
 }
 
 // ---------------------------------------------------------------- the index
