@@ -38,8 +38,11 @@ const KEY = storedList('saved-journeys-v1', clean);
 // (station, else place) with the same stay (or neither through one)
 const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
 const sameStart = (a: SharedJourney['from'], b: SharedJourney['from']) => (!!a.kanteId?.startsWith('st:') && a.kanteId === b.kanteId) || near(a.lngLat, b.lngLat);
-// (a place by where it is: a #r= link keeps no id of a place that is no station, and its position to 6 decimals)
-const sameVia = (a: SharedJourney['via'], b: SharedJourney['via']) => (!a || !b ? !a && !b : a.stayS === b.stayS && sameStart(a, b));
+// (a station by its id, a place by where it is: a #r= link keeps no id of a place that is no station, and its position
+// to 6 decimals; a station and a pin on it are two vias, routed differently)
+const station = (v: NonNullable<SharedJourney['via']>) => (v.kanteId?.startsWith('st:') ? v.kanteId : null);
+const sameVia = (a: SharedJourney['via'], b: SharedJourney['via']) => (!a || !b ? !a && !b
+  : a.stayS === b.stayS && station(a) === station(b) && (!!station(a) || near(a.lngLat, b.lngLat)));
 const same = (a: SharedJourney, b: SharedJourney) => a.rides === b.rides && sameStart(a.from, b.from) && near(a.to.lngLat, b.to.lngLat) && sameVia(a.via, b.via);
 
 /** Whether it arrived more than KEEP_AFTER_S ago (it goes by itself then). */

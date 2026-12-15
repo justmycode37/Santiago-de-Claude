@@ -633,6 +633,21 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   S.journey.steps = on;
   const head = LL.liveParts(T + 10 * MIN);
   check(head?.kind === 'off' && String(head.parts[0]).startsWith('Not enough time to change at Zytglogge'), `the live line says so: ${head && head.parts.join('')}`);
+  // boarded right at the place walked to (no walk on from it): ride, walk there, ride; 2 min walk, 5 min stay
+  S.journey.via = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 300 };
+  const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 10 * 60 }, legs: [] };
+  const a2 = { from: { dep: T / 1000 + 20 * 60, quay: { stationName: 'Bahnhof' } }, to: { arr: T / 1000 + 40 * 60 }, line: { name: 'S1' }, legs: [] };
+  const direct = [{ type: 'ride', s: a1 }, { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 }, { type: 'ride', s: a2 }, { type: 'arrive' }] as unknown as Foot[];
+  JS.applyLiveTimes(direct);
+  check(JS.viaSpareOf(direct, 1)?.s === 180 && JS.viaSpareOf(direct, 1)?.level === 'ok', `ride on from the place itself: 3 min to spare (${JS.viaSpareOf(direct, 1)?.s})`);
+  a1.to.arr += 5 * 60; // there at 10:15 (+2 walk, +5 stay: 10:22) for the 10:20
+  JS.applyLiveTimes(direct);
+  check(JS.viaSpareOf(direct, 1)?.level === 'missed' && JS.viaSpareOf(direct, 1)?.s === -120, `5 min late: missed (${JS.viaSpareOf(direct, 1)?.s})`);
+  S.journey.steps = direct;
+  const head2 = LL.liveParts(T + 5 * MIN);
+  check(head2?.kind === 'off' && String(head2.parts[0]).startsWith('Not enough time to change at Bahnhof'), `the live line says so: ${head2 && head2.parts.join('')}`);
+  S.journey.steps = on;
+  S.journey.via = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 1800 };
   // much later: still on the ride there, the via is not behind (the walk on from it no longer leaves before you arrive)
   r1.to.arr += 3000;
   JS.applyLiveTimes(on);
@@ -645,7 +660,17 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   S.tracking.track = null;
   S.journey.steps = pv.map((st) => (st.type === 'ride' ? { ...st, path: [] } : st)) as unknown as Foot[]; // (no line: placed by the time)
   const was = clock;
-  const replanAt = (via: object, at: number) => { S.journey.via = via; vias.length = 0; clock = T + at * MIN; LL.replan(); return vias; };
+  // (from where you are, GPS following you on the walk to it: what the trip has you at is where you are; set after the
+  // fix, which the trip's own following would move)
+  const onWalk = (off = false) => () => { S.tracking.track = { i: 1, kmIn: 0, km: 0, d: 0, off }; };
+  const replanAt = (via: object, at: number, gps: (() => void) | null = onWalk()) => {
+    S.journey.via = via; vias.length = 0; clock = T + at * MIN;
+    LOC.onPosition({ coords: { longitude: O[0], latitude: O[1], accuracy: 10 }, timestamp: clock });
+    S.tracking.track = null;
+    gps?.();
+    LL.replan();
+    return vias;
+  };
   check(JS.viaReached(pv, { i: 1 }, T + 30 * MIN) && !JS.viaReached(pv, { i: 1 }, T + 22 * MIN) && JS.viaReached(pv, { i: 1 }, T + 22 * MIN, true)
     && JS.viaReached(pv, { i: 2 }, T + 22 * MIN) && !JS.viaReached(pv, { i: 0 }, T + 30 * MIN, true), 'there: by the time, past its walk, or near it on that walk');
   const pin = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 1800 };
@@ -654,6 +679,13 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   check(replanAt(pin, 22).length === 0 && S.journey.query.time === '', 'still walking there: through it, as before');
   check(JSON.stringify(replanAt({ ...pin, kanteId: 'st:b' }, 35)[0]) === JSON.stringify({ ...pin, kanteId: 'st:b', stayS: 1200 }) && S.journey.query.time === '',
     'a via station: through it, the stay left as its stay, as before');
+  // planned again from the start picked (GPS not on the trip: the timetable's guess of where you are is no more than that)
+  const start = { title: 'Start', lngLat: at(0, 0) };
+  const fixed = (via: object, gps: (() => void) | null) => { S.searchState.tripStart = start; const v = replanAt(via, 35, gps); S.searchState.tripStart = null; return v; };
+  check(fixed(pin, null).length === 0 && S.journey.query.time === '', 'from the start picked, past the via by the timetable: through it, the whole stay');
+  check(fixed({ ...pin, kanteId: 'st:b' }, null).length === 0, '…a via station too: kept, its whole stay');
+  check(replanAt(pin, 35, onWalk(true)).length === 0 && S.journey.query.time === '', 'from where you are, GPS off the route: through it, as the timetable is no guide');
+  S.tracking.track = null;
   clock = was;
   S.journey.via = null;
 }

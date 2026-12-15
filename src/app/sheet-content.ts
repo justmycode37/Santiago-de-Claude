@@ -276,10 +276,13 @@ function chainVia(title: string) {
   return e;
 }
 /** Where a chain marks the via (journey.via: viaStep()): before step `i`, or `after` it (the walk to a via place, a
- *  ride passing it or leaving you there). */
+ *  ride leaving you there), or `seated` on it (a ride passing it: next to its badge, with no arrow between, which
+ *  would read as getting off). */
 function viaMark(steps: JourneyStep[]) {
   const v = journey.via ? viaStep(steps, journey.via.kanteId) : null, st = v && steps[v.i];
-  return v && st ? { i: v.i, after: v.walk === 'to' || (st.type === 'ride' && v.k !== 0) } : null;
+  if (!v || !st) return null;
+  const seated = st.type === 'ride' && v.k != null && v.k > 0 && v.k < st.s.stops.length - 1;
+  return { i: v.i, seated, after: seated || v.walk === 'to' || (st.type === 'ride' && v.k !== 0) };
 }
 function chainMore(n: number) {
   const e = h('span', 'chain-more', `+${n}`);
@@ -289,11 +292,11 @@ function chainMore(n: number) {
 }
 function legChain() {
   const rides = journey.steps.some((st) => st.type === 'ride'); // a walk-only journey keeps its walk
-  const mark = viaMark(journey.steps), items: (JourneyStep | 'via')[] = [];
+  const mark = viaMark(journey.steps), items: (JourneyStep | 'via' | 'via-seated')[] = [];
   journey.steps.forEach((st, i) => {
     if (mark && mark.i === i && !mark.after) items.push('via');
     if (st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3))) items.push(st);
-    if (mark && mark.i === i && mark.after) items.push('via');
+    if (mark && mark.i === i && mark.after) items.push(mark.seated ? 'via-seated' : 'via');
   });
   const max = 7, cut = items.length > max ? items.slice(0, max - 1) : items;
   // the opened journey's heading: its rides and walks, what a screen reader skims the sheet by
@@ -301,8 +304,8 @@ function legChain() {
   chain.setAttribute('role', 'heading');
   chain.setAttribute('aria-level', '2');
   cut.forEach((st, i) => {
-    if (i) chain.append(...chainSep());
-    chain.append(st === 'via' ? chainVia(journey.via!.title) : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
+    if (i && st !== 'via-seated') chain.append(...chainSep());
+    chain.append(st === 'via' || st === 'via-seated' ? chainVia(journey.via!.title) : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
   });
   if (cut.length < items.length) chain.append(chainMore(items.length - cut.length));
   return chain;
@@ -380,7 +383,7 @@ function optionRow(conn: Journey, now: number) {
       const over = (st.engineWalks || []).some((w) => long.has(w.kind));
       add(chainWalk(walkMinOf(st), 'chain-walk' + (over ? ' over' : '')));
     }
-    if (mark && mark.i === i && mark.after) add(chainVia(journey.via!.title));
+    if (mark && mark.i === i && mark.after) (mark.seated ? chain.append(chainVia(journey.via!.title)) : add(chainVia(journey.via!.title)));
   });
   // line 2: the two times, and between them the rides to scale (a ring where you change)
   const bar = h('span', 'tbar', h('i', 'tbar-base'));
@@ -1139,7 +1142,7 @@ function buildBody() {
   topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
   const via = journey.via, vs = viaAt();
   // planned through the via, its stop skipped since (live) or not walked to: said, as the journey goes there no more
-  if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, `No longer goes through ${via.title}`)));
+  if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, 'No longer goes through ', h('b', 'stop-name', via.title))));
   const tl = h('ol', 'tl');
   // the add-ons' rows at either end (the way on skis down to the first stop, or on from the last), around core's own
   const conn = journey.conn, ends = (at: 'start' | 'end') =>

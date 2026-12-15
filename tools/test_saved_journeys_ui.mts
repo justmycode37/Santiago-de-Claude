@@ -45,7 +45,7 @@ const journey = { conn: {}, steps: [{ type: 'walk' }, ride], sharedBySender: nul
 fake('../src/app/state.ts', { journey, searchState: {} });
 fake('../src/app/journey-actions.ts', { shownJourney: () => shown, journeyDescription: () => '07:00 · IC 8\nwalk 10 min' });
 let viaAt: { i: number; walk?: string } | null = null; // where viaStep() finds the via
-fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', journeyStart: () => start, journeyEnd: () => end, viaStep: () => viaAt,
+fake('../src/app/journey-steps.ts', { dayLabel: () => 'Today', kDur: (s: number) => `${s / 60} min`, journeyStart: () => start, journeyEnd: () => end, viaStep: () => viaAt,
   fmtTime: (ms: number) => new Date(ms).toISOString().slice(11, 16),
   stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
   planMs: (c: { planned: number }, which: string) => (which === 'dep' ? c.planned : null) });
