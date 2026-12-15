@@ -141,14 +141,7 @@ pub struct FeedInput {
 pub struct ColourInput {
     pub id: String,
     pub format: String,
-    pub data: ColourData,
-}
-
-#[derive(Clone, Debug)]
-pub enum ColourData {
-    /// One that comes with the engine.
-    Embedded(&'static [u8]),
-    File(PathBuf),
+    pub path: PathBuf,
 }
 
 impl FeedInput {
@@ -214,14 +207,12 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 }
             }
             for c in region.colours.iter().filter(|c| c.feed == source.id) {
-                let data = if c.path.is_empty() { ColourData::Embedded(c.embedded) } else { ColourData::File(data.join(c.path)) };
-                if let ColourData::File(p) = &data {
-                    if !p.exists() {
-                        missing.push(format!("line colours {} ({}): not at {}; its lines keep the feed's colours", c.id, region.id, c.path));
-                        continue;
-                    }
+                let path = data.join(c.path);
+                if !path.exists() {
+                    missing.push(format!("line colours {} ({}): not at {}; its lines keep the feed's colours", c.id, region.id, c.path));
+                    continue;
                 }
-                input.colours.push(ColourInput { id: c.id.to_string(), format: c.format.to_string(), data });
+                input.colours.push(ColourInput { id: c.id.to_string(), format: c.format.to_string(), path });
             }
             inputs.push(input);
         }
@@ -281,7 +272,7 @@ mod tests {
     #[test]
     fn a_selection_gives_its_regions_feeds() {
         // (the atlas exports are a folder, there with its list of boarding points)
-        let mut all: Vec<&str> = region::ALL.iter().flat_map(|r| r.feeds.iter().map(|f| f.path).chain(r.registries.iter().filter(|s| s.format != "atlas").map(|s| s.path)).chain(r.colours.iter().map(|c| c.path).filter(|p| !p.is_empty()))).collect();
+        let mut all: Vec<&str> = region::ALL.iter().flat_map(|r| r.feeds.iter().map(|f| f.path).chain(r.registries.iter().filter(|s| s.format != "atlas").map(|s| s.path)).chain(r.colours.iter().map(|c| c.path))).collect();
         all.push("raw/atlas/traffic-point.csv");
         let d = data("all", &all);
         for list in ["ch", "de", "at", "de,at", "at,de", "ch,de,at", "at,de,ch"] {

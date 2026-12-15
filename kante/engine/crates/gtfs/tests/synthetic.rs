@@ -4,7 +4,7 @@
 
 use kante_core::time::parse_date;
 use kante_core::*;
-use kante_gtfs::{import_feeds, verify, ColourData, ColourInput, FeedInput};
+use kante_gtfs::{import_feeds, verify, ColourInput, FeedInput};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -462,9 +462,11 @@ fn line_colours_from_the_lists() {
         .map(|(n, body)| if n == "routes.txt" { (n, body.replacen("route_type\r\n", "route_type,route_color\r\n", 1).replacen("\"700\"", "\"700\",\"FF0000\"", 1)) } else { (n, body) })
         .collect();
     write_zip(&zip, &files);
-    let run = |list: &'static [u8]| {
+    let run = |list: &[u8]| {
+        let path = dir.join("colours.tsv");
+        std::fs::write(&path, list).unwrap();
         let mut input = input(&zip, None, 300);
-        input.colours.push(ColourInput { id: "test".into(), format: "kante-colours".into(), data: ColourData::Embedded(list) });
+        input.colours.push(ColourInput { id: "test".into(), format: "kante-colours".into(), path });
         let imported = import_feeds(&[input], None).unwrap();
         let tt = imported.timetable;
         verify(&tt).unwrap();

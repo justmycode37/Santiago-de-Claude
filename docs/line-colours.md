@@ -10,11 +10,12 @@ The engine gives every line its colour (`Line.color`, `Line.text_color`), and th
 timetable step decides it by one rule for every feed (`kante/engine/crates/gtfs/src/colours.rs`): a line keeps the
 colour its feed gives it (`route_color`); else the first of its region's colour lists that has the line gives it
 one (the region table's `colours`: `kante_core::region`); else it has none, and the app shows it as its kind
-(below). The lists:
+(below). Every list is a file under the data directory, an input of the timetable step like the feeds: a build
+after a new list makes the timetable again. The lists:
 
 | Region | List | Keyed by | Format |
 |---|---|---|---|
-| Switzerland | its own (below), `kante/engine/crates/core/src/region/ch.colours.tsv`, kept with the engine | operator and number, and where the line goes | `kante-colours` |
+| Switzerland | its own (below), `tools/line-colors.tsv`, put to `raw/colours/ch-lines.tsv` by `kante/scripts/fetch-data.sh` | operator and number, and where the line goes | `kante-colours` |
 | Germany | Träwelling's `line-colors.csv` (CC0), fetched to `raw/de/colours/` | DELFI's agency id and the line's name | `traewelling` |
 | Austria | Wiener Linien's own GTFS (CC BY 4.0), fetched to `raw/at/colours/`, for the Eastern Region's set | operator and line, from its `routes.txt` | `gtfs-routes` |
 
@@ -25,7 +26,7 @@ A key a list gives two colours is left out. In December 2026 the lists colour 2,
 
 No official open data set has them: the national GTFS timetable has no `route_color`, ATLAS's line directory has
 none, and the HRDF export has them for Lausanne's tl only. So they come from two places, joined by
-`tools/build-line-colors.mts` into `ch.colours.tsv`:
+`tools/build-line-colors.mts` into `tools/line-colors.tsv`:
 
 1. **The operators' own material** (`tools/line-colors-official.json`): what each operator or tariff network
    publishes itself. It counts first.
@@ -135,8 +136,8 @@ node tools/build-line-colors.mts --conflicts           # also lists what was lef
 ```
 
 Run it again when the timetable year changes (the operators' names and lines are that year's, and a network's new
-edition may begin) and commit the result with a new `TIMETABLE_SCHEMA` (`kante_core`): the list is part of the
-engine (75 KB), and nothing else tells a build that the timetable must be made again.
+edition may begin) and commit the result. `kante/scripts/fetch-data.sh` copies it to `raw/colours/ch-lines.tsv`
+when it differs from the one there, and the next build makes the timetable again.
 
 The list is a row a line: the operator in lower case, the number ("9", "S7"; `*`: the operator's other lines),
 `RRGGBB` or `RRGGBB TTTTTT`, and for an operator's several lines of one number the places it goes, `;` between.

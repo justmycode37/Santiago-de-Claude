@@ -40,7 +40,6 @@ pub static AT: Region = Region {
         id: "wienerlinien",
         feed: "mvo-vor",
         path: "raw/at/colours/wienerlinien.zip",
-        embedded: &[],
         format: "gtfs-routes",
         credit: "Line colours of Vienna: Wiener Linien (CC BY 4.0)",
     }],

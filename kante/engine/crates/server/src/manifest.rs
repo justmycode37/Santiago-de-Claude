@@ -165,7 +165,7 @@ pub const CUTS: &str = "pbf-cuts";
 pub fn region_inputs(step: &str, region: &Region) -> Vec<&'static str> {
     let paths = |v: &'static [kante_core::region::Source]| v.iter().map(|s| s.path);
     match step {
-        "timetable" => region.feeds.iter().map(|f| f.path).chain(region.colours.iter().map(|c| c.path).filter(|p| !p.is_empty())).chain(paths(region.registries)).collect(),
+        "timetable" => region.feeds.iter().map(|f| f.path).chain(region.colours.iter().map(|c| c.path)).chain(paths(region.registries)).collect(),
         "osm" | "shapes-net" => paths(region.extracts).collect(),
         "doors" => paths(region.extracts).chain(paths(region.registers)).collect(),
         "elevation" => paths(region.terrain).collect(),
@@ -567,11 +567,13 @@ mod tests {
             let tt = raws(&step_for("timetable", &regions));
             for r in &want {
                 assert!(r.feeds.iter().all(|f| tt.contains(&f.path)) && r.registries.iter().all(|s| tt.contains(&s.path)), "{list}: {}", r.id);
+                // a changed colour list makes the timetable again
+                assert!(r.colours.iter().all(|c| tt.contains(&c.path)), "{list}: {}", r.id);
             }
         }
-        // Switzerland's, as its hosts' manifests have them
+        // Switzerland's, as its hosts' manifests have them (and its line colours)
         let ch = region::parse("ch").unwrap();
-        assert_eq!(raws(&step_for("timetable", &ch)), ["raw/gtfs/gtfs.zip", "raw/atlas"]);
+        assert_eq!(raws(&step_for("timetable", &ch)), ["raw/gtfs/gtfs.zip", "raw/colours/ch-lines.tsv", "raw/atlas"]);
         assert_eq!(raws(&step_for("osm", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/osm/border"]);
         assert_eq!(raws(&step_for("shapes-net", &ch)), raws(&step_for("osm", &ch)));
         assert_eq!(raws(&step_for("doors", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/osm/border", "raw/register/adr.csv.zip"]);

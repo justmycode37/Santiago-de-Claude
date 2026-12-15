@@ -108,8 +108,7 @@ fn regions(args: &Args) -> Result<()> {
         for f in r.feeds {
             println!("{}\tfeed\t{}\t{}", r.id, f.id, f.path);
         }
-        // (a list kept with the engine has no path)
-        for c in r.colours.iter().filter(|c| !c.path.is_empty()) {
+        for c in r.colours {
             println!("{}\tcolours\t{}\t{}", r.id, c.id, c.path);
         }
         for (name, list) in r.sources() {

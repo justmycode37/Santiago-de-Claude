@@ -25,7 +25,6 @@ pub static DE: Region = Region {
         id: "traewelling",
         feed: "delfi",
         path: "raw/de/colours/line-colors.csv",
-        embedded: &[],
         format: "traewelling",
         credit: "Line colours: Träwelling (CC0)",
     }],

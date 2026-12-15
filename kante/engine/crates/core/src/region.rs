@@ -84,11 +84,8 @@ pub struct ColourSource {
     pub id: &'static str,
     /// The feed whose lines it colours ([`FeedSource::id`], of the same region).
     pub feed: &'static str,
-    /// Under the data directory; empty for a list that comes with the engine ([`ColourSource::embedded`]).
+    /// Under the data directory, like every input of the build: the timetable step is made again when it changes.
     pub path: &'static str,
-    /// The list itself, for one kept with the engine (Switzerland's, made by `tools/build-line-colors.mts`): a new
-    /// one comes with a new `TIMETABLE_SCHEMA`, as nothing else tells the build that it changed.
-    pub embedded: &'static [u8],
     /// How it is read: "kante-colours", "traewelling", "gtfs-routes".
     pub format: &'static str,
     pub credit: &'static str,
@@ -396,11 +393,10 @@ mod tests {
             for c in r.colours {
                 assert!(r.feeds.iter().any(|f| f.id == c.feed), "{}: colours {} of no timetable feed", r.id, c.id);
                 assert!(["kante-colours", "traewelling", "gtfs-routes"].contains(&c.format), "{}: {}", c.id, c.format);
-                // a file under the data directory, or one that comes with the engine: one of the two
-                assert!(c.path.is_empty() != c.embedded.is_empty(), "{}", c.id);
+                assert!(!c.path.is_empty(), "{}", c.id);
             }
             {
-                for p in r.feeds.iter().map(|f| f.path).chain(r.colours.iter().map(|c| c.path).filter(|p| !p.is_empty())).chain(r.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.path))) {
+                for p in r.feeds.iter().map(|f| f.path).chain(r.colours.iter().map(|c| c.path)).chain(r.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.path))) {
                     assert!(paths.insert(p), "{p} twice");
                     let own = format!("raw/{}/", r.id);
                     let flat = r.id == CH.id && p.starts_with("raw/") && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id)));

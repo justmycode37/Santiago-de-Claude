@@ -5,7 +5,7 @@
 //!
 //! The formats, each with its key of a line:
 //!
-//! - `kante-colours`: Switzerland's list, made by `tools/build-line-colors.mts` and kept with the engine. Rows of
+//! - `kante-colours`: Switzerland's list, made by `tools/build-line-colors.mts` (`tools/line-colors.tsv`). Rows of
 //!   `operator<TAB>number<TAB>RRGGBB[ TTTTTT]<TAB>[place;place…]`: the operator as the feed's `agency_name` writes
 //!   it (case aside), the line's number as the app has always written it ([`refs`]), and, for an operator that has
 //!   several lines of one number, the places each goes to (its rides' headsigns). Number `*`: the operator's other
@@ -20,7 +20,7 @@
 use crate::csv::Table;
 use crate::import::FeedData;
 use crate::model::colors_of;
-use crate::{zipio, ColourData, ColourInput};
+use crate::{zipio, ColourInput};
 use anyhow::{bail, Context, Result};
 use kante_core::Mode;
 use rustc_hash::FxHashMap;
@@ -64,11 +64,11 @@ fn agreed(map: FxHashMap<(String, String), Option<[u8; 8]>>) -> FxHashMap<(Strin
 
 impl List {
     pub(crate) fn load(input: &ColourInput) -> Result<List> {
-        let bytes = match &input.data {
-            ColourData::Embedded(b) => b.to_vec(),
-            ColourData::File(p) if input.format == "gtfs-routes" => return List::gtfs_routes(p).with_context(|| format!("colours {}", input.id)),
-            ColourData::File(p) => std::fs::read(p).with_context(|| format!("colours {}: {}", input.id, p.display()))?,
-        };
+        let p = &input.path;
+        if input.format == "gtfs-routes" {
+            return List::gtfs_routes(p).with_context(|| format!("colours {}", input.id));
+        }
+        let bytes = std::fs::read(p).with_context(|| format!("colours {}: {}", input.id, p.display()))?;
         match input.format.as_str() {
             "kante-colours" => List::kante(&bytes),
             "traewelling" => List::traewelling(&bytes),
@@ -337,7 +337,8 @@ mod tests {
 
     /// A ride's colour by Switzerland's list, as `line_colours` gives its line one.
     fn swiss(op: &str, name: &str, category: &str, mode: Mode, to: &str) -> String {
-        let List::Kante(m) = List::kante(kante_core::region::CH.colours[0].embedded).unwrap() else { panic!() };
+        let list = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../tools/line-colors.tsv")).unwrap();
+        let List::Kante(m) = List::kante(&list).unwrap() else { panic!() };
         let c = match m.get(&op.trim().to_lowercase()).map_or(Pick::None, |of| pick(of, name, category, mode)) {
             Pick::Colour(c) => c,
             Pick::ByPlace(alts, fallback) => Some(by_place(alts, to)).filter(|c| *c != [0; 8]).unwrap_or(fallback),

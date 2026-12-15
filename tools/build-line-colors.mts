@@ -1,8 +1,8 @@
-// Builds Switzerland's list of line colours, kante/engine/crates/core/src/region/ch.colours.tsv: the colour each
+// Builds Switzerland's list of line colours, tools/line-colors.tsv: the colour each
 // public transport line is known by (Bern's tram 9 is yellow, Zürich's tram 10 pink). The engine's timetable step
 // gives the lines their colours from it (kante_gtfs, colours.rs; the format "kante-colours"), and the app shows a
-// line in the colour the engine gives it. A new list comes with a new TIMETABLE_SCHEMA (kante_core), so that the
-// timetable is made again.
+// line in the colour the engine gives it. kante/scripts/fetch-data.sh puts the list where the build reads it
+// (raw/colours/ch-lines.tsv), and a build after a new list makes the timetable again, as after any new input.
 //
 //   node tools/build-line-colors.mts                       # download what is missing, read it (a few minutes)
 //   node tools/build-line-colors.mts --osm FILE.json       # use the relations already read (osm_pbf.py's answer to QUERY)
@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { otdFileUrl } from './lib.mts';
 
-const OUT = new URL('../kante/engine/crates/core/src/region/ch.colours.tsv', import.meta.url);
+const OUT = new URL('./line-colors.tsv', import.meta.url);
 const OFFICIAL = new URL('./line-colors-official.json', import.meta.url);
 const UA = 'Mozilla/5.0 (line colours builder)'; // opentransportdata.swiss turns away clients without a browser's
 const OTD = 'https://data.opentransportdata.swiss';

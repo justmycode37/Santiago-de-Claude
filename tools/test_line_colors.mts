@@ -1,6 +1,6 @@
 // Tests for the colours of the lines (src/line-colors.ts): a line the engine gives no colour has its brand's or its
 // kind's, and whatever the colour, its badge can be read and its line seen on both themes; every colour of
-// Switzerland's list (kante/engine/crates/core/src/region/ch.colours.tsv, which tools/build-line-colors.mts writes
+// Switzerland's list (tools/line-colors.tsv, which tools/build-line-colors.mts writes
 // and the engine reads: what it says of which line is tested there, kante_gtfs colours.rs) is among them. Offline;
 // exit code 1 on any failure.
 //
@@ -32,7 +32,7 @@ check(fallbackColorOf('Schweizerische Bundesbahnen SBB', 'sbb') === sbb && fallb
 console.log('every colour can be read and seen');
 const NIGHT = '#16191E';
 // Switzerland's list: operator, number, colour, [places]
-const rows = readFileSync(new URL('../kante/engine/crates/core/src/region/ch.colours.tsv', import.meta.url), 'utf8').split('\n')
+const rows = readFileSync(new URL('./line-colors.tsv', import.meta.url), 'utf8').split('\n')
   .filter((l) => l && !l.startsWith('#')).map((l) => l.replace(/\r$/, '').split('\t'));
 const all = new Set(rows.map((r) => r[2]));
 check(all.size > 200, `the list has colours (${all.size} different ones, ${new Set(rows.map((r) => r[0])).size} operators)`);

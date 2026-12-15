@@ -26,8 +26,9 @@ pub static CH: Region = Region {
         infer_continuations: false,
     }],
     // the colours its lines are known by: the operators' own, else OpenStreetMap's (tools/build-line-colors.mts
-    // writes the list; docs/line-colours.md). The feed colours none of its lines.
-    colours: &[ColourSource { id: "ch-lines", feed: "ch", path: "", embedded: include_bytes!("ch.colours.tsv"), format: "kante-colours", credit: "" }],
+    // writes the list, tools/line-colors.tsv; scripts/fetch-data.sh puts it here; docs/line-colours.md). The feed
+    // colours none of its lines.
+    colours: &[ColourSource { id: "ch-lines", feed: "ch", path: "raw/colours/ch-lines.tsv", format: "kante-colours", credit: "" }],
     registries: &[Source { id: "atlas", path: "raw/atlas", format: "atlas", required: false, credit: "" }],
     // (each source states its address, key variables and polling limits; the key values are the host's)
     live: &[

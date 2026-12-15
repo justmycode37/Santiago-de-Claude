@@ -47,6 +47,7 @@
 #                                to the folder beside $KANTE_RAW (data/occupancy)
 #   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: the photos and brand logos the
 #                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata.py)
+#   - Line colours               not fetched: this repository's tools/line-colors.tsv, put to raw/colours/ch-lines.tsv
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -630,6 +631,21 @@ if [[ ${KANTE_REGIONS:-ch} == ch ]]; then border; fi
 register
 occupancy || true
 search_inputs
+
+# Switzerland's line colours (docs/line-colours.md): the list tools/build-line-colors.mts makes, kept in this
+# repository (tools/line-colors.tsv), put where the timetable step reads it (`kante regions`). Copied only when it
+# differs from the one there: the build makes the timetable again after a new list, as after any changed input.
+line_colours() {
+  local list=../tools/line-colors.tsv dest=$RAW/colours/ch-lines.tsv
+  if [[ ! -s $list ]]; then
+    echo "warning: no $list: Switzerland's lines keep the colours there are at $dest" >&2
+    return 0
+  fi
+  if cmp -s "$list" "$dest"; then echo "have  $dest"; return 0; fi
+  mkdir -p "$(dirname "$dest")"
+  cp "$list" "$dest.part" && mv "$dest.part" "$dest" && echo "put   $dest"
+}
+line_colours
 
 # Further regions: those KANTE_REGIONS names, as `kante build` reads it ("ch,de,at"; Switzerland alone when it is not
 # set: nothing more is fetched then). Each region's inputs are fetched by its own part, scripts/fetch/<region>.sh
