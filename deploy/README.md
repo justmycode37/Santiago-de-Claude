@@ -130,6 +130,9 @@ Run these as the service user, with `XDG_RUNTIME_DIR` set as above.
 xz -d ~/kante-host/releases/<older>/data/built/*.xz; ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
 ```
 
+Going back to an engine from before via stops (PR #311) makes share links made through a via unreadable: the older
+engine's share reader refuses their `via` fields. Links made without a via keep working.
+
 The logs are in the system journal, so read them from an account with `sudo`:
 
 ```sh

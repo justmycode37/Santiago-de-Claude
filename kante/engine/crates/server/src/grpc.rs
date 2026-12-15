@@ -911,6 +911,11 @@ mod tests {
     /// `t1` from `q` (Bern) to `b` and `t2` from `b` to `c`, at `times` (minutes: `t1` at `q` and `b`, `t2` at `b`
     /// and `c`), each on its `days` (bit 0 yesterday) of a week from yesterday.
     fn bern_b_c_on(times: [i32; 4], days: [u64; 2]) -> Service {
+        bern_b_c_then(times, days, |_| {})
+    }
+
+    /// [`bern_b_c_on`], then `edit`.
+    fn bern_b_c_then(times: [i32; 4], days: [u64; 2], edit: impl FnOnce(&mut Timetable)) -> Service {
         svc_of(|tt| {
             tt.n_days = 7;
             for (id, lat) in [("b", 47.06), ("c", 47.18)] {
@@ -929,6 +934,7 @@ mod tests {
             tt.set_times(&times.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = days.to_vec().into();
             (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)].into());
+            edit(tt);
         })
     }
 
@@ -942,6 +948,51 @@ mod tests {
     /// The journeys' departures and arrivals.
     async fn dep_arr(s: &Service, req: pb::PlanRequest) -> Vec<(i64, i64)> {
         s.plan(Request::new(req)).await.unwrap().into_inner().journeys.iter().map(|j| (j.dep as i64, j.arr as i64)).collect()
+    }
+
+    /// With footpaths (none), as a built timetable has them: the walks to and from stops are timed.
+    fn with_footpaths(mut s: Service) -> Service {
+        let app = Arc::get_mut(&mut s.app).unwrap();
+        let n = app.tt.stops.len() + 1;
+        for fp in [&mut app.fp_normal, &mut app.fp_step_free, &mut app.fp_few] {
+            fp.off = vec![0; n].into();
+        }
+        s
+    }
+
+    #[tokio::test]
+    async fn the_stay_at_a_via_station_walked_to_first_is_no_slack_of_the_walk() {
+        // walked from the start straight to `b`'s stop (`b` itself a little further on), 10 min there, then `t2`
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = with_footpaths(bern_b_c_then([450, 480, 600, 620], [2, 2], |tt| tt.stops[1].pos = LatLon::from_deg(47.059, 7.439)));
+        let mut slack = Vec::new();
+        for stay in [0, 600] {
+            let mut r = through_b(time::to_unix(today, 9 * 3600), &[stay]);
+            r.start = Some(pb::plan_request::Start::From(place(47.058, 7.439).unwrap()));
+            let j = s.plan(Request::new(r)).await.unwrap().into_inner().journeys.remove(0);
+            match &j.legs[0].kind {
+                Some(pb::leg::Kind::Walk(w)) => slack.push(w.slack_s),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(slack[0].is_some());
+        assert_eq!(slack[0], slack[1]);
+    }
+
+    #[tokio::test]
+    async fn two_via_places_in_a_row_within_a_walk_are_refused() {
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([540, 555, 615, 630], [2, 2]);
+        let one = pb::Via { place: place(47.0605, 7.439), stay_s: 300, ..Default::default() };
+        let two = pb::Via { place: place(47.061, 7.439), stay_s: 300, ..Default::default() };
+        let req = |via: Vec<pb::Via>| pb::PlanRequest { via, ..through_b(time::to_unix(today, 8 * 3600), &[]) };
+        for via in [vec![one.clone()], vec![two.clone()]] {
+            assert_eq!(dep_arr(&s, req(via)).await.len(), 1);
+        }
+        for via in [vec![one.clone(), one.clone()], vec![one, two]] {
+            let e = s.plan(Request::new(req(via))).await.unwrap_err();
+            assert!(e.code() == tonic::Code::InvalidArgument && e.message().contains("walking distance"), "{e:?}");
+        }
     }
 
     #[tokio::test]

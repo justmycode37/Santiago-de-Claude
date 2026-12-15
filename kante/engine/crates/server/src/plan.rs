@@ -457,6 +457,11 @@ impl App {
                         w.arr = (w.dep + s).min(board);
                         w.dep = w.arr - s;
                     }
+                    // boarded after the stays at the vias the stop is at (the router's access ends that much before
+                    // the ride): they are no slack
+                    if let Some(&Leg::Ride { dep: next, .. }) = j.legs.get(li + 1) {
+                        via_stays.push((legs.len(), (next - arr).max(0) as i64));
+                    }
                     legs.push(JLeg::Walk(w));
                 }
                 Leg::Egress { from: s, dep, arr } => {
@@ -955,6 +960,13 @@ impl App {
                 ViaEnd { to: end(&to.end), from: end(&on.end), station: ep.station, stay: v.stay_s as i64 }
             })
             .collect();
+        // shortcut: the router walks from a via's place only to a stop, never straight to the next via's place, so two
+        // places in a row within the longest walk of each other (or one place twice) find no journey: refused here
+        // instead. Upgrade to a place-to-place walk in the router when the app sends more than one via.
+        let places_near = |j: usize| via_ep[j].station.is_none() && via_ep[j + 1].station.is_none() && self.walk_between(&via_ends[j].from, &via_ends[j + 1].to, &profile, reach).is_some();
+        if (0..via_ends.len().saturating_sub(1)).any(places_near) {
+            return Err("two via places in a row are within walking distance of each other: give them as one via with both stays".into());
+        }
         // Straight on foot from the start to the first via and from the last to the destination, timed as the walk is
         // drawn: not through the stop nearest to both (two points 5 min apart are not 15 min each from it).
         let start_end = match (&from_ep, &access) {
