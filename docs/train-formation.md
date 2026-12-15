@@ -49,7 +49,8 @@ for the whole train"), and the coach is chosen by the walk alone.
 
 Under each **train** ride the journey sheet shows the coaches where you board, in a row as they stand (sector and
 class of each, 1st class marked), and the forecast how full each class is (`src/app/boarding-strip.ts`). Trams and
-buses get no strip: no source has a class or crowding for them. When something could not be loaded (no answer, the
+buses get no coaches; a bus with the engine's forecast from where you board (MVV's regional buses) gets the crowding
+line alone, one level without a class, and any other none: no source has crowding for them. When something could not be loaded (no answer, the
 engine out of requests) the strip asks again after 2, 6, 15 and 40 s while it is on screen, then offers *Try again*.
 A railway that publishes neither (RBS, MGB, AB, …: not in the formation service nor the forecast) gets one line
 saying so; a formation not yet published (it comes about three hours before the train starts) says when.
@@ -119,6 +120,7 @@ confirm one of these, the card says which, and the walk leads to the platform as
 | The coaches, their order, the sectors each stands in at each stop, classes, wheelchair / bike / family spaces, closed coaches, where the train splits | [Train Formation Service](https://opentransportdata.swiss/de/cookbook/formationsdaten/) of opentransportdata.swiss, `formation/v2/formations_full` (SBB, BLS, SOB, Thurbo, RhB, zb, TPF, transN, MBC, OeBB (Oensingen-Balsthal), VDBB, SZU), by way of the engine; for a train that has nothing there, on its day, `formations_stop_based` (below) | yes |
 | The same, where the engine has none (or none with the stop shown) or cannot ask now | [transport.opendata.ch](https://transport.opendata.ch/docs.html#formation)'s `/v1/formation`, the same service asked with its own key, by the trip's id (`parseTripFormation`); no coach lengths, one sector per coach | no |
 | How full, per class | opentransportdata.swiss's [occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) (SBB, BLS, SOB, Thurbo, zb), from the Kante engine with the plan (the boarding call's `occupancy`; engines listing "occupancy"). For a train it has none for, or from an older engine: [transport.opendata.ch](https://transport.opendata.ch/docs.html)'s station board (`capacity1st` / `capacity2nd`), matched by train number and departure time, which also gives TPF's trains a figure | no |
+| How full, a bus | MVV's regional buses: the load each counted bus had between two stops over a year ("MVV Regionalbus Verkehr Auslastung", opendata-oepnv.de), from the engine with the plan; a bus of the timetable takes the load of the row of its line at the stop it leaves, on its day type (Monday to Friday in school time or in the school holidays, Saturday, Sunday and public holidays, by the holidays there), within two minutes ([regions.md](regions.md), "Occupancy of MVV's buses") | no |
 | Where it stops, without the formation | the sectors the timetable gives the train's platform ("7A-D") | no |
 | The platform's sectors in 3D | the station model (`sectorSpans`, else `sectors`; SBB open data) | â€” |
 
@@ -135,11 +137,13 @@ platforms), the 3D view still draws the train, along the platform's own walkway 
 centred on it, or filling it), single-deck on narrow-gauge track; such a layout is `guessed`, so no door is planned
 from it.
 
-Germany and Austria publish neither a coach order nor an occupancy forecast in the open, so their feeds do not list
-`formation` or `occupancy` ([regions.md](regions.md), "What each region has"). What is asked for a train goes by its
+Germany and Austria publish neither a coach order nor an occupancy forecast of their trains in the open, so their
+feeds do not list `formation`, and Germany's lists `occupancy` only for MVV's buses ([regions.md](regions.md), "What
+each region has"). What is asked for a train goes by its
 trip's feed (`feedHas(t.feed, 'formation')`, `src/regions.ts`): a Swiss-feed train keeps its coach order at a
 German station, and a DELFI train gets none, so the station view shows the platform's sectors only and the journey's
-boarding strip (`src/app/boarding-strip.ts`) is not shown. ÖBB's coach order exists only on an unofficial web
+boarding strip (`src/app/boarding-strip.ts`) is not shown (unless the engine gave the train a forecast where you
+board, which it has for none today). ÖBB's coach order exists only on an unofficial web
 backend, which the app does not use: it is no open interface and could change or close without notice.
 
 ### The key

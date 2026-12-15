@@ -19,7 +19,7 @@
 //     3 high), from the engine with the plan (the boarding call's `occupancy`) when it lists "occupancy" and has one;
 //     else as transport.opendata.ch's station board passes it on (capacity1st / capacity2nd). It is one
 //     figure per class for the train from this stop to the next, not per coach: no open source has coach-level
-//     occupancy.
+//     occupancy. (A bus's is the engine's alone, of MVV's regional buses: src/app/boarding-strip.ts crowdStrip().)
 //   - without a formation: the sectors the timetable gives the train at this platform ("7A-D"), so the view can at
 //     least show where it stops.
 
@@ -534,8 +534,9 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false)
   if (fresh) cache.delete(id);
   if (!cache.has(id)) {
     // What there is of a train is said by its trip's feed (src/regions.ts feedHas()): Germany and Austria publish
-    // neither a coach order nor a crowding forecast in the open, so a trip of their feeds is not asked for one and
-    // the page says so in one line or not at all; a Swiss train is, wherever it stops. ÖBB's coach order is only on
+    // no coach order and no crowding forecast of their trains in the open (Germany's of MVV's buses only), so a
+    // trip of their feeds is not asked for a coach order, its crowding is the engine's or, at a Swiss station, the
+    // station board's, and the page says so in one line or not at all; a Swiss train is asked, wherever it stops. ÖBB's coach order is only on
     // an unofficial web backend (docs/train-formation.md, "Where the data comes from"), which the app does not use.
     const formation = t.mode === 'train' && feedHas(t.feed, 'formation') ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)

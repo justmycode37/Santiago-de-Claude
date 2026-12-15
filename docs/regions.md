@@ -16,16 +16,17 @@ The engine says in `GetMeta` which regions it covers and what each has ([engine-
 | Timetable | opentransportdata.swiss GTFS + ATLAS | DELFI GTFS + zHV | Mobilitätsverbünde Österreich (account needed) |
 | Live data | SIRI-ET, GTFS-RT (key) | DELFI GTFS-RT through MOTIS (no key) | none open |
 | Platforms | ATLAS, every quay | zHV quays, the feed's platform codes | the national sets' quays |
-| Coach order, occupancy | yes | no | no |
+| Coach order | yes | no | no |
+| Occupancy | forecast of SBB, BLS, SOB, Thurbo, zb | MVV's regional buses (what was counted over a year) | no |
 | Fare per journey | transport.opendata.ch | inside MVV's network (Munich) | no |
 | Walks, doors | OpenStreetMap + swisstopo's register | OpenStreetMap + 13 states' house coordinates | OpenStreetMap + BEV's register |
 | Hills | swissALTIRegio | Mapterhorn | Mapterhorn |
 | Search | map, register, localities, swissNAMES3D | map, registers | map, register |
 | Public and school holidays | OpenHolidays by canton (and Liechtenstein) | OpenHolidays by state | OpenHolidays by state |
 
-Germany and Austria publish no coach order and no occupancy forecast in the open, so those regions do not list
-`formation` or `occupancy`; of fares, only MVV's zones (below), so Germany lists `fare` while they are loaded and
-Austria never. ÖBB's coach order exists only on an unofficial web
+Germany and Austria publish no coach order and no occupancy forecast of their trains in the open, so those regions
+do not list `formation`; Germany lists `occupancy` while MVV's bus loads are loaded (below), and `fare` while MVV's
+zones are; Austria lists neither. ÖBB's coach order exists only on an unofficial web
 backend (`live.oebb.at`); the app does not use it, since it is no open interface. DB's coach order and occupancy are
 not reachable (bahn.de blocks automated clients; DB's API marketplace needs an account).
 
@@ -116,6 +117,30 @@ Labour Day, 26 December and the like are "all" where they are holidays and none 
 are none (Sundays anyway); some municipalities' patron saints' days in Schwyz, Solothurn and Obwalden are new
 ("some"). Liechtenstein has its own days (no 1 August; 8 September).
 
+## Occupancy of MVV's buses
+
+MVV publishes how full its regional buses were ("MVV Regionalbus Verkehr Auslastung", CC BY 4.0, on
+opendata-oepnv.de): for each counted bus of a year (2025's file: 202 lines, 184,738 rows), its load between two
+stops in four levels, by day type (`MFS` Monday to Friday in school time, `MFF` in the school holidays, `Sa`, `So`
+for Sundays and public holidays). `kante/scripts/fetch/de.sh` fetches it into `raw/de/occupancy/mvv-regionalbus`
+with `SOURCE`; the running engine reads it (region table `occupancy`, format `mvv-load`;
+`kante/engine/crates/server/src/occupancy.rs`) and reads it again when it changes.
+
+A bus of the timetable takes the load of the row of its line at the station it leaves (the row's `Global ID` as the
+timetable's station key), on its day type, leaving within two minutes of the row, a row to the same next stop first.
+The day type comes from the holidays where the bus leaves (`holidays.bin`: public holidays make it `So`, school
+holidays `MFF`); without the holidays, or on a day that is a holiday in part of the station's area only, the bus has
+no load. The four levels are the API's 1, 2, 3 and 3, in second class (first class 0: not known), so the app shows
+one level, no class. Rows without a load (3,665) or a next stop (8,910, the last stop) are left out: 172,163 rows.
+
+Against DELFI's timetable of 2026-11-28 to 2027-03-31 (one day of each type: 12 January, 9 February, 16 and 17
+January 2027), **81.5 %** of the rows find their bus (station, line, day type, two minutes): 82.6 % of `MFS`, 82.7 %
+of `MFF`, 75.3 % of `Sa`, 78.5 % of `So`; 78.7 % when the next stop must match too. Every one of the 202 lines is in
+the timetable. The other way, of the timetable's departures of those lines between the file's stations, 22.7 % have a
+row: the file holds the buses that were counted (line 210 on a school day: 1,867 rows against 3,046 departures at its
+stations in the timetable), so most buses have no load. The loads are last year's, of a timetable since changed;
+they say how full that bus usually is, not a forecast of the day.
+
 ## Ticket shops
 
 The ticket button links the shop of the country the journey starts in (`src/ticket-links.ts`; the country is
@@ -189,6 +214,7 @@ holds covers it; no price for a single journey is invented. Update the table whe
 | Mapterhorn terrain | the source models' licences | "Mapterhorn, from the states' terrain models" |
 | OpenStreetMap (walks, base map abroad) | ODbL | "© OpenStreetMap contributors" |
 | OpenHolidays (holidays), on OpenStreetMap's boundaries | ODbL | "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)", every region's |
+| MVV's regional buses, load between two stops ("MVV Regionalbus Verkehr Auslastung", 2025) | CC BY 4.0 | "Occupancy of regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY 4.0 (mvv-regionalbus-verkehr_2025_auslastung.csv, as of 2026-05-15, retrieved 2026-12-15)": the dates from `SOURCE`, while loaded |
 | MVV's stops with their fare zones | CC BY (version not stated; the terms ask for MVV's name, the data's date and the day it was taken) | "Fare zones: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY (Haltestellen_Tarifzonen_s26.csv, as of 2026-04-28, retrieved 2026-12-15)": the dates from `SOURCE`, while loaded |
 
 The base map beyond the border (OpenFreeMap) is credited by the app ([map-terrain.md](map-terrain.md), "Beyond the
@@ -223,7 +249,6 @@ Checked in December 2026: each downloads without an account, under the licence n
 | Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
 | Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |
 | ÖBB Relationspreise (`data.oebb.at`, PDF tables, 1–2 GB) | ÖBB standard single-journey fares between station pairs | CC BY 4.0 | station name |
-| MVV Regionalbus occupancy (`api.opendata-oepnv.de`, yearly CSV) | occupancy forecast per stop pair, regional buses only | CC BY 4.0 | DHID, line, time |
 
 Already on disk and not read: DELFI's and MVO's guaranteed transfers (`transfers.txt` type 1, skipped by
 `kante-gtfs`), DELFI's `pathways.txt` and `wheelchair_boarding`.

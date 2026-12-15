@@ -92,9 +92,19 @@ pub static DE: Region = Region {
     // for the publisher's name, the data's date and the day it was taken: the credit has SOURCE's words after it.
     fares: &[Source { id: "mvv-zones", path: "raw/de/fares/mvv", format: "mvv-zones", required: false, credit: "Fare zones: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY" }],
     fare_networks: &[MVV],
-    // no coach order, no occupancy (docs/regions.md, "What each region has"); a fare inside MVV's network
+    // MVV's regional buses: how full each was between two stops, counted over a year (*.csv and SOURCE;
+    // scripts/fetch/de.sh), the load of a bus of the same line, day type and time
+    occupancy: &[Source {
+        id: "mvv-regionalbus",
+        path: "raw/de/occupancy/mvv-regionalbus",
+        format: "mvv-load",
+        required: false,
+        credit: "Occupancy of regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY 4.0",
+    }],
+    // no coach order (docs/regions.md, "What each region has"); occupancy on MVV's regional buses, a fare inside its
+    // network
     inland: None,
-    features: &[feature::LIVE, feature::PLATFORMS, feature::FARE, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
+    features: &[feature::LIVE, feature::PLATFORMS, feature::OCCUPANCY, feature::FARE, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
     credits: &["Walking network: © OpenStreetMap contributors (ODbL)"],
 };
 

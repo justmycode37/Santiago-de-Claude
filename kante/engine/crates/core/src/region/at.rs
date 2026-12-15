@@ -56,6 +56,7 @@ pub static AT: Region = Region {
     // the states' public and school holidays (`at/`; scripts/fetch/at.sh)
     calendar: &[Source { id: "openholidays", path: "raw/at/calendar/openholidays", format: "openholidays", required: false, credit: super::HOLIDAYS_CREDIT }],
     fares: &[],
+    occupancy: &[],
     fare_networks: &[],
     // no live data, no coach order, no occupancy, no fare for a journey (docs/regions.md, "What each region has")
     inland: None,

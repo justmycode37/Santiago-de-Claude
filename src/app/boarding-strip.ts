@@ -2,7 +2,7 @@ import { KANTE } from '../engine.ts';
 import { loadTrain, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
 import type { JourneyRideStep } from './journey-steps.ts';
 import { h } from './sheet.ts';
-import { trainAtRide } from './station-walk.ts';
+import { crowdOfCall, trainAtRide } from './station-walk.ts';
 import { Mode } from '../kante-api.ts';
 import { appLocale } from '../locale.ts';
 import { feedHas } from '../regions.ts';
@@ -27,11 +27,12 @@ function coachCell(c: TrainCoach) {
   return cell;
 }
 
-function crowdLevel(cls: string, level: TrainCrowd | null) {
+function crowdLevel(cls: string | null, level: TrainCrowd | null) {
   if (!level) return null;
   const bars = h('span', 'crowd-bars', [1, 2, 3].map(n => h('i', n <= level ? 'filled' : null)));
   bars.setAttribute('aria-hidden', 'true');
-  return h('span', 'crowd-level', bars, cls + ' ' + ['', 'low', 'moderate', 'high'][level]);
+  const word = ['', 'low', 'moderate', 'high'][level];
+  return h('span', 'crowd-level', bars, cls ? cls + ' ' + word : word);
 }
 
 // When an answer failed (no answer, the engine out of requests) or the formation is about to be published: asked
@@ -76,16 +77,29 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
       : h('div', 'coach-caption', 'No crowding forecast for this train'));
 }
 
+// A bus (or another ride without a coach order) with the engine's forecast from where you board (MVV's regional buses,
+// from what was counted on them; docs/train-formation.md): the crowding line alone, of one class; without one, nothing.
+function crowdStrip(st: JourneyRideStep) {
+  const leg = st.s.legs[0], board = st.s.stops[0];
+  if (!board || !feedHas(leg.feed, 'occupancy') || !KANTE.has('occupancy')) return null;
+  const crowd = crowdOfCall(board);
+  if (!crowd?.second) return null;
+  return h('div', 'boarding-strip', h('div', 'coach-caption crowd-forecast', 'Expected crowding', crowdLevel(null, crowd.second)));
+}
+
 // The timeline is rebuilt as live times change. Reuse its strip (including its scroll position)
 // unless the departure or boarding platform changed. Late answers only update their original node.
 interface Strip { key: string; el: HTMLElement; expires: number; resume: (() => void) | null }
 const strips = new WeakMap<JourneyRideStep, Strip>();
 export function boardingStrip(st: JourneyRideStep) {
   const leg = st.s.legs[0];
-  if (!leg || !leg.line || leg.line.mode !== Mode.RAIL) return null;
+  if (!leg || !leg.line) return null;
+  if (leg.line.mode !== Mode.RAIL) return crowdStrip(st);
   const stop = st.s.from;
-  // where neither is published (the trips of Germany's and Austria's feeds), no strip at all rather than a line saying so
-  if (!feedHas(leg.feed, 'formation') && !feedHas(leg.feed, 'occupancy')) return null;
+  // where neither is published (the trains of Germany's and Austria's feeds: no coach order, and a forecast only of
+  // MVV's buses), no strip at all rather than a line saying so
+  const board = st.s.stops[0];
+  if (!feedHas(leg.feed, 'formation') && !(board && feedHas(leg.feed, 'occupancy') && crowdOfCall(board))) return null;
   const key = [leg.tripId, leg.serviceDate, stop.aimedDep ?? stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
   const cached = strips.get(st);
   if (cached?.key === key && cached.expires > Date.now()) {

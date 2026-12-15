@@ -1,6 +1,6 @@
 // ---- What the data has at a stop: its country (src/station-id.ts) and that country's region (src/regions.ts): the
-//      app hides what a region lacks (Germany: no coach order, no occupancy, a fare only inside a network the engine
-//      prices; Austria: no live data, no fare). docs/engine-contract.md, "Regions in `GetMeta`". Pure: no DOM, nothing runs as it loads. ----
+//      app hides what a region lacks (Germany: no coach order, occupancy only of MVV's regional buses, a fare only
+//      inside a network the engine prices; Austria: no live data, no fare). docs/engine-contract.md, "Regions in `GetMeta`". Pure: no DOM, nothing runs as it loads. ----
 import { countryOf } from './station-id.ts';
 import { onRegions, regionHas, regionOfCountry, regions, type Region, type RegionFeature } from './regions.ts';
 

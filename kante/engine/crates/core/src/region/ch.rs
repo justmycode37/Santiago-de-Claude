@@ -80,6 +80,9 @@ pub static CH: Region = Region {
     // the cantons' and Liechtenstein's public and school holidays (`ch/`, `li/`; scripts/fetch-data.sh)
     calendar: &[Source { id: "openholidays", path: "raw/calendar/openholidays", format: "openholidays", required: false, credit: super::HOLIDAYS_CREDIT }],
     fares: &[],
+    // opentransportdata.swiss's occupancy forecast, its daily ZIP (scripts/fetch-data.sh --occupancy; on a host,
+    // deploy/refresh-data.sh every day); credited with the timetable
+    occupancy: &[Source { id: "forecast", path: "occupancy/occupancy.zip", format: "otd-occupancy", required: false, credit: "" }],
     // the fare of a journey: transport.opendata.ch's, which the app asks (src/app/journey-actions.ts)
     fare_networks: &[FareNetwork { id: "ch", name: "transport.opendata.ch", pricing: Pricing::Service { url: "https://transport.opendata.ch/v1/fare" } }],
     inland: Some(&TERRITORY),

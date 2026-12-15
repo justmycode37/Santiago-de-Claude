@@ -51,7 +51,8 @@ holds, in the table's order (Switzerland first):
   feed's own (`FeedInfo`: `id`, `name`, `version`, days, and `realtime`, absent where the feed has no live source).
 - `features`: what the region has **and** the engine has loaded (`kante_core::region::feature`, `api.rs`
   `regions_of`): `live` (by its feeds' live sources), `platforms` (the engine serves platform tiles), `formation`,
-  `occupancy`, `fare` (where the region can have them and the engine has them: "Fares" above), `walk`, `addresses` (the regions
+  `occupancy` (one of the region's own occupancy inputs loaded: Switzerland's forecast, MVV's bus loads), `fare`
+  (where the region can have them and the engine has them: "Fares" above), `walk`, `addresses` (the regions
   the walk and door caches were built with), `hills` (`terrain.json` says the region has heights), `search`.
   A missing name means "this region has none". `Meta.features` stays the list of the engine's own parts.
 - `attribution`: the region's credit lines; `Meta.attribution` is every included region's, each line once. A zone

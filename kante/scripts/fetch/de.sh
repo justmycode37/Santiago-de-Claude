@@ -59,25 +59,25 @@ dem_tiles
 source scripts/fetch/calendar.sh
 calendar "$REGION_RAW/calendar/openholidays" de
 
-# ---- fare zones ($REGION_RAW/fares/mvv/: MVV's stops with their zones, and SOURCE). CC BY, without an account from
-# MVV's open data page (mvv-muenchen.de, "MVV-Content für Entwickler"); 0.7 MB, UTF-8, a new file about twice a year,
-# its name the timetable period's (s26: summer 2026): change the address here when MVV lists another. Its terms ask
-# the credit to name MVV, the data's date and the day it was taken: SOURCE says the file, its Last-Modified day and
-# today. Within two minutes; a failed download, or a file without the columns the engine reads
-# (kante_core::fares::read_zones), keeps the zones there are; without any Germany has no fare.
-mvv_zones() { # mvv_zones <dest folder> <url>
-  local dest=$1 url=$2 tmp stamp
+# ---- MVV's open files: a CSV and SOURCE in a folder each. CC BY, without an account; their terms ask the credit to
+# name MVV, the data's date and the day it was taken: SOURCE says the file, its Last-Modified day and today. A file is
+# fetched when its folder has none (--refresh: again); a failed download, or one without the columns the engine reads
+# or with fewer rows than such a file has, keeps the one there is. Within five minutes each.
+mvv_csv() { # mvv_csv <dest folder> <url> <encoding> <least rows> <what is lost without it> <column>…
+  local dest=$1 url=$2 encoding=$3 least=$4 lost=$5 tmp stamp
+  shift 5
   if [[ -s $dest/SOURCE && $refresh -eq 0 ]]; then echo "have  $dest"; return 0; fi
   tmp=$(mktemp -d)
   echo "fetch $dest"
-  if curl -fsSL --retry 3 --max-time 120 --retry-max-time 120 -A "$UA" -D "$tmp/headers" -o "$tmp/${url##*/}" "$url" &&
+  if curl -fsSL --retry 3 --max-time 300 --retry-max-time 300 -A "$UA" -D "$tmp/headers" -o "$tmp/${url##*/}" "$url" &&
     python3 -I -c '
 import csv, sys
-with open(sys.argv[1], encoding="utf-8-sig", newline="") as f:
+path, encoding, least, columns = sys.argv[1], sys.argv[2], int(sys.argv[3]), set(sys.argv[4:])
+with open(path, encoding=encoding, newline="") as f:
     rows = list(csv.reader(f, delimiter=";"))
-if not rows or not {"Globale ID", "Tarifzone TSR", "Gemeindegebiet"} <= set(rows[0]) or len(rows) < 5000:
-    sys.exit(f"{sys.argv[1]}: not the columns the engine reads")
-' "$tmp/${url##*/}"; then
+if not rows or not columns <= set(rows[0]) or len(rows) < least:
+    sys.exit(f"{path}: not the columns the engine reads, or too few rows")
+' "$tmp/${url##*/}" "$encoding" "$least" "$@"; then
     stamp=$(sed -n 's/^[Ll]ast-[Mm]odified: *//p' "$tmp/headers" | tail -1 | tr -d '\r')
     stamp=$(date -u -d "$stamp" +%F 2>/dev/null || echo "unknown")
     echo "${url##*/}, as of $stamp, retrieved $(date -u +%F)" > "$tmp/SOURCE"
@@ -88,10 +88,22 @@ if not rows or not {"Globale ID", "Tarifzone TSR", "Gemeindegebiet"} <= set(rows
     mv "$tmp" "$dest" && rm -rf "$dest.old" && echo "wrote $dest ($(cat "$dest/SOURCE"))"
     return 0
   fi
-  if [[ -s $dest/SOURCE ]]; then echo "keep  $dest (could not fetch a new one)"; else echo "warning: no fare zones at $dest: Germany will have no fares" >&2; fi
+  if [[ -s $dest/SOURCE ]]; then echo "keep  $dest (could not fetch a new one)"; else echo "warning: nothing at $dest: $lost" >&2; fi
   rm -rf "$tmp"
 }
-mvv_zones "$REGION_RAW/fares/mvv" https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/Haltestellen_Tarifzonen_s26.csv
+
+# fare zones ($REGION_RAW/fares/mvv/: MVV's stops with their zones; kante_core::fares::read_zones), from MVV's open
+# data page (mvv-muenchen.de, "MVV-Content für Entwickler"): 0.7 MB, UTF-8, a new file about twice a year, its name the
+# timetable period's (s26: summer 2026): change the address here when MVV lists another.
+mvv_csv "$REGION_RAW/fares/mvv" https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/Haltestellen_Tarifzonen_s26.csv \
+  utf-8-sig 5000 "Germany will have no fares" "Globale ID" "Tarifzone TSR" "Gemeindegebiet"
+
+# the load of MVV's regional buses ($REGION_RAW/occupancy/mvv-regionalbus/: each counted bus between two stops; the
+# engine's occupancy.rs, format mvv-load), from the open data portal of Germany's transport associations
+# (opendata-oepnv.de, "MVV Regionalbus Verkehr Auslastung"): 21 MB, Latin-1, one file a year (2025's): change the
+# address here when the portal lists the next year's.
+mvv_csv "$REGION_RAW/occupancy/mvv-regionalbus" https://api.opendata-oepnv.de/dataset/c3b9f55f-e82a-434b-a6b1-a22aada57d49/resource/9cbd727b-0363-4e98-b82f-83c48b07887e/download/mvv-regionalbus-verkehr_2025_auslastung.csv \
+  latin-1 100000 "Germany will have no occupancy" Tagtyp Linie "AbZeit Soll" "Global ID" "Nach_Global ID" Auslastung
 
 # ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
 if [[ -n ${missing_inputs:-} ]]; then echo "error: region $REGION has no $missing_inputs" >&2; false; fi

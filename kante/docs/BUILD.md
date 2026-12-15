@@ -41,6 +41,7 @@ inputs. Each list is read by certain build steps:
 | `search` (Wikidata pictures and the like) | `search-places` |
 | `calendar` (OpenHolidays: public and school holidays) | `holidays` |
 | `fares` (a network's stops with their fare zones; read by the zone tariff of the region's `fare_networks` that names it) | `fares` |
+| `occupancy` (how full trips are: Switzerland's forecast, MVV's bus loads) | none: the running engine (`occupancy.rs`), again when a file changes |
 
 **To add an input, add a line to the region's list.** `manifest::region_inputs` (the one place that maps lists to
 steps) then counts it as an input of those steps, the step reads it by its `format`, and `kante regions` prints it.
@@ -65,6 +66,7 @@ folder, read as its files. A test holds the table to this.
 | `de/search/pictures.tsv`, `at/search/pictures.tsv` | Wikidata pictures (optional) |
 | `calendar/openholidays`, `de/calendar/openholidays`, `at/calendar/openholidays` | OpenHolidays' folders of the regions' countries and `SOURCE` (optional) |
 | `de/fares/mvv` | MVV's stops with their fare zones (one CSV) and `SOURCE` (optional) |
+| `de/occupancy/mvv-regionalbus` | MVV's regional buses' loads (one CSV) and `SOURCE`, read by the running engine (optional) |
 
 ## Fetching
 

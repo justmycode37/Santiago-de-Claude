@@ -30,9 +30,10 @@ adding hills to data fetched before needs nothing else.
 The calendar (`calendar.sh`): `calendar <dest> <cc>…` writes OpenHolidays' folders of those countries and `SOURCE`
 (the commit) to `<dest>`, the region's `calendar` path; `../fetch-data.sh` runs it for Switzerland and Liechtenstein.
 
-Fare zones (`de.sh`): `mvv_zones <dest> <url>` writes MVV's stop list with its zones and `SOURCE` (the file, its date and
-the day it was fetched) to the region's `fares` path, only when the columns the build reads are there; a failed fetch
-keeps the file there is.
+MVV's files (`de.sh`): `mvv_csv <dest> <url> <encoding> <least rows> <what is lost> <column>…` writes one CSV and
+`SOURCE` (the file, its date and the day it was fetched) to a folder of the region table: the stops' fare zones
+(`fares`) and the regional buses' loads (`occupancy`), each only when it has the columns the engine reads; a failed
+fetch keeps the file there is.
 
 The timetables and the registry (`feeds.sh`): a feed is fetched when it is not there, with `--refresh`
 unless its source still has the very file (`<file>.url`), and by itself when the one there runs out within two weeks.

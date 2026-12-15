@@ -16,7 +16,9 @@
 //! **Paths.** Switzerland's inputs are straight under `raw/` (`raw/gtfs/gtfs.zip`, `raw/atlas`,
 //! `raw/osm/switzerland-latest.osm.pbf`, …), where hosts have had them. Every other region's are under
 //! `raw/<region>/<kind>/…` (`raw/de/gtfs/delfi.zip`), the kinds named as Switzerland's folders are: `gtfs`,
-//! `registry`, `osm`, `register`, `dem`, `search`, `calendar`, `fares`.
+//! `registry`, `osm`, `register`, `dem`, `search`, `calendar`, `fares`, `occupancy`. One input is read by the running
+//! engine, not the build, and is fetched while it runs: Switzerland's occupancy forecast, straight under the data
+//! directory (`occupancy/occupancy.zip`), where hosts have had it.
 //!
 //! **Which regions.** `kante build --regions ch,de,at`, else `KANTE_REGIONS`, else [`DEFAULT`]: [`select`]. The order
 //! is the table's, whatever the option's, so that a timetable's stops and trips do not depend on how the option was
@@ -323,6 +325,10 @@ pub struct Region {
     /// How its journeys get a fare: an outside service or networks of zones ([`FareNetwork`]). The region lists
     /// [`feature::FARE`] when one of them can price: a service always, a network while its zones are loaded.
     pub fare_networks: &'static [FareNetwork],
+    /// How full its trips are expected to be: files the running engine reads (and reads again when they change),
+    /// each by its `format` (`kante-server`'s `occupancy.rs`). The region lists [`feature::OCCUPANCY`] while one is
+    /// loaded; its credit is given while it is, with its `SOURCE` where it has one.
+    pub occupancy: &'static [Source],
     /// Address, map and register conventions for the places index.
     pub search_policy: SearchPolicy,
 
@@ -344,9 +350,18 @@ pub struct Region {
 
 impl Region {
     /// Its raw inputs beside the feeds, by kind: "registry", "extract", "register", "terrain", "search", "calendar",
-    /// "fares".
-    pub fn sources(&self) -> [(&'static str, &'static [Source]); 7] {
-        [("registry", self.registries), ("extract", self.extracts), ("register", self.registers), ("terrain", self.terrain), ("search", self.search), ("calendar", self.calendar), ("fares", self.fares)]
+    /// "fares", "occupancy".
+    pub fn sources(&self) -> [(&'static str, &'static [Source]); 8] {
+        [
+            ("registry", self.registries),
+            ("extract", self.extracts),
+            ("register", self.registers),
+            ("terrain", self.terrain),
+            ("search", self.search),
+            ("calendar", self.calendar),
+            ("fares", self.fares),
+            ("occupancy", self.occupancy),
+        ]
     }
 
     /// Its tariffs of zones, with their networks.
@@ -472,7 +487,8 @@ mod tests {
     }
 
     /// Ids are unique, and a path belongs to one region: under `raw/<region>/`, or (Switzerland's) straight under
-    /// `raw/` and in no region's folder.
+    /// `raw/` and in no region's folder; Switzerland's occupancy forecast, which the running engine reads, under
+    /// `occupancy/`.
     #[test]
     fn the_table_is_well_formed() {
         let mut feeds = std::collections::HashSet::new();
@@ -494,7 +510,9 @@ mod tests {
                 for p in r.feeds.iter().map(|f| f.path).chain(r.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.path))) {
                     assert!(paths.insert(p), "{p} twice");
                     let own = format!("raw/{}/", r.id);
-                    let flat = r.id == CH.id && p.starts_with("raw/") && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id)));
+                    let flat = r.id == CH.id
+                        && (p.starts_with("raw/") || (r.occupancy.iter().any(|s| s.path == p) && p.starts_with("occupancy/")))
+                        && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id)));
                     assert!(p.starts_with(&own) || flat, "{p} is not under {own}");
                 }
             }

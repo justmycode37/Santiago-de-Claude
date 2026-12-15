@@ -100,6 +100,7 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
             // the tariffs of zones the engine prices here: those whose stops' zones are loaded
             let zones = |id: &str| app.and_then(|a| a.fares.as_ref()).and_then(|f| f.network(id));
             let fare_networks: Vec<&'static str> = r.zone_tariffs().filter(|(n, _)| zones(n.id).is_some()).map(|(n, _)| n.id).collect();
+            let occupancy = app.map(|a| a.occupancy.read().clone());
             let has = |name: &str| -> bool {
                 let Some(app) = app else { return false };
                 let search = app.search.as_ref();
@@ -113,7 +114,8 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                     feature::HILLS => app.walk_regions.contains(&r.id) && app.hill_regions.iter().any(|h| h == r.id),
                     // Region eligibility for formation/occupancy/fare is already declared by `r.features`.
                     feature::FORMATION => features.contains(&"formation"),
-                    feature::OCCUPANCY => features.contains(&"occupancy"),
+                    // one of its own occupancy inputs loaded
+                    feature::OCCUPANCY => occupancy.as_ref().is_some_and(|o| o.loaded_in(r.id)),
                     // an outside service's fare always (Switzerland's, as the app has always asked it); a
                     // network's while its zones are loaded
                     feature::FARE => !fare_networks.is_empty() || r.fare_networks.iter().any(|n| matches!(n.pricing, region::Pricing::Service { .. })),
@@ -138,6 +140,15 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                 attribution.retain(|c| c != s.credit);
                 match zones(n.id) {
                     Some(z) if !z.source.is_empty() => attribution.push(format!("{} ({})", s.credit, z.source)),
+                    Some(_) => attribution.push(s.credit.to_string()),
+                    None => {}
+                }
+            }
+            // an occupancy input with a credit of its own: credited while loaded, with its SOURCE where it has one
+            for s in r.occupancy.iter().filter(|s| !s.credit.is_empty()) {
+                attribution.retain(|c| c != s.credit);
+                match occupancy.as_ref().and_then(|o| o.input(s)).map(|l| &l.data) {
+                    Some(crate::occupancy::Data::Lines(l)) if !l.source.is_empty() => attribution.push(format!("{} ({})", s.credit, l.source)),
                     Some(_) => attribution.push(s.credit.to_string()),
                     None => {}
                 }
@@ -911,12 +922,12 @@ mod region_tests {
         assert!(app.departures_realtime(&[], &[], 1), "DE live once its snapshot arrives");
         assert!(!app.departures_realtime(&[], &[], 2), "AT still false");
 
-        // Formation and occupancy are Swiss-only: never advertised for DE or AT.
+        // Formation is Swiss-only; occupancy only where a region's own input is loaded (none here for DE or AT).
         assert!(ch.features.contains(&"formation"));
         assert!(!de.features.contains(&"formation") && !de.features.contains(&"occupancy"));
         assert!(!at.features.contains(&"formation") && !at.features.contains(&"occupancy"));
 
-        // An engine without the Swiss feed does not advertise formation or occupancy at all.
+        // An engine without the Swiss feed does not advertise formation, nor occupancy without MVV's file.
         let mut de_only = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
         de_only.feeds = vec![Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }];
         let de_app = App::bare(de_only);
