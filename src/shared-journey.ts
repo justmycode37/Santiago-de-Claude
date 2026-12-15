@@ -3,6 +3,7 @@ import type { JourneyQuery } from './app/time-picker.ts';
 import { swissParts } from './swiss-time.ts';
 import { TimeMode, coord as posOf, ll, type PlanOptionsSchema, type SharedJourney as SharedMessage, type SharedJourneySchema } from './kante-api.ts';
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { distKm } from './geo.ts';
 
 /** The sender's routing options, as the engine's PlanOptions (a plain object; any of them may be missing). */
 export type SharedOptions = MessageInitShape<typeof PlanOptionsSchema>;
@@ -98,6 +99,15 @@ export function withoutDistance(sub: string | undefined): string | undefined {
   return sub.split(' · ').filter((p) => !/^\d+(?:[.,']\d+)*\s?k?m$/.test(p.trim())).join(' · ') || undefined;
 }
 
+// The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
+// (two stations by their ids alone: two of them side by side are two places, as the engine has them)
+const SAME_M = 25;
+export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
+  if (!a || !b) return false;
+  if (a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')) return a.kanteId === b.kanteId;
+  return (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
+}
+
 // ---- The link without the engine: '#r=' and eleven fields, separated by '~' (escaped inside a field): d|a + the time in base 36 ~ the
 //      rides' key ~ start ~ its subtitle ~ destination ~ its subtitle ~ the destination's station id ~ start lng ~ lat
 //      ~ destination lng ~ lat (6 decimals, about 10 cm: with 5, about a metre, a walk could be routed along another
@@ -105,7 +115,9 @@ export function withoutDistance(sub: string | undefined): string | undefined {
 //      their distance (withoutDistance). Text keeps ',', ':' and '/' and writes spaces as '+'. The share text says what the journey is; this link
 //      carries only what is needed to plan it again and pick the same connection. A journey through a via has five
 //      fields more: its name ~ its station id (empty for another place) ~ the least stay there (seconds, base 36) ~
-//      its lng ~ lat. ----
+//      its lng ~ lat. The start's station id goes in (a field more, after the destination's) only where the receiver
+//      would need it to tell the start from a station beside it (sameEnds(): two stations a few metres apart, Bern
+//      Matte and Münsterplattform), the destination or the via: links that need none open in readers made before it. ----
 const SEP = '~';
 const enc = (s: string | undefined) => encodeURIComponent(s || '').replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/%2F/g, '/').replace(/%20/g, '+').replace(/~/g, '%7E');
 const dec = (s: string) => decodeURIComponent(s.replace(/\+/g, ' '));
@@ -116,9 +128,12 @@ export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
   const url = new URL(page);
   url.search = '';
   const { from, to } = shared;
+  // (without its id the start is any place: one end beside it would be the start itself)
+  const bare = { ...from, kanteId: undefined };
+  const fromId = from.kanteId?.startsWith('st:') && [to, shared.via].some((e) => !!e && !sameEnds(e, from) && sameEnds(e, bare)) ? [enc(from.kanteId)] : [];
   url.hash = 'r=' + [(shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
     enc(from.title), enc(withoutDistance(from.subtitle)), enc(to.title), enc(withoutDistance(to.subtitle)), enc(to.kanteId?.startsWith('st:') ? to.kanteId : ''),
-    ...[...from.lngLat, ...to.lngLat].map(coord),
+    ...fromId, ...[...from.lngLat, ...to.lngLat].map(coord),
     ...(shared.via ? [enc(shared.via.title), enc(shared.via.kanteId?.startsWith('st:') ? shared.via.kanteId : ''), shared.via.stayS.toString(36), ...shared.via.lngLat.map(coord)] : [])].join(SEP);
   return url.href;
 }
@@ -145,11 +160,12 @@ export function valid(s: SharedJourney): SharedJourney | null {
 
 function readShort(body: string): SharedJourney | null {
   const f = body.split(SEP);
-  // (eleven fields; sixteen with a via)
-  if ((f.length !== 11 && f.length !== 16) || !/^[da][0-9a-z]+$/.test(f[0]) || !/^[0-9a-z]*$/.test(f[1]) || (f[13] && !/^[0-9a-z]+$/.test(f[13]))) return null;
+  // (eleven fields; sixteen with a via; the start's station id one more, after the destination's)
+  const fromId = f.length === 12 || f.length === 17 ? dec(f.splice(7, 1)[0]) : undefined;
+  if ((fromId !== undefined && !fromId.startsWith('st:')) || (f.length !== 11 && f.length !== 16) || !/^[da][0-9a-z]+$/.test(f[0]) || !/^[0-9a-z]*$/.test(f[1]) || (f[13] && !/^[0-9a-z]+$/.test(f[13]))) return null;
   const [flng, flat, tlng, tlat, , , , vlng, vlat] = f.slice(7).map((c) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : NaN));
   return valid({
-    from: { title: dec(f[2]), subtitle: opt(dec(f[3])), lngLat: [flng, flat] },
+    from: { title: dec(f[2]), subtitle: opt(dec(f[3])), kanteId: fromId, lngLat: [flng, flat] },
     to: { title: dec(f[4]), subtitle: opt(dec(f[5])), kanteId: opt(dec(f[6])), lngLat: [tlng, tlat] },
     mode: f[0][0] === 'a' ? 'arr' : 'dep', at: parseInt(f[0].slice(1), 36), rides: f[1],
     ...(f.length === 16 ? { via: { title: dec(f[11]), kanteId: opt(dec(f[12])), stayS: parseInt(f[13], 36), lngLat: [vlng, vlat] } } : {}),

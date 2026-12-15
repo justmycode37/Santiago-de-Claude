@@ -1,0 +1,381 @@
+// Test that a place's name never goes to Google Translate (src/translate.ts) from the journey sheet: a via or a
+// destination can be a home address or a place of your own (docs/development.md: no place name in an aria-label, names
+// kept out of the page's translation). German is picked as the app keeps it (its stored key), translate.ts runs as it
+// is against a small stand-in for the page (below: only what translate.ts and the sheet use of the DOM), and a journey
+// through a via place is planned and drawn as the app does it (KanteJourney.plans(), buildSteps(), renderSheet(),
+// a GPS fix through onPosition(), a walking direction stepped to and said by announce()). The app's own German
+// (src/i18n/de.json) is answered as missing, so every text the page lets through goes to Google, and a name would
+// show. What is checked: no request holds a word of the names, and the ordinary words around them were asked for.
+// The modules are imported as they are, with the parts of the page they import stubbed. Offline; exit code 1 on any
+// failure.
+//
+//   node --experimental-test-module-mocks tools/test_translate_names.mts
+import { mock } from 'node:test';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay, type WalkPointSchema } from '../src/kante-api.ts';
+import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { useBackend } from '../src/store.ts';
+import { LANGUAGE } from '../src/storage-names.ts';
+
+let passed = 0, failed = 0;
+const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+
+// The names: made up, so that no word of them is in the app's own text
+const VIA = 'Zqxvia Privatweg 7', DEST = 'Yqwziel Geheimgasse 3', FROM = 'Xqwstart Heimweg 1';
+const NAME_WORDS = [VIA, DEST, FROM].flatMap((n) => n.toLowerCase().split(' ').filter((w) => w.length > 3));
+
+// ---- the page: elements, text, attributes, and the changes a MutationObserver is told of ----
+type Record_ = { type: 'childList'; addedNodes: FNode[] } | { type: 'characterData'; target: FNode } | { type: 'attributes'; target: FEl; attributeName: string };
+class Observer {
+  static all: Observer[] = [];
+  records: Record_[] = [];
+  root: FEl | null = null;
+  filter: string[] = [];
+  queued = false;
+  cb: (list: Record_[]) => void;
+  constructor(cb: (list: Record_[]) => void) { this.cb = cb; }
+  observe(root: FEl, opts: { attributeFilter?: string[] }) { this.root = root; this.filter = opts.attributeFilter || []; Observer.all.push(this); }
+  takeRecords() { const r = this.records; this.records = []; return r; }
+  note(at: FNode, r: Record_) {
+    if (!this.root || !this.root.contains(at) || (r.type === 'attributes' && !this.filter.includes(r.attributeName))) return;
+    this.records.push(r);
+    if (this.queued) return;
+    this.queued = true;
+    queueMicrotask(() => { this.queued = false; const list = this.takeRecords(); if (list.length) this.cb(list); });
+  }
+}
+const changed = (at: FNode, r: Record_) => Observer.all.forEach((o) => o.note(at, r));
+
+class FNode {
+  nodeType = 0;
+  parentNode: FEl | null = null;
+  get parentElement() { return this.parentNode; }
+  get isConnected(): boolean { return body.contains(this); }
+  get textContent(): string { return ''; }
+}
+class FText extends FNode {
+  nodeType = 3;
+  text: string;
+  constructor(text: string) { super(); this.text = text; }
+  get data() { return this.text; }
+  set data(v: string) { this.text = v; changed(this, { type: 'characterData', target: this }); }
+  get textContent() { return this.text; }
+}
+/** A selector as translate.ts and the sheet write them: tag, .class, [attr], [attr="v"], ' ' and '>', comma lists. */
+const selectors = new Map<string, string[][]>();
+function parsed(sel: string) {
+  let list = selectors.get(sel);
+  if (!list) {
+    list = sel.split(',').map((one) => one.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/));
+    for (const part of list.flat()) {
+      if (part !== '>' && !/^[a-z][a-z0-9]*$|^([a-z][a-z0-9]*)?(\.[\w-]+|\[[\w-]+(="[^"]*")?\])+$/i.test(part)) throw new Error(`the test's page does not know the selector "${sel}"`);
+    }
+    selectors.set(sel, list);
+  }
+  return list;
+}
+function isA(el: FEl, part: string) {
+  const tag = /^[a-z][a-z0-9]*/i.exec(part);
+  if (tag && tag[0].toLowerCase() !== el.tagName) return false;
+  for (const m of part.matchAll(/\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)) {
+    if (m[1] ? !el.classList.contains(m[1]) : m[3] === undefined ? !el.hasAttribute(m[2]) : el.getAttribute(m[2]) !== m[3]) return false;
+  }
+  return true;
+}
+function fits(el: FEl, parts: string[], i = parts.length - 1): boolean {
+  if (!isA(el, parts[i])) return false;
+  if (!i) return true;
+  if (parts[i - 1] === '>') return !!el.parentNode && fits(el.parentNode, parts, i - 2);
+  for (let p = el.parentNode; p; p = p.parentNode) if (fits(p, parts, i - 1)) return true;
+  return false;
+}
+class FEl extends FNode {
+  nodeType = 1;
+  tagName: string;
+  childNodes: FNode[] = [];
+  attrs = new Map<string, string>();
+  // shortcut: data-… and style are not attributes here (no selector of the test reads them), mirror them if one does
+  dataset: Record<string, string> = {};
+  style = { setProperty: () => {}, removeProperty: () => {} } as Record<string, unknown>;
+  /** A <template>'s content (sheet.ts kIcon()). */
+  content: { firstChild: FNode | null } = { firstChild: null };
+  constructor(tag: string) { super(); this.tagName = tag.toLowerCase(); }
+  getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+  hasAttribute(name: string) { return this.attrs.has(name); }
+  setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); changed(this, { type: 'attributes', target: this, attributeName: name }); }
+  removeAttribute(name: string) { this.attrs.delete(name); }
+  // (the properties the browser keeps as attributes, of those the page's translation reads)
+  get className() { return this.getAttribute('class') || ''; }
+  set className(v: string) { this.setAttribute('class', v); }
+  get id() { return this.getAttribute('id') || ''; }
+  set id(v: string) { this.setAttribute('id', v); }
+  get title() { return this.getAttribute('title') || ''; }
+  set title(v: string) { this.setAttribute('title', v); }
+  get placeholder() { return this.getAttribute('placeholder') || ''; }
+  set placeholder(v: string) { this.setAttribute('placeholder', v); }
+  get alt() { return this.getAttribute('alt') || ''; }
+  set alt(v: string) { this.setAttribute('alt', v); }
+  get translate() { return this.getAttribute('translate') !== 'no'; }
+  set translate(v: boolean) { this.setAttribute('translate', v ? 'yes' : 'no'); }
+  get classList() {
+    const names = () => this.className.split(/\s+/).filter(Boolean), put = (list: string[]) => { this.className = list.join(' '); };
+    const has = (c: string) => names().includes(c);
+    const add = (c: string) => { if (!has(c)) put([...names(), c]); }, remove = (c: string) => { if (has(c)) put(names().filter((x) => x !== c)); };
+    return { contains: has, add, remove, toggle: (c: string, on = !has(c)) => { if (on) add(c); else remove(c); return on; } };
+  }
+  append(...kids: (FNode | string)[]) {
+    // (a fragment gives its children)
+    const nodes = kids.flatMap((k) => (typeof k === 'string' ? [new FText(k)] : k instanceof FEl && k.tagName === '#fragment' ? [...k.childNodes] : [k]));
+    for (const n of nodes) {
+      if (n.parentNode) n.parentNode.childNodes.splice(n.parentNode.childNodes.indexOf(n), 1);
+      n.parentNode = this;
+      this.childNodes.push(n);
+    }
+    if (nodes.length) changed(this, { type: 'childList', addedNodes: nodes });
+  }
+  appendChild(kid: FNode) { this.append(kid); return kid; }
+  replaceChildren(...kids: (FNode | string)[]) {
+    for (const n of this.childNodes) n.parentNode = null;
+    this.childNodes = [];
+    this.append(...kids);
+  }
+  get children() { return this.childNodes.filter((n): n is FEl => n instanceof FEl); }
+  get firstChild() { return this.childNodes[0] || null; }
+  get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
+  set textContent(v: string) { this.replaceChildren(...(v ? [String(v)] : [])); }
+  // Only what kIcon() writes: one element (an <svg>, which the page's translation never reads into)
+  set innerHTML(html: string) {
+    const m = /^<([a-z]+)(?: class="([^"]*)")?/.exec(html);
+    if (!m) throw new Error(`the test's page does not read this HTML: ${html.slice(0, 60)}`);
+    const e = new FEl(m[1]);
+    if (m[2]) e.className = m[2];
+    this.content = { firstChild: e };
+  }
+  get outerHTML(): string {
+    const attrs = [...this.attrs].map(([k, v]) => ` ${k}="${v}"`).join('');
+    return `<${this.tagName}${attrs}>${this.childNodes.map((n) => (n instanceof FEl ? n.outerHTML : n.textContent)).join('')}</${this.tagName}>`;
+  }
+  contains(n: FNode | null) { for (let p = n; p; p = p.parentNode) if (p === this) return true; return false; }
+  matches(sel: string) { return parsed(sel).some((parts) => fits(this, parts)); }
+  closest(sel: string) { for (let p: FEl | null = this; p; p = p.parentNode) if (p.matches(sel)) return p; return null; }
+  /** Every node below this one, in the page's order; `skip`: not into these. */
+  below(skip?: (n: FNode) => boolean): FNode[] {
+    return this.childNodes.flatMap((n) => (skip && skip(n) ? [] : [n, ...(n instanceof FEl ? n.below(skip) : [])]));
+  }
+  querySelectorAll(sel: string) { return this.below().filter((n): n is FEl => n instanceof FEl && n.matches(sel)); }
+  querySelector(sel: string) { return this.querySelectorAll(sel)[0] || null; }
+  addEventListener() {}
+  focus() {}
+  getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
+}
+class FButton extends FEl {}
+const html = new FEl('html'), body = new FEl('body');
+html.append(body);
+/** The page's elements with an id: those of index.html the modules ask for, made as they are asked for (the language
+ *  picker's of translate.ts stay outside the page: it only fills them). */
+const byId = new Map<string, FEl>();
+const el = (tag: string, id: string, attrs: Record<string, string> = {}) => {
+  const e = new FEl(tag);
+  e.id = id;
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  byId.set(id, e);
+  return e;
+};
+// (as index.html has them: the sheet's three parts, and the live region, which is marked translate="no")
+const jHead = el('div', 'jHead'), jBody = el('div', 'jBody'), jFoot = el('div', 'jFoot'), journeyEl = el('section', 'journey');
+journeyEl.append(jHead, jBody, jFoot);
+const srSay = el('p', 'srSay', { class: 'sr-only', role: 'status', translate: 'no' });
+body.append(journeyEl, srSay);
+const NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+const page = {
+  body, documentElement: html, activeElement: body, currentScript: null,
+  createElement: (tag: string) => (tag === 'button' ? new FButton(tag) : new FEl(tag)),
+  createDocumentFragment: () => new FEl('#fragment'),
+  getElementById: (id: string) => byId.get(id) || el('div', id),
+  // shortcut: the nodes are listed when the walker is made (translate.ts changes none while it walks)
+  createTreeWalker: (root: FEl, _show: number, filter?: { acceptNode(n: FNode): number }) => {
+    const list = root.below(filter && ((n) => filter.acceptNode(n) === NodeFilter.FILTER_REJECT));
+    let i = 0;
+    return { currentNode: root as FNode, nextNode() { return (this.currentNode = list[i++] || null!) || null; } };
+  },
+  addEventListener: () => {},
+};
+
+// ---- Google Translate, and the app's own German: every request kept ----
+/** Each text asked of Google Translate (a request's q values). */
+const asked: string[] = [];
+const fetched = async (url: unknown, init?: { body?: URLSearchParams }) => {
+  if (!String(url).startsWith('https://translate.googleapis.com/')) return { ok: false, status: 404, json: async () => ({}) }; // (src/i18n/de.json: none of the app's own, so Google is asked for all)
+  const q = new URLSearchParams(init!.body).getAll('q');
+  asked.push(...q);
+  return { ok: true, status: 200, json: async () => q.map((t) => `de: ${t}`) };
+};
+const stored = new Map<string, string>();
+useBackend({ getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v), removeItem: (k) => void stored.delete(k) });
+stored.set(LANGUAGE, 'de'); // German, as Settings › Language keeps it
+const nothing = () => {};
+Object.assign(globalThis, { document: page, window: globalThis, location: { href: 'https://app.test/' }, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }, NodeFilter,
+  MutationObserver: Observer, HTMLElement: FEl, HTMLButtonElement: FButton, Element: FEl, fetch: fetched, addEventListener: nothing, innerHeight: 800,
+  requestAnimationFrame: (f: () => void) => f() });
+
+// ---- the page around the modules tested, stubbed ----
+const APP = new URL('../src/app/', import.meta.url);
+const [major, minor] = process.versions.node.split('.').map(Number);
+const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 && minor >= 15);
+const fake = (file: string, exports: Record<string, unknown>) => mock.module(new URL(file, APP).href,
+  (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
+const O: LngLat = [7.4405, 46.9485];
+const KX = 111195 * Math.cos(O[1] * Math.PI / 180), KY = 111195;
+const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY];
+const marker = { remove: nothing, setLngLat: nothing, _map: null };
+const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
+let follow = nothing;
+fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing }, dropPadding: nothing, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing } });
+fake('overlays.ts', { refreshOverlays: nothing });
+fake('menu.ts', { menu: {} });
+fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} }, wrap: null });
+fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
+fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, topUiBottom: () => 0 });
+fake('pins.ts', { armPin: nothing, pinMenu: marker });
+fake('journey-map.ts', { jBody, jFoot, jHead, jHandle: el('div', 'jHandle'), journeyEl, setRoute: nothing, refreshRouteHighlight: nothing });
+fake('platforms.ts', { platformKey: () => '' });
+fake('sprites.ts', { INK: '#000' });
+fake('live-engine.ts', { rideTrip: () => null, livePoll: nothing, liveStale: () => null });
+fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}), vehUpdate: nothing,
+  cap: (s: string) => s, compassWord: () => 'north' });
+fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
+fake('pill.ts', { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, nearTrips: () => [], renderBar: nothing, renderJourney: nothing, retryJourney: nothing,
+  startJourney: nothing, tripKey: () => '', updatePillTimes: nothing, updateProgress: () => follow() });
+fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing, rememberMode: nothing });
+fake('journey-nav.ts', { planClosed: nothing, tripClosed: nothing, tripOpened: nothing, followLayer: { isOpen: () => false, close: nothing } });
+fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => null });
+fake('boarding-strip.ts', { boardingStrip: () => null });
+fake('ride-detect.ts', { RIDE_DETECT: { rank: () => [], recentFixes: () => [], headingOf: () => null, snapshot: () => null } });
+fake('journey-actions.ts', { fareRow: () => null, focusDir: nothing, journeyHeadline: () => '', overview: nothing, shareJourney: nothing, sharedWhen: () => '', showQuay: nothing,
+  startFollowing: nothing, ticketLink: () => null });
+fake('journey-copy.ts', { copyFor: () => null, planChanged: nothing });
+fake('vehicle-follow.ts', { followsRide: () => false, stopFollowing: nothing, toggleRide: nothing, vehicleFollowing: () => false });
+fake('follow-cam.ts', { followCamOn: () => false });
+fake('saved-journeys-ui.ts', { refreshSave: nothing, saveButton: () => null });
+fake('leeway.ts', { ladderBlock: () => null, ladderOf: () => [], laddersAround: () => ({ before: null, after: null }), ownStops: (s: { stops: unknown[] }) => [0, s.stops.length - 1], rideWays: () => null });
+fake('trip-reminders.ts', { leaveSet: () => false, offerLeave: () => false, toggleLeave: async () => null, syncLeave: nothing, syncOngoing: nothing, cancelReminders: nothing });
+fake('../alight-buzz.ts', { buzzAtStop: nothing });
+fake('../pricing-history.ts', { PRICING_HISTORY: { onChange: nothing } });
+fake('../layers.ts', { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }) } });
+fake('../toast.ts', { showToast: nothing, appSettingsAction: () => null });
+fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
+fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: 'Time to spare', level: 'ok' }), liveInfoOf: () => null, advance: () => null, rideKm: () => null, depMeasured: () => false,
+  journeyLike: (line: object) => line } });
+const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
+fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
+let planned: object | null = null;
+fake('../engine.ts', { KANTE: { base: '', available: () => true, uicOf: () => null, failure: () => null, plan: async () => planned, walk: () => new Promise(nothing) } });
+fake('../station3d.ts', { Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing }, indoor: { nav: null },
+  stationRouter: () => ({ route: () => null, toLngLat: nothing }) });
+class Marker { _map: object | null = null; setLngLat() { return this; } addTo() { this._map = {}; return this; } remove() { return this; } }
+mock.module('maplibre-gl', (hasExports ? { exports: { Marker } } : { namedExports: { Marker } }) as Parameters<typeof mock.module>[1]);
+
+// ---- the modules tested ----
+const load = (file: string) => import(new URL(file, APP).href);
+const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null> } = (await load('../engine-journey.ts')).KanteJourney;
+const JS: { buildSteps(conn: object, destTitle: string): { type: string; via?: string }[] } = await load('journey-steps.ts');
+const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
+const TR: { trackJourney(): void } = await load('tracking.ts');
+const SH: { openDirs: Set<number> } = await load('sheet.ts');
+const SC: { renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[] } = await load('sheet-content.ts');
+const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
+const S: { journey: { steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null }; tracking: { track: { i: number } | null; geoVersion: number };
+  sheet: { focus: { step: number; dir: number } | null } } = await load('state.ts');
+follow = () => TR.trackJourney();
+// translate.js, the plain script beside the page's modules: it finds German kept, and watches the page from here on
+await load('../translate.ts');
+const lang = (globalThis as { APP_LANG?: { code: string } }).APP_LANG;
+
+let clock = Math.floor(Date.now() / 60000) * 60000;
+Date.now = () => clock;
+/** Lets the page's translation take what was drawn (its observer), send it (30 ms after the first text) and write the
+ *  answers; and what is said be said (announce(): 120 ms). */
+const settle = () => new Promise((r) => setTimeout(r, 250));
+
+// ---- the journey: on foot to the via place (120 m east), on from it to the stop Q, a bus to R, on foot to the pin ----
+const V = at(120, 0), Q = at(300, 0), R0 = at(300, -500), PIN = at(300, -520);
+const quay = (id: string, ll: LngLat, name: string): Quay => create(QuaySchema, { id, sloid: id, stationId: `st:${id}`, stationName: name, label: '', noun: QuayNoun.STOP,
+  pos: coord(ll), precision: QuayPrecision.STATION, level: 0, modes: [Mode.BUS] });
+type PointInit = MessageInitShape<typeof WalkPointSchema>;
+const walkLeg = (kind: WalkKind, g: LngLat[], from: PointInit, to: PointInit, dep: number, durationS: number): Leg => create(LegSchema, { kind: { case: 'walk', value: create(WalkSchema, {
+  kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(G.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
+  escalators: 0, stepFree: true, approximate: false, geometry: pathOf(g), levels: g.map(() => ({ level: 0 })),
+  steps: [{ kind: WalkStepKind.DEPART, text: 'Head east', distM: 50, durS: 40, from: 0, to: g.length - 1 }] }) } });
+const qQ = quay('q', Q, 'Bern, Zytglogge'), qR = quay('r', R0, 'Bern, Kornhausplatz');
+const NOW = Math.floor(clock / 1000) + 120, STAY = 600, DEP = NOW + 100 + STAY + 200;
+planned = create(PlanResponseSchema, { journeys: [{ id: 'j1', dep: NOW, arr: DEP + 320, durationS: DEP + 320 - NOW, transfers: 0, walkS: 260, walkM: 320, legs: [
+  walkLeg(WalkKind.TO_VIA, [O, at(60, 0), V], { name: 'Start', pos: coord(O) }, { name: VIA, pos: coord(V) }, NOW, 100),
+  walkLeg(WalkKind.FROM_VIA, [V, Q], { name: VIA, pos: coord(V) }, { name: qQ.stationName, pos: coord(Q), quay: qQ }, NOW + 100 + STAY, 140),
+  create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: '10', serviceDate: '2026-11-24', line: { name: '10', category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' }, headsign: 'x',
+    from: { seq: 1, quay: qQ, dep: DEP, aimedDep: DEP, live: true }, intermediate: [], to: { seq: 2, quay: qR, arr: DEP + 300, aimedArr: DEP + 300, live: true },
+    geometry: '', live: LiveState.PREDICTED }) } }),
+  walkLeg(WalkKind.EGRESS, [R0, PIN], { name: qR.stationName, pos: coord(R0), quay: qR }, { name: DEST, pos: coord(PIN) }, DEP + 300, 20),
+] }] } as MessageInitShape<typeof PlanResponseSchema>);
+const via = { title: VIA, lngLat: V, stayS: STAY };
+Object.assign(S.journey, { via, dest: { title: DEST, lngLat: PIN }, from: FROM });
+const o = await J.plans(O, { lngLat: PIN });
+Object.assign(S.journey, { conn: o!.best, steps: JS.buildSteps(o!.best, DEST), list: false });
+S.tracking.geoVersion++;
+dest.at = PIN;
+const steps = S.journey.steps as { type: string; via?: string }[];
+/** The texts of the elements `sel` finds in the sheet. */
+const shown = (sel: string) => journeyEl.querySelectorAll(sel).map((e) => e.textContent);
+/** The requests that hold a word of a name. */
+const leaks = () => [...new Set(asked.filter((q) => NAME_WORDS.some((w) => q.toLowerCase().includes(w))))];
+const none = (what: string) => check(!leaks().length, `${what}: no name in a translation request${leaks().length ? ` (asked: ${leaks().map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
+
+console.log('1. German is on, and what the page shows goes to Google Translate');
+{
+  check(lang?.code === 'de', `the language kept is the app's (${lang?.code})`);
+  check(steps[0].type === 'walk' && steps[0].via === 'to' && steps[1].via === 'from', `the journey walks to the via place and on from it (${steps.map((s) => s.type + (s.via ? ':' + s.via : '')).join(' ')})`);
+}
+
+console.log('2. the journey opened: its chain of badges, the walks\' cards and their directions');
+{
+  SH.openDirs.add(0); // the directions of the walk to the via, opened
+  SC.renderSheet();
+  await settle();
+  check(shown('.chain .chain-via').some((t) => t.includes(VIA)), `the chain marks the via by its name (${shown('.chain .chain-via').join(' | ')})`);
+  check(shown('.walk-sum strong').some((t) => t.includes('Walk to') && t.includes(VIA)), `the walk's card leads to the via (${shown('.walk-sum strong').join(' | ')})`);
+  check(shown('.steps .step-text').some((t) => t.includes('Arrive at') && t.includes(VIA)), `its last direction arrives there (${shown('.steps .step-text').join(' | ')})`);
+  check(shown('.tl-place.via .tl-name strong').join() === VIA && shown('.tl-place.to .tl-name strong').join() === DEST && shown('.tl-place.from .tl-name strong').join() === FROM,
+    'the timeline has the start, the via and the destination by name');
+  none('drawn');
+  check(journeyEl.querySelectorAll('[aria-label]').every((e) => !NAME_WORDS.some((w) => e.getAttribute('aria-label')!.toLowerCase().includes(w))), 'no aria-label holds a name');
+  for (const text of ['Via', 'Walk to', 'Arrive at', 'Head east', 'Close journey', 'Start']) check(asked.includes(text), `"${text}" was asked for`);
+  check(shown('.chain .chain-via').some((t) => t === `de: Via ${VIA}`), `…and its answer written beside the name as it was (${shown('.chain .chain-via').join(' | ')})`);
+}
+
+console.log('3. following by GPS on the walk to the via: the live line in the header');
+{
+  clock = (NOW + 15) * 1000;
+  LOC.onPosition({ coords: { longitude: at(20, 0)[0], latitude: at(20, 0)[1], accuracy: 10 }, timestamp: clock });
+  await settle();
+  SC.renderHead(true);
+  await settle();
+  const live = shown('.jhead-act .jrow-act').join(' | ');
+  check(S.tracking.track?.i === 0 && live.includes(VIA) && / m /.test(live), `it counts the metres to the via (${live})`);
+  none('followed');
+  check(asked.includes('{1} m to'), '"{1} m to" was asked for');
+}
+
+console.log('4. a walking direction stepped to: shown in the header, and said');
+{
+  const dirs = SC.walkDirections(steps[0]);
+  check(dirs.length === 2 && dirs[1].text === 'Arrive at' && dirs[1].name === VIA, `the walk's last direction: "${dirs[1]?.text}" + the name (${dirs[1]?.name})`);
+  S.sheet.focus = { step: 0, dir: 1 };
+  SC.renderHead(true);
+  await settle();
+  check(shown('.stepnav-text strong').join().includes(VIA), `the header has it (${shown('.stepnav-text').join(' | ')})`);
+  check(srSay.textContent.includes(VIA) && srSay.textContent.includes('de: Arrive at'), `a screen reader is told it, the name as written (${srSay.textContent})`);
+  none('said');
+  check(asked.includes('{1} of {2}.'), '"{1} of {2}." was asked for');
+}
+
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

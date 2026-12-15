@@ -6,14 +6,14 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, viaOnward, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, viaAhead, viaOnward, viaReached, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
 import { developerMode } from '../dom.ts';
 import { bearingDeg, cumKm, distKm, lengthKm, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
-import { journey, searchState, tracking } from './state.ts';
+import { journey, searchState, tracking, type JourneyVia } from './state.ts';
 import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -98,12 +98,14 @@ function stepLine(st: JourneyStep): LngLat[] {
   st._line = cs || [];
   return st._line;
 }
+/** A step's length, km (along stepLine()). */
+export const stepKm = (st: JourneyStep) => lengthKm(stepLine(st));
 let layCache: TripLayout | null = null;
 export function tripLayout(): TripLayout {
   if (layCache && layCache.v === tracking.geoVersion && layCache.steps === journey.steps) return layCache;
   const lens: number[] = [], km0: number[] = [];
   let total = 0;
-  journey.steps.forEach((st) => { km0.push(total); const l = lengthKm(stepLine(st)); lens.push(l); total += l; });
+  journey.steps.forEach((st) => { km0.push(total); const l = stepKm(st); lens.push(l); total += l; });
   layCache = { v: tracking.geoVersion, steps: journey.steps, lens, km0, total };
   return layCache;
 }
@@ -526,6 +528,25 @@ export function journeyProgress(): TripPlace | null {
   }
   return journey.steps.length ? timeProgress() : null;
 }
+/** The via a trip planned again from where you are goes through (a Replan: live-line.ts replan(); a journey from on
+ *  board: pill.ts): viaAhead() from where GPS following you has you on the trip (off the route, or maybe off it: where
+ *  a fix within its reach last had you), never the timetable's guess; GPS not on the trip (a picked start not left):
+ *  journey.via as it is, nothing to go by. `reached`: at a via place (not a station), its stay running (viaReached()):
+ *  a trip from there cannot go through it, the engine takes no via place where a trip starts. */
+export function viaForReplan(): { via: JourneyVia | null; reached: boolean } {
+  const v = journey.via;
+  // (a picked start counts only until GPS follows you on the trip: tracking.track; a Replan then plans from you)
+  const t = userLngLat && gpsOn() ? tracking.track : null;
+  const here = t || !searchState.tripStart ? userLngLat : null;
+  const p = !t ? null : t.off || t.offCount ? t.lastOn ?? null : journeyProgress();
+  const near = !!here && !!v && distKm(here, v.lngLat) < 0.03;
+  const via = v && (p ? viaAhead(p, near) : v);
+  const place = !!v && !v.kanteId?.startsWith('st:');
+  return { via, reached: !!via && place && (p ? viaReached(journey.steps, p, near) : near) };
+}
+/** The via of a journey from on board (pill.ts: the one offered, and the one asked again on "Update route"): as a
+ *  Replan has it (viaForReplan()); a via place you have been at is behind you once you are on board. */
+export const viaOnBoard = () => { const v = viaForReplan(); return v.reached ? null : v.via; };
 // …as a moment of the trip, for the bar at the top
 export function progressTime() {
   const t = tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null;

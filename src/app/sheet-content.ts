@@ -195,12 +195,16 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
 /** The line of a trip as the badges take it. */
 export const lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
 
-function walkTarget(st: JourneyStep) {
+// Where a walk leads: a platform's words ("Platform 7"), else a place's name, as written (a via or a destination can be
+// an address or a place of your own: never sent to the page's translation, in no aria-label: nameSpan())
+function walkTarget(st: JourneyStep): { words: string; name?: undefined } | { name: string; words?: undefined } {
   const r = st.type === 'change' || !st.final ? st.nextRide : null;
-  if (!r) return st.toName || (journey.dest && journey.dest.title) || 'your destination';
+  if (!r) { const n = st.toName || (journey.dest && journey.dest.title); return n ? { name: n } : { words: 'your destination' }; }
   const q = quayOf(r, 'dep');
-  return q.label ? `${q.word} ${q.label}` : stopName(r.s.from);
+  return q.label ? { words: `${q.word} ${q.label}` } : { name: stopName(r.s.from) };
 }
+// A direction, its name as written (JourneyDirection `name`)
+const dirText = (d: JourneyDirection) => [d.text, d.name != null ? [' ', nameSpan(d.name)] : null];
 // Metres on foot, once every part of the walk has been routed (null until then); rerouted from where you were, the
 // part already walked as well
 function walkDist(st: JourneyStep) {
@@ -233,7 +237,8 @@ export function walkDirections(st: JourneyStep) {
   }
   if (out.length) {
     const cs = (st.lines || []).flat();
-    out.push({ kind: 'arrive', text: `Arrive at ${walkTarget(st)}`, coords: cs.length ? [cs[cs.length - 1]] : null });
+    const t = walkTarget(st);
+    out.push({ kind: 'arrive', text: t.name != null ? 'Arrive at' : `Arrive at ${t.words}`, name: t.name, coords: cs.length ? [cs[cs.length - 1]] : null });
   }
   st._dirs = out;
   st._dirsV = tracking.geoVersion;
@@ -268,12 +273,12 @@ function chainWalk(m: number, cls = 'chain-walk') {
 }
 // (the comma out of the flow: the chain's gaps stay as they were)
 const chainSep = () => [kIcon('right', 12, 'chain-sep'), kSaid(', ')];
-// The via the journey stops at: a yellow ring, as its pin's dot and its row's
+// The via the journey stops at: a yellow ring, as its pin's dot and its row's. Said "Via <name>" in words the eye does
+// not see, the name kept from the page's translation (no place name in an aria-label: docs/development.md)
 function chainVia(title: string) {
-  const e = h('span', 'chain-via');
-  e.setAttribute('role', 'img');
-  e.setAttribute('aria-label', `Via ${title}`);
-  return e;
+  const name = kSaid(title);
+  name.translate = false;
+  return h('span', 'chain-via', kSaid('Via '), name);
 }
 function chainMore(n: number) {
   const e = h('span', 'chain-more', `+${n}`);
@@ -315,7 +320,7 @@ function withAct<T extends HTMLElement>(b: T, key: string): T {
 function stepNav(): HTMLDivElement {
   const st = journey.steps[sheet.focus!.step], dirs = st ? walkDirections(st) : [], k = sheet.focus!.dir, d = dirs[k];
   if (!d) { sheet.focus = null; return buildHead(); }
-  const text = h('div', 'stepnav-text', h('small', null, `${k + 1} of ${dirs.length}`), h('strong', 'trunc2', d.text));
+  const text = h('div', 'stepnav-text', h('small', null, `${k + 1} of ${dirs.length}`), h('strong', 'trunc2', dirText(d)));
   // (said by renderHead() as it changes: a live region here would be made anew with every direction)
   const prev = withAct(kBtn('round-btn', 'Previous direction', () => focusDir(sheet.focus!.step, k - 1), kIcon('back', 18)), 'prev');
   const next = withAct(kBtn('round-btn', 'Next direction', () => focusDir(sheet.focus!.step, k + 1), kIcon('go', 18)), 'next');
@@ -751,10 +756,12 @@ export function renderHead(force?: boolean) {
   // a walking direction stepped to: said. Its place in the list and the direction apart: the direction is translated
   // as the screen has it (the same words, already asked for), not sent again inside a new sentence.
   const dir = node.querySelector('.stepnav-text');
-  const pos = dir?.querySelector('small')?.textContent || '', text = dir?.querySelector('strong')?.textContent || '';
-  const dirText = dir ? `${pos}. ${text}` : '';
-  if (dirText && dirText !== stepSaid) announce([`${pos}.`, text]);
-  stepSaid = dirText;
+  // (a name in it, as written: said as it is, never sent to the translation: dirText())
+  const pos = dir?.querySelector('small')?.textContent || '', strong = dir?.querySelector('strong');
+  const text = [...(strong?.childNodes || [])].map((n) => (n instanceof Element && n.getAttribute('translate') === 'no' ? { asIs: n.textContent || '' } : n.textContent || ''));
+  const said = dir ? `${pos}. ${strong?.textContent || ''}` : '';
+  if (said && said !== stepSaid) announce([`${pos}.`, ...text]);
+  stepSaid = said;
   const kind = !journey.dest ? '' : journey.list && journey.options ? 'list' : sheet.focus ? 'step'
     : !journey.conn ? (sheet.msg ? 'msg' : 'wait') : document.body.classList.contains('following') ? 'follow' : 'open';
   // why there is no journey, as it changes: "Finding a connection…", then what came of it ("No connection…")
@@ -791,7 +798,7 @@ function stepRow(d: JourneyDirection, active: boolean, onClick: () => void) {
     // header says the direction)
     if (had) jBody.querySelector<HTMLElement>('.steps .step[aria-current="step"]')?.focus({ preventScroll: true });
   },
-    h('span', 'step-icon', kIcon(STEP_K[d.kind] || 'walk', 18)), h('span', 'step-text', d.text),
+    h('span', 'step-icon', kIcon(STEP_K[d.kind] || 'walk', 18)), h('span', 'step-text', dirText(d)),
     d.from != null && d.to != null ? h('span', 'tag lvl', levelShort(d.from), kIcon('go', 11), levelShort(d.to)) : null);
   if (active) b.setAttribute('aria-current', 'step');
   return h('li', null, b);
@@ -900,9 +907,13 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     spare && spare.easy ? spare.text : '',
   ].filter(Boolean).join(' · ');
   const active = !journey.overview && journey.step === i;
-  const title = `${transfer ? 'Change to' : 'Walk to'} ${target}`;
-  const sum = kBtn('walk-sum', `${title}, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`, () => goToStep(i),
-    h('strong', null, title), meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null);
+  // (named by what it shows: where it leads, then in words for a screen reader what the eye reads in its line below;
+  // the name as written, in no aria-label: walkTarget())
+  const title = h('strong', null, `${transfer ? 'Change to' : 'Walk to'} `, target.name != null ? nameSpan(target.name) : target.words);
+  const said = kSaid(`, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`);
+  const line = meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
+  line?.setAttribute('aria-hidden', 'true');
+  const sum = kBtn('walk-sum', null, () => goToStep(i), title, said, line);
   sum.dataset.step = String(i);
   const main = h('div', 'tl-main', sum);
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(spare!)); // a tight or missed change gets its own line

@@ -13,8 +13,8 @@ import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from 
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, viaAhead, type JourneyRideStep } from './journey-steps.ts';
-import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
+import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
+import { stopKms, tripLive, viaOnBoard, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
@@ -279,7 +279,7 @@ async function propose(trip: Trip, tripAt: number, m: RideMatch) {
   const key = tripKey(trip), req = journey.req, dest = journey.dest!;
   planning = true;
   let opts: JourneyOptions | null = null;
-  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, viaAhead()); } catch (e) { opts = null; }
+  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, viaOnBoard()); } catch (e) { opts = null; }
   planning = false;
   if (req !== journey.req || dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, m, key)) { failed.set(key, Date.now() + 120000); return; }
@@ -380,7 +380,7 @@ async function accept() {
   seen = null;
   // (the via as it was asked for: once taken, the journey goes through it no more if it was behind, or with what is left of its stay)
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
-  const via = viaAhead();
+  const via = viaOnBoard();
   try {
     let at = o.tripAt;
     const fresh = await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null);

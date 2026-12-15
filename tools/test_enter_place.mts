@@ -51,7 +51,7 @@ fake('../src/app/follow-cam.ts', ['stopFollowCam']);
 fake('../src/app/search-history-ui.ts', ['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false });
 fake('../src/app/saved-places-ui.ts', ['endSetting', 'saveChoice'], { settingRole: () => null });
 fake('../src/app/state.ts', ['placeView', 'planOrigin'], { journey: {}, searchState });
-fake('../src/shared-journey.ts', ['sharedQuery']);
+// (shared-journey.ts as it is: trip-ends.ts takes sameEnds() from it)
 fake('../src/layers.ts', ['LAYERS']);
 fake('../src/app/journey-nav.ts', ['followLayer']);
 fake('../src/toast.ts', ['showToast']);

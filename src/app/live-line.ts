@@ -1,11 +1,10 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaOnward, viaReached, viaSpareOf, type JourneyRideStep } from './journey-steps.ts';
-import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
+import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaArrival, viaOnward, viaSpareOf, type JourneyRideStep } from './journey-steps.ts';
+import { journeyProgress, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
-import { distKm } from '../geo.ts';
 import { nowMs } from '../now.ts';
 import { swissDate, swissHm } from '../swiss-time.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
@@ -77,9 +76,10 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
   return undefined;
 }
 // Walking to a ride with GPS: is there time to spare, at your walking speed (Settings), for the metres left? (On a
-// walk rerouted from where you were, at the engine's pace for its way: its stairs, lifts and hills.)
-function hurry(left: number, r: JourneyRideStep, now: number, sPerM?: number) {
-  const leftS = (r.t0! - now) / 1000;
+// walk rerouted from where you were, at the engine's pace for its way: its stairs, lifts and hills.) `stayS`: the
+// via's stay still to come before it, time that is not to spare.
+function hurry(left: number, r: JourneyRideStep, now: number, sPerM?: number, stayS = 0) {
+  const leftS = (r.t0! - now) / 1000 - stayS;
   if (!(leftS > -30) || leftS > 20 * 60) return null;
   const kmh = (SETTINGS.prefs && SETTINGS.prefs().walkKmh) || 4.7;
   return KANTE_LIVE.runOrWait(leftS, sPerM != null ? left * sPerM : left / (kmh / 3.6));
@@ -99,7 +99,12 @@ export function liveParts(now: number): LiveLine | null {
   // GPS on a walk or change to a ride: run or wait decides it, not the timetable's walking time (a walk to a via place
   // leads to no ride of its own: the ride on from there is still checked, brokenChange())
   const walking = t && !t.arrived && journey.steps[t.i].type !== 'ride' && !journey.steps[t.i].final && !!journey.steps[t.i].nextRide;
-  const broken = brokenChange(now, t ? t.i + (walking ? 1 : 0) : 0);
+  // …with the via's stay still to come before that ride (walking to the via, or there: viaArrival() at or before this
+  // step; the stay left by where GPS has you, viaStayLeft()): time you cannot walk, so the change it makes is still
+  // checked by the live times, and the run or wait counts it
+  const via = walking && journey.via ? viaArrival(journey.steps, journey.via.kanteId, journey.via.stayS) : null;
+  const stayS = via && via.i <= t!.i ? viaAhead(t)?.stayS ?? 0 : 0;
+  const broken = brokenChange(now, t ? t.i + (walking && !stayS ? 1 : 0) : 0);
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!;
     const gone = dep <= now && rideGone(broken.next) === 'measured';
@@ -123,10 +128,11 @@ export function liveParts(now: number): LiveLine | null {
       return { kind: 'gps', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, lateTag(lateMin(st.s.to, 'arr'))] };
     }
     const r = st.nextRide;
-    if (st.final || !r) return { kind: 'gps', parts: [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
+    // (a place's name as written: never sent to the page's translation, translate.ts NAMES)
+    if (st.final || !r) return { kind: 'gps', parts: st.toName ? [`${fmtDist(left)} to `, h('b', 'stop-name', st.toName)] : [`${fmtDist(left)} to your destination`] };
     const board = boardName(r);
     const where = left < 30 ? `At ${board} ·` : `${fmtDist(left)} to ${board} ·`;
-    const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM) : null;
+    const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM, stayS) : null;
     return { kind: 'gps', rest: hr ? hr.text : '', restLevel: hr && hr.level,
       parts: [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
   }
@@ -158,24 +164,16 @@ export function replan() {
     setField('from', '');
     startMarker.remove();
   }
-  // planned again from where you are (else from the picked start, which the via still lies ahead of), with GPS
-  // following you: where it has you on the trip (off the route: where it last had you on it), not the timetable's guess
-  const here = !searchState.tripStart && userLngLat ? userLngLat : null;
-  const t = here && gpsOn() ? tracking.track : null;
-  // (off the route, or a fix that may be: where a fix within the route's reach last had you; none, nothing to go by)
-  const p = !t ? null : t.off || t.offCount ? t.lastOn ?? null : journeyProgress();
-  // past the via station, it goes (planned again with it, the trip would lead back there); there, its stay is what is
-  // left of it (asked for again, the engine would count the whole of it from now), and the chip says so
-  const via = journey.via && (p ? viaAhead(p) : journey.via);
+  // past the via, it goes (planned again with it, the trip would lead back there); there, its stay is what is left of
+  // it (asked for again, the engine would count the whole of it from now), and the chip says so (tracking.ts)
+  const { via, reached } = viaForReplan();
   // at a via place (not a station), its stay running: the engine takes no via where the trip starts, so it goes on from
   // there without it, leaving once what is left of the stay is over (a station via is planned through as before)
-  const place = !!journey.via && !journey.via.kanteId?.startsWith('st:');
-  const near = !!here && !!via && distKm(here, via.lngLat) < 0.03;
-  if (via && place && (p ? viaReached(journey.steps, p, near) : near)) {
+  if (via && reached) {
     const t = Math.ceil((nowMs() + via.stayS * 1000) / 60000) * 60000;
     if (via.stayS) journey.query = { mode: 'dep', date: swissDate(t), time: swissHm(t), at: t };
     setVia(null, false);
-  } else if (journey.via && via !== journey.via && !(place && via)) setVia(via, false); // (a place not reached: its whole stay)
+  } else if (journey.via && via !== journey.via) setVia(via, false);
   startJourney(journey.dest, true);
 }
 

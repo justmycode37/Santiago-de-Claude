@@ -680,7 +680,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
-    g.append(el('div', 'stv-text', r.same ? 'You are already there.' : v.model.layoutNote ? 'Your walk through ' + v.model.name : `The way to ${endName(r)}`), chips);
+    g.append(el('div', 'stv-text', ...(r.same ? ['You are already there.'] : v.model.layoutNote ? ['Your walk through ' + v.model.name] : ['The way to ', endName(r)])), chips);
     if (v.model.layoutNote) g.append(el('div', 'stv-meta', v.model.layoutNote));
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)
@@ -765,12 +765,14 @@ function povBtn(v: SolidView, on: boolean) {
   if (!v.pov || (!on && !(cur && cur.opts.firstPerson !== false))) b.hidden = true;
   return b;
 }
-function endName(r: StationRouteResult) {
+// (the journey's end of the walk: a place's name, as written, never sent to the page's translation: a via or a
+// destination can be an address or a place of your own)
+function endName(r: StationRouteResult): string | HTMLElement {
   const s = r.toStop, to = cur && cur.opts.to;
   if (s && s.mode === 'train' && s.ref) return `platform ${s.ref}${r.toSectors && r.toSectors.length ? ', sector ' + r.toSectors.join('–') : ''}`;
   if (cur?.opts.journeyWalk) return 'the end of the station walk';
   if (picked) return picked.label;
-  if (to && to.label) return to.label;
+  if (to && to.label) { const e = el('span', null, to.label); e.translate = false; return e; }
   if (s) return `the ${s.mode === 'tram' ? 'tram' : s.mode === 'bus' ? 'bus' : ''} stop`.replace('the  stop', 'the stop');
   return 'the destination';
 }
