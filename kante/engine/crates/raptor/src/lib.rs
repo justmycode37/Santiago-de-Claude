@@ -25,25 +25,14 @@
 //!   walked there and boarded the same vehicle ends there for the search:
 //!   "ride one stop back to catch the bus that leaves from where you are" is
 //!   never returned.
-//! - **Rides inside a region** that keeps them for its own feeds' trips
-//!   (`kante_core::region::Region::inland`): no ride from a call with an
-//!   inland number to a call with the same number (`kante_core::inland_ride`).
-//!   The rule is said of a seated ride, across every trip stayed seated
-//!   through: one that boards and gets off inside a region is offered only if
-//!   every trip it rides is of the region's own feeds. The ride of an on-board
-//!   start is not judged (nobody knows where
-//!   it began); the rides after it are. In every search: one departure, a
-//!   range, a latest arrival. The lower bounds leave the rule out: it only
-//!   takes rides away, so they stay bounds. Past an access stop a ride goes on
-//!   when whoever boards there could not get off where its traveller may.
-//!   `plan.rs` has how the scan of a pattern keeps this ("Rides inside a
-//!   region").
+//! - **Rides inside a region** (`kante_core::region::Region::inland`): a seated ride (across
+//!   in-seat continuations) boarding and alighting inside a region is refused if any trip it rides
+//!   is foreign to that region (`kante_core::inland_ride`). On-board starts are not judged; rides
+//!   after them are. See `plan.rs`.
 //! - **Changes** use at most one footpath between two rides (no chaining).
 //!   Walking seconds are `ceil(walk_secs(var_m, fix_s, speed))`.
-//! - **Guaranteed connections** (`transfers.txt` type 1, `Timetable::guarantees`):
-//!   no margin and no change time; between two named trips no walk either,
-//!   else the footpath's walk. B must leave at or after A arrives (live).
-//!   Such a change is `Leg::Transfer { guaranteed: true, .. }`. See `plan.rs`.
+//! - **Guaranteed connections** (`transfers.txt` type 1, `Timetable::guarantees`): no margin or
+//!   stop change time; between two named trips no walk either, else the footpath walk (`Leg::Transfer { guaranteed: true, .. }`).
 //! - **Live data**: times are scheduled + delay. Inside a pattern a trip is
 //!   boarded by earliest live departure; trips are assumed to run at most
 //!   [`EARLY_SLACK`] seconds early. When delays make trips of one pattern
@@ -131,13 +120,10 @@ pub struct Router {
 }
 
 impl Router {
-    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt` without footpath sets.
     pub fn index(tt: &Timetable) -> RaptorIndex {
         RaptorIndex::build(tt)
     }
 
-    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt` together with
-    /// precomputed station-level footpath graphs and ALT landmarks for `fps`.
     pub fn index_with_footpaths(tt: &Timetable, fps: &[&Footpaths]) -> RaptorIndex {
         RaptorIndex::build_with_footpaths(tt, fps)
     }
@@ -147,8 +133,7 @@ impl Router {
         Self::from_parts(tt, ix)
     }
 
-    /// Create a router backed by a prebuilt [`RaptorIndex`] (mapped in place
-    /// from `raptorindex.bin`). Returns `None` if `ix` does not match `tt`.
+    /// Create a router backed by a prebuilt mapped [`RaptorIndex`], or `None` if it does not match `tt`.
     pub fn with_index(tt: Arc<Timetable>, ix: RaptorIndex) -> Option<Self> {
         ix.matches(&tt).then(|| Self::from_parts(tt, ix))
     }
@@ -156,17 +141,7 @@ impl Router {
     fn from_parts(tt: Arc<Timetable>, ix: RaptorIndex) -> Self {
         let feed_inland = (0..tt.feeds.len()).map(|f| tt.feed_inland_code(f as kante_core::FeedIdx)).collect();
         let guar = plan::GuarIndex::build(&tt);
-        Router {
-            tt,
-            ix,
-            offsets: days::OffsetCache::default(),
-            ids: OnceLock::new(),
-            shape_bounds: OnceLock::new(),
-            lb_id: lower_bounds::next_graph_id(),
-            target_bounds: AtomicBool::new(true),
-            feed_inland,
-            guar,
-        }
+        Router { tt, ix, offsets: days::OffsetCache::default(), ids: OnceLock::new(), shape_bounds: OnceLock::new(), lb_id: lower_bounds::next_graph_id(), target_bounds: AtomicBool::new(true), feed_inland, guar }
     }
 
     /// `Timetable::trip_foreign_to`, from the router's table.

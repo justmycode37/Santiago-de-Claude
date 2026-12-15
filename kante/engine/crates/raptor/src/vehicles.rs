@@ -1,10 +1,5 @@
-//! Vehicles under way in a map window.
-//!
-//! Answered space-first via the static mapped tile → patterns index
-//! (`RaptorIndex::pat_grid`, `VEH_CELL = 0.05°`) and per-pattern delay bounds
-//! (`crate::live_cache::PatDelays`), so work scales strictly with the patterns
-//! touching `bbox` and their active trips around `now` — independent of the
-//! rest of the network and without any per-date vehicle bucket cache on the heap.
+//! Vehicles under way in a map window, answered space-first via `RaptorIndex::pat_grid`
+//! (`VEH_CELL = 0.05°`) and per-pattern delay bounds (`crate::live_cache::PatDelays`).
 
 use crate::index::VEH_CELL;
 use crate::{Router, VehicleSeg, EARLY_SLACK};
@@ -175,10 +170,7 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
     // trip's own schedule and the query time (never on `global_max_delay`, other
     // feeds' live data, or how many patterns/tiles exist in the network).
     const BUCKET: Secs = 900;
-    let b_lo = [0, 1, 2].map(|d| {
-        let t = now - days.shift(d as i32 - 1);
-        (t - END_SLACK).max(0) / BUCKET
-    });
+    let b_lo = [0, 1, 2].map(|d| (now - days.shift(d - 1) - END_SLACK).max(0) / BUCKET);
     out.sort_unstable_by_key(|v| {
         let d = (v.date - date + 1).clamp(0, 2) as usize;
         let b0 = tt.trip_times(v.trip).get(1).max(0) / BUCKET;
@@ -198,103 +190,52 @@ mod tests {
     #[test]
     fn vehicles_dwell_at_stop0_and_arr_delay_past_dep_delay() {
         let mut b = Builder::new();
-        let a = b.stop_at("A", 0.0, 0.0);
-        let z = b.stop_at("Z", 3000.0, 0.0);
-        let line = b.line("R", Mode::Rail);
-        let p = b.pattern(line, &[a, z]);
-        // Dwelling at stop 0 from 07:55 to 08:05, arriving at Z at 08:15.
+        let (a, z) = (b.stop_at("A", 0.0, 0.0), b.stop_at("Z", 3000.0, 0.0));
+        let l = b.line("R", Mode::Rail);
+        let p = b.pattern(l, &[a, z]);
         let t = b.trip_on(p, 0, &[(hm(7, 55), hm(8, 5)), (hm(8, 15), hm(8, 15))]);
         let built = b.build();
-        let rt = Router::new(Arc::new(built.tt));
-        let trip = built.trips[t];
+        let (rt, trip) = (Router::new(Arc::new(built.tt)), built.trips[t]);
         let all = BBox::around(LatLon::from_xy(1500.0, 0.0), 5000.0);
 
-        // Dwelling at stop 0 at 08:00 must be found via pat_max_dwell0.
-        assert_eq!(
-            rt.vehicles(&all, D0, hm(8, 0), None),
-            vec![VehicleSeg { trip, date: D0, pos: 0, dwell: true, dep: hm(8, 5), arr: hm(8, 15) }]
-        );
+        // Dwelling at stop 0 found via pat_max_dwell0.
+        assert_eq!(rt.vehicles(&all, D0, hm(8, 0), None), vec![VehicleSeg { trip, date: D0, pos: 0, dwell: true, dep: hm(8, 5), arr: hm(8, 15) }]);
 
-        // Live: dep_delay = 0 everywhere, but terminus arr_delay = +20 min (arr_delay > dep_delay!).
+        // Terminus arr_delay (+20 min) > dep_delay (0): still under way at 08:30.
         let mut live = TestLive::default();
-        live.map.insert(
-            (D0, trip),
-            TripLive { arr_delay: vec![0, 1200], dep_delay: vec![0, 0], observed_pos: -1, ..Default::default() },
-        );
-        // At 08:30 (15 min past scheduled end, still 5 min before live arrival at 08:35), must be found!
-        assert_eq!(
-            rt.vehicles(&all, D0, hm(8, 30), Some(&live)),
-            vec![VehicleSeg { trip, date: D0, pos: 0, dwell: false, dep: hm(8, 5), arr: hm(8, 35) }]
-        );
+        live.map.insert((D0, trip), TripLive { arr_delay: vec![0, 1200], dep_delay: vec![0, 0], observed_pos: -1, ..Default::default() });
+        assert_eq!(rt.vehicles(&all, D0, hm(8, 30), Some(&live)), vec![VehicleSeg { trip, date: D0, pos: 0, dwell: false, dep: hm(8, 5), arr: hm(8, 35) }]);
 
-        // Live: running 10 min early (more than EARLY_SLACK = 5 min!) -> departing at 07:55, arriving 08:05.
-        let mut early_live = TestLive::default();
-        early_live.map.insert(
-            (D0, trip),
-            TripLive { arr_delay: vec![-600, -600], dep_delay: vec![-600, -600], observed_pos: -1, ..Default::default() },
-        );
-        assert_eq!(
-            rt.vehicles(&all, D0, hm(7, 50), Some(&early_live)),
-            vec![VehicleSeg { trip, date: D0, pos: 0, dwell: true, dep: hm(7, 55), arr: hm(8, 5) }]
-        );
+        // Running 10 min early (> EARLY_SLACK): dwelling at 07:50.
+        let mut early = TestLive::default();
+        early.map.insert((D0, trip), TripLive { arr_delay: vec![-600, -600], dep_delay: vec![-600, -600], observed_pos: -1, ..Default::default() });
+        assert_eq!(rt.vehicles(&all, D0, hm(7, 50), Some(&early)), vec![VehicleSeg { trip, date: D0, pos: 0, dwell: true, dep: hm(7, 55), arr: hm(8, 5) }]);
     }
 
     #[test]
-    fn vehicles_spatial_isolation_and_per_pattern_delay_bounds() {
+    fn vehicles_spatial_isolation_and_stable_order() {
         let mut b = Builder::new();
-        // Local pattern near (0, 0)
-        let a = b.stop_at("A", 0.0, 0.0);
-        let m = b.stop_at("M", 2000.0, 0.0);
-        // Distant pattern 200 km away with a 3-hour delay
-        let far1 = b.stop_at("F1", 200_000.0, 200_000.0);
-        let far2 = b.stop_at("F2", 205_000.0, 200_000.0);
-        let l = b.line("L", Mode::Bus);
-        let p_loc = b.pattern(l, &[a, m]);
-        let p_far = b.pattern(l, &[far1, far2]);
-        let t_loc = b.trip(p_loc, &[hm(8, 0), hm(8, 20)]);
+        let (a, m) = (b.stop_at("A", 0.0, 0.0), b.stop_at("M", 2000.0, 0.0));
+        let (far1, far2) = (b.stop_at("F1", 200_000.0, 200_000.0), b.stop_at("F2", 205_000.0, 200_000.0));
+        let (l1, l2) = (b.line("L1", Mode::Rail), b.line("L2", Mode::Rail));
+        let (p1, p2, p_far) = (b.pattern(l1, &[a, m]), b.pattern(l2, &[a, m]), b.pattern(l1, &[far1, far2]));
+        // t1 starts later (bucket 31) than t2 (bucket 28); both active at 08:10 (bucket 32).
+        let t1 = b.trip(p1, &[hm(7, 50), hm(8, 20)]);
+        let t2 = b.trip(p2, &[hm(7, 10), hm(8, 20)]);
         let t_far = b.trip(p_far, &[hm(6, 0), hm(6, 20)]);
         let built = b.build();
         let rt = Router::new(Arc::new(built.tt));
-
-        let mut live = TestLive::default();
-        live.delay(D0, built.trips[t_far], 2, 0, 3 * 3600);
         let local_box = BBox::around(LatLon::from_xy(1000.0, 0.0), 3000.0);
-        let v = rt.vehicles(&local_box, D0, hm(8, 10), Some(&live));
-        assert_eq!(v.len(), 1);
-        assert_eq!(v[0].trip, built.trips[t_loc]);
-        // After local trip finishes, distant 3h delay does not pull local trip back in.
-        assert!(rt.vehicles(&local_box, D0, hm(8, 25), Some(&live)).is_empty());
-    }
 
-    #[test]
-    fn vehicles_order_does_not_depend_on_distant_global_max_delay() {
-        let mut b = Builder::new();
-        let a = b.stop_at("A", 0.0, 0.0);
-        let m = b.stop_at("M", 2000.0, 0.0);
-        let far1 = b.stop_at("F1", 200_000.0, 200_000.0);
-        let far2 = b.stop_at("F2", 205_000.0, 200_000.0);
-        let l1 = b.line("L1", Mode::Rail);
-        let l2 = b.line("L2", Mode::Rail);
-        let p1 = b.pattern(l1, &[a, m]);
-        let p2 = b.pattern(l2, &[a, m]);
-        let p_far = b.pattern(l1, &[far1, far2]);
-        // Earlier trip index starts later (07:50, bucket 31); later trip index starts earlier (07:10, bucket 28).
-        // Both are under way at 08:10 (query bucket 32).
-        let t1 = b.trip(p1, &[hm(7, 50), hm(8, 30)]);
-        let t2 = b.trip(p2, &[hm(7, 10), hm(8, 30)]);
-        let t_far = b.trip(p_far, &[hm(6, 0), hm(6, 20)]);
-        let built = b.build();
-        let rt = Router::new(Arc::new(built.tt));
-
-        let local_box = BBox::around(LatLon::from_xy(1000.0, 0.0), 3000.0);
         let base_ids: Vec<_> = rt.vehicles(&local_box, D0, hm(8, 10), None).into_iter().map(|v| v.trip).collect();
         assert_eq!(base_ids, vec![built.trips[t1], built.trips[t2]]);
 
-        // A delayed trip in another country/date raises global `max_delay` to 2 h.
-        // Local Swiss vehicle order must stay identical.
+        // Distant 3h delay neither pulls finished local trips back in nor changes local order.
         let mut live = TestLive::default();
+        live.delay(D0, built.trips[t_far], 2, 0, 3 * 3600);
         live.delay(D0 + 4, built.trips[t_far], 2, 0, 7200);
         let live_ids: Vec<_> = rt.vehicles(&local_box, D0, hm(8, 10), Some(&live)).into_iter().map(|v| v.trip).collect();
         assert_eq!(live_ids, base_ids);
+        assert!(rt.vehicles(&local_box, D0, hm(8, 25), Some(&live)).is_empty());
     }
 }

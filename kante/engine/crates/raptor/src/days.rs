@@ -1,9 +1,4 @@
-//! Zero-heap, lock-free per-query date view over the prebuilt mapped [`crate::RaptorIndex`].
-//!
-//! Every routing array (`day_pat_bits`, `pat_meta`, `day_pat_var`, `pat_vars`,
-//! `var_trips`, `var_deps`, `stop_var_board`, `stop_var_sd`) is read in place from
-//! `raptorindex.bin` with no per-date heap allocation, no lock contention across
-//! concurrent queries, and no cold-date stall.
+//! Zero-heap, lock-free per-query date view over the mapped [`crate::RaptorIndex`].
 
 use crate::index::{PatMeta, PatVar, RaptorIndex};
 use kante_core::time::{service_day_start_unix, Date, Secs};
@@ -154,31 +149,23 @@ impl<'a> DaySet<'a> {
     }
 
     #[inline(always)]
+    fn resolve_var(&self, d: usize, pi: usize, meta: PatMeta) -> (u64, u32, u32) {
+        match self.day_pat_var[d].map(|row| row[pi]) {
+            Some(0) => (meta.v0_col, meta.v0_trip, meta.v0_n),
+            Some(lv) if lv != u16::MAX => {
+                let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
+                (v.col_off, v.trip_off, v.n_trips)
+            }
+            _ => (0, 0, 0),
+        }
+    }
+
+    #[inline(always)]
     pub fn pat(&self, p: PatternIdx) -> PatDays {
         let pi = p as usize;
         let meta = self.pat_meta[pi];
-        let (col1, lo1, m1) = match self.day_pat_var[1] {
-            Some(row) => {
-                let lv = row[pi];
-                if lv == 0 {
-                    (meta.v0_col, meta.v0_trip, meta.v0_n)
-                } else if lv != u16::MAX {
-                    let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
-                    (v.col_off, v.trip_off, v.n_trips)
-                } else {
-                    (0, 0, 0)
-                }
-            }
-            None => (0, 0, 0),
-        };
-        PatDays {
-            p,
-            col: [0, col1, 0],
-            lo: [0, lo1, 0],
-            m: [DAY_UNRESOLVED, m1, DAY_UNRESOLVED],
-            min: meta.min,
-            max: meta.max,
-        }
+        let (col1, lo1, m1) = self.resolve_var(1, pi, meta);
+        PatDays { p, col: [0, col1, 0], lo: [0, lo1, 0], m: [DAY_UNRESOLVED, m1, DAY_UNRESOLVED], min: meta.min, max: meta.max }
     }
 
     /// Direct scheduled departure lookup for an already-resolved day `d` and valid trip `slot`.
@@ -208,23 +195,8 @@ impl<'a> DaySet<'a> {
     #[cold]
     #[inline(never)]
     fn resolve_day(&self, h: &mut PatDays, d: usize) -> u32 {
-        let (col, lo, m) = match self.day_pat_var[d] {
-            Some(row) => {
-                let pi = h.p as usize;
-                let lv = row[pi];
-                if lv == 0 {
-                    let meta = self.pat_meta[pi];
-                    (meta.v0_col, meta.v0_trip, meta.v0_n)
-                } else if lv != u16::MAX {
-                    let meta = self.pat_meta[pi];
-                    let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
-                    (v.col_off, v.trip_off, v.n_trips)
-                } else {
-                    (0, 0, 0)
-                }
-            }
-            None => (0, 0, 0),
-        };
+        let pi = h.p as usize;
+        let (col, lo, m) = self.resolve_var(d, pi, self.pat_meta[pi]);
         h.col[d] = col;
         h.lo[d] = lo;
         h.m[d] = m;
