@@ -121,7 +121,7 @@ export function setBridges(b: Bridge[]) {
 }
 const decks = new WeakMap<Bridge, {
   zA: number; zB: number; real: Float64Array | null | undefined; deck: ((s: number) => number) | null;
-  floor: (s: number) => number; ground: Float64Array; gen: number; tileZoom: number;
+  floor: (s: number) => number; at: Float64Array; ground: Float64Array; full: boolean; gen: number; tileZoom: number;
 }>();
 /** A deck is never drawn under the drawn ground along it (CLEAR m over it at least, the ground looked up every
  *  FLOOR_STEP m): the terrain smooths a quay's wall into a slope reaching out into the river, and a deck at its real
@@ -132,7 +132,7 @@ function floorAt(b: Bridge) {
   const len = b.along[b.along.length - 1], k = Math.max(1, Math.ceil(len / FLOOR_STEP));
   return Float64Array.from({ length: k + 1 }, (_, i) => (len * i) / k);
 }
-const floorGround = (view: View3D, b: Bridge) => Float64Array.from(floorAt(b), (s) => groundAt(view, pointAtKm(b.pts, b.along, s)));
+const floorGround = (view: View3D, b: Bridge, at: Float64Array) => Float64Array.from(at, (s) => groundAt(view, pointAtKm(b.pts, b.along, s)));
 /** A bridge's real heights (m, about over the sea) as drawn: exaggerated as the terrain, and moved to it by the
  *  difference at its solid ends (any difference between the two models' heights cancels). */
 const realOffset = (b: Bridge, z: number, i: number) => z - EXAGGERATION * b.real![i];
@@ -161,11 +161,13 @@ const memberDecks = new WeakMap<Bridge, { own: (s: number) => number; spine: (s:
 function ownDeck(view: View3D, b: Bridge): ((s: number) => number) | null {
   const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]), real = b.real;
   const okA = b.solidA && zA > 0, okB = b.solidB && zB > 0;
-  let d = decks.get(b);
+  let d = decks.get(b), ground: Float64Array | undefined;
+  const at = d?.at ?? floorAt(b);
   if (d && d.zA === zA && d.zB === zB && d.real === real) {
-    // the ground along it looked up again as terrain comes in: the deck made again only if it changed
-    if (d.gen === terrainTiles && d.tileZoom === view.tileZoom) return d.deck;
-    const ground = floorGround(view, b);
+    // the ground along it looked up again as terrain comes in where some had not, or at another zoom: the deck made
+    // again only if it changed
+    if (d.tileZoom === view.tileZoom && (d.gen === terrainTiles || d.full)) return d.deck;
+    ground = floorGround(view, b, at);
     d.gen = terrainTiles; d.tileZoom = view.tileZoom;
     if (sameNumbers(ground, d.ground)) return d.deck;
   }
@@ -174,8 +176,9 @@ function ownDeck(view: View3D, b: Bridge): ((s: number) => number) | null {
     const { along } = b, len = along[n], oA = okA ? realOffset(b, zA, 0) : 0, oB = okB ? realOffset(b, zB, n) : 0;
     base = (s) => EXAGGERATION * interp(along, real, s) + oA + (oB - oA) * (len > 0 ? Math.min(1, Math.max(0, s / len)) : 0);
   } else base = bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB);
-  const ground = floorGround(view, b), floor = deckFloor(floorAt(b), ground, CLEAR), deck = base && ((s: number) => Math.max(base(s), floor(s)));
-  decks.set(b, d = { zA, zB, real, deck, floor, ground, gen: terrainTiles, tileZoom: view.tileZoom });
+  ground ??= floorGround(view, b, at);
+  const floor = deckFloor(at, ground, CLEAR), deck = base && ((s: number) => Math.max(base(s), floor(s)));
+  decks.set(b, d = { zA, zB, real, deck, floor, at, ground, full: ground.every((g) => g > 0), gen: terrainTiles, tileZoom: view.tileZoom });
   return d.deck;
 }
 /** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null
