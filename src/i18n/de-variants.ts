@@ -1,9 +1,17 @@
-// German for Germany and Austria as variants over Swiss German (src/i18n/de.json), plus stop-country boarding-point
-// words (Gleis/Bahnsteig, Kante/Steig). Pure (imported by tests).
+// ---- German for Germany and for Austria, as variants of the app's Swiss German (src/i18n/de.json): a small table of
+//      the differences applied over the Swiss text, not three copies of the file. Settings › Language offers
+//      "Deutsch (Schweiz)", "Deutsch (Deutschland)", "Deutsch (Österreich)" (src/translate.ts). And the words of a
+//      stop follow the country the stop is in, whatever the reader's German: a Swiss reader in Munich boards at
+//      "Gleis 5", in Vienna at "Bahnsteig 5" (ÖBB's word: its shop writes "Innsbruck Hbf, Bahnsteig 4"); a bus
+//      leaves from "Kante B" in Switzerland, "Steig B" in Germany and Austria. Pure (the tests import it). ----
 export type GermanVariant = 'de-CH' | 'de-DE' | 'de-AT';
 type Rules = [RegExp, string][];
 
-// ss → ß where standard German writes ß (after a long vowel or diphthong); other ss stay (Klasse, geschlossen, dass…).
+/**
+ * ss → ß where standard German writes ß (after a long vowel or a diphthong), by a list of stems; every other ss stays
+ * ("Klasse", "geschlossen", "dass", "Anschluss", "lassen", "Adresse"). The list covers every such word of de.json
+ * (tools/test_dach_core.mts checks that no other ss-word of it would change) and the common ones Google may bring.
+ */
 const SHARP_S: Rules = [
   [/(?<=[aA]u)sser/g, 'ßer'], [/(?<=[aA]u)ssen\b/g, 'ßen'], [/(?<=[äÄ]u)sser/g, 'ßer'], [/(?<=dra)ussen/g, 'ußen'],
   [/(?<=[mM])ässig/g, 'äßig'], [/(?<=[gG]em)äss\b/g, 'äß'], [/(?<=[mM])assnahme/g, 'aßnahme'], [/(?<=[mM])assstab/g, 'aßstab'],
@@ -25,6 +33,7 @@ const DE_WORDS: Rules = [
   [/\bGlace\b/g, 'Eis'], [/\bSpital\b/g, 'Krankenhaus'], [/\bPflästerung/g, 'Pflasterung'],
   [/\bzuoberst\b/g, 'ganz oben'], [/(?<=[rR]ollstuhl)gängig/g, 'gerecht'], [/\bHahnen\b/g, 'Wasserhähne'],
   [/\bBillett lösen\b/g, 'Ticket kaufen'], [/\blösen\b/g, 'kaufen'],
+  // a bus's or tram's bay: "Kante B" in Switzerland, "Steig B" here (not the Kante engine, nor the edges of a floor)
   [/\bTram-Kante\b/g, 'Tram-Steig'], [/\bKante(?=[ \u00a0](?:[A-Z0-9{]|unbekannt))/g, 'Steig'], [/\bKanten(?= [A-Z0-9{])/g, 'Steige'],
   [/\boder Kante\b/g, 'oder Steig'], [/\bKante oder\b/g, 'Steig oder'], [/^Kante$/g, 'Steig'], [/^Kanten$/g, 'Steige'],
 ];
@@ -41,6 +50,7 @@ const FOR: Record<Exclude<GermanVariant, 'de-CH'>, Rules> = {
   'de-AT': [...AT_WORDS, ...SHARP_S],
 };
 
+/** A text of the app's Swiss German as `variant` writes it (Halbtax, GA, Postauto stay: products' names). */
 export function germanFor(text: string, variant: GermanVariant): string {
   if (variant === 'de-CH') return text;
   let s = text;
@@ -48,6 +58,7 @@ export function germanFor(text: string, variant: GermanVariant): string {
   return s;
 }
 
+/** Google's German made the reader's: Swiss words and no ß for Switzerland (as before), standard spelling elsewhere. */
 export const GOOGLE_FIXES: Record<GermanVariant, Rules> = {
   'de-CH': [
     [/ß/g, 'ss'], [/\bBucht\b/g, 'Kante'], [/\bBuchten\b/g, 'Kanten'], [/\bFahrkarte(n?)\b/g, 'Billett$1'],
@@ -69,6 +80,9 @@ export function stopWord(english: string, country: string | null | undefined): s
   return (country && /^[a-z]{2}$/.test(country) && STOP[country]?.[english]) || undefined;
 }
 
+/** A translated text that names a stop's boarding point by its number ("… fährt ab Gleis {1}."), numbers still masked:
+ *  the word before the number as the stop's country says it, where the reader's German says it otherwise (a reader
+ *  in Germany, a stop in Austria: "Gleis {1}" → "Bahnsteig {1}"). */
 export function stopWordsIn(t: string, reader: GermanVariant, country: string | null | undefined): string {
   const from = STOP[reader.slice(3).toLowerCase()];
   const to = country && /^[a-z]{2}$/.test(country) ? STOP[country] : undefined;
@@ -81,6 +95,8 @@ export function stopWordsIn(t: string, reader: GermanVariant, country: string | 
   return t;
 }
 
+/** The variant for a browser language ("de-DE", "de-AT", "de-CH", "de"): Austria's, Germany's (and the other German
+ *  speaking regions'), else Switzerland's (the app's own, and bare "de"). null: not German. */
 export function germanOfTag(tag: string | null | undefined): GermanVariant | null {
   const m = /^de(?:-([a-z]{2}))?\b/i.exec(String(tag || ''));
   if (!m) return null;

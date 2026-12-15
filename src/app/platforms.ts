@@ -1,7 +1,9 @@
 // ---------- Platforms & stop edges ----------
-// Exact position of every platform (Gleis) and bus/tram stop edge (Kante), from the Swiss file (platforms.bin:
-// src/platform-pack.ts) and, when Meta.tiles lists them, the engine's static tiles (src/platform-tiles.ts).
-// Always drawn on the map from zoom 17.
+// Exact position of every platform (Gleis) and bus/tram stop edge (Kante), from two sources (src/platform-tiles.ts):
+// the Swiss file, from the official ATLAS data (platforms.js, built by tools/build_platforms.py; the page loads it
+// packed, as platforms.bin: src/platform-pack.ts, src/platform-tiles.ts), and, once the engine lists them, the engine's
+// own tiles of every country it has (src/platform-tiles.ts), a few around the view. Always drawn on the map from
+// zoom 17. With an engine that lists no tiles the file is the only source, as it always was.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
@@ -36,12 +38,17 @@ import { inCoverage, regionOfCountry, regionsAt } from '../regions.ts';
 import { PlaceKind, coord, ll as llOf } from '../kante-api.ts';
 import { distM } from '../geo.ts';
 
+/** The properties of a dot on the map (source 'platforms'): the stop's key (its UIC number; of a station without one
+ *  the engine's id: src/station-id.ts stopKeyOf()), the edge's index and name. t: 1 on a dot of the engine's tiles
+ *  (its stop is that source's, whose edges are listed differently from the file's); i left out: the station itself,
+ *  of which no edge is known. */
 interface PlatformDotProps { id: string; i?: number; ref: string; t?: 1 }
 type PlatformDot = GeoJSON.Feature<GeoJSON.Point, PlatformDotProps>;
 /** A dot as the map gives it back for a tap (queryRenderedFeatures). */
 type PlatformDotFeature = maplibregl.MapGeoJSONFeature & { properties: PlatformDotProps };
 /** What openPlatform() reads of a tapped dot. i null: the stop as a whole (Scan knows the stop, not the edge). */
 interface PlatformTap { properties: { id: string; i?: number | null; t?: unknown } }
+/** A stop by its key, and which source's it is (t: not the file's). */
 interface StopRef { id: string; t?: 1 }
 const stopCentre = (st: PlatformStop): LngLat => (st.edges.length
   ? st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]) : st.ll ?? [0, 0]);
@@ -60,10 +67,14 @@ const DOT_REACH = 25000; // 0.25°, ~20 km
 let dots: PlatformPack | null = null;
 export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
 
-// Two sources of platform positions: the Swiss file (platforms.bin, with bearings/sector signs, loaded whole in a
-// worker) and the engine's static tiles (src/platform-tiles.ts, for Germany/Austria and stops the file lacks).
-// Swiss views stay on the file alone so they cost zero extra tile requests, decoding, or heap.
+// ---- The two sources (src/platform-tiles.ts). The file is the source of the Swiss stops it has, as it has always
+//      been; the engine's tiles are the source of every other station, from when its meta lists a set of them this
+//      app can read (engineMeta()). The file comes first because it has what the tiles of a Swiss station lack
+//      (docs/stop-positions.md, "Platforms from the engine's tiles"): half its bearings (guessed from the road beside the stop), one point per track where the
+//      timetable has a track's sector parts, the stops no trip calls at, and it is what the sector signs, the tram
+//      marks and the Swiss add-ons go by. ----
 let tileSet: TileSetInfo | null = null;
+/** The file could not be loaded (it is not asked for again): the engine's tiles, where it lists any, are all there is. */
 let fileGone = false;
 const fileFirst = () => !fileGone;
 const FILE = filePlatformSource({
@@ -76,10 +87,14 @@ const FILE = filePlatformSource({
 const TILES = tilePlatformSource({
   engine: () => (KANTE && KANTE.base) || null,
   set: () => tileSet,
+  // (a path that is gone: the engine has another build. Its meta says where the tiles are now; engineMeta() takes it)
   refresh: async () => { await KANTE.ready(true).catch(() => null); return tileSet; },
+  // (once the file is here, a tile's stations that the file has are not kept: they are never read from a tile)
   take: (st) => !(fileFirst() && dots && FILE.covers(st.id, st.ll)),
 });
 const platformSources = (): PlatformSource[] => (fileFirst() ? [FILE, TILES] : [TILES, FILE]);
+/** Whether a station of the engine's tiles is drawn and opened from them: one the file does not cover. (Before the
+ *  file has come, a Swiss number waits for it: its dots are the file's or, should the file lack it, drawn then.) */
 const ofTiles = (st: SourceStation) => !fileFirst() || !FILE.covers(st.id, st.ll);
 const tilesAt = (lng: number, lat: number) =>
   !!tileSet && (!tileSet.bounds || (lng >= tileSet.bounds[0] && lng <= tileSet.bounds[2] && lat >= tileSet.bounds[1] && lat <= tileSet.bounds[3]));
@@ -92,6 +107,9 @@ export function platformsNow(id: StationId, at: LngLat | null): SourceStation | 
   return null;
 }
 
+/** The engine's meta has answered: the tiles it lists now. Another set than before (another build of the engine): what
+ *  was loaded of the old one goes, and the tiles' dots are made again (the file's stay as they are: they do not depend
+ *  on the set). */
 function engineMeta(meta: Parameters<typeof platformTiles>[0]) {
   const next = platformTiles(meta);
   if ((next?.path ?? '') === (tileSet?.path ?? '')) return;
@@ -105,6 +123,9 @@ function engineMeta(meta: Parameters<typeof platformTiles>[0]) {
 const tileStops = new WeakMap<SourceStation, PlatformStop>();
 const madeStops = new Map<string, PlatformStop>();
 
+/** A station of the engine's tiles as its card reads it: its edges that have a place of their own (one the feed names
+ *  but places at the station is said on each departure, and not put on the map as if its place were known), a track
+ *  the timetable has in its sector parts as one edge (dotEdges(): `ids`, every boarding point it stands for). */
 function tileStop(st: SourceStation): PlatformStop {
   let s = tileStops.get(st);
   if (!s) {
@@ -132,20 +153,34 @@ function stopOf(ref: StopRef): PlatformStop | undefined {
 let fileDots: PlatformDot[] = [];
 let tileDots: PlatformDot[] = [];
 let tileArea: number[] | null = null;
+/** The area whose tiles are asked for and have not all come: while the view stays inside it, a moving map does
+ *  nothing more about them (what comes is drawn then: TILES.onLoaded). */
 let tileAsked: number[] | null = null;
+// Where the file draws the view (a stop of the file is on the screen: Switzerland), the engine's tiles are not asked
+// for with the view at all, so that a Swiss view costs what it cost without tiles: nothing fetched, nothing read,
+// nothing held (docs/stop-positions.md, "Platforms from the engine's tiles"; asked for with the view, a tile shared a slow line with the map and the
+// file and the first dot came later; asked for once the map had come to rest, it still left 0.1 MB of the page's heap
+// behind). They are asked for there when something asks for a station the file has not (a tap on a stop of the map,
+// a board by key, the stops nearest to a place), and what has been loaded is drawn. Where the file has nothing on
+// the screen, the tiles are all there is, and are asked for at once.
+/** The area whose tiles are not asked for (the file draws there); null: none. */
 let tileHeld: number[] | null = null;
+/** Whether any tile of the set has been loaded (then a view the file draws shows what the tiles have there too). */
 let tilesSeen = false;
+/** The tiles' dots are asked for this far from the view's centre at most (0.04°, ~4 km: a few tiles, however far a
+ *  tilted map sees), and half a view beyond the view. */
 const TILE_REACH = 4000;
 const within = (v: number[], a: number[]) => v[0] >= a[0] && v[1] >= a[1] && v[2] <= a[2] && v[3] <= a[3];
 
 function tilesWait(view: number[]): boolean {
   if (!fileFirst()) return false;
   if (!dots) {
+    // the file is still to come: it is waited for where it has its stops, Switzerland's region
     const c = map.getCenter();
     const home = regionOfCountry('ch');
     return !!home && regionsAt([c.lng, c.lat]).includes(home);
   }
-  return anyEdgeIn(dots, view);
+  return anyEdgeIn(dots, view); // (nothing of the file on the screen: abroad, however near)
 }
 
 function showPlatformsIfNeeded() {
@@ -199,12 +234,14 @@ function showPlatformsIfNeeded() {
       const w = view[2] - view[0], h = view[3] - view[1];
       const area = [view[0] - w / 2, view[1] - h / 2, view[2] + w / 2, view[3] + h / 2];
       const box: Box = [area[0] / 1e5, area[1] / 1e5, area[2] / 1e5, area[3] / 1e5];
+      // a view the file draws, and no tile has been loaded for anything: left alone, as if no tiles were listed
       const held = tilesWait(view);
       if (held && !tilesSeen) {
         tileHeld = area;
-        if (tileDots.length) { tileDots = []; changed = true; }
+        if (tileDots.length) { tileDots = []; changed = true; } // (dots of a set that is gone)
       } else {
         const { stations, complete } = TILES.areaNow(box);
+        // not all there: asked for (the tiles the map has left are let go), and drawn when they have come (TILES.onLoaded)
         if (complete) {
           tileArea = area;
           tileAsked = tileHeld = null;
@@ -215,20 +252,23 @@ function showPlatformsIfNeeded() {
           tileArea = null;
           tileAsked = area;
           tileHeld = null;
+          // (one that did not come, the connection gone: asked again by the next move after a while, not by every frame)
           void TILES.area(box).then(() => {
             if (tileAsked === area) setTimeout(() => { if (tileAsked === area) tileAsked = null; }, 16000);
           });
         }
         const next: PlatformDot[] = [];
         for (const st of stations) {
-          if (!ofTiles(st)) continue;
+          if (!ofTiles(st)) continue; // (a Swiss stop of the file: its dots are the file's)
           const id = stopKeyOf(st.id);
           const stop = tileStop(st);
+          // (a station of which no edge has a place of its own: its own point, the station as a whole)
           if (!stop.edges.length) {
             next.push({ type: 'Feature', properties: { id, ref: '', t: 1 }, geometry: { type: 'Point', coordinates: [st.ll[0], st.ll[1]] } });
           }
           stop.edges.forEach((e, i) => next.push({ type: 'Feature', properties: { id, i, ref: e.ref, t: 1 }, geometry: { type: 'Point', coordinates: e.ll } }));
         }
+        // (none before and none now, as in a view the file draws alone: the map is not handed the same dots again)
         if ((next.length || tileDots.length) && (complete || next.length !== tileDots.length)) {
           tileDots = next;
           changed = true;
@@ -253,7 +293,7 @@ export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 function indexPlatforms(pack: PlatformPack) {
   PLATFORMS.load(pack);
   dots = pack;
-  dotArea = tileArea = tileHeld = null;
+  dotArea = tileArea = tileHeld = null; // (the tiles' dots too: which of their stations the file has is known now)
   showPlatformsIfNeeded();
   platformDetail = pack; // (its sectors and tramMarks: from the worker, read when first asked for)
 }
@@ -350,6 +390,7 @@ export const platformsReady = new Promise<void>((resolve) => {
     }, () => { noFile(); resolve(); });
   };
 });
+/** The file did not come: Swiss stops are drawn from the engine's tiles too, where it lists any. */
 function noFile() { fileGone = true; tileArea = tileAsked = tileHeld = null; if (tileSet) showPlatformsIfNeeded(); }
 
 // Neutral white dots that only appear when zoomed in close (street level)
@@ -746,6 +787,9 @@ function boxAround(ll: LngLat, m: number): Box {
   return [ll[0] - dLng, ll[1] - dLat, ll[0] + dLng, ll[1] + dLat];
 }
 
+/** What is known of the stops around a place, loaded: the engine's tiles there, where it has any, and the file. The
+ *  file is not waited for where the tiles have come and show no Swiss stop near (a place abroad: the file has nothing
+ *  to say there). */
 async function stopsNear(ll: LngLat) {
   if (tilesAt(ll[0], ll[1])) {
     const box = boxAround(ll, NEAREST_M);
@@ -787,6 +831,12 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
   await openStopBoard(refs[0], refs);
   return true;
 }
+/** A stop's card by its key (its UIC number; of a station without one the engine's id: stopKeyOf()), with the stops
+ *  near it to switch to (the Android app's departures widget: '#go=board&id=…', main.ts; a stop found by the search;
+ *  one the base map shows). at: where it is, if the caller knows: the engine's tiles go by place. A Swiss number
+ *  from the file, as ever; a station the file has not from the engine's tiles; one they have not either (or without
+ *  tiles) as the engine's answer for it describes it (one request, which is its board too). False for a stop none of
+ *  them has; true too when something newer came first while it loaded (no "not on the map" for it). */
 export async function openBoardById(id: string, at?: LngLat | null): Promise<boolean> {
   const ask = ++boardAsks;
   const req = popup.req;
@@ -800,6 +850,7 @@ export async function openBoardById(id: string, at?: LngLat | null): Promise<boo
     if (lost()) return null;
     const st = PLATFORMS.get(id);
     if (!st) return false;
+    // (the stops near it as far as they are here: a Swiss stop's card does not wait for the engine's tiles)
     await openWithNear({ id }, stopCentre(st));
     return true;
   };
@@ -822,6 +873,8 @@ export async function openBoardById(id: string, at?: LngLat | null): Promise<boo
   for (const from of fileFirst() ? [fromFile, () => fromTiles(at)] : [() => fromTiles(at), fromFile]) {
     if ((await from()) !== false) return true;
   }
+  // a station the file has not (no Swiss number; a Swiss one of an engine with tiles, by its number alone): what the
+  // engine says of it, which is where it is too, for its tile
   if ((!isStationId(id) && !tileSet) || !KANTE_BOARD) return false;
   const made = await KANTE_BOARD.station(id).catch(() => null);
   if (lost()) return true;
@@ -835,6 +888,8 @@ export async function openBoardById(id: string, at?: LngLat | null): Promise<boo
 }
 
 type BaseStop = { uic: string; ll: LngLat } | (NamedStop & { uic?: undefined; ll: LngLat });
+/** What the outside source's `poi` layer calls a stop (OpenMapTiles' class and subclass; src/map-outside.ts
+ *  outsideStopLayers(), docs/map-terrain.md, "A stop beyond the border"). */
 const OUTSIDE_STOPS: Record<string, string[]> = { railway: ['station', 'halt', 'tram_stop', 'subway'], bus: ['bus_stop'] };
 const outsideName = (f: maplibregl.MapGeoJSONFeature) => String(f.properties.name ?? f.properties['name:latin'] ?? '').trim();
 const outsideStop = (f: maplibregl.MapGeoJSONFeature) =>
@@ -842,7 +897,7 @@ const outsideStop = (f: maplibregl.MapGeoJSONFeature) =>
 
 function baseStopAt(p: maplibregl.Point, r: number): BaseStop | null {
   const layers = (map.getStyle()?.layers || []).filter((l) => 'source-layer' in l && l['source-layer'] === 'poi').map((l) => l.id);
-  if (!layers.length) return null;
+  if (!layers.length) return null; // (a style without them: the aerial photo's)
   const stops = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers })
     .filter((f) => f.geometry.type === 'Point' && (Number(f.properties.station_id) > 0 || outsideStop(f)));
   if (!stops.length) return null;
@@ -854,7 +909,10 @@ function baseStopAt(p: maplibregl.Point, r: number): BaseStop | null {
     : { name: outsideName(f), cls: String(f.properties.class || ''), sub: String(f.properties.subclass || ''), ll };
 }
 
+/** How far from a stop the base map shows its stop in the platform data may be, when their numbers differ. */
 const BASE_STOP_M = 150;
+/** Its board; a stop the platform data has not by that number: the nearest stop's there, if it is that close. A tap
+ *  elsewhere (another stop, the empty map, a vehicle) while the platform data is still coming wins over it. */
 async function openBaseStop(s: { uic: string; ll: LngLat }) {
   const req = ++popup.req;
   if (fileFirst() || !tilesAt(s.ll[0], s.ll[1])) {
@@ -866,6 +924,10 @@ async function openBaseStop(s: { uic: string; ll: LngLat }) {
   if (!ok && req === popup.req) showToast('No departures known for this stop.');
 }
 
+/** A stop of the map beyond the border, which gives its name and place and no id: the engine's station of that name
+ *  nearest to it (src/stop-resolve.ts: one search request, inside a box of a few hundred metres), and its board. A
+ *  place the engine's timetable does not reach, as its meta says, is not asked for. No station of that name there:
+ *  the stop the platforms have at that very spot, if any. */
 async function openOutsideStop(s: NamedStop & { ll: LngLat }) {
   const req = ++popup.req;
   const none = () => { if (req === popup.req) showToast('No departures known for this stop.'); };

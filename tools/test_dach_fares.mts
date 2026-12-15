@@ -161,6 +161,8 @@ const at10 = Date.UTC(2026, 11, 20, 9, 0);
   holdPass('klimaticket', false);
   assert.strictEqual(m.has('passes-v1'), false, 'clearing last pass deletes key');
 
+  // (that the Swiss suggestions leave euro trips out, pricing-panel.ts recommendFromHistory, is not tested here: the
+  // panel is DOM code, which the tools' type check does not load)
   keepTripsWhen(() => true);
   const ride = (from: string, to: string, at: string) => ({ from, to, departure: at, rides: [['RE 1', from, to, at]] });
   assert.strictEqual(PRICING_HISTORY.confirm({ ...ride('Hamburg Hbf', 'Lübeck Hbf', '2026-12-10T08:00:00Z'), fare: 16.5, halfFare: null, currency: 'EUR', country: 'de', regional: true }), 'saved', 'EUR trip saved');

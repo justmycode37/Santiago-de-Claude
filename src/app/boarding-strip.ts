@@ -77,6 +77,8 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
       : h('div', 'coach-caption', 'No crowding forecast for this train'));
 }
 
+// A bus (or another ride without a coach order) with the engine's forecast from where you board (MVV's regional buses,
+// from what was counted on them; docs/train-formation.md): the crowding line alone, of one class; without one, nothing.
 function crowdStrip(st: JourneyRideStep) {
   const leg = st.s.legs[0], board = st.s.stops[0];
   if (!board || !feedHas(leg.feed, 'occupancy') || !KANTE.has('occupancy')) return null;
@@ -93,6 +95,8 @@ export function boardingStrip(st: JourneyRideStep) {
   if (!leg || !leg.line) return null;
   if (leg.line.mode !== Mode.RAIL) return crowdStrip(st);
   const stop = st.s.from, board = st.s.stops[0];
+  // where neither is published (the trains of Germany's and Austria's feeds: no coach order, and a forecast only of
+  // MVV's buses), no strip at all rather than a line saying so
   if (!feedHas(leg.feed, 'formation') && !(board && feedHas(leg.feed, 'occupancy') && crowdOfCall(board))) return null;
   const key = [leg.tripId, leg.serviceDate, stop.aimedDep ?? stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
   const cached = strips.get(st);

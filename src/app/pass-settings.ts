@@ -1,8 +1,12 @@
-// Settings › Personal preferences toggles for German & Austrian travel passes (shown only for covered countries).
+// ---- Settings › Personal preferences: the travel passes of Germany and Austria the traveller holds (src/passes.ts),
+//      under the Half Fare switch. Shown only while the app covers the country (plan decision 12: what a region does
+//      not have is not offered); for Switzerland alone, nothing here. ----
 import { switchRow } from '../extensions/settings-ui.ts';
 import { PASS_PRICES, heldPasses, holdPass, onPassesChange, type PassId } from '../passes.ts';
 import { coveredCountries, onCoveredCountries } from '../regions.ts';
 
+// The rows: the passes that cover journeys, and the discount cards (the regional KlimaTickets are left out: the app
+// cannot tell which journeys they cover, src/passes.ts covers()).
 const ROWS: { id: PassId; note: string }[] = [
   { id: 'deutschlandticket', note: 'Regional and local transport in Germany. Journeys on it show as covered.' },
   { id: 'bahncard25', note: '25 % off bahn.de’s fares.' },
@@ -39,7 +43,7 @@ function build(into: HTMLElement) {
   status.setAttribute('role', 'status');
   status.hidden = true;
   into.after(status);
-  onPassesChange(renderPasses);
+  onPassesChange(renderPasses); // (another tab)
   onCoveredCountries(renderPasses);
 }
 

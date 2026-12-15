@@ -1,5 +1,9 @@
-// Static platform tiles ("pf1" protobuf, docs/engine-contract.md): wire decoder, Web Mercator grid addressing
-// matching Rust kante/engine/crates/tiles/src/lib.rs, LRU tile cache, and Swiss file platform source.
+// Static platform tiles ("pf1" protobuf, docs/engine-contract.md, "Platform tiles"): wire decoder, Web Mercator grid
+// addressing matching Rust kante/engine/crates/tiles/src/lib.rs, LRU tile cache, and Swiss file platform source.
+// Until an engine lists platform tiles (Meta.tiles, kind "platforms"), the Swiss file (platforms.bin) is the only
+// source; with tiles, the file stays the source for the stations it has, and the tiles are the source for all others.
+// What is loaded stays bounded (LRU eviction, cancelling requests for tiles the map has left, 204 for empty tiles,
+// single meta refresh on 404/410 when the engine has a new build). Pure: fetch and host state are handed in.
 import { QuayPrecision } from './gen/kante/v1/engine_api.js';
 import type { PlatformIndex, PlatformStop } from './platform-index.ts';
 import type { PlatformPack } from './platform-pack.ts';
@@ -21,18 +25,28 @@ export interface SourceEdge {
   id?: string;
   registry?: string;
   source?: string;
+  /** False when the edge is named but placed at its station (QuayPrecision EDGE_AT_STATION); absent: its own place. */
   placed?: boolean;
+  /** "AB": the sectors of the platform this boarding point is; absent: none, or not said (the Swiss file). */
   sectors?: string;
 }
+/** A station with its edges: at least one in the Swiss file; none in a tile where the engine knows nothing but the
+ *  station (a stop of a feed without boarding points): the station is then its own point, `ll`. */
 export interface SourceStation {
   id: StationId;
   name: string;
   mode: VehicleKind;
+  /** The station's own place (what a tile files it under). */
   ll: Lng_Lat;
   edges: SourceEdge[];
 }
+/**
+ * Platforms and stop edges, by station or by area. A source answers from what it has loaded (the `…Now` calls, for
+ * drawing: never a request) and loads what it lacks (the promises). A station is always whole: every edge it has.
+ */
 export interface PlatformSource {
   readonly kind: 'file' | 'tiles';
+  /** Decided without loading anything (the Swiss file for Swiss UIC numbers, once loaded only those it has; tiles inside bounds). */
   covers(id: StationId, ll: Lng_Lat | null): boolean;
   station(id: StationId, ll: Lng_Lat | null, signal?: AbortSignal): Promise<SourceStation | null>;
   stationNow(id: StationId, ll: Lng_Lat | null): SourceStation | null | undefined;
@@ -46,13 +60,21 @@ export interface TileEdge {
 }
 export interface TileStation { id: string; name: string; pos: [number, number]; modes: number[]; edges: TileEdge[] }
 
+/** The format of platform tiles this app reads. A set of another format is not used (the file stays the source). */
 export const PLATFORM_TILE_FORMAT = 'pf1';
+/** How far beyond a box stations are asked for, in metres: a station is filed under its own place, and its edges
+ *  may lie this far from it (the longest platforms, the widest bus stations). */
 export const STATION_REACH_M = 1000;
+/** A station served in several ways is said by the first of these it has (a railway station with buses is a station). */
 const MODE_RANK: VehicleKind[] = ['train', 'tram', 'cable', 'boat', 'bus'];
+/** After a failed tile (not 204, not a path gone): how long until it is asked for again. */
 const RETRY_MS = 15_000;
 const inBox = (ll: Lng_Lat, [w, s, e, n]: Box) => ll[0] >= w && ll[0] <= e && ll[1] >= s && ll[1] <= n;
 
-/** First source covering the station, or null (caller orders Swiss file before engine tiles). */
+/** The first of the sources that covers the station, or null. The order is the caller's: the Swiss file before the
+ *  engine's tiles, so that a Swiss station is drawn from the file as it has always been (the file has what the tiles
+ *  lack: bearings guessed from the road, one point per track, the sector signs: docs/stop-positions.md, "Platforms from the engine's tiles") and the tiles
+ *  are for every station the file has not. */
 export function sourceFor(sources: readonly PlatformSource[], id: StationId, ll: Lng_Lat | null): PlatformSource | null {
   return sources.find((s) => s.covers(id, ll)) ?? null;
 }
@@ -86,6 +108,7 @@ export function tilesOfBox([w, s, e, n]: Box, z: number, reachM = STATION_REACH_
 }
 
 export const tileOfStation = (ll: Lng_Lat, set: TileSetInfo): TileKey => tileOf(ll, set.zoom);
+/** A tile's address: `<engine><path>/<z>/<x>/<y>.<format>`. The address never changes what it gives (the path names the content): kept for good. */
 export const tileUrl = (engine: string, set: TileSetInfo, t: TileKey): string => `${engine}${set.path}/${t.z}/${t.x}/${t.y}.${set.format}`;
 
 export function platformTiles(meta: {
@@ -106,7 +129,15 @@ export function platformTiles(meta: {
   return null;
 }
 
-// ---- pf1 wire decoder (hand-decoded to keep @bufbuild/protobuf off first paint) ----
+// ---- pf1 wire decoder (PlatformTile in kante/proto/kante/v1/engine.proto) ----
+// Read by hand, not with the generated code: the platform dots are among the first things a zoomed-in map draws, and
+// the API's runtime (src/gen, @bufbuild/protobuf) is loaded with the engine's client, after the first view. A field
+// this reader does not know is passed over, as protobuf asks; a tile cut short or not a message throws (src/vector-lines.ts).
+//   PlatformTile     1 stations: repeated PlatformStation
+//   PlatformStation  1 id   2 name   3 pos: Coord   4 modes: repeated Mode   5 edges: repeated PlatformEdge
+//   PlatformEdge     1 id (Quay.id)   2 sloid   3 label   4 sectors   5 pos: Coord   6 bearing: optional float
+//                    7 level: optional float   8 precision: QuayPrecision   9 source   10 modes: repeated Mode
+//   Coord            1 lat_e7: sfixed32   2 lon_e7: sfixed32
 function readCoord(r: Pbf): [number, number] {
   let lat = 0, lon = 0;
   for (let t = r.tag(); t; t = r.tag()) {
@@ -118,6 +149,7 @@ function readCoord(r: Pbf): [number, number] {
 }
 
 function readModes(r: Pbf, wire: number, out: number[]) {
+  // (one by one, or packed: both are the same field)
   if (wire === 0) out.push(r.varint());
   else if (wire === 2) {
     const p = r.sub();
@@ -175,6 +207,8 @@ export function modeOf(modes: readonly number[]): VehicleKind {
   return MODE_RANK.find((m) => have.has(m)) ?? 'bus';
 }
 
+/** A boarding point as the app's edge: the engine's precision kept (an edge named but placed at its station is not
+ *  put on the map as if it had a place of its own: "placed" false). */
 export function sourceEdge(e: TileEdge): SourceEdge {
   const out: SourceEdge = {
     ref: e.label,
@@ -191,6 +225,9 @@ export function sourceEdge(e: TileEdge): SourceEdge {
   return out;
 }
 
+/** A tile's stations as the app reads them (those without an id left out: nothing could ask for them). Its edges are
+ *  its boarding points that are more than the station itself: one the timetable knows only as the stop (precision
+ *  STATION) is none, so a station of which nothing else is known has no edge, and is its own point. */
 export function platformTileStations(bytes: Uint8Array): SourceStation[] {
   const out: SourceStation[] = [];
   for (const s of readPlatformTile(bytes)) {
@@ -206,7 +243,13 @@ export function platformTileStations(bytes: Uint8Array): SourceStation[] {
   return out;
 }
 
-/** Collapses sector-split tracks onto one map dot (whole-track edge preferred) while keeping distinct same-named bays. */
+// ---- What the timetable's boarding points ask of who draws them (docs/stop-positions.md, "Platforms from the engine's tiles") ----
+/** A station's edges as the dots of the map: one for each that has a place of its own, and one for a track the
+ *  timetable has in the parts trains stop at (the same name with sectors "A-C", "D-F": each at the middle of its
+ *  sectors). Such a track is one dot: the part without sectors (the track as a whole), else the first. `ids`: the
+ *  engine's ids of every boarding point the dot stands for, by which a departure finds its dot. Edges of one name that
+ *  are no parts of each other (a bay "A" on either side of a street) stay a dot each, as in the Swiss file. In the
+ *  order of the station's edges. */
 export function dotEdges(edges: readonly SourceEdge[]): { edge: SourceEdge; ids: string[] }[] {
   const split = new Set<string>();
   for (const e of edges) if (e.ref && e.sectors && e.placed !== false) split.add(e.ref);
@@ -226,6 +269,10 @@ export function dotEdges(edges: readonly SourceEdge[]): { edge: SourceEdge; ids:
   return out;
 }
 
+/** The edge of a station that a name means ("7", "41/42"): of a station of the tiles the one named exactly so, the
+ *  timetable's own name (Zürich HB's "41/42" has the key of a "41"), before those of the same key; of several the
+ *  track as a whole before its sector parts. Of a station of the Swiss file the first of that key, as ever. Null:
+ *  none that has a place of its own. */
 export function edgeNamed(st: { edges: readonly SourceEdge[] }, name: string): SourceEdge | null {
   const placed = st.edges.filter((e) => e.placed !== false);
   const raw = name.trim().toUpperCase();
@@ -241,6 +288,8 @@ export interface PackPlaces { stopOf: Uint32Array; cells: Map<number, number[]> 
 const cellOf = (x: number, y: number) => Math.floor(x / DOT_CELL) * 100000 + Math.floor(y / DOT_CELL);
 const placesOf = new WeakMap<PlatformPack, PackPlaces>();
 
+/** Per edge its stop (by their places in the data), and the edges by square: made the first time they are needed (not
+ *  when the data comes, which is when the page is busiest). */
 export function packPlaces(pack: PlatformPack): PackPlaces {
   let p = placesOf.get(pack);
   if (p) return p;
@@ -326,6 +375,7 @@ export function filePlatformSource(host: FileSourceHost): PlatformSource {
   };
   return {
     kind: 'file',
+    // (a Swiss number: the file's, and once the file is here, only those it has)
     covers: (id) => { const uic = uicOf(id); return uic !== null && (!host.pack() || !!host.index.get(uic)); },
     async station(id) { host.start(); await host.ready; return now(id) ?? null; },
     stationNow: (id) => now(id),
@@ -339,14 +389,19 @@ export function filePlatformSource(host: FileSourceHost): PlatformSource {
 export interface TileSourceHost {
   engine(): string | null;
   set(): TileSetInfo | null;
+  /** Asks the engine's meta again and answers the set it lists now (a path gave 404: the engine has another build). */
   refresh(): Promise<TileSetInfo | null>;
   fetch?: (url: string, init: { signal: AbortSignal }) => Promise<{ status: number; ok: boolean; arrayBuffer(): Promise<ArrayBuffer> }>;
+  /** Which of a tile's stations are kept as it is read (default: all). The app leaves out those its Swiss file has:
+   *  they are never read from a tile, and a Swiss view's tiles would hold hundreds of them for nothing. */
   take?: (st: SourceStation) => boolean;
+  /** How many tiles are kept (default 48: at zoom 12 a phone's view of a town is 1 to 4 of them). */
   keep?: number;
+  /** How many tiles one area may ask for (default 16); a larger area (the map zoomed out) is not asked for at all. */
   most?: number;
 }
 interface Tile { key: string; stations: SourceStation[]; used: number }
-interface Pending { promise: Promise<Tile>; stop: AbortController; held: number }
+interface Pending { promise: Promise<Tile>; stop: AbortController; /** asked for by station(): not cancelled when the map moves on */ held: number }
 
 export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loaded(): SourceStation[]; clear(): void } {
   const keep = host.keep ?? 48;
@@ -357,6 +412,7 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
   const failedAt = new Map<string, number>();
   const byId = new Map<string, { st: SourceStation; tile: Tile }>();
   const listeners = new Set<() => void>();
+  /** The tiles of the area last asked for: never dropped, and the only ones whose requests go on. */
   let wanted = new Set<string>();
   let tick = 0;
   let told = false;
@@ -387,6 +443,7 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
   function put(tile: Tile) {
     tiles.set(tile.key, tile);
     for (const st of tile.stations) byId.set(st.id, { st, tile });
+    // too many: the least recently used go, never those of the area on show
     if (tiles.size > keep) {
       const old = [...tiles.values()].filter((t) => !wanted.has(t.key)).sort((a, b) => a.used - b.used);
       for (const t of old.slice(0, tiles.size - keep)) drop(t.key);
@@ -415,6 +472,7 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
         const res = await doFetch(tileUrl(host.engine()!, set, t), { signal: stop.signal });
         if (res.status === 204) return { key, stations: [], used: ++tick };
         if (res.status === 404 || res.status === 410) {
+          // the path is gone: the engine's meta says where the tiles are now (asked once for all the tiles that find it so)
           const now = again ? await (refreshing ||= host.refresh().finally(() => { refreshing = null; })) : null;
           if (now && now.format === PLATFORM_TILE_FORMAT && now.path !== set.path) {
             pending.delete(key);
@@ -477,6 +535,7 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
       const t = tileOf(ll, set.zoom);
       const key = keyOf(set, t);
       const promise = load(set, t, true);
+      // (the caller gives up: the request goes on only while someone else waits for it)
       const release = () => {
         const g = pending.get(key);
         if (g && --g.held <= 0 && !wanted.has(key)) g.stop.abort();
@@ -502,6 +561,7 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
       const want = tilesOfBox(box, set.zoom);
       if (want.length > most) return [];
       wanted = new Set(want.map((t) => keyOf(set, t)));
+      // the tiles the map has left: their requests end here (unless a station is waited for in one)
       for (const [k, p] of pending) {
         if (!wanted.has(k) && p.held <= 0) p.stop.abort();
       }

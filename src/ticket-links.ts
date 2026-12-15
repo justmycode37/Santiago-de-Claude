@@ -19,6 +19,9 @@ export function ticketTime(ms: number) {
   }).formatToParts(new Date(ms)).map((p) => [p.type, p.value])) as Record<'year' | 'month' | 'day' | 'hour' | 'minute', string>;
 }
 
+/** The shop for a journey from `from`: the one of the country it starts in. sbb.ch for Switzerland and Liechtenstein,
+ *  and, as before Germany and Austria came, wherever else the Swiss timetable starts one (Milano, Paris) or the id does
+ *  not say the country. */
 export const shopFor = (from: TicketEnd): TicketShop => SHOP_OF[from.country || countryOf(from.id) || ''] || 'sbb';
 
 export function ticketLinkFor(a: TicketEnd, b: TicketEnd, depMs: number): TicketLink | null {
@@ -42,6 +45,7 @@ export function ticketLinkFor(a: TicketEnd, b: TicketEnd, depMs: number): Ticket
       sts: 'true', so: a.name, zo: b.name, soid: `A=1@L=${ea}@`, zoid: `A=1@L=${eb}@`,
       hd: `${day}T${t.hour}:${t.minute}:00`, hza: 'D', kl: '2',
     });
+    // (URLSearchParams writes a space as "+", which the shop's fragment reads as a plus: %20)
     return link(`https://www.bahn.de/buchung/fahrplan/suche#${f.toString().replace(/\+/g, '%20')}`, true);
   }
   const q = new URLSearchParams(ea && eb

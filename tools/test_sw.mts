@@ -27,6 +27,7 @@ const network = (input: string | { url: string }): Promise<Response> => {
   const res = new Response(st === 200 ? `${url} #${++answers}` : 'no', {
     status: st, headers: { 'content-type': 'application/x-protobuf', 'content-encoding': 'gzip', 'content-length': '7' },
   });
+  // (as a browser gives a readable answer of another site: Node's own would be of type "default")
   Object.defineProperty(res, 'type', { value: 'cors' });
   Object.defineProperty(res, 'url', { value: url });
   return Promise.resolve(res);
@@ -44,6 +45,7 @@ Object.assign(globalThis, {
   },
   fetch: network,
 });
+// (by an address made here: the worker's file is checked with its own tsconfig, src/sw, not with the tools')
 await import(String(new URL('../src/sw/sw.ts', import.meta.url)));
 
 async function ask(url: string, init?: RequestInit): Promise<{ handled: boolean; res: Response | null; error: unknown; text: string | null }> {

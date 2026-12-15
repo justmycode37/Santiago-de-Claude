@@ -572,7 +572,12 @@ const appLang = {
   picker: pickerLayer,
   /** The app's language as Google Translate names it: 'en', 'de-CH'/'de-DE'/'de-AT', 'zh-CN', 'iw', … */
   get code(): string { return lang; },
+  /** The locale numbers, dates and money are written in (src/locale.ts): the German variant's own, French and
+   *  Italian as in Switzerland; any other language the app's Swiss default, as before. */
   get locale(): string { return germanOfTag(lang) ? lang : lang === 'fr' || lang === 'it' ? `${lang}-CH` : 'de-CH'; },
+  /** `text` in the app's language, to `cb` (at once in English): for words that are only said, never shown, such as
+   *  what a screen reader is told (src/announce.ts), which the page's translation does not see. country: of the stop
+   *  whose boarding point the text names (src/platform-word.ts), whose word it is then said in. */
   say: (text: string, cb: (t: string) => void, country: string | null = null) => { if (lang === 'en' || !worth(text)) cb(text); else translate(text, cb, country); },
   /** The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
    *  ones the service offers (['de', 'fr', 'it', 'en']), else `fallback` ('en' when left out). */

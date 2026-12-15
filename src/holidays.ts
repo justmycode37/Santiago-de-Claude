@@ -1,10 +1,21 @@
-// Public (PH) and school (SH) holiday grid lookup from GetHolidays (OpenHolidays + OSM boundaries, docs/regions.md).
-// A place maps to its grid cell's areas (one, or several on a border; all areas when off-grid/unlocated):
-// 'all' = holiday across the whole of every area in the cell, 'some' = partial/border/unloaded/out-of-range, '' = none.
+// ---- Public and school holidays by where a place is: the engine's (GetHolidays, its feature "holidays"), the regions'
+//      calendars (OpenHolidays) on their areas (a German or Austrian state, a Swiss canton, Liechtenstein) as
+//      OpenStreetMap's boundaries draw them (docs/regions.md, "Public and school holidays"). src/opening-hours.ts asks
+//      whether a day is one at a place, to read "PH off" and the like.
+//
+// A place is in the areas of its grid cell (about a kilometre): one, or more along a border. The answer is 'all' when
+// the day is a holiday in the whole of each of them, 'some' when in one of them or in part of one (some of its
+// municipalities, some school types, half the day), '' in none. A place in no area (abroad, a lake), or no place, may
+// be in any of them; and while the holidays are not known (not loaded yet, no engine, a day outside those loaded)
+// every day is 'some': nothing is said that a holiday could make wrong. Pure: no DOM, nothing runs as it loads (the
+// page hands the engine's answer to useHolidays(): src/app/map.ts). ----
+
 export type HolidayKind = 'all' | 'some' | '';
+/** Days `from` to `to` (days since 1970-01-01, both included): a holiday in the whole area, or in part of it. */
 export interface HolidaySpan { from: number; to: number; part: boolean }
 export interface HolidayArea { code: string; name: string; public: HolidaySpan[]; school: HolidaySpan[] }
 export interface Holidays {
+  /** The days known, both included. */
   first: number;
   last: number;
   areas: HolidayArea[];
@@ -13,6 +24,7 @@ export interface Holidays {
   step: number;
   cols: number;
   rows: number;
+  /** Each cell's set (row by row from the south); a set is its areas' indexes, sets[0] none. */
   cells: Uint16Array;
   sets: number[][];
 }
@@ -52,6 +64,8 @@ let data: Holidays | null = null;
 export function useHolidays(h: Holidays | null) { data = h; }
 export const holidaysKnown = (): boolean => !!data;
 
+/** The areas a place may be in (indexes into the holidays' areas): its cell's, or every area where it is in none or
+ *  there is no place; null while no holidays are known. */
 export function holidayAreasAt(ll?: LngLat | null): number[] | null {
   const h = data;
   if (!h) return null;
@@ -81,6 +95,11 @@ function inArea(spans: HolidaySpan[], day: number): HolidayKind {
   return s && s.from <= day ? (s.part ? 'some' : 'all') : '';
 }
 
+/**
+ * Whether a day is a public holiday (`school`: in the school holidays) at a place that may be in any of the areas
+ * `areas` (as holidayAreasAt() gives them): 'all' in the whole of each, 'some' in one of them or in part of one, '' in
+ * none; 'some' when it is not known (`areas` null, or a day the holidays loaded do not have).
+ */
 export function holidayKind(date: Date, areas: number[] | null, school = false): HolidayKind {
   const h = data;
   const day = dayNumber(date);

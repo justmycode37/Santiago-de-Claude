@@ -10,7 +10,10 @@ import { tileLat, tileLng } from './geo.ts';
 /** A line of a tile: its class, whether it runs in a tunnel, whether it is one way (a road), its points [lon, lat]. */
 export interface TileLine { cls: string; tunnel: boolean; oneway: boolean; pts: LngLat[] }
 
-// ---- protocol buffers: varints, lengths, skipping ----
+// ---- protocol buffers, read by hand: varints, lengths, skipping ----
+// For the two formats the page reads before (or without) the API's generated code: the engine's platform tiles
+// (src/platform-tiles.ts) and the base map's vector tiles. Every read is checked against the end of what is read:
+// bytes cut short, or a length that runs past them, throw instead of being read as if they were there.
 const cutShort = () => new Error('pbf: cut short');
 export class Pbf {
   buf: Uint8Array; pos: number; end: number;
@@ -168,7 +171,10 @@ function clipSeg(a: [number, number], b: [number, number], e: number): [[number,
   return [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1]];
 }
 
-/** Polygon rings of `layer` where property `key` is in `values`, flat [x0, y0, …] in tile units. */
+/** The rings of the polygons of layer `layer` whose property `key` is one of `values`, in the tile's own units (the
+ *  layer's `extent` a tile side; a tile's polygons reach a little beyond it), each ring flat: x0, y0, x1, y1, …
+ *  For the base map's border (swisstopo's tiles carry the polygons of Switzerland and Liechtenstein, in its layer
+ *  `administrative_unit`: src/map-tiles.ts). */
 export function tileRings(buf: Uint8Array, layer: string, key: string, values: Set<string>): { extent: number; rings: number[][] } {
   const p = new Pbf(buf);
   const rings: number[][] = [];
@@ -238,8 +244,16 @@ export function inRings(rings: number[][], x: number, y: number): boolean {
   return inside;
 }
 
+/** The layers of a tile whose lines and polygons are names or stand up from the map (a road's name along it, a lake's,
+ *  a building): what a fill laid over the ground does not hide. */
 const NAMED_SHAPES = new Set(['transportation_name', 'water_name', 'building']);
-/** Strips points (labels/POIs) and NAMED_SHAPES features inside `rings` from an MVT byte buffer. */
+/**
+ * A tile without what lies inside `rings` (in units of `extent` a tile side: tileRings()) and would show through a
+ * fill laid over them: every point (a name, an icon, a house number), and the lines and polygons of NAMED_SHAPES, by a
+ * point of theirs (a line's middle vertex, a polygon's first). Everything else is kept as it is: the tile's bytes, with
+ * those features left out. For the tiles of the base map outside Switzerland that cross the border (src/map-tiles.ts):
+ * swisstopo's map lies over them inside it, and its own names are there.
+ */
 export function withoutInside(tile: Uint8Array, rings: number[][], extent: number): Uint8Array {
   if (!rings.length) return tile;
   const p = new Pbf(tile);

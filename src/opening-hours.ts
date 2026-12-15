@@ -4,11 +4,22 @@
 //
 // Understood: '24/7'; rules separated by ';' (a later rule replaces an earlier one for the days it names) or by
 // ',' before a day (Mo-Fr 08:00-12:00, Sa 09:00-16:00: it adds to the days it names), each with days (Mo-Fr, Sa,Su,
-// Mo-Su, PH, SH, also none = every day) and times (08:00-12:00,13:30-18:00; past midnight as 18:00-02:00 or
-// 18:00-26:00) or 'off'/'closed'. Months, weeks, sunrise, open ends (18:00+) and the like are not (returns null).
-// PH (public holidays, plus 'PH -1 day'/'PH +1 day') and SH (school holidays, e.g. 'SH Mo-Fr 09:00-12:00', 'SH off')
-// follow the place's canton/state via src/holidays.ts: 'all' applies the rule, 'some' (partial area, border cell,
-// unloaded calendar, or PH+SH conflict) returns null unless the rule matches the normal weekday hours.
+// Mo-Su, PH, also none = every day) and times (08:00-12:00,13:30-18:00; past midnight as 18:00-02:00 or
+// 18:00-26:00) or 'off'/'closed'; a rule for the school holidays ('SH Mo-Fr 09:00-12:00', 'SH off': the days it
+// names that are in them). Months, weeks, sunrise, open ends (18:00+) and the like are not: then null, and the card shows the hours as mapped without saying open or closed. The days before and after
+// public holidays ('Sa,PH -1 day 07:30-17:00') are: their own line on the card, and their hours on the day before
+// (after) a holiday there.
+//
+// Public holidays ('PH off', 'Su,PH 10:00-17:00') are those of the canton or state the place is in, by its position
+// (src/holidays.ts, where the caller passes it; without, those of every area the engine knows). The PH rule is used on
+// a day that is a holiday in the whole of the place's areas; on one that is a holiday in part of them only (some
+// municipalities, a cell on a border), or while the holidays are not known, nothing is said (null) unless the place
+// keeps that weekday's hours on holidays anyway; every other day follows the week. Where the value can be read two
+// ways (a weekday named again after the holidays, hours past midnight into a holiday), nothing is said either.
+// The school holidays are the area's the same way: their hours on a day in the school holidays of the whole of the
+// place's areas, nothing said on one in part of them, or on one that is also a public holiday where both name other
+// hours than the week. weekLines() writes the week out ('Monday: 08:00–18:30', 'Public holidays: Closed', 'Monday in
+// school holidays: 09:00–12:00') for the card, from the same rules.
 
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';

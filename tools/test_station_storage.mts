@@ -12,6 +12,7 @@ import {
   sameStation, spellingsOf, stationId, stationOfUic, stopKeyOf, uicOf,
 } from '../src/station-id.ts';
 
+// (by their addresses, as test_shared_journey.mts: the type checks would follow their types into the page's modules)
 const L = await import(new URL('../src/shared-journey.ts', import.meta.url).href);
 const J = await import(new URL('../src/saved-journeys.ts', import.meta.url).href);
 
