@@ -425,6 +425,8 @@ mod tests {
         assert!(j.cancelled && j.journey_ref.is_empty() && j.calls.is_empty());
     }
 
+    /// The header is the document's wherever it stands: an entity before it is judged by the document's time and
+    /// timetable version, not by none.
     #[test]
     fn the_header_after_the_entities() {
         let (f, head) = (feed(), header(1_795_211_721, "20261118"));

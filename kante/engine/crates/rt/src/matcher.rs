@@ -181,6 +181,7 @@ struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
+    /// `None`: no such feed.
     fn of(tt: &'a Timetable, feed: FeedIdx) -> Option<Self> {
         let f = tt.feed(feed);
         (feed == 0 || f.is_some()).then(|| Scope {
@@ -615,7 +616,7 @@ impl Matcher {
         let n_known = calls.iter().filter(|c| !c.extra && c.station != NONE).count() as u32;
         let has_times = calls.iter().any(|c| c.aimed != 0);
 
-        // 1. Static trip id (GTFS-RT), and aliases.
+        // 1. Static trip id (GTFS-RT), and the trips that stand for it.
         if !j.trip_id.is_empty() {
             let before = out.len();
             if let Some(t) = self.trip_of_id(tt, feed, &j.trip_id).filter(|&t| tt.trip_active(t, day)) {
@@ -625,6 +626,7 @@ impl Matcher {
                 }
             }
             for alias in self.idx.find_trip_aliases(tt, feed, &j.trip_id) {
+                // the kept trip's service date: the day the feed names, plus the days it counts the run later
                 let date = day + alias.days as Date;
                 if alias.feed != feed || (alias.service != NONE && !tt.service_active(alias.service, date)) || !tt.trip_active(alias.trip, date) {
                     continue;
@@ -637,6 +639,7 @@ impl Matcher {
                 let cand = self.align_range(tt, alias.trip, date, &calls, lo, hi);
                 if n_calls == 0 || cand.score.aligned > 0 {
                     let mut m = self.overlay(tt, sc, j, rt_calls, &cand, MatchMethod::TripId, n_calls);
+                    // On a partial stretch, scope cancellation to the aliased stretch only.
                     if j.cancelled && (lo > 0 || hi < n) {
                         m.live.cancelled = false;
                         if m.live.skipped.is_empty() {
@@ -1374,12 +1377,15 @@ mod tests {
     fn another_feeds_trip_id_does_not_reach_this_feeds_trip() {
         let (tt, t_ch, _, _, _) = two_feeds();
         let m = Matcher::new(&tt);
+        // DELFI cancels a trip of its own named T1, without calls: the Swiss T1 is not it
         let j = RtJourney { trip_id: "T1".into(), operating_day: "2026-11-20".into(), cancelled: true, ..Default::default() };
         let mut out = Vec::new();
         assert_eq!(m.match_journey(&tt, 1, &j, &mut out), Err(Unmatched::NotFound));
         assert!(out.is_empty());
+        // the Swiss feed's report of it is
         m.match_journey(&tt, 0, &j, &mut out).unwrap();
         assert_eq!((out.len(), out[0].trip, out[0].live.cancelled), (1, t_ch, true));
+        // and the Swiss feed does not reach DELFI's trip by DELFI's id either
         assert!(m.match_journey(&tt, 0, &RtJourney { trip_id: "T2".into(), ..j }, &mut Vec::new()).is_err());
         assert_eq!(m.trip_of_id(&tt, 1, "T2"), Some(1));
         assert_eq!(m.trip_of_id(&tt, 1, "T1"), None);
@@ -1389,9 +1395,11 @@ mod tests {
     fn a_number_is_the_feeds_own_stop() {
         let (tt, _, t_de, bern, bad) = two_feeds();
         let m = Matcher::new(&tt);
+        // DELFI's number is its own stop's id (the import wrote it `delfi:8507000`), not a DiDok number
         assert_eq!(m.station_of_ref(&tt, 1, "8507000"), Some(bad));
         assert_eq!(m.station_of_ref(&tt, 0, "8507000"), Some(bern));
         assert_eq!(m.station_of_ref(&tt, 1, "ch:1:sloid:7000"), Some(bern), "a registry id is every feed's");
+        // a DELFI journey known only by its stops and times finds DELFI's trip
         let fb = RtJourney { operating_day: "2026-11-20".into(), line_name: "RE 7".into(), calls: vec![call("8507000", "", "2026-11-20T10:00:00"), call("de:08311:6508:0:1", "2026-11-20T10:45:00", "")], ..Default::default() };
         let mut out = Vec::new();
         m.match_journey(&tt, 1, &fb, &mut out).unwrap();
@@ -1401,6 +1409,7 @@ mod tests {
     #[test]
     fn an_alias_on_the_kept_trips_day() {
         let (mut tt, t_ch, _, _, _) = two_feeds();
+        // DELFI counts the run to Thursday, the Swiss feed to Friday
         tt.strings.push("D480");
         let id = tt.strings.len() as u32 - 1;
         tt.trip_aliases = vec![TripAlias { id, trip: t_ch, service: NONE, from: 0, to: TripAlias::WHOLE, feed: 1, days: 1, pad: [0; 2] }].into();
@@ -1411,6 +1420,7 @@ mod tests {
         let mut out = Vec::new();
         m.match_journey(&tt, 1, &aj, &mut out).unwrap();
         assert_eq!((out.len(), out[0].trip, out[0].date, out[0].live.dep_delay[0]), (1, t_ch, day("2026-11-20"), 300));
+        // the day the feed names is not the kept trip's
         out.clear();
         assert!(m.match_journey(&tt, 1, &RtJourney { operating_day: "2026-11-20".into(), ..aj }, &mut out).is_err());
     }
