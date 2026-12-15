@@ -116,14 +116,8 @@ impl PosSource {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Feed {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    pub countries: Vec<String>,
-    pub start_date: Date,
-    pub end_date: Date,
-    pub attribution: String,
-    pub timezone: String,
+    pub id: String, pub name: String, pub version: String, pub countries: Vec<String>,
+    pub start_date: Date, pub end_date: Date, pub attribution: String, pub timezone: String,
 }
 
 /// Getting from the platform into the vehicle (atlas `prm-platform`,
@@ -145,67 +139,27 @@ pub enum QuayAccess {
 #[repr(C)]
 pub struct Stop {
     /// GTFS `stop_id` and registry id (SLOID/DHID/IFOPT) in [`Timetable::meta_strings`].
-    pub gtfs_id: StrIdx,
-    pub sloid: StrIdx,
-    pub station: StationIdx,
-    pub pos: LatLon,
-    pub label: StrIdx,
-    pub sectors: StrIdx,
-    /// Compass bearing in degrees, -1 if unknown.
-    pub compass: i16,
-    pub modes: u16,
-    pub precision: Precision,
-    pub access: QuayAccess,
-    pub pad: [u8; 2],
+    pub gtfs_id: StrIdx, pub sloid: StrIdx, pub station: StationIdx, pub pos: LatLon,
+    pub label: StrIdx, pub sectors: StrIdx, pub compass: i16, pub modes: u16,
+    pub precision: Precision, pub access: QuayAccess, pub pad: [u8; 2],
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub struct Station {
-    pub gtfs_id: StrIdx,
-    pub name: StrIdx,
-    pub pos: LatLon,
-    pub didok: u32,
-    pub weight: u32,
-    pub modes: u16,
-    pub pad: u16,
-}
-
+pub struct Station { pub gtfs_id: StrIdx, pub name: StrIdx, pub pos: LatLon, pub didok: u32, pub weight: u32, pub modes: u16, pub pad: u16 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Agency { pub gtfs_id: StrIdx, pub name: StrIdx }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub struct Line {
-    pub gtfs_route_id: StrIdx,
-    pub name: StrIdx,
-    pub category: StrIdx,
-    pub agency: u32,
-    pub route_type: u16,
-    pub mode: Mode,
-    pub pad: u8,
-}
-
+pub struct Line { pub gtfs_route_id: StrIdx, pub name: StrIdx, pub category: StrIdx, pub agency: u32, pub route_type: u16, pub mode: Mode, pub pad: u8 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub struct Pattern {
-    pub line: LineIdx,
-    pub stops_off: u32,
-    pub trips_off: u32,
-    pub n_trips: u32,
-    pub n_stops: u16,
-    /// [`PATTERN_INLAND`] or 0.
-    pub marks: u16,
-}
-
+pub struct Pattern { pub line: LineIdx, pub stops_off: u32, pub trips_off: u32, pub n_trips: u32, pub n_stops: u16, pub marks: u16 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct StopPattern { pub pattern: PatternIdx, pub pos: u16, pub pad: u16 }
-
 impl StopPattern {
-    #[inline]
-    pub const fn new(pattern: PatternIdx, pos: u16) -> Self { StopPattern { pattern, pos, pad: 0 } }
+    #[inline] pub const fn new(pattern: PatternIdx, pos: u16) -> Self { StopPattern { pattern, pos, pad: 0 } }
 }
 
 pub const FLAG_NO_PICKUP: u8 = 1;
@@ -256,17 +210,7 @@ pub struct Trip {
 /// Losing-feed trip id mapped to a kept trip stretch (`from..=to`, `WHOLE` = to last stop) for live matching.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub struct TripAlias {
-    pub id: StrIdx,
-    pub trip: TripIdx,
-    pub service: ServiceIdx,
-    pub from: u16,
-    pub to: u16,
-    pub feed: FeedIdx,
-    pub days: i8,
-    pub pad: [u8; 2],
-}
-
+pub struct TripAlias { pub id: StrIdx, pub trip: TripIdx, pub service: ServiceIdx, pub from: u16, pub to: u16, pub feed: FeedIdx, pub days: i8, pub pad: [u8; 2] }
 impl TripAlias { pub const WHOLE: u16 = u16::MAX; }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,16 +297,7 @@ pub enum GuaranteeScope { Stop = 0, Line = 1, Trip = 2 }
 /// Guaranteed connection (`transfers.txt` type 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub struct Guarantee {
-    pub from_stop: StopIdx,
-    pub to_stop: StopIdx,
-    pub from: u32,
-    pub to: u32,
-    pub from_scope: GuaranteeScope,
-    pub to_scope: GuaranteeScope,
-    pub pad: [u8; 2],
-}
-
+pub struct Guarantee { pub from_stop: StopIdx, pub to_stop: StopIdx, pub from: u32, pub to: u32, pub from_scope: GuaranteeScope, pub to_scope: GuaranteeScope, pub pad: [u8; 2] }
 impl Guarantee {
     pub fn key(&self) -> (StopIdx, StopIdx, GuaranteeScope, u32, GuaranteeScope, u32) {
         (self.from_stop, self.to_stop, self.from_scope, self.from, self.to_scope, self.to)
@@ -426,27 +361,14 @@ pub struct Timetable {
     /// Sorted by `from`.
     pub continuations: Arr<Continuation>,
     /// Sorted by `(from, to)`.
-    pub official_transfers: Arr<OfficialTransfer>,
-    pub guarantees: Arr<Guarantee>,
-    // Multi-feed metadata; arrays left empty default to single-feed behaviour via accessor methods.
-    pub feeds: Vec<Feed>,
-    pub stop_feed: Arr<FeedIdx>,
-    pub stop_source: Arr<PosSource>,
-    pub station_feed: Arr<FeedIdx>,
-    pub station_country: Arr<[u8; 2]>,
-    pub station_keys: Strs,
-    pub trip_aliases: Arr<TripAlias>,
-    pub station_aliases: Arr<StationAlias>,
+    pub official_transfers: Arr<OfficialTransfer>, pub guarantees: Arr<Guarantee>,
+    // Multi-feed metadata; empty arrays default to single-feed behaviour via accessor methods.
+    pub feeds: Vec<Feed>, pub stop_feed: Arr<FeedIdx>, pub stop_source: Arr<PosSource>, pub station_feed: Arr<FeedIdx>,
+    pub station_country: Arr<[u8; 2]>, pub station_keys: Strs, pub trip_aliases: Arr<TripAlias>, pub station_aliases: Arr<StationAlias>,
     /// `[has_bg, r, g, b, has_fg, r, g, b]` per line.
-    pub line_colors: Arr<[u8; 8]>,
-    pub sector_points: Arr<SectorPoint>,
-    /// Half-floors (`Level2` units), `LEVEL_NONE` if unknown.
-    pub stop_levels: Arr<i8>,
-    pub station_names: Arr<StationName>,
-    pub station_towns: Strs,
-    pub call_stops: Arr<CallStop>,
-    pub stop_change_secs: Arr<u16>,
-    pub station_numbers: Arr<u32>,
+    pub line_colors: Arr<[u8; 8]>, pub sector_points: Arr<SectorPoint>, pub stop_levels: Arr<i8>,
+    pub station_names: Arr<StationName>, pub station_towns: Strs, pub call_stops: Arr<CallStop>,
+    pub stop_change_secs: Arr<u16>, pub station_numbers: Arr<u32>,
 }
 
 /// The trips of one service date, grouped by pattern (same order as within

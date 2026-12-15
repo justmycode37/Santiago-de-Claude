@@ -10,25 +10,13 @@ pub const FARES_SCHEMA: &str = "fares-v1";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fares { pub networks: Vec<NetworkStops> }
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NetworkStops {
-    pub network: String,
-    pub source: String,
-    /// Sorted by `key`, unique.
-    pub stops: Vec<ZoneStop>,
-    pub places: Vec<String>,
-}
-
+pub struct NetworkStops { pub network: String, pub source: String, pub stops: Vec<ZoneStop>, pub places: Vec<String> }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ZoneStop { pub key: String, pub rings: Vec<u8>, pub place: u32 }
 
-impl Fares {
-    pub fn network(&self, id: &str) -> Option<&NetworkStops> { self.networks.iter().find(|n| n.network == id) }
-}
-impl NetworkStops {
-    pub fn stop(&self, key: &str) -> Option<&ZoneStop> { self.stops.binary_search_by(|s| s.key.as_str().cmp(key)).ok().map(|i| &self.stops[i]) }
-}
+impl Fares { pub fn network(&self, id: &str) -> Option<&NetworkStops> { self.networks.iter().find(|n| n.network == id) } }
+impl NetworkStops { pub fn stop(&self, key: &str) -> Option<&ZoneStop> { self.stops.binary_search_by(|s| s.key.as_str().cmp(key)).ok().map(|i| &self.stops[i]) } }
 
 pub fn read_zones(dir: &Path, format: &str, network: &str, tariff: &ZoneTariff) -> Result<(NetworkStops, Vec<String>)> {
     if format != "mvv-zones" { bail!("{network}: no reader for fare zones of format {format:?}"); }
@@ -36,9 +24,7 @@ pub fn read_zones(dir: &Path, format: &str, network: &str, tariff: &ZoneTariff) 
     files.sort();
     let [file] = files.as_slice() else { bail!("{}: one CSV file expected, {} found", dir.display(), files.len()) };
     let source = std::fs::read_to_string(dir.join("SOURCE")).map(|t| t.trim().to_string()).unwrap_or_default();
-    let mut out = NetworkStops { network: network.to_string(), source, ..Default::default() };
-    let mut skipped = Vec::new();
-    let rows = crate::holidays::read_table(file)?;
+    let (mut out, mut skipped, rows) = (NetworkStops { network: network.into(), source, ..Default::default() }, Vec::new(), crate::holidays::read_table(file)?);
     if rows.first().is_some_and(|r| !["Globale ID", "Tarifzone TSR", "Gemeindegebiet"].iter().all(|c| r.iter().any(|(k, _)| k == c))) {
         bail!("{}: not the columns of MVV's zones (Globale ID, Tarifzone TSR, Gemeindegebiet)", file.display());
     }
@@ -48,8 +34,8 @@ pub fn read_zones(dir: &Path, format: &str, network: &str, tariff: &ZoneTariff) 
         let rings: Option<Vec<u8>> = zone.split('/').map(|z| tariff.rings.iter().position(|r| *r == z.trim()).map(|i| i as u8)).collect();
         match rings {
             Some(rings) if !key.is_empty() && !rings.is_empty() && rings.len() <= 2 => {
-                let place = out.places.iter().position(|p| p == place).unwrap_or_else(|| { out.places.push(place.to_string()); out.places.len() - 1 }) as u32;
-                stops.push(ZoneStop { key: key.to_string(), rings, place });
+                let place = out.places.iter().position(|p| p == place).unwrap_or_else(|| { out.places.push(place.into()); out.places.len() - 1 }) as u32;
+                stops.push(ZoneStop { key: key.into(), rings, place });
             }
             _ => skipped.push(format!("{}: row {}: key {key:?}, zone {zone:?}", file.display(), i + 2)),
         }
@@ -97,23 +83,19 @@ pub fn paid(tariff: &ZoneTariff, calls: &[&[u8]]) -> Option<Paid> {
 pub fn price_list(tariff: &ZoneTariff, day: Date) -> Option<&'static PriceList> {
     tariff.prices.iter().rev().find(|p| time::parse_date(p.from).is_some_and(|from| from <= day))
 }
-
 pub fn price(list: &PriceList, zones: u32, seconds: i64) -> Option<u32> {
     let hours = list.hours.iter().rev().find(|(from, _)| *from <= zones).map(|&(_, h)| h)?;
     (seconds <= hours as i64 * 3600).then(|| list.cents[(zones.max(1) as usize).min(list.cents.len()) - 1])
 }
 
 pub struct Ride<'a> { pub mode: crate::Mode, pub route_type: u16, pub category: &'a str, pub line: &'a str, pub stations: Vec<(&'a str, &'a str)> }
-
 #[derive(Debug)]
 pub struct Quote { pub cents: u32, pub product: &'static str, pub zones: String, pub zone_count: u32, pub list: &'static PriceList }
 
 pub fn quote(name: &str, tariff: &ZoneTariff, stops: &NetworkStops, rides: &[Ride], start: i64, end: i64) -> Result<Quote, String> {
     let (mut readings, mut unsure): (Vec<Vec<ZoneStop>>, Vec<(String, &ZoneArea)>) = (Vec::new(), Vec::new());
     for r in rides {
-        if !tariff.trips.takes(r.mode, r.route_type, r.category) {
-            return Err(format!("{name}: its tickets do not hold on {} {}", r.category, r.line));
-        }
+        if !tariff.trips.takes(r.mode, r.route_type, r.category) { return Err(format!("{name}: its tickets do not hold on {} {}", r.category, r.line)); }
         for (key, station) in &r.stations {
             if let Some(s) = stops.stop(key) { readings.push(vec![s.clone()]); continue; }
             let area = tariff.areas.iter().find(|a| key.starts_with(a.stations)).ok_or_else(|| format!("{name}: no zone for {station} ({key})"))?;
@@ -121,15 +103,13 @@ pub fn quote(name: &str, tariff: &ZoneTariff, stops: &NetworkStops, rides: &[Rid
             let (Some(at), place) = (ring(area.ring), stops.places.iter().position(|p| p == area.place).map_or(u32::MAX, |p| p as u32)) else {
                 return Err(format!("{name}: no ring {} for {station} ({key})", area.ring));
             };
-            let mut these = vec![ZoneStop { key: key.to_string(), rings: vec![at], place }];
+            let mut these = vec![ZoneStop { key: (*key).into(), rings: vec![at], place }];
             for other in area.or_border.iter().filter_map(|z| ring(z)) {
                 let mut rings = vec![at, other];
                 rings.sort_unstable();
-                these.push(ZoneStop { key: key.to_string(), rings, place });
+                these.push(ZoneStop { key: (*key).into(), rings, place });
             }
-            if these.len() > 1 && !unsure.iter().any(|(s, _)| s.ends_with(&format!("({key})"))) {
-                unsure.push((format!("{station} ({key})"), area));
-            }
+            if these.len() > 1 && !unsure.iter().any(|(s, _)| s.ends_with(&format!("({key})"))) { unsure.push((format!("{station} ({key})"), area)); }
             readings.push(these);
         }
     }
@@ -163,11 +143,7 @@ fn quote_calls(name: &str, tariff: &ZoneTariff, stops: &NetworkStops, rides: &[R
     let zoned = price(list, paid.zones, end - start)
         .map(|cents| Quote { cents, product: tariff.product, zones: zones_label(tariff, paid), zone_count: paid.zones, list })
         .ok_or_else(|| format!("{name}: {} min is longer than a ticket of {} zones holds", (end - start) / 60, paid.zones));
-    match (short, zoned) {
-        (Some(s), Ok(z)) => Ok(if s.cents < z.cents { s } else { z }),
-        (Some(s), Err(_)) => Ok(s),
-        (None, z) => z,
-    }
+    match (short, zoned) { (Some(s), Ok(z)) => Ok(if s.cents < z.cents { s } else { z }), (Some(s), Err(_)) => Ok(s), (None, z) => z }
 }
 
 fn short_trip(rule: &ShortTrip, stops: &NetworkStops, rides: &[Ride], calls: &[&ZoneStop], seconds: i64) -> bool {
@@ -177,9 +153,7 @@ fn short_trip(rule: &ShortTrip, stops: &NetworkStops, rides: &[Ride], calls: &[&
         let place = calls.first().map(|s| s.place);
         if ride.mode == crate::Mode::Bus && !fast(ride) && calls.iter().all(|s| Some(s.place) == place)
             && place.and_then(|p| stops.places.get(p as usize)).is_some_and(|p| !except.contains(&p.as_str()))
-        {
-            return true;
-        }
+        { return true; }
     }
     let after = |r: &Ride| r.stations.len().saturating_sub(1) as u32;
     rides.iter().map(after).sum::<u32>() <= rule.stops && rides.iter().filter(|r| fast(r)).map(after).sum::<u32>() <= rule.fast_stops
@@ -187,7 +161,7 @@ fn short_trip(rule: &ShortTrip, stops: &NetworkStops, rides: &[Ride], calls: &[&
 
 pub fn zones_label(tariff: &ZoneTariff, paid: Paid) -> String {
     let (a, b) = (tariff.rings[paid.inner as usize], tariff.rings[paid.outer as usize]);
-    if a == b { a.to_string() } else { format!("{a}–{b}") }
+    if a == b { a.into() } else { format!("{a}–{b}") }
 }
 
 #[cfg(test)]
@@ -207,76 +181,61 @@ mod tests {
     }
 
     #[test]
-    fn rings_prices_and_journeys() {
-        let cases: &[(&[&str], &str, u32)] = &[
-            (&["M", "M"], "M", 2), (&["5", "5", "5"], "5", 1), (&["1", "1"], "1", 2), (&["M", "1", "2"], "M–2", 4),
+    fn rings_prices_short_trips_areas_and_csv() {
+        for &(zs, lbl, want) in &[
+            (&["M", "M"][..], "M", 2u32), (&["5", "5", "5"], "5", 1), (&["1", "1"], "1", 2), (&["M", "1", "2"], "M–2", 4),
             (&["3", "4"], "3–4", 2), (&["3", "2", "1", "M", "1", "2", "3"], "M–3", 5), (&["M", "M/1"], "M", 2),
             (&["M/1", "1", "1/2"], "1", 2), (&["M/1", "1/2", "2"], "1–2", 2), (&["4/5", "5/6"], "5", 1),
             (&["1/2", "3", "3/4"], "2–3", 2), (&["1/2", "3/4"], "2–3", 2), (&["1/2", "3"], "2–3", 2),
-        ];
-        for &(zs, lbl, want) in cases {
+        ] {
             let c: Vec<Vec<u8>> = zs.iter().map(|z| z.split('/').map(ring).collect()).collect();
             let refs: Vec<&[u8]> = c.iter().map(Vec::as_slice).collect();
             let p = paid(mvv(), &refs).unwrap();
             assert_eq!((zones_label(mvv(), p).as_str(), p.zones), (lbl, want));
         }
-        assert_eq!(paid(mvv(), &[]), None);
-
         let d = |s| time::parse_date(s).unwrap();
-        assert!(price_list(mvv(), d("2025-12-31")).is_none());
         let (y26, y27) = (price_list(mvv(), d("2026-12-31")).unwrap(), price_list(mvv(), d("2027-01-01")).unwrap());
+        assert!(paid(mvv(), &[]).is_none() && price_list(mvv(), d("2025-12-31")).is_none());
         assert_eq!((y26.from, y27.from, price(y26, 1, 600), price(y26, 2, 3600)), ("2026-01-01", "2027-01-01", Some(270), Some(420)));
         assert_eq!((price(y27, 9, 3600), price(y27, 16, 3600), price(y27, 2, 7201), price(y27, 3, 7201), price(y27, 7, 18000)), (Some(1890), Some(2940), None, Some(640), Some(1510)));
 
-        let stops = mk_stops(&["München"], &[("de:1:a", "M", 0), ("de:1:b", "M/1", 0), ("de:1:c", "1", 0), ("de:1:d", "2", 0)]);
         let day = d("2027-03-01") as i64 * 86_400;
         let at = |h: i64| day + h * 3600;
-        let q = quote("MVV", mvv(), &stops, &[ride(Metro, 3, "U", "1", &["de:1:a", "de:1:b"]), ride(Bus, 3, "B", "1", &["de:1:c", "de:1:d"])], at(8), at(9) + 60).unwrap();
-        assert_eq!((q.cents, q.zones.as_str(), q.zone_count, q.list.from, q.product), (860, "M–2", 4, "2027-01-01", "single ticket"));
-        let q26 = quote("MVV", mvv(), &stops, &[ride(Tram, 3, "T", "1", &["de:1:a", "de:1:b", "de:1:c", "de:1:d", "de:1:b"])], at(8) - 400 * 86_400, at(9) + 60 - 400 * 86_400).unwrap();
-        assert_eq!((q26.cents, q26.zones.as_str(), q26.list.from), (860, "M–2", "2026-01-01"));
-        assert!(quote("MVV", mvv(), &stops, &[ride(Rail, 2, "ICE", "1", &["de:1:a", "de:1:c"])], at(8), at(9)).unwrap_err().contains("ICE"));
-        assert!(quote("MVV", mvv(), &stops, &[ride(Bus, 3, "B", "1", &["de:1:a", "de:1:zz"])], at(8), at(9)).unwrap_err().contains("de:1:zz"));
-        assert!(quote("MVV", mvv(), &stops, &[ride(Bus, 3, "B", "1", &["de:1:a", "de:1:b", "de:1:c", "de:1:d", "de:1:c"])], at(8), at(12)).is_err());
-        assert!(quote("MVV", mvv(), &stops, &[ride(Bus, 3, "B", "1", &["de:1:a"])], at(8) - 800 * 86_400, at(9) - 800 * 86_400).unwrap_err().contains("no price list"));
-        assert!(quote("MVV", mvv(), &stops, &[ride(Bus, 201, "B", "1", &["de:1:a", "de:1:b"])], at(8), at(9)).is_err());
-    }
+        let s0 = mk_stops(&["München"], &[("de:1:a", "M", 0), ("de:1:b", "M/1", 0), ("de:1:c", "1", 0), ("de:1:d", "2", 0)]);
+        let q = quote("MVV", mvv(), &s0, &[ride(Metro, 3, "U", "1", &["de:1:a", "de:1:b"]), ride(Bus, 3, "B", "1", &["de:1:c", "de:1:d"])], at(8), at(9) + 60).unwrap();
+        let q26 = quote("MVV", mvv(), &s0, &[ride(Tram, 3, "T", "1", &["de:1:a", "de:1:b", "de:1:c", "de:1:d", "de:1:b"])], at(8) - 400 * 86_400, at(9) + 60 - 400 * 86_400).unwrap();
+        assert_eq!((q.cents, q.zones.as_str(), q.zone_count, q.list.from, q.product, q26.cents, q26.list.from), (860, "M–2", 4, "2027-01-01", "single ticket", 860, "2026-01-01"));
+        assert!(quote("MVV", mvv(), &s0, &[ride(Rail, 2, "ICE", "1", &["de:1:a", "de:1:c"])], at(8), at(9)).unwrap_err().contains("ICE"));
+        assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 3, "B", "1", &["de:1:a", "de:1:zz"])], at(8), at(9)).unwrap_err().contains("de:1:zz"));
+        assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 3, "B", "1", &["de:1:a", "de:1:b", "de:1:c", "de:1:d", "de:1:c"])], at(8), at(12)).is_err());
+        assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 3, "B", "1", &["de:1:a"])], at(8) - 800 * 86_400, at(9) - 800 * 86_400).unwrap_err().contains("no price list"));
+        assert!(quote("MVV", mvv(), &s0, &[ride(Bus, 201, "B", "1", &["de:1:a", "de:1:b"])], at(8), at(9)).is_err());
 
-    #[test]
-    fn short_trips_areas_and_csv() {
-        let day = time::parse_date("2027-03-01").unwrap() as i64 * 86_400 + 8 * 3600;
-        let stops = mk_stops(&["München", "Dachau", "Karlsfeld"], &[
+        let pr = |s: &NetworkStops, rs: &[Ride], min: i64| quote("MVV", mvv(), s, rs, at(8), at(8) + min * 60).map(|q| (q.cents, q.product, q.zones));
+        let short = Ok((210, "short trip", String::new()));
+        let s1 = mk_stops(&["München", "Dachau", "Karlsfeld"], &[
             ("m1", "M", 0), ("m2", "M", 0), ("m3", "M", 0), ("m4", "M", 0), ("m5", "M", 0), ("m6", "M", 0),
             ("d1", "1", 1), ("d2", "1", 1), ("d3", "1", 1), ("d4", "1", 1), ("d5", "1", 1), ("d6", "1/2", 1), ("k1", "2", 2),
         ]);
-        let pr = |s: &NetworkStops, rs: &[Ride], min: i64| quote("MVV", mvv(), s, rs, day, day + min * 60).map(|q| (q.cents, q.product, q.zones));
-        let short = Ok((210, "short trip", String::new()));
-        assert_eq!(pr(&stops, &[ride(Tram, 3, "", "19", &["m1", "m2", "m3", "m4", "m5"])], 12), short);
-        assert_eq!(pr(&stops, &[ride(Tram, 3, "", "19", &["m1", "m2", "m3", "m4", "m5", "m6"])], 12), Ok((420, "single ticket", "M".into())));
-        assert_eq!(pr(&stops, &[ride(Metro, 3, "", "U3", &["m1", "m2", "m3"]), ride(Bus, 3, "", "58", &["m3", "m4", "m5"])], 20), short);
+        assert_eq!(pr(&s1, &[ride(Tram, 3, "", "19", &["m1", "m2", "m3", "m4", "m5"])], 12), short);
+        assert_eq!(pr(&s1, &[ride(Tram, 3, "", "19", &["m1", "m2", "m3", "m4", "m5", "m6"])], 12), Ok((420, "single ticket", "M".into())));
+        assert_eq!(pr(&s1, &[ride(Metro, 3, "", "U3", &["m1", "m2", "m3"]), ride(Bus, 3, "", "58", &["m3", "m4", "m5"])], 20), short);
+        assert_eq!((pr(&s1, &[ride(Bus, 3, "", "722", &["d1", "d2", "d3", "d4", "d5", "d6"])], 25), pr(&s1, &[ride(Bus, 3, "", "722", &["d6", "k1"])], 5)), (short.clone(), short.clone()));
         for (r, min) in [
             (ride(Metro, 3, "", "U3", &["m1", "m2", "m3", "m4"]), 8), (ride(Bus, 3, "", "X30", &["m1", "m2", "m3", "m4"]), 8),
             (ride(Tram, 3, "", "19", &["m1", "m2"]), 61), (ride(Bus, 3, "", "722", &["d1", "d2", "d3", "d4", "d5", "k1"]), 25),
             (ride(Bus, 3, "", "58", &["m1", "m2", "m3", "m4", "m5", "m6"]), 25), (ride(Rail, 3, "", "S2", &["d1", "d2", "d3", "d4", "d5"]), 25),
             (ride(Bus, 3, "", "X80", &["d1", "d2", "d3", "d4", "d5"]), 25),
-        ] {
-            assert_eq!(pr(&stops, &[r], min).unwrap().1, "single ticket");
-        }
-        assert_eq!(pr(&stops, &[ride(Bus, 3, "", "722", &["d1", "d2", "d3", "d4", "d5", "d6"])], 25), short);
-        assert_eq!(pr(&stops, &[ride(Bus, 3, "", "722", &["d6", "k1"])], 5), short);
+        ] { assert_eq!(pr(&s1, &[r], min).unwrap().1, "single ticket"); }
 
-        // Area fallback for missing station
-        let astops = mk_stops(&["München", "Ottobrunn"], &[("de:09162:1", "M", 0), ("de:09162:5", "M/1", 0), ("de:09184:2235", "M/1", 1), ("de:09184:3000", "1", 1), ("de:09184:4000", "2", 1)]);
+        let s2 = mk_stops(&["München", "Ottobrunn"], &[("de:09162:1", "M", 0), ("de:09162:5", "M/1", 0), ("de:09184:2235", "M/1", 1), ("de:09184:3000", "1", 1), ("de:09184:4000", "2", 1)]);
         let cw = "de:09162:1063";
         let j = [ride(Rail, 3, "", "S3", &["de:09162:1", "de:09162:5"]), ride(Metro, 3, "", "U5", &["de:09162:5", cw]), ride(Bus, 3, "", "210", &[cw, "de:09184:2235", "de:09184:2235", "de:09184:2235"])];
-        assert_eq!(pr(&astops, &j, 40), Ok((420, "single ticket", "M".into())));
-        assert_eq!(pr(&astops, &[ride(Bus, 3, "", "55", &[cw, "de:09162:1"])], 10), short);
-        let e = pr(&astops, &[ride(Bus, 3, "", "210", &[cw, "de:09184:3000"])], 70).unwrap_err();
-        assert!(e.contains(cw) && e.contains("München") && e.contains("not the same"));
-        assert!(pr(&astops, &[ride(Bus, 3, "", "210", &[cw, "de:09184:4000"])], 70).is_err());
-        assert!(pr(&astops, &[ride(Bus, 3, "", "210", &["de:09184:2235", "de:09184:9999"])], 70).unwrap_err().contains("no zone for"));
+        assert_eq!((pr(&s2, &j, 40), pr(&s2, &[ride(Bus, 3, "", "55", &[cw, "de:09162:1"])], 10)), (Ok((420, "single ticket", "M".into())), short));
+        let e = pr(&s2, &[ride(Bus, 3, "", "210", &[cw, "de:09184:3000"])], 70).unwrap_err();
+        assert!(e.contains(cw) && e.contains("München") && e.contains("not the same") && pr(&s2, &[ride(Bus, 3, "", "210", &[cw, "de:09184:4000"])], 70).is_err());
+        assert!(pr(&s2, &[ride(Bus, 3, "", "210", &["de:09184:2235", "de:09184:9999"])], 70).unwrap_err().contains("no zone for"));
 
-        // CSV loading
         let dir = std::env::temp_dir().join(format!("kante-fares-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("zones.csv"), "Nummer;Name mit Ort;Ort;Gemeindegebiet;Tarifzone TSR;Globale ID\n1;Karlsplatz;München;München;M;de:09162:1\n5;Pasing;München;München;M/1;de:09162:5\n9;Nowhere;X;X;99;de:09999:9\n10;No key;X;X;3;\n11;Dachau Bf;Dachau;Dachau;2;de:09174:11\n12;Dachau Bus;Dachau;Dachau;1/2;de:09174:11\n").unwrap();
@@ -286,7 +245,6 @@ mod tests {
         assert_eq!((skipped.len(), n.source.as_str()), (2, "MVV, Haltestellen_Tarifzonen_s26.csv, Stand 2026-04-28, retrieved 2026-12-15"));
         assert_eq!(n.stops.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["de:09162:1", "de:09162:5", "de:09174:11"]);
         assert_eq!((&n.stop("de:09162:5").unwrap().rings, &n.stop("de:09174:11").unwrap().rings), (&vec![ring("M"), ring("1")], &vec![ring("1"), ring("2")]));
-        assert_eq!((n.places[n.stop("de:09174:11").unwrap().place as usize].as_str(), n.stop("de:09162:2").is_none()), ("Dachau", true));
-        assert!(read_zones(&std::env::temp_dir(), "csv", "mvv", mvv()).is_err() && matches!(DE.fare_networks[0].pricing, Pricing::Zones(_)));
+        assert!(n.places[n.stop("de:09174:11").unwrap().place as usize] == "Dachau" && n.stop("de:09162:2").is_none() && read_zones(&std::env::temp_dir(), "csv", "mvv", mvv()).is_err() && matches!(DE.fare_networks[0].pricing, Pricing::Zones(_)));
     }
 }

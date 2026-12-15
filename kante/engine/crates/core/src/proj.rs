@@ -1,25 +1,21 @@
 //! Projections & datums for German/Austrian open data ↔ WGS84:
-//! ETRS89/UTM 32–33 (EPSG:25832/25833, Krüger 3rd-order), MGI/Austria GK (31254–31256) & Lambert (31287, EPSG 9802).
+//! ETRS89/UTM 32–33 (25832/25833, Krüger 3rd-order), MGI/Austria GK (31254–31256) & Lambert (31287, EPSG 9802).
 
 use crate::geo::LatLon;
 use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Ellipsoid { pub a: f64, pub f: f64 }
-
 pub const GRS80: Ellipsoid = Ellipsoid { a: 6_378_137.0, f: 1.0 / 298.257_222_101 };
 pub const WGS84: Ellipsoid = Ellipsoid { a: 6_378_137.0, f: 1.0 / 298.257_223_563 };
 pub const BESSEL: Ellipsoid = Ellipsoid { a: 6_377_397.155, f: 1.0 / 299.152_812_8 };
 
 impl Ellipsoid {
     fn e2(&self) -> f64 { self.f * (2.0 - self.f) }
-
     pub fn to_xyz(&self, lat: f64, lon: f64, h: f64) -> [f64; 3] {
-        let e2 = self.e2();
-        let n = self.a / (1.0 - e2 * lat.sin().powi(2)).sqrt();
+        let (e2, n) = (self.e2(), self.a / (1.0 - self.e2() * lat.sin().powi(2)).sqrt());
         [(n + h) * lat.cos() * lon.cos(), (n + h) * lat.cos() * lon.sin(), (n * (1.0 - e2) + h) * lat.sin()]
     }
-
     pub fn from_xyz(&self, [x, y, z]: [f64; 3]) -> (f64, f64, f64) {
         let (e2, p, lon) = (self.e2(), (x * x + y * y).sqrt(), y.atan2(x));
         let (mut lat, mut h) = (z.atan2(p * (1.0 - e2)), 0.0);
@@ -38,8 +34,6 @@ impl Ellipsoid {
 /// 7-parameter Helmert transform (position-vector: metres, arc-seconds, ppm).
 #[derive(Clone, Copy, Debug)]
 pub struct Helmert { pub t: [f64; 3], pub r_sec: [f64; 3], pub s_ppm: f64 }
-
-/// MGI → WGS84 for Austria (EPSG "MGI to WGS 84 (3)").
 pub const MGI_TO_WGS84: Helmert = Helmert { t: [577.326, 90.129, 463.919], r_sec: [5.137, 1.474, 5.297], s_ppm: 2.4232 };
 
 impl Helmert {
@@ -50,32 +44,23 @@ impl Helmert {
     }
     pub fn invert(&self, p: [f64; 3]) -> [f64; 3] {
         let mut q = p;
-        for _ in 0..3 {
-            let f = self.apply(q);
-            q = [q[0] + (p[0] - f[0]), q[1] + (p[1] - f[1]), q[2] + (p[2] - f[2])];
-        }
+        for _ in 0..3 { let f = self.apply(q); q = [q[0] + (p[0] - f[0]), q[1] + (p[1] - f[1]), q[2] + (p[2] - f[2])]; }
         q
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct TransverseMercator { pub ell: Ellipsoid, pub lon0: f64, pub k0: f64, pub false_e: f64, pub false_n: f64 }
-
 struct Series { a_k0: f64, alpha: [f64; 3], beta: [f64; 3], delta: [f64; 3], n: f64 }
 
 impl TransverseMercator {
-    pub const fn utm(zone: u8) -> TransverseMercator {
-        TransverseMercator { ell: GRS80, lon0: zone as f64 * 6.0 - 183.0, k0: 0.9996, false_e: 500_000.0, false_n: 0.0 }
-    }
-    pub const fn austria_gk(lon0: f64) -> TransverseMercator {
-        TransverseMercator { ell: BESSEL, lon0, k0: 1.0, false_e: 0.0, false_n: -5_000_000.0 }
-    }
+    pub const fn utm(zone: u8) -> Self { Self { ell: GRS80, lon0: zone as f64 * 6.0 - 183.0, k0: 0.9996, false_e: 500_000.0, false_n: 0.0 } }
+    pub const fn austria_gk(lon0: f64) -> Self { Self { ell: BESSEL, lon0, k0: 1.0, false_e: 0.0, false_n: -5_000_000.0 } }
     fn series(&self) -> Series {
         let n = self.ell.f / (2.0 - self.ell.f);
         let (n2, n3) = (n * n, n * n * n);
-        let a = self.ell.a / (1.0 + n) * (1.0 + n2 / 4.0 + n2 * n2 / 64.0);
         Series {
-            a_k0: a * self.k0,
+            a_k0: self.ell.a / (1.0 + n) * (1.0 + n2 / 4.0 + n2 * n2 / 64.0) * self.k0,
             alpha: [n / 2.0 - 2.0 * n2 / 3.0 + 5.0 * n3 / 16.0, 13.0 * n2 / 48.0 - 3.0 * n3 / 5.0, 61.0 * n3 / 240.0],
             beta: [n / 2.0 - 2.0 * n2 / 3.0 + 37.0 * n3 / 96.0, n2 / 48.0 + n3 / 15.0, 17.0 * n3 / 480.0],
             delta: [2.0 * n - 2.0 * n2 / 3.0 - 2.0 * n3, 7.0 * n2 / 3.0 - 8.0 * n3 / 5.0, 56.0 * n3 / 15.0],
@@ -113,7 +98,6 @@ impl TransverseMercator {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Lambert { pub ell: Ellipsoid, pub lat0: f64, pub lon0: f64, pub lat1: f64, pub lat2: f64, pub false_e: f64, pub false_n: f64 }
-
 pub const AUSTRIA_LAMBERT: Lambert = Lambert { ell: BESSEL, lat0: 47.5, lon0: 13.0 + 1.0 / 3.0, lat1: 49.0, lat2: 46.0, false_e: 400_000.0, false_n: 400_000.0 };
 
 impl Lambert {
@@ -122,9 +106,8 @@ impl Lambert {
         (PI / 4.0 - phi / 2.0).tan() / ((1.0 - e * phi.sin()) / (1.0 + e * phi.sin())).powf(e / 2.0)
     }
     fn consts(&self) -> (f64, f64, f64) {
-        let e2 = self.ell.e2();
+        let (e2, p1, p2, p0) = (self.ell.e2(), self.lat1.to_radians(), self.lat2.to_radians(), self.lat0.to_radians());
         let m = |p: f64| p.cos() / (1.0 - e2 * p.sin().powi(2)).sqrt();
-        let (p1, p2, p0) = (self.lat1.to_radians(), self.lat2.to_radians(), self.lat0.to_radians());
         let n = (m(p1).ln() - m(p2).ln()) / (self.t(p1).ln() - self.t(p2).ln());
         let f = m(p1) / (n * self.t(p1).powf(n));
         (n, f, self.ell.a * f * self.t(p0).powf(n))
@@ -136,8 +119,8 @@ impl Lambert {
     }
     pub fn inverse(&self, e: f64, nn: f64) -> (f64, f64) {
         let (n, f, r0) = self.consts();
-        let (de, dn) = (e - self.false_e, r0 - (nn - self.false_n));
-        let (r, th, ecc) = (n.signum() * (de * de + dn * dn).sqrt(), (n.signum() * de).atan2(n.signum() * dn), self.ell.e2().sqrt());
+        let (de, dn, ecc) = (e - self.false_e, r0 - (nn - self.false_n), self.ell.e2().sqrt());
+        let (r, th) = (n.signum() * (de * de + dn * dn).sqrt(), (n.signum() * de).atan2(n.signum() * dn));
         let t = (r / (self.ell.a * f)).powf(1.0 / n);
         let mut phi = PI / 2.0 - 2.0 * t.atan();
         for _ in 0..10 { phi = PI / 2.0 - 2.0 * (t * ((1.0 - ecc * phi.sin()) / (1.0 + ecc * phi.sin())).powf(ecc / 2.0)).atan(); }
@@ -186,25 +169,19 @@ mod tests {
 
     #[test]
     fn projections_and_proj_reference_points() {
-        // EPSG 7-2 OSGB worked example & Helmert worked example
         let tm = TransverseMercator { ell: Ellipsoid { a: 6_377_563.396, f: 1.0 / 299.324_964_6 }, lon0: -2.0, k0: 0.999_601_271_7, false_e: 400_000.0, false_n: 0.0 };
         let ((_, n49), (e, n)) = (tm.forward(49.0, -2.0), tm.forward(50.5, 0.5));
         let (lat, lon) = tm.inverse(e, n);
         assert!((e - 577_274.99).abs() < 0.01 && (n - n49 - 100_000.0 - 69_740.50).abs() < 0.01 && (lat - 50.5).abs() < 1e-7 && (lon - 0.5).abs() < 1e-7);
-
         let p = Helmert { t: [0.0, 0.0, 4.5], r_sec: [0.0, 0.0, 0.554], s_ppm: 0.219 }.apply([3_657_660.66, 255_768.55, 5_201_382.11]);
         assert!((p[0] - 3_657_660.78).abs() < 0.01 && (p[1] - 255_778.43).abs() < 0.01 && (p[2] - 5_201_387.75).abs() < 0.01);
-
-        let utm33 = TransverseMercator::utm(33);
         for (e, n) in [(392_931.938, 5_820_647.869), (300_000.0, 5_200_000.0), (700_000.0, 6_000_000.0)] {
-            let (la, lo) = utm33.inverse(e, n);
-            let (e2, n2) = utm33.forward(la, lo);
+            let (la, lo) = TransverseMercator::utm(33).inverse(e, n);
+            let (e2, n2) = TransverseMercator::utm(33).forward(la, lo);
             assert!((e - e2).abs() < 1e-3 && (n - n2).abs() < 1e-3);
         }
         let (le, ln) = AUSTRIA_LAMBERT.forward(47.5, 13.0 + 1.0 / 3.0);
         assert!((le - 400_000.0).abs() < 1e-6 && (ln - 400_000.0).abs() < 1e-6);
-
-        // PROJ 9.8.1 reference points across all supported EPSG codes
         for (code, e, n, lat, lon) in [
             (31254, 50_000.0, 230_000.0, 47.206998573, 10.992984286), (31254, -70_000.0, 240_000.0, 47.295065934, 9.407537440),
             (31255, 10_000.0, 280_000.0, 47.658617743, 13.465709468), (31255, -40_000.0, 260_000.0, 47.477561886, 12.801922269),
@@ -215,10 +192,8 @@ mod tests {
         ] {
             let crs = Crs::from_epsg(code).unwrap();
             let p = crs.to_wgs84(e, n);
-            assert!(p.dist_m(&LatLon::from_deg(lat, lon)) < 0.02);
-            let (e2, n2) = crs.from_wgs84(&LatLon::from_deg(lat, lon));
-            let (e3, n3) = crs.from_wgs84(&p);
-            assert!((e - e2).abs() < 0.02 && (n - n2).abs() < 0.02 && (e - e3).abs() < 0.03 && (n - n3).abs() < 0.03);
+            let ((e2, n2), (e3, n3)) = (crs.from_wgs84(&LatLon::from_deg(lat, lon)), crs.from_wgs84(&p));
+            assert!(p.dist_m(&LatLon::from_deg(lat, lon)) < 0.02 && (e - e2).abs() < 0.02 && (n - n2).abs() < 0.02 && (e - e3).abs() < 0.03 && (n - n3).abs() < 0.03);
         }
     }
 }

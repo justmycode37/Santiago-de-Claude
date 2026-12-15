@@ -243,17 +243,8 @@ fn unpack_cell_key(key: u64) -> (i32, i32, usize) {
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(bound(serialize = "T: serde::Serialize", deserialize = "T: serde::Deserialize<'de>"))]
 pub struct TiledGrid<T: Flat> {
-    cell: f64,
-    min_cx: i32,
-    max_cx: i32,
-    min_cy: i32,
-    max_cy: i32,
-    row_y: Arr<i32>,
-    row_off: Arr<u32>,
-    tile_x: Arr<i32>,
-    tile_base: Arr<u64>,
-    cell_off: Arr<u32>,
-    items: Arr<T>,
+    cell: f64, min_cx: i32, max_cx: i32, min_cy: i32, max_cy: i32,
+    row_y: Arr<i32>, row_off: Arr<u32>, tile_x: Arr<i32>, tile_base: Arr<u64>, cell_off: Arr<u32>, items: Arr<T>,
 }
 
 pub struct TileCursor<'a, T: Flat> { grid: &'a TiledGrid<T>, last_tx: i32, last_ty: i32, last_tile: Option<usize> }

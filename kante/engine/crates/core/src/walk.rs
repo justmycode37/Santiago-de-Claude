@@ -514,21 +514,9 @@ pub struct StopLink {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct FlatStopLink {
-    pub osm_id: i64,
-    pub snap_edge: u32,
-    pub snap_frac: f32,
-    pub snap_pos: LatLon,
-    pub snap_dist_m: f32,
-    pub side_street: StrIdx,
-    pub side_place: StrIdx,
-    pub side_dist_m: f32,
-    pub side_line_bearing: i16,
-    pub matched: LinkMatch,
-    pub level: Level2,
-    pub osm_type: u8,
-    pub side_side: u8,
-    pub side_ref_kind: u8,
-    pub pad: u8,
+    pub osm_id: i64, pub snap_edge: u32, pub snap_frac: f32, pub snap_pos: LatLon, pub snap_dist_m: f32,
+    pub side_street: StrIdx, pub side_place: StrIdx, pub side_dist_m: f32, pub side_line_bearing: i16,
+    pub matched: LinkMatch, pub level: Level2, pub osm_type: u8, pub side_side: u8, pub side_ref_kind: u8, pub pad: u8,
 }
 
 impl FlatStopLink {
@@ -592,15 +580,9 @@ impl Footpaths {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LinkData {
-    pub links: Arr<FlatStopLink>,
-    pub side_strings: Strs,
-    pub normal: Footpaths,
-    pub step_free: Footpaths,
-    pub few: Footpaths,
-    pub graph: u64,
-    pub timetable: u64,
-    pub slopes: u64,
-    pub walk_bbox: crate::geo::BBox,
+    pub links: Arr<FlatStopLink>, pub side_strings: Strs,
+    pub normal: Footpaths, pub step_free: Footpaths, pub few: Footpaths,
+    pub graph: u64, pub timetable: u64, pub slopes: u64, pub walk_bbox: crate::geo::BBox,
 }
 
 impl Default for LinkData {

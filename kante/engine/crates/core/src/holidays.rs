@@ -9,25 +9,19 @@ pub const HOLIDAYS_SCHEMA: &str = "holidays-v1";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Kind { #[default] None, Part, All }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span { pub from: Date, pub to: Date, pub kind: Kind }
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Area { pub code: String, pub country: String, pub name: String, pub public: Vec<Span>, pub school: Vec<Span> }
-
 impl Area {
     pub fn public_on(&self, d: Date) -> Kind { kind_on(&self.public, d) }
     pub fn school_on(&self, d: Date) -> Kind { kind_on(&self.school, d) }
 }
-
 fn kind_on(spans: &[Span], d: Date) -> Kind {
     spans.get(spans.partition_point(|s| s.to < d)).filter(|s| s.from <= d).map_or(Kind::None, |s| s.kind)
 }
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Grid { pub west: f64, pub south: f64, pub step: f64, pub cols: u32, pub rows: u32, pub cells: Vec<u16> }
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Holidays { pub areas: Vec<Area>, pub sets: Vec<Vec<u16>>, pub grid: Grid, pub first: Date, pub last: Date, pub source: String }
 
@@ -38,12 +32,8 @@ impl Holidays {
         if !(c >= 0.0 && r >= 0.0 && (c as u32) < g.cols && (r as u32) < g.rows) { return &[]; }
         self.sets.get(g.cells[r as usize * g.cols as usize + c as usize] as usize).map_or(&[], Vec::as_slice)
     }
-    pub fn public_at(&self, lat: f64, lon: f64, d: Date) -> Kind {
-        combine(self.areas_at(lat, lon).iter().map(|&a| self.areas[a as usize].public_on(d)))
-    }
-    pub fn school_at(&self, lat: f64, lon: f64, d: Date) -> Kind {
-        combine(self.areas_at(lat, lon).iter().map(|&a| self.areas[a as usize].school_on(d)))
-    }
+    pub fn public_at(&self, lat: f64, lon: f64, d: Date) -> Kind { combine(self.areas_at(lat, lon).iter().map(|&a| self.areas[a as usize].public_on(d))) }
+    pub fn school_at(&self, lat: f64, lon: f64, d: Date) -> Kind { combine(self.areas_at(lat, lon).iter().map(|&a| self.areas[a as usize].school_on(d))) }
 }
 
 pub fn combine(kinds: impl IntoIterator<Item = Kind>) -> Kind {
@@ -52,27 +42,14 @@ pub fn combine(kinds: impl IntoIterator<Item = Kind>) -> Kind {
     match (n, any, all) { (0, _, _) => Kind::None, (_, _, true) => Kind::All, (_, true, _) => Kind::Part, _ => Kind::None }
 }
 
-// ------------------------------------------------------------------ OpenHolidays
-
 #[derive(Clone, Debug, Default)]
-pub struct Calendar {
-    pub country: String,
-    pub states: Vec<(String, String, String)>,
-    pub groups: Vec<String>,
-    pub days: Vec<CalendarDay>,
-    pub skipped: Vec<String>,
-}
-
+pub struct Calendar { pub country: String, pub states: Vec<(String, String, String)>, pub groups: Vec<String>, pub days: Vec<CalendarDay>, pub skipped: Vec<String> }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CalendarDay {
-    pub from: Date, pub to: Date, pub school: bool,
-    pub subdivisions: Vec<String>, pub groups: Vec<String>, pub half_day: bool, pub name: String,
-}
+pub struct CalendarDay { pub from: Date, pub to: Date, pub school: bool, pub subdivisions: Vec<String>, pub groups: Vec<String>, pub half_day: bool, pub name: String }
 
 fn day(s: &str) -> Option<Date> {
     let b = s.as_bytes();
-    (b.len() == 10 && b[4] == b'-' && b[7] == b'-'
-        && [0..4, 5..7, 8..10].into_iter().all(|r| b[r].iter().all(u8::is_ascii_digit)))
+    (b.len() == 10 && b[4] == b'-' && b[7] == b'-' && [0..4, 5..7, 8..10].into_iter().all(|r| b[r].iter().all(u8::is_ascii_digit)))
         .then(|| time::parse_date(s)).flatten()
 }
 
@@ -83,18 +60,10 @@ pub(crate) fn read_table(path: &Path) -> Result<Vec<Vec<(String, String)>>> {
     let Some(head) = lines.next() else { return Ok(Vec::new()) };
     let (mut names, mut cols) = (Vec::new(), Vec::new());
     crate::swiss::split_csv(head, b';', &mut names);
-    Ok(lines.map(|l| {
-        crate::swiss::split_csv(l, b';', &mut cols);
-        names.iter().cloned().zip(cols.drain(..)).collect()
-    }).collect())
+    Ok(lines.map(|l| { crate::swiss::split_csv(l, b';', &mut cols); names.iter().cloned().zip(cols.drain(..)).collect() }).collect())
 }
-
-pub(crate) fn field<'a>(row: &'a [(String, String)], name: &str) -> &'a str {
-    row.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.trim())
-}
-
+pub(crate) fn field<'a>(row: &'a [(String, String)], name: &str) -> &'a str { row.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.trim()) }
 fn list(s: &str) -> Vec<String> { s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect() }
-
 fn first_name(s: &str) -> String {
     let first = s.split(',').next().unwrap_or("").trim();
     let name = first.split_once(' ').map_or(first, |(lang, rest)| if lang.len() == 2 && lang.chars().all(|c| c.is_ascii_uppercase()) { rest } else { first });
@@ -104,17 +73,15 @@ fn first_name(s: &str) -> String {
 pub fn read_calendar(dir: &Path, cc: &str) -> Result<Calendar> {
     let base = dir.join(cc);
     if !base.join("holidays").is_dir() { bail!("no calendar of {cc:?} in {}", dir.display()); }
-    let mut cal = Calendar { country: cc.to_string(), ..Default::default() };
+    let mut cal = Calendar { country: cc.into(), ..Default::default() };
     if base.join("subdivisions.csv").exists() {
         for row in read_table(&base.join("subdivisions.csv"))? {
             let (short, iso) = (field(&row, "ShortName"), field(&row, "IsoCode"));
-            if !iso.is_empty() && !short.is_empty() {
-                cal.states.push((short.to_string(), iso.to_string(), first_name(field(&row, "Name"))));
-            }
+            if !iso.is_empty() && !short.is_empty() { cal.states.push((short.into(), iso.into(), first_name(field(&row, "Name")))); }
         }
     }
     if base.join("groups.csv").exists() {
-        cal.groups = read_table(&base.join("groups.csv"))?.iter().map(|r| field(r, "ShortName").to_string()).filter(|s| !s.is_empty()).collect();
+        cal.groups = read_table(&base.join("groups.csv"))?.iter().map(|r| field(r, "ShortName").into()).filter(|s: &String| !s.is_empty()).collect();
     }
     let mut files: Vec<_> = std::fs::read_dir(base.join("holidays"))?.filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("holidays.") && n.ends_with(".csv"))).collect();
@@ -128,10 +95,7 @@ pub fn read_calendar(dir: &Path, cc: &str) -> Result<Calendar> {
                 cal.skipped.push(format!("{cc}/{name}: {} from {start:?} to {end:?}: not a day", field(&row, "Id")));
                 continue;
             };
-            if to < from {
-                cal.skipped.push(format!("{cc}/{name}: {} from {start} to {end}: ends before it starts", field(&row, "Id")));
-                continue;
-            }
+            if to < from { cal.skipped.push(format!("{cc}/{name}: {} from {start} to {end}: ends before it starts", field(&row, "Id"))); continue; }
             cal.days.push(CalendarDay {
                 from, to, school, subdivisions: list(field(&row, "Subdivisions")), groups: list(field(&row, "Groups")),
                 half_day: list(field(&row, "Tags")).iter().any(|t| t == "HalfDay"), name: first_name(field(&row, "Name")),
@@ -183,8 +147,7 @@ fn spans(days: &[Kind], first: Date) -> Vec<Span> {
 pub fn rasterize(bounds: [f64; 4], step: f64, samples: u32, shapes: &[(u16, Vec<Vec<(f64, f64)>>)]) -> (Grid, Vec<Vec<u16>>) {
     let [west, south, east, north] = bounds;
     let (cols, rows, k) = (((east - west) / step).ceil().max(1.0) as u32, ((north - south) / step).ceil().max(1.0) as u32, samples.max(1));
-    let (sx, sy, sub) = ((cols * k) as usize, (rows * k) as usize, step / k as f64);
-    let mut masks = vec![0u64; cols as usize * rows as usize];
+    let (sx, sy, sub, mut masks) = ((cols * k) as usize, (rows * k) as usize, step / k as f64, vec![0u64; cols as usize * rows as usize]);
     for (area, rings) in shapes {
         assert!(*area < 64, "at most 64 areas");
         let (bit, mut crossings) = (1u64 << area, vec![Vec::new(); sy]);
@@ -207,18 +170,14 @@ pub fn rasterize(bounds: [f64; 4], step: f64, samples: u32, shapes: &[(u16, Vec<
             xs.sort_by(f64::total_cmp);
             let row = j / k as usize;
             for &[x0, x1] in xs.as_chunks::<2>().0 {
-                let a = (((x0 - west) / sub) - 0.5).ceil().max(0.0) as usize;
-                let b = ((((x1 - west) / sub) - 0.5).ceil().max(0.0) as usize).min(sx);
+                let (a, b) = ((((x0 - west) / sub) - 0.5).ceil().max(0.0) as usize, ((((x1 - west) / sub) - 0.5).ceil().max(0.0) as usize).min(sx));
                 for i in a..b { masks[row * cols as usize + i / k as usize] |= bit; }
             }
         }
     }
     let (mut sets, mut index) = (vec![Vec::new()], rustc_hash::FxHashMap::default());
     index.insert(0u64, 0u16);
-    let cells = masks.iter().map(|&m| *index.entry(m).or_insert_with(|| {
-        sets.push((0..64u16).filter(|b| m & (1 << b) != 0).collect());
-        (sets.len() - 1) as u16
-    })).collect();
+    let cells = masks.iter().map(|&m| *index.entry(m).or_insert_with(|| { sets.push((0..64u16).filter(|b| m & (1 << b) != 0).collect()); (sets.len() - 1) as u16 })).collect();
     (Grid { west, south, step, cols, rows, cells }, sets)
 }
 
@@ -230,31 +189,24 @@ mod tests {
     fn cal(tag: &str, cc: &str, files: &[(&str, &str)]) -> Calendar {
         let dir = std::env::temp_dir().join(format!("kante-holidays-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        for (name, text) in files {
-            let p = dir.join(cc).join(name);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, text).unwrap();
-        }
+        for (name, text) in files { let p = dir.join(cc).join(name); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, text).unwrap(); }
         let c = read_calendar(&dir, cc).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         c
     }
 
     #[test]
-    fn calendars_states_groups_and_skips() {
+    fn calendars_and_rasterize() {
         let c = cal("de", "de", &[
             ("subdivisions.csv", "\u{feff}Country;Code;IsoCode;ShortName;Category;Name;OfficialLanguages;Parent;Groups\nDE;DE-BY;DE-BY;BY;DE Bundesland;DE Bayern,EN Bavaria;DE;;\nDE;DE-SN;DE-SN;SN;DE Bundesland;DE Sachsen,EN Saxony;DE;;\nDE;DE-BY-AU;;BY-AU;DE Gemeinde;DE Augsburg;DE;;\n"),
             ("holidays/holidays.public.csv", "Id;Country;StartDate;EndDate;Type;RegionalScope;Tags;Name;Subdivisions\n1;DE;2026-10-03;;Public;National;;DE Tag der Deutschen Einheit;\n2;DE;2026-10-31;;Public;Regional;;DE Reformationstag;SN\n3;DE;2026-08-08;;Public;Local;;\"DE Friedensfest,EN Peace\";BY-AU\n4;DE;2026-01-02;;Optional;Regional;;DE Brückentag;BY\n"),
             ("holidays/holidays.school.by.csv", "Id;Country;StartDate;EndDate;Type;RegionalScope;Name;Subdivisions\n5;DE;2026-08-03;2026-09-14;School;Regional;DE Sommerferien;BY\n"),
         ]);
-        assert_eq!(c.states.len(), 2);
         let a = areas_of(&c, d("2026-01-01"), d("2026-12-31"));
         let (by, sn) = (a.iter().find(|x| x.code == "DE-BY").unwrap(), a.iter().find(|x| x.code == "DE-SN").unwrap());
-        assert_eq!((by.name.as_str(), by.country.as_str()), ("Bayern", "de"));
-        assert_eq!((by.public_on(d("2026-10-03")), sn.public_on(d("2026-10-03")), by.public_on(d("2026-10-31")), sn.public_on(d("2026-10-31"))), (Kind::All, Kind::All, Kind::None, Kind::All));
-        assert_eq!((by.public_on(d("2026-08-08")), by.public_on(d("2026-01-02")), sn.school_on(d("2026-08-10"))), (Kind::Part, Kind::None, Kind::None));
-        assert_eq!((by.school_on(d("2026-08-03")), by.school_on(d("2026-09-14")), by.school_on(d("2026-09-15"))), (Kind::All, Kind::All, Kind::None));
-        assert_eq!(by.school, [Span { from: d("2026-08-03"), to: d("2026-09-14"), kind: Kind::All }]);
+        assert_eq!((c.states.len(), by.name.as_str(), by.country.as_str()), (2, "Bayern", "de"));
+        assert_eq!((by.public_on(d("2026-10-03")), sn.public_on(d("2026-10-03")), by.public_on(d("2026-10-31")), sn.public_on(d("2026-10-31")), by.public_on(d("2026-08-08")), by.public_on(d("2026-01-02")), sn.school_on(d("2026-08-10"))), (Kind::All, Kind::All, Kind::None, Kind::All, Kind::Part, Kind::None, Kind::None));
+        assert_eq!((by.school_on(d("2026-08-03")), by.school_on(d("2026-09-14")), by.school_on(d("2026-09-15")), by.school.as_slice()), (Kind::All, Kind::All, Kind::None, &[Span { from: d("2026-08-03"), to: d("2026-09-14"), kind: Kind::All }][..]));
 
         let ch = cal("ch", "ch", &[
             ("subdivisions.csv", "Country;Code;IsoCode;ShortName;Category;Name;OfficialLanguages;Parent\nCH;CH-ZH;CH-ZH;ZH;DE Kanton;DE Zürich;DE;\nCH;CH-SO;CH-SO;SO;DE Kanton;DE Solothurn;DE;\n"),
@@ -266,21 +218,16 @@ mod tests {
         assert_eq!((ca[0].public_on(d("2026-05-01")), ca[1].public_on(d("2026-05-01")), ca[0].school_on(d("2026-04-04")), ca[0].school_on(d("2026-07-20")), ca[0].school_on(d("2026-12-31")), ca[1].school_on(d("2026-04-04"))), (Kind::All, Kind::Part, Kind::All, Kind::Part, Kind::All, Kind::None));
 
         let li = cal("li", "li", &[("holidays/holidays.public.csv", "Id;Country;StartDate;EndDate;Type;RegionalScope;Name;Comment\n1;LI;2026-08-15;;Public;National;DE Staatsfeiertag;\n2;LI;2029-04-4;2029-04-29;Public;National;DE Ein Tippfehler;\n3;LI;2026-05-02;2026-05-01;Public;National;DE Verkehrt;\n")]);
-        assert_eq!(li.days.len(), 1);
-        assert_eq!(li.skipped, ["li/holidays.public.csv: 2 from \"2029-04-4\" to \"2029-04-29\": not a day", "li/holidays.public.csv: 3 from 2026-05-02 to 2026-05-01: ends before it starts"]);
         let la = areas_of(&li, d("2026-01-01"), d("2026-12-31"));
-        assert_eq!((la.len(), la[0].code.as_str(), la[0].public_on(d("2026-08-15"))), (1, "LI", Kind::All));
-    }
+        assert_eq!((li.days.len(), la.len(), la[0].code.as_str(), la[0].public_on(d("2026-08-15"))), (1, 1, "LI", Kind::All));
+        assert_eq!(li.skipped, ["li/holidays.public.csv: 2 from \"2029-04-4\" to \"2029-04-29\": not a day", "li/holidays.public.csv: 3 from 2026-05-02 to 2026-05-01: ends before it starts"]);
 
-    #[test]
-    fn grid_rasterize_holes_and_borders() {
         let left = vec![vec![(0.0, 0.0), (1.05, 0.0), (1.05, 1.0), (0.0, 1.0)]];
         let right = vec![vec![(1.05, 0.0), (2.0, 0.0), (2.0, 1.0), (1.05, 1.0)], vec![(1.4, 0.4), (1.6, 0.4), (1.6, 0.6), (1.4, 0.6)]];
         let (grid, sets) = rasterize([0.0, 0.0, 2.0, 1.0], 0.1, 3, &[(0, left), (1, right)]);
-        assert_eq!((grid.cols, grid.rows), (20, 10));
         let area = |code: &str, from: &str| Area { code: code.into(), public: vec![Span { from: d(from), to: d(from), kind: Kind::All }], ..Default::default() };
         let h = Holidays { areas: vec![area("L", "2026-01-01"), area("R", "2026-01-02")], sets, grid, ..Default::default() };
-        assert_eq!((h.areas_at(0.55, 0.5), h.areas_at(0.5, 1.75), h.areas_at(0.55, 1.07), h.areas_at(0.55, 1.15)), (&[0][..], &[1][..], &[0, 1][..], &[1][..]));
+        assert_eq!((h.grid.cols, h.grid.rows, h.areas_at(0.55, 0.5), h.areas_at(0.5, 1.75), h.areas_at(0.55, 1.07), h.areas_at(0.55, 1.15)), (20, 10, &[0][..], &[1][..], &[0, 1][..], &[1][..]));
         assert!(h.areas_at(0.5, 1.5).is_empty() && h.areas_at(0.5, 2.5).is_empty() && h.areas_at(-0.1, 0.5).is_empty());
         assert_eq!((h.public_at(0.55, 1.07, d("2026-01-01")), h.public_at(0.55, 0.55, d("2026-01-01")), h.public_at(0.55, 0.55, d("2026-01-02"))), (Kind::Part, Kind::All, Kind::None));
         assert_eq!((combine([Kind::All, Kind::None]), combine([Kind::All, Kind::All]), combine([])), (Kind::Part, Kind::All, Kind::None));
