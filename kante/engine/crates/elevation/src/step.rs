@@ -1,4 +1,10 @@
-//! Build elevation step: layered terrain models (LV95 GeoTIFF, Terrarium PMTiles) with banded store updates and per-region flat fallback.
+//! Build elevation step: computes walk-graph slopes from layered terrain models ([`crate::layers`]),
+//! updating each model's kept sparse pixel store band by band ([`crate::bands`]).
+//!
+//! - **Swiss LV95 GeoTIFF** comes first; alone, its slopes are byte-identical to single-model builds.
+//! - **Terrarium PMTiles** fill points not answered by earlier layers.
+//! - **Per-region flat fallback**: a region where more than half of its nodes have no height is timed
+//!   flat as a whole without affecting other regions; a failed model is skipped so later models can answer.
 
 use crate::bands::{Bands, Collect, Filled, Parts, Rows};
 use crate::dem::{Dem, Grid, Terrain};
@@ -12,46 +18,121 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+/// One configured terrain model, queried in order.
 #[derive(Clone, Debug)]
-pub enum Model { Lv95 { dem: PathBuf, url: PathBuf, kept: PathBuf }, Terrarium { url: PathBuf, kept: PathBuf, area: Area } }
+pub enum Model {
+    /// swisstopo LV95 GeoTIFF (optional local file, optional URL file, kept store).
+    Lv95 { dem: PathBuf, url: PathBuf, kept: PathBuf },
+    /// Web-Mercator Terrarium PMTiles archive (URL file, kept store, active area).
+    Terrarium { url: PathBuf, kept: PathBuf, area: Area },
+}
 
+/// Map region whose terrain coverage is judged independently.
 #[derive(Clone, Debug)]
-pub struct Region { pub id: String, pub area: Area }
+pub struct Region {
+    pub id: String,
+    pub area: Area,
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct RegionReport { pub id: String, pub nodes: usize, pub no_height: usize, pub flat: bool }
+pub struct RegionReport {
+    pub id: String,
+    pub nodes: usize,
+    pub no_height: usize,
+    /// Timed flat because more than half of its nodes had no finite height.
+    pub flat: bool,
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct ModelReport { pub name: String, pub source: String, pub needed: usize, pub kept: usize, pub read: usize, pub tiles: usize, pub missing: usize, pub skipped: Option<String> }
+pub struct ModelReport {
+    pub name: String,
+    pub source: String,
+    pub needed: usize,
+    pub kept: usize,
+    pub read: usize,
+    pub tiles: usize,
+    pub missing: usize,
+    pub skipped: Option<String>,
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Report { pub models: Vec<ModelReport>, pub regions: Vec<RegionReport> }
+pub struct Report {
+    pub models: Vec<ModelReport>,
+    pub regions: Vec<RegionReport>,
+}
 
-pub struct Outcome { pub edges: Vec<EdgeSlope>, pub stats: crate::SlopeStats, pub source: String }
+pub struct Outcome {
+    pub edges: Vec<EdgeSlope>,
+    pub stats: crate::SlopeStats,
+    /// Active models' identities joined by `" + "`.
+    pub source: String,
+}
 
-enum Ready { Lv95(store::Store), Merc(mercator::MercStore, Area) }
+enum Ready {
+    Lv95(store::Store),
+    Merc(mercator::MercStore, Area),
+}
 
 impl Ready {
     fn layer(&self) -> Layer<'_> {
         match self {
-            Ready::Lv95(s) => { let g = &s.grid; Layer { area: Area::Lv95([g.e0, g.n0 - g.px * g.height as f64], [g.e0 + g.px * g.width as f64, g.n0]), terrain: s, off: false } }
+            Ready::Lv95(s) => {
+                let g = &s.grid;
+                let area = Area::Lv95([g.e0, g.n0 - g.px * g.height as f64], [g.e0 + g.px * g.width as f64, g.n0]);
+                Layer { area, terrain: s, off: false }
+            }
             Ready::Merc(s, area) => Layer { area: area.clone(), terrain: s, off: false },
         }
     }
-    fn source(&self) -> &str { match self { Ready::Lv95(s) => &s.source, Ready::Merc(s, _) => &s.source } }
+
+    fn source(&self) -> &str {
+        match self {
+            Ready::Lv95(s) => &s.source,
+            Ready::Merc(s, _) => &s.source,
+        }
+    }
 }
 
 #[derive(Default)]
-struct Sums { needed: usize, kept: usize, read: usize, tiles: usize, missing: usize }
-
-fn with<'a>(before: &[Layer<'a>], last: Layer<'a>) -> Layered<'a> { let mut layers = before.to_vec(); layers.push(last); Layered { layers } }
-fn read_url(path: &Path) -> Option<String> { std::fs::read_to_string(path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) }
-fn load_old<T: serde::de::DeserializeOwned>(path: &Path, schema: &str, log: &mut dyn FnMut(String)) -> Option<T> {
-    path.exists().then(|| io::load(path, schema)).transpose().unwrap_or_else(|e| { log(format!("warning: {e:#}: the heights kept are not used")); None })
+struct Sums {
+    needed: usize,
+    kept: usize,
+    read: usize,
+    tiles: usize,
+    missing: usize,
 }
 
+impl Sums {
+    fn add(&mut self, needed: usize, f: &Filled) {
+        self.needed += needed;
+        self.kept += f.kept;
+        self.read += f.read;
+        self.tiles += f.tiles;
+        self.missing += f.missing;
+    }
+}
+
+fn with<'a>(before: &[Layer<'a>], last: Layer<'a>) -> Layered<'a> {
+    let mut layers = before.to_vec();
+    layers.push(last);
+    Layered { layers }
+}
+
+fn read_url(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+fn load_old<T: serde::de::DeserializeOwned>(path: &Path, schema: &str, log: &mut dyn FnMut(String)) -> Option<T> {
+    path.exists().then(|| io::load(path, schema)).transpose().unwrap_or_else(|e| {
+        log(format!("warning: {e:#}: the heights kept are not used"));
+        None
+    })
+}
+
+/// Compute walk-graph slopes from `models`; returns `None` (with reason) if no region has usable terrain.
 pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dyn FnMut(String)) -> Result<(Option<Outcome>, Report, Option<String>)> {
-    let (mut report, mut ready) = (Report::default(), Vec::new());
+    let mut report = Report::default();
+    let mut ready: Vec<Ready> = Vec::new();
     for m in models {
         let before: Vec<Layer> = ready.iter().map(Ready::layer).collect();
         let (rep, got) = match m {
@@ -59,55 +140,92 @@ pub fn run(graph: &WalkGraph, models: &[Model], regions: &[Region], log: &mut dy
             Model::Terrarium { url, kept, area } => terrarium(graph, &before, url, kept, area, &mut |log| open_tiles(url, log), log)?,
         };
         report.models.push(rep);
-        if let Some(s) = got { ready.push(s); }
+        if let Some(s) = got {
+            ready.push(s);
+        }
     }
     if ready.is_empty() {
         let why = report.models.iter().filter_map(|m| m.skipped.clone()).collect::<Vec<_>>().join("; ");
         return Ok((None, report, Some(if why.is_empty() { "no terrain model".into() } else { why })));
     }
-    for m in report.models.iter().filter(|m| m.skipped.is_some()) { log(format!("{}: not used: {}", m.name, m.skipped.as_deref().unwrap_or_default())); }
+    for m in report.models.iter().filter(|m| m.skipped.is_some()) {
+        log(format!("{}: not used: {}", m.name, m.skipped.as_deref().unwrap_or_default()));
+    }
     let source = ready.iter().map(Ready::source).collect::<Vec<_>>().join(" + ");
     let layered = Layered { layers: ready.iter().map(Ready::layer).collect() };
     let terrain: &dyn Terrain = if ready.len() == 1 { layered.layers[0].terrain } else { &layered };
-    let own: Vec<Region> = if ready.len() == 1 { vec![Region { id: "all".into(), area: Area::Everywhere }] } else {
-        ready.iter().enumerate().map(|(i, r)| Region { id: r.source().to_string(), area: if i + 1 == ready.len() { Area::Everywhere } else { r.layer().area } }).collect()
+
+    let own: Vec<Region> = if ready.len() == 1 {
+        vec![Region { id: "all".into(), area: Area::Everywhere }]
+    } else {
+        ready
+            .iter()
+            .enumerate()
+            .map(|(i, r)| Region { id: r.source().to_string(), area: if i + 1 == ready.len() { Area::Everywhere } else { r.layer().area } })
+            .collect()
     };
     let regions = if regions.is_empty() { &own[..] } else { regions };
-    let release = || { graph.nodes.release(); terrain.release(); };
+    let release = || {
+        graph.nodes.release();
+        terrain.release();
+    };
     let hn = crate::heights_in_parts(terrain, &graph.nodes, &release);
     let mut flat = vec![false; regions.len()];
     for (i, r) in regions.iter().enumerate() {
         let (mut nodes, mut no_height) = (0, 0);
         for (part, h) in graph.nodes.chunks(1 << 22).zip(hn.chunks(1 << 22)) {
-            let (n, m) = part.par_iter().zip(h).filter(|(p, _)| r.area.contains(p)).fold(|| (0usize, 0usize), |a, (_, h)| (a.0 + 1, a.1 + !h.is_finite() as usize)).reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-            (nodes, no_height) = (nodes + n, no_height + m);
+            let (n, m) = part
+                .par_iter()
+                .zip(h)
+                .filter(|(p, _)| r.area.contains(p))
+                .fold(|| (0usize, 0usize), |a, (_, h)| (a.0 + 1, a.1 + !h.is_finite() as usize))
+                .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+            nodes += n;
+            no_height += m;
             release();
         }
         flat[i] = no_height * 2 > nodes;
-        if flat[i] && nodes > 0 { log(format!("{}: {no_height} of its {nodes} nodes have no height: timed flat", r.id)); }
+        if flat[i] && nodes > 0 {
+            log(format!("{}: {no_height} of its {nodes} nodes have no height: timed flat", r.id));
+        }
         report.regions.push(RegionReport { id: r.id.clone(), nodes, no_height, flat: flat[i] });
     }
     drop(hn);
     if report.regions.iter().all(|r| r.flat || r.nodes == 0) {
-        let m = format!("{} of the {} nodes have no height", report.regions.iter().map(|r| r.no_height).sum::<usize>(), graph.nodes.len());
-        return Ok((None, report, Some(m)));
+        let why = format!("{} of the {} nodes have no height", report.regions.iter().map(|r| r.no_height).sum::<usize>(), graph.nodes.len());
+        return Ok((None, report, Some(why)));
     }
-    let (edges, stats) = if flat.iter().any(|f| *f) { crate::build_with(graph, &Masked { inner: terrain, regions, flat: &flat }, &release) } else { crate::build_with(graph, terrain, &release) };
+    let (edges, stats) = if flat.iter().any(|f| *f) {
+        let masked = Masked { inner: terrain, regions, flat: &flat };
+        crate::build_with(graph, &masked, &release)
+    } else {
+        crate::build_with(graph, terrain, &release)
+    };
     Ok((Some(Outcome { edges, stats, source }), report, None))
 }
 
-struct Masked<'a> { inner: &'a dyn Terrain, regions: &'a [Region], flat: &'a [bool] }
+/// Masks points to `NaN` only where every region containing them is timed flat.
+struct Masked<'a> {
+    inner: &'a dyn Terrain,
+    regions: &'a [Region],
+    flat: &'a [bool],
+}
 
 impl Terrain for Masked<'_> {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
         let mut h = self.inner.heights(pts);
         h.par_iter_mut().zip(pts).for_each(|(h, p)| {
             let mut holding = self.regions.iter().zip(self.flat).filter(|(r, _)| r.area.contains(p)).peekable();
-            if holding.peek().is_some() && holding.all(|(_, flat)| *flat) { *h = f32::NAN; }
+            if holding.peek().is_some() && holding.all(|(_, flat)| *flat) {
+                *h = f32::NAN;
+            }
         });
         h
     }
-    fn release(&self) { self.inner.release(); }
+
+    fn release(&self) {
+        self.inner.release();
+    }
 }
 
 trait BandSource {
@@ -121,25 +239,41 @@ trait BandSource {
     fn release(&self);
 }
 
-fn run_bands<S: BandSource>(src: &mut S, graph: &WalkGraph, kept: &Path, block_bytes: usize, area: &Area, log: &mut dyn FnMut(String)) -> Result<(Sums, Parts, S::Grid)> {
+fn run_bands<S: BandSource>(
+    src: &mut S,
+    graph: &WalkGraph,
+    kept: &Path,
+    block_bytes: usize,
+    area: &Area,
+    log: &mut dyn FnMut(String),
+) -> Result<(Sums, Parts, S::Grid)> {
     let mut tried = false;
     'model: loop {
         let grid = src.grid();
-        let bands = Bands::new(graph, S::rows(grid), &|p| S::pos(grid, p), area, &|| graph.nodes.release());
-        let (mut parts, mut sums) = (Parts::new(kept, block_bytes)?, Sums::default());
+        let bands = Bands::new(graph, S::rows(grid), |p| S::pos(grid, p), area, || graph.nodes.release());
+        let mut parts = Parts::new(kept, block_bytes)?;
+        let mut sums = Sums::default();
         for b in 0..bands.len() {
-            let keys = bands.keys(graph, b, &|within, pts| src.keys_in(grid, within, pts));
-            if keys.is_empty() { graph.nodes.release(); src.release(); continue; }
+            let keys = bands.keys(graph, b, |within, pts| src.keys_in(grid, within, pts));
+            if keys.is_empty() {
+                graph.nodes.release();
+                src.release();
+                continue;
+            }
             let mut f = src.fill(&keys)?;
             if f.missing > 0 && !tried {
                 tried = true;
                 if let Some(usable) = src.try_open(log) {
-                    if !usable { continue 'model; }
+                    if !usable {
+                        continue 'model;
+                    }
                     f = src.fill(&keys)?;
                 }
             }
-            (sums.needed, sums.kept, sums.read, sums.tiles, sums.missing) = (sums.needed + keys.len(), sums.kept + f.kept, sums.read + f.read, sums.tiles + f.tiles, sums.missing + f.missing);
-            for (k, v) in f.pairs(&keys) { parts.push(k, v)?; }
+            sums.add(keys.len(), &f);
+            for (k, v) in f.pairs(&keys) {
+                parts.push(k, v)?;
+            }
             graph.nodes.release();
             src.release();
         }
@@ -153,110 +287,263 @@ fn open_lv95_url(url: &Option<String>, log: &mut dyn FnMut(String)) -> Option<De
     Dem::open_url(u).map_err(|e| log(format!("warning: the terrain model at {u} cannot be read ({e:#})"))).ok()
 }
 
-struct Lv95Src<'a> { old: Option<&'a store::Store>, local: Option<&'a Dem>, remote: Option<Dem>, url: Option<String>, init_grid: Grid }
+struct Lv95Src<'a> {
+    old: Option<&'a store::Store>,
+    local: Option<&'a Dem>,
+    remote: Option<Dem>,
+    url: Option<String>,
+    init_grid: Grid,
+}
 
 impl BandSource for Lv95Src<'_> {
     type Grid = Grid;
-    fn grid(&self) -> Grid { let d = self.local.or(self.remote.as_ref()); d.map(|d| d.grid).or(store::usable(self.old, d).map(|o| o.grid)).unwrap_or(self.init_grid) }
-    fn rows(g: Grid) -> Rows { Rows::new(g.width, g.height, g.width.div_ceil(8) as u64, g.tile_h, g.px) }
-    fn pos(g: Grid, p: &LatLon) -> (f64, f64) { let (e, n) = crate::dem::wgs84_to_lv95(p); g.pixel(e, n) }
+
+    fn grid(&self) -> Grid {
+        let d = self.local.or(self.remote.as_ref());
+        d.map(|d| d.grid).or(store::usable(self.old, d).map(|o| o.grid)).unwrap_or(self.init_grid)
+    }
+
+    fn rows(g: Grid) -> Rows {
+        Rows::new(g.width, g.height, g.width.div_ceil(8) as u64, g.tile_h, g.px)
+    }
+
+    fn pos(g: Grid, p: &LatLon) -> (f64, f64) {
+        let (e, n) = crate::dem::wgs84_to_lv95(p);
+        g.pixel(e, n)
+    }
+
     fn keys_in(&self, g: Grid, within: Range<u64>, pts: &[LatLon]) -> Vec<u64> {
-        let c = Collect { keys: Mutex::new(Vec::new()), within, map: |p: &LatLon| g.pixels_at(crate::dem::wgs84_to_lv95(p)).map(|px| px.map(|(c, r)| store::key(&g, c, r))) };
+        let c = Collect {
+            keys: Mutex::new(Vec::new()),
+            within,
+            map: |p: &LatLon| g.pixels_at(crate::dem::wgs84_to_lv95(p)).map(|px| px.map(|(c, r)| store::key(&g, c, r))),
+        };
         c.heights(pts);
         c.keys.into_inner().unwrap_or_else(|e| e.into_inner())
     }
-    fn fill(&self, keys: &[u64]) -> Result<Filled> { store::fill(keys, self.old, self.local.or(self.remote.as_ref())).map(|(_, _, f)| f) }
+
+    fn fill(&self, keys: &[u64]) -> Result<Filled> {
+        store::fill(keys, self.old, self.local.or(self.remote.as_ref())).map(|(_, _, f)| f)
+    }
+
     fn try_open(&mut self, log: &mut dyn FnMut(String)) -> Option<bool> {
-        if self.local.is_some() || self.remote.is_some() { return None; }
+        if self.local.is_some() || self.remote.is_some() {
+            return None;
+        }
         let d = open_lv95_url(&self.url, log)?;
         let ok = store::usable(self.old, Some(&d)).is_some();
         self.remote = Some(d);
         Some(ok)
     }
-    fn release(&self) { if let Some(o) = self.old { o.release(); } }
+
+    fn release(&self) {
+        if let Some(o) = self.old {
+            o.release();
+        }
+    }
 }
 
-fn lv95(graph: &WalkGraph, before: &[Layer], dem_path: &Path, url_path: &Path, terrain_path: &Path, log: &mut dyn FnMut(String)) -> Result<(ModelReport, Option<Ready>)> {
+fn lv95(
+    graph: &WalkGraph,
+    before: &[Layer],
+    dem_path: &Path,
+    url_path: &Path,
+    terrain_path: &Path,
+    log: &mut dyn FnMut(String),
+) -> Result<(ModelReport, Option<Ready>)> {
     let mut rep = ModelReport { name: "swisstopo LV95".into(), ..Default::default() };
-    if !before.is_empty() { rep.skipped = Some("the Swiss model must come first".into()); return Ok((rep, None)); }
+    if !before.is_empty() {
+        rep.skipped = Some("the Swiss model must come first".into());
+        return Ok((rep, None));
+    }
     let old: Option<store::Store> = load_old(terrain_path, store::TERRAIN_SCHEMA, log);
-    let local = dem_path.exists().then(|| Dem::open(dem_path)).transpose().unwrap_or_else(|e| { log(format!("warning: the terrain model {} cannot be read ({e:#})", dem_path.display())); None });
-    let (url, mut remote) = (read_url(url_path), None);
+    let local = dem_path.exists().then(|| Dem::open(dem_path)).transpose().unwrap_or_else(|e| {
+        log(format!("warning: the terrain model {} cannot be read ({e:#})", dem_path.display()));
+        None
+    });
+    let url = read_url(url_path);
+    let mut remote = None;
     let init_grid = match local.as_ref().map(|d| d.grid).or(old.as_ref().map(|o| o.grid)) {
         Some(g) => g,
         None => match open_lv95_url(&url, log) {
             Some(d) => remote.insert(d).grid,
-            None => { rep.skipped = Some(format!("no terrain model at {} and no heights kept of one (scripts/fetch-data.sh --elevation)", dem_path.display())); return Ok((rep, None)); }
+            None => {
+                rep.skipped = Some(format!(
+                    "no terrain model at {} and no heights kept of one (scripts/fetch-data.sh --elevation)",
+                    dem_path.display()
+                ));
+                return Ok((rep, None));
+            }
         },
     };
     let mut src = Lv95Src { old: old.as_ref(), local: local.as_ref(), remote, url, init_grid };
     let (sums, parts, grid) = run_bands(&mut src, graph, terrain_path, 4, &Area::Everywhere, log)?;
     let dem = local.as_ref().or(src.remote.as_ref());
     let source = dem.map(|d| d.identity()).or(store::usable(old.as_ref(), dem).map(|o| o.source.clone())).unwrap_or_default();
-    log(format!("the walks read {} heights of the terrain model: {} kept, {} read from {} of its tiles, {} missing", sums.needed, sums.kept, sums.read, sums.tiles, sums.missing));
-    (rep.needed, rep.kept, rep.read, rep.tiles, rep.missing, rep.source) = (sums.needed, sums.kept, sums.read, sums.tiles, sums.missing, source.clone());
-    if let Some(d) = dem.filter(|d| d.failed_tiles() > 0) { rep.skipped = Some(format!("{} tiles of the terrain model cannot be read", d.failed_tiles())); return Ok((rep, None)); }
-    if sums.missing * 2 > sums.needed { rep.skipped = Some(format!("{} of the {} heights the walks read are missing", sums.missing, sums.needed)); return Ok((rep, None)); }
+    log(format!(
+        "the walks read {} heights of the terrain model: {} kept, {} read from {} of its tiles, {} missing",
+        sums.needed, sums.kept, sums.read, sums.tiles, sums.missing
+    ));
+    (rep.needed, rep.kept, rep.read, rep.tiles, rep.missing) = (sums.needed, sums.kept, sums.read, sums.tiles, sums.missing);
+    rep.source = source.clone();
+    if let Some(d) = dem.filter(|d| d.failed_tiles() > 0) {
+        rep.skipped = Some(format!("{} tiles of the terrain model cannot be read", d.failed_tiles()));
+        return Ok((rep, None));
+    }
+    if sums.missing * 2 > sums.needed {
+        rep.skipped = Some(format!("{} of the {} heights the walks read are missing", sums.missing, sums.needed));
+        return Ok((rep, None));
+    }
     let changed = sums.read > 0 || store::usable(old.as_ref(), dem).is_none_or(|o| o.len() != sums.kept);
     drop(src);
-    let kept = if changed { drop(old); parts.save_store(terrain_path, store::TERRAIN_SCHEMA, &source, grid)?; io::load(terrain_path, store::TERRAIN_SCHEMA)? } else { old.expect("unchanged: the store kept") };
+    let kept = if changed {
+        drop(old);
+        parts.save_store(terrain_path, store::TERRAIN_SCHEMA, &source, grid)?;
+        io::load(terrain_path, store::TERRAIN_SCHEMA)?
+    } else {
+        old.expect("unchanged: the store kept")
+    };
     Ok((rep, Some(Ready::Lv95(kept))))
 }
 
 fn open_tiles(url_path: &Path, log: &mut dyn FnMut(String)) -> Option<mercator::Tiles> {
     let u = read_url(url_path)?;
     log(format!("reading the terrain tiles at {u}"));
-    mercator::Tiles::open(crate::pmtiles::Bytes::Url(u.to_string()), 512).map_err(|e| log(format!("warning: the terrain tiles at {u} cannot be read ({e:#})"))).ok()
+    mercator::Tiles::open(crate::pmtiles::Bytes::Url(u.to_string()), 512)
+        .map_err(|e| log(format!("warning: the terrain tiles at {u} cannot be read ({e:#})")))
+        .ok()
 }
 
 type TileOpener<'a> = &'a mut dyn FnMut(&mut dyn FnMut(String)) -> Option<mercator::Tiles>;
 
-struct MercSrc<'a> { old: Option<&'a mercator::MercStore>, tiles: Option<mercator::Tiles>, before: &'a [Layer<'a>], area: &'a Area, open: TileOpener<'a> }
+struct MercSrc<'a> {
+    old: Option<&'a mercator::MercStore>,
+    tiles: Option<mercator::Tiles>,
+    before: &'a [Layer<'a>],
+    area: &'a Area,
+    open: TileOpener<'a>,
+}
 
 impl BandSource for MercSrc<'_> {
     type Grid = mercator::MercGrid;
-    fn grid(&self) -> mercator::MercGrid { mercator::usable(self.old, self.tiles.as_ref()).map(|o| o.grid).or(self.tiles.as_ref().map(|t| t.grid)).expect("tiles or heights kept") }
-    fn rows(g: mercator::MercGrid) -> Rows { let w = g.width().min(u32::MAX as u64) as u32; Rows::new(w, w, g.width() / 8, g.tile, g.pixel_m(&LatLon::from_deg(45.0, 0.0))) }
-    fn pos(g: mercator::MercGrid, p: &LatLon) -> (f64, f64) { g.pixel(p) }
+
+    fn grid(&self) -> mercator::MercGrid {
+        mercator::usable(self.old, self.tiles.as_ref())
+            .map(|o| o.grid)
+            .or(self.tiles.as_ref().map(|t| t.grid))
+            .expect("tiles or heights kept")
+    }
+
+    fn rows(g: mercator::MercGrid) -> Rows {
+        let w = g.width().min(u32::MAX as u64) as u32;
+        Rows::new(w, w, g.width() / 8, g.tile, g.pixel_m(&LatLon::from_deg(45.0, 0.0)))
+    }
+
+    fn pos(g: mercator::MercGrid, p: &LatLon) -> (f64, f64) {
+        g.pixel(p)
+    }
+
     fn keys_in(&self, g: mercator::MercGrid, within: Range<u64>, pts: &[LatLon]) -> Vec<u64> {
-        let c = Collect { keys: Mutex::new(Vec::new()), within, map: |p: &LatLon| g.corners(g.pixel(p)).map(|px| px.map(|(c, r)| g.key(c, r))) };
+        let c = Collect {
+            keys: Mutex::new(Vec::new()),
+            within,
+            map: |p: &LatLon| g.corners(g.pixel(p)).map(|px| px.map(|(c, r)| g.key(c, r))),
+        };
         with(self.before, Layer { area: self.area.clone(), terrain: &c, off: false }).heights(pts);
         c.keys.into_inner().unwrap_or_else(|e| e.into_inner())
     }
-    fn fill(&self, keys: &[u64]) -> Result<Filled> { mercator::fill(keys, self.old, self.tiles.as_ref()).map(|(_, _, f)| f) }
+
+    fn fill(&self, keys: &[u64]) -> Result<Filled> {
+        mercator::fill(keys, self.old, self.tiles.as_ref()).map(|(_, _, f)| f)
+    }
+
     fn try_open(&mut self, log: &mut dyn FnMut(String)) -> Option<bool> {
-        if self.tiles.is_some() { return None; }
+        if self.tiles.is_some() {
+            return None;
+        }
         let t = (self.open)(log)?;
         let ok = mercator::usable(self.old, Some(&t)).is_some();
         self.tiles = Some(t);
         Some(ok)
     }
-    fn release(&self) { for l in self.before { l.terrain.release(); } if let Some(o) = self.old { o.release(); } }
+
+    fn release(&self) {
+        for l in self.before {
+            l.terrain.release();
+        }
+        if let Some(o) = self.old {
+            o.release();
+        }
+    }
 }
 
 fn terrarium(
-    graph: &WalkGraph, before: &[Layer], url_path: &Path, kept_path: &Path, area: &Area,
-    open: TileOpener<'_>, log: &mut dyn FnMut(String),
+    graph: &WalkGraph,
+    before: &[Layer],
+    url_path: &Path,
+    kept_path: &Path,
+    area: &Area,
+    open: TileOpener<'_>,
+    log: &mut dyn FnMut(String),
 ) -> Result<(ModelReport, Option<Ready>)> {
     let mut rep = ModelReport { name: "Terrarium tiles".into(), ..Default::default() };
     let old: Option<mercator::MercStore> = load_old(kept_path, mercator::MERC_SCHEMA, log);
     let tiles = if old.is_none() {
         match open(log) {
             Some(t) => Some(t),
-            None => { rep.skipped = Some(format!("no terrain tiles named in {} and no heights kept of them (KANTE_REGIONS=… scripts/fetch-data.sh --elevation)", url_path.display())); return Ok((rep, None)); }
+            None => {
+                rep.skipped = Some(format!(
+                    "no terrain tiles named in {} and no heights kept of them (KANTE_REGIONS=… scripts/fetch-data.sh --elevation)",
+                    url_path.display()
+                ));
+                return Ok((rep, None));
+            }
         }
-    } else { None };
+    } else {
+        None
+    };
     let mut src = MercSrc { old: old.as_ref(), tiles, before, area, open };
     let (sums, parts, grid) = run_bands(&mut src, graph, kept_path, 8, area, log)?;
     let tiles = src.tiles.take();
     drop(src);
-    let source = tiles.as_ref().map(|t| t.identity()).or(mercator::usable(old.as_ref(), tiles.as_ref()).map(|o| o.source.clone())).unwrap_or_default();
-    log(format!("the walks read {} heights of the terrain tiles: {} kept, {} read from {} tiles ({:.0} MB fetched), {} missing", sums.needed, sums.kept, sums.read, sums.tiles, tiles.as_ref().map_or(0, |t| t.fetched()) as f64 / 1e6, sums.missing));
-    (rep.needed, rep.kept, rep.read, rep.tiles, rep.missing, rep.source) = (sums.needed, sums.kept, sums.read, sums.tiles, sums.missing, source.clone());
+    let source = tiles
+        .as_ref()
+        .map(|t| t.identity())
+        .or(mercator::usable(old.as_ref(), tiles.as_ref()).map(|o| o.source.clone()))
+        .unwrap_or_default();
+    let fetched = tiles.as_ref().map_or(0, |t| t.fetched());
+    log(format!(
+        "the walks read {} heights of the terrain tiles: {} kept, {} read from {} tiles ({:.0} MB fetched), {} missing",
+        sums.needed,
+        sums.kept,
+        sums.read,
+        sums.tiles,
+        fetched as f64 / 1e6,
+        sums.missing
+    ));
+    (rep.needed, rep.kept, rep.read, rep.tiles, rep.missing) = (sums.needed, sums.kept, sums.read, sums.tiles, sums.missing);
+    rep.source = source.clone();
     let changed = sums.read > 0 || mercator::usable(old.as_ref(), tiles.as_ref()).is_none_or(|o| o.len() != sums.kept);
-    let failed = tiles.as_ref().filter(|t| t.failed_tiles() * 100 > sums.tiles.max(1)).map(|t| format!("{} terrain tiles cannot be read ({})", t.failed_tiles(), t.first_error().unwrap_or_default()));
-    let kept = if changed { drop(old); parts.save_store(kept_path, mercator::MERC_SCHEMA, &source, grid)?; failed.is_none().then(|| io::load(kept_path, mercator::MERC_SCHEMA)).transpose()? } else { old };
-    if let Some(why) = failed { rep.skipped = Some(why); return Ok((rep, None)); }
+    // Keep partial heights even when >1% of tiles failed so the next build only retries failed tiles.
+    let failed = tiles
+        .as_ref()
+        .filter(|t| t.failed_tiles() * 100 > sums.tiles.max(1))
+        .map(|t| format!("{} terrain tiles cannot be read ({})", t.failed_tiles(), t.first_error().unwrap_or_default()));
+    let kept = if changed {
+        drop(old);
+        parts.save_store(kept_path, mercator::MERC_SCHEMA, &source, grid)?;
+        if failed.is_some() {
+            None
+        } else {
+            Some(io::load(kept_path, mercator::MERC_SCHEMA)?)
+        }
+    } else {
+        old
+    };
+    if let Some(why) = failed {
+        rep.skipped = Some(why);
+        return Ok((rep, None));
+    }
     Ok((rep, Some(Ready::Merc(kept.expect("unchanged: the store kept"), area.clone()))))
 }
 
@@ -268,15 +555,30 @@ mod tests {
     use kante_core::EdgeKind;
 
     struct Dir(PathBuf);
-    impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn lattice(n: i32, step: f32) -> WalkGraph {
-        let (mut b, mut id) = (Gb::new(), std::collections::HashMap::new());
-        for i in -n..=n { for j in -n..=n { id.insert((i, j), b.node(i as f32 * step + (j as f32 * 37.0) % 90.0, j as f32 * step)); } }
-        for i in -n..=n { for j in -n..=n {
-            if i < n { b.edge(id[&(i, j)], id[&(i + 1, j)], EdgeKind::Road, 0); }
-            if j < n { b.edge(id[&(i, j)], id[&(i, j + 1)], EdgeKind::Footway, 0); }
-        } }
+        let mut b = Gb::new();
+        let mut id = std::collections::HashMap::new();
+        for i in -n..=n {
+            for j in -n..=n {
+                id.insert((i, j), b.node(i as f32 * step + (j as f32 * 37.0) % 90.0, j as f32 * step));
+            }
+        }
+        for i in -n..=n {
+            for j in -n..=n {
+                if i < n {
+                    b.edge(id[&(i, j)], id[&(i + 1, j)], EdgeKind::Road, 0);
+                }
+                if j < n {
+                    b.edge(id[&(i, j)], id[&(i, j + 1)], EdgeKind::Footway, 0);
+                }
+            }
+        }
         b.edge(id[&(-n, -n)], id[&(n, n)], EdgeKind::Path, 0);
         b.edge(id[&(-n, n)], id[&(0, 0)], EdgeKind::Road, kante_core::EF_BRIDGE);
         b.done()
@@ -287,6 +589,7 @@ mod tests {
         let d = Dir(std::env::temp_dir().join(format!("kante-bands-{}", std::process::id())));
         let _ = std::fs::remove_dir_all(&d.0);
         std::fs::create_dir_all(&d.0).unwrap();
+
         let g = lattice(12, 1_000.0);
         let (e0, n0) = crate::dem::wgs84_to_lv95(&pt(-15_000.0, 15_000.0));
         let grid = Grid { e0, n0, px: 500.0, width: 64, height: 60, tile_w: 16, tile_h: 16 };
@@ -304,44 +607,82 @@ mod tests {
         let (rep, ready) = lv95(&g, &[], &d.0.join("none.tif"), &d.0.join("none.url"), &kept, &mut |_| {}).unwrap();
         assert_eq!((rep.needed, rep.kept, rep.missing), (keys.len(), keys.len(), 0));
         let Some(Ready::Lv95(s)) = ready else { panic!("no store") };
-        assert_eq!((std::fs::read(&kept).unwrap(), crate::build(&g, &s).0), (std::fs::read(d.0.join("whole.bin")).unwrap(), crate::build(&g, &whole.store).0));
+        assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(d.0.join("whole.bin")).unwrap());
+        assert_eq!(crate::build(&g, &s).0, crate::build(&g, &whole.store).0);
         let t0 = std::fs::metadata(&kept).unwrap().modified().unwrap();
         drop(s);
-        assert!(lv95(&g, &[], &d.0.join("none.tif"), &d.0.join("none.url"), &kept, &mut |_| {}).unwrap().1.is_some());
+        let (_, ready) = lv95(&g, &[], &d.0.join("none.tif"), &d.0.join("none.url"), &kept, &mut |_| {}).unwrap();
+        assert!(ready.is_some());
         assert_eq!(std::fs::metadata(&kept).unwrap().modified().unwrap(), t0);
 
         struct Everywhere;
-        impl Terrain for Everywhere { fn heights(&self, pts: &[LatLon]) -> Vec<f32> { vec![500.0; pts.len()] } }
-        let regions = [Region { id: "ch".into(), area: Area::BBox(BBox::from_deg(45.8, 5.9, 47.9, 10.5)) }, Region { id: "de".into(), area: Area::BBox(BBox::from_deg(47.2, 5.8, 55.1, 15.1)) }];
-        let h = Masked { inner: &Everywhere, regions: &regions, flat: &[true, false] }.heights(&[LatLon::from_deg(46.95, 7.44), LatLon::from_deg(47.66, 9.18), LatLon::from_deg(52.52, 13.40), LatLon::from_deg(50.08, 14.43)]);
-        assert!(h[0].is_nan() && h[1..] == [500.0, 500.0, 500.0]);
+        impl Terrain for Everywhere {
+            fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
+                vec![500.0; pts.len()]
+            }
+        }
+        let regions = [
+            Region { id: "ch".into(), area: Area::BBox(BBox::from_deg(45.8, 5.9, 47.9, 10.5)) },
+            Region { id: "de".into(), area: Area::BBox(BBox::from_deg(47.2, 5.8, 55.1, 15.1)) },
+        ];
+        let masked = Masked { inner: &Everywhere, regions: &regions, flat: &[true, false] };
+        let h = masked.heights(&[
+            LatLon::from_deg(46.95, 7.44),
+            LatLon::from_deg(47.66, 9.18),
+            LatLon::from_deg(52.52, 13.40),
+            LatLon::from_deg(50.08, 14.43),
+        ]);
+        assert!(h[0].is_nan());
+        assert_eq!(&h[1..], &[500.0, 500.0, 500.0]);
 
         struct Corner;
-        impl Terrain for Corner { fn heights(&self, pts: &[LatLon]) -> Vec<f32> { pts.iter().map(|p| if p.lat_deg() > pt(0.0, 3_000.0).lat_deg() && p.lon_deg() < pt(-2_000.0, 0.0).lon_deg() { 700.0 } else { f32::NAN }).collect() } }
+        impl Terrain for Corner {
+            fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
+                pts.iter()
+                    .map(|p| if p.lat_deg() > pt(0.0, 3_000.0).lat_deg() && p.lon_deg() < pt(-2_000.0, 0.0).lon_deg() { 700.0 } else { f32::NAN })
+                    .collect()
+            }
+        }
         let mk_tiles = || {
             let size = 16;
             let f = |tx: u32, ty: u32| move |c: u32, r: u32| 600.0 + ((tx * size + c) % 97) as f32 * 2.5 + ((ty * size + r) as f32 * 0.3).cos() * 30.0 + 0.0078125;
-            let t: Vec<_> = (1064..1069).flat_map(|x| (718..723).map(move |y| (x, y))).filter(|&xy| xy != (1066, 721)).map(|(x, y)| ((11u8, x, y), mercator::tests::webp(size, f(x, y)))).collect();
+            let t: Vec<_> = (1064..1069)
+                .flat_map(|x| (718..723).map(move |y| (x, y)))
+                .filter(|&xy| xy != (1066, 721))
+                .map(|(x, y)| ((11u8, x, y), mercator::tests::webp(size, f(x, y))))
+                .collect();
             let mut ts = mercator::Tiles::open(crate::pmtiles::Bytes::Mem(std::sync::Arc::new(crate::pmtiles::tests::archive(&t, crate::pmtiles::TILE_WEBP, 7))), size).unwrap();
             ts.grid.zoom = 11;
             ts
         };
-        let (g, before, area, t) = (lattice(14, 1_200.0), [Layer { area: Area::BBox(BBox::from_deg(46.0, 6.0, 48.0, 9.0)), terrain: &Corner, off: false }], Area::BBox(BBox::from_deg(46.5, 6.5, 47.5, 8.5)), mk_tiles());
+        let g = lattice(14, 1_200.0);
+        let before = [Layer { area: Area::BBox(BBox::from_deg(46.0, 6.0, 48.0, 9.0)), terrain: &Corner, off: false }];
+        let area = Area::BBox(BBox::from_deg(46.5, 6.5, 47.5, 8.5));
+        let t = mk_tiles();
         let collect = |graph: &WalkGraph| {
-            let c = Collect { keys: Mutex::new(Vec::new()), within: 0..u64::MAX, map: |p: &LatLon| t.grid.corners(t.grid.pixel(p)).map(|px| px.map(|(c, r)| t.grid.key(c, r))) };
+            let c = Collect {
+                keys: Mutex::new(Vec::new()),
+                within: 0..u64::MAX,
+                map: |p: &LatLon| t.grid.corners(t.grid.pixel(p)).map(|px| px.map(|(c, r)| t.grid.key(c, r))),
+            };
             crate::build(graph, &with(&before, Layer { area: area.clone(), terrain: &c, off: false }));
-            let mut k = c.keys.into_inner().unwrap(); k.sort_unstable(); k.dedup(); k
+            let mut k = c.keys.into_inner().unwrap();
+            k.sort_unstable();
+            k.dedup();
+            k
         };
         let keys = collect(&g);
         let (whole_s, whole, _) = mercator::tests::make(&keys, None, Some(&t)).unwrap();
-        assert!(whole.missing > 0 && whole.read > 1000 && whole.tiles > 10);
+        assert!(whole.missing > 0 && whole.read > 1000 && whole.tiles > 10, "{} {} {}", whole.missing, whole.read, whole.tiles);
         io::save(&d.0.join("whole_m.bin"), mercator::MERC_SCHEMA, &whole_s).unwrap();
-        let (kept_m, url) = (d.0.join("raw/de/dem/terrain.bin"), d.0.join("raw/de/dem/URL"));
+        let kept_m = d.0.join("raw/de/dem/terrain.bin");
+        let url = d.0.join("raw/de/dem/URL");
         let (rep, ready) = terrarium(&g, &before, &url, &kept_m, &area, &mut |_| Some(mk_tiles()), &mut |_| {}).unwrap();
         assert_eq!((rep.needed, rep.read, rep.tiles, rep.missing), (keys.len(), whole.read, whole.tiles, whole.missing));
         let Some(Ready::Merc(s, _)) = ready else { panic!("no store") };
+        assert_eq!(std::fs::read(&kept_m).unwrap(), std::fs::read(d.0.join("whole_m.bin")).unwrap());
         let layered = |s| with(&before, Layer { area: area.clone(), terrain: s, off: false });
-        assert_eq!((std::fs::read(&kept_m).unwrap(), crate::build(&g, &layered(&s)).0), (std::fs::read(d.0.join("whole_m.bin")).unwrap(), crate::build(&g, &layered(&whole_s)).0));
+        assert_eq!(crate::build(&g, &layered(&s)).0, crate::build(&g, &layered(&whole_s)).0);
         drop(s);
 
         let small = lattice(5, 1_200.0);
@@ -352,8 +693,11 @@ mod tests {
         io::save(&d.0.join("small.bin"), mercator::MERC_SCHEMA, &again_s).unwrap();
         drop(old);
         let (rep, ready) = terrarium(&small, &before, &url, &kept_m, &area, &mut |_| Some(mk_tiles()), &mut |_| {}).unwrap();
-        assert_eq!((rep.kept, rep.read, ready.is_some()), (again.kept, 0, true));
+        assert_eq!((rep.kept, rep.read), (again.kept, 0));
+        assert!(ready.is_some());
         drop(ready);
-        assert_eq!((std::fs::read(&kept_m).unwrap(), std::fs::read_dir(kept_m.parent().unwrap()).unwrap().count()), (std::fs::read(d.0.join("small.bin")).unwrap(), 1));
+        assert_eq!(std::fs::read(&kept_m).unwrap(), std::fs::read(d.0.join("small.bin")).unwrap());
+        let left: Vec<_> = std::fs::read_dir(kept_m.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left.len(), 1, "{left:?}");
     }
 }

@@ -129,26 +129,50 @@ pub struct Net {
     pub grid: Grid,
 }
 
-pub fn save(path: &Path, net: &Net) -> Result<()> { kante_core::io::save(path, SHAPES_NET_SCHEMA, net) }
-pub fn load_cache(path: &Path) -> Result<Net> { kante_core::io::load(path, SHAPES_NET_SCHEMA) }
+pub fn save(path: &Path, net: &Net) -> Result<()> {
+    kante_core::io::save(path, SHAPES_NET_SCHEMA, net)
+}
+
+pub fn load_cache(path: &Path) -> Result<Net> {
+    kante_core::io::load(path, SHAPES_NET_SCHEMA)
+}
 
 fn net_fingerprint(n: &Net) -> u64 {
     let mut h = kante_core::hash::Hasher128::new(0x5348_4150);
-    for v in [n.node_pos.len(), n.ea.len(), n.pts.len(), n.way_track.len(), n.rel_id.len(), n.rel_mem.len()] { h.u64(v as u64); }
+    for v in [n.node_pos.len(), n.ea.len(), n.pts.len(), n.way_track.len(), n.rel_id.len(), n.rel_mem.len()] {
+        h.u64(v as u64);
+    }
     for (i, (&a, &b)) in n.ea.iter().zip(n.eb.iter()).enumerate() {
         h.u64(((a as u64) << 32) | b as u64);
         h.u64(((n.e_way[i] as u64) << 16) | ((n.e_class[i] as u64) << 8) | n.e_flags[i] as u64);
     }
-    for &o in &n.e_geom { h.u32(o); }
-    for p in &n.pts { h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64); }
-    for &t in &n.way_track { h.u32(t); }
+    for &o in &n.e_geom {
+        h.u32(o);
+    }
+    for p in &n.pts {
+        h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
+    }
+    for &t in &n.way_track {
+        h.u32(t);
+    }
     h.u64(n.tracks.len() as u64);
-    for i in 0..n.tracks.len() { h.str(&n.tracks[i]); }
-    for (i, &id) in n.rel_id.iter().enumerate() { h.u64(id as u64); h.u64(n.rel_kind[i] as u64); }
+    for i in 0..n.tracks.len() {
+        h.str(&n.tracks[i]);
+    }
+    for (i, &id) in n.rel_id.iter().enumerate() {
+        h.u64(id as u64);
+        h.u64(n.rel_kind[i] as u64);
+    }
     h.u64(n.rel_ref.len() as u64);
-    for i in 0..n.rel_ref.len() { h.str(&n.rel_ref[i]); }
-    for &o in &n.rel_mem_off { h.u32(o); }
-    for &m in &n.rel_mem { h.u32(m); }
+    for i in 0..n.rel_ref.len() {
+        h.str(&n.rel_ref[i]);
+    }
+    for &o in &n.rel_mem_off {
+        h.u32(o);
+    }
+    for &m in &n.rel_mem {
+        h.u32(m);
+    }
     let [lo, hi] = h.finish();
     lo ^ hi
 }
@@ -163,9 +187,12 @@ pub struct Grid {
 
 impl Grid {
     pub fn build(ne: usize, e_geom: &[u32], pts: &[LatLon]) -> Grid {
-        if ne == 0 || pts.is_empty() { return Grid { tiled: TiledGrid::empty(GRID_CELL_M) }; }
+        if ne == 0 || pts.is_empty() {
+            return Grid { tiled: TiledGrid::empty(GRID_CELL_M) };
+        }
         let chunks: Vec<Vec<(u64, [u32; 2])>> = (0..ne).into_par_iter().chunks(4096).map(|es| {
-            let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 3), Vec::new());
+            let mut out = Vec::with_capacity(es.len() * 3);
+            let mut tmp = Vec::new();
             for e in es {
                 let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
                 for s in 0..g.len().saturating_sub(1) {
@@ -179,13 +206,17 @@ impl Grid {
             out
         }).collect();
         let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(chunks.iter().map(Vec::len).sum());
-        for ch in chunks { entries.extend(ch); }
+        for ch in chunks {
+            entries.extend(ch);
+        }
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(GRID_CELL_M, entries) }
     }
 
     pub fn around(&self, p: LatLon, r: f32, mut f: impl FnMut(u32, u32)) {
-        if self.tiled.is_empty() { return; }
+        if self.tiled.is_empty() {
+            return;
+        }
         let (px, py) = conformal::xy(p);
         let rc = conformal::radius_bound(p, r as f64) + 1.0;
         self.tiled.for_box(px - rc, py - rc, px + rc, py + rc, |[e, s]| f(e, s));

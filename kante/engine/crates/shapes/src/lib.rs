@@ -96,7 +96,11 @@ impl Shapes {
         let pboxes: Vec<BBox> = self.pattern_shape.iter().map(|&s| {
             let mut b = BBox::empty();
             if s != NONE {
-                for &h in self.hops_of(s) { b.extend(&hboxes[h as usize].min); b.extend(&hboxes[h as usize].max); }
+                for &h in self.hops_of(s) {
+                    let hb = &hboxes[h as usize];
+                    b.extend(&hb.min);
+                    b.extend(&hb.max);
+                }
             }
             b
         }).collect();
@@ -387,7 +391,9 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
                     let len: f64 = pts.windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
                     st.hops[kind as usize] += 1;
                     st.all_m += len;
-                    if kind == HOP_STRAIGHT { st.straight_m += len; }
+                    if kind == HOP_STRAIGHT {
+                        st.straight_m += len;
+                    }
                     let id = pool_hop(&mut out, &mut pool_ix, pts, kind);
                     out.shape_hops.push(id);
                 }

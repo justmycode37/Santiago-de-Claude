@@ -670,9 +670,15 @@ impl SearchIndex {
         };
         for part in &self.parts {
             let st = part.stats();
-            total.stations += st.stations; total.places += st.places; total.streets += st.streets;
-            total.houses += st.houses; total.tokens += st.tokens; total.localities += st.localities;
-            total.street_points += st.street_points; total.heavy_prefixes += st.heavy_prefixes; total.heap_bytes += st.heap_bytes;
+            total.stations += st.stations;
+            total.places += st.places;
+            total.streets += st.streets;
+            total.houses += st.houses;
+            total.tokens += st.tokens;
+            total.localities += st.localities;
+            total.street_points += st.street_points;
+            total.heavy_prefixes += st.heavy_prefixes;
+            total.heap_bytes += st.heap_bytes;
         }
         total
     }

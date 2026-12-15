@@ -62,7 +62,10 @@ fn measure(ix: &SearchIndex, cases: &str) -> Result<()> {
             }
             for key in [(cc, mode), (cc, "all")] {
                 let (one, three, times) = groups.entry(key).or_default();
-                if pass == 1 { *one += (rank == Some(0)) as usize; *three += rank.is_some_and(|i| i < 3) as usize; }
+                if pass == 1 {
+                    *one += (rank == Some(0)) as usize;
+                    *three += rank.is_some_and(|i| i < 3) as usize;
+                }
                 times.push(ns);
             }
         }
@@ -137,7 +140,10 @@ fn main() -> Result<()> {
         "owners" => measure(&kante_search::build(&owners(&tt), &[], None)?, &fs::read_to_string(args.next().context("cases.tsv")?)?)?,
         "sample" => sample(&tt),
         "isolated" => measure(&kante_search::build(&tt, &[], None)?, &fs::read_to_string(args.next().context("cases.tsv")?)?)?,
-        "stations" => { kante_search::save_stations(Path::new(&args.next().context("output file")?), &tt)?; eprintln!("{}", kante_core::mem::line()); }
+        "stations" => {
+            kante_search::save_stations(Path::new(&args.next().context("output file")?), &tt)?;
+            eprintln!("{}", kante_core::mem::line());
+        }
         _ => bail!("unknown action"),
     }
     Ok(())

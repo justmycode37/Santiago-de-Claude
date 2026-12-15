@@ -237,29 +237,39 @@ fn dach_metric_grid_derived_cache_and_long_hops() {
     let st = |x: f32, y: f32| (f.ll((x as f64, y as f64)), "");
     let net = from_parts_at(f, &[[0.0, 0.0], [0.0, 1000.0]], &[(SECONDARY, BOTH, "", vec![0, 1])], &[]);
     let m = run(&net, Mode::Bus, "", &[st(65.0, 100.0), st(65.0, 900.0)]);
-    assert!(m.hops == vec![HOP_NET] && (m.snap_m[0] - 65.0).abs() < 0.2);
+    assert_eq!(m.hops, vec![HOP_NET], "65 m east of road must snap within 70 m radius at 54.8°N");
+    assert!((m.snap_m[0] - 65.0).abs() < 0.2, "true east-west snap distance: {}", m.snap_m[0]);
     let net_ew = from_parts_at(f, &[[0.0, 0.0], [1000.0, 0.0]], &[(RAIL, BOTH, "", vec![0, 1])], &[]);
-    assert!((net_ew.e_len[0] - 1000.0).abs() < 1.0 && off_line_in(f, &run(&net_ew, Mode::Rail, "", &[st(100.0, 5.0), st(900.0, 5.0)]), 0.0) < 0.05);
+    assert!((net_ew.e_len[0] - 1000.0).abs() < 1.0, "east-west edge length: {}", net_ew.e_len[0]);
+    assert!(off_line_in(f, &run(&net_ew, Mode::Rail, "", &[st(100.0, 5.0), st(900.0, 5.0)]), 0.0) < 0.05);
 
     // Sparse tiled grid stays tiny across 1000 km span
     let sparse = from_parts(&[[0.0, 0.0], [100.0, 0.0], [100_000.0, 900_000.0], [100_100.0, 900_000.0]], &[(RAIL, BOTH, "", vec![0, 1]), (RAIL, BOTH, "", vec![2, 3])], &[]);
-    assert!(sparse.grid.tiled.tiles() <= 8 && sparse.grid.tiled.byte_size() < 4096);
+    assert!(sparse.grid.tiled.tiles() <= 8, "tiles = {}", sparse.grid.tiled.tiles());
+    assert!(sparse.grid.tiled.byte_size() < 4096, "bytes = {}", sparse.grid.tiled.byte_size());
 
     // Derived lengths/boxes roundtrip in place + net cache + incremental byte-identity
     let dir = std::env::temp_dir().join(format!("kante-shapes-dach-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let p = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
     let mut sh = crate::Shapes {
-        pattern_shape: vec![0].into(), shape_off: vec![0, 2].into(), shape_hops: vec![0, 1].into(), relation: vec![0].into(),
-        hop_off: vec![0, 3, 5].into(), pts: vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)].into(),
-        hop_kind: vec![crate::HOP_NET, crate::HOP_LINE].into(), ..Default::default()
+        pattern_shape: vec![0].into(),
+        shape_off: vec![0, 2].into(),
+        shape_hops: vec![0, 1].into(),
+        relation: vec![0].into(),
+        hop_off: vec![0, 3, 5].into(),
+        pts: vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)].into(),
+        hop_kind: vec![crate::HOP_NET, crate::HOP_LINE].into(),
+        ..Default::default()
     };
     sh.compute_derived();
     let spath = dir.join("shapes.bin");
     kante_core::io::save(&spath, crate::SHAPES_SCHEMA, &sh).unwrap();
     let loaded: crate::Shapes = kante_core::io::load(&spath, crate::SHAPES_SCHEMA).unwrap();
     assert!(loaded.hop_m.is_mapped() && loaded.hop_bbox.is_mapped() && loaded.pattern_bbox.is_mapped());
-    assert_eq!((loaded.piece_len(0, 0, 2), &loaded.pattern_bbox[..], &loaded.hop_bbox[..]), (sh.piece_len(0, 0, 2), &sh.pattern_bbox[..], &sh.hop_bbox[..]));
+    assert_eq!(loaded.piece_len(0, 0, 2), sh.piece_len(0, 0, 2));
+    assert_eq!(&loaded.pattern_bbox[..], &sh.pattern_bbox[..]);
+    assert_eq!(&loaded.hop_bbox[..], &sh.hop_bbox[..]);
     drop(loaded);
 
     let (ox, oy) = (1000.0, 1000.0);
@@ -268,45 +278,70 @@ fn dach_metric_grid_derived_cache_and_long_hops() {
     let npath = dir.join("shapes-net.bin");
     save(&npath, &net).unwrap();
     let net2 = load_cache(&npath).unwrap();
-    assert!(net2.node_pos.is_mapped() && net2.pts.is_mapped() && net2.ea.is_mapped() && net2.fp == net.fp);
+    assert!(net2.node_pos.is_mapped() && net2.pts.is_mapped() && net2.ea.is_mapped());
+    assert_eq!(net2.fp, net.fp);
     let sf = LocalFrame::swiss();
     let q = |x: f64, y: f64| sf.ll((ox as f64 + x, oy as f64 + y));
     let in1 = crate::Input {
         timetable: 111,
-        stops: vec![(q(100.0, 0.0), "".into(), Precision::Edge, "A".into()), (q(2900.0, 0.0), "".into(), Precision::Edge, "B".into()), (q(100.0, 40.0), "".into(), Precision::Edge, "C".into()), (q(1900.0, 40.0), "".into(), Precision::Edge, "D".into())],
-        group_of: vec![0, 1], groups: vec![(Mode::Rail, "S1".into(), vec![0, 1]), (Mode::Bus, "B1".into(), vec![2, 3])],
+        stops: vec![
+            (q(100.0, 0.0), "".into(), Precision::Edge, "A".into()),
+            (q(2900.0, 0.0), "".into(), Precision::Edge, "B".into()),
+            (q(100.0, 40.0), "".into(), Precision::Edge, "C".into()),
+            (q(1900.0, 40.0), "".into(), Precision::Edge, "D".into()),
+        ],
+        group_of: vec![0, 1],
+        groups: vec![(Mode::Rail, "S1".into(), vec![0, 1]), (Mode::Bus, "B1".into(), vec![2, 3])],
     };
     let (sh1, st1) = crate::build_with_net(in1, &net2, None, 2).unwrap();
     assert_eq!(st1.reused_shapes, 0);
     let mk_in2 = || crate::Input {
         timetable: 222,
-        stops: vec![(q(500.0, 40.0), "".into(), Precision::Edge, "New".into()), (q(100.0, 0.0), "".into(), Precision::Edge, "A".into()), (q(2900.0, 0.0), "".into(), Precision::Edge, "B".into()), (q(100.0, 40.0), "".into(), Precision::Edge, "C".into()), (q(1500.0, 40.0), "".into(), Precision::Edge, "D2".into())],
-        group_of: vec![0, 1], groups: vec![(Mode::Rail, "S1".into(), vec![1, 2]), (Mode::Bus, "B1".into(), vec![3, 4])],
+        stops: vec![
+            (q(500.0, 40.0), "".into(), Precision::Edge, "New".into()),
+            (q(100.0, 0.0), "".into(), Precision::Edge, "A".into()),
+            (q(2900.0, 0.0), "".into(), Precision::Edge, "B".into()),
+            (q(100.0, 40.0), "".into(), Precision::Edge, "C".into()),
+            (q(1500.0, 40.0), "".into(), Precision::Edge, "D2".into()),
+        ],
+        group_of: vec![0, 1],
+        groups: vec![(Mode::Rail, "S1".into(), vec![1, 2]), (Mode::Bus, "B1".into(), vec![3, 4])],
     };
     let (inc2, st_inc) = crate::build_with_net(mk_in2(), &net2, Some(&sh1), 2).unwrap();
     let (clean2, st_clean) = crate::build_with_net(mk_in2(), &net2, None, 2).unwrap();
-    assert_eq!((st_inc.reused_shapes, st_clean.reused_shapes), (1, 0));
-    let (pa, pb) = (dir.join("clean.bin"), dir.join("inc.bin"));
+    assert_eq!(st_inc.reused_shapes, 1, "S1 must be reused despite StopIdx shift");
+    assert_eq!(st_clean.reused_shapes, 0);
+    let pa = dir.join("clean.bin");
+    let pb = dir.join("inc.bin");
     kante_core::io::save(&pa, crate::SHAPES_SCHEMA, &clean2).unwrap();
     kante_core::io::save(&pb, crate::SHAPES_SCHEMA, &inc2).unwrap();
-    assert_eq!(std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap());
+    assert_eq!(std::fs::read(&pa).unwrap(), std::fs::read(&pb).unwrap(), "incremental shapes must be byte-for-byte identical to clean build");
     drop(net2);
     let _ = std::fs::remove_dir_all(&dir);
 
     // Long DACH ICE hop pop scaling + ModeComps equivalence
-    assert_eq!((hop_max_pops(1_000.0), hop_max_pops(150_000.0), hop_max_pops(300_000.0), hop_max_pops(600_000.0)), (3_000_000, 3_000_000, 10_000_000, 10_000_000));
-    assert!((7_000_000..8_000_000).contains(&hop_max_pops(250_000.0)));
+    assert_eq!(hop_max_pops(1_000.0), 3_000_000);
+    assert_eq!(hop_max_pops(150_000.0), 3_000_000);
+    let berlin_hannover = hop_max_pops(250_000.0);
+    assert!(berlin_hannover > 7_000_000 && berlin_hannover < 8_000_000, "250 km ICE hop pops={berlin_hannover}");
+    assert_eq!(hop_max_pops(300_000.0), 10_000_000);
+    assert_eq!(hop_max_pops(600_000.0), 10_000_000);
     let f2 = LocalFrame::at_deg(52.376, 9.741);
     let mut pts: Vec<[f32; 2]> = (0..=250).map(|i| [i as f32 * 1000.0, 0.0]).collect();
     pts.push([125_000.0, 5_000.0]);
     let net = from_parts_at(f2, &pts, &[(RAIL, BOTH, "", (0..=250).collect()), (RAIL, BOTH, "", vec![125, 251])], &[]);
     let st2 = |x: f32, y: f32| (f2.ll((x as f64, y as f64)), "");
     let m = run(&net, Mode::Rail, "", &[st2(0.0, 0.0), st2(250_000.0, 0.0)]);
+    assert_eq!(m.hops, vec![HOP_NET]);
     let d_m: f32 = m.pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
-    assert!(m.hops == vec![HOP_NET] && (d_m - 250_000.0).abs() < 500.0);
+    assert!((d_m - 250_000.0).abs() < 500.0, "expected ~250 km matched corridor, got {d_m} m");
     let prof = profile(Mode::Rail).unwrap();
     let comps = ModeComps::build(&net, ModeComps::class_mask(&prof));
-    let ins = vec![StopIn { pos: st2(0.0, 0.0).0, label: "", precision: Precision::Edge }, StopIn { pos: st2(250_000.0, 0.0).0, label: "", precision: Precision::Edge }];
+    let ins = vec![
+        StopIn { pos: st2(0.0, 0.0).0, label: "", precision: Precision::Edge },
+        StopIn { pos: st2(250_000.0, 0.0).0, label: "", precision: Precision::Edge },
+    ];
     let m2 = match_pattern_with_comps(&net, &prof, &mut Scratch::new(&net), &ins, None, Some(&comps));
-    assert_eq!((m.hops, m.pts), (m2.hops, m2.pts));
+    assert_eq!(m.hops, m2.hops);
+    assert_eq!(m.pts, m2.pts);
 }

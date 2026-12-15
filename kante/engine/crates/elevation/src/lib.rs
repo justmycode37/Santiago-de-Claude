@@ -135,14 +135,18 @@ fn profile(h: &[f32], run: f32, clamped: &mut usize) -> EdgeSlope {
     finish(fwd, back, up, down)
 }
 
-pub(crate) fn on_ground(ed: &WalkEdge) -> bool { class_of(ed) == Class::Ground }
+pub(crate) fn on_ground(ed: &WalkEdge) -> bool {
+    class_of(ed) == Class::Ground
+}
 
 pub(crate) fn samples(g: &WalkGraph, e: u32, out: &mut Vec<LatLon>) -> (f32, usize) {
     let pts = g.edge_geom(e);
     let cum = polyline::cum_m(pts);
     let len = cum.last().copied().unwrap_or(0.0);
     let steps = ((len / SAMPLE_M).ceil() as usize).max(1);
-    for k in 1..steps { out.push(polyline::point_at(pts, &cum, len * k as f32 / steps as f32)); }
+    for k in 1..steps {
+        out.push(polyline::point_at(pts, &cum, len * k as f32 / steps as f32));
+    }
     (len, steps)
 }
 
@@ -151,16 +155,24 @@ const EDGES_AT_ONCE: usize = 1 << 20;
 
 pub(crate) fn heights_in_parts(terrain: &dyn Terrain, pts: &[LatLon], release: &dyn Fn()) -> Vec<f32> {
     let mut h = Vec::with_capacity(pts.len());
-    for part in pts.chunks(POINTS_AT_ONCE) { h.extend(terrain.heights(part)); release(); }
+    for part in pts.chunks(POINTS_AT_ONCE) {
+        h.extend(terrain.heights(part));
+        release();
+    }
     h
 }
 
-pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStats) { build_with(g, terrain, &|| {}) }
+pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStats) {
+    build_with(g, terrain, &|| {})
+}
 
 pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (Vec<EdgeSlope>, SlopeStats) {
     let mut st = SlopeStats::default();
     let mut classes: Vec<Class> = Vec::with_capacity(g.edges.len());
-    for part in g.edges.chunks(EDGES_AT_ONCE) { classes.extend(part.iter().map(class_of)); release(); }
+    for part in g.edges.chunks(EDGES_AT_ONCE) {
+        classes.extend(part.iter().map(class_of));
+        release();
+    }
     let n = g.nodes.len();
 
     // ---- node heights: from the terrain where a node touches the ground, interpolated on bridges and in tunnels
@@ -172,7 +184,9 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
             anchor[ed.a as usize] = true;
             anchor[ed.b as usize] = true;
         }
-        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 { release(); }
+        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 {
+            release();
+        }
     }
     let span_ok = interpolate_spans(g, &classes, &anchor, &mut hn, release);
 
@@ -183,10 +197,14 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
     loop {
         chunk.clear();
         while next < classes.len() && chunk.len() < 400_000 {
-            if classes[next] == Class::Ground { chunk.push(next as u32); }
+            if classes[next] == Class::Ground {
+                chunk.push(next as u32);
+            }
             next += 1;
         }
-        if chunk.is_empty() { break; }
+        if chunk.is_empty() {
+            break;
+        }
         let (mut plan, mut sample_pts) = (Vec::with_capacity(chunk.len()), Vec::new());
         for &e in &chunk {
             let off = sample_pts.len();
@@ -233,8 +251,12 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
 
     // ---- bridges and tunnels: evenly between their ends; stairs: the height between their ends
     for (e, ed) in g.edges.iter().enumerate() {
-        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 { release(); }
-        if !matches!(classes[e], Class::Span | Class::Stairs) { continue; }
+        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 {
+            release();
+        }
+        if !matches!(classes[e], Class::Span | Class::Stairs) {
+            continue;
+        }
         let (ha, hb) = (hn[ed.a as usize], hn[ed.b as usize]);
         let len = ed.len_m();
         match classes[e] {
@@ -295,13 +317,21 @@ fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut
         ends.extend(part.iter().map(|&e| (g.edges[e as usize].a, g.edges[e as usize].b)));
         release();
     }
-    for &(a, b) in &ends { dsu.union(a, b); }
+    for &(a, b) in &ends {
+        dsu.union(a, b);
+    }
     let mut comp: rustc_hash::FxHashMap<u32, Vec<u32>> = rustc_hash::FxHashMap::default();
-    for &(a, b) in &ends { for v in [a, b] { comp.entry(dsu.find(v)).or_default().push(v); } }
+    for &(a, b) in &ends {
+        for v in [a, b] {
+            comp.entry(dsu.find(v)).or_default().push(v);
+        }
+    }
     let mut anchored_root: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
     let mut new_h: Vec<(u32, f32)> = Vec::new();
     for (i, (root, mut nodes)) in comp.into_iter().enumerate() {
-        if i % 4096 == 4095 { release(); }
+        if i % 4096 == 4095 {
+            release();
+        }
         nodes.sort_unstable();
         nodes.dedup();
         let anchors: Vec<u32> = nodes.iter().copied().filter(|&v| anchor[v as usize] && hn[v as usize].is_finite()).collect();

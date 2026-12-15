@@ -144,15 +144,13 @@ pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Resu
         anyhow::bail!("no terrain model, and no heights kept from one");
     };
     let source = dem.map(|d| d.identity()).or(old.map(|o| o.source.clone())).unwrap_or_default();
-    let old_get = |k: u64| old.unwrap().get_key(k);
-    let read = |batch: &[u32]| dem.unwrap().read_tiles(batch);
     let f = crate::bands::fill_keys(
         keys,
         grid.width.div_ceil(B) as u64,
-        old.map(|_| &old_get as &(dyn Fn(u64) -> Option<f32> + Sync)),
+        old.map(|o| move |k| o.get_key(k)),
         |c, r| grid.tile_of(c, r),
         TILES_AT_ONCE,
-        dem.map(|_| &read as &dyn Fn(&[u32]) -> Vec<(u32, Option<crate::dem::Tile>)>),
+        dem.map(|d| move |batch: &[u32]| d.read_tiles(batch)),
         |tile, c, r| tile.v.get(((r % grid.tile_h) * tile.w + c % grid.tile_w) as usize).copied(),
     );
     Ok((source, grid, f))
