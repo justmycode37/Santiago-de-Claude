@@ -130,6 +130,8 @@ export function officialShort(waitS: number | null, officialMinS: number | null 
   if (waitS == null || officialMinS == null || !(officialMinS > 0) || waitS >= officialMinS) return '';
   return `Shorter than the official ${Math.ceil(officialMinS / 60)} min change time here`;
 }
+/** A change the timetable guarantees (the engine's `Walk.guaranteed` on one of its walks) → its line; '' otherwise. */
+export const guaranteedText = (walks: readonly { guaranteed?: boolean }[]) => (walks.some((w) => w.guaranteed) ? 'Guaranteed connection' : '');
 /** The walk to the first stop: when to leave (hh:mm) and how early that gets you there (ms: when the walk arrives,
  *  when the ride leaves, live) → "to be there 3 min early" when it is a minute or more; '' otherwise. */
 export function earlyText(walkArr: number | null, rideDep: number | null) {

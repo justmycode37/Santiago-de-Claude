@@ -1194,6 +1194,9 @@ message Walk {
   Range network = 29;
   // Step-free: the destination building has doors, but none is step-free.
   bool no_step_free_door = 30;
+  // A change the timetable guarantees (its feed's transfers.txt, type 1): planned without the traveller's extra change
+  // time, and without the walk where it is from one ride to the other. The live times still say whether it works.
+  bool guaranteed = 31;
 }
 
 // A floor (0 = street level), or none where not known.

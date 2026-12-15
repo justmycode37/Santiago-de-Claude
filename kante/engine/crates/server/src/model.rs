@@ -344,6 +344,8 @@ pub struct WalkLeg {
     pub network: Option<[u32; 2]>,
     /// Step-free: the destination building has doors, but none is step-free.
     pub no_step_free_door: bool,
+    /// A change the timetable guarantees (`Leg::Transfer::guaranteed`).
+    pub guaranteed: bool,
     /// It starts or ends with a line through a building or onto another floor (not sent: a journey's alert says so).
     pub unsure_end: bool,
     /// The seconds of the walk drawn (not sent): a journey's first and last walks are timed by it.

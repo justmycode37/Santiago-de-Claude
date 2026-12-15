@@ -70,7 +70,12 @@ are read by one rule, Switzerland's 292 as DELFI's and the Austrian sets' (`Time
 - **Live times decide**, never an assumption that the vehicle waits: the second trip's live departure must be at or
   after the first's live arrival.
 - For a pair of trips the most specific row counts (trip before line before stop). A type 1 row that a more specific
-  type 2 or 3 row of the feed speaks against for some pairs is counted in the import's report and kept.
+  type 2 or 3 row of the feed speaks against for some pairs is counted in the import's report and kept: in December
+  2026 DELFI's 22, all from stop to stop, against 64 type 2 rows for line pairs (none of type 3). Leaving those
+  pairs out would take a stop-to-stop row past the stop's `ready` label, which knows no vehicle, to the boarding of
+  each one (docs/known-bugs.md).
+- The API marks the change (`Walk.guaranteed`), and the app says "Guaranteed connection" on it. The engine gives
+  such a change no tight-change warning and no word on the official change time.
 
 A journey says such a change is guaranteed (`Leg::Transfer::guaranteed`). Switzerland's 396 compared journeys are
 unchanged by it (`kante/tools/compare`, December 2026).
@@ -207,5 +212,5 @@ where it cuts its trains shows up there; a single station is mended by a line in
 - The stop register gives every station its locality, its own name and whether it has tracks; its rows for stops
   abroad are not read. Its `extids_obb` (ÖBB's numbers of a stop) gives a station its railway number where it is
   one (docs/regions.md, "Station numbers").
-- Timed connections (`transfers.txt` type 1) are counted, not read. The Flex sets (on-demand areas) and the portal's
+- Timed connections (`transfers.txt` type 1) are guaranteed connections ("Guaranteed connections" above). The Flex sets (on-demand areas) and the portal's
   transfer points are not fetched.

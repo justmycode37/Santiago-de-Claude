@@ -3434,6 +3434,14 @@ export declare type Walk = Message<"kante.v1.Walk"> & {
    * @generated from field: bool no_step_free_door = 30;
    */
   noStepFreeDoor: boolean;
+
+  /**
+   * A change the timetable guarantees (its feed's transfers.txt, type 1): planned without the traveller's extra change
+   * time, and without the walk where it is from one ride to the other. The live times still say whether it works.
+   *
+   * @generated from field: bool guaranteed = 31;
+   */
+  guaranteed: boolean;
 };
 
 /**

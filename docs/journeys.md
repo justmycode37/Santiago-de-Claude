@@ -148,7 +148,8 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | an alert about a walk leg | that walk (or a ladder's planned change), as a quiet line (the step-free way not known at a place, a walking time that is a guess) |
 | a walk's `stairsUp`, `stairsDown`, `escalators`, `lifts`, `stepFree` | the walk's line: "130 m · 30 steps up, 42 steps down", "lift"; a **Step-free** tag where every part of it is the engine's, none a guess, and it has an escalator or lift or step-free ways were asked for |
 | a part of the walk not on the map, step-free ways asked for | "Step-free access not checked: part of this walk is not mapped" (when the engine has not said so itself) |
-| a change walk's `officialMinS` | "Shorter than the official 6 min change time here" where the time between the rides is less; plain under a tight change's own warning |
+| a change walk's `officialMinS` | "Shorter than the official 6 min change time here" where the time between the rides is less; plain under a tight change's own warning; not on a guaranteed change |
+| a change walk's `guaranteed` | "Guaranteed connection", a quiet line on the change |
 | the first ride later than the plan (`slackS`) | "Leave by 14:02 to be there 3 min early", where it is a minute or more |
 | a quay's `access`, step-free ways asked for | the stand card: "Step-free boarding", "Boarding with staff help", "Boarding help must be booked ahead", "Not wheelchair accessible" |
 | a ride leg's `headwayS` | under the ride: "Runs about every 15 min; times are approximate" |

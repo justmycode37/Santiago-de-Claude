@@ -623,6 +623,7 @@ impl From<model::WalkLeg> for pb::Walk {
             approx_end: w.approx_end,
             network: w.network.map(|[from, to]| pb::Range { from, to }),
             no_step_free_door: w.no_step_free_door,
+            guaranteed: w.guaranteed,
         }
     }
 }

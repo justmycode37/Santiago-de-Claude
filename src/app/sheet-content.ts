@@ -19,7 +19,7 @@ import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
-import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
+import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, guaranteedText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
@@ -816,7 +816,10 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   // a change with less time than the timetable's official change time there
   const legs = st.engineWalks || [], lastLeg = legs[legs.length - 1];
   const depMs = st.type === 'change' ? liveMs(st.next.from, 'dep') : null;
-  const official = st.type === 'change' ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, lastLeg && lastLeg.officialMinS) : '';
+  // a guaranteed change: said, and the official change time does not hold for it
+  const sure = st.type === 'change' ? guaranteedText(legs) : '';
+  if (sure) out.push(h('div', 'quiet-line', sure));
+  const official = st.type === 'change' && !sure ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, lastLeg && lastLeg.officialMinS) : '';
   // (under a tight or missed change's own warning, plain: one warning is enough)
   if (official) out.push(spare && !spare.easy ? h('div', 'quiet-line', official) : h('div', 'quiet-line warn', kIcon('alert', 14), official));
   // "Less outside": where to wait for the next ride (outside.ts)
@@ -848,7 +851,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     const samePlace = stopName(st.prev.to) === stopName(st.next.from);
     if (!mins && !(st.lines && st.lines.length) && samePlace && pq.label && pq.word === nq.word && pq.label === nq.label) {
       return h('li', 'tl-row tl-walk same', h('span', 'tl-time'), h('span', 'tl-rail walk'),
-        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(st)));
+        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), guaranteedText(st.engineWalks || []) ? h('div', 'quiet-line', guaranteedText(st.engineWalks || [])) : null, spareLine(st)));
     }
   }
   const dist = walkDist(st);

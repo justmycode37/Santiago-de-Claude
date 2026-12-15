@@ -34,6 +34,7 @@ interface Notes {
   walkFeatures(parts: { approxTo?: number | null; facts?: Facts }[], stepFreeAsked: boolean): { text: string[]; stepFree: boolean };
   stepFreeUnknown(parts: { approx?: boolean; approxTo?: number | null; approxFrom?: number | null; facts?: Facts }[], asked: boolean): boolean;
   officialShort(waitS: number | null, officialMinS?: number | null): string;
+  guaranteedText(walks: readonly { guaranteed?: boolean }[]): string;
   earlyText(walkArr: number | null, rideDep: number | null): string;
   headwayText(r: { legs: RideLeg[] }): string;
   continuesAs(r: { legs: RideLeg[] }, label: (l: RideLeg) => string): RideLeg[];
@@ -178,6 +179,8 @@ console.log('walks');
   check(!N.stepFreeUnknown([{ approxTo: 3 }], false) && !N.stepFreeUnknown([{}], true), 'not asked, or all of it mapped: nothing said');
   check(N.officialShort(300, 420) === 'Shorter than the official 7 min change time here', 'a 5 min change where the official time is 7 min');
   check(N.officialShort(420, 420) === '' && N.officialShort(300, undefined) === '', 'as long as the official time, or none known: nothing said');
+  check(N.guaranteedText([{ guaranteed: false }, { guaranteed: true }]) === 'Guaranteed connection', 'a change the timetable guarantees says so');
+  check(N.guaranteedText([{}, { guaranteed: false }]) === '' && N.guaranteedText([]) === '', 'any other change: nothing said');
   check(N.earlyText(T * 1000, (T + 200) * 1000) === 'to be there 3 min early', 'there 200 s before the ride leaves: 3 min early');
   check(N.earlyText(T * 1000, (T + 30) * 1000) === '', 'there half a minute before (as the engine plans it): nothing said');
 }

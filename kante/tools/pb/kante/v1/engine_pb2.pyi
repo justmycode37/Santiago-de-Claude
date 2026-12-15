@@ -1089,7 +1089,7 @@ class Position(_message.Message):
     def __init__(self, state: _Optional[_Union[PositionState, str]] = ..., seq: _Optional[int] = ..., to: _Optional[_Union[Coord, _Mapping]] = ..., frac: _Optional[float] = ..., basis: _Optional[_Union[Basis, str]] = ..., t: _Optional[int] = ..., next_seq: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., way: _Optional[_Union[HopWay, _Mapping]] = ..., point: _Optional[_Union[Coord, _Mapping]] = ..., heading: _Optional[float] = ..., **kwargs) -> None: ...
 
 class Quay(_message.Message):
-    __slots__ = ["access", "id", "label", "level", "modes", "noun", "pos", "precision", "sectors", "side", "sloid", "station_id", "station_name"]
+    __slots__ = ["access", "id", "label", "level", "modes", "noun", "pos", "precision", "sectors", "side", "sloid", "station_id", "station_name", "station_number"]
     ACCESS_FIELD_NUMBER: _ClassVar[int]
     ID_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
@@ -1103,6 +1103,7 @@ class Quay(_message.Message):
     SLOID_FIELD_NUMBER: _ClassVar[int]
     STATION_ID_FIELD_NUMBER: _ClassVar[int]
     STATION_NAME_FIELD_NUMBER: _ClassVar[int]
+    STATION_NUMBER_FIELD_NUMBER: _ClassVar[int]
     access: QuayAccess
     id: str
     label: str
@@ -1116,7 +1117,8 @@ class Quay(_message.Message):
     sloid: str
     station_id: str
     station_name: str
-    def __init__(self, id: _Optional[str] = ..., sloid: _Optional[str] = ..., station_id: _Optional[str] = ..., station_name: _Optional[str] = ..., label: _Optional[str] = ..., sectors: _Optional[str] = ..., noun: _Optional[_Union[QuayNoun, str]] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., precision: _Optional[_Union[QuayPrecision, str]] = ..., level: _Optional[float] = ..., side: _Optional[_Union[QuaySide, _Mapping]] = ..., access: _Optional[_Union[QuayAccess, str]] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ...) -> None: ...
+    station_number: int
+    def __init__(self, id: _Optional[str] = ..., sloid: _Optional[str] = ..., station_id: _Optional[str] = ..., station_name: _Optional[str] = ..., label: _Optional[str] = ..., sectors: _Optional[str] = ..., noun: _Optional[_Union[QuayNoun, str]] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., precision: _Optional[_Union[QuayPrecision, str]] = ..., level: _Optional[float] = ..., side: _Optional[_Union[QuaySide, _Mapping]] = ..., access: _Optional[_Union[QuayAccess, str]] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ..., station_number: _Optional[int] = ...) -> None: ...
 
 class QuayDepartures(_message.Message):
     __slots__ = ["departures", "quay_id"]
@@ -1488,7 +1490,7 @@ class VehiclesResponse(_message.Message):
     def __init__(self, t: _Optional[int] = ..., vehicles: _Optional[_Iterable[_Union[Vehicle, _Mapping]]] = ...) -> None: ...
 
 class Walk(_message.Message):
-    __slots__ = ["approx_end", "approx_start", "approximate", "arr", "climb_m", "closed_m", "covered", "dep", "descent_m", "distance_m", "door", "duration_s", "escalators", "flatter", "geometry", "kind", "levels", "lifts", "network", "no_step_free_door", "official_min_s", "slack_s", "stairs_down", "stairs_up", "start_door", "step_free", "steps", "to", "unmapped_level_changes"]
+    __slots__ = ["approx_end", "approx_start", "approximate", "arr", "climb_m", "closed_m", "covered", "dep", "descent_m", "distance_m", "door", "duration_s", "escalators", "flatter", "geometry", "guaranteed", "kind", "levels", "lifts", "network", "no_step_free_door", "official_min_s", "slack_s", "stairs_down", "stairs_up", "start_door", "step_free", "steps", "to", "unmapped_level_changes"]
     APPROXIMATE_FIELD_NUMBER: _ClassVar[int]
     APPROX_END_FIELD_NUMBER: _ClassVar[int]
     APPROX_START_FIELD_NUMBER: _ClassVar[int]
@@ -1505,6 +1507,7 @@ class Walk(_message.Message):
     FLATTER_FIELD_NUMBER: _ClassVar[int]
     FROM_FIELD_NUMBER: _ClassVar[int]
     GEOMETRY_FIELD_NUMBER: _ClassVar[int]
+    GUARANTEED_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
     LEVELS_FIELD_NUMBER: _ClassVar[int]
     LIFTS_FIELD_NUMBER: _ClassVar[int]
@@ -1534,6 +1537,7 @@ class Walk(_message.Message):
     escalators: int
     flatter: FlatterWay
     geometry: str
+    guaranteed: bool
     kind: WalkKind
     levels: _containers.RepeatedCompositeFieldContainer[Floor]
     lifts: int
@@ -1548,7 +1552,7 @@ class Walk(_message.Message):
     steps: _containers.RepeatedCompositeFieldContainer[WalkStep]
     to: WalkPoint
     unmapped_level_changes: int
-    def __init__(self, kind: _Optional[_Union[WalkKind, str]] = ..., to: _Optional[_Union[WalkPoint, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., duration_s: _Optional[int] = ..., distance_m: _Optional[int] = ..., climb_m: _Optional[int] = ..., descent_m: _Optional[int] = ..., flatter: _Optional[_Union[FlatterWay, _Mapping]] = ..., stairs_up: _Optional[int] = ..., stairs_down: _Optional[int] = ..., lifts: _Optional[int] = ..., escalators: _Optional[int] = ..., step_free: bool = ..., unmapped_level_changes: _Optional[int] = ..., closed_m: _Optional[int] = ..., slack_s: _Optional[int] = ..., official_min_s: _Optional[int] = ..., approximate: bool = ..., geometry: _Optional[str] = ..., levels: _Optional[_Iterable[_Union[Floor, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[WalkStep, _Mapping]]] = ..., door: _Optional[_Union[WalkDoor, _Mapping]] = ..., start_door: _Optional[_Union[WalkDoor, _Mapping]] = ..., covered: _Optional[_Iterable[_Union[Covered, _Mapping]]] = ..., approx_start: _Optional[int] = ..., approx_end: _Optional[int] = ..., network: _Optional[_Union[Range, _Mapping]] = ..., no_step_free_door: bool = ..., **kwargs) -> None: ...
+    def __init__(self, kind: _Optional[_Union[WalkKind, str]] = ..., to: _Optional[_Union[WalkPoint, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., duration_s: _Optional[int] = ..., distance_m: _Optional[int] = ..., climb_m: _Optional[int] = ..., descent_m: _Optional[int] = ..., flatter: _Optional[_Union[FlatterWay, _Mapping]] = ..., stairs_up: _Optional[int] = ..., stairs_down: _Optional[int] = ..., lifts: _Optional[int] = ..., escalators: _Optional[int] = ..., step_free: bool = ..., unmapped_level_changes: _Optional[int] = ..., closed_m: _Optional[int] = ..., slack_s: _Optional[int] = ..., official_min_s: _Optional[int] = ..., approximate: bool = ..., geometry: _Optional[str] = ..., levels: _Optional[_Iterable[_Union[Floor, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[WalkStep, _Mapping]]] = ..., door: _Optional[_Union[WalkDoor, _Mapping]] = ..., start_door: _Optional[_Union[WalkDoor, _Mapping]] = ..., covered: _Optional[_Iterable[_Union[Covered, _Mapping]]] = ..., approx_start: _Optional[int] = ..., approx_end: _Optional[int] = ..., network: _Optional[_Union[Range, _Mapping]] = ..., no_step_free_door: bool = ..., guaranteed: bool = ..., **kwargs) -> None: ...
 
 class WalkDoor(_message.Message):
     __slots__ = ["addr", "kind", "pos", "wheelchair"]

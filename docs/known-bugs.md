@@ -113,9 +113,9 @@ from the feeds and builds of 14 December 2026. Switzerland alone is not affected
   OpenStreetMap's `uic_ref`, DB's station data. Without them a German journey links bahn.de's empty search.
 - **Line 49B**: the Eastern Region's set lacks 1,742 of Wiener Linien's trips, line 49B among them. (Vienna's line
   colours come from Wiener Linien's own file: [regions.md](regions.md), "Austria".)
-- **Guaranteed connections are not marked in the app**: the engine knows a change is guaranteed
-  (kante/docs/JOIN.md, "Guaranteed connections"), but the API's change has no field for it yet, so the app shows it
-  as any change, with its short time to change.
+- **A guaranteed connection that a more specific row overrules stays guaranteed**: DELFI has 22 stop-to-stop type 1
+  rows that 64 type 2 rows for certain line pairs speak against (kante/docs/JOIN.md, "Guaranteed connections"); the
+  router keeps the guarantee for those pairs too, and a type 2 row for a line pair is not imported at all.
 - **`tools/build_holiday_grid.py`** still takes ÖBB's own file, which is no longer fetched, and Wiener Linien's
   timetable; the grid of December 2026 was made from them. It should read the national sets.
 - **Rides inside a region, left open**: ten patterns (54 trips) are pieces with two calls inside Switzerland,

@@ -186,6 +186,7 @@ impl App {
             approx_end: None,
             network: None,
             no_step_free_door: false,
+            guaranteed: false,
             unsure_end: false,
             drawn_s: None,
         };
@@ -471,9 +472,10 @@ impl App {
                     }
                     legs.push(JLeg::Walk(w));
                 }
-                Leg::Transfer { from: a, to: b, dep, arr, .. } => {
+                Leg::Transfer { from: a, to: b, dep, arr, guaranteed, .. } => {
                     let mut w = self.walk_leg("transfer", &self.stop_end(a), &self.stop_end(b), ux(dep), ux(arr), profile);
                     w.official_min_s = tt.official_transfer(a, b);
+                    w.guaranteed = guaranteed;
                     changes.push((legs.len(), a, b));
                     legs.push(JLeg::Walk(w));
                 }
@@ -500,8 +502,10 @@ impl App {
             };
             if let (Some(nd), Some(&(_, a, b))) = (next_dep, changes.iter().find(|c| c.0 == i)) {
                 if let JLeg::Walk(w) = &mut legs[i] {
-                    let room = nd - prev_arr.unwrap_or(w.dep) - margin as i64;
-                    if let Some(other) = self.change_walk(w, a, b, room, margin as i64, profile, flatter, false) {
+                    // (a guaranteed change is planned without the traveller's margin)
+                    let m = if w.guaranteed { 0 } else { margin as i64 };
+                    let room = nd - prev_arr.unwrap_or(w.dep) - m;
+                    if let Some(other) = self.change_walk(w, a, b, room, m, profile, flatter, false) {
                         *w = other;
                     }
                 }
@@ -511,13 +515,15 @@ impl App {
                 alerts.extend(unsure_alert(w, Some(i), profile));
                 if let Some(nd) = next_dep {
                     let start = prev_arr.unwrap_or(w.dep);
-                    let m = if w.kind == "transfer" { margin as i64 } else { 0 };
+                    let m = if w.kind == "transfer" && !w.guaranteed { margin as i64 } else { 0 };
                     let slack = nd - start - w.duration_s - m;
                     w.slack_s = Some(slack);
                     if w.kind == "transfer" {
                         let spare = nd - start - w.duration_s;
                         if spare < 0 {
                             alerts.push(model::JourneyAlert { severity: "severe", kind: "missed-connection", leg: Some(i), text: format!("You will miss this change at {} with the current delays", w.to.name) });
+                        } else if w.guaranteed {
+                            // short by design: the timetable guarantees it, and the official minimum does not hold
                         } else if spare < TIGHT_S {
                             alerts.push(model::JourneyAlert { severity: "warning", kind: "tight-change", leg: Some(i), text: format!("Tight change at {}: {} s to spare after walking", w.to.name, spare) });
                         } else if let Some(off) = w.official_min_s {
@@ -610,6 +616,7 @@ impl App {
         let walk = |hills: HillsPref, limit: Option<f32>| {
             let mut o = self.walk_leg_within("transfer", &self.stop_end(a), &self.stop_end(b), w.dep, w.arr, &WalkProfile { hills, ..*profile }, limit);
             o.official_min_s = w.official_min_s;
+            o.guaranteed = w.guaranteed;
             // no footpath's time (a change asked again): each walk timed as drawn
             if let (true, Some(d)) = (own_time, o.drawn_s) {
                 o.duration_s = d;
@@ -1485,7 +1492,7 @@ mod tests {
             stairs_down: 0, lifts: 0, escalators: 0, step_free: false, unmapped_level_changes: 0, closed_m: 0, slack_s: None,
             official_min_s: None, approximate: s.is_none() && e.is_none(), geometry: vec![], levels: vec![], steps: vec![],
             door: None, start_door: None, covered: vec![], approx_start: s, approx_end: e, network: None,
-            no_step_free_door: false, unsure_end: true, drawn_s: None,
+            no_step_free_door: false, guaranteed: false, unsure_end: true, drawn_s: None,
         };
         let wc = WalkProfile::step_free(1.0);
         let text = |l: model::WalkLeg| unsure_alert(&l, Some(0), &wc).unwrap().text;
@@ -1636,7 +1643,7 @@ mod tests {
             descent_m: 0, flatter: None, stairs_up: 0, stairs_down: 0, lifts: 0, escalators: 0, step_free: true, unmapped_level_changes: 0, closed_m: 0,
             slack_s: None, official_min_s: None, approximate: false, geometry: vec![], levels: vec![], steps: vec![], door: None,
             start_door: None, covered: vec![], approx_start: None, approx_end: None, network: None, no_step_free_door: false,
-            unsure_end: false, drawn_s: Some(drawn),
+            guaranteed: false, unsure_end: false, drawn_s: Some(drawn),
         }
     }
 
