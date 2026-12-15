@@ -645,7 +645,7 @@ impl Net {
             None => node..node + 1,
         }
     }
-    /// Evaluates whether opening-hours entry `idx` is closed at `t`, lazily parsing and caching it.
+    /// Evaluates whether opening-hours entry `idx` is closed at `t`, lazily parsing and caching the entry.
     pub fn hour_closed_at(&self, idx: u32, t: WalkTime) -> bool {
         if let Ok(m) = self.parsed_hours.read() {
             if let Some(h) = m.get(&idx) {
@@ -660,7 +660,8 @@ impl Net {
         closed
     }
 
-    /// Which of `ways` (opening-hours indices, ascending) are closed at `at` (ascending).
+    /// Which of the given opening-hours indices (`ways`, ascending) are closed at `at` (ascending).
+    /// Evaluates only `ways`, never scanning the rest of the network.
     pub fn closed_among(&self, ways: &[u32], at: Option<WalkTime>) -> Vec<u32> {
         let Some(t) = at.filter(|_| rules::is_on(rules::HOURS)) else { return Vec::new() };
         ways.iter().copied().filter(|&i| self.hour_closed_at(i, t)).collect()
@@ -672,10 +673,11 @@ impl Net {
         self.eh_edge.binary_search(&e).ok().map(|i| self.eh_idx[i])
     }
 
+    /// Whether the network has any ways with opening hours.
     #[inline]
     pub fn has_hours(&self) -> bool { !self.hours_str.is_empty() }
 
-    /// Materialised [`LevelJoin`] slice (cached lazily).
+    /// Materialised [`LevelJoin`] slice (cached lazily; never allocated unless called).
     pub fn level_joins(&self) -> &[LevelJoin] {
         const KINDS: [LevelJoinKind; 3] = [LevelJoinKind::Levels, LevelJoinKind::StreetOverTunnel, LevelJoinKind::StreetUnderBridge];
         self.joins_cache.get_or_init(|| {
@@ -1507,7 +1509,8 @@ impl Net {
         let mut table = CostTable::new();
         table.fill(p);
         let (ne, mut dsu) = (g.edges.len(), Dsu::new(self.n as usize));
-        // Single linear pass over arcs; bit 0 = fwd through, bit 1 = back through, bit 2 = class usable.
+        // Single linear pass over all routing arcs instead of O(deg) lookups per edge.
+        // Bit 0: fwd through, bit 1: back through, bit 2: class usable.
         let (mut eflags, mut e_ia, mut e_ib) = (vec![0u8; ne], vec![0u32; ne], vec![0u32; ne]);
         for u in 0..self.n {
             for a in &self.arcs[self.out(u)] {
@@ -1544,6 +1547,7 @@ impl Net {
         }
         let check_barrier = table.head_mask & ARC_BARRIER != 0;
         let open = |n: u32| !check_barrier || g.node_flags.get(self.orig_node(n) as usize).copied().unwrap_or(0) & NF_NO_WHEELCHAIR == 0;
+        // Reuse `e_ia` in place to hold each edge's component id (avoids a second `ne * 4` byte allocation).
         for e in 0..ne {
             let (a, b) = (e_ia[e], e_ib[e]);
             e_ia[e] = if eflags[e] & 4 == 0 {

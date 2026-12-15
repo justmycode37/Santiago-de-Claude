@@ -2065,6 +2065,10 @@ fn index_read_in_place_routes_as_built() {
 
 #[test]
 fn snap_exact_at_flensburg_latitude() {
+    // At 54.78°N (Flensburg), the legacy Swiss frame overstates east-west distances by ~18.8%,
+    // which caused ring pruning with FRAME_SLACK=1.03 to miss the nearest edge east/west of a point.
+    // Build a sparse grid of north-south ways plus a 2.2 km diagonal way at 54.7836°N, 9.4321°E,
+    // and check indexed snap_candidates against brute force over all edges.
     let frame = LocalFrame::at_deg(54.7836, 9.4321);
     let ll = |x, y| frame.ll((x, y));
     let mut b = Gb::new();
@@ -2073,6 +2077,7 @@ fn snap_exact_at_flensburg_latitude() {
         let v = b.node_ll(c);
         b.edge(u, v, EdgeKind::Footway);
     };
+    // North-south ways every 120 m east-west, and east-west ways every 180 m north-south.
     for ix in -6..=6 {
         let x = ix as f64 * 120.0;
         seg(ll(x, -900.0), ll(x, 900.0));
@@ -2081,6 +2086,7 @@ fn snap_exact_at_flensburg_latitude() {
         let y = iy as f64 * 180.0;
         seg(ll(-800.0, y), ll(800.0, y));
     }
+    // A 2.2 km diagonal segment spanning > 0.01° latitude to exercise segment subdivision.
     seg(ll(-1000.0, -1100.0), ll(1000.0, 1100.0));
     let r = b.build();
     let mut rng = Rng(5478);
@@ -2090,6 +2096,7 @@ fn snap_exact_at_flensburg_latitude() {
         let p = ll(x, y);
         let max_dist_m = [40.0, 120.0, 400.0, 1000.0][round % 4];
         let got = r.snap_candidates(p, &SnapOptions { max_dist_m, level: None, profile: None, exclude_kinds: 0 }, 5);
+        // Brute-force projection over every edge in LocalFrame::new(p).
         let pf = LocalFrame::new(p);
         let mut bf: Vec<(f32, u32)> = (0..r.graph().edges.len() as u32)
             .filter_map(|e| {
@@ -2113,6 +2120,8 @@ fn snap_exact_at_flensburg_latitude() {
 
 #[test]
 fn sparse_grid_does_not_grow_with_bounding_box() {
+    // A small city in Bern, alone vs with a single distant edge in Hamburg (800 km north):
+    // cell size must stay fixed, and grid bytes must grow by only 1 tile (a few hundred bytes), not tens of MB.
     let r_ch = random_city(7, 10, 10);
     let st_ch = r_ch.index_stats();
     let mut b = Gb { g: (**r_ch.graph()).clone() };
@@ -2123,6 +2132,7 @@ fn sparse_grid_does_not_grow_with_bounding_box() {
     let st_dach = r_dach.index_stats();
     assert_eq!(st_ch.grid_cell_m, st_dach.grid_cell_m, "cell size must not depend on bounding box");
     assert!(st_dach.grid_bytes - st_ch.grid_bytes < 4096, "1 distant edge added {} bytes (expected < 4 KB)", st_dach.grid_bytes - st_ch.grid_bytes);
+    // Snapping in Bern gives identical results; snapping in Hamburg finds the Hamburg edge.
     let opts = SnapOptions { max_dist_m: 100.0, level: None, profile: None, exclude_kinds: 0 };
     assert_eq!(r_ch.snap(r_ch.graph().nodes[0], &opts), r_dach.snap(r_ch.graph().nodes[0], &opts));
     assert_eq!(r_dach.snap(p1, &opts).map(|s| s.edge), Some(e));
@@ -2131,10 +2141,12 @@ fn sparse_grid_does_not_grow_with_bounding_box() {
 #[test]
 fn walkislands_and_closed_among_work_in_place() {
     let mut b = Gb::new();
+    // Two disconnected pieces: main (200 m) and small island (30 m).
     let (a, c) = (b.node(0.0, 0.0), b.node(200.0, 0.0));
     let main_e = b.edge(a, c, EdgeKind::Footway);
     let (x, y) = (b.node(500.0, 0.0), b.node(530.0, 0.0));
     let isl_e = b.edge(x, y, EdgeKind::Footway);
+    // Attach opening hours to main_e.
     b.hours(main_e, "oh:Mo-Fr 08:00-18:00");
     let g = b.build().graph().clone();
     let dir = std::env::temp_dir().join(format!("kante-walkislands-test-{}", std::process::id()));
@@ -2142,10 +2154,13 @@ fn walkislands_and_closed_among_work_in_place() {
     let isl_p = dir.join("walkislands.bin");
     kante_core::io::save(&ix_p, crate::WALKINDEX_SCHEMA, &WalkRouter::index(&g)).unwrap();
     let mut r = WalkRouter::with_index(g, kante_core::io::load(&ix_p, crate::WALKINDEX_SCHEMA).unwrap()).unwrap();
+    // Default islands (< 1000 m): both are islands until anchored by stops.
     assert!(r.on_island(main_e) && r.on_island(isl_e));
+    // Anchor only isl_e (e.g. a ferry pier on an island): now main_e is an island, isl_e is not.
     kante_core::io::save(&isl_p, crate::WALKISLANDS_SCHEMA, &r.islands_for_stops(&[isl_e])).unwrap();
     assert!(r.set_islands(kante_core::io::load(&isl_p, crate::WALKISLANDS_SCHEMA).unwrap()));
     assert!(r.on_island(main_e) && !r.on_island(isl_e));
+    // closed_among returns empty when open and the closed index when closed.
     let open = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 12 * 60 });
     let closed = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 22 * 60 });
     assert_eq!(r.closed_among(&[0], open), Vec::<u32>::new());
@@ -2156,6 +2171,9 @@ fn walkislands_and_closed_among_work_in_place() {
 
 #[test]
 fn snap_tie_breaks_canonically_by_edge_id() {
+    // Four edges meeting at a shared junction node (0, 0), heading into different cells:
+    // querying from (0, -10) yields identical exact distance to the shared endpoint for all four,
+    // and snap_candidates must order them canonically by ascending edge id independent of cell order.
     let mut b = Gb::new();
     let c = b.node(0.0, 0.0);
     let es: Vec<u32> = [(0.0, 120.0), (120.0, 0.0), (-120.0, 0.0), (100.0, 100.0)]
