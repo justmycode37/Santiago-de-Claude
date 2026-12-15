@@ -87,7 +87,7 @@ function ensure() {
     // one left in would be the place for the others, each moving another on every 'styledata' (a frame each, never
     // idle)
     const order = map.getLayersOrder();
-    const before = overDraped(LAYER, GHOST_LAYER, buildings.LAYER);
+    const before = overDraped(LAYER, GHOST_LAYER, buildings.LAYER, 'bridges'); // (and bridge-layer.ts's)
     if (!map.getLayer(LAYER)) {
       map.addLayer({
         id: LAYER, type: 'symbol', source: SOURCE, minzoom: ICON_ZOOM,

@@ -194,10 +194,12 @@ function syncShown() {
 function addLayer() {
   try {
     if (!map.getSource('route')) return;
-    const order = map.getLayersOrder(), at = order.indexOf(BUILDINGS_LAYER);
-    const before = at >= 0 ? BUILDINGS_LAYER : map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER);
+    // just under the buildings (each of the 3D layers puts itself in one place and the others skip it: one asking for a
+    // place another takes would move them in turn on every 'styledata', a frame each, never idle)
+    const order = map.getLayersOrder();
+    const before = map.getLayer(BUILDINGS_LAYER) ? BUILDINGS_LAYER : map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER);
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
-    else if (at >= 0 ? Math.abs(order.indexOf(LAYER) - at) !== 1 : before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
+    else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
     syncShown();
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }

@@ -1204,7 +1204,7 @@ function addLayer() {
   try {
     if (!map.getSource('route')) return;
     const order = map.getLayersOrder();
-    const before = map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER);
+    const before = map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER, 'bridges'); // (bridge-layer.ts goes just under this)
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
     else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
     syncShown();
