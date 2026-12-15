@@ -239,8 +239,8 @@ async function shareUrl(shared: SharedJourney) {
 
 // ---- The fare of the journey on show, by the regions its rides are in (their meta, src/regions.ts): where they have
 //      tariffs of zones the engine prices (a region's `fareNetworks`: MVV's), the engine's (GetFare: a ticket for
-//      the whole journey, in euros, with what it is: "MVV single ticket, zones M–2"); where their fare is an outside
-//      service's (Switzerland's), transport.opendata.ch's (POST /v1/fare). That one prices a connection of its own
+//      the whole journey, the cheapest that holds, with what it is: "MVV single ticket, zones M–2", "MVV short
+//      trip"); where their fare is an outside service's (Switzerland's), transport.opendata.ch's (POST /v1/fare). That one prices a connection of its own
 //      timetable, and names operators its own way ("SBB", where the engine says "Schweizerische Bundesbahnen SBB"):
 //      so the engine's rides are first found among its connections, by their stops and times; only an exact match is
 //      priced. Journeys themselves never come from there. A journey whose rides are in regions of both kinds, or of
@@ -304,8 +304,8 @@ function quoteInNetwork(conn: Journey): Promise<TicketQuote | null> {
   if (!rides.length || rides.some((r) => !r.tripId || !r.date || r.fromSeq >= r.toSeq)) return Promise.resolve(null);
   return KANTE.fare({ rides }).then(({ fare }) => {
     if (!fare || fare.currency !== 'EUR' || !ticketAmount(fare.amount)) return null;
-    const zones = `${fare.zones.includes('–') ? 'zones' : 'zone'} ${fare.zones}`;
-    return { fare: fare.amount / 100, halfFare: null, currency: 'EUR' as const, label: `${fare.networkName} ${fare.product}, ${zones}` };
+    const zones = !fare.zones ? '' : `, ${fare.zones.includes('–') ? 'zones' : 'zone'} ${fare.zones}`;
+    return { fare: fare.amount / 100, halfFare: null, currency: 'EUR' as const, label: `${fare.networkName} ${fare.product}${zones}` };
   }).catch(() => null);
 }
 

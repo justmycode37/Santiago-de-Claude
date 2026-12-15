@@ -78,6 +78,28 @@ pub struct ZoneTariff {
     pub trips: TripRule,
     /// Its price lists, the oldest first: a journey is priced by the list of the day it starts.
     pub prices: &'static [PriceList],
+    /// A cheaper ticket for a short journey, whatever its zones (priced by [`PriceList::short`]); the cheaper of the
+    /// two that holds is the fare.
+    pub short_trip: Option<ShortTrip>,
+}
+
+/// A short trip: at most `stops` stops after boarding (every ride's together), of them at most `fast_stops` on fast
+/// trips, and at most `minutes` from the first departure to the last arrival. The stops counted are the calls of
+/// the timetable: a stop a train passes without calling is not in it.
+#[derive(Debug)]
+pub struct ShortTrip {
+    /// What the price is of, for people: "short trip".
+    pub product: &'static str,
+    pub stops: u32,
+    pub fast_stops: u32,
+    /// Fast trips: of these modes, or buses of a line whose name starts with one of `fast_lines` (MVV's ExpressBus,
+    /// "X30").
+    pub fast_modes: &'static [crate::Mode],
+    pub fast_lines: &'static [&'static str],
+    pub minutes: u32,
+    /// A journey of one bus ride (not a fast one) that stays in one municipality is a short trip whatever its stops,
+    /// except in these municipalities (as the stops' file names them); None: there is no such rule.
+    pub town_bus_except: Option<&'static [&'static str]>,
 }
 
 /// The trips a tariff holds on: of these modes, and not of these route types (GTFS, both included) or categories
@@ -107,6 +129,8 @@ pub struct PriceList {
     /// How long a ticket holds by the zones counted: `(from this many zones, hours)`, in order. A journey longer
     /// than its ticket holds is not priced.
     pub hours: &'static [(u32, u32)],
+    /// A short trip's price in cents ([`ZoneTariff::short_trip`]); None: the list has none.
+    pub short: Option<u32>,
 }
 
 /// A raw input: a file, or a folder read as all its files, under the data directory.
@@ -496,6 +520,12 @@ mod tests {
                 for p in t.prices {
                     assert!(!p.cents.is_empty() && p.cents.windows(2).all(|w| w[0] <= w[1]), "{} {}", n.id, p.from);
                     assert!(p.hours.first().is_some_and(|h| h.0 <= 1) && p.hours.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 <= w[1].1), "{} {}", n.id, p.from);
+                    // a short trip is priced by every list where there is one, and costs less than a zone
+                    assert_eq!(p.short.is_some(), t.short_trip.is_some(), "{} {}: short trip", n.id, p.from);
+                    assert!(p.short.is_none_or(|c| c < p.cents[0]), "{} {}", n.id, p.from);
+                }
+                if let Some(s) = &t.short_trip {
+                    assert!(s.fast_stops <= s.stops && s.minutes > 0 && !s.product.is_empty(), "{}", n.id);
                 }
             }
         }

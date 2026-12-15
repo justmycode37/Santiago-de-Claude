@@ -1595,7 +1595,7 @@ export declare type Fare = Message<"kante.v1.Fare"> & {
   networkName: string;
 
   /**
-   * What the price is of: "single ticket".
+   * What the price is of: "single ticket", "short trip" (the cheapest ticket that holds).
    *
    * @generated from field: string product = 3;
    */
@@ -1616,7 +1616,8 @@ export declare type Fare = Message<"kante.v1.Fare"> & {
   currency: string;
 
   /**
-   * The zones paid as people say them ("M–2"), and how many zones they count as.
+   * The zones paid as people say them ("M–2"), and how many zones they count as; "" and 0 for a ticket not priced by
+   * zones (a short trip).
    *
    * @generated from field: string zones = 6;
    */

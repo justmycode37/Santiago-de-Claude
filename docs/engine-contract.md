@@ -30,7 +30,8 @@ engine has ([regions.md](regions.md), "Fares and passes"). The request is the jo
 (`RideLeg.trip_id`, `service_date`) with the calls boarded at and got off at (`StopCall.seq`); a ride stayed seated on
 over several trips is one each. The answer is one ticket for the whole journey (`Fare`: `network`, `network_name`,
 `product`, `amount` in the currency's minor unit, `currency`, `zones` as people say them, `zone_count`,
-`price_source`), or none with a `reason`: a trip the network's tickets do not hold on, a station without a zone, a day
+`price_source`; the cheapest ticket that holds: a short trip has `product` "short trip", `zones` "" and `zone_count`
+0), or none with a `reason`: a trip the network's tickets do not hold on, a station without a zone, a day
 before its first price list, a journey longer than its ticket holds, a trip not known or not running that day. A
 request that is no journey (no ride, more than 32, a bad date, `from_seq` not before `to_seq`, past the trip's end) is
 `INVALID_ARGUMENT`.

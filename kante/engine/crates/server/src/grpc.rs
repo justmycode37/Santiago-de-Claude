@@ -305,11 +305,11 @@ impl Engine for Service {
                 fare: Some(pb::Fare {
                     network: p.network.id.to_string(),
                     network_name: p.network.name.to_string(),
-                    product: p.tariff.product.to_string(),
+                    product: p.quote.product.to_string(),
                     amount: p.quote.cents,
                     currency: p.tariff.currency.to_string(),
                     zones: p.quote.zones,
-                    zone_count: p.quote.paid.zones,
+                    zone_count: p.quote.zone_count,
                     price_source: p.quote.list.source.to_string(),
                 }),
                 reason: String::new(),

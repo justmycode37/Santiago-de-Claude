@@ -641,13 +641,14 @@ message Fare {
   // The network: "mvv" (Meta.regions[].fare_networks), and its name for people, "MVV".
   string network = 1;
   string network_name = 2;
-  // What the price is of: "single ticket".
+  // What the price is of: "single ticket", "short trip" (the cheapest ticket that holds).
   string product = 3;
   // In the currency's minor unit: cents.
   uint32 amount = 4;
   // ISO 4217: "EUR".
   string currency = 5;
-  // The zones paid as people say them ("M–2"), and how many zones they count as.
+  // The zones paid as people say them ("M–2"), and how many zones they count as; "" and 0 for a ticket not priced by
+  // zones (a short trip).
   string zones = 6;
   uint32 zone_count = 7;
   // The price list it is from, for people.

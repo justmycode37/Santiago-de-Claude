@@ -157,7 +157,15 @@ A region's fare comes from one of two kinds of source, its `fare_networks` in th
   - **Trips**: S-Bahn, U-Bahn, trams, buses, on-demand buses and regional trains; not long-distance trains (route
     types 101–105; ICE, IC, EC, EN, NJ, RJ, RJX, FLX, …) or coaches (200–209). A journey is priced only whole: every
     ride on such a trip and every station with a zone.
-  - **Shown**: "€8.60 · MVV single ticket, zones M–2", no Half Fare; a pass that covers the journey still comes first.
+  - **Short trip** ("Kurzstrecke", 2.10 in both lists): at most 4 stops after boarding, every ride's together, at
+    most 2 of them by S-Bahn, U-Bahn, regional train or ExpressBus (its lines are named "X…"), within an hour; and,
+    outside Munich, one bus ride (not an ExpressBus) that stays in one municipality (the zone file's
+    `Gemeindegebiet`), whatever its stops. Where a journey is one, its fare is the cheaper of the short trip and the
+    zones. The stops counted are the timetable's calls: a stop a train or an ExpressBus passes without calling is
+    not in it, so a ride over such stops can be taken for a short trip when MVV would count it as longer. MVV allows
+    changes on a town bus ride too; one ride only is taken for it here.
+  - **Shown**: "€8.60 · MVV single ticket, zones M–2" or "€2.10 · MVV short trip", no Half Fare; a pass that covers
+    the journey still comes first.
 
 A journey whose rides are in regions of both kinds, or of none, has no price. Elsewhere in Germany and Austria no
 machine-readable fare exists in the open (ÖBB's fare tables are PDFs by station name and route: not used).

@@ -1,6 +1,6 @@
 //! Germany. The sources are in docs/regions.md.
 
-use super::{feature, FareNetwork, FeedSource, LiveSource, PollLimits, PriceList, Pricing, Region, SearchPolicy, Source, TripRule, ZoneTariff};
+use super::{feature, FareNetwork, FeedSource, LiveSource, PollLimits, PriceList, Pricing, Region, SearchPolicy, ShortTrip, Source, TripRule, ZoneTariff};
 use crate::Mode;
 
 pub static DE: Region = Region {
@@ -128,13 +128,27 @@ const MVV: FareNetwork = FareNetwork {
                 source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2026 (Stand 08.05.2026)",
                 cents: &[270, 420, 640, 860, 1070, 1290, 1510, 1680, 1870, 2040, 2220, 2380, 2550, 2710],
                 hours: &[(1, 2), (3, 3), (7, 5)],
+                short: Some(210),
             },
             PriceList {
                 from: "2027-01-01",
                 source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2027 (Stand 18.09.2026)",
                 cents: &[270, 420, 640, 860, 1070, 1290, 1510, 1680, 1890, 2100, 2310, 2520, 2730, 2940],
                 hours: &[(1, 2), (3, 3), (7, 5)],
+                short: Some(210),
             },
         ],
+        // "Kurzstrecke" (mvv-muenchen.de/tickets-abos-preise/einzelfahrkarte/): at most 4 stops after boarding, at
+        // most 2 of them by S-Bahn, U-Bahn, ExpressBus or regional train, changes allowed within that, an hour from
+        // validation; outside Munich every bus ride within a municipality's bounds, whatever its stops or zones
+        short_trip: Some(ShortTrip {
+            product: "short trip",
+            stops: 4,
+            fast_stops: 2,
+            fast_modes: &[Mode::Rail, Mode::Metro],
+            fast_lines: &["X"],
+            minutes: 60,
+            town_bus_except: Some(&["München"]),
+        }),
     }),
 };
