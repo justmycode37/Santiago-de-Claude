@@ -26,7 +26,9 @@ use crate::timetable::{StopIdx, StrIdx};
 use serde::{Deserialize, Serialize};
 
 pub const WALKGRAPH_SCHEMA: &str = "walkgraph-v1";
-pub const LINKS_SCHEMA: &str = "links-v6";
+/// Schema tag of `links.bin`; bump on any change in its layout or in what the linking writes into it (a quay's side
+/// of the street, its links): `kante build` reruns a step only when an output's tag or an input changed, not its code.
+pub const LINKS_SCHEMA: &str = "links-v7";
 pub const EXTRACT_SCHEMA: &str = "osm-extract-v2";
 
 pub const STAIRS_FACTOR: f32 = 2.2;

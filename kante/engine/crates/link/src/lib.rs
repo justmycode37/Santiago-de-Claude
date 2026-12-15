@@ -148,7 +148,8 @@ fn mem_log(tag: &str) {
     }
 }
 
-/// Schema of the build-side incremental link cache (`links-cache.bin`).
+/// Schema of the build-side incremental link cache (`links-cache.bin`). It is no output the build's manifest checks:
+/// a change in what the linking makes bumps `kante_core::LINKS_SCHEMA` too, or the links step does not run again.
 pub const LINKS_CACHE_SCHEMA: &str = "links-cache-v4";
 
 /// Coarse conformal cell size (metres) used to hash local walk-graph neighbourhoods for incremental linking.
