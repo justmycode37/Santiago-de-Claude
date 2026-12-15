@@ -52,6 +52,16 @@ console.log('classes and switches');
   const total = three.reduce((s, p) => s + len(p.pts), 0);
   check(ts.length === 2, `three pieces meeting at a switch: two bridges (${ts.length})`);
   check(near(ts.reduce((s, b) => s + b.along[b.along.length - 1], 0), total), 'no piece lost or used twice');
+  const branch = ts.find((b) => b.pts.length === 2 && (same(b.pts[0], M) || same(b.pts[1], M)))!;
+  check(!!branch && (same(branch.pts[0], M) ? !branch.solidA && branch.solidB : !branch.solidB && branch.solidA),
+    'the branch: its end at the switch on no solid ground (the valley under the deck), its other end solid');
+  const other = bridgeChains([{ cls: 'rail', pts: [A, M] }, { cls: 'minor', pts: [M, B] }], [], () => false);
+  check(other.length === 2 && other.every((b) => same(b.pts[0], M) ? !b.solidA : same(b.pts[1], M) ? !b.solidB : false),
+    'where a bridge of another class goes on: no solid ground there');
+  // a piece shorter than the join: the end nearer is the one joined
+  const P: LngLat = [M[0] + 0.6 * kx, M[1]];
+  const short = bridgeChains([{ cls: 'rail', pts: [A, M] }, { cls: 'rail', pts: [P, M] }], [], () => false);
+  check(short.length === 1 && same(short[0].pts[short[0].pts.length - 1], P), 'a piece shorter than the join: joined at its nearer end');
   check(bridgeChains([{ cls: 'rail', pts: [A, A, M] }], [], () => false)[0].pts.length === 2, 'a point twice in a row: once');
 }
 console.log('the bridge a point is on');

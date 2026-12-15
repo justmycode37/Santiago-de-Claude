@@ -13,30 +13,52 @@ export interface Bridge { cls: string; pts: LngLat[]; along: number[]; solidA: b
 
 const JOIN_M = 1; // pieces whose ends are this close (m) are one bridge (cut at a tile's edge, they meet exactly)
 const PORTAL_M = 3; // a bridge's end this close (m) to a tunnel's end is at its mouth
+const CELL = 0.00005; // the cells the ends are kept in (degrees: some 4 m, more than PORTAL_M)
 
 const dedupe = (pts: LngLat[]) => pts.filter((p, i) => !i || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
 
 /** The bridges from the pieces of them the map's tiles have (`pieces`: cut at tile edges, and where the data splits a
  *  bridge), the ends of tunnels (`tunnelEnds`), and `openAt` (whether a point is where the map's data stops: a tile
- *  edge with no tile beyond it). */
+ *  edge with no tile beyond it). An end where another bridge's piece ends too (a switch, a ramp, a change of class on
+ *  the bridge) is no solid ground either: the ground there is the valley's under the deck. */
 export function bridgeChains(pieces: { cls: string; pts: LngLat[] }[], tunnelEnds: LngLat[], openAt: (p: LngLat) => boolean): Bridge[] {
   const ps = pieces.map((p) => ({ cls: p.cls, pts: dedupe(p.pts) })).filter((p) => p.pts.length > 1);
   const used = ps.map(() => false);
-  const meets = (q: LngLat[], p: LngLat) => distM(q[0], p) <= JOIN_M || distM(q[q.length - 1], p) <= JOIN_M;
-  /** Whether piece i's end p joins no other piece. */
-  const free = (i: number, p: LngLat) => ps.every((q, j) => j === i || q.cls !== ps[i].cls || !meets(q.pts, p));
-  /** An unused piece of class cls with an end at p, its points from that end on (marked used); or null. */
+  // the pieces' ends (piece × 2 + 0 at its first, + 1 at its last) and the tunnels' ends, by cells of about 4 m (a city's
+  // hundreds of pieces: not each against each)
+  const cells = new Map<number, number[]>(), tunnels = new Map<number, LngLat[]>();
+  const key = (x: number, y: number) => x * 4194304 + y;
+  const add = <T>(m: Map<number, T[]>, p: LngLat, v: T) => {
+    const k = key(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL)), l = m.get(k);
+    if (l) l.push(v); else m.set(k, [v]);
+  };
+  const around = <T>(m: Map<number, T[]>, p: LngLat, f: (v: T) => void) => {
+    const cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL);
+    for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) m.get(key(x, y))?.forEach(f);
+  };
+  const endOf = (e: number) => { const q = ps[e >> 1].pts; return e & 1 ? q[q.length - 1] : q[0]; };
+  ps.forEach((q, i) => { add(cells, q.pts[0], 2 * i); add(cells, q.pts[q.pts.length - 1], 2 * i + 1); });
+  for (const t of tunnelEnds) add(tunnels, t, t);
+  /** How many pieces' ends (of class cls, or any) lie at p, other than piece i's. */
+  const ends = (p: LngLat, i: number, cls?: string) => {
+    let n = 0;
+    around(cells, p, (e) => { if (e >> 1 !== i && (!cls || ps[e >> 1].cls === cls) && distM(endOf(e), p) <= JOIN_M) n++; });
+    return n;
+  };
+  /** An unused piece of class cls with an end at p (its nearest), its points from that end on (marked used); or null. */
   const next = (cls: string, p: LngLat) => {
-    for (let j = 0; j < ps.length; j++) {
-      if (used[j] || ps[j].cls !== cls) continue;
-      const q = ps[j].pts;
-      if (distM(q[0], p) <= JOIN_M) { used[j] = true; return q.slice(); }
-      if (distM(q[q.length - 1], p) <= JOIN_M) { used[j] = true; return q.slice().reverse(); }
-    }
-    return null;
+    let best = -1, bd = JOIN_M;
+    around(cells, p, (e) => {
+      const d = distM(endOf(e), p);
+      if (!used[e >> 1] && ps[e >> 1].cls === cls && d <= bd) { best = e; bd = d; }
+    });
+    if (best < 0) return null;
+    used[best >> 1] = true;
+    const q = ps[best >> 1].pts.slice();
+    return best & 1 ? q.reverse() : q;
   };
   // start at a piece with an end that joins nothing (from that end), so a chain is walked from one of its ends
-  const starts = ps.map((q, i) => ({ i, a: free(i, q.pts[0]), b: free(i, q.pts[q.pts.length - 1]) }));
+  const starts = ps.map((q, i) => ({ i, a: !ends(q.pts[0], i, q.cls), b: !ends(q.pts[q.pts.length - 1], i, q.cls) }));
   starts.sort((x, y) => +(y.a || y.b) - +(x.a || x.b));
   const out: Bridge[] = [];
   for (const { i, a, b } of starts) {
@@ -49,7 +71,12 @@ export function bridgeChains(pieces: { cls: string; pts: LngLat[] }[], tunnelEnd
     pts = dedupe(pts);
     const along = [0];
     for (let k = 1; k < pts.length; k++) along.push(along[k - 1] + distM(pts[k - 1], pts[k]));
-    const solid = (p: LngLat) => !openAt(p) && !tunnelEnds.some((t) => distM(t, p) <= PORTAL_M);
+    const solid = (p: LngLat) => {
+      if (openAt(p) || ends(p, -1) > 1) return false;
+      let tunnel = false;
+      around(tunnels, p, (t) => { tunnel ||= distM(t, p) <= PORTAL_M; });
+      return !tunnel;
+    };
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     out.push({ cls, pts, along, solidA: solid(pts[0]), solidB: solid(pts[pts.length - 1]),
       box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });

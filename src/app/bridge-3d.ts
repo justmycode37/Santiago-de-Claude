@@ -12,7 +12,7 @@ import { map, transportSource } from './map.ts';
 import { bridgeChains, clipToBox, type Bridge } from '../bridge-decks.ts';
 import { EQUATOR_M, kxAt, M_PER_DEG, mercX, mercY, tileLat, tileLng } from '../geo.ts';
 import { ROAD_CLASSES, ROAD_HALF } from '../live-lines.ts';
-import { area, deckOf, face, groundAt, LIGHT, setBridges, toScreen, view3D, type Pt3, type View3D } from './vehicle-3d.ts';
+import { area, deckOf, face, groundAt, LIGHT, setBridges, TILTED, toScreen, view3D, type Pt3, type View3D } from './vehicle-3d.ts';
 
 /** From this zoom (the map's, and its tiles') bridges are drawn. */
 const BRIDGE_ZOOM = 14;
@@ -41,7 +41,7 @@ function tileBridges(tile: Tile, box: Box) {
     const g = f.geometry, cls = String(f.properties.class);
     for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) {
       const pts = l as LngLat[];
-      if (f.properties.brunnel === 'tunnel') got.ends.push(pts[0], pts[pts.length - 1]);
+      if (f.properties.brunnel === 'tunnel') { if (pts.length) got.ends.push(pts[0], pts[pts.length - 1]); }
       else for (const part of clipToBox(pts, box)) got.pieces.push({ cls, pts: part });
     }
   }
@@ -64,7 +64,7 @@ function collect() {
     tiles.push({ tile, box: [tileLng(x, z), tileLat(y + 1, z), tileLng(x + 1, z), tileLat(y, z)] });
   }
   // the same tiles as last time: the same bridges
-  const k = [...keys].sort().join(' ');
+  const k = source + ' ' + [...keys].sort().join(' ');
   if (k === builtKeys) return;
   builtKeys = k;
   const pieces: { cls: string; pts: LngLat[] }[] = [], ends: LngLat[] = [];
@@ -83,9 +83,17 @@ function collect() {
   map.triggerRepaint();
 }
 
-export function startBridges() { map.on('idle', collect); }
+let later = 0;
+export function startBridges() {
+  map.on('idle', collect);
+  // and as tiles come in, a second at most apart: following a vehicle the camera never stops, so the map never idles
+  map.on('sourcedata', (e) => {
+    if (later || !(e as { tile?: unknown }).tile) return;
+    later = window.setTimeout(() => { later = 0; collect(); }, 1000);
+  });
+}
 /** Whether there are bridges to draw (the vehicles' canvas is drawn for them, vehicles or not). */
-export const anyBridges = () => bridges.length > 0;
+export const anyBridges = () => bridges.length > 0 && map.getPitch() > TILTED && map.getZoom() >= BRIDGE_ZOOM;
 
 // ---- Drawing them ----
 
@@ -109,13 +117,13 @@ function modelOf(view: View3D, b: Bridge): Model | null {
   // each piece's way, and its left (as the Mercator y runs: south)
   const dir = (j: number) => { const dx = X[j + 1] - X[j], dy = Y[j + 1] - Y[j], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
   const n = len >= PIER_MIN_LEN ? Math.max(2, Math.round(len / PIER_EVERY)) : 0;
+  // (its own points all kept, the piers' middles only where none of them is within half a metre)
   const marks = [...along];
-  for (let j = 0; j < n; j++) marks.push(((j + 0.5) * len) / n);
+  for (let j = 0; j < n; j++) { const s = ((j + 0.5) * len) / n; if (along.every((a) => Math.abs(a - s) >= 0.5)) marks.push(s); }
   marks.sort((p, q) => p - q);
   let j = 0;
   for (let i = 0; i < marks.length; i++) {
     const s = marks[i];
-    if (i && s - marks[i - 1] < 0.5) continue;
     while (j + 1 < last && along[j + 1] < s) j++;
     const t = along[j + 1] > along[j] ? Math.min(1, (s - along[j]) / (along[j + 1] - along[j])) : 0;
     const [ux, uy] = dir(j);
@@ -146,17 +154,20 @@ function modelOf(view: View3D, b: Bridge): Model | null {
 
 // A piece (of deck, or a pier) is a box: 4 corners at each end (left foot, right foot, right top, left top), 0–3 at its
 // first end, 4–7 at its other; its faces each round its outside the same way (so the ones facing the camera turn the
-// same way on the screen as its top: vehicle-3d.ts area()), and the edges outlined of each (a deck's only along it, so
-// its pieces read as one deck).
-const TOP = [3, 2, 6, 7], LEFT = [0, 3, 7, 4], RIGHT = [1, 5, 6, 2], END_A = [0, 1, 2, 3], END_B = [4, 7, 6, 5];
+// same way on the screen as any face up seen from above: vehicle-3d.ts area(); a deck high on a valley's side can be
+// over the camera, its underside seen), and the edges outlined of each (a deck's only along it, so its pieces read as
+// one deck).
+const TOP = [3, 2, 6, 7], LEFT = [0, 3, 7, 4], RIGHT = [1, 5, 6, 2], END_A = [0, 1, 2, 3], END_B = [4, 7, 6, 5], BOTTOM = [0, 4, 5, 1];
 const ALL = (f: number[]) => f.map((c, i) => [c, f[(i + 1) % 4]]);
-const DECK_EDGES = new Map([[TOP, [[2, 6], [7, 3]]], [LEFT, [[3, 7], [0, 4]]], [RIGHT, [[2, 6], [1, 5]]], [END_A, ALL(END_A)], [END_B, ALL(END_B)]]);
+const DECK_EDGES = new Map([[TOP, [[2, 6], [7, 3]]], [LEFT, [[3, 7], [0, 4]]], [RIGHT, [[2, 6], [1, 5]]], [END_A, ALL(END_A)], [END_B, ALL(END_B)], [BOTTOM, [[1, 5], [4, 0]]]]);
 const PIER_EDGES = new Map([LEFT, RIGHT, END_A, END_B].map((f) => [f, ALL(f)]));
-const FACES = [TOP, LEFT, RIGHT, END_A, END_B], shown = [false, false, false, false, false];
+const FACES = [TOP, LEFT, RIGHT, END_A, END_B, BOTTOM], shown = FACES.map(() => false);
 interface Piece { a: number; b: number; depth: number; ux: number; uy: number; capA: boolean; capB: boolean; pier: boolean }
 // (kept between frames: the screen points and pieces are reused, nothing made per frame once they are there)
 const P: Pt3[] = [], pieces: Piece[] = [], order: Piece[] = [], F = [0, 0, 0, 0];
 let used = 0, nPieces = 0;
+// a face up (as TOP's corners: left, right at its first end, right, left at its other), for how it turns on the screen
+const UP: Pt3[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, w: 0 })), UP_IDX = [0, 1, 2, 3];
 
 /** A box's 4 corners at one end (centre x, y and half across ox, oy in world pixels; top and foot, m) on the screen:
  *  the index of the first in P, or -1 where any is behind the camera. */
@@ -174,7 +185,10 @@ function addPiece(a: number, b: number, ux: number, uy: number, capA: boolean, c
   nPieces++;
   const l = Math.hypot(ux, uy) || 1;
   p.a = a; p.b = b; p.ux = ux / l; p.uy = uy / l; p.capA = capA; p.capB = capB; p.pier = pier;
-  p.depth = (P[a + 2].w + P[a + 3].w + P[b + 2].w + P[b + 3].w) / 4;
+  // (a deck by its top; a pier by all of it, its foot further down and away: behind the deck it stands under, even
+  // where a point of the bridge splits the deck over it)
+  p.depth = pier ? (P[a].w + P[a + 1].w + P[a + 2].w + P[a + 3].w + P[b].w + P[b + 1].w + P[b + 2].w + P[b + 3].w) / 8
+    : (P[a + 2].w + P[a + 3].w + P[b + 2].w + P[b + 3].w) / 4;
 }
 /** A corner of a piece (0–7): its index in P. */
 const at = (p: Piece, c: number) => (c < 4 ? p.a + c : p.b + c - 4);
@@ -195,8 +209,9 @@ export function drawBridges(ctx: CanvasRenderingContext2D, view: View3D, dark: b
     const m = modelOf(view, br);
     if (!m || m.x.length < 2) continue;
     const L = m.x.length - 1;
-    if (!toScreen(view, m.x[0] * ws, m.y[0] * ws, m.z[0], A) || !toScreen(view, m.x[L] * ws, m.y[L] * ws, m.z[L], B)
-      || Math.hypot(B.x - A.x, B.y - A.y) < MIN_PX) continue;
+    // (one end behind the camera: still drawn, the pieces in front of it)
+    if (toScreen(view, m.x[0] * ws, m.y[0] * ws, m.z[0], A) && toScreen(view, m.x[L] * ws, m.y[L] * ws, m.z[L], B)
+      && Math.hypot(B.x - A.x, B.y - A.y) < MIN_PX) continue;
     // its deck: the corners at each of its points, a piece between each two
     let prev = -1;
     for (let i = 0; i <= L; i++) {
@@ -212,6 +227,11 @@ export function drawBridges(ctx: CanvasRenderingContext2D, view: View3D, dark: b
     }
   }
   if (!nPieces) return false;
+  // how a face that faces the camera turns on the screen: as one facing up, at sea level under the view, seen from
+  // above (the screen's handedness is the same everywhere)
+  const c = map.getCenter(), cx = mercX(c.lng) * ws, cy = mercY(c.lat) * ws;
+  for (let k = 0; k < 4; k++) toScreen(view, cx + (k === 2 || k === 3 ? 1 : 0), cy + (k === 0 || k === 3 ? 1 : -1), 0, UP[k]);
+  const sign = Math.sign(area(UP, UP_IDX)) || 1;
   order.length = 0;
   for (let i = 0; i < nPieces; i++) order.push(pieces[i]);
   order.sort((x, y) => y.depth - x.depth);
@@ -221,18 +241,18 @@ export function drawBridges(ctx: CanvasRenderingContext2D, view: View3D, dark: b
   ctx.strokeStyle = edge;
   for (const p of order) {
     // its faces that face the camera, each by its light, then the outline of those
-    const sign = Math.sign(area(P, corners(p, TOP))) || 1, { ux, uy } = p;
-    for (let f = 0; f < 5; f++) {
+    const { ux, uy } = p;
+    for (let f = 0; f < FACES.length; f++) {
       const idx = FACES[f];
-      shown[f] = (f ? f < 3 || (f === 3 ? p.capA : p.capB) : !p.pier) && Math.sign(area(P, corners(p, idx))) === sign;
+      shown[f] = (f === 0 || f === 5 ? !p.pier : f < 3 || (f === 3 ? p.capA : p.capB)) && Math.sign(area(P, corners(p, idx))) === sign;
       if (!shown[f]) continue;
       ctx.beginPath(); face(ctx, P, F);
-      ctx.fillStyle = shade(base, f === 0 ? lit(0, 0, 1) : f === 1 ? lit(-uy, ux, 0) : f === 2 ? lit(uy, -ux, 0) : f === 3 ? lit(-ux, -uy, 0) : lit(ux, uy, 0));
+      ctx.fillStyle = shade(base, f === 0 ? lit(0, 0, 1) : f === 1 ? lit(-uy, ux, 0) : f === 2 ? lit(uy, -ux, 0) : f === 3 ? lit(-ux, -uy, 0) : f === 4 ? lit(ux, uy, 0) : lit(0, 0, -1));
       ctx.fill();
     }
     const edges = p.pier ? PIER_EDGES : DECK_EDGES;
     ctx.beginPath();
-    for (let f = 0; f < 5; f++) {
+    for (let f = 0; f < FACES.length; f++) {
       if (!shown[f]) continue;
       for (const [i, j] of edges.get(FACES[f])!) { const c = P[at(p, i)], d = P[at(p, j)]; ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); }
     }

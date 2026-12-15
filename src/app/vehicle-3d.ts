@@ -92,16 +92,13 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
  *  tunnel's mouth at a bridge and the drawn bridge all share. */
 let bridges: Bridge[] = [];
 export function setBridges(b: Bridge[]) { bridges = b; }
-const decks = new WeakMap<Bridge, { at: number; deck: ((s: number) => number) | null }>();
-/** A drawn bridge's deck height (m) along it, from the ground at its ends (bridgeProfile): made again with the tunnels'
- *  and the ways' heights (the same PROFILE_MS), so they agree. */
+const decks = new WeakMap<Bridge, { zA: number; zB: number; deck: ((s: number) => number) | null }>();
+/** A drawn bridge's deck height (m) along it, from the ground at its ends (bridgeProfile): the same as long as the
+ *  ground there is (two lookups a call: the terrain coming in shows in the next frame, not PROFILE_MS later). */
 export function deckOf(view: View3D, b: Bridge): ((s: number) => number) | null {
-  const now = Math.floor(performance.now() / PROFILE_MS);
+  const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]);
   let d = decks.get(b);
-  if (!d || d.at !== now) {
-    const n = b.pts.length - 1;
-    decks.set(b, d = { at: now, deck: bridgeProfile(b.along[n], groundAt(view, b.pts[0]), groundAt(view, b.pts[n]), b.solidA, b.solidB) });
-  }
+  if (!d || d.zA !== zA || d.zB !== zB) decks.set(b, d = { zA, zB, deck: bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB) });
   return d.deck;
 }
 /** The deck's height (m) of the drawn bridge at p, on a way running from a to b there; null where none is drawn. */

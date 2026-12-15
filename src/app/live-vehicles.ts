@@ -554,12 +554,12 @@ function loopFrame() {
 }
 /** The map has drawn a frame: the vehicles with it, with the camera it has drawn. */
 function paintWithMap() {
-  if (!vehList.length && !drawnAny && !anyBridges()) return;
+  if (!vehList.length && !drawnAny && !bridgesDrawn && !anyBridges()) return;
   mapDrewAt = frameTime();
   paint();
 }
 function paint() {
-  if (!vehList.length && !drawnAny && !anyBridges()) return; // nothing drawn, nothing to draw
+  if (!vehList.length && !drawnAny && !bridgesDrawn && !anyBridges()) return; // nothing drawn, nothing to draw
   const now = performance.now();
   const ctx = canvasReady();
   if (!ctx || !vcv) return;
