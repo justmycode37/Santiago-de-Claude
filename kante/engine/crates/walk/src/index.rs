@@ -1,12 +1,6 @@
 //! Sparse two-level tiled grid over edge geometry: nearest-edge snapping and box queries.
-//!
-//! Each cell (fixed [`CELL_M`] conformal metres, grouped into `8 × 8` tiles in a
-//! [`TiledGrid`]) lists the edges whose polyline passes through it (exact
-//! rasterisation, so a ring search may stop as soon as the best hit is closer
-//! than the next ring). Because the cell size is fixed and only populated tiles
-//! are stored (grouped by latitude row), snap latency, cell density, and
-//! resident memory for a region do not depend on how large the total bounding
-//! box is.
+//! Each cell ([`CELL_M`] conformal metres in an `8 × 8` [`TiledGrid`]) lists the edges whose
+//! polyline passes through it (exact rasterisation, fixed density independent of bounding box).
 
 use crate::net::{class_cost, lvl0, C_ROUGH, C_WC_BLOCK, C_X};
 use crate::SnapOptions;
@@ -94,69 +88,40 @@ pub(crate) fn edge_allowed(e: u32, ed: &WalkEdge, opts: &SnapOptions, crumbs: Op
 
 impl Grid {
     pub fn build(g: &WalkGraph) -> Grid {
-        if g.edges.is_empty() {
-            return Grid { tiled: TiledGrid::empty(CELL_M) };
-        }
+        if g.edges.is_empty() { return Grid { tiled: TiledGrid::empty(CELL_M) }; }
         assert!(g.edges.len() < u32::MAX as usize, "walk graph edge count exceeds u32::MAX");
         assert!(g.geom.len() <= u32::MAX as usize, "walk graph geometry exceeds WalkEdge.geom_off u32 limit");
         const CHUNK: usize = 4096;
-        let eps = (CELL_M * 1e-3).max(RASTER_MIN_EPS);
-        let chunks: Vec<Vec<(u64, u32)>> = g
-            .edges
-            .par_chunks(CHUNK)
-            .enumerate()
-            .map(|(ci, es)| {
-                let mut out: Vec<(u64, u32)> = Vec::with_capacity(es.len() * 2);
-                let mut tmp: Vec<u64> = Vec::new();
-                for (j, ed) in es.iter().enumerate() {
-                    let e = (ci * CHUNK + j) as u32;
-                    let pts = &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize];
-                    tmp.clear();
-                    raster_poly(CELL_M, eps, pts, &mut tmp);
-                    tmp.sort_unstable();
-                    tmp.dedup();
-                    out.extend(tmp.iter().map(|&k| (k, e)));
-                }
-                out
-            })
+        let chunks = (0..g.edges.len().div_ceil(CHUNK))
+            .into_par_iter()
+            .map(|ci| { let a = ci * CHUNK; Self::raster_edges(g, a as u32..(a + CHUNK).min(g.edges.len()) as u32) })
             .collect();
         Self::finish(chunks)
     }
 
     /// Builds a snap grid over a subset of edge ids from `g` (e.g. a spatial tile).
     pub fn build_edges(g: &WalkGraph, edge_ids: &[u32]) -> Grid {
-        if edge_ids.is_empty() {
-            return Grid { tiled: TiledGrid::empty(CELL_M) };
-        }
-        const CHUNK: usize = 4096;
+        if edge_ids.is_empty() { return Grid { tiled: TiledGrid::empty(CELL_M) }; }
+        Self::finish(edge_ids.par_chunks(4096).map(|es| Self::raster_edges(g, es.iter().copied())).collect())
+    }
+
+    fn raster_edges(g: &WalkGraph, es: impl ExactSizeIterator<Item = u32>) -> Vec<(u64, u32)> {
         let eps = (CELL_M * 1e-3).max(RASTER_MIN_EPS);
-        let chunks: Vec<Vec<(u64, u32)>> = edge_ids
-            .par_chunks(CHUNK)
-            .map(|es| {
-                let mut out: Vec<(u64, u32)> = Vec::with_capacity(es.len() * 2);
-                let mut tmp: Vec<u64> = Vec::new();
-                for &e in es {
-                    let ed = &g.edges[e as usize];
-                    let pts = &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize];
-                    tmp.clear();
-                    raster_poly(CELL_M, eps, pts, &mut tmp);
-                    tmp.sort_unstable();
-                    tmp.dedup();
-                    out.extend(tmp.iter().map(|&k| (k, e)));
-                }
-                out
-            })
-            .collect();
-        Self::finish(chunks)
+        let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 2), Vec::new());
+        for e in es {
+            let ed = &g.edges[e as usize];
+            tmp.clear();
+            raster_poly(CELL_M, eps, &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize], &mut tmp);
+            tmp.sort_unstable();
+            tmp.dedup();
+            out.extend(tmp.iter().map(|&k| (k, e)));
+        }
+        out
     }
 
     fn finish(chunks: Vec<Vec<(u64, u32)>>) -> Grid {
-        let total: usize = chunks.iter().map(Vec::len).sum();
-        let mut entries: Vec<(u64, u32)> = Vec::with_capacity(total);
-        for ch in chunks {
-            entries.extend(ch);
-        }
-        // Sorting by (cell_key, edge_id) groups by tile/cell and orders edge ids ascending within each cell.
+        let mut entries = Vec::with_capacity(chunks.iter().map(Vec::len).sum());
+        for ch in chunks { entries.extend(ch); }
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(CELL_M, entries) }
     }
@@ -282,19 +247,12 @@ impl Grid {
         let eps = (cell * 1e-3).max(RASTER_MIN_EPS);
         let (x0, y0) = conformal::xy(bbox.min);
         let (x1, y1) = conformal::xy(bbox.max);
-        let (cx0, cy0) = cell_of(cell, x0 - eps, y0 - eps);
-        let (cx1, cy1) = cell_of(cell, x1 + eps, y1 + eps);
+        let ((cx0, cy0), (cx1, cy1)) = (cell_of(cell, x0 - eps, y0 - eps), cell_of(cell, x1 + eps, y1 + eps));
         self.tiled.for_cell_box(cx0, cy0, cx1, cy1, |cx, cy, items| {
-            let inside = (cx as f64 * cell) > x0 + eps
-                && ((cx + 1) as f64 * cell) < x1 - eps
-                && (cy as f64 * cell) > y0 + eps
-                && ((cy + 1) as f64 * cell) < y1 - eps;
-            if inside {
-                // Cell entirely inside the box (even allowing for raster margin): everything in it intersects.
-                out.extend_from_slice(items);
-            } else {
-                out.extend(items.iter().copied().filter(|&e| geom_hits_box(g.edge_geom(e), bbox)));
-            }
+            let inside = cx as f64 * cell > x0 + eps && (cx + 1) as f64 * cell < x1 - eps
+                && cy as f64 * cell > y0 + eps && (cy + 1) as f64 * cell < y1 - eps;
+            if inside { out.extend_from_slice(items); }
+            else { out.extend(items.iter().copied().filter(|&e| geom_hits_box(g.edge_geom(e), bbox))); }
         });
         out.sort_unstable();
         out.dedup();
@@ -389,20 +347,16 @@ mod tests {
 
     #[test]
     fn raster_east_west_on_a_row_boundary() {
-        // 10 conformal-metre cells around Hamburg latitude (53.55°N), aligned to cell boundaries.
         let cell = 10.0;
         let (rx, ry) = conformal::xy(LatLon::from_deg(53.55, 10.0));
         let (bx, by) = ((rx / cell).floor() * cell, (ry / cell).floor() * cell);
         let (cx0, cy0) = cell_of(cell, bx + 0.5, by + 0.5);
-        let ll = |x: f64, y: f64| conformal::ll(bx + x, by + y);
+        let ll = |x, y| conformal::ll(bx + x, by + y);
         let mut out = Vec::new();
-        // Exactly on the boundary between rows cy0+1 and cy0+2, across columns cx0+1 and cx0+2.
         raster_poly(cell, 0.1, &[ll(15.0, 20.0), ll(25.0, 20.0)], &mut out);
         for (dcx, dcy) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
-            let k = pack_cell_key(cx0 + dcx, cy0 + dcy);
-            assert!(out.contains(&k), "cell ({}, {}) missing", cx0 + dcx, cy0 + dcy);
+            assert!(out.contains(&pack_cell_key(cx0 + dcx, cy0 + dcy)), "cell ({}, {}) missing", cx0 + dcx, cy0 + dcy);
         }
-        // A zero-length segment on a cell corner.
         out.clear();
         raster_poly(cell, 0.1, &[ll(20.0, 20.0), ll(20.0, 20.0)], &mut out);
         assert!(out.contains(&pack_cell_key(cx0 + 2, cy0 + 2)));
