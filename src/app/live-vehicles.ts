@@ -22,7 +22,7 @@ import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '..
 import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
 import { baseLines } from '../map-tiles.ts';
-import { swissOnly } from '../map-regions.ts';
+import { swissOnly } from '../regions.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';

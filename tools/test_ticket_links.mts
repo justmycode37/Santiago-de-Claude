@@ -5,9 +5,8 @@
 //   node tools/test_ticket_links.mts
 import assert from 'node:assert/strict';
 import { shopFor, ticketLinkFor } from '../src/ticket-links.ts';
-import { countryOfCall, coveredCountries, hasAtStop } from '../src/stop-region.ts';
 import { uicNumberOf } from '../src/station-id.ts';
-import { SWITZERLAND, feedHas, setRegions, type Region } from '../src/regions.ts';
+import { SWITZERLAND, countryOfCall, coveredCountries, feedHas, hasAtStop, setRegions, type Region } from '../src/regions.ts';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log(`  ok    ${name}`); };

@@ -3,10 +3,10 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
-import { mapLimits, metaRegions, swissOnly } from '../map-regions.ts';
-import { onRegions } from '../regions.ts';
+import { mapLimits, metaRegions, onRegions, swissOnly } from '../regions.ts';
 import { KANTE } from '../engine.ts';
-import { loadHolidays } from './holidays-load.ts';
+import { dayNumber, holidaysKnown, readHolidays, useHolidays } from '../holidays.ts';
+import { nowMs } from '../now.ts';
 import { answerBaseTiles, baseRequests } from '../map-tiles.ts';
 import { OUTSIDE_SOURCE } from '../map-outside-source.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
@@ -51,6 +51,13 @@ export function baseSources(kind: string): { id: string; outside: boolean }[] {
   return out.sort((a, b) => +a.outside - +b.outside);
 }
 
+let holidaysAsked = false;
+function loadHolidays() {
+  if (holidaysAsked || holidaysKnown() || !KANTE.has('holidays')) return;
+  holidaysAsked = true;
+  const today = dayNumber(new Date(nowMs()));
+  KANTE.holidays(today - 366, today + 731).then((h) => useHolidays(readHolidays(h)), () => { holidaysAsked = false; });
+}
 KANTE.onMeta(metaRegions);
 KANTE.onMeta(loadHolidays);
 const LIMITS = mapLimits();

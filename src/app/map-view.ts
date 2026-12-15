@@ -6,8 +6,7 @@ import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle } from '../map-st
 import { fetchStyleWithTiles } from '../tilejson.ts';
 import { OUTSIDE, withOutside } from '../map-outside.ts';
 import { allInside, sidesIn } from '../map-border.ts';
-import { swissOnly } from '../map-regions.ts';
-import { onRegions } from '../regions.ts';
+import { onRegions, swissOnly } from '../regions.ts';
 import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';

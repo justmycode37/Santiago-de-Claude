@@ -2,8 +2,7 @@
 // the engine names), and where a remembered place counts (src/map-start.ts). Offline; exit code 1 on any failure.
 //
 //   node tools/test_map_regions.mts
-import { mapLimits, metaRegions, swissOnly } from '../src/map-regions.ts';
-import { coverageBounds, inCoverage, onRegions, regions } from '../src/regions.ts';
+import { coverageBounds, inCoverage, mapLimits, metaRegions, onRegions, regions, swissOnly } from '../src/regions.ts';
 import { cleanLocation } from '../src/map-start.ts';
 
 let passed = 0, failed = 0;

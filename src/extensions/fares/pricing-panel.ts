@@ -323,39 +323,24 @@ function offerLink(offer: FareOffer) {
   return link;
 }
 
-/** Germany and Austria: what the confirmed trips in euros of the last 30 days cost, and the passes that would have
- *  paid off (src/passes.ts passAdvice). No price is known per journey there: this rests on the prices entered, and
- *  says so. null: no such trip. */
 function euroAdvice(trips: readonly SavedPricingTrip[], now = new Date()): HTMLElement | null {
   const { year, month, day } = Object.fromEntries(swissDate.formatToParts(now).map(({ type, value }) => [type, value]));
-  const today = `${year}-${month}-${day}`;
-  const days = new Set<string>();
-  const d = new Date(`${today}T00:00:00Z`);
+  const today = `${year}-${month}-${day}`, days = new Set<string>(), d = new Date(`${today}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 29);
   for (let i = 0; i < 30; i++, d.setUTCDate(d.getUTCDate() + 1)) days.add(d.toISOString().slice(0, 10));
   const euro = trips.filter((t) => t.currency === 'EUR' && t.confirmed !== false && days.has(t.date) && !(Date.parse(t.departure!) > now.getTime()));
   if (!euro.length) return null;
-  const priced = euro.filter((t) => isFare(t.fare));
-  const spent = priced.reduce((sum, t) => sum + t.fare!, 0);
-  const advice = passAdvice(priced, days, heldPasses(), today);
-  const card = el('div', undefined, 'fare-card');
+  const priced = euro.filter((t) => isFare(t.fare)), spent = priced.reduce((sum, t) => sum + t.fare!, 0);
+  const [best, ...more] = passAdvice(priced, days, heldPasses(), today);
+  const card = el('div', undefined, 'fare-card'), per = (p: 'month' | 'year') => (p === 'month' ? 'a month' : 'a year');
   card.append(el('p', 'Germany and Austria', 'fare-eyebrow'));
-  const per = (p: 'month' | 'year') => (p === 'month' ? 'a month' : 'a year');
-  const [best, ...more] = advice;
   if (best) {
     const p = PASS_PRICES[best.pass];
     card.append(el('h3', p.name), personal('p', `${eur(best.cost)} ${per(best.per)}`, 'fare-price'),
-      personal('p', p.kind === 'covers'
-        ? `Your tickets like these: about ${eur(best.worth)} ${per(best.per)}.`
-        : `It would take about ${eur(best.worth)} ${per(best.per)} off tickets like these.`));
-    for (const a of more) {
-      card.append(personal('p', `${PASS_PRICES[a.pass].name}: ${eur(a.cost)} ${per(a.per)}, worth about ${eur(a.worth)}.`, 'fare-note'));
-    }
-  } else {
-    card.append(el('h3', priced.length ? 'No pass would have cost less' : 'Add the prices you paid'));
-  }
-  const basis = `Last 30 days · ${euro.length} ${euro.length === 1 ? 'trip' : 'trips'} · ${eur(spent)} entered.`;
-  card.append(personal('p', basis, 'fare-note'),
+      personal('p', p.kind === 'covers' ? `Your tickets like these: about ${eur(best.worth)} ${per(best.per)}.` : `It would take about ${eur(best.worth)} ${per(best.per)} off tickets like these.`));
+    for (const a of more) card.append(personal('p', `${PASS_PRICES[a.pass].name}: ${eur(a.cost)} ${per(a.per)}, worth about ${eur(a.worth)}.`, 'fare-note'));
+  } else card.append(el('h3', priced.length ? 'No pass would have cost less' : 'Add the prices you paid'));
+  card.append(personal('p', `Last 30 days · ${euro.length} ${euro.length === 1 ? 'trip' : 'trips'} · ${eur(spent)} entered.`, 'fare-note'),
     el('p', `Estimated from the prices you entered: no price per journey is published for Germany or Austria. Pass prices as of ${PASS_PRICES_AS_OF}.`, 'fare-note'));
   return card;
 }

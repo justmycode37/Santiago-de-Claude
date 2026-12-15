@@ -25,7 +25,7 @@ import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
 import type { StopCall } from '../kante-api.ts';
 import { ticketLinkFor, ticketTime, type TicketLink } from '../ticket-links.ts';
-import { countryOfCall, fareNetworksAt, hasAtStop, type CallLike } from '../stop-region.ts';
+import { countryOfCall, fareNetworksAt, hasAtStop, type CallLike } from '../regions.ts';
 import { PASS_PRICES, covers, coveringPasses, heldPasses } from '../passes.ts';
 
 // Keeps the highlighted walking direction visible in jBody above #jFoot while stepping through directions (also at mid,
@@ -115,17 +115,10 @@ export function startFollowing() {
   const p = journeyProgress();
   goToStep(p && !(p as TimedPlace).ended ? p.i : 0, true);
 }
-// "Get ticket": the ticket page of the shop of the country the journey starts in, for this connection where the
-// shop's link can say it (src/ticket-links.ts): sbb.ch (its first connection, trip=0_0, is this one; the page
-// preselects the cheapest ticket and starts with a Half Fare Travelcard, which the buyer can change there), bahn.de,
-// ÖBB. From the first stop you board to the last one you leave, at the first departure as timetabled.
-/** The ticket link of the journey on show; null with nothing to buy (a walk only, or a stop of no known country). */
 export function journeyTicket(): TicketLink | null {
   const rides = journey.steps.filter((st) => st.type === 'ride');
   if (!rides.length) return null;
-  const a = rides[0].s.from, b = rides[rides.length - 1].s.to;
-  // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
-  const dep = a.aimedDep ?? a.dep;
+  const a = rides[0].s.from, b = rides[rides.length - 1].s.to, dep = a.aimedDep ?? a.dep;
   if (dep == null) return null;
   const end = (c: StopCall) => ({ name: stopName(c), id: c.quay?.stationId || '', number: c.quay?.stationNumber, country: countryOfCall(c) });
   return ticketLinkFor(end(a), end(b), dep * 1000);
@@ -288,15 +281,11 @@ async function matchFareConnection(sections: FareSection[], signal?: AbortSignal
   return matches.length === 1 ? matches[0] : null;
 }
 
-/** Where a journey's fare comes from: 'network' (the engine), 'service' (transport.opendata.ch), null (none): the
- *  regions of every ride's two ends must have a fare, and the same kind of it. */
 function fareSource(calls: (CallLike | null | undefined)[]): 'network' | 'service' | null {
   const kinds = calls.map((c) => (!hasAtStop(c, 'fare') ? null : fareNetworksAt(c).length ? 'network' : 'service'));
   return kinds.length && kinds.every((k) => k && k === kinds[0]) ? kinds[0] : null;
 }
 
-/** The journey's ticket in a tariff of zones the engine prices (GetFare): every trip ridden with the calls boarded and
- *  got off at; null where none prices it whole. */
 function quoteInNetwork(conn: Journey): Promise<TicketQuote | null> {
   const rides = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
     tripId: leg.tripId, date: leg.serviceDate, fromSeq: leg.from?.seq ?? 0, toSeq: leg.to?.seq ?? 0,
@@ -309,7 +298,6 @@ function quoteInNetwork(conn: Journey): Promise<TicketQuote | null> {
   }).catch(() => null);
 }
 
-/** The journey's fare from its source (fareSource()), asked once a journey. */
 function quoteTicket(conn: Journey, source: 'network' | 'service'): Promise<TicketQuote | null> {
   if (!ticketQuotes.has(conn)) ticketQuotes.set(conn, source === 'network' ? quoteInNetwork(conn) : quoteFromService(conn));
   return ticketQuotes.get(conn)!;

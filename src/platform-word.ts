@@ -1,6 +1,6 @@
 // Boarding-point noun ("Platform", "Bay", "Pier") from Quay.noun or vehicle kind, paired with stop country for German variants.
 import { QuayNoun } from './gen/kante/v1/engine_api.js';
-import { countryOfQuay, type CallLike } from './stop-region.ts';
+import { countryOfQuay, type CallLike } from './regions.ts';
 import type { VehicleKind } from './vehicle-kind.ts';
 
 export type PlatformWord = 'Platform' | 'Bay' | 'Pier';
