@@ -24,6 +24,7 @@ import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
+import { anyBridges, drawBridges, startBridges } from './bridge-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { CLOCK, engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
@@ -483,7 +484,7 @@ function shade(hex: string, f: number) {
   return out;
 }
 
-let vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null, drawnAny = false;
+let vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null, drawnAny = false, bridgesDrawn = false;
 // The canvas at the map's own pixel ratio (at most 2: a 3× screen is drawn at 2×, as the map is)
 const ratio = () => Math.min(window.devicePixelRatio || 1, 2);
 /** What was drawn of each vehicle, for taps: its index and its carriages as screen rectangles (back, front, half width). */
@@ -553,22 +554,30 @@ function loopFrame() {
 }
 /** The map has drawn a frame: the vehicles with it, with the camera it has drawn. */
 function paintWithMap() {
-  if (!vehList.length && !drawnAny) return;
+  if (!vehList.length && !drawnAny && !anyBridges()) return;
   mapDrewAt = frameTime();
   paint();
 }
 function paint() {
-  if (!vehList.length && !drawnAny) return; // nothing drawn, nothing to draw
+  if (!vehList.length && !drawnAny && !anyBridges()) return; // nothing drawn, nothing to draw
   const now = performance.now();
   const ctx = canvasReady();
   if (!ctx || !vcv) return;
   if (Date.now() - vehAt > VEH_DROP_MS && vehList.length) { vehList = []; layout.forget(new Set()); vehPopup.remove(); }
   const zoom = map.getZoom(), tNow = vehNow();
-  if (drawnAny) {
+  if (drawnAny || bridgesDrawn) {
     canvasSize();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, vcv.width, vcv.height);
-    drawnAny = false;
+    drawnAny = bridgesDrawn = false;
+  }
+  // the bridges in 3D on the tilted map, under the vehicles, with or without them (bridge-3d.ts: static, drawn in the
+  // map's own frames; no loop of their own)
+  const v3 = anyBridges() ? view3D() : null;
+  if (v3) {
+    canvasSize();
+    ctx.setTransform(ratio(), 0, 0, ratio(), 0, 0);
+    bridgesDrawn = drawBridges(ctx, v3, currentTheme() === 'dark', shade);
   }
   vehHits = [];
   const drawn = new Set<string>();
@@ -973,6 +982,7 @@ export function start() {
   onThemeChange(() => { if (vehList.length) badgesLater(); });
   // the canvas: drawn in each frame the map draws, with it (see paintLoop()), sized with it
   map.on('render', paintWithMap);
+  startBridges();
   map.on('resize', () => { sized = false; }); // (sized and drawn with the map's next frame)
   window.addEventListener('resize', () => { sized = false; });
 }

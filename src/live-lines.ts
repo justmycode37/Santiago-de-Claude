@@ -19,7 +19,7 @@ interface LaidLine { pts: LngLat[]; cum: number[]; tunnel: Uint8Array | null; co
 const CELL = 0.0005; // about 38 × 55 m
 const cellKey = (x: number, y: number) => x * 65536 + y;
 /** The road classes a bus is laid onto, and half their drawn width (metres, as the base map draws them at zoom 18). */
-const ROAD_HALF: Record<string, number> = {
+export const ROAD_HALF: Record<string, number> = {
   motorway: 3.6, trunk: 3.5, primary: 3.2, secondary: 3.0, tertiary: 2.8, minor: 2.55, service: 2.55, busway: 2.55,
   track: 1.2, path: 1.2, footway: 1.2,
 };

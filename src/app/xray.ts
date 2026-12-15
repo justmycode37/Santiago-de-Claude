@@ -3,7 +3,7 @@
 // tunnels at their depth (docs/map-terrain.md).
 
 import * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, map } from './map.ts';
+import { CHECK_STYLES, map, transportSource } from './map.ts';
 import { nearLines, tunnelPortals, KIND, MeshBuilder, sloped, stairTreads } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped } from './terrain.ts';
@@ -96,16 +96,6 @@ function ensure() {
     } else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before); // (a rebuilt style)
     if (map.getLayoutProperty(LAYER, 'icon-image') !== id) map.setLayoutProperty(LAYER, 'icon-image', id);
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
-}
-
-/** The base map's source of roads (its name differs between the normal and the satellite style). */
-function transportSource(): string | null {
-  // (by the layers, not getStyle(), which copies the whole style)
-  for (const id of map.getLayersOrder()) {
-    const l = map.getLayer(id);
-    if (l?.sourceLayer === 'transportation') return l.source;
-  }
-  return null;
 }
 
 function update() {
