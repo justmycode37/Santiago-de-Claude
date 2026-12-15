@@ -49,6 +49,7 @@ export interface Quay {
 }
 
 const KICON = {
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4"/>',
   back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   nav: '<path d="M12 3l7 17-7-4-7 4z" fill="currentColor"/>',
@@ -175,7 +176,7 @@ function sheetPositions(): SheetPositions {
   const over = overSearch(), full = over ? wrap.offsetTop : below;
   const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
   const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - headH - footH);
-  let mid = Math.min(low, Math.max(below, Math.round(hgt * 0.5)));
+  let mid = Math.min(low, Math.max(below, Math.round(hgt * (journey.list ? 0.41 : 0.43))));
   if (low - mid < 60) mid = low; // (landscape: a 24 px sliver slices the first row in half)
   return { full, mid, low, h: hgt };
 }

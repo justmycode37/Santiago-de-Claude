@@ -54,7 +54,7 @@ export function tripLabel() {
 export function setPlanOpen(on: boolean) {
   document.body.classList.toggle('plan-open', on);
   tripLabel();
-  inputs.to.placeholder = on ? 'Where to?' : 'Search places';
+  inputs.to.placeholder = 'Where to?';
   inputs.from.placeholder = userLngLat ? 'Your location' : 'Map centre';
 }
 // Under way (after Start): the card folds into the progress pill. Changing either end brings it back.
@@ -78,6 +78,7 @@ const jPillEl = document.getElementById('jPill')!;
 export function topUiBottom() {
   const cls = document.body.classList;
   const fc = cls.contains('vehicle-following') && !cls.contains('following') ? document.querySelector<HTMLElement>('.follow-card') : null;
+  if (cls.contains('home-open') && !cls.contains('searching') && !cls.contains('plan-open')) return 0;
   return Math.max(form.offsetHeight ? wrap.offsetTop + form.offsetTop + form.offsetHeight : 0,
     jPillEl.offsetHeight ? jPillEl.offsetTop + jPillEl.offsetHeight : 0,
     fc && fc.offsetHeight ? fc.offsetTop + fc.offsetHeight : 0);

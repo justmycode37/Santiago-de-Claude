@@ -132,20 +132,26 @@ export function renderShortcuts(field: TripField) {
   list.classList.add('open');
   list.scrollTop = 0;
   if (setting) { renderSettingHead(); return; }
-  const saved = SAVED_PLACES.list();
   const li = document.createElement('li');
   li.className = 'saved-row';
   li.setAttribute('role', 'none');
+  li.append(shortcuts(field));
+  list.appendChild(li);
+}
+
+/** The same destinations on the home sheet and in search. Home has no field to hold keyboard focus. */
+export function shortcuts(field: TripField, home = false) {
+  const saved = SAVED_PLACES.list();
   const row = document.createElement('div');
   row.className = 'saved-chips';
   for (const role of ['home', 'work'] as const) {
     const e = saved.find((x) => x.role === role);
     row.append(e ? chip(ICON[role], words(ROLE_NAME[role]), () => use(e, field))
-      : chip(ICON[role], words(role === 'home' ? 'Set home' : 'Set work'), () => startSetting(role, field), true));
+      : chip(ICON[role], words(role === 'home' ? 'Set home' : 'Set work'), () => home ? openShortcut(role) : startSetting(role, field), true));
   }
   for (const e of saved) if (e.role === 'fav') row.append(chip(ICON.fav, name(label(e)), () => use(e, field)));
-  li.append(row);
-  list.appendChild(li);
+  if (home) for (const b of row.querySelectorAll('button')) b.tabIndex = 0;
+  return row;
 }
 function renderSettingHead() {
   const s = setting!;

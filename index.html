@@ -1176,50 +1176,11 @@
     .kj .journeys > li { margin-bottom: 8px; }
     .kj .day-sep { margin: 16px 8px 8px; font-size: 14px; }
     .kj .list-end { height: calc(16px + var(--safe-b)); }
-    /* one journey: three 20 px lines */
-    .kj .jrow { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 16px; border-radius: 16px; background: var(--card); }
-    .kj .jrow:active, .kj .walkcard:active { background: var(--tonal); }
-    .kj .jrow.gone { opacity: .6; }
-    .kj .jrow.shown { box-shadow: inset 0 0 0 2px var(--ink); } /* the one drawn on the map */
-    /* (the sizes times --tz, the text's zoom (src/inline/text-zoom.ts): with Android's larger font size the text
-       grows, and at 200 % the times were cut and the platform ran into "Leave in"; heights at least a line, lh) */
-    .kj .jrow-l1 { display: flex; align-items: center; gap: 10px; min-height: max(20px, 1lh); }
-    .kj .jrow-l1 .chain { flex: 1; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
-    .kj .jrow-dur { margin-left: auto; flex: none; white-space: nowrap; }
-    .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: calc(46px * var(--tz, 1)) minmax(0, 1fr) calc(46px * var(--tz, 1)); align-items: center; column-gap: calc(12px * var(--tz, 1)); height: max(20px, 1lh); }
-    /* (the platform's column as wide as the time's above it, wider for a label that needs it: "Pl. 43/44" ran into
-       "Leave in 6 min") */
-    .kj .jrow-l3 { grid-template-columns: fit-content(45%) minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
-    .kj .jrow-l3 .jrow-plat { min-width: calc(46px * var(--tz, 1)); overflow: clip; overflow-clip-margin: 6px; } /* (at most 45 %: "Leave in" keeps the rest) */
-    .kj .jrow-time { font-variant-numeric: tabular-nums; }
-    .kj .jrow-time.end { text-align: right; }
-    .kj .jrow-plat { color: var(--ink); white-space: nowrap; }
-    .kj .jrow-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; white-space: nowrap; }
-    .kj .jrow .jrow-act { flex: none; flex-wrap: nowrap; }
-    /* "1 change · 8 min": the minutes drop to a second line, out of sight, when the row is too narrow for both */
-    .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: max(20px, 1lh); min-width: 0; margin-left: auto; overflow: hidden; }
-    /* larger text (115 % and up, src/inline/text-zoom.ts) and RTL (longer phrases): the last line may take two */
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-l3 { height: auto; min-height: max(20px, 1lh); }
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-mid { flex-wrap: wrap; white-space: normal; }
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow .jrow-act { flex: 0 1 auto; flex-wrap: wrap; }
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-chg { height: auto; }
-    .kj .jrow-chg.tight { color: var(--warn); font-weight: 700; } /* the tightest change: little or no time to spare */
-    .kj .jrow-chg.missed { color: var(--alarm); font-weight: 700; }
     .kj .jrow-alert { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; font-size: 14px; color: var(--warn); }
     .kj .jrow-alert.severe { color: var(--alarm); }
     .kj .jrow-alert .icon { flex: none; }
-    /* the rides to scale between the two times */
-    .kj .tbar { position: relative; height: 20px; }
-    .kj .tbar-base { position: absolute; left: 4px; right: 4px; top: 8px; height: 4px; background: radial-gradient(circle, var(--dot) 1.6px, transparent 1.8px) 0 0 / 7px 4px repeat-x; }
-    .kj .tbar-ride { position: absolute; top: 7px; height: 6px; border-radius: 3px; background: var(--Lbar); }
-    .kj .tbar-change { position: absolute; top: 5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--card); border: 2px solid var(--ink); }
-    .kj .tbar-out { position: absolute; top: 7px; height: 6px; border-radius: 3px; background: var(--out); }
-    .kj .tbar-out.roof { background: color-mix(in srgb, var(--out) 45%, transparent); }
     .kj .jrow-out { display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 14px; font-weight: 600; color: var(--out-ink); }
     .kj .jrow-out .icon { flex: none; }
-    .kj .tbar-end { position: absolute; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
-    .kj .tbar-end.a { left: 0; }
-    .kj .tbar-end.b { right: 0; }
     .kj .more { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; margin-bottom: 8px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--tonal-2); font-size: 14px; font-weight: 700; }
     .kj .more:disabled { color: var(--ink-3); cursor: default; }
     .kj .walkcard { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 16px; border-radius: 16px; background: var(--card); }
@@ -2387,6 +2348,7 @@
        goes at once, without sliding away a second time */
     .ua-back *, .ua-back *::before, .ua-back *::after { transition: none !important; animation: none !important; }
   </style>
+  <link rel="stylesheet" href="travel.css" />
 </head>
 <body>
   <!-- First in the page, though drawn over the map: a screen reader reads the page in this order, and the search
@@ -2403,7 +2365,7 @@
         </div>
         <div class="trip-row to">
           <button class="pin-tok" type="button" data-pin="to" aria-label="Destination pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art to" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
-          <input id="q" type="search" placeholder="Search places" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Destination: search places, food, shops and addresses" />
+          <input id="q" type="search" placeholder="Where to?" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Destination: search places, food, shops and addresses" />
           <button class="clear" id="clear" type="button" data-clear="to" aria-label="Clear the destination"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>
         <button class="trip-btn" id="tripBtn" type="button" aria-label="Choose where the trip starts">

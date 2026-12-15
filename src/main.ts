@@ -52,6 +52,7 @@ import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyCopy from './app/journey-copy.ts';
 import { sharedIn, withoutShare } from './shared-place.ts';
 import * as savedJourneys from './app/saved-journeys-ui.ts';
+import * as home from './app/home.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showToast } from './toast.ts';
@@ -165,6 +166,7 @@ window.__openAppLink = (hash: string) => {
 // what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
 LAYERS.start(resume.resumed());
 resume.start();
+home.start();
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
 // (.search-wrap's max-height). Its own cap, half the screen (.results), is half of the window without the keyboard

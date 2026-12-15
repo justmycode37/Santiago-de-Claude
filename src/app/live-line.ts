@@ -72,7 +72,32 @@ function hurry(left: number, r: JourneyRideStep, now: number, sPerM?: number) {
   const kmh = (SETTINGS.prefs && SETTINGS.prefs().walkKmh) || 4.7;
   return KANTE_LIVE.runOrWait(leftS, sPerM != null ? left * sPerM : left / (kmh / 3.6));
 }
-export function liveParts(now: number): LiveLine | null {
+function guide(title: string, ...detail: LiveLinePart[]) {
+  return [h('span', 'guide-title', title), h('span', 'guide-detail', detail)];
+}
+function boarding(r: JourneyRideStep, now: number, distance?: number) {
+  const waiting = distance == null || distance < 30;
+  const target = boardName(r);
+  const towards = h('span', 'stop-name', r.s.headsign);
+  towards.translate = false;
+  return guide(waiting ? target : `Walk to ${target}`,
+    waiting ? null : fmtDist(distance), kBadge(r.s.line, 'lg'), towards,
+    leaves(r.t0!, now, r.s), lateTag(lateMin(r.s.from, 'dep')), platChange(r));
+}
+function onRide(st: JourneyRideStep, n: number, kind: 'gps' | 'est', following: boolean): LiveLine {
+  const j = st.s.line, dest = stopName(st.s.to), at = fmtTime(liveMs(st.s.to, 'arr'));
+  const alightKey = `${journey.steps.indexOf(st)}|${j.name}|${dest}`;
+  const end = n <= 1;
+  const late = lateTag(lateMin(st.s.to, 'arr'));
+  const to = h('b', 'stop-name', dest);
+  const parts = following
+    ? guide(`Get off at ${dest}`, kBadge(j, 'lg'), n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null, at, late)
+    : end ? [kBadge(j), n === 1 ? ' Next stop: ' : ' Get off at ', to, n === 1 ? ' · get off' : null]
+    : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
+  return { kind, alight: end, alightKey, parts };
+}
+
+export function liveParts(now: number, following = false): LiveLine | null {
   const t = tracking.track && gpsOn() ? tracking.track : null;
   if (t && t.off) return { kind: 'off', parts: [`Off the route · ${fmtDist(t.d)} away`], replan: true };
   if (t && t.missed) {
@@ -99,36 +124,34 @@ export function liveParts(now: number): LiveLine | null {
       const j = st.s.line;
       // waiting for it: also past its time while it is not measured gone (late without the live data saying so)
       if (t.kmIn < 0.05 && (now < st.t0! || rideGone(st.s) !== 'measured')) {
-        return { kind: 'gps', parts: [`At ${boardName(st)} · `, kBadge(j), ` ${leaves(st.t0!, now, st.s)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
+        return { kind: 'gps', parts: following ? boarding(st, now) : [`At ${boardName(st)} · `, kBadge(j), ` ${leaves(st.t0!, now, st.s)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
       }
       // where to get off, how many stops it is, and when; once it is the next stop (or here) that is all it says
       const n = stopKms(st).filter((k) => k > t.kmIn + 0.03).length;
-      const to = h('b', 'stop-name', stopName(st.s.to)), at = fmtTime(liveMs(st.s.to, 'arr'));
-      const alightKey = `${t.i}|${j.name}|${stopName(st.s.to)}`;
-      if (n === 1) return { kind: 'gps', alight: true, alightKey, parts: [kBadge(j), ' Next stop: ', to, ' · get off'] };
-      if (n < 1) return { kind: 'gps', alight: true, alightKey, parts: [kBadge(j), ' Get off at ', to] };
-      return { kind: 'gps', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, lateTag(lateMin(st.s.to, 'arr'))] };
+      return onRide(st, n, 'gps', following);
     }
     const r = st.nextRide;
-    if (st.final || !r) return { kind: 'gps', parts: [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
+    if (st.final || !r) return { kind: 'gps', parts: following ? guide(`Walk to ${st.toName || 'your destination'}`, fmtDist(left)) : [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
     const board = boardName(r);
     const where = left < 30 ? `At ${board} ·` : `${fmtDist(left)} to ${board} ·`;
     const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM) : null;
     return { kind: 'gps', rest: hr ? hr.text : '', restLevel: hr && hr.level,
-      parts: [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
+      parts: following ? boarding(r, now, left) : [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
   }
   // no GPS: from the live timetable
   const ride = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!);
   if (ride) {
     // (where its vehicle is matters less on board than where you get off): the stops still ahead by their times
     const n = ride.s.stops.slice(1).filter((c) => (liveMs(c, 'arr') ?? liveMs(c, 'dep') ?? 0) > now).length;
-    const to = h('b', 'stop-name', stopName(ride.s.to)), j = ride.s.line;
-    const alightKey = `${journey.steps.indexOf(ride)}|${j.name}|${stopName(ride.s.to)}`;
-    if (n === 1) return { kind: 'est', alight: true, alightKey, parts: [kBadge(j), ' Next stop: ', to, ' · get off'] };
-    if (n < 1) return { kind: 'est', alight: true, alightKey, parts: [kBadge(j), ' Get off at ', to] };
-    return { kind: 'est', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${fmtTime(liveMs(ride.s.to, 'arr'))}`, lateTag(lateMin(ride.s.to, 'arr'))] };
+    return onRide(ride, n, 'est', following);
   }
   const r = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 > now);
+  if (following) {
+    const walk = journey.steps.find(st => st.type !== 'ride' && st.type !== 'arrive' && st.t0 != null && st.t0 <= now && st.t1 != null && now < st.t1);
+    if (walk && !r) return { kind: 'est', parts: guide(`Walk to ${journey.dest?.title || 'your destination'}`, 'Timetable') };
+    if (r) return { kind: 'est', parts: guide(walk ? `Walk to ${boardName(r)}` : boardName(r),
+      kBadge(r.s.line, 'lg'), r.s.headsign, fmtTime(r.t0), lateTag(lateMin(r.s.from, 'dep')), platChange(r), 'Timetable') };
+  }
   if (r && r.t0! - now < 3600000) {
     return { kind: 'est', parts: [kBadge(r.s.line), ` leaves ${boardName(r)} ${leaves(r.t0!, now)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
   }
