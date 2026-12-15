@@ -10,6 +10,7 @@ import { fmtDist } from '../util.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { map } from './map.ts';
+import { homeView } from './state.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, openBoardById, platformsReady, startPlatforms } from './platforms.ts';
 import { fmtTime } from './journey-steps.ts';
@@ -64,6 +65,7 @@ export function start() {
     close: () => { motion.reset(); settle('low'); },
     reopen: ({ d }) => { settle(d === 'full' ? 'full' : 'mid'); return true; },
   });
+  let previous: { center: LngLat; zoom: number; bearing: number; pitch: number; nearMe: boolean } | undefined;
   let visible = false, version = 0, refreshed = 0;
   let stops: Stop[] = [], last = '', anchor: LngLat | null = null, busy = false;
   const active = () => visible && (detent !== 'low' || innerWidth >= 700) && !document.hidden;
@@ -90,9 +92,9 @@ export function start() {
     if (stops.some(s => s.board === null)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
     if (service && !focus?.isConnected) (Array.from(list.querySelectorAll<HTMLElement>('[data-service]')).find(el => el.dataset.service === service) || grip).focus({ preventScroll: true });
   }
-  async function refresh(force = false) {
-    if (!active()) return;
-    const ll = map.getCenter().toArray() as LngLat;
+  async function refresh(force = false, target?: LngLat) {
+    if (!active() || (!target && map.isMoving())) return;
+    const ll = target ?? (map.getCenter().toArray() as LngLat);
     const moved = !anchor || distM(anchor, ll) > 65;
     if (!moved && (busy || (!force && Date.now() - refreshed < 30000))) { draw(); return; }
     const request = ++version;
@@ -199,8 +201,21 @@ export function start() {
     if (show) {
       list.scrollTop = 0;
       fit(true);
-      void refresh();
+      // Setting padding stops MapLibre's camera animation. Restore the view
+      // only after fit(), and request boards at the destination immediately.
+      const restore = homeView.returning;
+      homeView.returning = false;
+      const here = !previous || previous.nearMe;
+      const center = restore ? (here && userLngLat) || previous?.center : undefined;
+      if (center) map.flyTo({
+        center, zoom: previous?.zoom ?? 15, bearing: previous?.bearing ?? 0,
+        pitch: previous?.pitch ?? 0, duration: 550,
+      });
+      void refresh(false, center);
     } else {
+      const center = map.getCenter().toArray() as LngLat;
+      previous = { center, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(),
+        nearMe: !!userLngLat && distM(center, userLngLat) < 100 };
       motion.reset();
       wrap.style.transform = wrap.style.transition = '';
       delete wrap.dataset.detent;

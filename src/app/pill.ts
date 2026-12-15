@@ -654,8 +654,11 @@ export function fitCoords(coords: LngLat[], maxZoom = 17) {
 }
 export function fitJourney() {
   const all: LngLat[] = [];
-  journey.steps.forEach((st) => all.push(...stepCoords(st)));
-  requestAnimationFrame(() => { if (journey.overview && !sheet.focus) fitCoords(all, journey.steps.some(step => step.type === 'ride') ? 15.5 : 17); });
+  const steps = journey.steps;
+  steps.forEach((st) => all.push(...stepCoords(st)));
+  requestAnimationFrame(() => {
+    if (journey.steps === steps && journey.overview && !sheet.focus) fitCoords(all, steps.some(step => step.type === 'ride') ? 15.5 : 17);
+  });
 }
 export function fitStep(i: number) {
   const st = journey.steps[i];

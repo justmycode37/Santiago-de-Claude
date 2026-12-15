@@ -5,9 +5,8 @@
 // before the engine routed walks (footWalk()): its line and directions, never a time (the engine's stays). With
 // "walks-abroad" it stays the straight line with the engine's time. Rides are drawn along the way the engine sends
 // with each of them (its shapes, kante/engine/crates/shapes); a ride it sends without one is drawn through its stops.
-import { dropPadding, map } from './map.ts';
+import { dropPadding } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
-import { userLngLat } from './location.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
 import { blurSearch, setField, setFollowing, setPlanOpen } from './trip-ends.ts';
@@ -24,7 +23,7 @@ import { cancelSheetDrag, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
-import { journey, searchState, sheet, tracking } from './state.ts';
+import { homeView, journey, searchState, sheet, tracking } from './state.ts';
 import { stationRouter, Station3D, type Station3DEndpoint } from '../station3d.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -511,5 +510,5 @@ export function endJourney(keepPlan?: boolean) {
   if (keepPlan === true) return;
   blurSearch();
   setPlanOpen(false);
-  if (had && userLngLat) map.flyTo({ center: userLngLat, zoom: 15, bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+  if (had) homeView.returning = true;
 }

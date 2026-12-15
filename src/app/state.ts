@@ -12,6 +12,9 @@ import type { JourneyQuery } from './time-picker.ts';
 import type { SharedJourney, SharedOptions } from '../shared-journey.ts';
 import type { TrackState } from './tracking.ts';
 
+// Restore the home camera after the sheet has set the map's padding.
+export const homeView = { returning: false };
+
 // ---------------------------------------------------------------- the two ends
 
 /** Where a trip goes to, or starts: a search result, a place or an event picked on the map, or a dropped pin.
